@@ -1,9 +1,14 @@
-//! Paired pooled-wealth policy comparison over explicitly supplied, real monthly
-//! total returns and dated cash needs. No embedded market or housing observations.
+//! Paired policy comparison over explicitly supplied, real monthly total returns
+//! and dated cash needs. No embedded market or housing observations.
+//!
+//! Without `accounts` every policy holds one pooled balance and only payouts
+//! are taxed. With `accounts` the same months are paid from the household's
+//! accounts through [`sim::account_ledger`], which taxes each sale by lot.
 use super::{goals::monthly_budget, quantiles};
-use anyhow::{Result, ensure};
+use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sim::account_ledger::{Ledger, Opening, Rules};
 use sim::block_bootstrap::block_bootstrap_indices;
 use strategy::conditional_plan::{Assumptions, CurrentBudget, Forecast, ForecastPolicy};
 use strategy::withdrawal::common::{
@@ -40,6 +45,17 @@ impl Month {
         self.tax_bill + self.core + self.gift
     }
 }
+/// The household's accounts on the first month. When present, spending is
+/// drawn from them and sales are taxed; `opening_wealth` must equal their sum.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Accounts {
+    opening: Opening,
+    rules: Rules,
+    // Tax rate on the taxable account's payouts, one per month. The per-dollar
+    // distribution charges then inform the planning forecast only.
+    payout_tax_rate_by_month: Vec<f64>,
+}
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Request {
@@ -55,6 +71,8 @@ pub(super) struct Request {
     annual_drag: f64,
     #[serde(default)]
     exchange_rate: Option<ExchangeRate>,
+    #[serde(default)]
+    accounts: Option<Accounts>,
     gamma: f32,
     #[serde(default)]
     planned_spending: bool,
@@ -77,6 +95,12 @@ struct Outcome {
     tax: f64,
     terminal: f64,
     bill_gap: f64,
+    // Account ledger only.
+    unfunded: f64,
+    gain_tax: f64,
+    pretax_tax: f64,
+    trading_costs: f64,
+    estate: f64,
 }
 #[derive(Clone, Copy)]
 enum Policy {
@@ -89,6 +113,8 @@ struct Payment {
     extra: f64,
     stock: f64,
     ending: f64,
+    // Cash the accounts could not supply for assessed tax or the amounts above.
+    unfunded: f64,
 }
 impl Policy {
     fn step(
@@ -120,6 +146,7 @@ impl Policy {
                     extra: w.withdrawals_discretionary,
                     stock: w.after_withdrawals_allocation_savings_portfolio.into(),
                     ending: step.balance_ending,
+                    unfunded: 0.,
                 }
             }
             Self::Fixed(weight) => {
@@ -139,25 +166,101 @@ impl Policy {
                     extra: 0.,
                     stock: weight.into(),
                     ending: alloc.balance,
+                    unfunded: 0.,
                 }
             }
         }
     }
+
+    /// The same month paid from the household's accounts. A fixed policy
+    /// schedules every dollar and reviews its target inside the ledger's band.
+    /// TPAW asks its engine with the after-tax balance and reviews toward the
+    /// share the engine wants.
+    #[allow(clippy::too_many_arguments)]
+    fn step_accounts(
+        self,
+        engine: &ForecastPolicy,
+        month: usize,
+        budget: &Month,
+        ledger: &mut Ledger,
+        level: f64,
+        net: [f32; 2],
+        gross: [f64; 2],
+        payout_rate: f64,
+    ) -> Payment {
+        let (essential, flexible, extra, target) = match self {
+            // The decimal weight, not its single-precision neighbour.
+            Self::Fixed(weight) => (
+                budget.essential(),
+                budget.flexible,
+                0.,
+                (f64::from(weight) * 1e4).round() / 1e4,
+            ),
+            Self::Tpaw { planned } => {
+                let w = engine
+                    .step_observed(
+                        month,
+                        ledger.resources(),
+                        net[0],
+                        net[1],
+                        planned,
+                        CurrentBudget {
+                            income: budget.income,
+                            essential: budget.essential(),
+                            flexible: budget.flexible,
+                        },
+                    )
+                    .month_result;
+                (
+                    w.withdrawals_essential,
+                    w.withdrawals_flexible,
+                    w.withdrawals_discretionary,
+                    w.after_withdrawals_allocation_savings_portfolio.into(),
+                )
+            }
+        };
+        if ledger.reviews(month) {
+            ledger.rebalance(target, level, month);
+        }
+        let paid = ledger.pay(month, level, budget.income, essential, flexible, extra);
+        ledger.grow(gross, payout_rate);
+        Payment {
+            essential: paid.essential,
+            flexible: paid.flexible,
+            extra: paid.extra,
+            stock: ledger.stock_share(),
+            ending: ledger.resources(),
+            unfunded: paid.unfunded,
+        }
+    }
 }
 
-fn summarize(paths: &[Outcome], name: &str, opening_stock: f64, years: f64) -> Value {
+fn summarize(
+    paths: &[Outcome],
+    name: &str,
+    opening_stock: f64,
+    years: f64,
+    accounts: bool,
+) -> Value {
     let q = |field: fn(&Outcome) -> f64| quantiles(paths.iter().map(field).collect());
-    json!({
+    let mut summary = json!({
         "policy":name,"opening_equity":opening_stock,
-        "joint_funded":paths.iter().filter(|p|p.cut+p.gift_gap+p.bill_gap<=1.).count(),
-        "protected_funded":paths.iter().filter(|p|p.core_gap+p.gift_gap+p.bill_gap<=1.).count(),
+        "joint_funded":paths.iter().filter(|p|p.cut+p.gift_gap+p.bill_gap+p.unfunded<=1.).count(),
+        "protected_funded":paths.iter().filter(|p|p.core_gap+p.gift_gap+p.bill_gap+p.unfunded<=1.).count(),
         "max_monthly_cut":q(|p|p.max_monthly_cut),
         "gift_funded":paths.iter().filter(|p|p.gift_gap<=1.).count(),
         "gift_delivered":q(|p|p.gift),"lifestyle_gap":q(|p|p.cut),
         "cut_months":q(|p|p.cut_months as f64),"longest_cut_months":q(|p|p.longest as f64),
         "extra_usd_per_year":quantiles(paths.iter().map(|p|p.extra/years).collect()),
         "distribution_tax":q(|p|p.tax),"terminal_wealth":q(|p|p.terminal),
-    })
+    });
+    if accounts {
+        summary["realized_gain_tax"] = json!(q(|p| p.gain_tax));
+        summary["pretax_withdrawal_tax"] = json!(q(|p| p.pretax_tax));
+        summary["trading_costs"] = json!(q(|p| p.trading_costs));
+        summary["estate_after_final_tax"] = json!(q(|p| p.estate));
+    }
+    summary
 }
 
 pub(super) fn compare(r: Request) -> Result<Value> {
@@ -217,6 +320,26 @@ pub(super) fn compare(r: Request) -> Result<Value> {
             "invalid exchange-rate model"
         );
     }
+    let ledger = match &r.accounts {
+        Some(accounts) => {
+            ensure!(
+                accounts.payout_tax_rate_by_month.len() == n
+                    && accounts
+                        .payout_tax_rate_by_month
+                        .iter()
+                        .all(|x| (0.0..1.).contains(x)),
+                "invalid payout tax rate by month"
+            );
+            let ledger =
+                Ledger::open(&accounts.opening, &accounts.rules).map_err(|e| anyhow!(e))?;
+            ensure!(
+                (ledger.total() - r.opening_wealth).abs() <= 1.,
+                "account positions do not sum to opening wealth"
+            );
+            Some(ledger)
+        }
+        None => None,
+    };
     let drag = (1. - r.annual_drag).powf(1. / 12.);
     let monthly_tax = r.annual_distribution_tax_per_dollar.map(|x| x / 12.);
     let dated_tax: Vec<[f64; 2]> = r
@@ -258,9 +381,11 @@ pub(super) fn compare(r: Request) -> Result<Value> {
         essential: r.months.iter().map(Month::essential).collect(),
         flexible: r.months.iter().map(|m| m.flexible).collect(),
     };
+    // The planning engine sees what the accounts are worth after pretax tax.
+    let planning_wealth = ledger.as_ref().map_or(r.opening_wealth, Ledger::available);
     let engine = ForecastPolicy::new(
         forecast,
-        r.opening_wealth,
+        planning_wealth,
         Assumptions {
             gamma: r.gamma,
             stock_monthly: mean(0),
@@ -292,10 +417,13 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 rate_levels.push((x - fx.opening_log_deviation).exp());
                 x = fx.persistence * x + fx.shocks[idx as usize];
             }
+            // The level after the last month values the final tax year.
+            rate_levels.push((x - fx.opening_log_deviation).exp());
         }
         for (policy, history) in policies.iter().zip(&mut histories) {
             let mut p = Outcome::default();
             let mut balance = r.opening_wealth;
+            let mut ledger = ledger.clone();
             for (m, (&idx, planned)) in indices.iter().zip(&r.months).enumerate() {
                 let mut budget = *planned;
                 if let Some(&level) = rate_levels.get(m) {
@@ -312,14 +440,29 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 } else {
                     std::array::from_fn(|i| gross[idx as usize][i] - charge[i])
                 };
-                let w = policy.step(&engine, m, &budget, balance, realized.map(|x| x as f32));
+                let level = rate_levels.get(m).copied().unwrap_or(1.);
+                let w = match (&mut ledger, &r.accounts) {
+                    (Some(ledger), Some(accounts)) => policy.step_accounts(
+                        &engine,
+                        m,
+                        &budget,
+                        ledger,
+                        level,
+                        realized.map(|x| x as f32),
+                        gross[idx as usize],
+                        accounts.payout_tax_rate_by_month[m],
+                    ),
+                    _ => policy.step(&engine, m, &budget, balance, realized.map(|x| x as f32)),
+                };
                 ensure!(
                     w.ending.is_finite() && w.ending >= 0. && (0.0..=1.).contains(&w.stock),
                     "invalid policy outcome"
                 );
-                let invested =
-                    (balance + budget.income - w.essential - w.flexible - w.extra).max(0.);
-                p.tax += invested * (w.stock * charge[0] + (1. - w.stock) * charge[1]);
+                if ledger.is_none() {
+                    let invested =
+                        (balance + budget.income - w.essential - w.flexible - w.extra).max(0.);
+                    p.tax += invested * (w.stock * charge[0] + (1. - w.stock) * charge[1]);
+                }
                 // Obligations inside the essential bucket are paid in this order.
                 let core_paid = (w.essential - budget.tax_bill).clamp(0., budget.core);
                 let gift_paid =
@@ -341,9 +484,25 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 p.bill_gap += (budget.tax_bill - w.essential).max(0.);
                 p.gift_gap += budget.gift - gift_paid;
                 p.extra += flex.extra;
+                p.unfunded += w.unfunded;
                 balance = w.ending;
+                if let Some(ledger) = &mut ledger {
+                    let last = m + 1 == n;
+                    if ledger.closes_tax_year(m) || last {
+                        let next = rate_levels.get(m + 1).copied().unwrap_or(1.);
+                        p.estate = ledger.close_tax_year(m, next, last);
+                    }
+                }
             }
             p.terminal = balance;
+            if let Some(ledger) = &ledger {
+                // After the final assessment, which the last month's balance precedes.
+                p.terminal = ledger.resources();
+                p.tax = ledger.payout_tax;
+                p.gain_tax = ledger.realized_gain_tax;
+                p.pretax_tax = ledger.pretax_withdrawal_tax;
+                p.trading_costs = ledger.trading_costs;
+            }
             history.push(p);
         }
     }
@@ -352,17 +511,20 @@ pub(super) fn compare(r: Request) -> Result<Value> {
         0.9,
         0.8,
         engine
-            .step(0, r.opening_wealth, 0., 0., r.planned_spending)
+            .step(0, planning_wealth, 0., 0., r.planned_spending)
             .month_result
             .after_withdrawals_allocation_savings_portfolio
             .into(),
     ];
-    Ok(
-        json!({"paths":r.paths,"block_months":r.block_months,"gamma":r.gamma,"planned_spending":r.planned_spending,"seed":r.seed,
+    let by_account = ledger.is_some();
+    let mut report = json!({"paths":r.paths,"block_months":r.block_months,"gamma":r.gamma,"planned_spending":r.planned_spending,"seed":r.seed,
         "gift_target":r.months.iter().map(|m|m.gift).sum::<f64>(),
         "scheduled_tax":r.months.iter().map(|m|m.tax_bill).sum::<f64>(),
-        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.)).collect::<Vec<_>>()}),
-    )
+        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.,by_account)).collect::<Vec<_>>()});
+    if by_account {
+        report["sale_taxes"] = json!("lots");
+    }
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -387,6 +549,7 @@ mod tests {
             annual_distribution_tax_per_dollar_by_month: vec![],
             annual_drag: 0.,
             exchange_rate: None,
+            accounts: None,
             gamma: 2.,
             planned_spending: planned,
             paths: 3,
@@ -534,6 +697,180 @@ mod tests {
         let mut income = inputs(true);
         income.months[0].local_currency_income = income.months[0].income + 1.;
         assert!(compare(income).is_err());
+    }
+
+    fn ledger_rules(tax_realized_gains: bool) -> Value {
+        json!({"pretax_withdrawal_tax_rate": 0.25, "trade_cost_rate": 0.0001, "cash_floor": 0.,
+               "tax_realized_gains": tax_realized_gains, "stock_payout_yield": 0.012,
+               "bond_payout_yield": 0.012, "cash_interest": 0., "inflation": 0.02,
+               "band": 0.02, "band_inside": 0.01, "review_months": [1, 7]})
+    }
+    fn household(accounts: Value, order: Value, positions: Value) -> Value {
+        json!({"start": "2030-01", "accounts": accounts, "spending_order": order,
+               "buy_stock_order": order, "sell_stock_order": order, "positions": positions,
+               "stock_purchase_pool": "STOCKS", "bond_purchase_pool": "BONDS",
+               "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
+               "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,
+               "us_filing_status": "MarriedJoint", "wage_usd": 0., "wage_cad": 0.,
+               "working_months": 0})
+    }
+    fn lot(asset: &str, value: f64, cost: f64) -> Value {
+        json!({"account": 0, "asset": asset, "value": value, "us_cost": cost, "ca_cost": cost,
+               "pool": if asset == "stock" { "STOCKS" } else { "BONDS" }, "acquired": "2015-06-01"})
+    }
+    /// The small invented budget held in a taxable, a pretax and a Roth account.
+    fn in_accounts() -> Request {
+        let mut r = inputs(true);
+        r.accounts = Some(
+            serde_json::from_value(json!({
+                "opening": household(
+                    json!(["taxable", "pretax", "roth"]),
+                    json!([0, 1, 2]),
+                    json!([{"account": 0, "asset": "cash", "value": 10.}, lot("stock", 110., 40.),
+                           lot("bond", 30., 30.), {"account": 1, "asset": "stock", "value": 30.},
+                           {"account": 2, "asset": "stock", "value": 20.}]),
+                ),
+                "rules": ledger_rules(true),
+                "payout_tax_rate_by_month": vec![0.3; 24],
+            }))
+            .unwrap(),
+        );
+        r
+    }
+    /// Two years of heavy spending from appreciated taxable stock, with no income.
+    fn drawdown(tax_realized_gains: bool) -> Request {
+        let mut r = inputs(true);
+        r.opening_wealth = 1_000_000.;
+        for m in &mut r.months {
+            *m = Month {
+                income: 0.,
+                core: 20_000.,
+                flexible: 0.,
+                gift: 0.,
+                tax_bill: 0.,
+                local_currency_spending: 0.,
+                local_currency_income: 0.,
+            };
+        }
+        r.accounts = Some(
+            serde_json::from_value(json!({
+                "opening": household(
+                    json!(["taxable"]),
+                    json!([0]),
+                    json!([lot("stock", 800_000., 200_000.), lot("bond", 200_000., 200_000.)]),
+                ),
+                "rules": ledger_rules(tax_realized_gains),
+                "payout_tax_rate_by_month": vec![0.3; 24],
+            }))
+            .unwrap(),
+        );
+        r
+    }
+    #[test]
+    fn accounts_add_the_tax_lines_and_leave_the_pooled_report_alone() {
+        let pooled = compare(inputs(true)).unwrap();
+        assert!(pooled.get("sale_taxes").is_none());
+        assert!(pooled["policies"][1].get("realized_gain_tax").is_none());
+        let by_account = compare(in_accounts()).unwrap();
+        assert_eq!(by_account["sale_taxes"], "lots");
+        for policy in by_account["policies"].as_array().unwrap() {
+            for line in [
+                "realized_gain_tax",
+                "pretax_withdrawal_tax",
+                "trading_costs",
+                "estate_after_final_tax",
+            ] {
+                assert!(policy[line]["p50"].as_f64().unwrap() >= 0., "{line}");
+            }
+            // Income covers this budget, so every path is funded either way.
+            assert_eq!(policy["joint_funded"], 3);
+            assert!(policy["distribution_tax"]["p50"].as_f64().unwrap() > 0.);
+        }
+        assert_eq!(by_account["policies"][1]["opening_equity"], 0.8);
+    }
+    #[test]
+    fn a_sale_that_funds_spending_is_taxed_by_lot() {
+        let taxed = compare(drawdown(true)).unwrap();
+        let untaxed = compare(drawdown(false)).unwrap();
+        for i in 0..3 {
+            let (a, b) = (&taxed["policies"][i], &untaxed["policies"][i]);
+            assert!(a["realized_gain_tax"]["p50"].as_f64().unwrap() > 10_000.);
+            assert_eq!(b["realized_gain_tax"]["p90"], 0.);
+            assert!(a["terminal_wealth"]["p50"].as_f64() < b["terminal_wealth"]["p50"].as_f64());
+            assert!(
+                a["estate_after_final_tax"]["p50"].as_f64() <= a["terminal_wealth"]["p50"].as_f64()
+            );
+            assert!(a["trading_costs"]["p50"].as_f64().unwrap() > 0.);
+        }
+    }
+    #[test]
+    fn a_pretax_dollar_pays_for_less_than_a_roth_dollar() {
+        let all_in = |account: usize| {
+            let mut r = inputs(true);
+            r.opening_wealth = 100.;
+            for m in &mut r.months {
+                m.income = 0.;
+                m.core = 4.;
+                m.flexible = 0.;
+                m.gift = 0.;
+                m.local_currency_spending = 0.;
+            }
+            r.returns = vec![[0., 0.], [0.000001, 0.]];
+            r.annual_distribution_tax_per_dollar = [0.; 2];
+            let mut rules = ledger_rules(true);
+            rules["stock_payout_yield"] = json!(0.);
+            rules["bond_payout_yield"] = json!(0.);
+            rules["inflation"] = json!(0.);
+            r.accounts = Some(
+                serde_json::from_value(json!({
+                    "opening": household(
+                        json!(["taxable", "pretax", "roth"]),
+                        json!([0, 1, 2]),
+                        json!([{"account": account, "asset": "bond", "value": 100.}]),
+                    ),
+                    "rules": rules,
+                    "payout_tax_rate_by_month": vec![0.; 24],
+                }))
+                .unwrap(),
+            );
+            compare(r).unwrap()
+        };
+        // 24 months of 4 cost 96: a Roth pays it, a pretax account taxed at 25% cannot.
+        let (roth, pretax) = (all_in(2), all_in(1));
+        for i in 0..2 {
+            assert_eq!(roth["policies"][i]["joint_funded"], 3);
+            assert_eq!(pretax["policies"][i]["joint_funded"], 0);
+            assert!(
+                pretax["policies"][i]["pretax_withdrawal_tax"]["p50"]
+                    .as_f64()
+                    .unwrap()
+                    > 24.
+            );
+        }
+    }
+    #[test]
+    fn accounts_must_reconcile_to_the_request() {
+        let mut wealth = in_accounts();
+        wealth.opening_wealth += 1.5;
+        assert_eq!(
+            compare(wealth).err().unwrap().to_string(),
+            "account positions do not sum to opening wealth"
+        );
+        let mut rates = in_accounts();
+        rates
+            .accounts
+            .as_mut()
+            .unwrap()
+            .payout_tax_rate_by_month
+            .pop();
+        assert!(compare(rates).is_err());
+        let mut two = in_accounts();
+        two.accounts.as_mut().unwrap().opening.accounts[1] =
+            sim::account_ledger::Treatment::Taxable;
+        assert_eq!(
+            compare(two).err().unwrap().to_string(),
+            "declare exactly one taxable account"
+        );
     }
 
     #[test]
