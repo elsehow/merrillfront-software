@@ -660,6 +660,7 @@ impl Ledger {
         working: bool,
         gains: [f64; 3],
         payouts: [f64; 2],
+        banks: [f64; 3],
         usd_per_cad: f64,
     ) -> (f64, [f64; 3]) {
         let level = self.price_level;
@@ -678,10 +679,7 @@ impl Ledger {
                 &self.us,
             )
         };
-        let with = us(
-            (gains[0] - self.banks[0]) / level,
-            (gains[1] - self.banks[1]) / level,
-        );
+        let with = us((gains[0] - banks[0]) / level, (gains[1] - banks[1]) / level);
         let base = us(0., 0.);
         let usd = with.income.ordinary_tax.0 + with.income.lt_tax.0 + with.income.niit.0
             - base.income.ordinary_tax.0
@@ -695,7 +693,7 @@ impl Ledger {
                 &self.ca,
             )
         };
-        let c = ca(gains[2] / level, self.banks[2] / level);
+        let c = ca(gains[2] / level, banks[2] / level);
         let orig = ca(0., 0.);
         let cad = (c.income.federal.0 + c.income.bc.0 - orig.income.federal.0 - orig.income.bc.0)
             * usd_per_cad;
@@ -720,9 +718,53 @@ impl Ledger {
             self.working_year(0),
             self.gains,
             [0.; 2],
+            self.banks,
             self.usd_per_cad * level,
         )
         .0
+    }
+
+    /// Tax on the taxable account's unrealized gains if they were realized
+    /// evenly over `years`, above a year's payouts at today's balances. The
+    /// carried losses are spread over the same years. This is what a plan
+    /// should not count as its own: face value overstates what the taxable
+    /// lots can pay for.
+    pub fn deferred_gain_tax(&self, month: usize, level: f64, years: usize) -> f64 {
+        let years = years.max(1) as f64;
+        let usd_per_cad = self.usd_per_cad * level;
+        let us: f64 = self
+            .books
+            .iter()
+            .zip(self.price)
+            .map(|(book, price)| {
+                book.lots
+                    .iter()
+                    .map(|l| l.units * (price - l.us))
+                    .sum::<f64>()
+            })
+            .sum();
+        let taxable = self.balances[self.taxable];
+        let ca = (taxable[STOCK] + taxable[BOND]) * self.price_level / usd_per_cad
+            - self.books.iter().map(Book::canadian_cost).sum::<f64>();
+        let payouts = [
+            taxable[STOCK] * self.rules.stock_payout_yield,
+            taxable[BOND] * self.rules.bond_payout_yield + taxable[CASH] * self.rules.cash_interest,
+        ];
+        let bill = self
+            .assess(
+                self.working_year(month),
+                [0., us / years, ca / years],
+                payouts,
+                self.banks.map(|bank| bank / years),
+                usd_per_cad,
+            )
+            .0;
+        (bill * years).max(0.)
+    }
+
+    /// `resources` less the tax deferred on unrealized gains.
+    pub fn planning_resources(&self, month: usize, level: f64, years: usize) -> f64 {
+        (self.resources() - self.deferred_gain_tax(month, level, years)).max(0.)
     }
 
     /// Close the tax year that ends in `month`. The bill joins `pending`.
@@ -732,7 +774,7 @@ impl Ledger {
     pub fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let working = self.working_year(month);
-        let (bill, banks) = self.assess(working, self.gains, self.payouts, usd_per_cad);
+        let (bill, banks) = self.assess(working, self.gains, self.payouts, self.banks, usd_per_cad);
         let bill = if self.rules.tax_realized_gains {
             bill
         } else {
@@ -747,7 +789,8 @@ impl Ledger {
             let mut gains = self.gains;
             gains[2] += deemed;
             let death = if self.rules.tax_realized_gains {
-                self.assess(working, gains, self.payouts, usd_per_cad).0
+                self.assess(working, gains, self.payouts, self.banks, usd_per_cad)
+                    .0
             } else {
                 0.
             };
@@ -1057,6 +1100,46 @@ mod tests {
         assert!(estate > 300_000. && estate < 600_000., "{estate}");
         // Nothing was sold, so nothing is assessed to the living household.
         assert_eq!(l.pending, 0.);
+    }
+
+    #[test]
+    fn a_plan_reserves_the_tax_deferred_on_unrealized_gains() {
+        // No gain, nothing to reserve.
+        let flat = ledger(vec![lot(Asset::Stock, 1_000_000., 1_000_000., 1_000_000.)]);
+        assert_eq!(flat.deferred_gain_tax(0, 1., 10), 0.);
+        assert_eq!(flat.planning_resources(0, 1., 10), flat.resources());
+        // A large gain: realized in one year it meets the top brackets, spread over ten it does not.
+        let gain = ledger(vec![lot(Asset::Stock, 1_000_000., 100_000., 100_000.)]);
+        let (at_once, spread) = (
+            gain.deferred_gain_tax(0, 1., 1),
+            gain.deferred_gain_tax(0, 1., 10),
+        );
+        assert!(
+            spread > 30_000. && spread < at_once && at_once < 450_000.,
+            "{spread} {at_once}"
+        );
+        assert_eq!(
+            gain.planning_resources(0, 1., 10),
+            gain.resources() - spread
+        );
+        // Carried losses in both countries shelter the gain once, not once a year.
+        let mut o = opening(vec![lot(Asset::Stock, 1_000_000., 100_000., 100_000.)]);
+        o.us_long_term_loss_carryforward = 900_000.;
+        o.canadian_net_capital_loss = 450_000.;
+        let sheltered = Ledger::open(&o, &rules()).unwrap();
+        assert!(sheltered.deferred_gain_tax(0, 1., 10) < 1e-6);
+        o.us_long_term_loss_carryforward = 450_000.;
+        o.canadian_net_capital_loss = 225_000.;
+        let half = Ledger::open(&o, &rules())
+            .unwrap()
+            .deferred_gain_tax(0, 1., 10);
+        assert!(half > 0. && half < spread);
+        // A paper loss is not an asset to spend.
+        let loss = ledger(vec![lot(Asset::Stock, 100_000., 200_000., 200_000.)]);
+        assert_eq!(loss.deferred_gain_tax(0, 1., 10), 0.);
+        // Sheltered balances carry no deferred gain.
+        let roth = ledger(vec![held(2, Asset::Stock, 500_000.)]);
+        assert_eq!(roth.deferred_gain_tax(0, 1., 10), 0.);
     }
 
     #[test]

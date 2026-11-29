@@ -55,6 +55,13 @@ struct Accounts {
     // Tax rate on the taxable account's payouts, one per month. The per-dollar
     // distribution charges then inform the planning forecast only.
     payout_tax_rate_by_month: Vec<f64>,
+    // TPAW plans with the accounts after the tax deferred on unrealized gains,
+    // spread over the remaining years. False plans at face value: a control.
+    #[serde(default = "yes")]
+    reserve_unrealized_gain_tax: bool,
+}
+fn yes() -> bool {
+    true
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -73,6 +80,9 @@ pub(super) struct Request {
     exchange_rate: Option<ExchangeRate>,
     #[serde(default)]
     accounts: Option<Accounts>,
+    // Also report the certainty equivalent of realized spending at `gamma`.
+    #[serde(default)]
+    report_certainty_equivalent: bool,
     gamma: f32,
     #[serde(default)]
     planned_spending: bool,
@@ -95,6 +105,8 @@ struct Outcome {
     tax: f64,
     terminal: f64,
     bill_gap: f64,
+    // Sum of monthly CRRA utility of everything spent.
+    utility: f64,
     // Account ledger only.
     unfunded: f64,
     gain_tax: f64,
@@ -174,8 +186,8 @@ impl Policy {
 
     /// The same month paid from the household's accounts. A fixed policy
     /// schedules every dollar and reviews its target inside the ledger's band.
-    /// TPAW asks its engine with the after-tax balance and reviews toward the
-    /// share the engine wants.
+    /// TPAW asks its engine with `planning`, the balance it may count as its
+    /// own, and reviews toward the share the engine wants.
     #[allow(clippy::too_many_arguments)]
     fn step_accounts(
         self,
@@ -183,6 +195,7 @@ impl Policy {
         month: usize,
         budget: &Month,
         ledger: &mut Ledger,
+        planning: f64,
         level: f64,
         net: [f32; 2],
         gross: [f64; 2],
@@ -200,7 +213,7 @@ impl Policy {
                 let w = engine
                     .step_observed(
                         month,
-                        ledger.resources(),
+                        planning,
                         net[0],
                         net[1],
                         planned,
@@ -235,12 +248,23 @@ impl Policy {
     }
 }
 
+/// The level spending that gives the mean monthly utility, as dollars a year.
+fn certainty_equivalent(paths: &[Outcome], months: usize, gamma: f64) -> f64 {
+    let mean = paths.iter().map(|p| p.utility).sum::<f64>() / (paths.len() * months) as f64;
+    12. * if (gamma - 1.).abs() < 1e-12 {
+        mean.exp()
+    } else {
+        ((1. - gamma) * mean).powf(1. / (1. - gamma))
+    }
+}
+
 fn summarize(
     paths: &[Outcome],
     name: &str,
     opening_stock: f64,
     years: f64,
     accounts: bool,
+    certainty_gamma: Option<f64>,
 ) -> Value {
     let q = |field: fn(&Outcome) -> f64| quantiles(paths.iter().map(field).collect());
     let mut summary = json!({
@@ -259,6 +283,11 @@ fn summarize(
         summary["pretax_withdrawal_tax"] = json!(q(|p| p.pretax_tax));
         summary["trading_costs"] = json!(q(|p| p.trading_costs));
         summary["estate_after_final_tax"] = json!(q(|p| p.estate));
+    }
+    if let Some(gamma) = certainty_gamma {
+        let months = (years * 12.).round() as usize;
+        summary["spending_certainty_equivalent_usd_per_year"] =
+            json!(certainty_equivalent(paths, months, gamma));
     }
     summary
 }
@@ -381,8 +410,23 @@ pub(super) fn compare(r: Request) -> Result<Value> {
         essential: r.months.iter().map(Month::essential).collect(),
         flexible: r.months.iter().map(|m| m.flexible).collect(),
     };
-    // The planning engine sees what the accounts are worth after pretax tax.
-    let planning_wealth = ledger.as_ref().map_or(r.opening_wealth, Ledger::available);
+    // The planning engine sees what the accounts are worth after tax: always
+    // the flat tax on pretax balances, and by default the tax deferred on
+    // unrealized gains spread over the remaining years.
+    let reserve = r
+        .accounts
+        .as_ref()
+        .is_some_and(|a| a.reserve_unrealized_gain_tax);
+    let plannable = |ledger: &Ledger, month: usize, level: f64| {
+        if reserve {
+            ledger.planning_resources(month, level, (n - month).div_ceil(12))
+        } else {
+            ledger.resources()
+        }
+    };
+    let planning_wealth = ledger
+        .as_ref()
+        .map_or(r.opening_wealth, |ledger| plannable(ledger, 0, 1.));
     let engine = ForecastPolicy::new(
         forecast,
         planning_wealth,
@@ -447,6 +491,7 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                         m,
                         &budget,
                         ledger,
+                        plannable(ledger, m, level),
                         level,
                         realized.map(|x| x as f32),
                         gross[idx as usize],
@@ -484,6 +529,9 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 p.bill_gap += (budget.tax_bill - w.essential).max(0.);
                 p.gift_gap += budget.gift - gift_paid;
                 p.extra += flex.extra;
+                // A month with nothing spent counts as one dollar, where utility is defined.
+                let spent = core_paid + gift_paid + flex.flexible_funded + flex.extra;
+                p.utility += scoring::utility::crra_utility(spent.max(1.), f64::from(r.gamma));
                 p.unfunded += w.unfunded;
                 balance = w.ending;
                 if let Some(ledger) = &mut ledger {
@@ -520,9 +568,13 @@ pub(super) fn compare(r: Request) -> Result<Value> {
     let mut report = json!({"paths":r.paths,"block_months":r.block_months,"gamma":r.gamma,"planned_spending":r.planned_spending,"seed":r.seed,
         "gift_target":r.months.iter().map(|m|m.gift).sum::<f64>(),
         "scheduled_tax":r.months.iter().map(|m|m.tax_bill).sum::<f64>(),
-        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.,by_account)).collect::<Vec<_>>()});
-    if by_account {
+        "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.,by_account,
+            r.report_certainty_equivalent.then_some(f64::from(r.gamma)))).collect::<Vec<_>>()});
+    if let Some(ledger) = &ledger {
         report["sale_taxes"] = json!("lots");
+        // What TPAW may not count as its own on the first month.
+        report["deferred_gain_tax_at_opening"] =
+            json!(ledger.deferred_gain_tax(0, 1., n.div_ceil(12)));
     }
     Ok(report)
 }
@@ -550,6 +602,7 @@ mod tests {
             annual_drag: 0.,
             exchange_rate: None,
             accounts: None,
+            report_certainty_equivalent: false,
             gamma: 2.,
             planned_spending: planned,
             paths: 3,
@@ -773,6 +826,8 @@ mod tests {
         assert!(pooled["policies"][1].get("realized_gain_tax").is_none());
         let by_account = compare(in_accounts()).unwrap();
         assert_eq!(by_account["sale_taxes"], "lots");
+        assert!(by_account["deferred_gain_tax_at_opening"].as_f64().unwrap() >= 0.);
+        assert!(pooled.get("deferred_gain_tax_at_opening").is_none());
         for policy in by_account["policies"].as_array().unwrap() {
             for line in [
                 "realized_gain_tax",
@@ -847,6 +902,52 @@ mod tests {
                     > 24.
             );
         }
+    }
+    #[test]
+    fn tpaw_plans_on_what_the_accounts_are_worth_after_deferred_tax() {
+        let at_face = |reserve: bool| {
+            let mut r = drawdown(true);
+            r.planned_spending = false;
+            r.accounts.as_mut().unwrap().reserve_unrealized_gain_tax = reserve;
+            compare(r).unwrap()
+        };
+        let (reserved, face) = (at_face(true), at_face(false));
+        // The fixed policies never consult the planning balance.
+        for i in 0..2 {
+            assert_eq!(reserved["policies"][i], face["policies"][i]);
+        }
+        // Counting the deferred tax as wealth lets TPAW spend what it will owe.
+        assert!(reserved["deferred_gain_tax_at_opening"].as_f64().unwrap() > 50_000.);
+        let (a, b) = (&reserved["policies"][2], &face["policies"][2]);
+        assert_ne!(a, b);
+        assert!(a["extra_usd_per_year"]["p50"].as_f64() <= b["extra_usd_per_year"]["p50"].as_f64());
+        assert!(a["lifestyle_gap"]["p90"].as_f64() <= b["lifestyle_gap"]["p90"].as_f64());
+    }
+    #[test]
+    fn the_certainty_equivalent_is_reported_only_when_asked() {
+        let mut asked = inputs(true);
+        asked.report_certainty_equivalent = true;
+        let (with, without) = (compare(asked).unwrap(), compare(inputs(true)).unwrap());
+        for i in 0..3 {
+            assert!(
+                without["policies"][i]
+                    .get("spending_certainty_equivalent_usd_per_year")
+                    .is_none()
+            );
+            // Every path pays 5 + 2 + 1 a month, so the level equivalent is 96 a year.
+            let ce = with["policies"][i]["spending_certainty_equivalent_usd_per_year"]
+                .as_f64()
+                .unwrap();
+            assert!(ce >= 96. - 1e-9, "{ce}");
+        }
+        assert!(
+            (with["policies"][0]["spending_certainty_equivalent_usd_per_year"]
+                .as_f64()
+                .unwrap()
+                - 96.)
+                .abs()
+                < 1e-9
+        );
     }
     #[test]
     fn accounts_must_reconcile_to_the_request() {
