@@ -1,0 +1,25 @@
+.allocation-tab { color:#243a30; }
+.allocation-kicker { display:block;font-size:10px;text-transform:uppercase;letter-spacing:1.2px;color:#68785e;margin-bottom:12px; }
+.ibkr-target { border:1px solid #c9d5bc;border-radius:12px;background:#edf1e6;padding:27px 30px;display:grid;grid-template-columns:1.4fr 1fr;gap:34px;margin-bottom:30px; }
+.ibkr-target h2 { font-family:'Instrument Serif',Georgia,serif;font-size:35px;line-height:1.1;font-weight:400;margin:0 0 14px; }
+.ibkr-target h2 span { color:#a1ae94; }
+.ibkr-target p { font-size:12px;line-height:1.7;margin:8px 0 0; }
+.ibkr-target .allocation-amounts { font-size:14px;font-variant-numeric:tabular-nums; }
+.allocation-explanation { color:#697761;align-self:center; }
+.allocation-household { display:grid;grid-template-columns:1fr 2fr;gap:50px;align-items:center;border-bottom:1px solid #d8dece;padding-bottom:24px; }
+.allocation-household strong { font-family:'Instrument Serif',Georgia,serif;font-size:32px;font-weight:400; }
+.allocation-note { color:#6e776b;font-size:11px;line-height:1.7;margin:18px 0 25px; }
+.allocation-owner h2 { font-size:15px;font-weight:550;margin:26px 0 12px; }
+.allocation-table-scroll { overflow-x:auto; }
+.allocation-tab table { width:100%;border-collapse:collapse;font-size:12px; }
+.allocation-tab th,.allocation-tab td { text-align:right;padding:14px 8px;border-bottom:1px solid #e0e3d8;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.allocation-tab th:first-child { text-align:left;padding-left:0;min-width:190px;white-space:normal; }
+.allocation-tab thead th { font-size:10px;font-weight:500;color:#707c66; }
+.allocation-tab tbody th { font-weight:500; }
+.allocation-tab th small { display:block;font-size:10px;font-weight:400;color:#7b8571;margin-top:5px; }
+.allocation-tab td:last-child { min-width:245px;padding-right:0;padding-left:18px; }
+.ibkr-row { background:#eff2e9; }
+.account-mix-bar { display:flex;width:100%;height:7px;border-radius:4px;overflow:hidden;background:#e2e6dc; }
+.account-mix-bar .stocks { background:#527b61; }.account-mix-bar .bonds { background:#c7ac64; }.account-mix-bar .cash { background:#b7beaf; }
+.account-mix-labels { display:flex;justify-content:space-between;gap:8px;font-size:9px;font-weight:400;color:#65725e;margin-top:7px; }
+@media(max-width:750px) { .ibkr-target { grid-template-columns:1fr;padding:22px;gap:8px; }.ibkr-target h2{font-size:29px;}.allocation-household{grid-template-columns:1fr;gap:18px;} }

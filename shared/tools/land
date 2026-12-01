@@ -1,0 +1,65 @@
+#!/bin/sh
+#
+# tools/land — the one way to integrate a feature branch into main.
+#
+#   fetch origin → rebase onto origin/main → publish boundary → gates → push HEAD:main
+#   → fast-forward local main
+#
+# The push is the only step that can admit a landing, and origin rejects it
+# unless it is a fast-forward, so of two concurrent landers one is told to
+# reconcile. tools/land_model.py checks every interleaving of these commands.
+#
+# Env:
+#   LAND_SKIP_TESTS=1   skip the build and test gates for a Markdown-only change.
+#
+set -e
+
+branch="$(git symbolic-ref --short HEAD 2>/dev/null || echo DETACHED)"
+if [ "$branch" = "main" ] || [ "$branch" = "DETACHED" ]; then
+    echo "land: you are on '$branch'. Switch to your feature branch first." >&2
+    exit 1
+fi
+
+if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
+    echo "land: working tree has uncommitted tracked changes — commit or stash first." >&2
+    exit 1
+fi
+
+echo "land: fetching origin/main ..."
+git fetch origin main
+
+echo "land: rebasing $branch onto origin/main ..."
+git rebase origin/main
+
+repository_root="$(git rev-parse --show-toplevel)"
+python3 "$repository_root/tools/publish_boundary.py" --checkout
+
+if [ "${LAND_SKIP_TESTS:-0}" = "1" ]; then
+    if ! git diff --name-only origin/main...HEAD | python3 -c 'import sys; paths=sys.stdin.read().splitlines(); sys.exit(any(not p.endswith(".md") for p in paths))'; then
+        echo "land: LAND_SKIP_TESTS is restricted to Markdown-only changes" >&2
+        exit 1
+    fi
+    cargo fmt --all --check
+else
+    echo "land: running clean development gates ..."
+    python3 "$repository_root/tools/check.py"
+fi
+
+echo "land: pushing $branch → origin/main (fast-forward) ..."
+git push origin "HEAD:main"
+
+main_checkout="$(git worktree list --porcelain | awk '
+    $1 == "worktree" { checkout = $2 }
+    $1 == "branch" && $2 == "refs/heads/main" { print checkout; exit }
+')"
+if [ -n "$main_checkout" ]; then
+    git -C "$main_checkout" merge --ff-only "refs/heads/$branch" || behind="git -C $main_checkout merge --ff-only origin/main"
+elif ! git fetch . "refs/heads/$branch:refs/heads/main"; then
+    git merge-base --is-ancestor "refs/heads/$branch" refs/heads/main || behind="git fetch . origin/main:main"
+fi
+if [ -n "${behind:-}" ]; then
+    echo "land: landed '$branch' → origin/main, but local main did not move (Git's reason is above)." >&2
+    echo "land:   Nothing local was changed. Once its uncommitted or unpushed work is dealt with, run: $behind" >&2
+    exit 0
+fi
+echo "land: ✅ landed '$branch' → origin/main; local main now mirrors it."

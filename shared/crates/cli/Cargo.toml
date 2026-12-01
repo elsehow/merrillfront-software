@@ -1,0 +1,37 @@
+[package]
+name                   = "cli"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[[bin]]
+name = "finplan"
+path = "src/bin/finplan/main.rs"
+
+[dependencies]
+anyhow       = "1"
+cashflow     = { path = "../cashflow" }
+chrono       = { workspace = true }
+clap         = { version = "4", features = ["derive"] }
+domain       = { path = "../domain" }
+events       = { path = "../events" }
+home-cost    = { path = "../home-cost" }
+market       = { path = "../market" }
+plan         = { path = "../plan" }
+plan-loader  = { path = "../plan-loader" }
+portfolio    = { path = "../portfolio" }
+preference   = { path = "../preference" }
+read-model   = { path = "../read-model" }
+rust_decimal = { workspace = true }
+scoring      = { path = "../scoring" }
+serde        = { workspace = true }
+serde_json   = { workspace = true, features = ["raw_value"] }
+serde_yaml   = "0.9"
+sha2         = { workspace = true }
+sim          = { path = "../sim" }
+strategy     = { path = "../strategy" }
+tax          = { path = "../tax" }
+tax-optimize = { path = "../tax-optimize" }
+tempfile     = { workspace = true }

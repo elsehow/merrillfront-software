@@ -1,0 +1,5 @@
+.household-comparison p,.household-comparison li {font-size:.75rem;line-height:1.6}
+.household-comparison details {margin:1rem 0;overflow-wrap:anywhere}
+.household-run {font:inherit;font-size:.75rem;padding:.65rem 1rem;background:transparent;color:inherit;border:1px solid var(--border,#ccc);border-radius:3px;cursor:pointer}
+.household-run:hover {background:color-mix(in srgb,currentColor 7%,transparent)}
+.household-run:focus-visible {outline:2px solid #9d7657;outline-offset:2px}

@@ -1,0 +1,17 @@
+# Independently invented account-projection fixture for cash-value mechanics.
+evaluation_date: 2026-01-01
+members:
+  - {name: insured, birth_year: 1975, sex: female}
+  - {name: partner, birth_year: 1978, sex: male}
+accounts:
+  - {name: Example taxable, owner: insured, type: taxable, balance: 240000, lots_file: lots/invented_equity.csv}
+  - {name: Example cash, owner: insured, type: cash, balance: 80000}
+  - {name: Example policy value, owner: insured, type: insurance_cash_value, balance: 0, equity_fraction: 0}
+income:
+  - {name: salary_a, member: insured, amount_per_yr: 72000, end_year: 2040, tax_character: employment_salary, currency: usd}
+  - {name: salary_b, member: partner, amount_per_yr: 48000, end_year: 2042, tax_character: employment_salary, currency: cad}
+expenses:
+  essential:
+    - {name: essentials, amount_per_yr: 36000, end_year: 2075, currency: usd}
+  flexible:
+    - {name: leisure, amount_per_yr: 6000, end_year: 2075, currency: usd}

@@ -1,0 +1,16 @@
+**/.venv/
+**/node_modules/
+**/target/
+**/__pycache__/
+**/.pytest_cache/
+**/.hypothesis/
+**/.coverage*
+**/.env
+**/.env.*
+**/web/dist/
+**/static/dist/
+inputs/
+state/
+releases/
+private/
+.DS_Store

@@ -1,0 +1,25 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id           = "cia_cpm2014_size_select"
+source_description  = "Project select-mortality assumption with a linear age-85 to age-100 grading rule; see the CIA CPM2014 report for background. No published select-factor table is included."
+source_url          = "https://www.cia-ica.ca/publications/214013e/"
+source_pdf_url      = "https://www.cia-ica.ca/app/themes/wicket/custom/dl_file.php?p=34827&fid=13818"
+source_pdf_sha256   = "4b63b953e1e9e850351d483d1e640dbfb5c3447180901628c1c041c67f4f0260"
+source_document_id  = "CIA Document 214013, February 2014"
+retrieval_date      = "2026-05-29"
+base_year           = 2014   # Final Report §2.4: "CPM2014 ... uses 2014 as a base year"
+applies_to          = "statcan_life_table_2026"
+verification        = "The multiplier is a project assumption. It is not an empirically fitted select-factor table."
+
+[grading]
+flat_below_age   = 85    # factor held constant for ages <= 85
+grade_to_age     = 100   # linear interpolation 85 -> 100
+ultimate_factor  = 1.0   # factor = 1.0 at age 100 and above
+method           = "linear"
+
+[household]
+select_multiplier = 0.75
+graded            = true   # apply [grading] above to this multiplier
+note = "Project assumption, not a published select-mortality table. Reassess for the modeled population."
+

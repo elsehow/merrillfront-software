@@ -1,0 +1,85 @@
+# Canada Pension Plan (CPP / CPP2) + Employment Insurance (EI) — tax year 2026
+#
+# Social-insurance contribution parameters used to compute the household's
+# CPP/EI burden (merrillfront-9zk.61). CPP applies to both employees and the
+# self-employed (who pay both halves); EI applies to employees only (the
+# self-employed are exempt from regular EI premiums).
+#
+# Source: CRA 2026 CPP contribution rates/maximums + EI premium rates/maximums
+#   (the canonical canada.ca pages — see PROVENANCE.toml). The YMPE rose to
+#   $74,600 (from $71,300 in 2025); the YAMPE / second ceiling rose to $85,000
+#   (from $81,200). The EI employee rate fell to 1.63% (from 1.64%) on MIE of
+#   $68,900 (from $65,700).
+#
+# Statutory authority:
+#   CPP § 11.1 — basic exemption ($3,500, the Year's Basic Exemption / YBE)
+#   CPP § 17 — Year's Maximum Pensionable Earnings (YMPE / first ceiling)
+#   CPP § 17.1 — Year's Additional Maximum Pensionable Earnings (YAMPE /
+#                second ceiling, the CPP2 enhancement ceiling)
+#   CPP § 8(1), § 9(1) — employee / self-employed base contribution rates
+#   CPP § 8(1.1), § 9(1.1) — first-additional (enhanced) contribution
+#   CPP § 8(1.2), § 9(1.2) — second-additional (CPP2) contribution
+#   Employment Insurance Act § 67, § 82, § 4 (MIE) — EI premiums
+#   Income Tax Act § 118.7 — CPP/EI base non-refundable credit (valued at the
+#                lowest federal marginal rate, ~14% for 2026)
+#   Income Tax Act § 60(e), § 60(e.1) — deduction for the enhanced / CPP2
+#                portion of CPP contributions (employee + self-employed)
+#
+# All thresholds are in 2026 nominal CAD.
+base_year: 2026
+jurisdiction: ca_social_insurance
+
+# --- Canada Pension Plan (CPP) ---
+cpp:
+  # Year's Basic Exemption (YBE). § 11.1. Earnings below this are not subject
+  # to CPP; contributions are computed on (min(earnings, YMPE) - basic_exemption).
+  basic_exemption: 3500
+
+  # Year's Maximum Pensionable Earnings (YMPE / first ceiling). § 17.
+  # The base + first-additional ("enhanced") tier applies up to this amount.
+  ympe: 74600
+
+  # Year's Additional Maximum Pensionable Earnings (YAMPE / second ceiling).
+  # § 17.1. The CPP2 (second-additional) tier applies on earnings between
+  # YMPE and YAMPE.
+  yampe: 85000
+
+  # Base + first-additional contribution rate on (pensionable earnings up to
+  # YMPE, less the basic exemption). § 8(1)/§ 8(1.1) (employee), § 9 (self).
+  # The self-employed rate is exactly twice the employee rate (both halves).
+  rate_employee: 0.0595
+  rate_self_employed: 0.1190
+
+  # Second-additional ("CPP2") contribution rate on earnings between YMPE and
+  # YAMPE. § 8(1.2) (employee), § 9(1.2) (self-employed = twice the employee
+  # rate).
+  cpp2_rate_employee: 0.04
+  cpp2_rate_self_employed: 0.08
+
+  # Derived statutory maximums (internal-consistency cross-check; not
+  # independently sourced — computed from the rates/ceilings above):
+  #   employee base max     = 0.0595 * (74600 - 3500) = 4230.45
+  #   employee CPP2 max      = 0.04  * (85000 - 74600) =  416.00
+  #   employee total max     =                            4646.45
+  #   self-employed base max = 0.1190 * (74600 - 3500) = 8460.90
+  #   self-employed CPP2 max = 0.08  * (85000 - 74600) =  832.00
+  #   self-employed total    =                            9292.90
+  max_contribution_employee: 4646.45
+  max_contribution_self_employed: 9292.90
+
+# --- Employment Insurance (EI) ---
+# Employees only; the self-employed are exempt from regular EI premiums
+# (they may opt into special benefits, not modeled here). Quebec residents
+# pay a reduced rate (QPIP); this household is in BC, so the standard
+# (outside-Quebec) rate applies.
+ei:
+  # Maximum Insurable Earnings (MIE). EI Act § 4. Premiums are charged on
+  # min(earnings, MIE).
+  maximum_insurable_earnings: 68900
+
+  # Employee premium rate (outside Quebec). 2026 = 1.63% (down from 1.64% in
+  # 2025).
+  rate_employee: 0.0163
+
+  # Derived statutory maximum (cross-check): 0.0163 * 68900 = 1123.07.
+  max_premium_employee: 1123.07

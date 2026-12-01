@@ -1,0 +1,10 @@
+{
+  "strategy": "tpaw",
+  "params": {
+    "gamma": 4.0,
+    "additional_spending_tilt": 0.03,
+    "time_preference": 0.03
+  },
+  "seeds": [1, 2, 3, 4, 5],
+  "tail_alpha": 0.10
+}

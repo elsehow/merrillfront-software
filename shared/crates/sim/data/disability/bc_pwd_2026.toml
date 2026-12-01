@@ -1,0 +1,36 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "bc_pwd_2026"
+source_description = "BC Employment and Assistance for Persons with Disabilities (PWD): maximum monthly disability assistance (single), asset-exemption limits, and annual earnings exemption. Primary: Province of BC BCEA rate tables (asset-limits + disability-assistance rate tables)."
+source_url         = "https://www2.gov.bc.ca/gov/content/governments/policies-for-government/bcea-policy-and-procedure-manual/bc-employment-and-assistance-rate-tables/asset-limits-table"
+rate_table_url     = "https://www2.gov.bc.ca/gov/content/family-social-supports/services-for-people-with-disabilities/disability-assistance/on-disability-assistance/payment-dates-and-amounts"
+retrieval_date     = "2026-05-29"
+currency           = "CAD"
+refresh            = "BCEA rate tables; earnings exemption changed 2026-01-01; asset limits unchanged since 2019-07-01"
+
+[asset_test]
+single_limit        = 100000
+couple_limit        = 200000   # family unit with two PWD designations
+family_one_pwd_limit = 100000  # two adults, only one with PWD designation
+effective_date      = "2019-07-01"
+source              = "Province of BC — BCEA Asset Limits Table, Disability Assistance section"
+url                 = "https://www2.gov.bc.ca/gov/content/governments/policies-for-government/bcea-policy-and-procedure-manual/bc-employment-and-assistance-rate-tables/asset-limits-table"
+asof                = "2026"
+modeling_note = "Apply the asset-eligibility gate to current modeled assets; do not hardcode eligibility."
+
+[benefit]
+single_max_monthly        = 1483.50
+single_max_monthly_source = "BC gov PWD disability-assistance rate (single recipient, support + shelter); bead merrillfront-6pc9 spec, corroborated by 2026 benefit guides — CONFIRM against BCEA rate table"
+single_max_monthly_url    = "https://www2.gov.bc.ca/gov/content/family-social-supports/services-for-people-with-disabilities/disability-assistance/on-disability-assistance/payment-dates-and-amounts"
+single_max_monthly_asof   = "2026"
+single_max_monthly_flag   = "verify-direct"   # gov rate table not machine-readable via WebFetch
+
+[earnings_exemption_annual]
+single                = 16200
+family_one_pwd        = 23400
+family_two_pwd        = 32400
+effective_date        = "2026-01-01"
+source                = "Province of BC — Annual Earnings Exemption (PWD), effective 2026-01-01"
+url                   = "https://www2.gov.bc.ca/gov/content/family-social-supports/services-for-people-with-disabilities/disability-assistance/on-disability-assistance/annual-earnings-exemption"
+asof                  = "2026"

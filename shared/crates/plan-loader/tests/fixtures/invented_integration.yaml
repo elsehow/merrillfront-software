@@ -1,0 +1,24 @@
+# Independently authored loader/tax wiring fixture. No household observations.
+evaluation_date: 2026-01-01
+tax: proportional
+members:
+  - {name: alice, birth_year: 1981, sex: female}
+  - {name: bob, birth_year: 1986, sex: male}
+accounts:
+  - {name: Example brokerage, owner: alice, type: taxable, balance: 150000}
+  - {name: Example retirement, owner: bob, type: roth_ira, balance: 40000}
+income:
+  - {name: consulting, member: alice, amount_per_yr: 24000, start_year: 2026, end_year: 2030, tax_character: self_employment_net, currency: cad}
+  - {name: wages, member: bob, amount_per_yr: 12000, start_year: 2026, end_year: 2030, tax_character: employment_salary, currency: usd}
+  - {name: gift_received, member: alice, amount_per_yr: 600, start_year: 2026, end_year: 2026, tax_character: tax_free, currency: usd}
+expenses:
+  essential:
+    - {name: basic_needs, amount_per_yr: 12000, end_year: 2090}
+  flexible:
+    - {name: hobby, amount_per_yr: 1000, end_year: 2090}
+goals:
+  - id: leisure
+    priority: 1
+    jnd: 0.05
+    unit: {kind: fraction_of_cost_funded}
+    binds: [{lines: [hobby]}]

@@ -1,0 +1,1809 @@
+{
+  "fixture_name": "floor_binds",
+  "seed": 42,
+  "horizon": 60,
+  "actions": [
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1054615223
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1054898103
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1055104543
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647553186272378881
+        ],
+        [
+          "discretionary",
+          4669471951536783360
+        ],
+        [
+          "prescribed_discretionary",
+          4656445550912396628
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1056480167
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4669471951536783360
+        ],
+        [
+          "prescribed_discretionary",
+          4655336711831931949
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1057925013
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4669471951536783360
+        ],
+        [
+          "prescribed_discretionary",
+          4654239189622859443
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1059894395
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647537373746298880
+        ],
+        [
+          "discretionary",
+          4669471951536783360
+        ],
+        [
+          "prescribed_discretionary",
+          4653138752980628834
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1063725422
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4669471951536783360
+        ],
+        [
+          "prescribed_discretionary",
+          4651603923364713213
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4667369370592535428
+        ],
+        [
+          "prescribed_discretionary",
+          4649148070601318841
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4651127699538968576
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4646620533182152293
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4652007308841189376
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4647174250688501661
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4652552666608566272
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4647713758549571752
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4652992471259676672
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4647976498183672823
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4653432275910787072
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4648230687295659774
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4653872080561897472
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4648476335960144719
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          0
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4648712882132564901
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4636737291354636288
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4648939707100177946
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4641240890982006784
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4649156139028810991
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4643985272004935680
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4649361438701823867
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4645744490609377280
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4649554798192350790
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          0
+        ],
+        [
+          "prescribed_discretionary",
+          4649735325863732022
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4636737291354636288
+        ],
+        [
+          "prescribed_discretionary",
+          4649902043186251536
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4641240890982006784
+        ],
+        [
+          "prescribed_discretionary",
+          4650053861472150739
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4643985272004935680
+        ],
+        [
+          "prescribed_discretionary",
+          4650189580964591556
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4645744490609377280
+        ],
+        [
+          "prescribed_discretionary",
+          4650307863689024479
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4647503709213818880
+        ],
+        [
+          "prescribed_discretionary",
+          4650407222555916824
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4648488871632306176
+        ],
+        [
+          "prescribed_discretionary",
+          4650485993482656933
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4649368480934526976
+        ],
+        [
+          "prescribed_discretionary",
+          4650542309828339733
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4650248090236747776
+        ],
+        [
+          "prescribed_discretionary",
+          4650574075536455773
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4651127699538968576
+        ],
+        [
+          "prescribed_discretionary",
+          4650578920274461109
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4652007308841189376
+        ],
+        [
+          "prescribed_discretionary",
+          4650554158571731420
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4652552666608566272
+        ],
+        [
+          "prescribed_discretionary",
+          4650496732622110972
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4652992471259676672
+        ],
+        [
+          "prescribed_discretionary",
+          4650403153527790311
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4653432275910787072
+        ],
+        [
+          "prescribed_discretionary",
+          4650269411369715220
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4653872080561897472
+        ],
+        [
+          "prescribed_discretionary",
+          4650090878236816390
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4654311885213007872
+        ],
+        [
+          "prescribed_discretionary",
+          4649862187704937432
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4654751689864118272
+        ],
+        [
+          "prescribed_discretionary",
+          4649577078926600004
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4655191494515228672
+        ],
+        [
+          "prescribed_discretionary",
+          4649228204705509872
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4655631299166339072
+        ],
+        [
+          "prescribed_discretionary",
+          4648806873578045575
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4656071103817449472
+        ],
+        [
+          "prescribed_discretionary",
+          4648302749039751096
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4656510908468559872
+        ],
+        [
+          "prescribed_discretionary",
+          4647692022881751745
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4656836363910381568
+        ],
+        [
+          "prescribed_discretionary",
+          4646272917083107681
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4657056266235936768
+        ],
+        [
+          "prescribed_discretionary",
+          4644596635250477862
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4657276168561491968
+        ],
+        [
+          "prescribed_discretionary",
+          4642024446482087452
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4657496070887047168
+        ],
+        [
+          "prescribed_discretionary",
+          4635989147428339699
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4657715973212602368
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4657935875538157568
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4658155777863712768
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4658375680189267968
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4658595582514823168
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4658815484840378368
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4659035387165933568
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4659255289491488768
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4659475191817043968
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4659695094142599168
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4659914996468154368
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4660134898793709568
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4660354801119264768
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4660574703444819968
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1065353216
+        ]
+      ]
+    },
+    {
+      "kind": "Withdrawal",
+      "fields": [
+        [
+          "essential",
+          4654311885213007872
+        ],
+        [
+          "flexible",
+          4647503709213818880
+        ],
+        [
+          "discretionary",
+          4660794605770375168
+        ],
+        [
+          "prescribed_discretionary",
+          0
+        ]
+      ]
+    },
+    {
+      "kind": "Allocation",
+      "fields": [
+        [
+          "stock_fraction",
+          1044381697
+        ]
+      ]
+    }
+  ],
+  "final_balance_bits": 0,
+  "final_stock_fraction_bits": 1044381697
+}

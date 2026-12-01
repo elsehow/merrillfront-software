@@ -1,0 +1,7 @@
+Symbol,Quantity,MarkPrice,PositionValue,CostBasisMoney,FifoPnlUnrealized,OpenDateTime,AssetClass,HoldingPeriodDateTime
+AAPL,4,25,100,80,20,20200101,STK,20200101
+MSFT,10,20,200,230,-30,20200101,STK,20200101
+VTI,3,50,150,120,30,20190101,STK,20200301
+GOOG,5,10,50,50,0,20210101,STK,
+USD,,,100,100,,,CASH,
+EUR.USD,,,0,0,,,FX,

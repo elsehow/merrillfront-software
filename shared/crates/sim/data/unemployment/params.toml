@@ -1,0 +1,153 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id        = "unemployment_hazard_params_2026"
+source_description = "Market-conditioned unemployment-hazard constants: Canadian EI statutory (2026), StatCan LFS duration, US JOLTS cyclicality, and the JLS/Davis-von Wachter/Morissette displacement-scarring literature."
+retrieval_date   = "2026-05-29"
+source_urls = [
+  "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html",
+  "https://www.ifebp.org/resources---news/news-and-regulatory-updates/regulatory-updates/2025/09/15/ceic-announces-ei-maximum-insurable-earnings-increases-to--68-900-in-2026",
+  "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/premium/rates2026.html",
+  "https://srv129.services.gc.ca/eiregions/eng/rates_cur.aspx",
+  "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/digest/chapter-1/waiting-period.html",
+  "https://www.canada.ca/en/services/benefits/ei/temporary-measures-for-major-economic-conditions.html",
+  "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html",
+  "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410034201",
+  "https://www150.statcan.gc.ca/n1/daily-quotidien/250404/dq250404a-eng.htm",
+  "https://www.bls.gov/jlt/joltsbmart2024.htm",
+  "https://www.bls.gov/news.release/jolts.t05.htm",
+  "https://www.nber.org/papers/w17638",
+  "https://www.brookings.edu/wp-content/uploads/2011/09/2011b_bpea_davis.pdf",
+  "https://ideas.repec.org/a/aea/aecrev/v83y1993i4p685-709.html",
+  "https://www150.statcan.gc.ca/n1/pub/11f0019m/11f0019m2012346-eng.pdf",
+]
+
+
+
+[separation]
+involuntary_base_monthly = 0.003   # Project default, not an observed household fact.
+involuntary_base_range   = [0.002, 0.005]  # 0.2-0.5%/mo plausible band.
+involuntary_base_basis   = "planning default; midpoint of a 0.2-0.5%/mo stable-mid-career involuntary-displacement range; NOT a single measured statistic; distinct from JOLTS gross churn (see [cyclicality])"
+involuntary_base_source = "Project planning assumption; not a directly estimated occupational separation rate."
+
+[cyclicality]
+jolts_layoffs_discharges_monthly = 0.011  # 1.1%/mo, total nonfarm, SA
+jolts_layoffs_discharges_source  = "US BLS Job Openings and Labor Turnover Survey (JOLTS), 2024 annual-average layoffs/discharges rate, total nonfarm, seasonally adjusted"
+jolts_layoffs_discharges_url     = "https://www.bls.gov/jlt/joltsbmart2024.htm"
+jolts_layoffs_discharges_asof    = "2024"
+
+jolts_total_separations_monthly  = 0.034  # 3.4%/mo (layoffs + quits + other)
+jolts_total_separations_source   = "US BLS JOLTS, total separations rate, total nonfarm, seasonally adjusted (March 2026 release: 5.4M, 3.4%)"
+jolts_total_separations_url      = "https://www.bls.gov/news.release/jolts.t05.htm"
+jolts_total_separations_asof     = "2026-03"
+
+recession_entry_multiplier        = [2.0, 3.0]  # x baseline in deep drawdown
+recession_entry_multiplier_source = "Davis-von Wachter (2011, BPEA) recession-vs-expansion displacement-incidence cyclicality, consistent with Okun's-law ~2:1 output-to-unemployment scaling"
+recession_entry_multiplier_url    = "https://www.nber.org/papers/w17638"
+
+okuns_law_ratio        = 2.0   # ~2 pts output gap per 1 pt unemployment
+okuns_law_source       = "Okun's law, ~2:1 (output-gap to unemployment-rate) rule of thumb"
+
+
+
+[duration]
+avg_completed_spell_weeks        = 20.3
+avg_completed_spell_weeks_prior  = 17.5   # 2023-24, for the softening delta
+avg_completed_spell_source       = "Statistics Canada Labour Force Survey, via 2025 EI Monitoring and Assessment Report ch.1: average duration of unemployment rose from 17.5 weeks (2023-24) to 20.3 weeks (2024-25)"
+avg_completed_spell_url          = "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html"
+avg_completed_spell_asof         = "2024-25"
+
+reemployment_hazard_monthly       = 0.213
+reemployment_hazard_basis         = "1 / (20.3 weeks / 4.3333 weeks-per-month) = 1/4.685mo = 0.2135; geometric-exit mean-duration inversion of avg_completed_spell_weeks"
+reemployment_hazard_source        = "derived from StatCan LFS avg_completed_spell_weeks (2024-25)"
+
+ltu_share_27wk_plus_mar2025       = 0.237  # 27+ weeks, March 2025
+ltu_share_27wk_plus_mar2024       = 0.183  # 27+ weeks, March 2024 (baseline)
+ltu_share_27wk_plus_source        = "Statistics Canada LFS, The Daily (2025-04-04): share of unemployed searching 27 weeks or more was 23.7% in March 2025, up from 18.3% in March 2024"
+ltu_share_27wk_plus_url           = "https://www150.statcan.gc.ca/n1/daily-quotidien/250404/dq250404a-eng.htm"
+ltu_share_27wk_plus_asof          = "2025-03"
+
+ltu_share_52wk_plus_2024_25       = 0.109  # 52+ weeks, 2024-25
+ltu_share_52wk_plus_2023_24       = 0.080  # 52+ weeks, 2023-24
+ltu_share_52wk_plus_source        = "Statistics Canada LFS, via 2025 EI Monitoring and Assessment Report ch.1: share of long-term unemployment (52 weeks or more) rose from 8.0% (2023-24) to 10.9% (2024-25)"
+ltu_share_52wk_plus_url           = "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html"
+ltu_share_52wk_plus_asof          = "2024-25"
+
+
+
+[scarring]
+base_scar_expansion        = [0.10, 0.15]  # multiplicative wage drop, expansion separation
+recession_scar             = [0.20, 0.25]  # multiplicative wage drop, recession separation
+scar_modeled_permanent     = true
+scar_basis                 = "calibration band spanning JLS 1993 (~25%/yr persistent, high-tenure), Davis-von Wachter 2011 (39% recession vs 25% expansion first-year; 15-20% persistent at 10-20yr in recessions), and Bonikowska-Morissette 2012 (CA: 18-35% high-seniority). Base band sits below the high-tenure point estimates to reflect average (not high-seniority-only) workers; recession band tracks the recession-displacement evidence."
+
+[scarring.jacobson_lalonde_sullivan_1993]
+high_tenure_loss_per_year  = 0.25  # ~25%/yr, persistent
+finding                    = "High-tenure workers separating from distressed firms suffer long-term losses averaging ~25% per year; ~25% below pre-displacement earnings even 5 years after separation; little evidence earnings ever return to expected levels; losses depend on local labour-market conditions and former industry."
+citation                   = "Jacobson, L.S., LaLonde, R.J., & Sullivan, D.G. (1993). Earnings Losses of Displaced Workers. American Economic Review, 83(4), 685-709."
+url                        = "https://ideas.repec.org/a/aea/aecrev/v83y1993i4p685-709.html"
+data                       = "Pennsylvania administrative records, high-tenure (>=6yr) workers leaving declining firms 1980-1986"
+
+[scarring.davis_von_wachter_2011]
+first_year_loss_recession  = 0.39  # 39% of predisplacement earnings, yr 1, recession
+first_year_loss_expansion  = 0.25  # 25% of predisplacement earnings, yr 1, expansion
+persistent_loss_recession  = [0.15, 0.20]  # 15-20% below counterfactual at 10-20yr (recession)
+persistent_loss_expansion  = 0.10  # ~10% at 10-20yr (expansion)
+pv_loss_years_low_u        = 1.4   # PV earnings loss, years of predisplacement earnings, U<6%
+pv_loss_years_high_u       = 2.8   # PV earnings loss, years of predisplacement earnings, U>8%
+pv_discount_rate           = 0.05  # 5% annual
+pv_horizon_years           = 20
+finding                    = "Earnings losses relative to control: 39% of predisplacement earnings in yr 1 for recession displacements vs 25% for expansion displacements; 15-20% (recession) / ~10% (expansion) from 10-20yr out. PV: men lose 1.4 years of predisplacement earnings if displaced when U<6%, vs 2.8 years if U>8% (discounted 5%/yr over 20yr)."
+citation                   = "Davis, S.J., & von Wachter, T. (2011). Recessions and the Costs of Job Loss. Brookings Papers on Economic Activity, 42(2 Fall), 1-72. NBER WP 17638."
+url                        = "https://www.nber.org/papers/w17638"
+data                       = "US Social Security earnings records 1974-2008; men <=50, mass-layoff separations, >=3yr prior tenure"
+
+[scarring.bonikowska_morissette_2012]
+high_seniority_loss_men    = [0.18, 0.35]  # persistent loss, high-seniority men
+high_seniority_loss_women  = [0.24, 0.35]  # persistent loss, high-seniority women
+finding                    = "Persistent earnings losses following permanent layoff of 18-35% (men) and 24-35% (women) for high-seniority displaced workers; both high- and low-seniority men 36-55 saw persistent losses of >=10% during the 2000s. (Canadian evidence corroborating JLS/DvW; >=1-in-5 displaced see >=25% real drop.)"
+citation                   = "Bonikowska, A., & Morissette, R. (2012). Earnings Losses of Displaced Workers with Stable Labour Market Attachment: Recent Evidence from Canada. Statistics Canada Analytical Studies Research Paper Series, No. 346."
+url                        = "https://www150.statcan.gc.ca/n1/pub/11f0019m/11f0019m2012346-eng.pdf"
+data                       = "Statistics Canada Longitudinal Worker File (LWF); permanent vs temporary layoffs distinguished"
+
+
+
+[ei_statutory]
+refresh = "AS-OF 2026. Refresh max_insurable_earnings + max_weekly_benefit each January when CEIC/CRA publish new figures. replacement_rate, waiting period, and the regular-benefit duration band are statutory and slow-moving but should be re-checked annually."
+as_of   = "2026"
+
+replacement_rate         = 0.55  # 55% of average weekly insurable earnings
+replacement_rate_source  = "Government of Canada, EI Regular Benefits - benefit amount (canada.ca): 'you multiply the result by 55% to obtain the amount of your weekly benefits'"
+replacement_rate_url     = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"
+
+max_insurable_earnings        = 68900   # CAD/yr, 2026 (was 65700 in 2025)
+max_insurable_earnings_source = "Government of Canada / CEIC: 2026 maximum insurable earnings (MIE) is $68,900 (up from $65,700 in 2025), effective Jan 1 2026"
+max_insurable_earnings_url    = "https://www.ifebp.org/resources---news/news-and-regulatory-updates/regulatory-updates/2025/09/15/ceic-announces-ei-maximum-insurable-earnings-increases-to--68-900-in-2026"
+max_insurable_earnings_asof   = "2026"
+
+max_weekly_benefit        = 729   # CAD/week, 2026
+max_weekly_benefit_source = "Government of Canada, EI Regular Benefits - benefit amount (canada.ca): 'you can receive a maximum amount of $729 per week' (2026). Consistent with 55% x ($68,900/52) = $728.94/wk."
+max_weekly_benefit_url    = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"
+max_weekly_benefit_asof   = "2026"
+
+duration_weeks_min        = 14
+duration_weeks_max        = 45
+duration_weeks_source     = "Government of Canada, EI Regular Benefits: 14 to 45 weeks depending on the regional unemployment rate at time of filing and insurable hours (420-700 hrs) in the qualifying period; regional rate = 3-month avg SA rate over 62 economic regions, updated every 4 weeks"
+duration_weeks_url        = "https://srv129.services.gc.ca/eiregions/eng/rates_cur.aspx"
+duration_weeks_asof       = "2026"
+min_insurable_hours_range = [420, 700]
+
+waiting_period_weeks        = 1
+waiting_period_modeled      = "permanent"
+waiting_period_source       = "Government of Canada, EI Digest of Benefit Entitlement Principles ch.1 s.8: standard one-week waiting period before benefits are payable"
+waiting_period_url          = "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/digest/chapter-1/waiting-period.html"
+waiting_period_temp_waiver  = "WAIVED 2025-03-30 to 2026-10-10 (all benefit types; tariff-response temporary measure, extended). NOT modeled -- treat waiting period as permanent."
+waiting_period_temp_waiver_url = "https://www.canada.ca/en/services/benefits/ei/temporary-measures-for-major-economic-conditions.html"
+
+self_employed_regular_ei    = false
+self_employed_note          = "Self-employed workers are NOT eligible for regular EI. They may opt into the EI special-benefits program (maternity, parental, sickness, compassionate-care/family-caregiver) only. Model a self-employed member (e.g. an independent contractor) as having NO EI income replacement on a job/contract gap: earned income -> 0."
+self_employed_source        = "Government of Canada, EI for self-employed people: access to EI special benefits only via voluntary registration; no regular (job-loss) benefits"
+self_employed_url           = "https://www.canada.ca/en/services/benefits/ei/ei-self-employed-workers.html"
+
+benefits_taxable            = true
+benefits_taxable_source     = "Government of Canada: EI benefits are taxable income; tax is deducted and they are reported on a T4E. Emit as employment/salary income so the tax engine taxes them."

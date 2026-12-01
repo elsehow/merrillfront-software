@@ -1,0 +1,29 @@
+[package]
+name                   = "plan-loader"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+cashflow     = { path = "../cashflow" }
+domain       = { path = "../domain" }
+home-cost    = { path = "../home-cost" }
+events       = { path = "../events" }
+plan         = { path = "../plan" }
+portfolio    = { path = "../portfolio" }
+chrono       = { workspace = true }
+csv          = { workspace = true }
+rust_decimal = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+sha2         = { workspace = true }
+serde_yaml   = "0.9"
+smol_str     = { workspace = true }
+thiserror    = { workspace = true }
+
+[dev-dependencies]
+serde_yaml = "0.9"
+sim        = { path = "../sim" }
+tempfile   = { workspace = true }

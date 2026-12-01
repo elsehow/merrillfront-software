@@ -1,0 +1,31 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "esModuleInterop": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "jsx": "preserve",
+    "jsxImportSource": "preact",
+    "types": ["vitest/globals"],
+    "paths": {
+      "react": ["./node_modules/preact/compat"],
+      "react-dom": ["./node_modules/preact/compat"]
+    }
+  },
+  "include": [
+    "src/queries/**/*.js",
+    "src/components/**/*.jsx",
+    "src/components/**/*.js",
+    "src/lib/**/*.js",
+    "src/types/globals.d.ts",
+    "src/types/generated/**/*.d.ts",
+    "tests/types/**/*.js"
+  ],
+  "exclude": ["node_modules", "static/dist", ".venv"]
+}

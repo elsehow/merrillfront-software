@@ -1,0 +1,70 @@
+[project]
+name = "ibkr-portfolio-viewer"
+version = "0.1.0"
+description = "IBKR portfolio viewer with tax-efficient rebalancing recommendations and trade execution"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "yfinance",
+    "pandas>=2.0.0",
+    "numpy>=1.24.0",
+    "python-dateutil>=2.8.0",
+    "pyyaml>=6.0",
+    "flask>=3.0.0",
+    "cvxpy>=1.4.0",
+    "python-dotenv>=1.0",
+    "pyscipopt>=6.1.0",
+    "click>=8.0",
+    "openpyxl>=3.1.5",
+]
+
+[tool.uv]
+package = true
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0.0",
+    "pytest-cov>=4.1.0",
+    "mypy>=1.8.0",
+    "hypothesis>=6.0",
+    "types-PyYAML",
+]
+
+[project.scripts]
+portfolio = "planner.cli:main"
+
+[tool.mypy]
+python_version = "3.10"
+warn_return_any = true
+warn_unused_ignores = true
+check_untyped_defs = true
+ignore_missing_imports = true
+
+# web/__init__.py is bootstrap (Flask app factory + decimal JSON provider) —
+# low value to type, kept out of `make typecheck-py`.
+[[tool.mypy.overrides]]
+module = ["web"]
+ignore_errors = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: explicit slower solver or private integration checks"]
+# By default, skip integration tests (run with: pytest -m integration)
+addopts = "-m 'not integration' --cov --cov-report=term-missing"
+
+[tool.coverage.run]
+source = ["."]
+omit = [
+    ".venv/*",
+    "tests/*",
+    "test_paper_trading.py",
+]
+
+[tool.coverage.report]
+exclude_lines = [
+    "pragma: no cover",
+    "if __name__ == .__main__.:",
+    "raise NotImplementedError",
+]
+fail_under = 0
+show_missing = true

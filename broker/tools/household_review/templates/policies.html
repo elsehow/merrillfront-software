@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lifetime policy comparison</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6f1;color:#192e25;font:1rem/1.5 "DM Sans",system-ui,sans-serif}main{max-width:68rem;margin:auto;padding:1.5rem clamp(1rem,4vw,3rem) 4rem}a{color:#245746}h1,h2{font-family:Georgia,serif;font-weight:500;line-height:1.15}h1{font-size:clamp(2rem,6vw,3.4rem);margin-bottom:.5rem}h2{font-size:1.65rem}form,section{background:white;border:1px solid #d7dfd6;border-radius:.6rem;margin:1.1rem 0;padding:1rem}form{display:flex;gap:.8rem;flex-wrap:wrap;align-items:end}label{font-size:.88rem}input,select,button{display:block;font:inherit;margin-top:.25rem;border:1px solid #879e90;border-radius:.35rem;padding:.45rem}input{width:7rem}button{background:#245b46;color:white;cursor:pointer}.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}td,th{text-align:right;border-bottom:1px solid #dfe5de;padding:.55rem}th:first-child{text-align:left}thead th{color:#315b48}tbody th{font-weight:500}tbody tr:first-child{background:#edf4ea;font-weight:bold}.note{font-size:.93rem;color:#465d50}summary{cursor:pointer}
+</style></head><body><main><nav><a href="/">Household check-in</a></nav>
+<h1>Lifetime policy comparison</h1>
+{% if error %}<p role="alert">{{ error }}</p><a href="{{ url_for('policies') }}">Load saved assumptions</a>
+{% else %}
+<p>{{ r.title }} · Study dated {{ r.as_of }} · {{ r.start }} through {{ r.end }}</p>
+<form method="get"><label>TPAW risk aversion<input type="number" name="gamma" min=".1" max="20" step="any" value="{{ '%.6g'|format(r.gamma) }}" required></label>
+<label>Real bond return<select name="bond">{% for key,value in r.bond_means.items() %}<option value="{{ key }}" {% if key==r.bond_choice %}selected{% endif %}>{{ '%.2f%%'|format(100*value) }} ({{ key }})</option>{% endfor %}</select></label>
+<label>Tax assumption<select name="tax"><option value="distributions">Estimated distribution taxes</option><option value="flat" {% if r.tax_mode=='flat' %}selected{% endif %}>Prior flat return charge</option></select></label>
+<label>TPAW spending<select name="spending"><option value="adaptive">Spend available surplus</option><option value="planned" {% if r.spending=='planned' %}selected{% endif %}>Retain surplus above plan</option></select></label>
+<button>Compare policies</button> <a href="{{ url_for('policies') }}">Reset assumptions</a></form>
+<p>{{ '{:,}'.format(r.paths) }} paired market paths · {{ r.block_months//12 }}-year blocks · All amounts in today's USD as of the study date</p>
+<section><h2>Funding and spending</h2><div class="scroll"><table><thead><tr><th scope="col">Outcome through {{ r.end[:4] }}</th>{% for p in r.policies %}<th scope="col">{{ p.policy }}</th>{% endfor %}</tr></thead><tbody>
+{% macro row(label,field,unit,quantile=None) %}<tr><th scope="row">{{ label }}</th>{% for p in r.policies %}{% set x=p[field][quantile] if quantile else p[field] %}<td>{% if unit=='funded' %}{{ '%.1f%%'|format(100*x/r.paths) }}{% elif unit=='weight' %}{{ '%.1f%%'|format(100*x) }}{% elif unit=='USD' %}{{ x|usd }}{% else %}{{ x|int }}{% endif %}</td>{% endfor %}</tr>{% endmacro %}
+{{ row('All planned spending, gifts and bills paid','joint_funded','funded') }}
+{{ row('All protected spending, gifts and bills paid','protected_funded','funded') }}
+{{ row('Full scheduled gift delivered','gift_funded','funded') }}
+{{ row('Lifetime gift delivered · 10th percentile','gift_delivered','USD','p10') }}
+{{ row('Total lifestyle shortfall · 90th percentile','lifestyle_gap','USD','p90') }}
+{{ row('Largest monthly lifestyle cut · 90th percentile','max_monthly_cut','USD','p90') }}
+{{ row('Months with a lifestyle cut · 90th percentile','cut_months','months','p90') }}
+{{ row('Longest run of cuts in months · 90th percentile','longest_cut_months','months','p90') }}
+{{ row('Extra spending per year · median lifetime average','extra_usd_per_year','USD','p50') }}
+{{ row('Remaining wealth · median','terminal_wealth','USD','p50') }}
+{{ row('Opening equity allocation','opening_equity','weight') }}
+{% if r.tax_mode=='distributions' %}{{ row('Lifetime distribution taxes · median','distribution_tax','USD','p50') }}{% endif %}
+</tbody></table></div>
+<p class="note">The gift target is {{ r.gift_target|usd }}. A cut month falls more than $1 short of scheduled lifestyle spending. Each percentile summarizes one outcome across paths. Extra spending is total spending above plan divided by the study length.</p></section>
+<details open><summary>What drives this comparison</summary>
+<p>Fixed mixes rebalance monthly and spend the scheduled amounts while assets last. TPAW adjusts equity exposure and spending as wealth changes. Higher risk aversion generally reduces exposure. The saved starting assumption is {{ '%.3g'|format(r.default_gamma) }}. Retaining surplus caps spending at the plan while TPAW continues to adjust the equity weight. TPAW reserves for protected spending at the assumed bond return before allocating remaining resources to equities. The model has no additional end-of-life bequest target.</p>
+<p>{{ r.flexible_note }} All three policies use the same opening wealth, dated cash flows and paired real stock and bond returns. The study holds FX and the family scenario fixed. The table uses pooled assets and monthly rebalancing. The household funding order, trading bands and timing of individual account sales require a separate implementation review.</p>
+<p>All policies include {{ r.scheduled_tax|usd }} of previously scheduled tax bills.
+{% if r.tax_mode=='distributions' %}The model charges annual estimated distribution taxes of {{ '%.2f%%'|format(100*r.rates[0]) }} of equities and {{ '%.2f%%'|format(100*r.rates[1]) }} of bonds, using opening taxable shares and assumed yields. Cumulative taxes depend on how much stays invested.
+{% else %}This sensitivity applies the configured flat charge to annual portfolio returns. It supplies no separate tax estimate.
+{% endif %}Taxes on taxable sales and retirement withdrawals, cross-border credits and transition costs are outside these figures.</p></details>
+{% endif %}</main></body></html>

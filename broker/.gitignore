@@ -1,0 +1,75 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+/lib/
+/lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Claude Code
+.claude/
+
+# Runtime inputs and broker evidence belong outside installed software.
+/data/
+/config/
+/reports/
+/artifacts/
+*.csv
+*.xml
+*.xlsx
+*.pdf
+!tests/planner/fixtures/*.csv
+trades.json
+
+# Price/data caches
+.price_cache.json
+.fx_cache.json
+.div_rate_cache.json
+.hist_cache.json
+.split_cache.json
+.projection_cache.json
+
+# Environment
+.env
+.env.local
+
+node_modules/
+
+# Vite build output
+static/dist/
+.hypothesis/
+
+# macOS finder metadata
+.DS_Store
+
+# pytest-cov artifact
+.coverage
+
+
+# Local Yahoo metadata/cookie cache; never a report or source artifact.
+/.yfinance_cache/

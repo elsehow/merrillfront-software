@@ -1,0 +1,74 @@
+/* The forking timeline (Plan tab). Colours follow the planner's palette; the
+   four risk colours are a fixed status scale, always paired with a shape. */
+.fork-card, .fork-stat { --fork-good:#0ca30c; --fork-warning:#fab219; --fork-serious:#ec835a; --fork-critical:#d03b3b; --fork-off:#c6ccbd; }
+.fork-card { border:1px solid #dddfd4; border-radius:9px; background:#fbfaf5; overflow-x:auto; margin-top:18px; }
+.fork-inner { display:grid; grid-template-columns:800px minmax(300px,1fr); min-width:1100px; }
+.fork-tree { display:block; }
+.fork-tree text { font-family:inherit; }
+.fork-date { font-size:10px; font-weight:600; letter-spacing:1.4px; fill:#747b6f; }
+.fork-question { font-size:12px; fill:#243a30; }
+.fork-guide { stroke:#e9e9df; stroke-width:1; }
+.fork-edge { fill:none; stroke-width:3; stroke-linecap:round; stroke-linejoin:round; }
+.fork-edge.off { stroke-width:1.5; }
+.fork-edge-label { font-size:11px; fill:#5d6a5c; }
+.fork-branch { cursor:pointer; outline:none; }
+.fork-hit { fill:none; stroke:transparent; stroke-width:18; }
+.fork-branch:hover .fork-edge, .fork-branch:focus-visible .fork-edge { stroke-width:6; }
+.fork-branch:hover .fork-edge.off, .fork-branch:focus-visible .fork-edge.off { stroke-width:3; stroke:#9aa48f; }
+.fork-branch:hover .fork-edge-label, .fork-branch:focus-visible .fork-edge-label { fill:#243a30; }
+.fork-branch.off .fork-edge-label { fill:#a3ab99; }
+.fork-node circle { fill:#fbfaf5; stroke:#243a30; stroke-width:2; }
+.fork-node.dead circle { stroke:var(--fork-off); }
+.fork-pill { fill:#fbfaf5; stroke:#c2c9b7; stroke-width:1; }
+.fork-pill-text { font-size:11px; font-weight:500; fill:#747b6f; }
+.fork-node.changed .fork-pill { fill:#48603a; stroke:#48603a; }
+.fork-node.changed .fork-pill-text { fill:#f6f8ed; font-weight:600; }
+.fork-ledger { border-left:1px solid #dddfd4; }
+.fork-ledger-head, .fork-leaf button { display:grid; grid-template-columns:18px minmax(0,1fr) 70px 56px; align-items:center; column-gap:8px; }
+.fork-ledger-head { height:48px; padding:0 14px 6px 12px; align-items:end; font-size:10px; font-weight:600; letter-spacing:1.2px; color:#747b6f; line-height:1.25; }
+.fork-ledger-head span:nth-child(n+3), .fork-leaf .num { text-align:right; }
+.fork-leaf { display:grid; align-items:center; height:34px; padding:0 8px 0 12px; }
+.fork-leaf button { width:100%; height:28px; border:0; background:transparent; color:inherit; text-align:left; padding:0 6px 0 0; border-radius:5px; font-size:13px; }
+.fork-leaf button:hover { background:#eff2e8; }
+.fork-leaf button:focus-visible { outline-offset:0; }
+.fork-leaf .name { font-weight:500; padding-left:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.fork-leaf .num { font-variant-numeric:tabular-nums; }
+.fork-leaf .num.soft { color:#5d6a5c; }
+.fork-leaf.gone button { color:var(--fork-off); }
+.fork-leaf.gone .name { text-decoration:line-through; }
+.fork-leaf.gone .num.soft { color:var(--fork-off); }
+.fork-glyph { width:12px; height:12px; display:block; }
+@media (prefers-reduced-motion: no-preference) { .fork-edge { transition:stroke .2s; } }
+
+/* The tree needs more width than the planner's reading column. */
+.simple-main.plan-main { max-width:1228px; }
+
+/* The recommended allocation, above the tree. */
+.fork-stat { margin-top:0; }
+.fork-stat .simple-number { font-size:clamp(48px,6vw,72px); padding:22px 0 6px; }
+.fork-stat-lead { font-size:14px; line-height:1.6; margin:0; color:#d9e0d1; max-width:70ch; }
+.fork-stat-changes { margin:12px 0 0; padding:0; list-style:none; font-size:13px; line-height:1.7; color:#d9e0d1; }
+.fork-stat-changes strong { font-weight:600; color:#f6f6ed; }
+.fork-stat .simple-answer-note { margin-top:18px; display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; }
+.fork-stat .simple-answer-note button { border:1px solid #688168; background:transparent; color:#f6f6ed; border-radius:5px; padding:6px 11px; font-size:11px; }
+.fork-stat .simple-answer-note button:hover { background:#2f4b3e; }
+.fork-loading { margin:26px 0; color:#6e776b; font-size:14px; }
+
+/* Plan / Check tabs in the header. */
+.planner-tabs { display:flex; gap:26px; margin:0 auto 0 44px; }
+.planner-tabs a { color:#747b6f; text-decoration:none; font-size:14px; font-weight:500; padding:6px 0; border-bottom:2px solid transparent; }
+.planner-tabs a:hover { color:#243a30; }
+.planner-tabs a[aria-current=page] { color:#243a30; border-bottom-color:#48603a; }
+/* The hover card on a path: its gift and homes under both spending trajectories. */
+.fork-tip { position:fixed; z-index:30; width:470px; max-width:calc(100vw - 24px); background:#253e33; color:#f6f6ed; border-radius:9px; padding:15px 17px 13px; font-size:12px; line-height:1.45; box-shadow:0 10px 30px rgba(20,34,27,.28); pointer-events:none; }
+.fork-tip strong { display:block; font-size:13px; font-weight:600; }
+.fork-tip-shares { display:block; color:#bfcbb7; margin-top:2px; }
+.fork-tip table { border-collapse:collapse; width:100%; margin-top:10px; }
+.fork-tip th, .fork-tip td { text-align:left; vertical-align:top; padding:8px 12px 8px 0; border-top:1px solid #496052; font-weight:400; }
+.fork-tip thead th { border-top:0; padding-top:0; font-size:9px; font-weight:600; letter-spacing:1.2px; color:#bfcbb7; }
+.fork-tip tbody th { color:#d9e0d1; width:31%; }
+.fork-tip td { font-variant-numeric:tabular-nums; }
+.fork-tip td b { font-weight:600; }
+.fork-tip small { display:block; font-size:11px; color:#bfcbb7; }
+.fork-tip-foot { margin:8px 0 0; padding-top:9px; border-top:1px solid #496052; color:#bfcbb7; font-size:11px; }
+@media (max-width:700px) { .planner-tabs { margin-left:18px; gap:18px; } }

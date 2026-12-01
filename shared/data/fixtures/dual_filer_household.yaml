@@ -1,0 +1,55 @@
+# Independently invented dual-filer fixture for mixed income, currency and
+# account types. Fixed test inputs, never synchronized to a household plan.
+evaluation_date: 2026-05-08
+
+# Treaty-aware tax on by default — the CLI sequencer tests assert this YAML
+# default takes effect with no --sequencer flag.
+tax: tax-aware
+
+members:
+  - { name: alex, birth_year: 1985, sex: female }
+  - { name: blair, birth_year: 1987, sex: male }
+
+income:
+  # Self-employment → SE-tax / SE-CPP legs and strictly positive US tax.
+  - name: alex_consulting
+    member: alex
+    amount_per_yr: 85000
+    end_year: 2050
+    tax_character: self_employment_net
+    employer: self_employed
+    currency: cad
+  # Canadian T4 employment → CPP + EI.
+  - name: blair_salary
+    member: blair
+    amount_per_yr: 65000
+    end_year: 2050
+    tax_character: employment_salary
+    employer: canadian
+    currency: cad
+
+accounts:
+  - { name: Brokerage, owner: alex, type: taxable, balance: 60000 }
+  - { name: Roth, owner: alex, type: roth_ira, balance: 25000 }
+  - { name: Deferred 457b, owner: blair, type: 457b, balance: 40000 }
+  - { name: TFSA, owner: blair, type: tfsa, balance: 30000 }
+
+expenses:
+  # Deliberately split currencies so per-currency aggregation is exercised:
+  # CAD essentials and USD flexible spending exercise describe_plan aggregation.
+  essential:
+    - name: living
+      amount_per_yr: 48000
+      end_year: 2080
+      real_growth_rate: 0.0
+      currency: cad
+  flexible:
+    - name: travel
+      amount_per_yr: 5000
+      end_year: 2080
+      real_growth_rate: 0.0
+      currency: usd
+
+# Synthetic CA net-capital-loss carryforward on the taxable owner (allowable CAD).
+ca_net_capital_loss_carryforward:
+  alex: 4000.0

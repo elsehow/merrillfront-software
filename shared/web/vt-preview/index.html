@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>VT drift · Merrillfront</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <header class="masthead"><a class="brand" href="./">merrillfront<span> / portfolio lab</span></a><span class="pill">Fictional portfolio</span></header>
+  <main>
+    <div id="loading" role="status">Loading the saved portfolio…</div>
+    <div id="report" hidden>
+      <section class="intro"><div><p class="eyebrow">01 / Initial portfolio</p><h1>A world-market target.<br>Your starting point.</h1><p class="lede">A look through the original holdings to the companies underneath, measured against VT’s published stocks.</p></div><aside class="snapshot"><span class="eyebrow">Saved analysis</span><strong id="evaluated"></strong><span>No live prices · USD</span><a href="#proposal">View rebalance status ↗</a></aside></section>
+      <section class="metrics" aria-label="Initial balances" id="metrics"></section>
+      <section class="workspace" aria-labelledby="drift-title">
+        <div class="section-head"><div><p class="eyebrow">02 / Look-through exposure</p><h2 id="drift-title">Where you differ from VT</h2></div><div class="segmented" role="group" aria-label="Company identity basis"><button id="identifiers" aria-pressed="true">Identifiers only</button><button id="estimates" aria-pressed="false">Include estimates</button></div></div>
+        <p class="explanation">The target keeps the original stock, bond and cash budgets. Only the <strong id="equity-budget"></strong> stock budget follows VT. Dollar drift is measured exposure minus target; it is not a trade instruction.</p>
+        <div class="coverage-panel"><div class="coverage-heading"><strong id="coverage-title"></strong><span id="mode-note" aria-live="polite"></span></div><div id="coverage-bar" class="coverage-bar" aria-hidden="true"></div><div id="coverage-legend" class="coverage-legend"></div><p class="small">Unidentified exposure can make apparent company shortfalls too large. Outside-basis exposure is not assumed to be cash. Both views remain incomplete.</p></div>
+        <div class="chart-heading"><h3>Largest measured differences</h3><span><i class="dot under"></i> Under target <i class="dot over"></i> Over target</span></div>
+        <div id="drift-chart" aria-label="Ten largest absolute company drifts"></div>
+        <div class="table-toolbar"><h3>Explore company exposure</h3><label class="search"><span class="sr-only">Search companies</span><input id="company-search" type="search" placeholder="Search company or identifier"></label><label class="sr-only" for="direction">Drift direction</label><select id="direction"><option value="all">All differences</option><option value="over">Over target</option><option value="under">Under target</option></select></div>
+        <div class="table-wrap"><table><caption class="sr-only">Company exposure, sorted by largest absolute dollar drift</caption><thead><tr><th>Company</th><th>Measured</th><th>VT target</th><th>Drift</th><th>Portfolio pp</th></tr></thead><tbody id="company-rows"></tbody></table></div>
+        <div class="pagination"><span id="company-count" aria-live="polite"></span><div><button id="company-prev" aria-label="Previous companies">← Previous</button><button id="company-next" aria-label="Next companies">Next →</button></div></div>
+        <p class="small">pp = percentage points of the entire portfolio. Company groups use source identifiers; they do not establish every ultimate-parent or ADR relationship.</p>
+      </section>
+      <section id="proposal" class="proposal" aria-labelledby="proposal-title"><div><p class="eyebrow">03 / Proposed rebalance</p><h2 id="proposal-title">A proposal needs a clearer picture.</h2><p>No rebalance was generated. The saved paper run stopped before evaluating trades, so there is no proposed allocation or after-drift yet.</p><span class="status">Blocked · measurement only</span></div><div class="proposal-detail"><h3>What is holding it up</h3><ol><li><strong>Company coverage is incomplete.</strong><span>Some published stocks lack usable identifiers or weights. Estimated mappings do not clear this requirement.</span></li><li><strong>VT is not a supported trade candidate.</strong><span>The stock-only benchmark is measurable, but the actual fund also has exposure outside that basis.</span></li></ol><div class="after-state"><span>Proposed trades <strong>Not generated</strong></span><span>After-rebalance drift <strong>Not available</strong></span></div><details><summary>Native result & model limits</summary><ul id="native-reasons"></ul><p>The paper model supports only explicitly invented zero-tax, zero-cost single-pair grid reallocations. A general tax, account and trading-cost model is not implemented. A blocked result does not mean the current holdings are optimal.</p></details></div></section>
+      <section class="workspace" aria-labelledby="holdings-title"><div class="section-head"><div><p class="eyebrow">04 / Starting inventory</p><h2 id="holdings-title">The original holdings</h2></div><label class="search"><span class="sr-only">Search initial holdings</span><input id="holding-search" type="search" placeholder="Search symbol, name or asset class"></label></div><p class="explanation">Original dollar balances, unchanged. Fund look-through appears above; these rows show the positions actually in the fictional fixture.</p><div class="table-wrap"><table><caption class="sr-only">Original holdings, largest balance first</caption><thead><tr><th>Holding</th><th>Asset class</th><th>Initial balance</th><th>Portfolio share</th></tr></thead><tbody id="holding-rows"></tbody></table></div><div class="pagination"><span id="holding-count" aria-live="polite"></span><div><button id="holding-prev" aria-label="Previous holdings">← Previous</button><button id="holding-next" aria-label="Next holdings">Next →</button></div></div></section>
+      <footer><div><p class="eyebrow">About this snapshot</p><p>Independently invented holdings. Saved native Rust projections; no browser optimizer and no live quote refresh. These diagnostics do not support financial recommendations.</p><details><summary>Benchmark, sources & provenance</summary><p id="source-note"></p><p>VT target weights use the full published stock denominator, <span id="denominator"></span>. Actual holdings are never normalized. Target coverage is also incomplete: <span id="target-gap"></span> of unidentified stocks, plus rows with missing weights.</p><p id="weight-flags"></p><p class="hash" id="provenance"></p></details></div><div class="downloads"><a href="./data.json" download>Download displayed data ↗</a><a href="./receipt.json" download>Export receipt ↗</a></div></footer>
+    </div>
+  </main>
+</body>
+</html>

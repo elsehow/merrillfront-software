@@ -1,0 +1,34 @@
+TPAW-derived source
+
+Portions of the market-calibration processor and TPAW/SPAW strategy code are
+adapted from TPAW, https://github.com/bengmathew/tpaw, through the local Rust port.
+
+Copyright (c) 2020-2023 Benjamin Mathew and Jacob Mathew
+CC BY-NC-SA 4.0: https://creativecommons.org/licenses/by-nc-sa/4.0/
+Legal code: https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode.en
+
+The attribution and license above are retained from the imported source version:
+upstream revision 500c94a158d4dc1d3605b04f47b5bf0e336b9fdd and the LICENSE.md
+preserved immediately before the local Rust-port revision
+a9dacf0b203d47281ca5233c8c08cfd857cd8a08 removed that notice.
+The upstream repository's current license is different; do not infer the license
+of imported material from today's upstream HEAD.
+
+Changes include a pure-Rust port, event/account-based execution, separate
+calibration resources, and independently generated development observations.
+Source comments identify the upstream functions and mathematical interfaces.
+This notice does not imply endorsement by the original authors. Imported and
+adapted portions retain their applicable license; workspace package metadata
+does not replace it or establish a blanket license for third-party material.
+This migration targets private, non-commercial development. Public or commercial
+distribution is outside the reviewed scope.
+
+Datasets and dependencies
+
+See data/NOTICE.txt for data provenance and development-profile distinctions.
+The licensed market dataset and historical market inputs are not distributed
+with the development source. Replacing data does not change source-code licenses.
+
+Rust, Python and JavaScript dependencies retain their individual licenses.
+Dependency locks identify the selected versions. Local font license notices are
+included in built frontend assets under font-licenses/.

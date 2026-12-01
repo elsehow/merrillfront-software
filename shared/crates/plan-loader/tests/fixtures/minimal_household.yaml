@@ -1,0 +1,33 @@
+evaluation_date: 2026-05-08
+initial_wealth: 1000000
+
+members:
+  - name: alice
+    birth_year: 1985
+    sex: female
+
+income:
+  - name: alice_salary
+    member: alice
+    amount_per_yr: 100000
+    end_year: 2050
+    real_growth_rate: 0.005
+
+expenses:
+  essential:
+    - name: rent
+      amount_per_yr: 36000
+      end_year: 2085
+      real_growth_rate: 0.0
+  flexible:
+    - name: travel
+      amount_per_yr: 12000
+      end_year: 2085
+      real_growth_rate: 0.0
+
+lump_sums:
+  - name: bonus
+    category: income
+    member: alice
+    amount: 50000
+    date: 2026-07-01

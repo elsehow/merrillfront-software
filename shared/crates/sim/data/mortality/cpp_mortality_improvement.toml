@@ -1,0 +1,32 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "cpp_ar32_ultimate_mir"
+source_description = "CPP ultimate mortality-improvement rates (AR32), age-banded, both sexes. Primary: 32nd CPP Actuarial Report (OSFI/OCA, valuation 31 Dec 2024, released Dec 2025) section 4.2.2 / Table 1 footnote (2) / Appendix B; the report quotes the superseded 31st-report rates (0.8/0.5/0.2) alongside. Forecasting methodology in OCA Actuarial Study No. 22 (Dec 2021) section 2.2."
+source_url         = "https://www.osfi-bsif.gc.ca/en/oca/actuarial-reports/actuarial-report-32nd-canada-pension-plan"
+ar32_pdf_url       = "https://www.osfi-bsif.gc.ca/sites/default/files/documents/cpp32-en.pdf"
+ar32_pdf_sha256    = "017bc6424d095579c0e5cd37ad758f3223e1bfbab4e1d11c649d1c80d0c84b83"
+study22_pdf_url    = "https://www.osfi-bsif.gc.ca/sites/default/files/import-media/oca_actuarial_reports_studies//2021-12/en/CPP_Mortality_2021.pdf"
+study22_pdf_sha256 = "6adc589449efe89a51c38a39ba5cc70fa7b40f23041a2e4482a14f2e7808f490"
+retrieval_date     = "2026-05-29"
+applies_to         = "statcan_life_table_2026"   # base table this overlay projects
+base_year          = 2019
+units              = "annual fractional reduction in q_x, compounded per year"
+both_sexes         = true   # AR32: ultimate MIRs vary by age only, identical for M/F
+ultimate_from_year = 2039   # AR32 transition completes 2039; ultimate applies thereafter
+fidelity           = "flat-ultimate"   # AR32 ultimate rates applied at all years; transition path omitted
+
+[[band]]
+age_lo = 0
+age_hi = 89
+rate   = 0.010   # 1.0% per year (AR32; AR31 was 0.8%)
+
+[[band]]
+age_lo = 90
+age_hi = 94
+rate   = 0.006   # 0.6% per year (AR32; AR31 was 0.5%)
+
+[[band]]
+age_lo = 95
+age_hi = 110
+rate   = 0.002   # 0.2% per year (AR32; unchanged from AR31)

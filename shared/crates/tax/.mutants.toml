@@ -1,0 +1,22 @@
+# cargo-mutants configuration for the tax crate.
+#
+# Mutation testing surfaces coverage gaps: cargo-mutants synthesizes
+# small mutations (e.g., flip `<` to `<=`, replace `+` with `-`) and
+# verifies the test suite catches them. Missed mutations indicate
+# the tests don't actually exercise the affected branch.
+#
+# Run locally:
+#   cargo install cargo-mutants --locked
+#   cargo mutants -p tax --timeout 600
+#
+# Nightly CI integration: tracked in beads as merrillfront-9zk.54.
+
+# Exclude the oracle: mutating the oracle would falsely "pass" because
+# the production engine is what's under test. The oracle is the spec.
+exclude_globs = [
+    "src/oracle/**/*.rs",
+]
+
+# Tax computations involve heavyish Decimal arithmetic + YAML loading;
+# allow each mutation 3x the baseline test runtime before timing out.
+timeout_multiplier = 3.0

@@ -1,0 +1,16 @@
+# Synthetic cash-flow projection reference, not market or household observations.
+[reference]
+implementation_revision = "bd6e40a982e351d8fbb51e44a920d41d8815d18c"
+captured_at = "2026-05-20"
+retained = "Only descriptions, stream specifications, horizon and cash-flow arrays"
+review = "Every array independently checked against the declared constant stream and inclusive month range. Removed unrelated calibration and preference outputs."
+license_notice = "See THIRD_PARTY_NOTICES.txt for the imported TPAW source attribution."
+
+[coverage]
+months = 1440
+stream_end_inclusive = 1199
+income = 2000
+essential = 1000
+discretionary = 500
+cases = "empty baseline, empty ceiling/floor, each individual bucket, all three buckets"
+limitations = "No nonconstant, nonmonthly or inflation-sensitive streams in these captures."

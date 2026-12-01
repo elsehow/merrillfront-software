@@ -1,0 +1,38 @@
+[package]
+name                   = "tax-optimize"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+cashflow  = { path = "../cashflow" }
+domain    = { path = "../domain" }
+events    = { path = "../events" }
+market    = { path = "../market" }
+plan      = { path = "../plan" }
+portfolio = { path = "../portfolio" }
+sim       = { path = "../sim" }
+tax       = { path = "../tax" }
+rust_decimal = { workspace = true }
+thiserror    = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+sha2         = "0.10"
+
+[dev-dependencies]
+preference  = { path = "../preference" }
+plan-loader = { path = "../plan-loader" }
+scoring     = { path = "../scoring" }
+test-support = { path = "../test-support" }
+testkit     = { path = "../testkit" }
+strategy    = { path = "../strategy" }
+proptest    = { workspace = true }
+serde_yaml  = "0.9"
+criterion   = "0.5"
+chrono      = { workspace = true }
+
+[[bench]]
+name    = "tax_settlement"
+harness = false

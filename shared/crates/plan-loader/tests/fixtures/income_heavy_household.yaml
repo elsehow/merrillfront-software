@@ -1,0 +1,617 @@
+# Income-heavy household fixture for the q49a settlement-cache bench
+# (epic merrillfront-q49a / task 4mqs). Same schema as
+# minimal_household.yaml but income-DENSE: 2 adults (the loader caps
+# adults at 2 — >2 is rejected), each carrying multiple long-running
+# recurring salary streams PLUS a dense grid of annual income lump
+# sums (one per member per year, 2027..2080). The many recurring
+# `RecurringIncomeStarted` + per-year `IncomePlanned` events make each
+# December settlement's whole-log re-fold heavy, so the pre-cache
+# O(Y^2) is visible (and the cache's collapse measurable).
+#
+# NOT a real household; do not cite for calibration. Loads via load_plan.
+evaluation_date: 2026-05-08
+initial_wealth: 12000000
+
+members:
+  - name: member_a
+    birth_year: 1985
+    sex: male
+  - name: member_b
+    birth_year: 1988
+    sex: female
+
+income:
+  - name: member_a_salary
+    member: member_a
+    amount_per_yr: 180000
+    end_year: 2080
+    real_growth_rate: 0.005
+  - name: member_a_consulting
+    member: member_a
+    amount_per_yr: 90000
+    end_year: 2080
+    real_growth_rate: 0.003
+  - name: member_a_board_fees
+    member: member_a
+    amount_per_yr: 45000
+    end_year: 2080
+    real_growth_rate: 0.0
+  - name: member_a_royalties
+    member: member_a
+    amount_per_yr: 30000
+    end_year: 2080
+    real_growth_rate: 0.01
+  - name: member_b_salary
+    member: member_b
+    amount_per_yr: 180000
+    end_year: 2080
+    real_growth_rate: 0.005
+  - name: member_b_consulting
+    member: member_b
+    amount_per_yr: 90000
+    end_year: 2080
+    real_growth_rate: 0.003
+  - name: member_b_board_fees
+    member: member_b
+    amount_per_yr: 45000
+    end_year: 2080
+    real_growth_rate: 0.0
+  - name: member_b_royalties
+    member: member_b
+    amount_per_yr: 30000
+    end_year: 2080
+    real_growth_rate: 0.01
+
+expenses:
+  essential:
+    - name: rent
+      amount_per_yr: 60000
+      end_year: 2090
+      real_growth_rate: 0.0
+  flexible:
+    - name: travel
+      amount_per_yr: 24000
+      end_year: 2090
+      real_growth_rate: 0.0
+
+lump_sums:
+  - name: member_a_bonus_2027
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2027-07-01
+  - name: member_b_bonus_2027
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2027-07-01
+  - name: member_a_bonus_2028
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2028-07-01
+  - name: member_b_bonus_2028
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2028-07-01
+  - name: member_a_bonus_2029
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2029-07-01
+  - name: member_b_bonus_2029
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2029-07-01
+  - name: member_a_bonus_2030
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2030-07-01
+  - name: member_b_bonus_2030
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2030-07-01
+  - name: member_a_bonus_2031
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2031-07-01
+  - name: member_b_bonus_2031
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2031-07-01
+  - name: member_a_bonus_2032
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2032-07-01
+  - name: member_b_bonus_2032
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2032-07-01
+  - name: member_a_bonus_2033
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2033-07-01
+  - name: member_b_bonus_2033
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2033-07-01
+  - name: member_a_bonus_2034
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2034-07-01
+  - name: member_b_bonus_2034
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2034-07-01
+  - name: member_a_bonus_2035
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2035-07-01
+  - name: member_b_bonus_2035
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2035-07-01
+  - name: member_a_bonus_2036
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2036-07-01
+  - name: member_b_bonus_2036
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2036-07-01
+  - name: member_a_bonus_2037
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2037-07-01
+  - name: member_b_bonus_2037
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2037-07-01
+  - name: member_a_bonus_2038
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2038-07-01
+  - name: member_b_bonus_2038
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2038-07-01
+  - name: member_a_bonus_2039
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2039-07-01
+  - name: member_b_bonus_2039
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2039-07-01
+  - name: member_a_bonus_2040
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2040-07-01
+  - name: member_b_bonus_2040
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2040-07-01
+  - name: member_a_bonus_2041
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2041-07-01
+  - name: member_b_bonus_2041
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2041-07-01
+  - name: member_a_bonus_2042
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2042-07-01
+  - name: member_b_bonus_2042
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2042-07-01
+  - name: member_a_bonus_2043
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2043-07-01
+  - name: member_b_bonus_2043
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2043-07-01
+  - name: member_a_bonus_2044
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2044-07-01
+  - name: member_b_bonus_2044
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2044-07-01
+  - name: member_a_bonus_2045
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2045-07-01
+  - name: member_b_bonus_2045
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2045-07-01
+  - name: member_a_bonus_2046
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2046-07-01
+  - name: member_b_bonus_2046
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2046-07-01
+  - name: member_a_bonus_2047
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2047-07-01
+  - name: member_b_bonus_2047
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2047-07-01
+  - name: member_a_bonus_2048
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2048-07-01
+  - name: member_b_bonus_2048
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2048-07-01
+  - name: member_a_bonus_2049
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2049-07-01
+  - name: member_b_bonus_2049
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2049-07-01
+  - name: member_a_bonus_2050
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2050-07-01
+  - name: member_b_bonus_2050
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2050-07-01
+  - name: member_a_bonus_2051
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2051-07-01
+  - name: member_b_bonus_2051
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2051-07-01
+  - name: member_a_bonus_2052
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2052-07-01
+  - name: member_b_bonus_2052
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2052-07-01
+  - name: member_a_bonus_2053
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2053-07-01
+  - name: member_b_bonus_2053
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2053-07-01
+  - name: member_a_bonus_2054
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2054-07-01
+  - name: member_b_bonus_2054
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2054-07-01
+  - name: member_a_bonus_2055
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2055-07-01
+  - name: member_b_bonus_2055
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2055-07-01
+  - name: member_a_bonus_2056
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2056-07-01
+  - name: member_b_bonus_2056
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2056-07-01
+  - name: member_a_bonus_2057
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2057-07-01
+  - name: member_b_bonus_2057
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2057-07-01
+  - name: member_a_bonus_2058
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2058-07-01
+  - name: member_b_bonus_2058
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2058-07-01
+  - name: member_a_bonus_2059
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2059-07-01
+  - name: member_b_bonus_2059
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2059-07-01
+  - name: member_a_bonus_2060
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2060-07-01
+  - name: member_b_bonus_2060
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2060-07-01
+  - name: member_a_bonus_2061
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2061-07-01
+  - name: member_b_bonus_2061
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2061-07-01
+  - name: member_a_bonus_2062
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2062-07-01
+  - name: member_b_bonus_2062
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2062-07-01
+  - name: member_a_bonus_2063
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2063-07-01
+  - name: member_b_bonus_2063
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2063-07-01
+  - name: member_a_bonus_2064
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2064-07-01
+  - name: member_b_bonus_2064
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2064-07-01
+  - name: member_a_bonus_2065
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2065-07-01
+  - name: member_b_bonus_2065
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2065-07-01
+  - name: member_a_bonus_2066
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2066-07-01
+  - name: member_b_bonus_2066
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2066-07-01
+  - name: member_a_bonus_2067
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2067-07-01
+  - name: member_b_bonus_2067
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2067-07-01
+  - name: member_a_bonus_2068
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2068-07-01
+  - name: member_b_bonus_2068
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2068-07-01
+  - name: member_a_bonus_2069
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2069-07-01
+  - name: member_b_bonus_2069
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2069-07-01
+  - name: member_a_bonus_2070
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2070-07-01
+  - name: member_b_bonus_2070
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2070-07-01
+  - name: member_a_bonus_2071
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2071-07-01
+  - name: member_b_bonus_2071
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2071-07-01
+  - name: member_a_bonus_2072
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2072-07-01
+  - name: member_b_bonus_2072
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2072-07-01
+  - name: member_a_bonus_2073
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2073-07-01
+  - name: member_b_bonus_2073
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2073-07-01
+  - name: member_a_bonus_2074
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2074-07-01
+  - name: member_b_bonus_2074
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2074-07-01
+  - name: member_a_bonus_2075
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2075-07-01
+  - name: member_b_bonus_2075
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2075-07-01
+  - name: member_a_bonus_2076
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2076-07-01
+  - name: member_b_bonus_2076
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2076-07-01
+  - name: member_a_bonus_2077
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2077-07-01
+  - name: member_b_bonus_2077
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2077-07-01
+  - name: member_a_bonus_2078
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2078-07-01
+  - name: member_b_bonus_2078
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2078-07-01
+  - name: member_a_bonus_2079
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2079-07-01
+  - name: member_b_bonus_2079
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2079-07-01
+  - name: member_a_bonus_2080
+    category: income
+    member: member_a
+    amount: 25000
+    date: 2080-07-01
+  - name: member_b_bonus_2080
+    category: income
+    member: member_b
+    amount: 25000
+    date: 2080-07-01

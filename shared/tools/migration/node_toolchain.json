@@ -1,0 +1,9 @@
+{
+  "version": "24.22.0",
+  "source": "https://nodejs.org/dist/v24.22.0/SHASUMS256.txt",
+  "sha256": {
+    "darwin-arm64": "6a9724d9b50a5f22b4816cded441b5a8d9ddae546191a5e5b7efa5a5e2ee26d5",
+    "linux-arm64": "b7e7991d5407815adfa74a2a9cd4db683552c8ce32ff4a295c22e972849c3f5d",
+    "linux-x64": "28ea0a438de9a13bd7891fd758eee6c7819ee8af5442dfd8d45bd65e56d4228c"
+  }
+}

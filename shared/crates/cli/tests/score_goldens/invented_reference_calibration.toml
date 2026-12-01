@@ -1,0 +1,24 @@
+# Fixed invented regression calibration, not market estimates.
+
+[provenance]
+snapshot_date = "2026-01-01"
+upstream_repo = "SYNTHETIC: arithmetic fixtures"
+upstream_git_sha = "none"
+historical_returns_version = "invented-development-v2"
+sp500_source = "invented"
+real_earnings_source = "invented"
+tips_yield_source = "invented"
+[inputs]
+sp500_closing_value = 1000.0
+real_earnings_10yr = 50.0
+tips_yield_20yr = 0.02
+snapshot_date_ms = 0
+[outputs]
+expected_annual_stocks = 0.05
+expected_annual_bonds = 0.02
+expected_monthly_stocks = 0.0040741237836483535
+expected_monthly_bonds = 0.0016515813019202241
+annual_empirical_log_variance_stocks = 0.02
+annuity_loading_lambda = 0.05
+term_life_factor = 1.0
+permanent_life_factor = 1.0

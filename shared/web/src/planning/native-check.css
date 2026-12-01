@@ -1,0 +1,16 @@
+.native-check {padding: 1.5rem 0; border-bottom: 1px solid #d5dacb;}
+.native-check-observed {display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 0;}
+.native-check-budgets {display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 2rem; margin: 2rem 0;}
+.native-check-opening {display: flex; flex-direction: column; gap: .65rem;}
+.native-check-opening h2,.native-check-monthly h2 {font-size: 1.15rem; margin: 0;}
+.native-check-opening>span,.native-check-monthly>span {color: #68735f; font-size: .9rem;}
+.native-check-monthly svg {display: block; width: 100%; margin-top: 1rem;}
+.native-check-monthly svg text {fill: #68735f; font-size: 12px;}
+.native-check-legend,.native-check-shortfalls {display: flex; flex-wrap: wrap; gap: 1.5rem; color: #68735f; font-size: .85rem; margin-top: 1rem;}
+.native-check-legend span::before {content: ''; display: inline-block; width: 1.5rem; border-top: 2px dashed #8b8d83; margin-right: .5rem; vertical-align: middle;}
+.native-check-legend span+span::before {border-top: 2px solid #476443;}
+.native-check-goals {width: 100%; border-collapse: collapse; margin-top: 2rem;}
+.native-check-goals caption {text-align: left; margin-bottom: 1rem;}
+.native-check-goals th,.native-check-goals td {padding: .7rem .35rem; text-align: left; border-bottom: 1px solid #e0e3d8; font-weight: normal;}
+.native-check-goals meter {width: 5rem; max-width: 45%; margin-right: .7rem; accent-color: #476443;}
+@media(max-width:600px) {.native-check-budgets {grid-template-columns: 1fr;} .native-check-goals meter {display:none;}}

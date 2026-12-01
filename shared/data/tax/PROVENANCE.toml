@@ -1,0 +1,136 @@
+# Provenance for statutory tax-bracket vendor data.
+#
+# Each entry records:
+#   - source: canonical document name + identifier
+#   - source_url: URL fetched
+#   - fetched_at: ISO date the data was retrieved
+#   - authority: statutory citation(s) for the figures encoded
+#   - notes: any caveats, deviations, or cross-checks
+#
+# When refreshing for a new tax year, update fetched_at and re-verify against
+# the canonical source. Bump base_year inside the YAML files in lockstep.
+
+[us.federal]
+source = "IRS Rev. Proc. 2025-32 (2026 inflation adjustments)"
+source_url = "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+press_release_url = "https://www.irs.gov/newsroom/irs-releases-tax-inflation-adjustments-for-tax-year-2026-including-amendments-from-the-one-big-beautiful-bill"
+fetched_at = "2026-05-23"
+filing_status = "MFJ"
+authority = "IRC § 1(j)(2)(A) (MFJ rate brackets); § 63(c)(2), § 63(c)(7) (standard deduction, OBBBA-permanent); § 1(h), § 1(j)(5)(B) (LTCG brackets)"
+notes = """
+Rev. Proc. 2025-32 was issued under the One, Big, Beautiful Bill Act
+(Pub. L. 119-21, July 4, 2025), which made the TCJA seven-rate structure
+permanent and added an additional inflation bump to the 10% and 12% brackets
+(§ 70101 OBBBA).
+
+Ordinary rate brackets and LTCG breakpoints were extracted from the Rev. Proc.
+PDF (Section 4.01 Table 1 for MFJ; Section 4.03 for LTCG). The standard
+deduction figure ($32,200 MFJ) comes from the IRS press release — it is the
+OBBBA-permanent base of $31,500 (Section 3.01) inflation-adjusted to tax
+year 2026 per § 63(c)(4). The two sources are internally consistent.
+
+NIIT (§ 1411, 3.8% on investment income above $250k MFJ threshold) is not
+encoded in this file; it lives in the surtax module since its threshold is
+statutory and unindexed.
+"""
+
+[ca.federal]
+source = "CRA federal indexation adjustments + 2026 tax bracket schedule"
+source_url = "https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/canadian-income-tax-rates-individuals-current-previous-years.html"
+fetched_at = "2026-05-23"
+authority = "ITA § 117(2) (rate brackets); § 117.1 (annual indexation); § 118(1.1), § 118(c) (Basic Personal Amount + high-income reduction); § 38(a) (capital gains inclusion rate); § 82(1)(b)(ii) (eligible dividend gross-up); § 121(2) (federal dividend tax credit)"
+notes = """
+The canada.ca canonical pages returned HTTP 403 to programmatic WebFetch on
+2026-05-23; the bracket and BPA figures were corroborated across two
+practitioner sources (PaycheckGuru, Fazzari + Partners LLP tax alert) which
+themselves cite the CRA T4032 payroll deductions general information and the
+CRA Federal Indexation Adjustments notice. Both sources agree on:
+
+  - federal indexation factor: 2.0% for 2026
+  - bracket thresholds: $58,523 / $117,045 / $181,440 / $258,482
+  - bracket rates: 14% / 20.5% / 26% / 29% / 33%
+  - BPA: $16,452 max, $14,829 min, phaseout $181,440-$258,482
+
+The lowest federal rate (14%, vs 15% pre-2025) is the rate cut under Budget
+2025 (Bill C-XX), full-year effective 2026.
+
+Capital gains inclusion rate: 50% for 2026. The June 2024 proposal to raise
+this to 66.67% on annual gains > $250k for individuals was first deferred to
+2026 (Jan 31, 2025 Finance announcement) and then cancelled outright
+(Mar 21, 2025 Finance announcement: 'Government of Canada announces deferral
+in implementation of change to capital gains inclusion rate'). The 50% rate
+under ITA § 38(a) is in force for 2026.
+
+Eligible dividend mechanics (gross-up 38%, federal DTC 15.0198% of grossed-up
+amount = 6/11 of the gross-up) are unchanged for 2026.
+"""
+
+[ca.social_insurance]
+source = "CRA 2026 CPP contribution rates/maximums/exemptions + EI premium rates/maximums"
+source_url = "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll/payroll-deductions-contributions/canada-pension-plan-cpp/cpp-contribution-rates-maximums-exemptions.html"
+ei_source_url = "https://www.canada.ca/en/revenue-agency/services/tax/businesses/topics/payroll/payroll-deductions-contributions/employment-insurance-ei/ei-premium-rates-maximums.html"
+fetched_at = "2026-05-26"
+authority = "CPP § 11.1 (basic exemption / YBE); § 17 (YMPE); § 17.1 (YAMPE / second ceiling); § 8, § 9 (base + first-additional employee/self-employed rates); § 8(1.2), § 9(1.2) (CPP2 second-additional rates); Employment Insurance Act § 4 (MIE), § 67, § 82 (premiums); ITA § 118.7 (CPP/EI base non-refundable credit); § 60(e), § 60(e.1) (deduction for enhanced/CPP2 contributions)"
+notes = """
+The canada.ca canonical CPP/EI pages return HTTP 403 to programmatic
+WebFetch (same as the ca.federal entry above). The 2026 figures encoded in
+`ca/cpp_ei_2026.yaml` were corroborated across multiple independent
+practitioner sources on 2026-05-26, all citing the CRA canonical pages:
+
+  - smrcpa.ca "2026 CPP & EI Rates"
+  - tax-services.ca "CPP & EI Maximums"
+  - drained.ca "EI Premium Rates & Maximums 2026"
+  - UAPP notice "YMPE under CPP for 2026 increases to $74,600"
+
+All sources agree on:
+
+  CPP
+    - basic exemption (YBE): $3,500 (unchanged)
+    - YMPE (first ceiling):  $74,600 (up from $71,300 in 2025)
+    - YAMPE (second ceiling): $85,000 (up from $81,200 in 2025)
+    - employee base rate:      5.95%  -> max base contribution $4,230.45
+    - employee CPP2 rate:      4.00%  -> max CPP2 contribution  $416.00
+    - employee total max:                                       $4,646.45
+    - self-employed rates are exactly 2x the employee rates
+      (11.90% base, 8.00% CPP2) -> self-employed total max $9,292.90
+
+  EI (outside Quebec; the supported provincial model is BC)
+    - maximum insurable earnings (MIE): $68,900 (up from $65,700 in 2025)
+    - employee premium rate:            1.63%  (down from 1.64% in 2025)
+    - maximum employee premium:         $1,123.07
+
+The earlier planning estimate of "~1.66%" for the EI employee rate is
+superseded by the confirmed 2026 rate of 1.63%. The derived maximums
+(max_contribution_*, max_premium_employee) are computed from the
+rates/ceilings for internal-consistency cross-check, not independently
+vendored; they match the published maximums to the cent.
+
+The self-employed are exempt from regular EI premiums (EI Act); they may
+opt into special benefits, which is not modeled. Quebec's QPIP reduced rate
+is not encoded -- irrelevant for a BC-resident household.
+"""
+
+[us.capital_loss_carryover]
+source = "External household input; no household balances distributed here"
+authority = "IRC sections 1212(b) and 1211(b); Schedule D carryover worksheet"
+notes = "Opening loss banks belong to the selected private plan. The shared engine updates them under its configured tax treatment."
+
+[bc.provincial]
+source = "BC Budget 2026 (tabled Feb 17, 2026) + 2026 BC428 schedule"
+source_url = "https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/tax-rates"
+bpa_source_url = "https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/basic"
+fetched_at = "2026-05-23"
+authority = "BC Income Tax Act § 4(2) (rate brackets); § 4.1 (annual indexation); § 4.3 (basic personal tax credit)"
+notes = """
+Both sources (gov.bc.ca and TaxTips.ca cross-check) agree on the seven 2026
+bracket thresholds and rates. The bottom rate of 5.60% (up from 5.06%) is the
+Budget 2026 amendment.
+
+Budget 2026 also paused indexation for tax years 2027 through 2030 — the next
+threshold adjustment will be for tax year 2031. This pause is captured in the
+notes here so the v2.0.0 tax engine can refuse to extrapolate beyond 2026
+without an explicit override.
+
+BC has no provincial surtax above the top bracket (BC ITA § 4.7 was repealed
+when the 20.5% top bracket was introduced).
+"""

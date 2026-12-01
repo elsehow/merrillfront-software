@@ -1,0 +1,23 @@
+# Invented two-account fixture for bootstrap and proportional routing.
+evaluation_date: 2026-05-22
+
+members:
+  - { name: example_owner, birth_year: 1970, sex: male }
+
+accounts:
+  - name: Brokerage
+    owner: example_owner
+    type: taxable
+    balance: 600000
+  - name: Roth
+    owner: example_owner
+    type: roth_ira
+    balance: 400000
+
+expenses:
+  essential:
+    - name: living
+      amount_per_yr: 24000
+      end_year: 2030
+      real_growth_rate: 0.0
+  flexible: []

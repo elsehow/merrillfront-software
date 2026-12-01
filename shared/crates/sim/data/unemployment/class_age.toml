@@ -1,0 +1,131 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "unemployment_class_age_overlay_2026"
+source_description = "Occupation-class x age employment-risk overlay extending unemployment_hazard_params_2026: StatCan LFS occupation-by-NOC unemployment rates (Mar 2026), StatCan LFS unemployment rate + completed-spell duration by age (2024-25 / Mar 2026), and the Davis-von Wachter (2011) + Morissette/Bonikowska age-at-displacement scarring gradient. Pure multipliers keyed to params.toml aggregate baselines."
+retrieval_date     = "2026-05-29"
+extends            = "params.toml"   # this overlay multiplies the aggregate baselines in params.toml
+source_urls = [
+  "https://www.roberthalf.com/ca/en/insights/research/march-labour-force-survey",   # reports StatCan LFS Mar 2026 occupation-group rates
+  "https://www150.statcan.gc.ca/n1/daily-quotidien/260410/dq260410a-eng.htm",        # StatCan LFS, March 2026 (The Daily)
+  "https://www150.statcan.gc.ca/t1/tbl1/en/tv.action?pid=1410031001",                # Employment by occupation (NOC) table
+  "https://www23.statcan.gc.ca/imdb/p3VD.pl?Function=getVD&TVD=1322554&CVD=1322870&CPV=21202&CST=01052021&CLV=4&MLV=5&D=1",  # NOC 21202 unit group (urban & land-use planners)
+  "https://www150.statcan.gc.ca/n1/daily-quotidien/260410/g-a002-eng.htm",           # Unemployment rate by age group, Mar 2026
+  "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html",  # EI MAR 2025 ch.1: avg duration by age 2024-25
+  "https://www150.statcan.gc.ca/n1/pub/75-001-x/2012003/article/11698-eng.htm",      # StatCan: The job search of the older unemployed
+  "https://www.oecd.org/en/publications/oecd-employment-outlook-2025_194a947b-en/full-report/navigating-the-golden-years-making-the-labour-market-work-for-older-workers_2bc681ed.html",  # OECD EO 2025: older workers re-employment
+  "https://www.nber.org/papers/w17638",                                              # Davis & von Wachter 2011 (NBER WP)
+  "https://pmc.ncbi.nlm.nih.gov/articles/PMC5521015/",                               # DvW 2011 full text (Table 2 PDV losses by age)
+  "https://www150.statcan.gc.ca/n1/pub/11f0019m/2011339/part-partie1-eng.htm",       # Morissette: risk of layoff & earnings losses (Charts 5 & 13)
+  "https://www150.statcan.gc.ca/n1/pub/11f0019m/11f0019m2012346-eng.pdf",            # Bonikowska & Morissette 2012 (StatCan ASRP 346)
+  "https://www.canada.ca/en/services/benefits/ei/ei-self-employed-workers.html",
+]
+
+
+
+[class_separation]
+national_all_occupation_rate        = 0.067   # 6.7%, Mar 2026, SA -- multiplier denominator
+national_all_occupation_rate_source = "Statistics Canada Labour Force Survey, March 2026: national unemployment rate held at 6.7% (Feb->Mar 2026), seasonally adjusted"
+national_all_occupation_rate_url    = "https://www150.statcan.gc.ca/n1/daily-quotidien/260410/dq260410a-eng.htm"
+national_all_occupation_rate_asof   = "2026-03"
+multiplier_basis                    = "class LFS broad-occupation-group unemployment rate / national all-occupation rate. Ratio scales params.[separation].involuntary_base_monthly (0.003/mo), which was calibrated for an average-occupation mid-career worker. Refresh ratios when LFS occupation cuts update; ratios are far more cycle-stable than the underlying levels."
+
+[class_separation.research_tech]
+separation_multiplier      = 0.46   # 3.1% / 6.7% = 0.463 -> 0.46
+occupation_rate            = 0.031  # 3.1%, Mar 2026
+occupation_rate_source     = "Statistics Canada LFS, March 2026 (via Robert Half LFS digest): 'Natural and applied sciences and related occupations, which includes technology roles' unemployment rate 3.1% (unchanged Feb->Mar 2026; 3.0% Jan 2026). Well below the 6.7% national rate."
+occupation_rate_url        = "https://www.roberthalf.com/ca/en/insights/research/march-labour-force-survey"
+occupation_rate_asof       = "2026-03"
+noc_mapping                = "NOC-2021 broad group 2 'Natural and applied sciences and related occupations' (incl. NOC 21 computing/engineering/research professionals). Used as the LFS proxy for research/technology role's research/tech knowledge-worker class."
+noc_mapping_gap            = "No free monthly unemployment-rate series at 4-digit NOC unit-group granularity (e.g. NOC 21311 computer engineers). Broad-group rate (3.1%) is the finest free authoritative cut; if anything it OVERSTATES risk for a senior PhD-level researcher specifically. Conservative."
+ei_eligible                = false  # self-employed / contract -- see [ei_by_class.research_tech]
+
+[class_separation.transportation_planner]
+separation_multiplier      = 0.34   # 2.3% / 6.7% = 0.343 -> 0.34
+occupation_rate            = 0.023  # 2.3%, Mar 2026
+occupation_rate_source     = "Statistics Canada LFS, March 2026 (via Robert Half LFS digest): 'Occupations in education, law and social, community and government services' unemployment rate 2.3%. This is the LFS broad-occupation group that public-sector planners are surveyed under given their government employment; well below the 6.7% national rate."
+occupation_rate_url        = "https://www.roberthalf.com/ca/en/insights/research/march-labour-force-survey"
+occupation_rate_asof       = "2026-03"
+noc_mapping                = "Class is NOC 21202 'Urban and land-use planners' -- officially a 'professional occupation in applied sciences (except engineering)', i.e. NOC broad group 2. BUT planners are predominantly PUBLIC-SECTOR employed (all levels of government), so the operative LFS bucket for displacement risk is 'education, law, social/community/government services' (2.3%), which is also more conservative (lower) than NOC-2's 3.1%. We adopt 2.3% as the public-sector-leaning anchor."
+noc_mapping_gap            = "Two defensible broad-group buckets for NOC 21202: 'natural & applied sciences' (by formal NOC classification, 3.1%) vs 'education/law/social/community/government' (by employment sector, 2.3%). No free 4-digit NOC 21202-only rate. Chose the sector-based 2.3% to reflect transportation-planning role's public-sector attachment; flag for review for a private-consulting role (then 3.1% NOC-2 bucket is closer)."
+noc_mapping_alt_multiplier = 0.46   # if reclassified to NOC-2 'natural & applied sciences' (3.1%) bucket, e.g. private-sector consulting
+ei_eligible                = true   # public-sector employee -- see [ei_by_class.transportation_planner]
+
+
+
+[age_entry]
+reference_age_group        = "25-54"
+basis                      = "LFS unemployment rate by age group (Mar 2026), normalised to the 25-54 core-age cell = 1.0. Direction (older = lower layoff risk) confirmed by Morissette (StatCan 11F0019M-2011339) Chart 5: 'older workers are less likely to be laid-off than younger ones.' Sampler interpolates within brackets or applies the bracket multiplier for the worker's age."
+source                     = "Statistics Canada LFS, March 2026: youth 15-24 = 13.8%, core-age 25-54 = 5.8%, 55+ = 4.9% (seasonally adjusted)"
+source_url                 = "https://www150.statcan.gc.ca/n1/daily-quotidien/260410/g-a002-eng.htm"
+source_asof                = "2026-03"
+morissette_layoff_age_url  = "https://www150.statcan.gc.ca/n1/pub/11f0019m/2011339/part-partie1-eng.htm"
+
+mult_15_24                 = 2.38   # 13.8% / 5.8% = 2.379 -- youth far higher entry/churn
+mult_25_54                 = 1.00   # reference cell (matches params.toml baseline)
+mult_55_plus               = 0.85   # 4.9% / 5.8% = 0.845 -- older less likely to be laid off
+rate_15_24                 = 0.138
+rate_25_54                 = 0.058
+rate_55_plus               = 0.049
+
+
+
+[age_reemployment]
+reference_age_group           = "25-54"
+basis                         = "Age-specific avg completed unemployment-spell durations (StatCan LFS, 2024-25, via EI MAR 2025 ch.1), inverted geometrically and normalised to the 25-54 cell: reemployment_multiplier(age) = duration_25_54 / duration_age. Older = longer spell => lower exit hazard. Independently corroborated by OECD EO 2025 (older take ~2x as long to re-employ; 55-64 LTU share ~12pp above 25-54) and StatCan 'job search of the older unemployed' (>1 in 3 unemployed 55-64 jobless 24wk+, ~2x the 20-34 proportion)."
+avg_completed_spell_weeks_15_24  = 14.8
+avg_completed_spell_weeks_25_54  = 21.5   # core-age reference; cf. params.toml all-ages 20.3wk
+avg_completed_spell_weeks_55plus = 25.9
+duration_source               = "Statistics Canada LFS via 2025 EI Monitoring & Assessment Report ch.1: in 2024-25 average duration of unemployment was 14.8 weeks (youth 15-24), 21.5 weeks (core-aged 25-54) and 25.9 weeks (older 55+). 'As workers age, their chances of finding a job decrease, making it more difficult to re-enter the labour market.'"
+duration_url                  = "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html"
+duration_asof                 = "2024-25"
+
+ltu_share_15_24               = 0.077
+ltu_share_25_54               = 0.115
+ltu_share_55plus              = 0.143
+ltu_share_source              = "Statistics Canada LFS via 2025 EI MAR ch.1: proportion of long-term unemployed (2024-25) highest among older people (14.3%), then core-aged (11.5%), then youth (7.7%)."
+ltu_share_url                 = "https://www.canada.ca/en/employment-social-development/programs/ei/ei-list/reports/monitoring2025/chapter1.html"
+
+mult_15_24                    = 1.45   # 21.5 / 14.8 = 1.453 -- youth re-employ faster
+mult_25_54                    = 1.00   # reference cell (matches params.toml 0.213/mo)
+mult_55_plus                  = 0.83   # 21.5 / 25.9 = 0.830 -- older re-employ slower
+
+
+
+[age_scar]
+reference_age_group        = "35-44"
+modeled_permanent          = true   # consistent with params.[scarring].scar_modeled_permanent
+basis                      = "Age gradient on the permanent multiplicative wage scar. Davis-von Wachter (2011) Table 2 PDV earnings losses (years of pre-displacement earnings) rise with age: men 21-30 = 2.1yr, 31-40 = 1.2yr, 41-50 = 1.8yr, 51-60 = 1.8yr. Morissette (StatCan 11F0019M-2011339) Chart 13: 'earnings losses of displaced workers increase with age.' OECD EO 2025: older workers' earnings losses ~2x younger workers'. Bonikowska-Morissette 2012: high-seniority (older) displaced workers 18-35% persistent loss. Multipliers normalise the 35-44 modal mid-career cell to 1.0 and scale the params.toml scar bands; deliberately compressed relative to the raw PDV ratios because params.toml bands already sit at mid-career-average magnitudes and the sampler compounds scars across spells (avoid double-counting)."
+dvw_pdv_years_21_30        = 2.1    # DvW Table 2, PDV loss in years of pre-displacement earnings
+dvw_pdv_years_31_40        = 1.2
+dvw_pdv_years_41_50        = 1.8
+dvw_pdv_years_51_60        = 1.8
+dvw_source                 = "Davis, S.J. & von Wachter, T. (2011), Recessions and the Costs of Job Loss, BPEA / NBER w17638, Table 2 (full text PMC5521015): male PDV earnings losses by age 21-30/31-40/41-50/51-60 = 2.1/1.2/1.8/1.8 years; 'older workers tend to have larger immediate losses than younger workers.'"
+dvw_url                    = "https://pmc.ncbi.nlm.nih.gov/articles/PMC5521015/"
+morissette_url             = "https://www150.statcan.gc.ca/n1/pub/11f0019m/2011339/part-partie1-eng.htm"
+oecd_2x_note               = "OECD Employment Outlook 2025: when older workers are displaced their earnings losses are about twice as high as for younger workers, and they take about twice as long to become re-employed."
+oecd_url                   = "https://www.oecd.org/en/publications/oecd-employment-outlook-2025_194a947b-en/full-report/navigating-the-golden-years-making-the-labour-market-work-for-older-workers_2bc681ed.html"
+
+mult_15_24                 = 0.85   # younger: smaller permanent step-down in level terms
+mult_25_34                 = 0.95
+mult_35_44                 = 1.00   # reference cell (params.toml scar bands apply unscaled)
+mult_45_54                 = 1.20   # DvW 41-50 PDV ~1.5x the 31-40 cell -> compressed to +20%
+mult_55_plus               = 1.40   # near-retirement: deepest, least-recoverable; OECD ~2x framing, compressed
+mult_55_plus_basis         = "Older-worker scar set at +40% over mid-career (not the full OECD ~2x), because (a) params.toml bands are already average-worker magnitudes, (b) the sampler compounds scars multiplicatively across spells, and (c) the near-retirement horizon effect is partly carried by mortality/retirement truncation elsewhere in the model. The +40% preserves the robust DIRECTION (older scars deeper) without double-counting the horizon."
+
+
+
+[ei_by_class]
+detail_ssot = "params.toml [ei_statutory] -- replacement_rate 0.55, max_insurable_earnings 68900 (2026), max_weekly_benefit 729 (2026), duration 14-45wk by regional U, 1wk waiting period (modeled permanent), benefits taxable. Refresh there each January. This file only sets WHO is eligible."
+
+[ei_by_class.research_tech]
+regular_ei_eligible = false
+basis               = "Self-employed / independent-contract class. Self-employed workers are NOT eligible for regular (job-loss) EI -- only opt-in special benefits (maternity/parental/sickness/family-caregiver), which do not cover a contract/income gap. On displacement, model earned income -> 0 with NO EI replacement. Mirrors params.[ei_statutory].self_employed_regular_ei = false."
+source              = "Government of Canada, EI for self-employed people: special benefits only via voluntary registration; no regular benefits."
+source_url          = "https://www.canada.ca/en/services/benefits/ei/ei-self-employed-workers.html"
+
+[ei_by_class.transportation_planner]
+regular_ei_eligible = true
+basis               = "Public-sector employee proxy. On qualifying job loss this class draws REGULAR EI per params.[ei_statutory]: 55% of average weekly insurable earnings, capped at the 2026 max ($729/wk on MIE $68,900), for 14-45 weeks depending on the regional unemployment rate at filing (the built-in recession-coupling channel), after the 1-week waiting period. Benefits are taxable."
+source              = "Government of Canada, EI Regular Benefits (eligibility for insured employees); amounts in params.[ei_statutory]."
+source_url          = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"

@@ -1,0 +1,60 @@
+{
+  "schema_version": 3,
+  "kind": "goal-attainment-crra-v1",
+  "id": "native-housing-policy-fixture",
+  "respondent": "synthetic-not-household",
+  "review_status": "draft",
+  "review_source": "",
+  "rra": 0.5,
+  "rra_source": "Invented example preference, not household calibration",
+  "bindings": {
+    "household": "0000000000000000000000000000000000000000000000000000000000000000",
+    "scoring": "1111111111111111111111111111111111111111111111111111111111111111",
+    "accounting": "2222222222222222222222222222222222222222222222222222222222222222"
+  },
+  "essentials": {
+    "mapping": "lifetime_need_coverage_v1",
+    "interpretation": "separate eligibility",
+    "weight": null
+  },
+  "admissibility": {
+    "event": "any_lived_month_positive_shortfall_v1",
+    "max_failure_probability": 1e-05,
+    "sampling_alpha": 0.05,
+    "source": "proposed tolerance; exact fixture enumeration, not MC"
+  },
+  "housing": [
+    {
+      "phase": "family",
+      "goal": "family_housing_quality",
+      "start_month": 0,
+      "end_month": 24,
+      "target": {
+        "bedrooms": 4,
+        "niceness_percentile": 80
+      },
+      "replaces": [
+        "family_grade_r1"
+      ]
+    }
+  ],
+  "spending": [
+    "travel"
+  ],
+  "goals": [
+    {
+      "id": "family_housing_quality",
+      "priority": 1,
+      "score_definition": "bedrooms-times-niceness-monthly-v1",
+      "interpretation": "fixed authored target",
+      "weight": 1
+    },
+    {
+      "id": "travel",
+      "priority": 2,
+      "score_definition": "delivered-planned-funding-v1",
+      "interpretation": "fixed whole-life funding target",
+      "weight": 0.5
+    }
+  ]
+}

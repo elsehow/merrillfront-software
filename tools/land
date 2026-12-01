@@ -1,0 +1,6 @@
+#!/bin/sh
+# Integrate both components through the shared landing workflow.
+set -eu
+repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+cd "$repository_root/shared"
+exec ./tools/land "$@"

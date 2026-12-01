@@ -1,0 +1,86 @@
+# Canada federal income tax — tax year 2026
+#
+# Source: CRA 2026 indexation adjustments + federal tax bracket schedule.
+#   The federal indexing factor for January 1, 2026 is 2.0% (per CRA T4032
+#   payroll deductions general info and the Federal Indexation Adjustments
+#   notice).
+#
+# Statutory authority:
+#   ITA § 117(2) — federal rate brackets
+#   ITA § 117.1 — annual indexation
+#   ITA § 118(1.1), § 118(c) — Basic Personal Amount (BPA) with high-income
+#                              phaseout (the BPA reduction range)
+#   ITA § 38(a) — capital gains inclusion rate (one-half / 50%)
+#   ITA § 82(1)(b)(ii) — eligible dividend gross-up (38%)
+#   ITA § 121(2) — federal dividend tax credit for eligible dividends
+#
+# All thresholds are in 2026 nominal CAD.
+base_year: 2026
+jurisdiction: ca_federal
+
+# Federal indexation factor applied to 2025 schedule -> 2026 schedule.
+indexation_factor: 1.020
+
+# Ordinary income brackets. § 117(2). Five marginal rates after 2025 reduction
+# (lowest bracket fell from 15% to 14% effective 2025; § 117(2)(a) post-Budget-
+# 2025 amendment). Note: the rate cut is half-year-blended for 2025 returns;
+# for 2026 the full 14% rate applies.
+brackets:
+  - threshold: 0
+    marginal_rate: 0.140
+  - threshold: 58523
+    marginal_rate: 0.205
+  - threshold: 117045
+    marginal_rate: 0.260
+  - threshold: 181440
+    marginal_rate: 0.290
+  - threshold: 258482
+    marginal_rate: 0.330
+
+# Basic Personal Amount (§ 118(1.1)). Two-tier:
+#   - bpa_max: applies when taxable income <= 4th-bracket threshold ($181,440)
+#   - bpa_min: applies when taxable income >= top-bracket threshold ($258,482)
+#   - linear phaseout in between (§ 118(1.1)(b))
+# BPA is a non-refundable credit valued at lowest marginal rate (14% for 2026).
+basic_personal_amount:
+  max: 16452
+  min: 14829
+  phaseout_start: 181440  # full BPA applies up to this income
+  phaseout_end: 258482    # minimum BPA applies above this income
+
+# Capital gains inclusion rate. § 38(a). 50% for 2026.
+# The June 2024 proposal to raise this to 66.67% above $250k of annual gains
+# was deferred (Jan 31, 2025 Finance announcement) and then cancelled
+# (Mar 21, 2025 Finance announcement). The 50% rate is in force for 2026.
+capital_gains_inclusion_rate: 0.50
+
+# Eligible dividend gross-up. § 82(1)(b)(ii). Taxable amount = actual * 1.38.
+eligible_dividend_gross_up: 0.38
+
+# Federal dividend tax credit for eligible dividends. § 121(2) read with the
+# regulation that sets the rate at 6/11 of the gross-up = 15.0198% of the
+# grossed-up dividend (equivalently 20.7273% of the actual dividend).
+federal_dividend_tax_credit_eligible: 0.150198
+
+# Non-eligible (ordinary / "other than eligible") dividend gross-up.
+# § 82(1)(b)(i). Taxable amount = actual * 1.15 for 2026 (15% gross-up,
+# tracking the small-business corporate rate).
+non_eligible_dividend_gross_up: 0.15
+
+# Federal dividend tax credit for non-eligible dividends. § 121(1), set by
+# regulation at 9.0301% of the grossed-up dividend for 2026.
+federal_dividend_tax_credit_non_eligible: 0.090301
+
+# Charitable donation tax credit (ITA § 118.1). Federal non-refundable credit:
+#   - first $200 at the "appropriate percentage" = lowest marginal rate
+#     (§ 248(1) "appropriate percentage"; tracks the 14% 2026 lowest rate)
+#   - above $200 at 29%, or 33% to the extent the donor has taxable income above
+#     the top-bracket threshold (§ 118.1(3), post-2016 high-income tier)
+# Eligible amount claimable per year is limited to 75% of net income
+# (§ 118.1(1), definition of "total gifts" limit B); the excess carries forward
+# up to 5 years (§ 118.1(1)(c)).
+charitable_credit_first_tier_threshold: 200
+charitable_credit_high_rate: 0.33
+charitable_credit_mid_rate: 0.29
+charitable_net_income_limit: 0.75
+charitable_carryforward_years: 5

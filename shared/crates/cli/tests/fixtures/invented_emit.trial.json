@@ -1,0 +1,1 @@
+{"strategy": "tpawg", "params": {"gamma": 2, "additional_spending_tilt": 0, "time_preference": 0}, "seeds": [51, 52], "tail_alpha": 0.1}

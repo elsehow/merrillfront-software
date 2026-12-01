@@ -1,0 +1,60 @@
+# US federal income tax — tax year 2026, filing status: Single
+#
+# Vendored for ADR 0097 (survivor-phase filing-status state machine): after the
+# first death the survivor files Single (or Qualifying-Surviving-Spouse during
+# the <=2-year QSS window if a dependent child qualifies — QSS == MFJ, so it
+# reads the MFJ table, NOT this one). This Single table is read only for the
+# post-window / no-dependent survivor years.
+#
+# Source: IRS Rev. Proc. 2025-32 (released Oct 9, 2025).
+#   Section 4.01 (Tax Rate Tables, Table 3 — § 1(j)(2)(C) unmarried individuals)
+#   Section 4.03 (Maximum Capital Gains Rate, § 1(h), § 1(j)(5))
+# Standard deduction figure ($16,100 Single) from accompanying IRS press release
+# IR-2025-100 (the OBBBA-permanent $15,750 base from § 63(c)(7) is inflation-
+# adjusted to $16,100 for tax year 2026 per § 63(c)(4)).
+#
+# Statutory authority:
+#   IRC § 1(j)(2)(C) — Single (unmarried individuals) rate brackets
+#   IRC § 63(c)(2), § 63(c)(7) — standard deduction (post-OBBBA permanent)
+#   IRC § 1(h), § 1(j)(5)(B) — long-term capital gains rate brackets
+#
+# All thresholds are in 2026 nominal USD.
+base_year: 2026
+filing_status: single
+
+# Standard deduction, Single. § 63(c)(2)(C), as modified by § 63(c)(7)
+# (OBBBA-permanent) and inflation-adjusted under § 1(f) / § 63(c)(4) for 2026.
+standard_deduction: 16100
+
+# Ordinary income brackets. § 1(j)(2)(C). Seven rates (10/12/22/24/32/35/37%).
+# Per OBBBA § 70101, the 2017-vintage seven-bracket structure is now permanent.
+brackets:
+  - threshold: 0
+    marginal_rate: 0.10
+  - threshold: 12400
+    marginal_rate: 0.12
+  - threshold: 50400
+    marginal_rate: 0.22
+  - threshold: 105700
+    marginal_rate: 0.24
+  - threshold: 201775
+    marginal_rate: 0.32
+  - threshold: 256225
+    marginal_rate: 0.35
+  - threshold: 640600
+    marginal_rate: 0.37
+
+# Long-term capital gains brackets. § 1(h), with breakpoints under § 1(j)(5)(B).
+# 0% applies up to $49,450; 15% up to $545,500; 20% above $545,500.
+# Shared settlement and trade-tax kernel both use these filing-specific thresholds.
+ltcg_brackets:
+  - threshold: 0
+    marginal_rate: 0.00
+  - threshold: 49450
+    marginal_rate: 0.15
+  - threshold: 545500
+    marginal_rate: 0.20
+
+# Charitable contribution deduction (IRC § 170): same statutory structure as MFJ.
+charitable_capital_gain_property_agi_limit: 0.30
+charitable_carryforward_years: 5

@@ -1,0 +1,45 @@
+[package]
+name                   = "scoring"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+cashflow     = { path = "../cashflow" }
+chrono       = { workspace = true }
+domain       = { path = "../domain" }
+events       = { path = "../events" }
+plan         = { path = "../plan" }
+plan-loader  = { path = "../plan-loader" }
+preference   = { path = "../preference" }
+sim          = { path = "../sim" }
+rayon        = "1"
+rand         = { workspace = true }
+rand_chacha  = { workspace = true }
+rust_decimal = { workspace = true }
+anyhow       = { workspace = true }
+serde        = { workspace = true }
+serde_json   = { workspace = true }
+thiserror    = { workspace = true }
+toml         = "0.8"
+
+[dev-dependencies]
+criterion   = "0.5"
+market      = { path = "../market" }
+portfolio   = { path = "../portfolio" }
+proptest     = { workspace = true }
+strategy     = { path = "../strategy" }
+tax          = { path = "../tax" }
+tax-optimize = { path = "../tax-optimize" }
+test-support = { path = "../test-support" }
+testkit      = { path = "../testkit" }
+
+[[bench]]
+name    = "run_experiment"
+harness = false
+
+[[bench]]
+name    = "cashflow_view_build"
+harness = false

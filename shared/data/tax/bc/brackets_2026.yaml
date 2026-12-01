@@ -1,0 +1,64 @@
+# British Columbia provincial income tax — tax year 2026
+#
+# Source: BC Budget 2026 (tabled Feb 17, 2026) + 2026 BC428 schedule.
+#   BC indexation factor for 2026 is 2.2% (BC CPI), applied to the 2025
+#   bracket thresholds.
+#
+# Statutory authority:
+#   BC Income Tax Act § 4(2) — provincial rate brackets
+#   BC Income Tax Act § 4.1 — annual indexation (paused 2027-2030 by Budget 2026)
+#   BC Income Tax Act § 4.3 — basic personal tax credit (BPA)
+#
+# Notable Budget 2026 changes:
+#   - Lowest bracket rate raised from 5.06% to 5.60% (effective 2026 onward)
+#   - Indexation paused for tax years 2027 through 2030; resumes 2031+
+#
+# All thresholds are in 2026 nominal CAD.
+base_year: 2026
+jurisdiction: bc_provincial
+
+# BC indexation factor applied to 2025 brackets -> 2026 brackets.
+# Note: paused 2027-2030 per Budget 2026; next adjustment will be for 2031.
+indexation_factor: 1.022
+
+# Provincial rate brackets. BC ITA § 4(2). Seven marginal rates after the
+# Budget-2026 amendment lifting the lowest bracket from 5.06% to 5.60%.
+brackets:
+  - threshold: 0
+    marginal_rate: 0.0560
+  - threshold: 50363
+    marginal_rate: 0.0770
+  - threshold: 100728
+    marginal_rate: 0.1050
+  - threshold: 115648
+    marginal_rate: 0.1229
+  - threshold: 140430
+    marginal_rate: 0.1470
+  - threshold: 190405
+    marginal_rate: 0.1680
+  - threshold: 265545
+    marginal_rate: 0.2050
+
+# Basic Personal Amount. BC ITA § 4.3.
+# Non-refundable credit valued at the lowest marginal rate (5.60% for 2026,
+# per Budget 2026 amendment).
+basic_personal_amount: 13216
+
+# BC charitable donation tax credit (BC ITA § 4.4): first $200 at the lowest
+# provincial rate; 20.5% on the lesser of the excess gift and taxable income
+# above the top provincial threshold; 16.8% on the remaining excess gift.
+# Source checked 2026-10-13:
+# https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/basic
+# Lowest/highest rates and the top threshold come from the bracket table.
+charitable_credit_first_tier_threshold: 200
+charitable_credit_mid_rate: 0.168
+
+# BC provincial dividend tax credit (BC ITA § 4.69), applied to the
+# already-federally-grossed-up dividend amount (the same grossed-up base that
+# feeds the BC bracket dispatch via the shared `taxable`):
+#   - eligible dividends:     12.00% of the grossed-up amount (2026)
+#   - non-eligible dividends:  1.96% of the grossed-up amount (2026)
+# Both are statutory BC percentages; sourced here rather than hard-coded so the
+# year-aware callers keep working if BC revisits them in a future budget.
+bc_dividend_tax_credit_eligible: 0.12
+bc_dividend_tax_credit_non_eligible: 0.0196

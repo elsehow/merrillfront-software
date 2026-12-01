@@ -1,0 +1,14 @@
+# Independently invented short-lived household for CLI transport equivalence.
+# Multiple monthly turns exercise accumulation, withdrawals, tax and overlays;
+# sampler/long-horizon behavior has separate library and native path tests.
+evaluation_date: 2026-05-08
+initial_wealth: 100000
+members:
+  - {name: example_retiree, birth_year: 1918, sex: female}
+income:
+  - {name: pension, member: example_retiree, amount_per_yr: 12000, end_year: 2027}
+expenses:
+  essential:
+    - {name: basics, amount_per_yr: 18000, end_year: 2028}
+  flexible:
+    - {name: leisure, amount_per_yr: 6000, end_year: 2028}

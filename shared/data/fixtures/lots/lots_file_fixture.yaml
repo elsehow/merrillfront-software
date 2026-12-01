@@ -1,0 +1,8 @@
+# Independent parser fixture; all positions and account values are invented.
+evaluation_date: 2026-01-01
+members:
+  - {name: example_owner, birth_year: 1970, sex: male}
+expenses: {essential: [], flexible: []}
+accounts:
+  - {name: Example brokerage, owner: example_owner, type: taxable, balance: 500, lots_file: ibkr_taxable_fixture.csv}
+  - {name: Example Roth, owner: example_owner, type: roth_ira, balance: 8000}

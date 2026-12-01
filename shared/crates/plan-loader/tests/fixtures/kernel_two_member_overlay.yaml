@@ -1,0 +1,73 @@
+# Kernel-v2d overlay-parity fixture (bead b7dq): the kernel_two_member
+# household plus the two config-driven overlay hooks —
+#
+#   - `disability_insurance` for alice: the {tpaw,spaw}-with-di compositions
+#     wear configured products only (ADR 0070); a positive premium makes the
+#     DI overlay emit an `ExogenousDebit` every in-force turn (non-vacuous on
+#     every path), and the benefit/premium `RegisterCashflowStream`s fire on
+#     disability episodes (production chain, hazards on).
+#   - a CAD-denominated essential expense: the FX-hedge bucket sizes off
+#     NATIVE-CAD essential spending (sa3m, ADR 0068 §3) — without one the
+#     cad-hedge overlay is provably a no-op.
+#
+# Ages stay asymmetric so most paths see a FIRST death (spousal rollover,
+# J&S annuity survivor re-registration) well before the LAST.
+evaluation_date: 2026-05-08
+initial_wealth: 1000000
+
+members:
+  - name: alice
+    birth_year: 1985
+    sex: female
+  - name: bob
+    birth_year: 1958
+    sex: male
+
+income:
+  - name: alice_salary
+    member: alice
+    amount_per_yr: 100000
+    end_year: 2050
+    real_growth_rate: 0.005
+  - name: bob_pension
+    member: bob
+    amount_per_yr: 40000
+    end_year: 2045
+    real_growth_rate: 0.0
+
+expenses:
+  essential:
+    - name: rent
+      amount_per_yr: 36000
+      end_year: 2085
+      real_growth_rate: 0.0
+    - name: cad_groceries
+      amount_per_yr: 12000
+      end_year: 2085
+      real_growth_rate: 0.0
+      currency: cad
+  flexible:
+    - name: travel
+      amount_per_yr: 12000
+      end_year: 2085
+      real_growth_rate: 0.0
+
+lump_sums:
+  - name: bonus
+    category: income
+    member: alice
+    amount: 50000
+    date: 2026-07-01
+
+disability_insurance:
+  alice:
+    # Invented own-occupation insurance contract: the
+    # premium debit fires every in-force turn; the benefit stream registers
+    # on a sampled disability episode.
+    monthly_premium: 80
+    monthly_benefit: 5000
+    elimination_months: 3
+    benefit_to_age: 65
+    own_occ: true
+    benefit_taxable: false
+    currency: cad

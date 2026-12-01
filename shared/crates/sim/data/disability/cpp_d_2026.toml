@@ -1,0 +1,54 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "cpp_disability_2026"
+source_description = "Canada Pension Plan Disability (CPP-D) statutory monthly benefit amounts, 2026: flat-rate base, earnings-related maximum, realized average, disabled-contributor's-child benefit. Primary: Canada.ca CPP-D benefit-amount page + ESDC quarterly maximum-benefit-amounts table (Jan–Mar 2026)."
+source_url         = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/benefit-amount.html"
+quarterly_max_url  = "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2026-quarterly-january-march.html"
+retrieval_date     = "2026-05-29"
+currency           = "CAD"
+period             = "monthly"
+refresh            = "annually each January (CPP CPI indexation); max figures are the Jan–Mar 2026 quarter"
+
+[benefit]
+flat_rate_monthly   = 610.46
+flat_rate_source    = "Canada.ca — CPP disability benefit amount (basic/flat-rate component), 2026"
+flat_rate_url       = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/benefit-amount.html"
+flat_rate_asof      = "2026"
+
+earnings_related_factor        = 0.75
+earnings_related_factor_source = "Canada.ca — CPP-D = flat-rate + 75% of the contributor's calculated CPP retirement pension"
+earnings_related_factor_url    = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/benefit-amount.html"
+earnings_related_factor_asof   = "2026"
+
+max_monthly         = 1741.20
+max_monthly_source  = "Canada.ca / ESDC — Maximum Benefit Amounts, CPP disability pension, January–March 2026"
+max_monthly_url     = "https://www.canada.ca/en/employment-social-development/programs/pensions/pension/statistics/2026-quarterly-january-march.html"
+max_monthly_asof    = "2026-Q1"   # rises to ~1754.05 by Dec 2026 (CPP enhancement ramp); use Q1 as the planning anchor
+
+average_monthly     = 1191.72
+average_monthly_source = "Canada.ca — CPP disability pension average monthly amount"
+average_monthly_url    = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/benefit-amount.html"
+average_monthly_asof   = "2025-10"   # as-of October 2025
+
+child_benefit_monthly   = 307.81
+child_benefit_source    = "Canada.ca — Disabled contributor's child benefit (flat rate per child), 2026"
+child_benefit_url       = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/benefit-amount.html"
+child_benefit_asof      = "2026"
+
+[conversion_at_65]
+converts_to        = "cpp_retirement_pension"
+age                = 65
+note               = "CPP-D stops at 65; regular CPP retirement pension begins. Sampler should end the CPP-D offset at exact age 65."
+source             = "Canada.ca — CPP disability benefits (transition to retirement pension at 65)"
+url                = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit.html"
+asof               = "2026"
+
+[eligibility]
+bar                = "severe_and_prolonged"   # BOTH conditions required
+severe_definition  = "a mental or physical disability that regularly stops you from doing any type of substantially gainful work"
+prolonged_definition = "long-term and of indefinite duration, or is likely to result in death"
+modeling_note      = "Strict any-occupation bar; gate CPP-D onto SEVERE (near-total work incapacity / high residual_loss_fraction) episodes only. Partial / own-occ disability does NOT qualify for CPP-D even though it may qualify for private DI."
+source             = "Canada.ca — CPP disability benefit eligibility (ESDC 'severe and prolonged' definition)"
+url                = "https://www.canada.ca/en/services/benefits/publicpensions/cpp-disability-benefit/eligibility.html"
+asof               = "2026"

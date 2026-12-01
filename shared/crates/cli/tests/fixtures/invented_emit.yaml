@@ -1,0 +1,16 @@
+# Independently invented short horizon for output equivalence, not financial evidence.
+evaluation_date: 2026-01-01
+initial_wealth: 80000
+members:
+  - {name: example_retiree, birth_year: 1918, sex: female}
+income:
+  - {name: pension, member: example_retiree, amount_per_yr: 9000, end_year: 2028}
+expenses:
+  essential:
+    - {name: basics, amount_per_yr: 16000, end_year: 2028}
+  flexible:
+    - {name: senior, amount_per_yr: 4000, end_year: 2028}
+    - {name: junior, amount_per_yr: 2000, end_year: 2028}
+goals:
+  - {id: senior, priority: 1, jnd: 0.05, unit: {kind: fraction_of_cost_funded}, binds: [{lines: [senior]}]}
+  - {id: junior, priority: 2, jnd: 0.05, unit: {kind: fraction_of_cost_funded}, binds: [{lines: [junior]}]}

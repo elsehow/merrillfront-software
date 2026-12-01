@@ -1,0 +1,7 @@
+[toolchain]
+# Pinned to match the team's development toolchain (Homebrew 1.95). Previously
+# pinned to 1.85, which flagged since-relaxed clippy lints (comparison_chain,
+# const_is_empty) that were invisible in local 1.95 checks — red CI that nobody
+# could reproduce locally. Keep this aligned with what developers actually run.
+channel = "1.95"
+components = ["rustfmt", "clippy"]

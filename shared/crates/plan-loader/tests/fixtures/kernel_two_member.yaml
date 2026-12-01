@@ -1,0 +1,45 @@
+# Kernel-v1 parity fixture (bead 4947): TWO members with asymmetric ages so
+# most paths see a FIRST death (member-causal salary stop, survivor
+# continuation) well before the LAST death — exercising the kernel's
+# hazards-on death handling against the oracle.
+evaluation_date: 2026-05-08
+initial_wealth: 1000000
+
+members:
+  - name: alice
+    birth_year: 1985
+    sex: female
+  - name: bob
+    birth_year: 1958
+    sex: male
+
+income:
+  - name: alice_salary
+    member: alice
+    amount_per_yr: 100000
+    end_year: 2050
+    real_growth_rate: 0.005
+  - name: bob_pension
+    member: bob
+    amount_per_yr: 40000
+    end_year: 2045
+    real_growth_rate: 0.0
+
+expenses:
+  essential:
+    - name: rent
+      amount_per_yr: 36000
+      end_year: 2085
+      real_growth_rate: 0.0
+  flexible:
+    - name: travel
+      amount_per_yr: 12000
+      end_year: 2085
+      real_growth_rate: 0.0
+
+lump_sums:
+  - name: bonus
+    category: income
+    member: alice
+    amount: 50000
+    date: 2026-07-01

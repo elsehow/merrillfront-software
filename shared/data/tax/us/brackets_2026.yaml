@@ -1,0 +1,60 @@
+# US federal income tax — tax year 2026, filing status: MFJ
+#
+# Source: IRS Rev. Proc. 2025-32 (released Oct 9, 2025).
+#   Section 4.01 (Tax Rate Tables, Table 1 — § 1(j)(2)(A) MFJ)
+#   Section 4.03 (Maximum Capital Gains Rate, § 1(h), § 1(j)(5))
+# Standard deduction figure ($32,200 MFJ) from accompanying IRS press release
+# IR-2025-100 (the OBBBA-permanent $31,500 base from § 63(c)(7) is inflation-
+# adjusted to $32,200 for tax year 2026 per § 63(c)(4)).
+#
+# Statutory authority:
+#   IRC § 1(j)(2)(A) — MFJ rate brackets
+#   IRC § 63(c)(2), § 63(c)(7) — standard deduction (post-OBBBA permanent)
+#   IRC § 1(h), § 1(j)(5)(B) — long-term capital gains rate brackets
+#
+# All thresholds are in 2026 nominal USD.
+base_year: 2026
+filing_status: mfj
+
+# Standard deduction, MFJ. § 63(c)(2)(A), as modified by § 63(c)(7) (OBBBA-permanent)
+# and inflation-adjusted under § 1(f) / § 63(c)(4) for tax year 2026.
+standard_deduction: 32200
+
+# Ordinary income brackets. § 1(j)(2)(A). Seven rates (10/12/22/24/32/35/37%).
+# Per OBBBA § 70101, the 2017-vintage seven-bracket structure is now permanent.
+# OBBBA also added an extra inflation adjustment to the 10% and 12% brackets.
+brackets:
+  - threshold: 0
+    marginal_rate: 0.10
+  - threshold: 24800
+    marginal_rate: 0.12
+  - threshold: 100800
+    marginal_rate: 0.22
+  - threshold: 211400
+    marginal_rate: 0.24
+  - threshold: 403550
+    marginal_rate: 0.32
+  - threshold: 512450
+    marginal_rate: 0.35
+  - threshold: 768700
+    marginal_rate: 0.37
+
+# Long-term capital gains brackets. § 1(h), with breakpoints under § 1(j)(5)(B).
+# 0% applies up to $98,900; 15% up to $613,700; 20% above $613,700.
+# NIIT (§ 1411, 3.8% on investment income above $250k MFJ) is not encoded here;
+# it lives separately in the surtax module.
+ltcg_brackets:
+  - threshold: 0
+    marginal_rate: 0.00
+  - threshold: 98900
+    marginal_rate: 0.15
+  - threshold: 613700
+    marginal_rate: 0.20
+
+# Charitable contribution deduction (IRC § 170). Gifts of long-term appreciated
+# capital-gain property ("in-kind" publicly traded securities) to public
+# charities are deductible at fair market value, limited to 30% of AGI
+# (§ 170(b)(1)(C)(i)); the excess carries forward up to 5 years (§ 170(d)(1)),
+# current-year contributions taking precedence over carryovers within the limit.
+charitable_capital_gain_property_agi_limit: 0.30
+charitable_carryforward_years: 5

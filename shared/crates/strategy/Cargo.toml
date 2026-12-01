@@ -1,0 +1,42 @@
+[package]
+name                   = "strategy"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+cashflow     = { path = "../cashflow" }
+domain       = { path = "../domain" }
+events       = { path = "../events" }
+market       = { path = "../market" }
+preference   = { path = "../preference" }
+sim          = { path = "../sim" }
+tax          = { path = "../tax" }
+rand         = { workspace = true }
+rand_chacha  = { workspace = true }
+rust_decimal = { workspace = true }
+serde        = { workspace = true }
+thiserror    = { workspace = true }
+
+[dev-dependencies]
+home-cost   = { path = "../home-cost" }
+chrono      = { workspace = true }
+plan        = { path = "../plan" }
+plan-loader = { path = "../plan-loader" }
+portfolio   = { path = "../portfolio" }
+proptest    = { workspace = true }
+rand        = { workspace = true }
+rand_chacha = { workspace = true }
+rand_distr  = { workspace = true }
+scoring     = { path = "../scoring" }
+# Dev-only back-edge (tax-optimize depends on strategy): used by the rtc6sq
+# through-the-runner tax-aware sequencer regression test. Cargo permits the
+# cycle because it is confined to dev-dependencies (not the normal build graph).
+tax-optimize = { path = "../tax-optimize" }
+test-support = { path = "../test-support" }
+testkit     = { path = "../testkit" }
+serde_json  = { workspace = true }
+serde_yaml  = "0.9"
+toml        = { workspace = true }

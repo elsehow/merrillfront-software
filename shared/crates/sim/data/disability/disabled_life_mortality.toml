@@ -1,0 +1,47 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "disabled_life_mortality_hr"
+source_description = "Disabled-life all-cause mortality hazard ratios (multipliers on base-table q_x): broad disability meta-analysis (HR 2.24) and disability-pensioner cohort (M 3.43 / F 2.78, strongly age-dependent). Multiplier overlay; not a standalone life table."
+applies_to         = "statcan_life_table_2026"   # base q_x this overlay scales
+retrieval_date     = "2026-05-29"
+units              = "dimensionless multiplier on base-table annual q_x"
+
+[all_cause_hr]
+value              = 2.24
+ci_low             = 1.84
+ci_high            = 2.72
+basis              = "all-cause mortality 2.24x higher in people with disabilities vs without; crude/pooled HR. (Age-adjusted 2.72; multivariate-adjusted 1.89 — the pooled 2.24 sits between.)"
+population         = "people with disabilities, general (mixed-country meta-analysis; high heterogeneity noted)"
+n_studies          = "42 in systematic review; 31 in meta-analysis"
+life_expectancy_gap_years = 13.8   # median modeled LE gap by disability status (95% CI 13.1–14.5)
+source             = "Kuper et al., 'The association between disability and mortality: a mixed-methods study', The Lancet Public Health, 2024"
+source_url         = "https://www.thelancet.com/journals/lanpub/article/PIIS2468-2667(24)00054-9/fulltext"
+source_pubmed      = "https://pubmed.ncbi.nlm.nih.gov/38702095/"   # PMID 38702095
+source_doi         = "10.1016/S2468-2667(24)00054-9"
+asof               = "2024"
+
+[pensioner_hr]
+male_value         = 3.43
+male_ci_low        = 2.61
+male_ci_high       = 4.51
+female_value       = 2.78
+female_ci_low      = 2.08
+female_ci_high     = 3.71
+basis              = "all-cause mortality HR, disability-pension recipients vs general population; 18-year follow-up. Whole-cohort averages — see age_gradient (HR much higher for younger onsets)."
+population         = "6,887 men and women on disability retirement, <65 at baseline; 5 Swedish cohorts baselined 1980–1993, followed through 2001"
+source             = "Wallman, Burell, Kristenson et al., 'The prognosis for individuals on disability retirement: An 18-year mortality follow-up study of 6887 men and women sampled from the general population', Scandinavian Journal of Public Health, 2006"
+source_url         = "https://pmc.ncbi.nlm.nih.gov/articles/PMC1459134/"
+source_pubmed      = "https://pubmed.ncbi.nlm.nih.gov/16630360/"   # PMID 16630360
+asof               = "2006"
+actuarial_restatement_source = "Ellingsen, 'Mortality among disability pensioners', IAAHS/ICA2010 (International Actuarial Association)"
+actuarial_restatement_url    = "https://www.actuaries.org/app/uploads/2025/07/ICA2010_IAAHS_03_final-paper_Ellingsen.pdf"
+
+[pensioner_hr.age_gradient]
+male_youngest_hr   = 7.82   # youngest at retirement
+male_oldest_hr     = 2.51   # oldest at retirement
+direction          = "HR decreases monotonically with increasing age at onset (younger onset → higher relative mortality)"
+note               = "No early-mortality spike: excess persists across follow-up rather than concentrating right after onset (so a constant-by-duration multiplier within an episode is defensible; the age-at-onset gradient is what matters)."
+source             = "Wallman et al. 2006 (as above) — reported male HR range 7.82 (youngest) → 2.51 (oldest)"
+source_url         = "https://pmc.ncbi.nlm.nih.gov/articles/PMC1459134/"
+asof               = "2006"

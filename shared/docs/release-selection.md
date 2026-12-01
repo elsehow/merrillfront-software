@@ -1,0 +1,84 @@
+# Private release selection
+
+`tools/migration/release.py` records and verifies an installation's exact contents
+and selects it on the private machine. Selection does not start the application,
+validate financial facts, authorize trades, or deploy from development.
+
+Build at the installation's final absolute path on its destination platform. The
+root contains `shared/` and `broker/`, each from a reviewed source export with its
+`export-receipt.json`. Include both Python environments, the native executables in
+`bin/`, and built frontend assets in `shared/web/dist/` and `broker/static/dist/`.
+Package the Python interpreter and standard library within the same root; a venv
+symlink to a developer's external Python installation is insufficient. Dependency
+installation and compilation run without household inputs or credentials.
+
+`tools/migration/package.py` constructs this layout from two exact reviewed
+exports and an explicit standalone Python distribution. It checks both source
+inventories, rejects undeclared files and external interpreter links, installs
+locked runtime dependencies, builds both frontends and the native executables,
+and seals the result. Use a build-only Cargo home without credentials or config,
+explicit tool locations, and OS confinement excluding household inputs. Its clean
+child environment is not itself a filesystem sandbox. The demo profile refuses
+private datasets; the private profile requires all three dataset directories.
+
+The build is deliberately bound to its final location. Rebuild and reseal for a
+different platform or installation path. A private-data build can contain licensed
+observations in its executable and must remain private, even when its source came
+from the clean development repository.
+
+```sh
+python tools/migration/release.py seal \
+  --root /absolute/final/installation --profile private
+python tools/migration/release.py verify \
+  --root /absolute/final/installation --sha256 REVIEWED_MANIFEST_DIGEST
+```
+
+Sealing checks the source-export receipts, required runtime components and native
+data profile, rejects external dependency links, makes files read-only, and hashes
+files, directories, modes and links. Verification rejects added, removed or changed
+files and permissions. The manifest digest needs separate private-side review;
+the manifest itself cannot establish trust in the software that it describes.
+
+After validation on the private side, retain a private JSON record:
+
+```json
+{
+  "schema_version": 1,
+  "installation_sha256": "REVIEWED_MANIFEST_DIGEST",
+  "runtime_sha256": "RUNTIME_CONFIG_DIGEST",
+  "inputs": {"/absolute/private/inputs/plan.yaml": "INPUT_DIGEST"},
+  "checks": {
+    "facts": true,
+    "input_closure": true,
+    "shared_consumers": true,
+    "native_preflight": true
+  }
+}
+```
+
+The example has only one input for brevity. Real validation must enumerate the
+complete native input closure, including referenced reports, basis evidence,
+policy settings and other selected inputs. These booleans attest to separately
+completed checks; setting them does not run or prove the checks. Keep the evidence,
+record and its sensitive paths private. A changed input or runtime configuration
+requires validation again.
+
+```sh
+python tools/migration/release.py select \
+  --root /absolute/final/installation --sha256 REVIEWED_MANIFEST_DIGEST \
+  --runtime-config /absolute/private/runtime.json \
+  --validation /absolute/private/validation.json \
+  --registry /absolute/private/selection --expected-current none
+```
+
+After the initial selection, pass the current selection digest instead of `none`.
+The locked compare-and-swap preserves the previous selection in `history/` and
+refuses to overwrite a selection that changed concurrently. It does not change
+any input, cache, study or running process.
+
+Rollback selects the previous immutable installation with its compatible external
+runtime configuration and state. Revalidate its input closure and preflight, then
+use the same selection command with the current digest. Do not overwrite frozen
+studies or silently treat an old recommendation as current. Process stop/start and
+private validation remain explicit operational steps; a successful selection is
+not an end-to-end promotion rehearsal.

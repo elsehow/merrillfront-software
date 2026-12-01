@@ -1,0 +1,56 @@
+# Kernel-v1 parity fixture (bead 4947): TWO members with asymmetric ages so
+# most paths see a FIRST death (member-causal salary stop, survivor
+# continuation) well before the LAST death — exercising the kernel's
+# hazards-on death handling against the oracle.
+evaluation_date: 2026-05-08
+initial_wealth: 1000000
+
+members:
+  - name: alice
+    birth_year: 1985
+    sex: female
+  - name: bob
+    birth_year: 1958
+    sex: male
+
+income:
+  - name: alice_salary
+    member: alice
+    amount_per_yr: 100000
+    end_year: 2050
+    real_growth_rate: 0.005
+  - name: bob_pension
+    member: bob
+    amount_per_yr: 40000
+    end_year: 2045
+    real_growth_rate: 0.0
+
+expenses:
+  essential:
+    - name: rent
+      amount_per_yr: 36000
+      end_year: 2085
+      real_growth_rate: 0.0
+  flexible:
+    - name: travel
+      amount_per_yr: 12000
+      end_year: 2085
+      real_growth_rate: 0.0
+
+lump_sums:
+  - name: bonus
+    category: income
+    member: alice
+    amount: 50000
+    date: 2026-07-01
+
+# Deliberate overpayment exercises the base-kernel tax-refund credit.
+opening_tax_year:
+  as_of: 2026-05-08
+  provenance: synthetic opening ledger for backend parity
+  income: []
+  tax_paid_usd: {value: 10000000, low: 10000000, high: 10000000, provenance: synthetic payment}
+  tax_paid_cad: {}
+  remaining_income:
+    alice_salary: {value: 65000, low: 65000, high: 65000, provenance: synthetic forecast}
+    bob_pension: {value: 26000, low: 26000, high: 26000, provenance: synthetic forecast}

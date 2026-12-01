@@ -1,0 +1,13 @@
+# Invented parser/expansion fixture. No household calibration or recommendation.
+career_start_age: 22
+num_kids: 1
+kids_birth_age_first: 34
+kids_birth_gap_years: 4
+has_partner: true
+gift_per_donor_per_recipient_real: 0
+income_streams:
+  - {name: example_work, amount_per_yr: 40000, start_age: 22, end_age: 65}
+essential_streams:
+  - {name: example_basics, amount_per_yr: 12000, start_age: 22, end_age: 110}
+flexible_streams:
+  - {name: example_leisure, amount_per_yr: 2500, start_age: 22, end_age: 110}

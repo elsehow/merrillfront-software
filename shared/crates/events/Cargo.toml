@@ -1,0 +1,20 @@
+[package]
+name                   = "events"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+domain     = { path = "../domain" }
+serde      = { workspace = true }
+serde_json = { workspace = true }
+chrono     = { workspace = true }
+smol_str   = { workspace = true }
+thiserror  = { workspace = true }
+bincode    = { workspace = true }
+
+[dev-dependencies]
+proptest = { workspace = true }
+tempfile = { workspace = true }

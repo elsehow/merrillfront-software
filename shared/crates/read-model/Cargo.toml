@@ -1,0 +1,28 @@
+[package]
+name                   = "read-model"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+publish.workspace      = true
+
+[dependencies]
+anyhow      = "1"
+cashflow    = { path = "../cashflow" }
+chrono      = { workspace = true }
+domain      = { path = "../domain" }
+events      = { path = "../events" }
+home-cost   = { path = "../home-cost" }
+market      = { path = "../market" }
+plan-loader = { path = "../plan-loader" }
+rust_decimal = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+sim         = { path = "../sim" }
+tax         = { path = "../tax" }
+tax-optimize = { path = "../tax-optimize" }
+ts-rs       = { workspace = true }
+
+[dev-dependencies]
+proptest   = { workspace = true }
+serde_yaml = "0.9"

@@ -1,0 +1,47 @@
+# Model inputs: public observations and explicitly labeled project assumptions.
+# Original research notes are preserved privately. Redistribution review remains separate.
+[metadata]
+source_id          = "disability_incidence_bounds_2026"
+source_description = "Disability-incidence sanity bounds (SSA disabled-worker incidence rate; SSA lifetime-disability statistic) + DI occupation-class structure. The full age/sex/occupation incidence TABLES (CIA Group LTD incidence; SOA 2013 IDIVT) are paywalled/login-gated — see [availability]. Bounds + structure vendored; full tables flagged."
+retrieval_date     = "2026-05-29"
+status             = "partial — bounds verified, full occupation tables gated"
+
+
+[bounds.ssdi_incidence_rate]
+per_1000_insured_low   = 4.7
+per_1000_insured_high  = 6.4
+basis              = "Since 1991 the age- and sex-adjusted SSDI incidence rate has been roughly flat, ranging ~4.7–6.4 per 1,000 disability-insured, varying with the business cycle."
+as_annual_fraction = [0.0047, 0.0064]   # i.e. ~0.47%–0.64%/yr onset of SSDI-level disability
+source             = "US Social Security Administration — Disabled-worker statistics (incidence rate definition + 1991+ range)"
+source_url         = "https://www.ssa.gov/oact/STATS/dibStat.html"
+asof               = "2024"
+modeling_note      = "SSDI bar ≈ 'any substantially gainful work' (severe). This is a SEVERE-disability onset bound, comparable to CPP-D incidence; private own-occ DI incidence is HIGHER (milder bar). A modeled severe-onset hazard should sit in this band for a general worker; a top white-collar member sits at/below the low end (see [occupation_class])."
+
+[bounds.ssa_lifetime]
+fraction_of_20yos_disabled_before_retirement = 0.25   # "more than 1 in 4"
+basis              = "More than 1 in 4 of today's 20-year-olds becomes disabled before reaching retirement age."
+source             = "US Social Security Administration — The Faces and Facts of Disability"
+source_url         = "https://www.ssa.gov/disabilityfacts/facts.html"
+asof               = "2024"
+modeling_note      = "Cumulative over a ~45-year working life. Consistent with a ~0.5–0.6%/yr severe-onset hazard compounded with recovery (most spells terminate by recovery — see termination.toml), i.e. it counts EVER-disabled, not currently-disabled."
+
+
+[occupation_class]
+classes            = ["1A", "2A", "3A", "4A", "5A", "6A"]
+ordering           = "ascending class number → descending disability incidence / premium"
+class_descriptions = "1A heavy-manual/high-accident (truck/construction); 2A skilled manual (electrician/chef); 3A professional/office w/ some hazard (PT/daycare); 4A professional/office, rare hazard (pharmacist/architect); 5A–6A top white-collar professionals"
+source             = "DI Services / Breeze 2026 occupation-class guides (industry-standard 1A–6A taxonomy); Standard Insurance Co. IDI occupation-classification manual"
+source_url         = "https://www.diservices.com/blog-disability-insurance/disability-insurance-occupation-classes"
+mfg_manual_url     = "https://www.standard.com/di/forms/di/cd/manual/UWPI/OccupationClassification.pdf"
+asof               = "2026"
+incidence_multiplier_default = 0.7   # PLANNING DEFAULT for a top-band (5A/6A) member; judgment, not sourced
+incidence_multiplier_basis   = "judgment: top white-collar / remote-capable worker carries below-average WORK-PREVENTING incidence vs the general SSDI base; choose <1.0. Tune per member."
+
+
+[availability]
+soa_2013_idivt_status   = "workbook downloadable (NAIC-hosted ZIP, 'Version 1.3') from the SOA experience-studies page; incidence rates require parsing the workbook — NOT transcribed here"
+soa_2013_idivt_url      = "https://www.soa.org/resources/experience-studies/2013/idi-valuation-table/"
+soa_2012_gltd_status    = "termination table free (.xls) — see termination.toml; GLTD has no standalone public incidence-rate table"
+cia_incidence_status    = "CIA termination study is public (see termination.toml); the incidence companion is CIA-member / CIA research-portal gated"
+cia_url                 = "https://www.cia-ica.ca/publications/publication-details/group-long-term-disability-termination-study"
+needs                   = "Either (a) SOA membership to pull the 2013 IDIVT experience-study refinements + the IDI claim-incidence workbook tables, or (b) CIA membership for the Canadian Group LTD INCIDENCE study, or (c) a carrier's underwriting manual for class-specific incidence multipliers (proprietary). The SSA bounds above are sufficient to calibrate a defensible default without these."
