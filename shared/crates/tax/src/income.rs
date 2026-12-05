@@ -249,6 +249,43 @@ pub fn us_return<S: Scalar>(
     UsAccount { income, net }
 }
 
+/// [`us_account`] for one policy, recorded once: what [`Float`] returns for
+/// ordinary tax, long-term tax, NIIT and the two carried losses.
+///
+/// [`Float`]: crate::arithmetic::Float
+#[derive(Debug, Clone)]
+pub struct UsFloatAccount(crate::arithmetic::FloatProgram);
+impl UsFloatAccount {
+    pub fn new(p: &UsPolicy) -> Self {
+        use crate::arithmetic::{FloatProgram, Recorded};
+        let x = |i| Recorded::input(i);
+        let a = us_account(x(0), x(1), x(2), x(3), x(4), p);
+        Self(FloatProgram::record(
+            5,
+            &[
+                a.income.ordinary_tax,
+                a.income.lt_tax,
+                a.income.niit,
+                a.net.carry_st,
+                a.net.carry_lt,
+            ],
+        ))
+    }
+
+    /// Ordinary tax, long-term tax, NIIT, carried short-term loss and
+    /// carried long-term loss, for the arguments of [`us_account`].
+    pub fn assess(
+        &self,
+        salary: f64,
+        distributions: f64,
+        qualified: f64,
+        st: f64,
+        lt: f64,
+    ) -> [f64; 5] {
+        self.0.run(&[salary, distributions, qualified, st, lt])
+    }
+}
+
 pub struct CaIncome<S> {
     pub federal: S,
     pub bc: S,
@@ -331,5 +368,30 @@ pub fn ca_account<S: Scalar>(ordinary: S, gain: S, bank: S, p: &CaPolicy) -> CaA
         taxable_gain,
         bank,
         included,
+    }
+}
+
+/// [`ca_account`] for one policy, recorded once: what [`Float`] returns for
+/// federal tax, British Columbia tax and the loss bank. The minimum tax is
+/// not requested and is not computed.
+///
+/// [`Float`]: crate::arithmetic::Float
+#[derive(Debug, Clone)]
+pub struct CaFloatAccount(crate::arithmetic::FloatProgram);
+impl CaFloatAccount {
+    pub fn new(p: &CaPolicy) -> Self {
+        use crate::arithmetic::{FloatProgram, Recorded};
+        let x = |i| Recorded::input(i);
+        let a = ca_account(x(0), x(1), x(2), p);
+        Self(FloatProgram::record(
+            3,
+            &[a.income.federal, a.income.bc, a.bank],
+        ))
+    }
+
+    /// Federal tax, British Columbia tax and the loss bank, for the
+    /// arguments of [`ca_account`].
+    pub fn assess(&self, ordinary: f64, gain: f64, bank: f64) -> [f64; 3] {
+        self.0.run(&[ordinary, gain, bank])
     }
 }

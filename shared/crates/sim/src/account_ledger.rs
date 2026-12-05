@@ -24,14 +24,11 @@
 //! account and a change of tax residence. Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use crate::portfolio_state::{RuntimeLot, Sleeve};
-use crate::realization::realize_taxable_withdrawal_at_fx;
-use domain::{YearMonth, asset_class::AssetClass, id::LotId, symbol::Symbol, time::Date};
-use portfolio::state::LotBasis;
+use crate::realization::{PlainLot, realize_plain_lots_at_fx};
+use domain::{YearMonth, time::Date};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use tax::arithmetic::Float as F;
-use tax::income::{CaPolicy, UsPolicy, ca_account, us_account};
+use tax::income::{CaFloatAccount, CaPolicy, UsFloatAccount, UsPolicy};
 use tax::us::federal::FilingStatus;
 
 const STOCK: usize = 0;
@@ -159,6 +156,8 @@ struct Book {
     pools: Vec<[f64; 2]>,
     units: f64,
     purchase_pool: usize,
+    /// The lots of the sale in progress; empty between sales.
+    sold: Vec<PlainLot>,
 }
 
 impl Book {
@@ -196,7 +195,7 @@ impl Book {
             return;
         }
         let mut left = (amount / quote).min(self.units);
-        let mut receipt = Sleeve::default();
+        let mut sold = std::mem::take(&mut self.sold);
         let mut proceeds = 0.;
         while left > 1e-8 {
             let Some(lot) = self.lots.last_mut() else {
@@ -208,19 +207,11 @@ impl Book {
             let ca = pool[1] / pool[0];
             pool[0] -= q;
             pool[1] -= q * ca;
-            receipt.lots.push(RuntimeLot {
-                fund_history: None,
-                id: LotId::new(),
-                symbol: Symbol::new("SALE"),
+            sold.push(PlainLot {
                 quantity: q,
-                price_weight: 1.,
-                basis: LotBasis {
-                    us_per_unit: lot.us,
-                    ca_per_unit: ca,
-                },
+                us_per_unit: lot.us,
+                ca_per_unit: ca,
                 acquired_at: lot.date,
-                purchased_at: None,
-                asset_class: AssetClass::Equity,
             });
             proceeds += q * quote;
             lot.units -= q;
@@ -230,14 +221,10 @@ impl Book {
                 self.lots.pop();
             }
         }
-        receipt.set_value(proceeds);
-        let realized = realize_taxable_withdrawal_at_fx(&receipt, proceeds, date, usd_per_cad);
-        for sale in realized.sells {
-            let [long, short] = sale.tax.us_income();
-            gains[0] += short.amount;
-            gains[1] += long.amount;
-            gains[2] += sale.tax.ca_gain;
-        }
+        // The shared realization prices the lots sold; only its totals are kept.
+        realize_plain_lots_at_fx(&sold, proceeds, date, usd_per_cad, gains);
+        sold.clear();
+        self.sold = sold;
     }
 
     fn canadian_cost(&self) -> f64 {
@@ -265,8 +252,9 @@ pub struct Ledger {
     sell_stock_order: Vec<usize>,
     rules: Rules,
     review: [bool; 12],
-    us: UsPolicy,
-    ca: CaPolicy,
+    /// The two national schedules, recorded once for this ledger's policies.
+    us: std::sync::Arc<UsFloatAccount>,
+    ca: std::sync::Arc<CaFloatAccount>,
     wage_usd: f64,
     wage_cad: f64,
     working_months: usize,
@@ -362,6 +350,7 @@ impl Ledger {
             pools: vec![[0.; 2]; pools.len()],
             units: 0.,
             purchase_pool: pools[purchase],
+            sold: vec![],
         };
         let mut books = [
             book(&opening.stock_purchase_pool),
@@ -420,9 +409,13 @@ impl Ledger {
             sell_stock_order: opening.sell_stock_order.clone(),
             rules: rules.clone(),
             review,
-            us: UsPolicy::load(opening.us_filing_status, opening.tax_year)
-                .map_err(|e| e.to_string())?,
-            ca: CaPolicy::load(opening.tax_year).map_err(|e| e.to_string())?,
+            us: std::sync::Arc::new(UsFloatAccount::new(
+                &UsPolicy::load(opening.us_filing_status, opening.tax_year)
+                    .map_err(|e| e.to_string())?,
+            )),
+            ca: std::sync::Arc::new(CaFloatAccount::new(
+                &CaPolicy::load(opening.tax_year).map_err(|e| e.to_string())?,
+            )),
             wage_usd: opening.wage_usd,
             wage_cad: opening.wage_cad,
             working_months: opening.working_months,
@@ -508,12 +501,13 @@ impl Ledger {
 
     /// Book the taxable account's stock and bond changes since `before` as
     /// purchases and sales at this month's prices.
-    fn settle_trades(&mut self, before: [f64; 3], usd_per_cad: f64, date: Date) {
+    fn settle_trades(&mut self, before: [f64; 3], usd_per_cad: f64, month: usize) {
         for (k, &old) in before[..2].iter().enumerate() {
             let delta = self.balances[self.taxable][k] - old;
             if delta.abs() < 1e-7 {
                 continue;
             }
+            let date = self.date(month);
             let nominal = delta * self.price_level;
             let book = &mut self.books[k];
             if delta > 0. {
@@ -565,7 +559,7 @@ impl Ledger {
             row[BOND] -= exchange;
             shift -= exchange;
         }
-        self.settle_trades(before, self.usd_per_cad * level, self.date(month));
+        self.settle_trades(before, self.usd_per_cad * level, month);
     }
 
     /// Take `net_need` from the accounts, or bank a surplus as taxable cash.
@@ -591,7 +585,7 @@ impl Ledger {
                 self.pretax_withdrawal_tax += take * (1. - keep);
             }
         }
-        self.settle_trades(before, self.usd_per_cad * level, self.date(month));
+        self.settle_trades(before, self.usd_per_cad * level, month);
         need
     }
 
@@ -669,41 +663,29 @@ impl Ledger {
         } else {
             (0., 0.)
         };
+        // Each schedule is the shared rule (`tax::income::us_account`,
+        // `ca_account`) recorded for this ledger's policy.
         let us = |short: f64, long: f64| {
-            us_account(
-                F(wage),
-                F(payouts[0] + payouts[1]),
-                F(payouts[0]),
-                F(short),
-                F(long),
-                &self.us,
-            )
+            self.us
+                .assess(wage, payouts[0] + payouts[1], payouts[0], short, long)
         };
-        let with = us((gains[0] - banks[0]) / level, (gains[1] - banks[1]) / level);
-        let base = us(0., 0.);
-        let usd = with.income.ordinary_tax.0 + with.income.lt_tax.0 + with.income.niit.0
-            - base.income.ordinary_tax.0
-            - base.income.lt_tax.0
-            - base.income.niit.0;
+        let [ordinary, long_term, niit, carry_st, carry_lt] =
+            us((gains[0] - banks[0]) / level, (gains[1] - banks[1]) / level);
+        let [base_ordinary, base_long_term, base_niit, _, _] = us(0., 0.);
+        let usd = ordinary + long_term + niit - base_ordinary - base_long_term - base_niit;
         let ca = |gain: f64, bank: f64| {
-            ca_account(
-                F(ca_wage + (payouts[0] + payouts[1]) / usd_per_cad),
-                F(gain),
-                F(bank),
-                &self.ca,
+            self.ca.assess(
+                ca_wage + (payouts[0] + payouts[1]) / usd_per_cad,
+                gain,
+                bank,
             )
         };
-        let c = ca(gains[2] / level, banks[2] / level);
-        let orig = ca(0., 0.);
-        let cad = (c.income.federal.0 + c.income.bc.0 - orig.income.federal.0 - orig.income.bc.0)
-            * usd_per_cad;
+        let [federal, bc, bank] = ca(gains[2] / level, banks[2] / level);
+        let [base_federal, base_bc, _] = ca(0., 0.);
+        let cad = (federal + bc - base_federal - base_bc) * usd_per_cad;
         (
             usd.max(cad),
-            [
-                with.net.carry_st.0 * level,
-                with.net.carry_lt.0 * level,
-                c.bank.0 * level,
-            ],
+            [carry_st * level, carry_lt * level, bank * level],
         )
     }
 

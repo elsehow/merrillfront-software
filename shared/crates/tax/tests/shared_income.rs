@@ -172,3 +172,60 @@ fn invalid_policies_and_graphs_fail_closed() {
     graph.version = 99;
     assert!(graph.evaluate(&BTreeMap::new()).is_err());
 }
+
+/// A recorded account must return what the generic rule returns over `Float`,
+/// to the last bit, for any income. Invented amounts from a fixed generator,
+/// including losses, zeros and amounts on both sides of every threshold.
+#[test]
+fn recorded_accounts_replay_the_generic_rules_bit_for_bit() {
+    use tax::arithmetic::Float as F;
+    let mut state = 0x2026_1204_u64;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 11) as f64 / (1u64 << 53) as f64
+    };
+    let mut amount = |scale: f64, signed: bool| match (next() * 6.) as u32 {
+        0 => 0.,
+        1 => -0.,
+        _ => scale * next().powi(3) * if signed && next() < 0.4 { -1. } else { 1. },
+    };
+    for filing in [FilingStatus::MarriedJoint, FilingStatus::Single] {
+        let us = UsPolicy::load(filing, 2026).unwrap();
+        let ca = CaPolicy::load(2026).unwrap();
+        let (fast_us, fast_ca) = (
+            income::UsFloatAccount::new(&us),
+            income::CaFloatAccount::new(&ca),
+        );
+        for case in 0..20_000 {
+            let (salary, payouts, qualified) =
+                (amount(1e6, false), amount(2e5, false), amount(1.5e5, false));
+            let (st, lt) = (amount(1.2e6, true), amount(1.5e6, true));
+            let a = income::us_account(F(salary), F(payouts), F(qualified), F(st), F(lt), &us);
+            let expected = [
+                a.income.ordinary_tax.0,
+                a.income.lt_tax.0,
+                a.income.niit.0,
+                a.net.carry_st.0,
+                a.net.carry_lt.0,
+            ];
+            let got = fast_us.assess(salary, payouts, qualified, st, lt);
+            assert_eq!(
+                got.map(f64::to_bits),
+                expected.map(f64::to_bits),
+                "US case {case}: {got:?} against {expected:?}"
+            );
+            let (ordinary, gain, bank) =
+                (amount(1e6, false), amount(1.5e6, true), amount(5e5, false));
+            let c = income::ca_account(F(ordinary), F(gain), F(bank), &ca);
+            let expected = [c.income.federal.0, c.income.bc.0, c.bank.0];
+            let got = fast_ca.assess(ordinary, gain, bank);
+            assert_eq!(
+                got.map(f64::to_bits),
+                expected.map(f64::to_bits),
+                "Canadian case {case}: {got:?} against {expected:?}"
+            );
+        }
+    }
+}

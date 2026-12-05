@@ -70,6 +70,203 @@ impl Scalar for Float {
     }
 }
 
+/// A scalar that writes down what [`Float`] would compute instead of
+/// computing it. Every coefficient is converted exactly as `Float` converts
+/// it and nothing is folded or reordered, so replaying the record
+/// ([`FloatProgram`]) performs `Float`'s own operations.
+#[derive(Clone, Debug)]
+pub struct Recorded(Rc<Step>);
+#[derive(Debug)]
+enum Step {
+    Input(usize),
+    Constant(f64),
+    Add(Recorded, Recorded),
+    Sub(Recorded, Recorded),
+    Scale(Recorded, f64),
+    Divide(Recorded, f64),
+    Positive(Recorded),
+}
+impl Recorded {
+    pub fn input(index: usize) -> Self {
+        Self(Rc::new(Step::Input(index)))
+    }
+}
+impl Add for Recorded {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self {
+        Self(Rc::new(Step::Add(self, rhs)))
+    }
+}
+impl Sub for Recorded {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self(Rc::new(Step::Sub(self, rhs)))
+    }
+}
+impl Mul<Decimal> for Recorded {
+    type Output = Self;
+    fn mul(self, rhs: Decimal) -> Self {
+        Self(Rc::new(Step::Scale(self, Float::constant(rhs).0)))
+    }
+}
+impl Div<Decimal> for Recorded {
+    type Output = Self;
+    fn div(self, rhs: Decimal) -> Self {
+        Self(Rc::new(Step::Divide(self, Float::constant(rhs).0)))
+    }
+}
+impl Scalar for Recorded {
+    fn constant(value: Decimal) -> Self {
+        Self(Rc::new(Step::Constant(Float::constant(value).0)))
+    }
+    fn positive(self) -> Self {
+        Self(Rc::new(Step::Positive(self)))
+    }
+}
+
+/// One generic rule under one policy, recorded once and replayed in `f64`.
+///
+/// The rules of this crate are written once over [`Scalar`]. [`Float`] runs
+/// them directly and converts each Decimal coefficient every time it is used,
+/// which a Monte Carlo ledger assessing one policy millions of times pays for
+/// on every call. Recording runs the rule once over [`Recorded`]; replaying
+/// performs the same floating operations on the same converted coefficients,
+/// so the outputs are `Float`'s to the last bit. Work that feeds no requested
+/// output is left out. The rule's branches may depend on the policy but never
+/// on a scalar's value, which the `Scalar` interface cannot observe.
+#[derive(Debug, Clone)]
+pub struct FloatProgram {
+    inputs: usize,
+    /// Inputs, then constants, then one cell for each step.
+    cells: Vec<f64>,
+    steps: Vec<FloatStep>,
+    outputs: Vec<u32>,
+}
+#[derive(Debug, Clone, Copy)]
+enum FloatStep {
+    Add(u32, u32),
+    Sub(u32, u32),
+    Scale(u32, f64),
+    Divide(u32, f64),
+    Positive(u32),
+}
+impl FloatProgram {
+    /// The largest record [`FloatProgram::run`] replays without allocating.
+    pub const CELLS: usize = 256;
+
+    /// `outputs` computed by a generic rule from `Recorded::input(0..inputs)`.
+    pub fn record(inputs: usize, outputs: &[Recorded]) -> Self {
+        // Cell of each constant and step, by the identity of its record.
+        fn constants(e: &Recorded, seen: &mut BTreeMap<usize, u32>, cells: &mut Vec<f64>) {
+            let key = Rc::as_ptr(&e.0) as usize;
+            if seen.contains_key(&key) {
+                return;
+            }
+            match &*e.0 {
+                Step::Input(_) => {}
+                Step::Constant(value) => {
+                    seen.insert(key, cells.len() as u32);
+                    cells.push(*value);
+                }
+                Step::Add(a, b) | Step::Sub(a, b) => {
+                    constants(a, seen, cells);
+                    constants(b, seen, cells);
+                }
+                Step::Scale(a, _) | Step::Divide(a, _) | Step::Positive(a) => {
+                    constants(a, seen, cells)
+                }
+            }
+        }
+        fn visit(
+            e: &Recorded,
+            inputs: usize,
+            seen: &mut BTreeMap<usize, u32>,
+            cells: &mut Vec<f64>,
+            steps: &mut Vec<FloatStep>,
+        ) -> u32 {
+            let key = Rc::as_ptr(&e.0) as usize;
+            if let Some(cell) = seen.get(&key) {
+                return *cell;
+            }
+            let step = match &*e.0 {
+                Step::Input(index) => {
+                    assert!(
+                        *index < inputs,
+                        "a recorded input outside the declared inputs"
+                    );
+                    return *index as u32;
+                }
+                Step::Constant(_) => unreachable!("constants are placed first"),
+                Step::Add(a, b) => FloatStep::Add(
+                    visit(a, inputs, seen, cells, steps),
+                    visit(b, inputs, seen, cells, steps),
+                ),
+                Step::Sub(a, b) => FloatStep::Sub(
+                    visit(a, inputs, seen, cells, steps),
+                    visit(b, inputs, seen, cells, steps),
+                ),
+                Step::Scale(a, by) => FloatStep::Scale(visit(a, inputs, seen, cells, steps), *by),
+                Step::Divide(a, by) => FloatStep::Divide(visit(a, inputs, seen, cells, steps), *by),
+                Step::Positive(a) => FloatStep::Positive(visit(a, inputs, seen, cells, steps)),
+            };
+            let cell = cells.len() as u32;
+            cells.push(0.);
+            steps.push(step);
+            seen.insert(key, cell);
+            cell
+        }
+        let mut seen = BTreeMap::new();
+        let mut cells = vec![0.; inputs];
+        let mut steps = Vec::new();
+        for e in outputs {
+            constants(e, &mut seen, &mut cells);
+        }
+        let outputs = outputs
+            .iter()
+            .map(|e| visit(e, inputs, &mut seen, &mut cells, &mut steps))
+            .collect();
+        assert!(
+            cells.len() <= Self::CELLS,
+            "a recorded rule of {} cells is larger than FloatProgram::CELLS",
+            cells.len()
+        );
+        Self {
+            inputs,
+            cells,
+            steps,
+            outputs,
+        }
+    }
+
+    /// Replay the record on `inputs` and return the requested outputs in order.
+    pub fn run<const N: usize>(&self, inputs: &[f64]) -> [f64; N] {
+        assert!(inputs.len() == self.inputs && N == self.outputs.len());
+        let mut cells = [0.; Self::CELLS];
+        let used = self.cells.len();
+        cells[..used].copy_from_slice(&self.cells);
+        cells[..self.inputs].copy_from_slice(inputs);
+        for (next, step) in (used - self.steps.len()..).zip(&self.steps) {
+            cells[next] = match *step {
+                FloatStep::Add(a, b) => cells[a as usize] + cells[b as usize],
+                FloatStep::Sub(a, b) => cells[a as usize] - cells[b as usize],
+                FloatStep::Scale(a, by) => cells[a as usize] * by,
+                FloatStep::Divide(a, by) => cells[a as usize] / by,
+                FloatStep::Positive(a) => cells[a as usize].max(0.0),
+            };
+        }
+        std::array::from_fn(|i| cells[self.outputs[i] as usize])
+    }
+
+    /// Floating operations replayed on each run.
+    pub fn len(&self) -> usize {
+        self.steps.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.steps.is_empty()
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Expression(Rc<Tree>);
 #[derive(Debug)]
