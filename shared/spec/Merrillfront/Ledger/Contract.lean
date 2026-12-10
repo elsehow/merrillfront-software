@@ -8,18 +8,19 @@ public import Aeneas
 
 `LedgerImpl` is the request we make of whoever writes the real code. They
 choose how a ledger and an account are represented (`RustLedger`,
-`RustAccount`) and supply the three operations. They must also say how a
-ledger from the specification is written in their representation (`encode`,
-`account`), and prove that their operations do exactly what the specification
-does. Lean accepts no `LedgerImpl` without the proofs.
+`RustAccount`) and supply the five operations. They must also say when one of
+their ledgers stands for a ledger from the specification (`Represents`), and
+prove that their operations do exactly what the specification does. Lean
+accepts no `LedgerImpl` without the proofs.
 
 Rust code translated by Aeneas returns a `Result`, because Rust can panic.
 `f x ⦃ r => P r ⦄` reads "running `f x` finishes without panicking and returns
 an `r` for which `P r` holds".
 
-Rust's `u64` is bounded and the specification's `ℕ` is not, so each claim
-holds while the household's total cash fits in a `u64` (`U64.max`). That is
-about 184 quadrillion dollars.
+Rust's integers are bounded and the specification's `ℕ` is not, so some claims
+carry a condition: the household's cash still fits in a `u64` (`U64.max`,
+about 184 quadrillion dollars), or an account's purchases can still be counted
+by a `usize`.
 -/
 
 @[expose] public section
@@ -28,31 +29,54 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront
 
+/-- Two optional results agree: both refuse, or both accept and what they
+return corresponds. -/
+@[simp] def Agree {α β : Type} (corresponds : α → β → Prop) : Option α → Option β → Prop
+  | some a, some b => corresponds a b
+  | none, none => True
+  | _, _ => False
+
 /-- An implementation of the ledger for the accounts in `Account`. -/
 structure LedgerImpl (Account : Type) [Fintype Account] [DecidableEq Account]
     (RustLedger RustAccount : Type) where
   deposit : RustLedger → RustAccount → U64 → Result RustLedger
   withdraw : RustLedger → RustAccount → U64 → Result (Option RustLedger)
   transfer : RustLedger → RustAccount → RustAccount → U64 → Result (Option RustLedger)
-  /-- How a ledger from the specification is represented. -/
-  encode : Balances Account → RustLedger
+  buy : RustLedger → RustAccount → U64 → U64 → Result (Option RustLedger)
+  sell : RustLedger → RustAccount → Usize → U64 → U64 → Result (Option (RustLedger × U64))
+  /-- When a Rust ledger stands for a ledger from the specification. -/
+  Represents : RustLedger → Ledger Account → Prop
   /-- How an account is represented. -/
   account : Account → RustAccount
+  /-- The empty ledger can be represented. Every other claim starts from a
+  represented ledger and ends at one, so everything reachable from empty can
+  be too. -/
+  represents_empty : ∃ r, Represents r .empty
   /-- Depositing never panics while the new total fits, and matches the specification. -/
-  deposit_spec : ∀ (b : Balances Account) (a : Account) (amount : U64),
-    b.total + amount.val ≤ U64.max →
-    deposit (encode b) (account a) amount ⦃ r => r = encode (b.deposit a amount.val) ⦄
+  deposit_spec : ∀ r l (a : Account) (amount : U64),
+    Represents r l → l.totalCash + amount.val ≤ U64.max →
+    deposit r (account a) amount ⦃ out => Represents out (l.deposit a amount.val) ⦄
   /-- Withdrawing never panics, and accepts, refuses and returns what the
   specification does. -/
-  withdraw_spec : ∀ (b : Balances Account) (a : Account) (amount : U64),
-    b.total ≤ U64.max →
-    withdraw (encode b) (account a) amount
-      ⦃ r => r = (b.withdraw a amount.val).map encode ⦄
-  /-- Transferring never panics, and accepts, refuses and returns what the
-  specification does. -/
-  transfer_spec : ∀ (b : Balances Account) (source target : Account) (amount : U64),
-    b.total ≤ U64.max →
-    transfer (encode b) (account source) (account target) amount
-      ⦃ r => r = (b.transfer source target amount.val).map encode ⦄
+  withdraw_spec : ∀ r l (a : Account) (amount : U64),
+    Represents r l →
+    withdraw r (account a) amount ⦃ out => Agree Represents out (l.withdraw a amount.val) ⦄
+  /-- So does transferring, while the household's cash fits. -/
+  transfer_spec : ∀ r l (source target : Account) (amount : U64),
+    Represents r l → l.totalCash ≤ U64.max →
+    transfer r (account source) (account target) amount
+      ⦃ out => Agree Represents out (l.transfer source target amount.val) ⦄
+  /-- So does buying, while the account has room for one more purchase. -/
+  buy_spec : ∀ r l (a : Account) (shares cost : U64),
+    Represents r l → (l.lots a).length < Usize.max →
+    buy r (account a) shares cost
+      ⦃ out => Agree Represents out (l.buy a shares.val cost.val) ⦄
+  /-- So does selling, while the new total fits. It also reports the same
+  basis for the shares sold. -/
+  sell_spec : ∀ r l (a : Account) (lot : Usize) (shares proceeds : U64),
+    Represents r l → l.totalCash + proceeds.val ≤ U64.max →
+    sell r (account a) lot shares proceeds
+      ⦃ out => Agree (fun out want => Represents out.1 want.1 ∧ out.2.val = want.2) out
+        (l.sell a lot.val shares.val proceeds.val) ⦄
 
 end Merrillfront

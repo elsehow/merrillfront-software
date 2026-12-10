@@ -41,42 +41,64 @@ boilerplate this version of Mathlib expects; it says nothing about the ledger.
 
 ## What is proved
 
-`Merrillfront/Ledger/Spec.lean` is a cash ledger: accounts hold cents, and a
-deposit, a withdrawal or a transfer moves them.
+`Merrillfront/Ledger/Spec.lean` is a ledger of cash and lots. Accounts hold
+cents and lots; a lot is some shares bought together and what was paid for
+them, their basis. A lot always has shares: `Lot` carries a proof that it
+does, so an empty one cannot be written down. A deposit, a withdrawal or a transfer moves cash. A
+purchase pays cash for a new lot. A sale sells shares out of one lot and
+reports their basis.
 
 | Claim | Where |
 | --- | --- |
-| Total cash changes only by what crosses the household's boundary. A transfer never changes it. | `total_deposit`, `total_withdraw`, `total_transfer` |
-| An operation is refused exactly when the account it draws on is short. | `withdraw_isSome`, `transfer_isSome` |
-| No balance is ever negative. | No theorem: balances are natural numbers, so a negative one cannot be written down. |
+| Total cash changes only by the amount deposited, withdrawn, paid or received. A transfer never changes it. | `totalCash_deposit`, `_withdraw`, `_transfer`, `_buy`, `_sell` |
+| Basis enters only through a purchase and equals the cash paid, so a purchase leaves cash plus basis unchanged. | `totalBasis_buy`, `buy_conserves` |
+| Basis leaves only through a sale and equals the basis that sale reports. Rounding loses none of it. | `totalBasis_sell` |
+| A purchase adds exactly the shares bought; a sale removes exactly the shares sold. | `totalShares_buy`, `totalShares_sell` |
+| Moving cash never touches a lot. | `lots_deposit`, `lots_withdraw`, `lots_transfer` |
+| An operation is refused exactly when the cash or the shares are not there. | `withdraw_isSome`, `transfer_isSome`, `buy_isSome`, `sell_isSome` |
+| Nothing held is ever negative, and no lot is empty. | No theorem: neither can be written down. |
 
-The second row matters as much as the first. A ledger that refused every
-operation would conserve cash perfectly.
+The acceptance row matters as much as the others. A ledger that refused every
+operation would conserve everything perfectly.
 
 The claims are per operation. Conservation over a sequence follows by applying
 them one step at a time; the spec does not state it separately.
 
-`Merrillfront/Ledger/Examples.lean` runs an invented household through a month.
+Two choices in the spec are worth knowing:
+
+* **Rounding.** Selling part of a lot reports that proportion of its basis,
+  rounded down to a cent, and the lot keeps whatever the sale did not take.
+  Rounding each side on its own would lose a cent now and then.
+* **A purchase keeps its number.** Each account has one slot per purchase, in
+  order, holding what is left of it: a lot, or nothing once it is all sold. A
+  sale names the purchase, so selling one out never renumbers the others.
+
+`Merrillfront/Ledger/Examples.lean` runs an invented household through a
+month, two purchases and two sales.
 
 ## The Rust that meets it
 
 | File | What it is |
 | --- | --- |
-| `rust/src/lib.rs` | A ledger in Rust: a `Vec<u64>` of balances, an account named by its index. |
+| `rust/src/lib.rs` | The ledger in Rust: cash in a `Vec<u64>`, a `Vec<Option<Lot>>` of purchases per account, an account named by its index. |
 | `Merrillfront/Extracted/Ledger.lean` | That Rust, translated to Lean by Charon and Aeneas. Generated; do not edit. |
 | `Merrillfront/Ledger/Contract.lean` | `LedgerImpl`: what any implementation must supply and prove. It names no representation. |
 | `Merrillfront/Ledger/Proof.lean` | The proof that the translated Rust is a `LedgerImpl`. |
 
-The contract says each Rust function, run on the Rust form of a spec ledger,
-finishes without panicking and returns the Rust form of what the spec
-returns. It accepts and refuses exactly when the spec does. So everything
-proved about the spec holds for this Rust, and the Rust can be rewritten
-freely: if the proof still goes through, it still meets the spec.
+The contract has the implementer say when a Rust ledger stands for a spec
+ledger. Each Rust function, run on a ledger that stands for a spec ledger,
+must finish without panicking and return one that stands for what the spec
+returns. It accepts and refuses exactly when the spec does, and a sale reports
+the same basis. The empty ledger must be representable, so the claims are not
+empty. Everything proved about the spec therefore holds for this Rust, and the
+Rust can be rewritten freely: if the proof still goes through, it still meets
+the spec.
 
-Two conditions come with it. The household's total must fit in a `u64`,
-because Rust's integers are bounded and the spec's are not. And the proof is
-about what Aeneas says the Rust means, so it trusts Charon and Aeneas to
-translate faithfully.
+Conditions come with it, because Rust's integers are bounded and the spec's
+are not. Deposits, transfers and sales need the household's cash to fit in a
+`u64` afterwards. A purchase needs the account to have made fewer purchases
+than a `usize` can count. And the proof is about what Aeneas says the Rust means, so
+it trusts Charon and Aeneas to translate faithfully.
 
 ## What this does not establish
 
@@ -88,9 +110,13 @@ or lost, not that any amount is the right one.
 
 ## What is left out, on purpose
 
-* **Shares, lots and prices.** Cash only.
+* **What a lot is a lot of.** A lot does not name its fund, so share totals
+  add across funds. Nothing proved so far depends on telling them apart.
+* **Prices.** A purchase and a sale are told the cash amount; the spec does
+  not know where it came from.
+* **Moving lots between accounts.** Only cash transfers.
 * **Opening and closing accounts.** The set of accounts is fixed.
-* **An event log.** Operations are functions on balances; there is no record
+* **An event log.** Operations are functions on the ledger; there is no record
   of what happened.
 * **Currencies.** One unit, whole cents.
 * **Who owns an account, its tax wrapper, its jurisdiction.** None of it
@@ -101,11 +127,11 @@ or lost, not that any amount is the right one.
 
 In order of value against the cost of stating it:
 
-1. **The ledger conserves value.** Done for cash. Next: shares, so that a sale
-   cannot exceed its lot and a purchase turns cash into shares at a price.
-2. **Basis is conserved.** Realized gain plus remaining basis equals proceeds
-   minus cost, whatever order lots are sold in. A wash sale moves a loss into
-   the replacement lot. A spousal rollover leaves Canadian cost base unchanged.
+1. **The ledger conserves value.** Done for cash, shares and basis.
+2. **Basis is conserved.** Done per operation. Still to state: realized gain
+   over a whole history equals proceeds minus cost, whatever order lots are
+   sold in. A wash sale moves a loss into the replacement lot. A spousal
+   rollover leaves Canadian cost base unchanged.
 3. **Tax functions are well behaved.** Zero at zero, never decreasing in
    income, and an extra dollar earned never costs more than a dollar.
    Attributed shares of an account's income sum to all of it.

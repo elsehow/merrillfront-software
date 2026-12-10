@@ -20,51 +20,136 @@ set_option maxRecDepth 2048
 
 namespace ledger
 
+/-- [ledger::Lot]
+    Source: 'src/lib.rs', lines 10:0-13:1
+    Visibility: public -/
+structure Lot where
+  shares : Std.U64
+  basis : Std.U64
+
+/-- [ledger::Ledger]
+    Source: 'src/lib.rs', lines 15:0-18:1
+    Visibility: public -/
+structure Ledger where
+  cash : alloc.vec.Vec Std.U64
+  lots : alloc.vec.Vec (alloc.vec.Vec (Option Lot))
+
 /-- [ledger::deposit]:
-    Source: 'src/lib.rs', lines 6:0-9:1
+    Source: 'src/lib.rs', lines 21:0-24:1
     Visibility: public -/
 def deposit
-  (balances : alloc.vec.Vec Std.U64) (account : Std.Usize) (amount : Std.U64) :
-  Result (alloc.vec.Vec Std.U64)
+  (ledger : Ledger) (account : Std.Usize) (amount : Std.U64) :
+  Result Ledger
   := do
   let (i, index_mut_back) ←
     alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U64)
-      balances account
+      ledger.cash account
   let i1 ← i + amount
-  ok (index_mut_back i1)
+  let v := index_mut_back i1
+  ok { ledger with cash := v }
 
 /-- [ledger::withdraw]:
-    Source: 'src/lib.rs', lines 13:0-20:1
+    Source: 'src/lib.rs', lines 28:0-35:1
     Visibility: public -/
 def withdraw
-  (balances : alloc.vec.Vec Std.U64) (account : Std.Usize) (amount : Std.U64) :
-  Result (Option (alloc.vec.Vec Std.U64))
+  (ledger : Ledger) (account : Std.Usize) (amount : Std.U64) :
+  Result (Option Ledger)
   := do
   let i ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64)
-      balances account
+      ledger.cash account
   if amount <= i
   then
     let (i1, index_mut_back) ←
       alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Std.U64)
-        balances account
+        ledger.cash account
     let i2 ← i1 - amount
-    let balances1 := index_mut_back i2
-    ok (some balances1)
+    let v := index_mut_back i2
+    ok (some { ledger with cash := v })
   else ok none
 
 /-- [ledger::transfer]:
-    Source: 'src/lib.rs', lines 23:0-33:1
+    Source: 'src/lib.rs', lines 38:0-43:1
     Visibility: public -/
 def transfer
-  (balances : alloc.vec.Vec Std.U64) (source : Std.Usize) (target : Std.Usize)
+  (ledger : Ledger) (source : Std.Usize) (target : Std.Usize)
   (amount : Std.U64) :
-  Result (Option (alloc.vec.Vec Std.U64))
+  Result (Option Ledger)
   := do
-  let o ← withdraw balances source amount
+  let o ← withdraw ledger source amount
   match o with
   | none => ok none
-  | some debited => let v ← deposit debited target amount
-                    ok (some v)
+  | some debited => let l ← deposit debited target amount
+                    ok (some l)
+
+/-- [ledger::buy]:
+    Source: 'src/lib.rs', lines 47:0-59:1
+    Visibility: public -/
+def buy
+  (ledger : Ledger) (account : Std.Usize) (shares : Std.U64) (cost : Std.U64) :
+  Result (Option Ledger)
+  := do
+  if 0#u64 < shares
+  then
+    let o ← withdraw ledger account cost
+    match o with
+    | none => ok none
+    | some paid =>
+      let (v, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec (Option Lot))) paid.lots account
+      let v1 ← alloc.vec.Vec.push v (some ({ shares, basis := cost } : Lot))
+      let v2 := index_mut_back v1
+      ok (some { paid with lots := v2 })
+  else ok none
+
+/-- [ledger::sell]:
+    Source: 'src/lib.rs', lines 65:0-95:1
+    Visibility: public -/
+def sell
+  (ledger : Ledger) (account : Std.Usize) (lot : Std.Usize) (shares : Std.U64)
+  (proceeds : Std.U64) :
+  Result (Option (Ledger × Std.U64))
+  := do
+  let (lots, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+      (alloc.vec.Vec (Option Lot))) ledger.lots account
+  let i := alloc.vec.Vec.len lots
+  if lot < i
+  then
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option Lot))
+        lots lot
+    match o with
+    | none => ok none
+    | some held =>
+      if 0#u64 < shares
+      then
+        if shares <= held.shares
+        then
+          let i1 ← lift (UScalar.cast .U128 held.basis)
+          let i2 ← lift (UScalar.cast .U128 shares)
+          let i3 ← i1 * i2
+          let i4 ← lift (UScalar.cast .U128 held.shares)
+          let i5 ← i3 / i4
+          let basis ← lift (UScalar.cast .U64 i5)
+          let o1 ←
+            if shares < held.shares
+            then
+              do
+              let i6 ← held.shares - shares
+              let i7 ← held.basis - basis
+              ok (some ({ shares := i6, basis := i7 } : Lot))
+            else ok none
+          let (_, index_mut_back1) ←
+            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+              (Option Lot)) lots lot
+          let lots1 := index_mut_back1 o1
+          let v := index_mut_back lots1
+          let l ← deposit { ledger with lots := v } account proceeds
+          ok (some (l, basis))
+        else ok none
+      else ok none
+  else ok none
 
 end ledger
