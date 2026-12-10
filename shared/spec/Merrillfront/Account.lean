@@ -3,18 +3,21 @@ import Merrillfront.AccountType
 /-!
 # Accounts
 
-`Account` and `TaxAttribution` transcribe the Rust in
-`shared/crates/portfolio/src/state.rs` and
-`shared/crates/domain/src/tax_attribution.rs`.
+What an account is. The types here are well formed by construction: each
+carries proofs of its own rules, so a value that breaks a rule cannot be
+built. There is no separate "is this account valid?" property to check.
 
-The Rust `Account` is plain data with public fields, so nothing stops a
-program from building one with no owner, or one that closed before it opened.
-`Account.WellFormed` says which accounts make sense. `close` and `retitle`
-mirror what the Rust account projection does on `Closed` and `Retitled`
-events, and the theorems say exactly when they keep an account well formed.
+A rule looks like a field whose type is a statement:
 
-Two parts of `WellFormed` are proposals, not transcriptions: the Rust neither
-states nor checks them. They are marked below.
+    nonempty : members ≠ [] := by decide
+
+To build the value you must supply a proof of the statement. The part after
+`:=` is a default: Lean tries that tactic for you, so for concrete values you
+usually write nothing.
+
+Because outputs are valid by their type, "this update keeps the account valid"
+is not a theorem here. It is the return type of the update. What still needs
+a theorem is which updates are accepted: see `close_isSome_iff`.
 -/
 
 namespace Merrillfront
@@ -22,57 +25,55 @@ namespace Merrillfront
 /-- A calendar day, as a day number. The spec only ever compares dates. -/
 abbrev Date := Nat
 
-/-- The currency an account holds. Rust: `CurrencyFacet`. -/
+/-- The currency an account holds. -/
 inductive Currency where
   | usd
   | cad
 deriving DecidableEq, Repr
 
-/-- Who reports an account's income, and on which return.
+/-- A fraction of an account's income: a number from 0 to 1. -/
+structure ContributionShare where
+  value : Rat
+  nonneg : 0 ≤ value := by grind
+  le_one : value ≤ 1 := by grind
+deriving DecidableEq, Repr
 
-The Rust uses sets and maps here. This spec uses lists and never depends on
-their order; `WellFormed` rules out repeats. -/
+/-- The people who hold title to an account: at least one, none listed twice.
+The order of the list means nothing. -/
+structure Owners (Member : Type) where
+  members : List Member
+  nonempty : members ≠ [] := by decide
+  distinct : members.Nodup := by decide
+deriving DecidableEq, Repr
+
+/-- Who reports an account's income, and on which return. -/
 inductive TaxAttribution (Member : Type) where
   /-- One person reports all of it. -/
   | soleOwner (member : Member)
-  /-- Each contributor reports the given fraction of it. -/
-  | splitByContribution (shares : List (Member × Rat))
+  /-- Each contributor reports their share. Nobody is listed twice, and the
+  shares add up to the whole. -/
+  | splitByContribution (shares : List (Member × ContributionShare))
+      (distinct : (shares.map (·.1)).Nodup := by decide)
+      (whole : (shares.map (·.2.value)).sum = 1 := by grind)
   /-- The members report all of it together on a joint return. -/
   | jointAndSeveral (members : List Member)
+      (distinct : members.Nodup := by decide)
 deriving DecidableEq, Repr
 
-namespace TaxAttribution
-
-variable {Member : Type}
-
-/-- An attribution makes sense when no member is listed twice and, if the
-income is split, each share is a fraction between 0 and 1 and the shares add
-up to the whole.
-
-The Rust accepts a sum within 0.000001 of 1. The spec asks for exactly 1. -/
-def WellFormed : TaxAttribution Member → Prop
-  | soleOwner _ => True
-  | splitByContribution shares =>
-      (shares.map (·.1)).Nodup
-      ∧ (∀ share ∈ shares, 0 ≤ share.2 ∧ share.2 ≤ 1)
-      ∧ (shares.map (·.2)).sum = 1
-  | jointAndSeveral members => members.Nodup
-
-end TaxAttribution
-
-/-- An account, as the account projection reports it.
-
-`AccountId`, `Member` and `BrokerageId` are whatever types name those things. -/
+/-- An account. `AccountId`, `Member` and `BrokerageId` are whatever types
+name those things; the spec never looks inside an id. -/
 structure Account (AccountId Member BrokerageId : Type) where
   id : AccountId
   /-- Who holds title at the brokerage. Separate from who reports the income. -/
-  legalOwners : List Member
+  legalOwners : Owners Member
   taxAttribution : TaxAttribution Member
   accountType : AccountType Member
   brokerage : Option BrokerageId
   openedAt : Date
   /-- `none` while the account is open. -/
   closedAt : Option Date
+  /-- An account does not close before it opens. -/
+  closed_after_opened : ∀ closed, closedAt = some closed → openedAt ≤ closed := by simp
   currency : Currency
 deriving DecidableEq, Repr
 
@@ -80,54 +81,56 @@ namespace Account
 
 variable {AccountId Member BrokerageId : Type}
 
-/-- Which accounts make sense. -/
-structure WellFormed (a : Account AccountId Member BrokerageId) : Prop where
-  /-- Proposal: somebody owns the account. -/
-  has_owner : a.legalOwners ≠ []
-  /-- Nobody is listed as an owner twice. -/
-  owners_distinct : a.legalOwners.Nodup
-  attribution : a.taxAttribution.WellFormed
-  /-- Proposal: an account does not close before it opens. -/
-  closed_after_opened : ∀ closed, a.closedAt = some closed → a.openedAt ≤ closed
-
-/-- Record that the account closed on `date`. Rust: `AccountEvent::Closed`. -/
+/-- Record that the account closed on `date`. Refused (`none`) when `date` is
+before the account opened, because no such account exists. -/
 def close (a : Account AccountId Member BrokerageId) (date : Date) :
-    Account AccountId Member BrokerageId :=
-  { a with closedAt := some date }
+    Option (Account AccountId Member BrokerageId) :=
+  if not_before : a.openedAt ≤ date then
+    some { a with
+      closedAt := some date
+      closed_after_opened := by
+        intro closed is_closed
+        cases is_closed
+        exact not_before }
+  else
+    none
 
-/-- Hand the account to new owners, for example a surviving spouse.
-Rust: `AccountEvent::Retitled`. -/
+/-- Hand the account to new owners, for example a surviving spouse. This
+cannot fail: `Owners` and `TaxAttribution` values are already valid. -/
 def retitle (a : Account AccountId Member BrokerageId)
-    (owners : List Member) (attribution : TaxAttribution Member) :
+    (owners : Owners Member) (attribution : TaxAttribution Member) :
     Account AccountId Member BrokerageId :=
   { a with legalOwners := owners, taxAttribution := attribution }
 
-/-- Closing a well-formed account leaves it well formed exactly when the
-closing date is not before the opening date. -/
-theorem close_wellFormed_iff (a : Account AccountId Member BrokerageId) (date : Date)
-    (h : a.WellFormed) : (a.close date).WellFormed ↔ a.openedAt ≤ date := by
-  constructor
-  · intro closed
-    exact closed.closed_after_opened date rfl
-  · intro not_before
-    refine ⟨h.has_owner, h.owners_distinct, h.attribution, ?_⟩
-    intro closed is_closed
-    cases is_closed
-    exact not_before
+/-- Closing is accepted exactly when the date is not before the opening date.
+Without this, a `close` that refused every date would satisfy its type. -/
+theorem close_isSome_iff (a : Account AccountId Member BrokerageId) (date : Date) :
+    (a.close date).isSome ↔ a.openedAt ≤ date := by
+  unfold close
+  split <;> simp [*]
 
-/-- Retitling a well-formed account leaves it well formed when the new owners
-and the new attribution make sense. -/
-theorem retitle_wellFormed (a : Account AccountId Member BrokerageId)
-    (owners : List Member) (attribution : TaxAttribution Member)
-    (h : a.WellFormed) (has_owner : owners ≠ []) (distinct : owners.Nodup)
-    (attribution_ok : attribution.WellFormed) :
-    (a.retitle owners attribution).WellFormed :=
-  ⟨has_owner, distinct, attribution_ok, h.closed_after_opened⟩
+/-- When closing is accepted, the result is closed on that date and is
+otherwise the same account. -/
+theorem close_eq_some (a b : Account AccountId Member BrokerageId) (date : Date)
+    (h : a.close date = some b) :
+    b.closedAt = some date
+    ∧ b.id = a.id
+    ∧ b.legalOwners = a.legalOwners
+    ∧ b.taxAttribution = a.taxAttribution
+    ∧ b.accountType = a.accountType
+    ∧ b.brokerage = a.brokerage
+    ∧ b.openedAt = a.openedAt
+    ∧ b.currency = a.currency := by
+  unfold close at h
+  split at h
+  · cases h
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · cases h
 
 /-- Retitling changes who owns the account and who reports its income, and
 nothing else. -/
 theorem retitle_keeps (a : Account AccountId Member BrokerageId)
-    (owners : List Member) (attribution : TaxAttribution Member) :
+    (owners : Owners Member) (attribution : TaxAttribution Member) :
     (a.retitle owners attribution).id = a.id
     ∧ (a.retitle owners attribution).accountType = a.accountType
     ∧ (a.retitle owners attribution).brokerage = a.brokerage

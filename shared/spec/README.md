@@ -29,71 +29,70 @@ Lean toolchain a prerequisite of the development gate on every machine.
 | --- | --- |
 | `Merrillfront/Jurisdiction.lean` | Enumerations, two functions on them, and the simplest kind of proof: split into cases, compute each. |
 | `Merrillfront/AccountType.lean` | Four classifiers that live in four different Rust files, and theorems tying them together. Also where a proposition (`Prop`) meets a computed answer (`Bool`). |
-| `Merrillfront/Account.lean` | A record, a statement of which records make sense, and proofs that two operations keep them that way. |
+| `Merrillfront/Account.lean` | Types that are well formed by construction: a value that breaks a rule cannot be built. Two updates, and a theorem saying which ones are accepted. |
 | `Merrillfront/Implementation.lean` | The `Impl` pattern from the NFA exercise at its smallest: a structure that an implementation can only fill in by supplying proofs. |
 | `Merrillfront/Examples.lean` | An invented household, used the way unit tests are used. |
 
 Open a file in an editor with Lean support and put the cursor inside a `by`
 block to see what is left to prove at that point.
 
-## What is transcribed and what is new
+## Well formed by construction
 
-Transcribed from the Rust, variant for variant: `Country`, `UsState`,
-`CaProvince`, `Jurisdiction`, `TaxJurisdiction`, `AccountType`,
-`TaxAttribution`, `Account`, `Currency`, and the four classifiers
-`IsTaxable`, `IsUnrestrictedFunding`, `dividendTax` and `drainTier`. Each
-names its Rust source in a comment.
+`Account.lean` has no "is this account valid?" property. Each type carries
+proofs of its own rules as fields, so building a value means proving its
+rules, and Lean does that automatically for concrete values:
 
-New in the spec, with no Rust counterpart: `Jurisdiction.country`,
-`Jurisdiction.federal`, `TaxJurisdiction.toJurisdiction`, `Account.WellFormed`,
-`TaxAttribution.WellFormed`, and every theorem.
+* a `ContributionShare` is a fraction from 0 to 1;
+* `Owners` has at least one member and lists nobody twice;
+* a split `TaxAttribution` lists nobody twice and its shares sum to exactly 1;
+* an `Account` does not close before it opens.
 
-Three simplifications:
+So "this update keeps the account valid" is the update's return type, not a
+theorem. What a type cannot say is which inputs an update accepts: a `close`
+that refused every date would still type-check. `Account.close_isSome_iff`
+closes that gap.
 
-* Dates are day numbers. The spec only compares them.
-* Sets and maps are lists; `WellFormed` rules out repeated members.
-* Identifiers are type parameters. The spec never looks inside an id.
+## Where the spec and the Rust differ
+
+The spec is the statement of intent. Where the existing Rust differs, that is
+a note about the Rust.
+
+The first two files follow the Rust enums and four of its classifiers variant
+for variant, and name the Rust source in comments. `Jurisdiction.country`,
+`Jurisdiction.federal`, `TaxJurisdiction.toJurisdiction` and every theorem
+have no Rust counterpart.
+
+The account rules are stricter than the Rust. The account projection in
+`shared/crates/portfolio/src/projection.rs` currently accepts:
+
+* a `Closed` event dated before the account opened;
+* an account, or a retitling, with no legal owners;
+* contribution shares that sum to within 0.000001 of 1, where the spec asks
+  for exactly 1.
+
+The spec does not yet say what a second `Closed` event or a `Retitled` event
+after closing should do. The Rust accepts both. The event fold below has to
+decide.
+
+Three simplifications: dates are day numbers, sets are lists without repeats,
+and identifiers are type parameters.
 
 ## What this does not establish
 
-Nothing here is connected to the Rust yet. The transcriptions were made by
-reading the source. If a Rust `match` changes, this spec keeps building and
-quietly stops describing the code. The theorems are facts about the
-transcription, and they are facts about the Rust only while the two agree.
+Nothing here is connected to the Rust yet. If a Rust `match` changes, this
+spec keeps building. The theorems are facts about the spec; they become facts
+about an implementation only when a proof links the two.
 
 A proved spec is not model validation. These theorems say the definitions are
 consistent with each other, not that they are the right tax treatment.
 
-## Questions the spec raised
-
-Writing `Account.WellFormed` meant deciding things the Rust leaves open. The
-account projection in `shared/crates/portfolio/src/projection.rs` currently
-accepts all of these:
-
-* a `Closed` event dated before the account opened;
-* a second `Closed` event, which overwrites the first closing date;
-* a `Retitled` event after the account closed;
-* an account, or a retitling, with no legal owners.
-
-The spec proposes two rules: an account has at least one owner, and it does
-not close before it opens. Those are proposals for the owner to accept or
-change, not descriptions of current behaviour. The spec takes no position on
-the second and third bullets.
-
-Two smaller observations:
-
-* Contribution shares must sum to exactly 1 in the spec. The Rust accepts a
-  sum within 0.000001 of 1.
-* `taxable` is defined twice in the Rust with the same body, and the
-  three-variant tax jurisdiction enum is kept identical in two crates by a
-  comment. The spec has one definition of each.
-
 ## Where this goes
 
 1. **The event fold.** Specify the account projection itself: replaying
-   `Opened`, `Closed` and `Retitled` events into a map of accounts, with the
-   theorem that every reachable account is well formed. This is the first
-   piece where the specification is shorter than the implementation.
+   `Opened`, `Closed` and `Retitled` events into a map of accounts. Its
+   return type already says every account it produces is valid; the theorems
+   say which logs it accepts. This is the first piece where the specification
+   is shorter than the implementation.
 2. **Link one Rust function.** Translate `shared/crates/domain` into Lean with
    Charon and Aeneas, as the NFA exercise did, and build an
    `AccountTypeImpl` whose representation is the translated Rust enum. From

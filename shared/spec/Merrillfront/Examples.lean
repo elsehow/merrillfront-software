@@ -46,12 +46,15 @@ example : ¬ (AccountType.plan529 Person.cy).IsUnrestrictedFunding := by decide
 /-- The model has no dividend treatment for a TFSA yet. -/
 example : (AccountType.tfsa : AccountType Person).dividendTax = none := rfl
 
-/-! ## Accounts -/
+/-! ## Accounts
+
+No proofs are written below, yet every account is checked: the rules are
+fields with default tactics, and Lean runs them as each value is built. -/
 
 /-- A US brokerage account held jointly. -/
 def jointBrokerage : ExampleAccount where
   id := "joint-brokerage"
-  legalOwners := [.ada, .bo]
+  legalOwners := { members := [.ada, .bo] }
   taxAttribution := .jointAndSeveral [.ada, .bo]
   accountType := .taxable
   brokerage := some "Invented Brokerage"
@@ -59,45 +62,42 @@ def jointBrokerage : ExampleAccount where
   closedAt := none
   currency := .usd
 
-theorem jointBrokerage_wellFormed : jointBrokerage.WellFormed where
-  has_owner := by decide
-  owners_distinct := by decide
-  attribution := by simp [jointBrokerage, TaxAttribution.WellFormed]
-  closed_after_opened := by simp [jointBrokerage]
-
 /-- A Canadian account where Ada contributed three fifths and Bo two fifths.
-The Rust test `split_sums_to_one_accepted` uses the same split. -/
+Building it proves that the shares add up to the whole. -/
 def splitAccount : ExampleAccount where
   id := "ca-non-registered"
-  legalOwners := [.ada, .bo]
-  taxAttribution := .splitByContribution [(.ada, 3/5), (.bo, 2/5)]
+  legalOwners := { members := [.ada, .bo] }
+  taxAttribution := .splitByContribution [(.ada, { value := 3/5 }), (.bo, { value := 2/5 })]
   accountType := .caNonRegistered
   brokerage := none
   openedAt := 250
   closedAt := none
   currency := .cad
 
-/-- Shares of three fifths and two fifths add up to the whole. -/
-theorem splitAccount_attribution : splitAccount.taxAttribution.WellFormed := by
-  -- No member twice, each share a fraction, and the shares total 1.
-  refine ⟨by decide, ?_, ?_⟩
-  · simp; grind
-  · grind
-
-/-- Shares of three fifths and one half do not: the Rust test
-`split_not_summing_rejected` uses the same split. -/
-example : ¬ (TaxAttribution.splitByContribution
-    [(Person.ada, 3/5), (Person.bo, 1/2)]).WellFormed := by
-  intro ⟨_, _, sums_to_one⟩
+/-- Three fifths and one half cannot be a split: the proof that
+`splitByContribution` asks for does not exist. Writing that split directly is
+a build error, so the claim here is about the obligation itself. -/
+example : ¬ (([(Person.ada, ({ value := 3/5 } : ContributionShare)),
+    (Person.bo, { value := 1/2 })].map (·.2.value)).sum = 1) := by
   grind
 
-/-- Closing the joint account on day 400 is fine. -/
-example : (jointBrokerage.close 400).WellFormed :=
-  (jointBrokerage.close_wellFormed_iff 400 jointBrokerage_wellFormed).mpr (by decide)
-
-/-- Closing it on day 50, before it opened on day 100, is not. -/
-example : ¬ (jointBrokerage.close 50).WellFormed := by
-  rw [jointBrokerage.close_wellFormed_iff 50 jointBrokerage_wellFormed]
+/-- Closing the joint account on day 400 is accepted. -/
+example : (jointBrokerage.close 400).isSome := by
+  rw [Account.close_isSome_iff]
   decide
+
+/-- Closing it on day 50, before it opened on day 100, is refused. -/
+example : jointBrokerage.close 50 = none := by decide
+
+/-- No account at all opens on day 100 and closes on day 50. -/
+example : ¬ ∃ a : ExampleAccount, a.openedAt = 100 ∧ a.closedAt = some 50 := by
+  intro ⟨a, opened, closed⟩
+  have not_before := a.closed_after_opened 50 closed
+  simp [opened] at not_before
+
+/-- When Bo dies the joint account passes to Ada alone. Still the same account. -/
+example :
+    (jointBrokerage.retitle { members := [.ada] } (.soleOwner .ada)).accountType
+      = jointBrokerage.accountType := rfl
 
 end Merrillfront.Examples
