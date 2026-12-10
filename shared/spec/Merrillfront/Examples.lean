@@ -1,103 +1,56 @@
-import Merrillfront.Jurisdiction
-import Merrillfront.Account
+module
+
+public import Merrillfront.Ledger
 
 /-!
 # Worked examples
 
 An invented household, used the way unit tests are used: each `example` is a
-small claim that Lean checks when the file builds. If a claim were false the
-build would fail.
-
-Put the cursor inside any `by` block in an editor to see what remains to prove.
+small claim that Lean checks when the file builds.
 -/
+
+@[expose] public section
 
 namespace Merrillfront.Examples
 
 open Merrillfront
 
-/-- The people in the invented household. -/
-inductive Person where
-  | ada
-  | bo
-  | cy
+/-- The invented household's accounts. -/
+inductive Acct where
+  | checking
+  | brokerage
+  | rrsp
 deriving DecidableEq, Repr
 
-/-- An account whose ids are plain text. -/
-abbrev ExampleAccount := Account String Person String
+/-- Tell Lean these three are all the accounts there are. -/
+instance : Fintype Acct where
+  elems := {.checking, .brokerage, .rrsp}
+  complete account := by cases account <;> decide
 
-/-! ## Jurisdictions -/
+/-- Everything starts empty. -/
+def empty : Balances Acct := fun _ => 0
 
-/-- Computing an answer: `rfl` asks Lean to evaluate both sides. -/
-example : (Jurisdiction.usState .CA).federal = .usFederal := rfl
+/-- Pay arrives, most of it is invested, and some is spent. Amounts in cents.
+Each `←` step stops the whole sequence if that operation is refused. -/
+def month : Option (Balances Acct) := do
+  let b := empty.deposit .checking 500000
+  let b ← b.transfer .checking .brokerage 300000
+  let b ← b.transfer .checking .rrsp 100000
+  b.withdraw .checking 40000
 
-example : (Jurisdiction.caProvince .BC).country = .canada := rfl
+/-- Where the money ends up. -/
+example : month.map (fun b => (b .checking, b .brokerage, b .rrsp))
+    = some (60000, 300000, 100000) := by decide
 
-/-- California and British Columbia are in different countries. `decide`
-evaluates the claim and checks that the answer is "true". -/
-example : (Jurisdiction.usState .CA).country ≠ (Jurisdiction.caProvince .BC).country := by
-  decide
+/-- Total cash is what came in minus what went out. Checked here by running
+the month; the theorems in `Ledger.lean` prove it for every sequence. -/
+example : month.map (·.total) = some (500000 - 40000) := by decide
 
-/-! ## Account types -/
+/-- Spending more than checking holds is refused. -/
+example : (month.bind (·.withdraw .checking 60001)).isNone := by decide
 
-example : (AccountType.taxable : AccountType Person).IsUnrestrictedFunding := by decide
-
-example : ¬ (AccountType.plan529 Person.cy).IsUnrestrictedFunding := by decide
-
-/-- The model has no dividend treatment for a TFSA yet. -/
-example : (AccountType.tfsa : AccountType Person).dividendTax = none := rfl
-
-/-! ## Accounts
-
-No proofs are written below, yet every account is checked: the rules are
-fields with default tactics, and Lean runs them as each value is built. -/
-
-/-- A US brokerage account held jointly. -/
-def jointBrokerage : ExampleAccount where
-  id := "joint-brokerage"
-  legalOwners := { members := [.ada, .bo] }
-  taxAttribution := .jointAndSeveral [.ada, .bo]
-  accountType := .taxable
-  brokerage := some "Invented Brokerage"
-  openedAt := 100
-  closedAt := none
-  currency := .usd
-
-/-- A Canadian account where Ada contributed three fifths and Bo two fifths.
-Building it proves that the shares add up to the whole. -/
-def splitAccount : ExampleAccount where
-  id := "ca-non-registered"
-  legalOwners := { members := [.ada, .bo] }
-  taxAttribution := .splitByContribution [(.ada, { value := 3/5 }), (.bo, { value := 2/5 })]
-  accountType := .caNonRegistered
-  brokerage := none
-  openedAt := 250
-  closedAt := none
-  currency := .cad
-
-/-- Three fifths and one half cannot be a split: the proof that
-`splitByContribution` asks for does not exist. Writing that split directly is
-a build error, so the claim here is about the obligation itself. -/
-example : ¬ (([(Person.ada, ({ value := 3/5 } : ContributionShare)),
-    (Person.bo, { value := 1/2 })].map (·.2.value)).sum = 1) := by
-  grind
-
-/-- Closing the joint account on day 400 is accepted. -/
-example : (jointBrokerage.close 400).isSome := by
-  rw [Account.close_isSome_iff]
-  decide
-
-/-- Closing it on day 50, before it opened on day 100, is refused. -/
-example : jointBrokerage.close 50 = none := by decide
-
-/-- No account at all opens on day 100 and closes on day 50. -/
-example : ¬ ∃ a : ExampleAccount, a.openedAt = 100 ∧ a.closedAt = some 50 := by
-  intro ⟨a, opened, closed⟩
-  have not_before := a.closed_after_opened 50 closed
-  simp [opened] at not_before
-
-/-- When Bo dies the joint account passes to Ada alone. Still the same account. -/
-example :
-    (jointBrokerage.retitle { members := [.ada] } (.soleOwner .ada)).accountType
-      = jointBrokerage.accountType := rfl
+/-- So is moving money that is not there, even though the household as a whole
+has plenty. -/
+example : (month.bind (·.transfer .rrsp .checking 100001)).isNone := by decide
 
 end Merrillfront.Examples

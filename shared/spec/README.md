@@ -1,103 +1,88 @@
-# Lean specification of the core types
+# Lean specification
 
-A first, deliberately small specification of Merrillfront's simplest types in
-[Lean 4](https://lean-lang.org): jurisdictions, account types and accounts. It
-says what those types mean and proves a few facts about them. It does not
-cover tax rules, simulation or scoring.
+A specification of Merrillfront in [Lean 4](https://lean-lang.org), kept as
+small as the theorems allow: a definition stays only if a theorem we care
+about uses it. Everything here is invented; the example household does not
+exist.
 
-Everything here is invented or transcribed from reviewed source. The example
-household does not exist.
+The spec is the statement of intent. Rust is to be written against it, not
+the other way round.
 
 ## Build
 
 ```sh
 cd shared/spec
+lake exe cache get   # once: download prebuilt Mathlib instead of compiling it
 lake build
 ```
 
-`lean-toolchain` pins Lean 4.36.0; `elan` installs it on first use. There are
-no other dependencies, so a clean build takes a few seconds. A successful
-build means every theorem and example in the spec was checked. A false claim
-fails the build.
+`lean-toolchain` pins Lean 4.36.0; `elan` installs it on first use. The one
+dependency is Mathlib at the matching tag, pinned in `lake-manifest.json`. It
+supplies finite sums (`∑`) and the `ℕ` notation. A successful build means
+every theorem and example was checked. A false claim fails the build.
 
 `python3 tools/check.py` does not build the spec yet. Adding it would make a
-Lean toolchain a prerequisite of the development gate on every machine.
+Lean toolchain and a Mathlib download prerequisites of the development gate.
 
-## Reading order
+Each file starts with `module` and `@[expose] public section`. That is
+boilerplate this version of Mathlib expects; it says nothing about the ledger.
 
-| File | What it shows |
+## What is proved
+
+`Merrillfront/Ledger.lean` is a cash ledger: accounts hold cents, and a
+deposit, a withdrawal or a transfer moves them.
+
+| Claim | Where |
 | --- | --- |
-| `Merrillfront/Jurisdiction.lean` | Enumerations, two functions on them, and the simplest kind of proof: split into cases, compute each. |
-| `Merrillfront/AccountType.lean` | Four classifiers that live in four different Rust files, and theorems tying them together. Also where a proposition (`Prop`) meets a computed answer (`Bool`). |
-| `Merrillfront/Account.lean` | Types that are well formed by construction: a value that breaks a rule cannot be built. Two updates, and a theorem saying which ones are accepted. |
-| `Merrillfront/Implementation.lean` | The `Impl` pattern from the NFA exercise at its smallest: a structure that an implementation can only fill in by supplying proofs. |
-| `Merrillfront/Examples.lean` | An invented household, used the way unit tests are used. |
+| Total cash changes only by what crosses the household's boundary. A transfer never changes it. | `total_deposit`, `total_withdraw`, `total_transfer` |
+| An operation is refused exactly when the account it draws on is short. | `withdraw_isSome`, `transfer_isSome` |
+| No balance is ever negative. | No theorem: balances are natural numbers, so a negative one cannot be written down. |
 
-Open a file in an editor with Lean support and put the cursor inside a `by`
-block to see what is left to prove at that point.
+The second row matters as much as the first. A ledger that refused every
+operation would conserve cash perfectly.
 
-## Well formed by construction
+The claims are per operation. Conservation over a sequence follows by applying
+them one step at a time; the spec does not state it separately.
 
-`Account.lean` has no "is this account valid?" property. Each type carries
-proofs of its own rules as fields, so building a value means proving its
-rules, and Lean does that automatically for concrete values:
-
-* a `ContributionShare` is a fraction from 0 to 1;
-* `Owners` has at least one member and lists nobody twice;
-* a split `TaxAttribution` lists nobody twice and its shares sum to exactly 1;
-* an `Account` does not close before it opens.
-
-So "this update keeps the account valid" is the update's return type, not a
-theorem. What a type cannot say is which inputs an update accepts: a `close`
-that refused every date would still type-check. `Account.close_isSome_iff`
-closes that gap.
-
-## Where the spec and the Rust differ
-
-The spec is the statement of intent. Where the existing Rust differs, that is
-a note about the Rust.
-
-The first two files follow the Rust enums and four of its classifiers variant
-for variant, and name the Rust source in comments. `Jurisdiction.country`,
-`Jurisdiction.federal`, `TaxJurisdiction.toJurisdiction` and every theorem
-have no Rust counterpart.
-
-The account rules are stricter than the Rust. The account projection in
-`shared/crates/portfolio/src/projection.rs` currently accepts:
-
-* a `Closed` event dated before the account opened;
-* an account, or a retitling, with no legal owners;
-* contribution shares that sum to within 0.000001 of 1, where the spec asks
-  for exactly 1.
-
-The spec does not yet say what a second `Closed` event or a `Retitled` event
-after closing should do. The Rust accepts both. The event fold below has to
-decide.
-
-Three simplifications: dates are day numbers, sets are lists without repeats,
-and identifiers are type parameters.
+`Merrillfront/Examples.lean` runs an invented household through a month.
 
 ## What this does not establish
 
-Nothing here is connected to the Rust yet. If a Rust `match` changes, this
-spec keeps building. The theorems are facts about the spec; they become facts
-about an implementation only when a proof links the two.
+Nothing here is connected to the Rust yet. The theorems are facts about the
+spec. They become facts about an implementation only when a proof links the
+two.
 
-A proved spec is not model validation. These theorems say the definitions are
-consistent with each other, not that they are the right tax treatment.
+A proved spec is not model validation. Conservation says no money is invented
+or lost, not that any amount is the right one.
 
-## Where this goes
+## What is left out, on purpose
 
-1. **The event fold.** Specify the account projection itself: replaying
-   `Opened`, `Closed` and `Retitled` events into a map of accounts. Its
-   return type already says every account it produces is valid; the theorems
-   say which logs it accepts. This is the first piece where the specification
-   is shorter than the implementation.
-2. **Link one Rust function.** Translate `shared/crates/domain` into Lean with
-   Charon and Aeneas, as the NFA exercise did, and build an
-   `AccountTypeImpl` whose representation is the translated Rust enum. From
-   then on a change to the Rust that breaks a classifier breaks the proof.
-   This adds Aeneas and Mathlib as dependencies.
-3. **Then widen.** Money and lots, where the specifications get much shorter
-   than the code: a sale cannot realize more than the lot holds, basis is
-   conserved across a transfer, and so on.
+* **Shares, lots and prices.** Cash only.
+* **Opening and closing accounts.** The set of accounts is fixed.
+* **An event log.** Operations are functions on balances; there is no record
+  of what happened.
+* **Currencies.** One unit, whole cents.
+* **Who owns an account, its tax wrapper, its jurisdiction.** None of it
+  affects conservation. An earlier draft specified these; it is in this
+  branch's history at commit `5d5c1d1` for when a theorem needs them.
+
+## What to prove next
+
+In order of value against the cost of stating it:
+
+1. **The ledger conserves value.** Done for cash. Next: shares, so that a sale
+   cannot exceed its lot and a purchase turns cash into shares at a price.
+2. **Basis is conserved.** Realized gain plus remaining basis equals proceeds
+   minus cost, whatever order lots are sold in. A wash sale moves a loss into
+   the replacement lot. A spousal rollover leaves Canadian cost base unchanged.
+3. **Tax functions are well behaved.** Zero at zero, never decreasing in
+   income, and an extra dollar earned never costs more than a dollar.
+   Attributed shares of an account's income sum to all of it.
+4. **Funding respects policy.** A withdrawal never touches a reserved account,
+   and pays the amount asked or reports the shortfall.
+5. **Rebalancer output is feasible.** Trades are budget-neutral, never sell
+   more than is held, and stay inside permitted accounts.
+
+Not worth attempting in Lean: bit-for-bit agreement of floating-point fast
+paths, statistical claims about simulation output, and whether the tax rules
+encoded are the law.
