@@ -6,5 +6,4 @@ edition = "2021"
 [lib]
 path = "src/lib.rs"
 
-# Stands alone: not a member of the workspace in `shared/`.
-[workspace]
+# Stands alone: `shared/Cargo.toml` excludes this crate from its workspace.

@@ -42,20 +42,22 @@ boilerplate this version of Mathlib expects; it says nothing about the ledger.
 ## What is proved
 
 `Merrillfront/Ledger/Spec.lean` is a ledger of cash and lots. Accounts hold
-cents and lots; a lot is some shares bought together and what was paid for
-them, their basis. A lot always has shares: `Lot` carries a proof that it
-does, so an empty one cannot be written down. A deposit, a withdrawal or a transfer moves cash. A
-purchase pays cash for a new lot. A sale sells shares out of one lot and
+cents and lots; a lot is some shares that arrived together and their basis:
+what was paid for them, or what a rule says it is if they were not bought. A lot always has shares: `Lot` carries a proof that it
+does, so an empty one cannot be written down. A deposit, a withdrawal or a
+transfer moves cash. A receipt takes in a lot that was not bought: inherited,
+given, or moved in from elsewhere. A purchase pays cash and then receives a
+lot whose basis is what was paid. A sale sells shares out of one lot and
 reports their basis.
 
 | Claim | Where |
 | --- | --- |
-| Total cash changes only by the amount deposited, withdrawn, paid or received. A transfer never changes it. | `totalCash_deposit`, `_withdraw`, `_transfer`, `_buy`, `_sell` |
-| Basis enters only through a purchase and equals the cash paid, so a purchase leaves cash plus basis unchanged. | `totalBasis_buy`, `buy_conserves` |
+| Total cash changes only by the amount deposited, withdrawn, paid or received. A transfer or a receipt of a lot never changes it. | `totalCash_deposit`, `_withdraw`, `_transfer`, `_receive`, `_buy`, `_sell` |
+| Basis enters through a receipt, and equals the basis stated, or through a purchase, and equals the cash paid. So a purchase leaves cash plus basis unchanged. | `totalBasis_receive`, `totalBasis_buy`, `buy_conserves` |
 | Basis leaves only through a sale and equals the basis that sale reports. Rounding loses none of it. | `totalBasis_sell` |
-| A purchase adds exactly the shares bought; a sale removes exactly the shares sold. | `totalShares_buy`, `totalShares_sell` |
+| A receipt or a purchase adds exactly its shares; a sale removes exactly the shares sold. | `totalShares_receive`, `totalShares_buy`, `totalShares_sell` |
 | Moving cash never touches a lot. | `lots_deposit`, `lots_withdraw`, `lots_transfer` |
-| An operation is refused exactly when the cash or the shares are not there. | `withdraw_isSome`, `transfer_isSome`, `buy_isSome`, `sell_isSome` |
+| An operation is refused exactly when the cash or the shares are not there. | `withdraw_isSome`, `transfer_isSome`, `receive_isSome`, `buy_isSome`, `sell_isSome` |
 | Nothing held is ever negative, and no lot is empty. | No theorem: neither can be written down. |
 
 The acceptance row matters as much as the others. A ledger that refused every
@@ -69,9 +71,12 @@ Two choices in the spec are worth knowing:
 * **Rounding.** Selling part of a lot reports that proportion of its basis,
   rounded down to a cent, and the lot keeps whatever the sale did not take.
   Rounding each side on its own would lose a cent now and then.
-* **A purchase keeps its number.** Each account has one slot per purchase, in
-  order, holding what is left of it: a lot, or nothing once it is all sold. A
-  sale names the purchase, so selling one out never renumbers the others.
+* **A lot keeps its number.** Each account has one slot per lot it ever took
+  in, in order, holding what is left of it: a lot, or nothing once it is all
+  sold. A sale names the slot, so selling one out never renumbers the others.
+* **A receipt's basis is given, not worked out.** Which rule sets it (stepped
+  up at death, carried over from a giver or a spouse) is outside the ledger.
+  The ledger proves only that the basis stated is the basis recorded.
 
 `Merrillfront/Ledger/Examples.lean` runs an invented household through a
 month, two purchases and two sales.
@@ -96,14 +101,52 @@ the spec.
 
 Conditions come with it, because Rust's integers are bounded and the spec's
 are not. Deposits, transfers and sales need the household's cash to fit in a
-`u64` afterwards. A purchase needs the account to have made fewer purchases
-than a `usize` can count. And the proof is about what Aeneas says the Rust means, so
+`u64` afterwards. A receipt or a purchase needs the account to have fewer
+slots than a `usize` can count. And the proof is about what Aeneas says the Rust means, so
 it trusts Charon and Aeneas to translate faithfully.
+
+## How the production code compares
+
+`shared/crates/portfolio/tests/spec_ledger_agreement.rs` feeds the same
+invented operations to the proved ledger and to the production
+`HoldingsProjection`, and compares them after every step: which operations
+each accepts, every account's cash, every lot's shares and basis, and the
+basis of each sale. Run it with `cargo test -p portfolio --test
+spec_ledger_agreement` from `shared/`.
+
+This is a test, not a proof. It covers the sequences it generates, on amounts
+where the two models can be compared exactly: whole cents, whole shares, and
+purchases that cost a whole number of cents per share. The projection gives a
+lot a basis per share and the spec gives it one total, so outside those
+amounts the two round differently and the test says nothing.
+
+On those amounts the two agree, except that the projection accepts three
+things the spec refuses. Each is pinned by its own test, which will fail when
+the projection changes:
+
+| The projection accepts | What happens |
+| --- | --- |
+| A purchase the account cannot pay for | The account's cash goes negative. |
+| A purchase of no shares | A lot with nothing in it is recorded. |
+| A sale of no shares | Nothing changes. |
+
+The projection's amounts are also signed, which the spec's cannot be. It
+accepts a negative withdrawal, which adds cash, and a sale of a negative
+number of shares, which adds shares and takes cash. That is pinned too.
+
+Whether each of these is a fault in the projection or something the spec
+should allow has not been decided.
+
+The projection has no event for a lot that was not bought, so `receive` is not
+part of the comparison. Read, not tested: the plan loader seeds an opening
+position as a contribution followed by purchases, and sizes the contribution
+so that the account's `balance` ends up equal to the market value of its lots.
+So `balance` in the projection is not only cash, which the spec's `cash` is.
 
 ## What this does not establish
 
 The Rust proved here is the small ledger in `rust/`. The production code in
-`shared/crates` is not connected to the spec.
+`shared/crates` is compared with it by test, not proved against it.
 
 A proved spec is not model validation. Conservation says no money is invented
 or lost, not that any amount is the right one.
@@ -114,7 +157,10 @@ or lost, not that any amount is the right one.
   add across funds. Nothing proved so far depends on telling them apart.
 * **Prices.** A purchase and a sale are told the cash amount; the spec does
   not know where it came from.
-* **Moving lots between accounts.** Only cash transfers.
+* **Moving lots between accounts.** Only cash transfers. A lot can arrive from
+  outside the household, but not move within it.
+* **A basis that depends on the outcome.** A lot has one basis. A US gift whose
+  basis for a loss differs from its basis for a gain cannot be recorded.
 * **Opening and closing accounts.** The set of accounts is fixed.
 * **An event log.** Operations are functions on the ledger; there is no record
   of what happened.
@@ -128,7 +174,8 @@ or lost, not that any amount is the right one.
 In order of value against the cost of stating it:
 
 1. **The ledger conserves value.** Done for cash, shares and basis.
-2. **Basis is conserved.** Done per operation. Still to state: realized gain
+2. **Basis is conserved.** Done per operation, including lots received with a
+   stated basis. Still to state: the rules that set that basis, and realized gain
    over a whole history equals proceeds minus cost, whatever order lots are
    sold in. A wash sale moves a loss into the replacement lot. A spousal
    rollover leaves Canadian cost base unchanged.

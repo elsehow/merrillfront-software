@@ -5,28 +5,31 @@ public import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 /-!
 # The ledger
 
-A household's accounts hold cash and lots. A lot is some shares bought
-together, with what was paid for them: their basis. A lot always has shares;
-once the last is sold there is no lot. Five things can happen:
+A household's accounts hold cash and lots. A lot is some shares that arrived
+together, with their basis: what was paid for them, or what a rule says it is
+if they were not bought. A lot always has shares;
+once the last is sold there is no lot. Six things can happen:
 
 * `deposit` brings cash in from outside the household.
 * `withdraw` sends cash out of it.
 * `transfer` moves cash between two accounts.
+* `receive` takes in a lot that was not bought: inherited, given, or moved in.
 * `buy` pays cash for a new lot.
 * `sell` sells shares out of one lot for cash.
 
-The last four are refused (`none`) when the cash or the shares are not there.
+All but `deposit` are refused (`none`) when the cash or the shares are not
+there.
 
 What is proved, for every ledger and every operation:
 
 1. **Cash is conserved.** The household's total cash changes only by the
    amount deposited, withdrawn, paid or received.
-2. **Basis is conserved.** Basis enters only through a purchase, and is
-   exactly the cash paid. It leaves only through a sale, and is exactly the
-   basis that sale reports. None is invented and none is lost, including to
-   rounding when part of a lot is sold.
-3. **Shares are conserved.** A purchase adds exactly the shares bought and a
-   sale removes exactly the shares sold.
+2. **Basis is conserved.** Basis enters through a purchase, and is exactly the
+   cash paid, or through a receipt, and is exactly the basis stated. It leaves
+   only through a sale, and is exactly the basis that sale reports. None is
+   invented and none is lost, including to rounding when part of a lot is sold.
+3. **Shares are conserved.** A purchase or a receipt adds exactly its shares
+   and a sale removes exactly the shares sold.
 4. **Each operation is accepted exactly when it should be.**
 
 Amounts are whole cents and shares are whole units of whatever the smallest
@@ -38,7 +41,7 @@ anything, and no theorem is needed to say so.
 
 namespace Merrillfront
 
-/-- Shares bought together, and what was paid for those still held. There is
+/-- Shares that arrived together, and the basis of those still held. There is
 no lot of zero shares: `held` is a proof that there are some, and a `Lot`
 cannot be made without it. -/
 structure Lot where
@@ -136,16 +139,23 @@ def transfer (l : Ledger Account) (source target : Account) (amount : ℕ) :
     Option (Ledger Account) :=
   (l.withdraw source amount).map (·.deposit target amount)
 
-/-- Record a purchase at the end of an account's list. -/
+/-- Put a lot in the next slot of an account's list. -/
 def addLot (l : Ledger Account) (account : Account) (lot : Lot) : Ledger Account :=
   { l with lots := Function.update l.lots account (l.lots account ++ [some lot]) }
 
-/-- Pay `cost` from an account's cash for a new lot of `shares`. Refused if
-there are no shares or the account does not hold that much cash. -/
+/-- Take in a lot that was not bought: inherited, given, or moved in from
+elsewhere. It gets the next slot in the account's list, and no cash moves. Its
+basis is whatever the rule for that kind of receipt says it is; the ledger
+only records it. Refused if there are no shares. -/
+def receive (l : Ledger Account) (account : Account) (shares basis : ℕ) :
+    Option (Ledger Account) :=
+  if some_shares : 0 < shares then some (l.addLot account ⟨shares, basis, some_shares⟩) else none
+
+/-- Pay `cost` from an account's cash for a new lot of `shares`: withdraw the
+cost, then receive the lot with the cost as its basis. Refused if the account
+does not hold that much cash or there are no shares. -/
 def buy (l : Ledger Account) (account : Account) (shares cost : ℕ) : Option (Ledger Account) :=
-  if some_shares : 0 < shares then
-    (l.withdraw account cost).map (·.addLot account ⟨shares, cost, some_shares⟩)
-  else none
+  (l.withdraw account cost).bind (·.receive account shares cost)
 
 /-- Sell `shares` out of what is left of an account's purchase number `lot`
 for `proceeds`, which go to that account's cash. Gives the new ledger and the
@@ -173,10 +183,15 @@ theorem transfer_isSome (l : Ledger Account) (source target) (amount : ℕ) :
     (l.transfer source target amount).isSome ↔ amount ≤ l.cash source := by
   simp [transfer, withdraw_isSome]
 
+theorem receive_isSome (l : Ledger Account) (account) (shares basis : ℕ) :
+    (l.receive account shares basis).isSome ↔ 0 < shares := by
+  unfold receive
+  split <;> simp [*]
+
 theorem buy_isSome (l : Ledger Account) (account) (shares cost : ℕ) :
     (l.buy account shares cost).isSome ↔ 0 < shares ∧ cost ≤ l.cash account := by
-  unfold buy
-  split <;> simp [*, withdraw_isSome]
+  unfold buy withdraw
+  split <;> simp [*, receive_isSome]
 
 theorem sell_isSome (l : Ledger Account) (account) (lot shares proceeds : ℕ) :
     (l.sell account lot shares proceeds).isSome ↔
@@ -188,19 +203,24 @@ theorem sell_isSome (l : Ledger Account) (account) (lot shares proceeds : ℕ) :
     intro held is_held
     exact absurd is_held (found held)
 
-/-! ## What an accepted purchase or sale did -/
+/-! ## What an accepted receipt, purchase or sale did -/
 
-/-- It paid the cost, then recorded the lot. -/
+/-- It added the lot and changed nothing else. -/
+theorem receive_accepted (l after : Ledger Account) (account) (shares basis : ℕ)
+    (accepted : l.receive account shares basis = some after) :
+    ∃ some_shares, after = l.addLot account ⟨shares, basis, some_shares⟩ := by
+  unfold receive at accepted
+  split at accepted
+  · cases accepted
+    exact ⟨‹_›, rfl⟩
+  · cases accepted
+
+/-- It paid the cost, then received the lot with the cost as its basis. -/
 theorem buy_accepted (l after : Ledger Account) (account) (shares cost : ℕ)
     (accepted : l.buy account shares cost = some after) :
-    ∃ paid some_shares, l.withdraw account cost = some paid ∧
-      after = paid.addLot account ⟨shares, cost, some_shares⟩ := by
-  unfold buy at accepted
-  split at accepted
-  · simp only [Option.map_eq_some_iff] at accepted
-    obtain ⟨paid, withdrawn, rfl⟩ := accepted
-    exact ⟨paid, ‹_›, withdrawn, rfl⟩
-  · cases accepted
+    ∃ paid, l.withdraw account cost = some paid ∧
+      paid.receive account shares cost = some after := by
+  simpa [buy, Option.bind_eq_some_iff] using accepted
 
 /-- It took the shares out of a lot that had them, reported their basis, and
 deposited the proceeds. -/
@@ -314,12 +334,21 @@ theorem totalCash_transfer (l after : Ledger Account) (source target) (amount : 
   have := totalCash_deposit debited target amount
   omega
 
+/-- Receiving a lot moves no cash. -/
+theorem totalCash_receive (l after : Ledger Account) (account) (shares basis : ℕ)
+    (accepted : l.receive account shares basis = some after) :
+    after.totalCash = l.totalCash := by
+  obtain ⟨_, rfl⟩ := receive_accepted l after account shares basis accepted
+  rfl
+
 /-- Buying spends exactly the cost. -/
 theorem totalCash_buy (l after : Ledger Account) (account) (shares cost : ℕ)
     (accepted : l.buy account shares cost = some after) :
     after.totalCash + cost = l.totalCash := by
-  obtain ⟨paid, _, withdrawn, rfl⟩ := buy_accepted l after account shares cost accepted
-  exact totalCash_withdraw l paid account cost withdrawn
+  obtain ⟨paid, withdrawn, received⟩ := buy_accepted l after account shares cost accepted
+  have := totalCash_withdraw l paid account cost withdrawn
+  have := totalCash_receive paid after account shares cost received
+  omega
 
 /-- Selling brings in exactly the proceeds. -/
 theorem totalCash_sell (l after : Ledger Account) (account) (lot shares proceeds basis : ℕ)
@@ -330,16 +359,37 @@ theorem totalCash_sell (l after : Ledger Account) (account) (lot shares proceeds
 
 /-! ## Basis and shares are conserved -/
 
+/-- Adding a lot adds its entry to a total over the slots. -/
+theorem sum_addLot (l : Ledger Account) (account) (lot : Lot) (f : Option Lot → ℕ) :
+    ∑ a, (((l.addLot account lot).lots a).map f).sum
+      = ∑ a, ((l.lots a).map f).sum + f (some lot) := by
+  have := sum_update_lots l.lots account (l.lots account ++ [some lot]) f
+  simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
+    List.sum_nil] at this
+  simp only [addLot]
+  omega
+
+/-- A receipt adds exactly the basis stated. -/
+theorem totalBasis_receive (l after : Ledger Account) (account) (shares basis : ℕ)
+    (accepted : l.receive account shares basis = some after) :
+    after.totalBasis = l.totalBasis + basis := by
+  obtain ⟨some_shares, rfl⟩ := receive_accepted l after account shares basis accepted
+  exact sum_addLot l account ⟨shares, basis, some_shares⟩ basisIn
+
+/-- A receipt adds exactly the shares received. -/
+theorem totalShares_receive (l after : Ledger Account) (account) (shares basis : ℕ)
+    (accepted : l.receive account shares basis = some after) :
+    after.totalShares = l.totalShares + shares := by
+  obtain ⟨some_shares, rfl⟩ := receive_accepted l after account shares basis accepted
+  exact sum_addLot l account ⟨shares, basis, some_shares⟩ sharesIn
+
 /-- A purchase adds basis equal to the cost. -/
 theorem totalBasis_buy (l after : Ledger Account) (account) (shares cost : ℕ)
     (accepted : l.buy account shares cost = some after) :
     after.totalBasis = l.totalBasis + cost := by
-  obtain ⟨paid, some_shares, withdrawn, rfl⟩ := buy_accepted l after account shares cost accepted
-  have := sum_update_lots paid.lots account
-    (paid.lots account ++ [some ⟨shares, cost, some_shares⟩]) basisIn
-  simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
-    List.sum_nil, basisIn, Option.elim_some] at this
-  simp only [totalBasis, addLot, ← lots_withdraw l paid account cost withdrawn]
+  obtain ⟨paid, withdrawn, received⟩ := buy_accepted l after account shares cost accepted
+  have := totalBasis_receive paid after account shares cost received
+  simp only [totalBasis, lots_withdraw l paid account cost withdrawn] at *
   omega
 
 /-- So a purchase turns cash into basis, one for one. -/
@@ -354,12 +404,9 @@ theorem buy_conserves (l after : Ledger Account) (account) (shares cost : ℕ)
 theorem totalShares_buy (l after : Ledger Account) (account) (shares cost : ℕ)
     (accepted : l.buy account shares cost = some after) :
     after.totalShares = l.totalShares + shares := by
-  obtain ⟨paid, some_shares, withdrawn, rfl⟩ := buy_accepted l after account shares cost accepted
-  have := sum_update_lots paid.lots account
-    (paid.lots account ++ [some ⟨shares, cost, some_shares⟩]) sharesIn
-  simp only [List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons,
-    List.sum_nil, sharesIn, Option.elim_some] at this
-  simp only [totalShares, addLot, ← lots_withdraw l paid account cost withdrawn]
+  obtain ⟨paid, withdrawn, received⟩ := buy_accepted l after account shares cost accepted
+  have := totalShares_receive paid after account shares cost received
+  simp only [totalShares, lots_withdraw l paid account cost withdrawn] at *
   omega
 
 /-- A sale removes exactly the basis it reports. -/

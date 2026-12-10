@@ -42,19 +42,25 @@ pub fn transfer(ledger: Ledger, source: usize, target: usize, amount: u64) -> Op
     }
 }
 
-/// Pay `cost` from an account's cash for a new lot of `shares`, or `None` if
-/// there are no shares or the account does not hold that much cash.
-pub fn buy(ledger: Ledger, account: usize, shares: u64, cost: u64) -> Option<Ledger> {
+/// Take in a lot that was not bought: inherited, given, or moved in from
+/// elsewhere. No cash moves, and `basis` is whatever the rule for that kind of
+/// receipt says. `None` if there are no shares.
+pub fn receive(mut ledger: Ledger, account: usize, shares: u64, basis: u64) -> Option<Ledger> {
     if 0 < shares {
-        match withdraw(ledger, account, cost) {
-            Some(mut paid) => {
-                paid.lots[account].push(Some(Lot { shares, basis: cost }));
-                Some(paid)
-            }
-            None => None,
-        }
+        ledger.lots[account].push(Some(Lot { shares, basis }));
+        Some(ledger)
     } else {
         None
+    }
+}
+
+/// Pay `cost` from an account's cash for a new lot of `shares`: withdraw the
+/// cost, then receive the lot with the cost as its basis. `None` if the
+/// account does not hold that much cash or there are no shares.
+pub fn buy(ledger: Ledger, account: usize, shares: u64, cost: u64) -> Option<Ledger> {
+    match withdraw(ledger, account, cost) {
+        Some(paid) => receive(paid, account, shares, cost),
+        None => None,
     }
 }
 
@@ -75,10 +81,12 @@ pub fn sell(
             Some(held) => {
                 if 0 < shares && shares <= held.shares {
                     // The product of two `u64`s always fits in a `u128`.
-                    let basis =
-                        (held.basis as u128 * shares as u128 / held.shares as u128) as u64;
+                    let basis = (held.basis as u128 * shares as u128 / held.shares as u128) as u64;
                     lots[lot] = if shares < held.shares {
-                        Some(Lot { shares: held.shares - shares, basis: held.basis - basis })
+                        Some(Lot {
+                            shares: held.shares - shares,
+                            basis: held.basis - basis,
+                        })
                     } else {
                         None
                     };

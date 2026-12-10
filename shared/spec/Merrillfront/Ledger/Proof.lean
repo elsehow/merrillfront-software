@@ -113,7 +113,7 @@ end
 theorem le_totalCash (l : Ledger (Fin n)) (account : Fin n) : l.cash account ≤ l.totalCash :=
   Finset.single_le_sum (f := l.cash) (fun _ _ => Nat.zero_le _) (Finset.mem_univ account)
 
-/-! ## The five Rust functions do what the specification does -/
+/-! ## The six Rust functions do what the specification does -/
 
 theorem deposit_spec (r : ledger.Ledger) (l : Ledger (Fin n)) (account : Fin n) (amount : U64)
     (rep : Represents r l) (fits : l.totalCash + amount.val ≤ U64.max) :
@@ -166,39 +166,46 @@ theorem transfer_spec (r : ledger.Ledger) (l : Ledger (Fin n)) (source target : 
       step with deposit_spec rust_debited debited target amount agree (by omega) as ⟨out, out_rep⟩
       simpa [Ledger.transfer, spec_withdraw] using out_rep
 
+theorem receive_spec (r : ledger.Ledger) (l : Ledger (Fin n)) (account : Fin n)
+    (shares basis : U64) (rep : Represents r l) (room : (l.lots account).length < Usize.max) :
+    ledger.receive r (index account) shares basis
+      ⦃ out => Agree Represents out (l.receive account shares.val basis.val) ⦄ := by
+  unfold ledger.receive
+  by_cases some_shares : 0 < shares.val
+  · have : 0#u64 < shares := by scalar_tac
+    simp only [this, ↓reduceIte]
+    have in_range : (index account).val < r.lots.length := by
+      simp [index_val rep, lots_length rep]
+    have held := lots_at rep account in_range
+    have count := congrArg List.length held
+    simp only [List.length_map] at count
+    step with alloc.vec.Vec.index_mut_usize_spec _ _ in_range as ⟨lots, write, lots_eq, write_eq⟩
+    subst lots_eq write_eq
+    have room' : (r.lots.val[(index account).val]).val.length < Usize.max := by omega
+    step with alloc.vec.Vec.push_spec _ _ room' as ⟨pushed, pushed_eq⟩
+    have := set_lots rep account pushed
+      (l.lots account ++ [some ⟨shares.val, basis.val, some_shares⟩])
+      (by simp [pushed_eq, held, meaning, amounts])
+    simpa [Ledger.receive, some_shares, Ledger.addLot] using this
+  · have : ¬ 0#u64 < shares := by scalar_tac
+    simp [this, Ledger.receive, some_shares]
+
 theorem buy_spec (r : ledger.Ledger) (l : Ledger (Fin n)) (account : Fin n) (shares cost : U64)
     (rep : Represents r l) (room : (l.lots account).length < Usize.max) :
     ledger.buy r (index account) shares cost
       ⦃ out => Agree Represents out (l.buy account shares.val cost.val) ⦄ := by
   unfold ledger.buy
-  by_cases some_shares : 0 < shares.val
-  · have : 0#u64 < shares := by scalar_tac
-    simp only [this, ↓reduceIte]
-    step with withdraw_spec r l account cost rep as ⟨withdrawn, agree⟩
-    cases spec_withdraw : l.withdraw account cost.val with
-    | none => cases withdrawn <;> simp [spec_withdraw, Ledger.buy, some_shares] at agree ⊢
-    | some paid =>
-      cases withdrawn with
-      | none => simp [spec_withdraw] at agree
-      | some rust_paid =>
-        simp only [spec_withdraw, Agree] at agree
-        have in_range : (index account).val < rust_paid.lots.length := by
-          simp [index_val agree, lots_length agree]
-        have held := lots_at agree account in_range
-        have same_lots := Ledger.lots_withdraw l paid account cost.val spec_withdraw
-        have count := congrArg List.length held
-        simp only [List.length_map, same_lots] at count
-        step with alloc.vec.Vec.index_mut_usize_spec _ _ in_range
-          as ⟨lots, write, lots_eq, write_eq⟩
-        subst lots_eq write_eq
-        have room' : (rust_paid.lots.val[(index account).val]).val.length < Usize.max := by omega
-        step with alloc.vec.Vec.push_spec _ _ room' as ⟨pushed, pushed_eq⟩
-        have := set_lots agree account pushed
-          (paid.lots account ++ [some ⟨shares.val, cost.val, some_shares⟩])
-          (by simp [pushed_eq, held, meaning, amounts])
-        simpa [Ledger.buy, some_shares, spec_withdraw, Ledger.addLot] using this
-  · have : ¬ 0#u64 < shares := by scalar_tac
-    simp [this, Ledger.buy, some_shares]
+  step with withdraw_spec r l account cost rep as ⟨withdrawn, agree⟩
+  cases spec_withdraw : l.withdraw account cost.val with
+  | none => cases withdrawn <;> simp [spec_withdraw, Ledger.buy] at agree ⊢
+  | some paid =>
+    cases withdrawn with
+    | none => simp [spec_withdraw] at agree
+    | some rust_paid =>
+      simp only [spec_withdraw, Agree] at agree
+      have same_lots := Ledger.lots_withdraw l paid account cost.val spec_withdraw
+      simpa [Ledger.buy, spec_withdraw] using
+        receive_spec rust_paid paid account shares cost agree (same_lots ▸ room)
 
 theorem sell_spec (r : ledger.Ledger) (l : Ledger (Fin n)) (account : Fin n) (lot : Usize)
     (shares proceeds : U64) (rep : Represents r l)
@@ -311,6 +318,7 @@ def impl (hn : n ≤ Usize.max) : LedgerImpl (Fin n) ledger.Ledger Usize where
   deposit := ledger.deposit
   withdraw := ledger.withdraw
   transfer := ledger.transfer
+  receive := ledger.receive
   buy := ledger.buy
   sell := ledger.sell
   Represents := Represents
@@ -319,6 +327,7 @@ def impl (hn : n ≤ Usize.max) : LedgerImpl (Fin n) ledger.Ledger Usize where
   deposit_spec := deposit_spec
   withdraw_spec := withdraw_spec
   transfer_spec := transfer_spec
+  receive_spec := receive_spec
   buy_spec := buy_spec
   sell_spec := sell_spec
 end Merrillfront.VecLedger

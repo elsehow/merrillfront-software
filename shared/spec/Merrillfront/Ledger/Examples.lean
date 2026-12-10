@@ -94,6 +94,24 @@ example : (invested.bind (·.sell .brokerage 2 1 1)).isNone := by decide
 example : ((afterSale.bind fun (l, _) => l.sell .brokerage 0 23 100000).bind
     fun (l, _) => l.sell .brokerage 0 1 1).isNone := by decide
 
+/-! ## Lots that were not bought -/
+
+/-- The brokerage inherits 10 shares. No cash moves. The rule that applies
+says their basis is $600.00, and the ledger records that. -/
+def inherited : Option (Ledger Acct) := invested.bind (·.receive .brokerage 10 60000)
+
+example : inherited.map (fun l => (l.cash .brokerage, l.lots .brokerage))
+    = invested.map (fun l => (l.cash .brokerage,
+        l.lots .brokerage ++ [some { shares := 10, basis := 60000 }])) := by
+  decide
+
+/-- So cash plus basis is up by exactly the basis received. -/
+example : inherited.map (fun l => l.totalCash + l.totalBasis)
+    = some (500000 - 40000 + 60000) := by decide
+
+/-- A gift of no shares is not a lot, and is refused. -/
+example : (invested.bind (·.receive .brokerage 0 60000)).isNone := by decide
+
 /-- There is no lot of zero shares to hold. -/
 example : ¬ ∃ lot : Lot, lot.shares = 0 := by
   rintro ⟨lot, empty⟩

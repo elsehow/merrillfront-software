@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# The ledger proved against the Lean specification. It stays outside the
+# workspace so Charon and Aeneas can translate it on its own; `portfolio`
+# tests depend on it by path.
+exclude = ["spec/rust"]
 
 [workspace.package]
 version = "0.0.0-dev"

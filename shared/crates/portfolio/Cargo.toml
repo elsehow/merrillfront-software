@@ -19,3 +19,6 @@ rust_decimal = { workspace = true }
 proptest = { workspace = true }
 tempfile = { workspace = true }
 test-support = { path = "../test-support" }
+# The ledger proved against the Lean specification in `shared/spec`. Tests
+# only: `tests/spec_ledger_agreement.rs` checks the projection against it.
+spec-ledger = { package = "ledger", path = "../../spec/rust" }

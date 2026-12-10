@@ -82,29 +82,38 @@ def transfer
   | some debited => let l ← deposit debited target amount
                     ok (some l)
 
+/-- [ledger::receive]:
+    Source: 'src/lib.rs', lines 48:0-55:1
+    Visibility: public -/
+def receive
+  (ledger : Ledger) (account : Std.Usize) (shares : Std.U64) (basis : Std.U64)
+  :
+  Result (Option Ledger)
+  := do
+  if 0#u64 < shares
+  then
+    let (v, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec (Option Lot))) ledger.lots account
+    let v1 ← alloc.vec.Vec.push v (some ({ shares, basis } : Lot))
+    let v2 := index_mut_back v1
+    ok (some { ledger with lots := v2 })
+  else ok none
+
 /-- [ledger::buy]:
-    Source: 'src/lib.rs', lines 47:0-59:1
+    Source: 'src/lib.rs', lines 60:0-65:1
     Visibility: public -/
 def buy
   (ledger : Ledger) (account : Std.Usize) (shares : Std.U64) (cost : Std.U64) :
   Result (Option Ledger)
   := do
-  if 0#u64 < shares
-  then
-    let o ← withdraw ledger account cost
-    match o with
-    | none => ok none
-    | some paid =>
-      let (v, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-          (alloc.vec.Vec (Option Lot))) paid.lots account
-      let v1 ← alloc.vec.Vec.push v (some ({ shares, basis := cost } : Lot))
-      let v2 := index_mut_back v1
-      ok (some { paid with lots := v2 })
-  else ok none
+  let o ← withdraw ledger account cost
+  match o with
+  | none => ok none
+  | some paid => receive paid account shares cost
 
 /-- [ledger::sell]:
-    Source: 'src/lib.rs', lines 65:0-95:1
+    Source: 'src/lib.rs', lines 71:0-103:1
     Visibility: public -/
 def sell
   (ledger : Ledger) (account : Std.Usize) (lot : Std.Usize) (shares : Std.U64)
