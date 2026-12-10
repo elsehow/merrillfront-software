@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Ledger
+public import Merrillfront.Ledger.Spec
 
 /-!
 # Worked examples
@@ -43,7 +43,7 @@ example : month.map (fun b => (b .checking, b .brokerage, b .rrsp))
     = some (60000, 300000, 100000) := by decide
 
 /-- Total cash is what came in minus what went out. Checked here by running
-the month; the theorems in `Ledger.lean` prove it for every sequence. -/
+the month; the theorems in `Spec.lean` prove it for every sequence. -/
 example : month.map (·.total) = some (500000 - 40000) := by decide
 
 /-- Spending more than checking holds is refused. -/

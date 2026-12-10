@@ -9,5 +9,13 @@ name = "mathlib"
 git = "https://github.com/leanprover-community/mathlib4.git"
 rev = "v4.36.0"
 
+# Aeneas supplies the Lean model of Rust that the extracted code is written in.
+# Pinned to the commit the `charon` and `aeneas` binaries were built from.
+[[require]]
+name = "aeneas"
+git = "https://github.com/AeneasVerif/aeneas"
+subDir = "backends/lean"
+rev = "0a8562fa5bf989a4ecfd7d89af51f6b70509142b"
+
 [[lean_lib]]
 name = "Merrillfront"
