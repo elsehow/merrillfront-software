@@ -19,10 +19,11 @@ PRIVATE_HOME = 'the private planning directory outside this repository'
 ROOT_FILES = {'.gitignore', 'AGENTS.md', 'README.md', 'source-manifest.json'}
 COMPONENTS = {'shared', 'broker', 'docs', 'tools'}
 SOURCE_SUFFIXES = {'.rs', '.py', '.js', '.jsx', '.mjs', '.ts', '.tsx', '.css', '.html',
-                   '.sh', '.toml', '.md', '.lock'}
+                   '.sh', '.toml', '.md', '.lock', '.lean'}
 SOURCE_NAMES = {'.gitignore', '.node-version', '.python-version', 'land',
                 'package.json', 'package-lock.json', 'tsconfig.json',
                 'export-receipt.json', 'node_toolchain.json',
+                'lean-toolchain', 'lake-manifest.json',
                 'THIRD_PARTY_NOTICES.txt', 'NOTICE.txt'}
 INPUT_SUFFIXES = {'.csv', '.json', '.jsonl', '.yaml', '.proptest-regressions'}
 INPUT_DIRECTORIES = {'fixtures', 'golden_fixtures', 'kaplan_fixtures', 'score_goldens',

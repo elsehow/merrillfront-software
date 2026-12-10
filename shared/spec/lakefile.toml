@@ -1,0 +1,11 @@
+# A Lean specification of Merrillfront's core types. See README.md.
+#
+# No dependencies on purpose: the whole spec builds in seconds with only the
+# toolchain pinned in `lean-toolchain`. Mathlib and Aeneas arrive with the
+# first proof that links this spec to the Rust (README, "Where this goes").
+name = "merrillfront-spec"
+version = "0.1.0"
+defaultTargets = ["Merrillfront"]
+
+[[lean_lib]]
+name = "Merrillfront"
