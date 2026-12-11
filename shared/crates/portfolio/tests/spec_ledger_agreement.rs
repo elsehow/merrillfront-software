@@ -14,8 +14,9 @@
 //! of cents and every purchase costs a whole number of cents per share, where
 //! the two models can be compared exactly.
 //!
-//! The places where the two are known to disagree are listed in
-//! `KnownDisagreement`, each pinned by its own test below.
+//! The comparison first found the projection accepting a purchase the account
+//! could not pay for, a purchase or sale of no shares, and negative amounts.
+//! It now refuses them as the specification does; each has its own test below.
 
 use domain::account_type::AccountType;
 use domain::currency::{Currency, CurrencyFacet, USD};
@@ -137,35 +138,6 @@ impl Planned {
                 }
             }
         }
-    }
-}
-
-/// Where the projection is known to accept what the specification refuses.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum KnownDisagreement {
-    /// A purchase of no shares.
-    BuyOfNoShares,
-    /// A purchase that costs more cash than the account holds.
-    BuyWithoutTheCash,
-    /// A sale of no shares out of a purchase that was made.
-    SaleOfNoShares,
-}
-
-fn known_disagreement(spec: &spec_ledger::Ledger, op: Op) -> Option<KnownDisagreement> {
-    match op {
-        Op::Buy { shares: 0, .. } => Some(KnownDisagreement::BuyOfNoShares),
-        Op::Buy {
-            account,
-            shares,
-            unit_cost,
-        } if shares * unit_cost > spec.cash[account] => Some(KnownDisagreement::BuyWithoutTheCash),
-        Op::Sell {
-            account,
-            lot,
-            shares: 0,
-            ..
-        } if lot < spec.lots[account].len() => Some(KnownDisagreement::SaleOfNoShares),
-        _ => None,
     }
 }
 
@@ -453,39 +425,31 @@ impl Both {
     }
 }
 
-/// Run the plan through both and compare after each operation. A known
-/// disagreement is counted and applied to neither.
-fn run(plan: &[Planned]) -> Result<Vec<KnownDisagreement>, String> {
+/// Run the plan through both and compare after each operation.
+fn run(plan: &[Planned]) -> Result<(), String> {
     let mut both = Both::new();
-    let mut known = Vec::new();
     for (step, planned) in plan.iter().enumerate() {
         let op = planned.resolve(&both.spec);
-        match known_disagreement(&both.spec, op) {
-            Some(disagreement) => known.push(disagreement),
-            None => both
-                .step(op)
-                .map_err(|why| format!("step {step}, {op:?}: {why}"))?,
-        }
+        both.step(op)
+            .map_err(|why| format!("step {step}, {op:?}: {why}"))?;
     }
-    Ok(known)
+    Ok(())
 }
 
-/// Check that a known disagreement is real: after `setup`, the specification
-/// refuses `op` and the projection accepts it. Returns the projection's
-/// holdings of account 0 afterwards.
-fn pinned(setup: &[Op], op: Op, expected: KnownDisagreement) -> portfolio::AccountHoldings {
+/// After `setup`, both the specification and the projection refuse `op`, and
+/// refusing it changes nothing.
+fn refused_by_both(setup: &[Op], op: Op) {
     let mut both = Both::new();
     for &earlier in setup {
-        assert_eq!(known_disagreement(&both.spec, earlier), None);
-        both.step(earlier).expect("the setup is uncontroversial");
+        both.step(earlier).expect("the setup agrees");
     }
-    assert_eq!(known_disagreement(&both.spec, op), Some(expected));
     assert!(
         apply_spec(copy(&both.spec), op).is_none(),
         "the specification refuses"
     );
-    assert!(both.production.apply(op), "the projection accepts");
-    both.production.holdings.per_account[&both.production.accounts[0]].clone()
+    let before = both.production.holdings.clone();
+    both.step(op).expect("the projection refuses too");
+    assert_eq!(both.production.holdings, before);
 }
 
 /// One hand-written sequence that takes every path at least once, so the
@@ -576,13 +540,12 @@ fn a_worked_sequence_agrees() {
             amount: 284_010,
         }, // all of it
     ];
-    let known = run(&ops.map(Planned::Exactly)).expect("the two agree");
-    assert!(known.is_empty());
+    run(&ops.map(Planned::Exactly)).expect("the two agree");
 }
 
 #[test]
-fn the_projection_accepts_a_purchase_of_no_shares() {
-    let held = pinned(
+fn a_purchase_of_no_shares_is_refused() {
+    refused_by_both(
         &[Op::Deposit {
             account: 0,
             amount: 1_000,
@@ -592,16 +555,12 @@ fn the_projection_accepts_a_purchase_of_no_shares() {
             shares: 0,
             unit_cost: 500,
         },
-        KnownDisagreement::BuyOfNoShares,
     );
-    // It records a lot with nothing in it.
-    assert_eq!(held.lots.len(), 1);
-    assert_eq!(held.lots[0].quantity, whole_shares(0));
 }
 
 #[test]
-fn the_projection_accepts_a_purchase_the_account_cannot_pay_for() {
-    let held = pinned(
+fn a_purchase_the_account_cannot_pay_for_is_refused() {
+    refused_by_both(
         &[Op::Deposit {
             account: 0,
             amount: 1_000,
@@ -611,47 +570,12 @@ fn the_projection_accepts_a_purchase_the_account_cannot_pay_for() {
             shares: 3,
             unit_cost: 500,
         },
-        KnownDisagreement::BuyWithoutTheCash,
     );
-    // The account is left owing $5.00.
-    assert_eq!(held.balance, Currency::new(Decimal::new(-500, 2)));
-}
-
-/// Not a disagreement the comparison can reach, because the specification's
-/// amounts are natural numbers: the projection's are signed, and it accepts
-/// negative ones.
-#[test]
-fn the_projection_accepts_negative_amounts() {
-    let mut production = Production::new();
-    let id = production.accounts[0];
-    // Withdrawing a negative amount adds cash.
-    assert!(production.account_event(&AccountEvent::Withdrew {
-        id,
-        amount: Currency::new(Decimal::new(-1_000, 2)),
-        target: None,
-    }));
-    assert_eq!(production.holdings.per_account[&id].balance, cents(1_000));
-    // Selling a negative number of shares adds shares and takes cash.
-    assert!(production.apply(Op::Buy {
-        account: 0,
-        shares: 2,
-        unit_cost: 500
-    }));
-    let lot_id = production.lots[0][0];
-    assert!(production.trade_event(&TradeEvent::Sell {
-        account: id,
-        lot_id,
-        quantity: Quantity::new(Decimal::from(-3)),
-        unit_proceeds: cents(100),
-    }));
-    let held = &production.holdings.per_account[&id];
-    assert_eq!(held.lots[0].quantity, whole_shares(5));
-    assert_eq!(held.balance, Currency::new(Decimal::new(-300, 2)));
 }
 
 #[test]
-fn the_projection_accepts_a_sale_of_no_shares() {
-    let held = pinned(
+fn a_sale_of_no_shares_is_refused() {
+    refused_by_both(
         &[
             Op::Deposit {
                 account: 0,
@@ -669,11 +593,63 @@ fn the_projection_accepts_a_sale_of_no_shares() {
             shares: 0,
             unit_proceeds: 700,
         },
-        KnownDisagreement::SaleOfNoShares,
     );
-    // Nothing changes.
-    assert_eq!(held.balance, cents(0));
-    assert_eq!(held.lots[0].quantity, whole_shares(2));
+}
+
+/// The comparison cannot reach these, because the specification's amounts are
+/// natural numbers. The projection's are signed, so it must refuse negative
+/// ones itself: each would otherwise make cash or shares out of nothing.
+#[test]
+fn negative_amounts_are_refused() {
+    let mut production = Production::new();
+    let id = production.accounts[0];
+    let other = production.accounts[1];
+    let minus = |cents: i64| Currency::new(Decimal::new(cents, 2));
+    assert!(production.apply(Op::Deposit {
+        account: 0,
+        amount: 2_000
+    }));
+    assert!(production.apply(Op::Buy {
+        account: 0,
+        shares: 2,
+        unit_cost: 500
+    }));
+    let lot_id = production.lots[0][0];
+    let before = production.holdings.clone();
+
+    assert!(!production.account_event(&AccountEvent::Contributed {
+        id,
+        amount: minus(-1_000),
+        source: None,
+    }));
+    assert!(!production.account_event(&AccountEvent::Withdrew {
+        id,
+        amount: minus(-1_000),
+        target: None,
+    }));
+    assert!(!production.account_event(&AccountEvent::Transferred {
+        from: id,
+        to: other,
+        amount: minus(-1_000),
+    }));
+    for (quantity, unit_cost) in [(-3, minus(100)), (3, minus(-100))] {
+        assert!(!production.trade_event(&TradeEvent::Buy {
+            account: id,
+            symbol: Symbol::new("FUND"),
+            lot_id: LotId::new(),
+            quantity: Quantity::new(Decimal::from(quantity)),
+            unit_cost,
+        }));
+    }
+    for (quantity, unit_proceeds) in [(-1, minus(100)), (1, minus(-100))] {
+        assert!(!production.trade_event(&TradeEvent::Sell {
+            account: id,
+            lot_id,
+            quantity: Quantity::new(Decimal::from(quantity)),
+            unit_proceeds,
+        }));
+    }
+    assert_eq!(production.holdings, before);
 }
 
 fn account() -> impl Strategy<Value = usize> {

@@ -16,7 +16,19 @@ use crate::state::{Account, AccountHoldings, Holdings, Lot, LotBasis};
 use domain::currency::Currency;
 use domain::id::AccountId;
 use events::{EventEnvelope, Projection};
+use rust_decimal::Decimal;
 use std::collections::BTreeMap;
+
+/// Fail loud on an event the ledger cannot mean. The Lean specification in
+/// `shared/spec` refuses the same things; `tests/spec_ledger_agreement.rs`
+/// compares the two.
+fn require(holds: bool, otherwise: impl FnOnce() -> String) -> Result<(), ProjectionError> {
+    if holds {
+        Ok(())
+    } else {
+        Err(ProjectionError::MissingPrerequisite(otherwise()))
+    }
+}
 
 /// Folds the event log into per-account structural state.
 pub struct AccountProjection;
@@ -145,6 +157,9 @@ impl HoldingsProjection {
                 // (no deemed disposition), so holdings are unchanged.
             }
             AccountEvent::Contributed { id, amount, .. } => {
+                require(amount.amount() >= Decimal::ZERO, || {
+                    format!("Contributed negative amount {amount:?} for {id:?}")
+                })?;
                 let h = state.per_account.get_mut(&id).ok_or_else(|| {
                     ProjectionError::MissingPrerequisite(format!(
                         "Contributed before Opened for {id:?}"
@@ -153,6 +168,10 @@ impl HoldingsProjection {
                 h.balance = h.balance + amount;
             }
             AccountEvent::Withdrew { id, amount, .. } => {
+                // A negative withdrawal would add cash past the check below.
+                require(amount.amount() >= Decimal::ZERO, || {
+                    format!("Withdrew negative amount {amount:?} for {id:?}")
+                })?;
                 let h = state.per_account.get_mut(&id).ok_or_else(|| {
                     ProjectionError::MissingPrerequisite(format!(
                         "Withdrew before Opened for {id:?}"
@@ -169,6 +188,9 @@ impl HoldingsProjection {
                 h.balance = h.balance - amount;
             }
             AccountEvent::Transferred { from, to, amount } => {
+                require(amount.amount() >= Decimal::ZERO, || {
+                    format!("Transferred negative amount {amount:?} from {from:?}")
+                })?;
                 let src = state.per_account.get_mut(&from).ok_or_else(|| {
                     ProjectionError::MissingPrerequisite(format!(
                         "Transferred.from before Opened for {from:?}"
@@ -213,6 +235,20 @@ impl HoldingsProjection {
                         "Buy before Opened for {account:?}"
                     ))
                 })?;
+                require(quantity.amount() > Decimal::ZERO, || {
+                    format!("Buy of {quantity:?} is not a purchase of any shares")
+                })?;
+                require(unit_cost.amount() >= Decimal::ZERO, || {
+                    format!("Buy at negative unit cost {unit_cost:?}")
+                })?;
+                // Fail loud rather than mint a negative balance.
+                let cost = unit_cost * quantity;
+                require(cost <= h.balance, || {
+                    format!(
+                        "Buy costing {cost:?} exceeds balance {:?} for {account:?}",
+                        h.balance
+                    )
+                })?;
                 h.lots.push(Lot {
                     id: lot_id,
                     symbol,
@@ -228,7 +264,7 @@ impl HoldingsProjection {
                     purchased_at: None,
                 });
                 // Buys consume cash basis; balance decremented by quantity*unit_cost.
-                h.balance = h.balance - (unit_cost * quantity);
+                h.balance = h.balance - cost;
             }
             TradeEvent::OpeningLotBasis {
                 account,
@@ -240,7 +276,7 @@ impl HoldingsProjection {
             } => {
                 if us_per_unit.amount().is_sign_negative()
                     || ca_per_unit.amount().is_sign_negative()
-                    || market_unit_price.amount() <= rust_decimal::Decimal::ZERO
+                    || market_unit_price.amount() <= Decimal::ZERO
                     || provenance.0.trim().is_empty()
                 {
                     return Err(ProjectionError::MissingPrerequisite(
@@ -302,6 +338,12 @@ impl HoldingsProjection {
                 quantity,
                 unit_proceeds,
             } => {
+                require(quantity.amount() > Decimal::ZERO, || {
+                    format!("Sell of {quantity:?} is not a sale of any shares")
+                })?;
+                require(unit_proceeds.amount() >= Decimal::ZERO, || {
+                    format!("Sell at negative unit proceeds {unit_proceeds:?}")
+                })?;
                 let h = state.per_account.get_mut(&account).ok_or_else(|| {
                     ProjectionError::MissingPrerequisite(format!(
                         "Sell before Opened for {account:?}"
@@ -416,6 +458,9 @@ mod tests {
                 &mut holdings,
                 &open_account_env(account, MemberId::new(), AccountType::Taxable),
             )
+            .unwrap();
+        HoldingsProjection
+            .apply(&mut holdings, &contribute_env(account, 900))
             .unwrap();
         HoldingsProjection.apply(&mut holdings, &buy).unwrap();
         let before = holdings.clone();
@@ -554,6 +599,8 @@ mod tests {
             &open_account_env(a, owner, AccountType::Taxable),
         )
         .expect("Opened folds");
+        proj.apply(&mut holdings, &contribute_env(a, 20_000))
+            .expect("Contributed folds");
         proj.apply(&mut holdings, &buy_lot_id_env(a, lot, "VTI", 100, 200))
             .expect("Buy folds");
 
@@ -634,6 +681,9 @@ mod tests {
                 &open_account_env(a, alice, AccountType::Taxable),
             )
             .expect("Opened folds into holdings");
+        hproj
+            .apply(&mut holdings, &contribute_env(a, 20_000))
+            .expect("Contributed folds");
         hproj
             .apply(&mut holdings, &buy_lot_env(a, "VTI", 100, 200))
             .expect("Buy folds");

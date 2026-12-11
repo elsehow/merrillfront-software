@@ -120,22 +120,26 @@ purchases that cost a whole number of cents per share. The projection gives a
 lot a basis per share and the spec gives it one total, so outside those
 amounts the two round differently and the test says nothing.
 
-On those amounts the two agree, except that the projection accepts three
-things the spec refuses. Each is pinned by its own test, which will fail when
-the projection changes:
+On those amounts the two agree.
 
-| The projection accepts | What happens |
+They did not at first. The comparison found the projection accepting things
+the spec refuses, and the projection was changed to refuse them too:
+
+| The projection used to accept | What happened |
 | --- | --- |
-| A purchase the account cannot pay for | The account's cash goes negative. |
-| A purchase of no shares | A lot with nothing in it is recorded. |
-| A sale of no shares | Nothing changes. |
+| A purchase the account cannot pay for | The account's cash went negative. |
+| A purchase of no shares | A lot with nothing in it was recorded. |
+| A sale of no shares | Nothing changed. |
+| A negative amount, quantity or price | A negative withdrawal added cash; a sale of a negative number of shares added shares and took cash. |
 
-The projection's amounts are also signed, which the spec's cannot be. It
-accepts a negative withdrawal, which adds cash, and a sale of a negative
-number of shares, which adds shares and takes cash. That is pinned too.
+The last row is outside the comparison, because the spec's amounts cannot be
+negative; it has its own test. Before the change, the whole workspace suite
+was run with each of these cases logged. Only the `portfolio` crate's own
+fixtures reached any of them, by buying without contributing first.
 
-Whether each of these is a fault in the projection or something the spec
-should allow has not been decided.
+That run used invented inputs. An event log written before the change could
+still hold one of these events, and the projection would now refuse to replay
+it. Nothing here checks for that.
 
 The projection has no event for a lot that was not bought, so `receive` is not
 part of the comparison. Read, not tested: the plan loader seeds an opening

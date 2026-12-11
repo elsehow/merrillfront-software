@@ -92,20 +92,20 @@ fn worked_example_holdings_lifecycle() {
         ))
         .expect("append Buy lot_a");
 
-        // 4. Contribute $5,000 → balance $5,000.
+        // 4. Contribute $5,250 → balance $5,250.
         log.append(build_account_event(
             &AccountEvent::Contributed {
                 id: acct1,
-                amount: usd(5_000),
+                amount: usd(5_250),
                 source: None,
             },
             EventId::new(),
             ts(ymd(2026, 2, 1)),
             actor(),
         ))
-        .expect("append acct1.Contributed $5k");
+        .expect("append acct1.Contributed $5,250");
 
-        // 5. Buy 25 VTI @ $210 = $5,250 → balance -$250, lot_b (25 @ $210).
+        // 5. Buy 25 VTI @ $210 = $5,250 → balance $0, lot_b (25 @ $210).
         log.append(build_trade_event(
             &TradeEvent::Buy {
                 account: acct1,
@@ -120,7 +120,7 @@ fn worked_example_holdings_lifecycle() {
         ))
         .expect("append Buy lot_b");
 
-        // 6. Sell 30 from lot_a @ $230 = $6,900 → balance $6,650,
+        // 6. Sell 30 from lot_a @ $230 = $6,900 → balance $6,900,
         //    lot_a (20 @ $200), lot_b (25 @ $210).
         log.append(build_trade_event(
             &TradeEvent::Sell {
@@ -172,9 +172,9 @@ fn worked_example_holdings_lifecycle() {
 
     assert_eq!(state.per_account.len(), 2, "two accounts in holdings");
 
-    // acct1 final balance: 10_000 - 10_000 + 5_000 - 5_250 + 6_900 - 1_000 = 5_650.
+    // acct1 final balance: 10_000 - 10_000 + 5_250 - 5_250 + 6_900 - 1_000 = 5_900.
     let acct1_holdings = state.per_account.get(&acct1).expect("acct1 in holdings");
-    assert_eq!(acct1_holdings.balance, usd(5_650), "acct1 balance");
+    assert_eq!(acct1_holdings.balance, usd(5_900), "acct1 balance");
     assert_eq!(acct1_holdings.lots.len(), 2, "acct1 has two lots");
     assert_eq!(acct1_holdings.lots[0].id, lot_a);
     assert_eq!(acct1_holdings.lots[0].symbol, Symbol::new("VTI"));
