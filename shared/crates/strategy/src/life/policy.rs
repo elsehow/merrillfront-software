@@ -12,8 +12,10 @@
 //!    `Action::ExogenousDebit { InsurancePremium }` — a recurring external
 //!    charge applied POST-fold (the L3 seam), so the strategy's frictionless
 //!    wealth math never sees it (ADR 0051 §2/§3).
-//! 2. **On the insured's death turn** (the first `act()` after the insured's
-//!    `MemberDeceased` is folded at step 1): emit the **death benefit** as an
+//! 2. **In the insured's death month**: the month was decided with the
+//!    insured alive (premium charged, the policy in force); once the step has
+//!    drawn the death it asks what the death brings (`events_bring`), and the
+//!    policy pays the **death benefit** as an
 //!    `Action::ExogenousCredit { InsuranceProceeds }` — a tax-free dollar inflow
 //!    applied POST-fold at step 5, before the tax debit (ADR 0051 §4). For Term,
 //!    only if death is within the term; after the term the policy has lapsed and
@@ -73,17 +75,25 @@ pub struct LifePathState {
     paid_out: Cell<bool>,
     /// Lapse mechanic (g6cc) — same shape as the DI policy's. A premium-due
     /// month is UNPAID when no positively-funded account exists at `act`, or
-    /// when an emitted debit left the turn at zero total balance (the
-    /// `apply_exogenous_debit` floor bound). After
+    /// when the runner reported part of an emitted debit unpaid
+    /// (`PortfolioState::unpaid_premiums_usd`). After
     /// [`LAPSE_AFTER_UNPAID_MONTHS`] consecutive unpaid premium-months the
     /// policy lapses for the rest of the path: no premium, and NO death
     /// benefit for a later death. No reinstatement is modeled.
     unpaid_premium_months: Cell<u32>,
     /// Whether the most recent `act` emitted a premium debit (classified
-    /// paid/unpaid by the NEXT act off the post-turn balance).
+    /// paid/unpaid by the NEXT act off the runner's unpaid report).
     premium_due_last_turn: Cell<bool>,
     /// Sticky: the policy has lapsed.
     lapsed: Cell<bool>,
+    /// The month the policy was last decided in force, with the insured
+    /// alive at its opening: a death drawn in that month pays
+    /// ([`Strategy::events_bring`]).
+    covered: Cell<Option<u32>>,
+    /// The cash-value movement decided for the `covered` month (`+` an
+    /// accretion, `−` a draw, `0` none), so a death in it absorbs the cash
+    /// value as it stands once the month's movements are made.
+    cv_decided: Cell<f64>,
 }
 
 /// Consecutive unpaid premium-months after which the policy lapses (g6cc).
@@ -282,8 +292,8 @@ impl LifeInsurancePolicy {
         crate::funding::proceeds_deposit_account(portfolio)
     }
 
-    /// Is the insured currently alive (per the live household snapshot, which the
-    /// runner folds `MemberDeceased` into at step 1, before `act()` at step 3)?
+    /// Is the insured alive (per the live household snapshot)? At `act`, as the
+    /// month opens; at `events_bring`, once the month's deaths are drawn.
     fn insured_alive<V: StrategyView>(&self, view: &V) -> bool {
         view.household()
             .alive_member_ids()
@@ -395,13 +405,14 @@ impl LifeInsurancePolicy {
     }
 
     /// Build the CV absorption debit at the insured's death: drain the CV account
-    /// to zero (a `CashValueDraw` debit of its full current balance). The
+    /// to zero (a `CashValueDraw` debit of its full balance once the month's
+    /// `decided` movement is made, `+` an accretion, `−` a draw). The
     /// beneficiary receives the face only (the existing proceeds credit), never
     /// face + CV (spec §3). `None` if no CV account / a zero balance (nothing to
     /// drain).
-    fn cv_absorb_at_death(portfolio: &PortfolioState) -> Option<Action> {
+    fn cv_absorb_at_death(portfolio: &PortfolioState, decided: f64) -> Option<Action> {
         let id = Self::cv_account(portfolio)?;
-        let balance = portfolio.account(&id)?.balance();
+        let balance = portfolio.account(&id)?.balance() + decided;
         if balance <= 0.0 {
             return None;
         }
@@ -476,14 +487,14 @@ impl Strategy for LifeInsurancePolicy {
         if state.lapsed.get() {
             return Vec::new();
         }
-        // Settle LAST turn's emitted premium off the post-turn balance (the
-        // debit floors at zero, so a zero balance means at best a partial
-        // payment). Runs BEFORE the death branch: a death in the month the
-        // grace period expires is post-grace — denied; a death during the
-        // first unpaid (grace) month still pays.
+        // Settle LAST turn's emitted premium off what the runner reported
+        // unpaid (the accounts that may pay a premium held too little). Runs
+        // BEFORE the death branch: a death in the month the grace period
+        // expires is post-grace — denied; a death during the first unpaid
+        // (grace) month still pays.
         if state.premium_due_last_turn.get() {
             state.premium_due_last_turn.set(false);
-            if view.portfolio().balance_f64() <= 0.0 {
+            if view.portfolio().state().unpaid_premiums_usd() > 0.0 {
                 let n = state.unpaid_premium_months.get() + 1;
                 state.unpaid_premium_months.set(n);
                 if n >= LAPSE_AFTER_UNPAID_MONTHS {
@@ -497,46 +508,26 @@ impl Strategy for LifeInsurancePolicy {
 
         let m = t.months_since(self.start_at);
 
-        // PROCEEDS: the insured is dead this turn (death folded at step 1) and
-        // the benefit pays (Term: within the term; Permanent: always). Fire the
-        // tax-free credit ONCE; mark settled so no further premium/payout fires.
+        // The insured died in an earlier month: the step paid what the policy
+        // owed at the death (`events_bring`). Settled: no premium, no payout.
         if !self.insured_alive(view) {
             state.paid_out.set(true);
-            let portfolio_view = view.portfolio();
-            let portfolio = portfolio_view.state();
-            let mut actions = Vec::new();
-            if self.benefit_pays(m) && self.coverage > 0.0 {
-                // The benefit lands even into a DEPLETED estate (deposit_account
-                // ignores the balance filter), so a death after years of draw
-                // still pays.
-                if let Some(account) = Self::deposit_account(portfolio) {
-                    actions.push(self.proceeds_credit(account));
-                }
-            }
-            // ABSORPTION (7iky): drain any residual CV to zero — the face
-            // (proceeds credit above) is paid, the CV is absorbed (never
-            // face + CV). Gated on the CV model being enabled (`perm-cv`).
-            if self.cash_value_enabled() {
-                if let Some(absorb) = Self::cv_absorb_at_death(portfolio) {
-                    actions.push(absorb);
-                }
-            }
-            // Insured dead but no payout (term lapsed) or truly empty portfolio
-            // (and no CV to absorb): emit nothing (and never pay/charge again).
-            return actions;
+            return Vec::new();
         }
 
         // PREMIUM: the insured is alive and the policy is in force → charge the
         // recurring level premium (an L3 post-fold debit). Out of force (term
         // elapsed) → emit nothing (the policy has lapsed; no premium, no payout).
+        let mut actions = Vec::new();
+        state.cv_decided.set(0.0);
         if self.in_force_at(m) && self.monthly_premium > 0.0 {
             let portfolio_view = view.portfolio();
             let portfolio = portfolio_view.state();
             match Self::funding_account(portfolio) {
                 Some(account) => {
-                    let mut actions = vec![self.premium_debit(account)];
+                    actions.push(self.premium_debit(account));
                     // The NEXT act classifies this debit paid/unpaid off the
-                    // post-turn balance (g6cc).
+                    // runner's unpaid report (g6cc).
                     state.premium_due_last_turn.set(true);
                     // CASH VALUE (7iky): the premium debit is UNCHANGED (the full
                     // premium leaves the funding account); ADDITIONALLY the overlay
@@ -544,9 +535,25 @@ impl Strategy for LifeInsurancePolicy {
                     // interest, and routes `net = savings + interest` to the CV
                     // account. Inert unless `perm-cv` AND a CV account is present.
                     if let Some(cv) = self.cv_in_force_delta(portfolio, m) {
+                        state.cv_decided.set(match &cv {
+                            Action::ExogenousCredit {
+                                per_account_attribution,
+                                ..
+                            } => per_account_attribution
+                                .values()
+                                .map(|c| c.to_f64_lossy())
+                                .sum(),
+                            Action::ExogenousDebit {
+                                per_account_attribution,
+                                ..
+                            } => -per_account_attribution
+                                .values()
+                                .map(|c| c.to_f64_lossy())
+                                .sum::<f64>(),
+                            _ => unreachable!("cv_delta emits only ExogenousCredit/Debit"),
+                        });
                         actions.push(cv);
                     }
-                    return actions;
                 }
                 None => {
                     // g6cc: no positively-funded account — this premium-month
@@ -557,11 +564,56 @@ impl Strategy for LifeInsurancePolicy {
                     state.unpaid_premium_months.set(n);
                     if n >= LAPSE_AFTER_UNPAID_MONTHS {
                         state.lapsed.set(true);
+                        return Vec::new();
                     }
                 }
             }
         }
-        Vec::new()
+        // Decided in force with the insured alive: a death drawn this month
+        // pays (a death in the month the grace period expires has lapsed the
+        // policy above; one during the first unpaid month still pays).
+        state.covered.set(Some(m));
+        actions
+    }
+
+    /// PROCEEDS: the insured died this month, the policy in force when the
+    /// month was decided, and the benefit pays (Term: within the term;
+    /// Permanent: always). The step pays the tax-free credit ONCE, and absorbs
+    /// any cash value; the policy is settled, so no further premium or payout.
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        _seed: u64,
+    ) -> Vec<Action> {
+        let m = t.months_since(self.start_at);
+        if state.covered.get() != Some(m) || state.paid_out.get() || self.insured_alive(view) {
+            return Vec::new();
+        }
+        state.paid_out.set(true);
+        let portfolio_view = view.portfolio();
+        let portfolio = portfolio_view.state();
+        let mut actions = Vec::new();
+        if self.benefit_pays(m) && self.coverage > 0.0 {
+            // The benefit lands even into a DEPLETED estate (deposit_account
+            // ignores the balance filter), so a death after years of draw
+            // still pays.
+            if let Some(account) = Self::deposit_account(portfolio) {
+                actions.push(self.proceeds_credit(account));
+            }
+        }
+        // ABSORPTION (7iky): drain any residual CV to zero — the face
+        // (proceeds credit above) is paid, the CV is absorbed (never
+        // face + CV). Gated on the CV model being enabled (`perm-cv`).
+        if self.cash_value_enabled() {
+            if let Some(absorb) = Self::cv_absorb_at_death(portfolio, state.cv_decided.get()) {
+                actions.push(absorb);
+            }
+        }
+        // Insured dead but no payout (term lapsed) or truly empty portfolio
+        // (and no CV to absorb): emit nothing (and never pay/charge again).
+        actions
     }
 
     fn fold_portfolio<V: StrategyView>(

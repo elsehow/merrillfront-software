@@ -340,6 +340,12 @@ mod tests {
             Just(TaxFacet::ROCDistribution),
             Just(TaxFacet::OIDAccrual),
             Just(TaxFacet::TaxFree),
+            Just(TaxFacet::InvestmentIncomeUS(
+                crate::facet::InvestmentIncome::OrdinaryInterest
+            )),
+            Just(TaxFacet::InvestmentIncomeCA(
+                crate::facet::InvestmentIncome::EligibleDividendCanadian
+            )),
         ]
     }
     fn arb_social_insurance() -> impl Strategy<Value = SocialInsuranceFacet> {

@@ -831,7 +831,7 @@ mod tests {
     /// per-account `balance()` matters to the funding clamp).
     fn two_account_ps(bal_a: i64, bal_b: i64) -> PortfolioState {
         let mk = |bal: i64| AccountHoldings {
-            balance: Currency::<USD>::new(Decimal::from(bal)),
+            cash: Currency::<USD>::new(Decimal::from(bal)),
             lots: Vec::new(),
         };
         let mut per_account = BTreeMap::new();

@@ -80,6 +80,41 @@ impl BlockBootstrapSampler {
         Ok(self)
     }
 
+    /// The columns emitted when a month opens, in column order: the anchored
+    /// level and the levels known at a month's opening.
+    pub(super) fn opening_columns(&self) -> Vec<usize> {
+        let mut columns = self.opening_levels.clone();
+        if let Some(anchor) = &self.anchored_level
+            && !columns.contains(&anchor.column)
+        {
+            columns.push(anchor.column);
+            columns.sort_unstable();
+        }
+        columns
+    }
+
+    /// Whether `column` is emitted when a month opens.
+    pub(super) fn opens(&self, column: usize) -> bool {
+        self.opening_levels.contains(&column)
+            || self
+                .anchored_level
+                .as_ref()
+                .is_some_and(|a| a.column == column)
+    }
+
+    /// An unanchored level when month `turn` opens: the level of the row the
+    /// month before drew, or before the first month the latest historical
+    /// level, the one the history ends at. Never the month's own row.
+    pub(super) fn unanchored_opening(&self, column: usize, rows: &[u32], turn: u32) -> ReturnRate {
+        let ResolvedColumn::Sampled { series, .. } = &self.columns[column] else {
+            unreachable!("an opening level is sampled");
+        };
+        match turn.checked_sub(1) {
+            Some(before) => series[rows[before as usize] as usize],
+            None => *series.last().expect("non-empty series"),
+        }
+    }
+
     pub(super) fn sample_anchored_level(&self, state: &mut BlockBootstrapPathState, turn: u32) {
         let Some(anchor) = &self.anchored_level else {
             return;
@@ -221,10 +256,13 @@ mod tests {
                     let mut expected = initial;
                     let mut counter = 0;
                     for month in 1..=12 {
+                        // The level opens the month, before its row is drawn.
+                        let opened =
+                            sampler.opening(view, &mut state, at(month), seed, &mut counter);
                         let events =
                             sampler.sample(view, &mut state, at(month), seed, &mut counter);
                         let market::MarketEvent::ReturnsObserved { return_: fx, .. } =
-                            market::codec::decode(&events[1]).unwrap();
+                            market::codec::decode(&opened[0]).unwrap();
                         assert_eq!(fx.value(), expected);
                         // Each equity row identifies its original historical
                         // month. Its FX CHANGE affects the following opening,
@@ -258,6 +296,7 @@ mod tests {
             let mut state = sampler.init_path(view, 7);
             let mut counter = 0;
             for month in 1..=4 {
+                sampler.opening(view, &mut state, at(month), 7, &mut counter);
                 sampler.sample(view, &mut state, at(month), 7, &mut counter);
             }
             let bytes = serde_json::to_vec(&state).unwrap();
@@ -267,8 +306,11 @@ mod tests {
                 .unwrap();
             let mut restored_counter = counter;
             for month in 5..=12 {
-                let a = sampler.sample(view, &mut state, at(month), 7, &mut counter);
-                let b = sampler.sample(view, &mut restored, at(month), 7, &mut restored_counter);
+                let mut a = sampler.opening(view, &mut state, at(month), 7, &mut counter);
+                a.extend(sampler.sample(view, &mut state, at(month), 7, &mut counter));
+                let mut b =
+                    sampler.opening(view, &mut restored, at(month), 7, &mut restored_counter);
+                b.extend(sampler.sample(view, &mut restored, at(month), 7, &mut restored_counter));
                 assert_eq!(
                     serde_json::to_value(a).unwrap(),
                     serde_json::to_value(b).unwrap()

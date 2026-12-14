@@ -19,7 +19,7 @@
 //! is not a taxpayer identity. This helper does not establish property identity,
 //! beneficial ownership, superficial-loss eligibility or report completeness.
 
-use crate::quantity::{ExactQuantity, ExactUnits};
+use crate::quantity::{ExactQuantity, ExactUnits, cents_as_decimal, exact_cents};
 use domain::currency::{CAD, Currency};
 use domain::id::MemberId;
 use domain::quantity::{Quantity, UnitTag};
@@ -37,8 +37,9 @@ use std::collections::BTreeMap;
 /// source quantities are [`Quantity<U>`], totals are [`ExactQuantity<U>`],
 /// and all money is [`Currency<CAD>`].
 ///
-/// No separate monetary total is maintained. It is derived from the exact
-/// units and Decimal unit basis, with one nearest/even monetary rounding.
+/// Securities retain their Decimal unit basis. A cash exchange can post an
+/// authoritative aggregate basis, so the exchange's cents survive subsequent
+/// reads and checkpoints.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 #[serde(bound(serialize = ""))]
 pub struct AcbPool<U: UnitTag + Copy> {
@@ -46,19 +47,24 @@ pub struct AcbPool<U: UnitTag + Copy> {
     pub units: ExactQuantity<U>,
     /// Per-unit Adjusted Cost Base (ITA § 54).
     pub acb_per_unit: Currency<CAD>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    aggregate_basis: Option<Currency<CAD>>,
 }
 
 impl<U: UnitTag + Copy> AcbPool<U> {
-    /// Total ACB of the pool — `acb_per_unit × units`.
+    /// Total ACB of the pool. When the pool stores unit basis this is
+    /// `acb_per_unit × units`.
     ///
     /// Authority: ITA §54 ("adjusted cost base" definition).
     pub fn total_acb(&self) -> Currency<CAD> {
-        Currency::new(
-            self.units
-                .amount()
-                .multiply_money(self.acb_per_unit.amount())
-                .expect("ACB total overflow"),
-        )
+        self.aggregate_basis.unwrap_or_else(|| {
+            Currency::new(
+                self.units
+                    .amount()
+                    .multiply_money(self.acb_per_unit.amount())
+                    .expect("ACB total overflow"),
+            )
+        })
     }
 
     /// Pool an additional acquisition.
@@ -89,7 +95,9 @@ impl<U: UnitTag + Copy> AcbPool<U> {
         let prior_total = self.total_acb();
         let added_total = total_cost;
         self.units = ExactQuantity::new(self.units.amount().add(&units.amount()));
-        if !self.units.amount().is_zero() {
+        if self.aggregate_basis.is_some() {
+            self.aggregate_basis = Some(prior_total + added_total);
+        } else {
             self.acb_per_unit = Currency::<CAD>::new(
                 self.units
                     .amount()
@@ -109,6 +117,15 @@ impl<U: UnitTag + Copy> AcbPool<U> {
             return Err("basis adjustment requires held units and nonnegative cost");
         }
         if amount.amount().is_zero() {
+            return Ok(());
+        }
+        if let Some(total) = &mut self.aggregate_basis {
+            *total = Currency::new(
+                total
+                    .amount()
+                    .checked_add(amount.amount())
+                    .ok_or("ACB adjustment overflow")?,
+            );
             return Ok(());
         }
         let prior = self
@@ -131,6 +148,26 @@ impl<U: UnitTag + Copy> AcbPool<U> {
             .ok_or("ACB adjustment cannot be represented")?;
         self.acb_per_unit = Currency::new(unit_cost);
         Ok(())
+    }
+
+    fn basis_of(&self, units: &ExactUnits) -> Option<Currency<CAD>> {
+        let Some(cost) = self.aggregate_basis else {
+            return units
+                .multiply_money(self.acb_per_unit.amount())
+                .map(Currency::new);
+        };
+        let pool = self.units.amount();
+        if let (Some(units), Some(total), Some(cost)) = (
+            units.to_decimal().and_then(exact_cents),
+            pool.to_decimal().and_then(exact_cents),
+            exact_cents(cost.amount()),
+        ) {
+            return books::foreign_debit(total, cost, units)
+                .map(|(_, _, removed)| Currency::new(cents_as_decimal(removed)));
+        }
+        units
+            .proportional_money(&pool, cost.amount())
+            .map(Currency::new)
     }
 
     /// Realize a disposition of `units` at `proceeds_per_unit`.
@@ -171,19 +208,20 @@ impl<U: UnitTag + Copy> AcbPool<U> {
             proceeds.amount() >= rust_decimal::Decimal::ZERO,
             "ACB disposition proceeds cannot be negative"
         );
-        let acb_consumed = Currency::new(
-            units
-                .amount()
-                .multiply_money(self.acb_per_unit.amount())
-                .expect("ACB disposition cost overflow"),
-        );
+        let acb_consumed = self
+            .basis_of(&units.amount())
+            .expect("ACB disposition cost overflow");
+        if let Some(total) = &mut self.aggregate_basis {
+            *total = *total - acb_consumed;
+        }
         self.units = ExactQuantity::new(
             self.units
                 .amount()
                 .checked_sub(&units.amount())
                 .expect("ACB disposition exceeds pool"),
         );
-        // Per § 47(1), `acb_per_unit` is unchanged on partial sale.
+        // A per-unit record keeps its rate. An aggregate record keeps the
+        // basis remaining after the single allocation above.
         RealizedAcbDisposition {
             proceeds,
             gain: proceeds - acb_consumed,
@@ -259,6 +297,7 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
                         AcbPool {
                             units: ExactQuantity::new(units.clone()),
                             acb_per_unit: Currency::new(*cost),
+                            aggregate_basis: None,
                         },
                     )
                     .is_some()
@@ -267,6 +306,36 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
             }
         }
         Ok(Self { pools })
+    }
+
+    pub(super) fn set_aggregate_pool(
+        &mut self,
+        owner: MemberId,
+        property: &str,
+        units: ExactUnits,
+        basis: Currency<CAD>,
+    ) {
+        self.pools.insert(
+            (owner, property.into()),
+            AcbPool {
+                units: ExactQuantity::new(units),
+                acb_per_unit: Currency::zero(),
+                aggregate_basis: Some(basis),
+            },
+        );
+    }
+
+    pub(super) fn aggregate_basis(&self, owner: MemberId, property: &str) -> Option<Currency<CAD>> {
+        self.pools.get(&(owner, property.into()))?.aggregate_basis
+    }
+
+    pub(super) fn basis_of(
+        &self,
+        owner: MemberId,
+        property: &str,
+        units: &ExactUnits,
+    ) -> Option<Currency<CAD>> {
+        self.pools.get(&(owner, property.into()))?.basis_of(units)
     }
 
     pub(crate) fn named_binding<'a>(
@@ -338,6 +407,7 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
             .or_insert(AcbPool {
                 units: ExactQuantity::zero(),
                 acb_per_unit: Currency::zero(),
+                aggregate_basis: None,
             });
         pool.add_exact_cost(units, total_cost);
     }
@@ -422,6 +492,17 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
         if units.amount() <= Decimal::ZERO {
             return Err("cost carryover requires held units");
         }
+        if source.aggregate_basis.is_some() || self.aggregate_basis(to, security).is_some() {
+            let combined = self.units(to, security).amount().add(&units.amount());
+            let cost = self
+                .total_acb(to, security)
+                .amount()
+                .checked_add(source.total_acb().amount())
+                .ok_or("cost carryover amount overflow")?;
+            self.set_aggregate_pool(to, security, combined, Currency::new(cost));
+            self.set_aggregate_pool(from, security, ExactUnits::default(), Currency::zero());
+            return Ok(());
+        }
         let cost = units
             .amount()
             .multiply_money(source.acb_per_unit.amount())
@@ -452,6 +533,7 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
             AcbPool {
                 units: ExactQuantity::new(combined_units),
                 acb_per_unit: Currency::new(combined_unit_cost),
+                aggregate_basis: None,
             },
         );
         self.pools
@@ -459,6 +541,51 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
             .unwrap()
             .units = ExactQuantity::zero();
         Ok(())
+    }
+
+    /// Deem the whole `(owner, security)` pool disposed of for `value` and
+    /// reacquired at that cost. The pool realizes `value` less its cost, and
+    /// `value` becomes its cost; its units are unchanged. The caller must
+    /// establish that the deemed disposition applies and supply the value.
+    /// Authority: ITA §70(5)(a) deemed proceeds and §70(5)(b) deemed cost,
+    /// with §47(1) identical-property pooling.
+    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
+    pub fn deem_pool_disposed(
+        &mut self,
+        owner: MemberId,
+        security: &str,
+        value: Currency<CAD>,
+    ) -> Result<RealizedAcbDisposition, &'static str> {
+        use rust_decimal::Decimal;
+        let key = (owner, security.to_owned());
+        let pool = self
+            .pools
+            .get(&key)
+            .ok_or("deemed disposition has no property pool")?;
+        let units = pool.units.clone();
+        if units.amount() <= Decimal::ZERO || value.amount() < Decimal::ZERO {
+            return Err("deemed disposition requires held units and a nonnegative value");
+        }
+        if let Some(cost) = pool.aggregate_basis {
+            self.set_aggregate_pool(owner, security, units.amount(), value);
+            return Ok(RealizedAcbDisposition {
+                proceeds: value,
+                gain: value - cost,
+            });
+        }
+        units
+            .amount()
+            .multiply_money(pool.acb_per_unit.amount())
+            .ok_or("deemed disposition cost overflow")?;
+        units
+            .amount()
+            .divide_money(value.amount())
+            .ok_or("deemed acquisition unit cost overflow")?;
+        let mut deemed = pool.clone();
+        let realized = deemed.realize_exact_proceeds(units.clone(), value);
+        deemed.add_exact_cost(units, value);
+        self.pools.insert(key, deemed);
+        Ok(realized)
     }
 
     /// Units currently held in the `(owner, security)` pool. Zero if no
@@ -479,7 +606,15 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
     pub fn acb_per_unit(&self, owner: MemberId, security: &str) -> Currency<CAD> {
         self.pools
             .get(&(owner, security.to_string()))
-            .map(|p| p.acb_per_unit)
+            .map(|pool| match pool.aggregate_basis {
+                Some(cost) if !pool.units.amount().is_zero() => Currency::new(
+                    pool.units
+                        .amount()
+                        .divide_money(cost.amount())
+                        .expect("ACB unit cost overflow"),
+                ),
+                _ => pool.acb_per_unit,
+            })
             .unwrap_or(Currency::zero())
     }
 

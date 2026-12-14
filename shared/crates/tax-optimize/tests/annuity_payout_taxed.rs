@@ -107,8 +107,17 @@ fn settle_total_usd(us: &AnnualReturn<USD>, ca: &AnnualReturn<CAD>, member: Memb
         member,
         CaLossCarryforward::new(Currency::<CAD>::new(Decimal::ZERO)),
     );
-    let outcome = settle_year(us, &ca_per_member, banks, UsCapitalLossCarryover::zero())
-        .expect("settle succeeds");
+    // 60 at the end of the year.
+    let household =
+        tax::engine::Household::born_on(&[member], Date::from_ymd(YEAR - 60, 1, 1).unwrap());
+    let outcome = settle_year(
+        &household,
+        us,
+        &ca_per_member,
+        banks,
+        UsCapitalLossCarryover::zero(),
+    )
+    .expect("settle succeeds");
     outcome.settlement.total().to_f64_lossy()
 }
 

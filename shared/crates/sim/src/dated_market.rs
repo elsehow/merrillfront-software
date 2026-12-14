@@ -828,8 +828,9 @@ mod tests {
             for (t, index) in indices.iter().enumerate() {
                 let ym = YearMonth::new(2026, 1).unwrap().add_months(t);
                 let at = Timestamp::from_date(Date::from_ymd(ym.year(), ym.month(), 1).unwrap());
-                let values: BTreeMap<_, _> = sampler
-                    .sample(&view, &mut state, at, seed, &mut counter)
+                let mut month = sampler.opening(&view, &mut state, at, seed, &mut counter);
+                month.extend(sampler.sample(&view, &mut state, at, seed, &mut counter));
+                let values: BTreeMap<_, _> = month
                     .iter()
                     .map(|e| {
                         let market::MarketEvent::ReturnsObserved { symbol, return_ } =

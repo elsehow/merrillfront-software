@@ -15,6 +15,21 @@ use domain::id::MemberId;
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
 
+/// Add `amount` to the return's tally of what `member` received of `facet`,
+/// which the proved engine reads (`crate::engine`).
+fn tally<C: CurrencyTag>(
+    entry: &mut AnnualReturn<C>,
+    member: MemberId,
+    facet: TaxFacet,
+    amount: rust_decimal::Decimal,
+) {
+    let slot = entry
+        .line_items
+        .entry(crate::engine::facet_key(member, facet))
+        .or_insert_with(Currency::<C>::zero);
+    *slot = Currency::<C>::new(slot.amount() + amount);
+}
+
 #[derive(Debug, Clone)]
 pub struct TaxReturnProjection<C: CurrencyTag> {
     jurisdiction: Jurisdiction,
@@ -173,13 +188,26 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
                     return;
                 }
             }
+            // Income paid into an account one country shelters goes on the
+            // other's return alone, as its character does
+            // (`tax::treatment::as_it_arises`).
+            let tax = match facets.tax {
+                TaxFacet::InvestmentIncomeUS(income) if self.jurisdiction == Jurisdiction::Us => {
+                    income.facet()
+                }
+                TaxFacet::InvestmentIncomeCA(income) if self.jurisdiction != Jurisdiction::Us => {
+                    income.facet()
+                }
+                TaxFacet::InvestmentIncomeUS(_) | TaxFacet::InvestmentIncomeCA(_) => return,
+                tax => tax,
+            };
             // ADR 0098 inc4: a `ForeignWithholdingPaid` carry is source-country
             // foreign tax, NOT income. Intercept it before ANY income-line
             // routing: accumulate the (return-currency) amount into the
             // dedicated `foreign_withholding_paid` field — the §901/§904 (US) /
             // §126 (CA) foreign-tax-credit base read at settlement — and stop.
             // It never lands on an income line, so it is never taxed as income.
-            if facets.tax == TaxFacet::ForeignWithholdingPaid {
+            if tax == TaxFacet::ForeignWithholdingPaid {
                 let year = TaxYear(at.year());
                 let amount_dec = match (self.jurisdiction, facets.currency) {
                     (Jurisdiction::Ca | Jurisdiction::Bc, cashflow::CurrencyFacet::Usd) => {
@@ -202,12 +230,12 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
             }
             if (self.jurisdiction == Jurisdiction::Us
                 && matches!(
-                    facets.tax,
+                    tax,
                     TaxFacet::RealizedGainCA | TaxFacet::CurrencyCapitalGainCA
                 ))
                 || (self.jurisdiction != Jurisdiction::Us
                     && matches!(
-                        facets.tax,
+                        tax,
                         TaxFacet::RealizedLTCGUS
                             | TaxFacet::RealizedSTCGUS
                             | TaxFacet::CurrencyInvestmentGainUS
@@ -220,7 +248,7 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
             // decedent's basis up to FMV at death, so the gain never lands
             // on the US return. Drop it before it can populate any US line.
             if matches!(self.jurisdiction, Jurisdiction::Us)
-                && facets.tax == TaxFacet::DeemedDispositionGain
+                && tax == TaxFacet::DeemedDispositionGain
             {
                 return;
             }
@@ -230,12 +258,12 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
             // gain for a single sequential residence, so it never lands on the
             // CA/BC return. Drop it before it can populate any CA/BC line.
             if matches!(self.jurisdiction, Jurisdiction::Ca | Jurisdiction::Bc)
-                && facets.tax == TaxFacet::PrincipalResidenceGainUS
+                && tax == TaxFacet::PrincipalResidenceGainUS
             {
                 return;
             }
             let year = TaxYear(at.year());
-            if facets.tax == TaxFacet::CurrencyInvestmentGainUS {
+            if tax == TaxFacet::CurrencyInvestmentGainUS {
                 assert_eq!(
                     facets.path_dependence,
                     cashflow::PathDependenceFacet::Nominal,
@@ -247,7 +275,7 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
                     "US currency gains require sourced USD amounts"
                 );
             }
-            if facets.tax == TaxFacet::CurrencyCapitalGainCA {
+            if tax == TaxFacet::CurrencyCapitalGainCA {
                 // ITA §39(1.1): annual allowance in nominal CAD, never inflated
                 // with portfolio purchasing-power units. NominalReturnProjection
                 // supplies these units using the observation's source valuation.
@@ -280,11 +308,12 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
                     )
                     .or_insert_with(Currency::<C>::zero);
                 *slot = Currency::<C>::new(slot.amount() + change);
+                tally(entry, *event_member, tax, change);
                 return;
             }
             // Route (jurisdiction, facet) → form-line key via the
             // per-jurisdiction `TaxFacetResolver` (ADR 0067, `facet.rs`).
-            let line_key = self.jurisdiction.resolve_line_key(facets.tax);
+            let line_key = self.jurisdiction.resolve_line_key(tax);
             // CurrencyFacet records the native denomination (CAD salary is
             // carried in the generic portfolio-amount wrapper). Convert only
             // foreign-currency income to this return's native currency.
@@ -311,6 +340,7 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
             // `Decimal` amount to keep the fold over the bare `CurrencyTag`
             // bound.
             *slot = Currency::<C>::new(slot.amount() + amount_dec);
+            tally(entry, *event_member, tax, amount_dec);
 
             // ADR 0098 inc4: the two withholding-bearing foreign-dividend legs
             // also accumulate their gross into `foreign_source_income` — the
@@ -318,7 +348,7 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
             // recover (US line 3a/3b carry domestic + Canadian dividends too).
             // It is the §904/§126 FTC-limitation numerator read at settlement.
             if matches!(
-                facets.tax,
+                tax,
                 TaxFacet::ForeignDividendQualified | TaxFacet::ForeignDividendWithheld
             ) {
                 entry.foreign_source_income =
@@ -840,8 +870,8 @@ mod tests {
             }
             let u = us.return_for_year(TaxYear(2026));
             let c = ca.return_for_year(TaxYear(2026));
-            assert_eq!(u.line_items.len(), 1);
-            assert_eq!(c.line_items.len(), 1);
+            assert_eq!(u.form_lines().count(), 1);
+            assert_eq!(c.form_lines().count(), 1);
             assert_eq!(
                 u.line_items["us_1040_sch_d_long_term"].amount(),
                 Decimal::from(-1000)
@@ -1009,6 +1039,79 @@ mod tests {
         );
     }
 
+    /// Income paid into an account only one country taxes goes on that
+    /// country's return alone, with its own character: a TFSA's foreign
+    /// dividend and its withholding on the US return, a 529 plan's on
+    /// Canada's (`tax::treatment::as_it_arises`).
+    #[test]
+    fn income_taxed_by_one_country_is_on_its_return_alone() {
+        use cashflow::{CategoryFacet, FacetBag, InvestmentIncome, PathDependenceFacet, TaxFacet};
+        use domain::id::MemberId;
+
+        let member = MemberId::new();
+        let mk = |facet: TaxFacet, amount: i64| CashflowEvent::IncomeObserved {
+            id: "fd".into(),
+            category: "dividends".into(),
+            member,
+            amount: Currency::<USD>::new(Decimal::new(amount, 0)),
+            at: Date::from_ymd(2026, 6, 15).unwrap(),
+            facets: FacetBag {
+                category: CategoryFacet::TaxObservation,
+                path_dependence: PathDependenceFacet::Independent,
+                tax: facet,
+                social_insurance: cashflow::SocialInsuranceFacet::None,
+                currency: cashflow::CurrencyFacet::Usd,
+            },
+        };
+        let parity = ExchangeRate::<CAD, USD>::new(
+            Decimal::ONE,
+            domain::time::Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap()),
+        );
+        let observe = |events: &[CashflowEvent]| {
+            let mut us = TaxReturnProjection::<USD>::new(Jurisdiction::Us).with_fx_rate(parity);
+            let mut ca = TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, member)
+                .with_fx_rate(parity);
+            for event in events {
+                us.observe(event);
+                ca.observe(event);
+            }
+            (
+                us.return_for_year(TaxYear(2026)),
+                ca.return_for_year(TaxYear(2026)),
+            )
+        };
+        let tfsa = [
+            mk(
+                TaxFacet::InvestmentIncomeUS(InvestmentIncome::ForeignDividendQualified),
+                1_000,
+            ),
+            mk(
+                TaxFacet::InvestmentIncomeUS(InvestmentIncome::ForeignWithholdingPaid),
+                150,
+            ),
+        ];
+        let (us, ca) = observe(&tfsa);
+        assert_eq!(
+            us.line(crate::lines::US_1040_LINE_3A).amount(),
+            Decimal::new(1_000, 0)
+        );
+        assert_eq!(us.foreign_source_income.amount(), Decimal::new(1_000, 0));
+        assert_eq!(us.foreign_withholding_paid.amount(), Decimal::new(150, 0));
+        assert!(ca.line_items.is_empty());
+        assert_eq!(ca.foreign_withholding_paid.amount(), Decimal::ZERO);
+
+        let plan529 = [mk(
+            TaxFacet::InvestmentIncomeCA(InvestmentIncome::OrdinaryInterest),
+            400,
+        )];
+        let (us, ca) = observe(&plan529);
+        assert!(us.line_items.is_empty());
+        assert_eq!(
+            ca.line(crate::lines::CA_T1_LINE_12100).amount(),
+            Decimal::new(400, 0)
+        );
+    }
+
     /// ADR 0098 inc4: a `ForeignWithholdingPaid` carry is intercepted into the
     /// dedicated `foreign_withholding_paid` field (never an income line), and
     /// the two withholding-bearing foreign-dividend legs accumulate their gross
@@ -1096,7 +1199,7 @@ mod tests {
             r.line(lines::US_1040_SCH_D_LONG_TERM).amount(),
             Decimal::new(100, 0)
         );
-        assert_eq!(r.line_items.len(), 1);
+        assert_eq!(r.form_lines().count(), 1);
         assert_eq!(r.foreign_source_income.amount(), Decimal::ZERO);
         // The historical level is CAD per USD; the helper returns its inverse.
         // 1 USD = 2 CAD therefore supplies a CAD-to-USD rate of 0.5.
@@ -1110,7 +1213,7 @@ mod tests {
             r.line(lines::CA_T1_LINE_12100_FOREIGN).amount(),
             Decimal::new(200, 0)
         );
-        assert_eq!(r.line_items.len(), 1, "no Canadian capital-gain entry");
+        assert_eq!(r.form_lines().count(), 1, "no Canadian capital-gain entry");
         let mut wrong_owner = TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, other);
         wrong_owner.observe(&event);
         assert!(

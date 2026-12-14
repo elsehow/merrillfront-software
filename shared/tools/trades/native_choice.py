@@ -1,4 +1,4 @@
-"""Schedule the native resource comparator and independent confirmation.
+"""Schedule the native path comparator and independent confirmation.
 
 No welfare formula and no pooling personal lives. This is provisional selection;
 model eligibility and shared publication still require their own validated gates.
@@ -27,35 +27,52 @@ def load_run(directory):
     return root, binding, inputs, outcomes
 
 
-def common_choice(comparisons, reference, *, refinement=False):
-    """A common native maximizer, never a weighted/minimax life utility."""
+def at_least_as_good(a, b):
+    """Every path of a is at least as good as the same path of b, on every measure.
+
+    Both are reported as differences from the same reference on the same paths.
+    The tolerances are the comparator's: a cent, or a billionth of a budget.
+    """
+    for x, y in zip(a['comparison']['differences'], b['comparison']['differences'], strict=True):
+        if (x['essential_shortfall_usd'] > y['essential_shortfall_usd'] + .01
+                or x['flexible_paid_fraction'] < y['flexible_paid_fraction'] - 1e-9
+                or x['terminal_wealth_usd'] < y['terminal_wealth_usd'] - .01):
+            return False
+    return True
+
+
+def common_choice(comparisons, reference):
+    """Choose only what needs no weighing: never a weighted or minimax life utility.
+
+    A candidate is eligible when the native comparator calls it a supported
+    improvement in every selected life. Among several, one is chosen only if it
+    is at least as good as each of the others on every path of every life;
+    otherwise the choice is a person's.
+    """
     if not comparisons:
         raise ValueError('Each selected life must be evaluated')
     sets = [{label for label, row in values.items()
-             if (row['comparison']['guardrails_passed'] and row['comparison']['delta_ce_usd'] > 0
-                 if refinement else row['comparison']['supported_improvement'])
+             if row['comparison']['supported_improvement']
              and row['claim_eligibility']['matched_exposure_claim']}
             for values in comparisons.values()]
     eligible = set.intersection(*sets)
     if not eligible:
         return reference, 'no_supported_challenger'
-    maxima = []
-    for values in comparisons.values():
-        best = max(values[label]['comparison']['delta_ce_usd'] for label in eligible)
-        maxima.append({label for label in eligible if values[label]['comparison']['delta_ce_usd'] == best})
-    common = set.intersection(*maxima)
-    if not common:
-        return reference, 'selected_lives_favor_different_candidates'
-    # Equal computed native values across all lives are a numerical tie, not a
-    # claim of universal indifference. Determinism is not extra utility.
-    return min(common), 'common_native_resource_maximizer'
+    best = {label for label in eligible
+            if all(at_least_as_good(values[label], values[other])
+                   for values in comparisons.values() for other in eligible)}
+    if not best:
+        return reference, 'supported_candidates_need_a_person_to_weigh'
+    # Candidates equal on every path are a numerical tie, not a claim of
+    # indifference. Determinism is not extra value.
+    return min(best), 'supported_improvement_at_least_as_good_on_every_path'
 
 
 def refinement_screen(directory):
     root, binding, inputs, outcomes, comparisons = compare_run(directory)
     if binding['phase'] != 'exploration':
         raise ValueError('Only exploratory worlds may choose a refinement center')
-    center, reason = common_choice(comparisons, inputs['reference'], refinement=True)
+    center, reason = common_choice(comparisons, inputs['reference'])
     result = seal(dict(schema_version=1, kind='selected_life_native_refinement_screen',
         binding_sha256=binding['content_sha256'], outcomes_sha256=outcomes['content_sha256'],
         inputs_id=inputs['inputs_id'], comparisons=comparisons, center_id=center, reason=reason,
@@ -95,20 +112,19 @@ def compare_run(directory):
                 raise ValueError('Outcome worlds differ from the complete evaluation')
             args = [binding['engine'], 'trade-compare', '--input', str(path),
                 '--reference', inputs['reference'], '--candidate', label,
-                '--opening-trades', str(folder/'trades.json'), '--conditional-policies', str(folder/'policies.json'),
-                '--family-size', str(len(expected))]
+                '--opening-trades', str(folder/'trades.json'), '--conditional-policies', str(folder/'policies.json')]
             market = native_market.job(job)
             if market is not None:
                 args.extend(['--market-inputs', market['manifest']['path']])
             process = subprocess.run(args, capture_output=True, text=True, timeout=120)
             if process.returncode:
-                raise ValueError('Native resource comparison failed: '+process.stderr[-1600:])
+                raise ValueError('Native path comparison failed: '+process.stderr[-1600:])
             result = json.loads(process.stdout)
             if result.get('market_inputs') != market:
                 raise ValueError('Native comparator used different dated market inputs')
             files = dict(input_file_sha256=path, request_file_sha256=folder/'trades.json',
                          policies_file_sha256=folder/'policies.json')
-            if (result.get('kind') != 'native_resource_pair_comparison'
+            if (result.get('kind') != 'native_path_pair_comparison'
                     or result.get('execution_authority') is not False
                     or result['candidate'] != label or result['reference'] != inputs['reference']
                     or result['packet_content_sha256'] != packet['content_sha256']

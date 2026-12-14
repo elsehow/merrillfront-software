@@ -96,9 +96,7 @@ pub fn housing_rent_streams(view: &SimView) -> Vec<HousingRentStream> {
     housing_rent_streams_from_log(view.log())
 }
 
-/// Log-taking core of [`housing_rent_streams`] (mirrors
-/// [`crate::income_seam::member_salary_streams_from_log`] — the kernel carries a
-/// path log rather than a `SimView`).
+/// Discover housing rent streams directly from the plan log.
 pub fn housing_rent_streams_from_log(log: &events::EventLog) -> Vec<HousingRentStream> {
     let mut out = Vec::new();
     for env in log.iter() {
@@ -407,7 +405,10 @@ impl Sampler for ForcedMoveSampler {
     ) -> Vec<EventEnvelope> {
         let mut out = Vec::new();
         let m_target = t.months_since(view.horizon().start_at);
-        let at = first_of_month(t);
+        let next_month = {
+            let ym = cashflow::schedule::YearMonth::from_date(first_of_month(t)).next();
+            Date::from_ymd(ym.year(), ym.month(), 1).expect("a valid first-of-month")
+        };
 
         // The realized housing capgain through the PREVIOUS turn (the runner folds
         // this turn's market emission only after the whole chain fires — ADR
@@ -435,6 +436,8 @@ impl Sampler for ForcedMoveSampler {
             // A forced move re-strikes the paid rent to the current market level
             // (= anchor × cumulative capgain). What compounds is THIS level, never
             // the previously-struck paid rent.
+            // The new rent is due from the next month: a month's events come
+            // after its spending, decided and paid at the old rent.
             if st.move_months.contains(&m_target) {
                 let new_amount = Currency::<USD>::new(
                     st.started_amount.amount() * decimal_from_f64(st.market_factor),
@@ -442,7 +445,7 @@ impl Sampler for ForcedMoveSampler {
                 let ev = CashflowEvent::RecurringExpenseModified {
                     id: st.id,
                     change: RecurringChange::AmountSet(new_amount),
-                    at,
+                    at: next_month,
                 };
                 out.push(emit(&self.sampler_id, &ev, t, seed, event_id_counter));
             }

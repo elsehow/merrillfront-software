@@ -138,6 +138,7 @@ fn household_log() -> (EventLog, MemberId) {
             lot_id,
             quantity: Quantity::new(Decimal::from(1_000_000)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -303,7 +304,9 @@ fn realized_capital_gain(buffer: Option<f64>) -> f64 {
         ),
         TaxSettlementRewriter::new(account_types, ca_banks, UsCapitalLossCarryover::zero()),
     );
-    let result = runner.run_path_with_rewriter(&log, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&log, 7, &mut rewriter)
+        .unwrap();
     // Sum SETTLEMENT-driven realized gain only: skip the establishment month
     // (the first month, START). ADR 0087 amendment funds the buffer at t0 by
     // selling from the investable side — in THIS all-equity synthetic portfolio

@@ -12,7 +12,8 @@ pub struct RebalancePlan {
 /// Given current sleeve values, a target equity fraction, the turn's net
 /// withdrawal (>=0; contributions are negative), and a tolerance band,
 /// compute the turnover. Withdrawals are funded from the over-weight sleeve
-/// first (correctness: avoid sell-then-rebuy). Drift beyond `band` (as a
+/// first. Contributions buy toward the target before selling either sleeve.
+/// Drift beyond `band` (as a
 /// fraction of post-flow total) is realized to target.
 pub fn plan_rebalance(
     equity: f64,
@@ -45,21 +46,25 @@ pub fn plan_rebalance(
             eq -= short.min(eq);
         }
     }
-    let drift = (eq - target_eq).abs();
     let mut plan = RebalancePlan::default();
+    if withdrawal < 0.0 {
+        // Invest new cash first. A purchase can be larger than the
+        // opposite sleeve without requiring an impossible sale.
+        let cash = -withdrawal;
+        plan.equity_buy = (target_eq - equity).clamp(0.0, cash);
+        plan.bond_buy = cash - plan.equity_buy;
+        eq += plan.equity_buy;
+    }
+    let drift = (eq - target_eq).abs();
     if total > 0.0 && drift > band * total {
         if eq > target_eq {
-            plan.equity_sell = eq - target_eq;
-            plan.bond_buy = plan.equity_sell;
+            plan.equity_sell = (eq - target_eq).min(equity);
+            plan.bond_buy += plan.equity_sell;
         } else {
-            plan.bond_sell = if withdrawal >= 0. {
-                // At 100% stocks, (equity + bonds) - equity can exceed bonds
-                // by one ULP. The actual post-flow source sleeve is the bound.
-                (target_eq - eq).min(remaining_bond)
-            } else {
-                target_eq - eq
-            };
-            plan.equity_buy = plan.bond_sell;
+            // At 100% stocks, (equity + bonds) - equity can exceed bonds
+            // by one ULP. The actual post-flow source sleeve is the bound.
+            plan.bond_sell = (target_eq - eq).min(remaining_bond);
+            plan.equity_buy += plan.bond_sell;
         }
     }
     plan
@@ -106,20 +111,15 @@ mod tests {
         assert_eq!(plan.equity_sell, 0.0);
     }
     #[test]
-    fn contribution_inflates_total_and_drifts_to_target() {
-        // contribution = negative withdrawal of 100; equity 800, bond 200, target sf 0.8.
-        // total = 800+200-(-100) = 1100; target_eq = 0.8*1100 = 880. The
-        // `withdrawal > 0.0` funding branch is correctly skipped for a
-        // contribution, so drift is measured on raw sleeves: eq=800 < 880, so
-        // the helper sells bonds and buys equity 80 toward target. NOTE: the
-        // pure helper folds the contribution into `total` rather than placing
-        // the inflow into a sleeve; real contribution inflow placement is
-        // exercised by Task 3.3 (runner wiring).
-        let plan = plan_rebalance(
-            800.0, 200.0, 0.8, /*withdrawal*/ -100.0, /*band*/ 0.0,
+    fn contribution_buys_both_sleeves_without_a_sale() {
+        let plan = plan_rebalance(800., 200., 0.8, -100., 0.);
+        assert_eq!(
+            plan,
+            RebalancePlan {
+                equity_buy: 80.,
+                bond_buy: 20.,
+                ..Default::default()
+            }
         );
-        assert!((plan.bond_sell - 80.0).abs() < 1e-9);
-        assert!((plan.equity_buy - 80.0).abs() < 1e-9);
-        assert_eq!(plan.equity_sell, 0.0);
     }
 }

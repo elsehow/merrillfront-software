@@ -12,15 +12,14 @@ def fixture(root, arms=('hold', 'trade')):
     folder = root/'life'
     audit = folder/'batch-0000/audit'
     audit.mkdir(parents=True, exist_ok=True)
-    policy = 'c'*64
     validation = [dict(opening_trade=dict(id=arm), provenance=dict(
-        household=dict(opening_accounting=dict(canadian_finalization=dict(sha256=policy))),
+        household=dict(opening_accounting=dict(canadian_finalization=dict(sha256=None))),
         binding=dict(investment_accounting=dict(tax_reference_validated=True, limitations=[]))))
         for arm in arms]
     (folder/'validation.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in validation))
     worlds = [101, 102]
-    rows = [dict(seed=w, years=[], canadian_finalization=dict(mode='bound_window_policy',
-        policy_sha256=policy, open_sale_windows=0, closed_unresolved_sales=0,
+    rows = [dict(seed=w, years=[], canadian_finalization=dict(mode='proved_books',
+        policy_sha256=None, open_sale_windows=0, closed_unresolved_sales=0,
         unbound_opening_sales=0), canadian_finalization_records=[],
         unresolved_inherited_losses=[], closed_inherited_losses=[], us_replacement=dict(mode='same_owner_and_plan_spouses_v1',
             spousal_relationships=1, assumptions_used=[], inheritance_policy=evidence.US_DEATH_CONVENTION)) for w in worlds]
@@ -104,8 +103,8 @@ def test_any_world_or_arm_can_block_even_with_validated_model_flag(tmp_path, fie
 
 
 @pytest.mark.parametrize('change_status', [dict(mode='legacy_matcher'), dict(mode='window_evidence_only'),
-                                         dict(policy_sha256='d'*64)])
-def test_empty_queues_with_wrong_or_legacy_policy_are_not_complete_evidence(tmp_path, change_status):
+                                         dict(mode='bound_window_policy'), dict(policy_sha256='d'*64)])
+def test_empty_queues_off_the_proved_books_are_not_complete_evidence(tmp_path, change_status):
     case = fixture(tmp_path)
     change(case, lambda rows: rows[0]['canadian_finalization'].update(change_status))
     assert evidence.inspect({'exploration':case})['blockers']

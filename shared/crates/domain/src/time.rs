@@ -36,6 +36,12 @@ impl Date {
         self.0
     }
 
+    pub fn checked_add_days(self, days: i64) -> Option<Self> {
+        self.0
+            .checked_add_signed(chrono::TimeDelta::try_days(days)?)
+            .map(Self)
+    }
+
     /// Signed whole-day difference `other − self` (positive when `other` is
     /// later). Used by the superficial-loss / wash-sale window check
     /// (merrillfront-gvf): a repurchase within ±30 days of a loss sale denies

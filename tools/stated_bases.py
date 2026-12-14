@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ('shared/tools', 'broker/src', 'broker/web', 'broker/tools', 'broker/tests')
+SOURCES = ('shared/tools', 'broker/src', 'broker/tools', 'broker/tests')
 BASES = {'target_basis', 'identity_basis'}
 OPTIONS = {'--target-basis', '--identity-basis'}
 FIX = ('remove the default and have the caller state it; the allowed values are '

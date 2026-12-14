@@ -24,16 +24,26 @@ pub struct Archive {
     consumption_refund: Option<(AccountId, f64, f64)>,
     cash_buffer: Option<CashBufferState>,
     replacement_journal: wash_sale::archive::Archive,
-    pooled_book: Option<tax::ca::acb_book::audit::archive::Archive>,
     usd_cash_book: Option<tax::ca::currency::usd_cash::archive::Archive>,
     #[serde(default)]
     cad_cash_book: Option<cad_cash::Archive>,
-    pooled_purchase_properties: std::sync::Arc<purchases::PurchaseProperties>,
     housing: Option<HousingPosition>,
     housing_receipt: Option<crate::housing_accounting::HousingReceipt>,
     housing_book: Option<crate::housing_accounting::archive::Archive>,
     funding_policy: funding::FundingPolicy,
     tax_arrears: Vec<tax_arrears::NominalTaxArrear>,
+    #[serde(default)]
+    unpaid_premiums: f64,
+    #[serde(default)]
+    unpaid_spending: f64,
+    /// The path's proved books, if it keeps them: rebuilt on restore, so a
+    /// restored path goes on as one never saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    proved: Option<super::proved::Snapshot>,
+    /// The properties a custody opening declared, which its proved books
+    /// key each security by: none for a path not opened from custody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    custody: Option<std::sync::Arc<BTreeMap<domain::symbol::Symbol, String>>>,
 }
 
 impl PortfolioState {
@@ -58,18 +68,18 @@ impl PortfolioState {
             charitable_inkind_remaining: self.charitable_inkind_remaining,
             consumption_refund: self.consumption_refund,
             cash_buffer: self.cash_buffer,
-            replacement_journal: self
-                .replacement_journal
-                .archive(self.pooled_book.as_ref())?,
-            pooled_book: self.pooled_book.as_ref().map(|b| b.archive()),
+            replacement_journal: self.replacement_journal.archive()?,
             usd_cash_book: self.usd_cash_book.as_ref().map(|b| b.archive()),
             cad_cash_book: self.cad_cash_book.as_ref().map(|b| b.archive()),
-            pooled_purchase_properties: self.pooled_purchase_properties.clone(),
             housing: self.housing,
             housing_receipt: self.housing_receipt.clone(),
             housing_book: self.housing_book.as_ref().map(|b| b.archive()),
             funding_policy: self.funding_policy.clone(),
             tax_arrears: self.tax_arrears.clone(),
+            unpaid_premiums: self.unpaid_premiums,
+            unpaid_spending: self.unpaid_spending,
+            proved: self.proved.snapshot(),
+            custody: self.proved.custody.clone(),
         };
         if saved.restore(self.original_acquisition_history())? != *self {
             return Err("portfolio archive differs from executed state");
@@ -96,13 +106,7 @@ impl Archive {
         if accounts.len() != self.accounts.len() {
             return Err("duplicate archived account");
         }
-        let pooled_book = self.pooled_book.as_ref().map(|b| b.restore()).transpose()?;
-        if let Some(book) = &pooled_book {
-            super::pooled::validate_continuation(book)?;
-        }
-        let replacement_journal =
-            self.replacement_journal
-                .restore(pooled_book.as_ref(), history, &accounts)?;
+        let replacement_journal = self.replacement_journal.restore(history, &accounts)?;
         let state = PortfolioState {
             balance: self.balance,
             stock_fraction: self.stock_fraction,
@@ -121,7 +125,6 @@ impl Archive {
             consumption_refund: self.consumption_refund,
             cash_buffer: self.cash_buffer,
             replacement_journal,
-            pooled_book,
             cad_cash_book: self
                 .cad_cash_book
                 .as_ref()
@@ -132,7 +135,6 @@ impl Archive {
                 .as_ref()
                 .map(|b| b.restore())
                 .transpose()?,
-            pooled_purchase_properties: self.pooled_purchase_properties.clone(),
             housing: self.housing,
             housing_receipt: self.housing_receipt.clone(),
             housing_book: self
@@ -142,6 +144,9 @@ impl Archive {
                 .transpose()?,
             funding_policy: self.funding_policy.clone(),
             tax_arrears: self.tax_arrears.clone(),
+            unpaid_premiums: self.unpaid_premiums,
+            unpaid_spending: self.unpaid_spending,
+            proved: super::proved::Beside::restore(self.proved.as_ref(), self.custody.clone()),
         };
         validate(&state)?;
         Ok(state)
@@ -158,10 +163,14 @@ fn validate(state: &PortfolioState) -> Result<(), &'static str> {
             .is_some_and(|fx| fx.rate() <= rust_decimal::Decimal::ZERO)
         || !state.unapplied_attribution.is_finite()
         || !state.charitable_inkind_remaining.is_finite()
+        || !state.unpaid_premiums.is_finite()
+        || state.unpaid_premiums < 0.
+        || !state.unpaid_spending.is_finite()
+        || state.unpaid_spending < 0.
     {
         return Err("invalid archived portfolio valuation");
     }
-    for (id, account) in &state.accounts {
+    for account in state.accounts.values() {
         let mut lots = std::collections::BTreeSet::new();
         for sleeve in [&account.equity, &account.bond] {
             if !sleeve.value().is_finite()
@@ -187,24 +196,10 @@ fn validate(state: &PortfolioState) -> Result<(), &'static str> {
                 }
             }
         }
-        if let Some(book) = &state.pooled_book
-            && (matches!(
-                account.account_type,
-                AccountType::Taxable | AccountType::CaNonRegistered
-            ) || book.custody_owner(*id).is_ok())
-        {
-            crate::realization::pooled::validate_custody_account(*id, account, book)?;
-            crate::realization::pooled::validate_result(*id, account, account, book)?;
-        }
     }
-    if let Some(book) = &state.pooled_book {
-        for (id, _) in book.tax_accounts().chain(book.observed_accounts()) {
-            if !state.accounts.contains_key(&id) {
-                return Err("archived bound custody lacks its runtime account");
-            }
-        }
-    }
-    if state.pooled_book.is_none()
+    // Currency books keep the proved books of a path opened from custody
+    // beside them.
+    if !state.opened_from_custody()
         && (state.usd_cash_book.is_some() || state.cad_cash_book.is_some())
     {
         return Err("archived currency custody lacks its shared security accounting");

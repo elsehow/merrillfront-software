@@ -28,12 +28,45 @@ use events::EventEnvelope;
 #[derive(Debug, Clone)]
 pub struct MockSampler {
     events: Vec<EventEnvelope>,
+    opening: Vec<EventEnvelope>,
 }
 
 impl MockSampler {
     pub fn new(events: Vec<EventEnvelope>) -> Self {
-        Self { events }
+        Self {
+            events,
+            opening: Vec::new(),
+        }
     }
+
+    /// A sampler that emits `events` as the production chain does: each turn
+    /// opens with those known when its month opens ([`known_at_opening`]) and
+    /// draws the rest after the month is decided.
+    pub fn by_phase(events: Vec<EventEnvelope>) -> Self {
+        let (opening, events) = events.into_iter().partition(known_at_opening);
+        Self { events, opening }
+    }
+
+    /// The same sampler, opening each turn with `opening`'s envelopes whose
+    /// `occurred_at == t` (what is known before the month is decided, such as
+    /// the level its exchange rate opens at); `new`'s are the month's draws.
+    pub fn with_opening(mut self, opening: Vec<EventEnvelope>) -> Self {
+        self.opening = opening;
+        self
+    }
+}
+
+/// Whether `env` is known when its month opens, before the month is
+/// decided: a level the month's market opens at
+/// ([`crate::block_bootstrap::OPENING_LEVELS`]). Everything else, every
+/// other market observation and every household event (an income event, a
+/// death), is one of the month's draws. The runners refuse a month that
+/// opens with anything else.
+pub fn known_at_opening(env: &EventEnvelope) -> bool {
+    env.variant.starts_with("MarketEvent::")
+        && matches!(market::codec::decode(env),
+            Ok(market::MarketEvent::ReturnsObserved { symbol, .. })
+                if crate::block_bootstrap::OPENING_LEVELS.contains(&symbol.as_str()))
 }
 
 impl Sampler for MockSampler {
@@ -52,6 +85,21 @@ impl Sampler for MockSampler {
         // MockSampler passes through caller-constructed envelopes verbatim
         // (including their pre-stamped EventIds), so the counter is unused.
         self.events
+            .iter()
+            .filter(|e| e.occurred_at == t)
+            .cloned()
+            .collect()
+    }
+
+    fn opening(
+        &self,
+        _view: &SimView,
+        _state: &mut Self::PathState,
+        t: Timestamp,
+        _seed: u64,
+        _event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        self.opening
             .iter()
             .filter(|e| e.occurred_at == t)
             .cloned()

@@ -4,7 +4,8 @@
 //! `(AccountId, f64)` iterator) rather than the trait method `sequence`,
 //! because the trait method's `&SimView<'_>` parameter would require
 //! standing up an 8-state fixture harness. The trait impl is a thin
-//! adapter that calls `rewrite_attribution`, so coverage transfers.
+//! adapter that calls `attribution_for_fold`, which calls
+//! `rewrite_attribution`, so coverage transfers.
 //!
 //! The dominance proptest mandated by the spec
 //! (`after_tax_wealth(TaxAware) ≥ after_tax_wealth(Proportional)` across
@@ -18,9 +19,15 @@ use domain::id::AccountId;
 use rust_decimal::Decimal;
 use sim::WithdrawalDecision;
 use std::collections::BTreeMap;
-use tax_optimize::sequencing::TaxAwareSequencer;
+use tax_optimize::sequencing::{Sequenced, TaxAwareSequencer};
 
 use test_support::usd;
+
+/// The attribution, when the ranked accounts paid all of it.
+fn paid_in_full(sequenced: Sequenced) -> BTreeMap<AccountId, Currency<USD>> {
+    assert_eq!(sequenced.unpaid, Currency::zero(), "{sequenced:?}");
+    sequenced.attribution
+}
 /// Build a WithdrawalDecision with the requested total split across
 /// `essential` only (flexible + discretionary zero).
 fn withdrawal_only_essential(total: i64) -> WithdrawalDecision {
@@ -52,9 +59,7 @@ fn drains_cash_before_any_other_tier() {
         (&roth_id, 10_000.0),
         (&taxable_id, 10_000.0),
     ];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("hierarchy covers $5K easily");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     // All $5K from cash; taxable + roth untouched.
     assert_eq!(attribution.len(), 1, "only cash drained: {attribution:?}");
@@ -78,9 +83,7 @@ fn drains_taxable_before_roth_when_cash_empty() {
     let decision = withdrawal_only_essential(3_000);
 
     let balances = [(&taxable_id, 5_000.0), (&roth_id, 10_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("hierarchy covers $3K");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(
         attribution.get(&taxable_id).copied(),
@@ -119,9 +122,7 @@ fn drains_roth_only_when_all_other_tiers_depleted() {
         (&rrsp_id, 1_000.0),
         (&roth_id, 10_000.0),
     ];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("hierarchy covers $5K");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(attribution.get(&cash_id).copied(), Some(usd(1_000)));
     assert_eq!(attribution.get(&taxable_id).copied(), Some(usd(1_000)));
@@ -155,17 +156,16 @@ fn total_amount_preserved_across_rewrite() {
         (&taxable_id, 5_000.0),
         (&roth_id, 100.0),
     ];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("hierarchy covers $6.5K");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     let sum: Decimal = attribution.values().map(|c| c.amount()).sum();
     assert_eq!(sum, total, "total amount preserved exactly");
 }
 
 #[test]
-fn falls_back_when_hierarchy_cannot_cover_total() {
-    // Only $500 in covered tiers; asking for $5K ⇒ rewrite returns None.
+fn pays_what_the_hierarchy_holds_and_reports_the_rest_unpaid() {
+    // Only $500 in covered tiers; asking for $5K ⇒ the cash pays its $500,
+    // and $4,500 is reported unpaid, as the spec's `fund` does.
     let cash_id = AccountId::new();
     let mut types = BTreeMap::new();
     types.insert(cash_id, AccountType::Cash);
@@ -174,10 +174,66 @@ fn falls_back_when_hierarchy_cannot_cover_total() {
     let decision = withdrawal_only_essential(5_000);
 
     let balances = [(&cash_id, 500.0)];
-    assert!(
-        seq.rewrite_attribution(&decision, balances.into_iter())
-            .is_none(),
-        "depleted hierarchy ⇒ None (caller falls back to original decision)"
+    assert_eq!(
+        seq.rewrite_attribution(&decision, balances.into_iter()),
+        Sequenced {
+            attribution: BTreeMap::from([(cash_id, usd(500))]),
+            unpaid: usd(4_500),
+        }
+    );
+}
+
+#[test]
+fn the_fold_is_asked_for_the_rest_only_of_ranked_accounts() {
+    // A 529 holding $10K, and a taxable account and a Roth IRA holding $1K
+    // each; $3K due. The ranked accounts pay their $2K and $1K is unpaid. The
+    // fold is still given the whole $3K, asked of the same two accounts in
+    // proportion to what they hold, and never of the 529.
+    let beneficiary = domain::id::MemberId::new();
+    let plan_529_id = AccountId::new();
+    let taxable_id = AccountId::new();
+    let roth_id = AccountId::new();
+    let types = BTreeMap::from([
+        (plan_529_id, AccountType::Plan529 { beneficiary }),
+        (taxable_id, AccountType::Taxable),
+        (roth_id, AccountType::RothIra),
+    ]);
+    let seq = TaxAwareSequencer::new(types);
+    let decision = withdrawal_only_essential(3_000);
+    let balances = [
+        (&plan_529_id, 10_000.0),
+        (&taxable_id, 1_000.0),
+        (&roth_id, 1_000.0),
+    ];
+    let attribution = seq.attribution_for_fold(&decision, balances.into_iter());
+    assert_eq!(
+        attribution,
+        BTreeMap::from([(taxable_id, usd(1_500)), (roth_id, usd(1_500))])
+    );
+
+    // When the ranked accounts hold nothing, the first of them in the order
+    // is asked for all of it; the 529 still is not.
+    let empty = [
+        (&plan_529_id, 10_000.0),
+        (&taxable_id, 0.0),
+        (&roth_id, 0.0),
+    ];
+    assert_eq!(
+        seq.attribution_for_fold(&decision, empty.into_iter()),
+        BTreeMap::from([(taxable_id, usd(3_000))])
+    );
+
+    // A hierarchy that ranks no account asks the 529 for nothing, so it
+    // names no account for the $3K, and the fold reports it unpaid. It used
+    // to leave the decision as it was, and the strategy's split drew on the
+    // 529.
+    let only_529 = TaxAwareSequencer::new(BTreeMap::from([(
+        plan_529_id,
+        AccountType::Plan529 { beneficiary },
+    )]));
+    assert_eq!(
+        only_529.attribution_for_fold(&decision, [(&plan_529_id, 10_000.0)].into_iter()),
+        BTreeMap::from([(plan_529_id, Currency::zero())])
     );
 }
 
@@ -196,9 +252,7 @@ fn plan_529_excluded_from_hierarchy() {
 
     // 529 has $10K, cash has $2K. 529 must be skipped; cash drained fully.
     let balances = [(&plan_529_id, 10_000.0), (&cash_id, 2_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("cash covers $2K without touching 529");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(
         attribution.get(&cash_id).copied(),
@@ -227,9 +281,7 @@ fn unknown_account_id_skipped() {
     let decision = withdrawal_only_essential(500);
 
     let balances = [(&unknown_id, 10_000.0), (&known_cash_id, 1_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("cash covers $500");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(attribution.get(&known_cash_id).copied(), Some(usd(500)));
     assert!(!attribution.contains_key(&unknown_id));
@@ -245,9 +297,7 @@ fn zero_total_withdrawal_returns_empty_attribution() {
     let decision = withdrawal_only_essential(0);
 
     let balances = [(&cash_id, 10_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("zero total ⇒ Some(empty)");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
     assert!(
         attribution.is_empty(),
         "no attribution needed for $0 withdrawal"
@@ -284,9 +334,7 @@ fn insurance_cash_value_drawn_as_deferred_tier_3() {
         (&cv_id, 1_000.0),
         (&roth_id, 10_000.0),
     ];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("hierarchy covers $5K");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(attribution.get(&cash_id).copied(), Some(usd(1_000)));
     assert_eq!(attribution.get(&taxable_id).copied(), Some(usd(1_000)));
@@ -318,9 +366,7 @@ fn ca_non_registered_treated_as_taxable_tier_1() {
     let decision = withdrawal_only_essential(1_500);
 
     let balances = [(&ca_taxable_id, 5_000.0), (&roth_id, 10_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("ca non-reg covers $1.5K");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert_eq!(
         attribution.get(&ca_taxable_id).copied(),
@@ -374,9 +420,7 @@ fn unknown_id_attribution_entries_are_preserved_not_clobbered() {
         (&taxable_id, 10_000.0),
         (&bucket_id, 1_600.0),
     ];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("tiers cover the uncovered remainder");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     // The bucket entry survives verbatim…
     assert_eq!(
@@ -396,9 +440,9 @@ fn unknown_id_attribution_entries_are_preserved_not_clobbered() {
 
 #[test]
 fn unknown_id_preserved_even_when_remainder_uncoverable() {
-    // Tiers 0-4 can't cover the uncovered remainder ⇒ the helper signals
-    // fall-back (None); the caller keeps the ORIGINAL decision — which still
-    // carries the bucket entry. Either way the bucket routing must survive.
+    // Tiers 0-4 can't cover the uncovered remainder ⇒ the taxable account
+    // pays the $1,000 it holds and $2,400 is reported unpaid. The bucket
+    // routing survives either way.
     let taxable_id = AccountId::new();
     let bucket_id = AccountId::new();
 
@@ -413,10 +457,17 @@ fn unknown_id_preserved_even_when_remainder_uncoverable() {
 
     // Taxable holds only 1,000 — can't fund the 3,400 remainder.
     let balances = [(&taxable_id, 1_000.0), (&bucket_id, 1_600.0)];
-    assert!(
-        seq.rewrite_attribution(&decision, balances.into_iter())
-            .is_none(),
-        "uncoverable remainder must signal fall-back to the original decision"
+    assert_eq!(
+        seq.rewrite_attribution(&decision, balances.into_iter()),
+        Sequenced {
+            attribution: BTreeMap::from([(taxable_id, usd(1_000)), (bucket_id, usd(1_600))]),
+            unpaid: usd(2_400),
+        }
+    );
+    // The fold is asked for the rest of the taxable account alone.
+    assert_eq!(
+        seq.attribution_for_fold(&decision, balances.into_iter()),
+        BTreeMap::from([(taxable_id, usd(3_400)), (bucket_id, usd(1_600))])
     );
 }
 
@@ -444,9 +495,7 @@ fn known_but_skipped_types_are_still_redistributed_not_preserved() {
     let decision = withdrawal_with_attribution(5_000, original);
 
     let balances = [(&cash_id, 10_000.0), (&plan529_id, 10_000.0)];
-    let attribution = seq
-        .rewrite_attribution(&decision, balances.into_iter())
-        .expect("cash covers the full total");
+    let attribution = paid_in_full(seq.rewrite_attribution(&decision, balances.into_iter()));
 
     assert!(
         !attribution.contains_key(&plan529_id),

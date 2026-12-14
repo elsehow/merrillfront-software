@@ -36,12 +36,13 @@
 //!    disability hazard OFF. Routing the premium as an exogenous debit removes the
 //!    phantom shortfall while keeping the (correct) wealth drain. ADR 0057
 //!    amendment / ADR 0070.
-//! 2. **Benefit (`In`):** on each month the member is disabled, PAST the
-//!    elimination period, and pre-benefit-end-age, register a one-month income =
-//!    the residual-scaled benefit (`DiTerms::scaled_benefit` off the configured
-//!    ABSOLUTE `monthly_benefit`, the residual-rider mechanic). Per-active-month
-//!    registration auto-stops at recovery (no benefit the month the salary is
-//!    restored) and re-derives the residual each month.
+//! 2. **Benefit (`In`):** paid by the step, once the month's onset or recovery
+//!    is drawn (`events_bring`, after the month is decided): from the month the
+//!    member is disabled PAST the elimination period, and pre-benefit-end-age,
+//!    one forward income stream = the residual-scaled benefit
+//!    (`DiTerms::scaled_benefit` off the configured ABSOLUTE `monthly_benefit`,
+//!    the residual-rider mechanic), stopped on schedule in the month of
+//!    recovery (no benefit the month the salary is restored).
 //!
 //! An owner with no `disability_insurance:` block gets no
 //! `DisabilityInsurancePolicy` (the builder returns it out of the per-owner
@@ -113,20 +114,20 @@ pub struct DiPathState {
     /// premium/benefit both require the insured alive). Not load-bearing for
     /// correctness — recomputed each turn — but documents the per-path shape.
     _alive_memo: Cell<bool>,
-    /// Lapse mechanic (g6cc). A premium `ExogenousDebit` floors at zero on a
-    /// depleted account, so pre-g6cc a broke household kept FULL coverage
+    /// Lapse mechanic (g6cc). Pre-g6cc a broke household kept FULL coverage
     /// without paying — an optimistic DI bias exactly on the lower-tail paths
     /// where the interventions are scored. A premium-due month counts as
     /// UNPAID when (a) no positively-funded account exists at `act` (nothing
-    /// to debit), or (b) a debit was emitted and the turn still ended at zero
-    /// total balance (the floor bound — at best partially paid). After
+    /// to debit), or (b) a debit was emitted and the runner reported part of
+    /// it unpaid: the accounts the funding policy lets pay held too little
+    /// (`PortfolioState::unpaid_premiums_usd`). After
     /// [`LAPSE_AFTER_UNPAID_MONTHS`] consecutive unpaid premium-months the
     /// policy LAPSES for the rest of the path: no premium, no benefit — even
     /// for a later claim. No reinstatement is modeled. On-claim months charge
     /// no premium (waiver) and neither count nor reset.
     unpaid_premium_months: Cell<u32>,
     /// Whether the most recent `act` emitted a premium debit (so the NEXT act
-    /// can classify it paid/unpaid off the post-turn balance).
+    /// can classify it paid/unpaid off the runner's unpaid report).
     premium_due_last_turn: Cell<bool>,
     /// Sticky: the policy has lapsed (see `unpaid_premium_months`).
     lapsed: Cell<bool>,
@@ -389,9 +390,9 @@ impl DisabilityInsurancePolicy {
 
     /// Pick the FUNDING account for the premium debit: the largest positive-balance
     /// taxable account, falling back to the largest positive account of any type,
-    /// then any account at all (a debit floors at zero). Deterministic tie-break by
-    /// `AccountId`. Mirrors the life-insurance premium's funding pick
-    /// (`life/policy.rs`). `None` only for a truly empty portfolio.
+    /// among those the funding policy lets pay. The runner draws on the others
+    /// for what it cannot pay. Deterministic tie-break by `AccountId`. Mirrors
+    /// the life-insurance premium's funding pick (`life/policy.rs`).
     fn funding_account(portfolio: &PortfolioState) -> Option<AccountId> {
         // mr9h: one shared picker across annuity/life/DI — excludes
         // overlay-managed accounts (the FX-hedge bucket) and non-USD native
@@ -459,7 +460,7 @@ impl Strategy for DisabilityInsurancePolicy {
         view: &V,
         state: &Self::PathState,
         t: Timestamp,
-        seed: u64,
+        _seed: u64,
     ) -> Vec<Action> {
         // Inert if the insured has no discovered salary stream (no claim signal).
         let Some(salary_id) = state.salary_id else {
@@ -482,13 +483,12 @@ impl Strategy for DisabilityInsurancePolicy {
         if state.lapsed.get() {
             return Vec::new();
         }
-        // Settle LAST turn's emitted premium off the post-turn balance: the
-        // debit floors at zero, so a zero total balance means it was at best
-        // partially paid — count it; a positive balance means it cleared —
-        // reset the consecutive counter.
+        // Settle LAST turn's emitted premium off what the runner reported
+        // unpaid: the accounts that may pay a premium held too little — count
+        // it; nothing unpaid means it cleared — reset the consecutive counter.
         if state.premium_due_last_turn.get() {
             state.premium_due_last_turn.set(false);
-            if view.portfolio().balance_f64() <= 0.0 {
+            if view.portfolio().state().unpaid_premiums_usd() > 0.0 {
                 let n = state.unpaid_premium_months.get() + 1;
                 state.unpaid_premium_months.set(n);
                 if n >= LAPSE_AFTER_UNPAID_MONTHS {
@@ -500,66 +500,18 @@ impl Strategy for DisabilityInsurancePolicy {
             }
         }
 
+        // On-claim at the month's opening = disabled PAST the elimination
+        // period through the month before (the benefit is paying): the premium
+        // is waived. The month's own onset or recovery is drawn after this
+        // decision; the benefit follows it at the step (`events_bring`).
         let now = YearMonth::from_date(t.date());
         let _ = salary_id; // presence-gate only: no salary stream, no claim signal
-        let disabled = self.disabled_read(view, now);
-
-        // On-claim = disabled PAST the elimination period (the benefit is paying).
-        let on_claim = disabled
+        let on_claim = self
+            .disabled_read(view, now)
             .map(|d| d.months_disabled > self.terms.elimination_months)
             .unwrap_or(false);
 
         let mut actions = Vec::new();
-
-        // BENEFIT (`In`), edge-triggered (mlmh / ADR 0095). The benefit is no
-        // longer a per-active-month one-month registration; it is ONE forward
-        // stream registered at the on-claim ONSET (running to the contract
-        // benefit-end age, so TPAW's forward NPV anticipates the whole benefit)
-        // and STOPPED on schedule at recovery. The realized benefit cash is
-        // byte-identical to the old per-month modeling — only TPAW's forward
-        // anticipation changes (the mlmh defect: the realized benefit never
-        // became a forward stream, so the household systematically
-        // under-anticipated the insured income).
-        //
-        // `paying` = on-claim with a positive residual-scaled benefit (a
-        // sub-floor / no-rider loss pays nothing; treat it as not-paying so no
-        // empty stream is registered — and the premium charges, as before).
-        let paying = on_claim
-            && disabled
-                .map(|d| self.terms.scaled_benefit(d.residual_loss_fraction) > 0.0)
-                .unwrap_or(false);
-        match (paying, state.benefit_stream.get()) {
-            // not-on-claim → on-claim crossing: register the forward stream once.
-            (true, None) => {
-                let d = disabled.expect("paying implies disabled");
-                let benefit = self.terms.scaled_benefit(d.residual_loss_fraction);
-                let id = Self::benefit_stream_id(seed, m);
-                state.benefit_stream.set(Some(id));
-                actions.push(self.forward_benefit_registration(
-                    t,
-                    m,
-                    benefit,
-                    format!("di_benefit_{}", self.terms.label()),
-                    id,
-                ));
-            }
-            // on-claim, steady: the forward stream is already live + forward-
-            // capitalized — nothing to emit (the residual is constant per
-            // episode, so the stream needs no re-pricing).
-            (true, Some(_)) => {}
-            // on-claim → recovered crossing: fire the on-schedule stop (the
-            // recovery date never entered the forward registration — no
-            // clairvoyance). Truncates the stream from this turn onward; its
-            // last paid month is the month before recovery, byte-identical to
-            // the old per-active-month modeling (which paid no benefit the
-            // month the salary was restored).
-            (false, Some(id)) => {
-                state.benefit_stream.set(None);
-                actions.push(Self::benefit_stop(id, StopReason::RecoveredFromDisability));
-            }
-            // not paying, no live stream: nothing to do.
-            (false, None) => {}
-        }
 
         // PREMIUM (`ExogenousDebit{InsurancePremium}`, ojva): charge while
         // in-force AND NOT on claim (waiver-of-premium — the premium stops while
@@ -578,7 +530,7 @@ impl Strategy for DisabilityInsurancePolicy {
                     let premium_usd = self.premium_in_usd(view);
                     actions.push(self.premium_debit(account, premium_usd));
                     // The NEXT act classifies this debit paid/unpaid off the
-                    // post-turn balance (g6cc).
+                    // runner's unpaid report (g6cc).
                     state.premium_due_last_turn.set(true);
                 }
                 None => {
@@ -597,6 +549,69 @@ impl Strategy for DisabilityInsurancePolicy {
         }
 
         actions
+    }
+
+    /// BENEFIT (`In`), edge-triggered (mlmh / ADR 0095), paid by the step: once
+    /// the month's onset or recovery is drawn, the claim it brings starts or
+    /// stops the benefit stream this month. The benefit is ONE forward stream
+    /// registered at the on-claim ONSET (running to the contract benefit-end
+    /// age, so TPAW's forward NPV anticipates the whole benefit) and STOPPED on
+    /// schedule at recovery: no recovery date ever enters the forward view, and
+    /// no decision reads the month's own disability.
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        seed: u64,
+    ) -> Vec<Action> {
+        // Inert if the insured has no discovered salary stream (no claim
+        // signal); a dead insured's stream stops by its `MemberAlive`
+        // condition; past the benefit-end age, or lapsed, nothing pays.
+        if state.salary_id.is_none() || !self.insured_alive(view) || state.lapsed.get() {
+            return Vec::new();
+        }
+        let m = t.months_since(self.start_at);
+        if m >= self.benefit_end_offset() {
+            return Vec::new();
+        }
+        let now = YearMonth::from_date(t.date());
+        let disabled = self.disabled_read(view, now);
+        let on_claim = disabled
+            .map(|d| d.months_disabled > self.terms.elimination_months)
+            .unwrap_or(false);
+        // `paying` = on-claim with a positive residual-scaled benefit (a
+        // sub-floor / no-rider loss pays nothing; treat it as not-paying so no
+        // empty stream is registered).
+        let paying = on_claim
+            && disabled
+                .map(|d| self.terms.scaled_benefit(d.residual_loss_fraction) > 0.0)
+                .unwrap_or(false);
+        match (paying, state.benefit_stream.get()) {
+            // not-on-claim → on-claim crossing: register the forward stream once.
+            (true, None) => {
+                let d = disabled.expect("paying implies disabled");
+                let benefit = self.terms.scaled_benefit(d.residual_loss_fraction);
+                let id = Self::benefit_stream_id(seed, m);
+                state.benefit_stream.set(Some(id));
+                vec![self.forward_benefit_registration(
+                    t,
+                    m,
+                    benefit,
+                    format!("di_benefit_{}", self.terms.label()),
+                    id,
+                )]
+            }
+            // on-claim → recovered crossing: the on-schedule stop truncates the
+            // stream from this month, the month the salary is restored.
+            (false, Some(id)) => {
+                state.benefit_stream.set(None);
+                vec![Self::benefit_stop(id, StopReason::RecoveredFromDisability)]
+            }
+            // on-claim, steady (the forward stream is live; the residual is
+            // constant per episode), or not paying with no live stream.
+            (true, Some(_)) | (false, None) => Vec::new(),
+        }
     }
 
     fn fold_portfolio<V: StrategyView>(

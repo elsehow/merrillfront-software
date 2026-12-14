@@ -115,8 +115,23 @@ fn assert_coherent_cross_section(housing: bool) {
     let turns = monthly_turns(anchor, num_months as usize);
     let mut state = sampler.init_path(&view, seed);
     let mut counter = 0u64;
+    // The levels known when a month opens, in column order.
+    let opening: Vec<usize> = (0..cols.len())
+        .filter(|&k| sim::block_bootstrap::OPENING_LEVELS.contains(&cols[k].0.as_str()))
+        .collect();
     for (turn_idx, &t) in turns.iter().enumerate() {
-        let events = sampler.sample(&view, &mut state, t, seed, &mut counter);
+        // The month opens with its levels, then draws the other legs; list
+        // them in column order.
+        let opened = sampler.opening(&view, &mut state, t, seed, &mut counter);
+        let mut events = sampler.sample(&view, &mut state, t, seed, &mut counter);
+        assert_eq!(
+            opened.len(),
+            opening.len(),
+            "the month opens with its levels"
+        );
+        for (&k, level) in opening.iter().zip(opened) {
+            events.insert(k, level);
+        }
         assert_eq!(
             events.len(),
             n_cols,
@@ -130,13 +145,23 @@ fn assert_coherent_cross_section(housing: bool) {
         // the V7-golden-locked kernel and is verified in its own unit tests; here
         // we reuse it to derive the expectation, so a bug *inside* the kernel
         // would not surface in this test (by design).
+        // A level opens the month: the level of the row the month before
+        // drew (the first month, the latest historical level).
         for (k, env) in events.iter().enumerate() {
             let (sym, ret) = decode(env);
             let (exp_sym, exp_series) = &cols[k];
             assert_eq!(&sym, exp_sym, "turn {turn_idx} leg {k}: symbol/order");
+            let expected = if opening.contains(&k) {
+                match turn_idx.checked_sub(1) {
+                    Some(before) => exp_series[expected_indices[before] as usize],
+                    None => *exp_series.last().unwrap(),
+                }
+            } else {
+                exp_series[hist_idx]
+            };
             assert_eq!(
-                ret, exp_series[hist_idx],
-                "turn {turn_idx} leg {sym}: value must be series[{hist_idx}]"
+                ret, expected,
+                "turn {turn_idx} leg {sym}: value must be series[{hist_idx}], a level the month before's"
             );
         }
     }
@@ -179,7 +204,9 @@ fn determinism_same_seed_same_emission() {
         let mut counter = 0u64;
         let mut out = Vec::new();
         for &t in &monthly_turns(anchor, n) {
-            for env in sampler.sample(&view, &mut state, t, seed, &mut counter) {
+            let mut month = sampler.opening(&view, &mut state, t, seed, &mut counter);
+            month.extend(sampler.sample(&view, &mut state, t, seed, &mut counter));
+            for env in month {
                 out.push(decode(&env));
             }
         }

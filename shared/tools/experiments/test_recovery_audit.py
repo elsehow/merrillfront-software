@@ -70,13 +70,13 @@ class RecoveryAudit(unittest.TestCase):
         self.assertEqual(len(result['batches']), 2)
         self.assertFalse(result['ranking_performed'])
 
-    def test_late_batch_score_drift_even_with_valid_hashes(self):
+    def test_late_batch_outcome_drift_even_with_valid_hashes(self):
         path = self.root / 'batch-0001/score.jsonl'
         rows = [json.loads(s) for s in path.read_text().splitlines()]
-        rows[0]['household_resources']['paths'][0]['observation']['goal_scores'][0] += 5e-9
+        rows[0]['path_outcomes']['paths'][0]['observation']['flexible_paid_usd'] += 5e-9
         path.write_text(''.join(json.dumps(r)+'\n' for r in rows))
         self.bind_files()
-        with self.assertRaisesRegex(ValueError, 'goal score differs'):
+        with self.assertRaisesRegex(ValueError, 'flexible spending differs'):
             self.run_audit()
 
     def test_full_validation_duplicates_rejected(self):

@@ -10,7 +10,7 @@
 
 use domain::account_type::AccountType;
 use domain::currency::{CAD, Currency, CurrencyFacet, USD};
-use domain::id::{AccountId, BrokerageId, LotId, MemberId};
+use domain::id::{AccountId, BrokerageId, EventId, LotId, MemberId};
 use domain::quantity::{Quantity, Share};
 use domain::symbol::Symbol;
 use domain::tax_attribution::TaxAttribution;
@@ -64,6 +64,13 @@ pub enum AccountEvent {
         to_owners: BTreeSet<MemberId>,
         to_attribution: TaxAttribution,
     },
+    /// Cash the account already holds when the plan opens. Not a
+    /// contribution: nothing enters the household. Refused once the account
+    /// has had any activity. Appended for binary stability.
+    OpeningCash {
+        id: AccountId,
+        amount: Currency<USD>,
+    },
 }
 
 /// Portfolio-level (whole-household) events that aren't scoped to a single
@@ -88,12 +95,16 @@ pub enum PortfolioEvent {
 /// Per arch doc § Identity vs state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TradeEvent {
+    /// Pays `quantity * unit_cost` out of the account's cash for a new lot,
+    /// whose US basis is what was paid. `ca_cost` is the whole lot's
+    /// Canadian cost, rounded to a cent where the purchase was made.
     Buy {
         account: AccountId,
         symbol: Symbol,
         lot_id: LotId,
         quantity: Quantity<Share>,
         unit_cost: Currency<USD>,
+        ca_cost: Currency<CAD>,
     },
     Sell {
         account: AccountId,
@@ -101,13 +112,15 @@ pub enum TradeEvent {
         quantity: Quantity<Share>,
         unit_proceeds: Currency<USD>,
     },
-    /// Opening valuation and independently recorded/estimated tax costs.
-    /// Administrative snapshot: no cash movement and no quantity change.
+    /// Opening valuation and independently recorded/estimated tax costs:
+    /// the lot's whole US basis and Canadian cost, each rounded to a cent
+    /// where it was worked out. Administrative snapshot: no cash movement and
+    /// no quantity change, and only before the account has had activity.
     OpeningLotBasis {
         account: AccountId,
         lot_id: LotId,
-        us_per_unit: Currency<USD>,
-        ca_per_unit: Currency<CAD>,
+        us_basis: Currency<USD>,
+        ca_cost: Currency<CAD>,
         market_unit_price: Currency<USD>,
         provenance: OpeningBasisProvenance,
     },
@@ -126,6 +139,78 @@ pub enum TradeEvent {
         lot_id: LotId,
         source: ReportedLotSource,
     },
+    /// A lot the account already holds when the plan opens. No cash moves:
+    /// the opening is what the household holds, not a purchase, deposit or
+    /// receipt. `us_basis` is the whole lot's US basis and `ca_cost` its
+    /// Canadian cost, each rounded to a cent where it was worked out, and
+    /// `market_unit_price` the quote a share is valued at;
+    /// `OpeningLotBasis` may later restate all three with provenance.
+    OpeningLot {
+        account: AccountId,
+        symbol: Symbol,
+        lot_id: LotId,
+        quantity: Quantity<Share>,
+        us_basis: Currency<USD>,
+        ca_cost: Currency<CAD>,
+        market_unit_price: Currency<USD>,
+    },
+    /// Shares of a sale at a loss matched to shares of a lot that replaces
+    /// them, in one country's books: a wash sale (IRC §1091) or a superficial
+    /// loss (ITA s. 54), as `tax::wash_sale` matches them. `sale` names the
+    /// `Sell` the loss came from (its envelope), and `loss_cents` that sale's
+    /// whole loss in the country's currency, in cents; `account` and `lot_id`
+    /// name the lot that replaces it; `shares` are the shares matched and
+    /// `amount_cents` the loss on them: the sale's loss up to their end,
+    /// rounded down to a cent, less its loss up to their start, as the
+    /// books count money, in cents. The loss is realized back and, unless
+    /// `denied` because the country shelters the replacement's account, added
+    /// to the cost of the replacement's owners' records under its key: the
+    /// lot's in the US, and the pool's where Canada pools. Appended variant: existing binary event
+    /// discriminants and shapes stay fixed.
+    LossMatched {
+        sale: EventId,
+        country: TaxCountry,
+        loss_cents: u64,
+        account: AccountId,
+        lot_id: LotId,
+        shares: Quantity<Share>,
+        amount_cents: u64,
+        denied: bool,
+    },
+    /// A surviving spouse took the remaining block at a death. Canada
+    /// rolls its cost over. The US cost is the result on the runtime's
+    /// proved books, including any adjustment to the survivor's share.
+    /// Follows the account's Retitled event. No sale or purchase occurs.
+    InheritedLot {
+        account: AccountId,
+        lot_id: LotId,
+        died: MemberId,
+        survivor: MemberId,
+        us_basis_cents: u64,
+    },
+    /// A loss attached to one taxpayer's sold tax portion and to one owner's
+    /// shares of the replacement. The source index is local to the country
+    /// and sale. Appended for compatibility with existing trade logs.
+    OwnedLossMatched {
+        sale: EventId,
+        country: TaxCountry,
+        source: usize,
+        loss_cents: u64,
+        account: AccountId,
+        lot_id: LotId,
+        acquirer: MemberId,
+        shares: Quantity<Share>,
+        amount_cents: u64,
+        denied: bool,
+    },
+}
+
+/// Which country's records an event is in: the US's, with each lot's US
+/// basis, or Canada's, with its adjusted cost base.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum TaxCountry {
+    Us,
+    Canada,
 }
 
 /// Reported references only: no assertion of original purchased quantity,
@@ -231,6 +316,7 @@ mod tests {
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::new(100, 0)),
             unit_cost: Currency::new(Decimal::new(25000, 2)),
+            ca_cost: Currency::new(Decimal::new(3_424_658, 2)),
         };
         let json = serde_json::to_string(&ev).unwrap();
         let back: TradeEvent = serde_json::from_str(&json).unwrap();

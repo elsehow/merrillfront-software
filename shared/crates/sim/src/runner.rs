@@ -2,20 +2,24 @@
 //! materialize sampled paths.
 //!
 //! Per turn:
-//!   1. `chain.fire(&mut log, ...)` advances the log with stochastic
-//!      emissions (returns, hazards, …).
-//!   2. `strategy.act(&view, ...)` reads the accumulated log (including
-//!      this turn's sampler emissions) and emits typed decisions; the
-//!      runner materializes each `Action` into an `EventEnvelope` and
-//!      appends.
-//!   3. `fold_portfolio` grows the portfolio per sleeve and reconciles the
+//!   1. `chain.opening(...)` opens the month: what is known before its market
+//!      is drawn (the levels it opens at) is appended and folded. Even
+//!      first-day household events are drawn after the decision.
+//!   2. `strategy.act(&view, ...)` decides the month from the live states as
+//!      they stand, with the rewriter's attribution, into a `Decided`. The
+//!      month's basket follows at once, at its opening: each account is
+//!      rebalanced to the decided allocation (`rebalance_at_opening`). Only
+//!      then does `chain.fire(...)` draw the month's market (returns, rates,
+//!      inflation), so no decision can read its own month's draws; the
+//!      rewriter then adds what tax the month settles, and the runner
+//!      materializes each `Action` into an `EventEnvelope` and appends.
+//!   3. `fold_portfolio` draws the month's spending and credits its pay at
+//!      the opening, then grows the portfolio per sleeve and reconciles the
 //!      single-account aggregate to the strategy's monolithic scalar (ADR
-//!      0043 §5); the dollar-level cashflow lands on the sleeves here.
-//!   4. Net-flow realization (ADR 0043 §4): POST-fold, the single realization
-//!      site per account emits the per-account `TradeEvent::Sell`s +
-//!      realized-gain `IncomeObserved` (LTCG/STCG) the tax engine consumes,
-//!      reading the GROWN sleeves (which now carry embedded gain). Then
-//!      exogenous debits settle any tax owed.
+//!      0043 §5).
+//!   4. POST-fold, the spending's sales are reported: the per-account
+//!      `TradeEvent::Sell`s + realized-gain `IncomeObserved` (LTCG/STCG) the
+//!      tax engine consumes. Then exogenous debits settle any tax owed.
 //!
 //! ## Realization phase map (the per-turn money-movement ordering)
 //!
@@ -27,11 +31,12 @@
 //!
 //! | Sub-phase | Where  | Purpose                                                                                                                                              | Governing ADR(s)            |
 //! |-----------|--------|------------------------------------------------------------------------------------------------------------------------------------------------------|-----------------------------|
-//! | **3b**    | PRE-fold | Component-emitted `Action::Trade`s — portfolio conversions that move realized wealth OUT of the investable portfolio before the fold (first consumer: the annuity premium at `t*`), so the strategy's wealth math this turn and onward sees the reduced balance. Realizes a taxable gain on the funding sale. | 0051 §4a (turn order); 0062 §1 (funding-sale gain) |
+//! | **2c'**   | OPENING | The month's basket: after the component trades (3b), each account rebalanced from the allocation it opens with to the decided `Allocation`, at the opening's values, realizing the turnover (`rebalance_at_opening`); the first turn establishes the cash buffer. With the decision, before the month is drawn. | 0043 §4 (+ §6 band/cadence) |
+//! | **3b**    | OPENING | Component-emitted `Action::Trade`s, in the month's basket before its rebalance (2c') — portfolio conversions that move realized wealth OUT of the investable portfolio before the fold (first consumer: the annuity premium at `t*`), so the strategy's wealth math this turn and onward sees the reduced balance. Realizes a taxable gain on the funding sale, on every turn: it comes before the month's deaths. | 0051 §4a (turn order); 0062 §1 (funding-sale gain) |
 //! | **3c**    | PRE-fold | Component-emitted `Action::RegisterCashflowStream`s — the L1 mirror of the 3b `Trade` seam. Synthesizes run-time-decided, path-dependent income/expense streams (annuity payout level, disability benefit/premium) that can't be pre-baked into the plan log, folding them into the live `cashflow_state` this turn so the withdrawal decision + income credit + scorer/tax re-projection all see them. | 0057 (+ b4su amendment)     |
 //! | **3d**    | PRE-fold | Path-realized annuity emission. Registers any annuity bought this turn (anchoring `P(t*)`, emitting year 0) and lays down each active annuity's anniversary year-segment, deflated by the PATH-REALIZED cumulative price level `P` (not the registration's mean π̄ — the bug 0061 fixes). Folds into `cashflow_state` like 3c so the income credits this turn's fold. | 0061 part 1                 |
 //! | **3 (fold)** | —    | `fold_portfolio` grows the sleeves and applies income/withdrawal/return; the dollar-level cashflow lands on the sleeves here (NOT a realization sub-phase, listed for ordering context). | 0043 §5                     |
-//! | **4a**    | POST-fold | Net-flow realization — the SINGLE per-account-per-turn realization site, reading the grown sleeves (which now carry embedded gain). Nets the turn's withdrawal against the rebalance target and realizes the residual on the sold sleeve; emits `Sell` + LTCG/STCG `IncomeObserved` + drains lots. Replaces the old pre-fold `realize_withdrawals` so the two channels can't double-count. SKIPPED on the last-death turn (9zk.70: the deemed disposition is the sole terminal realization, keeping debit == report). | 0043 §4 (+ §6 band/cadence) |
+//! | **4a**    | POST-fold | The spending's sales: the fold drew the month's spending at its opening; emits its `Sell` + LTCG/STCG `IncomeObserved` (`emit_consumption_receipts`). Precedes any deemed disposition, including on the terminal turn. | 0043 §4 |
 //! | **4b-pre**| POST-fold | Exogenous CREDITS (life-insurance death benefit). A pure dollar inflow (tax-free cash, no embedded gain → no lot op), run BEFORE the tax debit for determinism (commutative on the scalar balance). Correct on the last-death turn where lot-sell is suppressed. | 0058 (+ 0051 §4 credit-before-debit) |
 //! | **4b**    | POST-fold | Exogenous DEBITS — settle any tax owed (TaxPaid + balance debit + lot-sell drain). Runs AFTER the fold so the strategy's frictionless wealth math is unaffected. Lot-sell re-realization is suppressed on the last-death turn (9zk.70) so the report can't double-count against the deemed disposition. | 0051 §4                     |
 //!
@@ -50,6 +55,7 @@
 //! samplers (see ADR 0005 + `sampler_chain.rs`).
 
 pub mod checkpoint;
+pub mod dated;
 mod session;
 mod tax_payments;
 pub use session::PathSession;
@@ -60,12 +66,14 @@ use crate::household_state::HouseholdSnapshot;
 use crate::portfolio_state::PortfolioState;
 use crate::sampler_chain::SamplerChain;
 use crate::strategy::{NoStrategy, Strategy};
+use crate::strategy_view::StrategyView;
 use crate::tax_state::TaxState;
 use crate::view::{PriceLevelSeries, SimView, extend_price_level_with_expected_tail};
 use crate::withdrawal_sourcing::{TrailingEquityWindow, WithdrawalSourcing};
 use cashflow::CashflowState;
 use cashflow::schedule::YearMonth;
 use domain::id::{AccountId, EventId, MemberId};
+use domain::tax_attribution::TaxAttribution;
 use domain::time::{TimeRange, Timestamp};
 use events::{Actor, EventEnvelope, EventLog, SystemActor};
 use market::MarketState;
@@ -186,6 +194,11 @@ pub struct MCRunner<C: SamplerChain, St: Strategy> {
     /// the per-turn emission is a no-op even when the flag is on.
     emit_foreign_dividends: bool,
     security_risk: Option<std::sync::Arc<crate::security_risk::SecurityRiskModel>>,
+    /// Keep each path's lots on the proved ledgers beside the floating-point
+    /// book (`portfolio_state::proved`), realizing each sale's gain as they
+    /// report it or only watching. By default every path keeps them,
+    /// realizing, as its cost book.
+    proved_books: crate::portfolio_state::proved::BooksChoice,
 }
 
 /// Constructor reserved for `MCRunner<C, NoStrategy>` — backwards-
@@ -206,6 +219,7 @@ impl<C: SamplerChain> MCRunner<C, NoStrategy> {
             withdrawal_sourcing: WithdrawalSourcing::default(),
             snapshot_months: std::collections::BTreeSet::new(),
             coalesce_lots: true,
+            proved_books: Default::default(),
             withholding_rates: None,
             cash_buffer: None,
             emit_foreign_dividends: false,
@@ -230,8 +244,13 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         chain: C,
         strategy: St,
         turns: Vec<Timestamp>,
-        initial_portfolio_state: PortfolioState,
+        mut initial_portfolio_state: PortfolioState,
     ) -> Self {
+        // A caller can supply a raw holdings projection, bypassing the log
+        // initializer. Seed prices before any path, even without proved books.
+        initial_portfolio_state
+            .bind_index_quotes()
+            .expect("valid synthetic opening quotes");
         Self {
             chain,
             strategy,
@@ -243,6 +262,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             withdrawal_sourcing: WithdrawalSourcing::default(),
             snapshot_months: std::collections::BTreeSet::new(),
             coalesce_lots: true,
+            proved_books: Default::default(),
             withholding_rates: None,
             cash_buffer: None,
             emit_foreign_dividends: false,
@@ -353,11 +373,28 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     /// (same seed, same chain, same rewriter config). Production code must
     /// never call this — the uncoalesced ledger grows ~1–2 lots/account/turn
     /// and restores the O(turns²) tax-aware regression this design removes.
-    /// Not a planning feature; deliberately not mirrored on `KernelRunner`
-    /// (kernel↔oracle parity at default settings is the production gate).
     #[doc(hidden)]
     pub fn without_lot_coalescing(mut self) -> Self {
         self.coalesce_lots = false;
+        self
+    }
+
+    /// Keep each path's lots on the proved ledgers, in whole cents and
+    /// hundred-millionths of a share (`portfolio_state::proved`). With
+    /// `realize`, tax each sale on the gain they report; without, they only
+    /// watch and count. Roadmap item 12: kept, realizing, by default.
+    #[doc(hidden)]
+    pub fn with_proved_books(mut self, realize: bool) -> Self {
+        self.proved_books = crate::portfolio_state::proved::BooksChoice::Keep { realize };
+        self
+    }
+
+    /// Keep no proved books: tax each sale on the floating-point book's
+    /// gain, as before they were the default. For comparison only.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn without_proved_books(mut self) -> Self {
+        self.proved_books = crate::portfolio_state::proved::BooksChoice::Off;
         self
     }
 
@@ -442,7 +479,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     /// `prior_log` via the canonical [`portfolio::HoldingsProjection`].
     /// This is the v2.0.0-target sim-start path — production code should
     /// reach this once initial state lives in the event log alongside
-    /// everything else (`AccountEvent::Opened` + `TradeEvent::Buy`
+    /// everything else (`AccountEvent::Opened` + `TradeEvent::OpeningLot`
     /// bootstrap synthesized by `plan-loader` for canonical-household
     /// YAMLs; multi-account YAMLs supply their own opening events).
     ///
@@ -466,8 +503,9 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         ))
     }
 
-    /// Bind the executed pooled source book and history through the same
-    /// initializer exposed to KernelRunner, before building any path/view.
+    /// Bind an executed custody opening and its history through the same
+    /// initializer before building any path or view:
+    /// its costs are the proved books'.
     pub fn with_strategy_from_pooled_log(
         chain: C,
         strategy: St,
@@ -496,6 +534,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     pub fn run_path(&self, prior: &EventLog, seed: u64) -> PathResult {
         let mut rewriter = IdentityRewriter;
         self.run_path_with_rewriter(prior, seed, &mut rewriter)
+            .expect("the identity rewriter refuses nothing")
     }
 
     /// Run one path, applying `rewriter` between strategy emissions
@@ -506,15 +545,17 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     /// Sim is rewriter-agnostic; semantics (e.g. preserving a
     /// withdrawal's total dollar amount) are the rewriter's contract.
     /// Concrete tax-aware rewriters live in `tax-optimize`; sim never
-    /// gains a dependency on `tax` or `tax-optimize`.
+    /// gains a dependency on `tax` or `tax-optimize`. What the rewriter
+    /// refuses ends the path, and is returned.
     pub fn run_path_with_rewriter<R: ActionRewriter>(
         &self,
         prior: &EventLog,
         seed: u64,
         rewriter: &mut R,
-    ) -> PathResult {
-        self.run_path_with_rewriter_and_state(prior, seed, rewriter)
-            .0
+    ) -> Result<PathResult, crate::Refused> {
+        Ok(self
+            .run_path_with_rewriter_and_state(prior, seed, rewriter)?
+            .0)
     }
 
     /// Run the same accounting loop and retain the completed strategy state.
@@ -525,7 +566,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         prior: &EventLog,
         seed: u64,
         rewriter: &mut R,
-    ) -> (PathResult, St::PathState) {
+    ) -> Result<(PathResult, St::PathState), crate::Refused> {
         self.begin_path_with_rewriter(prior, seed, rewriter)
             .finish()
     }
@@ -597,9 +638,9 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //   not just the construction-time plan.
         // - `accounts`: account structure live state (a36 Task 2). Projected
         //   from the prior log so the runner can read each account's
-        //   `tax_attribution` to find `SoleOwner(decedent)` accounts at a
-        //   death, and folded forward as the runner emits
-        //   `AccountEvent::Retitled` for spousal rollover. This is the
+        //   `tax_attribution` to find the accounts a decedent had a share of
+        //   at a death, and folded forward as the runner emits
+        //   `AccountEvent::Retitled` to pass them on. This is the
         //   least-invasive source for per-account attribution:
         //   `RuntimeAccount` on the portfolio carries `account_type` but NOT
         //   attribution, so a dedicated `AccountProjection` is maintained
@@ -611,6 +652,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             portfolio: self.initial_portfolio_state.clone(),
             cashflow: CashflowState::from_log(&log),
         };
+        bind_replacement_household(&mut states, &log);
         initialize_opening_acquisition_reversals(
             &mut states,
             &mut log,
@@ -621,6 +663,9 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         states
             .portfolio
             .set_funding_policy(self.strategy.funding_policy());
+        if let Some(realize) = self.proved_books.for_state(&states.portfolio) {
+            states.portfolio.open_proved_books(realize);
+        }
         let preference_snapshot = PreferenceSnapshot::default();
         let household_state =
             HouseholdSnapshot::from_log(&log).expect("household projection on prior log");
@@ -721,21 +766,22 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         }
     }
 
-    /// Execute ONE turn of the oracle loop over the per-path context: sampler
+    /// Execute one month over the per-path context: sampler
     /// fire + world-fact folds, death handling, strategy act/rewrite/
     /// materialize, the pre-fold seams, the portfolio fold, and the post-fold
     /// settlement — the same phases, in the same order, the monolithic loop
     /// body always ran (see the realization phase map in the module docs).
-    /// Returns `Break` when the path ends at the last death (step 5).
+    /// Returns `Break` when the path ends at the last death (step 5), and
+    /// what the rewriter refuses, mid-turn.
     fn step_turn<R: ActionRewriter>(
         &self,
         p: &mut PathCtx<'_, C::PathState, St::PathState>,
         rewriter: &mut R,
         t: Timestamp,
-    ) -> std::ops::ControlFlow<()> {
+        mut exact: Option<&mut dated::Turn<'_>>,
+    ) -> Result<std::ops::ControlFlow<()>, crate::Refused> {
         close_canadian_windows_before_turn(
             &mut p.states.portfolio,
-            rewriter.canadian_loss_policy(),
             &mut EmitCtx {
                 log: &mut p.log,
                 t,
@@ -744,34 +790,17 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
                 event_id_counter: &mut p.event_id_counter,
             },
         );
-        // 1. Sampler chain emits world facts; fold them into the live states
-        //    (+ the per-turn price-level / FX accrual).
         p.states.portfolio.advance_funding_date(t.date());
-        let deceased_this_turn = self.fire_and_fold_samplers(p, t);
-
-        // Death handling at this turn (a36): spousal rollover + J&S-100
-        // survivor re-registration at a non-last death, deemed
-        // disposition at the last — see `handle_deaths_at_turn`.
-        {
-            let mut ctx = EmitCtx {
-                log: &mut p.log,
-                t,
-                actor: &p.runner_actor,
-                seed: p.seed,
-                event_id_counter: &mut p.event_id_counter,
-            };
-            handle_deaths_at_turn(
-                &deceased_this_turn,
-                &p.household,
-                &p.active_annuities,
-                &mut p.states,
-                &mut ctx,
-            );
-        }
+        // 1. The month opens: what is known before its market is drawn (the
+        //    levels it opens at) is folded into the live states. Nothing of
+        //    the household's month: its events are among the month's draws.
+        self.open_turn(p, t);
 
         // Price-level series the strategy view receives this turn
         // (merrillfront-ia0j / ADR 0064, nwn7-gated — see
-        // `turn_price_level_series`). π̄ is any active nominal annuity's
+        // `turn_price_level_series`): realized through the month before,
+        // expected ahead, as known at the month's opening. The fold reads
+        // the same. π̄ is any active nominal annuity's
         // registration `expected_inflation_annual` — the policy's expected
         // inflation, stamped from the bootstrap's
         // `historical_mean_inflation` SSOT at purchase; `0.0` (flat tail)
@@ -795,8 +824,70 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             rewriter.needs_cashflow_prices(),
         );
 
-        // 2/2b/2c. Strategy act + action rewrite + charitable-gift tag.
-        let actions = self.decide_actions(p, rewriter, &price_level_series, t);
+        // 2/2b/2c. The decision, from what is known at the month's opening:
+        //    the tax projection, the strategy's actions, the rewriter's
+        //    attribution and the charitable-gift tag. Nothing of the month's
+        //    draws exists yet: they fire only once it is made.
+        let decided = self.decide_actions(p, rewriter, &price_level_series, t)?;
+
+        // 2c'. The month's basket, at its opening with the decision: the
+        //      decided component trades (a down payment, an annuity premium),
+        //      then each account rebalanced to the decided allocation, at the
+        //      opening's values, before the month is drawn, its spending paid
+        //      or its returns earned.
+        if let Some(turn) = exact.as_deref_mut() {
+            turn.execute(p)?;
+        } else {
+            self.trade_basket_at_opening(p, &decided, t);
+        }
+
+        // 2d. The month's draws: the household's events (deaths, disability,
+        //     unemployment, a forced move) and its market's returns, rates
+        //     and inflation, folded into the live states, with the price
+        //     level. A death changes the household's facts (who is alive)
+        //     and its streams now, a joint annuity passing to the survivor;
+        //     it reaches the books after the month's spending (4a').
+        let draw_start = p.log.len();
+        let deceased_this_turn = self.fire_and_fold_samplers(p, t, &decided);
+        if let Some(turn) = exact {
+            // Dated execution has already funded the month. Value the
+            // actual holdings before passing them, then close the register.
+            // No sleeve returns or automatic drains belong on these books.
+            let valuation = turn.mark(p, draw_start, &deceased_this_turn)?;
+            let start = p.log.len();
+            p.pass_at_deaths(&deceased_this_turn, valuation);
+            turn.close(p, valuation, start)?;
+            return Ok(std::ops::ControlFlow::Continue(()));
+        }
+        if !deceased_this_turn.is_empty() {
+            let mut ctx = EmitCtx {
+                log: &mut p.log,
+                t,
+                actor: &p.runner_actor,
+                seed: p.seed,
+                event_id_counter: &mut p.event_id_counter,
+            };
+            reregister_annuities_at_deaths(
+                &deceased_this_turn,
+                &p.household,
+                &p.active_annuities,
+                &mut p.states,
+                &mut ctx,
+            );
+        }
+        p.states
+            .portfolio
+            .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
+
+        // 2d'. What the month's events bring under the household's contracts
+        //      (a life policy's proceeds, a disability benefit starting or
+        //      stopping): the step asks once they are drawn.
+        let brought = {
+            let view = p.view().with_price_level_series(price_level_series.clone());
+            brought_by_events(&self.strategy, &view, &p.strategy_state, t, p.seed)
+        };
+        let mut actions = decided.actions;
+        actions.extend(brought);
 
         // 3. Materialize actions into the log.
         for action in &actions {
@@ -812,38 +903,69 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
 
         // Is THIS the last-death turn (someone died this turn AND the
         // household is now fully deceased)? `deceased_this_turn` is
-        // collected at step 1 and the death is already folded into
-        // `p.household`. Computed HERE — before step 3b — because 3b
-        // gates its realization on it (zk8k); steps 4a/4b and the
-        // step-5 break reuse the same binding below.
+        // collected at step 2d and the death is already folded into
+        // `p.household`. Steps 4a/4b and the step-5 break read it.
         let is_last_death_turn =
             !deceased_this_turn.is_empty() && p.household.n_alive_members() == 0;
 
-        // 3b–3d. The pre-fold action seams (component trades, cashflow
-        // registrations / stops / modifications, annuity registration).
-        self.apply_pre_fold_actions(p, &actions, is_last_death_turn, t);
+        // 3c–3d. The pre-fold action seams (cashflow registrations / stops /
+        // modifications, annuity registration). The component trades (3b)
+        // were the month's basket, at its opening.
+        self.apply_pre_fold_actions(p, &actions, t);
 
         // nwn7 gate re-check: the fold view below must carry the REAL
-        // series if step 3d registered an annuity this turn.
+        // series if step 3d registered an annuity this turn, realized through
+        // the month before as the decision's was.
         let price_level_series = recheck_turn_price_level_series(
             price_level_series,
             series_gated_empty,
             &p.realized_price_levels,
+            t,
             &p.states.cashflow,
             pi_annual_turn_start,
             &p.horizon,
         );
 
         // 4. Strategy folds its emissions into the portfolio state.
+        p.states
+            .portfolio
+            .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
         self.fold_strategy_portfolio(p, &actions, &price_level_series, t);
+        assert_eq!(
+            p.states.portfolio.proved_books_open(),
+            self.proved_books
+                .for_state(&self.initial_portfolio_state)
+                .is_some(),
+            "the fold keeps the path's proved books"
+        );
 
-        // `is_last_death_turn` was computed above (before step 3b — zk8k);
-        // it gates step 4a below, `realize_drains` at 4b, and the step-5
-        // break.
+        // 4a. The month's spending sales, and what the fold could not pay,
+        //     reported before any of its deaths: they were the household's.
+        self.report_month_sales(p, &actions, t);
 
-        // 4a–4c. Post-fold settlement: net-flow realization, exogenous
-        // credits/debits, the dividend / housing layers, and the net-worth
-        // snapshot.
+        // 4a'. Each death, after the month's basket and spending, as the step
+        //      orders: the books pass at the values the fold leaves (Canada's
+        //      deemed gains, each country's step-up, who holds each account).
+        p.pass_at_deaths(&deceased_this_turn, t);
+
+        // 4a''. What tax the month settles, read after its draws, spending
+        //       and deaths: a last death settles the terminal year.
+        let settled = self.settle_actions(p, rewriter, &price_level_series, t)?;
+        for action in &settled {
+            let env = materialize(
+                action,
+                t,
+                p.strategy_actor.clone(),
+                p.seed,
+                &mut p.event_id_counter,
+            );
+            p.log.append(env).expect("in-memory append is infallible");
+        }
+        actions.extend(settled);
+
+        // 4b–4c. Exogenous credits/debits, the dividend / housing layers, and
+        // the net-worth snapshot. `is_last_death_turn` gates `realize_drains`
+        // at 4b and the step-5 break.
         self.apply_post_fold_settlement(p, &actions, is_last_death_turn, t);
 
         // 5. ADR 0048: death is the first hazard — the cashflow projection
@@ -864,7 +986,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //    `n_alive == 0` from the start — Phase 1d.3 / market-scrape
         //    runs) iterates its full horizon as before.
         if is_last_death_turn {
-            return std::ops::ControlFlow::Break(());
+            return Ok(std::ops::ControlFlow::Break(()));
         }
 
         // 4d. Lot-ledger housekeeping: merge adjacent equivalent tax cohorts
@@ -872,36 +994,90 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //     holding histories remain distinct; this does not bound lot count.
         //     Values/balances/events are untouched. Placed AFTER the
         //     last-death break — the terminal turn never pays for a merge
-        //     nothing will read — and at the IDENTICAL position in the
-        //     kernel loop, so parity holds by construction: between this
-        //     turn's last lot write (`apply_exogenous_debits`) and turn
-        //     t+1's first lot read, nothing touches lots.
+        //     nothing will read.
         //     `coalesce_lots` is true on every production path; false
         //     only in the invariance gate's control arm (see the field).
         if self.coalesce_lots {
             p.states.portfolio.coalesce_long_term_lots(t.date());
         }
-        std::ops::ControlFlow::Continue(())
+        p.states
+            .portfolio
+            .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
+        check_lot_ledger(&mut p.states.portfolio, t);
+        Ok(std::ops::ControlFlow::Continue(()))
     }
 
-    /// Step 1 of the turn: the sampler chain fires over a full `SimView`;
-    /// this turn's emissions are appended to the log and folded into the
-    /// live states (market / cashflow / household / accounts). Also accrues
-    /// the per-path cumulative price level from THIS turn's realized
-    /// inflation (ADR 0061 part 1 — `realized_monthly_inflation` returns 0.0
-    /// when no `SYNTH_INFLATION` leg is present, so `P` holds flat on
-    /// inflation-free fixtures) and drives the numéraire FX valuation (ADR
-    /// 0068 §2/§3, sa3m): `set_cad_to_usd` from THIS turn's realized
-    /// `SYNTH_CADUSD` level, set BEFORE `fold_portfolio` so the strategy
-    /// reads `total_balance()` in the correct numéraire this turn (parity /
-    /// USD-only ⇒ no-op ⇒ byte-identical). Returns the members who died
-    /// this turn (collected before the household fold below lands the
-    /// death's effect on `n_alive_members()`).
+    /// Step 1 of the turn: the month opens. What the chain knows before any
+    /// of the month's draws (the levels it opens at, `SamplerChain::opening`)
+    /// is appended to the log and folded into the market, and drives the
+    /// numéraire FX valuation (ADR 0068 §2/§3, sa3m): `set_cad_to_usd` from
+    /// the month's opening `SYNTH_CADUSD` level, so the strategy reads
+    /// `total_balance()` in the correct numéraire this turn (parity /
+    /// USD-only ⇒ no-op). The currency clock values the month at the same
+    /// level. A month opens with nothing else
+    /// ([`crate::mock::known_at_opening`]): the household's events of the
+    /// month are among its draws, after it is decided.
+    fn open_turn(&self, p: &mut PathCtx<'_, C::PathState, St::PathState>, t: Timestamp) {
+        let prev_len = p.log.len();
+        let events = {
+            let view = SimView::new(
+                &p.log,
+                &p.states.portfolio,
+                &p.market,
+                &p.states.cashflow,
+                &p.preferences,
+                &p.household,
+                &p.tax,
+                &p.horizon,
+            )
+            .with_occurrence_prices(p.currency.as_ref().map(|clock| &clock.forecast))
+            .with_live_salary_index(&p.live_salary_index)
+            .with_withholding_rates(p.withholding_rates);
+            self.chain.opening(
+                &view,
+                &mut p.chain_state,
+                t,
+                p.seed,
+                &mut p.event_id_counter,
+            )
+        };
+        for env in events {
+            assert_opening(&env);
+            p.log.append(env).expect("in-memory append is infallible");
+        }
+        let deceased = fold_into_live_states(p, prev_len);
+        debug_assert!(deceased.is_empty(), "a month opens with no death");
+        p.states
+            .portfolio
+            .set_cad_to_usd(realized_cad_to_usd_rate(&p.market));
+        if let Some(clock) = &mut p.currency {
+            clock.open(&p.market.projection, t, &p.horizon, p.price_level);
+        }
+        // Withdrawal sourcing (tk mj9r9k): the sleeve priority the month's
+        // fold uses, chosen at its opening from the trailing year to the month
+        // before. Under the default `ProRata` it is always `ProRata`.
+        p.states
+            .portfolio
+            .set_sleeve_priority(self.withdrawal_sourcing.priority(&p.trailing_equity));
+    }
+
+    /// Step 2d of the turn, once it is decided (`decided` is the turn's
+    /// decision, and only `decide_actions` makes one): the sampler chain
+    /// fires over a full `SimView`; this turn's emissions are appended to the
+    /// log and folded into the live states (market / cashflow / household /
+    /// accounts). Also accrues the per-path cumulative price level from THIS
+    /// turn's realized inflation (ADR 0061 part 1 — `realized_monthly_inflation`
+    /// returns 0.0 when no `SYNTH_INFLATION` leg is present, so `P` holds flat
+    /// on inflation-free fixtures). Returns the members who died this turn
+    /// (collected before the household fold below lands the death's effect on
+    /// `n_alive_members()`).
     fn fire_and_fold_samplers(
         &self,
         p: &mut PathCtx<'_, C::PathState, St::PathState>,
         t: Timestamp,
+        decided: &Decided,
     ) -> Vec<MemberId> {
+        assert_eq!(decided.t, t, "a month is drawn only once it is decided");
         // Scoped block releases the view's borrow on the log before we
         // mutate it.
         let prev_len = p.log.len();
@@ -931,31 +1107,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             p.log.append(env).expect("in-memory append is infallible");
         }
 
-        // Fold this turn's sampler emissions into the live states.
-        // `states.cashflow.fold` (v3.0.0) keeps the live cashflow schedule
-        // current with in-path emissions — a hazard sampler's stopped
-        // salary / started EI / CPP-D stream — so `view.cashflow()` reads
-        // the post-emission schedule, not just the construction-time plan.
-        // `household.fold` drops a deceased member from
-        // `n_alive_members()` mid-path. Preferences are not event-sourced
-        // (see preference crate docs).
-        let mut deceased_this_turn: Vec<MemberId> = Vec::new();
-        for env in p.log.iter().skip(prev_len) {
-            p.market.fold(env);
-            p.states.cashflow.fold(env);
-            if env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT {
-                if let Ok(plan::HouseholdEvent::MemberDeceased { member, .. }) =
-                    plan::codec::household::decode(env)
-                {
-                    deceased_this_turn.push(member);
-                }
-            }
-            p.household
-                .fold(env)
-                .expect("household projection on sampler-emitted envelope");
-            events::Projection::apply(&portfolio::AccountProjection, &mut p.states.accounts, env)
-                .expect("account projection on sampler-emitted envelope");
-        }
+        let deceased_this_turn = fold_into_live_states(p, prev_len);
 
         // Accumulate the per-path cumulative price level from THIS turn's
         // realized inflation, then record this turn's realized P(m) for the
@@ -985,30 +1137,51 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
                 .expect("invalid nominal currency observations");
         }
 
-        // Numéraire-aware portfolio valuation (see fn docs).
-        p.states
-            .portfolio
-            .set_cad_to_usd(realized_cad_to_usd_rate(&p.market));
-
-        // Withdrawal sourcing (tk mj9r9k). Record THIS turn's equity-leg
-        // return, then install the sleeve priority the fold will use. Ordered
-        // here, alongside `set_cad_to_usd`, because both are runner-supplied
-        // live state the strategy's `fold_portfolio` reads immediately after.
-        // Under the default `ProRata` the pushed window is never consulted and
-        // the priority is always `ProRata`, so this whole block is a no-op on
-        // every existing arm.
+        // Withdrawal sourcing (tk mj9r9k): record THIS turn's equity-leg
+        // return, for the next month's rebalance gate at its opening and its
+        // sourcing. Under the default `ProRata` the window is never
+        // consulted.
         p.trailing_equity
             .push(realized_monthly_equity_return(&p.market));
-        p.states
-            .portfolio
-            .set_sleeve_priority(self.withdrawal_sourcing.priority(&p.trailing_equity));
 
         deceased_this_turn
     }
 
-    /// Steps 2/2b/2c of the turn.
+    /// Step 2c' of the turn: the month's basket at its opening, with the
+    /// decision: the decided component trades (3b, [`apply_pre_fold_trades`]),
+    /// then the rebalance to the decided allocation
+    /// ([`rebalance_at_opening`]). Owners are read as the accounts stand at
+    /// the opening, before any of the month's deaths.
+    fn trade_basket_at_opening(
+        &self,
+        p: &mut PathCtx<'_, C::PathState, St::PathState>,
+        decided: &Decided,
+        t: Timestamp,
+    ) {
+        let mut ctx = EmitCtx {
+            log: &mut p.log,
+            t,
+            actor: &p.strategy_actor,
+            seed: p.seed,
+            event_id_counter: &mut p.event_id_counter,
+        };
+        execute_opening_basket(
+            &mut p.rebalance,
+            self.withdrawal_sourcing.skips_rebalance(&p.trailing_equity),
+            self.sell_emission,
+            decided,
+            &mut p.states,
+            &mut ctx,
+            self.turns.first() == Some(&t),
+        );
+    }
+
+    /// Steps 2/2b/2c of the turn: the decision, made at the month's opening.
+    /// The month's draws have not fired (`fire_and_fold_samplers` takes the
+    /// [`Decided`] this returns), so nothing read here can depend on them:
+    /// the live states hold earlier months and what the month opened with.
     ///
-    /// 2. Strategy reads accumulated log + live states; emits Actions.
+    /// 2. Strategy reads the live states; emits Actions.
     ///
     /// 2b. Apply the caller-supplied action rewriter. With the default
     ///     `IdentityRewriter` this is a pass-through — the original `actions`
@@ -1034,13 +1207,13 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         rewriter: &mut R,
         price_level_series: &Option<PriceLevelSeries>,
         t: Timestamp,
-    ) -> Vec<crate::action::Action> {
+    ) -> Result<Decided, crate::Refused> {
         // The downstream tax authority projects before spending is decided.
         // Clear an absent observation rather than retaining a stale reserve.
         p.tax.forecast = rewriter.project_tax(
             &p.view().with_price_level_series(price_level_series.clone()),
             t,
-        );
+        )?;
         // 2. Strategy act.
         let actions = {
             let view = p.view().with_price_level_series(price_level_series.clone());
@@ -1073,28 +1246,29 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
                 }
             }
         }
-        actions
+        Ok(Decided { t, actions })
     }
 
-    /// Steps 3b–3d of the turn — the PRE-fold action seams, all stamped with
-    /// the strategy actor.
-    ///
-    /// 3b (ADR 0051 step 4a). Component-emitted pre-fold `Action::Trade`s —
-    ///    portfolio conversions that move realized wealth OUT of the
-    ///    investable portfolio BEFORE the income/withdrawal/return fold, so
-    ///    the strategy's wealth math at THIS turn (the fold reads
-    ///    `prior.total_balance()`) and every later turn sees the reduced
-    ///    balance. First consumer: the annuity premium at `t*`
-    ///    (merrillfront-n7b). n4fo / ADR 0062 §1: the funding sale realizes a
-    ///    taxable capital gain like any in-fold rebalance/withdrawal sale.
-    ///    zk8k: on the LAST-DEATH turn the realization is SUPPRESSED,
-    ///    mirroring steps 4a/4b (9zk.70) — the step-1 deemed disposition
-    ///    already realized every taxable lot at FMV and the terminal
-    ///    settlement ran at 2b, so a 3b realization would be invisible to the
-    ///    debit but re-folded by `path_tax_totals` (report > debit). The
-    ///    DOLLAR debit still applies, so a component fold that credits the
-    ///    sale's destination this turn stays conservation-consistent —
-    ///    skipping the whole step would MINT the credited leg.
+    /// Step 4a'' of the turn, after its draws, its spending and its deaths:
+    /// what tax the month settles (`ActionRewriter::settle`), from the books
+    /// as the month leaves them. A settlement is not a decision: it reads the
+    /// month's draws, a last death settling the terminal year. It is given no
+    /// decided actions: the month's spending is already paid, so nothing is
+    /// previewed.
+    fn settle_actions<R: ActionRewriter>(
+        &self,
+        p: &mut PathCtx<'_, C::PathState, St::PathState>,
+        rewriter: &mut R,
+        price_level_series: &Option<PriceLevelSeries>,
+        t: Timestamp,
+    ) -> Result<Vec<crate::action::Action>, crate::Refused> {
+        let view = p.view().with_price_level_series(price_level_series.clone());
+        rewriter.settle(Vec::new(), &view, t)
+    }
+
+    /// Steps 3c–3d of the turn — the PRE-fold action seams, all stamped with
+    /// the strategy actor. The component trades (3b) are carried out with
+    /// the month's basket at its opening (`trade_basket_at_opening`).
     ///
     /// 3c (ADR 0057 + b4su). Component-emitted
     ///    `Action::RegisterCashflowStream`s — the L1 mirror of the 3b `Trade`
@@ -1136,7 +1310,6 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         &self,
         p: &mut PathCtx<'_, C::PathState, St::PathState>,
         actions: &[crate::action::Action],
-        is_last_death_turn: bool,
         t: Timestamp,
     ) {
         let mut ctx = EmitCtx {
@@ -1146,14 +1319,6 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             seed: p.seed,
             event_id_counter: &mut p.event_id_counter,
         };
-        // 3b. Pre-fold trades (realization suppressed on the last-death turn).
-        apply_pre_fold_trades(
-            !is_last_death_turn,
-            self.sell_emission,
-            actions,
-            &mut p.states,
-            &mut ctx,
-        );
         // 3c. Cashflow-stream registrations.
         apply_cashflow_registrations(actions, &mut p.states.cashflow, &mut ctx);
         // 3c-stop. On-schedule stream stops.
@@ -1203,18 +1368,29 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         }
     }
 
-    /// Steps 4a–4c of the turn — the POST-fold settlement.
-    ///
-    /// 4a. Net-flow realization (ADR 0043 §4) — the SINGLE realization site
-    ///     per account per turn. Emits the fold's pre-debit consumption-sale
-    ///     receipts, then reads the remaining grown sleeves for rebalance
-    ///     turnover (ADR 0041); the rebalance leg is balance-neutral. 9zk.70: SKIPPED on the last-death turn — the
-    ///     step-1 deemed disposition is the sole terminal realization, so
-    ///     debit == report STRUCTURALLY (any 4a/4b lot re-realization would
-    ///     be invisible to the settlement debit but re-folded by
-    ///     `path_tax_totals` and taxed a second time). The step-4b TaxPaid
-    ///     obligation + dollar debit still fire; terminal wealth (the
-    ///     post-fold `total_balance()`) is unaffected.
+    /// Step 4a of the turn — the POST-fold report of the month's sales,
+    /// before any of its deaths: what the fold could not pay, investment
+    /// income, the spending's sales (ADR 0043 §4; its basket was rebalanced
+    /// at the opening) and a native home sale's tax. Owners are those at the
+    /// opening: the sales were theirs.
+    fn report_month_sales(
+        &self,
+        p: &mut PathCtx<'_, C::PathState, St::PathState>,
+        actions: &[crate::action::Action],
+        t: Timestamp,
+    ) {
+        let mut ctx = EmitCtx {
+            log: &mut p.log,
+            t,
+            actor: &p.strategy_actor,
+            seed: p.seed,
+            event_id_counter: &mut p.event_id_counter,
+        };
+        report_month_sales(self.sell_emission, actions, &mut p.states, &mut ctx);
+    }
+
+    /// Steps 4b–4c of the turn — the POST-fold settlement, after the month's
+    /// deaths and the tax it settles.
     ///
     /// 4b-pre. Exogenous CREDITS (zrxu, ADR 0058) — the life-insurance death
     ///     benefit, BEFORE the tax debit (ADR 0051 §4, for determinism;
@@ -1223,7 +1399,9 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     ///
     /// 4b. Exogenous DEBITS (merrillfront-0me) — the tax settlement. After
     ///     the fold so the strategy's frictionless wealth math is unaffected;
-    ///     lot re-realization suppressed on the last-death turn (9zk.70).
+    ///     lot re-realization suppressed on the last-death turn (9zk.70): the
+    ///     terminal settlement was made before it, so a sale here would be
+    ///     reported but never settled.
     ///
     /// 4b.7. Foreign-dividend layer (ADR 0098 inc3) — tax-aware
     ///     `GlobalDeveloped` deck only (`emit_foreign_dividends`, default
@@ -1241,17 +1419,6 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         is_last_death_turn: bool,
         t: Timestamp,
     ) {
-        // Live per-account owner map (9zk.67): resolve owners from the
-        // CURRENT account state so a retitled (rolled-over) account
-        // attributes its realized gains to the surviving owner, not the
-        // deceased. The frozen construction-time map would mis-attribute
-        // every survivor-phase realization back to the dead member.
-        let live_owners: BTreeMap<AccountId, MemberId> = p
-            .states
-            .accounts
-            .iter()
-            .filter_map(|(id, acct)| resolve_owner(acct).map(|o| (*id, o)))
-            .collect();
         let mut ctx = EmitCtx {
             log: &mut p.log,
             t,
@@ -1259,71 +1426,12 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             seed: p.seed,
             event_id_counter: &mut p.event_id_counter,
         };
-        emit_investment_income(&mut p.states.portfolio, &mut ctx, &live_owners);
-        // 4a. Net-flow realization (skipped on the last-death turn, 9zk.70).
-        if !is_last_death_turn {
-            realize_net_flow(
-                &mut p.rebalance,
-                self.withdrawal_sourcing.skips_rebalance(&p.trailing_equity),
-                self.sell_emission,
-                actions,
-                &mut p.states.portfolio,
-                &mut ctx,
-                &live_owners,
-                self.turns.first() == Some(&t),
-            );
-        }
-
-        // Only the completed account fold can supply a housing receipt. It
-        // classifies cash already funded; recording it performs no cash move.
-        if let Some(receipt) = p.states.portfolio.housing_receipt.take() {
-            assert!(
-                !actions.iter().any(|a| matches!(
-                    a,
-                    crate::action::Action::SetHousingPosition { .. }
-                        | crate::action::Action::ExogenousCredit {
-                            kind: crate::action::ExogenousCreditKind::HomeSaleProceeds,
-                            ..
-                        }
-                )),
-                "native housing cannot also use legacy position/sale actions"
-            );
-            for assessed in &receipt.sale_tax {
-                append_home_sale_tax(
-                    assessed.member,
-                    domain::currency::Currency::from_f64(assessed.us_long_term_usd),
-                    cashflow::TaxFacet::PrincipalResidenceGainUS,
-                    receipt.valuation.map(|v| v.opening.accounting()),
-                    &mut ctx,
-                );
-                // Existing US-only short-term facet: CA principal-residence
-                // treatment stays exempt and this remains a tax-only observation.
-                append_home_sale_tax(
-                    assessed.member,
-                    domain::currency::Currency::from_f64(assessed.us_short_term_usd),
-                    cashflow::TaxFacet::RealizedSTCGUS,
-                    receipt.valuation.map(|v| v.opening.accounting()),
-                    &mut ctx,
-                );
-            }
-            let id = ctx.next_event_id();
-            let env = crate::housing_accounting::encode(&receipt, id, ctx.t, ctx.actor.clone());
-            ctx.append(env);
-        }
-
-        // 4b-pre. Exogenous credits (proceeds land in the live portfolio,
-        // which the scorer reads as the post-everything estate).
-        apply_exogenous_credits(actions, &mut p.states.portfolio, &mut ctx);
-
-        // 4b. Exogenous debits (TaxPaid + balance debit always fire; only
-        // the lot-sell re-realization is gated).
-        apply_exogenous_debits(
-            !is_last_death_turn,
+        let live_owners = settle_accounts(
             self.sell_emission,
             actions,
-            &mut p.states.portfolio,
+            &mut p.states,
             &mut ctx,
-            &live_owners,
+            is_last_death_turn,
         );
 
         // Dividends belong to the monthly return step. The terminal turn
@@ -1357,7 +1465,76 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     }
 }
 
-/// Per-path mutable state for the oracle loop (`run_path_with_rewriter`),
+/// Fold the sampler emissions appended since `prev_len` into the live
+/// states and return the members who died in them. `states.cashflow.fold`
+/// (v3.0.0) keeps the live cashflow schedule current with in-path emissions
+/// — a hazard sampler's stopped salary / started EI / CPP-D stream — so
+/// `view.cashflow()` reads the post-emission schedule, not just the
+/// construction-time plan. `household.fold` drops a deceased member from
+/// `n_alive_members()` mid-path. Preferences are not event-sourced (see
+/// preference crate docs).
+fn fold_into_live_states<CS, SS>(p: &mut PathCtx<'_, CS, SS>, prev_len: usize) -> Vec<MemberId> {
+    let mut deceased: Vec<MemberId> = Vec::new();
+    for env in p.log.iter().skip(prev_len) {
+        p.market.fold(env);
+        p.states.cashflow.fold(env);
+        if env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT {
+            if let Ok(plan::HouseholdEvent::MemberDeceased { member, .. }) =
+                plan::codec::household::decode(env)
+            {
+                deceased.push(member);
+            }
+        }
+        p.household
+            .fold(env)
+            .expect("household projection on sampler-emitted envelope");
+        events::Projection::apply(&portfolio::AccountProjection, &mut p.states.accounts, env)
+            .expect("account projection on sampler-emitted envelope");
+    }
+    deceased
+}
+
+/// A month's decision: the actions chosen at its opening. Only the runners'
+/// decision steps make one, before the month's draws, and the month's
+/// samplers fire only with it in hand; so no decision can read a draw of its
+/// own month.
+pub(crate) struct Decided {
+    pub(crate) t: Timestamp,
+    pub(crate) actions: Vec<crate::action::Action>,
+}
+
+/// What a month opens with, before it is decided: only a level the market
+/// opens at ([`crate::mock::known_at_opening`]). A chain that opened a month
+/// with a death or an income event would let the decision read it.
+pub(crate) fn assert_opening(env: &EventEnvelope) {
+    assert!(
+        crate::mock::known_at_opening(env),
+        "a month opens only with the levels its market opens at, not {}",
+        env.variant
+    );
+}
+
+/// What the month's events bring under the household's contracts
+/// ([`Strategy::events_bring`]), asked once they are drawn. Only payments and
+/// streams: never a decision.
+pub(crate) fn brought_by_events<St: Strategy, V: StrategyView>(
+    strategy: &St,
+    view: &V,
+    state: &St::PathState,
+    t: Timestamp,
+    seed: u64,
+) -> Vec<crate::action::Action> {
+    let brought = strategy.events_bring(view, state, t, seed);
+    for action in &brought {
+        assert!(
+            action.kind().is_brought_by_events(),
+            "a month's events bring payments and streams, never a decision: {action:?}"
+        );
+    }
+    brought
+}
+
+/// Per-path mutable state for the monthly loop (`run_path_with_rewriter`),
 /// grouped so [`MCRunner::step_turn`] and its phase methods take one `&mut`
 /// instead of a dozen loop locals. Built once per path by
 /// [`MCRunner::init_path_ctx`]; consumed into the [`PathResult`] at path end.
@@ -1442,7 +1619,21 @@ struct PathCtx<'r, CS, SS> {
 }
 
 impl<CS, SS> PathCtx<'_, CS, SS> {
-    /// Full `SimView` over the path log + live states — the oracle's
+    fn pass_at_deaths(&mut self, deceased: &[MemberId], t: Timestamp) {
+        if deceased.is_empty() {
+            return;
+        }
+        let mut ctx = EmitCtx {
+            log: &mut self.log,
+            t,
+            actor: &self.runner_actor,
+            seed: self.seed,
+            event_id_counter: &mut self.event_id_counter,
+        };
+        pass_books_at_deaths(deceased, &self.household, &mut self.states, &mut ctx);
+    }
+
+    /// Full `SimView` over the path log + live states — the
     /// canonical per-turn read surface (strategy act, rewriter, charitable
     /// tag, portfolio fold). The sampler-fire site builds its view inline
     /// instead: it must borrow `chain_state` / `event_id_counter` mutably
@@ -1465,30 +1656,14 @@ impl<CS, SS> PathCtx<'_, CS, SS> {
 }
 
 // ---------------------------------------------------------------------------
-// Shared turn-step machinery (ADR 0073, kernel v2). The per-turn step helpers
-// below are module-level functions so BOTH backends — `MCRunner`'s
-// event-sourced loop and `KernelRunner`'s log-free loop — execute the SAME
-// realization / debit / rollover / deemed-disposition code. `&self` only
-// supplied `rebalance_band` / `rebalance_cadence_months`, now explicit
-// parameters.
+// Monthly accounting and event emission.
 // ---------------------------------------------------------------------------
 
-/// Whether taxable realizations encode per-lot `TradeEvent::Sell` envelopes.
-///
-/// `Forensic` — the oracle's contract: the log is the full audit trail, one
-/// `Sell` per lot per realization. `Skip` — the kernel's score-complete log
-/// (ADR 0073): every lot drain, basis move and LTCG/STCG `IncomeObserved`
-/// line stays bit-exact, but the per-lot `Sell` encodes are skipped — nothing
-/// on the scoring/tax read path consumes them (`path_tax_totals`, the
-/// settlement cache, `score_path` and every live projection fold only
-/// `CashflowEvent`/`AccountEvent`/`HouseholdEvent`/market families), and they
-/// measured ~95% of canonical tax-aware log volume (~260k of ~275k envelopes
-/// per path).
+/// Both modes realize the same lots and consume the same event IDs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub(crate) enum SellEmission {
     Forensic,
-    Skip,
-    /// Like Skip, but reserve the forensic IDs to preserve path identity.
+    /// Reserve each sale ID while omitting its audit envelope.
     Compact,
 }
 
@@ -1538,7 +1713,6 @@ impl EmitCtx<'_> {
         sales: &[crate::realization::SellLine],
     ) {
         match mode {
-            SellEmission::Skip => return,
             SellEmission::Compact => {
                 *self.event_id_counter = self
                     .event_id_counter
@@ -1631,7 +1805,7 @@ pub(crate) struct SimStates {
 
 /// Rebalance policy plus its per-path cadence clock (ADR 0043 §6): the
 /// tolerance band, the cadence, and the per-account months-since-last-
-/// rebalance counters advanced by shared `realize_net_flow` in both runners.
+/// rebalance counters advanced by `realize_net_flow`.
 /// One per path; the counters are seeded lazily
 /// (start-eligible) exactly as before.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -1695,61 +1869,38 @@ fn net_attribution_against_income(
         .collect()
 }
 
-/// ADR 0043 §4 unified net-flow realization for one turn — the single
-/// realization site per account, run POST-fold. For 3.3a this realizes the
-/// withdrawal channel only (behavior-preserving vs the prior pre-fold
-/// `realize_withdrawals`); 3.3b adds the rebalance turnover that closes
-/// merrillfront-cgr.
+/// The month's spending sales, once the fold has drawn them (ADR 0043 §4).
 ///
-/// Emit the fold's actual consumption-sale receipts, then realize rebalance
-/// turnover against the remaining holdings. Strategies without an account fold
-/// use the legacy live-holdings attribution. Dispatch on each `AccountType`:
+/// Emit the fold's actual consumption-sale receipts. Strategies without an
+/// account fold use the legacy live-holdings attribution. Dispatch on each
+/// `AccountType`:
 ///
 /// - `Taxable` / `CaNonRegistered`: pro-rata lot realization (ADR 0041) →
 ///   `TradeEvent::Sell`s + LTCG/STCG `IncomeObserved`.
+/// - `Tfsa` / `Hsa` / `Plan529`: the same, each gain to the country that does not shelter the account
+///   ([`sale_gains_posted`], [`realized_as_it_arises`]). The withdrawal
+///   itself is no income: a qualified HSA distribution is tax-free (9zk.57);
+///   the non-qualified + 20%-penalty path is deferred.
 /// - `Plan457b` / `Ucrp` / `Rrsp` / `TraditionalIra` / `Plan401k`:
 ///   full-`amount` ordinary `IncomeObserved` with the appropriate
 ///   distribution facet (9zk.57).
-/// - `RothIra` / `Tfsa` / `Hsa` / `Cash` / `Plan529`: no event. A
-///   qualified HSA distribution is tax-free (9zk.57); the non-qualified +
-///   20%-penalty path is deferred.
+/// - `RothIra` / `Cash`: no event.
 ///
 /// Consumption dollars and shares were already debited atomically by
-/// `fold_accounts`; only their tax events are emitted here. Rebalancing then
-/// updates the remaining sleeves and realizes its own turnover.
-// One more arg than clippy's default limit after tk mj9r9k added the Estrada
-// rebalance-suppression flag. Bundling these into a struct would be churn for
-// its own sake — every one is an independent per-turn input the caller already
-// holds separately.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn realize_net_flow(
-    rebalance: &mut RebalanceState,
-    // Estrada T1's "let equities recover" half (tk mj9r9k): when set, the
-    // step-(2) rebalance turnover below is SUPPRESSED for this turn, so the
-    // drawdown-year drift persists instead of being traded back to target.
-    // Always `false` under the default pro-rata sourcing.
-    skip_rebalance: bool,
+/// `fold_accounts`; only their tax events are emitted here.
+pub(crate) fn emit_consumption_receipts(
     sell_emission: SellEmission,
     actions: &[crate::action::Action],
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
-    // ADR 0087 amendment: the buffer is ESTABLISHED (funded to target from the
-    // investable side) once, at the first turn — "the recommended portfolio today
-    // includes the buffer". After establishment the existing income-credit /
-    // consumption-draw dynamics maintain it (income tops it up, a shortfall sells
-    // for the gap), so re-running the establishment top-up every turn would churn
-    // equity sales while income leaks past a full buffer. `false` every turn but the
-    // first ⇒ no top-up. No buffer ⇒ inert regardless.
-    establishment_turn: bool,
+    owners: &Owners,
 ) {
     use crate::account_routing::proportional_by_balance;
     use crate::action::Action;
-    use domain::account_type::AccountType;
 
     // merrillfront-gvf: drop wash-sale loss records that fell out of the ±30-day
-    // window before this turn's loss sales are recorded. This turn's sales are
-    // added AFTER (inside the channels), so same-turn matching still fires.
+    // window before this month's spending sales are recorded (idempotent: the
+    // opening's basket pruned on the same date).
     portfolio_state.prune_recent_loss_sales(ctx.t.date());
 
     // (1) The fold priced and applied consumption at the sale point, reducing
@@ -1764,6 +1915,9 @@ pub(crate) fn realize_net_flow(
             owners,
             false,
         );
+        // The fold's purchases, after its sales, reach the proved books now
+        // that the sales have.
+        portfolio_state.match_on_proved_books();
     } else {
         // Legacy/mock strategies with no account fold still price live holdings.
         for action in actions {
@@ -1791,20 +1945,174 @@ pub(crate) fn realize_net_flow(
             );
         }
     }
+}
+
+/// Sales and unpaid spending belong to the owners before death. Resolve
+/// them afresh each turn so a prior rollover follows the surviving owner.
+pub(crate) fn report_month_sales(
+    sell_emission: SellEmission,
+    actions: &[crate::action::Action],
+    states: &mut SimStates,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let live_owners = live_owners(&states.accounts);
+    // What the fold could not pay is logged first: scoring reads the
+    // month's spending less it.
+    emit_unpaid_spending(&states.portfolio, ctx);
+    emit_investment_income(&mut states.portfolio, ctx, &live_owners);
+    // The month's spending sales. Its basket was rebalanced at the
+    // opening, and its deaths come after (4a'), so the sales are the
+    // owners' at the opening and the terminal settlement reads them.
+    emit_consumption_receipts(
+        sell_emission,
+        actions,
+        &mut states.portfolio,
+        ctx,
+        &live_owners,
+    );
+
+    // Only the completed account fold can supply a housing receipt. It
+    // classifies cash already funded; recording it performs no cash move.
+    if let Some(receipt) = states.portfolio.housing_receipt.take() {
+        assert!(
+            !actions.iter().any(|a| matches!(
+                a,
+                crate::action::Action::SetHousingPosition { .. }
+                    | crate::action::Action::ExogenousCredit {
+                        kind: crate::action::ExogenousCreditKind::HomeSaleProceeds,
+                        ..
+                    }
+            )),
+            "native housing cannot also use legacy position/sale actions"
+        );
+        for assessed in &receipt.sale_tax {
+            append_home_sale_tax(
+                assessed.member,
+                domain::currency::Currency::from_f64(assessed.us_long_term_usd),
+                cashflow::TaxFacet::PrincipalResidenceGainUS,
+                receipt.valuation.map(|v| v.opening.accounting()),
+                ctx,
+            );
+            // Existing US-only short-term facet: CA principal-residence
+            // treatment stays exempt and this remains a tax-only observation.
+            append_home_sale_tax(
+                assessed.member,
+                domain::currency::Currency::from_f64(assessed.us_short_term_usd),
+                cashflow::TaxFacet::RealizedSTCGUS,
+                receipt.valuation.map(|v| v.opening.accounting()),
+                ctx,
+            );
+        }
+        let id = ctx.next_event_id();
+        let env = crate::housing_accounting::encode(&receipt, id, ctx.t, ctx.actor.clone());
+        ctx.append(env);
+    }
+}
+
+/// Credit before debit. After a rollover the survivor owns the tax sale.
+pub(crate) fn settle_accounts(
+    sell_emission: SellEmission,
+    actions: &[crate::action::Action],
+    states: &mut SimStates,
+    ctx: &mut EmitCtx<'_>,
+    is_last_death_turn: bool,
+) -> Owners {
+    let live_owners = live_owners(&states.accounts);
+    // 4b-pre. Exogenous credits (proceeds land in the live portfolio,
+    // which the scorer reads as the post-everything estate).
+    apply_exogenous_credits(actions, &mut states.portfolio, ctx);
+
+    // 4b. Exogenous debits (TaxPaid + balance debit always fire; only
+    // the lot-sell re-realization is gated).
+    apply_exogenous_debits(
+        !is_last_death_turn,
+        sell_emission,
+        actions,
+        &mut states.portfolio,
+        ctx,
+        &live_owners,
+    );
+
+    live_owners
+}
+
+/// Both drivers execute the decided trades and then rebalance before
+/// sampling. Neither step can see this month's returns or deaths.
+pub(crate) fn execute_opening_basket(
+    rebalance: &mut RebalanceState,
+    skip_rebalance: bool,
+    sell_emission: SellEmission,
+    decided: &Decided,
+    states: &mut SimStates,
+    ctx: &mut EmitCtx<'_>,
+    establishment: bool,
+) -> bool {
+    assert_eq!(decided.t, ctx.t, "basket must belong to this opening");
+    apply_pre_fold_trades(sell_emission, &decided.actions, states, ctx);
+    let owners = live_owners(&states.accounts);
+    rebalance_at_opening(
+        rebalance,
+        skip_rebalance,
+        sell_emission,
+        &decided.actions,
+        &mut states.portfolio,
+        ctx,
+        &owners,
+        establishment,
+    )
+}
+
+/// The month's basket, at its opening (ADR 0043 §4, the spec's one basket on
+/// the first of the month): with the decision, before the month is drawn,
+/// its spending paid or its returns earned. Each account is rebalanced from
+/// the allocation it holds at the opening to the decided `Allocation`, at
+/// the opening's values, so the month grows at the allocation decided for
+/// it. On the first turn the cash buffer is then established. Returns
+/// whether it traded.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn rebalance_at_opening(
+    rebalance: &mut RebalanceState,
+    // Estrada T1's "let equities recover" half (tk mj9r9k): when set, the
+    // step-(2) rebalance turnover below is SUPPRESSED for this turn, so the
+    // drawdown-year drift persists instead of being traded back to target.
+    // Read from the trailing window to the month before. Always `false`
+    // under the default pro-rata sourcing.
+    skip_rebalance: bool,
+    sell_emission: SellEmission,
+    actions: &[crate::action::Action],
+    portfolio_state: &mut PortfolioState,
+    ctx: &mut EmitCtx<'_>,
+    owners: &Owners,
+    // ADR 0087 amendment: the buffer is ESTABLISHED (funded to target from the
+    // investable side) once, at the first turn — "the recommended portfolio today
+    // includes the buffer". After establishment the existing income-credit /
+    // consumption-draw dynamics maintain it (income tops it up, a shortfall sells
+    // for the gap), so re-running the establishment top-up every turn would churn
+    // equity sales while income leaks past a full buffer. `false` every turn but the
+    // first ⇒ no top-up. No buffer ⇒ inert regardless.
+    establishment_turn: bool,
+) -> bool {
+    use crate::action::Action;
+
+    // merrillfront-gvf: drop wash-sale loss records that fell out of the ±30-day
+    // window before this month's loss sales are recorded. This month's sales are
+    // added AFTER (inside the channels), so same-month matching still fires.
+    portfolio_state.prune_recent_loss_sales(ctx.t.date());
 
     // Estrada T1 down-year leg (tk mj9r9k): skip the whole rebalance step so
     // the equity sleeve keeps the drift the bond-funded draw left it with.
     // Returns BEFORE the cadence clock is touched, so a suppressed turn does
     // not consume an account's cadence slot.
     if skip_rebalance {
-        return;
+        return false;
     }
 
-    // (2) Rebalance turnover (ADR 0043 §4) — move each account from its
-    // post-fold EMERGENT allocation toward the strategy's TARGET. Reads the
-    // grown sleeves (embedded gain), so de-risking the appreciated taxable
-    // equity sleeve realizes a real gain (subsumes merrillfront-cgr). The
-    // withdrawal already debited the account in fold, so `plan_rebalance`
+    // (2) Rebalance turnover (ADR 0043 §4) — move each account from the
+    // allocation it opens the month with (the last month's growth left it
+    // drifted) toward the strategy's TARGET for this month. Reads the
+    // sleeves at the opening (embedded gain), so de-risking the appreciated
+    // taxable equity sleeve realizes a real gain (subsumes merrillfront-cgr).
+    // The month's spending is drawn after, in the fold, so `plan_rebalance`
     // is called with `withdrawal = 0` and the runner's `rebalance_band`
     // (band 0 = continuous-to-target, the golden/frictionless default —
     // ADR 0043 §6).
@@ -1818,12 +2126,15 @@ pub(crate) fn realize_net_flow(
     // the dollar debit (in `fold_accounts`) are unaffected — only the
     // rebalance turnover is gated.
     let sale_date = ctx.t.date();
+    // Whether any account was traded (or the buffer topped up): the books
+    // then differ from what the month was decided on.
+    let mut traded = false;
     // No Allocation emitted this turn → nothing to rebalance toward.
     let Some(allocation) = actions.iter().find_map(|a| match a {
         Action::Allocation(d) => Some(d),
         _ => None,
     }) else {
-        return;
+        return false;
     };
     let global_sf = allocation.stock_fraction;
     let per_account_sf = &allocation.per_account;
@@ -1901,58 +2212,21 @@ pub(crate) fn realize_net_flow(
         }
         // Realization fires this turn → reset the cadence clock.
         *counter = 0;
-        let owner = owners.get(&account_id).copied();
+        traded = true;
+        let owner = owners.get(&account_id);
         let account_type = account.account_type;
-        if let Some(book) = portfolio_state.pooled_book()
-            && (matches!(
-                account_type,
-                AccountType::Taxable | AccountType::CaNonRegistered
-            ) || book.custody_owner(account_id).is_ok())
-        {
-            assert_eq!(
-                owner,
-                Some(
-                    book.custody_owner(account_id)
-                        .expect("bound rebalance owner")
-                )
-            );
-            let result = portfolio_state
-                .rebalance_bound_automatically(
-                    account_id,
-                    plan,
-                    sale_date,
-                    ctx.seed,
-                    ctx.event_id_counter,
-                )
-                .expect("pooled rebalance");
-            if matches!(
-                account_type,
-                AccountType::Taxable | AccountType::CaNonRegistered
-            ) {
-                emit_applied_taxable_realization(
-                    sell_emission,
-                    &account_id,
-                    owner,
-                    &result.sale,
-                    portfolio_state.accounting_valuation(),
-                    ctx,
-                );
-            }
-            // A sheltered acquisition can reverse another account's taxable
-            // loss. Receipts identify the original taxpayer and tax facet.
-            emit_acquisition_reversals(portfolio_state, ctx);
-            continue;
-        }
         // Quantity disposal is the same in every wrapper. Only posting its
         // gains to personal tax differs. Compute once, before either shares
         // or sleeve values move; leaving sheltered sold shares behind would
         // lower their inferred price and mis-size later acquisitions.
-        let realization = if plan.equity_sell > 0.0 {
+        let chooser = portfolio_state.lot_chooser(account_id);
+        let mut realization = if plan.equity_sell > 0.0 {
             account.realize_withdrawal_at_fx(
                 &account.equity,
                 plan.equity_sell,
                 sale_date,
                 portfolio_state.tax_cad_to_usd(),
+                &chooser,
             )
         } else {
             account.realize_withdrawal_at_fx(
@@ -1960,92 +2234,103 @@ pub(crate) fn realize_net_flow(
                 plan.bond_sell,
                 sale_date,
                 portfolio_state.tax_cad_to_usd(),
+                &chooser,
             )
         };
 
         match account_type {
-                AccountType::Taxable | AccountType::CaNonRegistered => {
-                    use domain::asset_class::AssetClass;
-                    // Realize the SOLD sleeve at its current synthetic price
-                    // (embedded gain → real LTCG/STCG), emit + drain, then move
-                    // value to the bought sleeve with a stepped-up-basis lot.
-                    let bought_class = if plan.equity_sell > 0.0 {
-                        AssetClass::Bond
-                    } else {
-                        AssetClass::Equity
-                    };
-                    emit_taxable_realization(
-                        sell_emission,
-                        &account_id,
-                        owner,
-                        &realization,
-                        portfolio_state,
-                        ctx,
-                    );
-                    // Preserve individual losing lots even if bucket netting
-                    // cancels them against gains from another sold property.
-                    if let Some(member) = owner {
-                        portfolio_state.record_sales(
-                            account_id, member, &realization.sells, sale_date, portfolio_state.accounting_valuation(),
-                        );
-                    }
-                    let acquired = portfolio_state.apply_rebalance_with_acquisitions(
-                        &account_id,
-                        plan.equity_sell,
-                        plan.bond_sell,
-                        sale_date,
-                        ctx.seed,
-                        ctx.event_id_counter,
-                    );
-                    // Match the newly acquired lot's property and share
-                    // capacity. Household/history eligibility remains an
-                    // explicit validation gap in the shared journal.
-                    for lot_id in acquired {
-                    let (reversals, total_deferred) = portfolio_state.match_wash_acquisition(
+            // An ordinary account, or one only one country shelters.
+            _ if sale_gains_posted(portfolio_state, &account_id, account_type) => {
+                use domain::asset_class::AssetClass;
+                // Realize the SOLD sleeve at its current synthetic price
+                // (embedded gain → real LTCG/STCG), emit + drain, then move
+                // value to the bought sleeve with a stepped-up-basis lot.
+                // Each gain goes to the countries that tax it here.
+                let bought_class = if plan.equity_sell > 0.0 {
+                    AssetClass::Bond
+                } else {
+                    AssetClass::Equity
+                };
+                emit_taxable_realization(
+                    sell_emission,
+                    &account_id,
+                    owner,
+                    &mut realization,
+                    portfolio_state,
+                    ctx,
+                );
+                // Preserve individual losing lots even if bucket netting
+                // cancels them against gains from another sold property.
+                if let Some(owners) = owner {
+                    portfolio_state.record_account_sales(
                         account_id,
-                        bought_class,
-                        lot_id,
+                        owners,
+                        &realization.sells,
                         sale_date,
-                    );
-                    for (member, facet, amount) in reversals {
-                        emit_wash_reversal(ctx, member, facet, amount, portfolio_state.accounting_valuation());
-                    }
-                    portfolio_state.apply_wash_replacement(
-                        &account_id,
-                        bought_class,
-                        total_deferred,
-                        ctx.seed,
-                        ctx.event_id_counter,
-                    );
-                    }
-                }
-                // Tax-advantaged: rebalancing is free — move value between
-                // sleeves (+ stepped-up bought lot), emit NO realization.
-                AccountType::RothIra
-                | AccountType::Plan457b
-                | AccountType::Ucrp
-                | AccountType::TraditionalIra
-                | AccountType::Plan401k
-                | AccountType::Rrsp
-                | AccountType::Tfsa
-                | AccountType::Hsa
-                | AccountType::Cash
-                // Non-market: cash value isn't a market sleeve and is never
-                // rebalanced (merrillfront-7iky). Treated as free-rebalance —
-                // emits no realization.
-                | AccountType::InsuranceCashValue
-                | AccountType::Plan529 { .. } => {
-                    portfolio_state.drain_lots(&account_id, &realization.decrements);
-                    portfolio_state.apply_rebalance(
-                        &account_id,
-                        plan.equity_sell,
-                        plan.bond_sell,
-                        sale_date,
-                        ctx.seed,
-                        ctx.event_id_counter,
+                        portfolio_state.accounting_valuation(),
                     );
                 }
+                let acquired = portfolio_state.apply_rebalance_with_acquisitions(
+                    &account_id,
+                    plan.equity_sell,
+                    plan.bond_sell,
+                    sale_date,
+                    ctx.seed,
+                    ctx.event_id_counter,
+                );
+                // Record the new lots and match every loss they may
+                // replace, across the household's accounts; each
+                // reversal is dated to its sale.
+                portfolio_state.capture_rebalance_acquisitions(
+                    account_id,
+                    bought_class,
+                    acquired,
+                    sale_date,
+                );
+                emit_acquisition_reversals(portfolio_state, ctx);
             }
+            // Sheltered by both countries: rebalancing is free — move
+            // value between sleeves (+ stepped-up bought lot), emit NO
+            // realization. A cash account's turnover realizes nothing
+            // either, as before.
+            // Non-market: cash value isn't a market sleeve and is never
+            // rebalanced (merrillfront-7iky). Treated as free-rebalance —
+            // emits no realization.
+            _ => {
+                // The shares leave the books as sold, though no country
+                // taxes the gain here.
+                portfolio_state.sell_on_proved_books(
+                    account_id,
+                    &mut realization,
+                    false,
+                    sale_date,
+                    portfolio_state.accounting_valuation(),
+                );
+                portfolio_state.drain_lots(&account_id, &realization.decrements);
+                let bought_class = if plan.equity_sell > 0.0 {
+                    domain::asset_class::AssetClass::Bond
+                } else {
+                    domain::asset_class::AssetClass::Equity
+                };
+                let acquired = portfolio_state.apply_rebalance_with_acquisitions(
+                    &account_id,
+                    plan.equity_sell,
+                    plan.bond_sell,
+                    sale_date,
+                    ctx.seed,
+                    ctx.event_id_counter,
+                );
+                // A purchase here replaces a taxable loss too: deferred
+                // into it, or denied where the country shelters it.
+                portfolio_state.capture_rebalance_acquisitions(
+                    account_id,
+                    bought_class,
+                    acquired,
+                    sale_date,
+                );
+                emit_acquisition_reversals(portfolio_state, ctx);
+            }
+        }
     }
 
     // (3) ADR 0087 amendment: ESTABLISH the cash buffer at the first turn — top it
@@ -2059,14 +2344,15 @@ pub(crate) fn realize_net_flow(
     // byte-identical.
     if establishment_turn {
         top_up_cash_buffer(sell_emission, portfolio_state, ctx, owners);
+        traded = true;
     }
+    traded
 }
 
 /// The equity-target scale that makes the non-buffer accounts realize `global_sf · W`
 /// of equity when a cash buffer holds `B_held` off the investable side (ADR 0087
 /// amendment). `W / (W − B_held)`, or `1.0` when no buffer is installed (or the
-/// non-buffer remainder is empty). Both runners use this through shared
-/// [`realize_net_flow`], retaining custody and the same sleeve movements.
+/// non-buffer remainder is empty).
 pub(crate) fn buffer_equity_scale(portfolio_state: &PortfolioState) -> f64 {
     let Some(_) = portfolio_state.cash_buffer() else {
         return 1.0;
@@ -2080,8 +2366,7 @@ pub(crate) fn buffer_equity_scale(portfolio_state: &PortfolioState) -> f64 {
 /// Plan the buffer top-up (ADR 0087 amendment): the list of `(account, sleeve,
 /// amount)` sales needed to bring the buffer from its current balance up to
 /// `min(target, W)`, drawing from non-buffer accounts in `AccountId` order, BOND
-/// sleeve before equity. Pure read of the post-rebalance state. Both runners
-/// apply this plan through shared realization and custody accounting. Empty
+/// sleeve before equity. Pure read of the post-rebalance state. Empty
 /// when no buffer is installed or the buffer is already at target.
 pub(crate) fn plan_buffer_topup(
     portfolio_state: &PortfolioState,
@@ -2155,22 +2440,20 @@ pub(crate) fn plan_buffer_topup(
     out
 }
 
-/// Apply the buffer top-up on the oracle path (ADR 0087 amendment): for each planned
+/// Apply the buffer top-up (ADR 0087 amendment): for each planned
 /// sale, TAXABLE/CaNonRegistered accounts realize through the SAME machinery the
 /// rebalance uses (`realize_taxable_withdrawal_at_fx` + `emit_taxable_realization` + loss
 /// banking), then drain the sold lots; tax-advantaged accounts move value tax-free.
-/// Both execution backends call this same operation.
 fn top_up_cash_buffer(
     sell_emission: SellEmission,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
 ) {
-    use domain::account_type::AccountType;
-    if portfolio_state.pooled_book().is_some() {
+    if portfolio_state.usd_cash_book().is_some() {
         let receipts = portfolio_state
             .fund_bound_cash_buffer(ctx.t.date())
-            .expect("pooled cash buffer funding");
+            .expect("currency cash buffer funding");
         emit_account_withdrawals(sell_emission, receipts, portfolio_state, ctx, owners, false);
         return;
     }
@@ -2184,10 +2467,11 @@ fn top_up_cash_buffer(
         else {
             continue;
         };
-        let owner = owners.get(&account_id).copied();
+        let owner = owners.get(&account_id);
         match account_type {
-            AccountType::Taxable | AccountType::CaNonRegistered => {
-                let realization = {
+            // An ordinary account, or one only one country shelters.
+            _ if sale_gains_posted(portfolio_state, &account_id, account_type) => {
+                let mut realization = {
                     let account = portfolio_state
                         .account(&account_id)
                         .expect("planned account exists");
@@ -2202,20 +2486,21 @@ fn top_up_cash_buffer(
                         sell,
                         sale_date,
                         portfolio_state.tax_cad_to_usd(),
+                        &portfolio_state.lot_chooser(account_id),
                     )
                 };
                 emit_taxable_realization(
                     sell_emission,
                     &account_id,
                     owner,
-                    &realization,
+                    &mut realization,
                     portfolio_state,
                     ctx,
                 );
-                if let Some(member) = owner {
-                    portfolio_state.record_sales(
+                if let Some(owners) = owner {
+                    portfolio_state.record_account_sales(
                         account_id,
-                        member,
+                        owners,
                         &realization.sells,
                         sale_date,
                         portfolio_state.accounting_valuation(),
@@ -2230,8 +2515,8 @@ fn top_up_cash_buffer(
                     &buffer_id,
                 );
             }
-            // Tax-advantaged / cash: rebalancing/selling is free — move value with
-            // no realization (mirrors the rebalance's free-move branch).
+            // Sheltered by both / cash: rebalancing/selling is free — move value
+            // with no realization (mirrors the rebalance's free-move branch).
             _ => {
                 portfolio_state.move_sleeve_value_to_buffer(
                     &account_id,
@@ -2254,7 +2539,7 @@ pub(crate) fn realize_attribution(
     attribution: &BTreeMap<AccountId, domain::currency::Currency<domain::currency::USD>>,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
     // ADR 0094: FMV to gift IN-KIND from a taxable equity sleeve's highest-gain
     // lots (no realized gain) instead of selling. Consumed by the first taxable
     // account(s) encountered; 0.0 = the pre-0094 all-cash path (byte-identical).
@@ -2263,13 +2548,14 @@ pub(crate) fn realize_attribution(
     let mut withdrawals = Vec::new();
     for (id, amount) in attribution {
         if let Some(account) = portfolio_state.account(id) {
-            let receipt = crate::realization::plan_account_withdrawal(
+            let receipt = crate::realization::plan_account_withdrawal_chosen(
                 account,
                 amount.to_f64_lossy(),
                 crate::withdrawal_sourcing::SleevePriority::ProRata,
                 ctx.t.date(),
                 portfolio_state.accounting_valuation(),
                 charitable_inkind,
+                &portfolio_state.lot_chooser(*id),
             );
             charitable_inkind = (charitable_inkind - receipt.charitable_fmv).max(0.0);
             withdrawals.push((*id, receipt));
@@ -2293,11 +2579,57 @@ fn withdraw_tax_attribution(
     attribution: &BTreeMap<AccountId, domain::currency::Currency<domain::currency::USD>>,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
 ) {
     let receipts = portfolio_state.withdraw_tax_attribution(attribution, ctx.t.date());
     if realize_drains {
         emit_account_withdrawals(sell_emission, receipts, portfolio_state, ctx, owners, false);
+    } else {
+        // The last death's deemed sale has realized these shares: they leave
+        // the books as sold, and no gain is reported again.
+        for (account_id, mut receipt) in receipts {
+            sell_receipt_on_proved_books(portfolio_state, account_id, &mut receipt, true, ctx);
+        }
+    }
+}
+
+/// Report the sales a premium or another debit made, as any withdrawal's
+/// ([`emit_account_withdrawals`]): in an account where a country taxes the
+/// gain, each sale's gain; from a plan whose withdrawals are taxed (an RRSP,
+/// an IRA, a 401(k), a 457(b), the UC plan), the amount it paid out, as the
+/// plan's distribution to its owners; elsewhere they only leave the books. A
+/// premium paid from an RRSP is a withdrawal from it (ITA s. 146(8)), and one
+/// paid from an IRA a distribution (IRC §408(d)(1)): no sale and no
+/// withdrawal goes untaxed.
+fn emit_debit_sales(
+    sell_emission: SellEmission,
+    receipts: Vec<(AccountId, crate::realization::AccountWithdrawal)>,
+    portfolio_state: &mut PortfolioState,
+    ctx: &mut EmitCtx<'_>,
+    owners: &Owners,
+) {
+    emit_account_withdrawals(sell_emission, receipts, portfolio_state, ctx, owners, false);
+}
+
+/// Sell each share a withdrawal's receipt takes on the proved books, if the
+/// path keeps them: its gifts in kind, then each sleeve's sales.
+/// `drained`: whether the lots have already given them up.
+fn sell_receipt_on_proved_books(
+    portfolio_state: &PortfolioState,
+    account_id: AccountId,
+    receipt: &mut crate::realization::AccountWithdrawal,
+    drained: bool,
+    ctx: &EmitCtx<'_>,
+) {
+    portfolio_state.give_on_proved_books(account_id, &receipt.gifts);
+    for realization in [&mut receipt.equity, &mut receipt.bond] {
+        portfolio_state.sell_on_proved_books(
+            account_id,
+            realization,
+            drained,
+            ctx.t.date(),
+            receipt.valuation,
+        );
     }
 }
 
@@ -2306,7 +2638,7 @@ fn emit_account_withdrawals(
     withdrawals: Vec<(AccountId, crate::realization::AccountWithdrawal)>,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
     drain_lots: bool,
 ) {
     use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet, TaxFacet};
@@ -2319,22 +2651,39 @@ fn emit_account_withdrawals(
     // event-emission boundary (ADR 0006). NaN/Inf → zero.
     let to_usd = Currency::<USD>::from_f64;
 
-    for (account_id, receipt) in withdrawals {
+    for (account_id, mut receipt) in withdrawals {
         let account_id = &account_id;
         let amount = receipt.amount;
         let valuation = receipt.valuation;
         if amount <= 0.0 {
             continue;
         }
-        let owner = owners.get(account_id).copied();
-        match receipt.account_type {
-            AccountType::Taxable | AccountType::CaNonRegistered => {
-                if let Some(book) = portfolio_state.pooled_book() {
-                    assert_eq!(
-                        owner,
-                        Some(book.tax_owner(*account_id).expect("bound withdrawal owner"))
-                    );
+        let owner = owners.get(account_id);
+        // Every share the withdrawal takes leaves the proved books: where a
+        // country taxes the gain, as the sale below reports it; elsewhere
+        // here, taxed by no one.
+        if sale_gains_posted(portfolio_state, account_id, receipt.account_type) {
+            portfolio_state.give_on_proved_books(*account_id, &receipt.gifts);
+        } else {
+            sell_receipt_on_proved_books(
+                portfolio_state,
+                *account_id,
+                &mut receipt,
+                !drain_lots,
+                ctx,
+            );
+            // The shares sold leave the floating-point book too, wherever
+            // the gain is taxed.
+            if drain_lots {
+                for realization in [&receipt.equity, &receipt.bond] {
+                    portfolio_state.drain_lots(account_id, &realization.decrements);
                 }
+            }
+        }
+        match receipt.account_type {
+            // An ordinary account, or one only one country shelters: each
+            // gain goes to the countries that tax it there.
+            account_type if sale_gains_posted(portfolio_state, account_id, account_type) => {
                 let eq_real = receipt.equity;
                 let bd_real = receipt.bond;
                 let charitable_fmv = receipt.charitable_fmv;
@@ -2356,25 +2705,40 @@ fn emit_account_withdrawals(
                         realization.income.push(line);
                     }
                 }
+                portfolio_state.sell_on_proved_books(
+                    *account_id,
+                    &mut realization,
+                    !drain_lots,
+                    sale_date,
+                    valuation,
+                );
                 ctx.emit_sales(sell_emission, *account_id, &realization.sells);
-                // Emit LTCG/STCG income lines (attributed to owner).
-                if let Some(member) = owner {
-                    for line in &realization.income {
-                        let ev =
-                            income_observed(line.facet, member, to_usd(line.amount), sale_date);
-                        ctx.append_valued_tax_observation(&ev, valuation);
+                // Emit the gain lines the account's countries tax, divided
+                // among the owners.
+                if let Some(owners) = owner {
+                    for (facet, gain) in realized_as_it_arises(account_type, &realization.income) {
+                        append_divided(ctx, owners, to_usd(gain), valuation, |member, part| {
+                            income_observed(facet, member, part, sale_date)
+                        });
                     }
                     // ADR 0094: emit the in-kind charitable contribution at FMV —
                     // the §170 / §118.1 deduction base. Routed by the projection
                     // to the charitable lines (no gain — the gift was not sold).
                     if charitable_fmv > 0.0 {
-                        let ev = income_observed(
-                            TaxFacet::CharitableContribution,
-                            member,
+                        append_divided(
+                            ctx,
+                            owners,
                             to_usd(charitable_fmv),
-                            sale_date,
+                            valuation,
+                            |member, part| {
+                                income_observed(
+                                    TaxFacet::CharitableContribution,
+                                    member,
+                                    part,
+                                    sale_date,
+                                )
+                            },
                         );
-                        ctx.append_valued_tax_observation(&ev, valuation);
                     }
                 }
                 // Drain live lot quantities so later turns see depletion (gift +
@@ -2382,15 +2746,12 @@ fn emit_account_withdrawals(
                 if drain_lots {
                     portfolio_state.drain_lots(account_id, &realization.decrements);
                 }
-                if let Some(member) = owner
-                    && portfolio_state.pooled_book().is_none()
-                {
-                    // Pooled transactions already recorded the loss atomically.
+                if let Some(owners) = owner {
                     // Receipt gains precede this month's growth in the
                     // consumption fold. Re-express dollars, never quantities.
-                    portfolio_state.record_sales(
+                    portfolio_state.record_account_sales(
                         *account_id,
-                        member,
+                        owners,
                         &realization.sells,
                         sale_date,
                         valuation,
@@ -2406,10 +2767,11 @@ fn emit_account_withdrawals(
                     emit_full_distribution(ctx, owner, to_usd(amount), facet, valuation);
                 }
             }
-            // RothIra / Tfsa / Hsa / Cash / Plan529 / InsuranceCashValue:
-            // no taxable event. A qualified HSA distribution (the only HSA
-            // case modeled, 9zk.57) is tax-free like Roth/TFSA, so it emits
-            // no income; the dollar debit still happens in fold_accounts.
+            // RothIra / Cash / InsuranceCashValue: no taxable event.
+            // A qualified HSA distribution (the only HSA case modeled,
+            // 9zk.57) is tax-free like Roth/TFSA, so the distribution itself
+            // emits no income; the HSA's sale realizes its gain above, which
+            // Canada taxes. The dollar debit still happens in fold_accounts.
             // The non-qualified HSA path (ordinary income + 20% pre-65
             // penalty) is deferred to merrillfront-j20 — it needs a
             // withdrawal-intent signal and the engine's first penalty
@@ -2421,7 +2783,7 @@ fn emit_account_withdrawals(
                     || portfolio_state.cad_cash_book().is_some() =>
             {
                 for line in receipt.equity.income.iter().chain(&receipt.bond.income) {
-                    let member = owner.expect("cash gain requires a resolved tax owner");
+                    let owners = owner.expect("cash gain requires a resolved tax owner");
                     let custody_owner = match line.facet {
                         TaxFacet::CurrencyCapitalGainCA => {
                             portfolio_state
@@ -2442,10 +2804,15 @@ fn emit_account_withdrawals(
                         }
                         _ => panic!("unsupported currency gain facet"),
                     };
-                    assert_eq!(custody_owner, member);
-                    let ev = income_observed(line.facet, member, to_usd(line.amount), sale_date);
+                    // Currency custody has one owner, its account's sole owner.
+                    assert_eq!(owners, &TaxAttribution::SoleOwner(custody_owner));
+                    let ev =
+                        income_observed(line.facet, custody_owner, to_usd(line.amount), sale_date);
                     ctx.append_valued_tax_observation(&ev, valuation);
                 }
+            }
+            AccountType::Taxable | AccountType::CaNonRegistered => {
+                unreachable!("an ordinary account's gains are posted")
             }
             AccountType::RothIra
             | AccountType::Cash
@@ -2497,16 +2864,18 @@ fn emit_account_withdrawals(
 
     fn emit_full_distribution(
         ctx: &mut EmitCtx<'_>,
-        owner: Option<MemberId>,
+        owner: Option<&TaxAttribution>,
         amount: Currency<USD>,
         facet: TaxFacet,
         valuation: cashflow::accounting::AccountingValuation,
     ) {
-        let Some(member) = owner else {
+        let Some(owners) = owner else {
             return;
         };
-        let ev = income_observed(facet, member, amount, ctx.t.date());
-        ctx.append_valued_tax_observation(&ev, valuation);
+        let at = ctx.t.date();
+        append_divided(ctx, owners, amount, valuation, |member, part| {
+            income_observed(facet, member, part, at)
+        });
     }
     // A sale can match a purchase already held from this month's fold.
     // Publish that loss reversal now, including sales that fund a tax bill
@@ -2514,22 +2883,30 @@ fn emit_account_withdrawals(
     emit_acquisition_reversals(portfolio_state, ctx);
 }
 
-/// Emit a [`crate::realization::Realization`] for ONE taxable account: one
-/// `TradeEvent::Sell` per lot + the merged LTCG/STCG `IncomeObserved`
-/// lines (attributed to `owner`), then drain the live lot quantities.
-/// Shared by the rebalance-turnover path (ADR 0043 §4); the withdrawal path
-/// inlines the equivalent code in `realize_attribution`.
+/// Emit a [`crate::realization::Realization`] for ONE account: one
+/// `TradeEvent::Sell` per lot + the merged gain `IncomeObserved` lines that a
+/// country taxes as they arise in the account (divided among the account's
+/// owners), then drain the live lot quantities. Shared by the
+/// rebalance-turnover path (ADR 0043 §4); the withdrawal path inlines the
+/// equivalent code in `realize_attribution`.
 pub(crate) fn emit_taxable_realization(
     sell_emission: SellEmission,
     account_id: &AccountId,
-    owner: Option<MemberId>,
-    realization: &crate::realization::Realization,
+    owner: Option<&TaxAttribution>,
+    realization: &mut crate::realization::Realization,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
 ) {
+    let valuation = portfolio_state.accounting_valuation();
+    portfolio_state.sell_on_proved_books(*account_id, realization, false, ctx.t.date(), valuation);
+    let account_type = portfolio_state
+        .account(account_id)
+        .expect("realized account exists")
+        .account_type;
     emit_applied_taxable_realization(
         sell_emission,
         account_id,
+        account_type,
         owner,
         realization,
         portfolio_state.accounting_valuation(),
@@ -2538,11 +2915,46 @@ pub(crate) fn emit_taxable_realization(
     portfolio_state.drain_lots(account_id, &realization.decrements);
 }
 
+/// Whether a sale in this account, of this type, posts its gains: in an
+/// ordinary account, and in one only one country shelters (a TFSA, a 529
+/// plan, an HSA), each gain to the country that taxes it
+/// (`realized_as_it_arises`). A sale in an account both countries shelter
+/// posts nothing either taxes.
+pub(crate) fn sale_gains_posted(
+    _portfolio_state: &PortfolioState,
+    _account_id: &AccountId,
+    account_type: domain::account_type::AccountType,
+) -> bool {
+    use domain::account_type::AccountType;
+    matches!(
+        account_type,
+        AccountType::Taxable
+            | AccountType::CaNonRegistered
+            | AccountType::Tfsa
+            | AccountType::Hsa
+            | AccountType::Plan529 { .. }
+    )
+}
+
+/// A realization's gain lines, each as the countries that tax it as it
+/// arises in an account of this type read it (`tax::treatment::as_it_arises`):
+/// a TFSA's US gains, a 529 plan's or an HSA's Canadian gain, an ordinary
+/// account's both, an RRSP's or an IRA's none.
+pub(crate) fn realized_as_it_arises(
+    account_type: domain::account_type::AccountType,
+    lines: &[crate::realization::IncomeLine],
+) -> impl Iterator<Item = (cashflow::TaxFacet, f64)> + '_ {
+    lines.iter().filter_map(move |line| {
+        tax::treatment::as_it_arises(account_type, line.facet).map(|facet| (facet, line.amount))
+    })
+}
+
 /// Emit immutable source receipts; custody and journal are already committed.
 fn emit_applied_taxable_realization(
     sell_emission: SellEmission,
     account_id: &AccountId,
-    owner: Option<MemberId>,
+    account_type: domain::account_type::AccountType,
+    owner: Option<&TaxAttribution>,
     realization: &crate::realization::Realization,
     valuation: cashflow::accounting::AccountingValuation,
     ctx: &mut EmitCtx<'_>,
@@ -2554,50 +2966,82 @@ fn emit_applied_taxable_realization(
     let sale_date = ctx.t.date();
 
     ctx.emit_sales(sell_emission, *account_id, &realization.sells);
-    if let Some(member) = owner {
-        for line in &realization.income {
-            let ev = cashflow::CashflowEvent::IncomeObserved {
-                id: "realized_gain".into(),
-                category: "capital_gains".into(),
-                member,
-                amount: to_usd(line.amount),
-                at: sale_date,
-                facets: FacetBag {
-                    category: CategoryFacet::Income,
-                    path_dependence: PathDependenceFacet::Independent,
-                    tax: line.facet,
-                    social_insurance: cashflow::SocialInsuranceFacet::None,
-                    currency: crate::realization::gain_currency(line.facet),
-                },
-            };
-            ctx.append_valued_tax_observation(&ev, valuation);
+    if let Some(owners) = owner {
+        for (facet, gain) in realized_as_it_arises(account_type, &realization.income) {
+            append_divided(ctx, owners, to_usd(gain), valuation, |member, amount| {
+                cashflow::CashflowEvent::IncomeObserved {
+                    id: "realized_gain".into(),
+                    category: "capital_gains".into(),
+                    member,
+                    amount,
+                    at: sale_date,
+                    facets: FacetBag {
+                        category: CategoryFacet::Income,
+                        path_dependence: PathDependenceFacet::Independent,
+                        tax: facet,
+                        social_insurance: cashflow::SocialInsuranceFacet::None,
+                        currency: crate::realization::gain_currency(facet),
+                    },
+                }
+            });
         }
+    }
+}
+
+/// Log what this turn's spending left unpaid
+/// ([`PortfolioState::unpaid_spending_usd`]), after the consumption fold, in
+/// whole cents. A funded turn logs nothing, so its log is unchanged, and
+/// neither does less than half a cent. Both executors log it at the same
+/// point, before the month's investment income.
+pub(crate) fn emit_unpaid_spending(portfolio_state: &PortfolioState, ctx: &mut EmitCtx<'_>) {
+    let unpaid = portfolio_state.unpaid_spending_usd();
+    if let Some(receipt) = crate::unpaid_spending::UnpaidSpending::new(unpaid) {
+        let env = receipt.encode(ctx.next_event_id(), ctx.t, ctx.actor.clone());
+        ctx.append(env);
     }
 }
 
 /// Post each account's synthetic dividends, retaining pension reinvestments in
 /// their wrapper. Current taxable dividends and personal foreign-tax credit
-/// bases are attributed to the actual live owner of each distributing account.
+/// bases are divided among the actual live owners of each distributing account,
+/// each on the returns of the countries that tax it in that account
+/// (`tax::treatment::as_it_arises`): a TFSA's on the US return alone, a 529
+/// plan's or an HSA's on Canada's.
 /// These are tax-only records: net cash has already been posted to the portfolio.
 /// Both executors drain the same growth-time receipts. Rebalancing, withdrawals
 /// and tax payments must not change which account earned the month's coupon.
 pub(crate) fn emit_investment_income(
     portfolio: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
 ) {
-    use crate::foreign_dividend::AccountDividendTax;
     use cashflow::{CashflowEvent, CategoryFacet, FacetBag, PathDependenceFacet};
     emit_acquisition_reversals(portfolio, ctx);
     for receipt in portfolio.take_investment_income() {
-        if receipt.tax != AccountDividendTax::Current {
+        if !receipt.tax.taxed() {
             continue;
         }
         let kind = receipt
             .kind
             .expect("current investment income lacks tax character");
-        ctx.append_valued_tax_observation(
-            &CashflowEvent::IncomeObserved {
+        let account_type = portfolio
+            .account(&receipt.account)
+            .expect("investment income account exists")
+            .account_type;
+        let Some(tax) = tax::treatment::as_it_arises(account_type, kind.facet()) else {
+            continue;
+        };
+        let account_owners = owners
+            .get(&receipt.account)
+            .expect("investment income account has no live owner");
+        let gross = domain::currency::Currency::from_f64(receipt.gross_usd);
+        let at = ctx.t.date();
+        append_divided(
+            ctx,
+            account_owners,
+            gross,
+            receipt.valuation,
+            |member, amount| CashflowEvent::IncomeObserved {
                 id: match kind {
                     crate::account_market::IncomeKind::Interest => "bond_interest",
                     crate::account_market::IncomeKind::OrdinaryDividendUs => "fund_dividend",
@@ -2614,20 +3058,17 @@ pub(crate) fn emit_investment_income(
                     }
                 }
                 .into(),
-                member: *owners
-                    .get(&receipt.account)
-                    .expect("investment income account has no live owner"),
-                amount: domain::currency::Currency::from_f64(receipt.gross_usd),
-                at: ctx.t.date(),
+                member,
+                amount,
+                at,
                 facets: FacetBag {
                     category: CategoryFacet::TaxObservation,
                     path_dependence: PathDependenceFacet::Independent,
-                    tax: kind.facet(),
+                    tax,
                     social_insurance: cashflow::SocialInsuranceFacet::None,
                     currency: cashflow::CurrencyFacet::Usd,
                 },
             },
-            receipt.valuation,
         );
     }
 }
@@ -2636,7 +3077,7 @@ fn emit_foreign_dividends(
     market_state: &MarketState,
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    live_owners: &BTreeMap<AccountId, MemberId>,
+    live_owners: &Owners,
 ) {
     use crate::foreign_dividend::{AccountDividendTax, DividendYields};
     use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet};
@@ -2664,33 +3105,53 @@ fn emit_foreign_dividends(
         return;
     }
     for receipt in portfolio_state.emit_account_dividends(&yields, ctx.t.date()) {
-        if receipt.tax != AccountDividendTax::Current || receipt.emission.is_zero() {
+        if !receipt.tax.taxed() || receipt.emission.is_zero() {
             continue;
         }
+        // Each leg goes on the returns of the countries that tax it in this
+        // account: a TFSA's on the US return alone, a 529 plan's or an HSA's
+        // on Canada's. Their cash stays in the wrapper, so it is a tax base
+        // only, never spendable income.
+        let account_type = portfolio_state
+            .account(&receipt.account)
+            .expect("dividend account exists")
+            .account_type;
+        let taxed = |facet| {
+            tax::treatment::as_it_arises(account_type, facet)
+                .expect("a taxed dividend account taxes its dividends")
+        };
+        let category = if receipt.tax == AccountDividendTax::Current {
+            CategoryFacet::Income
+        } else {
+            CategoryFacet::TaxObservation
+        };
         let emission = receipt.emission;
-        let member = *live_owners
+        let owners = live_owners
             .get(&receipt.account)
             .expect("taxable dividend account has no live owner");
         let at = ctx.t.date();
+        let valuation = portfolio_state.accounting_valuation();
         for leg in emission.legs() {
             if leg.gross <= 0.0 {
                 continue;
             }
-            let ev = cashflow::CashflowEvent::IncomeObserved {
-                id: "foreign_dividend".into(),
-                category: "dividends".into(),
-                member,
-                amount: Currency::<USD>::from_f64(leg.gross),
-                at,
-                facets: FacetBag {
-                    category: CategoryFacet::Income,
-                    path_dependence: PathDependenceFacet::Independent,
-                    tax: leg.facet,
-                    social_insurance: cashflow::SocialInsuranceFacet::None,
-                    currency: cashflow::CurrencyFacet::Usd,
-                },
-            };
-            ctx.append_valued_tax_observation(&ev, portfolio_state.accounting_valuation());
+            let gross = Currency::<USD>::from_f64(leg.gross);
+            append_divided(ctx, owners, gross, valuation, |member, amount| {
+                cashflow::CashflowEvent::IncomeObserved {
+                    id: "foreign_dividend".into(),
+                    category: "dividends".into(),
+                    member,
+                    amount,
+                    at,
+                    facets: FacetBag {
+                        category,
+                        path_dependence: PathDependenceFacet::Independent,
+                        tax: taxed(leg.facet),
+                        social_insurance: cashflow::SocialInsuranceFacet::None,
+                        currency: cashflow::CurrencyFacet::Usd,
+                    },
+                }
+            });
         }
 
         // ADR 0098 inc4: carry the source-country foreign tax withheld into the tax
@@ -2700,7 +3161,7 @@ fn emit_foreign_dividends(
         // settlement reads it to claim the §901/§126 foreign tax credit, capped by
         // each return's tax on the foreign income. The withholding cash already left
         // the household at the dividend (inc3 net-vs-gross split); this leg moves no
-        // money — it is the credit base, attributed to the same dividend owner.
+        // money — it is the credit base, divided among the same dividend owners.
         //
         // CAVEAT (over-count risk, ADR 0098 Limits): this leg rides on a
         // `CashflowEvent::IncomeObserved` tagged `CategoryFacet::Income` because that
@@ -2714,24 +3175,38 @@ fn emit_foreign_dividends(
         // `ForeignWithholdingPaid` facet.
         let total_withholding = emission.total_withholding();
         if total_withholding > 0.0 {
-            let ev = cashflow::CashflowEvent::IncomeObserved {
-                id: "foreign_withholding".into(),
-                category: "foreign_tax_withheld".into(),
-                member,
-                amount: Currency::<USD>::from_f64(total_withholding),
-                at,
-                facets: FacetBag {
-                    category: CategoryFacet::Income,
-                    path_dependence: PathDependenceFacet::Independent,
-                    tax: cashflow::TaxFacet::ForeignWithholdingPaid,
-                    social_insurance: cashflow::SocialInsuranceFacet::None,
-                    currency: cashflow::CurrencyFacet::Usd,
-                },
-            };
-            ctx.append_valued_tax_observation(&ev, portfolio_state.accounting_valuation());
+            let withheld = Currency::<USD>::from_f64(total_withholding);
+            append_divided(ctx, owners, withheld, valuation, |member, amount| {
+                cashflow::CashflowEvent::IncomeObserved {
+                    id: "foreign_withholding".into(),
+                    category: "foreign_tax_withheld".into(),
+                    member,
+                    amount,
+                    at,
+                    facets: FacetBag {
+                        category,
+                        path_dependence: PathDependenceFacet::Independent,
+                        tax: taxed(cashflow::TaxFacet::ForeignWithholdingPaid),
+                        social_insurance: cashflow::SocialInsuranceFacet::None,
+                        currency: cashflow::CurrencyFacet::Usd,
+                    },
+                }
+            });
         }
     }
     emit_acquisition_reversals(portfolio_state, ctx);
+}
+
+/// Without a pooled book, bind the plan's marriages before a path trades, so
+/// that a spouse's purchase replaces a loss, whichever runner runs it and
+/// however its opening state was built. A plan whose marriages cannot be read
+/// matches each owner's own purchases.
+pub(crate) fn bind_replacement_household(states: &mut SimStates, log: &EventLog) {
+    if let Ok(Some(household)) = events::project(log, &plan::HouseholdProjection, None) {
+        let _ = states
+            .portfolio
+            .bind_unbound_replacement_household(&household);
+    }
 }
 
 /// Initial tax observations must be visible before policy initialization and
@@ -2777,51 +3252,22 @@ fn emit_acquisition_reversals(portfolio: &mut PortfolioState, ctx: &mut EmitCtx<
             ctx.t.date(),
             "unconsumed acquisition reversal crossed a turn"
         );
-        ctx.append_valued_tax_observation(&receipt.income_event(), receipt.valuation);
+        for event in receipt.income_events() {
+            ctx.append_valued_tax_observation(&event, receipt.valuation);
+        }
     }
 }
 
-/// Freeze end-window custody before this turn can trade or change ownership.
-/// Evidence has its own event family: it is not spendable income, an ACB
-/// addition, or a tax assessment. Completed records leave the live journal.
+/// Settle Canada's losses whose period has ended, before this turn can trade
+/// or change ownership, and emit what matching realized back.
 pub(crate) fn close_canadian_windows_before_turn(
     portfolio: &mut PortfolioState,
-    policy: Option<&dyn crate::portfolio_state::CanadianLossPolicy>,
     ctx: &mut EmitCtx<'_>,
 ) {
-    for observation in portfolio
-        .close_canadian_windows_before_turn(ctx.t.date())
-        .expect("valid dated replacement evidence")
-    {
-        let env = observation.encode(ctx.next_event_id(), ctx.t, ctx.actor.clone());
-        ctx.append(env);
-    }
-    let corrections = portfolio
-        .finalize_closed_canadian_losses(ctx.t.date(), policy)
-        .expect("supported, input-bound Canadian loss finalization");
-    for correction in corrections {
-        ctx.append_valued_tax_observation(&correction.event, correction.valuation);
-    }
-}
-
-/// Compatibility adapter for undated account-local matching. Native household
-/// receipts retain their source sale date and use `emit_acquisition_reversals`.
-fn emit_wash_reversal(
-    ctx: &mut EmitCtx<'_>,
-    member: MemberId,
-    facet: cashflow::TaxFacet,
-    amount: f64,
-    valuation: cashflow::accounting::AccountingValuation,
-) {
-    let receipt = crate::portfolio_state::wash_sale::AcquisitionReversal {
-        member,
-        facet,
-        amount,
-        at: ctx.t.date(),
-        source_at: None,
-        valuation,
-    };
-    ctx.append_valued_tax_observation(&receipt.income_event(), valuation);
+    // Canada decides each loss whose period has ended from what is held now,
+    // before this turn trades.
+    portfolio.settle_unbound_canada(ctx.t.date());
+    emit_acquisition_reversals(portfolio, ctx);
 }
 
 /// Apply pre-fold portfolio conversions for one turn (ADR 0051 step 4a,
@@ -2862,7 +3308,6 @@ fn emit_wash_reversal(
 /// lot-drain + value debit still fire, but no `IncomeObserved` is emitted,
 /// matching `emit_taxable_realization`'s owner guard.)
 pub(crate) fn apply_pre_fold_trades(
-    realize: bool,
     sell_emission: SellEmission,
     actions: &[crate::action::Action],
     states: &mut SimStates,
@@ -2876,30 +3321,28 @@ pub(crate) fn apply_pre_fold_trades(
         };
         // Phase 1 (pure): proceeds + LTCG/STCG realization on the sold
         // sleeve. `None` for a Buy / unknown account / degenerate sleeve.
-        let Some(sale) = states.portfolio.pre_fold_sale_plan(trade, sale_date) else {
+        let Some(mut sale) = states.portfolio.pre_fold_sale_plan(trade, sale_date) else {
             continue;
         };
-        // Phase 2: emit Sells + income + drain lots — UNLESS `realize` is
-        // false (the last-death turn, zk8k): the deemed disposition at
-        // step 1 already realized these lots at FMV and the terminal
-        // settlement ran at 2b, so emitting here would re-count the gain
-        // in the report only (debit < report). The path ends this turn,
-        // so the undrained lots are never read again (the 9zk.70
-        // rationale). The dollar debit below ALWAYS applies.
-        if realize {
-            // Owner for gain attribution — resolved from the CURRENT
-            // account state, exactly as `live_owners` is built (so a
-            // rolled-over account credits the survivor, not the decedent).
-            let owner = states.accounts.get(&sale.account).and_then(resolve_owner);
-            emit_taxable_realization(
-                sell_emission,
-                &sale.account,
-                owner,
-                &sale.realization,
-                &mut states.portfolio,
-                ctx,
-            );
-        }
+        // Phase 2: emit Sells + income + drain lots. The trade is part of
+        // the month's basket at its opening, before any of its deaths, so
+        // it is realized on every turn, the last death's included: the
+        // deemed disposition comes after it, and the terminal settlement
+        // reads both. Owners for gain attribution — resolved from the
+        // CURRENT account state, exactly as `live_owners` is built (so an
+        // account rolled over at an earlier death credits the survivor).
+        let owner = states
+            .accounts
+            .get(&sale.account)
+            .map(|a| &a.tax_attribution);
+        emit_taxable_realization(
+            sell_emission,
+            &sale.account,
+            owner,
+            &mut sale.realization,
+            &mut states.portfolio,
+            ctx,
+        );
         states
             .portfolio
             .apply_pre_fold_sale_debit(&sale.account, sale.asset_class, sale.proceeds);
@@ -3398,7 +3841,9 @@ pub(crate) fn apply_exogenous_credits(
 ///      deemed disposition already realized these lots and a re-realization
 ///      would be double-counted by the report).
 ///   2. Debits per-account balances via
-///      `PortfolioState::apply_exogenous_debit`.
+///      `PortfolioState::apply_exogenous_debit`. An `InsurancePremium` is paid
+///      by `PortfolioState::pay_premium`: the picked account first, then the
+///      others the funding policy lets pay, reporting what none can.
 ///   3. Emits one `CashflowEvent::TaxPaid` per `TaxObligation` in the kind.
 ///
 /// Steps 2 and 3 always run; only the step-1 lot re-realization is gated by
@@ -3411,10 +3856,12 @@ pub(crate) fn apply_exogenous_debits(
     actions: &[crate::action::Action],
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
 ) {
     use crate::action::{Action, ExogenousDebitKind};
 
+    // This turn reports only its own premiums left unpaid.
+    portfolio_state.clear_unpaid_premiums();
     // Old arrears are paid first from this turn's actual balances. Their tax
     // years have already been assessed; never consume loss banks again.
     let arrears = portfolio_state.take_unpaid_tax_for_payment();
@@ -3474,7 +3921,18 @@ pub(crate) fn apply_exogenous_debits(
                 owners,
             );
         } else {
-            portfolio_state.apply_exogenous_debit(per_account_attribution, false);
+            // A premium: the picked account pays first, then the others the
+            // funding policy lets pay; what they cannot pay is reported
+            // unpaid. Either debit sells a slice of every lot of an account
+            // it draws on; each sale is taxed where its gain is, and leaves
+            // the books, and what a plan pays out is its distribution (no
+            // sale and no withdrawal goes untaxed).
+            let receipts = if matches!(kind, ExogenousDebitKind::InsurancePremium { .. }) {
+                portfolio_state.pay_premium(per_account_attribution, ctx.t.date())
+            } else {
+                portfolio_state.debit_selling(per_account_attribution, ctx.t.date())
+            };
+            emit_debit_sales(sell_emission, receipts, portfolio_state, ctx, owners);
         }
         // 3. Emit one TaxPaid per TaxObligation (Tax only). An
         //    `InsurancePremium` is NOT a tax payment, so it emits no
@@ -3505,24 +3963,180 @@ pub(crate) fn apply_exogenous_debits(
     }
 }
 
-/// Death handling for one turn. For each member who died this turn:
+/// One member's death, as each country's tax treatment is told it
+/// (`Death` in `shared/spec/Merrillfront/Simulator/Death/Spec.lean`): who died, the
+/// facts about them, the spouse who survives them with the facts about that
+/// spouse, and who the dead person's share of an account held alone or in
+/// common passes to. A share held jointly passes to the surviving joint
+/// owners instead ([`TaxAttribution::takers`]).
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Death {
+    pub(crate) died: MemberId,
+    pub(crate) facts: tax::treatment::Facts,
+    pub(crate) spouse: Option<tax::treatment::Spouse>,
+    /// Who takes a share held alone or in common: the surviving spouse, all
+    /// of it; otherwise the dead person's own heirs in their shares
+    /// ([`HouseholdSnapshot::heirs_of`]). Empty if no spouse
+    /// survives and there are no heirs: the spec cannot state such a death,
+    /// and those accounts stay where they are.
+    pub(crate) successors: Vec<(MemberId, rust_decimal::Decimal)>,
+}
+
+impl Death {
+    /// `died`'s death this turn, read off the household: the death has
+    /// already been folded, so a surviving spouse is alive.
+    pub(crate) fn at(died: MemberId, household: &HouseholdSnapshot) -> Self {
+        let spouse = household
+            .surviving_spouse_of(died)
+            .map(|spouse| (spouse, household.facts_of(spouse)));
+        let successors = match spouse {
+            Some((spouse, _)) => vec![(spouse, rust_decimal::Decimal::ONE)],
+            None => household.heirs_of(died),
+        };
+        Self {
+            died,
+            facts: household.facts_of(died),
+            spouse,
+            successors,
+        }
+    }
+
+    /// The surviving spouse, if the dead person's share of an account held
+    /// this way passes to them alone (`Death.spouseTaking`). A share held
+    /// jointly with someone else passes by survivorship to the surviving
+    /// joint owners, so not to the spouse alone even when one survives.
+    fn spouse_taking(&self, holding: &TaxAttribution) -> Option<tax::treatment::Spouse> {
+        self.spouse.filter(|(spouse, _)| {
+            matches!(holding.takers(self.died, &self.successors).as_slice(), [(only, _)] if only == spouse)
+        })
+    }
+
+    /// What `treatment` does at this death to the share of an account held
+    /// this way: its rule, told the facts about the person who died and about
+    /// the spouse the share passes to, if it passes to one
+    /// (`Death.passing`).
+    pub(crate) fn passing(
+        &self,
+        treatment: &tax::treatment::TaxTreatment,
+        holding: &TaxAttribution,
+    ) -> tax::treatment::Passing {
+        treatment.at_death(
+            self.facts,
+            self.spouse_taking(holding).map(|(_, facts)| facts),
+        )
+    }
+
+    /// What `treatment` does at this death on the proved books to the dead
+    /// person's share of `account`: nothing if it shelters the account or
+    /// carries the share over; otherwise a step-up or deemed sale of the
+    /// shares it counts as theirs, each owner of a block counted by their
+    /// shares, or alike where it counts the account so (`TaxTreatment.reached`).
+    fn ruling(
+        &self,
+        treatment: &tax::treatment::TaxTreatment,
+        account: &portfolio::Account,
+    ) -> Option<crate::portfolio_state::proved::Ruling> {
+        if treatment.shelters(account.account_type) {
+            return None;
+        }
+        let holding = &account.tax_attribution;
+        let deemed_sale = match self.passing(treatment, holding) {
+            tax::treatment::Passing::CarryOver => return None,
+            tax::treatment::Passing::StepUp => false,
+            tax::treatment::Passing::DeemSale => true,
+        };
+        Some(crate::portfolio_state::proved::Ruling {
+            deemed_sale,
+            alike: treatment.counts(holding, self.died, self.spouse) != holding.weights(),
+        })
+    }
+
+    /// The part of each lot in an account of this type and holding whose
+    /// basis `treatment` changes at this death: none if the treatment carries
+    /// the share over or shelters the account, and otherwise the dead
+    /// person's part of the account as it counts it (`Death.history`).
+    fn rebased_share(
+        &self,
+        treatment: &tax::treatment::TaxTreatment,
+        account: &portfolio::Account,
+    ) -> f64 {
+        use rust_decimal::prelude::ToPrimitive;
+        if self.passing(treatment, &account.tax_attribution) == tax::treatment::Passing::CarryOver
+            || treatment.shelters(account.account_type)
+        {
+            return 0.0;
+        }
+        treatment
+            .counted_share(&account.tax_attribution, self.died, self.spouse)
+            .to_f64()
+            .expect("a counted share is a fraction")
+    }
+}
+
+/// The books at each of the month's deaths, after its basket and spending,
+/// as the step orders. For each member who died this turn, under each
+/// country's treatment (`tax::treatment`), as
+/// `shared/spec/Merrillfront/Simulator/Death/Spec.lean` says ([`pass_at_death`]),
+/// at the values the month's fold leaves:
 ///
-/// - NON-last death (a36 Task 2, ITA 70(6)): if a spouse is STILL ALIVE
-///   (the death folded at step 1, so `surviving_spouse_of` reflects it),
-///   emit `AccountEvent::Retitled` for every account whose
-///   `tax_attribution` is `SoleOwner(decedent)`, transferring ownership to
-///   the surviving spouse at ACB. Lots/balances are untouched (rollover at
-///   ACB, no deemed disposition). Plus the ADR 0057 J&S-100 survivor
-///   re-registration when the decedent was an active annuity's tagged
-///   annuitant (a no-op while `active_annuities` is empty).
-///
-/// - LAST death (a36 Task 5, ITA 70(5)): if NO spouse survives, the
-///   decedent's non-registered capital property is deemed disposed at FMV.
-///   Emit one `CashflowEvent::IncomeObserved` LTCG line per taxable account
-///   (FMV − ACB), attributed to the decedent. These carry NO balance/lot
-///   change — the gain is informational; the tax debit is settled
-///   downstream — so frictionless goldens stay byte-identical.
-pub(crate) fn handle_deaths_at_turn(
+/// - Canada deems the dead person's share of each lot it does not shelter
+///   sold at its value (ITA 70(5)), unless it rolls over to a spouse (70(6)):
+///   the account's share passes to the spouse alone, both were resident in
+///   Canada, and no 70(6.2) election is made. A deemed gain is reported per
+///   account, attributed to the decedent; the tax debit is settled
+///   downstream.
+/// - The US steps the share it counts up to its value (IRC §1014), in every
+///   account it does not shelter: half of a spouses' joint account if the
+///   survivor is a US citizen (§2040(b)), and otherwise the dead person's own
+///   share (§2040(a), §1014(b)(1)).
+/// - The dead person's weight in every account passes, by
+///   `AccountEvent::Retitled`: to the surviving joint owners alike, by
+///   survivorship, if the account is held jointly, and otherwise to the
+///   surviving spouse, or else to the heirs in their shares.
+pub(crate) fn pass_books_at_deaths(
+    deceased_this_turn: &[MemberId],
+    household_state: &HouseholdSnapshot,
+    states: &mut SimStates,
+    ctx: &mut EmitCtx<'_>,
+) {
+    // The proved books, if the path keeps them, first follow what the month
+    // sold: a last death's month reports none of its spending's sales.
+    if !deceased_this_turn.is_empty() {
+        states
+            .portfolio
+            .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
+    }
+    for &decedent in deceased_this_turn {
+        let death = Death::at(decedent, household_state);
+        pass_at_death(
+            &death,
+            household_state.n_alive_members() > 0,
+            &|member| household_state.dob_of(member),
+            &mut states.accounts,
+            &mut states.portfolio,
+            ctx,
+        );
+        // Later acquisitions in a retitled account are its new owners'. The
+        // proved books, if the path keeps them, take each death in turn, so a
+        // later death in the month reads what the earlier one left.
+        states.portfolio.bind_replacement_owners(
+            states
+                .accounts
+                .iter()
+                .map(|(id, account)| (*id, account.tax_attribution.clone())),
+        );
+        states
+            .portfolio
+            .sync_proved_books(crate::portfolio_state::proved::Cause::Death);
+    }
+}
+
+/// What each of the month's deaths does to its streams, when it is drawn:
+/// the ADR 0057 J&S-100 survivor re-registration when the decedent was an
+/// active annuity's tagged annuitant and a spouse survives (a no-op while
+/// `active_annuities` is empty). The month's fold then credits the
+/// survivor's payout.
+pub(crate) fn reregister_annuities_at_deaths(
     deceased_this_turn: &[MemberId],
     household_state: &HouseholdSnapshot,
     active_annuities: &[ActiveAnnuity],
@@ -3530,94 +4144,193 @@ pub(crate) fn handle_deaths_at_turn(
     ctx: &mut EmitCtx<'_>,
 ) {
     for &decedent in deceased_this_turn {
-        match household_state.surviving_spouse_of(decedent) {
-            Some(spouse) => {
-                let inherited: Vec<_> = states
-                    .accounts
-                    .iter()
-                    .filter(|(_, a)| {
-                        a.tax_attribution
-                            == domain::tax_attribution::TaxAttribution::SoleOwner(decedent)
-                    })
-                    .map(|(id, _)| *id)
-                    .collect();
-                roll_over_to_spouse(
-                    decedent,
-                    spouse,
-                    &mut states.accounts,
-                    &mut states.portfolio,
-                    ctx,
-                );
-                for id in inherited {
-                    states
-                        .portfolio
-                        .retitle_funding(id, household_state.dob_of(spouse));
-                }
-                // ADR 0057 J&S-100 survivorship under the yearly model
-                // (ADR 0061 part 1): if the decedent was the tagged member
-                // of an active annuity payout and a spouse survives, the
-                // payout continues (J&S-100 pays while EITHER alive).
-                // `schedule_from_log` truncated the decedent's CURRENT-year
-                // segment at this death (folded at step 1); re-register
-                // ONLY the remainder of that current year tagged the
-                // SURVIVOR (gapless, same real amount). FUTURE years are
-                // laid down tagged the survivor by the per-turn anniversary
-                // emitter (step 3d) — this is the simplification over the
-                // prior "re-register all remaining years" residual. Folded
-                // into `cashflow_state` + appended here.
-                reregister_active_annuities_to_survivor(
-                    decedent,
-                    spouse,
-                    active_annuities,
-                    &mut states.cashflow,
-                    ctx,
-                );
-            }
-            None => {
-                // A continuing estate/beneficiary needs its own taxpayer and
-                // inherited currency cost. Only the household's terminal mark
-                // is connected here; do not keep spending a dead owner's pool.
-                assert!(
-                    household_state.n_alive_members() == 0
-                        || !(states.portfolio.usd_cash_book().is_some_and(|book| {
-                            book.accounts().any(|(_, held)| held.owner == decedent)
-                        }) || states.portfolio.cad_cash_book().is_some_and(|cash| {
-                            cash.book()
-                                .accounts()
-                                .any(|(_, held)| held.owner == decedent)
-                        })),
-                    "non-spousal currency inheritance requires beneficiary accounting"
-                );
-                realize_deemed_disposition(decedent, &states.accounts, &states.portfolio, ctx);
-            }
+        let death = Death::at(decedent, household_state);
+        if let Some((spouse, _)) = death.spouse {
+            // ADR 0057 J&S-100 survivorship under the yearly model
+            // (ADR 0061 part 1): if the decedent was the tagged member
+            // of an active annuity payout and a spouse survives, the
+            // payout continues (J&S-100 pays while EITHER alive).
+            // `schedule_from_log` truncated the decedent's CURRENT-year
+            // segment at this death (folded with the draws); re-register
+            // ONLY the remainder of that current year tagged the
+            // SURVIVOR (gapless, same real amount). FUTURE years are
+            // laid down tagged the survivor by the per-turn anniversary
+            // emitter (step 3d) — this is the simplification over the
+            // prior "re-register all remaining years" residual. Folded
+            // into `cashflow_state` + appended here.
+            reregister_active_annuities_to_survivor(
+                decedent,
+                spouse,
+                active_annuities,
+                &mut states.cashflow,
+                ctx,
+            );
         }
     }
 }
 
-/// Spousal rollover at a non-last death (ITA 70(6) + IRC §1014, a36 Task 2 /
-/// ADR 0096 iem9). Emit one `AccountEvent::Retitled` per account whose
-/// `tax_attribution` is `SoleOwner(decedent)`, transferring `to_owners =
-/// {spouse}` + `to_attribution = SoleOwner(spouse)`. Appends each event to
-/// `log` and folds it into `account_state` so subsequent turns (and a later
-/// decedent's death) see the new ownership.
+/// What `death` does to each country's books and to who owns each account.
+/// `alive` says whether anyone in the household survives it, and `dob_of`
+/// gives a successor's date of birth for funding access.
 ///
-/// **Per-jurisdiction basis at the rollover (ADR 0096 iem9):**
-/// - **CA — ITA §70(6):** ownership rolls over at ACB, no deemed disposition.
-///   `ca_per_unit` is UNCHANGED.
-/// - **US — IRC §1014:** the inherited property's US basis steps UP to
-///   date-of-death FMV, extinguishing the embedded US gain. We rewrite
-///   `us_per_unit ← FMV-per-unit` on every lot of each rolled account
-///   (`PortfolioState::step_up_us_basis_to_fmv`). This is the single write that
-///   diverges the two jurisdictions' basis; survivor-phase US realized gains
-///   then read the stepped-up basis (smaller US gain, smaller US tax pre-FTC).
+/// Canada's deemed gain, if its rule deems the share sold, is reported first,
+/// at the cost the lots had. Then each lot takes, in each country's books,
+/// the basis that country's rule gives the dead person's part of it, in the
+/// accounts it does not shelter: the survivors' part keeps its basis. No cash
+/// or shares move. Last, ownership passes ([`TaxAttribution::pass`]), so the
+/// dead person owns nothing and no income is divided to them afterwards.
 ///
-/// Sleeve VALUES, balances, and quantities are untouched — only `us_per_unit`
-/// changes. With NO death (every frictionless path) this is never called, so
-/// goldens stay byte-identical; the first observable divergence is exactly this
-/// step-up on a survivor-phase tax-aware run.
-///
-/// Only accounts present in `account_state` are emitted for, so the strict
-/// `Retitled`-before-`Opened` fold can never fire `MissingPrerequisite`.
+/// A pooled Canadian cost book holds each account for one owner, so with one
+/// installed the whole of each of the dead person's accounts passes to their
+/// one successor in a single transition
+/// ([`PortfolioState::pass_bound_accounts`]). It cannot pass an account to
+/// several heirs; at the last death, when nothing reads ownership afterwards,
+/// the accounts then stay where they are, and otherwise the death is refused.
+pub(crate) fn pass_at_death(
+    death: &Death,
+    alive: bool,
+    dob_of: &dyn Fn(MemberId) -> Option<domain::time::Date>,
+    accounts: &mut BTreeMap<AccountId, portfolio::Account>,
+    portfolio: &mut PortfolioState,
+    ctx: &mut EmitCtx<'_>,
+) {
+    use crate::portfolio_state::DeathRebase;
+    use tax::treatment::{CANADA, Passing, US};
+    assert!(
+        accounts
+            .values()
+            .all(|account| death.passing(&US, &account.tax_attribution) != Passing::DeemSale),
+        "only Canada's deemed gain is reported at a death"
+    );
+    // With no one to inherit while the household goes on, the dead owner's
+    // currency would keep being spent as theirs: a continuing estate needs
+    // its own taxpayer and inherited currency cost, which is not modeled.
+    let holds_currency = portfolio
+        .usd_cash_book()
+        .is_some_and(|book| book.accounts().any(|(_, held)| held.owner == death.died))
+        || portfolio.cad_cash_book().is_some_and(|cash| {
+            cash.book()
+                .accounts()
+                .any(|(_, held)| held.owner == death.died)
+        });
+    assert!(
+        !alive || !death.successors.is_empty() || !holds_currency,
+        "non-spousal currency inheritance requires beneficiary accounting"
+    );
+    // Canada's rule for what the dead person held alone, which is all a
+    // currency book holds.
+    let canada = death.passing(&CANADA, &TaxAttribution::SoleOwner(death.died));
+    let rebases: Vec<DeathRebase> = accounts
+        .iter()
+        .filter_map(|(id, account)| {
+            let rebase = DeathRebase {
+                account: *id,
+                canada: death.rebased_share(&CANADA, account),
+                us: death.rebased_share(&US, account),
+            };
+            (rebase.canada > 0.0 || rebase.us > 0.0).then_some(rebase)
+        })
+        .collect();
+    // Each country's rule on the proved books, if the path keeps them.
+    let rulings: BTreeMap<AccountId, [Option<crate::portfolio_state::proved::Ruling>; 2]> =
+        accounts
+            .iter()
+            .map(|(id, account)| (*id, [&US, &CANADA].map(|t| death.ruling(t, account))))
+            .collect();
+    // Whom the dead person's share of each account passes to, and how it is
+    // held after: the surviving joint owners of a joint account, by
+    // survivorship, and otherwise the successors. With no one to take it, it
+    // stays.
+    let takers: BTreeMap<AccountId, crate::portfolio_state::proved::Taken> = accounts
+        .iter()
+        .filter(|(_, account)| account.tax_attribution.owners().contains(&death.died))
+        .filter_map(|(id, account)| {
+            let by = account
+                .tax_attribution
+                .takers(death.died, &death.successors);
+            account
+                .tax_attribution
+                .pass_at_death(death.died, &death.successors)
+                .map(|after| (*id, crate::portfolio_state::proved::Taken { by, after }))
+        })
+        .collect();
+    let on_books = portfolio.die_on_proved_books(death.died, &rulings, &takers, ctx.t.date());
+    // Canada's deemed gains, at the cost the lots had: on each account whose
+    // share it deems sold, as the books realized them where they realize, and
+    // on currency the dead person held alone.
+    let deemed: Vec<(AccountId, f64)> = rebases
+        .iter()
+        .filter(|r| r.canada > 0.0)
+        .map(|r| (r.account, r.canada))
+        .collect();
+    report_deemed_gains(
+        death.died,
+        &deemed,
+        on_books.as_deref(),
+        canada == Passing::DeemSale,
+        accounts,
+        portfolio,
+        ctx,
+    );
+    let rest = rebases;
+    portfolio
+        .rebase_at_death(death.died, &rest, ctx.t.date())
+        .expect("a death rebases the decedent's share of each lot");
+    // The dead person's currency passes to their one successor with its
+    // cost: a currency book holds each account for one owner.
+    if holds_currency {
+        match death.successors.as_slice() {
+            [(to, _)] => portfolio
+                .pass_currency_cash(death.died, *to, accounts, canada)
+                .expect("currency passes at a death"),
+            _ if !alive => {}
+            [] => {}
+            _ => panic!(
+                "a currency book holds each account for one owner; it cannot pass one to several heirs"
+            ),
+        }
+    }
+    // Every other account the dead person had a share of passes to whoever
+    // takes it.
+    for (account, taken) in takers {
+        let to = taken.after;
+        emit_retitled(account, &to, Some(accounts), ctx);
+        portfolio.exclude_inherited_purchases(account);
+        let dob = match to {
+            TaxAttribution::SoleOwner(owner) => dob_of(owner),
+            _ => None,
+        };
+        portfolio.retitle_funding(account, dob);
+    }
+}
+
+/// Emit `AccountEvent::Retitled` giving `account` to the owners of `to`, and
+/// fold it into `fold_into` when the caller has not already applied it.
+fn emit_retitled(
+    account: AccountId,
+    to: &TaxAttribution,
+    fold_into: Option<&mut BTreeMap<AccountId, portfolio::Account>>,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let ev = portfolio::AccountEvent::Retitled {
+        account,
+        to_owners: to.owners().into_iter().collect(),
+        to_attribution: to.clone(),
+    };
+    let id = ctx.next_event_id();
+    let env = portfolio::codec::account::encode(&ev, id, ctx.t, ctx.t, ctx.actor.clone());
+    if let Some(accounts) = fold_into {
+        events::Projection::apply(&portfolio::AccountProjection, accounts, &env)
+            .expect("Retitled folds (account exists in projection)");
+    }
+    ctx.append(env);
+}
+
+/// A spousal death where both spouses are as every member is by default:
+/// residents of Canada who are not US citizens and make no election, so
+/// Canada rolls the share over (ITA 70(6)) and the US steps it up (IRC
+/// §1014). Drives [`pass_at_death`] for tests of the rollover.
+#[cfg(test)]
 pub(crate) fn roll_over_to_spouse(
     decedent: MemberId,
     spouse: MemberId,
@@ -3625,101 +4338,142 @@ pub(crate) fn roll_over_to_spouse(
     portfolio_state: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
 ) {
-    use domain::tax_attribution::TaxAttribution;
-    use portfolio::AccountEvent;
-    use std::collections::BTreeSet;
-
-    // Snapshot the decedent's SoleOwner account ids first; emitting +
-    // folding below mutates `account_state`, so we can't borrow it across
-    // the loop.
-    let pooled = portfolio_state.pooled_book().is_some();
-    let unresolved_before = portfolio_state.unresolved_inherited_losses().len();
-    let to_roll: Vec<AccountId> = if pooled {
-        portfolio_state
-            .roll_over_bound_accounts(decedent, spouse, ctx.t.date(), account_state)
-            .expect("pooled spousal ownership transition")
-    } else {
-        account_state
-            .iter()
-            .filter(|(_, acct)| {
-                matches!(&acct.tax_attribution, TaxAttribution::SoleOwner(m) if *m == decedent)
-            })
-            .map(|(id, _)| *id)
-            .collect()
+    let resident = tax::treatment::Facts {
+        us_citizen: false,
+        resident_in_canada: true,
+        elects_out_of_rollover: false,
     };
-
-    let unresolved = portfolio_state.unresolved_inherited_losses().len() - unresolved_before;
-    if unresolved > 0 {
-        eprintln!(
-            "WARN: {unresolved} US replacement-loss windows crossed inheritance; tax treatment remains unresolved and blocks recommendation publication"
-        );
-    }
-
-    for account in to_roll {
-        let ev = AccountEvent::Retitled {
-            account,
-            to_owners: BTreeSet::from([spouse]),
-            to_attribution: TaxAttribution::SoleOwner(spouse),
-        };
-        let id = ctx.next_event_id();
-        let env = portfolio::codec::account::encode(&ev, id, ctx.t, ctx.t, ctx.actor.clone());
-        // Fold into the live account state so a later decedent's rollover
-        // reads the new ownership, then append the envelope to the log.
-        if !pooled {
-            events::Projection::apply(&portfolio::AccountProjection, account_state, &env)
-                .expect("Retitled folds (account exists in projection)");
-        }
-        ctx.append(env);
-        // IRC §1014 step-up (ADR 0096 iem9): the survivor inherits the
-        // decedent's US basis at date-of-death FMV. Rewrites `us_per_unit`
-        // plus its adjusted holding coordinate (IRC §1223(9)); actual purchase
-        // dates remain unchanged. `ca_per_unit` carries over at ACB (ITA §70(6)).
-        // This is a tax attribute, not a realization or balance movement.
-        if !pooled {
-            portfolio_state.step_up_us_basis_to_fmv(&account, ctx.t.date());
-        }
-    }
+    let death = Death {
+        died: decedent,
+        facts: resident,
+        spouse: Some((spouse, resident)),
+        successors: vec![(spouse, rust_decimal::Decimal::ONE)],
+    };
+    pass_at_death(&death, true, &|_| None, account_state, portfolio_state, ctx);
 }
 
-/// Deemed disposition at the LAST death (ITA 70(5), a36 Task 5). For each
-/// of the decedent's `SoleOwner` non-registered (Taxable / CaNonRegistered)
-/// accounts with a nonzero embedded gain, emit ONE
-/// `CashflowEvent::IncomeObserved` LTCG line (FMV − ACB), attributed to the
-/// decedent. We emit **one event per taxable account** (mirroring the
-/// realized-gain emission in `emit_taxable_realization`, which emits one
-/// `IncomeObserved` per income line; the per-account split keeps line items
-/// traceable). Accounts with exactly-zero gain are skipped — matching the
-/// `gain != 0.0` guard in `realize_taxable_withdrawal_at_fx`.
+/// A death no spouse survives and no one inherits, as at the last death of
+/// a household with no heirs: Canada deems the share sold (ITA 70(5)) and the
+/// US steps it up (IRC §1014), and the accounts stay where they are. Drives
+/// [`pass_at_death`] for tests of the deemed sale.
+#[cfg(test)]
+pub(crate) fn deem_sold_at_death(
+    decedent: MemberId,
+    account_state: &BTreeMap<AccountId, portfolio::Account>,
+    portfolio_state: &mut PortfolioState,
+    ctx: &mut EmitCtx<'_>,
+) {
+    let death = Death {
+        died: decedent,
+        facts: tax::treatment::Facts {
+            us_citizen: false,
+            resident_in_canada: true,
+            elects_out_of_rollover: false,
+        },
+        spouse: None,
+        successors: vec![],
+    };
+    let mut accounts = account_state.clone();
+    pass_at_death(
+        &death,
+        false,
+        &|_| None,
+        &mut accounts,
+        portfolio_state,
+        ctx,
+    );
+    assert_eq!(
+        &accounts, account_state,
+        "no one inherits, so nothing is retitled"
+    );
+}
+
+/// Canada's deemed disposition at a death (ITA 70(5), a36 Task 5; see
+/// [`pass_at_death`], which reports it through [`report_deemed_gains`] for
+/// the accounts whose share Canada's rule deems sold, then rebases the lots).
+/// For tests, as if the rule deemed every share sold: for each account
+/// Canada does not shelter (`tax::treatment::CANADA`) of which it counts some
+/// share as the decedent's own, with a nonzero embedded gain,
+/// emit ONE `CashflowEvent::IncomeObserved` line: that share of the
+/// account's value less its cost, attributed to the decedent. Canada's count
+/// reads only the account's weights, so no spouse is needed. We emit **one
+/// event per account** (mirroring the realized-gain emission in
+/// `emit_taxable_realization`, which emits one `IncomeObserved` per income
+/// line; the per-account split keeps line items traceable). Accounts with
+/// exactly-zero gain are skipped — matching the `gain != 0.0` guard in
+/// `realize_taxable_withdrawal_at_fx`.
 ///
 /// `account_state` carries the per-account `AccountType` + attribution;
 /// `portfolio_state` carries the live FMV (sleeve value) + lot bases. We
-/// compute the native CAD gain inline as `balance()/sale_fx − Σ(lot.basis.ca_per_unit ·
-/// lot.quantity)` over the decedent's taxable accounts (the deemed-
-/// disposition gain, ITA §70(5) — the CA ACB, ADR 0096). NO balance/lot mutation here: the gain
+/// compute the native CAD gain inline as `share × (balance()/sale_fx −
+/// Σ(lot.basis.ca_per_unit · lot.quantity))` (the deemed-disposition gain,
+/// ITA §70(5) — the CA ACB, ADR 0096). NO balance/lot mutation here: the gain
 /// is informational; the terminal tax debit is settled downstream at the
 /// death turn by `tax_optimize`'s `TaxSettlementRewriter` (a36 Task 6).
 /// Explicit USD currency custody contributes nominal currency-gain observations
 /// through its shared ACB ledger. Those join the individual's annual currency
 /// net rather than being reclassified as security gains or spendable income.
 /// Frictionless goldens stay byte-identical.
+#[cfg(test)]
 pub(crate) fn realize_deemed_disposition(
     decedent: MemberId,
     account_state: &BTreeMap<AccountId, portfolio::Account>,
     portfolio_state: &PortfolioState,
     ctx: &mut EmitCtx<'_>,
 ) {
+    use rust_decimal::prelude::ToPrimitive;
+    let deemed: Vec<(AccountId, f64)> = account_state
+        .iter()
+        .filter(|(_, acct)| !tax::treatment::CANADA.shelters(acct.account_type))
+        .map(|(id, acct)| {
+            let share = tax::treatment::CANADA
+                .counted_share(&acct.tax_attribution, decedent, None)
+                .to_f64()
+                .expect("a counted share is a fraction");
+            (*id, share)
+        })
+        .filter(|(_, share)| *share > 0.0)
+        .collect();
+    report_deemed_gains(
+        decedent,
+        &deemed,
+        None,
+        true,
+        account_state,
+        portfolio_state,
+        ctx,
+    );
+}
+
+/// Report Canada's deemed gains at `decedent`'s death: on each account in
+/// `deemed`, that share of the value of its lots less their cost, or, where
+/// the proved books realized them (`on_books`), the gains they report; and,
+/// if `currency`, on the USD the decedent held alone in a currency book. See
+/// [`realize_deemed_disposition`] for how each gain is worked out.
+#[allow(clippy::too_many_arguments)]
+fn report_deemed_gains(
+    decedent: MemberId,
+    deemed: &[(AccountId, f64)],
+    on_books: Option<&[crate::portfolio_state::proved::DeemedGain]>,
+    currency: bool,
+    account_state: &BTreeMap<AccountId, portfolio::Account>,
+    portfolio_state: &PortfolioState,
+    ctx: &mut EmitCtx<'_>,
+) {
     use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet, TaxFacet};
-    use domain::account_type::AccountType;
     use domain::currency::{Currency, USD};
-    use domain::tax_attribution::TaxAttribution;
 
     // Deemed currency gains use nominal source custody and the same ACB
     // disposal operation as an actual payment. Validate the entire set before
     // emitting anything. No cash is moved; terminal payment below already
     // suppresses re-realization of property valued in this final assessment.
-    let currency_dispositions = portfolio_state
-        .terminal_currency_dispositions(decedent, account_state)
-        .expect("terminal currency requires current custody, ownership, cost and FX");
+    let currency_dispositions = if currency {
+        portfolio_state
+            .terminal_currency_dispositions(decedent, account_state)
+            .expect("terminal currency requires current custody, ownership, cost and FX")
+    } else {
+        vec![]
+    };
     let sale_date = ctx.t.date();
     for disposition in currency_dispositions {
         if !disposition.gain.amount().is_zero() {
@@ -3732,31 +4486,49 @@ pub(crate) fn realize_deemed_disposition(
             );
         }
     }
-    for (id, acct) in account_state {
-        // SoleOwner(decedent) + non-registered (taxable) only — the
-        // deemed-disposition ownership predicate (ITA §70(5)).
-        if !matches!(&acct.tax_attribution, TaxAttribution::SoleOwner(m) if *m == decedent) {
-            continue;
+    // Each gain, by account, as each account's own line.
+    let gains: Vec<(AccountId, MemberId, f64)> = match on_books {
+        Some(on_books) => {
+            let mut by_account: BTreeMap<(AccountId, MemberId), f64> = BTreeMap::new();
+            for gain in on_books {
+                *by_account.entry((gain.account, gain.member)).or_default() += gain.gain;
+            }
+            by_account
+                .into_iter()
+                .map(|((account, member), gain)| (account, member, gain))
+                .collect()
         }
-        if !matches!(
-            acct.account_type,
-            AccountType::Taxable | AccountType::CaNonRegistered
-        ) {
-            continue;
-        }
-        let Some(runtime) = portfolio_state.account(id) else {
-            continue;
-        };
-        let fmv = runtime.balance();
-        // ITA §70(5) deemed disposition is a CA capital gain (the emission is
-        // tagged `DeemedDispositionGain`; US §1014 makes it a non-event), so
-        // the ACB sum reads `ca_per_unit` (ADR 0096). After a §1014 step-up at
-        // an EARLIER first death, the US side correctly no longer sees this
-        // gain because US settlement reads the stepped-up `us_per_unit`.
-        let acb = portfolio_state
-            .current_ca_cost(*id)
-            .expect("deemed disposition requires current Canadian custody and cost");
-        let gain = fmv / portfolio_state.tax_cad_to_usd() - acb;
+        None => deemed
+            .iter()
+            .filter_map(|&(account, share)| {
+                let runtime = portfolio_state.account(&account)?;
+                // The value of the account's lots: a deemed sale sells lots,
+                // and a sleeve's value with no lots behind it, such as a cash
+                // balance held outside the lots or bound currency custody,
+                // is not one.
+                let fmv: f64 = [&runtime.equity, &runtime.bond]
+                    .into_iter()
+                    .filter(|sleeve| sleeve.pricing_units() > 0.0)
+                    .map(|sleeve| sleeve.value())
+                    .sum();
+                // ITA §70(5) deemed disposition is a CA capital gain (the
+                // emission is tagged `DeemedDispositionGain`; US §1014 makes
+                // it a non-event), so the ACB sum reads `ca_per_unit` (ADR
+                // 0096). After a §1014 step-up at an EARLIER first death, the
+                // US side correctly no longer sees this gain because US
+                // settlement reads the stepped-up `us_per_unit`.
+                let acb = portfolio_state
+                    .current_ca_cost(account)
+                    .expect("deemed disposition requires current Canadian custody and cost");
+                Some((
+                    account,
+                    decedent,
+                    share * (fmv / portfolio_state.tax_cad_to_usd() - acb),
+                ))
+            })
+            .collect(),
+    };
+    for (_, member, gain) in gains {
         // Skip exactly-zero gains (mirrors the realized-gain bucket guard).
         if gain == 0.0 {
             continue;
@@ -3765,7 +4537,7 @@ pub(crate) fn realize_deemed_disposition(
         let ev = cashflow::CashflowEvent::IncomeObserved {
             id: "deemed_disposition".into(),
             category: "capital_gains".into(),
-            member: decedent,
+            member,
             amount,
             at: sale_date,
             facets: FacetBag {
@@ -3918,8 +4690,8 @@ pub(crate) fn emit_net_worth_snapshot(
 /// `expected_inflation_annual` captured at TURN START (an annuity purchased
 /// THIS turn must not retroactively change the tail this turn's views
 /// compound at — nwn7); `0.0` with no annuity active and on inflation-free
-/// fixtures. `None` when no inflation is realized AND none expected (the
-/// empty-map case), so the view stays price-level-free → byte-identical.
+/// fixtures. Built at the month's opening, so the realized map holds the
+/// months before it (none at the first month, whose tail starts at one).
 ///
 /// nwn7 gate: `Nominal` flows are the ONLY reader of P(m)
 /// (`CashflowView::amount_in_usd_f64` deflation), and none exist in the
@@ -3946,12 +4718,10 @@ pub(crate) fn turn_price_level_series(
             horizon.len_months,
         ))
     };
-    let series_gated_empty = !required_by_accounting
-        && !realized_price_levels.is_empty()
-        && !cashflow_state.has_nominal_flows();
-    let price_level_series = if realized_price_levels.is_empty() {
-        None
-    } else if series_gated_empty {
+    // Built at a month's opening: before the first month nothing is realized
+    // and the tail starts from the opening level of one.
+    let series_gated_empty = !required_by_accounting && !cashflow_state.has_nominal_flows();
+    let price_level_series = if series_gated_empty {
         Some((BTreeMap::new(), rust_decimal::Decimal::ONE))
     } else {
         build_series()
@@ -3965,18 +4735,24 @@ pub(crate) fn turn_price_level_series(
 /// `net_income_at_mfn`, so it must carry the REAL series. Rebuilding with
 /// the turn-start π̄ yields exactly the series the ungated pre-nwn7 code
 /// handed this view. Flips at most once per path; every turn after, the
-/// top-of-turn build is already real.
+/// top-of-turn build is already real. Like it, it reads the price level
+/// realized before the turn `t`'s month, as known at its opening.
 pub(crate) fn recheck_turn_price_level_series(
     price_level_series: Option<PriceLevelSeries>,
     series_gated_empty: bool,
     realized_price_levels: &BTreeMap<YearMonth, rust_decimal::Decimal>,
+    t: Timestamp,
     cashflow_state: &CashflowState,
     pi_annual: f64,
     horizon: &TimeRange,
 ) -> Option<PriceLevelSeries> {
     if series_gated_empty && cashflow_state.has_nominal_flows() {
+        let opening: BTreeMap<_, _> = realized_price_levels
+            .range(..YearMonth::from_date(t.date()))
+            .map(|(month, level)| (*month, *level))
+            .collect();
         Some(extend_price_level_with_expected_tail(
-            realized_price_levels,
+            &opening,
             pi_annual,
             YearMonth::from_date(horizon.start_at.date()),
             horizon.len_months,
@@ -4022,7 +4798,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     ) -> SimView<'a> {
         // ADR 0079: thread the withholding table so the SCORER reads income net
         // of earned-income tax — realized take-home pay, not gross, funds the
-        // goal scorecard. `None` ⇒ byte-identical (frictionless scoring).
+        // spending it reports. `None` ⇒ byte-identical (frictionless scoring).
         completed_path_view(result, self.horizon(), scratch)
             .with_withholding_rates(self.withholding_rates.as_ref())
     }
@@ -4060,43 +4836,63 @@ impl Default for CompletedPathScratch {
     }
 }
 
-/// Resolve the `MemberId` that realized gains on this account attribute to.
-///
-/// **Joint-account simplification (TODO):** for `SplitByContribution` and
-/// `JointAndSeveral`, this picks the first owner in `MemberId` order. A
-/// faithful split would attribute realized gains per contribution share /
-/// per joint-and-several rule; that lives downstream in the tax engine's
-/// attribution layer (ADR 0035). Here we pick a deterministic single member
-/// so the emitted `IncomeObserved` is well-formed.
-///
-/// Returns `None` only when a split/joint attribution carries no resolvable
-/// member at all (empty shares AND empty `legal_owners`) — a malformed
-/// account. We deliberately do NOT mint a fresh `MemberId` in that case: a
-/// random member would break golden reproducibility (non-deterministic event
-/// payload). Callers skip realized-gain emission for such an account; the
-/// `debug_assert!` flags it in debug builds.
-pub(crate) fn resolve_owner(account: &portfolio::Account) -> Option<MemberId> {
-    use domain::tax_attribution::TaxAttribution;
-    let resolved = match &account.tax_attribution {
-        TaxAttribution::SoleOwner(m) => Some(*m),
-        // First owner in deterministic order; see fn doc.
-        TaxAttribution::SplitByContribution(shares) => shares
-            .keys()
-            .next()
-            .copied()
-            .or_else(|| account.legal_owners.iter().next().copied()),
-        TaxAttribution::JointAndSeveral(members) => members
-            .iter()
-            .next()
-            .copied()
-            .or_else(|| account.legal_owners.iter().next().copied()),
-    };
-    debug_assert!(
-        resolved.is_some(),
-        "account {:?} has a split/joint tax attribution but no resolvable owner",
-        account.id
-    );
-    resolved
+/// The most lots one account may hold at a turn's end. Proportional lot
+/// relief sells part of every lot, and each part sold at a loss cuts the
+/// replacement purchase into another lot, so in a falling market the ledger,
+/// and the log of its sales, grow geometrically. The heaviest current test
+/// reaches about 1.2 million lots and 2 GB. An invented 86-year-old spending
+/// to 2050 passes 2 million lots after nine years, at about 6 GB, and once took
+/// 31 GB. Stop the path there instead of exhausting memory.
+pub const MAX_LOTS_PER_ACCOUNT: usize = 2_000_000;
+
+/// Panic when an account holds more than [`MAX_LOTS_PER_ACCOUNT`] lots. The
+/// runner checks at the end of each turn.
+pub(crate) fn check_lot_ledger(portfolio: &mut PortfolioState, t: Timestamp) {
+    portfolio.note_lot_census();
+    for (id, account) in portfolio.accounts() {
+        let lots = account.lots_iter().count();
+        assert!(
+            lots <= MAX_LOTS_PER_ACCOUNT,
+            "account {id} holds {lots} lots at {:?}, more than {MAX_LOTS_PER_ACCOUNT}: \
+             sales are fragmenting the lot ledger",
+            t.date()
+        );
+    }
+}
+
+/// Each account's owners, by whose attribution its income and realized gains
+/// are divided among them (`TaxAttribution::divide`). A sole owner takes all
+/// of it; an account split by contribution, or held jointly, is divided by
+/// its weights, each owner's part a separate observation on their own return.
+pub(crate) type Owners = BTreeMap<AccountId, TaxAttribution>;
+
+/// The owners of every account in `accounts`, as they stand now.
+pub(crate) fn live_owners(accounts: &BTreeMap<AccountId, portfolio::Account>) -> Owners {
+    accounts
+        .iter()
+        .map(|(id, account)| (*id, account.tax_attribution.clone()))
+        .collect()
+}
+
+/// Append one tax observation per owner of an account, each carrying that
+/// owner's part of `amount` as `owners` divides it. A sole owner's single
+/// observation carries `amount` itself.
+fn append_divided(
+    ctx: &mut EmitCtx<'_>,
+    owners: &TaxAttribution,
+    amount: domain::currency::Currency<domain::currency::USD>,
+    valuation: cashflow::accounting::AccountingValuation,
+    event: impl Fn(
+        MemberId,
+        domain::currency::Currency<domain::currency::USD>,
+    ) -> cashflow::CashflowEvent,
+) {
+    for (member, part) in owners.divide(amount.amount()) {
+        ctx.append_valued_tax_observation(
+            &event(member, domain::currency::Currency::new(part)),
+            valuation,
+        );
+    }
 }
 
 /// Per-path tracking for an active annuity payout (ADR 0061 part 1). The runner
@@ -4116,8 +4912,6 @@ pub(crate) fn resolve_owner(account: &portfolio::Account) -> Option<MemberId> {
 pub(crate) struct ActiveAnnuity {
     /// The original registration (carries nominal, escalator, category, the J&S
     /// `condition`, `purchase_month`, `payout_months`, direction/essential).
-    /// `pub(crate)`: the kernel's v2d loop reads `expected_inflation_annual`
-    /// for the π̄ tail, exactly as the oracle loop does.
     pub(crate) reg: crate::action::CashflowStreamRegistration,
     /// The member the eager full-life stream is tagged to (the annuitant alive at
     /// purchase — normally the registration's tagged member). `schedule_from_log`
@@ -4681,12 +5475,7 @@ fn synthesize_cashflow_segments(
     out
 }
 
-/// In-memory clone of `prior`. Disk-backed logs are duplicated as in-memory:
-/// an MC path is conceptually a forked in-memory branch off the lived log;
-/// paths are never written back to the canonical log.
-/// Build the scoring view over a completed path — shared by the oracle
-/// (`MCRunner::view_for_completed_path`) and the kernel scoring path
-/// (`scoring::run_experiment_kernel`, ADR 0073).
+/// Build the scoring view over a completed path.
 pub fn completed_path_view<'a>(
     result: &'a PathResult,
     horizon: TimeRange,
@@ -4755,8 +5544,9 @@ mod tests {
             valuation,
             0.,
         );
-        let exact = Quantity::new(Decimal::from(1000) - Decimal::new(1, 15));
-        assert_eq!(receipt.equity.sells[0].quantity, 1000.);
+        // $1,000 of synthetic shares at $100 a share.
+        let exact = Quantity::new(Decimal::from(10) - Decimal::new(1, 15));
+        assert_eq!(receipt.equity.sells[0].quantity, 10.);
         receipt.equity.sells[0].exact_quantity = Some(exact);
         for use_account_receipt in [false, true] {
             let mut state = source.clone();
@@ -4784,7 +5574,7 @@ mod tests {
                     SellEmission::Forensic,
                     &account,
                     None,
-                    &receipt.equity,
+                    &mut receipt.equity.clone(),
                     &mut state,
                     &mut ctx,
                 );
@@ -4801,7 +5591,7 @@ mod tests {
                     ..
                 } => {
                     assert_eq!(*quantity, exact);
-                    assert_eq!(*unit_proceeds, Currency::from_f64(1.));
+                    assert_eq!(*unit_proceeds, Currency::from_f64(100.));
                 }
                 _ => panic!("expected disposal"),
             }
@@ -4811,10 +5601,10 @@ mod tests {
     #[test]
     fn tax_payment_posts_prior_purchase_loss_reversal_in_sale_month() {
         use domain::currency::Currency;
-        for emission in [SellEmission::Forensic, SellEmission::Skip] {
+        for emission in [SellEmission::Forensic, SellEmission::Compact] {
             let id = AccountId::new();
             let owner = MemberId::new();
-            let owners = BTreeMap::from([(id, owner)]);
+            let owners = BTreeMap::from([(id, TaxAttribution::SoleOwner(owner))]);
             let mut state =
                 crate::portfolio_state::test_helpers::single_account_state_with_id(id, 1000., 1.);
             let when = ts((2026, 12, 1));
@@ -5237,7 +6027,7 @@ mod tests {
                         seed: 991,
                         event_id_counter: &mut counter,
                     },
-                    &BTreeMap::from([(id, owner)]),
+                    &BTreeMap::from([(id, TaxAttribution::SoleOwner(owner))]),
                 );
                 let account = book.account(&id).unwrap();
                 let sleeve = if stock_fraction == 1.0 {
@@ -5258,7 +6048,8 @@ mod tests {
                     .map(|l| l.quantity * l.basis.ca_per_unit)
                     .sum();
                 assert_eq!(sleeve.value(), remaining);
-                assert_eq!(shares, remaining / 2.0);
+                // Synthetic shares at $100 a share.
+                assert_eq!(shares, remaining / 2.0 / 100.0);
                 assert_eq!(us_basis, remaining / 2.0);
                 assert!((ca_basis - remaining / 2.0 / book.tax_cad_to_usd()).abs() < 1e-8);
                 let cash = book.cash_buffer().unwrap().account_id;
@@ -5573,12 +6364,10 @@ mod tests {
     /// this single divergence).
     #[test]
     fn rollover_steps_up_us_basis_to_fmv_ca_acb_unchanged() {
-        for pooled in [false, true] {
-            rollover_basis_case(pooled);
-        }
+        rollover_basis_case();
     }
 
-    fn rollover_basis_case(pooled: bool) {
+    fn rollover_basis_case() {
         use crate::realization::realize_taxable_withdrawal;
         use domain::account_type::AccountType;
         use domain::currency::{Currency, CurrencyFacet, USD};
@@ -5586,7 +6375,7 @@ mod tests {
         use domain::quantity::Quantity;
         use domain::symbol::Symbol;
         use domain::tax_attribution::TaxAttribution;
-        use portfolio::{Account, AccountHoldings, Holdings, Lot, LotBasis};
+        use portfolio::{Account, AccountHoldings, Holdings, Lot};
         use rust_decimal::Decimal;
         use std::collections::{BTreeMap, BTreeSet};
 
@@ -5603,8 +6392,11 @@ mod tests {
             id: LotId::new(),
             symbol: Symbol::new("SYNTH_STOCKS"),
             quantity: Quantity::new(Decimal::new(100, 0)),
-            basis: LotBasis::from_usd_reference(Currency::<USD>::new(Decimal::new(100, 0))),
-            market_unit_price: Currency::<USD>::new(Decimal::new(100, 0)),
+            us_basis: Currency::<USD>::new(Decimal::new(10_000, 0)),
+            ca_cost: Currency::new(Decimal::new(10_000, 0) / domain::currency::REFERENCE_CAD_USD),
+            // Quoted at its FMV of $300/share (embedded gain) while the
+            // per-unit basis stays $100.
+            market_unit_price: Currency::<USD>::new(Decimal::new(300, 0)),
             acquired_at: acquired,
             purchased_at: None,
         };
@@ -5612,10 +6404,7 @@ mod tests {
         per_account.insert(
             account,
             AccountHoldings {
-                // Authoritative balance = FMV $30,000; `from_holdings` scales the
-                // sleeve to this, giving the lot a synthetic price of $300/share
-                // (embedded gain) while per-unit basis stays $100.
-                balance: Currency::<USD>::new(Decimal::new(30_000, 0)),
+                cash: Currency::zero(),
                 lots: vec![lot],
             },
         );
@@ -5636,26 +6425,14 @@ mod tests {
         account_state.insert(account, acct);
 
         let mut ps = PortfolioState::from_holdings_with_accounts(&holdings, &account_state);
-        if pooled {
-            let binding = tax::ca::acb_book::PropertyBinding {
-                account,
-                lot: holdings.per_account[&account].lots[0].id,
-                property: "declared-fixture-property".into(),
-                shares_per_native_unit: Decimal::ONE,
-            };
-            let book =
-                tax::ca::acb_book::Book::from_holdings(&account_state, &holdings, &[binding])
-                    .unwrap();
-            ps.install_pooled_book(book).unwrap();
-        }
 
         // --- Pre-death: equal-init byte-identity. ---
         {
             let runtime = ps.account(&account).expect("seeded account");
             for l in runtime.lots_iter() {
-                assert_eq!(
-                    l.basis.us_per_unit,
-                    l.basis.ca_per_unit * 0.73,
+                // Each per share is the lot's total over its shares, in f64.
+                assert!(
+                    (l.basis.us_per_unit - l.basis.ca_per_unit * 0.73).abs() < 1e-12,
                     "pre-death lot basis is equal-init"
                 );
                 assert!((l.basis.us_per_unit - 100.0).abs() < 1e-9);
@@ -5756,12 +6533,6 @@ mod tests {
             account_state[&account].tax_attribution,
             TaxAttribution::SoleOwner(spouse)
         );
-        if pooled {
-            assert_eq!(
-                ps.pooled_book().unwrap().tax_owner(account).unwrap(),
-                spouse
-            );
-        }
         realize_deemed_disposition(spouse, &account_state, &ps, &mut ctx);
         let gains: Vec<_> = ctx
             .log
@@ -5782,6 +6553,221 @@ mod tests {
         assert_eq!(gains.len(), 1);
         assert_eq!(gains[0].0, spouse);
         assert!((gains[0].1 - 20_000. / 0.73).abs() < 1e-6);
+    }
+
+    /// A death no spousal rollover covers (ITA §70(5) + IRC §1014). 100 shares cost $100 each and
+    /// are worth $300. The deemed sale reports the $20,000 gain at the cost
+    /// the lot had; then the lot's Canadian cost and US basis are its value,
+    /// and so is the pool's cost, so nothing is left to realize again.
+    #[test]
+    fn a_deemed_sale_at_death_rebases_cost_and_basis() {
+        deemed_sale_case();
+    }
+
+    fn deemed_sale_case() {
+        use domain::account_type::AccountType;
+        use domain::currency::{Currency, CurrencyFacet, USD};
+        use domain::id::{AccountId, LotId, MemberId};
+        use domain::quantity::Quantity;
+        use domain::symbol::Symbol;
+        use domain::tax_attribution::TaxAttribution;
+        use portfolio::{Account, AccountHoldings, Holdings, Lot};
+        use rust_decimal::Decimal;
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let decedent = MemberId::new();
+        let account = AccountId::new();
+        let lot = LotId::new();
+        let acquired = Date::from_ymd(2010, 1, 1).unwrap();
+        let holdings = Holdings {
+            per_account: BTreeMap::from([(
+                account,
+                AccountHoldings {
+                    cash: Currency::zero(),
+                    lots: vec![Lot {
+                        id: lot,
+                        symbol: Symbol::new("SYNTH_STOCKS"),
+                        quantity: Quantity::new(Decimal::new(100, 0)),
+                        us_basis: Currency::<USD>::new(Decimal::new(10_000, 0)),
+                        ca_cost: Currency::new(
+                            Decimal::new(10_000, 0) / domain::currency::REFERENCE_CAD_USD,
+                        ),
+                        market_unit_price: Currency::<USD>::new(Decimal::new(300, 0)),
+                        acquired_at: acquired,
+                        purchased_at: None,
+                    }],
+                },
+            )]),
+        };
+        let account_state = BTreeMap::from([(
+            account,
+            Account {
+                id: account,
+                legal_owners: BTreeSet::from([decedent]),
+                tax_attribution: TaxAttribution::SoleOwner(decedent),
+                account_type: AccountType::Taxable,
+                brokerage: None,
+                opened_at: acquired,
+                closed_at: None,
+                currency: CurrencyFacet::Usd,
+            },
+        )]);
+        let mut ps = PortfolioState::from_holdings_with_accounts(&holdings, &account_state);
+
+        let mut log = EventLog::in_memory();
+        let actor = Actor::System(SystemActor::InitialPlanIngest);
+        let mut counter = 0u64;
+        let mut ctx = EmitCtx {
+            log: &mut log,
+            t: ts((2030, 6, 1)),
+            actor: &actor,
+            seed: 0,
+            event_id_counter: &mut counter,
+        };
+        deem_sold_at_death(decedent, &account_state, &mut ps, &mut ctx);
+
+        let gains: Vec<f64> = ctx
+            .log
+            .iter()
+            .filter_map(|e| cashflow::codec::decode(e).ok())
+            .filter_map(|event| match event {
+                cashflow::CashflowEvent::IncomeObserved { amount, facets, .. }
+                    if facets.tax == cashflow::TaxFacet::DeemedDispositionGain =>
+                {
+                    Some(amount.to_f64_lossy())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(gains.len(), 1);
+        assert!((gains[0] - 20_000. / 0.73).abs() < 1e-6);
+
+        let held = ps.account(&account).unwrap();
+        assert_eq!(held.balance(), 30_000.);
+        for l in held.lots_iter() {
+            assert_eq!(l.quantity, 100.);
+            assert!((l.basis.ca_per_unit - 300. / 0.73).abs() < 1e-9);
+            assert!((l.basis.us_per_unit - 300.).abs() < 1e-9);
+        }
+        let cost = ps.current_ca_cost(account).unwrap();
+        assert!((cost - 30_000. / 0.73).abs() < 1e-6);
+    }
+
+    /// A death no spousal rollover covers (ITA §70(5)), with an ordinary
+    /// account and an HSA, on the proved books: Canada taxes what arises in
+    /// an HSA (`tax::treatment::CANADA`), so its shares are in the owner's
+    /// pool of the security with the ordinary account's (ITA s. 47(1)).
+    /// Each holds 100 shares worth $300; the ordinary account's cost
+    /// C$10,000/0.73 and the HSA's C$20,000/0.73, so the pool's 200 shares
+    /// cost C$150/0.73 each. Each account's shares are deemed sold at the
+    /// pool's average cost, C$15,000/0.73, which taking them does not change:
+    /// a gain of C$15,000/0.73 in each, C$30,000/0.73 in all, not each lot's
+    /// own (C$20,000/0.73 and C$10,000/0.73). No one inherits, so the shares
+    /// stay with the dead owner, given their value where they are; every
+    /// share costs its value, C$300/0.73.
+    #[test]
+    fn a_deemed_sale_at_death_measures_an_hsas_gain() {
+        deemed_hsa_case();
+    }
+
+    fn deemed_hsa_case() {
+        use domain::account_type::AccountType;
+        use domain::currency::{Currency, CurrencyFacet, USD};
+        use domain::id::{AccountId, LotId, MemberId};
+        use domain::quantity::Quantity;
+        use domain::symbol::Symbol;
+        use domain::tax_attribution::TaxAttribution;
+        use portfolio::{Account, AccountHoldings, Holdings, Lot};
+        use rust_decimal::Decimal;
+        use std::collections::{BTreeMap, BTreeSet};
+
+        let decedent = MemberId::new();
+        let acquired = Date::from_ymd(2010, 1, 1).unwrap();
+        let mut holdings = Holdings::default();
+        let mut account_state = BTreeMap::new();
+        let mut ids = vec![];
+        for (kind, cost) in [(AccountType::Taxable, 10_000), (AccountType::Hsa, 20_000)] {
+            let (account, lot) = (AccountId::new(), LotId::new());
+            ids.push((account, lot));
+            holdings.per_account.insert(
+                account,
+                AccountHoldings {
+                    cash: Currency::zero(),
+                    lots: vec![Lot {
+                        id: lot,
+                        symbol: Symbol::new("SYNTH_STOCKS"),
+                        quantity: Quantity::new(Decimal::new(100, 0)),
+                        us_basis: Currency::<USD>::new(Decimal::new(cost, 0)),
+                        ca_cost: Currency::new(
+                            Decimal::new(cost, 0) / domain::currency::REFERENCE_CAD_USD,
+                        ),
+                        market_unit_price: Currency::<USD>::new(Decimal::new(300, 0)),
+                        acquired_at: acquired,
+                        purchased_at: None,
+                    }],
+                },
+            );
+            account_state.insert(
+                account,
+                Account {
+                    id: account,
+                    legal_owners: BTreeSet::from([decedent]),
+                    tax_attribution: TaxAttribution::SoleOwner(decedent),
+                    account_type: kind,
+                    brokerage: None,
+                    opened_at: acquired,
+                    closed_at: None,
+                    currency: CurrencyFacet::Usd,
+                },
+            );
+        }
+        let ((taxable, taxable_lot), (hsa, hsa_lot)) = (ids[0], ids[1]);
+        let mut ps = PortfolioState::from_holdings_with_accounts(&holdings, &account_state);
+        ps.open_proved_books(true);
+
+        let mut log = EventLog::in_memory();
+        let actor = Actor::System(SystemActor::InitialPlanIngest);
+        let mut counter = 0u64;
+        let mut ctx = EmitCtx {
+            log: &mut log,
+            t: ts((2030, 6, 1)),
+            actor: &actor,
+            seed: 0,
+            event_id_counter: &mut counter,
+        };
+        deem_sold_at_death(decedent, &account_state, &mut ps, &mut ctx);
+        // As the runner does after each death (`pass_books_at_deaths`).
+        ps.sync_proved_books(crate::portfolio_state::proved::Cause::Death);
+
+        let gains: Vec<f64> = ctx
+            .log
+            .iter()
+            .filter_map(|e| cashflow::codec::decode(e).ok())
+            .filter_map(|event| match event {
+                cashflow::CashflowEvent::IncomeObserved { amount, facets, .. }
+                    if facets.tax == cashflow::TaxFacet::DeemedDispositionGain =>
+                {
+                    Some(amount.to_f64_lossy())
+                }
+                _ => None,
+            })
+            .collect();
+        // Each block's shares deemed sold out of the pool
+        // (`TaxTreatment.valued`), the gain realized in its account.
+        assert_eq!(gains.len(), 2, "{gains:?}");
+        // The books keep whole cents: each cost and value to a cent.
+        for gain in &gains {
+            assert!((gain - 15_000. / 0.73).abs() < 0.01, "{gains:?}");
+        }
+        for (account, _lot) in [(taxable, taxable_lot), (hsa, hsa_lot)] {
+            for l in ps.account(&account).unwrap().lots_iter() {
+                // The pool's cost per share, its 200 shares' cost in cents.
+                let per_unit = l.basis.ca_per_unit;
+                assert!((per_unit - 300. / 0.73).abs() < 1e-4, "{per_unit}");
+            }
+            let cost = ps.current_ca_cost(account).unwrap();
+            assert!((cost - 30_000. / 0.73).abs() < 0.01, "{cost}");
+        }
     }
 
     // ---- ADR 0057 income-stream synthesis (nominal→real expansion) ----------

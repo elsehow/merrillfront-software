@@ -153,7 +153,7 @@ fn replay_is_byte_identical_to_live_chain_across_wealth_arms() {
                         .iter()
                         .flatten()
                         .find(|e| e.variant == plan::codec::household::MEMBER_DECEASED_VARIANT)
-                        .expect("capture saw the same death");
+                        .expect("capture drew the same death");
                     if captured_raw.payload != a.payload {
                         wealth_patch_proven += 1;
                     }

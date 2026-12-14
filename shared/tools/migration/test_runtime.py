@@ -9,6 +9,8 @@ def environment(tmp_path):
     (app/'tools/trades/allocation.py').write_text('')
     inputs=tmp_path/'private inputs'; inputs.mkdir(); (inputs/'plan.yaml').write_text('invented')
     binaries=app/'bin'; binaries.mkdir()
+    for name in ('finplan', 'finplan-tax', 'finplan-tpaw-preview'):
+        (binaries/name).symlink_to(os.sys.executable)
     return dict(MERRILLFRONT_APP_ROOT=str(app), MERRILLFRONT_PLAN=str(inputs/'plan.yaml'),
                 MERRILLFRONT_STATE_DIR=str(tmp_path/'state'), MERRILLFRONT_BIN_DIR=str(binaries),
                 MERRILLFRONT_PYTHON=str(Path(os.sys.executable).resolve()))
@@ -59,6 +61,22 @@ def test_broker_endpoint_rejects_remote_or_ambiguous_targets(monkeypatch,url):
     monkeypatch.setenv('MERRILLFRONT_MODE','private')
     monkeypatch.setenv('MERRILLFRONT_BROKER_URL',url)
     with pytest.raises(ValueError,match='loopback'): broker_url('/api/optimizer/allocation-snapshot')
+
+
+@pytest.mark.parametrize("name", ["finplan", "finplan-tax", "finplan-tpaw-preview"])
+def test_launcher_requires_installed_commands(tmp_path, name):
+    from tools.runtime_launch import configure
+    import json
+    env = environment(tmp_path)
+    binary = Path(env['MERRILLFRONT_BIN_DIR']) / name
+    binary.unlink()
+    config = tmp_path / 'runtime.json'
+    config.write_text(json.dumps(dict(schema_version=1, environment=env)))
+    with pytest.raises(ValueError, match=name):
+        configure(config, inherited={})
+    binary.write_text('non-executable')
+    with pytest.raises(ValueError, match=name):
+        configure(config, inherited={})
 
 
 def test_launcher_never_inherits_another_installation(tmp_path):
@@ -182,3 +200,17 @@ def test_a_misspelled_mode_is_reported_as_such_before_any_transport_is_chosen(mo
     monkeypatch.setenv('MERRILLFRONT_BROKER_URL', 'http://127.0.0.1:5050')
     with pytest.raises(ValueError, match='must be private or demo'):
         broker.request('/api/optimizer/allocation-snapshot')
+
+
+@pytest.mark.parametrize('flags', [[], ['--validate-only']])
+def test_runtime_cli_only_validates(tmp_path, monkeypatch, capsys, flags):
+    import json
+    from tools import runtime_launch
+
+    env = environment(tmp_path)
+    config = tmp_path/'runtime.json'
+    config.write_text(json.dumps(dict(schema_version=1, environment=env)))
+    monkeypatch.setattr(os.sys, 'argv', ['runtime_launch.py', '--config', str(config), *flags])
+    runtime_launch.main()
+    assert json.loads(capsys.readouterr().out) == dict(valid=True, mode='private', started=False)
+    assert not Path(env['MERRILLFRONT_STATE_DIR']).exists()

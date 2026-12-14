@@ -30,11 +30,9 @@ const AUDITED_SALE_VERSION: u32 = 3;
 #[derive(Clone, Serialize)]
 pub struct PooledOpening {
     pub fund_history: fund_history::FundHistory,
-    /// None retains dated closing-window evidence without assessing Canadian
-    /// deductibility. Some binds an explicit finalization policy configuration;
-    /// neither choice is a validation certificate.
-    pub canadian_loss_policy: Option<String>,
-    pub book: tax::ca::acb_book::Book,
+    /// Who owns each account the opening binds, and what property each lot
+    /// is. Each owner's Canadian cost of each property is the proved books'.
+    pub custody: tax::custody::Custody,
     pub valuation: AccountingValuation,
     pub purchase_policies: BTreeMap<AccountId, crate::portfolio_state::purchases::PurchasePolicy>,
     pub purchase_properties: crate::portfolio_state::purchases::PurchaseProperties,
@@ -66,8 +64,7 @@ impl PooledOpening {
         names.validate()?;
         let Self {
             fund_history,
-            canadian_loss_policy,
-            book,
+            custody,
             valuation,
             purchase_policies,
             purchase_properties,
@@ -109,10 +106,9 @@ impl PooledOpening {
             })
             .transpose()?;
         let bytes = bincode::serialize(&(
-            "named-pooled-opening-v8",
+            "named-custody-opening-v9",
             fund_history.named_binding(names)?,
-            canadian_loss_policy,
-            book.named_binding(names)?,
+            custody.named_binding(names)?,
             valuation,
             policies,
             properties,
@@ -131,7 +127,7 @@ impl PooledOpening {
     /// checkpoint decoder or a claim of cross-compilation UUID stability.
     pub fn binding_sha256(&self) -> Result<String, bincode::Error> {
         use sha2::{Digest, Sha256};
-        let bytes = bincode::serialize(&("pooled-opening-v6", self))?;
+        let bytes = bincode::serialize(&("custody-opening-v7", self))?;
         Ok(format!("{:x}", Sha256::digest(bytes)))
     }
 }
@@ -156,13 +152,15 @@ impl PairedOpening {
     pub fn new(adopted: PooledOpening, executed: PooledOpening) -> Result<Self, &'static str> {
         if adopted.valuation != executed.valuation
             || adopted.fund_history != executed.fund_history
-            || adopted.canadian_loss_policy != executed.canadian_loss_policy
             || adopted.purchase_policies != executed.purchase_policies
             || adopted.purchase_properties != executed.purchase_properties
             || adopted.cash_growth != executed.cash_growth
             || adopted.cash_reserve != executed.cash_reserve
             || adopted.acquisition_history != executed.acquisition_history
-            || !adopted.book.tax_accounts().eq(executed.book.tax_accounts())
+            || !adopted
+                .custody
+                .tax_accounts()
+                .eq(executed.custody.tax_accounts())
             || match (&adopted.cad_cash, &executed.cad_cash) {
                 (None, None) => false,
                 (Some(a), Some(b)) => !a
@@ -242,36 +240,107 @@ impl PairedOpening {
     }
 }
 
-/// One log-to-runtime boundary. Pooled mode installs source custody and purchase
-/// declarations BEFORE initializing opening replacement history. The resulting
-/// state can initialize either native runner; no implementation-specific seed.
+/// One log-to-runtime boundary. A custody opening binds its accounts' owners,
+/// its lots' properties and its purchase declarations BEFORE initializing the
+/// opening's replacement history; its costs are the proved books' (each lot's
+/// Canadian cost its share of its owner's pool, as the holdings projection
+/// gives it), and a runner opens the proved books on the state, realizing
+/// unless told otherwise ([`PortfolioState::opened_from_custody`]). Each loss
+/// is matched as the law matches it, the US's at once and Canada's at the end
+/// of the period after it (ITA s. 54), from the purchases the opening's
+/// history and the path make, a spouse's included, and the books defer it.
+/// Live and replayed paths use this same opening state.
 pub fn initial_state(
     log: &EventLog,
     start: Option<Date>,
     pooled: Option<PooledOpening>,
+) -> Result<PortfolioState, portfolio::PortfolioError> {
+    initial_state_routed(
+        log,
+        start,
+        pooled,
+        &crate::account_market::FundRoutes::default(),
+    )
+}
+
+/// [`initial_state`] for a plan that routes accounts to their own funds or
+/// credits them: its routes are bound before the opening trades are matched,
+/// so a routed sleeve is its fund's from the first trade.
+pub fn initial_state_routed(
+    log: &EventLog,
+    start: Option<Date>,
+    pooled: Option<PooledOpening>,
+    routes: &crate::account_market::FundRoutes,
+) -> Result<PortfolioState, portfolio::PortfolioError> {
+    initial_state_with_opening_books(log, start, pooled, routes, false)
+}
+
+/// The same admitted opening for a read-only pretrade inspection. Keep proved
+/// books at the opening boundary so the existing matcher posts each observed
+/// replacement to them before inspection, without starting a runner.
+pub fn initial_state_for_pretrade(
+    log: &EventLog,
+    start: Date,
+    pooled: PooledOpening,
+) -> Result<PortfolioState, portfolio::PortfolioError> {
+    initial_state_with_opening_books(
+        log,
+        Some(start),
+        Some(pooled),
+        &crate::account_market::FundRoutes::default(),
+        true,
+    )
+}
+
+fn initial_state_with_opening_books(
+    log: &EventLog,
+    start: Option<Date>,
+    pooled: Option<PooledOpening>,
+    routes: &crate::account_market::FundRoutes,
+    opening_books: bool,
 ) -> Result<PortfolioState, portfolio::PortfolioError> {
     let invalid = |message: &str| {
         portfolio::PortfolioError::from(portfolio::error::ProjectionError::MissingPrerequisite(
             message.into(),
         ))
     };
-    let holdings = events::project(log, &portfolio::HoldingsProjection, None)
-        .map_err(portfolio::PortfolioError::from)?;
+    let mut holdings = portfolio::project_holdings(log).map_err(portfolio::PortfolioError::from)?;
+    if pooled.is_none() {
+        // The loader and opening-trade cash remainder use one SYNTH_BONDS
+        // unit per dollar as a cash proxy. Exchange only these modeled units
+        // for the index's shares before pricing. Keep both total costs, lot
+        // identity and source log intact. Never rescale bound custody.
+        let price = rust_decimal::Decimal::from(portfolio::units::SYNTHETIC_SHARE_PRICE);
+        for account in holdings.per_account.values_mut() {
+            for lot in &mut account.lots {
+                if lot.symbol.as_str() == "SYNTH_BONDS"
+                    && lot.purchased_at.is_none()
+                    && lot.market_unit_price.amount() == rust_decimal::Decimal::ONE
+                    && lot.us_basis.amount() == lot.quantity.amount()
+                {
+                    lot.quantity = domain::quantity::Quantity::new(lot.quantity.amount() / price);
+                    lot.market_unit_price = domain::currency::Currency::new(price);
+                }
+            }
+        }
+    }
     let accounts = events::project(log, &portfolio::AccountProjection, None)
         .map_err(portfolio::PortfolioError::from)?;
     let mut state = PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
-    let mut canadian_loss_policy = None;
+    let mut source = None;
     if let Some(input) = pooled {
-        canadian_loss_policy = input.canadian_loss_policy;
         input
             .acquisition_history
             .validate_executed(log, start)
             .map_err(|message| invalid(&message))?;
-        if input.acquisition_history.accounts().next().is_some() {
-            state
-                .install_original_acquisition_history(input.acquisition_history)
-                .map_err(invalid)?;
-        }
+        // The history of a custody opening is always installed, so a loss its
+        // reports and declarations do not cover is known to be unresolved.
+        state
+            .install_original_acquisition_history(input.acquisition_history.clone().of_opening(
+                input.custody.clone(),
+                start.ok_or_else(|| invalid("a custody opening needs a dated horizon"))?,
+            ))
+            .map_err(invalid)?;
         if input.usd_cash.is_none()
             && input.cad_cash.is_none()
             && input.cash_growth.values().any(|contract| {
@@ -288,7 +357,27 @@ pub fn initial_state(
                 "opening holdings must be nominal at the plan-date numeraire",
             ));
         }
-        for (id, owner) in input.book.tax_accounts() {
+        // A country taxes what arises in a TFSA, a 529 plan or an HSA: one
+        // the book does not bind would sell with its gains taxed nowhere.
+        if accounts.iter().any(|(id, account)| {
+            account.account_type != AccountType::Cash
+                && !tax::treatment::BOTH
+                    .iter()
+                    .all(|t| t.shelters(account.account_type))
+                && !matches!(
+                    account.account_type,
+                    AccountType::Taxable | AccountType::CaNonRegistered
+                )
+                && input.custody.custody_owner(*id).is_err()
+        }) {
+            return Err(invalid(
+                "pooled opening requires every TFSA, 529 plan or HSA bound in its book",
+            ));
+        }
+        // The custody must be the log's: every lot holding shares bound, at
+        // the units it holds.
+        input.custody.check_custody(&holdings).map_err(invalid)?;
+        for (id, owner) in input.custody.tax_accounts() {
             let account = accounts
                 .get(&id)
                 .ok_or_else(|| invalid("source book account is missing from the log"))?;
@@ -312,12 +401,23 @@ pub fn initial_state(
         state
             .install_purchase_policies(&input.purchase_policies)
             .map_err(invalid)?;
+        let properties = custody_properties(
+            &input.custody,
+            &input.purchase_properties,
+            &holdings,
+            &accounts,
+        )
+        .map_err(invalid)?;
         state
-            .install_opening_fund_history(&input.fund_history, &input.book, at)
+            .check_purchase_properties(&input.purchase_properties)
             .map_err(invalid)?;
-        state.install_pooled_book(input.book).map_err(invalid)?;
         state
-            .install_pooled_purchase_properties(&input.purchase_properties)
+            .install_opening_fund_history(&input.fund_history, at, &|_, _, symbol| {
+                properties
+                    .get(symbol)
+                    .map(|(_, scale)| *scale)
+                    .ok_or("opening fund lot has no declared property")
+            })
             .map_err(invalid)?;
         if input.usd_cash.is_some() || input.cad_cash.is_some() {
             let owners = accounts
@@ -340,15 +440,94 @@ pub fn initial_state(
                 )
                 .map_err(invalid)?;
         }
+        state.keep_custody_books(
+            properties
+                .into_iter()
+                .map(|(symbol, (property, _))| (symbol, property))
+                .collect(),
+        );
+        source = Some(input.custody);
     }
+    state.bind_fund_routes(routes);
+    state.bind_index_quotes().map_err(invalid)?;
     seed_with_policy(
         &mut state,
         log,
         &accounts,
         start,
-        canadian_loss_policy.as_deref(),
+        source.as_ref(),
+        opening_books,
     )?;
     Ok(state)
+}
+
+/// The property each security held, or named for a future purchase, in an
+/// account Canada pools in is, as the opening declares it, with its shares
+/// per native unit: one property a security, and one security a property, so
+/// the books key each owner's pool by the security (ITA s. 47(1)). Each lot
+/// of every ordinary account must be bound. An account Canada shelters keeps
+/// each lot's cost on its own, so what it names its securities does not
+/// count.
+fn custody_properties(
+    custody: &tax::custody::Custody,
+    purchases: &crate::portfolio_state::purchases::PurchaseProperties,
+    holdings: &portfolio::Holdings,
+    accounts: &BTreeMap<AccountId, portfolio::Account>,
+) -> Result<BTreeMap<domain::symbol::Symbol, (String, rust_decimal::Decimal)>, &'static str> {
+    let mut named = BTreeMap::new();
+    let mut name = |symbol: &domain::symbol::Symbol,
+                    property: &str,
+                    scale: rust_decimal::Decimal|
+     -> Result<(), &'static str> {
+        match named.insert(symbol.clone(), (property.to_owned(), scale)) {
+            Some(was) if was != (property.to_owned(), scale) => {
+                Err("a security is declared two properties or unit scales")
+            }
+            _ => Ok(()),
+        }
+    };
+    let pools = |id: &AccountId| {
+        accounts
+            .get(id)
+            .is_some_and(|a| tax::custody::pools_canadian_cost(a.account_type))
+    };
+    for (id, held) in holdings.per_account.iter().filter(|(id, _)| pools(id)) {
+        if custody.custody_owner(*id).is_err() {
+            if accounts.get(id).is_some_and(|a| {
+                matches!(
+                    a.account_type,
+                    AccountType::Taxable | AccountType::CaNonRegistered
+                )
+            }) && held.lots.iter().any(|lot| !lot.quantity.amount().is_zero())
+            {
+                return Err("an ordinary account's lots are not bound in the opening custody");
+            }
+            continue;
+        }
+        for lot in held
+            .lots
+            .iter()
+            .filter(|lot| !lot.quantity.amount().is_zero())
+        {
+            let (property, scale) = custody.property_units(*id, lot.id)?;
+            name(&lot.symbol, property, scale)?;
+        }
+    }
+    for declared in purchases
+        .iter()
+        .filter_map(|(id, declared)| pools(id).then_some(declared))
+    {
+        for (symbol, property) in declared {
+            name(symbol, &property.property, property.shares_per_native_unit)?;
+        }
+    }
+    let mut securities = BTreeMap::new();
+    for (symbol, (property, _)) in &named {
+        if securities.insert(property, symbol).is_some() {
+            return Err("two securities are declared one property");
+        }
+    }
+    Ok(named)
 }
 
 // Frozen v1 binary shape. Adding exact custody to the runtime SellLine must
@@ -580,15 +759,18 @@ pub fn seed(
     accounts: &BTreeMap<AccountId, portfolio::Account>,
     start: Option<Date>,
 ) -> Result<(), portfolio::PortfolioError> {
-    seed_with_policy(book, log, accounts, start, None)
+    seed_with_policy(book, log, accounts, start, None, false)
 }
 
+/// `source`: the opening's custody, which its opening sales and purchases are
+/// checked against.
 fn seed_with_policy(
     book: &mut PortfolioState,
     log: &EventLog,
     accounts: &BTreeMap<AccountId, portfolio::Account>,
     start: Option<Date>,
-    canadian_loss_policy: Option<&str>,
+    source: Option<&tax::custody::Custody>,
+    opening_books: bool,
 ) -> Result<(), portfolio::PortfolioError> {
     let invalid = |message: &str| {
         portfolio::PortfolioError::from(portfolio::error::ProjectionError::MissingPrerequisite(
@@ -653,6 +835,13 @@ fn seed_with_policy(
             return Err(invalid("broker cash source differs from opening custody"));
         }
     }
+    use rust_decimal::prelude::ToPrimitive;
+    // What the books hold after the opening, which each sale's record is
+    // checked against.
+    let holdings = match source {
+        Some(_) => portfolio::project_holdings(log).map_err(portfolio::PortfolioError::from)?,
+        None => Default::default(),
+    };
     let mut records = Vec::new();
     let mut purchases = Vec::new();
     let mut seen = BTreeSet::<(AccountId, LotId)>::new();
@@ -689,91 +878,134 @@ fn seed_with_policy(
                     "invalid, duplicate or unordered opening sale receipt",
                 ));
             }
+            // A sale's cost was taken on the proved books when it was made;
+            // no sale is audited against a pooled cost book any more.
             if sale.line.acb_transaction.is_some() {
-                let source = book.pooled_book().ok_or_else(|| {
-                    invalid("audited opening sale requires its executed source book")
-                })?;
-                let accounted = crate::realization::pooled::accounted_sale(
-                    source,
-                    sale.account,
-                    sale.owner,
-                    at,
-                    &sale.line,
-                    sale.valuation,
-                )
-                .map_err(invalid)?;
-                if crate::realization::pooled::display_cad_gain(accounted.gain, sale.valuation)
-                    .map_err(invalid)?
-                    != sale.line.tax.ca_gain
-                {
-                    return Err(invalid(
-                        "opening receipt gain differs from its executed source book",
-                    ));
-                }
+                return Err(invalid(
+                    "an opening sale audited on a pooled cost book is no longer supported",
+                ));
+            }
+            if let Some(source) = source
+                && (source.tax_owner(sale.account).map_err(invalid)? != sale.owner
+                    || source
+                        .native_position(sale.account, sale.line.lot_id)
+                        .map_err(invalid)?
+                        .0
+                        != &sale.line.tax.symbol
+                    || sale.line.exact_quantity.is_none()
+                    || sale.valuation.usd_price_level()
+                        != book.accounting_valuation().usd_price_level()
+                    || sale.valuation.cad_to_usd().to_f64() != Some(book.tax_cad_to_usd()))
+            {
+                return Err(invalid(
+                    "a custody opening's sale requires its custody identity, exact shares and source valuation",
+                ));
+            }
+            if let Some(source) = source {
+                audit_receipt(source, &sale, &holdings).map_err(invalid)?;
             }
             records.push((sale, at));
         }
     }
-    if let Some(source) = book.pooled_book()
-        && source.accounting_date().is_some()
+    // Every sale the books made has its receipt.
+    if let Some(source) = source
+        && source
+            .booked_sales()
+            .any(|((account, lot), _)| !seen.contains(&(account, lot)))
     {
-        let transactions = records
-            .iter()
-            .map(|(sale, _)| {
-                sale.line.acb_transaction.ok_or_else(|| {
-                    invalid("audited opening history requires every sale's operation ID")
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        source
-            .validate_opening_execution(
-                start.ok_or_else(|| invalid("opening history requires its date"))?,
-                &transactions,
-                &purchases
-                    .iter()
-                    .map(|(buy, _)| (buy.account, buy.lot_id))
-                    .collect::<Vec<_>>(),
-            )
-            .map_err(invalid)?;
+        return Err(invalid("an opening sale the books made has no receipt"));
     }
-    // Every native opening uses the same dated Canadian accounting machinery.
-    // Missing legal scope leaves observations unresolved; it never selects the
-    // legacy account/symbol matcher as an alternative tax implementation.
-    if book.pooled_book().is_some() {
-        let transactions = records
-            .iter()
-            .map(|(sale, _)| {
-                sale.line
-                    .acb_transaction
-                    .ok_or_else(|| invalid("window finalization requires audited opening sales"))
-            })
-            .collect::<Result<Vec<_>, _>>()?;
-        let acquisitions: Vec<_> = purchases
-            .iter()
-            .map(|(buy, _)| (buy.account, buy.lot_id))
-            .collect();
-        book.begin_canadian_finalization_from_opening(
-            canadian_loss_policy,
-            start.ok_or_else(|| invalid("window finalization requires an opening date"))?,
-            &transactions,
-            &acquisitions,
-        )
-        .map_err(invalid)?;
-        // One native US path across same-owner and source-plan spouse accounts.
-        // Unknown imported capacity remains unresolved. The prospective death
-        // convention is explicit in native model and actual-use receipts.
-        book.begin_household_us_matching().map_err(invalid)?;
-        let household = events::project(log, &plan::HouseholdProjection, None)
-            .map_err(|e| invalid(&e.to_string()))?;
-        if let Some(household) = household {
-            book.bind_us_replacement_household(&household)
-                .map_err(invalid)?;
-            book.assume_us_loss_windows_end_at_spousal_death()
-                .map_err(invalid)?;
+    if source.is_some() {
+        for (buy, _) in &purchases {
+            if buy.valuation.usd_price_level() != book.accounting_valuation().usd_price_level()
+                || buy.valuation.cad_to_usd().to_f64() != Some(book.tax_cad_to_usd())
+            {
+                return Err(invalid(
+                    "a custody opening's purchase valuation differs from its source",
+                ));
+            }
         }
+    }
+    // A loss is matched as the law matches it, at the end of the period
+    // after it in Canada (ITA s. 54), from the purchases the opening's
+    // history and the path make, a spouse's included; the proved books
+    // defer it into the pool. A plan whose marriages cannot be read matches
+    // each owner's own.
+    if let Ok(Some(household)) = events::project(log, &plan::HouseholdProjection, None) {
+        let _ = book.bind_unbound_replacement_household(&household);
+    }
+    // Opening loss matches must reach the same proved books as later trades.
+    // The holdings already contain the executed purchases; open them before
+    // the journal posts matches so their basis changes are taken only once.
+    if opening_books {
+        if !book.opened_from_custody() {
+            return Err(invalid(
+                "pretrade requires admitted custody on proved books",
+            ));
+        }
+        book.open_proved_books(true);
     }
     book.initialize_opening_executions(&records, &purchases)
         .map_err(invalid)
+}
+
+/// Recompute an opening sale's receipt from the sale the proved books made
+/// (`tax::custody::BookedSale`), and check that sale against what the books
+/// hold after it: its shares, its gain in each country (the proceeds less
+/// the cost each country's record gave up, in cents) and its proceeds must
+/// be the books', and a lot left holding shares must have given up its US
+/// basis as the books do, its part of the lot's cost before the sale rounded
+/// down. Restores the checks a receipt had against its executed source book.
+fn audit_receipt(
+    source: &tax::custody::Custody,
+    sale: &OpeningSale,
+    after: &portfolio::Holdings,
+) -> Result<(), &'static str> {
+    use rust_decimal::prelude::ToPrimitive;
+    let differs = "an opening receipt differs from the sale the books made";
+    let booked = source
+        .booked_sale(sale.account, sale.line.lot_id)
+        .ok_or("an opening receipt names no sale the books made")?;
+    let units = sale
+        .line
+        .exact_quantity
+        .and_then(|q| portfolio::units::to_share_units(q.amount()));
+    let us_gain = (booked.proceeds as f64 - booked.us_basis as f64) / 100.0;
+    let ca_gain = ((rust_decimal::Decimal::from(booked.ca_proceeds)
+        - rust_decimal::Decimal::from(booked.ca_basis))
+        / rust_decimal::Decimal::ONE_HUNDRED)
+        .to_f64();
+    let proceeds = sale.line.unit_proceeds * sale.line.quantity * 100.0;
+    if units != Some(booked.units)
+        || sale.line.tax.us_gain != us_gain
+        || Some(sale.line.tax.ca_gain) != ca_gain
+        || (proceeds - booked.proceeds as f64).abs().is_nan()
+        || (proceeds - booked.proceeds as f64).abs() >= 0.5
+    {
+        return Err(differs);
+    }
+    // The lot's US basis is its own (Pub. 550): what is left of it holds the
+    // rest of the cost it had, so the sale's part of the whole is the books'.
+    let left = after
+        .per_account
+        .get(&sale.account)
+        .and_then(|held| held.lots.iter().find(|lot| lot.id == sale.line.lot_id));
+    if let Some(left) = left
+        && let Some(shares) = portfolio::units::to_share_units(left.quantity.amount())
+        && shares > 0
+    {
+        let basis = (left.us_basis.amount() * rust_decimal::Decimal::ONE_HUNDRED)
+            .round()
+            .to_u64()
+            .ok_or(differs)?;
+        let whole = u128::from(basis) + u128::from(booked.us_basis);
+        let given =
+            whole * u128::from(booked.units) / (u128::from(shares) + u128::from(booked.units));
+        if given != u128::from(booked.us_basis) {
+            return Err(differs);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -859,6 +1091,69 @@ mod tests {
         (book, log, accounts, sale)
     }
 
+    #[test]
+    fn opening_cash_proxy_takes_index_units_without_changing_custody_or_cost() {
+        use domain::{currency::Currency, quantity::Quantity};
+        let (_, mut log, _, sale) = fixture();
+        let account = sale.account;
+        let cash = LotId::new();
+        let other = AccountId::new();
+        let owner = MemberId::new();
+        log.append(portfolio::build_account_event(
+            &portfolio::AccountEvent::Opened {
+                id: other,
+                legal_owners: BTreeSet::from([owner]),
+                tax_attribution: TaxAttribution::SoleOwner(owner),
+                account_type: AccountType::RothIra,
+                brokerage: None,
+                opened_at: at(1).date(),
+                currency: domain::currency::CurrencyFacet::Usd,
+            },
+            EventId::new(),
+            at(1),
+            actor(),
+        ))
+        .unwrap();
+        for (account, lot_id, quantity, price) in
+            [(account, cash, 250, 1), (other, LotId::new(), 2, 100)]
+        {
+            log.append(portfolio::build_trade_event(
+                &portfolio::TradeEvent::OpeningLot {
+                    account,
+                    symbol: Symbol::new("SYNTH_BONDS"),
+                    lot_id,
+                    quantity: Quantity::new(Decimal::from(quantity)),
+                    us_basis: Currency::new(Decimal::from(quantity * price)),
+                    ca_cost: Currency::new(Decimal::from(375)),
+                    market_unit_price: Currency::new(Decimal::from(price)),
+                },
+                EventId::new(),
+                at(1),
+                actor(),
+            ))
+            .unwrap();
+        }
+        let state = initial_state(&log, Some(at(1).date()), None).unwrap();
+        let lot = state
+            .account(&account)
+            .unwrap()
+            .lots_iter()
+            .find(|l| l.id == cash)
+            .unwrap();
+        assert_eq!(lot.quantity, 2.5);
+        assert_eq!(lot.quantity * lot.basis.us_per_unit, 250.);
+        assert_eq!(lot.quantity * lot.basis.ca_per_unit, 375.);
+        assert_eq!(state.total_balance(), 450.);
+        let source = portfolio::project_holdings(&log).unwrap();
+        let proxy = source.per_account[&account]
+            .lots
+            .iter()
+            .find(|l| l.id == cash)
+            .unwrap();
+        assert_eq!(proxy.quantity.amount(), Decimal::from(250));
+        assert_eq!(proxy.market_unit_price.amount(), Decimal::ONE);
+    }
+
     fn acquire(book: &mut PortfolioState, account: AccountId) -> (f64, f64) {
         let mut counter = 0;
         let ids = book.apply_rebalance_with_acquisitions(
@@ -870,9 +1165,21 @@ mod tests {
             &mut counter,
         );
         assert_eq!(ids.len(), 1);
-        let (_, basis) =
-            book.match_wash_acquisition(account, AssetClass::Bond, ids[0], at(2).date());
-        (basis.us, basis.ca)
+        // The US decides as soon as both trades are past; Canada once the
+        // period has ended, on July 2, from what is held then.
+        book.capture_rebalance_acquisitions(account, AssetClass::Bond, ids, at(2).date());
+        let us = book
+            .take_acquisition_reversals()
+            .iter()
+            .map(|r| r.amount)
+            .sum();
+        book.settle_unbound_canada(Date::from_ymd(2026, 7, 2).unwrap());
+        let ca = book
+            .take_acquisition_reversals()
+            .iter()
+            .map(|r| r.amount)
+            .sum();
+        (us, ca)
     }
 
     fn proposed_buy(book: &mut PortfolioState, account: AccountId) -> OpeningPurchase {
@@ -911,6 +1218,18 @@ mod tests {
             .unwrap();
         assert_eq!(lot.quantity, 5.);
         assert_eq!(lot.basis.us_per_unit, 102.);
+        // Canada decides once the period has ended, on July 2, from what is
+        // held then (ITA s. 54(b)).
+        let ca_basis = lot.basis.ca_per_unit;
+        candidate.settle_unbound_canada(Date::from_ymd(2026, 7, 2).unwrap());
+        let lot = candidate
+            .account(&sale.account)
+            .unwrap()
+            .bond
+            .lots
+            .iter()
+            .find(|lot| lot.id == purchase.lot_id)
+            .unwrap();
         let original_ca_basis = reference
             .account(&sale.account)
             .unwrap()
@@ -921,6 +1240,7 @@ mod tests {
             .unwrap()
             .basis
             .ca_per_unit;
+        assert_eq!(ca_basis, original_ca_basis);
         assert_eq!(lot.basis.ca_per_unit, original_ca_basis + 3.);
         assert_eq!(lot.purchased_at, Some(at(1).date()));
         assert_eq!(lot.acquired_at, sale.line.tax.acquired_at);
@@ -929,6 +1249,109 @@ mod tests {
         assert_eq!(reversals.iter().map(|r| r.amount).sum::<f64>(), 25.);
         assert!(reference.take_acquisition_reversals().is_empty());
         assert!(candidate.take_acquisition_reversals().is_empty());
+    }
+
+    /// A plan's fund routes are bound at the opening (`initial_state_routed`),
+    /// before its trades are matched, so an opening trade matches as they say.
+    /// One owner's taxable account sells 10 shares of the model's bond sleeve
+    /// at a $200 loss at the opening, and another, whose bond sleeve the plan
+    /// routes to a named fund, buys 10 of its own. Routed, the purchase is of
+    /// that fund and replaces nothing; unrouted, it is the model's sleeve and
+    /// replaces the whole loss.
+    #[test]
+    fn an_opening_trade_matches_as_the_plans_routes_say() {
+        use domain::{currency::Currency, quantity::Quantity};
+        for (routed, deferred) in [(true, 0.), (false, 200.)] {
+            let owner = MemberId::new();
+            let (sold, bought) = (AccountId::new(), AccountId::new());
+            let mut log = EventLog::in_memory();
+            let mut holdings = portfolio::Holdings::default();
+            let bought_lot = LotId::new();
+            for (id, lot, on) in [
+                (sold, LotId::new(), Date::from_ymd(2020, 1, 1).unwrap()),
+                (bought, bought_lot, at(1).date()),
+            ] {
+                log.append(portfolio::build_account_event(
+                    &portfolio::AccountEvent::Opened {
+                        id,
+                        legal_owners: BTreeSet::from([owner]),
+                        tax_attribution: TaxAttribution::SoleOwner(owner),
+                        account_type: AccountType::Taxable,
+                        brokerage: None,
+                        opened_at: at(1).date(),
+                        currency: domain::currency::CurrencyFacet::Usd,
+                    },
+                    EventId::new(),
+                    at(1),
+                    actor(),
+                ))
+                .unwrap();
+                holdings.per_account.insert(
+                    id,
+                    portfolio::AccountHoldings {
+                        cash: Currency::zero(),
+                        lots: vec![portfolio::Lot {
+                            id: lot,
+                            symbol: Symbol::new("SYNTH_BONDS"),
+                            quantity: Quantity::new(Decimal::from(10)),
+                            us_basis: Currency::from_f64(980.),
+                            ca_cost: Currency::from_f64(980.),
+                            market_unit_price: Currency::from_f64(98.),
+                            acquired_at: on,
+                            purchased_at: Some(on),
+                        }],
+                    },
+                );
+            }
+            let accounts = events::project(&log, &portfolio::AccountProjection, None).unwrap();
+            let mut book = PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
+            let routes = if routed {
+                crate::account_market::FundRoutes::new([], [(bought, false)])
+            } else {
+                Default::default()
+            };
+            let sale = OpeningSale {
+                account: sold,
+                owner,
+                line: SellLine {
+                    lot_id: LotId::new(),
+                    exact_quantity: None,
+                    acb_transaction: None,
+                    quantity: 10.,
+                    unit_proceeds: 78.,
+                    tax: crate::realization::SoldLotTax {
+                        symbol: Symbol::new("SYNTH_BONDS"),
+                        acquired_at: Date::from_ymd(2020, 1, 1).unwrap(),
+                        purchased_at: Some(Date::from_ymd(2020, 1, 1).unwrap()),
+                        us_short_term_loss_as_long_term: 0.,
+                        us_facet: TaxFacet::RealizedLTCGUS,
+                        us_gain: -200.,
+                        ca_gain: -200.,
+                    },
+                },
+                valuation: AccountingValuation::new(Decimal::ONE, Decimal::ONE).unwrap(),
+            };
+            let purchase = OpeningPurchase {
+                account: bought,
+                lot_id: bought_lot,
+                symbol: Symbol::new("SYNTH_BONDS"),
+                quantity: 10.,
+                valuation: book.accounting_valuation(),
+            };
+            log.append(sale.encode(EventId::new(), at(1), actor()))
+                .unwrap();
+            log.append(purchase.encode(EventId::new(), at(1), actor()))
+                .unwrap();
+            // What `initial_state_routed` does, on a book built by hand.
+            book.bind_fund_routes(&routes);
+            seed(&mut book, &log, &accounts, Some(at(1).date())).unwrap();
+            let us: f64 = book
+                .take_acquisition_reversals()
+                .iter()
+                .map(|r| r.amount)
+                .sum();
+            assert_eq!(us, deferred, "routed: {routed}");
+        }
     }
 
     #[test]
@@ -945,7 +1368,7 @@ mod tests {
                     Ok(cashflow::CashflowEvent::IncomeObserved { id, .. })
                         if id.to_string() == "wash_sale_reversal"))
                         .count(),
-                    2
+                    1
                 );
             }
             fn sample(
@@ -966,10 +1389,15 @@ mod tests {
         log.append(purchase.encode(EventId::new(), at(1), actor()))
             .unwrap();
         seed(&mut book, &log, &accounts, Some(at(1).date())).unwrap();
+        // The US reverses its part at the opening; Canada decides at the
+        // first turn after the period ends, July 2.
         let runner = crate::MCRunner::with_strategy_and_portfolio(
             InspectOpening,
             crate::NoStrategy,
-            vec![at(1)],
+            vec![
+                at(1),
+                Timestamp::from_date(Date::from_ymd(2026, 7, 2).unwrap()),
+            ],
             book,
         );
         let result = runner.run_path(&log, 7721);
@@ -1040,6 +1468,7 @@ mod tests {
         log.append(purchase.encode(EventId::new(), at(1), actor()))
             .unwrap();
         seed(&mut book, &log, &accounts, Some(at(1).date())).unwrap();
+        book.settle_unbound_canada(Date::from_ymd(2026, 7, 2).unwrap());
         let posted = book.take_acquisition_reversals();
         let amount = |facet| {
             posted

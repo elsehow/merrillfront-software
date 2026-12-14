@@ -1,11 +1,11 @@
 //! Explicit household facts supplement date coverage, never broker records or
 //! tax rules. A declaration does not seed replacement capacity or post basis.
-use super::{AcquisitionHistory, property_window::bound_instrument};
+use super::AcquisitionHistory;
 use domain::{id::AccountId, time::Date};
 use events::EventLog;
 use serde::Serialize;
 use std::{collections::BTreeSet, sync::Arc};
-use tax::ca::acb_book::Book;
+use tax::custody::Custody;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NoAcquisitionDeclaration {
@@ -50,7 +50,7 @@ impl NoAcquisitionDeclaration {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 pub struct DeclarationReference {
     pub from: Date,
     pub through: Date,
@@ -65,15 +65,14 @@ impl AcquisitionHistory {
         &mut self,
         declaration: NoAcquisitionDeclaration,
         log: &EventLog,
-        book: &Book,
+        book: &Custody,
         checkpoint: Date,
     ) -> Result<(), String> {
-        if declaration.checkpoint != checkpoint || book.accounting_point().is_some() {
+        if declaration.checkpoint != checkpoint {
             return Err("history declarations require the unexecuted opening checkpoint".into());
         }
         book.custody_owner(declaration.account)?;
-        let holdings = events::project(log, &portfolio::HoldingsProjection, None)
-            .map_err(|e| e.to_string())?;
+        let holdings = portfolio::project_holdings(log).map_err(|e| e.to_string())?;
         let includes = |at: Date| declaration.from <= at && at <= declaration.through;
         if let Some(holding) = holdings.per_account.get(&declaration.account) {
             for lot in &holding.lots {
@@ -93,8 +92,8 @@ impl AcquisitionHistory {
             }
             for purchase in &history.inventory().purchases {
                 if includes(purchase.purchased_at)
-                    && bound_instrument(history, book, &purchase.security)?
-                        .is_some_and(|(_, p)| declaration.properties.contains(&p))
+                    && bound_property(history, book, &purchase.security)?
+                        .is_some_and(|p| declaration.properties.contains(&p))
                 {
                     return Err(
                         "household history declaration contradicts a reported purchase".into(),
@@ -136,6 +135,35 @@ impl AcquisitionHistory {
             })
             .collect()
     }
+}
+
+/// The property a reported instrument is, through the opening lots its
+/// report binds it to; None when its report binds it to none.
+pub(super) fn bound_property(
+    history: &portfolio::acquisition_history::opening::BoundHistory,
+    custody: &Custody,
+    security: &portfolio::acquisition_history::Security,
+) -> Result<Option<String>, &'static str> {
+    let Some(conid) = security.conid.as_deref().filter(|s| !s.trim().is_empty()) else {
+        return Ok(None);
+    };
+    let mut matched: Option<String> = None;
+    for position in &history.opening().positions {
+        let original = &history.reported_positions()[position.position_row];
+        if original.security.conid.as_deref() != Some(conid) {
+            continue;
+        }
+        original
+            .security
+            .same_reported_instrument(security)
+            .map_err(|_| "reported instrument fields conflict")?;
+        let (property, _) = custody.property_units(history.opening().account, position.lot_id)?;
+        if matched.as_ref().is_some_and(|p| p != property) {
+            return Err("one reported instrument has conflicting property bindings");
+        }
+        matched = Some(property.into());
+    }
+    Ok(matched)
 }
 
 /// Closed day intervals. Integer offsets avoid date-overflow at the edges.

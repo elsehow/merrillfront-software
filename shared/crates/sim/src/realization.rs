@@ -39,7 +39,6 @@ use domain::time::Date;
 use rust_decimal::prelude::ToPrimitive;
 
 pub(crate) mod legacy;
-pub mod pooled;
 
 /// One `TradeEvent::Sell` to emit. Pricing/tax observations use f64; the runner
 /// preserves an exact accounted quantity when supplied and otherwise uses the
@@ -275,6 +274,7 @@ pub(crate) fn plan_tax_withdrawal(
     remaining: f64,
     at: Date,
     valuation: cashflow::accounting::AccountingValuation,
+    chooser: &crate::portfolio_state::proved::Chooser<'_>,
 ) -> TaxWithdrawal {
     let cad_to_usd = valuation.cad_to_usd().to_f64().unwrap();
     let balance = account.balance().max(0.0);
@@ -299,6 +299,64 @@ pub(crate) fn plan_tax_withdrawal(
     };
     let equity_retained_fraction = fraction(account.equity.value(), equity_remaining);
     let bond_retained_fraction = fraction(account.bond.value(), bond_remaining);
+    // The books choose the lots, where the path keeps them: each lot keeps
+    // what they leave of it.
+    let rule = |retained: f64| {
+        if account.lot_selection.is_proportional() {
+            crate::portfolio_state::proved::Rule::ProRata {
+                sold: 1. - retained,
+            }
+        } else {
+            crate::portfolio_state::proved::Rule::HighestBasis { retained }
+        }
+    };
+    let chosen = [
+        (&account.equity, equity_retained_fraction),
+        (&account.bond, bond_retained_fraction),
+    ]
+    .map(|(sleeve, retained)| {
+        // A sleeve worth nothing sells nothing (`realize_quantities`).
+        if sleeve.value() > 0.0 {
+            chooser.sold(sleeve, rule(retained))
+        } else {
+            chooser.sold(sleeve, rule(1.)).map(|_| Default::default())
+        }
+    });
+    if let [Some(equity), Some(bond)] = chosen {
+        let receipt = AccountWithdrawal {
+            valuation,
+            account_type: account.account_type,
+            amount: balance - remaining,
+            equity_debit: account.equity.value() - equity_remaining,
+            bond_debit: account.bond.value() - bond_remaining,
+            equity: realize_chosen(&account.equity, &equity, at, cad_to_usd),
+            bond: realize_chosen(&account.bond, &bond, at, cad_to_usd),
+            charitable_fmv: 0.0,
+            gifts: Vec::new(),
+        };
+        let kept = |sleeve: &Sleeve, sold: &std::collections::BTreeMap<LotId, f64>| {
+            sleeve
+                .lots
+                .iter()
+                .map(|lot| {
+                    let left = match sold.get(&lot.id) {
+                        Some(&shares) if shares >= lot.quantity => 0.,
+                        Some(&shares) => lot.quantity - shares,
+                        None => lot.quantity,
+                    };
+                    (lot.id, left)
+                })
+                .collect()
+        };
+        return TaxWithdrawal {
+            receipt,
+            equity_remaining,
+            bond_remaining,
+            equity_retained_fraction,
+            bond_retained_fraction,
+            selected_retained: Some([kept(&account.equity, &equity), kept(&account.bond, &bond)]),
+        };
+    }
     let selected = (!account.lot_selection.is_proportional()).then(|| {
         [
             (&account.equity, equity_retained_fraction),
@@ -339,6 +397,7 @@ pub(crate) fn plan_tax_withdrawal(
     }
 }
 
+#[cfg(test)]
 pub(crate) fn plan_account_withdrawal(
     account: &crate::portfolio_state::RuntimeAccount,
     requested: f64,
@@ -347,6 +406,28 @@ pub(crate) fn plan_account_withdrawal(
     valuation: cashflow::accounting::AccountingValuation,
     charitable_inkind: f64,
 ) -> AccountWithdrawal {
+    plan_account_withdrawal_chosen(
+        account,
+        requested,
+        priority,
+        at,
+        valuation,
+        charitable_inkind,
+        &crate::portfolio_state::proved::Chooser::none(),
+    )
+}
+
+/// [`plan_account_withdrawal`], each sale's lots chosen by `chooser`: the
+/// path's proved books, where it keeps them.
+pub(crate) fn plan_account_withdrawal_chosen(
+    account: &crate::portfolio_state::RuntimeAccount,
+    requested: f64,
+    priority: crate::withdrawal_sourcing::SleevePriority,
+    at: Date,
+    valuation: cashflow::accounting::AccountingValuation,
+    charitable_inkind: f64,
+    chooser: &crate::portfolio_state::proved::Chooser<'_>,
+) -> AccountWithdrawal {
     plan_account_withdrawal_using(
         account,
         requested,
@@ -354,7 +435,7 @@ pub(crate) fn plan_account_withdrawal(
         at,
         valuation,
         charitable_inkind,
-        &mut IndependentWithdrawal,
+        &mut IndependentWithdrawal(chooser),
     )
     .expect("independent withdrawal accounting is infallible")
 }
@@ -363,6 +444,12 @@ pub(crate) fn plan_account_withdrawal(
 /// convention. Implementations stage their state until the whole withdrawal
 /// succeeds. This keeps pooled accounting from copying the withdrawal policy.
 pub(super) trait WithdrawalAccounting {
+    /// The shares of each lot of `sleeve` a gift in kind worth `fmv` gives,
+    /// and the value given: the lots of the highest gain a dollar first
+    /// ([`transfer_inkind_highest_gain`]).
+    fn gift(&mut self, sleeve: &Sleeve, fmv: f64) -> (Vec<LotDecrement>, f64) {
+        transfer_inkind_highest_gain(sleeve, fmv)
+    }
     fn after_gifts(
         &mut self,
         source: &Sleeve,
@@ -380,8 +467,15 @@ pub(super) trait WithdrawalAccounting {
     ) -> Result<Realization, &'static str>;
 }
 
-struct IndependentWithdrawal;
-impl WithdrawalAccounting for IndependentWithdrawal {
+struct IndependentWithdrawal<'a, 'b>(&'a crate::portfolio_state::proved::Chooser<'b>);
+impl WithdrawalAccounting for IndependentWithdrawal<'_, '_> {
+    /// As the path's proved books choose the lots, where it keeps them
+    /// ([`crate::portfolio_state::proved::Chooser::gifted`]).
+    fn gift(&mut self, sleeve: &Sleeve, fmv: f64) -> (Vec<LotDecrement>, f64) {
+        self.0
+            .gifted(sleeve, fmv)
+            .unwrap_or_else(|| transfer_inkind_highest_gain(sleeve, fmv))
+    }
     fn after_gifts(
         &mut self,
         source: &Sleeve,
@@ -404,6 +498,7 @@ impl WithdrawalAccounting for IndependentWithdrawal {
             amount,
             at,
             valuation.cad_to_usd().to_f64().unwrap(),
+            self.0,
         ))
     }
 }
@@ -424,7 +519,7 @@ pub(super) fn plan_account_withdrawal_using(
         account.account_type,
         AccountType::Taxable | AccountType::CaNonRegistered
     ) {
-        transfer_inkind_highest_gain(&account.equity, charitable_inkind.min(amount))
+        accounting.gift(&account.equity, charitable_inkind.min(amount))
     } else {
         (Vec::new(), 0.0)
     };
@@ -603,6 +698,20 @@ pub fn realize_selected_lots_at_fx(
         return Err("selected sale arithmetic exceeds supported range");
     }
     Ok(receipt)
+}
+
+/// The sale of the shares `sold` names of each lot of `sleeve`, as a chooser
+/// chose them ([`crate::portfolio_state::proved::Chooser`]).
+pub(crate) fn realize_chosen(
+    sleeve: &Sleeve,
+    sold: &std::collections::BTreeMap<LotId, f64>,
+    sale_date: Date,
+    cad_to_usd: f64,
+) -> Realization {
+    realize_quantities(sleeve, sale_date, cad_to_usd, |lot| {
+        sold.get(&lot.id).copied().unwrap_or(0.)
+    })
+    .expect("supported chosen sale fund history")
 }
 
 fn realize_quantities(
@@ -1608,7 +1717,13 @@ mod tests {
                 assert!(receipt.equity.income.is_empty());
             }
         }
-        let tax = plan_tax_withdrawal(&account, 500., ymd(2026, 6, 1), valuation);
+        let tax = plan_tax_withdrawal(
+            &account,
+            500.,
+            ymd(2026, 6, 1),
+            valuation,
+            &crate::portfolio_state::proved::Chooser::none(),
+        );
         assert!(tax.receipt.gifts.is_empty());
     }
 

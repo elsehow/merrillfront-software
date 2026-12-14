@@ -29,14 +29,13 @@ and [composition policy configuration](shared/docs/composition-optimizer.md).
 
 ### Setup and checks
 
-Use the pinned Rust, Python and Node versions in `shared/`. Install each Python
-lock and frontend lock separately:
+Use the pinned Rust and Python toolchains in `shared/`. Install both Python
+environments from their locks. Install elan for the pinned Lean toolchain
+and fetch the Mathlib cache once as described in [the spec](shared/spec/README.md).
 
 ```sh
 uv sync --locked --project shared
 uv sync --locked --project broker
-npm --prefix shared/web ci
-npm --prefix broker ci
 python3 tools/check.py
 ```
 
@@ -49,10 +48,9 @@ households. Read `shared/README.md` for the bounded native demo, and
 `shared/docs/runtime-boundary.md` for input/state separation. Synthetic results
 exercise implementation and are not investment forecasts.
 
-Builds and previews must run in a development environment with no private mounts,
+Builds and tests must run in a development environment with no private mounts,
 forwarded SSH agent, provider credentials or household-connected applications.
 A new remote agent session must not inherit the household-bearing conversation.
-Keep preview listeners on loopback and use a user-controlled SSH tunnel.
 
 ## Private releases
 
@@ -60,16 +58,6 @@ Keep preview listeners on loopback and use a user-controlled SSH tunnel.
 platform with locked runtime dependencies. `shared/tools/migration/release.py`
 seals, verifies and records private-side release selections. Development commits
 do not activate private software. See `shared/docs/release-selection.md`.
-
-Pinned remote bootstrap, access-denial probes and the complete Linux gate pass.
-The native gate covers 3,375 passing tests across 204 targets (13 ignored); the
-Python gates cover 743 shared tests plus 92 subtests and 874 broker tests. Both
-frontend lint/typecheck/build/test gates pass (84 shared and 58 broker tests).
-The offline Linux package rebuilt from scratch. Its sealed invented-household
-workflow published a native recommendation, required explicit Check computation,
-and returned identical modeled results from cache with unchanged native evidence. The separately built private installation passed facts/consumer
-checks, zero-world native admission, and actual upgrade/rollback process
-replacement. That rehearsal does not claim production cutover or model validity.
 
 This repository's history was restarted on 2026-12-01 from the reviewed main tree.
 Original import manifests remain provenance records for the original import, whose

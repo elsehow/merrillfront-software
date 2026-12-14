@@ -33,7 +33,6 @@ pub mod housing_accounting;
 pub mod income_seam;
 pub mod inflation;
 pub mod joint_mc;
-pub mod kernel;
 pub mod lot_selection;
 pub mod mock;
 pub mod mock_strategy;
@@ -54,6 +53,7 @@ pub mod strategy_view;
 pub mod synth_tips;
 pub mod tax_state;
 pub mod unemployment;
+pub mod unpaid_spending;
 pub mod view;
 pub mod withdrawal_sourcing;
 
@@ -61,7 +61,7 @@ pub use account_routing::proportional_by_balance;
 pub use action::{
     Action, ActionKind, AllocationDecision, AllocationWeights, WithdrawalDecision, materialize,
 };
-pub use action_rewriter::{ActionRewriter, IdentityRewriter};
+pub use action_rewriter::{ActionRewriter, IdentityRewriter, Refused};
 pub use block_bootstrap::{
     BlockBootstrapPathState, BlockBootstrapSampler, Column, DeriveFn, block_bootstrap_indices,
 };
@@ -73,11 +73,10 @@ pub use disability::{
     DisabilityMortalityCoupling, DisabilityPathState, DisabilitySampler, MemberOccupation,
     ResidualLossMixture,
 };
-pub use frozen_driver::{DriverOrLive, FrozenDriver, ReplayChain};
+pub use frozen_driver::{FrozenDriver, ReplayChain};
 pub use household_state::HouseholdSnapshot;
 pub use income_seam::{LiveSalaryRead, SalaryStream, member_salary_streams};
 pub use joint_mc::{JointMCPathState, JointMCSamplerChain};
-pub use kernel::{KernelRunner, KernelView};
 pub use mock::MockSampler;
 pub use mock_strategy::MockStrategy;
 pub use mortality::{

@@ -1,7 +1,7 @@
 """Read native Plan/Check observations without another financial calculation.
 
 The evaluator and auditor remain shared with Optimize. This module only joins
-complete batches and labels their native vectors; it neither averages batch
+complete batches and labels their native paths; it neither averages batch
 quantiles nor substitutes a preview forecast for realized household accounting.
 One personal life is yielded at a time to bound memory.
 """
@@ -57,7 +57,7 @@ def policy_lives(destination):
     """Yield verified, full-roster life observations from a completed evaluation.
 
     This is a read-only cache operation: no subprocess or simulation is launched.
-    Native resource details retain explicit nulls for unexported monthly data.
+    Native outcome details retain explicit nulls for unexported monthly data.
     Flexible-spending profiles are separate from total consumption/services.
     """
     root, binding, inputs, completion = native_jobs.completed_policy(destination)
@@ -65,41 +65,23 @@ def policy_lives(destination):
         admitted = next(j for j in binding['jobs'] if j['life'] == job['life'])
         provenance = native_jobs.rows(root/admitted['folder']/'validation.jsonl')[0]['provenance']
         paths = []
-        goals = None
-        resource_frame = None
+        outcome_frame = None
         for record in completion['outcomes'][job['life']]:
             batch = root/record['directory']
             row = native_jobs.rows(batch/'score.jsonl')[0]
             tax_status = status_roster(row.get('execution_tax_status'), record['world_ids'])
-            definitions = [{key: g[key] for key in ('id', 'priority')} for g in row['goal_scorecard']]
-            resources = row['household_resources']
-            units = None
-            for index, path in enumerate(resources['paths']):
-                yearly = path['observation'].get('goal_funding_by_year')
-                current = None if yearly is None else [
-                    dict(goal=g['goal'], funding_unit=g['unit'], overlapping_credit=g['overlapping_credit'])
-                    for g in yearly]
-                if index == 0:
-                    units = current
-                elif current != units:
-                    raise ValueError('Native goal units differ across paths')
-            for i, definition in enumerate(definitions):
-                definition.update(funding_unit=units[i]['funding_unit'] if units is not None else None,
-                                  overlapping_credit=units[i]['overlapping_credit'] if units is not None else None)
-            frame = {k: v for k, v in resources.items() if k != 'paths'}
-            if goals is not None and (goals != definitions or resource_frame != frame):
+            outcomes = row['path_outcomes']
+            frame = {k: v for k, v in outcomes.items() if k != 'paths'}
+            if outcome_frame is not None and outcome_frame != frame:
                 raise ValueError('Native policy reporting semantics differ across batches')
-            goals, resource_frame = definitions, frame
-            order = [g['id'] for g in definitions]
-            observations = {p['world_id']: p['observation'] for p in resources['paths']}
+            outcome_frame = frame
+            observations = {p['world_id']: p['observation'] for p in outcomes['paths']}
             lifespans = {world: o['lifespan_months'] for world, o in observations.items()}
             monthly = monthly_paths(batch/'monthly.csv', record['world_ids'], lifespans, row['monthly_profile'])
             for world in record['world_ids']:
                 observation = observations[world]
                 paths.append(dict(observation, world_id=world,
                     execution_tax_status=tax_status[world],
-                    goal_scores=dict(zip(order, observation['goal_scores'], strict=True)),
-                    goal_funded_usd=dict(zip(order, observation['goal_funded_usd'], strict=True)),
                     flexible_spending_periods=monthly[world]))
         if [p['world_id'] for p in paths] != binding['world_ids']:
             raise ValueError('Native policy observations do not cover the bound roster')
@@ -107,5 +89,5 @@ def policy_lives(destination):
             life=job['life'], inputs_id=inputs['inputs_id'], binding_sha256=binding['content_sha256'],
             completion_sha256=completion['content_sha256'], sample_status=binding['phase'],
             policy=job['trial'], opening=job.get('opening'), opening_accounting=job.get('opening_accounting'),
-            provenance=provenance, goals=goals, resource_frame=resource_frame, paths=paths,
+            provenance=provenance, outcome_frame=outcome_frame, paths=paths,
             personal_life_probabilities=None, recommendation_eligible=False, execution_authority=False))

@@ -58,8 +58,7 @@ class CapitalMarketAssumptions:
     """Forward-looking return, volatility, and correlation assumptions.
 
     Loaded from config.yaml capital_market_assumptions section.
-    Used by the optimizer for return-aware drift penalty and by the
-    frontend for Monte Carlo simulations.
+    The optimizer uses these assumptions for its return-aware drift penalty.
 
     Ref: Vanguard VCMM (2024), AQR CMA (2024), Dimson-Marsh-Staunton.
     See config.yaml for per-asset citations.
@@ -177,7 +176,7 @@ class Config:
     # realizations with the PV of the extinguished future liability.
     step_up_at_death: bool = True
     # Global market-cap equity weights (VT). Single source of truth —
-    # used by sim, asset location, and frontend. Keys must match CMA asset names.
+    # used by simulation and asset location. Keys must match CMA asset names.
     equity_weights: dict[str, float] | None = None
     # Explicit frozen VT policy; absent preserves existing optimizer behavior.
     composition_policy_path: Path | None = None

@@ -16,6 +16,12 @@ from .workspace import Workspace, digest
 
 
 def selected_orders(directory, config_dir, portfolio, target):
+    plan, orders, _ = selected_with_model(directory, config_dir, portfolio, target)
+    return plan, orders
+
+
+def selected_with_model(directory, config_dir, portfolio, target):
+    """Keep the exact model used to recheck the selected trades for pretrade."""
     ctx = Context(Workspace(directory), config_dir, clock.today())
     record = ctx.proposal
     if record is None:
@@ -56,4 +62,4 @@ def selected_orders(directory, config_dir, portfolio, target):
         raise ValueError('Review changed since the rebalance was saved; refresh the proposal')
     if ctx.workspace.current('proposal') != record:
         raise ValueError('The selected rebalance changed during review')
-    return plan, orders
+    return plan, orders, model

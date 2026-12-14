@@ -12,17 +12,14 @@ pub(super) fn lot_facts(
         id: _,
         symbol,
         quantity,
-        basis,
+        us_basis,
+        ca_cost,
         market_unit_price,
         acquired_at,
         purchased_at,
     } = lot;
-    let portfolio::LotBasis {
-        us_per_unit,
-        ca_per_unit,
-    } = basis;
     json!({"symbol":symbol,"quantity":quantity.amount().to_string(),
-        "us_per_unit":us_per_unit,"cad_per_unit":ca_per_unit,
+        "us_basis":us_basis,"cad_cost":ca_cost,
         "market_unit_price":market_unit_price,"acquired_at":acquired_at,
         "purchased_at":purchased_at,"reported_source":reported_source})
 }
@@ -34,7 +31,7 @@ pub(crate) fn describe(loaded: &plan_loader::LoadedPlan, base: &Path) -> Result<
         &loaded.compiled.members,
     )?;
     let accounts = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
     let sources = events::project(
         &loaded.compiled.log,
         &portfolio::OpeningLotSourcesProjection,
@@ -120,7 +117,7 @@ pub(crate) fn describe(loaded: &plan_loader::LoadedPlan, base: &Path) -> Result<
             json!({
                 "owner":spec.owner,"account_type":account.account_type,
                 "authored_currency":native_currency,"compiled_currency":account.currency,
-                "compiled_balance":held.balance,"authored_native_balance":spec.native_balance,
+                "compiled_cash":held.cash,"authored_native_balance":spec.native_balance,
                 "taxable":taxable,"lots":lots,"source_files":files,
                 "requires_explicit_declaration":required,
             }),
@@ -193,7 +190,9 @@ mod tests {
     fn cad_balance_does_not_infer_historical_cost_or_investment_treatment() {
         crate::opening_trades::tests::with_native_source_fixture(|original, _, _, path| {
             let base = path.parent().unwrap();
-            let owner = &original.expanded.accounts.as_ref().unwrap()[0].owner;
+            let owner = original.expanded.accounts.as_ref().unwrap()[0]
+                .sole_owner()
+                .unwrap();
             let mut yaml: serde_yaml::Value =
                 serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             yaml["accounts"].as_sequence_mut().unwrap().push(serde_yaml::from_str(&format!(

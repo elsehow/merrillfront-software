@@ -454,16 +454,21 @@ impl<'a> NativePolicy<'a> {
                 .unwrap_or(1.)
         };
         let market = view.market();
-        let current_return = |name: &str| {
+        // Decided at the month's opening, before its market is drawn: the
+        // house's latest move is the month before's (none before the first),
+        // and a mortgage is struck at the government rate the month opens at.
+        let current_return =
+            |name: &str| market.latest_return_f64(&domain::symbol::Symbol::new(name));
+        let opening_rate = |name: &str| {
             let symbol = domain::symbol::Symbol::new(name);
             assert_eq!(
                 market.latest_observed_at(&symbol),
                 Some(t),
-                "nominal housing requires the current calendar observation: {name}"
+                "nominal housing requires the rate the month opens at: {name}"
             );
             market
                 .latest_return_f64(&symbol)
-                .expect("invalid current housing market value")
+                .expect("invalid opening housing rate")
         };
         let world = World {
             cad_to_usd: fx,
@@ -471,7 +476,7 @@ impl<'a> NativePolicy<'a> {
                 if inputs.contracts.is_empty() {
                     0.
                 } else {
-                    current_return("SYNTH_HOUSE_CAPGAIN")
+                    current_return("SYNTH_HOUSE_CAPGAIN").unwrap_or(0.)
                 }
             } else {
                 market
@@ -482,7 +487,7 @@ impl<'a> NativePolicy<'a> {
                 if inputs.contracts.is_empty() {
                     0.
                 } else {
-                    current_return(sim::global_developed::CA_NOMINAL_GOVERNMENT_RATE)
+                    opening_rate(sim::global_developed::CA_NOMINAL_GOVERNMENT_RATE)
                 }
             } else {
                 sim::mortgage::observed_government_rate(&market)
@@ -704,6 +709,34 @@ impl Strategy for NativePolicy<'_> {
 }
 
 impl NativePolicy<'_> {
+    /// The housing quote decided at the month's opening, with what the month
+    /// brought: the house's return over it and the prices it closed at.
+    fn month_brought<V: StrategyView>(
+        &self,
+        quote: sim::housing_accounting::Month,
+        view: &V,
+        t: Timestamp,
+    ) -> sim::housing_accounting::Month {
+        let symbol = domain::symbol::Symbol::new("SYNTH_HOUSE_CAPGAIN");
+        let market = view.market();
+        let house_return = if market.latest_observed_at(&symbol) == Some(t) {
+            market
+                .latest_return_f64(&symbol)
+                .expect("invalid housing market value")
+        } else {
+            0.
+        };
+        let closing = quote.valuation().map(|_| {
+            let month =
+                cashflow::YearMonth::from_date(self.start.date()).add_months(self.month(t) + 1);
+            sim::housing_accounting::HousingPrices::from_cashflow(
+                view.cashflow_valuation(month)
+                    .expect("incomplete native housing currency forecast"),
+            )
+        });
+        quote.with_outcome(house_return, closing)
+    }
+
     fn fold_native_portfolio<V: StrategyView>(
         &self,
         mut prior: PortfolioState,
@@ -712,13 +745,12 @@ impl NativePolicy<'_> {
         view: &V,
         t: Timestamp,
     ) -> PortfolioState {
-        if view.household().n_alive_members() == 0
-            && view.household().all_member_ids().next().is_some()
-        {
-            // Preserve the estate valued by the death seam. The runner applies
-            // terminal tax after this fold; no post-death spending or growth.
-            return prior;
-        }
+        // The month was decided while someone was alive. If its last death
+        // has come since, the decided spending is paid from the estate valued
+        // by the death seam, which does not grow: the runner applies terminal
+        // tax after this fold.
+        let estate = view.household().n_alive_members() == 0
+            && view.household().all_member_ids().next().is_some();
         prior.set_independent_market_accounts(
             self.nominal_credits
                 .keys()
@@ -736,21 +768,24 @@ impl NativePolicy<'_> {
                 quote,
                 income,
                 residence,
-            }) => (Some(quote), income, Some(residence)),
+            }) => (
+                Some(self.month_brought(quote, view, t)),
+                income,
+                Some(residence),
+            ),
             None => (None, self.budget(view, t).income, None),
         };
-        let result = sim::consumption_accounting::execute(
-            prior,
-            actions,
-            view,
-            t,
-            sim::consumption_accounting::Execution {
-                income,
-                housing,
-                nominal_credits: &self.nominal_credits,
-                account_markets: self.account_markets.as_deref(),
-            },
-        );
+        let execution = sim::consumption_accounting::Execution {
+            income,
+            housing,
+            nominal_credits: &self.nominal_credits,
+            account_markets: self.account_markets.as_deref(),
+        };
+        let result = if estate {
+            sim::consumption_accounting::settle(prior, actions, t, execution)
+        } else {
+            sim::consumption_accounting::execute(prior, actions, view, t, execution)
+        };
         // Commit policy-side residence history only after the shared accounting
         // transition succeeds. A priced choice is not a funded transaction.
         if let Some(residence) = residence {
@@ -1380,14 +1415,12 @@ mod housing_input_tests {
         assert_eq!(projected.forecast.flexible[1], 30.); // premium removed once
         assert!((projected.forecast.essential[2] - 325.).abs() < 0.01);
         let due = projected.current.cash_due_usd();
-        let paid_book = projected.current.settle(due).0;
+        // The home loses half its value over month 1, marked at its close
+        // with what it brought: month 2 opens, and sells it, at that value.
+        let paid_book = projected.current.with_outcome(-0.5, None).settle(due).0;
         let ctx = Context {
             opening: &paid_book,
             month: 2,
-            world: World {
-                house_return: -0.5,
-                ..world
-            },
             ..ctx
         };
         let sold = ctx.project(0).unwrap();

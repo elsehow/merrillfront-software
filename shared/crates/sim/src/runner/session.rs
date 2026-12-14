@@ -64,7 +64,9 @@ impl<C: SamplerChain, St: Strategy, R: ActionRewriter> PathSession<'_, C, St, R>
     /// Returns the number of turns actually performed. Once the horizon or
     /// terminal death is reached, further calls do nothing. A panic during a
     /// turn poisons this session; catching it cannot bless a partial ledger.
-    pub fn advance(&mut self, maximum_turns: usize) -> usize {
+    /// What the rewriter refuses is returned, and poisons the session too:
+    /// the refused turn is incomplete.
+    pub fn advance(&mut self, maximum_turns: usize) -> Result<usize, crate::Refused> {
         self.require_healthy();
         let before = self.next;
         for _ in 0..maximum_turns {
@@ -72,20 +74,21 @@ impl<C: SamplerChain, St: Strategy, R: ActionRewriter> PathSession<'_, C, St, R>
             self.poisoned = true;
             self.terminated = self
                 .runner
-                .step_turn(&mut self.path, self.rewriter, at)
+                .step_turn(&mut self.path, self.rewriter, at, None)?
                 .is_break();
             self.next += 1;
             self.poisoned = false;
         }
-        self.next - before
+        Ok(self.next - before)
     }
 
     /// Complete all remaining turns before exporting a PathResult. An
-    /// unfinished prefix cannot be mistaken for a completed financial result.
-    pub fn finish(mut self) -> (PathResult, St::PathState) {
-        self.advance(usize::MAX);
+    /// unfinished prefix cannot be mistaken for a completed financial result;
+    /// a refused one is the refusal.
+    pub fn finish(mut self) -> Result<(PathResult, St::PathState), crate::Refused> {
+        self.advance(usize::MAX)?;
         let path = self.path;
-        (
+        Ok((
             PathResult {
                 forensic_sales: self.runner.sell_emission == super::SellEmission::Forensic,
                 currency: path.currency.map(|clock| clock.path),
@@ -94,7 +97,7 @@ impl<C: SamplerChain, St: Strategy, R: ActionRewriter> PathSession<'_, C, St, R>
                 realized_price_level_by_month: path.realized_price_levels,
             },
             path.strategy_state,
-        )
+        ))
     }
 
     fn require_healthy(&self) {
@@ -186,19 +189,19 @@ mod tests {
         let mut rewriter = IdentityRewriter;
         let mut session = runner.begin_path_with_rewriter(&prior, 17, &mut rewriter);
         assert_eq!(initializations.load(Ordering::Relaxed), 1);
-        assert_eq!(session.advance(0), 0);
+        assert_eq!(session.advance(0).unwrap(), 0);
         assert_eq!(session.view().log().len(), 0);
         for (index, at) in turns().into_iter().enumerate() {
             assert_eq!(session.next_turn(), Some(at));
-            assert_eq!(session.advance(1), 1);
+            assert_eq!(session.advance(1).unwrap(), 1);
             assert_eq!(session.completed_turns(), index + 1);
             assert_eq!(session.view().log().len(), index + 1);
             assert_eq!(session.path.chain_state, (index + 1) as u64);
             assert_eq!(initializations.load(Ordering::Relaxed), 1);
         }
         assert!(session.is_complete());
-        assert_eq!(session.advance(usize::MAX), 0);
-        let actual = session.finish().0;
+        assert_eq!(session.advance(usize::MAX).unwrap(), 0);
+        let actual = session.finish().unwrap().0;
         let expected = runner.run_path(&prior, 17);
         assert_eq!(
             actual.log.iter().collect::<Vec<_>>(),
@@ -220,8 +223,8 @@ mod tests {
             let mut session =
                 runner.begin_path_with_rewriter(&EventLog::in_memory(), 3, &mut rewriter);
             assert_eq!(session.is_complete(), turns.is_empty());
-            session.advance(1);
-            assert_eq!(session.finish().0.log.len(), turns.len());
+            session.advance(1).unwrap();
+            assert_eq!(session.finish().unwrap().0.log.len(), turns.len());
         }
     }
 
@@ -233,7 +236,7 @@ mod tests {
             quantity::Quantity,
             symbol::Symbol,
         };
-        use portfolio::{AccountHoldings, Holdings, Lot, LotBasis};
+        use portfolio::{AccountHoldings, Holdings, Lot};
         use rust_decimal::Decimal;
         use std::collections::BTreeMap;
         let at = Date::from_ymd(2020, 1, 1).unwrap();
@@ -241,12 +244,15 @@ mod tests {
             per_account: BTreeMap::from([(
                 AccountId::new(),
                 AccountHoldings {
-                    balance: Currency::from_f64(100.),
+                    cash: Currency::zero(),
                     lots: vec![Lot {
                         id: LotId::new(),
                         symbol: Symbol::new("A"),
                         quantity: Quantity::new(Decimal::from(100)),
-                        basis: LotBasis::from_usd_reference(Currency::from_f64(1.)),
+                        us_basis: Currency::from_f64(100.),
+                        ca_cost: Currency::new(
+                            Decimal::from(100) / domain::currency::REFERENCE_CAD_USD,
+                        ),
                         market_unit_price: Currency::from_f64(1.),
                         acquired_at: at,
                         purchased_at: Some(at),
@@ -287,12 +293,12 @@ mod tests {
             assert_eq!(session.path.security_rows.as_ref().unwrap(), &expected_rows);
             let mut expected = 100.;
             for date in dates {
-                session.advance(1);
+                session.advance(1).unwrap();
                 expected *= model.factors(42, date.months_since(turns()[0]) as usize)["A"];
                 assert!((session.path.states.portfolio.total_balance() - expected).abs() < 1e-10);
                 assert_eq!(session.path.security_rows.as_ref().unwrap(), &expected_rows);
             }
-            let chunked = session.finish().0;
+            let chunked = session.finish().unwrap().0;
             let full = runner.run_path(&prior, 42);
             assert_eq!(
                 chunked.portfolio_state.total_balance(),

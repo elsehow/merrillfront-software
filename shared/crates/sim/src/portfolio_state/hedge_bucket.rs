@@ -469,9 +469,11 @@ impl PortfolioState {
     /// at the CURRENT stock fraction and mints fresh basis==value lots at the
     /// sleeve's current synthetic price — the credited dollars carry zero
     /// embedded gain, and the account's EXISTING lots (and their unrealized
-    /// gain) survive, exactly mirroring [`Self::apply_exogenous_credit`]. `at`
-    /// stamps the minted lots' `acquired_at` so future growth on the credit
-    /// gets a faithful LTCG/STCG split. No-op for an unknown account or
+    /// gain) survive, exactly mirroring [`Self::apply_exogenous_credit`]: each
+    /// minted lot is captured as a purchase that may replace a loss, and taken
+    /// onto the proved books as it is made. `at` stamps the minted lots'
+    /// `acquired_at` so future growth on the credit gets a faithful LTCG/STCG
+    /// split. No-op for an unknown account or
     /// `usd_in <= 0`. Recomputes the aggregate cache.
     ///
     /// Pre-3m8gmf this `reseed_sleeves`-ed the whole account — a FULL BASIS
@@ -502,6 +504,7 @@ impl PortfolioState {
             let sf = acct.stock_fraction() as f64;
             let eq_amt = usd_in * sf;
             let bd_amt = usd_in - eq_amt;
+            let before = [acct.equity.lots.len(), acct.bond.lots.len()];
             acct.equity.credit_minting_lot(
                 eq_amt,
                 at,
@@ -511,6 +514,23 @@ impl PortfolioState {
             );
             acct.bond
                 .credit_minting_lot(bd_amt, at, AssetClass::Bond, "SYNTH_BONDS", cad_to_usd);
+            // Each lot minted is a purchase, as an exogenous credit's: it may
+            // replace a loss, and reaches the proved books as it is made.
+            let acquired: Vec<(AssetClass, domain::id::LotId)> = acct.equity.lots[before[0]..]
+                .iter()
+                .map(|lot| (AssetClass::Equity, lot.id))
+                .chain(
+                    acct.bond.lots[before[1]..]
+                        .iter()
+                        .map(|lot| (AssetClass::Bond, lot.id)),
+                )
+                .collect();
+            let valuation = self.accounting_valuation();
+            let acct = self.accounts.get_mut(account_id).expect("credited account");
+            self.replacement_journal
+                .capture_staged(*account_id, acct, acquired, at, valuation)
+                .expect("valid original acquisition capture");
+            self.settle_unbound_us(at);
             self.recompute_aggregate_cache();
         }
     }

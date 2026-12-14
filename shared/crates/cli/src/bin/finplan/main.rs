@@ -5,12 +5,7 @@ mod afford;
 mod capacity;
 mod composition;
 mod describe_plan;
-mod expand_uncertainty;
 mod funded_ratio;
-mod goal_compare;
-mod goal_diff;
-mod goal_price;
-mod goal_rank;
 mod housing_staleness;
 mod market_inputs;
 #[path = "score/opening_trades.rs"]
@@ -19,12 +14,10 @@ mod param_space;
 mod plan_fingerprint;
 mod plan_view;
 mod registry;
-mod robust_equity;
 mod score;
 mod score_csv;
 mod score_provenance;
 mod spending_review;
-mod stats;
 mod tax_inputs;
 mod tpaw_preview;
 mod trade_compare;
@@ -62,6 +55,8 @@ enum Commands {
     CompositionPaper(composition::CompositionArgs),
     /// Bind supplied opening accounting evidence to scenarios with identical custody.
     PrepareAccounting(score::custody_source::prepare::Args),
+    /// Dry-run supplied baskets on native books; no futures, orders or writes.
+    Pretrade(score::pretrade::Args),
     /// Join reported executions to surviving positions; no tax eligibility claim.
     ReconcileAcquisitions(acquisition_history::Args),
     /// Validate dated fund inputs and account routes without generating futures.
@@ -72,8 +67,7 @@ enum Commands {
     SpendingReview(spending_review::SpendingReviewArgs),
     /// Joint allocation and recurring spending evidence for the One Tool view.
     Capacity(capacity::CapacityArgs),
-    /// The affordability grid the web front door reads (tk sv3h0y): reduce one
-    /// swept cell, or aggregate reduced cells into `grid_afford.json`.
+    /// Reduce one affordability sweep cell or aggregate cells into `grid_afford.json`.
     Afford(afford::AffordArgs),
     /// Score one trial against a plan; emit PolicyScore JSON to stdout.
     Score(Box<score::ScoreArgs>),
@@ -81,32 +75,15 @@ enum Commands {
     DescribePlan(describe_plan::DescribePlanArgs),
     /// Print the ParameterSpace for a named strategy as JSON.
     ParamSpace(param_space::ParamSpaceArgs),
-    /// ADR 0076 enumerate-and-rank reducer: leximin co-optimal cluster over
-    /// candidate goal scorecards (from retained per-path scores; no BO).
-    GoalRank(goal_rank::GoalRankArgs),
-    /// Signed cash-compensation bounds using existing household priorities.
-    GoalPrice(goal_price::GoalPriceArgs),
     /// Validate executable proposals and reduce native household evidence to one recommendation.
     TradeRecommend(trade_recommend::Args),
-    /// Compare audited outcomes with a goal profile or the legacy resource objective.
+    /// Compare a candidate basket with the baseline, path by path, on paired outcomes.
     TradeCompare(trade_compare::Args),
-    /// Compare retained paired futures using an explicit goal-utility profile.
-    GoalCompare(goal_compare::Args),
-    /// ADR 0088 two-plan diff: JND-normalized, CRN-paired per-goal delta over
-    /// two candidates' retained per-path scores (ASCII chart; `--compact` → JSON).
-    GoalDiff(goal_diff::GoalDiffArgs),
-    /// ADR 0099 expander: materialize a plan's `uncertainty:` block into the
-    /// base × {alternatives} ensemble of single-valued instances + ensemble.json.
-    ExpandUncertainty(expand_uncertainty::ExpandUncertaintyArgs),
-    /// ADR 0099 reducer: from a base plan's declared uncertainty + per-corner
-    /// scorecards, select today's robust t0 equity `E*` + cost-of-uncertainty.
-    RobustEquity(robust_equity::RobustEquityArgs),
     /// ADR 0108 §4 plan identity: print the plan's fingerprint (canonicalized
-    /// YAML + referenced input files) as JSON — the hash `run.json` is stamped
-    /// with and the webserver's drift check compares against.
+    /// YAML and referenced input files) as JSON for run receipts.
     PlanFingerprint(plan_fingerprint::PlanFingerprintArgs),
-    /// Plan Viewer read-model (ADR 0077): emit the materialized priority ladder
-    /// (essentials floor + flex goals in leximin order, housing + children
+    /// Emit the materialized priority ladder (ADR 0077)
+    /// (essentials floor + flex goals in priority order, housing + children
     /// materialized) + uncertainty facets as JSON.
     PlanView(plan_view::PlanViewArgs),
     /// Canonical asset classes for proposed securities, including new purchases.
@@ -180,6 +157,7 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Commands::PrepareAccounting(args) => score::custody_source::prepare::run(args),
+        Commands::Pretrade(args) => score::pretrade::run(args),
         Commands::CompositionProject(args) => composition::run(args),
         Commands::CompositionScenario(args) => composition::scenario(args),
         Commands::CompositionSensitivity(args) => composition::sensitivity(args),
@@ -197,14 +175,8 @@ fn main() -> anyhow::Result<()> {
         Commands::Score(args) => score::run(*args),
         Commands::DescribePlan(args) => describe_plan::run(args),
         Commands::ParamSpace(args) => param_space::run(args),
-        Commands::GoalRank(args) => goal_rank::run(args),
-        Commands::GoalDiff(args) => goal_diff::run(args),
-        Commands::GoalPrice(args) => goal_price::run(args),
         Commands::TradeRecommend(args) => trade_recommend::run(args),
         Commands::TradeCompare(args) => trade_compare::run(args),
-        Commands::GoalCompare(args) => goal_compare::run(args),
-        Commands::ExpandUncertainty(args) => expand_uncertainty::run(args),
-        Commands::RobustEquity(args) => robust_equity::run(args),
         Commands::PlanFingerprint(args) => plan_fingerprint::run(args),
         Commands::PlanView(args) => plan_view::run(args),
         Commands::ClassifySecurities { symbols } => {

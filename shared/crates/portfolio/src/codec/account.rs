@@ -37,6 +37,7 @@ fn variant_string(event: &AccountEvent) -> String {
         AccountEvent::Withdrew { .. } => "AccountEvent::Withdrew".to_string(),
         AccountEvent::Transferred { .. } => "AccountEvent::Transferred".to_string(),
         AccountEvent::Retitled { .. } => "AccountEvent::Retitled".to_string(),
+        AccountEvent::OpeningCash { .. } => "AccountEvent::OpeningCash".to_string(),
     }
 }
 

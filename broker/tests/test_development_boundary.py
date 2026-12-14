@@ -1,4 +1,4 @@
-"""The two guards between development tooling and a private installation."""
+"""Check development isolation and runtime-mode validation."""
 import importlib.util
 from pathlib import Path
 
@@ -28,44 +28,11 @@ def test_the_gate_refuses_to_run_private_validation():
         gate.environment(dict(PATH='/usr/bin', IBKR_PRIVATE_VALIDATION='1'))
 
 
-@pytest.fixture
-def worker(monkeypatch):
-    monkeypatch.setenv('MERRILLFRONT_MODE', 'private')
-    return load('broker_wsgi', BROKER/'wsgi.py')
-
-
-@pytest.mark.parametrize('url', ['http://127.0.0.1:8765', 'http://127.0.0.1:8765/', 'http://[::1]:8765'])
-def test_the_live_worker_binds_an_explicit_numeric_loopback_endpoint(worker, monkeypatch, url):
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL', url)
-    host, port = worker.endpoint()
-    assert host in ('127.0.0.1', '::1') and port == 8765
-
-
-@pytest.mark.parametrize('url', [
-    'http://0.0.0.0:8765', 'http://192.168.1.10:8765', 'http://localhost:8765', 'http://example.invalid:8765',
-    'https://127.0.0.1:8765', 'http://127.0.0.1', 'http://user:secret@127.0.0.1:8765',
-    'http://127.0.0.1:8765/admin', 'http://127.0.0.1:8765/?next=http://example.invalid',
-    'http://127.0.0.1:8765/#fragment', 'http://127.0.0.1.example.invalid:8765', '',
-])
-def test_the_live_worker_refuses_any_other_endpoint(worker, monkeypatch, url):
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL', url)
-    with pytest.raises(ValueError):
-        worker.endpoint()
-
-
-def test_the_live_worker_is_unavailable_in_demo_mode(worker, monkeypatch):
-    monkeypatch.setenv('MERRILLFRONT_MODE', 'demo')
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL', 'http://127.0.0.1:8765')
-    with pytest.raises(ValueError, match='demo mode'):
-        worker.endpoint()
-
-
 @pytest.mark.parametrize('misspelled', ['Demo', 'demo ', '', 'production'])
-def test_a_misspelled_mode_is_refused_by_the_one_reader(worker, monkeypatch, misspelled):
+def test_a_misspelled_mode_is_refused_by_the_one_reader(monkeypatch, misspelled):
     from src.planner import offline, runtime
     monkeypatch.setenv('MERRILLFRONT_MODE', misspelled)
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL', 'http://127.0.0.1:8765')
-    for guarded in (runtime.mode, runtime.stated_mode, offline.enabled, worker.endpoint):
+    for guarded in (runtime.mode, runtime.stated_mode, offline.enabled):
         with pytest.raises(ValueError, match='must be private or demo'):
             guarded()
 

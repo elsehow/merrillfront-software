@@ -81,7 +81,10 @@ def test_only_built_in_gain_above_the_exclusion_is_taxed_on_expatriation():
     result = scenarios([lot(1000000)], 0)
     assert result.us_exclusion_applied_usd == EXCLUSION
     assert result.us_taxable_lt_usd == Decimal("200000") and result.us_taxable_st_usd == 0
-    assert result.us_expatriation_tax_usd == Decimal("200000") * Decimal("0.15")
+    # The proved engine applies statutory NIIT even when the legacy search
+    # fixture's optional threshold is zero: 15% regular + 3.8% NIIT.
+    assert result.us_niit_usd == Decimal("7600")
+    assert result.us_expatriation_tax_usd == Decimal("37600")
 
 
 def test_the_exclusion_comes_off_short_and_long_term_gain_in_proportion():
@@ -104,3 +107,43 @@ def test_an_exclusion_indexed_for_another_year_is_refused():
     with pytest.raises(ValueError, match='indexed US expatriation exclusion'):
         scenarios([lot(1000000)], 0, profile=stale)
 
+
+def test_exit_tax_is_the_increment_of_the_proved_engine_without_tax_search_graphs(monkeypatch):
+    from src.planner import exit_tax, merrillfront_tax
+    from src.planner.merrillfront_tax import assess_year, compile_tax
+    assessed = []
+    def record(request):
+        result, audit = assess_year(request)
+        assessed.append((request, result))
+        return result, audit
+    def no_tax_graph(operation, **parameters):
+        # The existing exact calendar boundary is transported as a constant
+        # program. No annual or scenario-tax graph may supply a figure.
+        assert operation == 'holding_period'
+        return compile_tax(operation, **parameters)
+    monkeypatch.setattr(exit_tax, 'assess_year', record)
+    monkeypatch.setattr(merrillfront_tax, 'compile_tax', no_tax_graph)
+    r = scenarios([lot(400000, long_term=False), lot(1200000)], 2000000,
+                  bank=Decimal(1000000))
+    assert len(assessed) == 3  # stay, departure, expatriation
+    base, departure, expatriation = [result for _, result in assessed]
+    assert r.ca_departure_tax_cad == departure['canada'][0]['before_credits'] - base['canada'][0]['before_credits']
+    assert r.ca_bank_after_cad == departure['canada'][0]['losses']
+    assert r.us_expatriation_tax_usd == expatriation['us_before_credits'] - base['us_before_credits']
+    assert r.us_niit_usd == expatriation['us_niit'] - base['us_niit']
+    assert all((request['trial'] if request['operation'] == 'expatriation_year' else request)['year'] == AS_OF.year
+               for request, _ in assessed)
+
+
+def test_exit_character_includes_ytd_carryovers_and_capital_gain_distributions():
+    ytd = YtdTaxPosition(Decimal(0), Decimal(-100000), Decimal(200000), Decimal(0))
+    result = compute_exit_scenarios(
+        profile(), [lot(400000, long_term=False), lot(1200000)], ytd,
+        UnrealizedPosition(us_st_usd=Decimal(0), us_lt_usd=Decimal(0), ca_net_cad=Decimal(0)), Decimal(0), Decimal(0),
+        Decimal(10000), FX, AS_OF, capital_gain_distributions=Decimal(10000),
+        carryforward_st=Decimal(50000), carryforward_lt=Decimal(100000),
+        qualified_dividends_amount=Decimal(0))
+    # Exclusion leaves 200k ST + 600k LT. The engine includes YTD, carry-ins
+    # and the 10k capital gain distribution in the same character netting.
+    assert result.us_taxable_st_usd == Decimal(50000)
+    assert result.us_taxable_lt_usd == Decimal(710000)

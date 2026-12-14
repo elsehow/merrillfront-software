@@ -92,19 +92,20 @@ impl PortfolioState {
         let Ok(recipient) = book.custody(buffer.account_id) else {
             return false;
         };
+        // Else the owner the replacement journal binds the account to.
         let owner = book.custody(source).map(|held| held.owner).or_else(|_| {
-            self.pooled_book
-                .as_ref()
-                .ok_or("security book missing")?
-                .tax_owner(source)
+            match self.replacement_journal.account_owners().get(&source) {
+                Some(domain::tax_attribution::TaxAttribution::SoleOwner(owner)) => Ok(*owner),
+                _ => Err("security account has no sole owner"),
+            }
         });
         owner == Ok(recipient.owner)
     }
 
-    /// Install only after security accounting is bound. The source adapter
-    /// supplies resolved owners; runtime values must already be explicit USD
-    /// Cash custody, without security proxies or an overlay-managed buffer.
-    /// Capital eligibility/history remain source admission requirements.
+    /// The source adapter supplies resolved owners; runtime values must
+    /// already be explicit USD Cash custody, without security proxies or an
+    /// overlay-managed buffer. Capital eligibility/history remain source
+    /// admission requirements.
     pub fn install_usd_cash_book(
         &mut self,
         book: Book,
@@ -195,7 +196,7 @@ impl PortfolioState {
         to: AccountId,
         amount: f64,
     ) -> Result<f64, &'static str> {
-        self.pooled_state_transaction(|state| {
+        self.staged_transaction(|state| {
             if !amount.is_finite() || amount <= 0. {
                 return Err("invalid reserve cash transfer");
             }
@@ -238,7 +239,7 @@ impl PortfolioState {
         id: AccountId,
         amount: Currency<USD>,
     ) -> Result<crate::realization::AccountWithdrawal, &'static str> {
-        self.pooled_state_transaction(|state| {
+        self.staged_transaction(|state| {
             let valuation = state.accounting_valuation();
             let account = state
                 .accounts
@@ -377,7 +378,10 @@ pub(super) fn real(nominal: Decimal, valuation: AccountingValuation) -> Result<f
         .ok_or("cash value is unrepresentable")
 }
 
-fn real_exact(nominal: &ExactUnits, valuation: AccountingValuation) -> Result<f64, &'static str> {
+pub(super) fn real_exact(
+    nominal: &ExactUnits,
+    valuation: AccountingValuation,
+) -> Result<f64, &'static str> {
     nominal
         .ratio_money(&ExactUnits::from_decimal(valuation.usd_price_level()))
         .and_then(|v| v.to_f64())

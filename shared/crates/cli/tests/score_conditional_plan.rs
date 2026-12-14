@@ -143,10 +143,9 @@ housing_needs:
         let flags = [
             "--market_deck",
             "global-developed-with-housing",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "scores.csv",
-            "--emit_household_resources",
+            "--emit_path_outcomes",
             "--validate_only",
         ];
         let out = run(p, &flags);

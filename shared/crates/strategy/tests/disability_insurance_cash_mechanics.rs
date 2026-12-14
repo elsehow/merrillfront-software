@@ -885,15 +885,18 @@ fn tpaw_di_benefit_reaches_the_household_through_public_composition() {
 // ----------------------------------------------------------------------------
 
 /// Drive `policy.act` directly at month `m` over `prior` (no MCRunner synthesis),
-/// returning the raw emitted actions so registrations + premium debits can be
-/// inspected before the runner reads them.
+/// then what the month's events bring (`events_bring`, where the step starts
+/// a benefit), returning the raw emitted actions so registrations + premium
+/// debits can be inspected before the runner reads them.
 fn act_actions(policy: &DisabilityInsurancePolicy, prior: &EventLog, m: usize) -> Vec<Action> {
     let portfolio = PortfolioState::new(INITIAL_BALANCE, 0.0);
     let parts = ViewParts::empty(ts(START.0, START.1), HORIZON as u32).with_household_from(prior);
     let view = parts.view(prior, &portfolio);
     let state = policy.init_path(&view, 7);
     let turn = monthly_turns(START, m + 1)[m];
-    policy.act(&view, &state, turn, 7)
+    let mut actions = policy.act(&view, &state, turn, 7);
+    actions.extend(policy.events_bring(&view, &state, turn, 7));
+    actions
 }
 
 /// The `RegisterCashflowStream` registrations from `act` at month `m` — so the
@@ -1163,7 +1166,11 @@ fn act_with_state(
     let portfolio = PortfolioState::new(balance, 0.0);
     let parts = ViewParts::empty(ts(START.0, START.1), HORIZON as u32).with_household_from(prior);
     let view = parts.view(prior, &portfolio);
-    policy.act(&view, state, monthly_turns(START, m + 1)[m], 7)
+    let turn = monthly_turns(START, m + 1)[m];
+    // The month's decision, then what its events bring (the step's benefit).
+    let mut actions = policy.act(&view, state, turn, 7);
+    actions.extend(policy.events_bring(&view, state, turn, 7));
+    actions
 }
 
 fn init_state(
@@ -1224,8 +1231,8 @@ fn single_grace_month_then_funded_stays_in_force() {
         )),
         "in-grace policy resumes premiums when funded: {m1:?}"
     );
-    // …month 2 still funded: the month-1 premium cleared (positive post-turn
-    // balance) and the counter resets.
+    // …month 2 still funded: the month-1 premium cleared (nothing reported
+    // unpaid) and the counter resets.
     let _ = act_with_state(&policy, &prior, &state, 2, INITIAL_BALANCE);
 
     // The later claim PAYS: the policy never lapsed.
@@ -1239,27 +1246,39 @@ fn single_grace_month_then_funded_stays_in_force() {
 }
 
 #[test]
-fn floored_debit_then_depleted_month_lapses_via_post_turn_balance() {
+fn partly_unpaid_debit_then_depleted_month_lapses() {
     let prior = prior_log(Some(0.60), false);
     let policy = policy(&prior, own_occ_terms(5_000.0), 300.0);
     let state = init_state(&policy, &prior);
 
     // Month 0: $100 < the $300 premium — the debit fires (account is
-    // positively funded) but floors; the turn "ends" at zero.
+    // positively funded). The runner pays the $100 the account holds and
+    // reports the other $200 unpaid.
     let m0 = act_with_state(&policy, &prior, &state, 0, 100.0);
-    assert!(
-        m0.iter()
-            .any(|a| matches!(a, Action::ExogenousDebit { .. })),
-        "partially-funded month still attempts the premium: {m0:?}"
-    );
-    // Month 1 at zero balance: the month-0 debit is classified UNPAID (post-
-    // turn zero ⇒ the floor bound), and this month's premium is unpayable —
-    // two unpaid months ⇒ lapse.
-    let _ = act_with_state(&policy, &prior, &state, 1, 0.0);
+    let mut portfolio = PortfolioState::new(100.0, 0.0);
+    for action in &m0 {
+        if let Action::ExogenousDebit {
+            per_account_attribution,
+            kind: sim::action::ExogenousDebitKind::InsurancePremium { .. },
+        } = action
+        {
+            portfolio.pay_premium(
+                per_account_attribution,
+                domain::time::Date::from_ymd(2030, 1, 1).unwrap(),
+            );
+        }
+    }
+    assert!((portfolio.unpaid_premiums_usd() - 200.0).abs() < 1e-9);
+    assert_eq!(portfolio.total_balance(), 0.0);
+    // Month 1: the month-0 debit is classified UNPAID off that report, and
+    // this month's premium is unpayable — two unpaid months ⇒ lapse.
+    let parts = ViewParts::empty(ts(START.0, START.1), HORIZON as u32).with_household_from(&prior);
+    let view = parts.view(&prior, &portfolio);
+    let _ = policy.act(&view, &state, monthly_turns(START, 2)[1], 7);
     let on_claim = act_with_state(&policy, &prior, &state, 16, INITIAL_BALANCE);
     assert!(
         on_claim.is_empty(),
-        "floored-then-depleted premiums lapse the policy: {on_claim:?}"
+        "partly-unpaid-then-depleted premiums lapse the policy: {on_claim:?}"
     );
 }
 

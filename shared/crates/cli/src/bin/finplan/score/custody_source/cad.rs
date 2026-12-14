@@ -60,7 +60,7 @@ pub(super) fn admit(
         "CAD cash admission requires an untouched opening"
     );
     let accounts = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
     let mut custody = BTreeMap::new();
     for (name, spec) in declared {
         let source = &evidence[&name];
@@ -86,7 +86,7 @@ pub(super) fn admit(
             .get(&source.owner)
             .context("CAD owner is not bound")?;
         ensure!(
-            source.owner == spec.owner
+            spec.sole_owner() == Some(source.owner.as_str())
                 && source.reported_at <= as_of
                 && !source.provenance.trim().is_empty(),
             "CAD cash needs matching owner, dated evidence and provenance"
@@ -106,7 +106,7 @@ pub(super) fn admit(
             .checked_mul(fx)
             .context("CAD cash valuation overflow")?;
         ensure!(
-            (usd - held.balance.amount()).abs() <= Decimal::new(1, 2),
+            (usd - held.cash.amount()).abs() <= Decimal::new(1, 2),
             "CAD units do not reconcile to the saved USD opening balance at opening FX"
         );
         if let Some(native) = spec.native_balance {
@@ -155,7 +155,7 @@ pub(super) fn admit(
                 && account.tax_attribution == TaxAttribution::SoleOwner(owner)
                 && account.closed_at.is_none()
                 && held.lots.is_empty()
-                && held.balance.amount() == source.units_cad.amount(),
+                && held.cash.amount() == source.units_cad.amount(),
             "broker CAD evidence differs from native opening custody"
         );
         ensure!(
@@ -179,15 +179,19 @@ pub(super) fn admit(
     .map_err(anyhow::Error::msg)?;
     let mut result = events::EventLog::in_memory();
     let mut opened = std::collections::BTreeSet::new();
-    let mut contributed = std::collections::BTreeSet::new();
+    let mut held = std::collections::BTreeSet::new();
     for env in loaded.compiled.log.iter() {
         if let Ok(trade) = portfolio::codec::trade::decode(env) {
             let account = match trade {
                 portfolio::TradeEvent::Buy { account, .. }
                 | portfolio::TradeEvent::Sell { account, .. }
+                | portfolio::TradeEvent::OpeningLot { account, .. }
                 | portfolio::TradeEvent::OpeningLotBasis { account, .. }
                 | portfolio::TradeEvent::OpeningLotAcquisition { account, .. }
-                | portfolio::TradeEvent::OpeningLotSource { account, .. } => account,
+                | portfolio::TradeEvent::OpeningLotSource { account, .. }
+                | portfolio::TradeEvent::InheritedLot { account, .. }
+                | portfolio::TradeEvent::OwnedLossMatched { account, .. }
+                | portfolio::TradeEvent::LossMatched { account, .. } => account,
             };
             ensure!(
                 book.custody(account).is_err(),
@@ -210,16 +214,18 @@ pub(super) fn admit(
                     None
                 }
             }
-            Ok(AccountEvent::Contributed { id, source, .. }) if book.custody(id).is_ok() => {
+            Ok(AccountEvent::OpeningCash { id, .. }) if book.custody(id).is_ok() => {
                 ensure!(
-                    source.is_none() && contributed.insert(id) && env.occurred_at.date() == as_of,
-                    "CAD cash requires one dated opening contribution"
+                    held.insert(id) && env.occurred_at.date() == as_of,
+                    "CAD cash requires one dated opening balance"
                 );
-                Some(AccountEvent::Contributed {
+                Some(AccountEvent::OpeningCash {
                     id,
                     amount: Currency::new(book.custody(id).unwrap().units.amount()),
-                    source: None,
                 })
+            }
+            Ok(AccountEvent::Contributed { id, .. }) if book.custody(id).is_ok() => {
+                anyhow::bail!("CAD cash source contains a contribution")
             }
             Ok(AccountEvent::Withdrew { id, .. } | AccountEvent::Closed { id, .. })
                 if book.custody(id).is_ok() =>
@@ -250,7 +256,7 @@ pub(super) fn admit(
     }
     let expected = book.accounts().map(|(id, _)| id).collect();
     ensure!(
-        opened == expected && contributed == expected,
+        opened == expected && held == expected,
         "CAD source lacks exact opening events"
     );
     loaded.compiled.log = result;

@@ -111,9 +111,6 @@ impl Rewriter {
     }
 }
 impl ActionRewriter for Rewriter {
-    fn canadian_loss_policy(&self) -> Option<&dyn sim::portfolio_state::CanadianLossPolicy> {
-        self.inner.canadian_loss_policy()
-    }
     fn needs_cashflow_prices(&self) -> bool {
         self.inner.needs_cashflow_prices()
     }
@@ -121,7 +118,7 @@ impl ActionRewriter for Rewriter {
         &mut self,
         view: &SimView<'_>,
         now: domain::time::Timestamp,
-    ) -> Option<sim::tax_state::TaxForecast> {
+    ) -> Result<Option<sim::tax_state::TaxForecast>, sim::Refused> {
         self.inner.project_tax(view, now)
     }
     fn rewrite(
@@ -131,6 +128,14 @@ impl ActionRewriter for Rewriter {
         now: domain::time::Timestamp,
     ) -> Vec<Action> {
         self.inner.rewrite(actions, view, now)
+    }
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        view: &SimView<'_>,
+        now: domain::time::Timestamp,
+    ) -> Result<Vec<Action>, sim::Refused> {
+        self.inner.settle(actions, view, now)
     }
 }
 #[derive(Serialize, Deserialize)]

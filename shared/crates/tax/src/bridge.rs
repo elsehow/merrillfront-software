@@ -1,5 +1,37 @@
-//! Stable, local tax-expression contract for trade constructors (ADR 0135).
-//! The exported graph is the same calculation used by numeric Rust callers.
+//! Stable, local tax-expression contract for trade constructors (ADR 0135):
+//! a piecewise-linear graph of a year that the broker's optimizer searches
+//! over. A mixed-integer program needs the year's kinks as positive parts;
+//! the proved engine (`crate::engine`) is integer code a solver cannot read.
+//!
+//! **An approximation used only for search, never for a reported figure.**
+//! Every tax figure a planner reports, stores or acts on is the proved
+//! engine's dry run of the year with the candidate's trades
+//! (`crate::engine::trial`, `finplan-tax`'s `year` operation). The graph is
+//! checked against the engine on invented households
+//! (`tests/search_graph_against_engine.rs`): before credits, the US tax of
+//! wages, dividends and short- and long-term gains and losses, the NIIT and
+//! the losses carried out, and Canada's tax and net capital loss on interest and gains
+//! above BC's tax reduction, agree to a dollar. Where it departs:
+//!
+//! * wages in Canada: the graph leaves out the CPP and EI credit (s. 118.7),
+//!   the employment amount (s. 118(10)) and the enhanced CPP deduction
+//!   (s. 60(e)), about C$1,400 of tax on C$100,000 of wages and 0.3% of a
+//!   gain stacked on them;
+//! * what the graph has no input for: either country's age amounts and the
+//!   US senior deduction, BC's tax reduction at low incomes, the minimum
+//!   taxes (Canada's is a separate output, `ca_minimum_tax_cad`, the US's is
+//!   not computed), plan withdrawals, Canadian dividends, gifts, and the
+//!   foreign tax credits between the two returns (`scope`: before credits).
+//!
+//! The broker also reads the engine for its annual
+//! estimate and exit scenarios. The brokerage expatriation scenario supplies
+//! an explicit exclusion-allocation assumption before the engine assesses
+//! the resulting year; it does not claim a proved treatment of §877A.
+//!
+//! The other requests are law parameters and dates (`parameters`,
+//! `holding_period`, `replacement_window`) or arithmetic the optimizer
+//! values a plan with (`valuation`, `loss_rates`), given figures from the
+//! engine when a plan is reported.
 use crate::{
     arithmetic::{Expression as E, Program, Scalar},
     income::{self, CaPolicy, UsPolicy},
@@ -85,11 +117,10 @@ pub struct Response {
 fn input(name: &str) -> E {
     E::input(name)
 }
+/// The schedule check every bracket table passes, within a request's size
+/// limit.
 fn valid_brackets(b: &[(Decimal, Decimal)]) -> bool {
-    b.len() <= 100
-        && b.iter()
-            .all(|(t, r)| *t >= Decimal::ZERO && *r >= Decimal::ZERO && *r <= Decimal::ONE)
-        && b.windows(2).all(|w| w[0].0 < w[1].0)
+    b.len() <= 100 && crate::brackets::check_brackets(b).is_ok()
 }
 pub fn compile(request: Request) -> Result<Response, String> {
     let mut out = BTreeMap::new();
@@ -204,25 +235,17 @@ pub fn compile(request: Request) -> Result<Response, String> {
             lt_losses,
             exclusion,
         } => {
-            if [st_gains, lt_gains, st_losses, lt_losses, exclusion]
-                .iter()
-                .any(|x| *x < Decimal::ZERO)
-            {
-                return Err("negative expatriation magnitude".into());
+            let allocation = crate::engine::trial::Expatriation {
+                st_gains,
+                lt_gains,
+                st_losses,
+                lt_losses,
+                exclusion,
             }
-            let gains = st_gains + lt_gains;
-            let excluded = exclusion.min(gains);
-            let exc_st = if gains > Decimal::ZERO {
-                excluded * st_gains / gains
-            } else {
-                Decimal::ZERO
-            };
-            out.insert("exclusion".into(), E::constant(excluded));
-            out.insert("st".into(), E::constant(st_gains - exc_st - st_losses));
-            out.insert(
-                "lt".into(),
-                E::constant(lt_gains - (excluded - exc_st) - lt_losses),
-            );
+            .allocate()?;
+            out.insert("exclusion".into(), E::constant(allocation.exclusion));
+            out.insert("st".into(), E::constant(allocation.st));
+            out.insert("lt".into(), E::constant(allocation.lt));
         }
         // Explicit flat-rate valuation assumptions, not an annual return.
         Request::TerminalTax {

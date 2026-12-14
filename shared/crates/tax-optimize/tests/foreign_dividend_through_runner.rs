@@ -194,6 +194,12 @@ fn taxable_prior(
     let opened = ts(2020, 1);
     let ingest = Actor::System(SystemActor::InitialPlanIngest);
     let mut log = EventLog::in_memory();
+    // 59 to 64 at the end of each year from 2026 to 2031.
+    testkit::append_dated_household(
+        &mut log,
+        &[(member, domain::time::Date::from_ymd(1967, 1, 1).unwrap())],
+        opened,
+    );
 
     log.append(build_account_event(
         &AccountEvent::Opened {
@@ -228,6 +234,7 @@ fn taxable_prior(
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::from(equity_usd)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -319,6 +326,15 @@ impl ActionRewriter for CapturingRewriter {
         _view: &SimView<'_>,
         _now: Timestamp,
     ) -> Vec<Action> {
+        actions
+    }
+    /// The settlement's debits arrive after the month's draws.
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        _view: &SimView<'_>,
+        _now: Timestamp,
+    ) -> Result<Vec<Action>, sim::Refused> {
         for action in &actions {
             if let Action::ExogenousDebit {
                 per_account_attribution,
@@ -330,7 +346,7 @@ impl ActionRewriter for CapturingRewriter {
                 }
             }
         }
-        actions
+        Ok(actions)
     }
 }
 
@@ -368,7 +384,9 @@ fn run_tax_aware(div_yield: f64, wht_yield: f64) -> (f64, f64, f64) {
         ),
         CapturingRewriter::new(),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut chain);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut chain)
+        .unwrap();
 
     let domestic = chain.second().domestic_tax;
     let withholding = source_withholding_total(&result.log);
@@ -683,7 +701,9 @@ fn tax_and_gross_on_leg(leg: &str, div_yield: f64) -> (f64, f64) {
         ),
         CapturingRewriter::new(),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut chain);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut chain)
+        .unwrap();
     (
         chain.second().domestic_tax,
         gross_all_dividend_total(&result.log),
@@ -731,12 +751,29 @@ fn dividend_tax_and_foreign_credit_follow_actual_account_owners() {
     let bob = MemberId::new();
     let (mut prior, _) = taxable_prior(alice, 100_000);
     let (other, _) = taxable_prior(bob, 300_000);
-    for event in other.iter() {
+    // One household: Bob joins Alice's, with his date of birth; the merged
+    // logs' own households are left out.
+    let household = |e: &&events::EventEnvelope| {
+        e.variant.starts_with("HouseholdEvent::") || e.variant.starts_with("PersonEvent::")
+    };
+    testkit::append_partner_added(
+        &mut prior,
+        domain::id::HouseholdId::new(),
+        bob,
+        ts(2020, 1),
+        &testkit::ingest_actor(),
+    );
+    testkit::append_births(
+        &mut prior,
+        &[(bob, domain::time::Date::from_ymd(1967, 1, 1).unwrap())],
+        ts(2020, 1),
+    );
+    for event in other.iter().filter(|e| !household(e)) {
         prior.append(event.clone()).unwrap();
     }
     let (pension_log, pension_types) = taxable_prior(alice, 2_000_000);
     let pension = *pension_types.keys().next().unwrap();
-    for event in pension_log.iter() {
+    for event in pension_log.iter().filter(|e| !household(e)) {
         let mut event = event.clone();
         if let Ok(AccountEvent::Opened {
             id,

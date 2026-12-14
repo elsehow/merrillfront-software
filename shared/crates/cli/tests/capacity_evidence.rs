@@ -65,7 +65,6 @@ expenses:
 goals:
   - id: one_tool_extra
     priority: 1
-    jnd: 0.05
     unit: {{kind: fraction_of_cost_funded}}
     binds: [{{lines: [one_tool_extra]}}]
 "#,extra*12)).unwrap();
@@ -94,7 +93,7 @@ goals:
         &manifest,
         &json!({"schema_version":1,"as_of":"2026-01-01","source_plan":"plan-0.yaml","source_plan_sha256":hash(&root.join("plan-0.yaml")),"source_revision":"synthetic-test","files":files,
         "spending_start_year":2026,"spending_end_year":2027,"spending_description":"synthetic steady allowance","commitment_description":"synthetic rent and extras","preferences_confirmed":true,
-        "max_cut_probability":0.9,"cut_dust_usd":0.01,"lives":[{"id":"test","title":"Synthetic life","note":"test only","salary_end_year":2027,"home":"rent","housing_description":"synthetic rent","protected_goals":[]}],
+        "max_cut_probability":0.9,"cut_dust_usd":0.01,"lives":[{"id":"test","title":"Synthetic life","note":"test only","salary_end_year":2027,"home":"rent","housing_description":"synthetic rent"}],
         "assumptions":["reference"],"stock_percentages":[90],"extra_monthly_cad":[0,1000],"search_seeds":[1,2],"validation_seeds":[3,4],"cases":cases}),
     );
     let score = |phase: &str, extra: i32| {
@@ -109,8 +108,7 @@ goals:
             p(&root.join("calibration.toml")),
             "--lifecycle_template",
             p(&root.join("lifecycle.yaml")),
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             p(&directory.join("scores.csv")),
             "--trace_csv",
             p(&directory.join("trace.csv")),
@@ -148,7 +146,7 @@ goals:
     );
     std::fs::write(&trace, bytes).unwrap();
     // A newly frozen bundle can legitimately have new referenced costs while
-    // its top-level YAML and goal bindings remain identical. Old scores must
+    // its top-level YAML remains identical. Old scores must
     // still fail the expanded-input fingerprint, before confirmation checks.
     let child = root.join("child.yaml");
     let child_text = std::fs::read_to_string(&child).unwrap();

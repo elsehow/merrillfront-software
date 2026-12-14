@@ -13,7 +13,7 @@ pub(super) fn admit(
     log: &EventLog,
     opening_date: Date,
 ) -> Result<(sim::opening_sales::history::AcquisitionHistory, Value)> {
-    let holdings = events::project(log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(log)?;
     let mut bound = BTreeMap::new();
     let mut runtime = sim::opening_sales::history::AcquisitionHistory::default();
     for (name, raw) in reports {

@@ -1,8 +1,16 @@
-"""Arithmetic-only adapter to Merrillfront's single tax implementation.
+"""Adapter to Merrillfront's one tax engine; it contains no tax rules.
 
-Rust supplies the expression graph. This module evaluates its arithmetic or
-translates it into cvxpy via the optimizer's positive-part adapter; it contains
-no tax rules. Missing/stale protocol support is an error, never a Python fallback.
+Every tax figure this planner reports, stores or acts on is a dry run of the
+year by the proved engine (``assess_year``: ``finplan-tax``'s ``year``
+operation, ``tax::engine::trial``), given what each country reads of the
+year with a candidate's trades. Rust also supplies a piecewise-linear
+expression graph of the same year (``compile_tax``): an approximation the
+optimizer searches over, because a mixed-integer program needs its kinks,
+and never a figure a plan reports. ``tax::bridge`` documents where it
+departs from the engine. The portfolio's annual estimate and exit
+scenario taxes also read the proved engine; the existing expatriation
+exclusion allocator supplies scenario inputs only. Missing/stale protocol support is an error, never a Python
+fallback.
 """
 from decimal import Decimal
 from functools import lru_cache
@@ -11,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from . import clock
 from .runtime import location
 
 
@@ -159,12 +168,6 @@ def annual_program(profile):
     return compile_tax('annual', **policies(profile))
 
 
-def receipt(program):
-    return {'engine': 'merrillfront-tax', 'schema_version': 1,
-            'binary_sha256': engine_revision(), 'program_sha256': hashlib.sha256(json.dumps(program, sort_keys=True).encode()).hexdigest(),
-            'scope': 'separate_jurisdictions_before_credits'}
-
-
 def parameters(filing='married_filing_jointly', year=2026):
     names = {'married_filing_jointly': 'MarriedJoint', 'married_filing_separately': 'MarriedSeparate',
              'single': 'Single', 'head_of_household': 'HeadOfHousehold', 'qualifying_surviving_spouse': 'QualifyingSurvivingSpouse'}
@@ -198,24 +201,110 @@ def _binary_digest(path, mtime, size):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def assess_tax(operation, inputs, **parameters):
-    """Direct Rust Decimal assessment, used to verify emitted sale quantities."""
+def engine_year(profile, *, year=None, fx_cad_per_usd, us_st=0, us_lt=0, us_dividends=0,
+                us_qualified=0, ca_gain=0, ca_distributions_cad=0, us_carry=(0, 0), ca_bank=0):
+    """The proved engine's request for a year of ``profile``'s household: its
+    owner and, on a joint return, their spouse, each born on January 1 of
+    their ``birth_year`` with their declared ordinary incomes; the owner's
+    account's distributions and gains as each country reads them (the US in
+    US dollars, Canada in Canadian); the US capital losses carried in, short
+    and long; and the owner's Canadian net capital loss carried in."""
+    if profile.filing_status not in ('single', 'married_filing_jointly'):
+        raise TaxEngineUnavailable('The tax engine adapter supports single or joint US returns only; '
+                                   'this filing status cannot be assessed.')
+    members = profile.members
+    if not members:
+        raise TaxEngineUnavailable('The tax profile names no member and date of birth; '
+                                   'the tax engine reads each person\'s age.')
+    joint = profile.filing_status == 'married_filing_jointly'
+    if joint and len(members) < 2:
+        raise TaxEngineUnavailable('A joint return needs the spouse\'s date of birth.')
+    expected_members = 2 if joint else 1
+    if len(members) != expected_members:
+        raise TaxEngineUnavailable('The tax profile must name exactly the people on this US return.')
+    fx = Decimal(str(fx_cad_per_usd))
+    carried = tuple(Decimal(str(v)) for v in us_carry)
+    dividends, qualified, bank = map(lambda v: Decimal(str(v)),
+                                      (us_dividends, us_qualified, ca_bank))
+    distributions = Decimal(str(ca_distributions_cad))
+    if (not fx.is_finite() or fx <= 0 or len(carried) != 2
+            or any(not v.is_finite() or v < 0 for v in (*carried, dividends, qualified, bank, distributions))
+            or qualified > dividends):
+        raise TaxEngineUnavailable('Invalid FX, loss carryforward or distributions for the tax engine.')
+    zero = Decimal(0)
+    people = []
+    for index, member in enumerate(members[:2 if joint else 1]):
+        us = [[facet, usd] for facet, usd, _ in member.incomes]
+        canada = [[facet, cad] for facet, _, cad in member.incomes]
+        if index == 0:
+            qualified = Decimal(str(us_qualified))
+            us += [['OrdinaryDividendUS', Decimal(str(us_dividends)) - qualified],
+                   ['QualifiedDividendUS', qualified],
+                   ['RealizedSTCGUS', Decimal(str(us_st))], ['RealizedLTCGUS', Decimal(str(us_lt))]]
+            canada += [['OrdinaryDividendUS', Decimal(str(ca_distributions_cad))],
+                       ['RealizedGainCA', Decimal(str(ca_gain))]]
+        people.append({'born': f'{member.birth_year:04d}-01-01',
+                       'us': [e for e in us if Decimal(str(e[1])) != zero],
+                       'canada': [e for e in canada if Decimal(str(e[1])) != zero],
+                       'canada_losses': Decimal(str(ca_bank)) if index == 0 else zero})
+    return {'operation': 'year', 'year': clock.today().year if year is None else int(year),
+            'usd_per_cad': Decimal(1) / fx, 'joint': joint, 'people': people,
+            'us_losses': [Decimal(str(us_carry[0])), Decimal(str(us_carry[1]))]}
+
+
+def assess_year(request):
+    """The proved engine's dry run of a year (``engine_year``): every figure
+    as a Decimal, each Canadian return's in a list, and an audit receipt.
+    ``expatriation_year`` also returns its explicit scenario allocation."""
     revision = engine_revision()
-    payload = _wire({'operation': operation, **parameters, 'inputs': inputs})
-    try:
-        raw = subprocess.run([str(binary_path())], input=json.dumps(payload), text=True,
-                             capture_output=True, check=True, timeout=15)
-        response = json.loads(raw.stdout)
-        if response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax' or response['scope'] != 'separate_jurisdictions_before_credits':
-            raise ValueError('Unsupported tax engine')
-        _validate(response['program'])
-        values = {key: Decimal(value) for key, value in response['result'].items()}
-        if set(values) != set(response['program']['outputs']) or not all(value.is_finite() for value in values.values()):
-            raise ValueError('Non-finite tax result')
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
-        raise TaxEngineUnavailable('Merrillfront tax assessment failed; no plan can be certified.') from error
+    payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
+    result = _assess_year(str(binary_path()), revision, payload)
     if engine_revision() != revision:
         raise TaxEngineUnavailable('Merrillfront tax engine changed during assessment; retry planning.')
-    audit = receipt(response['program'])
-    audit['input_sha256'] = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
-    return values, audit
+    audit = {'engine': 'merrillfront-tax', 'schema_version': 1, 'scope': 'proved_engine_year',
+             'binary_sha256': revision, 'input_sha256': hashlib.sha256(payload.encode()).hexdigest()}
+    return result, audit
+
+
+@lru_cache(maxsize=1024)
+def _assess_year(binary, revision, payload):
+    def number(value):
+        out = Decimal(value)
+        if not out.is_finite():
+            raise ValueError('Non-finite tax result')
+        return out
+    try:
+        raw = subprocess.run([binary], input=payload, text=True, capture_output=True,
+                             check=True, timeout=15)
+        response = json.loads(raw.stdout)
+        if (response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax'
+                or response['scope'] != 'proved_engine_year'):
+            raise ValueError('Unsupported tax engine')
+        r = response['result']
+        required = {'us_before_credits', 'us', 'us_regular', 'us_credit', 'us_minimum',
+                    'us_niit', 'us_additional', 'us_agi', 'us_ordinary_tax', 'us_lt_tax',
+                    'us_ordinary_income', 'us_lt_income', 'us_nii', 'us_taxable_st', 'us_taxable_lt',
+                    'us_ordinary_rate', 'us_lt_rate', 'us_losses', 'canada', 'tax'}
+        ca_required = {'before_credits', 'tax', 'contributions', 'losses', 'regular_tax',
+                       'federal_tax', 'bc_tax', 'minimum_tax', 'taxable_income', 'taxable_gain',
+                       'loss_applied', 'marginal_rate'}
+        request = json.loads(payload)
+        expatriation = request['operation'] == 'expatriation_year'
+        year = request['trial'] if expatriation else request
+        if (not isinstance(r, dict) or set(r) != required
+                or not isinstance(r['us_losses'], list) or len(r['us_losses']) != 2
+                or not isinstance(r['canada'], list)
+                or len(r['canada']) != len(year['people'])
+                or any(not isinstance(c, dict) or set(c) != ca_required for c in r['canada'])):
+            raise ValueError('Incomplete proved tax assessment')
+        out = {k: number(v) for k, v in r.items() if k not in ('canada', 'us_losses')}
+        out['us_losses'] = tuple(number(v) for v in r['us_losses'])
+        out['canada'] = tuple({k: number(v) for k, v in c.items()} for c in r['canada'])
+        if expatriation:
+            allocation = response['expatriation']
+            if not isinstance(allocation, dict) or set(allocation) != {'exclusion', 'st', 'lt'}:
+                raise ValueError('Incomplete expatriation allocation')
+            out['expatriation'] = {k: number(v) for k, v in allocation.items()}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
+        raise TaxEngineUnavailable('Merrillfront tax assessment failed; no plan can be certified.') from error
+    return out

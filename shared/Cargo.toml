@@ -1,6 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*"]
+# The books and the tax engine proved against the Lean specification. They
+# stay outside the workspace so Charon and Aeneas can translate them on their
+# own; production crates depend on them by path.
+exclude = ["spec/rust", "spec/taxes"]
 
 [workspace.package]
 version = "0.0.0-dev"
@@ -36,16 +40,14 @@ calamine     = { version = "0.26", default-features = false }
 sha2         = "0.10"
 anyhow       = "1"
 csv          = "1"
-# Webapp read-model + thin server (ADR 0077). axum read path only — no compute
-# half. ts-rs generates the TS wire types from the canonical Rust read-model so a
-# wire mismatch is a compile error, not a runtime surprise.
-axum         = "0.7"
-tower        = "0.5"
-tower-http   = { version = "0.6", features = ["cors", "trace"] }
-ts-rs        = { version = "12", features = ["serde-json-impl"] }
-tracing      = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# The proved books' proof is about what Aeneas says their Rust means, and
+# Aeneas says an integer overflow panics. So it panics in a release build too,
+# rather than wrapping. Callers check the conditions that rule overflow out
+# first.
+[profile.release.package.books]
+overflow-checks = true

@@ -69,18 +69,15 @@ def main():
                         '--default-toolchain', '1.95', '--component', 'rustfmt,clippy'], env=env, check=True)
         subprocess.run([str(uv), 'python', 'install', '3.12.12'], env=env, check=True)
         python = subprocess.check_output([str(uv), 'python', 'find', '3.12.12'], env=env, text=True).strip()
-        subprocess.run([python, str(ROOT/'shared/tools/migration/install_node.py'),
-                        '--destination', str(tool_root/'node')], env=env, check=True)
-        path = ':'.join([str(tool_root/'node/bin'), str(uv.parent), str(home/'.cargo/bin'), '/usr/local/bin','/usr/bin','/bin'])
+        path = ':'.join([str(uv.parent), str(home/'.cargo/bin'), '/usr/local/bin','/usr/bin','/bin'])
         env['PATH'] = path
-        for component, frontend in [('shared','web'),('broker','.')]:
+        for component in ('shared', 'broker'):
             subprocess.run([str(uv), 'sync', '--locked', '--python', python],
                            cwd=ROOT/component, env=env, check=True)
-            subprocess.run(['npm', 'ci'], cwd=ROOT/component/frontend, env=env, check=True)
     # No mutation of shell startup files. The user/runner explicitly selects PATH.
     (tool_root/'path.txt').write_text(path+'\n')
     print('Tools installed; PATH is recorded in '+str(tool_root/'path.txt'))
-    print('No gates, simulations, preview, repository push or release selection was started.')
+    print('No checks, simulations, repository pushes or release changes were made.')
 
 
 if __name__ == '__main__':

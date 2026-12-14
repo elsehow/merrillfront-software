@@ -37,7 +37,6 @@ use sim::optimizable::{OptimizableStrategy, ParameterSpace, StrategyConstruction
 use sim::strategy::{DecoratesStrategy, Strategy};
 
 use crate::housing::{HousingSelection, WithHousingPlan, housing_policies_from_log};
-use crate::tpaw::single_month::FundingRule;
 use crate::tpaw::{TpawParams, TpawStrategy};
 
 /// TPAW spending + constant allocation W. Base emitter (Withdrawal +
@@ -94,6 +93,16 @@ impl Strategy for TpawSpendFixedAlloc {
             }
         }
         actions
+    }
+
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        seed: u64,
+    ) -> Vec<Action> {
+        self.inner.events_bring(view, state, t, seed)
     }
 
     fn fold_portfolio<V: StrategyView>(
@@ -216,45 +225,10 @@ fixed_alloc_housing_variant!(FixedAllocE87H, 0.87, "fixed-e87-h");
 fixed_alloc_housing_variant!(FixedAllocE90H, 0.90, "fixed-e90-h");
 fixed_alloc_housing_variant!(FixedAllocE100H, 1.00, "fixed-e100-h");
 
-/// The bake-off's missing 2×2 cell: the tpawg funding rule
-/// ([`FundingRule::Goals`], ADR 0085 — risky-surplus dial + priority-
-/// waterfall flex) with the fixed 90/10 allocation. Same housing wrap as
-/// the other `-h` arms. Isolates allocation against the CHAMPION spending
-/// rule (rt22 = tpawg-with-housing), completing rt22-vs-tpawh (rule) and
-/// e90-vs-tpawh (allocation) with Goals+fixed-W.
-pub struct FixedAllocE90GoalsH(pub WithHousingPlan<TpawSpendFixedAlloc>);
-
-impl_strategy_newtype!(FixedAllocE90GoalsH, WithHousingPlan<TpawSpendFixedAlloc>);
-
-impl FixedAllocE90GoalsH {
-    pub fn horizon_months(&self) -> usize {
-        self.0.base().horizon_months()
-    }
-}
-
-impl OptimizableStrategy for FixedAllocE90GoalsH {
-    type Params = FixedAllocWithHousingParams;
-
-    fn parameter_space() -> ParameterSpace {
-        TpawStrategy::parameter_space()
-    }
-
-    fn from_params(
-        params: FixedAllocWithHousingParams,
-        plan: &EventLog,
-        prefs: &PreferenceSnapshot,
-    ) -> Result<Self, StrategyConstructionError> {
-        let base = TpawStrategy::from_params(params.tpaw, plan, prefs)?
-            .with_funding_rule(FundingRule::Goals);
-        let fixed = TpawSpendFixedAlloc::new(base, 0.90, "fixed-e90-goals-h");
-        let homes = housing_policies_from_log(plan, &params.housing)?;
-        Ok(Self(WithHousingPlan::new(fixed, homes)))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tpaw::single_month::FundingRule;
 
     #[test]
     fn fixed_returns_use_the_declared_portfolio_with_future_income() {

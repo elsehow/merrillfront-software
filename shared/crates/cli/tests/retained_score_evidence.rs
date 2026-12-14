@@ -44,8 +44,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 "#,
     )
@@ -64,40 +62,11 @@ goals:
         p(&plan),
         "--trial",
         p(&trial),
-        "--emit_goal_scorecard",
-        "--goal_scores_per_path_csv",
+        "--per_path_csv",
         p(&csv),
         "--trace_csv",
         p(&trace),
     ]));
-    let a = format!("a={}", p(&csv));
-    let b = format!("b={}", p(&csv));
-    let diff = success(run(&[
-        "goal-diff",
-        "--plan",
-        p(&plan),
-        "--candidate",
-        &a,
-        "--candidate",
-        &b,
-        "--compact",
-    ]));
-    assert_eq!(diff["provenance"]["status"], "verified");
-    assert_eq!(diff["verdict"]["kind"], "wash");
-    // The essentials gate uses the CSV-bound receipt; no sibling scorecard exists.
-    let rank = success(run(&[
-        "goal-rank",
-        "--plan",
-        p(&plan),
-        "--candidate",
-        &a,
-        "--candidate",
-        &b,
-        "--ess-tol",
-        "100000000",
-        "--compact",
-    ]));
-    assert_eq!(rank["co_optimal"].as_array().unwrap().len(), 2);
     let review_candidate = format!("incumbent={}", p(dir.path()));
     let review = success(run(&[
         "spending-review",

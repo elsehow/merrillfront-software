@@ -14,9 +14,10 @@
 //! [`realize_taxable_withdrawal_at_fx`]. Costs stay nominal while balances are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
-//! above that year's payouts and any wage, net of the carried losses. The
-//! larger bill falls due the next month: a stand-in for the foreign tax
-//! credit, not a treaty calculation. Pretax withdrawals lose a flat rate.
+//! above that year's payouts and any wage, net of the carried losses, through
+//! the proved tax engine (`tax::engine::one_name`): both countries' returns
+//! with the credits between them in the treaty's order. The bill falls due
+//! the next month. Pretax withdrawals lose a flat rate.
 //! Payouts are taxed in the taxable account only.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
@@ -28,7 +29,6 @@ use crate::realization::{PlainLot, realize_plain_lots_at_fx};
 use domain::{YearMonth, time::Date};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use tax::income::{CaFloatAccount, CaPolicy, UsFloatAccount, UsPolicy};
 use tax::us::federal::FilingStatus;
 
 const STOCK: usize = 0;
@@ -101,7 +101,14 @@ pub struct Opening {
     /// Year of the tax schedules, held constant in real terms.
     pub tax_year: i32,
     pub us_filing_status: FilingStatus,
-    /// Annual wage that stacks under realized gains while working.
+    /// Each filer's date of birth: the holder's, then on a joint return the
+    /// spouse's. The tax engine reads their ages at the end of each calendar
+    /// year, so the ledger opens without them refused.
+    #[serde(default)]
+    pub dates_of_birth: Vec<Date>,
+    /// Annual wage that stacks under realized gains while working. The tax
+    /// engine reads one amount of each payment, `wage_usd`; Canada reads it
+    /// at the year's rate, and `wage_cad` is only checked.
     pub wage_usd: f64,
     pub wage_cad: f64,
     /// Leading months with that wage. A tax year counts as a working year
@@ -252,11 +259,13 @@ pub struct Ledger {
     sell_stock_order: Vec<usize>,
     rules: Rules,
     review: [bool; 12],
-    /// The two national schedules, recorded once for this ledger's policies.
-    us: std::sync::Arc<UsFloatAccount>,
-    ca: std::sync::Arc<CaFloatAccount>,
+    /// Whether the US return is a joint one; `Opening::tax_year`'s law
+    /// assesses every year.
+    joint: bool,
+    /// The holder's date of birth, and the spouse's on a joint return.
+    born: Date,
+    spouse_born: Option<Date>,
     wage_usd: f64,
-    wage_cad: f64,
     working_months: usize,
     usd_per_cad: f64,
     /// Real dollars of stocks, bonds and cash in each account.
@@ -317,6 +326,31 @@ impl Ledger {
             && rules.band_inside <= rules.band)
         {
             return Err("invalid ledger rate, yield, cash floor or band".into());
+        }
+        if opening.tax_year != tax::engine::figures::YEAR {
+            return Err(format!("no tax data for {}", opening.tax_year));
+        }
+        if matches!(
+            opening.us_filing_status,
+            FilingStatus::MarriedSeparate | FilingStatus::HeadOfHousehold
+        ) {
+            return Err(format!(
+                "filing status {:?} is not supported",
+                opening.us_filing_status
+            ));
+        }
+        let joint = matches!(
+            opening.us_filing_status,
+            FilingStatus::MarriedJoint | FilingStatus::QualifyingSurvivingSpouse
+        );
+        let filers = if joint { 2 } else { 1 };
+        if opening.dates_of_birth.len() != filers {
+            return Err(format!(
+                "give `dates_of_birth` for each of the {filers} filer(s) of a {:?} return \
+                 (the holder's first): the tax engine reads their ages; {} given",
+                opening.us_filing_status,
+                opening.dates_of_birth.len()
+            ));
         }
         let mut review = [false; 12];
         for &month in &rules.review_months {
@@ -409,15 +443,10 @@ impl Ledger {
             sell_stock_order: opening.sell_stock_order.clone(),
             rules: rules.clone(),
             review,
-            us: std::sync::Arc::new(UsFloatAccount::new(
-                &UsPolicy::load(opening.us_filing_status, opening.tax_year)
-                    .map_err(|e| e.to_string())?,
-            )),
-            ca: std::sync::Arc::new(CaFloatAccount::new(
-                &CaPolicy::load(opening.tax_year).map_err(|e| e.to_string())?,
-            )),
+            joint,
+            born: opening.dates_of_birth[0],
+            spouse_born: opening.dates_of_birth.get(1).copied(),
             wage_usd: opening.wage_usd,
-            wage_cad: opening.wage_cad,
             working_months: opening.working_months,
             usd_per_cad: opening.usd_per_cad,
             balances,
@@ -647,45 +676,51 @@ impl Ledger {
         self.price_level *= inflation;
     }
 
-    /// The larger national bill on `gains` above `payouts`, and the losses
-    /// carried forward.
+    /// The tax on `gains` above the year's payouts and wage, both countries'
+    /// returns assessed by the proved engine (`tax::engine::one_name`) with
+    /// the credits between them, and the losses carried forward.
     fn assess(
         &self,
+        month: usize,
         working: bool,
         gains: [f64; 3],
         payouts: [f64; 2],
         banks: [f64; 3],
         usd_per_cad: f64,
     ) -> (f64, [f64; 3]) {
+        use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
         let level = self.price_level;
-        let (wage, ca_wage) = if working {
-            (self.wage_usd, self.wage_cad)
-        } else {
-            (0., 0.)
+        let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
+        let wage = if working { self.wage_usd } else { 0. };
+        let year = |gains: [f64; 3], banks: [f64; 3]| {
+            tax::engine::one_name(&tax::engine::OneName {
+                // `tax_year`'s law, at the filers' ages in the calendar year.
+                year: self.date(month).year(),
+                joint: self.joint,
+                born: self.born,
+                spouse_born: self.spouse_born,
+                wages: d(wage),
+                dividends: d(payouts[0]),
+                interest: d(payouts[1]),
+                us_short: d(gains[0] / level),
+                us_long: d(gains[1] / level),
+                canada_gain: d(gains[2] / level * usd_per_cad),
+                us_losses: (d(banks[0] / level), d(banks[1] / level)),
+                canada_losses: d(banks[2] / level * usd_per_cad),
+                usd_per_cad: d(usd_per_cad),
+            })
+            .expect("the vendored tax data loads")
         };
-        // Each schedule is the shared rule (`tax::income::us_account`,
-        // `ca_account`) recorded for this ledger's policy.
-        let us = |short: f64, long: f64| {
-            self.us
-                .assess(wage, payouts[0] + payouts[1], payouts[0], short, long)
-        };
-        let [ordinary, long_term, niit, carry_st, carry_lt] =
-            us((gains[0] - banks[0]) / level, (gains[1] - banks[1]) / level);
-        let [base_ordinary, base_long_term, base_niit, _, _] = us(0., 0.);
-        let usd = ordinary + long_term + niit - base_ordinary - base_long_term - base_niit;
-        let ca = |gain: f64, bank: f64| {
-            self.ca.assess(
-                ca_wage + (payouts[0] + payouts[1]) / usd_per_cad,
-                gain,
-                bank,
-            )
-        };
-        let [federal, bc, bank] = ca(gains[2] / level, banks[2] / level);
-        let [base_federal, base_bc, _] = ca(0., 0.);
-        let cad = (federal + bc - base_federal - base_bc) * usd_per_cad;
+        let with = year(gains, banks);
+        let base = year([0.; 3], [0.; 3]);
+        let f = |x: rust_decimal::Decimal| x.to_f64().unwrap_or(0.);
         (
-            usd.max(cad),
-            [carry_st * level, carry_lt * level, bank * level],
+            f(with.tax - base.tax),
+            [
+                f(with.us_losses.0) * level,
+                f(with.us_losses.1) * level,
+                f(with.canada_losses) / usd_per_cad * level,
+            ],
         )
     }
 
@@ -697,6 +732,7 @@ impl Ledger {
     /// Tax on the gains realized so far this year, as if the year closed now.
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
         self.assess(
+            0,
             self.working_year(0),
             self.gains,
             [0.; 2],
@@ -734,6 +770,7 @@ impl Ledger {
         ];
         let bill = self
             .assess(
+                month,
                 self.working_year(month),
                 [0., us / years, ca / years],
                 payouts,
@@ -756,7 +793,14 @@ impl Ledger {
     pub fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let working = self.working_year(month);
-        let (bill, banks) = self.assess(working, self.gains, self.payouts, self.banks, usd_per_cad);
+        let (bill, banks) = self.assess(
+            month,
+            working,
+            self.gains,
+            self.payouts,
+            self.banks,
+            usd_per_cad,
+        );
         let bill = if self.rules.tax_realized_gains {
             bill
         } else {
@@ -771,7 +815,7 @@ impl Ledger {
             let mut gains = self.gains;
             gains[2] += deemed;
             let death = if self.rules.tax_realized_gains {
-                self.assess(working, gains, self.payouts, self.banks, usd_per_cad)
+                self.assess(month, working, gains, self.payouts, self.banks, usd_per_cad)
                     .0
             } else {
                 0.
@@ -853,6 +897,11 @@ mod tests {
             usd_per_cad: 1.,
             tax_year: 2026,
             us_filing_status: FilingStatus::MarriedJoint,
+            // 60 and 58 when the ledger opens in 2030.
+            dates_of_birth: vec![
+                Date::from_ymd(1970, 3, 1).unwrap(),
+                Date::from_ymd(1972, 3, 1).unwrap(),
+            ],
             wage_usd: 0.,
             wage_cad: 0.,
             working_months: 0,
@@ -920,8 +969,10 @@ mod tests {
 
     #[test]
     fn a_large_gain_is_billed_the_month_after_the_tax_year_closes() {
+        // What is left after the sale pays the bill: both countries' tax,
+        // and the US's NIIT on top, which no credit reaches.
         let mut l = ledger(vec![
-            lot(Asset::Stock, 600_000., 0., 0.),
+            lot(Asset::Stock, 700_000., 0., 0.),
             held(0, Asset::Cash, 100.),
         ]);
         assert_eq!(l.cashflow(500_100., 1., 0), 0.);
@@ -969,6 +1020,23 @@ mod tests {
     }
 
     #[test]
+    fn one_year_is_still_short_term_at_assessment() {
+        let bill = |acquired| {
+            let mut stock = lot(Asset::Stock, 100_000., 0., 100_000.);
+            stock.acquired = Some(acquired);
+            let mut l = ledger(vec![stock]);
+            l.cashflow(100_000., 1., 0);
+            l.close_tax_year(11, 1., false);
+            l.pending
+        };
+        // At this income a joint return pays no tax on long-term gains.
+        let sold = ledger(vec![]).date(0);
+        let anniversary = Date::from_ymd(sold.year() - 1, sold.month(), sold.day()).unwrap();
+        assert!(bill(anniversary) > 0.);
+        assert_eq!(bill(Date::from_ymd(2028, 12, 31).unwrap()), 0.);
+    }
+
+    #[test]
     fn carried_losses_shelter_gains_in_both_countries() {
         let gain = || vec![lot(Asset::Stock, 400_000., 0., 0.)];
         let bill = |us: f64, ca: f64| {
@@ -982,9 +1050,15 @@ mod tests {
         };
         let unsheltered = bill(0., 0.);
         assert!(unsheltered > 0.);
-        // The larger bill is charged, so one country's shelter alone need not help.
+        // Each country's shelter lowers the bill; with both, what is left is
+        // Canada's minimum tax (s. 127.52), which reads the whole gain and a
+        // carried net capital loss at half.
         assert!(bill(400_000., 0.) <= unsheltered);
-        assert!(bill(400_000., 200_000.) < 1e-6);
+        let both = bill(400_000., 200_000.);
+        assert!(
+            both < bill(400_000., 0.) && both < bill(0., 200_000.),
+            "{both}"
+        );
     }
 
     #[test]
@@ -1155,6 +1229,20 @@ mod tests {
         assert!(bad(|o| o.positions[0].value = -1.));
         assert!(bad(|o| o.usd_per_cad = 0.));
         assert!(bad(|o| o.positions.push(held(1, Asset::Bond, -5.))));
+        // The engine reads both filers' ages: a joint return needs two dates
+        // of birth, a single one one.
+        assert!(bad(|o| o.dates_of_birth.clear()));
+        assert!(bad(|o| o.dates_of_birth.truncate(1)));
+        assert!(bad(|o| o.us_filing_status = FilingStatus::Single));
+        let missing = Ledger::open(
+            &Opening {
+                dates_of_birth: vec![],
+                ..opening(vec![held(0, Asset::Cash, 1.)])
+            },
+            &rules(),
+        )
+        .unwrap_err();
+        assert!(missing.contains("dates_of_birth"), "{missing}");
         let mut wide = rules();
         wide.band_inside = 0.05;
         assert!(Ledger::open(&opening(vec![]), &wide).is_err());

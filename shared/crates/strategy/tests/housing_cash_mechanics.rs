@@ -761,3 +761,130 @@ fn a_flexible_start_buy_never_affordable_in_window_never_buys() {
         "an un-fired flexible buy is byte-identical to the bare (renting) base"
     );
 }
+
+/// The flat market with the house gaining 1% in each month from `from` on.
+struct RisingHouses {
+    base: BlockBootstrapSampler,
+    from: domain::time::Timestamp,
+}
+
+impl sim::Sampler for RisingHouses {
+    type PathState = <BlockBootstrapSampler as sim::Sampler>::PathState;
+    fn init_path(&self, view: &sim::SimView<'_>, seed: u64) -> Self::PathState {
+        sim::Sampler::init_path(&self.base, view, seed)
+    }
+    fn opening(
+        &self,
+        view: &sim::SimView<'_>,
+        state: &mut Self::PathState,
+        t: domain::time::Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<events::EventEnvelope> {
+        sim::Sampler::opening(&self.base, view, state, t, seed, counter)
+    }
+    fn sample(
+        &self,
+        view: &sim::SimView<'_>,
+        state: &mut Self::PathState,
+        t: domain::time::Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<events::EventEnvelope> {
+        let mut events = sim::Sampler::sample(&self.base, view, state, t, seed, counter);
+        let event = market::MarketEvent::ReturnsObserved {
+            symbol: domain::symbol::Symbol::new("SYNTH_HOUSE_CAPGAIN"),
+            return_: domain::rate::ReturnRate::new(if t >= self.from {
+                Decimal::new(1, 2)
+            } else {
+                Decimal::ZERO
+            }),
+        };
+        events.push(market::codec::encode(
+            &event,
+            domain::id::EventId::from_path_local(seed, *counter),
+            t,
+            t,
+            events::Actor::System(events::SystemActor::Sampler(events::SamplerId(
+                "rising-houses".into(),
+            ))),
+        ));
+        *counter += 1;
+        events
+    }
+}
+
+/// The overlay marks the home at each month's close with what the month
+/// brought, as native housing does: bought at the purchase month's opening at
+/// its price, it closes that month 1% up, and the month after 1% up again. A
+/// sale is made at the month's opening, at the value the month before closed
+/// at: the sale month's own move does not reach it.
+#[test]
+fn the_home_is_marked_at_each_months_close() {
+    let (log, _hh, member) = household_log();
+    let purchase = ts(START.0 + 1, START.1);
+    let after = |months: usize, from: domain::time::Timestamp, sale: Option<u32>| {
+        let runner = MCRunner::with_strategy_and_portfolio(
+            RisingHouses {
+                base: market(),
+                from,
+            },
+            WithHousingPlan::new(
+                tpaw_base("bare"),
+                vec![HousingPolicy::new(
+                    home_purchase_with_sale(sale),
+                    ts(START.0, START.1),
+                    HORIZON as u32,
+                    vec![member],
+                )],
+            ),
+            monthly_turns(START, months),
+            PortfolioState::new(INITIAL_BALANCE, 0.5),
+        );
+        let result = runner.run_path(&log, 42);
+        let proceeds: Vec<f64> = result
+            .log
+            .iter()
+            .filter_map(|e| match sim::action::codec::decode(e) {
+                Ok(sim::action::Action::ExogenousCredit {
+                    per_account_attribution,
+                    ..
+                }) => Some(
+                    per_account_attribution
+                        .values()
+                        .map(|a| a.to_f64_lossy())
+                        .sum(),
+                ),
+                _ => None,
+            })
+            .collect();
+        (result.portfolio_state.housing(), proceeds)
+    };
+    let price = PRICE_CAD as f64;
+    let months = PURCHASE_OFFSET as usize + 1;
+    let (bought, _) = after(months, purchase, None);
+    let bought = bought.expect("bought").home_value_cad;
+    assert!(
+        (bought - price * 1.01).abs() < 1e-6,
+        "the purchase month closes 1% up: {bought}"
+    );
+    let (held, _) = after(months + 1, purchase, None);
+    let held = held.expect("held").home_value_cad;
+    assert!(
+        (held - price * 1.01 * 1.01).abs() < 1e-6,
+        "and the month after 1% up again: {held}"
+    );
+    // Sold at the opening of the month after the purchase.
+    let sale = Some(PURCHASE_OFFSET + 1);
+    let next = ts(START.0 + 1, START.1 + 1);
+    let (cleared, risen_before) = after(months + 1, purchase, sale);
+    assert!(cleared.expect("cleared").home_value_cad.abs() < 1.0);
+    let (_, risen_in_sale_month) = after(months + 1, next, sale);
+    let (_, flat) = after(months + 1, ts(START.0 + 50, 1), sale);
+    assert_eq!(flat.len(), 1, "the sale credits its proceeds");
+    assert_eq!(
+        risen_in_sale_month, flat,
+        "the sale month's own move does not reach the sale"
+    );
+    assert_ne!(risen_before, flat, "the purchase month's move does");
+}

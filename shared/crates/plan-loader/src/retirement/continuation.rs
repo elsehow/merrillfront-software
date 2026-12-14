@@ -42,7 +42,12 @@ pub fn continuation_accounts(
             if !names.insert(&spec.name) {
                 return Err(fail("duplicate continuation account name"));
             }
-            if !plan.members.iter().any(|m| m.name == spec.owner) {
+            // Native continuation binds each account to one owner, as the
+            // pooled cost book does: an account held by several is refused.
+            let owner = spec
+                .sole_owner()
+                .ok_or_else(|| fail("continuation requires an account held by one owner"))?;
+            if !plan.members.iter().any(|m| m.name == owner) {
                 return Err(fail("unknown continuation account owner"));
             }
             let kind = AccountType::from(spec.account_type);
@@ -63,7 +68,7 @@ pub fn continuation_accounts(
             };
             Ok(AccountContinuation {
                 name: spec.name.clone(),
-                owner: spec.owner.clone(),
+                owner: owner.to_string(),
                 access: (!kind.is_unrestricted_funding()).then(|| continuation_access(plan, spec)),
                 account_type: kind,
                 annual_nominal_credit,
@@ -353,7 +358,7 @@ accounts:
             crate::schema::AccountTypeYaml::RothIra;
         assert!(bind_continuation(&changed, &compiled.log, &compiled.members).is_err());
         changed = plan.clone();
-        changed.accounts.as_mut().unwrap()[0].owner = "unknown".into();
+        changed.accounts.as_mut().unwrap()[0].owner = Some("unknown".into());
         assert!(bind_continuation(&changed, &compiled.log, &compiled.members).is_err());
         changed = plan.clone();
         changed.accounts.as_mut().unwrap()[2]

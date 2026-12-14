@@ -101,7 +101,7 @@ impl WithdrawalSequencer for ProportionalSequencer {
 /// [`AccountType::Plan529`] is **excluded** from the hierarchy: the
 /// tax treatment depends on whether the withdrawal is for qualified
 /// education expenses, which the sequencer cannot determine. The
-/// runtime's default-account routing handles 529 separately.
+/// sequencer never draws on one.
 ///
 /// **Construction-carried policy.** The sequencer holds an
 /// `account_types` lookup at construction time so the
@@ -110,11 +110,17 @@ impl WithdrawalSequencer for ProportionalSequencer {
 /// builds one `TaxAwareSequencer` per simulation path from the parallel
 /// `Account` projection).
 ///
-/// **Fallback.** If the combined balances of tiers 0-4 don't cover the
-/// requested total (all included accounts depleted), the original
-/// `decision` is returned unchanged — the strategy's stated emission is
-/// the runtime's "best-effort" intent and the runtime's default routing
-/// resolves it (rather than silently truncating).
+/// **Pay and shortfall.** The month's pay is spent first, and the ranked
+/// accounts pay what is left, in order, as `fund` does in `shared/spec`
+/// (`Merrillfront/Simulator/Funding/Spec.lean`) with the pay listed first
+/// ([`TaxAwareSequencer::attribution_for_fold`]). If the combined balances of
+/// tiers 0-4 don't cover it, they pay all they hold and the rest is unpaid
+/// ([`Sequenced::unpaid`]). The trait impl keeps the spending total and asks
+/// the same ranked accounts for the unpaid rest; it never asks anything of
+/// an account the hierarchy excludes, and when it ranks none of the accounts
+/// it is offered, none of them pays. The fold gives what each account holds
+/// and reports what is left (`PortfolioState::unpaid_spending_usd`); the
+/// runner logs it, and scoring reads the month as what was paid.
 ///
 /// **Dominance proptest.** The spec mandates an
 /// `after_tax_wealth(TaxAware) ≥ after_tax_wealth(Proportional)`
@@ -154,43 +160,51 @@ impl TaxAwareSequencer {
     }
 }
 
+/// What the hierarchy pays for a withdrawal: an amount per account, and what
+/// the ranked accounts could not pay. The amounts add up to the total less
+/// `unpaid`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sequenced {
+    pub attribution: BTreeMap<AccountId, Currency<USD>>,
+    pub unpaid: Currency<USD>,
+}
+
 impl TaxAwareSequencer {
-    /// Core sequencing logic, decoupled from `SimView` / `AnnualReturn` so
-    /// it is unit-testable without standing up a full sim harness. Takes
-    /// the strategy's `decision` plus an iterator of `(AccountId, balance)`
-    /// in any order; returns the rewritten attribution map (or `None` if
-    /// the hierarchy can't cover the requested total — caller falls back
-    /// to the original `decision`).
+    /// The accounts the hierarchy draws on, in its order: tiers 0-4 (529 and
+    /// unknown ids skipped), then `AccountId` within a tier.
+    fn ranked<'a>(
+        &self,
+        accounts: impl Iterator<Item = (&'a AccountId, f64)>,
+    ) -> Vec<(u8, AccountId, Decimal)> {
+        let mut ranked: Vec<(u8, AccountId, Decimal)> = accounts
+            .map(|(id, balance)| {
+                let bal = Decimal::from_f64(balance).unwrap_or(Decimal::ZERO);
+                (self.tier(id), *id, bal)
+            })
+            .filter(|(tier, _, _)| *tier < 5)
+            .collect();
+        ranked.sort_by_key(|(tier, id, _)| (*tier, *id));
+        ranked
+    }
+
+    /// The overlay-managed amounts the decision gives accounts this hierarchy
+    /// does not know, kept as they are, and the rest of the total, which the
+    /// hierarchy sequences.
     ///
-    /// Behavior matches the trait impl below; the trait impl is a thin
-    /// adapter that pulls `(id, balance)` from `PortfolioState::accounts()`.
-    ///
-    /// `pub` (not `pub(crate)`) so integration tests under `tests/` can
-    /// exercise hierarchy ordering without a full `SimView` fixture; the
-    /// fixture-using dominance proptest is deferred (see type-level doc).
-    pub fn rewrite_attribution<'a>(
+    /// y63g (exclude-and-preserve): attribution entries whose id is UNKNOWN to
+    /// `account_types` are overlay-managed (e.g. the FX-hedge bucket's
+    /// covered-essential routing, minted per path — sa3m §3) and are preserved
+    /// VERBATIM; only the remainder is re-sequenced. This is distinct from a
+    /// KNOWN tier-5 type (529), which is deliberately excluded from drainage
+    /// and its slice redistributed. Pre-fix the whole attribution was rebuilt
+    /// cash-first whenever tiers 0-4 covered the total, silently discarding
+    /// the bucket routing on every funded turn — the covered CAD essential
+    /// then re-realized US/CA gains once the cash tier dried.
+    fn preserved(
         &self,
         decision: &WithdrawalDecision,
-        accounts: impl Iterator<Item = (&'a AccountId, f64)>,
-    ) -> Option<BTreeMap<AccountId, Currency<USD>>> {
-        let total = decision.essential.amount()
-            + decision.flexible.amount()
-            + decision.discretionary.amount();
-
-        if total <= Decimal::ZERO {
-            return Some(BTreeMap::new());
-        }
-
-        // y63g (exclude-and-preserve): attribution entries whose id is
-        // UNKNOWN to `account_types` are overlay-managed (e.g. the FX-hedge
-        // bucket's covered-essential routing, minted per path — sa3m §3) and
-        // are preserved VERBATIM; only the remainder is re-sequenced. This
-        // is distinct from a KNOWN tier-5 type (529), which is deliberately
-        // excluded from drainage and its slice redistributed. Pre-fix the
-        // whole attribution was rebuilt cash-first whenever tiers 0-4
-        // covered the total, silently discarding the bucket routing on
-        // every funded turn — the covered CAD essential then re-realized
-        // US/CA gains once the cash tier dried.
+        total: Decimal,
+    ) -> (BTreeMap<AccountId, Currency<USD>>, Decimal) {
         let preserved: BTreeMap<AccountId, Currency<USD>> = decision
             .per_account_attribution
             .iter()
@@ -200,45 +214,155 @@ impl TaxAwareSequencer {
         let preserved_total: Decimal = preserved.values().map(|c| c.amount()).sum();
         // Original attribution sums to `total` with non-negative entries, so
         // the remainder is non-negative whenever `preserved` is non-empty.
-        let to_sequence = total - preserved_total;
+        (preserved, total - preserved_total)
+    }
 
-        // Collect (tier, id, balance); skip tier-5 (529 + unknown ids) as
-        // DRAIN SOURCES (an overlay-managed account is never drained here —
-        // its draw is the overlay's own seam). Sort by (tier, id) for
-        // deterministic in-tier ordering — same tier ⇒ drain by `AccountId`
-        // order.
-        let mut ranked: Vec<(u8, AccountId, Decimal)> = accounts
-            .map(|(id, balance)| {
-                let bal = Decimal::from_f64(balance).unwrap_or(Decimal::ZERO);
-                (self.tier(id), *id, bal)
-            })
-            .filter(|(tier, _, _)| *tier < 5)
-            .collect();
-        ranked.sort_by_key(|(tier, id, _)| (*tier, *id));
+    /// Core sequencing logic, decoupled from `SimView` / `AnnualReturn` so
+    /// it is unit-testable without standing up a full sim harness. Takes
+    /// the strategy's `decision` plus an iterator of `(AccountId, balance)`
+    /// in any order. Pays the total from the ranked accounts in order, each
+    /// giving all it holds or what is still due, and reports what they could
+    /// not pay, as the spec's `fund` does.
+    ///
+    /// `pub` (not `pub(crate)`) so integration tests under `tests/` can
+    /// exercise hierarchy ordering without a full `SimView` fixture; the
+    /// fixture-using dominance proptest is deferred (see type-level doc).
+    pub fn rewrite_attribution<'a>(
+        &self,
+        decision: &WithdrawalDecision,
+        accounts: impl Iterator<Item = (&'a AccountId, f64)>,
+    ) -> Sequenced {
+        let total = decision.essential.amount()
+            + decision.flexible.amount()
+            + decision.discretionary.amount();
 
-        let mut new_attribution = preserved;
-        let mut remaining = to_sequence;
-        for (_, id, balance) in &ranked {
-            if remaining <= Decimal::ZERO {
-                break;
-            }
-            let take = std::cmp::min(*balance, remaining);
-            if take > Decimal::ZERO {
-                new_attribution.insert(*id, Currency::<USD>::new(take));
-                remaining -= take;
-            }
+        if total <= Decimal::ZERO {
+            return Sequenced {
+                attribution: BTreeMap::new(),
+                unpaid: Currency::zero(),
+            };
         }
 
-        // Hierarchy can't cover the requested remainder: signal "fall back
-        // to the strategy's original attribution" by returning None (the
-        // original carries any overlay-managed entries, so they survive the
-        // fall-back too).
-        if remaining > Decimal::ZERO {
-            None
-        } else {
-            Some(new_attribution)
+        // Drain in (tier, id) order; an overlay-managed account is never
+        // drained here — its draw is the overlay's own seam.
+        let (mut new_attribution, to_sequence) = self.preserved(decision, total);
+        let (draws, unpaid) = fund(&self.ranked(accounts), to_sequence);
+        for (id, take) in draws {
+            new_attribution.insert(id, Currency::<USD>::new(take));
+        }
+
+        Sequenced {
+            attribution: new_attribution,
+            unpaid: Currency::new(unpaid),
         }
     }
+
+    /// The attribution the trait impl hands the fold. It names the whole
+    /// total, unless the hierarchy ranks none of the accounts it is offered.
+    ///
+    /// The fold pays the month's pay first: it nets the decision's
+    /// `income_offset` against every amount here in proportion, and each
+    /// account then gives what is left of its amount or all it holds. So the
+    /// ranked accounts give, in order, what is left after their share of the
+    /// pay, as `fund` does with the pay listed first, and each is asked here
+    /// for what it gives grossed back up by that proportion. With nothing
+    /// left after pay, nothing is drawn whatever an account is asked, and
+    /// they are asked as if there were no pay.
+    ///
+    /// When the ranked accounts hold too little, they give all they hold, and
+    /// the unpaid rest is asked of the same accounts in proportion to what
+    /// each gives (all of it of the first, if none gives anything). The fold
+    /// takes no more than each account holds and reports what is still unpaid
+    /// (`PortfolioState::unpaid_spending_usd`). Nothing is asked of an
+    /// account the hierarchy excludes. When it ranks none of the accounts it
+    /// is offered, as the spec's `fund` given an empty list, it asks each it
+    /// knows for nothing, and the fold reports what it names no account for
+    /// unpaid. Empty, which leaves the decision as it is, only when the total
+    /// is not positive, or when there is nothing to name.
+    pub fn attribution_for_fold<'a>(
+        &self,
+        decision: &WithdrawalDecision,
+        accounts: impl Iterator<Item = (&'a AccountId, f64)>,
+    ) -> BTreeMap<AccountId, Currency<USD>> {
+        let total = decision.total().amount();
+        if total <= Decimal::ZERO {
+            return BTreeMap::new();
+        }
+        let accounts: Vec<(&AccountId, f64)> = accounts.collect();
+        let (mut attribution, to_sequence) = self.preserved(decision, total);
+        let pay = decision.income_offset.amount().clamp(Decimal::ZERO, total);
+        let net = total - pay;
+        let netted = pay > Decimal::ZERO && net > Decimal::ZERO;
+        let due = if netted {
+            to_sequence * net / total
+        } else {
+            to_sequence
+        };
+        let ranked = self.ranked(accounts.iter().copied());
+        let (mut asked, unpaid) = fund(&ranked, due);
+        if unpaid > Decimal::ZERO {
+            let held: Decimal = asked.iter().map(|(_, a)| *a).sum();
+            match ranked.first() {
+                None => {
+                    for (id, _) in &accounts {
+                        if self.account_types.contains_key(id) {
+                            attribution.insert(**id, Currency::zero());
+                        }
+                    }
+                }
+                Some((_, first, _)) if held <= Decimal::ZERO => {
+                    asked = vec![(*first, unpaid)];
+                }
+                Some(_) => asked = split(&asked, held + unpaid, held),
+            }
+        }
+        if netted {
+            asked = split(&asked, to_sequence, due);
+        }
+        for (id, amount) in asked {
+            attribution.insert(id, Currency::new(amount));
+        }
+        attribution
+    }
+}
+
+/// Pay `due` from `ranked` in turn, each giving all it holds or what is still
+/// due, whichever is less, as the spec's `fund` does. Gives what each gives,
+/// in order, leaving out an account that gives nothing, and what is left
+/// unpaid.
+fn fund(ranked: &[(u8, AccountId, Decimal)], due: Decimal) -> (Vec<(AccountId, Decimal)>, Decimal) {
+    let mut draws = Vec::new();
+    let mut remaining = due;
+    for (_, id, balance) in ranked {
+        if remaining <= Decimal::ZERO {
+            break;
+        }
+        let take = std::cmp::min(*balance, remaining);
+        if take > Decimal::ZERO {
+            draws.push((*id, take));
+            remaining -= take;
+        }
+    }
+    (draws, remaining.max(Decimal::ZERO))
+}
+
+/// `parts`, which add up to `of`, scaled to add up to `to`. The last absorbs
+/// the rounding, so the parts add up exactly.
+fn split(parts: &[(AccountId, Decimal)], to: Decimal, of: Decimal) -> Vec<(AccountId, Decimal)> {
+    let mut given = Decimal::ZERO;
+    parts
+        .iter()
+        .enumerate()
+        .map(|(i, (id, part))| {
+            let share = if i + 1 == parts.len() {
+                to - given
+            } else {
+                *part * to / of
+            };
+            given += share;
+            (*id, share)
+        })
+        .collect()
 }
 
 impl WithdrawalSequencer for TaxAwareSequencer {
@@ -253,7 +377,7 @@ impl WithdrawalSequencer for TaxAwareSequencer {
         _annual_so_far_ca: &AnnualReturn<CAD>,
         _view: &SimView<'_>,
     ) -> WithdrawalDecision {
-        match self.rewrite_attribution(
+        match self.attribution_for_fold(
             &decision,
             portfolio
                 .accounts()
@@ -269,7 +393,7 @@ impl WithdrawalSequencer for TaxAwareSequencer {
                     )
                 }),
         ) {
-            Some(new_attribution) if !new_attribution.is_empty() => WithdrawalDecision::new(
+            new_attribution if !new_attribution.is_empty() => WithdrawalDecision::new(
                 decision.essential,
                 decision.flexible,
                 decision.discretionary,
@@ -284,7 +408,7 @@ impl WithdrawalSequencer for TaxAwareSequencer {
             // to zero, re-introducing the consumption-funded-by-selling artifact
             // on exactly the tax-aware path that exhibits it.
             .with_income_offset(decision.income_offset),
-            // Total ≤ 0 OR hierarchy depleted ⇒ leave `decision` intact.
+            // Total ≤ 0, or nothing to name ⇒ leave `decision` intact.
             _ => decision,
         }
     }

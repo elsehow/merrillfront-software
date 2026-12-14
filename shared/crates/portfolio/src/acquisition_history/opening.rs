@@ -1,7 +1,7 @@
 //! Bind reported positions to one adopted native opening book. This does not
 //! interpret missing executions as available replacement capacity.
 use super::Report;
-use crate::{AccountProjection, HoldingsProjection, OpeningLotSourcesProjection, TradeEvent};
+use crate::{AccountProjection, OpeningLotSourcesProjection, TradeEvent};
 use domain::{
     id::{AccountId, LotId},
     time::Date,
@@ -100,8 +100,7 @@ impl Report {
         if !structure.contains_key(&account) {
             return Err("reported account has no native opening structure".into());
         }
-        let holdings =
-            events::project(log, &HoldingsProjection, None).map_err(|e| e.to_string())?;
+        let holdings = crate::project_holdings(log).map_err(|e| e.to_string())?;
         let native = holdings
             .per_account
             .get(&account)
@@ -242,6 +241,9 @@ mod tests {
                 symbol: Symbol::new(position.security.symbol.clone().unwrap()),
                 quantity: Quantity::new(position.remaining_quantity),
                 unit_cost: Currency::new(Decimal::ONE),
+                ca_cost: crate::units::reference_cad_cost(Currency::new(
+                    position.remaining_quantity,
+                )),
             };
             log.append(build_trade_event(
                 &buy,

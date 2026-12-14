@@ -143,7 +143,9 @@ fn exogenous_debit_reduces_wealth_and_emits_taxpaid() {
     let mut rewriter = InjectDebitRewriter {
         debit: debit_action,
     };
-    let result = runner.run_path_with_rewriter(&prior, 0, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 0, &mut rewriter)
+        .unwrap();
 
     let after = result.portfolio_state.total_balance();
     assert!(
@@ -158,6 +160,95 @@ fn exogenous_debit_reduces_wealth_and_emits_taxpaid() {
         .filter(|e| matches!(e, cashflow::CashflowEvent::TaxPaid { .. }))
         .count();
     assert_eq!(taxpaid, 1, "exactly one TaxPaid materialized into the log");
+}
+
+/// A premium paid from an RRSP or an IRA is a withdrawal from the plan, and
+/// taxed as one (ITA s. 146(8); IRC §408(d)(1)): its owner is reported the
+/// amount it paid out as the plan's distribution, as any withdrawal from it.
+#[test]
+fn a_premium_paid_from_a_plan_is_its_distribution() {
+    for (kind, facet) in [
+        (AccountType::Rrsp, cashflow::TaxFacet::RrspDistribution),
+        (
+            AccountType::TraditionalIra,
+            cashflow::TaxFacet::TraditionalIraDistribution,
+        ),
+    ] {
+        let account = AccountId::new();
+        let member = MemberId::new();
+        let mut prior = EventLog::in_memory();
+        let opened = ts(2020, 1, 1);
+        for event in [
+            AccountEvent::Opened {
+                id: account,
+                legal_owners: BTreeSet::from([member]),
+                tax_attribution: TaxAttribution::SoleOwner(member),
+                account_type: kind,
+                brokerage: None,
+                opened_at: Date::from_ymd(2020, 1, 1).unwrap(),
+                currency: CurrencyFacet::Usd,
+            },
+            AccountEvent::Contributed {
+                id: account,
+                amount: Currency::<USD>::new(Decimal::from(200_000)),
+                source: None,
+            },
+        ] {
+            prior
+                .append(build_account_event(
+                    &event,
+                    EventId::new(),
+                    opened,
+                    ingest_actor(),
+                ))
+                .unwrap();
+        }
+        let premium = Action::ExogenousDebit {
+            per_account_attribution: BTreeMap::from([(
+                account,
+                Currency::<USD>::new(Decimal::from(5_000)),
+            )]),
+            kind: ExogenousDebitKind::InsurancePremium {
+                coverage: Currency::<USD>::new(Decimal::from(1_000_000)),
+            },
+        };
+        let strategy = MockStrategy::new(
+            StrategyId("noop".into()),
+            Action::Allocation(sim::action::AllocationDecision {
+                stock_fraction: 0.0,
+                per_account: BTreeMap::new(),
+            }),
+        );
+        let runner = MCRunner::with_strategy_from_log(
+            MockSampler::new(vec![]),
+            strategy,
+            vec![ts(2027, 6, 1)],
+            &prior,
+        )
+        .unwrap();
+        let mut rewriter = InjectDebitRewriter { debit: premium };
+        let result = runner
+            .run_path_with_rewriter(&prior, 0, &mut rewriter)
+            .unwrap();
+        let distributed: f64 = result
+            .log
+            .iter()
+            .filter_map(|env| cashflow::codec::decode(env).ok())
+            .filter_map(|event| match event {
+                cashflow::CashflowEvent::IncomeObserved {
+                    member: who,
+                    amount,
+                    facets,
+                    ..
+                } if facets.tax == facet && who == member => Some(amount.to_f64_lossy()),
+                _ => None,
+            })
+            .sum();
+        assert!(
+            (distributed - 5_000.).abs() < 0.01,
+            "{kind:?}: the premium's {distributed} reported as the plan's distribution"
+        );
+    }
 }
 
 /// A loss happens after the assessment's funding estimate; subsequent cash
@@ -250,7 +341,9 @@ fn post_return_shortage_remains_debt_and_is_paid_from_later_cash() {
         )
         .unwrap()
         .with_snapshot_months(0..months);
-        let result = runner.run_path_with_rewriter(&prior, 0, &mut AssessOnce { account: id });
+        let result = runner
+            .run_path_with_rewriter(&prior, 0, &mut AssessOnce { account: id })
+            .unwrap();
         let p = &result.portfolio_state;
         assert!((p.total_balance() - cash).abs() < 1e-8);
         assert!((p.unpaid_tax_usd() - unpaid).abs() < 1e-8);
@@ -321,14 +414,17 @@ fn delayed_payments_and_estate_conserve_nominal_tax_through_inflation() {
             turns.clone(),
             book.clone(),
         )
-        .run_path_with_rewriter(&prior, 42, &mut AssessOnce { account: id });
-        let kernel = sim::KernelRunner::new(LossThenCash { inflation: true }, turns, book)
-            .with_overlay_seams()
-            .run_path_with_rewriter(
-                &prior,
-                chain.driver(42).unwrap(),
-                &mut AssessOnce { account: id },
-            );
+        .run_path_with_rewriter(&prior, 42, &mut AssessOnce { account: id })
+        .unwrap();
+        let replay = MCRunner::with_strategy_and_portfolio(
+            chain.clone(),
+            LossThenCash { inflation: true },
+            turns,
+            book,
+        )
+        .with_compact_trade_log()
+        .run_path_with_rewriter(&prior, 42, &mut AssessOnce { account: id })
+        .unwrap();
         let receipts = |result: &sim::runner::PathResult| {
             result
                 .log
@@ -348,8 +444,8 @@ fn delayed_payments_and_estate_conserve_nominal_tax_through_inflation() {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(receipts(&full), receipts(&kernel));
-        assert_eq!(full.portfolio_state, kernel.portfolio_state);
+        assert_eq!(receipts(&full), receipts(&replay));
+        assert_eq!(full.portfolio_state, replay.portfolio_state);
         let p = &full.portfolio_state;
         assert!((p.total_balance() - cash).abs() < 1e-8);
         assert!((p.unpaid_tax_usd() - unpaid).abs() < 1e-8);
@@ -380,8 +476,9 @@ fn tax_shortfall_cannot_raid_overlay_cash() {
         vec![ts(2027, 1, 1)],
         book,
     );
-    let result =
-        runner.run_path_with_rewriter(&EventLog::in_memory(), 42, &mut AssessOnce { account: id });
+    let result = runner
+        .run_path_with_rewriter(&EventLog::in_memory(), 42, &mut AssessOnce { account: id })
+        .unwrap();
     assert_eq!(
         result.portfolio_state.account(&overlay).unwrap().balance(),
         100.
@@ -426,7 +523,9 @@ fn cad_cash_payment_conserves_usd_liability_at_observed_fx() {
         &prior,
     )
     .unwrap();
-    let result = runner.run_path_with_rewriter(&prior, 42, &mut AssessOnce { account: id });
+    let result = runner
+        .run_path_with_rewriter(&prior, 42, &mut AssessOnce { account: id })
+        .unwrap();
     let paid: f64 = result
         .log
         .iter()
@@ -504,8 +603,8 @@ fn nominal_assessment_survives_same_month_inflation_and_partial_payment() {
     for (months, expected_cash, expected_debt, nominal_paid) in
         [(1, 0., 30., 62.5), (2, 0., 17.5, 82.5), (3, 2.5, 0., 100.)]
     {
-        let (full, kernel) = nominal_path(&prior, id, months, false, false);
-        for result in [full, kernel] {
+        let (full, replay) = nominal_path(&prior, id, months, false, false);
+        for result in [full, replay] {
             assert!((result.portfolio_state.total_balance() - expected_cash).abs() < 1e-8);
             assert!((result.portfolio_state.unpaid_tax_usd() - expected_debt).abs() < 1e-8);
             let paid: f64 = result
@@ -541,8 +640,8 @@ fn nominal_refund_uses_payment_price_and_actual_receiving_account_currency() {
     ] {
         let id = AccountId::new();
         let prior = prior_log_cash_currency(id, MemberId::new(), 100, currency);
-        let (full, kernel) = nominal_path(&prior, id, 1, true, fx);
-        for result in [full, kernel] {
+        let (full, replay) = nominal_path(&prior, id, 1, true, fx);
+        for result in [full, replay] {
             assert!(
                 (result.portfolio_state.total_balance() - expected).abs() < 1e-8,
                 "refund must add real USD80 at P1.25: currency={currency:?}, actual={}, expected={expected}, native={} fx={:?}",
@@ -615,29 +714,48 @@ fn nominal_path(
             .unwrap()
             .run_path(prior, 73)
             .portfolio_state;
-    let driver = sim::FrozenDriver {
-        seed: 73,
-        turn_timestamps: turns.clone(),
-        emissions: turns
+    // Each month opens at its CAD/USD level; its inflation is drawn after
+    // it is decided.
+    let (opening, emissions): (Vec<_>, Vec<_>) = emissions.into_iter().partition(|e| {
+        market::codec::decode(e).is_ok_and(
+            |market::MarketEvent::ReturnsObserved { symbol, .. }| symbol.as_str() == "SYNTH_CADUSD",
+        )
+    });
+    let by_turn = |events: &[events::EventEnvelope]| -> Vec<Vec<events::EventEnvelope>> {
+        turns
             .iter()
             .map(|t| {
-                emissions
+                events
                     .iter()
                     .filter(|e| e.occurred_at == *t)
                     .cloned()
                     .collect()
             })
-            .collect(),
+            .collect()
+    };
+    let driver = sim::FrozenDriver {
+        seed: 73,
+        openings: by_turn(&opening),
+        turn_timestamps: turns.clone(),
+        emissions: by_turn(&emissions),
     };
     let full = MCRunner::with_strategy_and_portfolio(
-        MockSampler::new(emissions),
+        MockSampler::new(emissions).with_opening(opening),
         LossThenCash { inflation: true },
         turns.clone(),
         book.clone(),
     )
-    .run_path_with_rewriter(prior, 73, &mut NominalAssessment { account, refund });
+    .run_path_with_rewriter(prior, 73, &mut NominalAssessment { account, refund })
+    .unwrap();
     // Refunds and nominal tax are base accounting, not optional overlays.
-    let kernel = sim::KernelRunner::new(LossThenCash { inflation: true }, turns, book)
-        .run_path_with_rewriter(prior, &driver, &mut NominalAssessment { account, refund });
-    (full, kernel)
+    let replay = MCRunner::with_strategy_and_portfolio(
+        sim::ReplayChain::new([driver]),
+        LossThenCash { inflation: true },
+        turns,
+        book,
+    )
+    .with_compact_trade_log()
+    .run_path_with_rewriter(prior, 73, &mut NominalAssessment { account, refund })
+    .unwrap();
+    (full, replay)
 }

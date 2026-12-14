@@ -20,7 +20,7 @@
 //!   channel (debit-forced realization / tax timing) scales with the debit;
 //!   a structural artifact does not.
 //!
-//! DIAGNOSTIC ONLY: registered with `KernelEligibility::No`, never part of a
+//! DIAGNOSTIC ONLY. Never part of a
 //! BO search space (parameter space is exactly TPAW's — still no `di.*` dims,
 //! the transforms are fixed per variant), and not for production studies.
 

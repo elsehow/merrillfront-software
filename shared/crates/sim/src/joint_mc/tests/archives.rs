@@ -54,7 +54,7 @@ impl SamplerChain for RoundTrip<'_> {
         self.roundtrip(&mut state, seed, None);
         (state, None)
     }
-    fn fire(
+    fn opening(
         &self,
         view: &SimView,
         state: &mut Self::PathState,
@@ -63,6 +63,16 @@ impl SamplerChain for RoundTrip<'_> {
         counter: &mut u64,
     ) -> Vec<EventEnvelope> {
         self.roundtrip(&mut state.0, seed, state.1);
+        self.chain.opening(view, &mut state.0, t, seed, counter)
+    }
+    fn fire(
+        &self,
+        view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
         let events = self.chain.fire(view, &mut state.0, t, seed, counter);
         state.1 = Some(t);
         self.roundtrip(&mut state.0, seed, state.1);
@@ -282,9 +292,9 @@ fn whole_runner_checkpoint_preserves_joint_world_and_terminal_events() {
         if session.is_complete() {
             break;
         }
-        session.advance(7);
+        session.advance(7).unwrap();
     }
-    let resumed = session.finish().0;
+    let resumed = session.finish().unwrap().0;
     assert_eq!(
         resumed.log.iter().collect::<Vec<_>>(),
         control.log.iter().collect::<Vec<_>>()
@@ -324,6 +334,7 @@ fn sampler_archive_rejects_changed_identity_boundary_and_market_coordinates() {
         &horizon,
     );
     let mut state = chain.init_path(&view, 42);
+    chain.opening(&view, &mut state, ts(2026, 1), 42, &mut 0);
     chain.fire(&view, &mut state, ts(2026, 1), 42, &mut 0);
     let saved = chain
         .archive_state(&state, BINDING, 42, Some(ts(2026, 1)))

@@ -73,7 +73,13 @@ fn run(s: &Scenario) {
         ca_per_member.insert(*m, proj.return_for_year(year));
     }
 
+    // Each member 60 at the end of the year.
+    let household = tax::engine::Household::born_on(
+        &s.members.iter().map(|(_, m)| *m).collect::<Vec<_>>(),
+        domain::time::Date::from_ymd(year.0 - 60, 1, 1).unwrap(),
+    );
     let outcome = tax_optimize::settle_year(
+        &household,
         &us_ret,
         &ca_per_member,
         s.banks.clone(),
@@ -93,6 +99,7 @@ fn run(s: &Scenario) {
         // Ask the same settlement implementation for each Canadian return;
         // do not maintain a second copy of personal credits or CPP/EI rules.
         let single = tax_optimize::settle_year(
+            &household,
             &TaxReturnProjection::<USD>::new(Jurisdiction::Us).return_for_year(year),
             &BTreeMap::from([(*member, ca_per_member[member].clone())]),
             BTreeMap::from([(

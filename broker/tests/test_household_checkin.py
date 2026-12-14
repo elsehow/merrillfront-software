@@ -3,8 +3,9 @@ from datetime import date
 from decimal import Decimal as D
 import io
 
-from tools.household_review import check_in
-from tools.household_review.app import create_app, monthly_totals
+import pytest
+
+from tools.household_review import check_in, current_inputs, monthly_totals, save_inputs
 
 
 def example(day=date(2030, 1, 31)):
@@ -48,22 +49,15 @@ def test_windows_missing_are_distinct_from_zero_and_changes_can_end():
     assert check_in(s,dict(early=True),p)['verdict']=='Update the account balances'
 
 
-def test_front_door_preview_save_and_concurrent_edits(tmp_path):
-    s,p=example()
-    client=create_app(lambda:(s,p),tmp_path/'saved',tmp_path).test_client()
-    import hashlib
-    form=dict(closed='2030-01',as_of='2030-01-31',revision=hashlib.sha256(b'').hexdigest(),
-              action='preview',YTD_income='50',YTD_income_currency='USD')
-    assert client.get('/').status_code==200
-    assert client.post('/',data=form).status_code==200
-    assert not (tmp_path/'saved/current.json').exists()
-    import re
-    form['action']='save'
-    assert client.post('/',data=form).status_code==422
-    form['save_token']=re.search(rb'name="save_token" value="([^"]+)"',client.get('/').data)[1].decode()
-    assert client.post('/',data=form).status_code==200
-    assert client.post('/',data=form).status_code==422
-    assert b'2030-01' in client.get('/').data
+def test_reading_does_not_save_and_stale_edits_are_refused(tmp_path):
+    snapshot, policy = example()
+    values, revision = current_inputs(tmp_path, snapshot)
+    check_in(snapshot, values, policy)
+    assert not (tmp_path / 'current.json').exists()
+    save_inputs(tmp_path, snapshot, values, revision)
+    with pytest.raises(ValueError, match='Another check-in'):
+        save_inputs(tmp_path, snapshot, {**values, 'early': True}, revision)
+    assert current_inputs(tmp_path, snapshot)[0] == values
 
 
 def test_unposted_bill_changes_allocation_and_is_charged_only_once():
@@ -86,7 +80,6 @@ def test_matching_totals_allow_hold_and_do_not_infer_a_recurring_change():
 
 
 def test_new_reporting_month_clears_old_totals_but_keeps_dated_changes(tmp_path):
-    from tools.household_review.app import current_inputs, save_inputs
     s,_=example()
     v,rev=current_inputs(tmp_path,s)
     v.update(YTD={'spending':'15'},early=True,explained=True,changes=[{'note':'planned'}])
@@ -134,23 +127,6 @@ def test_unresolved_tax_basis_exposes_future_funding_need_until_an_estimate_is_e
     assert check_in(s,{'tax_estimate':'100'},p)['sensitivity_gap'] is None
 
 
-def test_policy_page_requires_an_attached_study_and_passes_scenario_options(tmp_path):
-    snapshot = lambda: example()
-    unconfigured = create_app(snapshot, tmp_path/'saved', tmp_path).test_client()
-    assert unconfigured.get('/policies/').status_code == 404
-    assert b'Compare lifetime policies' not in unconfigured.get('/').data
-    received = []
-    def comparison(**options):
-        received.append(options)
-        raise ValueError('Study budget is incomplete.')
-    client = create_app(snapshot, tmp_path/'saved', tmp_path, comparison).test_client()
-    assert b'Compare lifetime policies' in client.get('/').data
-    result = client.get('/policies/?gamma=4&bond=lower&spending=planned&tax=flat')
-    assert result.status_code == 422 and b'Study budget is incomplete' in result.data
-    assert received == [dict(gamma='4', bond='lower', spending='planned', tax='flat')]
-    assert result.headers['Cache-Control'] == 'no-store'
-
-
 def test_lifetime_evidence_is_dated_and_recurring_changes_prompt_review():
     s, p = example()
     s['lifetime'] = dict(as_of='2029-02-28', paths=20, full=16, gift=18)
@@ -165,3 +141,83 @@ def test_lifetime_evidence_is_dated_and_recurring_changes_prompt_review():
     del s['lifetime']['balance_reference_real']
     s['lifetime']['as_of'] = '2029-01-31'
     assert 'Update' in check_in(s, {}, p)['lifetime']['status']
+
+
+def test_unresolved_household_comparison_is_visible_and_cannot_close_review(tmp_path):
+    snapshot, policy = example()
+    comparison = dict(action='household_comparison', selected=None,
+                      verdict='Household rebalance pending review', readiness_issues=['Frozen quotes expired'],
+                      candidates={'taxable_only': {'unavailable': 'Quote required', 'taxable_equity_target': D('.67')}})
+    policy['allocation'] = lambda *_: comparison
+    store = tmp_path/'saved'
+    values, revision = current_inputs(store, snapshot)
+    assert check_in(snapshot, values, policy)['allocation'] == comparison
+    with pytest.raises(ValueError, match='Finish the household allocation comparison'):
+        save_inputs(store, snapshot, values, revision, complete_with=policy)
+    assert not (store/'current.json').exists()
+
+
+def test_completed_comparison_retains_selected_trades_and_alternatives(tmp_path):
+    snapshot, policy = example()
+    policy['allocation'] = lambda *_: dict(
+        action='household_comparison', selected='sheltered_only', verdict='Rebalance in the sheltered accounts.',
+        candidates=dict(sheltered_only=dict(sheltered=[dict(account=dict(name='Example plan'), sell='AAA',
+                                                             buy='BBB', usd=D(25))]),
+                        taxable_only=dict(unavailable='Example alternative')))
+    values, revision = current_inputs(tmp_path, snapshot)
+    report = check_in(snapshot, values, policy)
+    allocation = report['allocation']
+    selected = allocation['candidates'][allocation['selected']]
+    assert selected['sheltered'][0]['account']['name'] == 'Example plan'
+    assert allocation['candidates']['taxable_only']['unavailable'] == 'Example alternative'
+    save_inputs(tmp_path, snapshot, values, revision, complete_with=policy)
+    assert current_inputs(tmp_path, snapshot)[0]['last_reviewed'] == str(report['due'])
+
+
+def test_off_cycle_timing_uses_fresh_post_cash_weight_and_keeps_schedule():
+    s, policy = example(date(2030, 4, 12))
+    s['equity_band'] = ('.60', '.65')
+    values = {'last_reviewed':'2030-01-31'}
+    for equity in (600,650):
+        s['equity'] = D(equity)
+        report = check_in(s,values,policy)
+        assert report['allocation']['action']=='no_scheduled_review'
+        assert report['allocation_timing']['outside_band'] is False
+    for equity in (599,651):
+        s['equity'] = D(equity)
+        report = check_in(s,values,policy)
+        assert report['allocation']['weight']==D(equity)/1000
+        assert report['allocation_timing']['outside_band'] and not report['scheduled']
+    s['equity'] = D(650)
+    bill = dict(kind='spending',currency='USD',amount='10',note='repair',once='2030-04-12',start='',end='')
+    report = check_in(s,dict(values,changes=[bill]),policy)
+    assert report['allocation']['weight']==D(650)/990
+    assert report['allocation_timing']['outside_band']
+    s['equity'] = D(651)
+    s['stale'] = True
+    report = check_in(s,values,policy)
+    assert report['allocation']['action']=='no_scheduled_review'
+    assert 'Refresh' in report['allocation_timing']['message']
+
+
+def test_stale_balances_cannot_close_a_due_review(tmp_path):
+    snapshot, policy = example()
+    snapshot['stale'] = True
+    values, revision = current_inputs(tmp_path, snapshot)
+    with pytest.raises(ValueError, match='needs current balances'):
+        save_inputs(tmp_path, snapshot, values, revision, complete_with=policy)
+    assert not (tmp_path / 'current.json').exists()
+
+
+def test_dated_comparison_can_be_read_but_cannot_close_a_stale_review(tmp_path):
+    snapshot, policy = example()
+    snapshot.update(stale=True, equity_band=('.50', '.60'), equity_target='.55')
+    policy['dated_allocation_preview'] = True
+    values, revision = current_inputs(tmp_path, snapshot)
+    report = check_in(snapshot, values, policy)
+    assert report['allocation']['weight'] == D('.65')
+    assert report['allocation_timing']['drift_percentage_points'] == 10
+    assert 'Refresh' in report['allocation_timing']['message']
+    with pytest.raises(ValueError, match='needs current balances'):
+        save_inputs(tmp_path, snapshot, values, revision, complete_with=policy)
+    assert not (tmp_path / 'current.json').exists()

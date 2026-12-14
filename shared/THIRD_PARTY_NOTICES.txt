@@ -29,6 +29,5 @@ See data/NOTICE.txt for data provenance and development-profile distinctions.
 The licensed market dataset and historical market inputs are not distributed
 with the development source. Replacing data does not change source-code licenses.
 
-Rust, Python and JavaScript dependencies retain their individual licenses.
-Dependency locks identify the selected versions. Local font license notices are
-included in built frontend assets under font-licenses/.
+Rust and Python dependencies retain their individual licenses.
+Dependency locks identify the selected versions.

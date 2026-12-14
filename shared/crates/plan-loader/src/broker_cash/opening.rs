@@ -92,14 +92,18 @@ pub fn bind_currencies(
     {
         return Err(Invalid("unsupported broker cash account"));
     }
-    let holdings = events::project(log, &portfolio::HoldingsProjection, None)
+    let books = events::project(log, &portfolio::HoldingsProjection, None)
         .map_err(|_| Invalid("invalid opening holdings"))?;
+    let holdings = books.holdings();
     let held = holdings
         .per_account
         .get(&investment_account)
         .ok_or(Invalid("missing broker holdings"))?;
     let sources = events::project(log, &portfolio::OpeningLotSourcesProjection, None)
         .map_err(|_| Invalid("invalid source lot bindings"))?;
+    // The loader holds the cash as $1 units, rounded to a cent where it reads
+    // the report.
+    let reported_total = portfolio::units::round_cents(snapshot.reported_total_usd.amount());
     let mut proxy = None;
     let mut sourced = 0;
     for lot in &held.lots {
@@ -110,9 +114,9 @@ pub fn bind_currencies(
             sourced += 1;
         } else if proxy.is_none()
             && lot.symbol.as_str() == "SYNTH_BONDS"
-            && lot.quantity.amount() == snapshot.reported_total_usd.amount()
+            && lot.quantity.amount() == reported_total
             && lot.market_unit_price.amount() == Decimal::ONE
-            && lot.basis.us_per_unit.amount() == Decimal::ONE
+            && lot.us_basis.amount() == lot.quantity.amount()
         {
             proxy = Some(lot.id);
         } else {
@@ -127,11 +131,10 @@ pub fn bind_currencies(
     let mut result = EventLog::in_memory();
     for env in log.iter() {
         let skip = match portfolio::codec::account::decode(env) {
-            Ok(AccountEvent::Contributed { id, source, .. }) if id == investment_account => {
-                if env.occurred_at != at || source.is_some() {
-                    return Err(Invalid("broker cash requires opening contributions only"));
-                }
-                false
+            Ok(AccountEvent::Contributed { id, .. }) if id == investment_account => {
+                return Err(Invalid(
+                    "broker cash requires a snapshot, not contribution history",
+                ));
             }
             Ok(AccountEvent::Withdrew { id, .. }) if id == investment_account => {
                 return Err(Invalid(
@@ -146,34 +149,28 @@ pub fn bind_currencies(
                 ));
             }
             _ => match portfolio::codec::trade::decode(env) {
-                Ok(TradeEvent::Buy {
+                Ok(TradeEvent::OpeningLot {
                     account,
                     lot_id,
                     quantity,
-                    unit_cost,
+                    us_basis,
+                    market_unit_price,
                     ..
                 }) if account == investment_account && Some(lot_id) == proxy => {
-                    if quantity.amount() != snapshot.reported_total_usd.amount()
-                        || unit_cost.amount() != Decimal::ONE
+                    if quantity.amount() != reported_total
+                        || us_basis.amount() != quantity.amount()
+                        || market_unit_price.amount() != Decimal::ONE
                     {
-                        return Err(Invalid("cash proxy acquisition differs from source"));
+                        return Err(Invalid("cash proxy differs from source"));
                     }
-                    // Preserve the original fold's exact debit, but do not
-                    // create a fictitious bond lot. Regrouping contributions
-                    // changes Decimal rounding for fractional security lots.
-                    result
-                        .append(build_account_event(
-                            &AccountEvent::Withdrew {
-                                id: investment_account,
-                                amount: snapshot.reported_total_usd,
-                                target: None,
-                            },
-                            EventId::new(),
-                            env.occurred_at,
-                            actor(),
-                        ))
-                        .map_err(|_| Invalid("invalid proxy removal log"))?;
+                    // Drop the bond lot that stood in for the cash. The
+                    // native currency accounts below hold it instead.
                     true
+                }
+                Ok(TradeEvent::Buy { account, .. }) if account == investment_account => {
+                    return Err(Invalid(
+                        "broker cash requires a snapshot, not purchase history",
+                    ));
                 }
                 Ok(TradeEvent::Sell { account, .. }) if account == investment_account => {
                     return Err(Invalid("broker cash requires an untraded snapshot"));
@@ -201,13 +198,6 @@ pub fn bind_currencies(
         }),
     };
     for event in [
-        // This final debit moves the opening cash out of the investment
-        // account. The corresponding native currency accounts follow below.
-        AccountEvent::Withdrew {
-            id: investment_account,
-            amount: snapshot.reported_total_usd,
-            target: None,
-        },
         AccountEvent::Opened {
             id: source.cash_account,
             legal_owners: account.legal_owners.clone(),
@@ -217,10 +207,9 @@ pub fn bind_currencies(
             opened_at: opening_at,
             currency: CurrencyFacet::Usd,
         },
-        AccountEvent::Contributed {
+        AccountEvent::OpeningCash {
             id: source.cash_account,
             amount: snapshot.usd,
-            source: None,
         },
     ] {
         result
@@ -238,10 +227,9 @@ pub fn bind_currencies(
                 opened_at: opening_at,
                 currency: CurrencyFacet::Cad,
             },
-            AccountEvent::Contributed {
+            AccountEvent::OpeningCash {
                 id: cad.account,
                 amount: Currency::new(cad.units.amount()),
-                source: None,
             },
         ] {
             result
@@ -254,18 +242,11 @@ pub fn bind_currencies(
         .map_err(|_| Invalid("invalid cash source receipt"))?;
     let mut expected = holdings.clone();
     let target = expected.per_account.get_mut(&investment_account).unwrap();
-    target.balance = Currency::new(
-        target
-            .balance
-            .amount()
-            .checked_sub(snapshot.reported_total_usd.amount())
-            .ok_or(Invalid("cash balance subtraction overflow"))?,
-    );
     target.lots.retain(|lot| Some(lot.id) != proxy);
     expected.per_account.insert(
         source.cash_account,
         portfolio::AccountHoldings {
-            balance: snapshot.usd,
+            cash: snapshot.usd,
             lots: vec![],
         },
     );
@@ -273,14 +254,30 @@ pub fn bind_currencies(
         expected.per_account.insert(
             cad.account,
             portfolio::AccountHoldings {
-                balance: Currency::new(cad.units.amount()),
+                cash: Currency::new(cad.units.amount()),
                 lots: vec![],
             },
         );
     }
-    let actual = events::project(&result, &portfolio::HoldingsProjection, None)
+    let converted = events::project(&result, &portfolio::HoldingsProjection, None)
         .map_err(|_| Invalid("converted cash holdings failed projection"))?;
-    if actual != expected {
+    // Canada pools an owner's identical properties across their accounts
+    // (ITA s. 47(1)), so dropping the proxy can move a cent of Canadian cost
+    // between the other lots of its pool. What must not change is every
+    // other lot's shares, US basis and quote, and every Canadian cost the
+    // opening states but the proxy's: so each owner's pools are the opening's
+    // without the proxy.
+    let without_canadian_cost = |mut held: portfolio::Holdings| {
+        for lot in held.per_account.values_mut().flat_map(|a| &mut a.lots) {
+            lot.ca_cost = Currency::zero();
+        }
+        held
+    };
+    let dropped: std::collections::BTreeSet<_> = proxy.into_iter().collect();
+    if without_canadian_cost(converted.holdings()) != without_canadian_cost(expected)
+        || converted.canadian_pools_stated(&Default::default())
+            != books.canadian_pools_stated(&dropped)
+    {
         return Err(Invalid(
             "cash conversion changed securities or household wealth",
         ));

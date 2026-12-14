@@ -29,8 +29,7 @@ pub(super) fn per_path_to_json(per_path: &[(u64, PathScore)]) -> Vec<serde_json:
 }
 
 /// Assemble the combined-output envelope `{policy_score, tax_summary?,
-/// per_path?}` from the flags. Shared by all four scoring paths (pre-tax /
-/// tax-aware × oracle / kernel) so the optional blocks never drift between them.
+/// per_path?}` from the flags. Shared by pre-tax and tax-aware scoring.
 /// Callers on the bare-`PolicyScore` shape (no flags, no sequencer) must NOT
 /// call this — that shape is golden-pinned.
 pub(super) fn score_envelope(
@@ -114,8 +113,7 @@ pub(super) fn seed_digest(seeds: &[u64]) -> String {
 }
 
 /// Emit the tax-aware scoring JSON (`policy_score` + `tax_summary` [+
-/// `per_path`]) — shared by the oracle and kernel (v2c) arms of
-/// [`run_with_strategy_tax_aware`].
+/// `per_path`]).
 pub(super) fn emit_tax_output(
     policy_score: scoring::PolicyScore,
     per_path: &[(u64, scoring::PathScore)],
@@ -149,82 +147,41 @@ pub(super) fn emit_tax_output(
     Ok(())
 }
 
-/// Write the retained per-path goal native scores as CSV: one row per path
-/// (`seed`), one column per goal in priority order. This is the full
-/// distribution (br5enh) — every path's `[0,1]` native score per goal, from
-/// which any worst-tail lens is an offline reslice.
-/// The COMPLETE per-path record: `seed`, every goal's native score (priority
-/// order), then every scalar `PathScore` field. This is the "retain everything
-/// per path" contract (br5enh / ADR 0076 full-distribution default) — once
-/// emitted, ANY offline reslice (any worst-tail definition, the essentials gate,
-/// a different downside selector) is a zero-re-sim read of this file. Adding a
-/// PathScore field automatically adds a column (single source: `path_score_columns`).
-pub(super) fn write_goal_scores_csv(
+/// The COMPLETE per-path record: `seed`, every scalar `PathScore` field, then
+/// `flexible_planned` and `flexible_paid` (the flexible budget over the lived
+/// months and what was paid toward it, each month at most its budget). This is
+/// the full distribution (br5enh), from which any worst-tail lens is an
+/// offline reslice.
+pub(super) fn write_per_path_csv(
     path: &std::path::Path,
-    goals: &[scoring::GoalPlan],
     per_path: &[(u64, scoring::PathScore)],
-    rows: &[Vec<f64>],
+    flexible: &[(f64, f64)],
 ) -> anyhow::Result<()> {
     use std::fmt::Write as _;
     use std::io::Write as _;
+    anyhow::ensure!(
+        per_path.len() == flexible.len(),
+        "per-path record rows differ"
+    );
     let mut f = std::fs::File::create(path)
         .with_context(|| format!("creating per-path record CSV {}", path.display()))?;
 
     let mut header = String::from("seed");
-    for g in goals {
-        let _ = write!(header, ",{}", g.goal.id.as_str());
-    }
     // PathScore columns — names from the first row's schema (every row shares it).
     if let Some((_, ps0)) = per_path.first() {
         for (name, _) in path_score_columns(ps0) {
             let _ = write!(header, ",{name}");
         }
     }
+    header.push_str(",flexible_planned,flexible_paid");
     writeln!(f, "{header}")?;
 
-    for (i, (seed, ps)) in per_path.iter().enumerate() {
+    for ((seed, ps), (planned, paid)) in per_path.iter().zip(flexible) {
         let mut line = seed.to_string();
-        for v in rows.get(i).map(|r| r.as_slice()).unwrap_or(&[]) {
-            let _ = write!(line, ",{v}");
-        }
         for (_, v) in path_score_columns(ps) {
             let _ = write!(line, ",{v}");
         }
-        writeln!(f, "{line}")?;
-    }
-    Ok(())
-}
-
-/// Per-path goal DOLLARS CSV: `seed`, then `<goal>_funded,<goal>_planned` (real-USD
-/// totals from the waterfall, summed over the path's life) for each goal in
-/// priority order, then `terminal_wealth` and `lifespan_months`. The funded
-/// dollars share `terminal_wealth`'s real-USD frame, so per-goal funded spend and
-/// the estate are directly summable (e.g. lifetime + bequest charitable giving).
-pub(super) fn write_goal_dollars_csv(
-    path: &std::path::Path,
-    goals: &[scoring::GoalPlan],
-    per_path: &[(u64, scoring::PathScore)],
-    rows: &[Vec<(f64, f64)>],
-) -> anyhow::Result<()> {
-    use std::fmt::Write as _;
-    use std::io::Write as _;
-    let mut f = std::fs::File::create(path)
-        .with_context(|| format!("creating per-path goal-dollars CSV {}", path.display()))?;
-
-    let mut header = String::from("seed");
-    for g in goals {
-        let id = g.goal.id.as_str();
-        let _ = write!(header, ",{id}_funded,{id}_planned");
-    }
-    let _ = write!(header, ",terminal_wealth,lifespan_months");
-    writeln!(f, "{header}")?;
-
-    for (i, (seed, ps)) in per_path.iter().enumerate() {
-        let mut line = seed.to_string();
-        for (funded, planned) in rows.get(i).map(|r| r.as_slice()).unwrap_or(&[]) {
-            let _ = write!(line, ",{funded},{planned}");
-        }
-        let _ = write!(line, ",{},{}", ps.terminal_wealth, ps.lifespan_months);
+        let _ = write!(line, ",{planned},{paid}");
         writeln!(f, "{line}")?;
     }
     Ok(())
@@ -393,6 +350,99 @@ pub(super) fn write_trace_csv(
         }
     }
     Ok(())
+}
+
+/// One path's accounting for `--accounting_csv` (measurement only, roadmap
+/// item 12): each country's tax as `path_tax_totals` assesses it, the most
+/// lots the path held, and what the proved books did, if it kept them.
+pub(super) struct AccountingRow {
+    tax: (f64, f64, f64),
+    census: sim::portfolio_state::LotCensus,
+    proved: Option<sim::portfolio_state::ProvedStats>,
+}
+
+impl AccountingRow {
+    pub(super) fn of(result: &sim::runner::PathResult, tax: (f64, f64, f64)) -> Self {
+        Self {
+            tax,
+            census: result.portfolio_state.lot_census(),
+            proved: result.portfolio_state.proved_stats(),
+        }
+    }
+}
+
+/// Write one row per path: its score, each
+/// country's tax and the treaty credit, its lot census, and its proved books'
+/// counts, which are empty when the path kept none.
+pub(super) fn write_accounting_csv(
+    path: &std::path::Path,
+    per_path: &[(u64, PathScore)],
+    rows: &[&AccountingRow],
+) -> anyhow::Result<()> {
+    use std::fmt::Write as _;
+    let mut out = String::from("seed,lifespan_months,terminal_wealth,essential_shortfall");
+    out.push_str(
+        ",tax_us,tax_ca,ftc,peak_lots_account,peak_lots_total,sales,slivers,sliver_value,\
+         unseen_sales,acquired,sub_unit,given,chosen,deferred,deferred_cents_us,\
+         deferred_cents_ca,rebased,gain_shift_us,gain_shift_ca,gain_shift_abs_us,\
+         gain_shift_abs_ca,gain_shift_max_us,gain_shift_max_ca,slots,live,register,record_us,\
+         record_ca,passed,retitled,split,matched,matched_cents_us,matched_cents_ca,died,\
+         died_cents_us,died_cents_ca,bought\n",
+    );
+    for ((seed, score), row) in per_path.iter().zip(rows) {
+        write!(
+            out,
+            "{seed},{},{},{}",
+            score.lifespan_months, score.terminal_wealth, score.essential_shortfall
+        )?;
+        let (us, ca, ftc) = row.tax;
+        write!(
+            out,
+            ",{us},{ca},{ftc},{},{}",
+            row.census.peak_in_account, row.census.peak_total
+        )?;
+        match &row.proved {
+            Some(p) => writeln!(
+                out,
+                ",{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{},{}",
+                p.sales,
+                p.slivers,
+                p.sliver_value,
+                p.unseen_sales,
+                p.acquired,
+                p.sub_unit,
+                p.given,
+                p.chosen,
+                p.deferred,
+                p.deferred_cents[0],
+                p.deferred_cents[1],
+                p.rebased,
+                p.gain_shift[0],
+                p.gain_shift[1],
+                p.gain_shift_abs[0],
+                p.gain_shift_abs[1],
+                p.gain_shift_max[0],
+                p.gain_shift_max[1],
+                p.slots,
+                p.live,
+                p.register,
+                p.record[0],
+                p.record[1],
+                p.passed,
+                p.retitled,
+                p.split,
+                p.matched,
+                p.matched_cents[0],
+                p.matched_cents[1],
+                p.died,
+                p.died_cents[0],
+                p.died_cents[1],
+                p.bought
+            )?,
+            None => writeln!(out, "{}", ",".repeat(33))?,
+        }
+    }
+    std::fs::write(path, out).with_context(|| format!("writing {}", path.display()))
 }
 
 #[cfg(test)]

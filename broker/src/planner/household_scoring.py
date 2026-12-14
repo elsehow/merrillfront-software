@@ -1,5 +1,4 @@
 """Broker-specific wire adapter to Merrillfront. No simulation or decision code."""
-from .merrillfront_trades import module
 
 
 def make_request(portfolio, model, plans, account, as_of, revision):
@@ -21,8 +20,3 @@ def make_request(portfolio, model, plans, account, as_of, revision):
             buys=[dict(symbol=b.symbol, quantity=b.quantity, value_usd=b.dollars) for b in plan.buys], fees_usd=plan.transaction_cost))
     return dict(schema_version=2, account=account, as_of=as_of, source_revision=revision,
                 cash_usd=float(portfolio.cash.usd_balance), cad_per_usd=model.fx, lots=lots, candidates=candidates)
-
-
-
-def evaluate(*args, **kwargs):
-    return module("scoring").evaluate(*args, **kwargs)

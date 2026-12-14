@@ -183,9 +183,11 @@ mod tests {
                 World {
                     cad_to_usd: 1.,
                     government_annual_rate: 0.,
-                    house_return: if month == 60 {
+                    // Each month's return marks the home at its close: it
+                    // opens month 60 at $1.6M and month 85 at $2M.
+                    house_return: if month == 59 {
                         0.6
-                    } else if month == 85 {
+                    } else if month == 84 {
                         0.25
                     } else {
                         0.

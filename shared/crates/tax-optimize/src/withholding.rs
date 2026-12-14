@@ -42,7 +42,72 @@ use rust_decimal::prelude::ToPrimitive;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
 use tax::{Jurisdiction, TaxReturnProjection, TaxYear};
 
-use crate::settle::settle_year;
+use crate::settle::{Household, SettleError, settle_year};
+
+/// Estimate the household's withholding set-aside from native-currency
+/// earned cashflows at the scoring policy's opening valuation. The estimate
+/// is independent of future paths. The actual annual rewriter still reads
+/// each realized receipt at its own occurrence valuation.
+pub fn modeled_earned_income_withholding_rate(
+    household: &Household,
+    year: TaxYear,
+    observations: &[tax::engine::native::Observation],
+    fx: domain::currency::ExchangeRate<CAD, USD>,
+    indices: tax::numeraire::TableIndices,
+    filing: tax::us::federal::FilingStatus,
+) -> Result<(Option<f64>, Option<String>), SettleError> {
+    use crate::threader::{NativePayment, NominalYearThreader};
+    use tax::{lines, numeraire::NominalAnnualReturn};
+
+    let mut us = TaxReturnProjection::<USD>::new(Jurisdiction::Us).with_fx_rate(fx);
+    let mut ca = BTreeMap::new();
+    for row in observations {
+        us.observe(&row.event);
+        for member in crate::returns::tax_members(&row.event) {
+            ca.entry(member)
+                .or_insert_with(|| {
+                    TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, member)
+                        .with_fx_rate(fx)
+                })
+                .observe(&row.event);
+        }
+    }
+    let us = us.return_for_year(year);
+    let earned =
+        (us.line(lines::US_1040_LINE_1A) + us.line(lines::US_1040_SCH_C_NET_PROFIT)).amount();
+    if earned.is_zero() {
+        return Ok((None, None));
+    }
+    let us = NominalAnnualReturn::from_nominal(us);
+    let ca = ca
+        .into_iter()
+        .map(|(member, p)| {
+            (
+                member,
+                NominalAnnualReturn::from_nominal(p.return_for_year(year)),
+            )
+        })
+        .collect();
+    let settlement = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+        .with_household(household.clone())
+        .settle_with_payment(
+            &us,
+            &ca,
+            &Default::default(),
+            filing,
+            fx,
+            indices,
+            Some(NativePayment {
+                date: fx.observed_at().date(),
+                observations,
+                evidence: None,
+            }),
+        )?;
+    Ok((
+        (settlement.as_nominal().total().amount() / earned).to_f64(),
+        settlement.compatibility_reason().map(str::to_owned),
+    ))
+}
 
 /// One member's annual earned income of a single tax / social-insurance type,
 /// in the USD numéraire (converted at the same seam the runner uses to
@@ -68,18 +133,29 @@ pub struct EarnedObs {
 /// folds in CPP/EI and the FTC, so applying it to earned income reproduces the
 /// engine's earned-only liability up to the FX-invariance approximation (ADR
 /// 0079).
+///
+/// `household` gives each earner's date of birth (the engine reads their
+/// ages); an earner it does not name is refused.
 pub fn earned_income_withholding_rates(
+    household: &Household,
     by_year: &BTreeMap<i32, Vec<EarnedObs>>,
-) -> BTreeMap<i32, f64> {
-    by_year
-        .iter()
-        .filter_map(|(&year, obs)| earned_rate_for_year(year, obs).map(|r| (year, r)))
-        .collect()
+) -> Result<BTreeMap<i32, f64>, SettleError> {
+    let mut rates = BTreeMap::new();
+    for (&year, obs) in by_year {
+        if let Some(rate) = earned_rate_for_year(household, year, obs)? {
+            rates.insert(year, rate);
+        }
+    }
+    Ok(rates)
 }
 
 /// The effective earned-income tax rate for a single year, or `None` if the
 /// year's earned income is zero.
-fn earned_rate_for_year(year: i32, obs: &[EarnedObs]) -> Option<f64> {
+fn earned_rate_for_year(
+    household: &Household,
+    year: i32,
+    obs: &[EarnedObs],
+) -> Result<Option<f64>, SettleError> {
     let mut us = TaxReturnProjection::<USD>::new(Jurisdiction::Us);
     let mut ca: BTreeMap<MemberId, TaxReturnProjection<CAD>> = BTreeMap::new();
     let mut earned_usd = Decimal::ZERO;
@@ -96,7 +172,7 @@ fn earned_rate_for_year(year: i32, obs: &[EarnedObs]) -> Option<f64> {
     }
 
     if earned_usd.is_zero() {
-        return None;
+        return Ok(None);
     }
 
     let ty = TaxYear(year);
@@ -110,15 +186,15 @@ fn earned_rate_for_year(year: i32, obs: &[EarnedObs]) -> Option<f64> {
     // §1212 carryover. Pinned FX (the no-FX `settle_year`) — the rate is
     // applied to path-FX earned income downstream.
     let outcome = settle_year(
+        household,
         &us_ret,
         &ca_ret,
         BTreeMap::new(),
         UsCapitalLossCarryover::zero(),
-    )
-    .expect("earned-only settle should never fail (bracket data is build-time)");
+    )?;
 
     let tax = outcome.settlement.total().amount();
-    (tax / earned_usd).to_f64()
+    Ok((tax / earned_usd).to_f64())
 }
 
 /// Synthesize the `IncomeObserved` the projections fold. `amount` is the USD
@@ -146,6 +222,11 @@ fn income_event(year: i32, o: &EarnedObs) -> CashflowEvent {
 mod tests {
     use super::*;
 
+    /// One earner, 45 in 2030.
+    fn household(m: MemberId) -> Household {
+        Household::citizens_in_canada(&[(m, Date::from_ymd(1985, 6, 1).unwrap(), None)])
+    }
+
     fn salary(member: MemberId, amount: i64) -> EarnedObs {
         EarnedObs {
             member,
@@ -164,7 +245,7 @@ mod tests {
         let by_year: BTreeMap<i32, Vec<EarnedObs>> =
             BTreeMap::from([(2030, vec![salary(m, income)])]);
 
-        let rates = earned_income_withholding_rates(&by_year);
+        let rates = earned_income_withholding_rates(&household(m), &by_year).unwrap();
         let rate = *rates.get(&2030).expect("2030 rate present");
 
         // A US-citizen / CA-resident household pays a substantial but < 100%
@@ -176,15 +257,19 @@ mod tests {
 
         // rate × earned reconstructs the engine's earned-only liability.
         let implied_tax = rate * income as f64;
-        let direct = earned_rate_for_year(2030, &[salary(m, income)]).unwrap() * income as f64;
+        let direct = earned_rate_for_year(&household(m), 2030, &[salary(m, income)])
+            .unwrap()
+            .unwrap()
+            * income as f64;
         assert!((implied_tax - direct).abs() < 1.0);
     }
 
     /// No earned income in a year ⇒ no rate (omitted; callers read as 0).
     #[test]
     fn empty_year_has_no_rate() {
+        let m = MemberId::from_path_local(0, 0);
         let by_year: BTreeMap<i32, Vec<EarnedObs>> = BTreeMap::from([(2030, vec![])]);
-        let rates = earned_income_withholding_rates(&by_year);
+        let rates = earned_income_withholding_rates(&household(m), &by_year).unwrap();
         assert!(!rates.contains_key(&2030));
     }
 
@@ -192,8 +277,26 @@ mod tests {
     #[test]
     fn rate_rises_with_income() {
         let m = MemberId::from_path_local(0, 0);
-        let lo = earned_rate_for_year(2030, &[salary(m, 80_000)]).unwrap();
-        let hi = earned_rate_for_year(2030, &[salary(m, 300_000)]).unwrap();
+        let lo = earned_rate_for_year(&household(m), 2030, &[salary(m, 80_000)])
+            .unwrap()
+            .unwrap();
+        let hi = earned_rate_for_year(&household(m), 2030, &[salary(m, 300_000)])
+            .unwrap()
+            .unwrap();
         assert!(hi > lo, "expected progressivity: hi {hi} > lo {lo}");
+    }
+
+    /// An earner whose date of birth is not given is refused, not read at
+    /// some age.
+    #[test]
+    fn an_earner_without_a_date_of_birth_is_refused() {
+        let m = MemberId::from_path_local(0, 0);
+        let other = MemberId::from_path_local(0, 1);
+        let by_year = BTreeMap::from([(2030, vec![salary(m, 80_000)])]);
+        let refused = earned_income_withholding_rates(&household(other), &by_year).unwrap_err();
+        assert!(
+            refused.to_string().contains("no date of birth"),
+            "{refused}"
+        );
     }
 }

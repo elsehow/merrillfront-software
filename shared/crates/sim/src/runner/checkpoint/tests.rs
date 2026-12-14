@@ -68,9 +68,9 @@ fn durable_checkpoint_keeps_event_identity_and_does_not_reinitialize() {
             if session.is_complete() {
                 break;
             }
-            session.advance(1);
+            session.advance(1).unwrap();
         }
-        let actual = session.finish().0;
+        let actual = session.finish().unwrap().0;
         assert_eq!(
             actual.log.iter().collect::<Vec<_>>(),
             expected.log.iter().collect::<Vec<_>>()
@@ -88,7 +88,7 @@ fn checkpoint_rejects_changed_bytes_binding_runner_and_malformed_boundaries() {
     let mut rewriter = IdentityRewriter;
     let binding = "b".repeat(64);
     let mut session = runner.begin_path_with_rewriter(&EventLog::in_memory(), 42, &mut rewriter);
-    session.advance(1);
+    session.advance(1).unwrap();
     let saved = session.checkpoint(&binding).unwrap();
     drop(session);
     assert!(

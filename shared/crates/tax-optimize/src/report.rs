@@ -34,8 +34,12 @@ use tax::projection::TaxReturnProjection;
 ///
 /// `initial_ca_loss_bank` is carried chronologically (ascending year order)
 /// so the bank is exhausted across years exactly as `TaxSettlementRewriter`
-/// exhausts it per path.
+/// exhausts it per path. `household` gives every member's date of birth; a
+/// year with a member it does not name is refused, and the refusal returned:
+/// a refused year is never a year without tax.
+#[allow(clippy::too_many_arguments)]
 pub fn settle_path_years(
+    household: &crate::settle::Household,
     us_proj: &TaxReturnProjection<USD>,
     ca_per_member: &BTreeMap<MemberId, TaxReturnProjection<CAD>>,
     years: &[i32],
@@ -52,14 +56,15 @@ pub fn settle_path_years(
     // REPORT path equals the DEBIT path). `tax::fx::pinned_cad_usd()` reproduces
     // the v2.0.0 numbers; the FX-aware caller passes the realized path rate.
     fx_cad_to_usd_rate: ExchangeRate<CAD, USD>,
-) -> (Decimal, Decimal, Decimal) {
+) -> Result<(Decimal, Decimal, Decimal), crate::settle::SettleError> {
     // 9zk.71 (axis B): the per-member CA loss banks (ADR 0045 §3) and the US
     // §1212 capital-loss carryover (nqt) are threaded chronologically across
     // years by a `YearThreader` — the single source of truth both the report
     // (here) and the debit rewriter (step 4) share. Each member's bank
     // exhausts independently; absent members default to a zero bank inside
     // `settle_year`. A banked net LT loss shelters a later LT gain.
-    let mut threader = crate::YearThreader::new(initial_ca_loss_banks, initial_us_carryover);
+    let mut threader = crate::YearThreader::new(initial_ca_loss_banks, initial_us_carryover)
+        .with_household(household.clone());
     let mut ordered = years.to_vec();
     ordered.sort_unstable();
     // `YearSettlement` fields are USD (ADR 0045 §2); accumulate in
@@ -93,13 +98,16 @@ pub fn settle_path_years(
         // derive mortality state from); it settles MFJ, matching its v2.0.0
         // behavior. The survivor-phase filing-status derivation (ADR 0097) lives
         // in `path_tax_totals`, which has the log.
-        if let Some(settlement) = threader.settle_at_fx(
-            &us_ret,
-            &ca_returns,
-            tm,
-            tax::us::federal::FilingStatus::MarriedJoint,
-            fx_cad_to_usd_rate,
-        ) {
+        // A refused year (a member without a date of birth) is not a year
+        // without tax: it is the report's refusal.
+        {
+            let settlement = threader.settle_at_fx(
+                &us_ret,
+                &ca_returns,
+                tm,
+                tax::us::federal::FilingStatus::MarriedJoint,
+                fx_cad_to_usd_rate,
+            )?;
             us_total = us_total + settlement.us_paid - us_ret.opening_tax_paid;
             let prepaid_cad = ca_returns
                 .values()
@@ -111,7 +119,7 @@ pub fn settle_path_years(
             ftc_total = ftc_total + settlement.ftc;
         }
     }
-    (us_total.amount(), ca_total.amount(), ftc_total.amount())
+    Ok((us_total.amount(), ca_total.amount(), ftc_total.amount()))
 }
 
 /// Re-fold a completed path's `CashflowEvent`s into per-jurisdiction
@@ -142,12 +150,15 @@ pub fn settle_path_years(
 ///
 /// Public + standalone so it is unit-testable against a hand-built log
 /// without standing up the full plan-loader / MC machinery.
+///
+/// A year the engine refuses, or a log whose household cannot be read, is
+/// refused, and the refusal returned: never a year without tax.
 pub fn path_tax_totals(
     log: &EventLog,
     years: &[i32],
     initial_ca_loss_banks: &BTreeMap<MemberId, CaLossCarryforward>,
     initial_us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
-) -> (f64, f64, f64) {
+) -> Result<(f64, f64, f64), crate::settle::SettleError> {
     path_tax_totals_observed(
         log,
         years,
@@ -166,7 +177,7 @@ pub fn path_tax_totals_observed(
     initial_ca_loss_banks: &BTreeMap<MemberId, CaLossCarryforward>,
     initial_us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
     mut observe: impl FnMut(i32, Currency<USD>, Currency<USD>, Currency<USD>, &crate::YearThreader),
-) -> (f64, f64, f64) {
+) -> Result<(f64, f64, f64), crate::settle::SettleError> {
     // 9zk.66: detect the LAST death (terminal year + dying member) from the
     // log. A mid-year last death has no December turn, so its year is absent
     // from the December-only `years` set — yet the in-path rewriter settles it
@@ -258,7 +269,8 @@ pub fn path_tax_totals_observed(
     // rate so the income-entry USD→CAD conversion also matches the debit's
     // per-turn rate (the cache's `set_fx_rate` per turn).
     let mut threader =
-        crate::YearThreader::new(initial_ca_loss_banks.clone(), initial_us_carryover);
+        crate::YearThreader::new(initial_ca_loss_banks.clone(), initial_us_carryover)
+            .with_household(crate::household_from_log(log)?);
     let (mut us_total, mut ca_total, mut ftc_total) = (
         Currency::<USD>::zero(),
         Currency::<USD>::zero(),
@@ -314,7 +326,10 @@ pub fn path_tax_totals_observed(
         // need.)
         let tm = deaths_by_year.get(&year).cloned().unwrap_or_default();
         let filing = filing_history.for_year(year, false);
-        if let Some(settlement) = threader.settle_at_fx(&us_ret, &ca_returns, tm, filing, fx_rate) {
+        // A refused year (a member without a date of birth) is not a year
+        // without tax: it is the report's refusal.
+        {
+            let settlement = threader.settle_at_fx(&us_ret, &ca_returns, tm, filing, fx_rate)?;
             us_total = us_total + settlement.us_paid - us_ret.opening_tax_paid;
             let prepaid_cad = ca_returns
                 .values()
@@ -333,9 +348,9 @@ pub fn path_tax_totals_observed(
         }
     }
 
-    (
+    Ok((
         us_total.amount().to_f64().unwrap_or(0.0),
         ca_total.amount().to_f64().unwrap_or(0.0),
         ftc_total.amount().to_f64().unwrap_or(0.0),
-    )
+    ))
 }

@@ -11,18 +11,19 @@ use rust_decimal::Decimal;
 use sim::strategy::Strategy;
 use sim::tax_state::TaxForecast;
 use sim::{
-    Action, ActionRewriter, FrozenDriver, KernelRunner, MCRunner, MockSampler, PortfolioState,
+    Action, ActionRewriter, FrozenDriver, MCRunner, MockSampler, PortfolioState, ReplayChain,
     SimView, StrategyView,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use tax::{
     AnnualReturn, Jurisdiction, TaxYear, lines,
-    numeraire::{NominalAnnualReturn, PriceLevel},
+    numeraire::{NominalAnnualReturn, PriceLevel, TableIndices},
     us::{federal::FilingStatus, loss_carryover::UsCapitalLossCarryover},
 };
 use tax_optimize::{
-    TaxSettlementRewriter, settlement_rewriter::AnnualOpeningTableIndex,
+    TaxSettlementRewriter,
+    settlement_rewriter::{AnnualOpeningTableIndex, TableAmendment},
     threader::NominalYearThreader,
 };
 
@@ -72,6 +73,12 @@ fn prior_with_cash(nominal: bool, prepaid: i64, cash: f64) -> (EventLog, Account
         actor(),
     ))
     .unwrap();
+    // 60 at the end of 2027, as in `reference`.
+    testkit::append_births(
+        &mut log,
+        &[(member, Date::from_ymd(1967, 1, 1).unwrap())],
+        start,
+    );
     for event in [
         portfolio::AccountEvent::Opened {
             id: account,
@@ -170,7 +177,11 @@ impl ActionRewriter for ObserveForecast {
     fn needs_cashflow_prices(&self) -> bool {
         self.tax.needs_cashflow_prices()
     }
-    fn project_tax(&mut self, view: &SimView<'_>, now: Timestamp) -> Option<TaxForecast> {
+    fn project_tax(
+        &mut self,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<Option<TaxForecast>, sim::Refused> {
         // At the next turn's entry, all previous payment actions have been
         // applied. The source may already include this turn's new observations;
         // restoring the recorded prefix must leave that suffix unconsumed.
@@ -180,14 +191,22 @@ impl ActionRewriter for ObserveForecast {
         self.tax
             .restore_checkpoint(&checkpoint, view.log(), &binding)
             .unwrap();
-        let forecast = self.tax.project_tax(view, now);
+        let forecast = self.tax.project_tax(view, now)?;
         if let Some(f) = &forecast {
             self.forecasts.lock().unwrap().push(f.clone());
         }
-        forecast
+        Ok(forecast)
     }
     fn rewrite(&mut self, actions: Vec<Action>, view: &SimView<'_>, now: Timestamp) -> Vec<Action> {
         self.tax.rewrite(actions, view, now)
+    }
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<Vec<Action>, sim::Refused> {
+        self.tax.settle(actions, view, now)
     }
 }
 fn carry() -> UsCapitalLossCarryover {
@@ -230,7 +249,22 @@ enum Scenario {
     MovingFx,
     JanuaryDeath,
     Revision { amount: i64 },
+    TableAmendment,
+    Modeled,
 }
+
+fn table_amendment() -> TableAmendment {
+    TableAmendment {
+        announced: Date::from_ymd(2029, 2, 15).unwrap(),
+        affected_year: 2027,
+        indices: TableIndices {
+            ca: PriceLevel::new(Decimal::new(5, 1)).unwrap(),
+            bc: Some(PriceLevel::BASE),
+            ..TableIndices::BASE
+        },
+    }
+}
+
 fn run_scenario(
     nominal: bool,
     rate: f64,
@@ -243,9 +277,36 @@ fn run_scenario(
     sim::runner::PathResult,
     Vec<TaxForecast>,
 ) {
-    let (prior, account, member) = prior_with_cash(nominal, prepaid, cash);
+    let (mut prior, account, member) = prior_with_cash(nominal, prepaid, cash);
+    if matches!(scenario, Scenario::Modeled) {
+        let mut dated = EventLog::in_memory();
+        for env in prior.iter() {
+            if let Ok(mut event @ CashflowEvent::RecurringIncomeStarted { .. }) =
+                cashflow::codec::decode(env)
+            {
+                if let CashflowEvent::RecurringIncomeStarted { facets, .. } = &mut event {
+                    facets.currency = CurrencyFacet::Cad;
+                    facets.social_insurance = cashflow::SocialInsuranceFacet::CaCppEiEmployee;
+                }
+                dated
+                    .append(cashflow::codec::encode(
+                        &event,
+                        env.id,
+                        env.occurred_at,
+                        env.recorded_at,
+                        actor(),
+                    ))
+                    .unwrap();
+            } else {
+                dated.append(env.clone()).unwrap();
+            }
+        }
+        prior = dated;
+    }
     let turns: Vec<_> = (0..if matches!(scenario, Scenario::JanuaryDeath) {
         4
+    } else if matches!(scenario, Scenario::TableAmendment) {
+        19
     } else if matches!(scenario, Scenario::Revision { .. }) {
         18
     } else {
@@ -263,7 +324,7 @@ fn run_scenario(
                 sim::inflation::US_CONTRACT,
                 Decimal::try_from(inflation(*t)).unwrap(),
             )];
-            if matches!(scenario, Scenario::MovingFx) {
+            if matches!(scenario, Scenario::MovingFx | Scenario::Modeled) {
                 market.push((
                     "SYNTH_CADUSD",
                     match t.year() {
@@ -288,6 +349,30 @@ fn run_scenario(
                     )
                 })
                 .collect();
+            if matches!(scenario, Scenario::Modeled) && *t == ts(2028, 11) {
+                let mut facets = facets(true);
+                facets.category = CategoryFacet::TaxObservation;
+                facets.tax = TaxFacet::OrdinaryInterest;
+                records.push(cashflow::codec::encode_accounted(
+                    &CashflowEvent::IncomeObserved {
+                        id: "invented-interest-without-payer".into(),
+                        category: "interest".into(),
+                        member,
+                        amount: Currency::from_f64(100.),
+                        at: t.date(),
+                        facets,
+                    },
+                    cashflow::accounting::AccountingValuation::new(
+                        Decimal::ONE,
+                        Decimal::new(5, 1),
+                    )
+                    .unwrap(),
+                    EventId::new(),
+                    *t,
+                    *t,
+                    actor(),
+                ));
+            }
             if matches!(scenario, Scenario::JanuaryDeath) && *t == ts(2028, 1) {
                 records.push(plan::codec::household::encode(
                     &plan::HouseholdEvent::MemberDeceased {
@@ -342,11 +427,7 @@ fn run_scenario(
             records
         })
         .collect();
-    let driver = FrozenDriver {
-        seed: 73,
-        turn_timestamps: turns.clone(),
-        emissions: emissions.clone(),
-    };
+    let driver = FrozenDriver::by_phase(73, turns.clone(), emissions.clone());
     let book =
         MCRunner::with_strategy_from_log(MockSampler::new(vec![]), sim::NoStrategy, vec![], &prior)
             .unwrap()
@@ -359,7 +440,7 @@ fn run_scenario(
         } else {
             TaxSettlementRewriter::new_nominal
         };
-        constructor(
+        let rewriter = constructor(
             BTreeMap::from([(account, AccountType::Cash)]),
             BTreeMap::new(),
             carry(),
@@ -370,6 +451,12 @@ fn run_scenario(
             },
         )
         .with_withholding_rates(rates.clone())
+        .with_table_amendments(if matches!(scenario, Scenario::TableAmendment) {
+            vec![table_amendment()]
+        } else {
+            vec![]
+        })
+        .unwrap()
         .with_tax_forecast(forecast)
         .with_forecast_sources(forecast.then(|| {
             Arc::new(sim::forecast_source::ForecastSources {
@@ -385,35 +472,173 @@ fn run_scenario(
                     .unwrap(),
                 )],
             })
-        }))
+        }));
+        if matches!(scenario, Scenario::Modeled) {
+            rewriter.with_modeled_native_tax().unwrap()
+        } else {
+            rewriter
+        }
     };
     let forecasts = Arc::new(Mutex::new(Vec::new()));
+    let mut observing = ObserveForecast {
+        tax: make(true),
+        forecasts: forecasts.clone(),
+    };
     let full = MCRunner::with_strategy_and_portfolio(
-        MockSampler::new(emissions.into_iter().flatten().collect()),
+        MockSampler::by_phase(emissions.into_iter().flatten().collect()),
         SaveIncome { saved_fraction },
         turns.clone(),
         book.clone(),
     )
     .with_withholding_rates(rates.clone())
-    .run_path_with_rewriter(
-        &prior,
-        73,
-        &mut ObserveForecast {
-            tax: make(true),
-            forecasts: forecasts.clone(),
-        },
-    );
-    // Kernel doesn't request decision forecasts. Matching results establish that
+    .run_path_with_rewriter(&prior, 73, &mut observing)
+    .unwrap();
+    if matches!(scenario, Scenario::TableAmendment) {
+        let binding = "a".repeat(64);
+        let saved = observing.tax.archive(&binding).unwrap();
+        let bytes = serde_json::to_vec(&saved).unwrap();
+        let mut restored = make(true);
+        restored
+            .restore_checkpoint(&saved, &full.log, &binding)
+            .unwrap();
+        assert_eq!(
+            serde_json::to_vec(&restored.archive(&binding).unwrap()).unwrap(),
+            bytes
+        );
+    }
+    // Replay doesn't request decision forecasts. Matching results establish that
     // the full runner's repeated forecasts did not consume live carryforwards.
-    let kernel = KernelRunner::new(SaveIncome { saved_fraction }, turns.clone(), book)
-        .with_withholding_rates(rates.clone())
-        .run_path_with_rewriter(&prior, &driver, &mut make(false));
+    let replay = MCRunner::with_strategy_and_portfolio(
+        ReplayChain::new([driver]),
+        SaveIncome { saved_fraction },
+        turns.clone(),
+        book,
+    )
+    .with_withholding_rates(rates.clone())
+    .with_compact_trade_log()
+    .run_path_with_rewriter(&prior, 73, &mut make(false))
+    .unwrap();
+    // Replaying the sampler may change envelope IDs. The source valuation
+    // of an accounting fact must survive unchanged, including corrections.
+    let observations = |log: &EventLog| {
+        log.iter()
+            .filter(|e| e.variant == "CashflowEvent::IncomeObserved")
+            .map(|e| (e.schema_version, e.payload.clone()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(observations(&full.log), observations(&replay.log));
     let recorded = forecasts.lock().unwrap().clone();
-    (full, kernel, recorded)
+    (full, replay, recorded)
+}
+
+#[test]
+fn modeled_native_tax_runs_forecasts_withholding_and_dated_settlement() {
+    let (full, replay, forecasts) = run_scenario(true, 0.08, 0, 200_000., 1., Scenario::Modeled);
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
+    assert!(forecasts[0].compatibility.is_empty());
+    assert!(
+        forecasts[0]
+            .years
+            .iter()
+            .any(|year| year.withheld.amount() > Decimal::ZERO)
+    );
+    assert!(forecasts.iter().any(|forecast| {
+        forecast
+            .compatibility
+            .get(&2028)
+            .is_some_and(|reason| reason.contains("payer"))
+    }));
+    let report = tax_optimize::nominal_report::replay_modeled(&full, &report_policy(0.08)).unwrap();
+    assert_eq!(report.years.len(), 2);
+    assert!(
+        report.years[0]
+            .assessed
+            .native_taxes()
+            .unwrap()
+            .canada_due
+            .amount()
+            > Decimal::ZERO
+    );
+    assert!(report.years[0].withheld_nominal_usd.amount() > Decimal::ZERO);
+    assert!(
+        report.years[1]
+            .assessed
+            .compatibility_reason()
+            .unwrap()
+            .contains("payer")
+    );
+    assert!(report.unpaid_nominal_usd.amount().abs() < Decimal::new(1, 6));
+}
+
+#[test]
+fn a_prior_year_table_amendment_is_unknown_until_the_next_month_and_settled_once() {
+    let (path, replay, forecasts) =
+        run_scenario(true, 0., 0, 200_000., 1., Scenario::TableAmendment);
+    assert_eq!(path.portfolio_state, replay.portfolio_state);
+    let original = reference(true, 0., 0)[&2027];
+    let amended = tax_optimize::nominal_report::replay_amended(
+        &path,
+        &report_policy(0.),
+        vec![table_amendment()],
+    )
+    .unwrap();
+    let revised = amended
+        .years
+        .iter()
+        .find(|assessment| assessment.year == 2027)
+        .unwrap();
+    let additional = revised.net_due_nominal_usd.amount() - original;
+    assert!(additional > Decimal::ZERO);
+    assert_eq!(revised.table_index, table_amendment().indices);
+
+    let mut payments = BTreeMap::<Timestamp, Decimal>::new();
+    for envelope in path.log.iter() {
+        if let Ok((
+            CashflowEvent::TaxPaid {
+                year: cashflow::TaxYear(2027),
+                amount,
+                ..
+            },
+            Some(valuation),
+        )) = cashflow::codec::decode_with_valuation(envelope)
+        {
+            *payments.entry(envelope.occurred_at).or_default() +=
+                amount.amount() * valuation.usd_price_level();
+        }
+    }
+    assert_eq!(
+        payments.keys().copied().collect::<Vec<_>>(),
+        [ts(2028, 1), ts(2029, 3)]
+    );
+    assert!((payments[&ts(2028, 1)] - original).abs() < Decimal::new(1, 6));
+    assert!((payments[&ts(2029, 3)] - additional).abs() < Decimal::new(1, 6));
+
+    let forecast = |month| {
+        forecasts
+            .iter()
+            .find(|f| f.as_of == ts(2029, month))
+            .unwrap()
+    };
+    assert!(forecast(2).years.iter().all(|year| year.year != 2027));
+    let expected_forecast = forecast(3)
+        .years
+        .iter()
+        .find(|year| year.year == 2027)
+        .unwrap();
+    assert!(
+        (expected_forecast.net_due().amount()
+            * path.realized_price_level_by_month[&YearMonth::new(2029, 2).unwrap()]
+            - additional)
+            .abs()
+            < Decimal::new(1, 6)
+    );
+    assert!(forecast(4).years.iter().all(|year| year.year != 2027));
 }
 fn reference(nominal: bool, rate: f64, prepaid: i64) -> BTreeMap<i32, Decimal> {
     let member = MemberId::from_path_local(0, 0);
-    let mut t = NominalYearThreader::new(BTreeMap::new(), carry());
+    let mut t = NominalYearThreader::new(BTreeMap::new(), carry()).with_household(
+        tax::engine::Household::born_on(&[member], Date::from_ymd(1967, 1, 1).unwrap()),
+    );
     [
         (2027, if nominal { 30_000 } else { 32_500 }),
         (2028, if nominal { 120_000 } else { 175_000 }),
@@ -432,6 +657,8 @@ fn reference(nominal: bool, rate: f64, prepaid: i64) -> BTreeMap<i32, Decimal> {
             lines::CA_T1_LINE_10100.into(),
             Currency::new(Decimal::from(income) / Decimal::new(73, 2)),
         );
+        tax::engine::tally_form_lines(&mut us, member);
+        tax::engine::tally_form_lines(&mut ca, member);
         let assessed = t
             .settle(
                 &NominalAnnualReturn::from_nominal(us),
@@ -456,8 +683,8 @@ fn reference(nominal: bool, rate: f64, prepaid: i64) -> BTreeMap<i32, Decimal> {
     .collect()
 }
 fn verify(nominal: bool, rate: f64, prepaid: i64) {
-    let (full, kernel, forecasts) = run(nominal, rate, prepaid);
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
+    let (full, replay, forecasts) = run(nominal, rate, prepaid);
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
     let expected = reference(nominal, rate, prepaid);
     let mut observed = BTreeMap::<i32, Decimal>::new();
     for env in full.log.iter() {
@@ -487,17 +714,23 @@ fn verify(nominal: bool, rate: f64, prepaid: i64) {
             .unwrap()
             .net_due()
             .amount();
-        let payment_price = if *year == 2027 {
-            Decimal::new(15, 1)
+        // January is decided at its opening, before its inflation is drawn
+        // (+50% in 2028, -20% in 2029): the reserve is projected at the price
+        // known then, December's, with no inflation expected. The payment is
+        // at January's closing price (1.5 and 1.2), so the reserve misses by
+        // January's own inflation.
+        let decision_price = if *year == 2027 {
+            Decimal::ONE
         } else {
-            Decimal::new(12, 1)
+            Decimal::new(15, 1)
         };
         assert!(
-            (projected * payment_price - due).abs() < Decimal::new(1, 6),
-            "January reserve uses payment-phase prices, not decision prices"
+            (projected * decision_price - due).abs() < Decimal::new(1, 6),
+            "January reserve uses the prices known when January is decided: \
+             projected {projected}, due {due}"
         );
     }
-    for path in [&full, &kernel] {
+    for path in [&full, &replay] {
         let report = tax_optimize::nominal_report::replay(path, &report_policy(rate)).unwrap();
         assert_eq!(report.years.len(), 2);
         assert!(report.unpaid_nominal_usd.amount().abs() < Decimal::new(1, 6));
@@ -540,7 +773,7 @@ fn nominal_contract_is_not_reinflated_and_excess_withholding_is_refunded() {
 #[test]
 fn late_loss_reassesses_prior_years_and_carryforwards_without_refunding_unpaid_taxes() {
     for cash in [0., 5_000., 200_000.] {
-        let (full, kernel, forecasts) = run_scenario(
+        let (full, replay, forecasts) = run_scenario(
             true,
             0.,
             0,
@@ -549,10 +782,10 @@ fn late_loss_reassesses_prior_years_and_carryforwards_without_refunding_unpaid_t
             Scenario::Revision { amount: -100_000 },
         );
         assert!(
-            (full.portfolio_state.net_worth_f64() - kernel.portfolio_state.net_worth_f64()).abs()
+            (full.portfolio_state.net_worth_f64() - replay.portfolio_state.net_worth_f64()).abs()
                 < 1e-6
         );
-        for path in [&full, &kernel] {
+        for path in [&full, &replay] {
             // Independent completed-log replay starts with the original banks,
             // assembles the final corrected returns once, and checks actual cash
             // plus each year's outstanding debt against those final liabilities.
@@ -592,14 +825,11 @@ fn late_loss_reassesses_prior_years_and_carryforwards_without_refunding_unpaid_t
                     Ok(CashflowEvent::TaxRefunded { .. })
                 )));
         }
+        // February is decided before its correction is drawn: its forecast
+        // revises no earlier year. February's settlement, after the draw,
+        // reassesses both (the reports above), so March's sees none either.
         let february = forecasts.iter().find(|f| f.as_of == ts(2029, 2)).unwrap();
-        let revisions: Vec<_> = february.years.iter().filter(|y| y.year < 2029).collect();
-        assert_eq!(revisions.len(), 2);
-        assert!(
-            revisions
-                .iter()
-                .all(|y| y.net_due().amount() < Decimal::ZERO)
-        );
+        assert!(february.years.iter().all(|y| y.year >= 2029));
         let march = forecasts.iter().find(|f| f.as_of == ts(2029, 3)).unwrap();
         assert!(march.years.iter().all(|y| y.year >= 2029));
     }
@@ -607,7 +837,7 @@ fn late_loss_reassesses_prior_years_and_carryforwards_without_refunding_unpaid_t
 
 #[test]
 fn late_positive_correction_collects_only_the_additional_original_year_bill_once() {
-    let (full, kernel, forecasts) = run_scenario(
+    let (full, replay, forecasts) = run_scenario(
         true,
         0.,
         0,
@@ -615,7 +845,7 @@ fn late_positive_correction_collects_only_the_additional_original_year_bill_once
         0.,
         Scenario::Revision { amount: 100_000 },
     );
-    for path in [&full, &kernel] {
+    for path in [&full, &replay] {
         let report = tax_optimize::nominal_report::replay(path, &report_policy(0.)).unwrap();
         assert!(report.unpaid_nominal_usd.amount().abs() < Decimal::new(1, 6));
         let mut months = BTreeSet::new();
@@ -629,13 +859,11 @@ fn late_positive_correction_collects_only_the_additional_original_year_bill_once
         assert_eq!(months, BTreeSet::from([(2028, 1), (2029, 2)]));
         assert_eq!(report.refunds_real_usd.amount(), Decimal::ZERO);
     }
+    // February is decided before its correction is drawn: its forecast does
+    // not reopen 2027. February's settlement, after the draw, collects the
+    // additional bill (the payment months above).
     let february = forecasts.iter().find(|f| f.as_of == ts(2029, 2)).unwrap();
-    assert!(
-        february
-            .years
-            .iter()
-            .any(|y| y.year == 2027 && y.net_due().amount() > Decimal::ZERO)
-    );
+    assert!(february.years.iter().all(|y| y.year != 2027));
 }
 
 fn terminal_case(mismatched_prices: bool) {
@@ -726,12 +954,12 @@ fn terminal_case(mismatched_prices: bool) {
         },
     )
     .with_tax_forecast(true);
-    let forecast = rewriter.project_tax(&view, now).unwrap();
+    let forecast = rewriter.project_tax(&view, now).unwrap().unwrap();
     assert_eq!(
         forecast.years.iter().map(|y| y.year).collect::<Vec<_>>(),
         vec![2027, 2028]
     );
-    let actions = rewriter.rewrite(vec![], &view, now);
+    let actions = rewriter.settle(vec![], &view, now).unwrap();
     let nominal_due: Decimal = actions
         .iter()
         .filter_map(|a| match a {
@@ -754,7 +982,7 @@ fn terminal_case(mismatched_prices: bool) {
         "terminal payment has no intervening growth"
     );
     assert!(
-        rewriter.rewrite(vec![], &view, now).is_empty(),
+        rewriter.settle(vec![], &view, now).unwrap().is_empty(),
         "settlement is once only"
     );
 }
@@ -835,10 +1063,10 @@ fn report_rejects_missing_payment_cash_and_inconsistent_account_clock() {
 fn report_separates_partial_cash_payment_from_unpaid_assessment() {
     // The synthetic strategy spends current earnings and keeps only $100 in
     // the account. Assessment remains based on all salary actually received.
-    let (full, kernel, _) = run_with_funding(false, 0., 0, 100., 0.);
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
+    let (full, replay, _) = run_with_funding(false, 0., 0, 100., 0.);
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
     let expected = reference(false, 0., 0);
-    for path in [&full, &kernel] {
+    for path in [&full, &replay] {
         let report = tax_optimize::nominal_report::replay(path, &report_policy(0.)).unwrap();
         assert!(report.payments_real_usd.amount() > Decimal::ZERO);
         assert!(report.unpaid_nominal_usd.amount() > Decimal::ZERO);
@@ -861,9 +1089,9 @@ fn report_separates_partial_cash_payment_from_unpaid_assessment() {
 
 #[test]
 fn completed_report_uses_each_assessment_date_fx_not_the_final_path_rate() {
-    let (full, kernel, _) = run_scenario(false, 0.1, 2_000, 200_000., 1., Scenario::MovingFx);
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
-    for path in [&full, &kernel] {
+    let (full, replay, _) = run_scenario(false, 0.1, 2_000, 200_000., 1., Scenario::MovingFx);
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
+    for path in [&full, &replay] {
         let report = tax_optimize::nominal_report::replay(path, &report_policy(0.1)).unwrap();
         assert_eq!(
             report
@@ -879,9 +1107,9 @@ fn completed_report_uses_each_assessment_date_fx_not_the_final_path_rate() {
 
 #[test]
 fn completed_report_reconciles_both_january_death_assessments_without_extra_growth() {
-    let (full, kernel, _) = run_scenario(false, 0.1, 2_000, 200_000., 1., Scenario::JanuaryDeath);
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
-    for path in [&full, &kernel] {
+    let (full, replay, _) = run_scenario(false, 0.1, 2_000, 200_000., 1., Scenario::JanuaryDeath);
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
+    for path in [&full, &replay] {
         let report = tax_optimize::nominal_report::replay(path, &report_policy(0.1)).unwrap();
         assert_eq!(
             report.years.iter().map(|y| y.year).collect::<Vec<_>>(),

@@ -6,20 +6,44 @@ use events::EventLog;
 use portfolio::acquisition_history::opening::BoundHistory;
 use serde::{Serialize, Serializer};
 use std::{collections::BTreeMap, sync::Arc};
-pub mod canadian_evidence;
-pub mod canadian_policy;
 pub mod declarations;
-pub mod property_window;
+pub mod missing;
 
 #[derive(Debug, Clone, Default)]
 pub struct AcquisitionHistory(
     BTreeMap<AccountId, Arc<BoundHistory>>,
     Arc<Vec<declarations::NoAcquisitionDeclaration>>,
+    /// The custody opening it is the history of, once a run installs it:
+    /// derived from the opening, so neither compared nor serialized.
+    Option<Arc<missing::Scope>>,
+    /// Purchases by persons affiliated with a member but outside the
+    /// household's accounts, as the household declares them.
+    Arc<Vec<AffiliatePurchase>>,
 );
+
+/// A purchase an affiliate of `seller` made outside the household's
+/// accounts, as the household declares it: it may replace the seller's loss
+/// as a purchase in their own account does (IRC §1091; ITA s. 54, 251.1),
+/// the loss then denied and its cost the affiliate's, outside the books.
+/// Canada counts only the shares the affiliate still held at the end of the
+/// period after the loss (ITA s. 54, "superficial loss": the substituted
+/// property owned at the end of the period), which the declaration states.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct AffiliatePurchase {
+    pub seller: domain::id::MemberId,
+    pub symbol: domain::symbol::Symbol,
+    pub on: Date,
+    pub shares: rust_decimal::Decimal,
+    /// Of `shares`, those the affiliate held at the end of the 30 days after
+    /// the seller's loss: what may replace it in Canada.
+    pub held_at_period_end: rust_decimal::Decimal,
+    pub source_sha256: String,
+}
 
 impl PartialEq for AcquisitionHistory {
     fn eq(&self, other: &Self) -> bool {
         self.1 == other.1
+            && self.3 == other.3
             && self.0.len() == other.0.len()
             && self
                 .0
@@ -43,6 +67,11 @@ pub struct PriorAcquisitionCandidate<'a> {
 
 impl Serialize for AcquisitionHistory {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        if !self.3.is_empty() {
+            return serde_json::json!({"reports":self.0,"declarations":self.1,
+                "affiliate_purchases":self.3})
+            .serialize(serializer);
+        }
         if !self.1.is_empty() {
             return serde_json::json!({"reports":self.0,"declarations":self.1})
                 .serialize(serializer);
@@ -56,6 +85,47 @@ impl Serialize for AcquisitionHistory {
 }
 
 impl AcquisitionHistory {
+    /// This history as the history of a custody opening on `checkpoint`.
+    pub fn of_opening(mut self, custody: tax::custody::Custody, checkpoint: Date) -> Self {
+        self.2 = Some(Arc::new(missing::Scope {
+            custody,
+            checkpoint,
+        }));
+        self
+    }
+
+    /// Declare an affiliate's purchase outside the household's accounts.
+    pub fn declare_affiliate_purchase(
+        &mut self,
+        purchase: AffiliatePurchase,
+    ) -> Result<(), &'static str> {
+        if purchase.shares <= rust_decimal::Decimal::ZERO
+            || purchase.held_at_period_end < rust_decimal::Decimal::ZERO
+            || purchase.held_at_period_end > purchase.shares
+            || purchase.symbol.as_str().trim().is_empty()
+            || purchase.source_sha256.len() != 64
+            || !purchase
+                .source_sha256
+                .bytes()
+                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        {
+            return Err(
+                "an affiliate's purchase needs its shares, those held at the period's end, \
+                 its security and source SHA256",
+            );
+        }
+        if self.3.contains(&purchase) {
+            return Err("duplicate affiliate purchase");
+        }
+        Arc::make_mut(&mut self.3).push(purchase);
+        Ok(())
+    }
+
+    /// The affiliates' purchases the household declares.
+    pub fn affiliate_purchases(&self) -> &[AffiliatePurchase] {
+        &self.3
+    }
+
     pub fn insert(&mut self, history: BoundHistory) -> Result<(), &'static str> {
         if !self.1.is_empty() {
             return Err("admit reports before household history declarations");
@@ -108,7 +178,7 @@ impl AcquisitionHistory {
                 ))
             })
             .collect::<Result<BTreeMap<_, _>, &'static str>>()?;
-        if self.1.is_empty() {
+        if self.1.is_empty() && self.3.is_empty() {
             return Ok(serde_json::json!(accounts));
         }
         let declarations = self
@@ -120,7 +190,23 @@ impl AcquisitionHistory {
                 "checkpoint":d.checkpoint,"source_sha256":d.source_sha256}))
             })
             .collect::<Result<Vec<_>, &'static str>>()?;
-        Ok(serde_json::json!({"reports":accounts,"declarations":declarations}))
+        if self.3.is_empty() {
+            return Ok(serde_json::json!({"reports":accounts,"declarations":declarations}));
+        }
+        let affiliates = self
+            .3
+            .iter()
+            .map(|p| {
+                Ok(
+                    serde_json::json!({"seller":names.member(p.seller)?,"symbol":p.symbol,
+                "on":p.on,"shares":p.shares,"source_sha256":p.source_sha256}),
+                )
+            })
+            .collect::<Result<Vec<_>, &'static str>>()?;
+        Ok(
+            serde_json::json!({"reports":accounts,"declarations":declarations,
+            "affiliate_purchases":affiliates}),
+        )
     }
 
     /// Validate retained original identities against the executed log, even for
@@ -150,8 +236,7 @@ impl AcquisitionHistory {
         }
         let sources = events::project(log, &portfolio::OpeningLotSourcesProjection, None)
             .map_err(|e| e.to_string())?;
-        let holdings = events::project(log, &portfolio::HoldingsProjection, None)
-            .map_err(|e| e.to_string())?;
+        let holdings = portfolio::project_holdings(log).map_err(|e| e.to_string())?;
         let mut sold = BTreeMap::new();
         for env in log.iter().filter(|e| e.variant == super::VARIANT) {
             let sale = super::OpeningSale::decode(env).map_err(|e| e.to_string())?;

@@ -1,0 +1,221 @@
+# Lean specification
+
+Lean states how Merrillfront should behave. The examples use invented
+households. A definition belongs here if a theorem needs it, production
+uses it through a proved implementation, or a statute or official example
+calls for it.
+
+Start with [four months in one household](Merrillfront/Simulator/Step/Examples.lean).
+A December sale realizes a loss. A January purchase changes its tax
+treatment. In February one spouse dies. Compare what each spouse owns
+and what the household can pay with [the Rust run](../crates/sim/tests/spec_step.rs).
+The [roadmap](#roadmap) lists what the comparison covers and what remains open.
+
+## Four layers
+
+| Layer | Question it answers |
+| --- | --- |
+| [Core](Merrillfront/Core/README.md) | How do cash, shares and cost balance when each country keeps its own records of one holding? |
+| [Law](Merrillfront/Law/README.md) | Which transactions and life events affect each return, and how do the two countries give credit for tax paid abroad? |
+| [Household](Merrillfront/Household/README.md) | Who owns and inherits the assets, what does the plan require, and which purchases and losses are still relevant? |
+| [Simulator](Merrillfront/Simulator/README.md) | What can a policy know each month, which actions succeed and what does the household report afterward? |
+
+Dependencies run one way only. Core imports nothing from the other layers.
+Law may import Core. Household may import Core and Law's types. Simulator may
+import all of them. `tools/test_spec_layers.py` reads the import lines at the
+head of every file under `Merrillfront/`, and fails if a file is in no layer
+or imports from a layer above its own. The development gate runs it with the
+other tools' tests. It also checks that the default build reaches every
+module, including worked examples.
+
+## Build
+
+```sh
+cd shared/spec
+lake exe cache get   # once: download prebuilt Mathlib instead of compiling it
+lake build
+```
+
+`elan` installs the Lean version pinned in `lean-toolchain` on first use.
+`lake-manifest.json` pins Mathlib and Aeneas, the Lean model of Rust used
+for the translated code. The [Core notes](Merrillfront/Core/README.md)
+explain how to regenerate the translations.
+
+The development gate (`python3 tools/check.py`) checks for the pinned Lean
+version, runs the layer tests, and builds the specification with
+`lake --wfail build`. Install elan and fetch the Mathlib cache once before
+running the gate.
+
+Each file starts with `module` and `@[expose] public section`, boilerplate
+this version of Mathlib expects.
+
+## What is checked
+
+A theorem about a Lean operation applies to production Rust when there
+is a proof connecting them. The generated translations in this tree
+support such proofs for the books (`BooksImpl`) and the common-unit annual
+engine (`TaxImpl`). For example, an assessment includes the year's returns,
+refunds, instalment bases and carry to the next year. The theorem assumes
+the input contract, including bounds on amounts and indices.
+
+For the [native USD/CAD assembly](Merrillfront/Law/Engine/Proof/NativeTreaty.lean),
+`assemble_native_dated` starts with aligned rows and supplied quotes.
+The [Canadian claims](Merrillfront/Law/Engine/Proof/CanadaClaims.lean)
+and [US elections](Merrillfront/Law/Engine/Proof/USElections.lean) have
+proofs for specific calculations. Whether the evidence establishes
+eligibility for a claim is a separate question.
+
+The Rust simulator, input adapters, optimizer and reports have comparison
+tests. A test can expose a disagreement in how a caller uses the books or
+assembles a return. Agreement on examples leaves other inputs unchecked.
+The proofs establish consequences of the definitions. They do not establish
+the legal interpretation, model validity or investment suitability.
+
+## Roadmap
+
+The numbers are stable references for the layer notes. Each entry describes
+the current result and where its coverage ends. The layer READMEs retain
+the underlying statutes, worked examples and production comparisons.
+
+### Accounting and the monthly step
+
+1. **Conservation.** [The books](Merrillfront/Core/Books/Spec.lean) keep one
+   holding and separate records by country and owner. Every operation and
+   history balances cash, shares and cost.
+2. **Basis.** A split preserves total cost and leaves a pool intact.
+   A death can pass some shares at value and others at cost. A replacement
+   adjustment points back to the original sale. See also 9 and 14.
+3. **Tax bounds.** Schedules, divisions of income and foreign credits have
+   bounds. Carryovers cannot be used twice. These are claims about the
+   credits and adjustments named in the [law](Merrillfront/Law/README.md).
+4. **Funding.** The step draws once for both needs, in order or
+   proportionally, protecting reserved balances. It assigns payment to
+   essentials first. For proportional spending, the last largest balance
+   pays residual cents first. The original order covers any remainder. [Funding with sales](Merrillfront/Simulator/Funding/Sales.lean)
+   can sell specified lots until cash suffices. The monthly policy still
+   has to supply the sales in its basket.
+5. **Rebalancing.** [Execution](Merrillfront/Simulator/Step/Rebalance.lean)
+   checks the date, permissions, sales, transfers, fee and purchases. The
+   basket succeeds as a whole or leaves the opening unchanged. Feasibility
+   depends on order. No theorem says the strategy reaches a target.
+6. **Shelters and death.** The step uses the country's treatment of each
+   wrapper. Separate Canadian calculations cover
+   [an RRSP death benefit](Merrillfront/Law/Canada/RRSPDeath.lean) and
+   [allocation of terminal losses](Merrillfront/Law/Canada/TerminalLoss.lean).
+   The 2026 BC final-return assessment accepts explicit RRSP and loss
+   claims. Following the assets through the household, taxing recipients
+   and reassessing the preceding return still need integration.
+7. **Statutory examples.** The law layer checks official death, wash-sale
+   and superficial-loss examples. The shelter mapping and some ordering
+   choices remain interpretations. Options, short sales, straddles and
+   PFIC calculations are outside the model.
+8. **Time.** Policies see only the past. Births, deaths, marriages and status
+   changes are dated. [An amendment](Merrillfront/Simulator/Run/Retrospective.lean)
+   can change an earlier year's tax while leaving actions before announcement
+   unchanged. The nominal rewriter applies announced table-index corrections
+   from the following month, replays saved assessments, propagates carry
+   and settles the difference. Other changes in law and additional native
+   payments remain open. A status change supplies the effective facts
+   for residence, naturalization and elections. Part-year income and
+   departure sales still need to run at the event.
+9. **Replaced losses and holding periods.** The register matches losses
+   by taxpayer and sale year. [US holding periods](Merrillfront/Law/US/HoldingPeriod.lean)
+   cover the calendar boundary, inheritance and tacking.
+   [Settlement](Merrillfront/Simulator/Register/Replacement.lean) partitions
+   each US owner's block across several matches, carries the adjusted
+   holding periods and supports selling a chosen part. Canada retains its
+   pool. The [custody projection](../crates/portfolio/src/projection/owned_replacement.rs)
+   keeps the portions through later sales. The generic Lean step and
+   ordinary Rust sleeve simulation still use aggregate slots. Matching
+   across succession remains open.
+10. **Currencies.** Each country's books track foreign cash as property.
+    The Rust exchange proof covers bound accounts, representable quotes
+    and whole cents. Conversion rounds proceeds down and a reciprocal
+    exchange cannot create cash. [Dated returns](Merrillfront/Law/CurrencyReturns.lean)
+    translate payments and foreign credits. [The native assembly proof](Merrillfront/Law/Engine/Proof/NativeTreaty.lean)
+    covers Rust returns and carryovers from bounded, aligned USD and CAD
+    rows and selected positive quotes for each member. Nominal scoring,
+    forecasts and replay prefer [separate USD and CAD bills](../crates/tax/src/engine/native.rs)
+    and report why a year uses the common unit. Scoring assumes one payment
+    spot for foreign credits and one household withholding reserve.
+    Multiple payments, statutory withholding and a proof of the complete
+    Rust share trade remain open.
+11. **Policies and reports.** [The step](Merrillfront/Simulator/Step/Spec.lean)
+    runs the basket, contributions, withdrawals, spending, income, life
+    events, matching and tax payments. Cash gifts are limited by paid
+    flexible spending. Direct cash rollovers require outside evidence and
+    identical ownership. Open work includes changes of owner, gifts in
+    kind, work decisions, inflation, multiple baskets and the register's
+    accounting across the entire run.
+12. **Production accounting.** The simulator uses the Rust books for lots,
+    sales, purchases, matching and death. The [comparison](../crates/sim/tests/spec_step.rs)
+    runs the four-month example through `MCRunner::run_dated_path` and
+    replays its log. It checks pricing at death, refused baskets, a transfer
+    and fee, exact spending and the surviving spouse's basis. This path
+    uses USD accounts at currency parity and a Canadian spouse rollover.
+    Live sampling and replay use [one monthly loop](Merrillfront/Simulator/README.md#the-step).
+    Both agree with the dated path on the tested USD cash draws. Equivalence across pricing, income,
+    succession and annual assessment is still open.
+
+### Returns and decisions
+
+13. **One annual engine.** The Rust engine nets gains by character before
+    taxation, including joint returns. The production account ledger
+    supplies the split. The generic Lean step still needs to retain each
+    lot's adjusted holding date. The optimizer searches an approximation.
+    Final candidate assessments, the annual estimate and exit scenarios
+    use engine trials. Scenario assumptions such as applying a supplied
+    expatriation exclusion remain outside the annual proof.
+
+**13a. Before a trade.** The read-only `finplan pretrade` command checks
+opening custody and candidate execution with the native books. The
+[broker export](../../broker/docs/rebalance-cli.md) requires native
+acceptance of the actual order stages and retains the request and receipt.
+Buys must fit at their limits without the sale proceeds. The repository
+has no submission command. Fills, tax-lot selection, missing household
+evidence and open replacement windows remain outside the check. A receipt
+grants no authority to trade. The complete execution path lacks a proof.
+
+**13b. Cross-border tax.** The engine applies the treaty order, credits,
+minimum tax, net investment income tax, loss and credit carryovers,
+withholding and instalments. The [2026 evidence operations](Merrillfront/Law/README.md#canadian-assessments-with-explicit-evidence)
+apply the Canadian self-employed CPP, foreign interest credit by country,
+and US itemization and §911 calculations in defined cases.
+The [regular US credit limit](Merrillfront/Law/US/CreditLimit.lean)
+reclassifies high-tax groups and applies §904(b) to vetted taxable amounts
+and foreign taxes. Expense and loss allocation,
+election eligibility, disallowed credits, third-country US treatment,
+mixed payroll and US self-employment are still open. The household
+`finplan-tax year` operation accepts explicit evidence for independent
+filing units, including a Canadian final return. It refuses interactions
+that require another allocation or an unsupported minimum-tax calculation.
+Repricing a prior year's tax after a death claim remains open.
+
+**13c. Reports.** Per-member changes and gains, amounts paid and unpaid,
+taxes, refusals and fees are in the monthly report. Policy summaries and
+statistics across scenarios stay outside the spec.
+
+14. **Pooling.** Canada pools by owner and security in accounts it taxes.
+    The US keeps lots. Splitting one holding reaches all records. A
+    departure's deemed sale is specified on the books in
+    [Canada/Departure](Merrillfront/Law/Canada/Departure.lean).
+15. **Other taxpayers.** Resolved succession can include outside heirs.
+    The [spouse trust](Merrillfront/Law/Canada/SpouseTrust.lean) has a distinct
+    record and a property-specific election. The [estate](Merrillfront/Law/Canada/Estate.lean)
+    has its own retained investment income, federal tax before credits and
+    filing date. `finplan-tax` assesses this federal estate case for 2026.
+    General trust and estate returns, distributions, provincial
+    tax and annual household routing remain open.
+
+**15a. Performance.** The [bounded comparisons](Merrillfront/Simulator/README.md#bounded-measurement)
+separate the costs of sampling, replay and recording sales. Five simulated
+paths check each retained event, score and terminal lot across modes.
+A separate three-month case with 5,000 lots compares full and compact
+logs. The compact log removes 5,000 events and preserves holdings and
+checkpoint replay. The full log is needed for individual sales.
+A full-lifetime performance study is separate work.
+
+**16. Integration.** The development gate builds Lean with warnings as
+errors and runs the synthetic checks for both components. Landing requires
+review of a clean export against current public main, including every
+outgoing path and commit.

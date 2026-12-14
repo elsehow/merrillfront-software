@@ -12,7 +12,9 @@
 //! - `Recurring*Started` with `Period::Monthly` → one flow per month
 //!   from `start` to `end` (or horizon).
 //! - `Recurring*Modified` → splits the active stream's amount into
-//!   segments (old amount before `at`, new amount from `at` onward).
+//!   segments (old amount before `at`, new amount from `at` onward), in
+//!   date order: one dated before a later step applies from its date and
+//!   the later steps apply to what it left.
 //! - `Recurring*Stopped` → truncates the active stream at the stop date.
 //!
 //! **Phase 2a defers:**
@@ -64,6 +66,11 @@ struct StreamSegment {
     end_inclusive: Option<YearMonth>,
     /// Per-month amount (already monthly-normalized).
     amount_per_month: Currency<USD>,
+    /// The modification that opened this segment, applied to the amount of
+    /// the segment before it; `None` for a stream's first segment. Kept so a
+    /// modification dated before a later one can be put in date order and
+    /// the later segments worked out again from it.
+    change: Option<RecurringChange>,
 }
 
 #[derive(Debug, Clone)]
@@ -819,6 +826,7 @@ fn start_stream(
                 start_ym: YearMonth::from_date(start),
                 end_inclusive: end.map(YearMonth::from_date),
                 amount_per_month: amount_per_period,
+                change: None,
             }],
         },
     );
@@ -838,56 +846,51 @@ fn modify_stream(
         return;
     };
     let at_ym = YearMonth::from_date(at);
-    let Some(last) = stream.segments.last_mut() else {
+    // A modification changes the amount from `at` forward, in date order:
+    // it lands in the segment `at` falls in (the latest to start by then),
+    // and every later segment is worked out again from it. A plan writes its
+    // scheduled raises ahead, so a modification a run emits (a disability's
+    // salary cut, its recovery, a forced move's rent) is usually dated before
+    // the stream's last segment; it used to be dropped. Of two dated in the
+    // same month, the one folded later applies after. Where nothing is
+    // backdated this is the old fold: the change applies to the last
+    // segment's amount.
+    let Some(index) = stream.segments.iter().rposition(|s| s.start_ym <= at_ym) else {
+        // Dated before the stream starts: nothing to change.
         return;
     };
-    let prev_amount = last.amount_per_month;
+    let segment = &mut stream.segments[index];
     // The cap the segment carried BEFORE this modification — the declared
-    // stream end, a stop truncation, or a death truncation. A modification
-    // changes the amount from `at` forward; it never moves the cap (la2k:
-    // discarding it converted end-dated salaries into perpetual ones).
-    let inherited_end = last.end_inclusive;
-    match last.start_ym.cmp(&at_ym) {
-        std::cmp::Ordering::Less => {
-            // Cap the previous segment one month before `at`, never extending
-            // an existing earlier cap (mirrors stop_stream).
-            let split_end = at_ym.prev();
-            last.end_inclusive = Some(match inherited_end {
-                Some(existing) => existing.min(split_end),
-                None => split_end,
-            });
-        }
-        std::cmp::Ordering::Equal => {
-            // Modification lands the same month the segment starts — replace
-            // amount directly. No new segment needed; the cap is untouched.
-            last.amount_per_month = apply_change(prev_amount, change);
-            return;
-        }
-        std::cmp::Ordering::Greater => {
-            // Modification is before the segment's start — ignore (would
-            // produce a negative-width segment). KNOWN EDGE (la2k): a
-            // modification dated inside an EARLIER segment is silently
-            // dropped rather than retroactively splitting it; the projector
-            // is best-effort read-side and modifications arrive in event
-            // order, so a backdated modification has no well-defined
-            // semantics here.
-            return;
-        }
-    }
+    // stream end, a stop truncation, a death truncation, or the next
+    // segment's start. A modification never moves it (la2k: discarding it
+    // converted end-dated salaries into perpetual ones).
+    let inherited_end = segment.end_inclusive;
     // Modification dated after the stream's cap: the stream is already over
     // (declared end passed, stopped, or member deceased) — do not resurrect
     // it with a new segment.
-    if let Some(end) = inherited_end {
-        if end < at_ym {
-            return;
+    if inherited_end.is_some_and(|end| end < at_ym) {
+        return;
+    }
+    // Cap the segment one month before `at` (empty, and emitting nothing,
+    // when it starts that month), and open one from `at` to its cap with the
+    // change. Then work out each later segment's amount again, in turn.
+    segment.end_inclusive = Some(at_ym.prev());
+    stream.segments.insert(
+        index + 1,
+        StreamSegment {
+            start_ym: at_ym,
+            end_inclusive: inherited_end,
+            amount_per_month: Currency::<USD>::zero(),
+            change: Some(change.clone()),
+        },
+    );
+    for k in index + 1..stream.segments.len() {
+        let before = stream.segments[k - 1].amount_per_month;
+        let segment = &mut stream.segments[k];
+        if let Some(change) = &segment.change {
+            segment.amount_per_month = apply_change(before, change);
         }
     }
-    let new_amount = apply_change(prev_amount, change);
-    stream.segments.push(StreamSegment {
-        start_ym: at_ym,
-        end_inclusive: inherited_end,
-        amount_per_month: new_amount,
-    });
 }
 
 fn stop_stream(active: &mut HashMap<RecurringId, ActiveStream>, id: RecurringId, at: Date) {
@@ -1537,6 +1540,115 @@ mod tests {
         assert!(
             s.flows_at(YearMonth::new(2060, 1).unwrap()).is_empty(),
             "no phantom perpetual stream after a mid-stream modification"
+        );
+    }
+
+    /// A modification dated before a later scheduled one (a disability's cut
+    /// of a salary whose raises the plan wrote ahead) applies from its date
+    /// on, and each later step applies to what it left: in date order, as if
+    /// it had been folded in its place. A recovery then restores, and the
+    /// raise after it applies on top. It used to be dropped.
+    #[test]
+    fn modify_before_a_later_step_applies_in_date_order() {
+        let mut log = EventLog::in_memory();
+        let id = RecurringId::new();
+        append(
+            &mut log,
+            CashflowEvent::RecurringIncomeStarted {
+                id,
+                category: "salary".into(),
+                member: member(),
+                amount_per_period: money(5000),
+                period: Period::Monthly,
+                start: date(2026, 1, 1),
+                end: Some(date(2030, 12, 31)),
+                facets: facet_bag(CategoryFacet::Income),
+            },
+            date(2026, 1, 1),
+        );
+        for year in 2027..=2030 {
+            append(
+                &mut log,
+                CashflowEvent::RecurringIncomeModified {
+                    id,
+                    change: RecurringChange::PercentIncrease(0.10),
+                    at: date(year, 1, 1),
+                },
+                date(2026, 1, 1),
+            );
+        }
+        append(
+            &mut log,
+            CashflowEvent::RecurringIncomeModified {
+                id,
+                change: RecurringChange::PercentIncrease(-0.4),
+                at: date(2027, 6, 1),
+            },
+            date(2027, 6, 1),
+        );
+        append(
+            &mut log,
+            CashflowEvent::RecurringIncomeModified {
+                id,
+                change: RecurringChange::AmountSet(money(6000)),
+                at: date(2028, 3, 1),
+            },
+            date(2028, 3, 1),
+        );
+        let s = schedule_from_log(&log, date(2100, 1, 1));
+        let at = |y, m| s.flows_at(YearMonth::new(y, m).unwrap())[0].amount;
+        assert_eq!(at(2027, 5), money(5500));
+        assert_eq!(at(2027, 6), money(3300), "the cut applies from its month");
+        assert_eq!(
+            at(2028, 1),
+            money(3630),
+            "the next raise applies to the cut"
+        );
+        assert_eq!(at(2028, 3), money(6000), "the recovery restores");
+        assert_eq!(
+            at(2029, 1),
+            money(6600),
+            "and the raise after applies on top"
+        );
+        assert_eq!(at(2030, 12), money(7260));
+        assert!(
+            s.flows_at(YearMonth::new(2031, 1).unwrap()).is_empty(),
+            "the declared end still caps the stream"
+        );
+    }
+
+    /// A modification dated before the stream starts changes nothing.
+    #[test]
+    fn modify_before_the_stream_starts_is_ignored() {
+        let mut log = EventLog::in_memory();
+        let id = RecurringId::new();
+        append(
+            &mut log,
+            CashflowEvent::RecurringIncomeStarted {
+                id,
+                category: "salary".into(),
+                member: member(),
+                amount_per_period: money(5000),
+                period: Period::Monthly,
+                start: date(2026, 1, 1),
+                end: None,
+                facets: facet_bag(CategoryFacet::Income),
+            },
+            date(2026, 1, 1),
+        );
+        append(
+            &mut log,
+            CashflowEvent::RecurringIncomeModified {
+                id,
+                change: RecurringChange::AmountSet(money(1)),
+                at: date(2025, 6, 1),
+            },
+            date(2026, 1, 1),
+        );
+        let s = schedule_from_log(&log, date(2030, 1, 1));
+        assert_eq!(
+            s.flows_at(YearMonth::new(2026, 1).unwrap())[0].amount,
+            money(5000)
         );
     }
 

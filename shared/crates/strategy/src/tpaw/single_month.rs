@@ -37,8 +37,8 @@ use crate::withdrawal::result::{MonthResult, SingleMonthOutcomePublic};
 /// per-month flexible draw is throttled to the surplus above immunized
 /// essentials — fixing the two characterization puzzles (a flexible goal
 /// breaching the essential floor; a richer household funding a divisible goal
-/// less). `Dial` stays byte-identical; the variant ships as the separate
-/// `tpawg` strategy, not a mutation of the port.
+/// less). `Dial` stays byte-identical. No registered strategy uses `Goals`
+/// since the `tpawg` family was retired.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum FundingRule {
     #[default]

@@ -494,10 +494,11 @@ fn term_fires_premiums_and_proceeds_on_early_death() {
         Some(60),
         7,
     );
-    // Premiums every month from 0..=59 (alive + in force), then the proceeds at
-    // 60. (The death turn emits the credit, not a premium.)
+    // Premiums every month from 0..=60 (alive + in force when each month is
+    // decided, the death month included: its premium is due as it opens,
+    // before the death), then the proceeds the step pays at the death in 60.
     assert_eq!(
-        out.n_premium_debits, 60,
+        out.n_premium_debits, 61,
         "premium each in-force month before death (got {})",
         out.n_premium_debits
     );
@@ -851,14 +852,14 @@ fn portfolio_with_cv(funding_balance: f64, insured: MemberId) -> (PortfolioState
     per_account.insert(
         funding_id,
         AccountHoldings {
-            balance: Currency::<USD>::from_f64(funding_balance),
+            cash: Currency::<USD>::from_f64(funding_balance),
             lots: vec![],
         },
     );
     per_account.insert(
         cv_id,
         AccountHoldings {
-            balance: Currency::<USD>::from_f64(0.0),
+            cash: Currency::<USD>::from_f64(0.0),
             lots: vec![],
         },
     );
@@ -1289,15 +1290,13 @@ fn experimental_household_has_exactly_one_empty_cv_account() {
     use rust_decimal::prelude::ToPrimitive;
     let compiled = plan_loader::load_plan(experimental_household_path())
         .expect("experimental household loads");
-    let holdings = events::project(&compiled.log, &portfolio::HoldingsProjection, None)
-        .expect("project holdings");
+    let holdings = portfolio::project_holdings(&compiled.log).expect("project holdings");
     let (mut total_market, mut total_basis) = (0.0_f64, 0.0_f64);
     for acct in holdings.per_account.values() {
         for lot in &acct.lots {
             let qty = lot.quantity.amount().to_f64().unwrap_or(0.0);
-            let bpu = lot.basis.us_per_unit.to_f64_lossy();
             total_market += qty * lot.market_unit_price.to_f64_lossy();
-            total_basis += qty * bpu;
+            total_basis += lot.us_basis.to_f64_lossy();
         }
     }
     let embedded_gain = total_market - total_basis;
@@ -1453,6 +1452,25 @@ fn append_death(log: &mut EventLog, hh: HouseholdId, member: MemberId) {
     .unwrap();
 }
 
+/// A month in which the insured dies: decided at its opening, the insured
+/// alive (`act`), then the death drawn and what it brings asked of the policy
+/// (`events_bring`), as the step does. Returns both, in that order.
+fn life_month_of_death(
+    policy: &LifeInsurancePolicy,
+    log: &mut EventLog,
+    (hh, insured): (HouseholdId, MemberId),
+    state: &<LifeInsurancePolicy as Strategy>::PathState,
+    m: usize,
+    portfolio: &PortfolioState,
+) -> Vec<sim::action::Action> {
+    let mut actions = life_act_with_portfolio(policy, log, state, m, portfolio);
+    append_death(log, hh, insured);
+    let parts = ViewParts::empty(ts(2026, 1), HORIZON as u32).with_household_from(log);
+    let view = parts.view(log, portfolio);
+    actions.extend(policy.events_bring(&view, state, monthly_turns(START, m + 1)[m], 7));
+    actions
+}
+
 #[test]
 fn lapsed_life_policy_pays_no_death_benefit() {
     let (mut log, hh, primary) = household_log_single();
@@ -1478,8 +1496,14 @@ fn lapsed_life_policy_pays_no_death_benefit() {
 
     // Month 3: the insured dies. The policy lapsed at month 1 — NO proceeds
     // (pre-g6cc the full $1M credit fired here).
-    append_death(&mut log, hh, primary);
-    let at_death = life_act_with_state(&policy, &log, &state, 3, 0.0);
+    let at_death = life_month_of_death(
+        &policy,
+        &mut log,
+        (hh, primary),
+        &state,
+        3,
+        &PortfolioState::new(0.0, 0.0),
+    );
     assert!(
         !at_death
             .iter()
@@ -1500,12 +1524,19 @@ fn death_during_the_grace_month_still_pays() {
     );
     let state = life_init_state(&policy, &log);
 
-    // ONE depleted month: in grace, coverage continues.
-    assert!(life_act_with_state(&policy, &log, &state, 0, 0.0).is_empty());
-
-    // Death in month 1 (during grace): the proceeds still pay.
-    append_death(&mut log, hh, primary);
-    let at_death = life_act_with_state(&policy, &log, &state, 1, 0.0);
+    // Month 0 is depleted: its premium, due as the month opens, goes unpaid,
+    // and the month is the grace month; coverage continues. The insured dies
+    // in it, after its opening: the proceeds still pay. (A death in month 1
+    // would follow month 1's unpaid premium, the second, which lapses the
+    // policy first.)
+    let at_death = life_month_of_death(
+        &policy,
+        &mut log,
+        (hh, primary),
+        &state,
+        0,
+        &PortfolioState::new(0.0, 0.0),
+    );
     assert!(
         at_death
             .iter()
@@ -1583,7 +1614,6 @@ fn death_proceeds_never_land_on_the_hedge_bucket() {
         1_000_000.0,
     );
     let state = life_init_state(&policy, &log);
-    append_death(&mut log, hh, primary);
 
     // Depleted taxable + funded bucket: the proceeds must land on the
     // (drained) taxable — pre-mr9h the any-type tier could pick the larger
@@ -1600,7 +1630,7 @@ fn death_proceeds_never_land_on_the_hedge_bucket() {
         cashflow::CurrencyFacet::Cad,
     );
     assert!(portfolio.account_ids().count() == 2, "bucket exists");
-    let actions = life_act_with_portfolio(&policy, &log, &state, 1, &portfolio);
+    let actions = life_month_of_death(&policy, &mut log, (hh, primary), &state, 1, &portfolio);
     let credited: Vec<_> = actions
         .iter()
         .filter_map(|a| match a {

@@ -24,8 +24,7 @@ fn run(root: &Path, validate: bool) -> std::process::Output {
             "--offline_conditional_comparison",
             "--conditional_policies",
             "policies.json",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "scores.csv",
             "--opening_audit_dir",
             "audit",
@@ -67,8 +66,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-01-01
@@ -212,7 +209,7 @@ opening_tax_year:
         assert!((equity - if i < 2 { 0.6 } else { 0.2 }).abs() < 1e-6);
     }
     let worlds = |i: usize| {
-        output[i]["household_resources"]["paths"]
+        output[i]["path_outcomes"]["paths"]
             .as_array()
             .unwrap()
             .iter()
@@ -225,10 +222,7 @@ opening_tax_year:
             .collect::<Vec<_>>()
     };
     assert_eq!(worlds(0), worlds(2));
-    assert_ne!(
-        output[0]["household_resources"],
-        output[2]["household_resources"]
-    );
+    assert_ne!(output[0]["path_outcomes"], output[2]["path_outcomes"]);
     std::fs::write(
         p.join("validation.json"),
         serde_json::to_vec(&validation).unwrap(),
@@ -260,14 +254,13 @@ validation=json.loads(Path('validation.json').read_text())
 receipt=validation[0]['provenance']
 design=dict(reference='baseline',candidate='alternative',world_ids=[991,992],
     request=json.loads(Path('trades.json').read_text()),
-    goals=[dict(id=k,label=k,score_definition=v) for k,v in receipt['compatibility']['goals'].items()],
     scenario_inputs=dict(conditional_policy_set_sha256=receipt['decision']['joint_intervention']['set_sha256']))
 try: native.template(validation,design)
 except ValueError: pass
 else: raise AssertionError('fixed-policy adapter admitted different policies')
 template=joint_native.template(validation,design)
 packet=joint_native.export(Path('.'),design,template)
-a,b,_=pair(packet,'baseline','alternative')
+a,b=pair(packet,'baseline','alternative')
 assert len(a)==2 and a!=b
 changed=json.loads(json.dumps(validation))
 changed[2]['provenance']['binding']['account_continuation'][0]['owner']='somebody else'
@@ -303,7 +296,7 @@ result=native_jobs.run(Path('joint-run'))
 artifact=result['outcomes']['fixture']['alternative']
 packet=json.loads((Path('joint-run')/artifact['path']).read_text())
 assert packet['content_sha256']==artifact['content_sha256']
-a,b,_=pair(packet,'baseline','alternative')
+a,b=pair(packet,'baseline','alternative')
 assert [p['world_id'] for p in a]==[991,992,993,994]
 assert len(b)==4 and packet['sample_status']=='synthetic'
 assert result['personal_life_probabilities'] is None
@@ -317,10 +310,12 @@ for chosen in ('baseline','alternative'):
     assert projection['fixture']['paths']==4
     assert projection['fixture']['evidence']['candidate_id']==chosen
     assert projection['fixture']['detail'] is None
-    assert projection['fixture']['goals'][0]['mean_score'] >= 0
+    assert 0 <= projection['fixture']['flex'] <= 100
 screen=native_choice.screen(Path('joint-run'))
 comparison=screen['comparisons']['fixture']['alternative']
-assert comparison['kind']=='native_resource_pair_comparison'
+assert comparison['kind']=='native_path_pair_comparison'
+assert comparison['comparison']['rule']=='paired-path-measures-v1'
+assert len(comparison['comparison']['differences'])==4
 assert comparison['claim_eligibility']['same_opening_securities'] is True
 assert comparison['claim_eligibility']['same_continuation'] is False
 assert comparison['claim_eligibility']['changed_exposure_calibration_required'] is True
@@ -408,7 +403,7 @@ def refine(bound_inputs,center):
 result=native_search.run(Path('fee-search'),refine=refine)
 assert centers==['alternative']
 assert result['candidate']['id']=='refined' and result['root_label']=='60', result
-assert result['reason']=='confirmed_native_resource_improvement'
+assert result['reason']=='confirmed_native_improvement'
 assert result['selection_id']=='synthetic-selection'
 assert result['execution_authority'] is False and result['recommendation_eligible'] is False
 confirmed=json.loads(Path('fee-search/confirmation/confirmation.json').read_text())

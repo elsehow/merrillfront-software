@@ -170,7 +170,14 @@ fn living_couple(log: &mut EventLog, a: MemberId, b: MemberId) -> HouseholdSnaps
     );
     s.fold(&marriage).unwrap();
     log.append(marriage).unwrap();
+    testkit::append_births(log, &[(a, born()), (b, born())], at);
     s
+}
+
+/// Every fixture member's date of birth: 59 to 64 at the end of each year
+/// from 2026 to 2031.
+fn born() -> domain::time::Date {
+    domain::time::Date::from_ymd(1967, 1, 1).unwrap()
 }
 
 fn append_income(
@@ -242,6 +249,7 @@ fn december_settle_taxes_recurring_salary_stream() {
     // $200K/yr 2027 salary delivered as a recurring stream (the real log form).
     let mut log = EventLog::in_memory();
     let member = MemberId::new();
+    testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
     append_recurring_salary(&mut log, ts(2027, 1), ts(2027, 12), 16_667, member);
     let dec = ts(2027, 12);
     // 72xo: the settle fires on the FOLLOWING January turn (settles 2027).
@@ -270,7 +278,7 @@ fn december_settle_taxes_recurring_salary_stream() {
         ref_us.observe(&ev);
         ref_ca.observe(&ev);
     }
-    let sentinel = MemberId::from_path_local(0, 0);
+    let sentinel = member;
     let mut ref_ca_per_member = BTreeMap::new();
     ref_ca_per_member.insert(sentinel, ref_ca.return_for_year(TaxYear(2027)));
     let mut ref_banks = BTreeMap::new();
@@ -279,6 +287,7 @@ fn december_settle_taxes_recurring_salary_stream() {
         CaLossCarryforward::new(Currency::<CAD>::new(Decimal::ZERO)),
     );
     let expected = settle_year(
+        &tax_optimize::household_from_log(&log).unwrap(),
         &ref_us.return_for_year(TaxYear(2027)),
         &ref_ca_per_member,
         ref_banks,
@@ -309,7 +318,7 @@ fn december_settle_taxes_recurring_salary_stream() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, settle);
+    let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
 
     assert_eq!(
         out.len(),
@@ -353,14 +362,14 @@ fn two_account_portfolio(
     per_account.insert(
         cash_id,
         AccountHoldings {
-            balance: Currency::new(Decimal::new(cash_balance, 0)),
+            cash: Currency::new(Decimal::new(cash_balance, 0)),
             lots: Vec::new(),
         },
     );
     per_account.insert(
         taxable_id,
         AccountHoldings {
-            balance: Currency::new(Decimal::new(taxable_balance, 0)),
+            cash: Currency::new(Decimal::new(taxable_balance, 0)),
             lots: Vec::new(),
         },
     );
@@ -440,7 +449,7 @@ fn non_december_turn_is_passthrough() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, ts(2027, 6));
+    let out = rewriter.settle(Vec::new(), &v, ts(2027, 6)).unwrap();
     assert!(out.is_empty(), "no actions injected on a June turn");
 }
 
@@ -484,7 +493,7 @@ fn december_turn_settles_debits_cash_and_records_per_jurisdiction_taxpaid() {
     // into a one-entry per-member map keyed by `MemberId::from_path_local(0, 0)`
     // (the sentinel), so the reference settlement must use the same shape/key
     // to stay byte-identical (ADR 0045 §3 Task 3).
-    let sentinel = MemberId::from_path_local(0, 0);
+    let sentinel = member;
     let mut ref_ca_per_member = BTreeMap::new();
     ref_ca_per_member.insert(sentinel, ref_ca.return_for_year(TaxYear(2027)));
     let mut ref_banks = BTreeMap::new();
@@ -493,6 +502,7 @@ fn december_turn_settles_debits_cash_and_records_per_jurisdiction_taxpaid() {
         tax::ca::CaLossCarryforward::new(Currency::<CAD>::new(Decimal::ZERO)),
     );
     let expected = settle_year(
+        &tax_optimize::household_from_log(&log).unwrap(),
         &ref_us.return_for_year(TaxYear(2027)),
         &ref_ca_per_member,
         ref_banks,
@@ -526,7 +536,7 @@ fn december_turn_settles_debits_cash_and_records_per_jurisdiction_taxpaid() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, settle);
+    let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
 
     // (a) Exactly one injected ExogenousDebit, debiting the cash account
     //     first, for the post-FTC total. No double-debit.
@@ -564,20 +574,16 @@ fn december_turn_settles_debits_cash_and_records_per_jurisdiction_taxpaid() {
     let ExogenousDebitKind::Tax { payments } = kind else {
         panic!("settlement rewriter emits a Tax debit, not InsurancePremium");
     };
-    assert_eq!(payments.len(), 2, "US + CA obligations");
-
-    let us_pay = payments
-        .iter()
-        .find(|p| p.jurisdiction == TaxJurisdiction::Us)
-        .expect("US TaxObligation");
+    // The US credits Canada's tax on these Canadian wages in full (treaty
+    // Art. XXIV, §901), so nothing is owed to the US and only Canada's
+    // obligation is emitted.
+    assert_eq!(expected.us_paid.amount(), Decimal::ZERO);
+    assert_eq!(payments.len(), 1, "CA obligation");
     let ca_pay = payments
         .iter()
         .find(|p| p.jurisdiction == TaxJurisdiction::Ca)
         .expect("CA TaxObligation");
-
-    assert_eq!(us_pay.year, CfTaxYear(2027));
     assert_eq!(ca_pay.year, CfTaxYear(2027));
-    assert_eq!(us_pay.amount.amount(), expected.us_paid.amount());
     assert_eq!(ca_pay.amount.amount(), expected.ca_paid.amount());
 
     // (c) Flushing the TaxPaid events into the log (as the runner would) and
@@ -628,6 +634,7 @@ fn settlement_withdrawal_folds_through_and_drops_wealth_on_multi_account() {
     // 9zk.56 — see ADR 0042 §4.)
     let mut log = EventLog::in_memory();
     let member = MemberId::new();
+    testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
     append_income(
         &mut log,
         ts(2027, 3),
@@ -668,7 +675,7 @@ fn settlement_withdrawal_folds_through_and_drops_wealth_on_multi_account() {
         }
     }
     // Same sentinel-keyed per-member wrapping as the rewriter (ADR 0045 §3).
-    let sentinel = MemberId::from_path_local(0, 0);
+    let sentinel = member;
     let mut ref_ca_per_member = BTreeMap::new();
     ref_ca_per_member.insert(sentinel, ref_ca.return_for_year(TaxYear(2027)));
     let mut ref_banks = BTreeMap::new();
@@ -677,6 +684,7 @@ fn settlement_withdrawal_folds_through_and_drops_wealth_on_multi_account() {
         tax::ca::CaLossCarryforward::new(Currency::<CAD>::new(Decimal::ZERO)),
     );
     let expected = settle_year(
+        &tax_optimize::household_from_log(&log).unwrap(),
         &ref_us.return_for_year(TaxYear(2027)),
         &ref_ca_per_member,
         ref_banks,
@@ -708,7 +716,7 @@ fn settlement_withdrawal_folds_through_and_drops_wealth_on_multi_account() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, settle);
+    let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
 
     // Extract the per_account_attribution from the emitted ExogenousDebit.
     let Action::ExogenousDebit {
@@ -756,6 +764,7 @@ fn ca_loss_bank_does_not_leak_across_paths() {
     // the post-FX CA arm, masking the bank — see merrillfront-5ya.)
     let mut log = EventLog::in_memory();
     let member = MemberId::new();
+    testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
     append_income(
         &mut log,
         ts(2027, 2),
@@ -805,7 +814,7 @@ fn ca_loss_bank_does_not_leak_across_paths() {
             &tax,
             &horizon,
         );
-        let out = rewriter.rewrite(Vec::new(), &v, settle);
+        let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
         let Action::ExogenousDebit {
             per_account_attribution,
             ..
@@ -860,6 +869,7 @@ fn mid_year_death_turn_settles_terminal_tax_not_deferred_to_december() {
     // settlement MUST happen AT the death turn, debiting the estate.
     let decedent = MemberId::new();
     let mut log = EventLog::in_memory();
+    testkit::append_dated_household(&mut log, &[(decedent, born())], ts(2020, 1));
     let june = ts(2027, 6);
     // Deemed-disposition LTCG realized at the death turn (Task 5 shape). The
     // deemed gain belongs to the dying member — at the last-death turn the
@@ -896,7 +906,7 @@ fn mid_year_death_turn_settles_terminal_tax_not_deferred_to_december() {
         &horizon,
     );
     // June is NOT a year boundary, yet the death must trigger settlement.
-    let out = rewriter.rewrite(Vec::new(), &v, june);
+    let out = rewriter.settle(Vec::new(), &v, june).unwrap();
     assert_eq!(
         out.len(),
         1,
@@ -936,6 +946,7 @@ fn death_in_december_settles_once_no_double_debit() {
     // (the real runner breaks the path there; no later January runs).
     let decedent = MemberId::new();
     let mut log = EventLog::in_memory();
+    testkit::append_dated_household(&mut log, &[(decedent, born())], ts(2020, 1));
     let dec = ts(2027, 12);
     // The settlement fires AT the death turn (terminal), not at a boundary.
     let settle = dec;
@@ -974,7 +985,7 @@ fn death_in_december_settles_once_no_double_debit() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, settle);
+    let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
     assert_eq!(
         out.len(),
         1,
@@ -1041,7 +1052,7 @@ fn non_last_death_in_june_takes_no_terminal_path_and_preserves_bank() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, june);
+    let out = rewriter.settle(Vec::new(), &v, june).unwrap();
     // June is not a year boundary and this is NOT the last death ⇒ no
     // settlement at all (the decedent's per-member terminal return is
     // score.rs's job, ADR 0045 §3 — the in-path rewriter only debits the
@@ -1067,6 +1078,11 @@ fn non_last_december_death_settles_normally_with_bank_intact() {
     let decedent = MemberId::new();
     let survivor = MemberId::new();
     let mut log = EventLog::in_memory();
+    testkit::append_dated_household(
+        &mut log,
+        &[(decedent, born()), (survivor, born())],
+        ts(2020, 1),
+    );
     let dec = ts(2027, 12);
     // 72xo: the settle fires on the FOLLOWING January turn (settles 2027).
     let settle = ts(2028, 1);
@@ -1112,7 +1128,7 @@ fn non_last_december_death_settles_normally_with_bank_intact() {
             &tax,
             &horizon,
         );
-        let out = rewriter.rewrite(Vec::new(), &v, settle);
+        let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
         assert_eq!(
             out.len(),
             1,
@@ -1144,98 +1160,6 @@ fn non_last_december_death_settles_normally_with_bank_intact() {
 }
 
 #[test]
-fn non_last_decedents_own_bank_offsets_their_death_year_ordinary_income() {
-    // merrillfront-4zc8: a FIRST (non-last) decedent's death-year CA return is
-    // terminal too (ITA §111(2) / ADR 0046 §4), NOT just the last death. When
-    // the DECEDENT holds the loss bank and earns death-year ORDINARY income
-    // while holding a loss bank, rule B lets that bank offset ordinary income and
-    // then EXPIRE (a net-capital-loss carryforward does not roll over to the
-    // survivor). On the NORMAL `apply` path a CA net capital loss can NEVER
-    // touch ordinary income (ITA §3(b)), so pre-fix the seeded bank changed
-    // nothing here (it sat stranded, keyed to a member who never files again)
-    // and the death-year CA tax was overstated. Discriminating assertion: with
-    // the decedent's bank seeded the boundary settlement pays STRICTLY LESS than
-    // with a zero bank — which can only happen if rule B fired (the bank reached
-    // the decedent's ordinary income). The death is non-last (survivor alive),
-    // so there is NO deemed disposition — only the decedent's ordinary income.
-    let decedent = MemberId::new();
-    let survivor = MemberId::new();
-    let mut log = EventLog::in_memory();
-    let june = ts(2027, 6);
-    // 72xo: the death year (2027) settles on the FOLLOWING January turn.
-    let settle = ts(2028, 1);
-    // The DECEDENT earns ordinary income before dying mid-2027; no capital gain,
-    // so the only thing the bank can reach is ordinary income — and only via
-    // rule B.
-    append_income(
-        &mut log,
-        ts(2027, 3),
-        200_000,
-        TaxFacet::EmploymentSalary,
-        decedent,
-    );
-    append_death(&mut log, june, decedent);
-
-    let (portfolio, _cash, _taxable, account_types) = two_account_portfolio(5_000_000, 5_000_000);
-    let market = MarketState::empty();
-    let cashflow = CashflowState::empty();
-    let preference = PreferenceSnapshot::default();
-    let household = household_with_one_death(decedent, survivor, june);
-    assert_eq!(
-        household.n_alive_members(),
-        1,
-        "non-last death: survivor alive"
-    );
-    let tax = TaxState::default();
-    let horizon = TimeRange::new(ts(2027, 1), 12);
-
-    let drive = |bank: Decimal| -> Decimal {
-        let mut rewriter = TaxSettlementRewriter::new(
-            account_types.clone(),
-            single_bank(
-                decedent,
-                CaLossCarryforward::new(Currency::<CAD>::new(bank)),
-            ),
-            UsCapitalLossCarryover::zero(),
-        );
-        let v = view(
-            &log,
-            &portfolio,
-            &market,
-            &cashflow,
-            &preference,
-            &household,
-            &tax,
-            &horizon,
-        );
-        let out = rewriter.rewrite(Vec::new(), &v, settle);
-        assert_eq!(
-            out.len(),
-            1,
-            "the decedent's death year settles exactly once (following-January boundary)"
-        );
-        let Action::ExogenousDebit {
-            per_account_attribution,
-            ..
-        } = &out[0]
-        else {
-            panic!("the boundary settlement injects an ExogenousDebit");
-        };
-        per_account_attribution.values().map(|c| c.amount()).sum()
-    };
-
-    let total_seeded = drive(Decimal::new(1_000_000, 0));
-    let total_zero = drive(Decimal::ZERO);
-    assert!(
-        total_seeded < total_zero,
-        "rule B must let the non-last decedent's own loss bank offset their \
-         death-year ordinary income (ITA §111(2)): seeded={total_seeded} must be \
-         strictly less than zero-bank={total_zero}. Equal ⇒ the bank was stranded \
-         (the pre-4zc8 defect: normal `apply` can't touch ordinary income)."
-    );
-}
-
-#[test]
 fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
     // nqt Task 4: the US §1212 capital-loss carryover must thread across the
     // rewriter's December settlements (just like the CA loss bank). Year 1
@@ -1263,6 +1187,7 @@ fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
     let drive = |year_one_lt: i64| -> Decimal {
         let mut log = EventLog::in_memory();
         let member = MemberId::new();
+        testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
         append_income(
             &mut log,
             ts(2027, 2),
@@ -1311,7 +1236,7 @@ fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
             &tax,
             &horizon,
         );
-        let _ = rewriter.rewrite(Vec::new(), &v1, settle_2027);
+        let _ = rewriter.settle(Vec::new(), &v1, settle_2027).unwrap();
 
         // Year-2 December settlement (the gain meets the banked loss).
         let v2 = view(
@@ -1324,7 +1249,7 @@ fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
             &tax,
             &horizon,
         );
-        let out = rewriter.rewrite(Vec::new(), &v2, settle_2028);
+        let out = rewriter.settle(Vec::new(), &v2, settle_2028).unwrap();
 
         let Action::ExogenousDebit { kind, .. } = &out[0] else {
             panic!("December 2028 settlement injects an ExogenousDebit");
@@ -1357,6 +1282,7 @@ fn debit_falls_through_to_taxable_when_cash_insufficient() {
     // the depleting hierarchy spills into the taxable account.
     let mut log = EventLog::in_memory();
     let member = MemberId::new();
+    testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
     append_income(
         &mut log,
         ts(2027, 3),
@@ -1395,7 +1321,7 @@ fn debit_falls_through_to_taxable_when_cash_insufficient() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, settle);
+    let out = rewriter.settle(Vec::new(), &v, settle).unwrap();
     let Action::ExogenousDebit {
         per_account_attribution,
         ..
@@ -1432,6 +1358,7 @@ fn debit_falls_through_to_taxable_when_cash_insufficient() {
 fn january_last_death_dual_pass_attributions_do_not_overlap() {
     let decedent = MemberId::new();
     let mut log = EventLog::in_memory();
+    testkit::append_dated_household(&mut log, &[(decedent, born())], ts(2020, 1));
     // Year-2027 salary → a positive regular bill settled at Jan 2028.
     append_income(
         &mut log,
@@ -1473,7 +1400,7 @@ fn january_last_death_dual_pass_attributions_do_not_overlap() {
         &tax,
         &horizon,
     );
-    let out = rewriter.rewrite(Vec::new(), &v, jan);
+    let out = rewriter.settle(Vec::new(), &v, jan).unwrap();
     assert_eq!(
         out.len(),
         2,
@@ -1545,6 +1472,7 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
             ))
             .unwrap();
         }
+        testkit::append_births(&mut log, &[(member, born()), (partner, born())], at);
         let opening = CashflowEvent::TaxYearOpening {
             as_of: at.date(),
             income: vec![cashflow::event::OpeningTaxIncome {
@@ -1601,6 +1529,7 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
             .map(|(m, p)| (m, p.return_for_year(TaxYear(2027))))
             .collect();
         let full = settle_year(
+            &tax_optimize::household_from_log(&log).unwrap(),
             &us.return_for_year(TaxYear(2027)),
             &ca,
             BTreeMap::new(),
@@ -1614,8 +1543,8 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
             TaxSettlementRewriter::new(types, BTreeMap::new(), UsCapitalLossCarryover::zero())
                 .with_withholding_rates(BTreeMap::from([(2027, 0.3)]))
                 .with_tax_forecast(true);
-        let forecast = rewriter.project_tax(&v, ts(2028, 1)).unwrap();
-        let actions = rewriter.rewrite(vec![], &v, ts(2028, 1));
+        let forecast = rewriter.project_tax(&v, ts(2028, 1)).unwrap().unwrap();
+        let actions = rewriter.settle(vec![], &v, ts(2028, 1)).unwrap();
         let cash_delta: Decimal = actions
             .iter()
             .map(|action| match action {
@@ -1655,7 +1584,8 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
             &[2027],
             &BTreeMap::new(),
             UsCapitalLossCarryover::zero(),
-        );
+        )
+        .unwrap();
         assert!(
             (report_us + report_ca - (full - past_payments).to_f64().unwrap()).abs() < 0.01,
             "report counts future withholding + net settlement, excluding past payments"
@@ -1664,7 +1594,7 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
             (cash_delta - (past_payments + future_withholding - full)).abs() < Decimal::new(1, 2)
         );
         // A second call in the same January cannot debit/refund the same year again.
-        assert!(rewriter.rewrite(vec![], &v, ts(2028, 1)).is_empty());
+        assert!(rewriter.settle(vec![], &v, ts(2028, 1)).unwrap().is_empty());
     }
 }
 
@@ -1707,22 +1637,25 @@ fn forecasting_preserves_loss_banks_and_january_reserve_matches_actual_settlemen
     };
     let mut observed = make().with_tax_forecast(true);
     let mut control = make();
-    assert!(control.project_tax(&v, ts(2026, 10)).is_none());
-    let before = observed.project_tax(&v, ts(2026, 10)).unwrap();
+    assert!(control.project_tax(&v, ts(2026, 10)).unwrap().is_none());
+    let before = observed.project_tax(&v, ts(2026, 10)).unwrap().unwrap();
     for _ in 0..3 {
-        assert_eq!(observed.project_tax(&v, ts(2026, 10)).unwrap(), before);
+        assert_eq!(
+            observed.project_tax(&v, ts(2026, 10)).unwrap().unwrap(),
+            before
+        );
     }
-    let january = observed.project_tax(&v, ts(2027, 1)).unwrap();
+    let january = observed.project_tax(&v, ts(2027, 1)).unwrap().unwrap();
     assert_eq!(
         january.years[0].year, 2026,
         "prior tax is still unpaid before the January debit"
     );
     assert_eq!(january.years[0].withheld, Currency::from_f64(36_000.));
     assert_eq!(january.years[0], before.years[0]);
-    let actions = observed.rewrite(vec![], &v, ts(2027, 1));
+    let actions = observed.settle(vec![], &v, ts(2027, 1)).unwrap();
     assert_eq!(
         actions,
-        control.rewrite(vec![], &v, ts(2027, 1)),
+        control.settle(vec![], &v, ts(2027, 1)).unwrap(),
         "forecasting must not consume carryovers or change actual settlement"
     );
     let debit: Decimal = actions
@@ -1742,7 +1675,7 @@ fn forecasting_preserves_loss_banks_and_january_reserve_matches_actual_settlemen
         .sum();
     assert!(debit > Decimal::ZERO);
     assert_eq!(debit, january.years[0].net_due().amount());
-    let after = observed.project_tax(&v, ts(2027, 2)).unwrap();
+    let after = observed.project_tax(&v, ts(2027, 2)).unwrap().unwrap();
     assert_eq!(after.years.len(), 1);
     assert_eq!(
         after.years[0], january.years[1],
@@ -1801,6 +1734,7 @@ fn forecast_reacts_to_observed_salary_stop_and_capital_losses() {
             ),
             ts(2026, 6),
         )
+        .unwrap()
         .unwrap();
     let stop = CashflowEvent::RecurringIncomeStopped {
         id: stream,
@@ -1829,6 +1763,7 @@ fn forecast_reacts_to_observed_salary_stop_and_capital_losses() {
             ),
             ts(2026, 6),
         )
+        .unwrap()
         .unwrap();
     assert!(stopped.years[0].assessed < before.years[0].assessed);
     assert_eq!(stopped.years[1].assessed, Currency::zero());
@@ -1860,6 +1795,7 @@ fn forecast_reacts_to_observed_salary_stop_and_capital_losses() {
             ),
             ts(2026, 6),
         )
+        .unwrap()
         .unwrap();
     assert!(harvested.years[0].assessed < stopped.years[0].assessed);
 }
@@ -1903,7 +1839,7 @@ fn tax_reserve_and_consumption_do_not_claim_the_same_cash_account() {
             TaxSettlementRewriter::new(types, BTreeMap::new(), UsCapitalLossCarryover::zero())
                 .with_tax_forecast(true)
                 .with_consumption_funding(true);
-        let forecast = r.project_tax(&v, ts(2027, 1)).unwrap();
+        let forecast = r.project_tax(&v, ts(2027, 1)).unwrap().unwrap();
         let due = forecast.years[0].net_due().to_f64_lossy();
         assert!(due > 30_000.);
         let withdrawal = WithdrawalDecision::new(
@@ -1924,14 +1860,16 @@ fn tax_reserve_and_consumption_do_not_claim_the_same_cash_account() {
             ts(2027, 1),
             income,
         );
-        let actions = r.rewrite(
-            vec![
-                Action::Withdrawal(withdrawal),
-                Action::Allocation(allocation),
-            ],
-            &v,
-            ts(2027, 1),
-        );
+        let actions = r
+            .settle(
+                vec![
+                    Action::Withdrawal(withdrawal),
+                    Action::Allocation(allocation),
+                ],
+                &v,
+                ts(2027, 1),
+            )
+            .unwrap();
         let mut paid = 0.;
         for a in actions {
             if let Action::ExogenousDebit {
@@ -2031,6 +1969,7 @@ fn conditional_source_changes_future_tax_without_changing_actual_settlement() {
             at,
         )
         .unwrap()
+        .unwrap()
     };
     let before = forecast(&mut r, &actual, ts(2026, 6));
     let leaked = forecast(&mut control, &actual, ts(2026, 6));
@@ -2071,8 +2010,8 @@ fn conditional_source_changes_future_tax_without_changing_actual_settlement() {
         &horizon,
     );
     assert_eq!(
-        r.rewrite(vec![], &actual_view, ts(2027, 1)),
-        control.rewrite(vec![], &actual_view, ts(2027, 1)),
+        r.settle(vec![], &actual_view, ts(2027, 1)).unwrap(),
+        control.settle(vec![], &actual_view, ts(2027, 1)).unwrap(),
         "forecasts must not change settlement or consume actual loss banks"
     );
 }

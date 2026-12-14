@@ -58,6 +58,9 @@ fn variant_string(event: &PersonEvent) -> String {
         PersonEvent::TaxJurisdictionAssigned { .. } => {
             "PersonEvent::TaxJurisdictionAssigned".to_string()
         }
+        PersonEvent::DeathTaxFactsDeclared { .. } => {
+            "PersonEvent::DeathTaxFactsDeclared".to_string()
+        }
     }
 }
 

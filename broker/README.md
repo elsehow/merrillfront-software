@@ -3,42 +3,39 @@
 The broker adapter reads an explicitly selected IBKR report bundle and proposes
 account-level trade baskets. Merrillfront owns shared parsing, tax evaluation,
 household simulation, and recommendation publication. This application preserves
-broker-specific constraints and renders executable proposals for review.
+broker-specific constraints and prepares proposed orders for review.
 
 Development uses reviewed source and invented inputs. Private reports, tax-basis
 evidence, credentials and original history remain outside this distribution.
 
 ## Development
 
-Use `.python-version` and `uv.lock` for the Python environment:
+After installing the shared toolchain, run these commands from the
+repository root to check both components with invented inputs.
 
 ```sh
-uv sync --locked
-uv run --locked python tools/development_gate.py \
-  --shared-root /absolute/path/to/merrillfront \
-  --binaries /absolute/path/to/synthetic/binaries \
-  --shared-python /absolute/path/to/merrillfront/.venv/bin/python
+uv sync --locked --project shared
+uv sync --locked --project broker
+python3 tools/check.py
 ```
 
-The gate creates temporary invented configuration before test collection and
-never reads an existing household plan. Build the selected shared binaries with
-Merrillfront's synthetic features first. Development tests use invented fixtures.
-Explicit private validation requires
-`IBKR_PRIVATE_VALIDATION=1` and configured private runtime locations. Once
-requested, missing private evidence fails validation rather than being skipped.
+The check creates temporary invented broker configuration before collecting
+tests. Explicit private validation requires `IBKR_PRIVATE_VALIDATION=1` and
+configured private runtime locations. Missing private evidence fails that
+validation.
 
-The Merrillfront synthetic demo invokes `tools/offline_broker.py`, which uses the
-production Flask read/proposal handlers with invented reports and quotes. Its
-fixed route allowlist excludes order execution; it does not open a listener or
-refresh prices. The deployment environment must also restrict network access.
+The Merrillfront synthetic demo invokes `tools/offline_broker.py` with invented
+reports and quotes to exercise the broker's proposal and review operations.
+The tool reads one JSON command from standard input and writes its result as
+JSON. It has no order execution operation and uses frozen observations.
 
 ## Guided rebalance
 
 `portfolio rebalance` walks a set of verifiable goals from collected inputs to a
 valid proposal, for use by an operator agent. See `docs/rebalance-cli.md` for the
 goals, commands and workspace, and `operator/REBALANCE_AGENT.md` for the agent's
-instructions. It reaches a reviewed solver proposal only; the household
-recommendation and order export stay in the web application.
+instructions. Use `portfolio plan` to review proposed orders and
+`portfolio export --plan-id ID --pretrade-accounting accounting.json` to export the selected order basket.
 
 ## Installed runtime
 
@@ -54,7 +51,6 @@ Configure these locations explicitly:
 | `MERRILLFRONT_BIN_DIR` | Compatible native executables, including `finplan-tax` |
 | `MERRILLFRONT_PYTHON` | Shared coordinator environment's interpreter |
 | `MERRILLFRONT_MODE` | Private runtime or explicitly selected demo |
-| `MERRILLFRONT_API_URL` | Optional explicit loopback HTTP endpoint for private spending/mapping views |
 
 The Merrillfront demo additionally supplies this application's root, interpreter,
 and immutable invented observations. It never discovers a sibling repository,
@@ -63,3 +59,50 @@ reads Downloads, or substitutes private configuration when inputs are absent.
 Reports, tax-basis evidence, credentials, cached prices, recommendations, and
 household configuration remain outside the source repository. A proposal or
 published household recommendation is not authorization to place orders.
+
+## Tax assessments
+
+Annual estimates, liquidation, Canadian departure and US expatriation scenarios
+read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared
+US/CAD income facets, enacted figures, native Canadian gains and separate loss
+carryforwards drive those assessments. The legacy profile's search tables,
+aggregate income and optional NIIT switches do not override the enacted law.
+Unsupported filing modes, missing members and incomplete engine responses are
+refused; there is no graph fallback. Canadian regular tax remains separate from
+minimum-tax excess in the estimate result. Departure counts that excess as a cost.
+Combined household estimates remain unavailable without complete basis and
+source/category inputs.
+
+The native `expatriation_year` operation shares the existing §877A exclusion
+allocator with the legacy bridge, then assesses the resulting annual return.
+The allocation supplies the scenario's short- and long-term gains. The engine
+uses exact calendar dates to price those gains, nets the return and reports
+its tax and loss balances. Expatriation inputs and merged US gain facets must
+fit the engine's existing 2^50-cent bound. These scenarios cover the
+brokerage book and assume a full year's ordinary income; they do not model
+residence-year apportionment, exemptions or other expatriation assets and
+elections.
+
+## Offline pretrade review
+
+In the synthetic demo runtime, use the JSON command identifier
+`/api/optimizer/joint-review` as the request's `path`. Pass the request on
+standard input and supply an explicit accounting-evidence file for the plan.
+
+```sh
+broker/.venv/bin/python broker/tools/offline_broker.py \
+  --pretrade-accounting ACCOUNTING.json < REVIEW.json
+```
+
+The tool checks the retained candidate again, invokes `finplan pretrade` on
+that exact request, and adds a `native_pretrade` receipt to the review.
+The accounting file must supply all required evidence. Source-admission
+failures remain errors.
+
+The native receipt separates `all_execution_feasible` from
+`tax_coverage_status: not_certified`; execution acceptance does not certify
+loss deductibility or authorize orders. Native candidate refusals are retained
+in the JSON output and make the offline tool exit nonzero. The source plan uses
+its existing default lifecycle-template resolution; use the standalone native
+command when explicit template or housing options are required. See the shared
+[pretrade contract](../shared/docs/pretrade.md).

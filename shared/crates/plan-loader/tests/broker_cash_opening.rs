@@ -43,7 +43,7 @@ fn start_date() -> Date {
 fn conversion_preserves_exact_lots_and_wealth_and_requires_a_cost_book() {
     for cash in ["0", "2000.37"] {
         let (dir, plan, account) = fixture(cash, "0");
-        let before = events::project(&plan.log, &portfolio::HoldingsProjection, None).unwrap();
+        let before = portfolio::project_holdings(&plan.log).unwrap();
         let bound = bind_usd(
             &plan.log,
             account,
@@ -53,7 +53,7 @@ fn conversion_preserves_exact_lots_and_wealth_and_requires_a_cost_book() {
             Decimal::new(75, 2),
         )
         .unwrap();
-        let after = events::project(&bound.log, &portfolio::HoldingsProjection, None).unwrap();
+        let after = portfolio::project_holdings(&bound.log).unwrap();
         assert_eq!(
             bound.source.units.amount(),
             cash.parse::<Decimal>().unwrap()
@@ -65,8 +65,10 @@ fn conversion_preserves_exact_lots_and_wealth_and_requires_a_cost_book() {
             after.per_account[&account].lots,
             before.per_account[&account].lots[..1]
         );
+        // The investment account keeps its securities and no cash.
+        assert_eq!(after.per_account[&account].cash.amount(), Decimal::ZERO);
         assert_eq!(
-            after.per_account[&account].balance.amount(),
+            after.per_account[&account].value().amount(),
             Decimal::from(10000)
         );
         assert!(
@@ -78,18 +80,15 @@ fn conversion_preserves_exact_lots_and_wealth_and_requires_a_cost_book() {
             before
                 .per_account
                 .values()
-                .map(|a| a.balance.amount())
+                .map(|a| a.value().amount())
                 .sum::<Decimal>(),
             after
                 .per_account
                 .values()
-                .map(|a| a.balance.amount())
+                .map(|a| a.value().amount())
                 .sum::<Decimal>()
         );
-        assert_eq!(
-            events::project(&plan.log, &portfolio::HoldingsProjection, None).unwrap(),
-            before
-        );
+        assert_eq!(portfolio::project_holdings(&plan.log).unwrap(), before);
         assert!(sim::opening_sales::initial_state(&bound.log, Some(start_date()), None).is_err());
         assert!(
             bind_usd(
@@ -177,7 +176,7 @@ fn cad_cash_is_not_reclassified_as_usd() {
 fn mixed_currency_conversion_preserves_securities_and_native_cash() {
     for usd in ["0", "2000.37"] {
         let (dir, plan, account) = fixture(usd, "200.23");
-        let before = events::project(&plan.log, &portfolio::HoldingsProjection, None).unwrap();
+        let before = portfolio::project_holdings(&plan.log).unwrap();
         let bound = bind_currencies(
             &plan.log,
             account,
@@ -188,7 +187,7 @@ fn mixed_currency_conversion_preserves_securities_and_native_cash() {
         )
         .unwrap();
         let cad = bound.source.cad.as_ref().unwrap();
-        let after = events::project(&bound.log, &portfolio::HoldingsProjection, None).unwrap();
+        let after = portfolio::project_holdings(&bound.log).unwrap();
         let accounts = events::project(&bound.log, &portfolio::AccountProjection, None).unwrap();
         assert_eq!(
             accounts[&cad.account].currency,
@@ -196,11 +195,11 @@ fn mixed_currency_conversion_preserves_securities_and_native_cash() {
         );
         assert_eq!(cad.units.amount(), Decimal::new(20023, 2));
         assert_eq!(
-            after.per_account[&cad.account].balance.amount(),
+            after.per_account[&cad.account].cash.amount(),
             cad.units.amount()
         );
         assert_eq!(
-            after.per_account[&bound.source.cash_account].balance,
+            after.per_account[&bound.source.cash_account].cash,
             bound.source.units
         );
         assert_eq!(
@@ -211,7 +210,7 @@ fn mixed_currency_conversion_preserves_securities_and_native_cash() {
             .per_account
             .iter()
             .map(|(id, a)| {
-                a.balance.amount()
+                a.value().amount()
                     * if *id == cad.account {
                         Decimal::new(75, 2)
                     } else {
@@ -219,13 +218,19 @@ fn mixed_currency_conversion_preserves_securities_and_native_cash() {
                     }
             })
             .sum::<Decimal>();
+        // The loader held the cash as $1 units rounded to a cent; the
+        // native accounts hold the report's exact amounts. Wealth changes by
+        // that rounding and nothing else.
+        let reported = bound.snapshot.reported_total_usd.amount();
         assert_eq!(
             converted,
             before
                 .per_account
                 .values()
-                .map(|a| a.balance.amount())
+                .map(|a| a.value().amount())
                 .sum::<Decimal>()
+                - portfolio::units::round_cents(reported)
+                + reported
         );
         let schema: plan_loader::schema::Plan =
             serde_yaml::from_str(&std::fs::read_to_string(dir.path().join("plan.yaml")).unwrap())
@@ -268,7 +273,7 @@ fn fractional_security_costs_preserve_the_original_decimal_fold() {
     let sources =
         events::project(&plan.log, &portfolio::OpeningLotSourcesProjection, None).unwrap();
     let account = sources.keys().next().unwrap().0;
-    let before = events::project(&plan.log, &portfolio::HoldingsProjection, None).unwrap();
+    let before = portfolio::project_holdings(&plan.log).unwrap();
     let bound = bind_currencies(
         &plan.log,
         account,
@@ -278,14 +283,22 @@ fn fractional_security_costs_preserve_the_original_decimal_fold() {
         Decimal::new(75, 2),
     )
     .unwrap();
-    let after = events::project(&bound.log, &portfolio::HoldingsProjection, None).unwrap();
+    let after = portfolio::project_holdings(&bound.log).unwrap();
     assert_eq!(
         after.per_account[&account].lots,
         before.per_account[&account].lots[..37]
     );
+    // The cash leaves with its stand-in lot; the securities stay exact.
     assert_eq!(
-        after.per_account[&account].balance,
-        before.per_account[&account].balance - bound.snapshot.reported_total_usd
+        after.per_account[&account].cash,
+        before.per_account[&account].cash
+    );
+    assert_eq!(
+        after.per_account[&account].value(),
+        before.per_account[&account].value()
+            - domain::currency::Currency::new(portfolio::units::round_cents(
+                bound.snapshot.reported_total_usd.amount()
+            ))
     );
 }
 

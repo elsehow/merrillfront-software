@@ -33,9 +33,8 @@ fn fixture() -> (PortfolioState, AccountId, AccountId, MemberId) {
         Decimal::new(8, 1),
         Timestamp::from_date(date()),
     )));
-    let book =
-        tax::ca::acb_book::Book::from_holdings(&BTreeMap::new(), &Default::default(), &[]).unwrap();
-    state.install_pooled_book(book).unwrap();
+    // Opened from custody: its currency books keep the proved books beside them.
+    state.keep_custody_books(BTreeMap::new());
     let usd_book = tax::ca::currency::usd_cash::Book::from_opening(
         [(
             usd,
@@ -303,7 +302,7 @@ fn admission_and_late_flow_failure_are_atomic() {
         .unwrap();
     let before = state.clone();
     // A valid credit cannot survive a later failed account operation.
-    let outcome = state.pooled_state_transaction(|staged| {
+    let outcome = state.staged_transaction(|staged| {
         let valuation = staged.accounting_valuation();
         credit(
             cad,
@@ -325,8 +324,7 @@ fn opening_identity_binds_cad_cost_and_archive_cannot_drop_its_book() {
     let (state, cad, usd, owner) = fixture();
     let mut opening = crate::opening_sales::PooledOpening {
         fund_history: Default::default(),
-        canadian_loss_policy: None,
-        book: state.pooled_book().unwrap().clone(),
+        custody: tax::custody::Custody::open(&BTreeMap::new(), &Default::default(), &[]).unwrap(),
         valuation: state.accounting_valuation(),
         purchase_policies: BTreeMap::new(),
         purchase_properties: BTreeMap::new(),
@@ -365,12 +363,13 @@ fn opening_identity_binds_cad_cost_and_archive_cannot_drop_its_book() {
     assert_ne!(before, opening.named_binding_sha256(&names).unwrap());
     assert_ne!(bound, opening.binding_sha256().unwrap());
     let saved = serde_json::to_value(state.archive().unwrap()).unwrap();
-    for missing in ["cad_cash_book", "pooled_book"] {
-        let mut changed = saved.clone();
-        changed[missing] = serde_json::Value::Null;
-        let invalid: archive::Archive = serde_json::from_value(changed).unwrap();
-        assert!(invalid.restore(None).is_err(), "accepted omitted {missing}");
-    }
+    let mut changed = saved.clone();
+    changed["cad_cash_book"] = serde_json::Value::Null;
+    let invalid: archive::Archive = serde_json::from_value(changed).unwrap();
+    assert!(
+        invalid.restore(None).is_err(),
+        "accepted omitted cad_cash_book"
+    );
 }
 
 fn structure(state: &PortfolioState) -> BTreeMap<AccountId, portfolio::Account> {
@@ -417,15 +416,13 @@ fn inherited_cad_uses_nominal_death_fx_and_terminal_mark_validates_owner_without
         Timestamp::from_date(date()),
     )));
     let before = state.clone();
-    let affected = state
-        .roll_over_bound_accounts(from, to, date(), &mut accounts)
+    state
+        .pass_currency_cash(from, to, &accounts, tax::treatment::Passing::CarryOver)
         .unwrap();
-    assert_eq!(
-        affected
-            .into_iter()
-            .collect::<std::collections::BTreeSet<_>>(),
-        [cad, usd].into()
-    );
+    for account in accounts.values_mut() {
+        account.legal_owners = [to].into();
+        account.tax_attribution = domain::tax_attribution::TaxAttribution::SoleOwner(to);
+    }
     close(state.total_balance(), before.total_balance());
     let held = state.cad_cash_book().unwrap().book().custody(cad).unwrap();
     assert_eq!(
@@ -455,7 +452,7 @@ fn inherited_cad_uses_nominal_death_fx_and_terminal_mark_validates_owner_without
     let snapshot = state.clone();
     assert!(
         state
-            .roll_over_bound_accounts(to, from, date(), &mut incorrect)
+            .pass_currency_cash(to, from, &incorrect, tax::treatment::Passing::CarryOver)
             .is_err()
     );
     assert_eq!(state, snapshot);
@@ -474,4 +471,116 @@ fn inherited_cad_uses_nominal_death_fx_and_terminal_mark_validates_owner_without
             .cost,
         value(675)
     );
+}
+
+#[test]
+fn exchange_keeps_each_basis_in_its_own_currency_and_refuses_atomically() {
+    let (mut state, cad, usd, owner) = fixture();
+    let before = state.clone();
+    for sale in [
+        Exchange::SellCad(0),
+        Exchange::SellCad(100_001),
+        Exchange::SellUsd(100),
+    ] {
+        assert!(state.exchange_cash(cad, usd, sale, "bad", date()).is_err());
+        assert_eq!(state, before);
+    }
+    let event = state
+        .exchange_cash(cad, usd, Exchange::SellCad(50_000), "out", date())
+        .unwrap();
+    let cashflow::CashflowEvent::IncomeObserved {
+        member,
+        amount,
+        facets,
+        ..
+    } = event
+    else {
+        panic!()
+    };
+    assert_eq!(member, owner);
+    assert_eq!(facets.tax, TaxFacet::CurrencyInvestmentGainUS);
+    assert_eq!(amount.amount(), Decimal::from(100));
+    assert_eq!(
+        state.usd_cash_book().unwrap().owner_cost(owner).unwrap(),
+        value(625)
+    );
+    let held = state.cad_cash_book().unwrap().book().custody(cad).unwrap();
+    assert_eq!((held.units, held.cost), (value(500), value(300)));
+    close(state.total_balance(), before.total_balance());
+
+    let saved = serde_json::to_vec(&state.archive().unwrap()).unwrap();
+    let saved: archive::Archive = serde_json::from_slice(&saved).unwrap();
+    assert_eq!(saved.restore(None).unwrap(), state);
+
+    state.set_cad_to_usd(Some(ExchangeRate::new(
+        Decimal::new(5, 1),
+        Timestamp::from_date(date()),
+    )));
+    let event = state
+        .exchange_cash(usd, cad, Exchange::SellUsd(20_000), "back", date())
+        .unwrap();
+    let cashflow::CashflowEvent::IncomeObserved { amount, facets, .. } = event else {
+        panic!()
+    };
+    assert_eq!(facets.tax, TaxFacet::CurrencyCapitalGainCA);
+    assert_eq!(amount.amount(), Decimal::from(150));
+    assert_eq!(
+        state.usd_cash_book().unwrap().owner_cost(owner).unwrap(),
+        value(375)
+    );
+    let held = state.cad_cash_book().unwrap().book().custody(cad).unwrap();
+    assert_eq!((held.units, held.cost), (value(900), value(500)));
+}
+
+#[test]
+fn exchange_requires_a_positive_observable_rate_before_mutation() {
+    let (mut state, cad, usd, _) = fixture();
+    let tomorrow = Date::from_ymd(2026, 10, 2).unwrap();
+    for quote in [
+        None,
+        Some(ExchangeRate::new(
+            Decimal::ZERO,
+            Timestamp::from_date(date()),
+        )),
+        Some(ExchangeRate::new(
+            Decimal::ONE,
+            Timestamp::from_date(tomorrow),
+        )),
+    ] {
+        state.set_cad_to_usd(quote);
+        let before = state.clone();
+        assert!(
+            state
+                .exchange_cash(cad, usd, Exchange::SellCad(100), "bad", date())
+                .is_err()
+        );
+        assert_eq!(state, before);
+    }
+}
+
+#[test]
+fn reciprocal_exchange_cannot_turn_two_canadian_cents_into_three() {
+    let (mut state, cad, usd, _) = fixture();
+    state.set_cad_to_usd(Some(ExchangeRate::new(
+        Decimal::new(75, 2),
+        Timestamp::from_date(date()),
+    )));
+    let before = state.usd_cash_book().unwrap().custody(usd).unwrap();
+    state
+        .exchange_cash(cad, usd, Exchange::SellCad(2), "out", date())
+        .unwrap();
+    let dollars = state
+        .usd_cash_book()
+        .unwrap()
+        .custody(usd)
+        .unwrap()
+        .units
+        .amount();
+    assert_eq!(dollars.to_decimal(), Some(Decimal::new(10001, 2)));
+    state
+        .exchange_cash(usd, cad, Exchange::SellUsd(1), "back", date())
+        .unwrap();
+    assert_eq!(state.usd_cash_book().unwrap().custody(usd).unwrap(), before);
+    let held = state.cad_cash_book().unwrap().book().custody(cad).unwrap();
+    assert_eq!(held.units.amount(), Decimal::new(99999, 2));
 }

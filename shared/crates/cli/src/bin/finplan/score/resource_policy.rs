@@ -1,41 +1,21 @@
-//! Outcome accounting preferences from the actual continuation policy.
-use anyhow::{Context, Result, ensure};
+//! What a path-outcome export covers, by the continuation policy that made it.
+use anyhow::Result;
 use serde_json::Value;
 
-#[derive(Clone, Copy)]
-pub(crate) struct Settings {
-    pub gamma: f64,
-    pub rho: f64,
-    pub scope: &'static str,
-}
+/// A conditional Plan policy's paths, from its native household accounting.
+pub(crate) const CONDITIONAL_SCOPE: &str = "conditional_native_path_outcomes";
+/// Any other policy's paths, with housing at its fixed rent reference.
+pub(crate) const FIXED_RENT_SCOPE: &str = "fixed_rent_reference_path_outcomes";
 
-pub(crate) fn settings(strategy: &str, params: &Value) -> Result<Settings> {
-    let (gamma, rho, scope) = if strategy == "conditional-plan" {
-        let spec: strategy::conditional_plan::native::NativeSpec =
+/// The export's scope. A conditional Plan policy must be a valid native one.
+pub(crate) fn scope(strategy: &str, params: &Value) -> Result<&'static str> {
+    if strategy == "conditional-plan" {
+        let _: strategy::conditional_plan::native::NativeSpec =
             serde_json::from_value(params.clone())?;
-        // The shared Plan controller has no pure time discount. Do not borrow
-        // the old fixed-rent trial's preference or infer it from risk aversion.
-        (
-            f64::from(spec.assumptions.gamma),
-            0.,
-            "conditional_native_discounted_consumption_services_plus_post_tax_estate",
-        )
+        Ok(CONDITIONAL_SCOPE)
     } else {
-        (
-            params["gamma"]
-                .as_f64()
-                .context("trade objective requires explicit risk aversion")?,
-            params["time_preference"]
-                .as_f64()
-                .context("trade objective requires explicit time preference")?,
-            "fixed_rent_reference_discounted_spending_plus_post_tax_estate",
-        )
-    };
-    ensure!(
-        gamma.is_finite() && gamma >= 0. && rho.is_finite() && rho >= 0.,
-        "invalid resource preferences"
-    );
-    Ok(Settings { gamma, rho, scope })
+        Ok(FIXED_RENT_SCOPE)
+    }
 }
 
 /// The realised occupancy receipt identifies phase/rung/tenure. Resolve those
@@ -44,8 +24,8 @@ pub(crate) fn settings(strategy: &str, params: &Value) -> Result<Settings> {
 pub(super) fn housing_catalogue(
     strategy: &str,
     params: &Value,
-) -> Result<Option<Vec<scoring::goal_utility::housing::Choice>>> {
-    use scoring::goal_utility::housing::{Choice, Home};
+) -> Result<Option<Vec<scoring::housing_quality::Choice>>> {
+    use scoring::housing_quality::{Choice, Home};
     if strategy != "conditional-plan" {
         return Ok(None);
     }

@@ -97,7 +97,7 @@ impl PortfolioState {
         annual_credits: &BTreeMap<AccountId, f64>,
         markets: &BTreeMap<AccountId, crate::account_market::Observation>,
     ) {
-        if self.pooled_book.is_some() {
+        if self.bound_accounting() {
             self.try_grow_bound_market_income(month, annual_credits, markets)
                 .expect("pooled market income");
         } else {
@@ -112,7 +112,7 @@ impl PortfolioState {
         annual_credits: &BTreeMap<AccountId, f64>,
         markets: &BTreeMap<AccountId, crate::account_market::Observation>,
     ) -> Result<(), &'static str> {
-        self.pooled_state_transaction(|state| {
+        self.staged_transaction(|state| {
             state.grow_with_market_income_staged(month, annual_credits, markets)
         })
     }
@@ -150,10 +150,12 @@ impl PortfolioState {
             at: month.at,
             valuation,
             journal: &mut self.replacement_journal,
-            book: self.pooled_book.as_mut(),
+            books: &self.proved,
+            // The month's growth is part of its fold: the distributions it
+            // reinvests come after the fold's sales.
+            defer_purchases: true,
             cash_book: self.usd_cash_book.as_mut(),
             cad_cash_book: self.cad_cash_book.as_mut(),
-            properties: &self.pooled_purchase_properties,
         };
         let account_ids: Vec<_> = self.accounts.keys().copied().collect();
         for id in &account_ids {
@@ -202,7 +204,7 @@ impl PortfolioState {
             // same real USD units as the US basis and sale receipts.
             if capital_tax
                 == Some(crate::account_market::CapitalDistributionTax::UsRicLongTermCaForeignIncome)
-                && account_tax(account.account_type) == Some(AccountDividendTax::Current)
+                && account_tax(account.account_type).is_some_and(AccountDividendTax::taxed)
             {
                 let quote = account.bond.common_quote();
                 let usd = match account.currency {
@@ -286,16 +288,12 @@ impl PortfolioState {
                     AssetClass::Equity,
                 )?;
             }
-            let taxable_capital = if tax == AccountDividendTax::Current {
-                capital_cash
-            } else {
-                0.
-            };
+            let taxable_capital = if tax.taxed() { capital_cash } else { 0. };
             if gross > taxable_capital {
                 self.investment_income.push(InvestmentIncomeReceipt {
                     account: *id,
                     gross_usd: (gross - taxable_capital) * rate,
-                    kind: (tax == AccountDividendTax::Current).then_some(kind),
+                    kind: tax.taxed().then_some(kind),
                     tax,
                     valuation,
                 });
@@ -470,9 +468,8 @@ mod tests {
             assert!((cash[0].gross_usd - 18.).abs() < 1e-10);
             let lots = &book.accounts[&id].bond.lots;
             assert_eq!(lots.len(), 2);
-            assert!(
-                (lots[0].fund_history.as_ref().unwrap().capital_per_unit - 0.018).abs() < 1e-12
-            );
+            // $18 over ten $100 shares.
+            assert!((lots[0].fund_history.as_ref().unwrap().capital_per_unit - 1.8).abs() < 1e-12);
             // Newly reinvested shares did not earn the payout that bought them.
             assert_eq!(lots[1].fund_history.as_ref().unwrap().capital_per_unit, 0.);
             let quantity = lots[0].quantity;
@@ -581,7 +578,7 @@ mod tests {
         let histories: Vec<_> = lots.iter().map(|l| l.fund_history.clone()).collect();
         book.coalesce_long_term_lots(date(3));
         assert_eq!(book.accounts[&id].bond.lots.len(), 2);
-        book.step_up_us_basis_to_fmv(&id, date(3));
+        book.step_up_us_basis(&id, 1.0, date(3));
         assert_eq!(
             book.accounts[&id]
                 .bond
@@ -601,7 +598,8 @@ mod tests {
         lots[1].fund_history = lots[0].fund_history.clone();
         book.coalesce_long_term_lots(date(3));
         assert_eq!(book.accounts[&id].bond.lots.len(), 1);
-        assert_eq!(book.accounts[&id].bond.lots[0].quantity, 1000.);
+        // $1,000 of synthetic shares at $100 a share.
+        assert_eq!(book.accounts[&id].bond.lots[0].quantity, 10.);
     }
 
     #[test]
@@ -659,8 +657,14 @@ mod tests {
                     book.tax_cad_to_usd(),
                 );
                 assert!(!receipt.sells.is_empty());
+                // At $100 a share the basis and the price differ in the last
+                // bit; a loss that rounds to no cent is no loss.
                 for sale in receipt.sells {
-                    assert_eq!(sale.tax.us_gain, 0., "month {month}, coupon {nominal}");
+                    assert!(
+                        sale.tax.us_gain.abs() < 1e-9,
+                        "month {month}, coupon {nominal}: {}",
+                        sale.tax.us_gain
+                    );
                 }
             }
         }

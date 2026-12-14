@@ -24,16 +24,14 @@
 //! Genuine household USD `Cash` accounts remain ELIGIBLE: refusing them
 //! would lapse a policy the household can plainly pay for (a pessimistic
 //! bias — the mirror image of the g6cc optimistic one).
+//!
+//! An account the funding policy reserves (`PortfolioState::can_fund`) is
+//! never picked: a premium, an annuity purchase or a down payment is a need
+//! the policy governs like any other (`PortfolioState::can_pay_premium`).
 
 use domain::account_type::AccountType;
-use domain::currency::CurrencyFacet;
 use domain::id::AccountId;
 use sim::portfolio_state::{PortfolioState, RuntimeAccount};
-
-/// Is this account eligible to fund a USD premium debit? See module docs.
-fn premium_eligible(a: &RuntimeAccount) -> bool {
-    !a.overlay_managed && a.currency == CurrencyFacet::Usd
-}
 
 fn taxable(t: AccountType) -> bool {
     matches!(t, AccountType::Taxable | AccountType::CaNonRegistered)
@@ -41,11 +39,11 @@ fn taxable(t: AccountType) -> bool {
 
 fn largest(
     portfolio: &PortfolioState,
-    pred: impl Fn(&RuntimeAccount) -> bool,
+    pred: impl Fn(&AccountId, &RuntimeAccount) -> bool,
 ) -> Option<AccountId> {
     portfolio
         .accounts()
-        .filter(|(_, a)| pred(a))
+        .filter(|(id, a)| pred(id, a))
         .max_by(|(ia, a), (ib, b)| {
             a.balance()
                 .partial_cmp(&b.balance())
@@ -58,10 +56,12 @@ fn largest(
 /// The funding account for a USD premium debit, or `None` when nothing can
 /// pay (see module docs for tiers and exclusions).
 pub fn premium_funding_account(portfolio: &PortfolioState) -> Option<AccountId> {
-    largest(portfolio, |a| {
-        premium_eligible(a) && taxable(a.account_type) && a.balance() > 0.0
+    let eligible =
+        |id: &AccountId, a: &RuntimeAccount| portfolio.can_pay_premium(id) && a.balance() > 0.0;
+    largest(portfolio, |id, a| {
+        eligible(id, a) && taxable(a.account_type)
     })
-    .or_else(|| largest(portfolio, |a| premium_eligible(a) && a.balance() > 0.0))
+    .or_else(|| largest(portfolio, eligible))
 }
 
 /// The deposit account for a proceeds credit (life death benefit): the
@@ -75,14 +75,17 @@ pub fn proceeds_deposit_account(portfolio: &PortfolioState) -> Option<AccountId>
     // Tier semantics preserved from the life policy's `pick_account(_, false)`:
     // taxable REGARDLESS of balance (tax-free proceeds belong in taxable, even
     // a drained one), then any account. Only the overlay exclusion is new.
-    let eligible = |a: &RuntimeAccount| !a.overlay_managed;
-    largest(portfolio, |a| eligible(a) && taxable(a.account_type))
-        .or_else(|| largest(portfolio, eligible))
+    let eligible = |_: &AccountId, a: &RuntimeAccount| !a.overlay_managed;
+    largest(portfolio, |id, a| {
+        eligible(id, a) && taxable(a.account_type)
+    })
+    .or_else(|| largest(portfolio, eligible))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::currency::CurrencyFacet;
 
     fn rate() -> domain::currency::ExchangeRate<domain::currency::CAD, domain::currency::USD> {
         domain::currency::ExchangeRate::new(

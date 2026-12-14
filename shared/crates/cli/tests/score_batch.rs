@@ -1,12 +1,8 @@
 //! Batch-mode equivalence (ADR 0073, bead ve50).
 //!
 //! `--trial_batch` must produce, per trial, EXACTLY the JSON a single-trial
-//! invocation produces (compared as parsed values; batch emits compact
-//! NDJSON, singles pretty-print). This holds the whole wiring end-to-end:
-//! the pre-tax case routes eligible strategies through the log-free
-//! KERNEL against the shared frozen-driver capture, and the tax-aware case
-//! routes through the oracle with the REPLAY chain — both must be
-//! indistinguishable from the live-chain single-trial runs.
+//! invocation produces. All modes use the same seeded sampler. Compare parsed
+//! JSON to account for the difference between NDJSON and pretty-printing.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -121,8 +117,11 @@ fn long_horizon_unbound_depletion_keeps_valid_quotes() {
     std::fs::remove_file(path).unwrap();
 }
 
-fn assert_batch_matches_singles(mode_args: &[&str], label: &str) {
-    let (trial_a, trial_b) = trials();
+fn assert_batch_matches_singles(
+    (trial_a, trial_b): (Value, Value),
+    mode_args: &[&str],
+    label: &str,
+) {
     let a_path = write_temp(&format!("{label}_a.json"), &trial_a);
     let b_path = write_temp(&format!("{label}_b.json"), &trial_b);
     let batch_path = write_temp(
@@ -154,11 +153,10 @@ fn assert_batch_matches_singles(mode_args: &[&str], label: &str) {
     }
 }
 
-/// Pre-tax: both trials are kernel-eligible (`tpaw`), so this holds the
-/// KERNEL fast path against live-chain single-trial oracle runs.
 #[test]
-fn batch_matches_single_pretax_kernel_path() {
+fn batch_matches_single_pretax() {
     assert_batch_matches_singles(
+        trials(),
         &[
             "--initial_wealth",
             "100000.0",
@@ -169,80 +167,39 @@ fn batch_matches_single_pretax_kernel_path() {
     );
 }
 
-/// Tax-aware + kernel-eligible strategy: batch runs the full-fidelity
-/// kernel (`run_path_with_rewriter`, kernel v2c) against the shared
-/// capture; singles run the live-chain oracle. Exact-JSON equality here
-/// (policy_score + tax_summary + per_path) is the end-to-end kernel-v2
-/// equivalence gate.
+/// Batching used to skip both adjustments to the spending policy.
 #[test]
-fn batch_matches_single_tax_aware_kernel_path() {
-    assert_batch_matches_singles(&["--sequencer", "tax-aware"], "taxaware");
+fn batch_matches_single_tax_aware() {
+    assert_batch_matches_singles(
+        trials(),
+        &[
+            "--sequencer",
+            "tax-aware",
+            "--emit_per_path",
+            "--expected_tax_anchor",
+            "--realistic_spending_horizon",
+        ],
+        "taxaware",
+    );
 }
 
-/// Tax-aware OVERLAY strategy (kernel v2d): batch runs the kernel with the
-/// overlay seams open (`with_overlay_seams` — pre-fold funding trades,
-/// lots-bearing views); singles run the live-chain oracle. Uses
-/// `tpaw-flex-sleeve` — the annuity arms were retired (the fraction-dial family
-/// in c3z8; annuitize-the-floor in tzfe3v as an informative null), so an
-/// overlay-eligible arm is picked that is non-vacuous on the minimal fixture:
-/// `sleeve.flex_years > 0` draws the flexible plan from a USD-cash sleeve, so
-/// the overlay's funding trades fire on the minimal household's flexible expense.
-/// (Annuity-overlay kernel-vs-oracle parity is now pinned at the library level in
-/// `tax-optimize/tests/kernel_tax_parity.rs::kernel_overlay_annuity_matches_oracle`.)
+/// The funded USD-cash sleeve exercises the overlay's pre-fold funding
+/// trades while paying the plan's flexible expense.
 #[test]
-fn batch_matches_single_tax_aware_overlay_kernel_path() {
+fn batch_matches_single_tax_aware_overlay() {
     let (mut trial_a, mut trial_b) = trials();
     for trial in [&mut trial_a, &mut trial_b] {
         trial["strategy"] = Value::String("tpaw-flex-sleeve".into());
         let params = trial["params"].as_object_mut().expect("params object");
         params.insert("sleeve.flex_years".into(), 2.0.into());
     }
-    let a_path = write_temp("overlay_a.json", &trial_a);
-    let batch_path = write_temp(
-        "overlay_batch.json",
-        &Value::Array(vec![trial_a, trial_b.clone()]),
-    );
-    let b_path = write_temp("overlay_b.json", &trial_b);
-    let mode_args = ["--sequencer", "tax-aware"];
-
-    let single_a: Value = serde_json::from_str(&run_score(&[
-        "--trial",
-        a_path.to_str().unwrap(),
-        mode_args[0],
-        mode_args[1],
-    ]))
-    .expect("single A parses");
-    let single_b: Value = serde_json::from_str(&run_score(&[
-        "--trial",
-        b_path.to_str().unwrap(),
-        mode_args[0],
-        mode_args[1],
-    ]))
-    .expect("single B parses");
-
-    let batch_out = run_score(&[
-        "--trial_batch",
-        batch_path.to_str().unwrap(),
-        mode_args[0],
-        mode_args[1],
-    ]);
-    let lines: Vec<&str> = batch_out.lines().filter(|l| !l.trim().is_empty()).collect();
-    assert_eq!(lines.len(), 2, "[overlay] batch emits one line per trial");
-    let batch_a: Value = serde_json::from_str(lines[0]).expect("batch line 0 parses");
-    let batch_b: Value = serde_json::from_str(lines[1]).expect("batch line 1 parses");
-
-    assert_eq!(single_a, batch_a, "[overlay] trial A: batch != single");
-    assert_eq!(single_b, batch_b, "[overlay] trial B: batch != single");
-
-    for p in [a_path, b_path, batch_path] {
-        let _ = std::fs::remove_file(p);
-    }
+    assert_batch_matches_singles((trial_a, trial_b), &["--sequencer", "tax-aware"], "overlay");
 }
 
 /// Serve mode must match single-trial runs exactly, per trial, like batch
 /// mode — one long-lived process, trials over stdin, NDJSON out.
 #[test]
-fn serve_matches_single_pretax_kernel_path() {
+fn serve_matches_single_pretax() {
     use std::io::{BufRead, BufReader, Write};
     let (trial_a, trial_b) = trials();
     let a_path = write_temp("serve_a.json", &trial_a);

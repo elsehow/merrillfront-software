@@ -1,8 +1,7 @@
 //! Strategy registry — single source of truth for all known strategies.
 //!
-//! Adding a new strategy: add one `StrategyEntry` to `STRATEGIES` (declaring
-//! its kernel eligibility) and one `run_*` function. Neither `score.rs` nor
-//! `param_space.rs` need editing.
+//! Adding a new strategy requires a `StrategyEntry` in `STRATEGIES` and a
+//! `run_*` function.
 
 use anyhow::Context;
 use domain::id::MemberId;
@@ -53,54 +52,10 @@ pub struct RunContext<'a> {
 
 pub type RunFn = for<'a> fn(&RunContext<'a>) -> anyhow::Result<()>;
 
-/// Which kernel fast path (ADR 0073) a strategy's batch/serve trials take.
-/// `score.rs`'s `kernel_ok` reads this off the registry entry; an ineligible
-/// trial stays on the slow oracle + replay path with no error or parity
-/// signal, so eligibility is declared here — in the same table a new
-/// strategy is added to — rather than implicitly elsewhere.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum KernelEligibility {
-    /// Never runs the kernel; all trials stay on the oracle + replay.
-    /// For strategies the kernel cannot run faithfully (or that lack a
-    /// parity arm). Currently unpopulated: every registered strategy is
-    /// kernel-validated.
-    #[allow(dead_code)]
-    No,
-    /// Base strategy (Withdrawal/Allocation emitter; ADR 0073): pre-tax
-    /// trials run the v1 `run_path`, tax-aware trials the full-fidelity v2
-    /// `run_path_with_rewriter` (kernel v2c).
-    Base,
-    /// Overlay composition (annuity / life / DI / FX-hedge on an eligible
-    /// base): kernel-run TAX-AWARE only, via the v2d overlay seams
-    /// (`KernelRunner::with_overlay_seams`): Trade / ExogenousCredit /
-    /// RegisterCashflowStream route through the shared oracle helpers, views
-    /// carry lots + the salary-feature reads. Pre-tax overlay trials stay on
-    /// the oracle + replay (the v1 loop is base-only). Parity arms per
-    /// family: `tax-optimize/tests/kernel_tax_parity.rs`.
-    Overlay,
-}
-
-impl KernelEligibility {
-    /// Whether a batch/serve trial runs the kernel fast path under the
-    /// RESOLVED tax mode (overlays need the v2 full-fidelity loop, which
-    /// only the tax-aware arm runs).
-    pub fn runs_kernel(self, tax_aware: bool) -> bool {
-        match self {
-            KernelEligibility::No => false,
-            KernelEligibility::Base => true,
-            KernelEligibility::Overlay => tax_aware,
-        }
-    }
-}
-
 pub struct StrategyEntry {
     pub name: &'static str,
     pub parameter_space: fn() -> ParameterSpace,
     pub run: RunFn,
-    /// Kernel fast-path eligibility — see `KernelEligibility`. Orthogonal to
-    /// `deprecated`: deprecated entries stay eligible so deliberate
-    /// `FINPLAN_ALLOW_DEPRECATED=1` control runs get the kernel too.
-    pub kernel: KernelEligibility,
     /// `Some(reason)` if the strategy is deprecated. `score` and
     /// `param-space` refuse to invoke a deprecated strategy unless
     /// `FINPLAN_ALLOW_DEPRECATED=1` is set; this forces opt-in rather
@@ -130,8 +85,6 @@ pub fn ensure_not_deprecated(entry: &StrategyEntry) -> anyhow::Result<()> {
 // ---- Registry ---------------------------------------------------------------
 
 use strategy::TpawAllocationWithPlanSchedule;
-// ADR 0085 risk-wealth dial (sibling of bare TPAW; same TpawParams space).
-use strategy::TpawgStrategy;
 use strategy::das_dp::DasDpParams;
 use strategy::das_dp_with_plan_schedule::DasDpWithPlanSchedule;
 use strategy::spaw::{SpawParams, SpawStrategy};
@@ -151,13 +104,11 @@ use strategy::kaplan::{
 };
 // Flat-optimum bake-off fixed-weight arms (docs/studies/
 // 2026-07-12-flat-optimum-tpaw-vs-fixed-9010.md): TPAW spending + constant
-// allocation W, W enumerated as variants (never searched). Base emitters →
-// kernel-eligible like `tpaw`.
+// allocation W, W enumerated as variants.
 use strategy::spaw_with_di::SpawWithDisabilityInsurance;
 use strategy::tpaw_spend_fixed_alloc::{
-    FixedAllocE75, FixedAllocE75H, FixedAllocE87, FixedAllocE87H, FixedAllocE90,
-    FixedAllocE90GoalsH, FixedAllocE90H, FixedAllocE100, FixedAllocE100H,
-    FixedAllocWithHousingParams,
+    FixedAllocE75, FixedAllocE75H, FixedAllocE87, FixedAllocE87H, FixedAllocE90, FixedAllocE90H,
+    FixedAllocE100, FixedAllocE100H, FixedAllocWithHousingParams,
 };
 use strategy::tpaw_with_di::TpawWithDisabilityInsurance;
 // vgthrv DI-anomaly decomposition variants (diagnostic only, never in a study).
@@ -173,88 +124,63 @@ use strategy::tpaw_with_flex_sleeve::{
 // owned homes (tenure×tier enumeration). Same params as bare TPAW — the homes
 // are a configured product (no housing BO dims).
 use strategy::tpaw_with_housing::{TpawWithHousing, TpawWithHousingParams};
-use strategy::tpawg_housing_estar_hold::{TpawgHousingEstarHold, TpawgHousingEstarHoldParams};
-use strategy::tpawg_with_housing::{TpawgWithHousing, TpawgWithHousingParams};
 pub static STRATEGIES: &[StrategyEntry] = &[
     StrategyEntry {
         name: "conditional-plan",
         parameter_space: || ParameterSpace::new(vec![]),
         run: run_conditional_plan,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-plan-h",
         parameter_space: strategy::fixed_plan::FixedPlanH::parameter_space,
         run: run_fixed_plan_h,
-        // Eligibility is enabled only after oracle/kernel parity is verified.
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "tpaw",
         parameter_space: TpawStrategy::parameter_space,
         run: run_tpaw,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "spawglide",
         parameter_space: SpawStrategy::parameter_space,
         run: run_spawglide,
-        kernel: KernelEligibility::Base,
-        deprecated: None,
-    },
-    // ADR 0085: TPAW with the risk-wealth dial — drives flexible scaling from
-    // risky financial surplus only (income NPV out of the surprise ratio; flex
-    // amortized from the surplus above immunized essentials). Byte-identical to
-    // `tpaw` when the goal is affordable; same parameter space. Base emitter, so
-    // kernel-eligible like `tpaw`.
-    StrategyEntry {
-        name: "tpawg",
-        parameter_space: TpawgStrategy::parameter_space,
-        run: run_tpawg,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "das_dp_with_plan_schedule",
         parameter_space: DasDpWithPlanSchedule::parameter_space,
         run: run_das_dp,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "tpaw_allocation_with_plan_schedule",
         parameter_space: TpawAllocationWithPlanSchedule::parameter_space,
         run: run_tpaw_alloc,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     // ADR 0122: the Kaplan budget arm — CD(t) = (F+H−L_ess)/Δ(t) as the flex
     // budget (min(asks, CD); excess stays invested, ADR 0093 honored by
-    // construction) + balance-sheet allocation θ·W − β_HC·H + β_L·L. Base
-    // Withdrawal/Allocation emitter → kernel-eligible like the plan-schedule
-    // arms. Three θ variants, ranked as separate arms on shared CRN seeds.
+    // construction) + balance-sheet allocation θ·W − β_HC·H + β_L·L.
+    // Three θ variants, ranked as separate arms on shared CRN seeds.
     StrategyEntry {
         name: "kaplan-b-t55",
         parameter_space: KaplanBudgetT55::parameter_space,
         run: run_kaplan_t55,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "kaplan-b-t75",
         parameter_space: KaplanBudgetT75::parameter_space,
         run: run_kaplan_t75,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "kaplan-b-t100",
         parameter_space: KaplanBudgetT100::parameter_space,
         run: run_kaplan_t100,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     // Flat-optimum bake-off arms: TPAW spending rule + constant allocation W
@@ -267,69 +193,50 @@ pub static STRATEGIES: &[StrategyEntry] = &[
         name: "fixed-e75",
         parameter_space: FixedAllocE75::parameter_space,
         run: run_fixed_e75,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e87",
         parameter_space: FixedAllocE87::parameter_space,
         run: run_fixed_e87,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e90",
         parameter_space: FixedAllocE90::parameter_space,
         run: run_fixed_e90,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e100",
         parameter_space: FixedAllocE100::parameter_space,
         run: run_fixed_e100,
-        kernel: KernelEligibility::Base,
         deprecated: None,
     },
     // Housing-aware siblings of the fixed-W arms — required on plans that
-    // declare a home-purchase goal (the plan-of-record does). Same
-    // KernelEligibility::No fallback as tpaw-with-housing (SetHousingPosition
-    // isn't a kernel seam yet).
+    // declare a home-purchase goal.
     StrategyEntry {
         name: "fixed-e75-h",
         parameter_space: FixedAllocE75H::parameter_space,
         run: run_fixed_e75_h,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e87-h",
         parameter_space: FixedAllocE87H::parameter_space,
         run: run_fixed_e87_h,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e90-h",
         parameter_space: FixedAllocE90H::parameter_space,
         run: run_fixed_e90_h,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "fixed-e100-h",
         parameter_space: FixedAllocE100H::parameter_space,
         run: run_fixed_e100_h,
-        kernel: KernelEligibility::No,
-        deprecated: None,
-    },
-    // The bake-off's missing 2×2 cell: tpawg's Goals funding rule + fixed
-    // 90/10 (see tpaw_spend_fixed_alloc.rs doc).
-    StrategyEntry {
-        name: "fixed-e90-goals-h",
-        parameter_space: FixedAllocE90GoalsH::parameter_space,
-        run: run_fixed_e90_goals_h,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     // NO registered annuity strategy — deliberate. Both annuity arms were
@@ -340,8 +247,8 @@ pub static STRATEGIES: &[StrategyEntry] = &[
     // load + flat c* vs the lumpy flex stream). Box verdict + theory in study
     // tools/bo/studies/2026-06-17-annuitize-floor-vs-d1/FINDING.md. The annuity
     // machinery (`WithAnnuity`, pricing, SPIA product, the ADR 0062 tax leg) is
-    // RETAINED as a library combinator (exercised by the kernel-parity tests); a
-    // strategy is reconstructible from it if an underfunded household ever makes
+    // retained as a library combinator; a strategy is reconstructible from it
+    // if an underfunded household ever makes
     // the longevity case live. Do not re-register one without that case.
     // Personally-owned life-insurance arms removed: 7iky found a robust no-flip
     // (permanent dominated by bare+term even tax-free-CV) and the DI study showed
@@ -357,46 +264,39 @@ pub static STRATEGIES: &[StrategyEntry] = &[
         name: "tpaw-with-di",
         parameter_space: TpawWithDisabilityInsurance::parameter_space,
         run: run_tpaw_disability_insurance,
-        kernel: KernelEligibility::Overlay,
         deprecated: None,
     },
     StrategyEntry {
         name: "spaw-with-di",
         parameter_space: SpawWithDisabilityInsurance::parameter_space,
         run: run_spaw_disability_insurance,
-        kernel: KernelEligibility::Overlay,
         deprecated: None,
     },
     // vgthrv DIAGNOSTIC variants — the configured DI products with the cash
     // amounts transformed (premium ×{0, 1e-4, 1, 10}, benefit zeroed) for the
-    // no-claim-anomaly dose-response decomposition. Single-trial diagnostic
-    // runs only: kernel-ineligible, never part of a study's strategy list.
+    // no-claim-anomaly dose-response decomposition.
     StrategyEntry {
         name: "tpaw-with-di-diag-null",
         parameter_space: TpawWithDiDiagNull::parameter_space,
         run: run_tpaw_di_diag_null,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "tpaw-with-di-diag-eps",
         parameter_space: TpawWithDiDiagEps::parameter_space,
         run: run_tpaw_di_diag_eps,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "tpaw-with-di-diag-premium",
         parameter_space: TpawWithDiDiagPremium::parameter_space,
         run: run_tpaw_di_diag_premium,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "tpaw-with-di-diag-premium-10x",
         parameter_space: TpawWithDiDiagPremium10x::parameter_space,
         run: run_tpaw_di_diag_premium_10x,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     // (FX-hedge strategy family removed — ADR 0087 phase 2 / tk fy0eem: its only
@@ -413,7 +313,6 @@ pub static STRATEGIES: &[StrategyEntry] = &[
         name: "tpaw-flex-sleeve",
         parameter_space: TpawWithFlexDefenseSleeve::parameter_space,
         run: run_tpaw_flex_sleeve,
-        kernel: KernelEligibility::Overlay,
         deprecated: None,
     },
     // kptq3a placebo control: the SAME sleeve with the contingent rule
@@ -424,52 +323,22 @@ pub static STRATEGIES: &[StrategyEntry] = &[
         name: "tpaw-flex-sleeve-uncond",
         parameter_space: TpawWithUnconditionalFlexSleeve::parameter_space,
         run: run_tpaw_flex_sleeve_uncond,
-        kernel: KernelEligibility::Overlay,
         deprecated: None,
     },
     // v4.0.0 housing composition (ADR 0074 Dec 4): bare TPAW + the household's
     // SELECTED owned homes. The homes are a configured product compiled from
     // `housing_needs`; an arm engages them by naming (phase, tier) pairs — no
     // housing BO dims. An EMPTY selection ⇒ byte-identical to bare `tpaw` (the
-    // all-rent identity arm). Kernel = No: the housing overlay's
-    // `SetHousingPosition` net-worth-ledger action (runner step 4b.5) is not yet
-    // a kernel seam, so it falls back to the full-fidelity oracle + replay path
-    // (ADR 0074 Dec 7: new event families lag the kernel; a parity arm extends it
-    // later). Correctness over speed for the first housing probe.
+    // all-rent identity arm).
     StrategyEntry {
         name: "tpaw-with-housing",
         parameter_space: TpawWithHousing::parameter_space,
         run: run_tpaw_with_housing,
-        kernel: KernelEligibility::No,
-        deprecated: None,
-    },
-    // The production-dial (tpawg, ADR 0085) buy arm — the inc4 Step-G dominance
-    // base, so rent-vs-buy is measured against the same dial as the all-rent
-    // baseline (not confounded with dial-vs-no-dial). Same KernelEligibility::No
-    // fallback as tpaw-with-housing (the SetHousingPosition action isn't a kernel
-    // seam yet).
-    StrategyEntry {
-        name: "tpawg-with-housing",
-        parameter_space: TpawgWithHousing::parameter_space,
-        run: run_tpawg_with_housing,
-        kernel: KernelEligibility::No,
-        deprecated: None,
-    },
-    // ADR 0103: the buy-by-default household holding the robust E* equity until
-    // the open decisions resolve (~2030), then deferring to `tpawg-with-housing`.
-    // Same parameter space; `e_star`/`resume_year` are fixed inputs. Same No
-    // kernel fallback as the strategy it wraps.
-    StrategyEntry {
-        name: "tpawg-housing-estar-hold",
-        parameter_space: TpawgHousingEstarHold::parameter_space,
-        run: run_tpawg_housing_estar_hold,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     // The Kaplan θ arms wearing the housing overlay (tk 7q3vr8 dominance
     // report: the canonical plan carries the buy catalogue, so the bare
-    // `kaplan-b-t*` arms are guardrail-refused on it). Same No kernel fallback
-    // as every housing arm (SetHousingPosition isn't a kernel seam yet).
+    // `kaplan-b-t*` arms are guardrail-refused on it).
     // Funding is live (the registered housing streams are funded); the
     // BALANCE SHEET stays plan-schedule (rent) based even on a buy leg —
     // tenure-aware H/L is kaplan-ldi (tk 6hya54).
@@ -477,21 +346,18 @@ pub static STRATEGIES: &[StrategyEntry] = &[
         name: "kaplan-h-t55",
         parameter_space: KaplanHousingT55::parameter_space,
         run: run_kaplan_h_t55,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "kaplan-h-t75",
         parameter_space: KaplanHousingT75::parameter_space,
         run: run_kaplan_h_t75,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
     StrategyEntry {
         name: "kaplan-h-t100",
         parameter_space: KaplanHousingT100::parameter_space,
         run: run_kaplan_h_t100,
-        kernel: KernelEligibility::No,
         deprecated: None,
     },
 ];
@@ -530,7 +396,6 @@ macro_rules! run_composition {
                 $ctx.initial_ca_loss_banks,
                 $ctx.initial_us_carryover,
                 &nw_snapshot_months($ctx.plan_schema)?,
-                &$ctx.plan_schema.goals,
             )
         }
     };
@@ -703,7 +568,6 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
     } else {
         None
     };
-    let probe_spec = spec.clone();
     let prepared = PreparedNative::for_market(spec, &super::score::resolve_market_spec(ctx.args))?;
     let schedule = prepared.schedule()?;
     anyhow::ensure!(
@@ -752,6 +616,10 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
         .map(|input| input.bind_purchases(&accounts, &opening_book))
         .transpose()?
         .unwrap_or_default();
+    args.fund_routes = sim::account_market::FundRoutes::of_plan(
+        credits.keys().copied(),
+        account_markets.as_deref(),
+    );
     if let Some(model) = &args.security_risk_model {
         for policy in args.purchase_policies.values() {
             anyhow::ensure!(
@@ -773,22 +641,8 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
                 refresh.clone();
         }
     }
-    let probe_admission = args
-        .housing_policy_probe
-        .as_ref()
-        .map(|_| {
-            super::score::housing_policy_probe::admit(
-                &RunContext {
-                    args: &args,
-                    ..*ctx
-                },
-                &probe_spec,
-            )
-        })
-        .transpose()?;
     if ctx.args.validate_only {
-        let resource =
-            crate::score::resource_policy::settings(&ctx.trial.strategy, &ctx.trial.params)?;
+        let scope = crate::score::resource_policy::scope(&ctx.trial.strategy, &ctx.trial.params)?;
         // The initial manifest precedes native policy/reference admission.
         // Retain the admitted declaration too, without claiming observations
         // or simulated worlds that validation has not constructed.
@@ -804,13 +658,10 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
         if !ctx.args.silent_validation {
             let mut receipt = serde_json::json!({"kind":if ctx.args.opening_trades.is_some() { "conditional_comparison_validation" } else { "conditional_policy_validation" },
                 "opening_trade":ctx.args.opening_trade_receipt, "provenance":args.score_provenance,
-                "accounting_scope":resource.scope,"discount_rate":resource.rho,"relative_risk_aversion":resource.gamma,
+                "accounting_scope":scope,
                 "worlds_generated":0,"execution_authority":false});
             if let Some(reference) = &reference {
                 receipt["accounted_reference"] = reference.declaration();
-            }
-            if let Some(probe) = &probe_admission {
-                receipt["housing_policy_probe"] = probe.clone();
             }
             if let Some(directory) = &args.opening_audit_dir {
                 let id = ctx
@@ -827,21 +678,6 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
             println!("{receipt}");
         }
         return Ok(());
-    }
-    if probe_admission.is_some() {
-        let probe_ctx = RunContext {
-            args: &args,
-            ..*ctx
-        };
-        return super::score::housing_policy_probe::run(&probe_ctx, &probe_spec, || {
-            let policy = make_policy(sources.clone())?;
-            let reference = reference
-                .as_ref()
-                .context("probe requires the original reference")?;
-            Ok(reference
-                .attach(&probe_ctx, make_policy(reference_sources.clone())?, policy)?
-                .0)
-        });
     }
     let strategy = if let Some(reference) = reference {
         let (policy, receipt) = reference.attach(
@@ -868,7 +704,6 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
         ctx.initial_ca_loss_banks,
         ctx.initial_us_carryover,
         &nw_snapshot_months(ctx.plan_schema)?,
-        &ctx.plan_schema.goals,
     )
 }
 
@@ -892,10 +727,6 @@ run_composition!(
     "spawglide",
     |strategy, ctx| strategy.horizon_months as u32
 );
-// ADR 0085: risk-wealth dial. Newtype over TpawStrategy (hides the base's
-// horizon field), so the horizon comes from the plan log — the same value the
-// base computes in its own `from_params`, like the other newtype compositions.
-run_composition!(run_tpawg, TpawgStrategy, TpawParams, "tpawg");
 run_composition!(
     run_das_dp,
     DasDpWithPlanSchedule,
@@ -991,13 +822,6 @@ run_composition!(
     "fixed-e100-h",
     |strategy, ctx| strategy.horizon_months() as u32
 );
-run_composition!(
-    run_fixed_e90_goals_h,
-    FixedAllocE90GoalsH,
-    FixedAllocWithHousingParams,
-    "fixed-e90-goals-h",
-    |strategy, ctx| strategy.horizon_months() as u32
-);
 
 run_composition!(
     run_kaplan_h_t55,
@@ -1091,33 +915,14 @@ run_composition!(
     "tpaw-with-housing"
 );
 
-// The risk-wealth-dial (tpawg) housing composition — the Step-G dominance base
-// (same selection mechanism; the base flips to FundingRule::Goals).
-run_composition!(
-    run_tpawg_with_housing,
-    TpawgWithHousing,
-    TpawgWithHousingParams,
-    "tpawg-with-housing"
-);
-
-// ADR 0103: tpawg-with-housing held to robust E* until the decisions resolve.
-run_composition!(
-    run_tpawg_housing_estar_hold,
-    TpawgHousingEstarHold,
-    TpawgHousingEstarHoldParams,
-    "tpawg-housing-estar-hold"
-);
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The vgthrv diag arms are registered (selectable for diagnostic runs),
-    /// kernel-INELIGIBLE (single-trial oracle only), and expose exactly
-    /// TPAW's parameter space (the cash transforms are fixed per entry, not
-    /// search dims).
+    /// The DI diagnostic arms expose TPAW's parameter space. Each entry
+    /// specifies its own cash transform.
     #[test]
-    fn di_diag_entries_are_kernel_ineligible_with_tpaw_space() {
+    fn di_diag_entries_use_tpaw_space() {
         let tpaw_space = (STRATEGIES
             .iter()
             .find(|e| e.name == "tpaw")
@@ -1130,7 +935,6 @@ mod tests {
             "tpaw-with-di-diag-premium-10x",
         ] {
             let entry = STRATEGIES.iter().find(|e| e.name == name).unwrap();
-            assert_eq!(entry.kernel, KernelEligibility::No, "{name}");
             assert!(entry.deprecated.is_none(), "{name}");
             let space = (entry.parameter_space)();
             assert_eq!(space.dims.len(), tpaw_space.dims.len(), "{name}");

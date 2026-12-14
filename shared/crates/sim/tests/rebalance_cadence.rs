@@ -82,6 +82,7 @@ fn prior_log_low_basis_equity(
             lot_id,
             quantity: Quantity::new(Decimal::from(shares)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,

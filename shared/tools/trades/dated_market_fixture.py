@@ -85,8 +85,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-01-01
@@ -168,7 +166,7 @@ opening_tax_year:
     comparison = comparisons['synthetic']['replica']
     assert comparison['market_inputs'] == market
     assert comparison['execution_authority'] is False
-    assert comparison['comparison']['delta_ce_usd'] == 0
+    assert comparison['comparison']['verdict'] == 'no_difference'
     # Even an economically neutral raw-file edit revokes cached evidence.
     Path(equity).write_text(Path(equity).read_text()+'\n')
     try:

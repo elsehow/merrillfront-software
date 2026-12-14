@@ -96,7 +96,7 @@ pub fn compute_federal_tax_net(
 pub fn lowest_marginal_rate(tax_year: i32) -> Result<Decimal, CaTaxError> {
     let table = load_brackets(tax_year)?;
     Ok(table
-        .brackets
+        .brackets()
         .first()
         .map(|b| b.marginal_rate.value())
         .unwrap_or(Decimal::ZERO))
@@ -109,7 +109,7 @@ pub fn lowest_marginal_rate(tax_year: i32) -> Result<Decimal, CaTaxError> {
 pub fn top_bracket_threshold(tax_year: i32) -> Result<Currency<CAD>, CaTaxError> {
     let table = load_brackets(tax_year)?;
     Ok(table
-        .brackets
+        .brackets()
         .last()
         .map(|b| b.threshold)
         .unwrap_or_else(|| Currency::new(Decimal::ZERO)))

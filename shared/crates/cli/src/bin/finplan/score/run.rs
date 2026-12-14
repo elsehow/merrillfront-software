@@ -14,7 +14,7 @@ use events::SamplerId;
 use plan_loader::load_plan_schema_from;
 use preference::PreferenceSnapshot;
 use rust_decimal::Decimal;
-use scoring::{run_experiment, run_experiment_with_paths, run_experiment_with_rewriter};
+use scoring::{run_experiment_with_paths, run_experiment_with_rewriter};
 use sim::PortfolioState;
 use sim::joint_mc::JointMCSamplerChain;
 use sim::mortality::MortalitySampler;
@@ -31,8 +31,8 @@ use super::household_runner::{
     Setup as HouseholdRunnerSetup, TaxRewriterPolicy, tax_rewriter_factory,
 };
 use super::output::{
-    TraceRow, emit_tax_output, score_envelope, seed_digest, sha256_hex, trace_rows_from_view,
-    write_goal_dollars_csv, write_goal_scores_csv, write_json, write_trace_csv,
+    AccountingRow, TraceRow, emit_tax_output, score_envelope, seed_digest, sha256_hex,
+    trace_rows_from_view, write_accounting_csv, write_json, write_per_path_csv, write_trace_csv,
 };
 use crate::registry;
 use crate::tax_inputs::seed_loss_carryovers;
@@ -46,7 +46,7 @@ struct ScoreSession<'a> {
     plan_log: &'a EventLog,
     prefs: PreferenceSnapshot,
     /// The descendant-expanded, housing-desugared plan schema (gift extraction,
-    /// preferences, goal specs) — `plan_loader::LoadedPlan::expanded`.
+    /// preferences) — `plan_loader::LoadedPlan::expanded`.
     plan_schema: plan_loader::schema::Plan,
     initial_ca_loss_banks: BTreeMap<MemberId, CaLossCarryforward>,
     initial_us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
@@ -216,7 +216,7 @@ fn resolve_run_defaults(
     args.sequencer.get_or_insert_with(|| authored.tax.into());
     // The months→USD resolution is the shared read-model formula (ADR 0115) so
     // the OPTIMIZE cash lane reconciles against exactly the target the sim gets.
-    let monthly_burn_usd = read_model::cash_runway::monthly_burn_usd(authored, plan_log);
+    let monthly_burn_usd = read_model::cash_runway::monthly_burn_usd(authored, plan_log)?;
     let (cash_buffer_target, cash_buffer_currency) = read_model::cash_runway::resolve_cash_buffer(
         &authored.cash_buffer,
         args.cash_buffer_target,
@@ -250,8 +250,7 @@ fn resolve_run_defaults(
 
 /// Parse the run's trials: an empty vec in serve mode (trials stream from
 /// stdin in [`run`]'s tail), the validated array in `--trial_batch` mode
-/// (all trials must share seeds + tail_alpha — the CRN contract; driver
-/// capture is keyed to one seed set), or the single `--trial` file.
+/// or the single `--trial` file.
 fn parse_trials(args: &ScoreArgs) -> anyhow::Result<Vec<TrialJson>> {
     if args.trial_serve {
         Ok(Vec::new())
@@ -261,12 +260,8 @@ fn parse_trials(args: &ScoreArgs) -> anyhow::Result<Vec<TrialJson>> {
         let trials: Vec<TrialJson> =
             serde_json::from_str(&text).context("parsing trial batch JSON (array of trials)")?;
         anyhow::ensure!(!trials.is_empty(), "--trial_batch: empty trial array");
-        for t in &trials[1..] {
-            anyhow::ensure!(
-                t.seeds == trials[0].seeds && t.tail_alpha == trials[0].tail_alpha,
-                "--trial_batch: all trials must share seeds + tail_alpha (CRN contract; \
-                 driver capture is keyed to one seed set)"
-            );
+        for trial in &trials[1..] {
+            check_paired_trial(&trials[0], trial)?;
         }
         Ok(trials)
     } else {
@@ -294,14 +289,13 @@ pub(super) fn resolved_run_manifest(
     trials: &[TrialJson],
     plan_log: &EventLog,
     plan_schema: &plan_loader::schema::Plan,
-    goals: &[plan_loader::schema::GoalSpec],
 ) -> anyhow::Result<Option<serde_json::Value>> {
-    if args.manifest_out.is_none() && args.goal_scores_per_path_csv.is_none() {
+    if args.manifest_out.is_none() && args.per_path_csv.is_none() {
         return Ok(None);
     }
     anyhow::ensure!(
         !args.trial_serve && args.trial_batch.is_none(),
-        "--manifest_out and --goal_scores_per_path_csv require single-trial --trial mode; \
+        "--manifest_out and --per_path_csv require single-trial --trial mode; \
          a shared output path cannot retain distinct batch/serve trial receipts"
     );
     let trial = trials
@@ -321,7 +315,7 @@ pub(super) fn resolved_run_manifest(
         TaxMode::Proportional => "proportional",
         TaxMode::TaxAware => "tax-aware",
     };
-    use crate::score_provenance::{goal_contracts, hash_file};
+    use crate::score_provenance::hash_file;
     // Expanded inputs include template-derived cashflows and CLI housing edges.
     // Lot CSV contents are external to the expanded schema: hash them too,
     // resolving --base exactly as the loader does.
@@ -417,7 +411,6 @@ pub(super) fn resolved_run_manifest(
                 "forced_move_annual_prob": args.forced_move_annual_prob,
             },
             "scoring": {"tax_mode": tax_mode, "tail_alpha": trial.tail_alpha},
-            "goals": goal_contracts(goals),
         },
     });
     if let Some(initial) = opening_currency(trial)? {
@@ -443,7 +436,7 @@ pub(super) fn resolved_run_manifest(
     if let Some(openings) = &args.pooled_openings {
         manifest["decision"]["opening_custody"] = custody_manifest(openings)?;
     }
-    if super::household_runner::uses_compact_trade_log(&trial.strategy) {
+    if super::household_runner::uses_compact_trade_log(&trial.strategy, args) {
         manifest["binding"]["path_log"] = serde_json::json!({
             "simulated_per_lot_sales": "omitted",
             "sale_event_ids": "reserved",
@@ -575,46 +568,6 @@ fn build_preferences(
     })
 }
 
-/// Shared-capture setup (beads ve50/dicd): batch and serve modes capture
-/// the exogenous world ONCE for the shared seed set — every trial
-/// replays it (ADR 0073 frozen drivers), and eligible trials run on the
-/// log-free kernel. The capture's turn grid is the plan horizon; a
-/// strategy whose own horizon disagrees trips ReplayChain's turn assert
-/// loudly rather than diverging.
-fn make_capture(
-    plan_log: &EventLog,
-    args: &ScoreArgs,
-    seeds: &[u64],
-    opening_cad_to_usd: Option<f64>,
-) -> anyhow::Result<std::sync::Arc<sim::ReplayChain>> {
-    let horizon_start = plan_log
-        .iter()
-        .next()
-        .map(|env| env.occurred_at)
-        .ok_or_else(|| anyhow::anyhow!("plan log is empty"))?;
-    let horizon_months = sim::horizon::horizon_from_log(plan_log).len_months;
-    let turns = monthly_turns(horizon_start, horizon_months);
-    let capture_chain = build_joint_mc_chain(
-        horizon_start,
-        args.mortality_table.as_deref(),
-        args.unemployment.expect("hazard toggle resolved above"),
-        args.disability.expect("hazard toggle resolved above"),
-        args.fx_risk.expect("hazard toggle resolved above"),
-        args.equity_real_drift,
-        args.house_real_drift,
-        args.forced_move_annual_prob,
-        args.block_size,
-        resolve_market_spec(args),
-        opening_cad_to_usd,
-    )?;
-    Ok(std::sync::Arc::new(sim::ReplayChain::capture(
-        capture_chain,
-        plan_log,
-        &turns,
-        seeds,
-    )))
-}
-
 fn opening_currency(trial: &TrialJson) -> anyhow::Result<Option<f64>> {
     if trial.strategy != "conditional-plan" {
         return Ok(None);
@@ -624,24 +577,17 @@ fn opening_currency(trial: &TrialJson) -> anyhow::Result<Option<f64>> {
     Ok(spec.accounting.map(|a| a.currency.initial_cad_to_usd))
 }
 
-fn capture_trials(
-    plan_log: &EventLog,
-    args: &mut ScoreArgs,
-    trials: &[TrialJson],
-) -> anyhow::Result<()> {
-    let first = trials
-        .first()
-        .context("capture requires a declared trial")?;
-    let opening = opening_currency(first)?;
-    for trial in trials {
-        anyhow::ensure!(
-            opening_currency(trial)? == opening,
-            "shared capture requires the same opening currency contract for every trial"
-        );
-    }
-    let replay = make_capture(plan_log, args, &first.seeds, opening)?;
-    args.batch_replay = Some(replay);
-    args.batch_opening_cad_to_usd = opening;
+/// The same seeds regenerate the same external draws on each trial.
+/// Check the comparison contract before scoring a batch or opening arm.
+fn check_paired_trial(first: &TrialJson, trial: &TrialJson) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        first.seeds == trial.seeds && first.tail_alpha == trial.tail_alpha,
+        "all trials must share seeds + tail_alpha"
+    );
+    anyhow::ensure!(
+        opening_currency(first)? == opening_currency(trial)?,
+        "all trials must share the same opening currency contract"
+    );
     Ok(())
 }
 
@@ -661,18 +607,16 @@ fn score_one(session: &ScoreSession, trial: &TrialJson, args: &ScoreArgs) -> any
             )
         })?;
     registry::ensure_not_deprecated(entry)?;
-    // Guardrail (inc5b lesson): a plan that declares a home-PURCHASE goal is
+    // Guardrail (inc5b lesson): a plan that declares a home PURCHASE is
     // only modeled correctly by a HOUSING-aware strategy. A bare strategy
     // wears no `HousingPolicy` overlay, so it silently IGNORES the buy — the
-    // home is never bought, `own_and_hold` scores 0, and an all-rent result is
-    // mislabeled as a failed purchase (a whole inc5b sweep ran on bare `tpawg`
+    // home is never bought, and an all-rent result is mislabeled as a
+    // failed purchase (a whole inc5b sweep ran on a bare strategy
     // this way). Refuse it loudly. The rent counterfactual is a housing
     // strategy (unflagged = the rent base case, ADR 0117), not a bare strategy.
     const HOUSING_AWARE_STRATEGIES: &[&str] = &[
         "fixed-plan-h",
         "tpaw-with-housing",
-        "tpawg-with-housing",
-        "tpawg-housing-estar-hold",
         "kaplan-h-t55",
         "kaplan-h-t75",
         "kaplan-h-t100",
@@ -680,7 +624,6 @@ fn score_one(session: &ScoreSession, trial: &TrialJson, args: &ScoreArgs) -> any
         "fixed-e87-h",
         "fixed-e90-h",
         "fixed-e100-h",
-        "fixed-e90-goals-h",
     ];
     if strategy::plan_has_housing_buy(session.plan_log)
         && !HOUSING_AWARE_STRATEGIES.contains(&entry.name)
@@ -689,9 +632,9 @@ fn score_one(session: &ScoreSession, trial: &TrialJson, args: &ScoreArgs) -> any
         && entry.name != "conditional-plan"
     {
         anyhow::bail!(
-            "strategy {:?} cannot model this plan's home-purchase goal: it wears \
-             no housing overlay, so the buy is silently ignored (own_and_hold = 0, \
-             a misleading all-rent result). Use a housing-aware strategy ({}); for \
+            "strategy {:?} cannot model this plan's home purchase: it wears \
+             no housing overlay, so the buy is silently ignored (a misleading \
+             all-rent result). Use a housing-aware strategy ({}); for \
              the buy scenario add --housing_buy_rung <n>; unflagged is the rent base case.",
             entry.name,
             HOUSING_AWARE_STRATEGIES.join(" / "),
@@ -708,46 +651,6 @@ fn score_one(session: &ScoreSession, trial: &TrialJson, args: &ScoreArgs) -> any
         initial_ca_loss_banks: &session.initial_ca_loss_banks,
         initial_us_carryover: session.initial_us_carryover,
     })
-}
-
-/// Whether this trial may run on the log-free kernel. Eligibility lives on
-/// the registry entry (`KernelEligibility`): base strategies always, overlays
-/// only TAX-AWARE (the v2 full-fidelity loop is the only one with the v2d
-/// overlay seams). An unknown strategy name is [`score_one`]'s error to report.
-fn kernel_ok(trial: &TrialJson, args: &ScoreArgs) -> bool {
-    let tax_aware = args
-        .sequencer
-        .expect("tax mode resolved above")
-        .sequencer()
-        .is_some();
-    let strategy_ok = registry::STRATEGIES
-        .iter()
-        .find(|e| e.name == trial.strategy.as_str())
-        .is_some_and(|e| e.kernel.runs_kernel(tax_aware));
-    args.batch_replay.is_some()
-        && strategy_ok
-        // tk mj9r9k: the log-free kernel carries no withdrawal-sourcing
-        // policy — it always folds pro-rata and never suppresses the
-        // rebalance. Running `estrada_t1` through it would SILENTLY produce
-        // pro-rata numbers under an Estrada label, so the kernel simply
-        // declines the work and the oracle path runs instead.
-        && matches!(args.withdrawal_sourcing, super::args::WithdrawalSourcingArg::ProRata)
-        // The monthly-profile + spending-null + goal-scorecard extractors
-        // are wired oracle-side only (they need the per-path
-        // `view_for_completed_path` seam `run_experiment_with_rewriter`
-        // exposes).
-        && !args.emit_monthly_profile
-        && args.emit_spending_null.is_none()
-        && args.emit_goal_spending_null.is_none()
-        && !args.emit_goal_scorecard
-        && args.trace_csv.is_none()
-        // ADR 0098 inc5a: the tax-aware foreign-dividend emission lives in the
-        // oracle `MCRunner` (the per-turn `emit_foreign_dividends` seam), NOT
-        // the log-free `KernelRunner`. Route a tax-aware `GlobalDeveloped`
-        // (or `WithHousing`) run through the oracle so its SYNTH_DIV_* legs
-        // are actually emitted + taxed. Pre-tax global runs stay kernel-
-        // eligible (they emit nothing); V7 is unaffected either way.
-        && !(tax_aware && deck_emits_foreign_dividends(args))
 }
 
 pub fn run(mut args: ScoreArgs) -> anyhow::Result<()> {
@@ -773,7 +676,7 @@ pub fn run(mut args: ScoreArgs) -> anyhow::Result<()> {
     // One shared plan-ingestion pass (`plan_loader::load_for_scoring`): the
     // compiled log (descendants expanded), the AUTHORED schema (housing
     // flex-tiers desugared — hazard/tax/cash-buffer defaults + loss seeds read
-    // this), and the EXPANDED schema (gift extraction, preferences, goal specs).
+    // this), and the EXPANDED schema (gift extraction, preferences).
     let whole_house_edge = args
         .housing_whole_house_rent
         .as_deref()
@@ -816,18 +719,14 @@ pub(crate) fn run_loaded(
     native_source: Option<super::opening_trades::batch::CustodySource>,
 ) -> anyhow::Result<()> {
     anyhow::ensure!(
-        args.pooled_openings.is_none() && args.canadian_loss_policy.is_none(),
-        "opening arms and Canadian policy must be prepared from original source custody"
+        args.pooled_openings.is_none(),
+        "opening arms must be prepared from original source custody"
     );
     anyhow::ensure!(
         native_source.is_none()
             || (args.opening_trades.is_some() && args.offline_conditional_comparison),
         "native opening source requires an offline opening comparison"
     );
-    if let Some(source) = &native_source {
-        source.validate_policy()?;
-        args.canadian_loss_policy = source.canadian_loss_policy.clone();
-    }
     resolve_run_defaults(&mut args, &loaded.authored, &loaded.compiled.log)?;
     let (initial_ca_loss_banks, initial_us_carryover) =
         seed_loss_carryovers(&loaded.authored, &loaded.compiled.members)?;
@@ -853,7 +752,7 @@ pub(crate) fn run_loaded(
         anyhow::ensure!(
             trials.len() == 1
                 && trials[0].strategy == "conditional-plan"
-                && (args.emit_household_resources || args.offline_conditional_comparison),
+                && (args.emit_path_outcomes || args.offline_conditional_comparison),
             "dated market inputs require a retained offline conditional household evaluation"
         );
         let policy: strategy::conditional_plan::native::NativeSpec =
@@ -865,20 +764,20 @@ pub(crate) fn run_loaded(
         args.resolved_market_inputs = Some(std::sync::Arc::new(crate::market_inputs::load(path)?));
     }
     anyhow::ensure!(
-        !args.validate_only || args.offline_conditional_comparison || args.emit_household_resources,
-        "--validate_only requires a native household resource export or offline conditional comparison"
+        !args.validate_only || args.offline_conditional_comparison || args.emit_path_outcomes,
+        "--validate_only requires a native path-outcome export or offline conditional comparison"
     );
 
-    if args.emit_household_resources {
+    if args.emit_path_outcomes {
         anyhow::ensure!(
             trials.len() == 1 && trials[0].strategy == "conditional-plan",
-            "household resource export requires one conditional-plan trial"
+            "path-outcome export requires one conditional-plan trial"
         );
         let spec: strategy::conditional_plan::native::NativeSpec =
             serde_json::from_value(trials[0].params.clone())?;
         anyhow::ensure!(
             spec.accounting.is_some() && spec.own_source.is_some(),
-            "household resource export requires a source-bound nominal policy"
+            "path-outcome export requires a source-bound nominal policy"
         );
     }
 
@@ -899,13 +798,8 @@ pub(crate) fn run_loaded(
         }
     }
 
-    args.score_provenance = resolved_run_manifest(
-        &args,
-        &trials,
-        &loaded.compiled.log,
-        &loaded.expanded,
-        &loaded.compiled.goals,
-    )?;
+    args.score_provenance =
+        resolved_run_manifest(&args, &trials, &loaded.compiled.log, &loaded.expanded)?;
 
     if let Some(path) = &args.opening_trades {
         use super::opening_trades::{Candidate, Request};
@@ -919,10 +813,6 @@ pub(crate) fn run_loaded(
         anyhow::ensure!(
             !args.offline_conditional_comparison || trials[0].strategy == "conditional-plan",
             "offline conditional comparison requires conditional-plan"
-        );
-        anyhow::ensure!(
-            args.emit_goal_scorecard && args.goal_scores_per_path_csv.is_some(),
-            "--opening_trades requires --emit_goal_scorecard and --goal_scores_per_path_csv"
         );
         anyhow::ensure!(
             args.sequencer.and_then(|t| t.sequencer()).is_some(),
@@ -1030,9 +920,11 @@ pub(crate) fn run_loaded(
             },
         )?;
         let baseline = &prepared.arm("hold")?.log;
-        args.kernel_eligible = false; // exact lots + normal native tax path
         args.compact_output = true;
-        let prefix = args.goal_scores_per_path_csv.clone().unwrap();
+        let prefix = args
+            .per_path_csv
+            .clone()
+            .context("--opening_trades requires --per_path_csv")?;
         if let Some(dir) = &args.opening_audit_dir {
             std::fs::create_dir_all(dir)?;
         }
@@ -1078,10 +970,6 @@ pub(crate) fn run_loaded(
         for validate in phases {
             args.validate_only = validate;
             args.silent_validation = validate && !requested_validation;
-            if !validate {
-                args.pooled_openings = prepared.arm("hold")?.custody.clone();
-                capture_trials(baseline, &mut args, &trials)?;
-            }
             for candidate in std::iter::once(&hold).chain(request.candidates.iter()) {
                 if args
                     .opening_arm
@@ -1095,11 +983,10 @@ pub(crate) fn run_loaded(
                 let mut trial = trials[0].clone();
                 if let Some(policies) = &conditional_policies {
                     trial.params = policies.params(&candidate.id);
+                    check_paired_trial(&trials[0], &trial)?;
                 }
                 if let Some(dir) = &args.opening_audit_dir {
                     args.trace_csv = Some(dir.join(format!("trace.{}.csv", candidate.id)));
-                    args.goal_dollars_per_path_csv =
-                        Some(dir.join(format!("dollars.{}.csv", candidate.id)));
                 }
                 let output = if args.opening_arm.is_some() {
                     prefix.clone()
@@ -1113,7 +1000,7 @@ pub(crate) fn run_loaded(
                         candidate.id
                     ))
                 };
-                args.goal_scores_per_path_csv = Some(output.clone());
+                args.per_path_csv = Some(output.clone());
                 // A single-trajectory cache is admitted in a fresh temporary
                 // directory on every read. Name its CSV relative to the output
                 // artifact directory: scratch placement is not a new decision.
@@ -1192,7 +1079,7 @@ pub(crate) fn run_loaded(
     // Serve mode: one trial JSON per stdin line; one result line out.
     if args.trial_serve {
         args.compact_output = true;
-        let mut anchor: Option<(Vec<u64>, f64)> = None;
+        let mut anchor: Option<TrialJson> = None;
         let stdin = std::io::stdin();
         for line in std::io::BufRead::lines(stdin.lock()) {
             let line = line.context("reading trial line from stdin")?;
@@ -1201,20 +1088,11 @@ pub(crate) fn run_loaded(
             }
             let trial: TrialJson =
                 serde_json::from_str(&line).context("parsing trial JSON line (serve mode)")?;
-            match &anchor {
-                None => {
-                    capture_trials(session.plan_log, &mut args, std::slice::from_ref(&trial))?;
-                    anchor = Some((trial.seeds.clone(), trial.tail_alpha));
-                }
-                Some((seeds, tail_alpha)) => {
-                    anyhow::ensure!(
-                        trial.seeds == *seeds && trial.tail_alpha == *tail_alpha,
-                        "serve mode: every trial must share the first trial's seeds + \
-                         tail_alpha (CRN contract; the capture is keyed to one seed set)"
-                    );
-                }
+            if let Some(first) = &anchor {
+                check_paired_trial(first, &trial)?;
+            } else {
+                anchor = Some(trial.clone());
             }
-            args.kernel_eligible = kernel_ok(&trial, &args);
             score_one(&session, &trial, &args)?;
         }
         return Ok(());
@@ -1222,10 +1100,8 @@ pub(crate) fn run_loaded(
 
     if args.trial_batch.is_some() {
         args.compact_output = true;
-        capture_trials(session.plan_log, &mut args, &trials)?;
     }
     for trial in &trials {
-        args.kernel_eligible = kernel_ok(trial, &args);
         score_one(&session, trial, &args)?;
     }
     Ok(())
@@ -1247,9 +1123,6 @@ pub(crate) fn run_with_strategy<St: Strategy + StrategySeams + Sync>(
     // so scoring can read net worth at the Oct-2040 checkpoint. Empty = no
     // snapshot (pre-tax goldens stay byte-identical).
     snapshot_months: &[u32],
-    // ADR 0076 goal stack (priority order). Empty unless the plan declares
-    // `goals:` and `--emit_goal_scorecard` is set.
-    goal_specs: &[plan_loader::schema::GoalSpec],
 ) -> anyhow::Result<()> {
     let horizon_start = plan_log
         .iter()
@@ -1282,9 +1155,15 @@ pub(crate) fn run_with_strategy<St: Strategy + StrategySeams + Sync>(
             initial_ca_loss_banks,
             initial_us_carryover,
             snapshot_months,
-            goal_specs,
         );
     }
+
+    anyhow::ensure!(
+        !(args.proved_books.is_some()
+            || args.lot_relief.is_some()
+            || args.accounting_csv.is_some()),
+        "--proved_books, --lot_relief and --accounting_csv need a tax mode"
+    );
 
     // The monthly profile (merrillfront-zyvj) is wired on the tax-aware path
     // only — it needs the per-path `PathResult`/`SimView` seam that
@@ -1297,11 +1176,11 @@ pub(crate) fn run_with_strategy<St: Strategy + StrategySeams + Sync>(
              profile is only wired on the tax-aware scoring path"
         );
     }
-    if args.emit_goal_scorecard || args.emit_goal_spending_null.is_some() {
+    if args.per_path_csv.is_some() {
         anyhow::bail!(
-            "--emit_goal_scorecard / --emit_goal_spending_null require a tax mode (set \
-             `tax: tax-aware` in the plan or pass `--sequencer tax-aware`); the goal \
-             waterfall reads tax-correct realized flexible spending, only wired on the \
+            "--per_path_csv requires a tax mode (set \
+             `tax: tax-aware` in the plan or pass `--sequencer tax-aware`); the per-path \
+             record reads tax-correct realized flexible spending, only wired on the \
              tax-aware scoring path"
         );
     }
@@ -1312,47 +1191,6 @@ pub(crate) fn run_with_strategy<St: Strategy + StrategySeams + Sync>(
         args.initial_stock_allocation,
     );
 
-    // Kernel fast path (ADR 0073, bead ve50): batch mode + an eligible base
-    // strategy runs log-free against the shared capture. Same PolicyScore
-    // by the kernel parity gate; the batch equivalence test in
-    // cli/tests/score_batch.rs holds this end-to-end.
-    if args.kernel_eligible {
-        let replay = args
-            .batch_replay
-            .as_ref()
-            .expect("kernel_eligible implies batch_replay");
-        let drivers: Vec<&sim::FrozenDriver> = trial
-            .seeds
-            .iter()
-            .map(|s| {
-                replay
-                    .driver(*s)
-                    .expect("batch capture covers every trial seed")
-            })
-            .collect();
-        let kernel = sim::KernelRunner::new(strategy, turns, initial_portfolio)
-            .with_rebalance_policy(args.rebalance_band, args.rebalance_cadence_months)
-            .with_snapshot_months(snapshot_months.iter().copied())
-            .with_tax_fx_pinned(matches!(args.fx_risk, Some(FxRisk::SpendingOnly)))
-            .with_cash_buffer(
-                args.cash_buffer_target.unwrap_or(0.0),
-                args.cash_buffer_currency,
-            );
-        let (policy_score, per_path) =
-            scoring::run_experiment_kernel(&kernel, plan_log, &drivers, trial.tail_alpha);
-        use std::io::Write;
-        let stdout = std::io::stdout();
-        let mut handle = stdout.lock();
-        if args.emit_per_path {
-            let combined = score_envelope(&policy_score, &per_path, None, args);
-            write_json(&mut handle, &combined, args.compact_output)?;
-        } else {
-            write_json(&mut handle, &policy_score, args.compact_output)?;
-        }
-        writeln!(handle)?;
-        return Ok(());
-    }
-
     let chain = chain_for(args, horizon_start, trial)?;
     let runner = MCRunner::with_strategy_and_portfolio(chain, strategy, turns, initial_portfolio)
         .with_rebalance_policy(args.rebalance_band, args.rebalance_cadence_months)
@@ -1362,19 +1200,19 @@ pub(crate) fn run_with_strategy<St: Strategy + StrategySeams + Sync>(
         .with_cash_buffer(
             args.cash_buffer_target.unwrap_or(0.0),
             args.cash_buffer_currency,
-        );
+        )
+        .with_compact_trade_log();
+
+    let (policy_score, per_path) =
+        run_experiment_with_paths(&runner, plan_log, &trial.seeds, trial.tail_alpha);
 
     use std::io::Write;
     let stdout = std::io::stdout();
     let mut handle = stdout.lock();
-
     if args.emit_per_path {
-        let (policy_score, per_path) =
-            run_experiment_with_paths(&runner, plan_log, &trial.seeds, trial.tail_alpha);
         let combined = score_envelope(&policy_score, &per_path, None, args);
         write_json(&mut handle, &combined, args.compact_output)?;
     } else {
-        let policy_score = run_experiment(&runner, plan_log, &trial.seeds, trial.tail_alpha);
         write_json(&mut handle, &policy_score, args.compact_output)?;
     }
     writeln!(handle)?;
@@ -1428,6 +1266,7 @@ fn estimate_and_inject_expected_tax<St: Strategy + StrategySeams + Sync>(
     let mut est_runner =
         MCRunner::with_strategy_from_log(est_chain, strategy, turns.to_vec(), plan_log)
             .context("building expected-tax estimation runner")?
+            .with_compact_trade_log()
             .with_rebalance_policy(args.rebalance_band, args.rebalance_cadence_months)
             .with_withdrawal_sourcing(args.withdrawal_sourcing.into())
             .with_withholding_rates(withholding.clone())
@@ -1484,7 +1323,7 @@ fn estimate_and_inject_expected_tax<St: Strategy + StrategySeams + Sync>(
         trial.tail_alpha,
         est_make_rewriter,
         extract_tax_by_mfn,
-    );
+    )?;
 
     // Mean across paths → E[investment tax per month].
     let n = per_path_tax.len().max(1) as f64;
@@ -1527,58 +1366,34 @@ fn settled_years(turns: &[Timestamp]) -> Vec<i32> {
     ys
 }
 
-/// The sampler chain a scoring run draws from: batch mode replays the shared
-/// capture (no re-sampling — sampling reused across trials); single-trial mode
-/// builds the live chain — pure delegation, byte-identical (bead ve50).
+/// All scoring modes draw from the same seeded sampler.
 fn chain_for(
     args: &ScoreArgs,
     horizon_start: Timestamp,
     trial: &TrialJson,
-) -> anyhow::Result<sim::DriverOrLive<JointMCSamplerChain>> {
-    let opening = opening_currency(trial)?;
-    if args.batch_replay.is_some() {
-        anyhow::ensure!(
-            args.batch_opening_cad_to_usd == opening,
-            "captured worlds use a different opening currency contract"
-        );
-    }
-    Ok(match &args.batch_replay {
-        Some(replay) => sim::DriverOrLive::Replay(replay.clone()),
-        None => sim::DriverOrLive::Live(build_joint_mc_chain(
-            horizon_start,
-            args.mortality_table.as_deref(),
-            args.unemployment.expect("hazard toggle resolved in run()"),
-            args.disability.expect("hazard toggle resolved in run()"),
-            args.fx_risk.expect("hazard toggle resolved in run()"),
-            args.equity_real_drift,
-            args.house_real_drift,
-            args.forced_move_annual_prob,
-            args.block_size,
-            resolve_market_spec(args),
-            opening,
-        )?),
-    })
+) -> anyhow::Result<JointMCSamplerChain> {
+    build_joint_mc_chain(
+        horizon_start,
+        args.mortality_table.as_deref(),
+        args.unemployment.expect("hazard toggle resolved in run()"),
+        args.disability.expect("hazard toggle resolved in run()"),
+        args.fx_risk.expect("hazard toggle resolved in run()"),
+        args.equity_real_drift,
+        args.house_real_drift,
+        args.forced_move_annual_prob,
+        args.block_size,
+        resolve_market_spec(args),
+        opening_currency(trial)?,
+    )
 }
 
 /// Apply the tax-aware path's construction-time strategy adjustments, in the
 /// order the scored run depends on:
 ///
-/// 1. ADR 0091 (goal-set monotonicity): split the flexible schedule into
-///    priority tranches (senior-first + a catch-all for goal-unbound flex) and
-///    hand them to the strategy. The `Goals` flexible withdrawal then fills
-///    the affordable budget in strict priority order, so deleting a junior goal
-///    cannot starve a senior one. Path-independent; built once from the
-///    construction-time cashflow over the SAME window the strategy's aggregate
-///    flexible schedule used (so the tranches sum to it). Injected BEFORE the
-///    expected-tax-anchor estimation so that preliminary MC sees the same
-///    (goal-aware) withdrawals the scored run will. No goals (frictionless / no
-///    `goals:` stack) ⇒ empty ⇒ the dial stays goal-blind, byte-identical.
-/// 2. ADR 0080: net the TPAW expected-wealth anchor by the expected
+/// 1. ADR 0080: net the TPAW expected-wealth anchor by the expected
 ///    investment-tax bill (opt-in `--expected_tax_anchor`). A no-op for
-///    strategies without a tax-aware anchor. NOTE: the kernel-eligible branch
-///    returns before this point, so the kernel path does not yet net its anchor
-///    (follow-up — same status as the kernel withholding gap).
-/// 3. ADR 0081 D1: decouple TPAW's discretionary spend-down horizon from the
+///    strategies without a tax-aware anchor.
+/// 2. ADR 0081 D1: decouple TPAW's discretionary spend-down horizon from the
 ///    sim horizon by amortizing it over the household's expected lifespan. The
 ///    horizon is path-independent (mortality table + member dob/sex), computed
 ///    once and injected like the withholding table. No-op for strategies
@@ -1598,25 +1413,7 @@ fn prepare_tax_aware_strategy<St: Strategy + StrategySeams + Sync>(
     initial_us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
     withholding: &BTreeMap<i32, f64>,
     tax_fx_pinned: bool,
-    goal_specs: &[plan_loader::schema::GoalSpec],
 ) -> anyhow::Result<St> {
-    let strategy = if goal_specs.is_empty() {
-        strategy
-    } else {
-        use cashflow::schedule::YearMonth;
-        use cashflow::view::MfnWindow;
-        use cashflow::{CashflowState, CashflowView};
-        let cf_state = CashflowState::from_log(plan_log);
-        let cf_view = CashflowView::new(&cf_state);
-        let start_date = horizon_start.date();
-        let window_origin = YearMonth::new(start_date.year(), start_date.month())
-            .expect("horizon start year/month form a valid YearMonth");
-        let window = MfnWindow::from_origin(window_origin, turns.len());
-        let goal_plans = scoring::goal_plans_from_specs(goal_specs);
-        let demand =
-            scoring::planned_flex_demand_by_priority(&cf_view, plan_log, window, &goal_plans);
-        strategy.with_flex_priority(demand)
-    };
     let strategy = if args.expected_tax_anchor && strategy.uses_tax_aware_anchor() {
         estimate_and_inject_expected_tax(
             strategy,
@@ -1669,9 +1466,6 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
     initial_ca_loss_banks: &BTreeMap<MemberId, CaLossCarryforward>,
     initial_us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
     snapshot_months: &[u32],
-    // ADR 0076 goal stack (priority order); only read when
-    // `--emit_goal_scorecard` is set.
-    goal_specs: &[plan_loader::schema::GoalSpec],
 ) -> anyhow::Result<()> {
     let setup = HouseholdRunnerSetup::new(
         &strategy,
@@ -1687,70 +1481,6 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
     let make_rewriter = setup.rewriter_factory();
     let report_policy = setup.report_policy();
     let report_policy = report_policy.as_ref();
-
-    // Kernel fast path (ADR 0073, kernel v2c): a batch/serve trial on an
-    // eligible base strategy runs the full-fidelity kernel loop
-    // (`KernelRunner::run_path_with_rewriter`) against the shared capture —
-    // same rewriter chain, same per-path `path_tax_totals` extraction; the
-    // kernel's synthesized log is tax-complete by the v2 contract. Parity:
-    // tax-optimize/tests/kernel_tax_parity.rs; end-to-end equivalence:
-    // cli/tests/score_batch.rs (batch/serve == single live-oracle JSON).
-    // `--emit_monthly_profile` trials are excluded by `kernel_ok` (the
-    // profile extractor is wired oracle-side).
-    if args.kernel_eligible {
-        let replay = args
-            .batch_replay
-            .as_ref()
-            .expect("kernel_eligible implies batch_replay");
-        let drivers: Vec<&sim::FrozenDriver> = trial
-            .seeds
-            .iter()
-            .map(|s| {
-                replay
-                    .driver(*s)
-                    .expect("batch capture covers every trial seed")
-            })
-            .collect();
-        // The SAME projections `with_strategy_from_log` performs below.
-        let holdings = events::project(plan_log, &portfolio::HoldingsProjection, None)
-            .context("projecting holdings for kernel tax path")?;
-        let initial_portfolio =
-            sim::PortfolioState::from_holdings_with_accounts(&holdings, &setup.accounts);
-        let mut kernel = sim::KernelRunner::new(strategy, turns.to_vec(), initial_portfolio)
-            .with_rebalance_policy(args.rebalance_band, args.rebalance_cadence_months)
-            .with_snapshot_months(snapshot_months.iter().copied())
-            // ADR 0079: net income in the kernel's per-turn views too, so the
-            // kernel↔oracle score-parity gate holds (same withholding both sides).
-            .with_withholding_rates(setup.withholding.clone())
-            // ADR 0087: cash buffer (kernel side; shares fold/realize/settlement
-            // with the oracle). Default 0.0 ⇒ no buffer ⇒ byte-identical.
-            .with_tax_fx_pinned(matches!(args.fx_risk, Some(FxRisk::SpendingOnly)))
-            .with_cash_buffer(
-                args.cash_buffer_target.unwrap_or(0.0),
-                args.cash_buffer_currency,
-            );
-        // Overlay compositions (kernel v2d): open the Trade / ExogenousCredit /
-        // RegisterCashflowStream seams + lots-bearing views. Base strategies
-        // keep the cheap lots-stripped views.
-        if registry::STRATEGIES.iter().any(|e| {
-            e.name == trial.strategy.as_str() && e.kernel == registry::KernelEligibility::Overlay
-        }) {
-            kernel = kernel.with_overlay_seams();
-        }
-        let extract_banks = initial_ca_loss_banks.clone();
-        let extract = move |result: &sim::runner::PathResult| -> (f64, f64, f64) {
-            path_tax_totals(&result.log, &years, &extract_banks, initial_us_carryover)
-        };
-        let (policy_score, per_path, extras) = scoring::run_experiment_kernel_with_rewriter(
-            &kernel,
-            plan_log,
-            &drivers,
-            trial.tail_alpha,
-            make_rewriter,
-            extract,
-        );
-        return emit_tax_output(policy_score, &per_path, &extras, kind, args);
-    }
 
     let chain = chain_for(args, horizon_start, trial)?;
     // THROWAWAY trace diagnostic: when --trace_csv is set, observe the
@@ -1775,7 +1505,6 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         initial_us_carryover,
         &setup.withholding,
         setup.tax_fx_pinned,
-        goal_specs,
     )?;
     let runner = setup.runner(chain, strategy, turns, &trace_snapshot_months)?;
 
@@ -1786,23 +1515,23 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
     // it. They early-return because `make_rewriter` is moved into
     // `run_experiment_with_rewriter`, so historically asking for two artifacts
     // meant running the simulation twice — which is exactly what
-    // `tools/plan-viewer/rebuild_pinned.sh` does for every world (a goal-
-    // scorecard pass, then a trace pass over the identical chain/seeds/
+    // `tools/plan-viewer/rebuild_pinned.sh` did for every world (a per-path
+    // record pass, then a trace pass over the identical chain/seeds/
     // strategy). Measured on the real plan at 128 paths: 4.22s + 9.37s = 13.60s
     // split, versus ~9.37s merged — the second simulation was pure waste.
     //
-    // This arm fires ONLY when a goal scorecard is requested alongside a
+    // This arm fires ONLY when the per-path record is requested alongside a
     // trace/profile artifact. With one artifact requested the arms below are
     // reached unchanged, so every existing invocation stays byte-identical
     // (the score-golden suite is the lock).
     //
-    // Note it also fixes a silent-drop bug: passing `--emit_goal_scorecard`
+    // Note it also fixes a silent-drop bug: passing the per-path record
     // together with `--trace_csv` used to take the trace arm and discard the
-    // scorecard without a word.
-    let resource_settings = (args.opening_trades.is_some() || args.emit_household_resources)
-        .then(|| super::resource_policy::settings(&trial.strategy, &trial.params))
+    // record without a word.
+    let outcome_scope = (args.opening_trades.is_some() || args.emit_path_outcomes)
+        .then(|| super::resource_policy::scope(&trial.strategy, &trial.params))
         .transpose()?;
-    let housing_catalogue = if resource_settings.is_some() {
+    let housing_catalogue = if outcome_scope.is_some() {
         super::resource_policy::housing_catalogue(&trial.strategy, &trial.params)?
     } else {
         None
@@ -1810,16 +1539,10 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
     let housing_catalogue_ref = housing_catalogue.as_deref();
     let wants_trace = args.trace_csv.is_some();
     let wants_profile = args.emit_monthly_profile || args.emit_spending_null.is_some();
-    let wants_goal_null = args.emit_goal_spending_null.is_some();
     // Nominal Plan/Check must retain execution-tax evidence even without a
     // monthly profile. Use this same extraction/export path for both shapes.
-    if args.emit_goal_scorecard && (wants_trace || wants_profile || setup.accounting.is_some()) {
-        let goal_plans = scoring::goal_plans_from_specs(goal_specs);
-        if goal_plans.is_empty() {
-            anyhow::bail!("--emit_goal_scorecard set but the plan declares no `goals:` stack");
-        }
+    if args.per_path_csv.is_some() && (wants_trace || wants_profile || setup.accounting.is_some()) {
         let runner_ref = &runner;
-        let goal_plans_ref = &goal_plans;
         let export_tax_status = setup.accounting.is_some();
 
         /// One path's contribution to every requested artifact, folded from a
@@ -1836,26 +1559,23 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             canadian_finalization_records: Option<Box<serde_json::value::RawValue>>,
             canadian_property_blockers:
                 Result<Vec<sim::portfolio_state::CanadianPropertyBlocker>, &'static str>,
-            canadian_tax_assumptions: Vec<sim::portfolio_state::CanadianTaxAssumption>,
+            // No assumption is made on the proved books; the field is kept,
+            // empty, for the readers of the export.
+            canadian_tax_assumptions: Vec<serde_json::Value>,
             unresolved_inherited_losses: Vec<sim::portfolio_state::InheritedLossWindow>,
             closed_inherited_losses: Vec<sim::portfolio_state::InheritedLossWindow>,
             us_replacement: sim::portfolio_state::UsReplacementStatus,
-            resources: Option<anyhow::Result<scoring::trade_value::Observation>>,
+            outcomes: Option<anyhow::Result<scoring::trade_value::Observation>>,
             trace: Vec<TraceRow>,
             profile: Option<scoring::MonthlyProfile>,
-            scores: Vec<f64>,
-            dollars: Vec<(f64, f64)>,
-            /// Year-preserving funding for `--emit_goal_spending_null`, with the
-            /// path's lived-month cap (the survivor-coverage gate the aggregator
-            /// applies). `None` unless the null was asked for.
-            funding_by_year: Option<(u32, Vec<Vec<scoring::GoalYearFunding>>)>,
+            flexible: (f64, f64),
         }
 
         let extract_combined = move |result: &sim::runner::PathResult,
                                      report: Option<
             &tax_optimize::nominal_report::NominalPathReport,
         >|
-              -> CombinedRow {
+              -> anyhow::Result<CombinedRow> {
             let mut annual_tax = Vec::new();
             if args.opening_audit_dir.is_some() {
                 if let Some(report) = report {
@@ -1877,7 +1597,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                                 (member.to_string(),bank.balance().amount().to_string())).collect::<BTreeMap<_,_>>()
                         }));
                         },
-                    );
+                    )?;
                 }
             }
             let mut scratch = sim::runner::CompletedPathScratch::new();
@@ -1888,25 +1608,16 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             } else {
                 Vec::new()
             };
-            let profile = wants_profile.then(|| scoring::monthly_profile_from_view(&view));
-            // Identical to the scorecard arm's extractor: one waterfall pass
-            // yields both the native scores and the (funded, planned) dollars.
-            let cap = scoring::lived_months(&view);
-            let evidence = scoring::goal_evidence_for_path(&view, goal_plans_ref, cap);
-            let scores = evidence.scores;
-            let dollars = evidence.funded_planned;
-            // The spending null needs the SAME waterfall kept per calendar year
-            // rather than summed. Folded here so it rides the one `SimView`
-            // rebuild: emitting it used to require its own full re-simulation.
-            let funding_by_year = wants_goal_null.then(|| (cap, evidence.years.clone()));
-            let resources = resource_settings.map(|settings| {
-                scoring::trade_value::observe(&view, settings.rho, &dollars, &scores).map(|o| {
-                    o.with_goal_years(goal_plans_ref, evidence.years)
-                        .with_housing_quality(&view, housing_catalogue_ref)
-                })
+            let profile = scoring::monthly_profile_from_view(&view);
+            // Identical to the record arm's extractor.
+            let flexible = profile.flexible_planned_and_paid();
+            let profile = wants_profile.then_some(profile);
+            let outcomes = outcome_scope.map(|_| {
+                scoring::trade_value::observe(&view)
+                    .map(|o| o.with_housing_quality(&view, housing_catalogue_ref))
             });
-            CombinedRow {
-                resources,
+            Ok(CombinedRow {
+                outcomes,
                 annual_tax,
                 canadian_finalization: result.portfolio_state.canadian_finalization_status(),
                 us_replacement: result.portfolio_state.us_replacement_status(),
@@ -1915,57 +1626,36 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                     .portfolio_state
                     .unresolved_inherited_losses()
                     .to_vec(),
-                canadian_tax_assumptions: result
-                    .portfolio_state
-                    .canadian_tax_assumptions()
-                    .cloned()
-                    .collect(),
+                canadian_tax_assumptions: Vec::new(),
                 canadian_finalization_blocker: if export_tax_status
                     || args.opening_audit_dir.is_some()
                 {
-                    result.portfolio_state.canadian_finalization_blocker(
-                        args.canadian_loss_policy
-                            .as_deref()
-                            .map(|p| p as &dyn sim::portfolio_state::CanadianLossPolicy),
-                    )
+                    Ok(result.portfolio_state.canadian_finalization_blocker())
                 } else {
                     Ok(None)
                 },
+                // Each loss is settled on the proved books as it is matched;
+                // no separate finalization records are kept.
                 canadian_finalization_records: if args.opening_audit_dir.is_some() {
-                    struct Records<'a>(&'a sim::portfolio_state::PortfolioState);
-                    impl serde::Serialize for Records<'_> {
-                        fn serialize<S: serde::Serializer>(
-                            &self,
-                            serializer: S,
-                        ) -> Result<S::Ok, S::Error> {
-                            serializer.collect_seq(self.0.canadian_finalization_records())
-                        }
-                    }
                     Some(
-                        serde_json::value::to_raw_value(&Records(&result.portfolio_state))
-                            .expect("native finalization records serialize"),
+                        serde_json::value::RawValue::from_string("[]".into())
+                            .expect("an empty list is JSON"),
                     )
                 } else {
                     None
                 },
                 canadian_property_blockers: if args.opening_audit_dir.is_some() {
-                    result.portfolio_state.canadian_property_blockers(
-                        args.canadian_loss_policy
-                            .as_deref()
-                            .map(|p| p as &dyn sim::portfolio_state::CanadianLossPolicy),
-                    )
+                    Ok(result.portfolio_state.canadian_property_blockers())
                 } else {
                     Ok(Vec::new())
                 },
                 trace,
                 profile,
-                scores,
-                dollars,
-                funding_by_year,
-            }
+                flexible,
+            })
         };
 
-        let (policy_score, per_path, rows) = super::conditional_accounting::run(
+        let ((policy_score, per_path, rows), annual_tax) = super::conditional_accounting::run(
             &runner,
             plan_log,
             &trial.seeds,
@@ -1973,7 +1663,8 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             make_rewriter,
             extract_combined,
             report_policy,
-        );
+        )?;
+        let rows = rows.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
 
         // Split the per-path payload into the shapes each writer wants. Moves
         // rather than clones — `TraceRow` is deliberately not `Clone`, and a
@@ -2037,47 +1728,17 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             std::io::Write::flush(&mut writer)?;
         }
         let mut profiles: Vec<scoring::MonthlyProfile> = Vec::with_capacity(rows.len());
-        let mut score_rows: Vec<Vec<f64>> = Vec::with_capacity(rows.len());
-        let mut dollar_rows: Vec<Vec<(f64, f64)>> = Vec::with_capacity(rows.len());
-        let mut goal_funding: Vec<scoring::PathGoalFunding> = Vec::with_capacity(rows.len());
-        let mut resource_rows = Vec::new();
+        let mut flexible_rows: Vec<(f64, f64)> = Vec::with_capacity(rows.len());
+        let mut outcome_rows = Vec::new();
         for r in rows {
-            if let Some(o) = r.resources {
-                resource_rows.push(o?);
+            if let Some(o) = r.outcomes {
+                outcome_rows.push(o?);
             }
             all_rows.push(r.trace);
             if let Some(p) = r.profile {
                 profiles.push(p);
             }
-            score_rows.push(r.scores);
-            dollar_rows.push(r.dollars);
-            if let Some((cap, goals)) = r.funding_by_year {
-                goal_funding.push(scoring::PathGoalFunding { cap, goals });
-            }
-        }
-
-        // The goal spending null, from the SAME simulation. Before this, the
-        // standalone arm below owned the only emission path and this arm returned
-        // without reaching it — so `--emit_goal_spending_null` combined with
-        // `--emit_goal_scorecard` + `--trace_csv` (exactly what the afford sweep
-        // passes) was accepted, ran, and silently wrote nothing. Same class of
-        // bug this arm's header claims to have fixed for the scorecard.
-        if let Some(null_path) = &args.emit_goal_spending_null {
-            let goals =
-                scoring::aggregate_goal_spending_null(goal_plans_ref, &goal_funding, horizon_start);
-            let n_goals = goals.len();
-            let json = serde_json::json!({
-                "meta": { "n_paths": trial.seeds.len() },
-                "goals": goals,
-            });
-            let f = std::fs::File::create(null_path)
-                .with_context(|| format!("creating {}", null_path.display()))?;
-            serde_json::to_writer(std::io::BufWriter::new(f), &json)
-                .with_context(|| format!("writing {}", null_path.display()))?;
-            eprintln!(
-                "emit_goal_spending_null: wrote {n_goals} goal(s) to {}",
-                null_path.display()
-            );
+            flexible_rows.push(r.flexible);
         }
 
         if let Some(trace_path) = args.trace_csv.clone() {
@@ -2119,23 +1780,8 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             None
         };
 
-        // Scorecard aggregation, verbatim from the `emit_goal_scorecard` arm.
-        let all = scoring::all_paths(score_rows.len());
-        let card = scoring::goal_scorecard(goal_plans_ref, &score_rows, &all);
-        let card_json: Vec<serde_json::Value> = goal_plans_ref
-            .iter()
-            .zip(card.iter())
-            .map(|(g, st)| {
-                serde_json::json!({
-                    "id": g.goal.id.as_str(),
-                    "priority": g.goal.priority,
-                    "mean": st.score.value(),
-                    "se": st.se,
-                })
-            })
-            .collect();
-        if let Some(csv_path) = &args.goal_scores_per_path_csv {
-            write_goal_scores_csv(csv_path, goal_plans_ref, &per_path, &score_rows)?;
+        if let Some(csv_path) = &args.per_path_csv {
+            write_per_path_csv(csv_path, &per_path, &flexible_rows)?;
             crate::score_provenance::write_with_trace(
                 csv_path,
                 args.score_provenance
@@ -2145,11 +1791,8 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                 args.trace_csv.as_deref(),
             )?;
         }
-        if let Some(csv_path) = &args.goal_dollars_per_path_csv {
-            write_goal_dollars_csv(csv_path, goal_plans_ref, &per_path, &dollar_rows)?;
-        }
 
-        // Stdout carries the scorecard envelope (what the pipeline's goal pass
+        // Stdout carries the score envelope (what the pipeline's record pass
         // captures), with `monthly_profile` folded in when it was asked for —
         // the same key the profile arm emits, so downstream readers of either
         // single-artifact envelope find what they expect.
@@ -2158,17 +1801,16 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         let mut handle = stdout.lock();
         let mut combined = score_envelope(&policy_score, &per_path, None, args);
         let obj = combined.as_object_mut().expect("envelope is an object");
-        obj.insert("goal_scorecard".into(), serde_json::Value::Array(card_json));
         if export_tax_status {
             obj.insert(
                 "execution_tax_status".into(),
                 serde_json::Value::Array(execution_tax_status),
             );
         }
-        if let Some(settings) = resource_settings {
+        if let Some(scope) = outcome_scope {
             obj.insert(
-                "household_resources".into(),
-                resource_envelope(settings, &trial.seeds, &resource_rows, args),
+                "path_outcomes".into(),
+                outcome_envelope(scope, &trial.seeds, &outcome_rows, args),
             );
         }
         if let Some(profile_rows) = &profile_rows {
@@ -2179,6 +1821,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         }
         if let Some(policy) = setup.accounting {
             combined["household_accounting"] = serde_json::to_value(policy)?;
+            combined["annual_tax_policy"] = setup.annual_tax_policy(&annual_tax);
         }
         write_json(&mut handle, &combined, args.compact_output)?;
         writeln!(handle)?;
@@ -2203,7 +1846,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                 let view = runner_ref.view_for_completed_path(result, &mut scratch);
                 trace_rows_from_view(&view)
             };
-        let (_policy_score, per_path, all_rows) = super::conditional_accounting::run(
+        let ((_policy_score, per_path, all_rows), _) = super::conditional_accounting::run(
             &runner,
             plan_log,
             &trial.seeds,
@@ -2211,7 +1854,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             make_rewriter,
             extract_rows,
             report_policy,
-        );
+        )?;
         write_trace_csv(&trace_path, &per_path, &all_rows)?;
         eprintln!(
             "trace_csv: wrote {} path(s) to {}",
@@ -2240,7 +1883,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                 let view = runner_ref.view_for_completed_path(result, &mut scratch);
                 scoring::monthly_profile_from_view(&view)
             };
-        let (policy_score, per_path, profiles) = super::conditional_accounting::run(
+        let ((policy_score, per_path, profiles), annual_tax) = super::conditional_accounting::run(
             &runner,
             plan_log,
             &trial.seeds,
@@ -2248,7 +1891,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             make_rewriter,
             extract_profile,
             report_policy,
-        );
+        )?;
         // Spending-adherence null (ADR 0104): per-year across-path quantiles of
         // annualized realized flex spend, written to a FILE (never stdout — the
         // trace/profile arms hijack stdout for their JSON envelope).
@@ -2289,130 +1932,81 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             );
         if let Some(policy) = setup.accounting {
             combined["household_accounting"] = serde_json::to_value(policy)?;
+            combined["annual_tax_policy"] = setup.annual_tax_policy(&annual_tax);
         }
         write_json(&mut handle, &combined, args.compact_output)?;
         writeln!(handle)?;
         return Ok(());
     }
 
-    // ADR 0076 goal scorecard: same tax-aware experiment, but the per-path
-    // extractor runs the strict-priority waterfall over this path's realized
-    // flexible spending and scores each goal in its native unit. Reuses the
+    // The per-path record: same tax-aware experiment, but the per-path
+    // extractor reads this path's realized flexible spending against its
+    // budget, and (when asked) the path's household outcomes. Reuses the
     // `view_for_completed_path` seam (parallel-safe per-call scratch) and the
-    // tax-aware `make_rewriter` so realized spending is tax-correct. Emits the
-    // full-distribution scorecard (mean ± SE over ALL paths, priority order).
-    if let Some(null_path) = &args.emit_goal_spending_null {
-        let goal_plans = scoring::goal_plans_from_specs(goal_specs);
-        if goal_plans.is_empty() {
-            anyhow::bail!("--emit_goal_spending_null set but the plan declares no `goals:` stack");
-        }
+    // tax-aware `make_rewriter` so realized spending is tax-correct.
+    if args.per_path_csv.is_some() {
         let runner_ref = &runner;
-        let goal_plans_ref = &goal_plans;
-        // Extractor returns this path's per-goal, per-calendar-year funding paired
-        // with its lived-month count (the survivor-coverage gate), from ONE
-        // waterfall pass — the year-preserving twin of the scorecard extractor.
-        let extract_funding =
-            move |result: &sim::runner::PathResult,
-                  _report: Option<&tax_optimize::nominal_report::NominalPathReport>|
-                  -> scoring::PathGoalFunding {
-                let mut scratch = sim::runner::CompletedPathScratch::new();
-                let view = runner_ref.view_for_completed_path(result, &mut scratch);
-                let cap = scoring::lived_months(&view);
-                scoring::PathGoalFunding {
-                    cap,
-                    goals: scoring::goal_funding_by_year_for_path(&view, goal_plans_ref, cap),
-                }
-            };
-        let (_policy_score, _per_path, per_path_funding) = super::conditional_accounting::run(
-            &runner,
-            plan_log,
-            &trial.seeds,
-            trial.tail_alpha,
-            make_rewriter,
-            extract_funding,
-            report_policy,
-        );
-        let goals =
-            scoring::aggregate_goal_spending_null(goal_plans_ref, &per_path_funding, horizon_start);
-        let n_goals = goals.len();
-        let json = serde_json::json!({
-            "meta": { "n_paths": trial.seeds.len() },
-            "goals": goals,
-        });
-        let f = std::fs::File::create(null_path)
-            .with_context(|| format!("creating {}", null_path.display()))?;
-        serde_json::to_writer(std::io::BufWriter::new(f), &json)
-            .with_context(|| format!("writing {}", null_path.display()))?;
-        eprintln!(
-            "emit_goal_spending_null: wrote {n_goals} goal(s) to {}",
-            null_path.display()
-        );
-        return Ok(());
-    }
-
-    if args.emit_goal_scorecard {
-        let goal_plans = scoring::goal_plans_from_specs(goal_specs);
-        if goal_plans.is_empty() {
-            anyhow::bail!("--emit_goal_scorecard set but the plan declares no `goals:` stack");
-        }
-        let runner_ref = &runner;
-        let goal_plans_ref = &goal_plans;
-        // Extractor returns (native scores, per-goal (funded, planned) USD totals).
-        // Both derive from ONE waterfall pass over this path's realized flexible
-        // spending; the dollars feed the optional `--goal_dollars_per_path_csv`.
-        type GoalRow = (
-            Vec<f64>,
-            Vec<(f64, f64)>,
+        type RecordRow = (
+            (f64, f64),
             Option<anyhow::Result<scoring::trade_value::Observation>>,
+            Option<AccountingRow>,
         );
-        let extract_scores =
-            move |result: &sim::runner::PathResult,
-                  _report: Option<&tax_optimize::nominal_report::NominalPathReport>|
-                  -> GoalRow {
-                let mut scratch = sim::runner::CompletedPathScratch::new();
-                let view = runner_ref.view_for_completed_path(result, &mut scratch);
-                let cap = scoring::lived_months(&view);
-                let evidence = scoring::goal_evidence_for_path(&view, goal_plans_ref, cap);
-                let scores = evidence.scores;
-                let dollars = evidence.funded_planned;
-                let resources = resource_settings.map(|settings| {
-                    scoring::trade_value::observe(&view, settings.rho, &dollars, &scores).map(|o| {
-                        o.with_goal_years(goal_plans_ref, evidence.years)
-                            .with_housing_quality(&view, housing_catalogue_ref)
-                    })
-                });
-                (scores, dollars, resources)
-            };
-        let (policy_score, per_path, goal_rows) = super::conditional_accounting::run(
-            &runner,
-            plan_log,
-            &trial.seeds,
-            trial.tail_alpha,
-            make_rewriter,
-            extract_scores,
-            report_policy,
-        );
-        let score_rows: Vec<Vec<f64>> = goal_rows.iter().map(|(s, _, _)| s.clone()).collect();
-        // Full-distribution scorecard — the canonical report basis (all worlds;
-        // ADR 0076, br5enh). Scoring is all-worlds by construction (ADR 0082).
-        let all = scoring::all_paths(score_rows.len());
-        let card = scoring::goal_scorecard(goal_plans_ref, &score_rows, &all);
-        let card_json: Vec<serde_json::Value> = goal_plans_ref
-            .iter()
-            .zip(card.iter())
-            .map(|(g, st)| {
-                serde_json::json!({
-                    "id": g.goal.id.as_str(),
-                    "priority": g.goal.priority,
-                    "mean": st.score.value(),
-                    "se": st.se,
+        let accounting_banks = initial_ca_loss_banks.clone();
+        let accounting_years = years.clone();
+        let wants_accounting = args.accounting_csv.is_some();
+        let extract_record = move |result: &sim::runner::PathResult,
+                                   report: Option<
+            &tax_optimize::nominal_report::NominalPathReport,
+        >|
+              -> anyhow::Result<RecordRow> {
+            let accounting = wants_accounting
+                .then(|| {
+                    match report {
+                        Some(report) => Ok(super::conditional_accounting::assessed_totals(report)),
+                        None => path_tax_totals(
+                            &result.log,
+                            &accounting_years,
+                            &accounting_banks,
+                            initial_us_carryover,
+                        ),
+                    }
+                    .map(|tax| AccountingRow::of(result, tax))
                 })
-            })
-            .collect();
-        if let Some(csv_path) = &args.goal_scores_per_path_csv {
-            // `per_path` (seed, PathScore) and `score_rows` (goal scores) are
-            // produced in the same per-path order by run_experiment_with_rewriter.
-            write_goal_scores_csv(csv_path, goal_plans_ref, &per_path, &score_rows)?;
+                .transpose()?;
+            let mut scratch = sim::runner::CompletedPathScratch::new();
+            let view = runner_ref.view_for_completed_path(result, &mut scratch);
+            let flexible = scoring::monthly_profile_from_view(&view).flexible_planned_and_paid();
+            let outcomes = outcome_scope.map(|_| {
+                scoring::trade_value::observe(&view)
+                    .map(|o| o.with_housing_quality(&view, housing_catalogue_ref))
+            });
+            Ok((flexible, outcomes, accounting))
+        };
+        let ((policy_score, per_path, record_rows), annual_tax) =
+            super::conditional_accounting::run(
+                &runner,
+                plan_log,
+                &trial.seeds,
+                trial.tail_alpha,
+                make_rewriter,
+                extract_record,
+                report_policy,
+            )?;
+        let record_rows = record_rows
+            .into_iter()
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        if let Some(csv_path) = &args.accounting_csv {
+            let accounting: Vec<&AccountingRow> = record_rows
+                .iter()
+                .map(|(_, _, a)| a.as_ref().expect("accounting asked for"))
+                .collect();
+            write_accounting_csv(csv_path, &per_path, &accounting)?;
+        }
+        if let Some(csv_path) = &args.per_path_csv {
+            // `per_path` (seed, PathScore) and the flexible totals are
+            // produced in the same per-path order by the experiment.
+            let flexible_rows: Vec<(f64, f64)> = record_rows.iter().map(|(f, _, _)| *f).collect();
+            write_per_path_csv(csv_path, &per_path, &flexible_rows)?;
             crate::score_provenance::write_with_trace(
                 csv_path,
                 args.score_provenance
@@ -2422,29 +2016,20 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                 args.trace_csv.as_deref(),
             )?;
         }
-        if let Some(csv_path) = &args.goal_dollars_per_path_csv {
-            let dollar_rows: Vec<Vec<(f64, f64)>> =
-                goal_rows.iter().map(|(_, d, _)| d.clone()).collect();
-            write_goal_dollars_csv(csv_path, goal_plans_ref, &per_path, &dollar_rows)?;
-        }
         use std::io::Write;
         let stdout = std::io::stdout();
         let mut handle = stdout.lock();
         let mut combined = score_envelope(&policy_score, &per_path, None, args);
-        combined
-            .as_object_mut()
-            .expect("envelope is an object")
-            .insert("goal_scorecard".into(), serde_json::Value::Array(card_json));
-        if let Some(settings) = resource_settings {
-            let observations = goal_rows
+        if let Some(scope) = outcome_scope {
+            let observations = record_rows
                 .into_iter()
-                .map(|(_, _, o)| o.context("missing resource observation")?)
+                .map(|(_, o, _)| o.context("missing path outcome")?)
                 .collect::<anyhow::Result<Vec<_>>>()?;
-            combined["household_resources"] =
-                resource_envelope(settings, &trial.seeds, &observations, args);
+            combined["path_outcomes"] = outcome_envelope(scope, &trial.seeds, &observations, args);
         }
         if let Some(policy) = setup.accounting {
             combined["household_accounting"] = serde_json::to_value(policy)?;
+            combined["annual_tax_policy"] = setup.annual_tax_policy(&annual_tax);
         }
         write_json(&mut handle, &combined, args.compact_output)?;
         writeln!(handle)?;
@@ -2455,16 +2040,21 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
     // a single US (MFJ-joint) return + one CA return per member, settle each
     // horizon year threading the per-member loss banks, sum the dollars.
     let extract_banks = initial_ca_loss_banks.clone();
+    let wants_accounting = args.accounting_csv.is_some();
     let extract = move |result: &sim::runner::PathResult,
                         report: Option<&tax_optimize::nominal_report::NominalPathReport>|
-          -> (f64, f64, f64) {
-        report.map_or_else(
-            || path_tax_totals(&result.log, &years, &extract_banks, initial_us_carryover),
-            super::conditional_accounting::assessed_totals,
-        )
+          -> anyhow::Result<((f64, f64, f64), Option<AccountingRow>)> {
+        let tax = match report {
+            Some(report) => super::conditional_accounting::assessed_totals(report),
+            None => path_tax_totals(&result.log, &years, &extract_banks, initial_us_carryover)?,
+        };
+        Ok((
+            tax,
+            wants_accounting.then(|| AccountingRow::of(result, tax)),
+        ))
     };
 
-    let (policy_score, per_path, extras) = super::conditional_accounting::run(
+    let ((policy_score, per_path, extracted), annual_tax) = super::conditional_accounting::run(
         &runner,
         plan_log,
         &trial.seeds,
@@ -2472,7 +2062,16 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         make_rewriter,
         extract,
         report_policy,
-    );
+    )?;
+    let extracted = extracted.into_iter().collect::<anyhow::Result<Vec<_>>>()?;
+    let extras: Vec<(f64, f64, f64)> = extracted.iter().map(|(tax, _)| *tax).collect();
+    if let Some(csv_path) = &args.accounting_csv {
+        let accounting: Vec<&AccountingRow> = extracted
+            .iter()
+            .map(|(_, a)| a.as_ref().expect("accounting asked for"))
+            .collect();
+        write_accounting_csv(csv_path, &per_path, &accounting)?;
+    }
 
     if let Some(policy) = setup.accounting {
         use std::io::Write;
@@ -2485,6 +2084,7 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         });
         let mut output = score_envelope(&policy_score, &per_path, Some(summary), args);
         output["household_accounting"] = serde_json::to_value(policy)?;
+        output["annual_tax_policy"] = setup.annual_tax_policy(&annual_tax);
         let stdout = std::io::stdout();
         let mut handle = stdout.lock();
         write_json(&mut handle, &output, args.compact_output)?;
@@ -2534,9 +2134,7 @@ pub(crate) fn resolve_market_spec(args: &ScoreArgs) -> sim::MarketSpec {
 /// `WithHousing` deck build the same dividend columns). The tax-aware
 /// foreign-dividend emission (ADR 0098 inc5a) is enabled ONLY for these decks;
 /// `V7Historical` carries no such legs, so the runner's per-turn emission seam is
-/// a no-op there regardless of the flag (the byte-identity guarantee). When this
-/// is true on a tax-aware run, the score is routed through `MCRunner` (the
-/// log-free kernel does not carry the emission seam — see `kernel_ok`).
+/// a no-op there.
 pub(crate) fn deck_emits_foreign_dividends(args: &ScoreArgs) -> bool {
     matches!(
         resolve_market_spec(args),
@@ -2836,16 +2434,15 @@ fn inert_template() -> plan_loader::DescendantTemplate {
     }
 }
 
-fn resource_envelope(
-    settings: super::resource_policy::Settings,
+fn outcome_envelope(
+    scope: &str,
     seeds: &[u64],
     observations: &[scoring::trade_value::Observation],
     args: &ScoreArgs,
 ) -> serde_json::Value {
     assert_eq!(seeds.len(), observations.len());
-    serde_json::json!({"framework":scoring::trade_value::FRAMEWORK,
-        "gamma":settings.gamma,"time_preference":settings.rho,
-        "scope":settings.scope,"numeraire":"real_usd",
+    serde_json::json!({"outcomes":crate::trade_compare::OUTCOMES,
+        "scope":scope,"numeraire":"real_usd",
         "execution_authority":false,
         "path_log":args.score_provenance.as_ref().map(|p| &p["binding"]["path_log"]),
         "investment_accounting":args.score_provenance.as_ref().map(|p| &p["binding"]["investment_accounting"]),
@@ -2901,7 +2498,7 @@ mod tests {
     }
 
     #[test]
-    fn conditional_capture_binds_observed_opening_fx_and_rejects_changed_trial_currency() {
+    fn paired_trials_bind_observed_opening_fx_and_reject_changed_currency() {
         #[derive(clap::Parser)]
         struct Cli {
             #[command(flatten)]
@@ -2944,33 +2541,26 @@ mod tests {
             };
             changed.params["accounting"]["currency"]["initial_cad_to_usd"] = serde_json::json!(0.9);
             // The entire batch is checked before generating any worlds.
-            let trials = [trial, changed];
             assert!(
-                capture_trials(&loaded.compiled.log, &mut args, &trials)
+                check_paired_trial(&trial, &changed)
                     .unwrap_err()
                     .to_string()
                     .contains("same opening currency")
             );
-            assert!(args.batch_replay.is_none());
-            capture_trials(&loaded.compiled.log, &mut args, &trials[..1]).unwrap();
-            let expected = Decimal::ONE / Decimal::from_f64_retain(0.8).unwrap();
-            for driver in args.batch_replay.as_ref().unwrap().drivers() {
-                let opening = driver.emissions[0].iter().find_map(|env| {
+            let log = &loaded.compiled.log;
+            let start = log.iter().next().unwrap().occurred_at;
+            let chain = chain_for(&args, start, &trial).unwrap();
+            let capture =
+                sim::ReplayChain::capture(chain, log, &monthly_turns(start, 1), &trial.seeds);
+            for driver in capture.drivers() {
+                let expected = Decimal::ONE / Decimal::from_f64_retain(0.8).unwrap();
+                let opening = driver.openings[0].iter().find_map(|env| {
                     let market::MarketEvent::ReturnsObserved { symbol, return_ } =
                         market::codec::decode(env).ok()?;
                     (symbol.as_str() == "SYNTH_CADUSD").then_some(return_.value())
                 });
                 assert_eq!(opening, Some(expected));
             }
-            let start = loaded.compiled.log.iter().next().unwrap().occurred_at;
-            assert!(chain_for(&args, start, &trials[0]).is_ok());
-            assert!(
-                chain_for(&args, start, &trials[1])
-                    .err()
-                    .unwrap()
-                    .to_string()
-                    .contains("different opening currency")
-            );
         });
     }
 
@@ -2980,6 +2570,52 @@ mod tests {
     use tax::annual::Jurisdiction;
     use tax::projection::TaxReturnProjection;
     use tax_optimize::settle_path_years;
+
+    /// A household of `members`, each born on `born`, at the start of `log`:
+    /// the first founds it, the others join as partners. The tax engine
+    /// reads every member's age.
+    fn dated_household(
+        log: &mut events::EventLog,
+        members: &[domain::id::MemberId],
+        born: domain::time::Date,
+    ) {
+        let at = domain::time::Timestamp::from_date(born);
+        let actor = events::Actor::System(events::SystemActor::InitialPlanIngest);
+        let hh = domain::id::HouseholdId::new();
+        for (i, &member) in members.iter().enumerate() {
+            let event = if i == 0 {
+                plan::HouseholdEvent::Founded {
+                    id: hh,
+                    founding_member: member,
+                }
+            } else {
+                plan::HouseholdEvent::MemberAdded {
+                    household: hh,
+                    member,
+                    role: domain::household::HouseholdRole::Partner,
+                }
+            };
+            log.append(plan::build_event(
+                &event,
+                domain::id::EventId::new(),
+                at,
+                actor.clone(),
+            ))
+            .unwrap();
+            log.append(plan::build_person_event(
+                &plan::PersonEvent::Birthed {
+                    id: member,
+                    dob: born,
+                    citizenship: vec![],
+                    sex: domain::sex::Sex::Female,
+                },
+                domain::id::EventId::new(),
+                at,
+                actor.clone(),
+            ))
+            .unwrap();
+        }
+    }
 
     #[test]
     fn market_spec_from_maps_each_deck_arm() {
@@ -3203,8 +2839,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -3260,10 +2894,9 @@ opening_tax_year:
             trial.to_str().unwrap(),
             "--market_inputs",
             path.to_str().unwrap(),
-            "--emit_household_resources",
-            "--emit_goal_scorecard",
+            "--emit_path_outcomes",
             "--emit_per_path",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             score.to_str().unwrap(),
             "--manifest_out",
             provenance.to_str().unwrap(),
@@ -3511,6 +3144,10 @@ opening_tax_year:
 
         // Baseline: zero bank → both years are fully taxed.
         let (_, ca_zero, _) = settle_path_years(
+            &tax::engine::Household::born_on(
+                &ca_per_member.keys().copied().collect::<Vec<_>>(),
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            ),
             &us_proj,
             &ca_per_member,
             &years,
@@ -3518,7 +3155,8 @@ opening_tax_year:
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
             &[],
             tax::fx::pinned_cad_usd(),
-        );
+        )
+        .unwrap();
 
         // A $100k bank for this member shelters exactly one year's included
         // gain ($100k at 50% inclusion of $200k).
@@ -3528,6 +3166,10 @@ opening_tax_year:
             CaLossCarryforward::new(Currency::<CAD>::new(Decimal::new(100_000, 0))),
         );
         let (_, ca_banked, _) = settle_path_years(
+            &tax::engine::Household::born_on(
+                &ca_per_member.keys().copied().collect::<Vec<_>>(),
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            ),
             &us_proj,
             &ca_per_member,
             &years,
@@ -3535,7 +3177,8 @@ opening_tax_year:
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
             &[],
             tax::fx::pinned_cad_usd(),
-        );
+        )
+        .unwrap();
 
         assert!(
             ca_banked < ca_zero,
@@ -3618,6 +3261,10 @@ opening_tax_year:
         // Path A: year-1 loss banks, then shelters year-2 gain.
         let (us_with_loss, ca_with_loss) = project(&[&loss_2030, &gain_2031]);
         let (us_paid_with_loss, _, _) = settle_path_years(
+            &tax::engine::Household::born_on(
+                &ca_with_loss.keys().copied().collect::<Vec<_>>(),
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            ),
             &us_with_loss,
             &ca_with_loss,
             &years,
@@ -3625,11 +3272,16 @@ opening_tax_year:
             UsCapitalLossCarryover::zero(),
             &[],
             tax::fx::pinned_cad_usd(),
-        );
+        )
+        .unwrap();
 
         // Path B: same year-2 gain, NO year-1 loss to bank.
         let (us_no_loss, ca_no_loss) = project(&[&gain_2031]);
         let (us_paid_no_loss, _, _) = settle_path_years(
+            &tax::engine::Household::born_on(
+                &ca_no_loss.keys().copied().collect::<Vec<_>>(),
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            ),
             &us_no_loss,
             &ca_no_loss,
             &years,
@@ -3637,7 +3289,8 @@ opening_tax_year:
             UsCapitalLossCarryover::zero(),
             &[],
             tax::fx::pinned_cad_usd(),
-        );
+        )
+        .unwrap();
 
         assert!(
             us_paid_with_loss < us_paid_no_loss,
@@ -3688,6 +3341,12 @@ opening_tax_year:
         // Build a real EventLog with one income event per member (encoded
         // via the cashflow codec, exactly as the MC path materializes them).
         let mut log = EventLog::in_memory();
+        // 60 at the end of 2030.
+        dated_household(
+            &mut log,
+            &[member_a, member_b],
+            Date::from_ymd(1970, 1, 1).unwrap(),
+        );
         let at = Timestamp::from_date(Date::from_ymd(2030, 12, 1).unwrap());
         let actor = Actor::System(SystemActor::Sampler(SamplerId("test".into())));
         for (id, m) in [("member_a_salary", member_a), ("member_b_salary", member_b)] {
@@ -3710,7 +3369,8 @@ opening_tax_year:
             &years,
             &BTreeMap::new(),
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-        );
+        )
+        .unwrap();
         let mut observed_ca = 0.0;
         let observed = tax_optimize::path_tax_totals_observed(
             &log,
@@ -3725,7 +3385,8 @@ opening_tax_year:
                     tax::us::loss_carryover::UsCapitalLossCarryover::zero()
                 );
             },
-        );
+        )
+        .unwrap();
         assert_eq!(observed.1, ca_per_member);
         assert_eq!(observed_ca, ca_per_member);
 
@@ -3742,6 +3403,10 @@ opening_tax_year:
         let mut agg_map = BTreeMap::new();
         agg_map.insert(agg_member, agg_ca);
         let (_, ca_aggregate, _) = settle_path_years(
+            &tax::engine::Household::born_on(
+                &agg_map.keys().copied().collect::<Vec<_>>(),
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            ),
             &us_proj,
             &agg_map,
             &years,
@@ -3749,7 +3414,8 @@ opening_tax_year:
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
             &[],
             tax::fx::pinned_cad_usd(),
-        );
+        )
+        .unwrap();
 
         // Two BPAs + two separate bracket progressions ⇒ the per-member
         // household CA tax is strictly less than the single-aggregate tax.
@@ -3806,6 +3472,8 @@ opening_tax_year:
         };
 
         let mut log = EventLog::in_memory();
+        // 60 at the end of 2030.
+        dated_household(&mut log, &[member_a], Date::from_ymd(1970, 1, 1).unwrap());
         let at = Timestamp::from_date(Date::from_ymd(2030, 1, 1).unwrap());
         let actor = Actor::System(SystemActor::Sampler(SamplerId("test".into())));
         log.append(codec::encode(&salary, EventId::new(), at, at, actor))
@@ -3818,14 +3486,15 @@ opening_tax_year:
             &years,
             &BTreeMap::new(),
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-        );
+        )
+        .unwrap();
 
-        // Salary is ordinary income → US + CA income tax. Before the fix
-        // both are zero (salary never materialized into the tax layer).
-        assert!(
-            us_paid > 0.0,
-            "US income tax on $120k salary must be positive (us_paid={us_paid})"
-        );
+        // Salary is ordinary income → CA income tax. Before the fix it was
+        // zero (salary never materialized into the tax layer). The US taxes it
+        // too, but credits Canada's tax on Canadian-source wages (§901, §904;
+        // treaty Art. XXIV), which is the larger here, so nothing is paid to
+        // the US.
+        assert_eq!(us_paid, 0.0, "US tax on Canadian wages is credited");
         assert!(
             ca_paid > 0.0,
             "CA income tax on $120k salary must be positive after FTC \
@@ -3871,6 +3540,8 @@ opening_tax_year:
             },
         };
         let mut log = EventLog::in_memory();
+        // 60 at the end of 2030.
+        dated_household(&mut log, &[member_a], Date::from_ymd(1970, 1, 1).unwrap());
         log.append(codec::encode(
             &deemed,
             EventId::new(),
@@ -3901,7 +3572,8 @@ opening_tax_year:
             &years,
             &BTreeMap::new(),
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-        );
+        )
+        .unwrap();
 
         // The terminal deemed-disposition gain must be settled + reported even
         // though 2050 has no December turn. Before the fix: ca_paid == 0.

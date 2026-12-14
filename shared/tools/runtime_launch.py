@@ -1,4 +1,4 @@
-"""Validate an explicit installation configuration, then start its native API."""
+"""Validate an explicit installation configuration for offline CLI work."""
 import argparse
 import json
 import os
@@ -13,7 +13,7 @@ from tools.runtime import Locations, absolute
 ALLOWED = {
     'MERRILLFRONT_APP_ROOT','MERRILLFRONT_BIN_DIR','MERRILLFRONT_PYTHON',
     'MERRILLFRONT_PLAN','MERRILLFRONT_STATE_DIR','MERRILLFRONT_MODE',
-    'MERRILLFRONT_ENV_FILE','MERRILLFRONT_BIND','MERRILLFRONT_STRATEGY',
+    'MERRILLFRONT_ENV_FILE','MERRILLFRONT_STRATEGY',
     'MERRILLFRONT_NATIVE_EVALUATION','MERRILLFRONT_NATIVE_SEARCH',
     'MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_DESCENDANT_TEMPLATE',
     'MERRILLFRONT_POLICY_SPACE','MERRILLFRONT_LIFE_MODEL','MERRILLFRONT_CAPACITY_RECIPE','IBKR_TRANSITION_STATE_DIR',
@@ -40,6 +40,10 @@ def configure(path, overrides=None, inherited=None):
     env={k:v for k,v in inherited.items() if k not in ALLOWED}
     env.update(config['environment']);env.update(overrides or {})
     locations=Locations.read(env)
+    for name in ('finplan', 'finplan-tax', 'finplan-tpaw-preview'):
+        binary = locations.binaries / name
+        if not binary.is_file() or not os.access(binary, os.X_OK):
+            raise ValueError(f'Missing or non-executable installed binary: {name}')
     if locations.mode=='demo':
         if any(key in env for key in ('MERRILLFRONT_ENV_FILE','MERRILLFRONT_BROKER_URL')):
             raise ValueError('Demo cannot load credentials or connect to a live broker')
@@ -80,21 +84,14 @@ def main():
     parser.add_argument('--config',type=Path,required=True)
     for name in ('plan','state-dir','app-root','bin-dir','python','env-file'):
         parser.add_argument('--'+name,type=Path)
-    parser.add_argument('--validate-only',action='store_true')
+    # Legacy scripts requested validation explicitly. It is now the only operation.
+    parser.add_argument('--validate-only', action='store_true', help=argparse.SUPPRESS)
     args=parser.parse_args()
     overrides={f'MERRILLFRONT_{name.upper()}':str(getattr(args,name))
                for name in ('plan','state_dir','app_root','bin_dir','python','env_file')
                if getattr(args,name) is not None}
-    locations,env=configure(args.config,overrides)
-    executable=locations.binaries/'merrillfront-web'
-    if not executable.is_file(): parser.error('Installed native webserver is missing')
-    if args.validate_only:
-        print(json.dumps(dict(valid=True,mode=locations.mode,started=False)))
-        return
-    locations.state.mkdir(mode=0o700,parents=True,exist_ok=True)
-    if locations.mode=='demo':
-        (locations.state/'worker-home').mkdir(mode=0o700,exist_ok=True)
-    os.execve(executable,[str(executable)],env)
+    locations,_=configure(args.config,overrides)
+    print(json.dumps(dict(valid=True,mode=locations.mode,started=False)))
 
 
 if __name__=='__main__':

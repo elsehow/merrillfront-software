@@ -156,6 +156,63 @@ impl Observation {
     }
 }
 
+/// The accounts whose synthetic sleeves stand for their own named fund or
+/// credited contract rather than for the model's, as a plan routes them: a
+/// credited contract or a whole-account fund stands for the whole account, a
+/// bond fund for the bond sleeve. Matching without a pooled book reads them
+/// from the opening (`PortfolioState::bind_fund_routes`); each month's growth
+/// binds them again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FundRoutes(BTreeMap<AccountId, crate::portfolio_state::wash_sale::OwnMarket>);
+
+impl FundRoutes {
+    /// A plan's routes: its credited contracts and its accounts' fund routes.
+    pub fn of_plan(
+        credited: impl IntoIterator<Item = AccountId>,
+        markets: Option<&AccountMarkets>,
+    ) -> Self {
+        Self::new(
+            credited,
+            markets.into_iter().flat_map(|m| {
+                m.routes
+                    .iter()
+                    .map(|(id, bound)| (*id, matches!(bound.route, Route::ReinvestingFund { .. })))
+            }),
+        )
+    }
+
+    /// The accounts `credited`, and those `routed` to a fund, each with
+    /// whether the fund is the whole account.
+    pub(crate) fn new(
+        credited: impl IntoIterator<Item = AccountId>,
+        routed: impl IntoIterator<Item = (AccountId, bool)>,
+    ) -> Self {
+        use crate::portfolio_state::wash_sale::OwnMarket;
+        Self(
+            credited
+                .into_iter()
+                .map(|id| (id, OwnMarket::Account))
+                .chain(routed.into_iter().map(|(id, whole)| {
+                    (
+                        id,
+                        if whole {
+                            OwnMarket::Account
+                        } else {
+                            OwnMarket::Bonds
+                        },
+                    )
+                }))
+                .collect(),
+        )
+    }
+
+    pub(crate) fn own_markets(
+        &self,
+    ) -> impl Iterator<Item = (AccountId, crate::portfolio_state::wash_sale::OwnMarket)> + '_ {
+        self.0.iter().map(|(id, own)| (*id, *own))
+    }
+}
+
 impl AccountMarkets {
     /// Opening trades must not bypass RIC loss character by disposing of a
     /// young lot before the first sampled distribution identifies its fund.
@@ -176,8 +233,8 @@ impl AccountMarkets {
                 continue;
             }
             let account = book.account(id).ok_or("opening fund account is missing")?;
-            if crate::foreign_dividend::account_tax(account.account_type)
-                != Some(crate::foreign_dividend::AccountDividendTax::Current)
+            if !crate::foreign_dividend::account_tax(account.account_type)
+                .is_some_and(crate::foreign_dividend::AccountDividendTax::taxed)
             {
                 continue;
             }
@@ -325,7 +382,7 @@ impl AccountMarkets {
             let tax = crate::foreign_dividend::account_tax(a.account_type)
                 .ok_or("unsupported fund account tax wrapper")?;
             if route.has_capital_distributions
-                && tax == crate::foreign_dividend::AccountDividendTax::Current
+                && tax.taxed()
                 && !matches!(
                     route.route,
                     Route::BondFund {
@@ -487,15 +544,17 @@ mod tests {
                     (
                         id,
                         AccountHoldings {
-                            balance: Currency::from_f64_retain(1000.),
+                            cash: Currency::zero(),
                             lots: vec![portfolio::state::Lot {
                                 id: domain::id::LotId::new(),
                                 symbol: Symbol::new("VT"),
                                 quantity: domain::quantity::Quantity::new(
                                     rust_decimal::Decimal::from(10),
                                 ),
-                                basis: portfolio::state::LotBasis::from_usd_reference(
-                                    Currency::from_f64(100.),
+                                us_basis: Currency::from_f64(1000.),
+                                ca_cost: Currency::new(
+                                    rust_decimal::Decimal::from(1000)
+                                        / domain::currency::REFERENCE_CAD_USD,
                                 ),
                                 market_unit_price: Currency::from_f64(100.),
                                 acquired_at: Date::from_ymd(2020, 1, 1).unwrap(),

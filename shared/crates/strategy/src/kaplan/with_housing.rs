@@ -1,5 +1,5 @@
 //! The Kaplan θ arms STACKED with the household's selected owned homes
-//! (ADR 0122 follow-on; the `tpawg-with-housing` composition pattern).
+//! (ADR 0122 follow-on; the `tpaw-with-housing` composition pattern).
 //!
 //! The canonical plan carries the home-purchase catalogue, and the inc5b
 //! guardrail refuses every bare arm on such a plan (a strategy wearing no
@@ -37,7 +37,7 @@ use super::strategy::{KaplanBudgetStrategy, KaplanParams};
 /// The Kaplan dials (all serde-defaulted; the vanilla arm searches nothing) +
 /// the housing **selection**. Serde-flattened so a trial JSON carries ρ/η/βs at
 /// the top level and the selection under a `housing` key — the same shape as
-/// `TpawgWithHousingParams`, and what `--housing_buy_rung` injects into.
+/// `TpawWithHousingParams`, and what `--housing_buy_rung` injects into.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct KaplanWithHousingParams {
     #[serde(flatten)]

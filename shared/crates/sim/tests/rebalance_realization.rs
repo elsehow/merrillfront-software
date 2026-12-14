@@ -35,15 +35,16 @@ fn ingest_actor() -> Actor {
     Actor::System(SystemActor::InitialPlanIngest)
 }
 
-/// Prior log: open the supplied account type (SoleOwner = `member`), contribute
-/// `balance` cash, then Buy `shares` at a LOW `basis` per share, acquired at
-/// `acquired` (long-term). Net: account balance == `balance`, one equity lot
-/// with real embedded gain (synthetic price `balance/shares` > `basis`).
+/// Prior log: open the supplied account type (SoleOwner = `member`) holding,
+/// at the opening, one lot of `shares` with `basis` per share, acquired at
+/// `acquired` (long-term) and quoted so the account is worth `value`. No cash:
+/// the synthetic price is `value/shares`, above `basis` for an embedded gain
+/// and below it for an embedded loss.
 fn prior_log_low_basis_equity(
     account: (AccountId, AccountType, &str),
     member: MemberId,
     lot_id: LotId,
-    balance: i64,
+    value: i64,
     shares: i64,
     basis: i64,
     acquired: (i32, u32, u32),
@@ -66,24 +67,17 @@ fn prior_log_low_basis_equity(
         ingest_actor(),
     ))
     .unwrap();
-    log.append(build_account_event(
-        &AccountEvent::Contributed {
-            id: account,
-            amount: Currency::new(Decimal::from(balance)),
-            source: None,
-        },
-        EventId::new(),
-        opened,
-        ingest_actor(),
-    ))
-    .unwrap();
     log.append(build_trade_event(
-        &TradeEvent::Buy {
+        &TradeEvent::OpeningLot {
             account,
             symbol: Symbol::new(symbol),
             lot_id,
             quantity: Quantity::new(Decimal::from(shares)),
-            unit_cost: Currency::new(Decimal::from(basis)),
+            us_basis: Currency::new(Decimal::from(shares * basis)),
+            ca_cost: portfolio::units::reference_cad_cost(Currency::new(Decimal::from(
+                shares * basis,
+            ))),
+            market_unit_price: Currency::new(Decimal::from(value) / Decimal::from(shares)),
         },
         EventId::new(),
         opened,
@@ -126,10 +120,8 @@ fn taxable_derisk_rebalance_realizes_equity_and_steps_up_bond_basis() {
     let account = AccountId::new();
     let member = MemberId::new();
     let lot_id = LotId::new();
-    // Balance $100,000, 100 sh at $0 basis (a zero-cost Buy keeps the balance
-    // equal to the contribution; a positive unit_cost would decrement the
-    // balance — see `HoldingsProjection`). Synthetic price = $1,000/sh, so each
-    // share carries a full $1,000 embedded LTCG. Acquired 2020 (long-term).
+    // Worth $100,000: 100 sh at $0 basis, quoted at $1,000/sh, so each share
+    // carries a full $1,000 embedded LTCG. Acquired 2020 (long-term).
     let prior = prior_log_low_basis_equity(
         (account, AccountType::Taxable, "SYNTH_STOCKS"),
         member,
@@ -230,8 +222,15 @@ fn taxable_derisk_rebalance_realizes_equity_and_steps_up_bond_basis() {
     );
 }
 
+/// Turnover in a wrapper moves shares as in any account. Where both
+/// countries shelter the wrapper it is taxed by neither and logs nothing;
+/// where only one does, the other taxes its gain as it arises
+/// (`shared/spec/Merrillfront/Law/Taxed.lean`): a TFSA's in the US, an
+/// HSA's in Canada. Each turn first sells 50 shares bought at no cost for
+/// $1,000 each, a $50,000 gain (C$50,000 / 0.73 at the reference rate), then
+/// $25,000 of bonds bought at their price, no gain.
 #[test]
-fn sheltered_turnover_preserves_quotes_and_reduces_sold_shares_without_tax() {
+fn sheltered_turnover_preserves_quotes_and_reduces_sold_shares() {
     for kind in [
         AccountType::RothIra,
         AccountType::TraditionalIra,
@@ -260,6 +259,7 @@ fn sheltered_turnover_preserves_quotes_and_reduces_sold_shares_without_tax() {
             &prior,
         )
         .unwrap()
+        .with_proved_books(true)
         .run_path(&prior, 0);
         let acct = result.portfolio_state.account(&account).unwrap();
         assert_eq!(acct.balance(), 100_000., "{kind:?}");
@@ -274,12 +274,46 @@ fn sheltered_turnover_preserves_quotes_and_reduces_sold_shares_without_tax() {
         let bought = acct.equity.lots.iter().find(|l| l.id != lot_id).unwrap();
         assert_eq!(bought.quantity, 25., "{kind:?}");
         assert_eq!(bought.basis.us_per_unit, 1000., "{kind:?}");
-        assert_eq!(
-            acct.bond.lots.iter().map(|l| l.quantity).sum::<f64>(),
-            25_000.
-        );
-        assert!(decode_sells(&result.log).is_empty(), "{kind:?}");
-        assert!(decode_incomes(&result.log).is_empty(), "{kind:?}");
+        // $25,000 of bonds bought into an empty sleeve, at the $100
+        // synthetic share price.
+        assert_eq!(acct.bond.lots.iter().map(|l| l.quantity).sum::<f64>(), 250.);
+        let incomes: Vec<_> = decode_incomes(&result.log)
+            .into_iter()
+            .map(|income| match income {
+                CashflowEvent::IncomeObserved { amount, facets, .. } => {
+                    (facets.tax, amount.to_f64_lossy())
+                }
+                _ => panic!("not IncomeObserved"),
+            })
+            .collect();
+        let sells = decode_sells(&result.log).len();
+        match kind {
+            AccountType::Tfsa => {
+                assert_eq!(sells, 2, "{kind:?}");
+                assert_eq!(incomes, vec![(TaxFacet::RealizedLTCGUS, 50_000.)]);
+            }
+            AccountType::Hsa => {
+                assert_eq!(sells, 2, "{kind:?}");
+                // The equity's Canadian gain, then a cent on the bonds: the
+                // books hold Canada's cost of the 500 bonds as their price
+                // converted at the day's rate and rounded to a cent,
+                // C$68,493.15, and the 250 sold give up half of it rounded
+                // down, C$34,246.57, for proceeds of C$34,246.575 rounded to
+                // C$34,246.58.
+                assert_eq!(
+                    incomes,
+                    vec![
+                        (TaxFacet::RealizedGainCA, 68_493.15),
+                        (TaxFacet::RealizedGainCA, 0.01)
+                    ],
+                    "{kind:?}"
+                );
+            }
+            _ => {
+                assert_eq!(sells, 0, "{kind:?}");
+                assert!(incomes.is_empty(), "{kind:?}");
+            }
+        }
     }
 }
 
@@ -395,16 +429,14 @@ fn wash_sale_within_30_days_defers_equity_loss_into_repurchased_basis() {
     let account = AccountId::new();
     let member = MemberId::new();
     let lot_id = LotId::new();
-    // Seed 100 sh equity at $500 basis, contribute $90,000. The Buy debits
-    // $50,000, leaving the account balance at $40,000; the projection scales
-    // the $50,000 lot value down to $40,000, so the synthetic price is
+    // Seed 100 sh equity at $500 basis, worth $40,000: the synthetic price is
     // $400/sh — BELOW the $500 basis, i.e. every share carries a $100 LTCG
     // LOSS. 100% equity, acquired 2020 (long-term).
     let prior = prior_log_low_basis_equity(
         (account, AccountType::Taxable, "SYNTH_STOCKS"),
         member,
         lot_id,
-        90_000,
+        40_000,
         100,
         500,
         (2020, 1, 1),
@@ -487,7 +519,7 @@ fn equity_loss_survives_when_repurchase_is_more_than_30_days_later() {
         (account, AccountType::Taxable, "SYNTH_STOCKS"),
         member,
         lot_id,
-        90_000,
+        40_000,
         100,
         500,
         (2020, 1, 1),
@@ -531,7 +563,7 @@ fn partial_repurchase_and_different_property_do_not_deny_the_entire_sleeve_loss(
             (account, AccountType::Taxable, symbol),
             MemberId::new(),
             LotId::new(),
-            90_000,
+            40_000,
             100,
             500,
             (2020, 1, 1),

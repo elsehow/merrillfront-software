@@ -20,7 +20,7 @@ import tempfile
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT))  # The webserver invokes this file as a script.
+sys.path.insert(0, str(ROOT))  # Support invocation as a script.
 sys.path.insert(0, str(ROOT/'tools/runs'))
 sys.path.insert(0, str(ROOT/'tools/facts'))
 from tools import runtime, broker
@@ -64,8 +64,7 @@ def context(plan, snapshot=None):
     if evaluation:
         config=Path(evaluation).resolve()
         config_hash=one_tool.sha(config)
-        files.extend([config,ROOT/'tools/runs/native_check.py',ROOT/'tools/runs/native_policy_cache.py',
-                      ROOT/'tools/experiments/goal_distributions.py'])
+        files.extend([config,ROOT/'tools/runs/native_check.py',ROOT/'tools/runs/native_policy_cache.py'])
         files.extend((ROOT/'tools/trades').glob('native_*.py'))
         files.extend((ROOT/'tools/comparison').glob('*.py'))
         settings=json.loads(config.read_text())['settings']

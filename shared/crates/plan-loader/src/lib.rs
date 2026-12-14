@@ -18,7 +18,7 @@ pub mod descendants;
 pub mod fingerprint;
 pub mod housing_assumptions;
 mod opening_basis;
-pub mod priority_edit;
+pub mod retired_fields;
 pub mod retirement;
 pub mod schema;
 
@@ -30,7 +30,6 @@ pub use compile::{
 pub use descendants::DescendantTemplate;
 pub use fingerprint::{FingerprintError, plan_fingerprint, scoring_inputs_sha256};
 pub use housing_assumptions::HousingAssumptions;
-pub use priority_edit::{PriorityEditError, current_priorities, set_goal_priorities};
 
 use crate::descendants::expand_descendants;
 
@@ -59,12 +58,11 @@ pub fn load_plan(path: impl AsRef<Path>) -> Result<CompiledPlan, LoaderError> {
 /// parametric children `template:`) against `base_dir` instead of the YAML file's
 /// own parent directory.
 ///
-/// ADR 0099 `expand-uncertainty` writes throwaway plan instances into a scratch
-/// `--out` dir, but each instance still references the SOURCE plan's `lots/` CSVs
-/// and child templates by their original *relative* paths. The scorer loads such
-/// an instance with `base_dir` set to the source plan's directory (derivable from
-/// `ensemble.json`'s `base_plan`), so the refs resolve — and stay portable across
-/// machines (no absolute paths baked in). `base_dir = path.parent()` reproduces
+/// A plan instance written into a scratch directory still references the SOURCE
+/// plan's `lots/` CSVs and child templates by their original *relative* paths.
+/// The scorer loads such an instance with `base_dir` set to the source plan's
+/// directory, so the refs resolve — and stay portable across machines (no
+/// absolute paths baked in). `base_dir = path.parent()` reproduces
 /// [`load_plan`] exactly.
 pub fn load_plan_from(
     path: impl AsRef<Path>,
@@ -86,8 +84,8 @@ pub struct LoadedWithDescendants {
 
 /// A plan loaded once for scoring / reporting: the compiled event-log pair plus
 /// the schema views every `finplan` subcommand needs, from ONE parse. This is
-/// the single plan-ingestion entry point for the score / goal-diff / goal-rank /
-/// describe-plan CLIs — each used to re-roll its own combination of
+/// the single plan-ingestion entry point for the score / describe-plan /
+/// plan-view CLIs — each used to re-roll its own combination of
 /// `load_plan*` + `load_plan_schema*` + `desugar_housing_flex_tiers` (a real
 /// drift hazard: the housing desugar is loader policy, and a consumer that
 /// forgets it sees a goal stack inconsistent with the compiled plan).
@@ -114,7 +112,7 @@ pub struct LoadedPlan {
 /// Load a plan for scoring / reporting: one parse, one flex-coverage
 /// validation, then the compiled pair plus the desugared schema views (see
 /// [`LoadedPlan`]). `template = None` skips descendant expansion (the
-/// goal-diff / goal-rank / describe-plan shape); `Some` expands at `depth`
+/// describe-plan / plan-view shape); `Some` expands at `depth`
 /// (the score shape).
 pub fn load_for_scoring(
     path: impl AsRef<Path>,
@@ -211,6 +209,7 @@ pub fn load_plan_schema_from(
     let path = path.as_ref();
     let contents = fs::read_to_string(path)?;
     let mut plan: schema::Plan = serde_yaml::from_str(&contents)?;
+    retired_fields::warn(path, &contents);
     retirement::validate(&plan)?;
     // Materialize the parametric `children:` block (draft ADR 0100) here, the
     // single chokepoint every load path funnels through (`load_plan`,
@@ -285,6 +284,8 @@ mod flex_tiers_tests {
                 birth_year: 1980,
                 sex: SexYaml::Male,
                 descendants: vec![],
+                heirs: None,
+                tax_facts: Default::default(),
             }],
             income: vec![],
             expenses: Expenses {
@@ -295,6 +296,7 @@ mod flex_tiers_tests {
             accounts: None,
             policy: None,
             descendants: vec![],
+            heirs: None,
         }
     }
 

@@ -3,8 +3,9 @@
 //! Exercises the `accounts:` YAML branch of `plan-loader::compile`:
 //!
 //! 1. The fixture parses cleanly.
-//! 2. Exactly 2 `AccountEvent::Opened` + 2 `AccountEvent::Contributed`
-//!    envelopes land in the compiled `EventLog`.
+//! 2. Exactly 2 `AccountEvent::Opened` envelopes land in the compiled
+//!    `EventLog`, each account's holdings arrive as `TradeEvent::OpeningLot`,
+//!    and nothing is recorded as a contribution.
 //! 3. Projecting the log via `portfolio::HoldingsProjection` yields a
 //!    `Holdings` with 2 entries, and the resulting `PortfolioState` has
 //!    2 accounts whose balances total $1,000,000.
@@ -21,7 +22,7 @@ use domain::currency::{Currency, USD};
 use plan_loader::compile::compile;
 use plan_loader::schema::Plan;
 use plan_loader::{CompileError, load_plan};
-use portfolio::{AccountEvent, HoldingsProjection};
+use portfolio::AccountEvent;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive;
 use sim::{PortfolioState, proportional_by_balance};
@@ -37,7 +38,7 @@ fn fixture_path() -> PathBuf {
 }
 
 #[test]
-fn multi_account_fixture_synthesizes_two_opened_and_two_contributed() {
+fn multi_account_fixture_synthesizes_two_opened_with_opening_lots_and_no_contributions() {
     let path = fixture_path();
     assert!(path.exists(), "fixture missing at {}", path.display());
     let compiled = load_plan(&path).expect("load multi_account_smoke.yaml");
@@ -45,21 +46,35 @@ fn multi_account_fixture_synthesizes_two_opened_and_two_contributed() {
     // Filter out only the AccountEvent envelopes via the portfolio codec.
     // `decode` returns `Err` for non-AccountEvent envelopes (variant prefix
     // mismatch); count only the `Ok` cases.
-    let mut opened = 0usize;
+    let mut opened = std::collections::BTreeSet::new();
     let mut contributed = 0usize;
+    let mut holding = std::collections::BTreeSet::new();
     for env in compiled.log.iter() {
         if let Ok(ev) = portfolio::codec::account::decode(env) {
             match ev {
-                AccountEvent::Opened { .. } => opened += 1,
+                AccountEvent::Opened { id, .. } => {
+                    opened.insert(id);
+                }
                 AccountEvent::Contributed { .. } => contributed += 1,
                 _ => {}
             }
         }
+        if let Ok(portfolio::TradeEvent::OpeningLot { account, .. }) =
+            portfolio::codec::trade::decode(env)
+        {
+            holding.insert(account);
+        }
     }
-    assert_eq!(opened, 2, "expected 2 AccountEvent::Opened, got {opened}");
     assert_eq!(
-        contributed, 2,
-        "expected 2 AccountEvent::Contributed, got {contributed}"
+        opened.len(),
+        2,
+        "expected 2 AccountEvent::Opened, got {}",
+        opened.len()
+    );
+    assert_eq!(holding, opened, "every account holds opening lots");
+    assert_eq!(
+        contributed, 0,
+        "an opening is not a contribution, got {contributed}"
     );
 }
 
@@ -68,8 +83,8 @@ fn multi_account_fixture_projects_to_two_accounts_summing_to_1m() {
     let path = fixture_path();
     let compiled = load_plan(&path).expect("load multi_account_smoke.yaml");
 
-    let holdings = events::project(&compiled.log, &HoldingsProjection, None)
-        .expect("HoldingsProjection on compiled log");
+    let holdings =
+        portfolio::project_holdings(&compiled.log).expect("HoldingsProjection on compiled log");
     assert_eq!(
         holdings.per_account.len(),
         2,
@@ -90,8 +105,8 @@ fn multi_account_fixture_routes_proportionally_60_40() {
     let path = fixture_path();
     let compiled = load_plan(&path).expect("load multi_account_smoke.yaml");
 
-    let holdings = events::project(&compiled.log, &HoldingsProjection, None)
-        .expect("HoldingsProjection on compiled log");
+    let holdings =
+        portfolio::project_holdings(&compiled.log).expect("HoldingsProjection on compiled log");
     let state = PortfolioState::from_holdings(&holdings);
 
     // Withdraw $100k. Expected split: $60k from the $600k balance, $40k

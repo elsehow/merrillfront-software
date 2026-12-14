@@ -10,7 +10,6 @@ dependencies = [
     "numpy>=1.24.0",
     "python-dateutil>=2.8.0",
     "pyyaml>=6.0",
-    "flask>=3.0.0",
     "cvxpy>=1.4.0",
     "python-dotenv>=1.0",
     "pyscipopt>=6.1.0",
@@ -39,12 +38,6 @@ warn_return_any = true
 warn_unused_ignores = true
 check_untyped_defs = true
 ignore_missing_imports = true
-
-# web/__init__.py is bootstrap (Flask app factory + decimal JSON provider) —
-# low value to type, kept out of `make typecheck-py`.
-[[tool.mypy.overrides]]
-module = ["web"]
-ignore_errors = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

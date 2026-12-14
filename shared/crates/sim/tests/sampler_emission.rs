@@ -97,12 +97,19 @@ fn assert_emitted_returns_match_vendored_series(seed: u64, block_size: u32, num_
     let mut state = sampler.init_path(&view, seed);
     let mut counter = 0u64;
     for (turn_idx, &t) in turns.iter().enumerate() {
-        let events = sampler.sample(&view, &mut state, t, seed, &mut counter);
+        // A month opens with the FX level, then draws the other five legs.
+        let mut events = {
+            let mut month = sampler.opening(&view, &mut state, t, seed, &mut counter);
+            month.extend(sampler.sample(&view, &mut state, t, seed, &mut counter));
+            month
+        };
         assert_eq!(
             events.len(),
             6,
             "six emissions per turn (incl. SYNTH_CADUSD)"
         );
+        // Column order: the opening level is the sixth column.
+        events.rotate_left(1);
 
         let (sym_a, ret_a) = decode_return(&events[0]);
         let (sym_b, ret_b) = decode_return(&events[1]);
@@ -204,12 +211,20 @@ fn assert_emitted_returns_match_vendored_series(seed: u64, block_size: u32, num_
             "inflation bit-mismatch at seed={seed} block_size={block_size} \
              turn={turn_idx} hist_idx={hist_idx}",
         );
-        // FX (SYNTH_CADUSD) level equals the same hist_idx's observation —
-        // proving the FX leg shares the index with the equity/rate legs.
+        // FX (SYNTH_CADUSD) level: a month opens at the level of the row the
+        // month before drew (the first month at the latest historical one),
+        // so the FX leg shares the index with the equity/rate legs of the
+        // month whose move it closes, and a month never reads its own row.
+        let _ = expected_cad_usd;
+        let opening_obs = match turn_idx.checked_sub(1) {
+            Some(before) => &series[expected_indices[before] as usize],
+            None => series.last().unwrap(),
+        };
         assert_eq!(
-            ret_f, expected_cad_usd,
-            "cad_usd FX level mismatch at seed={seed} block_size={block_size} \
-             turn={turn_idx} hist_idx={hist_idx} — FX must share the equity hist_idx",
+            ret_f,
+            ReturnRate::new(opening_obs.macros.cad_usd.value()),
+            "cad_usd FX opening level mismatch at seed={seed} block_size={block_size} \
+             turn={turn_idx} hist_idx={hist_idx}",
         );
     }
 }
@@ -315,6 +330,7 @@ fn synth_tips_carries_zeroed_delta_r_at_block_seams() {
         let mut counter = 0u64;
         let mut saw_interior_seam = false;
         for (turn_idx, &t) in turns.iter().enumerate() {
+            sampler.opening(&view, &mut state, t, seed, &mut counter);
             let events = sampler.sample(&view, &mut state, t, seed, &mut counter);
             let (sym, ret) = decode_return(&events[4]);
             assert_eq!(sym.as_str(), "SYNTH_TIPS", "fifth leg is synth_tips");

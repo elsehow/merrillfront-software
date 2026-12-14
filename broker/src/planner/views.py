@@ -1,8 +1,4 @@
-"""View functions for portfolio data formatting.
-
-Pure functions that return plain dicts ready for JSON serialization.
-No Flask dependencies — used by the API layer (app.py).
-"""
+"""Portfolio summaries and order calculations for planning and export."""
 
 from .plan_review import review_plan
 from .realized_reconciliation import RealizedReconciliation
@@ -208,7 +204,7 @@ class MovesView(TypedDict):
 
 
 # ---------------------------------------------------------------------------
-# Helpers (moved from app.py)
+# Order helpers
 # ---------------------------------------------------------------------------
 
 
@@ -286,7 +282,7 @@ def _aggregate_sells_from_plan(
         # Lot quantities carry at most 4 decimals (IBKR's fractional
         # granularity from DRIP), so any digits beyond that are float
         # addition noise (e.g. 47.00000000000001) — round them away
-        # before the value reaches the UI and the basket CSV.
+        # before the value reaches the report and the basket CSV.
         agg[symbol] = SellAgg(
             round(sell_agg.quantity, 4),
             sell_agg.market_value,
@@ -312,7 +308,7 @@ def _lot_method(pnl: float, is_full: bool) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Pure formatting functions — shared by Flask routes and CLI
+# Portfolio reporting
 # ---------------------------------------------------------------------------
 
 
@@ -324,7 +320,7 @@ def format_portfolio(portfolio, hist_values, last_refresh, ytd_activity=None) ->
         "total_value": total_value,
         "changes": {},  # compatibility: backcast is not account performance
         # Cash is the cross-currency total in base currency; foreign_cash
-        # itemises the non-base balances in their own units so the UI can
+        # itemises the non-base balances in their own units so callers can
         # warn that they need converting before the buy basket will fill.
         "cash": float(portfolio.cash.amount),
         "foreign_cash": {c: float(a) for c, a in portfolio.cash.foreign},
@@ -645,7 +641,7 @@ def format_tax(tax_profile, portfolio, config, div_view, ytd=None,
 
 def _ca_ledger_view(sell_agg, portfolio, config, acb_reset,
                     corporate_actions) -> CanadianLedgerView | None:
-    """Assess native Canadian basis; production failures propagate to the UI."""
+    """Assess native Canadian basis; production failures propagate to the caller."""
     try:
         replay = _exact_replay(portfolio, acb_reset, corporate_actions, facts=config.facts)
         if replay is None:

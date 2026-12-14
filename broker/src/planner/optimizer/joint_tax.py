@@ -1,11 +1,16 @@
 """Separate US and Canadian ledgers on one set of sale decisions.
 
-The objective is a before-credit planning scenario, not a combined tax bill.
-US character netting and annual brackets are piecewise linear, including
-NIIT and the ordinary loss deduction. Canada uses native CAD pools, credits,
-and an allowable-basis bank. Both countries retain unused loss assets.
-Numeric evaluation and the MILP use the same accounting, with independent
-tests against direct Rust Decimal evaluation. No blended jurisdiction rate or invented FTC.
+The search objective is a before-credit planning scenario over Rust's
+piecewise-linear graph of the year (``accounts``, ``value``): US character
+netting and annual brackets, NIIT and the ordinary loss deduction, and Canada
+on native CAD pools with an allowable-basis bank, each country keeping its
+unused loss assets. The graph is an approximation the MILP needs and is used
+only to search (``tax::bridge`` says where it departs from the engine).
+
+Every figure this module reports is the proved engine's dry run of the year
+with the plan's trades (``assess``, ``priced``): each country's tax before
+credits, the losses each carries out, and the household's tax once the two
+countries have credited each other. No blended jurisdiction rate or invented FTC.
 """
 from dataclasses import dataclass
 from decimal import Decimal
@@ -62,6 +67,8 @@ class JointTaxModel:
     provenance: str
     ca_distributions_usd: float | None = None
     future_loss_uses: tuple[tuple[float, float, float], ...] = ()  # US gross, CA allowable, years
+    carryforward_st: float = 0.0  # US losses carried in, netted into starting_st/lt for the graph
+    carryforward_lt: float = 0.0
 
     def inputs(self, st, lt, ca_gain):
         p = self.profile
@@ -78,14 +85,51 @@ class JointTaxModel:
         return evaluate(annual_program(self.profile), self.inputs(st, lt, ca_gain),
                         positive=h.positive, number=float)
 
+    def year(self, st, lt, ca_gain):
+        """The proved engine's request for the year with these sales: the
+        year's gains as realized, and the US losses carried in apart."""
+        from ..merrillfront_tax import engine_year
+        return engine_year(
+            self.profile, fx_cad_per_usd=self.fx,
+            us_st=self.starting_st + self.carryforward_st + st,
+            us_lt=self.starting_lt + self.carryforward_lt + lt,
+            us_dividends=self.dividends, us_qualified=self.qualified,
+            ca_gain=self.ca_ytd + ca_gain,
+            ca_distributions_cad=(self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd) * self.fx,
+            us_carry=(self.carryforward_st, self.carryforward_lt), ca_bank=self.ca_bank)
+
     def assess(self, st, lt, ca_gain):
-        from ..merrillfront_tax import assess_tax, policies
-        values, audit = assess_tax('annual', self.inputs(st, lt, ca_gain), **policies(self.profile))
-        return {key: float(value) for key, value in values.items()}, audit
+        """The proved engine's year with these sales: the US tax before
+        credits and the losses it carries out; the owner's Canadian tax before
+        credits and net capital loss carried out; and the household's tax in
+        both countries after credits, in US dollars."""
+        from ..merrillfront_tax import assess_year
+        r, audit = assess_year(self.year(st, lt, ca_gain))
+        owner = r['canada'][0]
+        return {'us_tax': float(r['us_before_credits']),
+                'carryforward_st': float(r['us_losses'][0]), 'carryforward_lt': float(r['us_losses'][1]),
+                'ca_tax_cad': float(owner['before_credits']), 'ca_bank': float(owner['losses']),
+                'household_tax': float(r['tax'])}, audit
+
+    def marginal_lt_rate(self, step=1000.0):
+        """The engine's US tax before credits on ``step`` more of long-term
+        gain, per dollar."""
+        return (self.assess(0.0, step, 0.0)[0]['us_tax'] - self.assess(0.0, 0.0, 0.0)[0]['us_tax']) / step
 
     def value(self, st, lt, ca_gain, r: _Rates, config, h: Hinges):
+        """The search's cost of these sales, over the graph."""
         after = self.accounts(st, lt, ca_gain, h)
         before = self.accounts(0.0, 0.0, 0.0, Hinges())
+        return self._valued(after, before, st, lt, ca_gain, r.rate_lt, config, h)
+
+    def priced(self, st, lt, ca_gain, config):
+        """The reported cost of these sales: the same valuation, of the
+        engine's figures, with future US gains at the engine's marginal rate."""
+        after, _ = self.assess(st, lt, ca_gain)
+        before, _ = self.assess(0.0, 0.0, 0.0)
+        return float(self._valued(after, before, st, lt, ca_gain, self.marginal_lt_rate(), config, Hinges()))
+
+    def _valued(self, after, before, st, lt, ca_gain, us_rate, config, h: Hinges):
         # Loss utilization is uncertain; use the declared holding horizon,
         # and expose the retained asset instead of calling a bank free room.
         target = config.allocations.get(config.default_allocation or 'target', {})
@@ -94,7 +138,7 @@ class JointTaxModel:
         ca_rate = float(self.profile.canada_federal_brackets[-1].rate + self.profile.canada_bc_brackets[-1].rate) if self.profile.canada_federal_brackets and self.profile.canada_bc_brackets else 0.0
         graph = compile_tax('valuation', tail_discount=(1+discount)**-config.expected_holding_years,
             discount_factors=[(us,ca,(1+discount)**-years) for us,ca,years in self.future_loss_uses if years < config.expected_holding_years],
-            us_rate=r.rate_lt, ca_rate=ca_rate, fx=self.fx, step_up=config.step_up_at_death,
+            us_rate=us_rate, ca_rate=ca_rate, fx=self.fx, step_up=config.step_up_at_death,
             inclusion=parameters(year=self.profile.brackets_year or 2026)['inclusion'])
         inputs = {'us_tax_after': after['us_tax'], 'us_tax_before': before['us_tax'],
                   'ca_tax_after': after['ca_tax_cad'], 'ca_tax_before': before['ca_tax_cad'],
@@ -174,13 +218,14 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
                          f'Provisional native CAD basis from {shared.source}, as of {shared.as_of}. '
                          'US and Canadian tax are before credits; loss benefits assume no household wash or superficial losses. '
                          'Loss assets reflect scheduled withdrawals and the remaining holding horizon; future use and US LT character of future withdrawals are assumptions.',
-                         float(dividends) + float(capital_gain_distributions), tuple(future_uses))
+                         float(dividends) + float(capital_gain_distributions), tuple(future_uses),
+                         float(config.loss_carryforward_st), float(config.loss_carryforward_lt))
 
 
 def assess_joint_plan(model, plan, portfolio, config):
-    """Reprice the emitted quantities, preserving both country ranges."""
+    """Reprice the emitted quantities by the proved engine, preserving both
+    country ranges."""
     from dataclasses import replace
-    from .solver import _compute_rates
     st = lt = ca = low = high = 0.0
     for sell in plan.sells:
         lot = portfolio.lots[sell.lot_idx]
@@ -193,16 +238,6 @@ def assess_joint_plan(model, plan, portfolio, config):
         ca += model.ca_gain_per_lot[sell.lot_idx] * fraction
         low += model.ca_gain_low_per_lot[sell.lot_idx] * fraction
         high += model.ca_gain_high_per_lot[sell.lot_idx] * fraction
-    rates = _compute_rates(config, None, 0.0, {}, Decimal(str(model.starting_st + model.starting_lt)), Decimal(0), portfolio.total_value)
-    from ..tax_engine import TaxEngine, TaxProfile
-    # Marginal future-asset rates use the same statutory profile as today.
-    p = model.profile
-    engine = TaxEngine(TaxProfile(p.filing_status, float(p.standard_deduction),
-                 [(float(b.floor), float(b.rate)) for b in p.ordinary_brackets],
-                 [(float(b.floor), float(b.rate)) for b in p.lt_cap_gains_brackets],
-                 niit_threshold=float(p.niit_threshold), niit_rate=float(p.niit_rate)))
-    marginal = engine.optimizer_rates(float(p.expected_salary), model.dividends + max(0, model.starting_st + model.starting_lt))
-    rates = replace(rates, rate_st=marginal.short_term, rate_lt=marginal.long_term)
     before, before_receipt = model.assess(0.0, 0.0, 0.0)
     after, after_receipt = model.assess(st, lt, ca)
     scenarios = {}
@@ -214,10 +249,11 @@ def assess_joint_plan(model, plan, portfolio, config):
         scenarios[name] = {'plan_gain_cad': gain, 'ytd_gain_cad': ytd,
                            'ca_incremental_tax_cad': a['ca_tax_cad'] - b['ca_tax_cad'],
                            'ca_bank_after_cad': a['ca_bank'],
-                           'before_credit_economic_cost_usd': float(scenario.value(st, lt, gain, rates, config, Hinges()))}
+                           'before_credit_economic_cost_usd': scenario.priced(st, lt, gain, config)}
     return {'us_incremental_tax_usd': after['us_tax'] - before['us_tax'],
             'us_carryforward_st': after['carryforward_st'], 'us_carryforward_lt': after['carryforward_lt'],
             'us_carryforward_st_before': before['carryforward_st'], 'us_carryforward_lt_before': before['carryforward_lt'],
             'ca': scenarios, 'provenance': model.provenance,
             'engine_receipt': {'before': before_receipt, 'after': after_receipt},
-            'combined_household_tax': None}
+            # Both countries once each has credited the other (treaty Art. XXIV), USD.
+            'combined_household_tax': after['household_tax'] - before['household_tax']}

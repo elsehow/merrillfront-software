@@ -6,15 +6,20 @@ from .identity import digest
 
 
 def result(value, supported=True, eligible=True):
-    return dict(comparison=dict(delta_ce_usd=value, supported_improvement=supported, guardrails_passed=True),
+    """A comparison whose every path ends with `value` more wealth than the reference."""
+    wealth = value if isinstance(value, list) else [value, value]
+    differences = [dict(essential_shortfall_usd=0., flexible_paid_fraction=0., terminal_wealth_usd=float(w))
+                   for w in wealth]
+    return dict(comparison=dict(supported_improvement=supported, differences=differences),
                 claim_eligibility=dict(matched_exposure_claim=eligible))
 
 
-def test_native_choice_does_not_pool_selected_lives_or_hide_conflicting_optima():
+def test_native_choice_does_not_pool_selected_lives_or_weigh_conflicting_candidates():
+    chosen = ('x', 'supported_improvement_at_least_as_good_on_every_path')
     cases = dict(a=dict(x=result(100), y=result(50)), b=dict(x=result(70), y=result(20)))
-    assert native_choice.common_choice(cases, 'baseline') == ('x', 'common_native_resource_maximizer')
+    assert native_choice.common_choice(cases, 'baseline') == chosen
     cases['b']['y'] = result(80)
-    assert native_choice.common_choice(cases, 'baseline') == ('baseline', 'selected_lives_favor_different_candidates')
+    assert native_choice.common_choice(cases, 'baseline') == ('baseline', 'supported_candidates_need_a_person_to_weigh')
     cases['b']['y'] = result(80, eligible=False)
     assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
     cases['b']['x'] = result(70, supported=False)
@@ -22,12 +27,19 @@ def test_native_choice_does_not_pool_selected_lives_or_hide_conflicting_optima()
     with pytest.raises(ValueError): native_choice.common_choice({}, 'baseline')
 
 
-def test_refinement_can_explore_unconfirmed_value_without_authorizing_it():
-    cases = dict(a=dict(x=result(10,supported=False)), b=dict(x=result(8,supported=False)))
-    assert native_choice.common_choice(cases,'baseline')[0] == 'baseline'
-    assert native_choice.common_choice(cases,'baseline',refinement=True)[0] == 'x'
-    cases['b']['x']['comparison']['guardrails_passed'] = False
-    assert native_choice.common_choice(cases,'baseline',refinement=True)[0] == 'baseline'
+def test_a_candidate_is_chosen_over_another_only_path_by_path():
+    # The same median, but x is no worse on any path and better on one.
+    cases = dict(a=dict(x=result([10, 10]), y=result([10, 5])))
+    assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
+    # Each is better on a different path: that trade is a person's to weigh.
+    cases = dict(a=dict(x=result([10, 0]), y=result([0, 10])))
+    assert native_choice.common_choice(cases, 'baseline')[0] == 'baseline'
+    # An essential shortfall a cent larger on one path is worse.
+    y = result([10, 10]); y['comparison']['differences'][0]['essential_shortfall_usd'] = .02
+    cases = dict(a=dict(x=result([10, 10]), y=y))
+    assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
+    # Unsupported candidates never compete.
+    assert native_choice.common_choice(dict(a=dict(x=result(10, supported=False))), 'baseline')[0] == 'baseline'
 
 
 def test_confirmation_subset_preserves_exact_basket_and_every_selected_life_policy():

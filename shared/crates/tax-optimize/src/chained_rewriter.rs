@@ -81,15 +81,6 @@ impl<A: ActionRewriter, B: ActionRewriter> ChainedRewriter<A, B> {
 }
 
 impl<A: ActionRewriter, B: ActionRewriter> ActionRewriter for ChainedRewriter<A, B> {
-    fn canadian_loss_policy(&self) -> Option<&dyn sim::portfolio_state::CanadianLossPolicy> {
-        let first = self.first.canadian_loss_policy();
-        let second = self.second.canadian_loss_policy();
-        assert!(
-            first.is_none() || second.is_none(),
-            "two Canadian finalization authorities in one rewriter chain"
-        );
-        first.or(second)
-    }
     fn needs_cashflow_prices(&self) -> bool {
         self.first.needs_cashflow_prices() || self.second.needs_cashflow_prices()
     }
@@ -98,17 +89,26 @@ impl<A: ActionRewriter, B: ActionRewriter> ActionRewriter for ChainedRewriter<A,
         &mut self,
         view: &SimView<'_>,
         now: Timestamp,
-    ) -> Option<sim::tax_state::TaxForecast> {
-        let first = self.first.project_tax(view, now);
-        let second = self.second.project_tax(view, now);
+    ) -> Result<Option<sim::tax_state::TaxForecast>, sim::Refused> {
+        let first = self.first.project_tax(view, now)?;
+        let second = self.second.project_tax(view, now)?;
         assert!(
             first.is_none() || second.is_none(),
             "two tax forecast authorities in one rewriter chain"
         );
-        first.or(second)
+        Ok(first.or(second))
     }
     fn rewrite(&mut self, actions: Vec<Action>, view: &SimView<'_>, now: Timestamp) -> Vec<Action> {
         let after_first = self.first.rewrite(actions, view, now);
         self.second.rewrite(after_first, view, now)
+    }
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<Vec<Action>, sim::Refused> {
+        let after_first = self.first.settle(actions, view, now)?;
+        self.second.settle(after_first, view, now)
     }
 }

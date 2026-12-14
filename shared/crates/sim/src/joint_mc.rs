@@ -12,26 +12,28 @@
 //! Per arch §400-422 (named-struct chain pattern) and ADR 0005
 //! (compile-time composition).
 //!
-//! ## Ordering: market → disability → unemployment → forced-move → mortality
+//! ## Ordering: market opening → decision → disability → unemployment → forced-move → mortality → market
 //!
-//! The fire order is a HARD guarantee (ADR 0052): **disability fires before
-//! mortality** so the disabled-life death-coupling is consistent, and
-//! **unemployment fires after market** (ADR 0060) because its per-turn entry
-//! hazard reads the realized equity drawdown out of `MarketState`. **Forced-move
-//! (ADR 0074 inc2b) likewise fires after market** — its rent-level fold reads the
-//! realized `SYNTH_HOUSE_CAPGAIN` — and before mortality, so a rent re-strike
-//! (a `CashflowEvent`) lands ahead of `MemberDeceased` like the income hazards.
-//! It is pre-drawn (the disability pattern, not unemployment's per-turn entry)
-//! and inert at its default zero move probability, so it cannot move a golden.
-//! Unemployment sits between disability and mortality: it and disability are
-//! independent (both just emit income cashflow events; neither feeds the
-//! other), and placing it before mortality keeps all income-side cashflow
-//! events ahead of mortality's `MemberDeceased` in the turn's emission block.
-//! The disability death-coupling is established at `init_path` time (see
-//! below), not at `fire` time — all samplers' per-turn emissions are
-//! independent given their PathStates — but the declared order is kept for
-//! legibility and so the property holds if a future sampler ever needs
-//! within-turn cascading.
+//! A month opens with the market's opening levels (`opening`); the runner
+//! lets the strategy decide; only then does `fire` draw the month: the
+//! household's events, then the market's row. The fire order is a HARD
+//! guarantee (ADR 0052): **disability fires before mortality** so the
+//! disabled-life death-coupling is consistent. **Unemployment** (ADR 0060)
+//! reads the realized equity drawdown out of `MarketState` through the month
+//! before, and **forced-move** (ADR 0074 inc2b) the realized
+//! `SYNTH_HOUSE_CAPGAIN` through the month before, so a rent re-strike (a
+//! `CashflowEvent`) lands ahead of `MemberDeceased` like the income hazards.
+//! Forced-move is pre-drawn (the disability pattern, not unemployment's
+//! per-turn entry) and inert at its default zero move probability, so it
+//! cannot move a golden. Unemployment sits between disability and mortality:
+//! it and disability are independent (both just emit income cashflow events;
+//! neither feeds the other), and placing it before mortality keeps all
+//! income-side cashflow events ahead of mortality's `MemberDeceased` in the
+//! turn's emission block. The disability death-coupling is established at
+//! `init_path` time (see below), not at `fire` time — all samplers' per-turn
+//! emissions are independent given their PathStates — but the declared order
+//! is kept for legibility and so the property holds if a future sampler ever
+//! needs within-turn cascading.
 //!
 //! Within a single `fire` the chain does NOT cascade emissions (each
 //! sub-sampler sees the same input `SimView`); this is intentional and
@@ -155,6 +157,15 @@ impl SamplerChain for JointMCSamplerChain {
         }
     }
 
+    /// The month's draws, which fire only after it is decided: the
+    /// household's events (disability, unemployment, a forced move, deaths),
+    /// then the market's row, its returns, rates and inflation. Order:
+    /// disability → unemployment → forced move → mortality → market (ADR
+    /// 0052 + 0053), so income/care/CPP-D/EI events land before mortality's
+    /// MemberDeceased. Every sub-sampler sees the month as it opened (the
+    /// chain does not cascade emissions within a call): unemployment's
+    /// drawdown tracker and the forced move read the market through the
+    /// month before (ADR 0060), and none of them reads the market's row.
     fn fire(
         &self,
         view: &SimView,
@@ -163,23 +174,13 @@ impl SamplerChain for JointMCSamplerChain {
         seed: u64,
         event_id_counter: &mut u64,
     ) -> Vec<EventEnvelope> {
-        // Order: market → disability → unemployment → mortality (ADR 0052 +
-        // 0053). Disability's and unemployment's income/care/CPP-D/EI events
-        // land before mortality's MemberDeceased so the log reads cleanly; the
-        // runner folds them all this turn. Unemployment fires after market so
-        // `view.market()` carries the (prior-turn) realized return its drawdown
-        // tracker reads (ADR 0060 — the chain does not cascade emissions within
-        // a turn, so the current turn's market emission isn't visible yet).
-        let mut out = self
-            .market
-            .sample(view, &mut state.market, t, seed, event_id_counter);
-        out.extend(self.disability.sample(
+        let mut out = self.disability.sample(
             view,
             &mut state.disability,
             t,
             seed ^ DISABILITY_DOMAIN_MIX,
             event_id_counter,
-        ));
+        );
         out.extend(self.unemployment.sample(
             view,
             &mut state.unemployment,
@@ -187,11 +188,10 @@ impl SamplerChain for JointMCSamplerChain {
             seed ^ UNEMPLOYMENT_DOMAIN_MIX,
             event_id_counter,
         ));
-        // Forced-move fires after market (its rent-level fold reads the
-        // prior-turn SYNTH_HOUSE_CAPGAIN) and before mortality, so any rent
-        // re-strike (a CashflowEvent) lands ahead of MemberDeceased — same
-        // discipline as the income hazards. Emits nothing (no EventId counter
-        // advance) at the default zero move probability.
+        // Forced-move reads the prior-turn SYNTH_HOUSE_CAPGAIN and lands any
+        // rent re-strike (a CashflowEvent) ahead of MemberDeceased. Emits
+        // nothing (no EventId counter advance) at the default zero move
+        // probability.
         out.extend(self.forced_move.sample(
             view,
             &mut state.forced_move,
@@ -206,7 +206,33 @@ impl SamplerChain for JointMCSamplerChain {
             seed ^ MORTALITY_DOMAIN_MIX,
             event_id_counter,
         ));
+        out.extend(
+            self.market
+                .sample(view, &mut state.market, t, seed, event_id_counter),
+        );
         out
+    }
+
+    /// What the month opens with, before it is decided: the levels the
+    /// market opens at (the exchange rate, the government rate), each a
+    /// function of earlier months' draws only. The household's events of the
+    /// month are among its draws ([`Self::fire`]).
+    fn opening(
+        &self,
+        view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        Sampler::opening(
+            &self.market,
+            view,
+            &mut state.market,
+            t,
+            seed,
+            event_id_counter,
+        )
     }
 }
 
@@ -379,13 +405,12 @@ mod tests {
     }
 
     #[test]
-    fn fire_emits_market_events_first_then_mortality_when_due() {
-        // Build a chain. The market sampler emits four ReturnsObserved
-        // per turn (stocks, bonds, real_rate, inflation per Task 1.7);
-        // the mortality sampler emits MemberDeceased iff the pre-drawn
-        // death-month matches the current turn. With a high-mortality
-        // member and a 120-month horizon, the death is likely within
-        // the horizon.
+    fn a_month_opens_with_its_fx_level_then_draws_its_household_events_and_market() {
+        // A month opens with what is known before it is decided: the level
+        // the exchange rate opens at (one ReturnsObserved), and nothing else.
+        // Its draws, fired after the month is decided, are the household's
+        // events, disability before mortality (ADR 0052), then the market's
+        // row: stocks, bonds, real_rate, inflation and SYNTH_TIPS.
         let chain = build_test_chain();
         let (log, _, _) = build_log();
         let household = HouseholdSnapshot::from_log(&log).unwrap();
@@ -398,31 +423,28 @@ mod tests {
         let view = SimView::new(&log, &portfolio, &m, &c, &pr, &household, &tax, &horizon);
 
         let mut state = chain.init_path(&view, 42);
-        // First turn: should always produce SIX market events; may or
-        // may not produce a mortality event depending on the draw.
         let mut counter = 0u64;
-        let events = chain.fire(&view, &mut state, ts(2026, 1), 42, &mut counter);
-        // bead 1th: market now emits SIX ReturnsObserved per turn (stocks,
-        // bonds, real_rate, inflation, SYNTH_TIPS, SYNTH_CADUSD).
-        assert!(events.len() >= 6, "at least 6 market events per turn");
-        assert_eq!(events[0].variant, "MarketEvent::ReturnsObserved");
-        assert_eq!(events[1].variant, "MarketEvent::ReturnsObserved");
-        assert_eq!(events[2].variant, "MarketEvent::ReturnsObserved");
-        assert_eq!(events[3].variant, "MarketEvent::ReturnsObserved");
-        assert_eq!(events[4].variant, "MarketEvent::ReturnsObserved");
-        assert_eq!(events[5].variant, "MarketEvent::ReturnsObserved");
-        // Order (ADR 0052): market → disability → mortality. Beyond the six
-        // market events, any disability cashflow events come BEFORE any
-        // mortality MemberDeceased. Assert (a) the only non-market variants
-        // are disability cashflow or MemberDeceased, and (b) no MemberDeceased
-        // precedes a CashflowEvent in the tail (mortality fires last).
+        let opened = chain.opening(&view, &mut state, ts(2026, 1), 42, &mut counter);
+        let drawn = chain.fire(&view, &mut state, ts(2026, 1), 42, &mut counter);
+        assert_eq!(opened.len(), 1, "a month opens with its FX level alone");
+        assert!(opened.iter().all(crate::mock::known_at_opening));
+        let (household_events, market): (Vec<_>, Vec<_>) = drawn
+            .iter()
+            .partition(|env| !env.variant.starts_with("MarketEvent::"));
+        assert_eq!(market.len(), 5, "five market draws per month");
+        assert!(
+            drawn[household_events.len()..]
+                .iter()
+                .all(|env| env.variant == "MarketEvent::ReturnsObserved"),
+            "the market's row follows the household's events"
+        );
         let mut seen_deceased = false;
-        for env in &events[6..] {
+        for env in household_events {
             let is_cashflow = env.variant.starts_with("CashflowEvent::");
             let is_deceased = env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT;
             assert!(
                 is_cashflow || is_deceased,
-                "unexpected tail variant {}",
+                "unexpected household event {}",
                 env.variant
             );
             if is_deceased {
@@ -532,13 +554,10 @@ mod tests {
         let mut counter = 0u64;
         let mut restrikes = 0usize;
         for mo in 0..120u32 {
-            let evs = chain.fire(
-                &view,
-                &mut state,
-                ts(2026 + (mo / 12) as i32, 1 + mo % 12),
-                42,
-                &mut counter,
-            );
+            let t = ts(2026 + (mo / 12) as i32, 1 + mo % 12);
+            // A forced move is one of the month's draws, after it is decided.
+            chain.opening(&view, &mut state, t, 42, &mut counter);
+            let evs = chain.fire(&view, &mut state, t, 42, &mut counter);
             restrikes += evs
                 .iter()
                 .filter(|e| e.variant == "CashflowEvent::RecurringExpenseModified")

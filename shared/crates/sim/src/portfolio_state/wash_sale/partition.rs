@@ -116,52 +116,6 @@ pub(super) fn replacement_parts_with_custody(
     Ok(parts)
 }
 
-/// Native intervals are already bound to one acquisition's exact units. The
-/// caller admits Decimal/property representability before committing custody.
-pub(crate) struct ExactGeometry<'a> {
-    pub spans: &'a [ExactSpan],
-    pub cuts: &'a [ExactUnits],
-}
-
-pub(crate) fn exact_parts(
-    original: RuntimeLot,
-    quantity: ExactUnits,
-    segments: &[MatchedShares],
-    geometry: ExactGeometry<'_>,
-    seed: u64,
-    counter: &mut u64,
-    can_merge: impl Fn(&ExactUnits, &ExactUnits) -> bool,
-) -> Result<Vec<(RuntimeLot, AcquisitionPart)>, &'static str> {
-    let ExactGeometry { spans, cuts } = geometry;
-    // The native caller has already bound this exact quantity to the ledger.
-    // Display equality cannot prove custody: Decimal's conversion can depend
-    // on a numerically insignificant stored scale.
-    if segments.len() != spans.len() {
-        return Err("native replacement coordinates differ from custody");
-    }
-    let prepared: Vec<_> = segments
-        .iter()
-        .zip(spans)
-        .map(|(adjustment, (start, end))| Segment {
-            start: start.clone(),
-            end: end.clone(),
-            adjustment,
-        })
-        .collect();
-    let mut next = *counter;
-    let parts = compact(
-        split(original, quantity, &prepared, cuts, seed, &mut next)?,
-        |left, right| {
-            let (Some((start, _)), Some((_, end))) = (&left.exact_span, &right.exact_span) else {
-                return false;
-            };
-            can_merge(start, end)
-        },
-    );
-    *counter = next;
-    Ok(parts)
-}
-
 #[cfg(test)]
 pub(super) fn split_replacement_lot(
     original: RuntimeLot,
@@ -203,7 +157,7 @@ fn split<C: Coordinate>(
                 || !s.adjustment.ca.is_finite()
                 || s.adjustment.us < 0.
                 || s.adjustment.ca < 0.
-                || (s.adjustment.us_treatment == super::UsReplacementTreatment::IraPermanentDenial
+                || (s.adjustment.us_treatment == super::UsReplacementTreatment::ShelteredDenial
                     && (s.adjustment.holding_start.is_some() || s.adjustment.ca != 0.))
         })
     {
@@ -221,11 +175,16 @@ fn split<C: Coordinate>(
     counter
         .checked_add(max_parts)
         .ok_or("replacement identity counter overflow")?;
+    // Each segment is of the shares that replaced one country's loss, even
+    // when the loss on them rounds to nothing: they are marked used there.
     let mut us: Vec<_> = segments
         .iter()
-        .filter(|s| s.adjustment.us != 0. || s.adjustment.holding_start.is_some())
+        .filter(|s| s.adjustment.country == portfolio::TaxCountry::Us)
         .collect();
-    let mut ca: Vec<_> = segments.iter().filter(|s| s.adjustment.ca != 0.).collect();
+    let mut ca: Vec<_> = segments
+        .iter()
+        .filter(|s| s.adjustment.country == portfolio::TaxCountry::Canada)
+        .collect();
     for channel in [&mut us, &mut ca] {
         channel.sort_by(|a, b| a.start.cmp(&b.start));
         if channel.windows(2).any(|p| p[0].end > p[1].start) {
@@ -325,245 +284,4 @@ fn compact(
         compact.push((lot, part));
     }
     compact
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::PortfolioState;
-
-    fn units(text: &str) -> ExactUnits {
-        text.parse().unwrap()
-    }
-    fn geometry(spans: &[ExactSpan]) -> ExactGeometry<'_> {
-        ExactGeometry { spans, cuts: &[] }
-    }
-    fn original() -> RuntimeLot {
-        let state = PortfolioState::new(10., 1.);
-        let mut lot = state.accounts.values().next().unwrap().equity.lots[0].clone();
-        lot.quantity = 10.;
-        lot.basis = portfolio::LotBasis::uniform(7.);
-        lot
-    }
-    fn adjustment(amount: f64) -> MatchedShares {
-        // The two display endpoints coincide. They cannot serve as custody.
-        MatchedShares {
-            us_treatment: crate::portfolio_state::UsReplacementTreatment::TaxableBasis,
-            exact_span: None,
-            start: 10.,
-            end: 10.,
-            us: amount,
-            ca: 0.,
-            holding_start: None,
-        }
-    }
-
-    #[test]
-    fn replacement_partition_preserves_earned_fund_distributions_per_share() {
-        use domain::time::Date;
-        let mut lot = original();
-        let bought = Date::from_ymd(2026, 1, 1).unwrap();
-        lot.acquired_at = bought;
-        lot.purchased_at = Some(bought);
-        let mut history = tax::us::fund_loss::CashCapitalHistory::new(bought);
-        history
-            .record(Date::from_ymd(2026, 2, 1).unwrap(), 2.)
-            .unwrap();
-        lot.fund_history = Some(history.clone());
-        let mut segment = adjustment(10.);
-        segment.start = 2.;
-        segment.end = 7.;
-        segment.holding_start = Some(Date::from_ymd(2025, 12, 1).unwrap());
-        let parts = exact_parts(
-            lot,
-            units("10"),
-            &[segment],
-            geometry(&[(units("2"), units("7"))]),
-            3,
-            &mut 0,
-            |_, _| true,
-        )
-        .unwrap();
-        assert_eq!(parts.len(), 3);
-        for (part, _) in &parts {
-            assert_eq!(part.fund_history, Some(history.clone()));
-            assert_eq!(part.purchased_at, Some(bought));
-        }
-        assert_eq!(parts[1].0.basis.us_per_unit, 9.);
-        assert_eq!(parts[1].0.acquired_at, Date::from_ymd(2025, 12, 1).unwrap());
-        let total: f64 = parts
-            .iter()
-            .map(|(p, _)| p.quantity * p.fund_history.as_ref().unwrap().capital_per_unit)
-            .sum();
-        assert_eq!(total, 20.);
-    }
-
-    #[test]
-    fn ira_denial_uses_capacity_without_basis_or_holding_period_transfer() {
-        let lot = original();
-        let mut segment = adjustment(120.);
-        segment.us_treatment = super::super::UsReplacementTreatment::IraPermanentDenial;
-        segment.start = 2.;
-        segment.end = 7.;
-        let parts = exact_parts(
-            lot.clone(),
-            units("10"),
-            &[segment.clone()],
-            geometry(&[(units("2"), units("7"))]),
-            3,
-            &mut 0,
-            |_, _| true,
-        )
-        .unwrap();
-        assert_eq!(parts.len(), 3);
-        assert_eq!(
-            parts.iter().map(|(_, p)| p.us_matched).collect::<Vec<_>>(),
-            vec![false, true, false]
-        );
-        for (part, _) in parts {
-            assert_eq!(part.basis, lot.basis);
-            assert_eq!(part.acquired_at, lot.acquired_at);
-            assert_eq!(part.purchased_at, lot.purchased_at);
-        }
-        segment.holding_start = Some(domain::time::Date::from_ymd(2000, 1, 1).unwrap());
-        assert!(
-            exact_parts(
-                lot.clone(),
-                units("10"),
-                &[segment.clone()],
-                geometry(&[(units("2"), units("7"))]),
-                3,
-                &mut 0,
-                |_, _| true
-            )
-            .is_err()
-        );
-        segment.holding_start = None;
-        segment.ca = 1.;
-        assert!(
-            exact_parts(
-                lot,
-                units("10"),
-                &[segment],
-                geometry(&[(units("2"), units("7"))]),
-                3,
-                &mut 0,
-                |_, _| true
-            )
-            .is_err()
-        );
-    }
-
-    #[test]
-    fn native_partition_keeps_the_custody_ledgers_display_convention() {
-        use rust_decimal::{Decimal, prelude::ToPrimitive};
-        let decimal = Decimal::new(1, 28);
-        let quantity = ExactUnits::from_decimal(decimal);
-        let displayed = decimal.to_f64().unwrap();
-        // Decimal's conversion and a correctly rounded text parse differ here.
-        // They denote the same custody; the existing runtime uses Decimal.
-        assert_ne!(quantity.to_f64(), Some(displayed));
-        let mut lot = original();
-        lot.quantity = displayed;
-        let parts = exact_parts(
-            lot,
-            quantity.clone(),
-            &[],
-            geometry(&[]),
-            17,
-            &mut 0,
-            |_, _| true,
-        )
-        .unwrap();
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].0.quantity, displayed);
-        assert_eq!(parts[0].1.partition_quantity, displayed);
-        assert_eq!(parts[0].1.end, displayed);
-        assert_eq!(
-            parts[0].1.exact_span,
-            Some((ExactUnits::default(), quantity))
-        );
-    }
-
-    #[test]
-    fn distinct_native_intervals_survive_identical_display_endpoints_and_compact_exactly() {
-        let first = units("9.999999999999999999999998");
-        let middle = units("9.999999999999999999999999");
-        let end = units("10");
-        assert_eq!(first.to_f64(), middle.to_f64());
-        assert_eq!(middle.to_f64(), end.to_f64());
-        let spans = [(first.clone(), middle.clone()), (middle, end.clone())];
-        let mut counter = 5;
-        let parts = exact_parts(
-            original(),
-            end.clone(),
-            &[adjustment(1e-24), adjustment(1e-24)],
-            geometry(&spans),
-            17,
-            &mut counter,
-            |a, b| b.checked_sub(a).unwrap().to_decimal().is_some(),
-        )
-        .unwrap();
-        assert_eq!(parts.len(), 2);
-        assert_eq!(counter, 7); // A compacted part's identity is still reserved.
-        assert_eq!(parts[0].1.exact_span, Some((units("0"), first.clone())));
-        assert_eq!(parts[1].1.exact_span, Some((first, end)));
-        assert_eq!(
-            parts[1].0.quantity,
-            rust_decimal::Decimal::new(2, 24).to_f64().unwrap()
-        );
-        assert_eq!(parts[1].0.basis.us_per_unit, 8.);
-        assert_eq!(parts[1].0.basis.ca_per_unit, 7.);
-        assert!(parts[1].1.us_matched);
-        assert_eq!(
-            parts[1].1.start,
-            units("9.999999999999999999999998")
-                .to_decimal()
-                .unwrap()
-                .to_f64()
-                .unwrap()
-        );
-        assert_eq!(parts[1].1.end, 10.);
-        let held = parts.iter().fold(ExactUnits::default(), |total, (_, p)| {
-            let (a, b) = p.exact_span.as_ref().unwrap();
-            total.add(&b.checked_sub(a).unwrap())
-        });
-        assert_eq!(held, units("10"));
-    }
-
-    #[test]
-    fn exact_overlap_and_unrepresentable_unit_cost_leave_identity_counter_unchanged() {
-        let end = units("10");
-        let spans = [
-            (units("9.999999999999999999999998"), end.clone()),
-            (units("9.999999999999999999999999"), end.clone()),
-        ];
-        let mut counter = 5;
-        assert!(
-            exact_parts(
-                original(),
-                end.clone(),
-                &[adjustment(1e-24), adjustment(1e-24)],
-                geometry(&spans),
-                17,
-                &mut counter,
-                |_, _| true
-            )
-            .is_err()
-        );
-        assert_eq!(counter, 5);
-        assert!(
-            exact_parts(
-                original(),
-                end,
-                &[adjustment(f64::MAX)],
-                geometry(&spans[..1]),
-                17,
-                &mut counter,
-                |_, _| true
-            )
-            .is_err()
-        );
-        assert_eq!(counter, 5);
-    }
 }

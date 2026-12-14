@@ -14,8 +14,21 @@ pub(super) struct Inputs {
     filing: FilingStatus,
     fx: ExchangeRate<CAD, USD>,
     indices: TableIndices,
+    /// The household's facts the year was settled with.
+    household: Household,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    native: Option<NativeInput>,
+}
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NativeInput {
+    date: Date,
+    observations: Vec<Observation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    evidence: Option<TaxEvidence>,
 }
 impl Inputs {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn capture(
         us: &NominalAnnualReturn<USD>,
         ca: &BTreeMap<MemberId, NominalAnnualReturn<CAD>>,
@@ -23,8 +36,11 @@ impl Inputs {
         filing: FilingStatus,
         fx: ExchangeRate<CAD, USD>,
         indices: TableIndices,
+        household: &Household,
+        native: Option<NativePayment<'_>>,
     ) -> Self {
         Self {
+            household: household.clone(),
             us: us.as_nominal().clone(),
             ca: ca
                 .iter()
@@ -34,6 +50,11 @@ impl Inputs {
             filing,
             fx,
             indices,
+            native: native.map(|payment| NativeInput {
+                date: payment.date,
+                observations: payment.observations.to_vec(),
+                evidence: payment.evidence.cloned(),
+            }),
         }
     }
 }
@@ -51,6 +72,10 @@ pub struct Archive {
     initial_ca_allowable: Vec<(MemberId, Currency<CAD>)>,
     initial_us_short_term: Currency<USD>,
     initial_us_long_term: Currency<USD>,
+    /// The household's facts the threader was last given; not part of its
+    /// opening configuration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) household: Option<Household>,
     records: Vec<Record>,
 }
 impl NominalYearThreader {
@@ -61,10 +86,11 @@ impl NominalYearThreader {
         carry: UsCapitalLossCarryover,
     ) -> Self {
         let saved = Archive {
-            schema_version: 1,
+            schema_version: 2,
             initial_ca_allowable: banks.iter().map(|(m, b)| (*m, b.balance())).collect(),
             initial_us_short_term: carry.short_term(),
             initial_us_long_term: carry.long_term(),
+            household: None,
             records: vec![],
         };
         Self {
@@ -86,6 +112,7 @@ impl Archive {
     pub(crate) fn opening(&self) -> Self {
         Self {
             records: vec![],
+            household: None,
             ..self.clone()
         }
     }
@@ -103,7 +130,7 @@ impl Archive {
     /// source inputs and ownership identities. Replay is internal consistency,
     /// not an assertion that the supplied tax returns are correct or complete.
     pub fn restore(&self) -> Result<NominalYearThreader, String> {
-        if self.schema_version != 1
+        if self.schema_version != 2
             || self.initial_us_short_term.amount() < Decimal::ZERO
             || self.initial_us_long_term.amount() < Decimal::ZERO
         {
@@ -123,6 +150,9 @@ impl Archive {
             banks,
             UsCapitalLossCarryover::new(self.initial_us_short_term, self.initial_us_long_term),
         );
+        if let Some(household) = &self.household {
+            restored = restored.with_household(household.clone());
+        }
         for record in &self.records {
             let input = &record.input;
             if input.fx.rate() <= Decimal::ZERO {
@@ -137,14 +167,20 @@ impl Archive {
                     return Err("duplicate archived Canadian annual return".into());
                 }
             }
+            restored = restored.with_household(input.household.clone());
             let actual = restored
-                .settle(
+                .settle_with_payment(
                     &NominalAnnualReturn::from_nominal(input.us.clone()),
                     &ca,
                     &input.terminal_members,
                     input.filing,
                     input.fx,
                     input.indices,
+                    input.native.as_ref().map(|native| NativePayment {
+                        date: native.date,
+                        observations: &native.observations,
+                        evidence: native.evidence.as_ref(),
+                    }),
                 )
                 .map_err(|e| e.to_string())?;
             if actual.as_nominal() != &record.settlement {
@@ -183,8 +219,7 @@ mod tests {
             bytes
         );
         assert_eq!(result.loss_state(), t.loss_state());
-        assert_eq!(result.nominal.us_charitable, t.nominal.us_charitable);
-        assert_eq!(result.nominal.ca_charitable, t.nominal.ca_charitable);
+        assert_eq!(result.nominal.carried, t.nominal.carried);
         assert_eq!(result.last_year, t.last_year);
         result
     }
@@ -197,8 +232,12 @@ mod tests {
         ]);
         let carry =
             UsCapitalLossCarryover::new(Currency::from_f64(20000.), Currency::from_f64(50000.));
-        let mut original = NominalYearThreader::new(banks.clone(), carry);
-        let mut restored = NominalYearThreader::new_recording(banks, carry);
+        let household =
+            Household::born_on(&[a, b], domain::time::Date::from_ymd(1966, 1, 1).unwrap());
+        let mut original =
+            NominalYearThreader::new(banks.clone(), carry).with_household(household.clone());
+        let mut restored =
+            NominalYearThreader::new_recording(banks, carry).with_household(household);
         restored = roundtrip(&restored);
         for year in 2026..=2034 {
             let us = annual(
@@ -278,14 +317,7 @@ mod tests {
                 .unwrap();
             assert_eq!(actual.as_nominal(), expected.as_nominal());
             assert_eq!(restored.loss_state(), original.loss_state());
-            assert_eq!(
-                restored.nominal.us_charitable,
-                original.nominal.us_charitable
-            );
-            assert_eq!(
-                restored.nominal.ca_charitable,
-                original.nominal.ca_charitable
-            );
+            assert_eq!(restored.nominal.carried, original.nominal.carried);
             restored = roundtrip(&restored);
         }
     }
@@ -296,7 +328,11 @@ mod tests {
         let mut t = NominalYearThreader::new_recording(
             BTreeMap::from([(member, CaLossCarryforward::new(Currency::from_f64(1000.)))]),
             Default::default(),
-        );
+        )
+        .with_household(Household::born_on(
+            &[member],
+            domain::time::Date::from_ymd(1966, 1, 1).unwrap(),
+        ));
         let us = annual(2026, Jurisdiction::Us, &[(lines::US_1040_LINE_1A, 100000)]);
         t.settle(
             &us,
@@ -309,10 +345,10 @@ mod tests {
         .unwrap();
         let value = serde_json::to_value(t.archive().unwrap()).unwrap();
         for (path, replacement) in [
-            ("/schema_version", json!(2)),
+            ("/schema_version", json!(1)),
             ("/initial_ca_allowable/0/1", json!("-1")),
             ("/initial_us_short_term", json!("-1")),
-            ("/records/0/settlement/us_tax", json!("0")),
+            ("/records/0/settlement/us_tax", json!("1")),
             ("/records/0/input/indices/us", json!("0")),
         ] {
             let mut changed = value.clone();

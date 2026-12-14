@@ -1,10 +1,7 @@
 //! `finplan plan-fingerprint` — print a plan's ADR 0108 §4 identity hash.
 //!
-//! The SAME function the webserver's live drift check calls
-//! (`plan_loader::plan_fingerprint`), exposed on the CLI so the plan-viewer
-//! pipeline (`tools/plan-viewer/rebuild.sh`) can stamp `run.json` with the
-//! fingerprint of the exact config a run was generated from. Output is a
-//! single JSON object so shell callers can `jq -r .plan_hash`.
+//! Run receipts can record the fingerprint of the exact plan and referenced
+//! inputs used for evaluation. Output is a single JSON object with `plan_hash`.
 
 use anyhow::{Context, Result};
 use clap::Args;

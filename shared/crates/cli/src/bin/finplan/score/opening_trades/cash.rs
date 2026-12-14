@@ -37,7 +37,7 @@ pub(super) fn validate_book(
                 && account.tax_attribution == TaxAttribution::SoleOwner(held.owner)
                 && account.closed_at.is_none()
                 && position.lots.is_empty()
-                && held.units == position.balance,
+                && held.units == position.cash,
             "opening cash book differs from source currency custody"
         );
     }
@@ -49,6 +49,13 @@ pub(super) fn validate_book(
         "opening USD cash book does not cover all USD cash accounts"
     );
     Ok(())
+}
+
+/// `amount` to the nearest cent, ties to even.
+fn cents(amount: f64) -> Result<Currency<USD>> {
+    Ok(Currency::new(portfolio::units::round_cents(
+        Decimal::from_f64(amount).context("invalid cash amount")?,
+    )))
 }
 
 impl Staged {
@@ -111,14 +118,16 @@ impl Staged {
         self.receipt.cash_account
     }
 
-    /// Declared execution order: all security sale receipts, then fees, then
-    /// purchases. No future sale or endowment may fund a current payment.
+    /// Declared execution order: all security sale receipts, net of their
+    /// commission, then purchases, commission included. No future sale or
+    /// endowment may fund a current payment.
     pub fn receive(&mut self, proceeds: f64) -> Result<()> {
         ensure!(valid_amount(proceeds), "invalid cash sale receipt");
         if proceeds == 0. {
             return Ok(());
         }
-        let units = Currency::<USD>::from_f64(proceeds);
+        // Cash is held in whole cents: rounded here, where it is received.
+        let units = cents(proceeds)?;
         let cost = units
             .amount()
             .checked_div(self.receipt.valuation.cad_to_usd())
@@ -141,7 +150,7 @@ impl Staged {
         if amount == 0. {
             return Ok(());
         }
-        let units = Currency::<USD>::from_f64(amount);
+        let units = cents(amount)?;
         let proceeds = units
             .amount()
             .checked_div(self.receipt.valuation.cad_to_usd())
@@ -185,17 +194,16 @@ impl Staged {
             .context("closing cash cannot be represented by the funding receipt")?;
         self.receipt.validate().map_err(anyhow::Error::msg)?;
         log.append(build_account_event(
-            &AccountEvent::Contributed {
+            &AccountEvent::OpeningCash {
                 id: self.account(),
                 amount: self.receipt.closing,
-                source: None,
             },
             EventId::new(),
             at,
             actor(),
         ))?;
         log.append(self.receipt.encode(EventId::new(), at, actor()))?;
-        let holdings = events::project(log, &portfolio::HoldingsProjection, None)?;
+        let holdings = portfolio::project_holdings(log)?;
         validate_book(&self.book, accounts, &holdings)
     }
     pub fn commit(self, input: Funding<'_>) {

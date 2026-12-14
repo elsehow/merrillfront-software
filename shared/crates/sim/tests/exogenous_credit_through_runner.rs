@@ -140,7 +140,9 @@ fn exogenous_credit_raises_wealth_and_emits_no_taxpaid() {
     let mut rewriter = InjectRewriter {
         actions: vec![credit(account, 1_000_000)],
     };
-    let result = runner.run_path_with_rewriter(&prior, 0, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 0, &mut rewriter)
+        .unwrap();
     let after = result.portfolio_state.total_balance();
     assert!(
         (after - before - 1_000_000.0).abs() < 1.0,
@@ -179,7 +181,9 @@ fn proceeds_credit_and_tax_debit_net_correctly_on_same_turn() {
     let mut rewriter = InjectRewriter {
         actions: vec![credit(account, 1_000_000), tax_debit(account, 350_000)],
     };
-    let result = runner.run_path_with_rewriter(&prior, 0, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 0, &mut rewriter)
+        .unwrap();
     let after = result.portfolio_state.total_balance();
     assert!(
         (after - (before + 1_000_000.0 - 350_000.0)).abs() < 1.0,
@@ -215,6 +219,7 @@ fn no_exogenous_credit_is_byte_identical_to_baseline() {
     let mut rewriter = InjectRewriter { actions: vec![] };
     let with_noop_rewriter = runner
         .run_path_with_rewriter(&prior, 0, &mut rewriter)
+        .unwrap()
         .portfolio_state
         .total_balance();
     assert_eq!(

@@ -33,8 +33,9 @@
 ///
 /// `$name` is the wrapper struct; `$inner` is the wrapped type (e.g.
 /// `WithLifeInsurance<SpawStrategy>`). It forwards the COMPLETE `Strategy`
-/// surface — `PathState`, `id`, `emits`, `init_path`, `act`, `fold_portfolio`
-/// — so the expansion is byte-for-byte the hand-rolled block it replaces.
+/// surface — `PathState`, `id`, `emits`, `init_path`, `act`, `events_bring`,
+/// `fold_portfolio` — so the expansion is byte-for-byte the hand-rolled block
+/// it replaces.
 ///
 /// The runner→strategy builder seams (ADR 0080 / 0081 D1 / 0091) are NOT
 /// forwarded here: the macro implements
@@ -63,6 +64,15 @@ macro_rules! impl_strategy_newtype {
                 seed: u64,
             ) -> Vec<sim::action::Action> {
                 self.0.act(view, state, t, seed)
+            }
+            fn events_bring<V: sim::StrategyView>(
+                &self,
+                view: &V,
+                state: &Self::PathState,
+                t: domain::time::Timestamp,
+                seed: u64,
+            ) -> Vec<sim::action::Action> {
+                self.0.events_bring(view, state, t, seed)
             }
             fn fold_portfolio<V: sim::StrategyView>(
                 &self,
@@ -93,7 +103,6 @@ pub mod annuity;
 pub mod das_dp;
 pub mod das_dp_with_plan_schedule;
 pub mod disability_insurance;
-pub mod estar_hold;
 pub mod fixed_plan;
 pub mod flex_sleeve;
 pub(crate) mod funding;
@@ -112,15 +121,11 @@ pub mod tpaw_with_di;
 pub mod tpaw_with_di_diag;
 pub mod tpaw_with_flex_sleeve;
 pub mod tpaw_with_housing;
-pub mod tpawg;
-pub mod tpawg_housing_estar_hold;
-pub mod tpawg_with_housing;
 pub mod withdrawal;
 
 pub use annuity::{AnnuityPolicy, SpiaProduct, WithAnnuity};
 pub use das_dp_with_plan_schedule::DasDpWithPlanSchedule;
 pub use disability_insurance::{DiTerms, DisabilityInsurancePolicy, WithDisabilityInsurance};
-pub use estar_hold::WithEstarHold;
 pub use flex_sleeve::{FlexSleevePolicy, SleeveGate, WithFlexDefenseSleeve};
 pub use housing::{
     HomePurchase, HousingPhase, HousingPolicy, HousingSelection, HousingSelectionEntry, Mortgage,
@@ -137,17 +142,13 @@ pub use spaw_with_di::SpawWithDisabilityInsurance;
 pub use tpaw_allocation::TpawAllocation;
 pub use tpaw_allocation_with_plan_schedule::TpawAllocationWithPlanSchedule;
 pub use tpaw_spend_fixed_alloc::{
-    FixedAllocE75, FixedAllocE75H, FixedAllocE87, FixedAllocE87H, FixedAllocE90,
-    FixedAllocE90GoalsH, FixedAllocE90H, FixedAllocE100, FixedAllocE100H,
-    FixedAllocWithHousingParams, TpawSpendFixedAlloc,
+    FixedAllocE75, FixedAllocE75H, FixedAllocE87, FixedAllocE87H, FixedAllocE90, FixedAllocE90H,
+    FixedAllocE100, FixedAllocE100H, FixedAllocWithHousingParams, TpawSpendFixedAlloc,
 };
 pub use tpaw_with_di::TpawWithDisabilityInsurance;
 pub use tpaw_with_flex_sleeve::{
     TpawFlexSleeveParams, TpawWithFlexDefenseSleeve, TpawWithUnconditionalFlexSleeve,
 };
 pub use tpaw_with_housing::{TpawWithHousing, TpawWithHousingParams};
-pub use tpawg::TpawgStrategy;
-pub use tpawg_housing_estar_hold::{TpawgHousingEstarHold, TpawgHousingEstarHoldParams};
-pub use tpawg_with_housing::{TpawgWithHousing, TpawgWithHousingParams};
 
 pub mod conditional_plan;

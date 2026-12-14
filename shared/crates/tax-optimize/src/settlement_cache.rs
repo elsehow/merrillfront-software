@@ -29,10 +29,13 @@ use domain::id::MemberId;
 use domain::time::{Date, Timestamp};
 use events::EventLog;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use tax::annual::{AnnualReturn, Jurisdiction, TaxYear};
+use tax::engine::native::Observation;
 use tax::projection::TaxReturnProjection;
 
 type AnnualReturns = (AnnualReturn<USD>, BTreeMap<MemberId, AnnualReturn<CAD>>);
+type NativeRows = BTreeMap<i32, Arc<Vec<Observation>>>;
 
 struct PreparedObservation {
     event: CashflowEvent,
@@ -89,6 +92,8 @@ pub(crate) struct SettlementProjectionCache {
     /// Entry-rate receipts allow forecast-only replacement without changing
     /// the FX basis of income already observed by the live tax ledger.
     planned_income: Vec<(CashflowEvent, ExchangeRate<CAD, USD>)>,
+    /// Source-dated rows for the nominal assembler's optional native assessment.
+    native_observations: Option<NativeRows>,
 }
 
 impl SettlementProjectionCache {
@@ -123,6 +128,7 @@ impl SettlementProjectionCache {
             bank_members,
             latest_death: None,
             planned_income: Vec::new(),
+            native_observations: None,
             fx_cad_to_usd_rate,
         }
     }
@@ -169,10 +175,46 @@ impl SettlementProjectionCache {
     }
 
     fn observe_prepared(&mut self, observation: PreparedObservation) {
+        if let Some(native) = &mut self.native_observations {
+            let year = match &observation.event {
+                CashflowEvent::IncomeObserved { at, .. } => at.year(),
+                CashflowEvent::TaxYearOpening { as_of, .. } => as_of.year(),
+                _ => unreachable!("only prepared tax observations"),
+            };
+            Arc::make_mut(native.entry(year).or_default()).push(Observation {
+                event: observation.event.clone(),
+                usd_per_cad: observation.rate.map(|rate| rate.rate()),
+            });
+        }
         if let Some(rate) = observation.rate {
             self.set_fx_rate(rate);
         }
         self.observe(&observation.event);
+    }
+
+    pub(crate) fn record_native_observations(&mut self) -> Result<(), &'static str> {
+        if !self.nominal || self.cursor > 0 || self.last_materialized_year.is_some() {
+            return Err("native recording requires a fresh nominal cache");
+        }
+        self.native_observations = Some(BTreeMap::new());
+        Ok(())
+    }
+
+    pub(crate) fn records_native_observations(&self) -> bool {
+        self.native_observations.is_some()
+    }
+
+    pub(crate) fn native_observations(
+        &self,
+        year: i32,
+    ) -> Result<&[Observation], NominalCacheError> {
+        if self.last_materialized_year < Some(year) {
+            return Err(NominalCacheError::MissingNativeObservations);
+        }
+        self.native_observations
+            .as_ref()
+            .map(|native| native.get(&year).map_or(&[][..], |rows| rows.as_slice()))
+            .ok_or(NominalCacheError::MissingNativeObservations)
     }
 
     /// Set the path-realized CAD→USD income-entry rate (bead 2i73 / ADR 0054)
@@ -371,6 +413,10 @@ impl SettlementProjectionCache {
 
     pub(crate) fn take_revised_years(&mut self) -> BTreeSet<i32> {
         std::mem::take(&mut self.revised_years)
+    }
+
+    pub(crate) fn revised_years(&self) -> &BTreeSet<i32> {
+        &self.revised_years
     }
 
     /// The terminal death `(occurred_at, member)` observed up to the current

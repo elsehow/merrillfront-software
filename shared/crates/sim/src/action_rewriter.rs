@@ -19,6 +19,14 @@ use crate::action::Action;
 use crate::view::SimView;
 use domain::time::Timestamp;
 
+/// **A rewriter's refusal to go on with a path**: something the month must
+/// account it cannot, such as a tax year the engine refuses to assess. The
+/// runner stops the path there and returns it to its caller; a refused year
+/// is never a year without tax.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Refused(pub String);
+
 /// Per-turn action interception contract. Implementors may read but
 /// must not mutate `SimView` state. The identity rewrite (returning
 /// `actions` unchanged) is the trivial contract; non-identity
@@ -36,11 +44,6 @@ use domain::time::Timestamp;
 /// future-dated planned cashflow events that would poison any
 /// log-derived heuristic.
 pub trait ActionRewriter {
-    /// Optional read-only accounting authority. The runner applies its admitted
-    /// facts at window close BEFORE this turn's decisions or tax forecast.
-    fn canadian_loss_policy(&self) -> Option<&dyn crate::portfolio_state::CanadianLossPolicy> {
-        None
-    }
     /// Accounting can need prices even when every scheduled cashflow is real.
     /// Request the same complete opening-price forecast used by the strategy,
     /// bypassing the cashflow-only empty-series optimization.
@@ -51,15 +54,32 @@ pub trait ActionRewriter {
     /// Optional pre-decision tax forecast, using only information observed so
     /// far and declared future streams. Must not settle or consume loss banks.
     /// Unimplemented backends return None; strategies must opt in explicitly.
+    /// A year it cannot assess is refused, not forecast as nothing.
     fn project_tax(
         &mut self,
         _view: &SimView<'_>,
         _now: Timestamp,
-    ) -> Option<crate::tax_state::TaxForecast> {
-        None
+    ) -> Result<Option<crate::tax_state::TaxForecast>, Refused> {
+        Ok(None)
     }
 
+    /// The household's own rewrite of its decision (e.g. which accounts pay
+    /// a withdrawal), made at the month's opening with the strategy's
+    /// decision: the month's draws have not fired.
     fn rewrite(&mut self, actions: Vec<Action>, view: &SimView<'_>, now: Timestamp) -> Vec<Action>;
+
+    /// What the month settles, added after its draws (e.g. the tax a year
+    /// or a last death leaves due). Not a decision: it may read the month's
+    /// draws, and must not change what was decided. The default adds nothing.
+    /// What it cannot settle it refuses, and the runner stops the path.
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        _view: &SimView<'_>,
+        _now: Timestamp,
+    ) -> Result<Vec<Action>, Refused> {
+        Ok(actions)
+    }
 }
 
 /// Forward through a boxed trait object. Lets callers that select one of
@@ -69,9 +89,6 @@ pub trait ActionRewriter {
 /// satisfy the `R: ActionRewriter` bound on
 /// `MCRunner::run_path_with_rewriter` / `run_experiment_with_rewriter`.
 impl<R: ActionRewriter + ?Sized> ActionRewriter for Box<R> {
-    fn canadian_loss_policy(&self) -> Option<&dyn crate::portfolio_state::CanadianLossPolicy> {
-        (**self).canadian_loss_policy()
-    }
     fn needs_cashflow_prices(&self) -> bool {
         (**self).needs_cashflow_prices()
     }
@@ -80,12 +97,21 @@ impl<R: ActionRewriter + ?Sized> ActionRewriter for Box<R> {
         &mut self,
         view: &SimView<'_>,
         now: Timestamp,
-    ) -> Option<crate::tax_state::TaxForecast> {
+    ) -> Result<Option<crate::tax_state::TaxForecast>, Refused> {
         (**self).project_tax(view, now)
     }
 
     fn rewrite(&mut self, actions: Vec<Action>, view: &SimView<'_>, now: Timestamp) -> Vec<Action> {
         (**self).rewrite(actions, view, now)
+    }
+
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<Vec<Action>, Refused> {
+        (**self).settle(actions, view, now)
     }
 }
 

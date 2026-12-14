@@ -5,8 +5,6 @@ use sim::opening_sales::{PairedOpening, PooledOpening};
 
 pub(crate) struct CustodySource {
     pub opening: PooledOpening,
-    pub canadian_loss_policy:
-        Option<std::sync::Arc<dyn sim::portfolio_state::CanadianLossPolicy + Send + Sync>>,
     pub minimum_cash_usd: Currency<USD>,
     pub names: Option<tax::custody_identity::Names>,
 }
@@ -30,7 +28,7 @@ impl CustodySource {
             .cloned();
         for (lot, held_symbol, units) in self
             .opening
-            .book
+            .custody
             .account_positions(account)
             .map_err(anyhow::Error::msg)?
         {
@@ -39,7 +37,7 @@ impl CustodySource {
             }
             let (identity, scale) = self
                 .opening
-                .book
+                .custody
                 .property_units(account, lot)
                 .map_err(anyhow::Error::msg)?;
             let held = PurchaseProperty {
@@ -53,15 +51,6 @@ impl CustodySource {
             property = Some(held);
         }
         property.context("opening buy lacks an admitted custody or continuation property")
-    }
-
-    pub fn validate_policy(&self) -> Result<()> {
-        ensure!(
-            self.canadian_loss_policy.as_ref().map(|p| p.identity())
-                == self.opening.canadian_loss_policy.as_deref(),
-            "source Canadian finalization authority differs from opening identity"
-        );
-        Ok(())
     }
 }
 
@@ -94,9 +83,6 @@ impl PreparedBatch {
         source: Option<&CustodySource>,
         check: impl FnOnce(&EventLog, Option<&PooledOpening>) -> Result<()>,
     ) -> Result<Self> {
-        if let Some(source) = source {
-            source.validate_policy()?;
-        }
         let hold = Candidate {
             id: "hold".into(),
             sales: vec![],
@@ -139,7 +125,7 @@ impl PreparedBatch {
                 log,
                 account,
                 candidate,
-                Some(&mut opening.book),
+                Some(&mut opening.custody),
                 &properties,
                 Some(cash::Funding {
                     account: binding.cash_account,
@@ -181,7 +167,7 @@ impl PreparedBatch {
         let baseline = if let Some(source) = source {
             let adopted = adopted.as_ref().expect("native hold custody");
             ensure!(
-                adopted.book == source.opening.book
+                adopted.custody == source.opening.custody
                     && adopted.usd_cash == source.opening.usd_cash
                     && adopted.cad_cash == source.opening.cad_cash,
                 "holding changed source tax custody"

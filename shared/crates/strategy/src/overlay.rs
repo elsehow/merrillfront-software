@@ -1,15 +1,14 @@
 //! `WithOverlay<Base, P>` — THE strategy combinator (ADR 0111): a base
 //! strategy + zero-or-more stacked overlay components of one policy family
 //! (ADR 0051; families: annuity ADR 0057, life ADR 0058, disability insurance
-//! b4su/5h34, housing ADR 0074, flex-defense sleeve kptq3a, E\*-hold ADR 0103).
+//! b4su/5h34, housing ADR 0074, flex-defense sleeve kptq3a).
 //!
 //! The single generic shape behind the per-family aliases
 //! [`WithAnnuity`](crate::annuity::WithAnnuity),
 //! [`WithLifeInsurance`](crate::life::WithLifeInsurance),
 //! [`WithDisabilityInsurance`](crate::disability_insurance::WithDisabilityInsurance),
-//! [`WithHousingPlan`](crate::housing::WithHousingPlan),
-//! [`WithFlexDefenseSleeve`](crate::flex_sleeve::WithFlexDefenseSleeve), and
-//! [`WithEstarHold`](crate::estar_hold::WithEstarHold). The components are
+//! [`WithHousingPlan`](crate::housing::WithHousingPlan), and
+//! [`WithFlexDefenseSleeve`](crate::flex_sleeve::WithFlexDefenseSleeve). The components are
 //! carried as a `Vec` so the empty case is BYTE-IDENTICAL to the bare base:
 //! `act` returns only the base's actions, no component path-state is read, and
 //! `fold_portfolio` delegates verbatim. No component action is emitted, so
@@ -31,8 +30,8 @@
 //!   run in component order, then the base fold, then post-hooks in reverse
 //!   (nesting) order, threading a per-turn [`OverlayPolicy::FoldMemo`].
 //!
-//! And [`OverlayPolicy::ID_TRANSPARENT`] for pure rewrite decorators (the
-//! E\*-hold) whose composed [`StrategyId`] must stay the base's verbatim.
+//! And [`OverlayPolicy::ID_TRANSPARENT`] for pure rewrite decorators whose
+//! composed [`StrategyId`] must stay the base's verbatim.
 
 use domain::time::Timestamp;
 use events::StrategyId;
@@ -76,8 +75,8 @@ pub trait OverlayPolicy: Strategy {
     const ID_PREFIX: &'static str;
 
     /// When `true`, the composed [`StrategyId`] is the BASE's verbatim even
-    /// with components present — for pure rewrite decorators (the ADR 0103
-    /// E\*-hold) that must stay invisible in path logs / manifests. Default
+    /// with components present — for pure rewrite decorators that must stay
+    /// invisible in path logs / manifests. Default
     /// `false` (the prefix scheme above).
     const ID_TRANSPARENT: bool = false;
 
@@ -88,9 +87,8 @@ pub trait OverlayPolicy: Strategy {
     /// Hook running directly after this component's `act` actions are appended,
     /// with the full turn action list so far (base + earlier components + this
     /// one). Default: no-op. The annuity family uses this for the 4bnu
-    /// floor-awareness allocation rewrite; the E\*-hold caps the emitted
-    /// allocation; the flex sleeve re-routes the covered withdrawal
-    /// attribution.
+    /// floor-awareness allocation rewrite; the flex sleeve re-routes the
+    /// covered withdrawal attribution.
     fn post_act<V: StrategyView>(
         &self,
         _view: &V,
@@ -279,6 +277,23 @@ impl<Base: Strategy, P: OverlayPolicy> Strategy for WithOverlay<Base, P> {
         for (c, cs) in self.components.iter().zip(state.1.iter()) {
             actions.extend(c.act(view, cs, t, seed));
             c.post_act(view, cs, t, &mut actions);
+        }
+        actions
+    }
+
+    /// What the month's events bring: the base's, then each component's in
+    /// order (a life policy's proceeds, a disability benefit starting or
+    /// stopping, a housing hedge following a forced move).
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        seed: u64,
+    ) -> Vec<Action> {
+        let mut actions = self.base.events_bring(view, &state.0, t, seed);
+        for (c, cs) in self.components.iter().zip(state.1.iter()) {
+            actions.extend(c.events_bring(view, cs, t, seed));
         }
         actions
     }

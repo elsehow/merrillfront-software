@@ -126,10 +126,6 @@ mod tests {
         assert!((state.total_balance() - (2000. + 3000. * 0.8) / 1.1 - 1000.).abs() < 1e-9);
         state.grow_with_nominal_contracts(-0.5, 0.3, -0.05, &BTreeMap::new());
         assert!((state.account(&usd).unwrap().balance() * 1.1 * 0.95 - 2000.).abs() < 1e-9);
-        assert_eq!(
-            state.strategy_snapshot().cash_growth(usd),
-            Some(CashGrowth::ConstantNominal)
-        );
     }
 
     #[derive(Clone, Copy)]
@@ -223,19 +219,33 @@ mod tests {
         .run_path(&log, 9);
         let driver = crate::FrozenDriver {
             seed: 9,
+            openings: Vec::new(),
             turn_timestamps: turns.clone(),
             emissions,
         };
-        let pre_tax = crate::KernelRunner::new(CashMarketStep, turns.clone(), initial.clone())
-            .run_path(&log, &driver);
+        let pre_tax = crate::MCRunner::with_strategy_and_portfolio(
+            crate::ReplayChain::new([driver.clone()]),
+            CashMarketStep,
+            turns.clone(),
+            initial.clone(),
+        )
+        .with_compact_trade_log()
+        .run_path(&log, 9);
         assert!((pre_tax.portfolio_state.total_balance() * 1.21 - 2000.).abs() < 1e-8);
         assert_eq!(
             pre_tax.portfolio_state.account(&id).unwrap().equity.value(),
             0.
         );
-        let kernel = crate::KernelRunner::new(CashMarketStep, turns, initial.clone())
-            .run_path_with_rewriter(&log, &driver, &mut crate::IdentityRewriter);
-        for (mode, result) in [("full", full), ("kernel", kernel)] {
+        let replay = crate::MCRunner::with_strategy_and_portfolio(
+            crate::ReplayChain::new([driver]),
+            CashMarketStep,
+            turns,
+            initial.clone(),
+        )
+        .with_compact_trade_log()
+        .run_path_with_rewriter(&log, 9, &mut crate::IdentityRewriter)
+        .unwrap();
+        for (mode, result) in [("live", full), ("compact replay", replay)] {
             assert!(
                 (result.portfolio_state.total_balance() * 1.21 - 2000.).abs() < 1e-8,
                 "{mode}: {}",
@@ -247,7 +257,7 @@ mod tests {
             );
             assert_eq!(
                 result.portfolio_state.account(&id).unwrap().bond.lots[0].quantity,
-                2000.
+                20.
             );
         }
         assert_eq!(initial.total_balance(), 2000.);

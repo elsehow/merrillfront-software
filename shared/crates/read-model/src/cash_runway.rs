@@ -104,8 +104,9 @@ fn housing_floor_monthly_usd(plan: &Plan, eval_year: Option<i32>, cad_per_usd: f
 /// force-realizing), assembles the US-joint + per-member-CA returns, and
 /// [`settle_year`] runs the actual US + BC/federal CA brackets and the treaty FTC.
 /// Empty loss banks / zero carryover ⇒ a clean forward-year liability on the
-/// planned income — the lump a self-employed filer must reserve. Returns `0.0` if
-/// the settlement errors (a build-data problem; buffer sizing stays best-effort).
+/// planned income — the lump a self-employed filer must reserve. A plan whose
+/// members' dates of birth the engine is not given is refused, and the refusal
+/// returned: never a zero tax.
 ///
 /// [`per_member_returns_for_year`]: tax_optimize::per_member_returns_for_year
 /// [`settle_year`]: tax_optimize::settle_year
@@ -113,7 +114,7 @@ pub fn estimated_annual_tax_usd(
     plan_log: &events::EventLog,
     tax_year: i32,
     horizon_end: domain::time::Date,
-) -> f64 {
+) -> Result<f64, tax_optimize::settle::SettleError> {
     use rust_decimal::prelude::ToPrimitive;
     use std::collections::BTreeMap;
     let (us_proj, ca_projs) = tax_optimize::per_member_returns_for_year(
@@ -128,23 +129,30 @@ pub fn estimated_annual_tax_usd(
         .iter()
         .map(|(m, p)| (*m, p.return_for_year(ty)))
         .collect();
-    match tax_optimize::settle_year(
-        &us_ret,
-        &ca_rets,
+    let mut threader = tax_optimize::YearThreader::new(
         BTreeMap::new(),
         tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-    ) {
-        Ok(o) => o.settlement.total().amount().to_f64().unwrap_or(0.0),
-        Err(_) => 0.0,
-    }
+    )
+    .with_household(tax_optimize::household_from_log(plan_log)?);
+    let settled = threader.settle(
+        &us_ret,
+        &ca_rets,
+        std::collections::BTreeSet::new(),
+        tax::us::federal::FilingStatus::MarriedJoint,
+    )?;
+    Ok(settled.total().amount().to_f64().unwrap_or(0.0))
 }
 
 /// The full ADR 0087 monthly burn: lifestyle (essential + flexible + housing
 /// floor) PLUS the forward-year planned tax ÷ 12 — the self-employed reserve,
 /// computed ground-up on the eval year's declared income (0 when the plan has
 /// no evaluation date). This is the figure `months` multiplies into the buffer
-/// target, in both the score resolver and the OPTIMIZE cash lane.
-pub fn monthly_burn_usd(plan: &Plan, plan_log: &events::EventLog) -> f64 {
+/// target, in both the score resolver and the OPTIMIZE cash lane. A planned
+/// tax the engine refuses is refused here too.
+pub fn monthly_burn_usd(
+    plan: &Plan,
+    plan_log: &events::EventLog,
+) -> Result<f64, tax_optimize::settle::SettleError> {
     let annual_tax_usd = plan
         .evaluation_date
         .and_then(|d| {
@@ -152,8 +160,9 @@ pub fn monthly_burn_usd(plan: &Plan, plan_log: &events::EventLog) -> f64 {
                 .ok()
                 .map(|end| estimated_annual_tax_usd(plan_log, d.year(), end))
         })
+        .transpose()?
         .unwrap_or(0.0);
-    monthly_lifestyle_usd(plan) + annual_tax_usd / 12.0
+    Ok(monthly_lifestyle_usd(plan) + annual_tax_usd / 12.0)
 }
 
 /// Resolve the ADR 0087 cash buffer to a `(USD target, currency)` pair. The plan

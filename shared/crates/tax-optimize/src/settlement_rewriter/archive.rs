@@ -26,6 +26,12 @@ struct Configuration {
     account_types: BTreeMap<AccountId, AccountType>,
     fx_pinned: bool,
     withholding_rates: BTreeMap<i32, f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    native_tax_evidence: Option<BTreeMap<i32, tax::engine::native::TaxEvidence>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    modeled_native_tax: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    table_amendments: Vec<TableAmendment>,
     project_taxes: bool,
     forecast_sources: Option<String>,
     preview_consumption: bool,
@@ -44,6 +50,9 @@ impl Configuration {
             account_types: rewriter.account_types.clone(),
             fx_pinned: rewriter.fx_pinned,
             withholding_rates: rewriter.withholding_rates.clone(),
+            native_tax_evidence: rewriter.native_tax_evidence.clone(),
+            modeled_native_tax: rewriter.modeled_native_tax,
+            table_amendments: rewriter.table_amendments.clone(),
             project_taxes: rewriter.project_taxes,
             forecast_sources: rewriter
                 .forecast_sources
@@ -131,7 +140,15 @@ impl TaxSettlementRewriter {
         {
             return Err("tax checkpoint opening state or index differs from configuration".into());
         }
-        let ledger = saved.ledger.restore(log)?;
+        let ledger = saved
+            .ledger
+            .restore(log, &saved.configuration.table_amendments)?;
+        if !ledger.matches_native_tax_policy(
+            saved.configuration.native_tax_evidence.as_ref(),
+            saved.configuration.modeled_native_tax,
+        ) {
+            return Err("tax checkpoint assessment evidence differs from configuration".into());
+        }
         self.ledger = ledger;
         self.settled_years = saved.settled_years.clone();
         self.forecast_projection = None;

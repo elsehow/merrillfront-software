@@ -13,8 +13,6 @@ pub struct SpendingReviewArgs {
     /// NAME=DIRECTORY containing scores.csv and trace.csv. First is incumbent.
     #[arg(long, required = true)]
     pub candidate: Vec<String>,
-    #[arg(long)]
-    pub allow_plan_differences: bool,
     /// Optional household limit, in [0,1]. Absent means safety is unassessed.
     #[arg(long)]
     pub max_essential_failure_probability: Option<f64>,
@@ -86,21 +84,10 @@ fn read_scores(text: &str) -> Result<BTreeMap<u64, Future>> {
         let row: Vec<_> = line.split(',').map(str::trim).collect();
         ensure!(row.len() == header.len(), "wrong score column count");
         let seed = crate::score_csv::parse_seed(row[seed_col])?;
-        // Validate every retained numeric column, including goal grades.
-        for (i, name) in header.iter().enumerate() {
-            if i == seed_col || i == life_col {
-                continue;
-            }
-            if [
-                "essential_shortfall",
-                "terminal_wealth",
-                "prescribed_equity_pct",
-            ]
-            .contains(name)
-            {
-                crate::score_csv::finite_number(row[i])?;
-            } else {
-                crate::score_csv::goal_score(row[i])?;
+        // Validate every retained numeric column.
+        for (i, value) in row.iter().enumerate() {
+            if i != seed_col && i != life_col {
+                crate::score_csv::finite_number(value)?;
             }
         }
         let future = Future {
@@ -225,12 +212,7 @@ fn probability(k: usize, n: usize) -> Value {
 /// Capacity studies reuse the exact retained-path validation and cut accounting
 /// of spending-review. The combined event protects the whole staged plan, not
 /// merely its essential floor. It is deliberately not a portfolio-survival test.
-pub(super) fn capacity_paths(
-    scores: &Path,
-    trace: &Path,
-    dust: f64,
-    protected_goals: &[String],
-) -> Result<(Vec<u64>, Value)> {
+pub(super) fn capacity_paths(scores: &Path, trace: &Path, dust: f64) -> Result<(Vec<u64>, Value)> {
     crate::score_provenance::check_trace(scores, trace)?;
     let mut futures = read_scores(&std::fs::read_to_string(scores)?)?;
     read_trace(
@@ -242,48 +224,19 @@ pub(super) fn capacity_paths(
         .values()
         .filter(|f| f.essentials.months > 0 || f.flexible.months > 0)
         .count();
-    let text = std::fs::read_to_string(scores)?;
-    let misses = protected_goal_misses(&text, protected_goals)?;
-    let commitment_misses = futures
-        .iter()
-        .filter(|(seed, f)| {
-            f.essentials.months > 0 || f.flexible.months > 0 || misses.contains(seed)
-        })
-        .count();
     Ok((
         futures.keys().copied().collect(),
         json!({
             "any_planned_cut": probability(cuts, futures.len()),
-            "any_commitment_missed": probability(commitment_misses, futures.len()),
-            "protected_goal_missed": probability(misses.len(), futures.len()),
+            // The staged plan's commitments are its essential and flexible
+            // spending; a cut of either misses one.
+            "any_commitment_missed": probability(cuts, futures.len()),
             "essentials": cut_summary(futures.values().map(|f| &f.essentials).collect()),
             "flexible": cut_summary(futures.values().map(|f| &f.flexible).collect()),
         }),
     ))
 }
 
-// Ownership is state-scored: a paid rent budget cannot substitute for the
-// promised home. A numerical grade epsilon permits only floating-point dust.
-fn protected_goal_misses(text: &str, goals: &[String]) -> Result<std::collections::BTreeSet<u64>> {
-    let mut lines = text.lines();
-    let header: Vec<_> = lines.next().context("empty scores")?.split(',').collect();
-    let seed = column(&header, "seed")?;
-    let columns = goals
-        .iter()
-        .map(|g| column(&header, g))
-        .collect::<Result<Vec<_>>>()?;
-    let mut misses = std::collections::BTreeSet::new();
-    for line in lines.filter(|l| !l.trim().is_empty()) {
-        let row: Vec<_> = line.split(',').map(str::trim).collect();
-        ensure!(row.len() == header.len(), "wrong score column count");
-        for &col in &columns {
-            if crate::score_csv::goal_score(row[col])? < 1.0 - 1e-9 {
-                misses.insert(crate::score_csv::parse_seed(row[seed])?);
-            }
-        }
-    }
-    Ok(misses)
-}
 fn cut_summary(cuts: Vec<&Cuts>) -> Value {
     let values = |f: fn(&Cuts) -> f64| cuts.iter().map(|c| f(c)).collect();
     let affected: Vec<_> = cuts.iter().copied().filter(|c| c.months > 0).collect();
@@ -362,7 +315,8 @@ pub fn run(args: SpendingReviewArgs) -> Result<()> {
             .is_none_or(|v| v.is_finite() && (0.0..=1.0).contains(&v)),
         "risk limit must be in [0,1]"
     );
-    let loaded = plan_loader::load_for_scoring(&args.plan, args.plan.parent(), None, 0, None)?;
+    // The named plan must load; the receipts bind what each candidate scored.
+    plan_loader::load_for_scoring(&args.plan, args.plan.parent(), None, 0, None)?;
     let mut candidates = Vec::new();
     let mut names = std::collections::HashSet::new();
     for candidate in args.candidate {
@@ -381,11 +335,6 @@ pub fn run(args: SpendingReviewArgs) -> Result<()> {
         .collect();
     let evidence = crate::score_provenance::check(
         &score_paths.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
-        &loaded.compiled.goals,
-        &crate::score_provenance::ComparisonOptions {
-            allow_unverified: false,
-            allow_plan_differences: args.allow_plan_differences,
-        },
     )?;
     let mut all = Vec::new();
     let mut origin = None;
@@ -463,16 +412,6 @@ pub fn run(args: SpendingReviewArgs) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn paid_rent_does_not_satisfy_a_protected_ownership_goal() {
-        let scores = "seed,family_own\n1,1\n2,0\n3,0.99\n";
-        assert_eq!(
-            protected_goal_misses(scores, &["family_own".into()]).unwrap(),
-            [2, 3].into_iter().collect()
-        );
-        assert!(protected_goal_misses(scores, &["missing".into()]).is_err());
-        assert!(protected_goal_misses(scores, &[]).unwrap().is_empty());
-    }
     #[test]
     fn cut_duration_resets_and_large_recovery_does_not_erase_past_shortfalls() {
         let mut c = Cuts::default();

@@ -38,7 +38,7 @@ pub(super) fn admit(
     accounts: &BTreeMap<String, AccountId>,
     properties: &BTreeSet<String>,
     log: &events::EventLog,
-    book: &tax::ca::acb_book::Book,
+    book: &tax::custody::Custody,
     checkpoint: Date,
 ) -> Result<Vec<serde_json::Value>> {
     evidence
@@ -77,6 +77,74 @@ pub(super) fn admit(
             "properties":raw.properties,"from":raw.from,"through":raw.through,
             "source":raw.source,"claim":"no_acquisitions","independently_verified":false}),
             )
+        })
+        .collect()
+}
+
+/// A purchase an affiliate of a member made outside the household's
+/// accounts, as the household declares it (a corporation the member
+/// controls, say; ITA s. 251.1). It may replace the member's loss as their
+/// own purchase would; a loss it replaces is denied, its cost the
+/// affiliate's, outside the household's books.
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct AffiliatePurchase {
+    seller: String,
+    property: String,
+    on: Date,
+    shares: rust_decimal::Decimal,
+    /// Of `shares`, those the affiliate still held at the end of the 30 days
+    /// after the member's loss: only those replace it in Canada (ITA s. 54).
+    held_at_period_end: rust_decimal::Decimal,
+    source: Source,
+}
+
+pub(super) fn admit_affiliates(
+    evidence: &[AffiliatePurchase],
+    history: &mut AcquisitionHistory,
+    members: &std::collections::HashMap<String, domain::id::MemberId>,
+    book: &tax::custody::Custody,
+    declared: &BTreeMap<domain::symbol::Symbol, String>,
+) -> Result<Vec<serde_json::Value>> {
+    let mut securities: BTreeMap<String, domain::symbol::Symbol> = book
+        .properties()
+        .into_iter()
+        .map(|(symbol, property)| (property, symbol))
+        .collect();
+    securities.extend(declared.iter().map(|(s, p)| (p.clone(), s.clone())));
+    evidence
+        .iter()
+        .map(|raw| {
+            let Source::HouseholdStatement {
+                statement,
+                recorded_on,
+            } = &raw.source;
+            ensure!(
+                !statement.trim().is_empty() && *recorded_on >= raw.on,
+                "an affiliate's purchase must be stated, and recorded after it was made"
+            );
+            let seller = *members
+                .get(&raw.seller)
+                .context("an affiliate's purchase names an unknown member")?;
+            let symbol = securities
+                .get(&raw.property)
+                .context("an affiliate's purchase names a property no security is")?
+                .clone();
+            let hash = crate::score::output::sha256_hex(&serde_json::to_vec(raw)?);
+            history
+                .declare_affiliate_purchase(sim::opening_sales::history::AffiliatePurchase {
+                    seller,
+                    symbol,
+                    on: raw.on,
+                    shares: raw.shares,
+                    held_at_period_end: raw.held_at_period_end,
+                    source_sha256: hash.clone(),
+                })
+                .map_err(anyhow::Error::msg)?;
+            Ok(serde_json::json!({"source_sha256":hash,"seller":raw.seller,
+                "property":raw.property,"on":raw.on,"shares":raw.shares,
+                "held_at_period_end":raw.held_at_period_end,"source":raw.source,
+                "claim":"affiliate_purchase","independently_verified":false}))
         })
         .collect()
 }

@@ -85,18 +85,18 @@ result = native_jobs.run(root)
 assert result['recommendation_eligible'] is False and result['execution_authority'] is False
 for batch in (root/'life-000').glob('batch-*'):
     rows = {row['opening_trade']['id']: row for row in native_jobs.rows(batch/'score.jsonl')}
-    for key in ['household_resources', 'per_path', 'goal_scorecard', 'execution_tax_status']:
+    for key in ['path_outcomes', 'per_path', 'execution_tax_status']:
         assert rows['hold'][key] == rows['baseline'][key], f'no-op changed {key}'
     for row in rows.values():
         for status in row['execution_tax_status']:
-            assert status['canadian_finalization']['mode'] == 'window_evidence_only'
+            assert status['canadian_finalization']['mode'] == 'proved_books'
             assert status['unresolved_inherited_losses'] == []
 record = result['outcomes']['synthetic']['trade']
 packet = read_sealed(root/record['path'])
 assert packet['content_sha256'] == record['content_sha256']
 assert packet['sample_status'] == 'synthetic'
-baseline, trade, goals = pair(packet, 'baseline', 'trade')
-assert len(baseline) == len(trade) == 4 and goals == ['travel']
+baseline, trade = pair(packet, 'baseline', 'trade')
+assert len(baseline) == len(trade) == 4
 assert baseline != trade
 native_jobs.bound(root)  # Completed native files retain their admitted sources.
 try:
@@ -108,7 +108,7 @@ else:
 
 # Same executable baskets, conditional policy and futures; only explicitly
 # hypothetical historical currency costs change. The production comparator
-# owns CE/goal evidence and provisional selection in every scenario.
+# owns the path comparison and provisional selection in every scenario.
 variants = {}
 for name, cost in [('lower', '1600'), ('nominal', '2000'), ('upper', '2400')]:
     evidence = json.loads(source.read_text())
@@ -129,7 +129,7 @@ assert not family_result['independent_confirmation'] and not family_result['reco
 assert not family_result['execution_authority']
 for case in family_result['cases'].values():
     comparison = case['comparisons']['synthetic']['trade']
-    assert comparison['kind'] == 'native_resource_pair_comparison'
+    assert comparison['kind'] == 'native_path_pair_comparison'
     assert comparison['reference'] == 'baseline' and comparison['candidate'] == 'trade'
 native_scenarios.check(family_root)
 
@@ -185,9 +185,9 @@ paired = {p['world_id']:p for p in baseline}
 for path in held['paths']:
     status = path['execution_tax_status']
     assert status['seed'] == path['world_id']
-    assert status['canadian_finalization']['mode'] == 'window_evidence_only'
+    assert status['canadian_finalization']['mode'] == 'proved_books'
     assert status['unresolved_inherited_losses'] == []
-    for key in ['spending_pv_usd','estate_pv_usd','essential_shortfall_usd','goal_scores','goal_funded_usd']:
+    for key in ['essential_shortfall_usd','flexible_planned_usd','flexible_paid_usd','terminal_wealth_usd']:
         assert path[key] == paired[path['world_id']][key], f'Check/Optimize current holdings differ: {key}'
 snapshot.write_text(snapshot.read_text()+'\n')
 try:

@@ -50,17 +50,14 @@ def test_life_reader_joins_unequal_batches_without_averaging_or_simulating(tmp_p
     for i, batch_worlds in enumerate([worlds[:2], worlds[2:]]):
         root = tmp_path/f'batch-{i}'
         root.mkdir()
-        observation = dict(resources_usd=100, spending_pv_usd=20, estate_pv_usd=80,
-            lifespan_months=1, essential_shortfall_usd=0, goal_scores=[.5], goal_funded_usd=[20],
-            goal_funding_by_year=[dict(goal='travel',unit='real_usd',overlapping_credit=False,
-                                      years=[dict(year=2026,funded=20,planned=40)])],
-            details=dict(spending_periods=None, goal_periods=None, essential_periods=None, tax_periods=None))
-        row = dict(goal_scorecard=[dict(id='travel', priority=1, mean=.5)],
-            monthly_profile=calendar([len(batch_worlds)]),
+        observation = dict(lifespan_months=1, essential_shortfall_usd=0,
+            flexible_planned_usd=40, flexible_paid_usd=20, terminal_wealth_usd=80,
+            details=dict(essential_periods=None, tax_periods=None))
+        row = dict(monthly_profile=calendar([len(batch_worlds)]),
             execution_tax_status=[dict(seed=w, unresolved_inherited_losses=[],
                 canadian_finalization=dict(mode='window_evidence_only', open_sale_windows=0,
                     closed_unresolved_sales=0, unbound_opening_sales=0)) for w in batch_worlds],
-            household_resources=dict(numeraire='real_usd', paths=[dict(world_id=w, observation=observation) for w in batch_worlds]))
+            path_outcomes=dict(numeraire='real_usd', paths=[dict(world_id=w, observation=observation) for w in batch_worlds]))
         row['execution_tax_status'][0]['unresolved_inherited_losses'] = [inherited_loss()]
         (root/'score.jsonl').write_text(json.dumps(row, indent=2))
         profile(root/'monthly.csv', [[w,0,'false',0,0,10,w] for w in batch_worlds])
@@ -77,10 +74,8 @@ def test_life_reader_joins_unequal_batches_without_averaging_or_simulating(tmp_p
     monkeypatch.setattr(native_jobs, 'invoke', forbidden)
     result, = native_results.policy_lives(tmp_path)
     assert [p['world_id'] for p in result['paths']] == worlds
-    assert result['paths'][0]['goal_scores'] == dict(travel=.5)
-    assert result['goals'][0]['funding_unit'] == 'real_usd'
-    assert result['goals'][0]['overlapping_credit'] is False
-    assert result['paths'][0]['goal_funding_by_year'][0]['years'][0]['funded'] == 20
+    assert result['paths'][0]['flexible_paid_usd'] == 20
+    assert result['paths'][0]['terminal_wealth_usd'] == 80
     assert result['paths'][-1]['flexible_spending_periods'][0]['realized_flex_plus_disc'] == 995
     assert result['paths'][0]['details']['essential_periods'] is None
     assert result['execution_authority'] is False and result['recommendation_eligible'] is False

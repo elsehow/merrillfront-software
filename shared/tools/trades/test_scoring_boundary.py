@@ -4,7 +4,7 @@ import pytest
 from . import scoring, search
 
 
-@pytest.mark.parametrize('strategy', ['tpawg-with-housing', 'conditional-plan'])
+@pytest.mark.parametrize('strategy', ['tpaw-with-housing', 'conditional-plan'])
 def test_old_production_transport_cannot_bypass_account_contracts(tmp_path, monkeypatch, strategy):
     config = tmp_path/'config'
     config.mkdir()

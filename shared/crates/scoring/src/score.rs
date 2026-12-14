@@ -5,8 +5,7 @@
 //! Post-ADR 0082 (the ES/CVaR objective vector is retired) it computes only the
 //! scalars the cross-path aggregator (`PolicyScore`) needs:
 //! - `essential_shortfall`: Σ_t max(0, plan_essential_t - realized_essential_t)
-//!   in real $ — the essentials feasibility metric the leximin admissibility
-//!   gate reads (ADR 0072).
+//!   in real $ — the essentials feasibility metric (ADR 0072).
 //! - `lifespan_months`: month of last `MemberDeceased` that brings the
 //!   household to 0 members; or the full horizon if at least one member survives.
 //! - `terminal_wealth`: `wealth_at_death` of the last MemberDeceased when the
@@ -21,14 +20,13 @@ use cashflow::view::MfnWindow;
 use sim::view::SimView;
 
 /// Per-path summary of the scalars the cross-path aggregator (`PolicyScore`)
-/// needs. Post-ADR 0082 this is the leximin-era lean set: the essentials
-/// feasibility shortfall plus three parameter-free diagnostics.
+/// needs: the essentials feasibility shortfall plus three parameter-free
+/// diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PathScore {
     /// Σ_t max(0, plan_essential_t - realized_essential_t), real $. Measured
     /// against the plan's per-month essential expense (ADR 0013). Per-path basis
-    /// for `PolicyScore.ess_es` — the essentials feasibility metric the leximin
-    /// admissibility gate constrains (ADR 0072).
+    /// for `PolicyScore.ess_es` — the essentials feasibility metric (ADR 0072).
     pub essential_shortfall: f64,
     /// Realized end-of-life month (or horizon if the household survives).
     /// Per-path basis for `PolicyScore.{mean,median}_lifespan_months`.
@@ -201,9 +199,7 @@ pub struct MonthlyProfile {
     /// Plan flex target per month, real USD (CAD-valued at the path rate).
     pub planned_flex: Vec<f64>,
     /// Realized **flexible-only** withdrawal per month (`Withdrawal.flexible`,
-    /// excluding discretionary) — the priority-blind lump the ADR 0076 goal
-    /// waterfall ([`crate::goal_funding`]) distributes across goals. The contract
-    /// the waterfall relies on: `realized_flex[m] == flexible_f`, NOT
+    /// excluding discretionary): `realized_flex[m] == flexible_f`, NOT
     /// flex-plus-disc (pinned by `realized_flex_excludes_discretionary`).
     pub realized_flex: Vec<f64>,
     /// Realized flexible + discretionary spend per month.
@@ -214,9 +210,24 @@ pub struct MonthlyProfile {
     pub flex_shortfall_pos: Vec<f64>,
 }
 
+impl MonthlyProfile {
+    /// The flexible budget over the lived months, and what was paid toward
+    /// it: each month, what was paid or the month's budget, whichever is
+    /// less. Real USD.
+    pub fn flexible_planned_and_paid(&self) -> (f64, f64) {
+        let planned = self.planned_flex.iter().sum::<f64>();
+        let paid = self
+            .planned_flex
+            .iter()
+            .zip(&self.flex_shortfall_pos)
+            .map(|(plan, short)| plan - short)
+            .sum::<f64>();
+        (planned, paid)
+    }
+}
+
 /// The path's lived month count `cap = lifespan.min(horizon)` — the loop bound
-/// [`score_path`] uses. Exposed so goal scoring
-/// ([`crate::goal_funding::goal_funding_for_path`]) can pass the SAME `cap`
+/// [`score_path`] uses. Exposed so per-path readers can pass the SAME `cap`
 /// without re-deriving the lifespan logic.
 pub fn lived_months(view: &SimView<'_>) -> u32 {
     let (lifespan_months, _) = compute_lifespan_and_terminal_wealth(view);
@@ -422,7 +433,7 @@ mod tests {
         // An empty log is not complete monthly withdrawal evidence. Do not
         // export a fabricated series of observed zero-funded months.
         assert!(
-            crate::trade_value::observe(&view, 0., &[], &[])
+            crate::trade_value::observe(&view)
                 .unwrap()
                 .details
                 .essential_periods
@@ -631,9 +642,8 @@ mod tests {
         );
     }
 
-    /// ADR 0076 contract: `MonthlyProfile.realized_flex` is the realized
-    /// FLEXIBLE-only withdrawal (`Withdrawal.flexible`), EXCLUDING discretionary
-    /// — the priority-blind lump the goal waterfall distributes. A fixture with
+    /// `MonthlyProfile.realized_flex` is the realized FLEXIBLE-only withdrawal
+    /// (`Withdrawal.flexible`), EXCLUDING discretionary. A fixture with
     /// non-zero discretionary pins it apart from `realized_flex_plus_disc`.
     #[test]
     fn realized_flex_excludes_discretionary() {

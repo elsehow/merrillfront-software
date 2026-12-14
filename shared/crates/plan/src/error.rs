@@ -24,4 +24,8 @@ pub enum PlanProjectionError {
     /// no record of.
     #[error("unknown member: {0}")]
     UnknownMember(domain::id::MemberId),
+
+    /// `HeirsNamed` named a member their own heir.
+    #[error("a member cannot be their own heir: {0}")]
+    OwnHeir(domain::id::MemberId),
 }

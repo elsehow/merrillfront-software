@@ -68,6 +68,10 @@ fn income(id: &str, month: u32, planned: bool) -> CashflowEvent {
         }
     }
 }
+/// The member, 60 at the end of 2027.
+fn household() -> tax::engine::Household {
+    tax::engine::Household::born_on(&[member()], Date::from_ymd(1967, 1, 1).unwrap())
+}
 fn append(log: &mut EventLog, event: &CashflowEvent, valuation: Option<AccountingValuation>) {
     let at = Timestamp::from_date(date(1));
     let actor = Actor::System(SystemActor::InitialPlanIngest);
@@ -116,7 +120,8 @@ fn source_receipts_keep_entry_prices_and_feed_the_shared_settlement() {
         .settle_year(&log, 2027, end(), &BTreeMap::new())
         .unwrap();
     assert_eq!(totals(&cache), (Decimal::from(500), Decimal::from(700)));
-    let mut threader = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero());
+    let mut threader = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+        .with_household(household());
     let result = threader
         .settle(
             &us,
@@ -132,6 +137,7 @@ fn source_receipts_keep_entry_prices_and_feed_the_shared_settlement() {
         .map(|(m, r)| (m, r.as_nominal().clone()))
         .collect();
     let reference = tax_optimize::settle_year(
+        &household(),
         us.as_nominal(),
         &ca_plain,
         BTreeMap::new(),
@@ -597,7 +603,8 @@ fn currency_allowance_survives_incremental_replay_and_shared_nominal_settlement(
     let mut assessed = Vec::new();
     for (us, ca) in [actual_returns, control_returns] {
         let mut threader =
-            NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero());
+            NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+                .with_household(household());
         let result = threader
             .settle(
                 &us,
@@ -706,7 +713,8 @@ fn actual_cash_dispositions_reach_settlement_without_creating_spendable_income()
             .settle_year(source, 2027, end(), &occurrence_prices)
             .unwrap();
         let mut threader =
-            NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero());
+            NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+                .with_household(household());
         let result = threader
             .settle(
                 &us,

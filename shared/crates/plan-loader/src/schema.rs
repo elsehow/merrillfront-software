@@ -42,8 +42,8 @@ pub struct Plan {
     #[serde(default)]
     pub lump_sums: Vec<LumpSum>,
     /// Per-account portfolio declaration. When present, the loader
-    /// synthesizes one `AccountEvent::Opened` + one `AccountEvent::Contributed`
-    /// per entry, and the scalar `initial_wealth` MUST be unset (compile
+    /// synthesizes one `AccountEvent::Opened` per entry plus what it holds at
+    /// the opening, and the scalar `initial_wealth` MUST be unset (compile
     /// errors otherwise). When absent, fall back to the single-Taxable
     /// bootstrap derived from `initial_wealth`.
     #[serde(default)]
@@ -98,10 +98,9 @@ pub struct Plan {
     /// what-if run.
     #[serde(default)]
     pub tax: TaxMode,
-    /// Native-unit scoring goals (ADR 0076). Absent → no goal scoring (existing
-    /// plans stay byte-identical). Each [`GoalSpec`] binds the **flexible**
-    /// cashflows whose funding it measures; the essential floor is the
-    /// always-funded guarantee and is never a goal.
+    /// The plan's goals: each a priority and the **flexible** cashflows it
+    /// covers (no goal is scored). The essential floor is the always-funded
+    /// guarantee and is never a goal.
     #[serde(default)]
     pub goals: Vec<GoalSpec>,
     /// Household-level cash-buffer sizing (ADR 0087). See [`CashBuffer`]. A
@@ -153,11 +152,30 @@ pub struct Plan {
     /// in-line on the target field, so a plan carrying this block is still a valid
     /// single-valued (all-base) plan. The block is **scoring-inert**: the compiler
     /// never reads it (like `policy:`), so a plan with it scores byte-identically to
-    /// one without. The `robust-equity` deliverable reads it to enumerate the
-    /// scenario ensemble (base × alternatives) and price the cost of leaving each
-    /// facet undecided. Absent → empty ⇒ no ensemble.
+    /// one without. The plan view lists it; a caller may enumerate the scenario
+    /// ensemble (base × alternatives) from it. Absent → empty ⇒ no ensemble.
     #[serde(default)]
     pub uncertainty: Vec<UncertaintyFacet>,
+    /// The heirs, in shares, of every member who names none of their own
+    /// (`heirs:` on a member), less that member. Each heir is a member,
+    /// listed once, with a share not below zero; the shares cannot all be
+    /// zero, and only their proportions matter. Absent → the household's
+    /// children (the members named in `descendants:`, including those the
+    /// `children:` block materializes) equally, less that member. A member
+    /// left with no one has no heirs: at a death no spouse survives, their
+    /// accounts held alone or in common then stay with them.
+    #[serde(default)]
+    pub heirs: Option<Vec<HeirSpec>>,
+}
+
+/// One heir under `heirs:`, on a member or at the top of the plan.
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct HeirSpec {
+    /// A declared member.
+    pub name: String,
+    /// Their share, against the other heirs': not below zero.
+    pub share: f64,
 }
 
 /// A documented amount and deterministic stress interval, not a probability
@@ -210,8 +228,7 @@ pub struct UncertaintyFacet {
     pub alternatives: Vec<serde_yaml::Value>,
 }
 
-/// The field an [`UncertaintyFacet`] varies. Two kinds (the engine reads neither —
-/// the `robust-equity` expander interprets them):
+/// The field an [`UncertaintyFacet`] varies. Two kinds (the engine reads neither):
 /// - **scalar:** `{income, field}` varies one income line's field (e.g. `end_year`).
 /// - **structural:** `{children}` varies the parametric `children:` block's field
 ///   (currently `cohort`), so kid-count is a facet (ADR 0100). All fields optional
@@ -287,14 +304,11 @@ pub struct HousingNeedPhase {
     #[serde(default)]
     pub flex_tiers: Vec<HousingFlexTier>,
     /// Priority of the phase's single "own our home" goal (ADR 0119): the
-    /// tenure preference, any grade — `own_and_hold` state-scored, credited by
-    /// ANY purchase. Absent ⇒ no ownership goal (tenure carries no intrinsic
-    /// value; rent-vs-buy is then decided purely by consequences).
+    /// tenure preference, any grade. The housing choice gives a purchase at
+    /// least this priority. Absent ⇒ no ownership goal (tenure carries no
+    /// intrinsic value; rent-vs-buy is then decided purely by consequences).
     #[serde(default)]
     pub own_priority: Option<u32>,
-    /// JND of the ownership goal. Defaults like the grade tiers.
-    #[serde(default = "default_flex_tier_jnd")]
-    pub own_jnd: f64,
     /// Tenure is a WORLD property (a buy world purchases in every phase that
     /// carries a windowed buy rung), EXCEPT phases flagged `rent_only`: this
     /// phase is ALWAYS rented, in every world. Its grades are credited solely
@@ -338,19 +352,9 @@ pub enum KnownRentProjection {
 #[derive(Debug, Deserialize, Clone)]
 pub struct HousingFlexTier {
     /// Ordinal priority of the synthesized grade goal (lower = more important),
-    /// slotting into the same leximin order as hand-written goals. Distinct
+    /// slotting into the same priority order as hand-written goals. Distinct
     /// across grades (each grade is its own goal).
     pub priority: u32,
-    /// Just-noticeable-difference of the synthesized goal (ADR 0076). Defaults 0.03.
-    #[serde(default = "default_flex_tier_jnd")]
-    pub jnd: f64,
-    /// The native unit of the synthesized goal's RENT-side funding. Absent ⇒
-    /// `p_no_sustained_breach` (commitment: hold the grade consistently, a
-    /// forced downsize even one year is the harm). Owned years score through
-    /// the same unit via the ADR 0119 merge (owned at >= this rung ⇒ the year
-    /// is fully funded).
-    #[serde(default)]
-    pub unit: Option<GoalUnitYaml>,
     /// First plan year the flexible-start purchase may fire (buy regime).
     /// Absent ⇒ the phase start. Under `--housing_buy_rung <this rung>` the buy
     /// AUTO-ENGAGES at the earliest affordable month in
@@ -374,10 +378,6 @@ pub struct HousingFlexTier {
     /// How this grade BUYS — a concrete purchasable dwelling (typed; the price
     /// stratum and carrying rate are typed).
     pub buy_spec: HousingSpec,
-}
-
-fn default_flex_tier_jnd() -> f64 {
-    0.03
 }
 
 /// A home spec: *what the household wants*, not dollars (ADR 0074 Decision 1).
@@ -576,6 +576,35 @@ pub struct UsLossCarryoverYaml {
 
 /// One account entry under `accounts:`. Mirrors the ibkr-transition
 /// `config/household.yaml` shape (`name` + `owner` + `type` + `balance`).
+///
+/// Who owns the account is `owner:` (one member, holding it alone) or
+/// `owners:` (one or more members, each with what they contributed), and
+/// `holding:` says how they hold it, as `Holding` in
+/// `shared/spec/Merrillfront/Core/Ownership/Spec.lean` does:
+///
+/// ```yaml
+/// accounts:
+///   - name: Joint brokerage
+///     owners:
+///       - { name: ada, contributed: 25000 }
+///       - { name: ben, contributed: 75000 }
+///     holding: joint
+///     type: taxable
+///     balance: 100000
+/// ```
+///
+/// The owners must be declared members, each listed once, with
+/// contributions not below zero and not all zero. `joint` (with right of
+/// survivorship) needs two or more owners; `alone` exactly one. At an
+/// owner's death, the surviving joint owners of a joint account take their
+/// share alike, by survivorship, and the account stays joint while two or
+/// more are left; an account held alone or in common passes to the
+/// surviving spouse, or else to the dead owner's heirs (`heirs:`). A
+/// contribution is what that owner furnished toward the account: the
+/// account's income is divided among its owners in those proportions, and at
+/// a death the US counts the dead owner's share by it (IRC §2040(a)) unless
+/// the account is a spouses' joint account and the survivor is a US citizen
+/// (§2040(b)), while Canada counts it as each owner's own (ITA 70(5)).
 /// The `allocation:` field is parsed-and-discarded for now — per-account
 /// allocation policy is deferred to a future ADR; portfolio routing today
 /// uses `proportional_by_balance`.
@@ -585,9 +614,19 @@ pub struct AccountSpec {
     /// log — `AccountEvent::Opened` carries an `AccountId`, not a name —
     /// but useful for diagnostics.
     pub name: String,
-    /// Owner member name. Must resolve to a declared Member; becomes the
-    /// `SoleOwner` in the synthesized `TaxAttribution`.
-    pub owner: String,
+    /// The one member who owns the account, alone. Must resolve to a
+    /// declared Member; becomes the `SoleOwner` in the synthesized
+    /// `TaxAttribution`. Give either `owner` or `owners`, not both.
+    #[serde(default)]
+    pub owner: Option<String>,
+    /// The members who own the account, each with what they contributed
+    /// toward it. Give either `owner` or `owners`, not both.
+    #[serde(default)]
+    pub owners: Option<Vec<AccountOwnerSpec>>,
+    /// How the owners hold the account. Absent → `alone` for `owner:`, and
+    /// `in_common` for `owners:` (`alone` if there is only one).
+    #[serde(default)]
+    pub holding: Option<HoldingYaml>,
     /// Attested retirement facts. These travel with frozen plans and receipts;
     /// they do not themselves create income or change the account's balance.
     #[serde(default)]
@@ -650,6 +689,51 @@ pub struct AccountSpec {
     pub native_balance: Option<f64>,
 }
 
+impl AccountSpec {
+    /// The one member who owns the account, if one does: its `owner:`, or
+    /// the only entry under `owners:`.
+    pub fn sole_owner(&self) -> Option<&str> {
+        match (&self.owner, &self.owners) {
+            (Some(owner), None) => Some(owner),
+            (None, Some(owners)) if owners.len() == 1 => Some(&owners[0].name),
+            _ => None,
+        }
+    }
+
+    /// Every owner's name, in the order declared.
+    pub fn owner_names(&self) -> Vec<&str> {
+        match (&self.owner, &self.owners) {
+            (Some(owner), None) => vec![owner],
+            (None, Some(owners)) => owners.iter().map(|o| o.name.as_str()).collect(),
+            _ => vec![],
+        }
+    }
+}
+
+/// One owner under an account's `owners:`.
+#[derive(Debug, Deserialize, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct AccountOwnerSpec {
+    /// A declared member.
+    pub name: String,
+    /// What this owner furnished toward the account, in any one unit across
+    /// its owners (dollars, or a share): only the proportions matter. Not
+    /// below zero.
+    pub contributed: f64,
+}
+
+/// How an account's owners hold it: alone (one owner), in common (each
+/// owner's share is their own and passes by will or inheritance), or jointly
+/// with right of survivorship (or as spouses by the entirety), where the
+/// surviving owners take a dead owner's share.
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldingYaml {
+    Alone,
+    InCommon,
+    Joint,
+}
+
 /// YAML enum for the `type:` field on `accounts:` entries. Snake-cased
 /// variants matching the ibkr-transition shape; converts into the canonical
 /// [`AccountType`] via [`From`].
@@ -701,6 +785,62 @@ pub struct Member {
     /// Expanded at depth ≥ 1.
     #[serde(default)]
     pub descendants: Vec<DescendantDecl>,
+    /// Who inherits this member's share of each account they hold alone or
+    /// in common (a joint account passes to its surviving joint owners) when
+    /// they die with no spouse surviving them, and in what shares
+    /// (`Household.heirs` in `shared/spec/Merrillfront/Household/Spec.lean`):
+    ///
+    /// ```yaml
+    /// members:
+    ///   - name: ada
+    ///     birth_year: 1960
+    ///     sex: female
+    ///     heirs:
+    ///       - { name: cy, share: 3 }
+    ///       - { name: di, share: 1 }
+    /// ```
+    ///
+    /// Each heir is another member, listed once, with a share not below zero;
+    /// the shares cannot all be zero, and only their proportions matter.
+    /// Absent → the plan's top-level `heirs:`, or else the household's
+    /// children equally, less this member either way.
+    #[serde(default)]
+    pub heirs: Option<Vec<HeirSpec>>,
+    /// What each country's tax treatment needs to know about this member at a
+    /// death. Flattened: the fields sit beside `name:`.
+    #[serde(flatten)]
+    pub tax_facts: MemberTaxFacts,
+}
+
+/// What each country's tax treatment needs to know about a member at a death
+/// (`Facts` in `shared/spec/Merrillfront/Law/Facts.lean`), as it
+/// stands for the whole plan. Read only at a death: the household's income
+/// tax is still worked out as resident in Canada (ADR 0045).
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(default)]
+pub struct MemberTaxFacts {
+    /// A citizen of the United States. Read of a surviving spouse: the US
+    /// counts half of a spouses' joint account as the dead spouse's only if
+    /// the survivor is a US citizen (IRC §2040(b), §2056(d)). Default false.
+    pub us_citizen: bool,
+    /// Resident in Canada. Canada rolls a dead member's share over to their
+    /// spouse at its cost only if both are resident in Canada (ITA 70(6)),
+    /// and otherwise deems it sold. Default true, as the household is.
+    pub resident_in_canada: bool,
+    /// At this member's death their legal representative elects under ITA
+    /// 70(6.2) that 70(6) not apply, so Canada deems their share sold even
+    /// with a spouse resident in Canada. Default false.
+    pub elects_out_of_rollover: bool,
+}
+
+impl Default for MemberTaxFacts {
+    fn default() -> Self {
+        Self {
+            us_citizen: false,
+            resident_in_canada: true,
+            elects_out_of_rollover: false,
+        }
+    }
 }
 
 /// A descendant declaration. Two flavors:
@@ -921,37 +1061,33 @@ pub struct Expenses {
     pub flexible: Vec<RecurringCashflow>,
 }
 
-/// A native-unit scoring goal (ADR 0076). The `unit` defines the metric; `binds`
-/// maps the goal to the **flexible** cashflows whose funding it measures. The
-/// essential FLOOR (e.g. `rent_*_floor`, `child*_college_ubc_floor`) is the
+/// A goal: a priority and the **flexible** cashflows it covers. The essential
+/// FLOOR (e.g. `rent_*_floor`, `child*_college_ubc_floor`) is the
 /// always-funded guarantee and is *not* a goal — every goal binds the
-/// market-contingent PREMIUM lines that sit in `expenses.flexible` (the
-/// pool-provenance rule; ADR 0076 Decision 2b + the canonical plan's floor/premium
-/// split). The compiler rejects a binding to an essential/income line.
-///
-/// This is the YAML DTO; `scoring` converts it to a `scoring::Goal` (the
-/// dependency runs scoring → plan-loader, so the conversion can't live here).
+/// market-contingent PREMIUM lines that sit in `expenses.flexible`. The
+/// compiler rejects a binding to an essential/income line. The housing choice
+/// reserves the scheduled cost of goals at a higher priority than a home
+/// (`tpaw-preview`); the Plan Viewer and the spending monitor name them.
+/// Nothing scores a goal. A plan that still names the retired `unit` or
+/// `grade_own` loads; the loader says it ignored them.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
 pub struct GoalSpec {
     /// Stable, human-legible key (e.g. `"college"`, `"housing"`).
     pub id: String,
     /// Ordinal priority; **lower = more important** (rank 1 is the top goal).
-    /// Must be distinct across goals — the leximin walk needs a total order.
+    /// Must be distinct across goals: the spending tranches and the housing
+    /// reserve need a total order.
     pub priority: u32,
-    /// Practical just-noticeable-difference on the `[0,1]` scale — the smallest
-    /// change worth acting on for this goal (ADR 0076 Decision 4). In `[0,1]`.
-    pub jnd: f64,
-    pub unit: GoalUnitYaml,
     /// The flexible cashflows this goal binds, grouped by claimant. A goal with
-    /// no claimant split has a single group (`claimant` absent); a claimant-split
-    /// goal (college) has exactly one group per claimant, indices `0..claimants`.
+    /// no claimant split has a single group (`claimant` absent); a goal split by
+    /// child (college) has one group per claimant.
     pub binds: Vec<GoalBinding>,
     /// **Presentation-only** affinity label for the Plan Viewer tree (ADR 0077):
     /// stepped rungs of one pursuit that share a `group` and sit contiguously in
     /// priority render as one interior node (college away+US, the housing
-    /// rent+buy rungs, the child-gift base+stretch). SCORING-INERT — the leximin
-    /// objective (`goal-rank` / `goal-diff` / scoring) never reads it; it exists
-    /// purely so `plan-view` can assemble the tree without id-prefix guessing.
+    /// rent+buy rungs, the child-gift base+stretch). SCORING-INERT — scoring
+    /// never reads it; it exists purely so `plan-view` can assemble the tree
+    /// without id-prefix guessing.
     /// Absent ⇒ the goal renders as a standalone leaf. The housing-flex desugar
     /// sets it automatically; authored goals declare it in YAML.
     #[serde(default)]
@@ -966,23 +1102,6 @@ pub struct GoalSpec {
     /// bound streams' cadence.
     #[serde(default)]
     pub description: Option<String>,
-    /// How this goal's `[0,1]` achievement grade reads in HUMAN terms, so the Plan
-    /// Viewer can show "≈$3.06M/child" or "~21 of 22 trips" beside the bare
-    /// percentage. The grade is delivered ÷ intended; this declares what "intended"
-    /// is (the `basis`) and how to render it. SCORING-INERT — presentation only,
-    /// like `label`/`description` (ADR 0101). Absent ⇒ the rung shows just the
-    /// grade. Synthesized housing rungs leave it unset.
-    #[serde(default)]
-    pub natural_unit: Option<NaturalUnitYaml>,
-    /// ADR 0119 grade-goal merge: when set, this goal's bound rent-premium
-    /// funding is OVERLAID with the ownership trajectory — a year at/after a
-    /// purchase of rung >= `min_rung` scores fully funded (the household lives
-    /// at the grade by owning), a year after a SMALLER purchase scores 0 (the
-    /// rent lines are suppressed and the grade is not lived), pre-purchase
-    /// years keep their waterfall funding. Synthesized by the housing grade
-    /// desugar; never hand-authored.
-    #[serde(default)]
-    pub grade_own: Option<GradeOwnYaml>,
     /// Compiler-generated cumulative rental target (ADR 0132). The ordinary
     /// binding owns one marginal expense; these prerequisite lines together
     /// deliver the grade. Financial semantics, independent of display `group`.
@@ -990,43 +1109,21 @@ pub struct GoalSpec {
     pub rent_grade: Option<RentGradeYaml>,
 }
 
+impl GoalSpec {
+    /// The goals in priority order, rank 1 first: the order the housing
+    /// reserve sums higher-priority demands in. Priorities are distinct
+    /// (`validate_goals`), so the order is total.
+    pub fn in_priority_order(goals: &[GoalSpec]) -> Vec<&GoalSpec> {
+        let mut ordered: Vec<&GoalSpec> = goals.iter().collect();
+        ordered.sort_by_key(|g| g.priority);
+        ordered
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RentGradeYaml {
     pub phase: String,
     pub cumulative_lines: Vec<String>,
-}
-
-/// The ownership overlay of an ADR 0119 grade goal — window + minimum rung.
-#[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
-pub struct GradeOwnYaml {
-    /// First year a purchase may deliver this grade (the buy window start).
-    pub window_start_year: i32,
-    /// The phase's downsize/sale year (exclusive end of the lived window).
-    pub sale_year: i32,
-    /// Minimum purchased ladder rung that delivers this grade (monotone
-    /// credit, ADR 0118 § 2).
-    pub min_rung: u8,
-}
-
-/// The human reading of a goal's achievement grade (ADR 0101 self-describing
-/// primitives, extended from cost to achievement). `basis` is the quantity at a
-/// grade of 1.0; the viewer renders the achievement as `⌊grade×basis⌉ / basis`
-/// (n/m) — the target is the only quantitative anchor the plan carries, no
-/// editorial noun (ADR 0102 amendment 2026-06-28).
-#[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(rename_all = "snake_case", tag = "kind")]
-pub enum NaturalUnitYaml {
-    /// A discrete countable target — trips, years. `basis` is the count at full
-    /// achievement (e.g. 22 trips); the viewer reads "~⌊grade×basis⌉/basis".
-    Count { basis: f64 },
-    /// A real-dollar target — the bequest gifts. `basis` is the intended dollars
-    /// (per claimant when `per_claimant`); the viewer reads "≈$X/$basis".
-    Money {
-        currency: CurrencyYaml,
-        #[serde(default)]
-        per_claimant: bool,
-        basis: f64,
-    },
 }
 
 /// One claimant's slice of a goal's binding: the flexible cashflow lines whose
@@ -1061,59 +1158,6 @@ pub struct GoalBinding {
     /// materialization (which replaces this binding with the fanned-out set).
     #[serde(default)]
     pub per_child_claimant_line: Option<String>,
-}
-
-/// YAML DTO mirroring `scoring::GoalUnit` (the native unit a goal is scored in).
-/// The threshold parameters *define the unit* (ADR 0076 Decision 4) — per-goal
-/// definitions, not cross-goal exchange rates. `scoring::GoalUnit` is the
-/// runtime form; this is what the plan declares.
-#[derive(Debug, Deserialize, Clone, PartialEq)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-pub enum GoalUnitYaml {
-    /// Windowed recurring need (early childhood, schooling): fraction of active
-    /// periods funded to at least `cover_threshold`.
-    FractionOfPeriodsCovered { cover_threshold: f64 },
-    /// One-shot / fixed-window / threshold liability (college): fraction of
-    /// `claimants` whose total funded fraction clears `clear_threshold`.
-    FractionOfClaimantsCleared {
-        clear_threshold: f64,
-        claimants: u32,
-    },
-    /// Persistent commitment, not skippable (housing): success iff no run of
-    /// `sustained_periods` consecutive periods falls below `short_threshold`.
-    PNoSustainedBreach {
-        short_threshold: f64,
-        sustained_periods: u32,
-    },
-    /// Repeating / skippable / divisible (travel): count of periods funded to at
-    /// least `fund_threshold`, normalized by `available` opportunities.
-    FractionOfTimesFunded { fund_threshold: f64, available: u32 },
-    /// Continuous / divisible (luxe): dollar-weighted average funding level.
-    FractionOfCostFunded,
-    /// STATE-derived home-ownership goal (ADR 0074 Stage B, tk 215qsp): the
-    /// fraction of possible ownership years the household actually owned the home,
-    /// `(years owned) / (years in [window_start_year, sale_year))` over the lived
-    /// horizon. UNLIKE every other unit it scores from sim STATE (the per-path
-    /// ownership trajectory), not from flexible-spending funding — so its goal
-    /// binds no flexible line (see the `OwnAndHold` carve-out in `validate_goals`
-    /// and the dispatch in `goal_funding`). Never buys ⇒ 0; buys at the window
-    /// start and holds ⇒ ~1.0; buys late ⇒ partial. Synthesized by the `flex_buy`
-    /// rung desugar, never hand-authored.
-    OwnAndHold {
-        window_start_year: i32,
-        sale_year: i32,
-        /// Minimum ladder rung that satisfies this goal (ADR 0118 monotone
-        /// credit): a purchase of rung `k` credits every ownership goal with
-        /// `min_rung <= k` — owning the bigger house certainly delivers the
-        /// smaller-grade outcome. Default 1 (any purchase satisfies it — the
-        /// single-rung / pre-ladder reading).
-        #[serde(default = "default_min_rung")]
-        min_rung: u8,
-    },
-}
-
-fn default_min_rung() -> u8 {
-    1
 }
 
 #[derive(Debug, Deserialize, Clone)]
@@ -1204,12 +1248,13 @@ impl TaxCharacterYaml {
 mod tests {
     use super::*;
 
-    // ----- ADR 0076 goals schema (increment 2a) -----
+    // ----- goals schema -----
 
     #[test]
     fn parses_claimant_split_goal_college() {
-        // College: a FractionOfClaimantsCleared goal binding one premium line per
-        // child, each tagged with its claimant index.
+        // College: a goal binding one premium line per child, each tagged with
+        // its claimant index. The retired `jnd` and `unit` still parse, and are
+        // ignored.
         let yaml = r#"
 id: college
 priority: 3
@@ -1227,13 +1272,6 @@ binds:
         let g: GoalSpec = serde_yaml::from_str(yaml).unwrap();
         assert_eq!(g.id, "college");
         assert_eq!(g.priority, 3);
-        assert_eq!(
-            g.unit,
-            GoalUnitYaml::FractionOfClaimantsCleared {
-                clear_threshold: 0.95,
-                claimants: 2,
-            }
-        );
         assert_eq!(g.binds.len(), 2);
         assert_eq!(g.binds[0].claimant, Some(0));
         assert_eq!(g.binds[1].claimant, Some(1));
@@ -1242,57 +1280,18 @@ binds:
 
     #[test]
     fn parses_unsplit_goal_housing_with_claimant_defaulting_none() {
-        // Housing: a PNoSustainedBreach goal binding the premium lines in a single
-        // group; no claimant split, so `claimant` defaults to None.
+        // Housing: a goal binding the premium lines in a single group; no
+        // claimant split, so `claimant` defaults to None.
         let yaml = r#"
 id: housing
 priority: 1
-jnd: 0.03
-unit:
-  kind: p_no_sustained_breach
-  short_threshold: 0.8
-  sustained_periods: 24
 binds:
   - lines: [rent_family_premium, rent_empty_nest_premium]
 "#;
         let g: GoalSpec = serde_yaml::from_str(yaml).unwrap();
-        assert_eq!(
-            g.unit,
-            GoalUnitYaml::PNoSustainedBreach {
-                short_threshold: 0.8,
-                sustained_periods: 24,
-            }
-        );
         assert_eq!(g.binds.len(), 1);
         assert_eq!(g.binds[0].claimant, None);
         assert_eq!(g.binds[0].lines.len(), 2);
-    }
-
-    #[test]
-    fn parses_all_goal_unit_variants() {
-        let cases = [
-            (
-                "kind: fraction_of_periods_covered\ncover_threshold: 0.99",
-                GoalUnitYaml::FractionOfPeriodsCovered {
-                    cover_threshold: 0.99,
-                },
-            ),
-            (
-                "kind: fraction_of_times_funded\nfund_threshold: 0.8\navailable: 22",
-                GoalUnitYaml::FractionOfTimesFunded {
-                    fund_threshold: 0.8,
-                    available: 22,
-                },
-            ),
-            (
-                "kind: fraction_of_cost_funded",
-                GoalUnitYaml::FractionOfCostFunded,
-            ),
-        ];
-        for (yaml, expected) in cases {
-            let u: GoalUnitYaml = serde_yaml::from_str(yaml).unwrap();
-            assert_eq!(u, expected);
-        }
     }
 
     #[test]

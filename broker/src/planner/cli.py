@@ -311,9 +311,9 @@ def exposure_cmd(
 def _selected_or_finalized(portfolio, cfg, mapping, equivalents, target, config_dir):
     workspace = os.environ.get('IBKR_REBALANCE_WORKSPACE')
     if workspace:
-        from .rebalance.selected import selected_orders
+        from .rebalance.selected import selected_with_model
         try:
-            return selected_orders(workspace, config_dir, portfolio, target)
+            return selected_with_model(workspace, config_dir, portfolio, target)
         except ValueError as error:
             raise click.ClickException(str(error)) from error
 
@@ -325,7 +325,7 @@ def _selected_or_finalized(portfolio, cfg, mapping, equivalents, target, config_
     plan = compute_transition_plan(inputs)
     orders = compute_buy_orders(plan, portfolio, cfg)
     plan = finalize_buy_orders(plan, portfolio, orders, cfg, mapping, target)
-    return attach_shared_review(plan, inputs, model, warnings), orders
+    return attach_shared_review(plan, inputs, model, warnings), orders, model
 
 
 @main.command("plan")
@@ -364,7 +364,7 @@ def plan_cmd(
     else:
         target_alloc = cfg.allocations[target_name]
 
-    plan, orders = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
+    plan, orders, _ = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
 
     review = review_plan(plan, portfolio, orders)
     if ctx.obj["as_json"]:
@@ -466,9 +466,11 @@ def plan_cmd(
     "--output",
     type=click.Path(path_type=Path),
     default=Path("data/basket.csv"),
-    help="Output CSV path (default: data/basket.csv).",
+    help="Output stem for .review.json and .zip (default: data/basket).",
 )
 @click.option("--plan-id", help="Identifier displayed by portfolio plan. Required for a selected workspace.")
+@click.option("--pretrade-accounting", type=click.Path(path_type=Path, dir_okay=False),
+              help="Opening accounting evidence required for order export.")
 @click.pass_context
 def export_cmd(
     ctx: click.Context,
@@ -477,8 +479,9 @@ def export_cmd(
     target: str | None,
     output: Path,
     plan_id: str | None,
+    pretrade_accounting: Path | None,
 ) -> None:
-    """Run the optimizer and write an IBKR Basket Trader CSV."""
+    """Check the reviewed trades on native books before writing the order bundle."""
     config_dir = ctx.obj["config_dir"]
     cfg = load_config(config_dir / "config.yaml")
     mapping = load_symbol_mapping(config_dir / "symbol_mapping.yaml")
@@ -503,13 +506,14 @@ def export_cmd(
             raise click.ClickException(str(error)) from error
     else:
         target_alloc = cfg.allocations[target_name]
-    plan, orders = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
+    plan, orders, model = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
     review = review_plan(plan, portfolio, orders)
     if (os.environ.get("IBKR_REBALANCE_WORKSPACE") or plan_id is not None) and plan_id != review["plan_id"]:
         raise click.ClickException("Supply the current reviewed --plan-id from portfolio plan.")
     output.parent.mkdir(parents=True, exist_ok=True)
     review_path = output.with_suffix('.review.json')
-    review_path.write_text(_json.dumps(review, indent=2, default=str))
+    review_bytes = _json.dumps(review, indent=2, default=str).encode()
+    review_path.write_bytes(review_bytes)
     if review['export_blockers']:
         raise click.ClickException(f"Draft review written to {review_path}. Orders blocked: " + ' '.join(review['export_blockers']))
     # Never combine sell proceeds and buys into an immediately executable
@@ -533,7 +537,15 @@ def export_cmd(
     buy_file = io.StringIO()
     buy_writer = _csv.writer(buy_file)
     buy_writer.writerow(BASKET_HEADER)
-    if required <= max(Decimal(0), available_usd(portfolio) - cfg.min_cash_reserve):
+    include_buys = required <= max(Decimal(0), available_usd(portfolio) - cfg.min_cash_reserve)
+    from .pretrade import assess_export
+    try:
+        request, receipt = assess_export(
+            portfolio, cfg, model, plan, orders, sells, include_buys, review, pretrade_accounting
+        )
+    except (OSError, ValueError) as error:
+        raise click.ClickException(f"Orders blocked by native pretrade review. {error}") from error
+    if include_buys:
         for o in orders:
             buy_writer.writerow(['BUY', o.shares, o.symbol, 'STK', 'SMART', 'USD', 'DAY', 'LMT', str(o.limit_price)])
     else:
@@ -542,7 +554,9 @@ def export_cmd(
         bundle.writestr('sells.csv', csv_file.getvalue())
         bundle.writestr('buys-from-current-usd-only.csv', buy_file.getvalue())
         bundle.writestr('specific-lots.csv', lots_file.getvalue())
-        bundle.writestr('review.json', review_path.read_text())
+        bundle.writestr('review.json', review_bytes)
+        bundle.writestr('opening-trades.json', request)
+        bundle.writestr('pretrade.json', _json.dumps(receipt, indent=2))
         bundle.writestr('READ-FIRST.txt', '\n'.join(review['review_instructions']))
     click.echo(f'Exported reviewed plan {review["plan_id"]} to {bundle_path}')
 

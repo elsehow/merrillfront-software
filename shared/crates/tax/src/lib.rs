@@ -19,7 +19,10 @@ pub mod quantity;
 pub use annual::{AnnualReturn, Jurisdiction, TaxLineKey, TaxYear};
 pub use brackets::{Bracket, BracketTable};
 pub mod ca;
+pub mod currency_exchange;
+pub mod custody;
 pub mod custody_identity;
+pub mod engine;
 pub mod facet;
 pub mod foreign_equity;
 pub mod fx;
@@ -29,8 +32,10 @@ pub mod projection;
 pub mod replacement_window;
 pub mod rules;
 pub mod state;
+pub mod treatment;
 pub mod treaty;
 pub mod us;
+pub mod wash_sale;
 
 pub use facet::{BcResolver, CaResolver, TaxFacetResolver, UsResolver};
 pub use foreign_equity::{

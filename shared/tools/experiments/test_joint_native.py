@@ -11,14 +11,14 @@ class JointNative(unittest.TestCase):
         request = dict(candidates=[dict(id=name, sales=[], buys=[], fees_usd=0)
                                    for name in ('baseline', 'alternative')])
         self.design = dict(reference='baseline', candidate='alternative', request=request,
-            world_ids=[991, 992], goals=[dict(id='g', label='Goal', score_definition='fraction')],
+            world_ids=[991, 992],
             scenario_inputs=dict(conditional_policy_set_sha256='1'*64))
         self.rows = []
         for i, candidate in enumerate(request['candidates']):
             receipt = dict(engine=dict(executable_sha256='2'*64), household=dict(inputs_sha256='3'*64),
                 futures=dict(seed_count=2, seed_digest=native.seed_digest([991, 992])),
                 scoring=dict(tax_mode='native'), binding=dict(account_continuation=[dict(owner='alice', access=None)]),
-                compatibility=dict(worlds=dict(deck='synthetic'), goals=dict(g='fraction')),
+                compatibility=dict(worlds=dict(deck='synthetic')),
                 decision=dict(strategy='conditional-plan', retirement_continuation={},
                     params=dict(schema_version=1, expected_wealth_usd=1000,
                         assumptions=dict(gamma=.79), own_source=dict(fingerprint='4'*64),
@@ -30,14 +30,14 @@ class JointNative(unittest.TestCase):
                         execution_authority=False, set_sha256='1'*64, policy_frame_sha256='7'*64,
                         policy_sha256=str(8+i)*64, intervention_sha256=str(8+i)*64)))
             self.rows.append(dict(kind='conditional_comparison_validation', worlds_generated=0,
-                execution_authority=False, accounting_scope=native.SCOPE, discount_rate=0,
+                execution_authority=False, accounting_scope=native.SCOPE,
                 opening_trade=receipt['decision']['opening_trade'], provenance=receipt))
 
     def test_explicit_joint_pair_uses_existing_contract_without_weakening_fixed_pair(self):
         with self.assertRaises(ValueError):
             native.template(self.rows, self.design)
         packet = joint_native.template(self.rows, self.design)
-        self.assertEqual(pair(packet, 'baseline', 'alternative'), ([], [], ['g']))
+        self.assertEqual(pair(packet, 'baseline', 'alternative'), ([], []))
         a, b = packet['arms']
         self.assertEqual(a['provenance']['accounting'], b['provenance']['accounting'])
         self.assertNotEqual(a['provenance']['decision'], b['provenance']['decision'])
@@ -76,7 +76,7 @@ class JointNative(unittest.TestCase):
                               expected_ca_inflation_annual=.025),
                 tax_tables=dict(opening_year=2026, opening_index=dict(us='1', ca='1'))))
         packet = joint_native.template(self.rows, self.design)
-        self.assertEqual(pair(packet, 'baseline', 'alternative'), ([], [], ['g']))
+        self.assertEqual(pair(packet, 'baseline', 'alternative'), ([], []))
         for section, key, value in [('currency', 'initial_cad_to_usd', .75),
                                     ('currency', 'expected_ca_inflation_annual', .03),
                                     ('tax_tables', 'opening_year', 2027)]:

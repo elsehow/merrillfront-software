@@ -52,7 +52,11 @@ impl Archive {
     pub(in crate::settlement_rewriter) fn assessed_years(&self) -> BTreeSet<i32> {
         self.history.years()
     }
-    pub(in crate::settlement_rewriter) fn restore(&self, log: &EventLog) -> Result<Ledger, String> {
+    pub(in crate::settlement_rewriter) fn restore(
+        &self,
+        log: &EventLog,
+        amendments: &[TableAmendment],
+    ) -> Result<Ledger, String> {
         if self.schema_version != 1 || !self.index.valid() {
             return Err("unsupported nominal ledger archive version".into());
         }
@@ -66,9 +70,14 @@ impl Archive {
             .validate_ledger(&self.threader.members(), &prices)?;
         let cache = self.cache.restore(log)?;
         let threader = self.threader.restore()?;
+        let amended = prices
+            .last_key_value()
+            .map_or_else(BTreeMap::new, |(&month, _)| {
+                table_amendment::known_indices(amendments, month)
+            });
         let history = self
             .history
-            .restore(&cache, &threader, self.index, &prices)?;
+            .restore(&cache, &threader, self.index, &prices, &amended)?;
         Ok(Ledger::Nominal {
             cache,
             threader,

@@ -3,19 +3,18 @@
 //! trusts, unrealized marks or property identity are inferred by this function.
 //! Authority: ITA §39(1.1)(b),(c), annual net currency gains/losses less C$200.
 //! <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-39.html>
-use crate::arithmetic::Scalar;
 use rust_decimal::Decimal;
 
 pub mod usd_cash;
 
 /// Net all qualifying currencies and accounts for ONE individual/year before
-/// applying the nominal allowance. Return signed gross capital gain/loss;
+/// applying the nominal allowance (ITA §39(1.1)). Return signed gross capital gain/loss;
 /// ordinary capital inclusion and loss carryforward are applied downstream.
-/// Numeric and symbolic tax calculations share this arithmetic (ITA §39(1.1)).
-pub fn annual_individual_gain<S: Scalar>(net_nominal_cad: S) -> S {
-    let allowance = S::constant(Decimal::from(200));
-    (net_nominal_cad.clone() - allowance.clone()).positive()
-        - (S::constant(Decimal::ZERO) - net_nominal_cad - allowance).positive()
+/// Keep the running net at source precision. Only the annual net is
+/// expressed in cents, so transaction order cannot affect the allowance.
+pub fn annual_individual_gain(net_nominal_cad: Decimal) -> Decimal {
+    let net = crate::engine::figures::signed_cents(net_nominal_cad);
+    Decimal::from_i128_with_scale(taxes::currency::canada_net(net), 2)
 }
 
 #[cfg(test)]

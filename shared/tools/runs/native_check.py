@@ -250,10 +250,11 @@ def life_case(life):
         for month in path['flexible_spending_periods']:
             key = (month['year'], month['month'])
             months.setdefault(key, []).append(month)
-    goals = [dict(g, score=distribution([p['goal_scores'][g['id']] for p in paths]),
-                  funded_usd=distribution([p['goal_funded_usd'][g['id']] for p in paths])
-                  if g.get('funding_unit') == 'real_usd' else None) for g in life['goals']]
-    return dict(life_id=life['life'], paths=len(paths), goals=goals,
+    flexible = [p['flexible_paid_usd']/p['flexible_planned_usd'] if p['flexible_planned_usd'] > 0 else 1.
+                for p in paths]
+    return dict(life_id=life['life'], paths=len(paths),
+        flexible_paid_fraction=distribution(flexible),
+        terminal_wealth_usd=distribution([p['terminal_wealth_usd'] for p in paths]),
         opening=dict(observed_paths=sum(b is not None for b in budgets), funded_paths=funded,
             extra_after_scheduled_usd=extra,
             essential_target_usd=distribution([b['essential_target_usd'] for b in budgets]) if complete else None,
@@ -313,11 +314,11 @@ def compare(receipts, metadata, *, context_id, chain):
             provenance.append(admitted)
             if (sources[life['life']]['fingerprint'] != frame['params']['own_source']['fingerprint']
                     or metadata['cad_usd'] != frame['params']['accounting']['currency']['initial_cad_to_usd']
-                    or metadata['as_of'] != life['resource_frame']['worlds']['evaluation_date']):
+                    or metadata['as_of'] != life['outcome_frame']['worlds']['evaluation_date']):
                 raise ValueError('Check display metadata differs from the native household')
         compatible_receipt(*provenance, single_opening=opening is not None)
-        if (a['life'] != b['life'] or frames[0] != frames[1] or a['goals'] != b['goals']
-                or a['resource_frame'] != b['resource_frame']
+        if (a['life'] != b['life'] or frames[0] != frames[1]
+                or a['outcome_frame'] != b['outcome_frame']
                 or [(p['world_id'], p['lifespan_months']) for p in a['paths']]
                 != [(p['world_id'], p['lifespan_months']) for p in b['paths']]):
             raise ValueError('Check trajectories differ beyond the declared spending rule')

@@ -16,8 +16,6 @@ plan-loader  = { path = "../plan-loader" }
 preference   = { path = "../preference" }
 sim          = { path = "../sim" }
 rayon        = "1"
-rand         = { workspace = true }
-rand_chacha  = { workspace = true }
 rust_decimal = { workspace = true }
 anyhow       = { workspace = true }
 serde        = { workspace = true }

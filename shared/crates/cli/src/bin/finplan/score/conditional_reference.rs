@@ -326,7 +326,6 @@ impl Bound {
             .pooled_openings
             .as_ref()
             .map(sim::opening_sales::PairedOpening::for_reference);
-        args.batch_replay = None;
         // The residual panel is zero-alpha by contract. Retain per-security
         // book/lot accounting but use unit relative gross in this control.
         args.security_risk_model = args
@@ -363,8 +362,8 @@ impl Bound {
             ctx.adopted_plan_log,
             0,
             &mut setup.rewriter_factory()(),
-        );
-        tax_optimize::nominal_report::replay(&result, &report_policy)
+        )?;
+        tax_optimize::nominal_report::replay_modeled(&result, &report_policy)
             .map_err(anyhow::Error::msg)?;
         let reference = state.into_inner().into_accounted_reference()?;
         let observation_sha256 = sha256_hex(&serde_json::to_vec(&reference)?);

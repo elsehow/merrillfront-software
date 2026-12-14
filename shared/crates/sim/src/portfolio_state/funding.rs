@@ -107,6 +107,16 @@ impl PortfolioState {
                 !a.overlay_managed || self.cash_buffer.is_some_and(|b| b.account_id == *id)
             })
     }
+    /// May this account pay a premium, an annuity purchase or a down payment?
+    /// Those are USD amounts taken from an account's face, so the account must
+    /// be one the funding policy lets fund, the household's own (not an
+    /// overlay's sleeve) and held in USD.
+    pub fn can_pay_premium(&self, id: &domain::id::AccountId) -> bool {
+        self.can_fund(id)
+            && self.account(id).is_some_and(|a| {
+                !a.overlay_managed && a.currency == domain::currency::CurrencyFacet::Usd
+            })
+    }
     pub fn spendable_balance(&self) -> f64 {
         self.accounts()
             .filter(|(id, _)| self.can_fund(id))

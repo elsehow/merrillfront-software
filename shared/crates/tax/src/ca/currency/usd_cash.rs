@@ -11,7 +11,7 @@
 //! or US foreign-currency treatment are inferred. Operations take nominal
 //! currency units and source-valued proceeds, never real portfolio dollars.
 use crate::ca::acb::AcbProjection;
-use crate::quantity::{ExactCurrency, ExactQuantity, ExactUnits};
+use crate::quantity::{ExactCurrency, ExactQuantity, ExactUnits, cents_as_decimal, exact_cents};
 use domain::{
     currency::{CAD, Currency, USD},
     id::{AccountId, MemberId},
@@ -197,6 +197,59 @@ impl Book {
             .collect()
     }
 
+    /// The book's side of [`Self::terminal_dispositions`]: deem all of
+    /// `owner`'s USD disposed of at its value (ITA §70(5)(a)) and reacquired at
+    /// that value (§70(5)(b)), so the value is the pool's cost and a later
+    /// disposition realizes only what the rate moved after the death. No
+    /// custody moves. The caller reports the gain, and establishes that the
+    /// deemed disposition applies, as for `terminal_dispositions`.
+    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
+    pub fn deem_owner_disposed(
+        &mut self,
+        owner: MemberId,
+        cad_to_usd: Decimal,
+    ) -> Result<(), &'static str> {
+        if cad_to_usd <= Decimal::ZERO {
+            return Err("terminal USD valuation requires positive FX");
+        }
+        let units = self.costs.units(owner, PROPERTY).amount();
+        if units.is_zero() {
+            return Ok(());
+        }
+        let value = units
+            .ratio_money(&ExactUnits::from_decimal(cad_to_usd))
+            .ok_or("terminal USD valuation overflow")?;
+        let mut costs = self.costs.clone();
+        costs.deem_pool_disposed(owner, PROPERTY, Currency::new(value))?;
+        self.costs = costs;
+        Ok(())
+    }
+
+    pub(crate) fn exchange_position(&self, held: &Held) -> Option<books::CurrencyPosition> {
+        let pool = self.costs.units(held.owner, PROPERTY).amount();
+        Some(books::CurrencyPosition {
+            balance: exact_cents(held.units.amount().to_decimal()?)?,
+            units: exact_cents(pool.to_decimal()?)?,
+            basis: exact_cents(self.costs.total_acb(held.owner, PROPERTY).amount())?,
+        })
+    }
+
+    pub(crate) fn post_exchange(
+        &mut self,
+        account: AccountId,
+        owner: MemberId,
+        position: books::CurrencyPosition,
+    ) {
+        self.costs.set_aggregate_pool(
+            owner,
+            PROPERTY,
+            ExactUnits::from_decimal(cents_as_decimal(position.units)),
+            Currency::new(cents_as_decimal(position.basis)),
+        );
+        self.custody.get_mut(&account).unwrap().units =
+            ExactCurrency::new(ExactUnits::from_decimal(cents_as_decimal(position.balance)));
+    }
+
     /// Actual receipt of new USD (e.g. security sale proceeds), at its sourced
     /// nominal CAD acquisition cost. Caller establishes execution chronology;
     /// this is neither an income observation nor a mark-to-market operation.
@@ -229,7 +282,9 @@ impl Book {
             .amount()
             .checked_add(cost.amount())
             .ok_or("USD cash cost overflow")?;
-        checked_unit_cost(pool_cost, &pool_units)?;
+        if self.costs.aggregate_basis(held.owner, PROPERTY).is_none() {
+            checked_unit_cost(pool_cost, &pool_units)?;
+        }
         self.costs
             .observe_cost(held.owner, PROPERTY, Quantity::new(units.amount()), cost);
         self.custody.get_mut(&account).unwrap().units = ExactCurrency::new(after);
@@ -270,13 +325,13 @@ impl Book {
         if proceeds.amount() < Decimal::ZERO {
             return Err("negative USD disposition proceeds");
         }
-        let cost = units
-            .amount()
-            .multiply_money(self.costs.acb_per_unit(held.owner, PROPERTY).amount())
+        let cost = self
+            .costs
+            .basis_of(held.owner, PROPERTY, &units.amount())
             .ok_or("USD disposition cost overflow")?;
         proceeds
             .amount()
-            .checked_sub(cost)
+            .checked_sub(cost.amount())
             .ok_or("USD disposition gain overflow")?;
         let realized = self.costs.observe_exact_proceeds(
             held.owner,
@@ -291,7 +346,7 @@ impl Book {
             owner: held.owner,
             units,
             proceeds,
-            cost: Currency::new(cost),
+            cost,
             gain: realized.gain,
         })
     }

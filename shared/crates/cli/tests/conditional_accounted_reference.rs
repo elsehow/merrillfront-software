@@ -72,8 +72,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -108,9 +106,8 @@ opening_tax_year:
         "--opening_trades",
         "trades.json",
         "--offline_conditional_comparison",
-        "--emit_goal_scorecard",
         "--emit_per_path",
-        "--goal_scores_per_path_csv",
+        "--per_path_csv",
         "scores.csv",
         "--opening_audit_dir",
         "audit",
@@ -199,12 +196,9 @@ opening_tax_year:
             "proposed taxes and fees must not reset the adopted reference"
         );
     }
-    assert_eq!(
-        output[0]["household_resources"],
-        output[1]["household_resources"]
-    );
+    assert_eq!(output[0]["path_outcomes"], output[1]["path_outcomes"]);
     assert_ne!(
-        output[2]["household_resources"], output[3]["household_resources"],
+        output[2]["path_outcomes"], output[3]["path_outcomes"],
         "different lot basis must still reach actual household outcomes"
     );
     std::fs::write(
@@ -217,9 +211,19 @@ opening_tax_year:
         output.iter().map(|r| format!("{r}\n")).collect::<String>(),
     )
     .unwrap();
-    let adapter = Command::new("python3").current_dir(p)
-        .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
-        .args(["-c", r#"
+    let adapter = Command::new("python3")
+        .current_dir(p)
+        .env(
+            "PYTHONPATH",
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap(),
+        )
+        .args([
+            "-c",
+            r#"
 import json
 from copy import deepcopy
 from pathlib import Path
@@ -230,8 +234,7 @@ receipt = json.loads(Path('scores.original.csv.provenance.json').read_text())
 saved_reference = retained(Path('.'), receipt['accounted_reference'], required=True)
 assert saved_reference['observation_sha256'] == receipt['accounted_reference']['observation_sha256']
 design = dict(reference='original', candidate='alternative', world_ids=[3217,3218],
-    request=json.loads(Path('trades.json').read_text()),
-    goals=[dict(id=k,label=k,score_definition=v) for k,v in receipt['compatibility']['goals'].items()])
+    request=json.loads(Path('trades.json').read_text()))
 validation = json.loads(Path('validation.json').read_text())
 packet = template(validation, design)
 assert export('.', design, packet)['kind'] == 'paired_plan_outcomes'
@@ -250,7 +253,10 @@ bad['arms'][0]['provenance']['accounting'] = '0'*64
 try: export('.', design, bad)
 except ValueError: pass
 else: raise AssertionError('substituted reference identity accepted')
-"#]).output().unwrap();
+"#,
+        ])
+        .output()
+        .unwrap();
     assert!(
         adapter.status.success(),
         "{}",
@@ -306,8 +312,8 @@ else: raise AssertionError('substituted reference identity accepted')
         assert_eq!(row["reference_refresh"], *refresh);
     }
     assert_ne!(
-        refreshed[0]["household_resources"]["paths"],
-        output[0]["household_resources"]["paths"]
+        refreshed[0]["path_outcomes"]["paths"],
+        output[0]["path_outcomes"]["paths"]
     );
     let check_refresh = Command::new("python3").current_dir(p)
         .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
@@ -338,7 +344,7 @@ else: raise AssertionError('changed refresh policy accepted')
     let unchanged_refresh = rows(invoke(p, &refresh_flags));
     for (old, refreshed) in output.iter().zip(&unchanged_refresh) {
         assert_eq!(
-            old["household_resources"], refreshed["household_resources"],
+            old["path_outcomes"], refreshed["path_outcomes"],
             "restoring the same-date reference without new marks must preserve outcomes"
         );
     }
@@ -351,8 +357,8 @@ else: raise AssertionError('changed refresh policy accepted')
     let other = rows(invoke(p, &flags));
     assert_eq!(other[0]["accounted_reference"], *reference);
     assert_ne!(
-        other[0]["household_resources"]["paths"][0]["world_id"],
-        output[0]["household_resources"]["paths"][0]["world_id"]
+        other[0]["path_outcomes"]["paths"][0]["world_id"],
+        output[0]["path_outcomes"]["paths"][0]["world_id"]
     );
 
     // A changed accounting forecast must bind a different reference before

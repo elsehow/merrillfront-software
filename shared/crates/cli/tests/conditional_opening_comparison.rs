@@ -14,9 +14,8 @@ fn invoke(root: &Path, extra: &[&str]) -> std::process::Output {
             "trial.json",
             "--opening_trades",
             "trades.json",
-            "--emit_goal_scorecard",
             "--emit_per_path",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "scores.csv",
             "--market_deck",
             "global-developed-with-housing",
@@ -39,7 +38,7 @@ fn rows(output: std::process::Output) -> Vec<Value> {
 }
 
 #[test]
-fn source_bound_native_openings_export_reconciling_paired_resources() {
+fn source_bound_native_openings_export_reconciling_paired_outcomes() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
     std::fs::write(p.join("lots.csv"),"Symbol,Quantity,PositionValue,CostBasisMoney,OpenDateTime,HoldingPeriodDateTime,AssetClass\nVTI,500,500000,400000,20200102;120000,20200102;120000,STK\nVTI,500,500000,450000,20210102;120000,20210102;120000,STK\n").unwrap();
@@ -66,8 +65,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -151,42 +148,36 @@ opening_tax_year:
     );
     let output = rows(invoke(p, &["--offline_conditional_comparison"]));
     assert_eq!(output.len(), 5);
-    assert_eq!(
-        output[0]["household_resources"],
-        output[1]["household_resources"]
-    );
-    assert_ne!(
-        output[0]["household_resources"],
-        output[2]["household_resources"]
-    );
-    assert_ne!(
-        output[3]["household_resources"],
-        output[4]["household_resources"]
-    );
+    assert_eq!(output[0]["path_outcomes"], output[1]["path_outcomes"]);
+    assert_ne!(output[0]["path_outcomes"], output[2]["path_outcomes"]);
+    assert_ne!(output[3]["path_outcomes"], output[4]["path_outcomes"]);
     for row in &output {
-        let resources = &row["household_resources"];
-        assert_eq!(resources["time_preference"], 0.);
-        assert_eq!(resources["execution_authority"], false);
-        assert_eq!(
-            resources["scope"],
-            "conditional_native_discounted_consumption_services_plus_post_tax_estate"
-        );
-        for path in resources["paths"].as_array().unwrap() {
+        let outcomes = &row["path_outcomes"];
+        assert_eq!(outcomes["outcomes"], "native_path_outcomes_v1");
+        assert_eq!(outcomes["execution_authority"], false);
+        assert_eq!(outcomes["scope"], "conditional_native_path_outcomes");
+        let per_path = row["per_path"].as_array().unwrap();
+        for (path, scored) in outcomes["paths"].as_array().unwrap().iter().zip(per_path) {
             assert_eq!(path["world_id"], path["seed"]);
             let o = &path["observation"];
-            let spending = o["spending_pv_usd"].as_f64().unwrap();
-            let estate = o["estate_pv_usd"].as_f64().unwrap();
-            assert!((spending + estate - o["resources_usd"].as_f64().unwrap()).abs() < 1e-8);
-            let monthly: f64 = o["details"]["spending_periods"]
+            assert!(
+                (o["terminal_wealth_usd"].as_f64().unwrap()
+                    - scored["terminal_wealth"].as_f64().unwrap())
+                .abs()
+                    < 0.01
+            );
+            let shortfall: f64 = o["details"]["essential_periods"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|m| m["realized_usd"].as_f64().unwrap())
+                .map(|m| m["shortfall_usd"].as_f64().unwrap())
                 .sum();
-            assert!((spending - monthly).abs() < 1e-8);
-            assert!(o["details"]["goal_periods"].is_null());
-            assert_eq!(o["goal_scores"].as_array().unwrap().len(), 1);
-            assert_eq!(o["goal_funded_usd"].as_array().unwrap().len(), 1);
+            assert!((o["essential_shortfall_usd"].as_f64().unwrap() - shortfall).abs() < 1e-8);
+            let (planned, paid) = (
+                o["flexible_planned_usd"].as_f64().unwrap(),
+                o["flexible_paid_usd"].as_f64().unwrap(),
+            );
+            assert!(planned > 0. && (0. ..=planned).contains(&paid));
         }
     }
     // Exercise the actual Python comparison boundary with these synthetic
@@ -208,13 +199,11 @@ import json
 from pathlib import Path
 from tools.comparison.native import template, export
 from tools.comparison.contract import pair
-receipt=json.loads(Path('scores.original.csv.provenance.json').read_text())
-design=dict(reference='original',candidate='alternative',world_ids=[991,992],request=json.loads(Path('trades.json').read_text()),
-    goals=[dict(id=k,label=k,score_definition=v) for k,v in receipt['compatibility']['goals'].items()])
+design=dict(reference='original',candidate='alternative',world_ids=[991,992],request=json.loads(Path('trades.json').read_text()))
 t=template(json.loads(Path('validation.json').read_text()),design)
 packet=export(Path('.'),design,t)
-a,b,goals=pair(packet,'original','alternative')
-assert len(a)==2 and len(b)==2 and goals==['travel']
+a,b=pair(packet,'original','alternative')
+assert len(a)==2 and len(b)==2
 assert a!=b
 changed=json.loads(json.dumps(t));changed['arms'][0]['provenance']['engine']='0'*64
 try: export(Path('.'),design,changed)

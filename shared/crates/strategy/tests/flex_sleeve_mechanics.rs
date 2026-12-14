@@ -150,7 +150,9 @@ fn run_turn(
         } else {
             &acct.bond
         };
-        let shares: f64 = sleeve.lots.iter().map(|l| l.quantity).sum();
+        // The executor's price (`pre_fold_sale_plan`): value over pricing
+        // units, each lot's shares weighted by its price.
+        let shares: f64 = sleeve.pricing_units();
         if shares <= 0.0 || sleeve.value() <= 0.0 {
             continue;
         }

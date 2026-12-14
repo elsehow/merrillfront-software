@@ -59,19 +59,6 @@ def test_generated_baseline_is_separate_from_tax_aware_challenger(monkeypatch):
     assert plans['baseline'] is plan
 
 
-def test_search_transports_inputs_without_ranking_or_fallback(monkeypatch):
-    from src.planner import merrillfront_trades, household_search
-    from types import SimpleNamespace
-    expected = {'recommendation': {'selected_candidate': {'id': 'native_choice'}}}
-    seen = []
-    def recommend(*args):
-        seen.append(args)
-        return expected
-    monkeypatch.setattr(merrillfront_trades, 'module', lambda name: SimpleNamespace(recommend=recommend))
-    assert household_search.score_candidates('request', 'plan', 'proposals', 16, mandate='mandate') is expected
-    assert seen == [('request', 'plan', 'proposals', 'mandate', 16)]
-
-
 def test_minimum_turnover_does_not_harvest_unneeded_losses():
     from dataclasses import replace
     from decimal import Decimal as D

@@ -25,8 +25,11 @@ use test_support::{monthly_turns, ts};
 fn actor() -> Actor {
     Actor::System(SystemActor::InitialPlanIngest)
 }
+/// Each month opens at its CAD/USD level; its inflation and returns are
+/// drawn after it is decided.
 fn rows(with_ca: bool) -> MockSampler {
     let mut events = vec![];
+    let mut opening = vec![];
     for (i, (us, ca, fx_level)) in [(1., 2., 2.), (-0.5, -0.5, 4.), (0., 0., 1.)]
         .into_iter()
         .enumerate()
@@ -46,10 +49,15 @@ fn rows(with_ca: bool) -> MockSampler {
                 symbol: Symbol::new(name),
                 return_: ReturnRate::new(rust_decimal::Decimal::from_f64_retain(rate).unwrap()),
             };
-            events.push(market::codec::encode(&e, EventId::new(), t, t, actor()));
+            let env = market::codec::encode(&e, EventId::new(), t, t, actor());
+            if name == "SYNTH_CADUSD" {
+                opening.push(env);
+            } else {
+                events.push(env);
+            }
         }
     }
-    MockSampler::new(events)
+    MockSampler::new(events).with_opening(opening)
 }
 fn log() -> EventLog {
     let mut log = EventLog::in_memory();
@@ -196,7 +204,10 @@ fn monthly_cash_forecasts_and_completed_scoring_retain_their_own_prices() {
     .with_currency_policy(policy());
     let result = runner.run_path(&log(), 7);
     let observed = seen.lock().unwrap();
-    assert_eq!(*observed, vec![(300., 250.), (200., 262.5), (450., 0.)]);
+    // This month's income at its opening prices; next month's at the price
+    // level known when this month is decided, before its inflation is drawn
+    // (100% in January, -50% in February), with no expected inflation.
+    assert_eq!(*observed, vec![(300., 300.), (200., 200.), (450., 0.)]);
     assert!((result.portfolio_state.total_balance() - 5870.).abs() < 1e-8);
     let mut scratch = sim::CompletedPathScratch::new();
     let view = runner.view_for_completed_path(&result, &mut scratch);

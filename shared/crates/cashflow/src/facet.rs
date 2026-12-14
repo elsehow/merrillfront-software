@@ -213,6 +213,67 @@ pub enum TaxFacet {
     /// currency is a Canadian non-event. Personal use/exclusions, business cash,
     /// derivatives and currency elections are outside this facet's contract.
     CurrencyInvestmentGainUS,
+    /// Investment income paid into an account the US taxes as it arises and
+    /// Canada shelters (a TFSA, `tax::treatment`): on the US return alone,
+    /// with the character it names. Appended for wire compatibility.
+    InvestmentIncomeUS(InvestmentIncome),
+    /// Investment income paid into an account Canada taxes as it arises and
+    /// the US shelters (a 529 plan, an HSA): on Canada's return alone, with
+    /// the character it names. Appended for wire compatibility.
+    InvestmentIncomeCA(InvestmentIncome),
+}
+
+/// The character of investment income paid into an account, for
+/// [`TaxFacet::InvestmentIncomeUS`] and [`TaxFacet::InvestmentIncomeCA`]:
+/// each is the [`TaxFacet`] of the same name, and goes on the one country's
+/// return as that facet does.
+#[allow(clippy::upper_case_acronyms)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum InvestmentIncome {
+    OrdinaryInterest,
+    OrdinaryDividendUS,
+    CapitalGainDistributionUS,
+    QualifiedDividendUS,
+    EligibleDividendCanadian,
+    ForeignDividendQualified,
+    ForeignDividendWithheld,
+    /// The foreign tax withheld on a foreign dividend: a credit's base, not
+    /// income ([`TaxFacet::ForeignWithholdingPaid`]).
+    ForeignWithholdingPaid,
+}
+
+impl InvestmentIncome {
+    /// Every character.
+    pub const ALL: [Self; 8] = [
+        Self::OrdinaryInterest,
+        Self::OrdinaryDividendUS,
+        Self::CapitalGainDistributionUS,
+        Self::QualifiedDividendUS,
+        Self::EligibleDividendCanadian,
+        Self::ForeignDividendQualified,
+        Self::ForeignDividendWithheld,
+        Self::ForeignWithholdingPaid,
+    ];
+
+    /// The facet of the same name.
+    pub fn facet(self) -> TaxFacet {
+        match self {
+            Self::OrdinaryInterest => TaxFacet::OrdinaryInterest,
+            Self::OrdinaryDividendUS => TaxFacet::OrdinaryDividendUS,
+            Self::CapitalGainDistributionUS => TaxFacet::CapitalGainDistributionUS,
+            Self::QualifiedDividendUS => TaxFacet::QualifiedDividendUS,
+            Self::EligibleDividendCanadian => TaxFacet::EligibleDividendCanadian,
+            Self::ForeignDividendQualified => TaxFacet::ForeignDividendQualified,
+            Self::ForeignDividendWithheld => TaxFacet::ForeignDividendWithheld,
+            Self::ForeignWithholdingPaid => TaxFacet::ForeignWithholdingPaid,
+        }
+    }
+
+    /// The character of a facet that is investment income an account is
+    /// paid, if it is one.
+    pub fn of(facet: TaxFacet) -> Option<Self> {
+        Self::ALL.into_iter().find(|income| income.facet() == facet)
+    }
 }
 
 /// Social-insurance (payroll-tax) regime carried per income stream.
@@ -332,6 +393,12 @@ mod tests {
             Just(TaxFacet::OIDAccrual),
             Just(TaxFacet::TaxFree),
             Just(TaxFacet::CharitableContribution),
+            Just(TaxFacet::InvestmentIncomeUS(
+                InvestmentIncome::QualifiedDividendUS
+            )),
+            Just(TaxFacet::InvestmentIncomeCA(
+                InvestmentIncome::ForeignWithholdingPaid
+            )),
         ]
     }
 
@@ -401,5 +468,31 @@ mod tests {
         ] {
             assert_eq!(bincode::serialize(&facet).unwrap(), index.to_le_bytes());
         }
+    }
+
+    /// Income on one country's return alone is appended after every existing
+    /// facet, and names its character by the facet of the same name.
+    #[test]
+    fn income_on_one_return_is_appended_and_names_its_character() {
+        for (facet, index) in [
+            (
+                TaxFacet::InvestmentIncomeUS(InvestmentIncome::OrdinaryInterest),
+                33_u32,
+            ),
+            (
+                TaxFacet::InvestmentIncomeCA(InvestmentIncome::OrdinaryInterest),
+                34,
+            ),
+        ] {
+            assert_eq!(
+                bincode::serialize(&facet).unwrap()[..4],
+                index.to_le_bytes()
+            );
+        }
+        for income in InvestmentIncome::ALL {
+            assert_eq!(InvestmentIncome::of(income.facet()), Some(income));
+            assert_eq!(format!("{income:?}"), format!("{:?}", income.facet()));
+        }
+        assert_eq!(InvestmentIncome::of(TaxFacet::RealizedLTCGUS), None);
     }
 }

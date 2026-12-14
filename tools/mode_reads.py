@@ -19,7 +19,7 @@ READERS = {
 # Compares the mode written in a runtime configuration file with a release
 # manifest; it never asks which mode this process runs in.
 CONFIGURATION_CHECKS = {'shared/tools/migration/release.py'}
-PYTHON = ('shared/tools', 'broker/src', 'broker/web', 'broker/tools', 'broker/wsgi.py')
+PYTHON = ('shared/tools', 'broker/src', 'broker/tools')
 RUST = ('shared/crates',)
 RUST_READ = re.compile(r'\bvar(_os)?\(\s*"' + VARIABLE + r'"\s*\)')
 SKIPPED = {'.venv', 'node_modules', 'target', 'tests'}

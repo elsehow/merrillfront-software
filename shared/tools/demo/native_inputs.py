@@ -31,23 +31,26 @@ def create(inputs, plan, manifest, binary, lifecycle, *, world_base=510000):
         cwd=inputs, capture_output=True, text=True, check=True, timeout=60)
     inventory = json.loads(result.stdout)['opening_accounting_inventory']
     as_of = '2026-10-02'
-    def prop(symbol, scale='1'):
-        return dict(identity='invented:'+symbol, shares_per_native_unit=scale)
+    def prop(symbol):
+        return dict(identity='invented:'+symbol, shares_per_native_unit='1')
     purchases = dict(equity=dict(VTI=dict(fraction=1.,opening_price_usd=100.)),
                      bond=dict(VGSH=dict(fraction=1.,opening_price_usd=50.)))
     properties = {s:prop(s) for s in ('EXAMPLE','VTI','VGSH')}
     broker = inventory['accounts']['Demo brokerage']
-    lots = [dict({k:lot[k] for k in ('row','symbol','quantity','us_per_unit','cad_per_unit','reported_source')},
+    lots = [dict({k:lot[k] for k in ('row','symbol','quantity','us_basis','cad_cost','reported_source')},
                  property=properties[lot['symbol']]) for lot in broker['lots'] if lot['reported_source']]
     roth = inventory['accounts']['Demo Roth']
+    # The modeled sleeves are property units in their own right. A dollar
+    # unit of a sleeve is not a fractional share of a future purchase.
+    modeled = {lot['symbol']:prop(lot['symbol']) for lot in roth['lots']}
     observed = dict(owner='example_partner',currency='Usd',
         provenance='Entirely invented demo custody',
         basis=dict(kind='modeled_estimate', assumption='Invented 80/20 broad equity and bond fund sleeves'),
         lots=[dict({k:lot[k] for k in ('row','symbol','quantity','market_unit_price','reported_source')},
-                   property=prop('VTI','0.01') if lot['symbol']=='SYNTH_STOCKS' else prop('VGSH','0.02'))
+                   property=modeled[lot['symbol']])
               for lot in roth['lots']],
         purchases=purchases, purchase_properties={s:properties[s] for s in ('VTI','VGSH')})
-    evidence = dict(schema_version=1,as_of=as_of,
+    evidence = dict(schema_version=2,as_of=as_of,
         household_inputs_sha256=inventory['household_inputs_sha256'],
         provenance='Entirely invented development ledger; no household source read',
         securities={'Demo brokerage':dict(lots=lots,purchases=purchases,
@@ -62,17 +65,9 @@ def create(inputs, plan, manifest, binary, lifecycle, *, world_base=510000):
         minimum_cash_usd='50',cash_reserve=dict(broker_account='Demo brokerage',target_from_plan=True),
         acquisition_history={'Demo brokerage':extract(manifest)},
         acquisition_declarations=[dict(claim='no_acquisitions',account='Demo Roth',
-            properties=[v['identity'] for v in properties.values()],
+            properties=[v['identity'] for v in (properties | modeled).values()],
             **{'from':'2026-09-01','through':as_of},source=dict(kind='household_statement',
-                statement='Invented scenario: no acquisitions in this interval.',recorded_on=as_of))],
-        canadian_policy=dict(schema_version=1,method='affiliated-carried-weights-assumed-window-close-v1',
-            assumed_no_usable_basis_accounts=['Demo Roth'],
-            scopes=[dict(source_member='example_adult',property=v['identity'],
-                affiliated_taxable_accounts=['Demo brokerage'],affiliated_observed_accounts=['Demo Roth'],
-                **{'from':'2026-01-01','through':'2200-12-31'},
-                treatment='ordinary_individual_taxable_capital',
-                excluded_identical_property_and_rights_absent=True,statutory_exceptions_absent=True)
-                for v in properties.values()]))
+                statement='Invented scenario: no acquisitions in this interval.',recorded_on=as_of))])
     accounting = write('opening-accounting.json',evidence)
     # Three toy months exercise dated-fund joins, including a distribution.
     quotes = write('invented-fund-history.json', [dict(date=str(date(1999,12,30)+timedelta(days=i)),

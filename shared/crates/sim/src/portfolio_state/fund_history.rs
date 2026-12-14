@@ -7,11 +7,16 @@ impl PortfolioState {
     /// Opening-only hydration. The immutable source is also used before
     /// candidate execution; install before replacement history can partition
     /// source lots. Does not realize income or re-credit historical payouts.
+    /// `scale`: the shares of its property each native unit of a lot is.
     pub fn install_opening_fund_history(
         &mut self,
         source: &FundHistory,
-        book: &tax::ca::acb_book::Book,
         at: Date,
+        scale: &dyn Fn(
+            domain::id::AccountId,
+            domain::id::LotId,
+            &domain::symbol::Symbol,
+        ) -> Result<rust_decimal::Decimal, &'static str>,
     ) -> Result<(), &'static str> {
         let mut staged = Vec::new();
         for id in source.accounts() {
@@ -33,9 +38,7 @@ impl PortfolioState {
                 if lot.fund_history.is_some() {
                     return Err("opening fund history is already installed");
                 }
-                let scale = book
-                    .property_units(id, lot.id)?
-                    .1
+                let scale = scale(id, lot.id, &lot.symbol)?
                     .to_f64()
                     .ok_or("opening fund share conversion cannot be displayed")?;
                 let history = source.for_lot(id, &lot.symbol, lot.purchased_at, at, scale)?;

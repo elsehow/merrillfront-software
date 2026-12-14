@@ -1,8 +1,4 @@
-"""Pure computation for dashboard views.
-
-Transforms Portfolio + Config into view models suitable for rendering.
-No web framework imports — keeps business logic testable.
-"""
+"""Portfolio summaries used in planning and reporting."""
 
 from collections import defaultdict
 from dataclasses import dataclass
@@ -108,7 +104,7 @@ class LotDetail:
 
 @dataclass(frozen=True)
 class PnlView:
-    """P&L summary for the dashboard."""
+    """P&L summary."""
 
     total_unrealized: Decimal
     unrealized_gains: Decimal
@@ -182,7 +178,7 @@ def compute_pnl_view(
 
 @dataclass(frozen=True)
 class DividendView:
-    """Dividend summary and projection for the dashboard."""
+    """Dividend summary and projection."""
 
     ytd_total: Decimal
     projected_eoy: Decimal

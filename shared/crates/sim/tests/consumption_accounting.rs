@@ -11,14 +11,14 @@ use domain::symbol::Symbol;
 use domain::tax_attribution::TaxAttribution;
 use domain::time::{Date, Timestamp};
 use events::{Actor, EventLog, StrategyId, SystemActor};
-use portfolio::{AccountEvent, AccountHoldings, Holdings, Lot, LotBasis, TradeEvent};
+use portfolio::{AccountEvent, AccountHoldings, Holdings, Lot, TradeEvent};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use sim::action::{Action, ActionKind, WithdrawalDecision};
 use sim::portfolio_state::{AccountFold, PortfolioState};
 use sim::strategy::Strategy;
 use sim::withdrawal_sourcing::SleevePriority;
-use sim::{FrozenDriver, IdentityRewriter, KernelRunner, MCRunner, MockSampler, StrategyView};
+use sim::{FrozenDriver, IdentityRewriter, MCRunner, MockSampler, ReplayChain, StrategyView};
 
 fn date(year: i32, month: u32) -> Date {
     Date::from_ymd(year, month, 1).unwrap()
@@ -174,14 +174,6 @@ impl Strategy for Spending {
 }
 
 fn fixture(bonds: bool, extra_cash: Option<f64>) -> (EventLog, PortfolioState, AccountId) {
-    fixture_accounting(bonds, extra_cash, false)
-}
-
-fn fixture_accounting(
-    bonds: bool,
-    extra_cash: Option<f64>,
-    pooled: bool,
-) -> (EventLog, PortfolioState, AccountId) {
     let id = AccountId::new();
     let owner = MemberId::new();
     let mut log = EventLog::in_memory();
@@ -189,10 +181,8 @@ fn fixture_accounting(
         id: LotId::new(),
         symbol: Symbol::new("SYNTH_STOCKS"),
         quantity: Quantity::new(Decimal::from(100)),
-        basis: LotBasis {
-            us_per_unit: Currency::from_f64(1.0),
-            ca_per_unit: Currency::from_f64(1.5),
-        },
+        us_basis: Currency::from_f64(100.0),
+        ca_cost: Currency::from_f64(150.0),
         market_unit_price: Currency::from_f64(2.0),
         acquired_at: date(2020, 1),
         purchased_at: None,
@@ -202,10 +192,8 @@ fn fixture_accounting(
             id: LotId::new(),
             symbol: Symbol::new("SYNTH_BONDS"),
             quantity: Quantity::new(Decimal::from(100)),
-            basis: LotBasis {
-                us_per_unit: Currency::from_f64(0.5),
-                ca_per_unit: Currency::from_f64(0.75),
-            },
+            us_basis: Currency::from_f64(50.0),
+            ca_cost: Currency::from_f64(75.0),
             market_unit_price: Currency::from_f64(1.0),
             acquired_at: date(2020, 1),
             purchased_at: None,
@@ -215,7 +203,7 @@ fn fixture_accounting(
         per_account: BTreeMap::from([(
             id,
             AccountHoldings {
-                balance: Currency::from_f64(if bonds { 300.0 } else { 200.0 }),
+                cash: Currency::zero(),
                 lots,
             },
         )]),
@@ -227,7 +215,7 @@ fn fixture_accounting(
         holdings.per_account.insert(
             cash_id,
             AccountHoldings {
-                balance: Currency::from_f64(cash),
+                cash: Currency::from_f64(cash),
                 lots: vec![],
             },
         );
@@ -250,108 +238,8 @@ fn fixture_accounting(
         .unwrap();
     }
     let accounts = events::project(&log, &portfolio::AccountProjection, None).unwrap();
-    let mut state = PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
-    if pooled {
-        let bindings: Vec<_> = holdings
-            .per_account
-            .iter()
-            .flat_map(|(account, held)| {
-                held.lots
-                    .iter()
-                    .map(|lot| tax::ca::acb_book::PropertyBinding {
-                        account: *account,
-                        lot: lot.id,
-                        property: format!("declared-fixture-{}", lot.symbol.as_str()),
-                        shares_per_native_unit: Decimal::ONE,
-                    })
-            })
-            .collect();
-        state
-            .install_pooled_book(
-                tax::ca::acb_book::Book::from_holdings(&accounts, &holdings, &bindings).unwrap(),
-            )
-            .unwrap();
-    }
+    let state = PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
     (log, state, id)
-}
-
-#[test]
-fn both_runners_close_every_native_sale_against_its_actual_dated_cost_operation() {
-    use sim::portfolio_state::CanadianWindowObservation;
-    let (log, state, id) = fixture_accounting(true, None, true);
-    let turns: Vec<_> = (1..=4)
-        .map(|m| Timestamp::from_date(date(2027, m)))
-        .collect();
-    let strategy = Spending {
-        account: id,
-        cash: None,
-        steps: vec![
-            Step {
-                spend: 60.,
-                tax: 20.,
-                inflation: Some(0.25),
-                closing_fx: Some(0.5),
-                ..Default::default()
-            },
-            Step {
-                spend: 20.,
-                ..Default::default()
-            },
-            Step::default(),
-            Step::default(),
-        ],
-    };
-    let full = MCRunner::with_strategy_and_portfolio(
-        MockSampler::new(vec![]),
-        strategy.clone(),
-        turns.clone(),
-        state.clone(),
-    )
-    .run_path(&log, 42);
-    let kernel = KernelRunner::new(strategy, turns.clone(), state)
-        .with_forensic_sells()
-        .with_overlay_seams()
-        .run_path_with_rewriter(
-            &log,
-            &FrozenDriver {
-                seed: 42,
-                emissions: vec![vec![]; turns.len()],
-                turn_timestamps: turns,
-            },
-            &mut IdentityRewriter,
-        );
-    let mut observations = vec![];
-    for result in [&full, &kernel] {
-        let book = result.portfolio_state.pooled_book().unwrap();
-        let closed: Vec<_> = result
-            .log
-            .iter()
-            .filter_map(|e| CanadianWindowObservation::decode(e).ok())
-            .collect();
-        assert!(!closed.is_empty());
-        assert_eq!(closed.len(), sells(&result.log).len());
-        let ids: BTreeSet<_> = closed
-            .iter()
-            .map(|o| o.source_sale.acb_transaction.unwrap())
-            .collect();
-        assert_eq!(ids.len(), closed.len());
-        assert!(closed.iter().any(|o| o.source_sale.tax.ca_gain >= 0.));
-        for observation in &closed {
-            let accounted = observation.accounted_sale(book).unwrap();
-            close(
-                accounted.gain.to_f64_lossy(),
-                observation.source_sale.tax.ca_gain
-                    * observation
-                        .source_valuation
-                        .usd_price_level()
-                        .to_f64()
-                        .unwrap(),
-            );
-        }
-        observations.push(closed);
-    }
-    assert_eq!(observations[0], observations[1]);
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
 }
 
 fn run(bonds: bool, cash: Option<f64>, steps: Vec<Step>) -> (sim::runner::PathResult, AccountId) {
@@ -430,21 +318,22 @@ fn run(bonds: bool, cash: Option<f64>, steps: Vec<Step>) -> (sim::runner::PathRe
         }
     }
     let driver = FrozenDriver {
+        openings: Vec::new(),
         seed: 42,
         emissions,
         turn_timestamps: turns.clone(),
     };
-    let kernel = KernelRunner::new(strategy, turns, state)
-        .with_forensic_sells()
-        .with_overlay_seams()
-        .run_path_with_rewriter(&log, &driver, &mut IdentityRewriter);
+    let replay =
+        MCRunner::with_strategy_and_portfolio(ReplayChain::new([driver]), strategy, turns, state)
+            .run_path_with_rewriter(&log, 42, &mut IdentityRewriter)
+            .unwrap();
     assert_eq!(
         full.portfolio_state.clone_without_lots(),
-        kernel.portfolio_state.clone_without_lots(),
+        replay.portfolio_state.clone_without_lots(),
         "both backends must preserve the same financial state"
     );
     for (id, account) in full.portfolio_state.accounts() {
-        let other = kernel.portfolio_state.account(id).unwrap();
+        let other = replay.portfolio_state.account(id).unwrap();
         if account.account_type == AccountType::Cash {
             // Reattached cash has an opaque legacy-generated lot id. Compare
             // its quantities/bases, not that identity; taxable ids stay exact.
@@ -458,16 +347,28 @@ fn run(bonds: bool, cash: Option<f64>, steps: Vec<Step>) -> (sim::runner::PathRe
             assert_eq!(account, other);
         }
     }
-    assert_eq!(sells(&full.log), sells(&kernel.log));
-    assert_eq!(incomes(&full.log), incomes(&kernel.log));
+    assert_eq!(sells(&full.log), sells(&replay.log));
+    assert_eq!(incomes(&full.log), incomes(&replay.log));
+    assert_eq!(unpaid(&full.log), unpaid(&replay.log));
     let valued = |log: &EventLog| {
         log.iter()
             .filter(|e| e.variant == "CashflowEvent::IncomeObserved")
             .map(|e| cashflow::codec::decode_with_valuation(e).unwrap())
             .collect::<Vec<_>>()
     };
-    assert_eq!(valued(&full.log), valued(&kernel.log));
+    assert_eq!(valued(&full.log), valued(&replay.log));
     (full, id)
+}
+
+/// What each month's spending left unpaid, as logged after the fold.
+fn unpaid(log: &EventLog) -> Vec<(Timestamp, f64)> {
+    log.iter()
+        .filter(|e| e.variant == sim::unpaid_spending::VARIANT)
+        .map(|e| {
+            let receipt = sim::unpaid_spending::UnpaidSpending::decode(e).unwrap();
+            (e.occurred_at, receipt.amount.to_f64_lossy())
+        })
+        .collect()
 }
 
 fn sells(log: &EventLog) -> Vec<TradeEvent> {
@@ -600,6 +501,16 @@ fn full_and_overdrawn_accounts_emit_sale_even_when_ending_value_is_zero() {
             assert_sale(&sells(&result.log)[0], 100.0, 2.0);
             close(gain(&result.log, TaxFacet::RealizedLTCGUS), 100.0);
             close(gain(&result.log, TaxFacet::RealizedGainCA), 100.0);
+            // The $200.00 account pays what it holds; an overdraw is
+            // reported unpaid, and logged by both runners alike.
+            close(result.portfolio_state.unpaid_spending_usd(), spend - 200.0);
+            let logged: Vec<f64> = unpaid(&result.log).iter().map(|(_, u)| *u).collect();
+            if spend > 200.0 {
+                assert_eq!(logged.len(), 1);
+                close(logged[0], spend - 200.0);
+            } else {
+                assert!(logged.is_empty());
+            }
         }
     }
 }
@@ -648,7 +559,9 @@ fn reinvestment_after_full_liquidation_has_fresh_basis_and_later_gain() {
     let sales = sells(&result.log);
     assert_eq!(sales.len(), 2);
     assert_sale(&sales[0], 100.0, 2.0);
-    assert_sale(&sales[1], 50.0, 1.2);
+    // The $100 reinvested into the empty sleeve buys one share at the $100
+    // synthetic share price; it grows to $120, and $60 sells half of it.
+    assert_sale(&sales[1], 0.5, 120.0);
     close(gain(&result.log, TaxFacet::RealizedLTCGUS), 100.0);
     close(gain(&result.log, TaxFacet::RealizedSTCGUS), 10.0);
     close(gain(&result.log, TaxFacet::RealizedGainCA), 112.5);
@@ -754,8 +667,14 @@ fn in_kind_gift_and_cash_sale_debit_exactly_the_transferred_sleeves() {
     close(a.equity.lots[0].quantity, 80.0 / 3.0);
     close(a.bond.lots[0].quantity, 200.0 / 3.0);
     close(gain(&result.log, TaxFacet::CharitableContribution), 120.0);
-    close(gain(&result.log, TaxFacet::RealizedLTCGUS), 30.0);
-    close(gain(&result.log, TaxFacet::RealizedGainCA), 30.0);
+    // The sale takes a third of each sleeve's remaining shares, 13.333 333 33
+    // equity shares and 33.333 333 33 bonds, which the books price to the
+    // nearest cent ($26.67 and $33.33) and cost rounded down ($13.33 and
+    // $16.66 of $100 and $50): $30.01 rather than $30. Canada's proceeds,
+    // converted and rounded (C$33.34 and C$41.66), less its costs rounded
+    // down (C$19.99 and C$24.99): C$30.02.
+    close(gain(&result.log, TaxFacet::RealizedLTCGUS), 30.01);
+    close(gain(&result.log, TaxFacet::RealizedGainCA), 30.02);
 }
 
 #[test]
@@ -806,7 +725,7 @@ fn detached_cash_sleeve_refund_is_neither_a_sale_nor_new_basis() {
 }
 
 #[test]
-fn nominal_income_uses_pre_growth_prices_in_full_kernel_and_scoring() {
+fn nominal_income_uses_pre_growth_prices_in_full_replay_and_scoring() {
     let (result, _) = run(
         false,
         None,
@@ -861,14 +780,13 @@ fn native_currency_cash_fixture(
         ))
         .unwrap();
     }
-    let holdings = events::project(&log, &portfolio::HoldingsProjection, None).unwrap();
+    let holdings = portfolio::project_holdings(&log).unwrap();
     let accounts = events::project(&log, &portfolio::AccountProjection, None).unwrap();
     let input = sim::opening_sales::PooledOpening {
         fund_history: Default::default(),
-        canadian_loss_policy: None,
         acquisition_history: Default::default(),
         cash_reserve: None,
-        book: tax::ca::acb_book::Book::from_holdings(&accounts, &holdings, &[]).unwrap(),
+        custody: tax::custody::Custody::open(&accounts, &holdings, &[]).unwrap(),
         valuation: cashflow::accounting::AccountingValuation::new(Decimal::ONE, Decimal::new(8, 1))
             .unwrap(),
         purchase_policies: BTreeMap::new(),
@@ -926,7 +844,7 @@ fn currency_cash_is_carried_through_both_runners_and_emits_source_priced_gains_o
 }
 
 #[test]
-fn cad_investment_cash_full_and_kernel_emit_nominal_us_gain_once_without_spendable_income() {
+fn cad_investment_cash_full_and_replay_emit_nominal_us_gain_once_without_spendable_income() {
     use tax::numeraire::NominalReturnProjection;
     let (log, initial, id, owner) = native_currency_cash_fixture(CurrencyFacet::Cad);
     let turns = vec![
@@ -960,19 +878,21 @@ fn cad_investment_cash_full_and_kernel_emit_nominal_us_gain_once_without_spendab
         initial.clone(),
     )
     .run_path(&log, 42);
-    let kernel = KernelRunner::new(strategy, turns.clone(), initial.clone())
-        .with_forensic_sells()
-        .with_overlay_seams()
-        .run_path_with_rewriter(
-            &log,
-            &FrozenDriver {
-                seed: 42,
-                emissions: vec![vec![], vec![]],
-                turn_timestamps: turns,
-            },
-            &mut IdentityRewriter,
-        );
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
+    let driver = FrozenDriver {
+        openings: Vec::new(),
+        seed: 42,
+        emissions: vec![vec![], vec![]],
+        turn_timestamps: turns.clone(),
+    };
+    let replay = MCRunner::with_strategy_and_portfolio(
+        ReplayChain::new([driver]),
+        strategy,
+        turns,
+        initial.clone(),
+    )
+    .run_path_with_rewriter(&log, 42, &mut IdentityRewriter)
+    .unwrap();
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
     let held = full
         .portfolio_state
         .cad_cash_book()
@@ -1044,11 +964,11 @@ fn cad_investment_cash_full_and_kernel_emit_nominal_us_gain_once_without_spendab
         );
         observations
     };
-    assert_eq!(read(&full.log), read(&kernel.log));
+    assert_eq!(read(&full.log), read(&replay.log));
 }
 
 #[test]
-fn bound_cash_reserve_preserves_full_kernel_cashflow_and_tax_parity() {
+fn bound_cash_reserve_preserves_full_replay_cashflow_and_tax_parity() {
     run_currency_cash_with_reserve(true);
 }
 
@@ -1089,19 +1009,21 @@ fn run_currency_cash_with_reserve(reserve: bool) {
         initial.clone(),
     )
     .run_path(&log, 42);
-    let kernel = KernelRunner::new(strategy, turns.clone(), initial.clone())
-        .with_forensic_sells()
-        .with_overlay_seams()
-        .run_path_with_rewriter(
-            &log,
-            &FrozenDriver {
-                seed: 42,
-                emissions: vec![vec![], vec![]],
-                turn_timestamps: turns,
-            },
-            &mut IdentityRewriter,
-        );
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
+    let driver = FrozenDriver {
+        openings: Vec::new(),
+        seed: 42,
+        emissions: vec![vec![], vec![]],
+        turn_timestamps: turns.clone(),
+    };
+    let replay = MCRunner::with_strategy_and_portfolio(
+        ReplayChain::new([driver]),
+        strategy,
+        turns,
+        initial.clone(),
+    )
+    .run_path_with_rewriter(&log, 42, &mut IdentityRewriter)
+    .unwrap();
+    assert_eq!(full.portfolio_state, replay.portfolio_state);
     let book = full.portfolio_state.usd_cash_book().unwrap();
     close(
         book.custody(id).unwrap().units.amount().to_f64().unwrap(),
@@ -1165,7 +1087,7 @@ fn run_currency_cash_with_reserve(reserve: bool) {
         );
         observations
     };
-    assert_eq!(read(&full.log), read(&kernel.log));
+    assert_eq!(read(&full.log), read(&replay.log));
 }
 
 #[test]
@@ -1324,12 +1246,17 @@ fn currency_cash_keeps_a_positive_decimal_remainder_on_an_almost_full_tax_paymen
 #[test]
 fn currency_cash_startup_requires_cost_and_matching_source_owner() {
     let (log, state, id, _) = currency_cash_fixture();
+    let custody = tax::custody::Custody::open(
+        &events::project(&log, &portfolio::AccountProjection, None).unwrap(),
+        &portfolio::project_holdings(&log).unwrap(),
+        &[],
+    )
+    .unwrap();
     let mut input = sim::opening_sales::PooledOpening {
         fund_history: Default::default(),
-        canadian_loss_policy: None,
         acquisition_history: Default::default(),
         cash_reserve: None,
-        book: state.pooled_book().unwrap().clone(),
+        custody,
         valuation: state.accounting_valuation(),
         purchase_policies: BTreeMap::new(),
         purchase_properties: BTreeMap::new(),

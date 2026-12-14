@@ -40,13 +40,21 @@ const BOND_ETF_SYMBOLS: &[&str] = &[
     "PWZ",  // Invesco California AMT-Free Muni
 ];
 
+/// The synthetic units of an account whose units keep a constant price (a
+/// cash account, a life-insurance cash value), named apart from the market
+/// sleeves' units (`SYNTH_STOCKS`, `SYNTH_BONDS`), whose price grows: one
+/// security, one price.
+pub const CASH_STOCKS: &str = "SYNTH_CASH_STOCKS";
+pub const CASH_BONDS: &str = "SYNTH_CASH_BONDS";
+
 impl AssetClass {
     /// Coarse equity-vs-bond classification of a holding by its symbol (ADR
     /// 0107), for routing lots to the sim's two growth sleeves and for the
     /// read-model's allocation breakdown — a single source of truth so the
     /// simulator and the viewer never disagree.
     ///
-    /// `SYNTH_BONDS` and the [`BOND_ETF_SYMBOLS`] set → [`AssetClass::Bond`];
+    /// `SYNTH_BONDS`, [`CASH_BONDS`] and the [`BOND_ETF_SYMBOLS`] set →
+    /// [`AssetClass::Bond`];
     /// everything else (`SYNTH_STOCKS`, broad equity ETFs, single names,
     /// unmapped tickers) → [`AssetClass::Equity`]. An exchange suffix (`BSV.US`)
     /// is stripped before matching. This is intentionally two-valued: `Cash` is
@@ -57,7 +65,7 @@ impl AssetClass {
         let s = symbol.as_str();
         // Canonical form may carry an exchange suffix ("BSV.US"); match the root.
         let root = s.split('.').next().unwrap_or(s);
-        if root == "SYNTH_BONDS" || BOND_ETF_SYMBOLS.contains(&root) {
+        if root == "SYNTH_BONDS" || root == CASH_BONDS || BOND_ETF_SYMBOLS.contains(&root) {
             AssetClass::Bond
         } else {
             AssetClass::Equity
@@ -98,6 +106,8 @@ mod tests {
     fn synth_legs_classify_by_leg() {
         assert_eq!(classify("SYNTH_BONDS"), AssetClass::Bond);
         assert_eq!(classify("SYNTH_STOCKS"), AssetClass::Equity);
+        assert_eq!(classify(CASH_BONDS), AssetClass::Bond);
+        assert_eq!(classify(CASH_STOCKS), AssetClass::Equity);
     }
 
     #[test]

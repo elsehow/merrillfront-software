@@ -178,7 +178,7 @@ pub fn continuation_access(
     let age_60 = plan
         .members
         .iter()
-        .find(|m| m.name == account.owner)
+        .find(|m| Some(m.name.as_str()) == account.sole_owner())
         .and_then(|m| Date::from_ymd(m.birth_year + 60, 1, 1).ok());
     let facts = account.retirement_facts.as_ref();
     let separated = facts.and_then(|f| f.employment_ended) == Some(true);

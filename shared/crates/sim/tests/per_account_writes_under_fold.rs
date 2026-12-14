@@ -130,14 +130,14 @@ fn two_account_holdings(id_a: AccountId, bal_a: i64, id_b: AccountId, bal_b: i64
     per_account.insert(
         id_a,
         AccountHoldings {
-            balance: Currency::new(Decimal::from(bal_a)),
+            cash: Currency::new(Decimal::from(bal_a)),
             lots: Vec::new(),
         },
     );
     per_account.insert(
         id_b,
         AccountHoldings {
-            balance: Currency::new(Decimal::from(bal_b)),
+            cash: Currency::new(Decimal::from(bal_b)),
             lots: Vec::new(),
         },
     );

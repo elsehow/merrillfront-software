@@ -21,9 +21,8 @@ def installation(tmp_path, monkeypatch):
             'kind': 'reviewed_software_export', 'git_history_included': False,
             'review_sha256': 'a'*64,
             'files': {'app.py': {'sha256': release.file_digest(source)}}}))
-    for name in ['bin/finplan', 'bin/finplan-tax', 'bin/merrillfront-web',
-                 'shared/.venv/bin/python', 'broker/.venv/bin/python',
-                 'shared/web/dist/index.html', 'broker/static/dist/index.html']:
+    for name in [*(f'bin/{name}' for name in release.NATIVE_BINARIES),
+                 'shared/.venv/bin/python', 'broker/.venv/bin/python']:
         p = root/name; p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('invented component\n')
         if '/bin/' in '/'+name:

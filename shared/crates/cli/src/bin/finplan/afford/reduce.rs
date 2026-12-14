@@ -2,30 +2,28 @@
 //!
 //! Reads the two artifacts a single `score` pass emits for a cell (since
 //! 2026-08-02 they come from ONE simulation — the combined arm in `score/run.rs`)
-//! and folds them into the block `web/src/schemas.ts::AffordCellSchema` defines:
+//! and folds them into the cell block:
 //!
 //! ```text
-//! { pairs, reserve_ess, reserve_goals, tw, goals, ess, n }
+//! { pairs, reserve_ess, reserve_plan, tw, flex, ess, n }
 //! ```
 //!
-//! Everything monetary is emitted in **$M real** — the unit the viewer renders
-//! (`fmtM` multiplies by 1e6) — and every percentage as an integer 0..100.
+//! Monetary amounts are in millions of real dollars. Percentages are integers 0..100.
 //!
 //! ## What the reduction is
 //!
 //! **`pairs`** — `[W2057, terminal_wealth]` per future, in CRN order (index `i`
-//! is the same future in both legs, which is what lets the viewer turn the
-//! reserve knob and watch gift and estate move together). `W2057` is the
+//! is the same future in both legs). `W2057` is the
 //! portfolio balance at the gift instant — January 2057, the eldest child's
 //! 30th birthday — located by calendar date against the trace's own horizon
 //! rather than by a fixed month index. An omitted future must have a complete
 //! trace ending before that month, reconciled against its scored lifespan.
 //! Missing live observations, truncated traces, and unknown seeds are errors.
 //!
-//! **`reserve_ess` / `reserve_goals`** — the survival-weighted present value, at
+//! **`reserve_ess` / `reserve_plan`** — the survival-weighted present value, at
 //! a constant real rate (`--reserve-real-rate`, default 2%), of the spending the
 //! household still has to fund from 2057 to death: essentials only, and
-//! essentials + goals. Survival weighting is EMPIRICAL — a future contributes to
+//! essentials + flexible spending. Survival weighting is EMPIRICAL — a future contributes to
 //! month `k` only if it is still alive there — so summing each month's target
 //! across all futures and dividing by the number alive at 2057 gives
 //! `E[spend at k] = S(k) · E[spend | alive]` directly, with no mortality table
@@ -39,31 +37,20 @@
 //! reserve CANNOT show is the inflation risk of a nominal annuity — it is
 //! deterministic by construction — and the seam is `reserve_pv` below.
 //!
-//! **`goals` / `ess`** — per-goal attainment (`s`) and its spread across futures
-//! (`d`, `c`) in ten buckets. The buckets are futures ordered **worst→best by
-//! terminal wealth**: one common ordering for every goal, so a row reads as "how
-//! does this goal fare in bad worlds versus good ones" and rows are comparable
-//! down the ledger. (Ordering each goal by its own score would make every strip
-//! monotone by construction and say nothing.)
+//! **`flex` / `ess`** — the share of the flexible budget paid (`s`, the mean
+//! over futures) and its spread across futures (`d` the bucket's mean share,
+//! `c` the share of the bucket that paid its whole budget), and the share of
+//! futures that never ran an essential shortfall, in ten buckets. The buckets
+//! are futures ordered **worst→best by terminal wealth**: one common ordering
+//! for every strip, so a row reads as "how does this fare in bad worlds versus
+//! good ones". (Ordering each strip by its own value would make it monotone by
+//! construction and say nothing.)
 
 use anyhow::{Context, Result, bail};
 use clap::Args;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::PathBuf;
-
-/// The `PathScore` scalar columns `score/output.rs::path_score_columns` appends
-/// after the goal columns. Anything in the header that is not one of these and
-/// not `seed` is a goal id — the same self-syncing rule
-/// `tools/plan-viewer/_pv_common.py::_NON_GOAL_COLS` uses, so a new `PathScore`
-/// field shows up as a new column in both places or neither.
-const NON_GOAL_COLS: [&str; 5] = [
-    "seed",
-    "essential_shortfall",
-    "lifespan_months",
-    "terminal_wealth",
-    "prescribed_equity_pct",
-];
 
 /// The gift instant: January 2057, the eldest child's 30th birthday. Named as a
 /// DATE rather than as a month index, because an index is only January 2057 for
@@ -73,12 +60,12 @@ const NON_GOAL_COLS: [&str; 5] = [
 const DEFAULT_W_YEAR: i32 = 2057;
 const DEFAULT_W_MONTH_OF_YEAR: u32 = 1;
 
-/// Buckets in the `d` / `c` spread strips. The viewer renders exactly ten cells.
+/// Buckets in the `d` / `c` spread strips.
 const DECILES: usize = 10;
 
-/// A goal is "fully funded" on a future when its `[0,1]` native score reaches
-/// 1.0. Compared with a tolerance because several units divide counts by counts.
-const FULLY_FUNDED: f64 = 1.0 - 1e-9;
+/// A future paid its whole flexible budget when the share paid reaches 1.0,
+/// up to floating-point dust.
+const FULLY_PAID: f64 = 1.0 - 1e-9;
 
 #[derive(Args)]
 pub struct ReduceArgs {
@@ -134,16 +121,17 @@ pub fn run(args: ReduceArgs) -> Result<()> {
 /// One future's row of `scores.csv`.
 struct ScoreRow {
     seed: u64,
-    goals: Vec<f64>,
+    /// The share of the flexible budget paid (one when nothing was budgeted).
+    flexible_paid: f64,
     essential_shortfall: f64,
     terminal_wealth: f64,
     lifespan_months: Option<u32>,
 }
 
-/// `scores.csv` — per-path native goal scores plus the `PathScore` scalars, in
-/// the trial's seed order (which IS the CRN order `pairs` must preserve).
+/// `scores.csv` — the per-path record (`PathScore` scalars and the flexible
+/// budget paid), in the trial's seed order (which IS the CRN order `pairs`
+/// must preserve).
 struct Scores {
-    goal_ids: Vec<String>,
     rows: Vec<ScoreRow>,
 }
 
@@ -170,12 +158,10 @@ impl Scores {
             col("essential_shortfall").context("scores.csv has no `essential_shortfall` column")?;
         let tw_at = col("terminal_wealth").context("scores.csv has no `terminal_wealth` column")?;
         let lifespan_at = col("lifespan_months");
-        let goal_cols: Vec<(usize, String)> = header
-            .iter()
-            .enumerate()
-            .filter(|(_, h)| !NON_GOAL_COLS.contains(*h))
-            .map(|(i, h)| (i, (*h).to_string()))
-            .collect();
+        let planned_at = col("flexible_planned")
+            .context("scores.csv has no `flexible_planned` column; re-score")?;
+        let paid_at =
+            col("flexible_paid").context("scores.csv has no `flexible_paid` column; re-score")?;
 
         let mut rows = Vec::new();
         let mut seeds = std::collections::HashSet::new();
@@ -194,12 +180,15 @@ impl Scores {
             if !seeds.insert(seed) {
                 bail!("duplicate seed {seed} at row {}", n + 2);
             }
+            let (planned, paid) = (get(planned_at)?, get(paid_at)?);
+            anyhow::ensure!(
+                planned >= 0.0 && paid >= 0.0 && paid <= planned + 0.01,
+                "row {}: invalid flexible budget paid",
+                n + 2
+            );
             rows.push(ScoreRow {
                 seed,
-                goals: goal_cols
-                    .iter()
-                    .map(|(i, _)| crate::score_csv::goal_score(field(*i)?))
-                    .collect::<Result<Vec<f64>>>()?,
+                flexible_paid: if planned > 0.0 { paid / planned } else { 1.0 },
                 essential_shortfall: get(ess_at)?,
                 terminal_wealth: get(tw_at)?,
                 lifespan_months: lifespan_at
@@ -212,10 +201,7 @@ impl Scores {
         if rows.is_empty() {
             bail!("scores CSV carries no scored paths");
         }
-        Ok(Self {
-            goal_ids: goal_cols.into_iter().map(|(_, id)| id).collect(),
-            rows,
-        })
+        Ok(Self { rows })
     }
 }
 
@@ -232,7 +218,7 @@ struct TraceReduction {
     /// spend at that month.
     ess_sum: Vec<f64>,
     /// Same, for `essential_target + flex_target`.
-    goals_sum: Vec<f64>,
+    plan_sum: Vec<f64>,
 }
 
 impl TraceReduction {
@@ -289,7 +275,7 @@ impl TraceReduction {
         let mut origin: Option<i64> = None;
         let mut w_at = HashMap::new();
         let mut ess_sum: Vec<f64> = Vec::new();
-        let mut goals_sum: Vec<f64> = Vec::new();
+        let mut plan_sum: Vec<f64> = Vec::new();
         for (line_number, line) in lines.enumerate() {
             let line = line?;
             if line.trim().is_empty() {
@@ -341,10 +327,10 @@ impl TraceReduction {
             let k = usize::try_from(i64::from(month) - target)?;
             if ess_sum.len() <= k {
                 ess_sum.resize(k + 1, 0.0);
-                goals_sum.resize(k + 1, 0.0);
+                plan_sum.resize(k + 1, 0.0);
             }
             ess_sum[k] += ess;
-            goals_sum[k] += ess + flex;
+            plan_sum[k] += ess + flex;
         }
         for (seed, life) in lifespans {
             let actual = counts.get(&seed).copied().unwrap_or(0);
@@ -362,7 +348,7 @@ impl TraceReduction {
             w_at,
             alive_at_w,
             ess_sum,
-            goals_sum,
+            plan_sum,
         })
     }
 }
@@ -384,9 +370,7 @@ fn reserve_pv(stream_sum: &[f64], alive_at_w: usize, real_rate: f64) -> f64 {
         .sum()
 }
 
-/// Nearest-rank quantile over an ascending-sorted slice — the same convention
-/// the viewer's `q()` uses, so the emitted `tw` band and the bands the viewer
-/// computes live off `pairs` agree.
+/// Nearest-rank quantile over an ascending slice.
 fn quantile(sorted: &[f64], p: f64) -> f64 {
     if sorted.is_empty() {
         return 0.0;
@@ -409,7 +393,7 @@ fn round2(x: f64) -> f64 {
 fn round1(x: f64) -> f64 {
     (x * 10.0).round() / 10.0
 }
-/// A `[0,1]` fraction as the integer percent the viewer renders.
+/// Convert a fraction to an integer percentage.
 fn pct(x: f64) -> i64 {
     (x * 100.0).round() as i64
 }
@@ -431,8 +415,8 @@ fn reduce_cell(scores: &Scores, trace: &TraceReduction, real_rate: f64) -> Resul
     });
     let buckets = decile_bounds(order.len());
 
-    // `d` = mean attainment in the bucket; `c` = share of the bucket that funds
-    // the goal completely. Both over the shared worst→best ordering.
+    // `d` = mean value in the bucket; `c` = share of the bucket where it is
+    // complete. Both over the shared worst→best ordering.
     let spread = |value_of: &dyn Fn(usize) -> f64| -> (Vec<i64>, Vec<i64>) {
         buckets
             .iter()
@@ -443,7 +427,7 @@ fn reduce_cell(scores: &Scores, trace: &TraceReduction, real_rate: f64) -> Resul
                 }
                 let n = idx.len() as f64;
                 let mean = idx.iter().map(|i| value_of(*i)).sum::<f64>() / n;
-                let full = idx.iter().filter(|i| value_of(**i) >= FULLY_FUNDED).count() as f64;
+                let full = idx.iter().filter(|i| value_of(**i) >= FULLY_PAID).count() as f64;
                 (pct(mean), pct(full / n))
             })
             .unzip()
@@ -469,90 +453,45 @@ fn reduce_cell(scores: &Scores, trace: &TraceReduction, real_rate: f64) -> Resul
         .collect();
     tws.sort_by(f64::total_cmp);
 
-    let goals: serde_json::Map<String, Value> = scores
-        .goal_ids
-        .iter()
-        .enumerate()
-        .map(|(g, id)| {
-            let score_of = |i: usize| scores.rows[i].goals[g];
-            let (d, c) = spread(&score_of);
-            let s =
-                pct(scores.rows.iter().map(|r| r.goals[g]).sum::<f64>() / scores.rows.len() as f64);
-            (id.clone(), json!({ "d": d, "c": c, "s": s }))
-        })
-        .collect();
+    let flexible_of = |i: usize| scores.rows[i].flexible_paid;
+    let (flex_d, flex_c) = spread(&flexible_of);
+    let flex_s =
+        pct(scores.rows.iter().map(|r| r.flexible_paid).sum::<f64>() / scores.rows.len() as f64);
 
-    // Essentials are a floor, not a goal: a future funds them iff it never ran
-    // an essential shortfall.
+    // Essentials are a floor: a future funds them iff it never ran an
+    // essential shortfall.
     let ess_ok = |i: usize| f64::from(scores.rows[i].essential_shortfall <= 0.0);
     let (_, ess_c) = spread(&ess_ok);
     let ess_s = pct((0..scores.rows.len()).map(ess_ok).sum::<f64>() / scores.rows.len() as f64);
-    let mut ess = json!({ "s": ess_s, "c": ess_c });
-    if let Some(mean) = home_grade_mean(scores) {
-        ess["home_grade_mean"] = json!(round1(mean));
-    }
+    let ess = json!({ "s": ess_s, "c": ess_c });
 
     Ok(json!({
         "pairs": pairs,
         "reserve_ess": round2(reserve_pv(&trace.ess_sum, trace.alive_at_w, real_rate) / MILLION),
-        "reserve_goals": round2(reserve_pv(&trace.goals_sum, trace.alive_at_w, real_rate) / MILLION),
+        "reserve_plan": round2(reserve_pv(&trace.plan_sum, trace.alive_at_w, real_rate) / MILLION),
         "tw": {
             "p5": round1(quantile(&tws, 0.05)),
             "p50": round1(quantile(&tws, 0.50)),
             "p95": round1(quantile(&tws, 0.95)),
         },
-        "goals": goals,
+        "flex": json!({ "s": flex_s, "d": flex_d, "c": flex_c }),
         "ess": ess,
         "n": trace.w_at.len(),
     }))
-}
-
-/// Mean achieved family-home grade: per future, the highest rung `family_grade_rN`
-/// it funds completely (0 when it funds none), averaged. `None` when the plan
-/// declares no rung ladder — the field is optional in the viewer's schema and a
-/// bought cell without rungs would otherwise report a misleading 0.
-fn home_grade_mean(scores: &Scores) -> Option<f64> {
-    let rungs: Vec<(usize, u32)> = scores
-        .goal_ids
-        .iter()
-        .enumerate()
-        .filter_map(|(i, id)| {
-            id.strip_prefix("family_grade_r")
-                .and_then(|n| n.parse::<u32>().ok())
-                .map(|n| (i, n))
-        })
-        .collect();
-    if rungs.is_empty() {
-        return None;
-    }
-    let total: f64 = scores
-        .rows
-        .iter()
-        .map(|r| {
-            rungs
-                .iter()
-                .filter(|(i, _)| r.goals[*i] >= FULLY_FUNDED)
-                .map(|(_, n)| *n)
-                .max()
-                .unwrap_or(0) as f64
-        })
-        .sum();
-    Some(total / scores.rows.len() as f64)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn scores_of(rows: Vec<(u64, Vec<f64>, f64, f64)>, ids: &[&str]) -> Scores {
+    fn scores_of(rows: Vec<(u64, f64, f64, f64)>) -> Scores {
         Scores {
-            goal_ids: ids.iter().map(|s| s.to_string()).collect(),
             rows: rows
                 .into_iter()
                 .map(
-                    |(seed, goals, essential_shortfall, terminal_wealth)| ScoreRow {
+                    |(seed, flexible_paid, essential_shortfall, terminal_wealth)| ScoreRow {
                         seed,
-                        goals,
+                        flexible_paid,
                         essential_shortfall,
                         terminal_wealth,
                         lifespan_months: None,
@@ -567,7 +506,7 @@ mod tests {
     /// units error (annual vs monthly) or a lost survival divisor shows up here.
     #[test]
     fn trace_reconciliation_distinguishes_death_from_missing_observations() {
-        let scores = Scores::parse("seed,lifespan_months,essential_shortfall,terminal_wealth,travel\n1,1,0,10,1\n2,3,0,20,1\n").unwrap();
+        let scores = Scores::parse("seed,lifespan_months,essential_shortfall,terminal_wealth,flexible_planned,flexible_paid\n1,1,0,10,1,1\n2,3,0,20,1,1\n").unwrap();
         let header = "seed,month_index,year,month,portfolio_balance,essential_target,flex_target\n";
         let rows = "1,0,2056,12,,1,2\n2,0,2056,12,,1,2\n2,1,2057,1,100,1,2\n2,2,2057,2,,1,2\n";
         let read = |rows: &str| {
@@ -597,17 +536,20 @@ mod tests {
 
     #[test]
     fn scores_keep_large_seed_ids_exact_for_the_trace_join() {
-        let header = "seed,essential_shortfall,terminal_wealth,travel\n";
+        let header = "seed,essential_shortfall,terminal_wealth,flexible_planned,flexible_paid\n";
         let scores = Scores::parse(&format!(
-            "{header}9007199254740992,0,10,0.2\n9007199254740993,0,20,0.8\n"
+            "{header}9007199254740992,0,10,10,2\n9007199254740993,0,20,0,0\n"
         ))
         .unwrap();
         assert_eq!(scores.rows[0].seed, 9_007_199_254_740_992);
         assert_eq!(scores.rows[1].seed, 9_007_199_254_740_993);
+        assert_eq!(scores.rows[0].flexible_paid, 0.2);
+        assert_eq!(scores.rows[1].flexible_paid, 1.0);
         for rows in [
-            "1,0,10,0.2\n1.0,0,20,0.8\n",
-            "1,0,10,NaN\n",
-            "1,0,inf,0.2\n",
+            "1,0,10,10,2\n1.0,0,20,10,8\n",
+            "1,0,10,10,NaN\n",
+            "1,0,inf,10,2\n",
+            "1,0,10,10,11\n",
         ] {
             assert!(Scores::parse(&format!("{header}{rows}")).is_err());
         }
@@ -676,23 +618,20 @@ mod tests {
     }
 
     /// A future that dies before the gift instant carries no `W2057`, so it is
-    /// absent from `pairs` while still counting in `tw` and every goal spread.
+    /// absent from `pairs` while still counting in `tw` and every spread.
     /// The gap between the trial's seed count and `n` is mortality, not loss.
     #[test]
     fn futures_that_die_before_the_gift_instant_are_not_priced() {
-        let scores = scores_of(
-            vec![
-                (1, vec![1.0], 0.0, 10.0 * MILLION),
-                (2, vec![0.0], 0.0, 20.0 * MILLION),
-                (3, vec![1.0], 0.0, 30.0 * MILLION),
-            ],
-            &["travel"],
-        );
+        let scores = scores_of(vec![
+            (1, 1.0, 0.0, 10.0 * MILLION),
+            (2, 0.0, 0.0, 20.0 * MILLION),
+            (3, 1.0, 0.0, 30.0 * MILLION),
+        ]);
         let trace = TraceReduction {
             w_at: HashMap::from([(1, 5.0 * MILLION), (3, 7.0 * MILLION)]),
             alive_at_w: 2,
             ess_sum: vec![],
-            goals_sum: vec![],
+            plan_sum: vec![],
         };
         let cell = reduce_cell(&scores, &trace, 0.02).unwrap();
         assert_eq!(cell["n"], 2);
@@ -701,24 +640,19 @@ mod tests {
         assert_eq!(cell["tw"]["p50"], 20.0);
     }
 
-    /// `pairs` must stay in the trial's seed order: the viewer calibrates γ by
-    /// pairing index `i` of the W2057 leg with index `i` of the estate leg, so a
-    /// sort here would silently decorrelate gift from bequest.
+    /// Keep trial seed order so the gift and estate at each index share a future.
     #[test]
     fn pairs_keep_crn_order_not_sorted_order() {
-        let scores = scores_of(
-            vec![
-                (1, vec![1.0], 0.0, 30.0 * MILLION),
-                (2, vec![1.0], 0.0, 10.0 * MILLION),
-                (3, vec![1.0], 0.0, 20.0 * MILLION),
-            ],
-            &["travel"],
-        );
+        let scores = scores_of(vec![
+            (1, 1.0, 0.0, 30.0 * MILLION),
+            (2, 1.0, 0.0, 10.0 * MILLION),
+            (3, 1.0, 0.0, 20.0 * MILLION),
+        ]);
         let trace = TraceReduction {
             w_at: HashMap::from([(1, 9.0 * MILLION), (2, 1.0 * MILLION), (3, 5.0 * MILLION)]),
             alive_at_w: 3,
             ess_sum: vec![],
-            goals_sum: vec![],
+            plan_sum: vec![],
         };
         let cell = reduce_cell(&scores, &trace, 0.02).unwrap();
         assert_eq!(
@@ -728,9 +662,7 @@ mod tests {
     }
 
     /// Every spread strip is bucketed by the SAME worst→best terminal-wealth
-    /// ordering, so a goal that only the good worlds fund reads as a ramp and a
-    /// goal that only the poor worlds fund reads as its mirror. Ordering each
-    /// goal by its own score would make both monotone-increasing.
+    /// ordering, so spending only the good worlds pay reads as a ramp.
     #[test]
     fn spreads_share_one_worst_to_best_ordering() {
         let rows = (0..10u64)
@@ -738,75 +670,45 @@ mod tests {
                 let rich = i >= 5;
                 (
                     i + 1,
-                    vec![f64::from(rich), f64::from(!rich)],
-                    0.0,
+                    f64::from(rich),
+                    if rich { 0.0 } else { 1.0 },
                     (i as f64 + 1.0) * MILLION,
                 )
             })
             .collect();
-        let scores = scores_of(rows, &["only_when_rich", "only_when_poor"]);
+        let scores = scores_of(rows);
         let trace = TraceReduction {
             w_at: HashMap::new(),
             alive_at_w: 0,
             ess_sum: vec![],
-            goals_sum: vec![],
+            plan_sum: vec![],
         };
         let cell = reduce_cell(&scores, &trace, 0.02).unwrap();
         assert_eq!(
-            cell["goals"]["only_when_rich"]["d"],
+            cell["flex"]["d"],
             json!([0, 0, 0, 0, 0, 100, 100, 100, 100, 100])
         );
+        assert_eq!(cell["flex"]["c"], cell["flex"]["d"]);
+        assert_eq!(cell["flex"]["s"], 50);
         assert_eq!(
-            cell["goals"]["only_when_poor"]["d"],
-            json!([100, 100, 100, 100, 100, 0, 0, 0, 0, 0])
+            cell["ess"]["c"],
+            json!([0, 0, 0, 0, 0, 100, 100, 100, 100, 100])
         );
-        assert_eq!(cell["goals"]["only_when_rich"]["s"], 50);
     }
 
-    #[test]
-    fn home_grade_is_the_highest_rung_each_future_funds() {
-        // Three futures funding up to r1, r3 and nothing: mean grade (1+3+0)/3.
-        let scores = scores_of(
-            vec![
-                (1, vec![1.0, 0.0, 0.0], 0.0, MILLION),
-                (2, vec![1.0, 1.0, 1.0], 0.0, MILLION),
-                (3, vec![0.0, 0.0, 0.0], 0.0, MILLION),
-            ],
-            &["family_grade_r1", "family_grade_r2", "family_grade_r3"],
-        );
-        assert!((home_grade_mean(&scores).unwrap() - 4.0 / 3.0).abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_plan_without_a_rung_ladder_reports_no_home_grade() {
-        let scores = scores_of(vec![(1, vec![1.0], 0.0, MILLION)], &["travel"]);
-        assert_eq!(home_grade_mean(&scores), None);
-        let trace = TraceReduction {
-            w_at: HashMap::new(),
-            alive_at_w: 0,
-            ess_sum: vec![],
-            goals_sum: vec![],
-        };
-        let cell = reduce_cell(&scores, &trace, 0.02).unwrap();
-        assert!(cell["ess"].get("home_grade_mean").is_none());
-    }
-
-    /// The essentials floor is read off `essential_shortfall`, not off a goal
-    /// column — a future breaches iff it ever ran short.
+    /// The essentials floor is read off `essential_shortfall` — a future
+    /// breaches iff it ever ran short.
     #[test]
     fn essentials_attainment_counts_futures_that_never_ran_short() {
-        let scores = scores_of(
-            vec![
-                (1, vec![1.0], 0.0, MILLION),
-                (2, vec![1.0], 5_000.0, 2.0 * MILLION),
-            ],
-            &["travel"],
-        );
+        let scores = scores_of(vec![
+            (1, 1.0, 0.0, MILLION),
+            (2, 1.0, 5_000.0, 2.0 * MILLION),
+        ]);
         let trace = TraceReduction {
             w_at: HashMap::new(),
             alive_at_w: 0,
             ess_sum: vec![],
-            goals_sum: vec![],
+            plan_sum: vec![],
         };
         let cell = reduce_cell(&scores, &trace, 0.02).unwrap();
         assert_eq!(cell["ess"]["s"], 50);

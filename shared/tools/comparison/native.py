@@ -10,11 +10,11 @@ import math
 import re
 from pathlib import Path
 
-from .contract import digest, seal, validate, pair
+from .contract import OUTCOMES, digest, seal, validate, pair
+from .retained import load_sample, sha256
 from .study import headers
-from tools.experiments.goal_distributions import load_sample, sha256
 
-SCOPE = 'conditional_native_discounted_consumption_services_plus_post_tax_estate'
+SCOPE = 'conditional_native_path_outcomes'
 
 
 def reference_refresh_inputs(receipt, original):
@@ -115,15 +115,15 @@ def check_reference_completion(row, receipt):
         raise ValueError('Reference refresh output and retained receipt differ')
 
 
-def check_resource_accounting(resource, receipt):
-    """A completed resource row must retain the prebound accounting model."""
+def check_outcome_accounting(outcomes, receipt):
+    """A completed outcome row must retain the prebound accounting model."""
     expected = receipt.get('binding', {}).get('investment_accounting')
-    if resource.get('investment_accounting') != expected:
-        raise ValueError('resource accounting differs from its native receipt')
+    if outcomes.get('investment_accounting') != expected:
+        raise ValueError('outcome accounting differs from its native receipt')
     # Older offline receipts can omit this capability. Nominal policies cannot.
     params = receipt['decision']['params']
     if params.get('accounting') is not None and not isinstance(expected, dict):
-        raise ValueError('bound nominal resource accounting is missing')
+        raise ValueError('bound nominal outcome accounting is missing')
 
 
 def seed_digest(worlds):
@@ -143,7 +143,7 @@ def provenance(receipt, source):
     return dict(engine=receipt['engine']['executable_sha256'],
         household=receipt['household']['inputs_sha256'],
         worlds=digest(dict(futures=receipt['futures'],worlds=receipt['compatibility']['worlds'])),
-        scoring=digest(dict(scoring=receipt['scoring'],goals=receipt['compatibility']['goals'])),
+        scoring=digest(dict(scoring=receipt['scoring'])),
         accounting=digest(accounting),
         decision=receipt['decision']['opening_trade']['intervention_sha256'],source=source)
 
@@ -153,9 +153,6 @@ def check_receipt(receipt, design):
         raise ValueError('conditional-plan receipt required')
     if receipt['futures']['seed_digest'] != seed_digest(design['world_ids']) or receipt['futures']['seed_count'] != len(design['world_ids']):
         raise ValueError('native receipt does not bind the frozen worlds')
-    goals={g['id']:g['score_definition'] for g in design['goals']}
-    if receipt['compatibility']['goals'] != goals:
-        raise ValueError('native goal semantics differ from the frozen design')
     trade=receipt['decision']['opening_trade']
     if trade['request_sha256'] != digest(design['request']):
         raise ValueError('native request bytes must be the canonical frozen request')
@@ -174,15 +171,12 @@ def template(validation_rows, design, *, _check_receipt=check_receipt, _provenan
     selected={r['opening_trade']['id']:r for r in validation_rows if r['opening_trade']['id'] in ids}
     if len(selected)!=2:
         raise ValueError('missing native validation arms')
-    packet=dict(schema_version=1,kind='paired_plan_outcomes',sample_status='fresh_fixed_design',
-        accounting=dict(numeraire='real_usd',discount_rate=0.0,scope=SCOPE,
-            resource_definition='discounted_consumption_gifts_plus_post_tax_estate_v1'),
-        goals=deepcopy(design['goals']),arms=[])
+    packet=dict(schema_version=2,kind='paired_plan_outcomes',sample_status='fresh_fixed_design',
+        accounting=dict(numeraire='real_usd',scope=SCOPE,outcomes=OUTCOMES),arms=[])
     for arm in ids:
         row=selected[arm]
         if (row.get('kind')!='conditional_comparison_validation' or row.get('worlds_generated')!=0
-                or row.get('execution_authority') is not False or row.get('accounting_scope')!=SCOPE
-                or row.get('discount_rate')!=0):
+                or row.get('execution_authority') is not False or row.get('accounting_scope')!=SCOPE):
             raise ValueError('native zero-world validation required')
         receipt=row['provenance'];_check_receipt(receipt,design)
         packet['arms'].append(dict(id=arm,label=arm,provenance=_provenance(receipt,'0'*64),outcomes=[]))
@@ -201,51 +195,42 @@ def export(directory, design, expected_template, *, _check_receipt=check_receipt
     if len(selected)!=2 or len({r['opening_trade']['id'] for r in selected})!=2:
         raise ValueError('expected exactly the two declared native arms')
     packet=deepcopy(expected_template)
-    goal_ids=[g['id'] for g in design['goals']]
     for arm in packet['arms']:
         row=next(r for r in selected if r['opening_trade']['id']==arm['id'])
-        sample=load_sample(directory/f"scores.{arm['id']}.csv",goal_ids)
+        sample=load_sample(directory/f"scores.{arm['id']}.csv")
         receipt=sample.receipt;_check_receipt(receipt,design)
         if row['opening_trade']!=receipt['decision']['opening_trade']:
-            raise ValueError('resource row and retained receipt differ')
+            raise ValueError('outcome row and retained receipt differ')
         check_reference_completion(row, receipt)
-        resource=row['household_resources']
-        check_resource_accounting(resource, receipt)
-        if (resource.get('scope')!=SCOPE or resource.get('numeraire')!='real_usd'
-                or resource.get('execution_authority') is not False or resource.get('time_preference')!=0
-                or resource.get('worlds')!=receipt['compatibility']['worlds']):
-            raise ValueError('unsupported native resource accounting')
-        order=[g['id'] for g in row['goal_scorecard']]
-        if len(order)!=len(goal_ids) or set(order)!=set(goal_ids):
-            raise ValueError('native resource goal vector mismatch')
+        outcomes=row['path_outcomes']
+        check_outcome_accounting(outcomes, receipt)
+        if (outcomes.get('scope')!=SCOPE or outcomes.get('outcomes')!=OUTCOMES
+                or outcomes.get('numeraire')!='real_usd'
+                or outcomes.get('execution_authority') is not False
+                or outcomes.get('worlds')!=receipt['compatibility']['worlds']):
+            raise ValueError('unsupported native path outcomes')
         arm['provenance']=_provenance(receipt,digest(dict(row=row,csv=sha256(directory/f"scores.{arm['id']}.csv"),receipt=receipt)))
         observed={}
-        for path in resource['paths']:
+        for path in outcomes['paths']:
             world=path['world_id'];o=path['observation']
             if world!=path['seed'] or world in observed:
                 raise ValueError('duplicate or mismatched native world')
-            if o['spending_pv_usd'] is None or o['estate_pv_usd'] is None:
-                raise ValueError('native resource decomposition unavailable')
-            if not math.isclose(o['resources_usd'],o['spending_pv_usd']+o['estate_pv_usd'],rel_tol=1e-10,abs_tol=.01):
-                raise ValueError('native resource decomposition does not reconcile')
             observed[world]=dict(world_id=world,lifespan_months=o['lifespan_months'],
-                spending_pv_usd=o['spending_pv_usd'],estate_pv_usd=o['estate_pv_usd'],
                 essential_shortfall_usd=o['essential_shortfall_usd'],
-                goal_scores=dict(zip(order,o['goal_scores'],strict=True)),
-                goal_funded_usd=dict(zip(order,o['goal_funded_usd'],strict=True)),details=o['details'])
-            for key in ('housing_periods', 'goal_funding_by_year'):
-                if key in o:
-                    observed[world][key] = deepcopy(o[key])
+                flexible_planned_usd=o['flexible_planned_usd'],flexible_paid_usd=o['flexible_paid_usd'],
+                terminal_wealth_usd=o['terminal_wealth_usd'],details=o['details'])
+            if 'housing_periods' in o:
+                observed[world]['housing_periods'] = deepcopy(o['housing_periods'])
         if sorted(observed)!=design['world_ids'] or sample.seeds!=design['world_ids']:
             raise ValueError('native output does not cover the complete frozen world roster')
         for i,world in enumerate(sample.seeds):
             o=observed[world]
             if o['lifespan_months']!=sample.lifespans[i]:
                 raise ValueError('native lifetime disagrees with retained evidence')
-            if not math.isclose(o['essential_shortfall_usd'],sample.essentials[i],rel_tol=1e-8,abs_tol=.01):
-                raise ValueError('native essential outcome disagrees with retained evidence')
-            if any(not math.isclose(o['goal_scores'][g],sample.vectors[i][j],rel_tol=1e-8,abs_tol=1e-8) for j,g in enumerate(goal_ids)):
-                raise ValueError('native goal score disagrees with retained evidence')
+            for key,column in (('essential_shortfall_usd',sample.essentials),('terminal_wealth_usd',sample.terminal_wealth),
+                               ('flexible_planned_usd',sample.flexible_planned),('flexible_paid_usd',sample.flexible_paid)):
+                if not math.isclose(o[key],column[i],rel_tol=1e-8,abs_tol=.01):
+                    raise ValueError('native outcome disagrees with retained evidence: '+key)
         arm['outcomes']=[observed[w] for w in design['world_ids']]
     packet=seal(packet);validate(packet);pair(packet,*ids)
     if headers(packet)!=headers(expected_template):

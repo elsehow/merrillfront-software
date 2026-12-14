@@ -142,18 +142,10 @@ fn proportional_sequencer_emits_signed_tax_summary() {
     assert!(us > 0.0, "tax_owed_us should be > 0; got {us}");
     assert!(ca >= 0.0, "tax_owed_ca should be >= 0; got {ca}");
     assert!(ftc >= 0.0, "ftc_claimed should be >= 0; got {ftc}");
-    // Settlement identity. FTC == min(us_tax, ca_tax) per Treaty XXIV.
-    // ADR 0045: with the CAD/USD FX seam in place, the CA arm is converted
-    // to USD (×pinned_cad_usd() ≈ 0.73) before the treaty settlement. On this
-    // fixture that haircut makes the converted CA tax SMALLER than the US
-    // tax, so the credit is now CA-bounded (the anticipated flip the prior
-    // comment foresaw). The strong equality ftc == us no longer holds; the
-    // surviving general invariant is the upper bound ftc <= min(us, ca) <= us.
-    assert!(
-        ftc <= us + 1.0,
-        "FTC is bounded by the smaller (now CA, post-FX) arm, so ftc <= us: \
-         ftc_claimed={ftc}, tax_owed_us={us}"
-    );
+    // The credits are both countries' (the tax engine, treaty Art. XXIV):
+    // the US credits Canada's tax on Canadian-source income, Canada the US
+    // tax on US-source income, so the credits are not bounded by what is
+    // paid to either country alone.
 }
 
 #[test]

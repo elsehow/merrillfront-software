@@ -230,11 +230,12 @@ def inspect(cases):
                             path_codes.add(warning['code'])
                         for code in path_codes:
                             assumptions[code]['paths'] += 1
-                        policy = policies[arm]
-                        if (status.get('mode') != 'bound_window_policy' or not isinstance(policy, str)
-                                or len(policy) != 64 or any(c not in '0123456789abcdef' for c in policy)
-                                or status.get('policy_sha256') != policy):
-                            blockers.add('Native Canadian loss accounting did not use its admitted closing policy.')
+                        # A custody opening's losses are matched on the proved
+                        # books at the end of their period (ITA s. 54); no
+                        # evidence policy is admitted or bound any more.
+                        if (status.get('mode') != 'proved_books' or policies[arm] is not None
+                                or status.get('policy_sha256') is not None):
+                            blockers.add('Native Canadian loss accounting did not run on the proved books.')
                         if status['open_sale_windows']:
                             blockers.add('Native Canadian sale windows remain open at the end of a sampled path.')
                         if status['closed_unresolved_sales']:

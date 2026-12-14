@@ -74,6 +74,7 @@ fn prior_log_taxable(
             lot_id,
             quantity: Quantity::new(Decimal::from(shares)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -240,6 +241,7 @@ fn rrsp_withdrawal_emits_distribution_not_sell() {
                 lot_id,
                 quantity: Quantity::new(Decimal::from(100)),
                 unit_cost: Currency::new(Decimal::ZERO),
+                ca_cost: Currency::zero(),
             },
             EventId::new(),
             opened,
@@ -268,9 +270,10 @@ fn rrsp_withdrawal_emits_distribution_not_sell() {
     }
 }
 
-/// Withdraw `amount` from a fresh account of `account_type` (zero-cost lot,
-/// so no embedded gain) and return the `IncomeObserved` events emitted. No
-/// `TradeEvent::Sell` is expected for non-`Taxable` distribution accounts.
+/// Withdraw `amount` from a fresh account of `account_type` (one zero-cost
+/// lot) and return the `IncomeObserved` events emitted. A `TradeEvent::Sell`
+/// is expected exactly when some country taxes the account's gains as they
+/// arise (`tax::treatment`): not for an account both countries shelter.
 fn withdraw_from_account(account_type: AccountType, amount: i64) -> Vec<CashflowEvent> {
     let account = AccountId::new();
     let member = MemberId::new();
@@ -313,6 +316,7 @@ fn withdraw_from_account(account_type: AccountType, amount: i64) -> Vec<Cashflow
                 lot_id,
                 quantity: Quantity::new(Decimal::from(100)),
                 unit_cost: Currency::new(Decimal::ZERO),
+                ca_cost: Currency::zero(),
             },
             EventId::new(),
             opened,
@@ -329,9 +333,13 @@ fn withdraw_from_account(account_type: AccountType, amount: i64) -> Vec<Cashflow
     )
     .unwrap();
     let result = runner.run_path(&prior, 0);
-    assert!(
+    let sheltered = tax::treatment::BOTH
+        .iter()
+        .all(|treatment| treatment.shelters(account_type));
+    assert_eq!(
         decode_sells(&result.log).is_empty(),
-        "{account_type:?} should emit no Sell"
+        sheltered,
+        "{account_type:?}: a Sell exactly where a country taxes the gain"
     );
     decode_incomes(&result.log)
 }
@@ -365,16 +373,26 @@ fn plan401k_withdrawal_emits_ordinary_distribution() {
 }
 
 /// 9zk.57: a qualified HSA distribution is a non-event for the tax engine
-/// (tax-free, like Roth/TFSA), so the withdrawal emits no `IncomeObserved`.
+/// (tax-free, like Roth/TFSA), so the withdrawal itself emits no income.
 /// The dollar debit still happens in `fold_accounts`. The non-qualified +
-/// 20% penalty path is deferred.
+/// 20% penalty path is deferred. The shares sold to pay it realize their
+/// gain, which Canada, not sheltering an HSA, taxes as it arises
+/// (`shared/spec/Merrillfront/Law/Taxed.lean`): $9,000 of shares bought at no
+/// cost, C$9,000 / 0.73 at the reference rate. The US, which shelters it,
+/// is told nothing.
 #[test]
 fn hsa_withdrawal_emits_no_income() {
     let incomes = withdraw_from_account(AccountType::Hsa, 9_000);
-    assert!(
-        incomes.is_empty(),
-        "qualified HSA distribution must emit no income; got {incomes:?}"
-    );
+    assert_eq!(incomes.len(), 1, "{incomes:?}");
+    if let CashflowEvent::IncomeObserved { amount, facets, .. } = &incomes[0] {
+        assert_eq!(facets.tax, TaxFacet::RealizedGainCA);
+        assert!(
+            (amount.to_f64_lossy() - 9_000. / 0.73).abs() < 0.01,
+            "{amount:?}"
+        );
+    } else {
+        panic!("not IncomeObserved");
+    }
 }
 
 /// merrillfront-7iky Task 1: a whole-life-insurance cash-value withdrawal is

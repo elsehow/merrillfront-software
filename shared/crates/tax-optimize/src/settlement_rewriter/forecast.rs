@@ -5,12 +5,19 @@ use domain::time::Date;
 use sim::tax_state::TaxForecast;
 
 impl TaxSettlementRewriter {
-    pub(super) fn forecast(&mut self, view: &SimView<'_>, now: Timestamp) -> TaxForecast {
+    /// A year the engine refuses to assess is refused: an unknown liability
+    /// is never forecast as zero.
+    pub(super) fn forecast(
+        &mut self,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<TaxForecast, crate::settle::SettleError> {
         let actual_log = view.log();
         let mut ledger = self.ledger.clone();
         let fx = self.fx_rate(view);
         ledger.extend_forecast(view, now, fx);
-        ledger.advance(view.log(), fx);
+        let amended = self.amended_indices(now);
+        ledger.advance(view.log(), fx, &amended)?;
         if let Some(sources) = &self.forecast_sources {
             let (index, source) = sources.active(now);
             match &mut self.forecast_projection {
@@ -39,7 +46,19 @@ impl TaxSettlementRewriter {
         let end = Date::from_ymd(last_year, last_month % 12 + 1, 1).unwrap();
         // At January the previous year's debit has NOT happened at decision
         // time. Keep it reserved and thread its losses before projecting now.
-        let first_year = settled_year(now).unwrap_or(now.year());
+        let first_year = self
+            .deferred_years
+            .first()
+            .copied()
+            .into_iter()
+            .chain(settled_year(now))
+            .min()
+            .unwrap_or(now.year());
+        let first_year = if self.modeled_native_tax {
+            first_year.max(start.year())
+        } else {
+            first_year
+        };
         let final_year = if n_alive == 0 { now.year() } else { last_year };
         // Only the newly due difference is still unpaid for revised years.
         // Use today's known price for this immediate correction; no future
@@ -51,8 +70,18 @@ impl TaxSettlementRewriter {
                 .usd_price_level(),
         )
         .unwrap();
-        let mut years: Vec<_> = ledger
-            .take_revisions()
+        let revisions = ledger.take_revisions();
+        let mut compatibility: BTreeMap<_, _> = revisions
+            .iter()
+            .filter_map(|(&year, revision)| {
+                revision
+                    .after
+                    .compatibility_reason
+                    .clone()
+                    .map(|reason| (year, reason))
+            })
+            .collect();
+        let mut years: Vec<_> = revisions
             .into_iter()
             .map(|(year, revision)| {
                 let before = self.payment_projection(year, &revision.before, price);
@@ -75,18 +104,22 @@ impl TaxSettlementRewriter {
             let cutoff = if n_alive == 0 { now.date() } else { end };
 
             let filing = filing_history.for_year(year, false);
-            let assessment = ledger
-                .assess(
-                    actual_log,
-                    ledger::TaxYearContext {
-                        year,
-                        cutoff,
-                        terminal_members: crate::terminal::members_in_year(&deaths, year),
-                        filing,
-                        fx,
-                    },
-                )
-                .expect("native tax forecast failed; cannot treat an unknown liability as zero");
+            let payment_fx = ledger.forecast_fx(year, cutoff, n_alive == 0, fx);
+            let assessment = ledger.assess(
+                actual_log,
+                ledger::TaxYearContext {
+                    year,
+                    cutoff,
+                    terminal_members: crate::terminal::members_in_year(&deaths, year),
+                    filing,
+                    fx: payment_fx,
+                    native_evidence: None,
+                },
+                amended.get(&year).copied(),
+            )?;
+            if let Some(reason) = &assessment.compatibility_reason {
+                compatibility.insert(year, reason.clone());
+            }
             years.push(self.payment_projection(
                 year,
                 &assessment,
@@ -122,10 +155,11 @@ impl TaxSettlementRewriter {
                 ),
             }
         });
-        TaxForecast {
+        Ok(TaxForecast {
             as_of: now,
             cashflows,
             years,
-        }
+            compatibility,
+        })
     }
 }

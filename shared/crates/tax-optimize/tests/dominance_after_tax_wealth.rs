@@ -104,8 +104,7 @@ fn load_synthetic() -> (EventLog, BTreeMap<AccountId, AccountType>) {
         .compile()
         .expect("compile synthetic dual-filer household");
     let raw_log = compiled.log;
-    let opening_holdings = events::project(&raw_log, &portfolio::HoldingsProjection, None)
-        .expect("project opening balances");
+    let opening_holdings = portfolio::project_holdings(&raw_log).expect("project opening balances");
 
     // Project the accounts to recover their ids + types.
     let accounts = events::project(&raw_log, &AccountProjection, None).expect("project accounts");
@@ -139,8 +138,8 @@ fn load_synthetic() -> (EventLog, BTreeMap<AccountId, AccountType>) {
                     &TradeEvent::OpeningLotBasis {
                         account: *id,
                         lot_id: lot.id,
-                        us_per_unit: Currency::zero(),
-                        ca_per_unit: Currency::zero(),
+                        us_basis: Currency::zero(),
+                        ca_cost: Currency::zero(),
                         market_unit_price: lot.market_unit_price,
                         provenance: portfolio::events::OpeningBasisProvenance(
                             "synthetic zero-basis, positive-value holding".into(),
@@ -362,7 +361,9 @@ fn run_synthetic(seed: u64, sequencing: Sequencing, horizon_months: u32) -> f64 
                     tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
                 ),
             );
-            runner.run_path_with_rewriter(&prior, seed, &mut rewriter)
+            runner
+                .run_path_with_rewriter(&prior, seed, &mut rewriter)
+                .unwrap()
         }
         Sequencing::TaxAware => {
             let mut rewriter = ChainedRewriter::new(
@@ -380,7 +381,9 @@ fn run_synthetic(seed: u64, sequencing: Sequencing, horizon_months: u32) -> f64 
                     tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
                 ),
             );
-            runner.run_path_with_rewriter(&prior, seed, &mut rewriter)
+            runner
+                .run_path_with_rewriter(&prior, seed, &mut rewriter)
+                .unwrap()
         }
     };
 
@@ -489,12 +492,11 @@ fn basis_overrides_preserve_opening_balances() {
         N_ACCOUNTS,
         "the synthetic fixture declares {N_ACCOUNTS} accounts"
     );
-    let holdings =
-        events::project(&prior, &portfolio::HoldingsProjection, None).expect("project holdings");
+    let holdings = portfolio::project_holdings(&prior).expect("project holdings");
     let total: Decimal = holdings
         .per_account
         .values()
-        .map(|h| h.balance.amount())
+        .map(|h| h.value().amount())
         .sum();
     let total_f64 = total.to_f64().unwrap();
     for (id, account_type) in &account_types {
@@ -507,13 +509,13 @@ fn basis_overrides_preserve_opening_balances() {
             assert!(
                 lots.iter()
                     .all(|l| l.market_unit_price.amount() > Decimal::ZERO
-                        && l.basis.us_per_unit.amount() == Decimal::ZERO)
+                        && l.us_basis.amount() == Decimal::ZERO)
             );
         }
     }
     assert!(
         ((OPENING_BALANCE - 1_000.0)..(OPENING_BALANCE + 1_000.0)).contains(&total_f64),
-        "opening balance = sum of declared (${OPENING_BALANCE}) unchanged by zero-basis Buys; got {total_f64}"
+        "opening balance = sum of declared (${OPENING_BALANCE}) unchanged by zero-basis lots; got {total_f64}"
     );
     // At least one taxable + one deferred account so the sequencer has a
     // non-trivial reordering to perform.

@@ -88,6 +88,8 @@ fn load_plan_with_nan_income_amount_errors() {
             birth_year: 1985,
             sex: SexYaml::Female,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         }],
         income: vec![RecurringCashflow {
             name: "bad".into(),
@@ -113,6 +115,7 @@ fn load_plan_with_nan_income_amount_errors() {
         accounts: None,
         policy: None,
         descendants: vec![],
+        heirs: None,
     };
     let err = plan_loader::compile::compile(plan).unwrap_err();
     match err {

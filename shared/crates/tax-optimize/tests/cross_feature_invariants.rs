@@ -115,9 +115,25 @@ fn settle(
         ca_per_member.insert(*m, proj.return_for_year(year));
     }
 
+    // 60 at the end of the year.
+    let household =
+        tax::engine::Household::born_on(members, Date::from_ymd(TAX_YEAR - 60, 1, 1).unwrap());
     let result = match dying {
-        Some(d) => settle_year_terminal(&us_ret, &ca_per_member, banks.clone(), us_carryover, d),
-        None => settle_year(&us_ret, &ca_per_member, banks.clone(), us_carryover),
+        Some(d) => settle_year_terminal(
+            &household,
+            &us_ret,
+            &ca_per_member,
+            banks.clone(),
+            us_carryover,
+            d,
+        ),
+        None => settle_year(
+            &household,
+            &us_ret,
+            &ca_per_member,
+            banks.clone(),
+            us_carryover,
+        ),
     };
     result.expect("settle (build-data error path only)")
 }
@@ -179,16 +195,14 @@ proptest! {
         prop_assert!(s.ca_paid.amount() >= Decimal::ZERO, "ca_paid < 0");
         prop_assert!(s.total().amount() >= Decimal::ZERO, "total < 0");
 
-        // FTC limitation (Treaty Art. XXIV / IRC §904 / ITA §126): the credit
-        // never exceeds the source-country (US) tax paid, nor the full CA
-        // liability (so it can never exceed the creditable CA income tax).
+        // No credit exceeds the tax it is taken against (`Returns.due_parts`):
+        // each country's tax after its credits is at most its tax before
+        // them, and the credits together at most both taxes.
+        prop_assert!(s.us_paid.amount() <= s.us_tax.amount(), "us_paid > us_tax");
+        prop_assert!(s.ca_paid.amount() <= s.ca_tax.amount(), "ca_paid > ca_tax");
         prop_assert!(
-            s.ftc.amount() <= s.us_paid.amount(),
-            "ftc {} > us_paid {}", s.ftc.amount(), s.us_paid.amount()
-        );
-        prop_assert!(
-            s.ftc.amount() <= s.ca_tax.amount(),
-            "ftc {} > ca_tax {}", s.ftc.amount(), s.ca_tax.amount()
+            s.ftc.amount() <= s.us_tax.amount() + s.ca_tax.amount(),
+            "ftc {} > us_tax + ca_tax", s.ftc.amount()
         );
     }
 }
@@ -219,16 +233,20 @@ proptest! {
         let lo = settle(&base, &members, &banks, no_carryover(), None).settlement;
         let hi = settle(&more, &members, &banks, no_carryover(), None).settlement;
 
+        // Before credits: what the US pays after them can fall as Canada's
+        // tax, which it credits, rises. Each return's parts round down to a
+        // cent, so the household's total may move by a few cents against
+        // the income.
         prop_assert!(
-            hi.us_paid.amount() >= lo.us_paid.amount(),
-            "US tax fell on more income: {} -> {}", lo.us_paid.amount(), hi.us_paid.amount()
+            hi.us_tax.amount() >= lo.us_tax.amount(),
+            "US tax fell on more income: {} -> {}", lo.us_tax.amount(), hi.us_tax.amount()
         );
         prop_assert!(
             hi.ca_tax.amount() >= lo.ca_tax.amount(),
             "CA tax fell on more income: {} -> {}", lo.ca_tax.amount(), hi.ca_tax.amount()
         );
         prop_assert!(
-            hi.total().amount() >= lo.total().amount(),
+            hi.total().amount() >= lo.total().amount() - Decimal::new(5, 2),
             "household tax fell on more income: {} -> {}",
             lo.total().amount(), hi.total().amount()
         );
@@ -349,9 +367,11 @@ proptest! {
         let with = settle(&items, &members, &banks, carried, None).settlement;
         let without = settle(&items, &members, &banks, no_carryover(), None).settlement;
 
+        // Before credits: the credit for Canada's tax may shrink with the US
+        // tax it is limited by, by a cent's rounding.
         prop_assert!(
-            with.us_paid.amount() <= without.us_paid.amount(),
-            "carryover raised US tax: {} > {}", with.us_paid.amount(), without.us_paid.amount()
+            with.us_tax.amount() <= without.us_tax.amount(),
+            "carryover raised US tax: {} > {}", with.us_tax.amount(), without.us_tax.amount()
         );
         prop_assert!(with.us_paid.amount() >= Decimal::ZERO);
     }

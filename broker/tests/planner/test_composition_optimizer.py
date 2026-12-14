@@ -298,7 +298,7 @@ def test_company_band_survives_material_costs_and_share_rounding(inputs, minimum
 
 def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     from tests.planner.test_joint_tax_model import model
-    from src.planner.optimizer.joint_tax import assess_joint_plan, Hinges
+    from src.planner.optimizer.joint_tax import assess_joint_plan
     gains = {0: 500.0, 1: 120.0}
     joint = replace(model(), ca_gain_per_lot=gains,
                     ca_gain_low_per_lot=gains, ca_gain_high_per_lot=gains)
@@ -313,13 +313,17 @@ def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     assessment = assess_joint_plan(joint, final, data.portfolio, data.config)
     ca = sum(gains[s.lot_idx] * s.quantity / float(data.portfolio.lots[s.lot_idx].quantity)
              for s in final.sells)
-    before = joint.accounts(0, 0, 0, Hinges())
-    after = joint.accounts(0, final.total_gains_realized, ca, Hinges())
+    # Reported figures are the proved engine's dry run of the year, which
+    # reads a short-term gain as it reads a long-term one.
+    before, _ = joint.assess(0, 0, 0)
+    after, _ = joint.assess(0, final.total_gains_realized, ca)
     assert assessment['us_incremental_tax_usd'] == pytest.approx(after['us_tax'] - before['us_tax'])
     assert assessment['ca']['reference']['plan_gain_cad'] == pytest.approx(ca)
     assert assessment['ca']['reference']['ca_incremental_tax_cad'] == pytest.approx(
         after['ca_tax_cad'] - before['ca_tax_cad'])
-    assert assessment['combined_household_tax'] is None  # credits are outside this model
+    assert assessment['combined_household_tax'] == pytest.approx(
+        after['household_tax'] - before['household_tax'])
+    assert assessment['engine_receipt']['after']['scope'] == 'proved_engine_year'
 
 
 def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(inputs):

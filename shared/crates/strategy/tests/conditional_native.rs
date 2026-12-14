@@ -144,9 +144,13 @@ fn run_mode(
             .with_withholding_rates(BTreeMap::from([(2026, withholding), (2027, withholding)]))
             .with_tax_forecast(observed)
             .with_consumption_funding(observed);
-        runner.run_path_with_rewriter(log, 42, &mut ChainedRewriter::new(seq, tax))
+        runner
+            .run_path_with_rewriter(log, 42, &mut ChainedRewriter::new(seq, tax))
+            .unwrap()
     } else {
-        runner.run_path_with_rewriter(log, 42, &mut { seq })
+        runner
+            .run_path_with_rewriter(log, 42, &mut { seq })
+            .unwrap()
     }
 }
 fn actions(result: &sim::runner::PathResult) -> Vec<Action> {
@@ -251,11 +255,9 @@ fn continued_reference_matches_the_next_native_month_and_preserves_a_wealth_surp
         .unwrap()
         .capture_accounted_reference(binding.clone())
         .unwrap();
-    let (captured, state) = runner(capture, 1, 24, book.clone()).run_path_with_rewriter_and_state(
-        &prior,
-        42,
-        &mut rewriter(&book),
-    );
+    let (captured, state) = runner(capture, 1, 24, book.clone())
+        .run_path_with_rewriter_and_state(&prior, 42, &mut rewriter(&book))
+        .unwrap();
     let reference = state.into_inner().into_accounted_reference().unwrap();
     let opening = reference.financial_wealth()[1];
     let spending = |result: &sim::runner::PathResult| {
@@ -288,11 +290,9 @@ fn continued_reference_matches_the_next_native_month_and_preserves_a_wealth_surp
             .with_continued_reference(&binding, reference.clone(), refresh)
             .unwrap();
         let current_book = PortfolioState::new(actual, 0.6);
-        let result = runner(continued, 2, 23, current_book.clone()).run_path_with_rewriter(
-            &prior,
-            42,
-            &mut rewriter(&current_book),
-        );
+        let result = runner(continued, 2, 23, current_book.clone())
+            .run_path_with_rewriter(&prior, 42, &mut rewriter(&current_book))
+            .unwrap();
         let observed = spending(&result);
         assert_eq!(observed.len(), 23);
         if actual == opening {
@@ -312,11 +312,9 @@ fn continued_reference_matches_the_next_native_month_and_preserves_a_wealth_surp
                 .unwrap()
                 .capture_accounted_reference("b".repeat(64))
                 .unwrap();
-            let rebuilt = runner(fresh, 2, 23, current_book.clone()).run_path_with_rewriter(
-                &prior,
-                42,
-                &mut rewriter(&current_book),
-            );
+            let rebuilt = runner(fresh, 2, 23, current_book.clone())
+                .run_path_with_rewriter(&prior, 42, &mut rewriter(&current_book))
+                .unwrap();
             assert!(
                 (observed[0] - spending(&rebuilt)[0]).abs() > 0.01,
                 "continuing the original reference must not silently recapture it at current wealth"
@@ -406,9 +404,9 @@ fn native_spending_choice_survives_preparation_and_observed_forecast_updates() {
 }
 
 #[test]
-fn bond_income_uses_one_growth_and_tax_path_in_full_and_kernel_runners() {
+fn bond_income_uses_one_growth_and_tax_path_with_full_and_compact_logs() {
     use domain::{rate::ReturnRate, symbol::Symbol};
-    use sim::{BlockBootstrapSampler, Column, IdentityRewriter, KernelRunner, ReplayChain};
+    use sim::{BlockBootstrapSampler, Column, IdentityRewriter, ReplayChain};
     let months = 6;
     let mut prior = log(1000, 1000, TaxFacet::TaxFree);
     let member = sim::household_state::HouseholdSnapshot::from_log(&prior)
@@ -481,14 +479,19 @@ fn bond_income_uses_one_growth_and_tax_path_in_full_and_kernel_runners() {
         )
         .unwrap()
     };
+    // On the proved books, which keep nominal cents while each month's 3%
+    // inflation re-expresses the lots: no re-expression reaches them as a
+    // change of cost, so the coupon reinvested is not taxed again on sale.
     let full =
         MCRunner::with_strategy_and_portfolio(chain.clone(), policy(), turns.clone(), book.clone())
-            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter);
-    let kernel = KernelRunner::new(policy(), turns, book).run_path_with_rewriter(
-        &prior,
-        chain.driver(991).unwrap(),
-        &mut IdentityRewriter,
-    );
+            .with_proved_books(true)
+            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter)
+            .unwrap();
+    let replay = MCRunner::with_strategy_and_portfolio(chain.clone(), policy(), turns, book)
+        .with_proved_books(true)
+        .with_compact_trade_log()
+        .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter)
+        .unwrap();
     let interest = |result: &sim::runner::PathResult| {
         result
             .log
@@ -523,7 +526,7 @@ fn bond_income_uses_one_growth_and_tax_path_in_full_and_kernel_runners() {
     let receipts = interest(&full);
     assert_eq!(
         full.realized_price_level_by_month,
-        kernel.realized_price_level_by_month
+        replay.realized_price_level_by_month
     );
     let mut expected = 1.;
     for level in full.realized_price_level_by_month.values() {
@@ -534,13 +537,13 @@ fn bond_income_uses_one_growth_and_tax_path_in_full_and_kernel_runners() {
         );
     }
     assert_eq!(full.portfolio_state.basis_price_level(), expected);
-    assert_eq!(kernel.portfolio_state.basis_price_level(), expected);
+    assert_eq!(replay.portfolio_state.basis_price_level(), expected);
     assert!(!receipts.is_empty());
     assert!(receipts.iter().all(|(v, _)| v.to_f64_lossy() > 0.));
-    assert_eq!(receipts, interest(&kernel));
+    assert_eq!(receipts, interest(&replay));
     assert_eq!(
         full.portfolio_state.total_balance().to_bits(),
-        kernel.portfolio_state.total_balance().to_bits()
+        replay.portfolio_state.total_balance().to_bits()
     );
     assert!(
         full.portfolio_state
@@ -548,7 +551,7 @@ fn bond_income_uses_one_growth_and_tax_path_in_full_and_kernel_runners() {
             .take_investment_income()
             .is_empty()
     );
-    for result in [&full, &kernel] {
+    for result in [&full, &replay] {
         for event in result
             .log
             .iter()
@@ -763,7 +766,7 @@ fn reserved_accounts_are_not_silently_spendable() {
             per_account: BTreeMap::from([(
                 id,
                 portfolio::AccountHoldings {
-                    balance: Currency::from_f64(1000.),
+                    cash: Currency::from_f64(1000.),
                     lots: vec![],
                 },
             )]),
@@ -801,14 +804,15 @@ fn paycheck_funded_consumption_preserves_embedded_gains_and_only_mints_saved_pay
         per_account: BTreeMap::from([(
             id,
             portfolio::AccountHoldings {
-                balance: Currency::from_f64(1_000_000.),
+                cash: Currency::zero(),
                 lots: vec![portfolio::Lot {
                     id: domain::id::LotId::new(),
                     symbol: domain::symbol::Symbol::new("SYNTH_STOCKS"),
                     quantity: domain::quantity::Quantity::new(rust_decimal::Decimal::from(
                         1_000_000,
                     )),
-                    basis: portfolio::LotBasis::from_usd_reference(Currency::zero()),
+                    us_basis: Currency::zero(),
+                    ca_cost: Currency::zero(),
                     market_unit_price: Currency::from_f64(1.),
                     acquired_at: ts(2020, 1).date(),
                     purchased_at: None,
@@ -1097,7 +1101,7 @@ fn mixed_book_kind(
                 (
                     id,
                     portfolio::AccountHoldings {
-                        balance: Currency::from_f64(balance),
+                        cash: Currency::from_f64(balance),
                         lots: vec![],
                     },
                 )
@@ -1245,8 +1249,9 @@ fn actual_arrears_reserve_future_pay_before_consumption() {
         test_support::monthly_turns((2026, 1), 3),
         PortfolioState::new(0., 0.),
     );
-    let result =
-        runner.run_path_with_rewriter(&log(1000, 1000, TaxFacet::TaxFree), 42, &mut Assessment);
+    let result = runner
+        .run_path_with_rewriter(&log(1000, 1000, TaxFacet::TaxFree), 42, &mut Assessment)
+        .unwrap();
     let spending: Vec<_> = actions(&result)
         .iter()
         .filter_map(|a| match a {
@@ -1372,11 +1377,13 @@ fn dated_retirement_access_funds_spending_without_rebalancing_or_receiving_pay()
                 ))
                 .unwrap();
         }
-        let result = runner.run_path_with_rewriter(
-            &prior,
-            42,
-            &mut SequencerRewriter::new(TaxAwareSequencer::new(types.clone()), types),
-        );
+        let result = runner
+            .run_path_with_rewriter(
+                &prior,
+                42,
+                &mut SequencerRewriter::new(TaxAwareSequencer::new(types.clone()), types),
+            )
+            .unwrap();
         let held = result.portfolio_state.account(&retirement).unwrap();
         assert_eq!(
             held.stock_fraction(),
@@ -1457,9 +1464,266 @@ fn native_currency_housing_cash_and_nominal_report_reconcile() {
 }
 
 #[test]
-#[should_panic(expected = "nominal housing requires the current calendar observation")]
+#[should_panic(expected = "nominal housing requires the rate the month opens at")]
 fn native_nominal_mortgage_cannot_reuse_a_stale_benchmark() {
     discrete_housing_currency_source_fixture(true, false, false, true, true);
+}
+
+/// A conditional plan built by hand, given dated access to a 529 plan the
+/// tax-aware sequencer never ranks. It counts the 529 plan's $99,000 in what it
+/// may spend and buys the home in the first month: $23,000 of essential
+/// spending, $22,100 of it the home's cash costs. The sequencer draws only on
+/// the month's $5,000 of pay and the taxable account's $1,000, so $6,000 is
+/// paid. Scoring reads the month as what was paid: the cash costs take all of
+/// it, the $800 of shelter is still valued, and $17,000 is an essential
+/// shortfall. It used to refuse the month ("housing costs exceed funded
+/// spending"), and the housing fold asserted it never happened.
+#[test]
+fn a_short_housing_month_is_read_as_what_was_paid() {
+    use strategy::conditional_plan::{
+        housing::{Choice, Home, Phase, Purchase},
+        native::{
+            NativeHome, NativeHousingSpec, NativeOwnershipAssumption, NativeSpec, PreparedNative,
+        },
+    };
+    let mut prior = log(5000, 900, TaxFacet::TaxFree);
+    let household = sim::HouseholdSnapshot::from_log(&prior).unwrap();
+    let member = household.alive_member_ids().next().unwrap();
+    let partner = MemberId::new();
+    let at = ts(2026, 1);
+    testkit::append_partner_added(
+        &mut prior,
+        household.id().unwrap(),
+        partner,
+        at,
+        &ingest_actor(),
+    );
+    append_birthed(
+        &mut prior,
+        partner,
+        ymd((1971, 1, 1)),
+        Sex::Female,
+        at,
+        &ingest_actor(),
+    );
+    testkit::append_marriage(
+        &mut prior,
+        household.id().unwrap(),
+        (member, partner),
+        at,
+        &ingest_actor(),
+    );
+    for (name, amount, start, end, flexible) in [
+        (
+            "housing_family",
+            100,
+            (2026, 1, 1),
+            Some((2026, 12, 31)),
+            false,
+        ),
+        (
+            "housing_family_flex_rent_r1",
+            50,
+            (2026, 1, 1),
+            Some((2026, 12, 31)),
+            true,
+        ),
+        ("housing_empty_nest", 100, (2027, 1, 1), None, false),
+    ] {
+        let mut facets = essential_usd_facets();
+        if flexible {
+            facets.category = CategoryFacet::Discretionary;
+        }
+        append_recurring_expense(
+            &mut prior,
+            MonthlyExpense {
+                payer: member,
+                amount,
+                category: name,
+                start: ymd(start),
+                end: end.map(ymd),
+                facets,
+            },
+            at,
+            &ingest_actor(),
+        );
+    }
+    let (book, _, plan_529) = mixed_book_kind(
+        1_000.,
+        99_000.,
+        AccountType::Plan529 {
+            beneficiary: partner,
+        },
+    );
+    let types: BTreeMap<_, _> = book
+        .accounts()
+        .map(|(id, a)| (*id, a.account_type))
+        .collect();
+    for (id, account_type) in &types {
+        prior
+            .append(portfolio::codec::account::encode(
+                &portfolio::AccountEvent::Opened {
+                    id: *id,
+                    account_type: *account_type,
+                    legal_owners: std::collections::BTreeSet::from([member]),
+                    tax_attribution: domain::tax_attribution::TaxAttribution::SoleOwner(member),
+                    brokerage: None,
+                    opened_at: at.date(),
+                    currency: CurrencyFacet::Usd,
+                },
+                EventId::new(),
+                at,
+                at,
+                ingest_actor(),
+            ))
+            .unwrap();
+    }
+    let home = Home {
+        beds: 2,
+        price_percentile: 50,
+        neighbourhood: "fixture".into(),
+        property_type: "condo".into(),
+    };
+    let rent = Choice {
+        home: home.clone(),
+        priority: 1,
+        rent: vec![100.; 25],
+        purchase: None,
+    };
+    let owned = Choice {
+        rent: vec![150.; 25],
+        purchase: Some(Purchase {
+            price: 100_000.,
+            carrying: 100.,
+            down: 0.2,
+            closing: 0.02,
+            selling: 0.05,
+            amortization: 300,
+        }),
+        ..rent.clone()
+    };
+    let contract = NativeHome {
+        purchase: strategy::housing::HomePurchase {
+            phase: strategy::housing::HousingPhase::new("family"),
+            rung: 1,
+            purchase_month_offset: 0,
+            sale_month_offset: Some(12),
+            selling_cost_fraction: 0.05,
+            price: Currency::from_f64(100_000.),
+            down_payment_fraction: 0.2,
+            amortization_months: 300,
+            term_months: 60,
+            rate_convention: strategy::housing::RateConvention::CanadianFixed,
+            rate_spread_annual: 0.,
+            imputed_rent_monthly: Currency::from_f64(100.),
+            carrying_cost_monthly: Currency::from_f64(100.),
+            transaction_cost_fraction: 0.02,
+            purchase_window: None,
+        },
+        comparable_rent_cad: Some(800.),
+    };
+    let prepared = PreparedNative::new(NativeSpec {
+        accounted_reference: false,
+        spending: Default::default(),
+        accounting: None,
+        market_forecast: None,
+        dated_market_forecast: None,
+        own_source: None,
+        schema_version: 1,
+        expected_wealth_usd: 100_000.,
+        assumptions: Assumptions {
+            gamma: 0.79,
+            stock_monthly: 0.004,
+            bond_monthly: 0.001,
+            stock_annual_log_variance: 0.03,
+        },
+        own: Forecast {
+            income: vec![5000.; 25],
+            essential: vec![1000.; 25],
+            flexible: vec![0.; 25],
+        },
+        shared: vec![],
+        housing: Some(NativeHousingSpec {
+            ownership_assumption: Some(
+                NativeOwnershipAssumption::EqualSpousalJointPrincipalResidence,
+            ),
+            phases: vec![
+                Phase {
+                    id: "family".into(),
+                    start: 0,
+                    end: 12,
+                    choices: vec![rent.clone(), owned],
+                },
+                Phase {
+                    id: "empty_nest".into(),
+                    start: 12,
+                    end: 25,
+                    choices: vec![rent],
+                },
+            ],
+            priority_demands: vec![],
+            cad_to_usd_at_pricing: 1.,
+            contracts: BTreeMap::from([("family:r1".into(), contract)]),
+        }),
+    })
+    .unwrap();
+    // Dated access to the 529 plan from the first month, which no plan file
+    // can give: a plan cannot declare a 529 plan.
+    let policy = prepared
+        .policy(at)
+        .unwrap()
+        .with_observed_forecast(false)
+        .unwrap()
+        .with_retirement_access(BTreeMap::from([(plan_529, at.date())]));
+    let runner = MCRunner::with_strategy_and_portfolio(
+        HousingMarket {
+            local_currency: false,
+            omit_rate_after_opening: false,
+            base: testkit::block1_sampler(
+                testkit::flat_series(0., 0., 0., 0.),
+                at,
+                "short-housing",
+            ),
+            spike: false,
+            deaths: vec![],
+        },
+        policy,
+        test_support::monthly_turns((2026, 1), 25),
+        book,
+    );
+    let result = runner
+        .run_path_with_rewriter(
+            &prior,
+            42,
+            &mut SequencerRewriter::new(TaxAwareSequencer::new(types.clone()), types),
+        )
+        .unwrap();
+    let receipts: Vec<_> = result
+        .log
+        .iter()
+        .filter(|e| e.variant == sim::housing_accounting::VARIANT)
+        .map(|e| sim::housing_accounting::decode(e).unwrap())
+        .collect();
+    let bought = &receipts[0];
+    assert!(
+        bought.home_value_cad > 0.,
+        "the home is bought in the first month"
+    );
+    // The sequencer never drew on the 529 plan.
+    assert!((result.portfolio_state.account(&plan_529).unwrap().balance() - 99_000.).abs() < 0.01);
+
+    let mut scratch = sim::CompletedPathScratch::new();
+    let view = runner.view_for_completed_path(&result, &mut scratch);
+    let paid = view.collect_withdrawals_by_month()[0].clone().unwrap();
+    assert_eq!(
+        bought.observation.as_ref().unwrap().essential_demand_usd,
+        23_000.
+    );
+    assert_eq!(bought.cash_cost_usd, 22_100.);
+    assert_eq!(paid.total(), Currency::from_f64(6_000.));
+    let observed = scoring::trade_value::observe(&view).unwrap();
+    let essentials = observed.details.essential_periods.unwrap();
+    assert!((essentials[0].shortfall_usd - 17_000.).abs() < 0.01);
 }
 
 struct HousingMarket {
@@ -1469,11 +1733,71 @@ struct HousingMarket {
     spike: bool,
     deaths: Vec<testkit::ForcedDeathSampler>,
 }
+impl HousingMarket {
+    fn level(
+        &self,
+        symbol: &str,
+        value: f64,
+        t: domain::time::Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> events::EventEnvelope {
+        let env = market::codec::encode(
+            &market::MarketEvent::ReturnsObserved {
+                symbol: domain::symbol::Symbol::new(symbol),
+                return_: domain::rate::ReturnRate::new(
+                    rust_decimal::Decimal::from_f64_retain(value).unwrap(),
+                ),
+            },
+            EventId::from_path_local(seed, *counter),
+            t,
+            t,
+            events::Actor::System(events::SystemActor::Sampler(events::SamplerId(
+                "home-currency-fixture".into(),
+            ))),
+        );
+        *counter += 1;
+        env
+    }
+}
 impl sim::Sampler for HousingMarket {
     type PathState = <sim::BlockBootstrapSampler as sim::Sampler>::PathState;
     fn init_path(&self, view: &sim::SimView<'_>, seed: u64) -> Self::PathState {
         sim::Sampler::init_path(&self.base, view, seed)
     }
+    /// A month opens with the market's opening level, the exchange rate and
+    /// the government rate a mortgage is struck at.
+    fn opening(
+        &self,
+        view: &sim::SimView<'_>,
+        state: &mut Self::PathState,
+        t: domain::time::Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<events::EventEnvelope> {
+        let mut events = sim::Sampler::opening(&self.base, view, state, t, seed, counter);
+        if self.local_currency {
+            events.retain(|e| {
+                !matches!(market::codec::decode(e),
+                Ok(market::MarketEvent::ReturnsObserved { symbol, .. })
+                    if symbol.as_str() == "SYNTH_CADUSD")
+            });
+            if !(self.omit_rate_after_opening && t > ts(2026, 1)) {
+                events.push(self.level(
+                    sim::global_developed::CA_NOMINAL_GOVERNMENT_RATE,
+                    0.03,
+                    t,
+                    seed,
+                    counter,
+                ));
+            }
+            events.push(self.level("SYNTH_CADUSD", 1., t, seed, counter));
+        }
+        events
+    }
+    /// The month's draws: any death, the market's row, the house's move (a
+    /// spike in July), and, in local currency, each country's contract
+    /// inflation.
     fn sample(
         &self,
         view: &sim::SimView<'_>,
@@ -1482,7 +1806,13 @@ impl sim::Sampler for HousingMarket {
         seed: u64,
         counter: &mut u64,
     ) -> Vec<events::EventEnvelope> {
-        let mut events = sim::Sampler::sample(&self.base, view, state, t, seed, counter);
+        let mut events = Vec::new();
+        for death in &self.deaths {
+            events.extend(sim::Sampler::sample(death, view, &mut (), t, seed, counter));
+        }
+        events.extend(sim::Sampler::sample(
+            &self.base, view, state, t, seed, counter,
+        ));
         let event = market::MarketEvent::ReturnsObserved {
             symbol: domain::symbol::Symbol::new("SYNTH_HOUSE_CAPGAIN"),
             return_: domain::rate::ReturnRate::new(rust_decimal::Decimal::from(
@@ -1514,34 +1844,9 @@ impl sim::Sampler for HousingMarket {
             for (symbol, value) in [
                 (sim::inflation::US_CONTRACT, 0.02),
                 (sim::inflation::CA_CONTRACT, 0.04),
-                (sim::global_developed::CA_NOMINAL_GOVERNMENT_RATE, 0.03),
-                ("SYNTH_CADUSD", 1.),
             ] {
-                if self.omit_rate_after_opening
-                    && t > ts(2026, 1)
-                    && symbol == sim::global_developed::CA_NOMINAL_GOVERNMENT_RATE
-                {
-                    continue;
-                }
-                events.push(market::codec::encode(
-                    &market::MarketEvent::ReturnsObserved {
-                        symbol: domain::symbol::Symbol::new(symbol),
-                        return_: domain::rate::ReturnRate::new(
-                            rust_decimal::Decimal::from_f64_retain(value).unwrap(),
-                        ),
-                    },
-                    EventId::from_path_local(seed, *counter),
-                    t,
-                    t,
-                    events::Actor::System(events::SystemActor::Sampler(events::SamplerId(
-                        "home-currency-fixture".into(),
-                    ))),
-                ));
-                *counter += 1;
+                events.push(self.level(symbol, value, t, seed, counter));
             }
-        }
-        for death in &self.deaths {
-            events.extend(sim::Sampler::sample(death, view, &mut (), t, seed, counter));
         }
         events
     }
@@ -1839,15 +2144,15 @@ fn discrete_housing_reference_fixture(
         // Preserve the same reference and housing/tax states across purchase,
         // inflation, annual settlement and the sale/forecast boundary.
         for count in [0, 1, 4, 2, 5, 1] {
-            session.advance(count);
+            session.advance(count).unwrap();
         }
         if terminal {
             assert!(session.is_complete());
             let completed = session.completed_turns();
-            assert_eq!(session.advance(100), 0);
+            assert_eq!(session.advance(100).unwrap(), 0);
             assert_eq!(session.completed_turns(), completed);
         }
-        let (captured, state) = session.finish();
+        let (captured, state) = session.finish().unwrap();
         let reference = state.into_inner().into_accounted_reference();
         if terminal {
             assert!(
@@ -1880,7 +2185,9 @@ fn discrete_housing_reference_fixture(
                 .with_accounted_reference(&binding, reference)
                 .unwrap();
             let runner = make_runner(policy, false);
-            let repeated = runner.run_path_with_rewriter(&prior, 42, &mut make_rewriter());
+            let repeated = runner
+                .run_path_with_rewriter(&prior, 42, &mut make_rewriter())
+                .unwrap();
             assert_eq!(
                 serde_json::to_value(actions(&captured)).unwrap(),
                 serde_json::to_value(actions(&repeated)).unwrap(),
@@ -1894,7 +2201,9 @@ fn discrete_housing_reference_fixture(
         }
     } else {
         let runner = make_runner(policy, true);
-        let result = runner.run_path_with_rewriter(&prior, 42, &mut make_rewriter());
+        let result = runner
+            .run_path_with_rewriter(&prior, 42, &mut make_rewriter())
+            .unwrap();
         (runner, result)
     };
     if local_currency {
@@ -1905,7 +2214,12 @@ fn discrete_housing_reference_fixture(
             .map(|e| sim::housing_accounting::decode(e).unwrap())
             .collect();
         let lived = if terminal { 6 } else { 25 };
-        assert_eq!(receipts.len(), lived);
+        // Both spouses die in month 6, after it is decided: the month is
+        // carried out as decided (its housing and spending paid from the
+        // estate, its pay credited), so it has a receipt too. Only the months
+        // lived are scored.
+        let decided = if terminal { 7 } else { 25 };
+        assert_eq!(receipts.len(), decided);
         for (m, receipt) in receipts.iter().enumerate() {
             let price = receipt
                 .valuation
@@ -1962,7 +2276,7 @@ fn discrete_housing_reference_fixture(
         }
         let mut scratch = sim::CompletedPathScratch::new();
         let view = runner.view_for_completed_path(&result, &mut scratch);
-        let resources = scoring::trade_value::observe(&view, 0., &[], &[]).unwrap();
+        let resources = scoring::trade_value::observe(&view).unwrap();
         let essentials = resources.details.essential_periods.as_ref().unwrap();
         assert_eq!(essentials.len(), lived);
         for (month, (period, receipt)) in essentials.iter().zip(&receipts).enumerate() {
@@ -2000,19 +2314,17 @@ fn discrete_housing_reference_fixture(
             .map(|w| w.total().to_f64_lossy())
             .sum();
         let sale: f64 = receipts.iter().map(|r| r.sale_proceeds_usd).sum();
-        let expected = 100_000. + 5000. * lived as f64 - spent + sale
+        let expected = 100_000. + 5000. * decided as f64 - spent + sale
             - report.cash_tax_real_usd().to_f64_lossy();
         assert!((result.portfolio_state.total_balance() - expected).abs() < 0.01);
         if terminal {
-            let observation = scoring::trade_value::observe(&view, 0., &[], &[]).unwrap();
+            let observation = scoring::trade_value::observe(&view).unwrap();
             let last = receipts.last().unwrap();
             let equity = (last.home_value_cad - last.mortgage_balance_cad - last.unpaid_costs_cad)
                 / last.valuation.unwrap().closing.usd_price_level();
             assert_eq!(observation.lifespan_months, lived as u32);
             assert!(
-                (observation.estate_pv_usd.unwrap()
-                    - result.portfolio_state.total_balance()
-                    - equity)
+                (observation.terminal_wealth_usd - result.portfolio_state.total_balance() - equity)
                     .abs()
                     < 0.01
             );
@@ -2049,8 +2361,10 @@ fn discrete_housing_reference_fixture(
     let view = runner.view_for_completed_path(&result, &mut scratch);
     let withdrawals = view.collect_withdrawals_by_month();
     if terminal {
-        assert!(withdrawals[..6].iter().all(Option::is_some));
-        assert!(withdrawals[6..].iter().all(Option::is_none));
+        // Month 6 is decided before its deaths and carried out from the
+        // estate, its pay credited; nothing after it.
+        assert!(withdrawals[..7].iter().all(Option::is_some));
+        assert!(withdrawals[7..].iter().all(Option::is_none));
         let spent: f64 = withdrawals
             .iter()
             .flatten()
@@ -2058,7 +2372,7 @@ fn discrete_housing_reference_fixture(
             .sum();
         assert!(
             (view.portfolio().state().total_balance()
-                - (100_000. + 5000. * 6. - spent - taxes_paid))
+                - (100_000. + 5000. * 7. - spent - taxes_paid))
                 .abs()
                 < 0.01
         );
@@ -2068,20 +2382,18 @@ fn discrete_housing_reference_fixture(
             .filter(|e| e.variant == sim::housing_accounting::VARIANT)
             .map(|e| sim::housing_accounting::decode(e).unwrap())
             .collect();
-        assert_eq!(receipts.len(), 6);
+        assert_eq!(receipts.len(), 7);
         let last = receipts.last().unwrap();
         let equity = last.home_value_cad - last.mortgage_balance_cad - last.unpaid_costs_cad;
         assert_eq!(equity > 0., owned);
-        let observation = scoring::trade_value::observe(&view, 0., &[], &[]).unwrap();
+        let observation = scoring::trade_value::observe(&view).unwrap();
         assert_eq!(observation.lifespan_months, 6);
         assert!(
-            (observation.estate_pv_usd.unwrap()
-                - view.portfolio().state().total_balance()
-                - equity)
+            (observation.terminal_wealth_usd - view.portfolio().state().total_balance() - equity)
                 .abs()
                 < 0.01
         );
-        assert_eq!(observation.details.spending_periods.unwrap().len(), 6);
+        assert_eq!(observation.details.essential_periods.unwrap().len(), 6);
         return;
     }
     assert_eq!(
@@ -2114,46 +2426,6 @@ fn discrete_housing_reference_fixture(
             < 0.01
     );
     assert_eq!(scoring::score_path(&view).essential_shortfall, 0.);
-    let mut goals = Vec::new();
-    for (id, owned) in [("family_own", true), ("family_grade_r1", false)] {
-        let spec = scoring::goal_funding::OwnAndHoldSpec {
-            window_start_year: 2026,
-            sale_year: 2027,
-            min_rung: 1,
-        };
-        goals.push(scoring::GoalPlan {
-            goal: scoring::Goal {
-                id: scoring::GoalId::new(id),
-                priority: goals.len() as u32,
-                jnd: 0.03,
-                unit: scoring::GoalUnit::FractionOfCostFunded,
-            },
-            label: None,
-            bindings: vec![],
-            own_and_hold: owned.then_some(spec),
-            grade_own: (!owned).then_some(spec),
-            rent_grade: None,
-        });
-    }
-    assert_eq!(
-        scoring::goal_scores_for_path(&view, &goals, 24),
-        vec![if owned { 1. } else { 0. }, 1.]
-    );
-    let evidence = scoring::goal_evidence_for_path(&view, &goals, scoring::lived_months(&view));
-    assert_eq!(evidence.scores, vec![if owned { 1. } else { 0. }, 1.]);
-    assert_eq!(
-        evidence.years,
-        scoring::goal_funding_by_year_for_path(&view, &goals, 25)
-    );
-    let resources =
-        scoring::trade_value::observe(&view, 0., &evidence.funded_planned, &evidence.scores)
-            .unwrap()
-            .with_goal_years(&goals, evidence.years);
-    let years = resources.goal_funding_by_year.unwrap();
-    assert!(years.iter().all(
-        |g| g.unit == scoring::trade_value::GoalFundingUnit::HousingOutcome && g.overlapping_credit
-    ));
-    assert_eq!(years[0].years[0].planned, 1.); // one housing year, not one dollar
     let receipts: Vec<_> = result
         .log
         .iter()
@@ -2226,11 +2498,11 @@ fn discrete_housing_reference_fixture(
 }
 
 #[test]
-fn account_fund_routes_share_full_kernel_growth_and_native_dividend_tax_observations() {
+fn account_fund_routes_preserve_growth_and_native_dividend_tax_with_compact_logs() {
     use domain::{YearMonth, rate::ReturnRate, symbol::Symbol};
     use market::historical::fund_history::FundMonth;
     use sim::{
-        BlockBootstrapSampler, Column, IdentityRewriter, KernelRunner, ReplayChain,
+        BlockBootstrapSampler, Column, IdentityRewriter, ReplayChain,
         account_market::{AccountMarkets, CapitalDistributionTax, IncomeKind, Route},
         dated_market::DatedMarket,
     };
@@ -2359,20 +2631,25 @@ fn account_fund_routes_share_full_kernel_growth_and_native_dividend_tax_observat
     let full =
         MCRunner::with_strategy_and_portfolio(chain.clone(), policy(), turns.clone(), book.clone())
             .with_rebalance_policy(1., 1)
-            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter);
-    let kernel = KernelRunner::new(policy(), turns.clone(), book.clone())
-        .with_rebalance_policy(1., 1)
-        .run_path_with_rewriter(&prior, chain.driver(991).unwrap(), &mut IdentityRewriter);
+            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter)
+            .unwrap();
+    let replay =
+        MCRunner::with_strategy_and_portfolio(chain.clone(), policy(), turns.clone(), book.clone())
+            .with_rebalance_policy(1., 1)
+            .with_compact_trade_log()
+            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter)
+            .unwrap();
     let with_generic_dividends =
         MCRunner::with_strategy_and_portfolio(chain, policy(), turns, book.clone())
             .with_rebalance_policy(1., 1)
             .with_foreign_dividend_emission()
-            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter);
+            .run_path_with_rewriter(&prior, 991, &mut IdentityRewriter)
+            .unwrap();
     assert_eq!(
         full.portfolio_state.total_balance().to_bits(),
-        kernel.portfolio_state.total_balance().to_bits()
+        replay.portfolio_state.total_balance().to_bits()
     );
-    for result in [&full, &kernel, &with_generic_dividends] {
+    for result in [&full, &replay, &with_generic_dividends] {
         let a = result.portfolio_state.account(&retirement).unwrap();
         assert!((a.balance() - 100_000. * 1.02_f64.powi(months as i32)).abs() < 1e-7);
         assert_eq!(
@@ -2425,7 +2702,7 @@ fn account_fund_routes_share_full_kernel_growth_and_native_dividend_tax_observat
             })
             .collect::<Vec<_>>()
     };
-    assert_eq!(capital(&full), capital(&kernel));
+    assert_eq!(capital(&full), capital(&replay));
     let capital_receipts = capital(&full);
     assert_eq!(
         capital_receipts.len(),
@@ -2442,7 +2719,7 @@ fn account_fund_routes_share_full_kernel_growth_and_native_dividend_tax_observat
                 < 1e-7
         );
     }
-    assert_eq!(cash(&full), cash(&kernel));
+    assert_eq!(cash(&full), cash(&replay));
     let receipts = cash(&full);
     assert_eq!(receipts.len(), months);
     let opening_bonds = book.account(&taxable).unwrap().bond.value();

@@ -58,6 +58,34 @@ fn market_wrapper(kind: AccountType) -> bool {
     )
 }
 
+/// The property the evidence names each security of the observed accounts
+/// whose Canadian cost Canada pools with their owner's (a 529 plan or an
+/// HSA, `tax::custody::pools_canadian_cost`): from their lots and their
+/// purchases.
+pub(super) fn pooled_property_names(
+    declared: &BTreeMap<String, Evidence>,
+    named: &[plan_loader::retirement::BoundContinuation],
+) -> Result<Vec<(Symbol, String)>> {
+    let mut names = Vec::new();
+    for (name, evidence) in declared {
+        let pooled = named.iter().any(|a| {
+            &a.contract.name == name && tax::custody::pools_canadian_cost(a.contract.account_type)
+        });
+        if !pooled {
+            continue;
+        }
+        let properties = evidence
+            .lots
+            .iter()
+            .map(|lot| (&lot.symbol, &lot.property))
+            .chain(&evidence.purchase_properties);
+        for (symbol, property) in properties {
+            names.push((symbol.clone(), property.native()?.property));
+        }
+    }
+    Ok(names)
+}
+
 pub(super) fn admit(
     declared: &BTreeMap<String, Evidence>,
     named: &[plan_loader::retirement::BoundContinuation],
@@ -65,7 +93,7 @@ pub(super) fn admit(
     accounts: &BTreeMap<AccountId, portfolio::Account>,
     holdings: &portfolio::Holdings,
     sources: &BTreeMap<(AccountId, LotId), portfolio::events::ReportedLotSource>,
-    book: &mut tax::ca::acb_book::Book,
+    book: &mut tax::custody::Custody,
 ) -> Result<Admitted> {
     let ids: BTreeMap<_, _> = named
         .iter()
@@ -85,6 +113,23 @@ pub(super) fn admit(
         properties: BTreeSet::new(),
         receipt: Value::Null,
     };
+    // A country taxes what arises in a TFSA, a 529 plan or an HSA
+    // (`tax::treatment`). Left out of the book, its sales would be taxed
+    // nowhere: pooled scoring has no tax-free sale path, so refuse the plan.
+    for (name, id) in &ids {
+        let kind = accounts
+            .get(id)
+            .context("named account has no compiled source")?
+            .account_type;
+        ensure!(
+            declared.contains_key(name)
+                || tax::treatment::BOTH.iter().all(|t| t.shelters(kind))
+                || !market_wrapper(kind),
+            "a TFSA, a 529 plan or an HSA must be declared in the observed custody evidence, \
+             as a country taxes what arises in it and its sales would otherwise be taxed \
+             nowhere: {name}"
+        );
+    }
     let mut receipts = BTreeMap::new();
     for (name, evidence) in declared {
         ensure!(
@@ -148,7 +193,7 @@ pub(super) fn admit(
             let property = lot.property.native()?;
             result.properties.insert(property.property.clone());
             if lot.quantity > Decimal::ZERO {
-                bindings.push(tax::ca::acb_book::PropertyBinding {
+                bindings.push(tax::custody::PropertyBinding {
                     account: id,
                     lot: actual.id,
                     property: property.property,
@@ -171,9 +216,12 @@ pub(super) fn admit(
             .purchase_policies
             .insert(id, evidence.purchases.clone());
         result.purchase_properties.insert(id, purchase_properties);
+        // Canada taxes what arises in a 529 plan or an HSA, so the book keeps
+        // its Canadian cost in its owner's pools, from its opening lots.
         receipts.insert(name, json!({"owner":evidence.owner,"currency":evidence.currency,
             "provenance":evidence.provenance,"basis":evidence.basis,"opening_lots":evidence.lots.len(),
-            "acquisition_history_inferred":false,"tax_treatment_inferred":false}));
+            "acquisition_history_inferred":false,"tax_treatment_inferred":false,
+            "canadian_cost_pooled":tax::custody::pools_canadian_cost(account.account_type)}));
     }
     book.bind_observed_holdings(&selected, holdings, &bindings)
         .map_err(anyhow::Error::msg)?;

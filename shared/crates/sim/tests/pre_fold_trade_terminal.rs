@@ -6,13 +6,15 @@
 //! 3b realized the funding sale AGAIN (Sells + LTCG `IncomeObserved`),
 //! invisible to the debit but folded by `path_tax_totals`: debit < report
 //! whenever an annuity `t*` or an FX-hedge replenishment month coincided with
-//! the last death.
+//! the last death. zk8k then suppressed the sale's realization on that turn.
 //!
-//! Fix under test: the realization HALF of 3b is suppressed on the last-death
-//! turn (mirroring 4a/4b); the DOLLAR debit still applies — a component fold
+//! The sale is now part of the month's basket, at its opening, as the step
+//! orders: before the month is drawn, so before its deaths. It is realized
+//! on every turn, the last death's included; the deemed disposition then
+//! covers what is left, and the terminal settlement, made after the deaths,
+//! reads both. The DOLLAR debit applies as always — a component fold
 //! crediting the sale's destination this turn (the hedge bucket top-up) must
-//! stay conservation-consistent, so skipping the whole step would MINT the
-//! credited leg.
+//! stay conservation-consistent.
 
 use domain::account_type::AccountType;
 use domain::currency::{Currency, CurrencyFacet, USD};
@@ -101,6 +103,7 @@ fn prior_log(account: AccountId) -> (EventLog, MemberId, HouseholdId) {
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::from(100_000)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         at,
@@ -181,7 +184,7 @@ fn sells_at(log: &EventLog, t: Timestamp) -> usize {
 }
 
 #[test]
-fn last_death_turn_pre_fold_sale_debits_without_realizing() {
+fn last_death_turn_pre_fold_sale_is_realized_before_the_death() {
     let account = AccountId::new();
     let (prior, member, hh) = prior_log(account);
 
@@ -215,17 +218,17 @@ fn last_death_turn_pre_fold_sale_debits_without_realizing() {
     );
     assert_eq!(sells_at(&result.log, ts(2026, 2)), 1);
 
-    // zk8k: the DEATH-turn sale must NOT be realized — the step-1 deemed
-    // disposition already realized every taxable lot at FMV and the terminal
-    // settlement ran at 2b; a 3b realization here is report-only
-    // (debit < report). Pre-fix this was 1.
+    // The death-turn sale is the month's basket, at its opening, before the
+    // death: it is realized like any other, and the deemed disposition then
+    // covers only what is left. (zk8k suppressed it while the death came
+    // first.)
     assert_eq!(
         sells_at(&result.log, death_turn),
-        0,
-        "last-death-turn pre-fold sale must not emit a realization"
+        1,
+        "the last-death turn's sale comes before the death and is realized"
     );
 
-    // …but the DOLLAR debit still applies (conservation: a component fold
+    // The DOLLAR debit applies on every turn (conservation: a component fold
     // crediting the sale's destination — the hedge top-up — must not mint).
     // 3 turns × $10,000 sold at price $1.00, flat returns: 100k → 70k.
     let final_balance = result.portfolio_state.total_balance();

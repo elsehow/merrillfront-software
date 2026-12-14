@@ -182,7 +182,10 @@ fn act_actions(policy: &DisabilityInsurancePolicy, prior: &EventLog, m: usize) -
     let view = parts.view(prior, &portfolio);
     let state = policy.init_path(&view, 7);
     let turn = monthly_turns(START, m + 1)[m];
-    policy.act(&view, &state, turn, 7)
+    // The month's decision, then what its events bring (the step's benefit).
+    let mut actions = policy.act(&view, &state, turn, 7);
+    actions.extend(policy.events_bring(&view, &state, turn, 7));
+    actions
 }
 
 fn act_registrations(

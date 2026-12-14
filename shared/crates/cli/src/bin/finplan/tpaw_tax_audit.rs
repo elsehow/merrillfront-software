@@ -114,7 +114,8 @@ impl Taxes {
         Ok(Self {
             us,
             ca,
-            threader: tax_optimize::YearThreader::new(banks, carry),
+            threader: tax_optimize::YearThreader::new(banks, carry)
+                .with_household(tax_optimize::household_from_log(&loaded.compiled.log)?),
         })
     }
     fn observe(
@@ -220,7 +221,7 @@ fn credit(accounts: &mut [Account], amount: f64, at: Date, weights: &BTreeMap<Me
 }
 fn accounts(loaded: &plan_loader::LoadedPlan, fx: f64) -> Result<Vec<Account>> {
     let original = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
     let mut result = vec![];
     for (id, mut account) in original {
         if !matches!(
@@ -244,7 +245,7 @@ fn accounts(loaded: &plan_loader::LoadedPlan, fx: f64) -> Result<Vec<Account>> {
                 account.account_type == AccountType::Cash && holding.lots.is_empty(),
                 "noncash CAD account requires native-price replay"
             );
-            holding.balance = Currency::from_f64(holding.balance.to_f64_lossy() * fx);
+            holding.cash = Currency::from_f64(holding.cash.to_f64_lossy() * fx);
         }
         // The preview invests its liquid cash in the chosen portfolio. The
         // replay models that transfer at par, in the SAME owner's taxable sleeve.
@@ -621,15 +622,13 @@ mod tests {
             per_account: BTreeMap::from([(
                 id,
                 portfolio::AccountHoldings {
-                    balance: Currency::from_f64(200.0),
+                    cash: Currency::zero(),
                     lots: vec![portfolio::Lot {
                         id: LotId::new(),
                         symbol: Symbol::new("SYNTH_STOCKS"),
                         quantity: Quantity::new(Decimal::from(100)),
-                        basis: portfolio::LotBasis {
-                            us_per_unit: Currency::from_f64(1.0),
-                            ca_per_unit: Currency::from_f64(1.5),
-                        },
+                        us_basis: Currency::from_f64(100.0),
+                        ca_cost: Currency::from_f64(150.0),
                         market_unit_price: Currency::from_f64(2.0),
                         acquired_at: Date::from_ymd(2020, 1, 1).unwrap(),
                         purchased_at: None,
@@ -656,7 +655,11 @@ mod tests {
             threader: tax_optimize::YearThreader::new(
                 BTreeMap::new(),
                 tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-            ),
+            )
+            .with_household(tax::engine::Household::born_on(
+                owners,
+                Date::from_ymd(1966, 1, 1).unwrap(),
+            )),
         }
     }
     #[test]

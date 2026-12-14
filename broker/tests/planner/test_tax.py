@@ -8,6 +8,7 @@ import pytest
 from src.planner.runtime import config_dir
 
 from src.planner.tax import (
+    EngineMember,
     TaxBracket,
     PortfolioTaxProfile,
     estimate_annual_tax,
@@ -95,6 +96,10 @@ class TestEstimateAnnualTax:
             ),
             canada_basic_personal=Decimal("16129"),
             canada_bc_basic_personal=Decimal("12580"),
+            # Invented: the owner earns the Canadian salary, the spouse the
+            # rest of the household's, both under 65.
+            members=(EngineMember(1980, (("EmploymentSalary", Decimal("160000"), Decimal("219200")),)),
+                     EngineMember(1982, (("EmploymentSalary", Decimal("140000"), Decimal("191800")),))),
         )
 
     def test_salary_only(self):
@@ -106,8 +111,8 @@ class TestEstimateAnnualTax:
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
         )
-        # Taxable salary: 300000 - 31400 = 268600
-        assert result["ordinary_income"] == Decimal("268600")
+        # The engine uses enacted 2026 figures: 300000 - 32200 = 267800.
+        assert result["ordinary_income"] == Decimal("267800")
         assert result["us_tax"] > 0
         assert result["ca_tax"] is None  # no Canadian ACB supplied
         assert result["total_tax"] is None
@@ -126,7 +131,7 @@ class TestEstimateAnnualTax:
         # $12K losses: first offset $10K ST (all gone), then $2K of LT
         assert result["lt_income"] == Decimal("3000")  # 5000 - 2000
         # ST gains fully offset
-        assert result["ordinary_income"] == Decimal("268600")  # salary only
+        assert result["ordinary_income"] == Decimal("267800")  # salary only
 
     def test_loss_carryforward_cap(self):
         """Excess losses beyond gains capped at $3000 ordinary offset."""
@@ -138,7 +143,7 @@ class TestEstimateAnnualTax:
             realized_losses=Decimal("-50000"),
         )
         # No gains to offset, so $3000 offsets ordinary, rest is carryforward
-        assert result["ordinary_income"] == Decimal("265600")  # 268600 - 3000
+        assert result["ordinary_income"] == Decimal("264800")  # 267800 - 3000
         assert result["loss_carryforward"] == Decimal("47000")  # 50000 - 3000
 
     def test_qualified_dividends_use_lt_rate(self):
@@ -152,7 +157,7 @@ class TestEstimateAnnualTax:
         )
         # Dividends go to lt_income, not ordinary
         assert result["lt_income"] == Decimal("44000")
-        assert result["ordinary_income"] == Decimal("268600")  # salary only
+        assert result["ordinary_income"] == Decimal("267800")  # salary only
 
 
     def test_lt_gains_stack_on_ordinary_income(self):
@@ -165,10 +170,12 @@ class TestEstimateAnnualTax:
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
         )
-        # Taxable salary 268600 already fills the 0% band (ceiling 96700),
+        # Taxable salary 267800 already fills the 0% band (ceiling 98900),
         # so all 100K of gain falls in the 15% band: 15,000.
-        ordinary_tax = tax_on_income(Decimal("268600"), profile.ordinary_brackets)
-        assert result["us_tax"] - ordinary_tax == Decimal("15000")
+        # NIIT is statutory, including when a legacy search profile disables it.
+        assert result["lt_tax"] == Decimal("15000")
+        assert result["niit"] == Decimal("3800")
+        assert result["us_tax"] - result["us_regular_tax"] == Decimal("3800")
 
     def test_lt_gains_do_not_reuse_the_zero_band(self):
         """A gain that crosses a bracket pays the higher rate on the excess."""
@@ -184,9 +191,10 @@ class TestEstimateAnnualTax:
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
         )
-        # Stack: 268600 → 768600. 15% on 268600..600050 (331,450 = 49,717.50),
-        # 20% on 600050..768600 (168,550 = 33,710). Total 83,427.50.
-        assert result["us_tax"] - base["us_tax"] == Decimal("83427.50")
+        # Enacted stack: 267800..613700 at 15% = 51,885;
+        # 613700..767800 at 20% = 30,820, plus 19,000 statutory NIIT.
+        assert result["lt_tax"] == Decimal("82705")
+        assert result["us_tax"] - base["us_tax"] == Decimal("101705")
 
     def test_combined_unavailable_without_source_specific_credits(self):
         """Never substitute salary proportions for source/category-specific FTC."""
@@ -211,8 +219,9 @@ class TestEstimateAnnualTax:
             realized_losses=Decimal("0"),
             ca_net_gains_cad=Decimal("0"),
         )
-        # At the invented $160K salary: 29% federal + 14.7% BC = 43.7%
-        assert Decimal("0.35") < result["ca_marginal_rate"] < Decimal("0.45")
+        # Declared C$219,200 wages less enhanced CPP lands in the enacted
+        # 29% federal + 16.8% BC bands, not the old custom search tables.
+        assert result["ca_marginal_rate"] == Decimal("0.458")
 
 
 class TestEstimateCanadianTax:
@@ -223,6 +232,7 @@ class TestEstimateCanadianTax:
         """Capital gains taxed at 50% inclusion in Canada."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("100000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
@@ -233,6 +243,7 @@ class TestEstimateCanadianTax:
         """Losses reduce gains before inclusion."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("100000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("-60000"),
@@ -257,6 +268,7 @@ class TestEstimateCanadianTax:
         """Foreign dividends have no Canadian dividend credit."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("0"),
             projected_dividends=Decimal("44000"),
             realized_losses=Decimal("0"),
@@ -266,44 +278,36 @@ class TestEstimateCanadianTax:
 
     def test_bc_bpa_is_a_nonrefundable_credit(self):
         """BC BPA reduces tax at the lowest credit rate, not taxable income."""
-        profile = self._profile()
-        # With gains: BC taxable = salary + taxable_gains + dividends - BPA.
-        # fx=1 keeps the salary in bracket units so only BPA logic is tested.
+        from dataclasses import replace
+        # Interest isolates the enacted BC basic credit from payroll credits.
+        profile = replace(self._profile(), members=(
+            EngineMember(1980, (("OrdinaryInterest", Decimal(160000), Decimal(160000)),)),
+            EngineMember(1982)))
         result = estimate_canadian_tax(
-            profile,
-            total_cap_gains=Decimal("50000"),
-            projected_dividends=Decimal("10000"),
-            realized_losses=Decimal("0"),
-            fx_usd_cad=Decimal("1"),
-        )
-        taxable = profile.canada_salary + Decimal("25000") + Decimal("10000")
-        expected = tax_on_income(taxable, profile.canada_bc_brackets) - profile.canada_bc_basic_personal * profile.canada_bc_brackets[0].rate
-        assert result["bc_tax"] == expected
+            profile, total_cap_gains=Decimal(50000), projected_dividends=Decimal(10000),
+            realized_losses=Decimal(0), fx_usd_cad=Decimal(1))
+        # C$195k taxable fills the first five bands and C$4,595 of the
+        # 16.8% band: C$19,429.0258, less the C$13,216 BPA × 5.6%
+        # credit of C$740.096. The return rounds their difference down.
+        assert result['bc_tax'] == Decimal('18688.92')
 
-    def test_salary_converts_to_cad_for_bracket_placement(self):
-        """canada_salary is a USD figure; brackets are CAD.
-
-        Regression: the salary went in unconverted, under-placing the
-        Canadian bracket and understating the marginal rate on
-        gains stacked above it.
-        """
+    def test_declared_cad_income_does_not_change_with_scenario_fx(self):
+        """The engine reads member CAD income, never aggregate USD times FX."""
         profile = self._profile()
-        kwargs = dict(
-            total_cap_gains=Decimal("50000"),
-            projected_dividends=Decimal("0"),
-            realized_losses=Decimal("0"),
-        )
+        kwargs = dict(total_cap_gains=Decimal("50000"), projected_dividends=Decimal("0"),
+                      realized_losses=Decimal("0"))
         at_par = estimate_canadian_tax(profile, fx_usd_cad=Decimal("1"), **kwargs)
-        converted = estimate_canadian_tax(
-            profile, fx_usd_cad=Decimal("1.37"), **kwargs)
-        # Higher CAD income → deeper bracket → more tax on the same gains.
-        assert converted["total_tax"] > at_par["total_tax"]
-        assert converted["investment_tax"] > at_par["investment_tax"]
+        converted = estimate_canadian_tax(profile, fx_usd_cad=Decimal("1.25"), **kwargs)
+        # The engine assesses in cents of USD internally, so conversions may
+        # differ by cents; they must never move C$219,200 into another band.
+        assert abs(converted['total_tax'] - at_par['total_tax']) < Decimal('.10')
+        assert converted['marginal_rate'] == at_par['marginal_rate']
 
     def test_inclusion_stays_flat_above_250k(self):
         """Gains above $250K keep the 50% rate — no tier is in force."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("400000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
@@ -314,6 +318,7 @@ class TestEstimateCanadianTax:
         """Prior-year losses reduce net gains before inclusion rate is applied."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("100000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
@@ -328,6 +333,7 @@ class TestEstimateCanadianTax:
         """Carryforward can't exceed net gains (no negative taxable gains)."""
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("20000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),
@@ -346,6 +352,7 @@ class TestEstimateCanadianTax:
         """
         result = estimate_canadian_tax(
             self._profile(),
+            fx_usd_cad=Decimal("1"),
             total_cap_gains=Decimal("400000"),
             projected_dividends=Decimal("0"),
             realized_losses=Decimal("0"),

@@ -1,34 +1,16 @@
 //! CPP / CPP2 contribution + EI premium computation (tax year 2026), driven
 //! by `data/tax/ca/cpp_ei_2026.yaml`.
 //!
-//! Computes the social-insurance burden for the household (merrillfront-9zk.61)
-//! and the CRA income-tax treatment split:
+//! CPP ss. 8 and 10 and Schedules 1 and 2 give the employee and
+//! self-employed rates. The data combines the original and first additional
+//! rates. Both additional contributions are deductible. Employees count the
+//! original base toward the non-refundable credit. A self-employed person
+//! deducts half the original base and counts the remainder toward the credit
+//! (ITA ss. 60(e), 60(e.1), 118.7(b) and (c)). Employee EI premiums also
+//! enter the credit base. These helpers handle each earnings type alone.
 //!
-//!   - the **base** (original 4.95%-equivalent) portion of CPP → a federal
-//!     non-refundable **credit** (ITA § 118.7), valued at the lowest federal
-//!     marginal rate (~14% for 2026);
-//!   - the **enhanced** (first-additional, 1.0%) portion + **CPP2**
-//!     (second-additional) → a **deduction** from income (ITA § 60(e),
-//!     § 60(e.1));
-//!   - EI premiums are entirely a **credit** base (ITA § 118.7), no deduction.
-//!
-//! Statutory authority for the contribution math:
-//!   CPP § 20(2) (basic exemption / YBE), § 17 (YMPE), § 17.1 (YAMPE),
-//!   § 8(1)/§ 9(1) (base rates), § 8(1.1)/§ 9(1.1) (first-additional /
-//!   enhanced), § 8(1.2)/§ 9(1.2) (second-additional / CPP2);
-//!   Employment Insurance Act § 67, § 82, § 4 (MIE).
-//!
-//! ## Credit / deduction split — simplification note
-//!
-//! The 2026 data file carries a single combined base rate (employee 5.95%,
-//! self-employed 11.90%) and does NOT separate the original-base portion
-//! (4.95% / 9.90%) from the first-additional "enhanced" portion (1.00% /
-//! 2.00%). The CRA treatment, however, splits them: the original base yields
-//! the § 118.7 credit, while the enhanced portion is deductible under
-//! § 60(e). We therefore derive the split from the statutory enhanced rates
-//! ([`ENHANCED_RATE_EMPLOYEE`] / [`ENHANCED_RATE_SELF_EMPLOYED`]), which are
-//! fixed by the CPP enhancement legislation and not year-indexed for 2026.
-//! This is the most defensible split given the combined rate in the data.
+//! The Decimal helpers keep sub-cent amounts in indexed table units.
+//! See `Canada/SelfEmployed.lean` for the whole-cent calculation.
 
 use domain::currency::{CAD, Currency};
 use rust_decimal::Decimal;
@@ -38,14 +20,14 @@ use std::sync::LazyLock;
 use super::CaTaxError;
 
 /// First-additional ("enhanced") CPP contribution rate, employee side.
-/// CPP § 8(1.1). Fixed at 1.00% by the CPP enhancement legislation; the
-/// remaining 4.95% of the 5.95% combined base rate is the original base.
+/// CPP § 8(1.1) fixes the enhancement at 1%. Schedule 1 sets the
+/// original base at 4.95% in 2026 and 4.75% from 2027.
 /// Used to split the base contribution into its creditable (original) and
 /// deductible (enhanced) portions for the income-tax treatment.
 const ENHANCED_RATE_EMPLOYEE: (i64, u32) = (10, 3); // 0.010
 
 /// First-additional ("enhanced") CPP contribution rate, self-employed side.
-/// CPP § 9(1.1). Fixed at 2.00% (twice the employee rate).
+/// CPP § 10(1.1). Fixed at 2.00% (twice the employee rate).
 const ENHANCED_RATE_SELF_EMPLOYED: (i64, u32) = (20, 3); // 0.020
 
 /// The CRA income-tax treatment of a CPP/EI contribution: the total
@@ -86,6 +68,18 @@ fn params_doc_2026() -> &'static serde_yaml::Value {
     &DOC
 }
 
+/// The vendored CPP and EI tables, for the proved engine's figures
+/// (`crate::engine::figures`).
+pub(crate) fn doc_2026() -> (&'static serde_yaml::Value, &'static serde_yaml::Value) {
+    let y = params_doc_2026();
+    (&y["cpp"], &y["ei"])
+}
+
+/// The enhanced (first additional) employee rate, 1%.
+pub(crate) fn enhanced_rate_employee() -> Decimal {
+    Decimal::new(ENHANCED_RATE_EMPLOYEE.0, ENHANCED_RATE_EMPLOYEE.1)
+}
+
 fn dec_from_f64(v: &serde_yaml::Value) -> Result<Decimal, CaTaxError> {
     v.as_f64()
         .and_then(Decimal::from_f64)
@@ -119,7 +113,7 @@ fn load_params(year: i32) -> Result<CppEiParams, CaTaxError> {
 }
 
 /// Base CPP contribution on (min(earnings, YMPE) − basic exemption), clamped
-/// at zero. CPP § 8(1)/§ 9(1) + § 8(1.1)/§ 9(1.1) (the combined base +
+/// at zero. CPP § 8(1)/§ 10(1) + § 8(1.1)/§ 10(1.1) (the combined base +
 /// first-additional tier).
 fn base_contribution(earnings: Decimal, rate: Decimal, p: &CppEiParams) -> Decimal {
     let pensionable = earnings.min(p.ympe) - p.basic_exemption;
@@ -127,21 +121,15 @@ fn base_contribution(earnings: Decimal, rate: Decimal, p: &CppEiParams) -> Decim
 }
 
 /// Second-additional (CPP2) contribution on earnings between YMPE and YAMPE,
-/// clamped at zero. CPP § 8(1.2)/§ 9(1.2).
+/// clamped at zero. CPP § 8(1.2)/§ 10(1.2).
 fn cpp2_contribution(earnings: Decimal, rate: Decimal, p: &CppEiParams) -> Decimal {
     let band = earnings.min(p.yampe) - p.ympe;
     rate * band.max(Decimal::ZERO)
 }
 
-/// Self-employed CPP (both halves: employee + employer), tax year `year`.
-/// CPP § 9(1) (base + first-additional, twice the employee rate) + § 9(1.2)
-/// (CPP2). The self-employed are exempt from EI.
-///
-/// Income-tax split: the original-base portion is a non-refundable credit
-/// (ITA § 118.7); the first-additional (enhanced) portion + CPP2 are a
-/// deduction (ITA § 60(e), § 60(e.1)). The enhanced fraction is derived from
-/// [`ENHANCED_RATE_SELF_EMPLOYED`] since the data file carries only the
-/// combined base rate.
+/// Self-employed CPP on contributory earnings without employment wages.
+/// ITA § 60(e) deducts both enhancements and half the original contribution.
+/// ITA § 118.7(c) uses the balance for the credit. Assumes no voluntary EI.
 pub fn cpp_self_employed(earnings: Currency<CAD>, year: i32) -> Result<CppEiResult, CaTaxError> {
     cpp_self_employed_at_index(earnings, year, crate::numeraire::PriceLevel::BASE)
 }
@@ -161,12 +149,12 @@ pub fn cpp_self_employed_at_index(
     let base = base_contribution(e, p.cpp_rate_self_employed, &p);
     let cpp2 = cpp2_contribution(e, p.cpp2_rate_self_employed, &p);
     let enhanced_rate = Decimal::new(ENHANCED_RATE_SELF_EMPLOYED.0, ENHANCED_RATE_SELF_EMPLOYED.1);
-    let enhanced = base * (enhanced_rate / p.cpp_rate_self_employed);
-    let credit_base = base - enhanced;
+    let original = base_contribution(e, p.cpp_rate_self_employed - enhanced_rate, &p);
+    let credit_base = original / Decimal::TWO;
     Ok(CppEiResult {
         contribution: Currency::new(base + cpp2),
         credit_base: Currency::new(credit_base),
-        deduction: Currency::new(enhanced + cpp2),
+        deduction: Currency::new(base + cpp2 - credit_base),
     })
 }
 
@@ -238,17 +226,23 @@ mod tests {
         let cpp2 = Decimal::new(83200, 2);
         assert_eq!(r.contribution.amount(), base + cpp2);
 
-        // Credit base = original (4.95%/5.95% of base) = base * (0.0990/0.1190).
-        // Deduction = enhanced (0.0200/0.1190 of base) + cpp2.
-        let enhanced = base * (Decimal::new(20, 3) / Decimal::new(1190, 4));
-        let credit = base - enhanced;
-        assert_eq!(r.credit_base.amount(), credit);
-        assert_eq!(r.deduction.amount(), enhanced + cpp2);
+        // CPP s. 10(1) yields $7,038.90. ITA s. 60(e) deducts half
+        // plus all $1,422 of first-additional and $832 of CPP2.
+        assert_eq!(r.credit_base.amount(), Decimal::new(351945, 2));
+        assert_eq!(r.deduction.amount(), Decimal::new(577345, 2));
         // Split must reconstruct the contribution.
         assert_eq!(
             r.credit_base.amount() + r.deduction.amount(),
             r.contribution.amount()
         );
+    }
+
+    #[test]
+    fn self_employed_cpp_deducts_half_the_original_base_below_ympe() {
+        let r = cpp_self_employed(cad(50_000), 2026).unwrap();
+        assert_eq!(r.contribution.amount(), Decimal::new(553350, 2));
+        assert_eq!(r.credit_base.amount(), Decimal::new(230175, 2));
+        assert_eq!(r.deduction.amount(), Decimal::new(323175, 2));
     }
 
     #[test]

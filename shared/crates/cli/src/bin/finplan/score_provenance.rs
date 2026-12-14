@@ -2,24 +2,10 @@
 //! for paired evidence. Reuse the score run manifest and bind it to CSV bytes.
 
 use anyhow::{Context, Result, ensure};
-use plan_loader::schema::GoalSpec;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-
-#[derive(clap::Args, Default)]
-pub struct ComparisonOptions {
-    /// Allow older CSVs without receipts; label the comparison exploratory.
-    /// Existing receipts must still pass all integrity/compatibility checks.
-    #[arg(long)]
-    pub allow_unverified: bool,
-    /// Compare declared plan alternatives on compatible worlds and goal units.
-    /// Strategy/parameter changes alone never require this flag.
-    #[arg(long)]
-    pub allow_plan_differences: bool,
-}
 
 pub fn hash_file(path: &Path) -> Result<String> {
     let mut file = std::fs::File::open(path)
@@ -40,21 +26,6 @@ pub fn hash_file(path: &Path) -> Result<String> {
 /// writer/reducer seam. A raw YAML hash alone misses referenced cost changes.
 pub fn inputs_sha256(plan: &plan_loader::schema::Plan, base: &Path) -> Result<String> {
     Ok(plan_loader::scoring_inputs_sha256(plan, base)?)
-}
-
-/// Debug representations are deliberately versioned by the executable hash.
-/// Priority/JND and display text can be changed in an offline re-ranking;
-/// unit parameters, bindings, and the ownership overlay cannot.
-pub fn goal_contracts(goals: &[GoalSpec]) -> BTreeMap<String, String> {
-    goals
-        .iter()
-        .map(|g| {
-            (
-                g.id.clone(),
-                format!("{:?}|{:?}|{:?}", g.unit, g.binds, g.grade_own),
-            )
-        })
-        .collect()
 }
 
 pub fn sidecar(csv: &Path) -> PathBuf {
@@ -111,27 +82,20 @@ pub fn check_trace(csv: &Path, trace: &Path) -> Result<()> {
 #[derive(Debug)]
 pub struct Evidence {
     pub summary: Value,
-    /// Gate scores belong to the exact CSV, unlike an unbound sibling JSON.
-    pub ess_es: Vec<Option<f64>>,
 }
 
-pub fn check(paths: &[&Path], goals: &[GoalSpec], options: &ComparisonOptions) -> Result<Evidence> {
-    let expected_goals = serde_json::to_value(goal_contracts(goals))?;
+/// Every compared CSV needs its receipt: without one, nothing establishes that
+/// equal seeds name the same scenario, so candidates cannot be compared.
+pub fn check(paths: &[&Path]) -> Result<Evidence> {
     let mut verified: Vec<Value> = Vec::new();
-    let mut ess_es = Vec::new();
-    let mut missing = Vec::new();
     for csv in paths {
         let receipt_path = sidecar(csv);
-        let bytes = match std::fs::read(&receipt_path) {
-            Ok(bytes) => bytes,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound && options.allow_unverified => {
-                missing.push(csv.display().to_string());
-                ess_es.push(None);
-                continue;
-            }
-            Err(e) => return Err(e).with_context(|| format!(
-                "missing/unreadable score receipt {}: re-score, or use --allow-unverified for an explicitly exploratory comparison", receipt_path.display())),
-        };
+        let bytes = std::fs::read(&receipt_path).with_context(|| {
+            format!(
+                "missing/unreadable score receipt {}: re-score; without a receipt the scenarios cannot be verified and no comparison is made",
+                receipt_path.display()
+            )
+        })?;
         let receipt: Value = serde_json::from_slice(&bytes)
             .with_context(|| format!("parsing {}", receipt_path.display()))?;
         ensure!(
@@ -144,7 +108,6 @@ pub fn check(paths: &[&Path], goals: &[GoalSpec], options: &ComparisonOptions) -
             "/household/inputs_sha256",
             "/compatibility/worlds",
             "/compatibility/scoring",
-            "/compatibility/goals",
             "/retained_scores/sha256",
             "/retained_scores/ess_es",
         ] {
@@ -159,11 +122,6 @@ pub fn check(paths: &[&Path], goals: &[GoalSpec], options: &ComparisonOptions) -
             "CSV hash mismatch for {}; receipt does not describe these scores",
             csv.display()
         );
-        ensure!(
-            receipt["compatibility"]["goals"] == expected_goals,
-            "goal units/bindings differ from --plan for {}; retained grades cannot be reinterpreted",
-            csv.display()
-        );
         let ess = receipt["retained_scores"]["ess_es"]
             .as_f64()
             .context("receipt essentials score is not a number")?;
@@ -176,7 +134,6 @@ pub fn check(paths: &[&Path], goals: &[GoalSpec], options: &ComparisonOptions) -
                 "/engine/executable_sha256",
                 "/compatibility/worlds",
                 "/compatibility/scoring",
-                "/compatibility/goals",
             ] {
                 ensure!(
                     receipt.pointer(pointer) == first.pointer(pointer),
@@ -184,58 +141,16 @@ pub fn check(paths: &[&Path], goals: &[GoalSpec], options: &ComparisonOptions) -
                     csv.display()
                 );
             }
-            if !options.allow_plan_differences {
-                ensure!(
-                    receipt["household"]["inputs_sha256"] == first["household"]["inputs_sha256"],
-                    "plan inputs differ for {}; declare intentional alternatives with --allow-plan-differences",
-                    csv.display()
-                );
-            }
+            ensure!(
+                receipt["household"]["inputs_sha256"] == first["household"]["inputs_sha256"],
+                "plan inputs differ for {}; candidates must be scored on the same plan",
+                csv.display()
+            );
         }
-        ess_es.push(Some(ess));
         verified.push(receipt);
     }
-    let summary = json!({
-        "status": if missing.is_empty() {"verified"} else {"exploratory_unverified"},
-        "unverified_inputs": missing,
-        "plan_alternatives_declared": options.allow_plan_differences,
-    });
-    if !missing.is_empty() {
-        eprintln!(
-            "WARNING: exploratory comparison — missing score provenance; common random worlds are unverified"
-        );
-    }
-    Ok(Evidence { summary, ess_es })
-}
-
-/// Called only after `check` verifies the retained files and compatible worlds.
-/// Exact action equality plus the same starting facts and continuation is a
-/// structural identity. Sampled equality or fully funded scores are insufficient.
-pub fn identical_opening_interventions(a: &Path, b: &Path) -> Result<bool> {
-    let read =
-        |p: &Path| -> Result<Value> { Ok(serde_json::from_slice(&std::fs::read(sidecar(p))?)?) };
-    let (mut a, mut b) = (read(a)?, read(b)?);
-    let hashes = [
-        a.pointer("/decision/opening_trade/intervention_sha256"),
-        b.pointer("/decision/opening_trade/intervention_sha256"),
-    ];
-    if hashes[0]
-        .and_then(Value::as_str)
-        .is_none_or(|s| s.len() != 64)
-        || hashes[0] != hashes[1]
-    {
-        return Ok(false);
-    }
-    for v in [&mut a, &mut b] {
-        v["decision"]
-            .as_object_mut()
-            .context("missing decision manifest")?
-            .remove("opening_trade");
-    }
-    Ok(a["engine"] == b["engine"]
-        && a["household"] == b["household"]
-        && a["compatibility"] == b["compatibility"]
-        && a["decision"] == b["decision"])
+    let summary = json!({ "status": "verified" });
+    Ok(Evidence { summary })
 }
 
 #[cfg(test)]
@@ -245,39 +160,7 @@ mod tests {
     fn receipt() -> Value {
         json!({"schema_version":1, "engine":{"executable_sha256":"engine"},
             "household":{"inputs_sha256":"plan"}, "decision":{"strategy":"a"},
-            "compatibility":{"worlds":{"deck":"v7","seeds":[1,2]}, "scoring":{"tax":"on"}, "goals":{}}})
-    }
-
-    #[test]
-    fn identity_requires_same_actions_facts_and_continuation() {
-        let dir = tempfile::tempdir().unwrap();
-        let a = dir.path().join("a.csv");
-        let b = dir.path().join("b.csv");
-        for p in [&a, &b] {
-            std::fs::write(p, "seed\n1\n2\n").unwrap();
-        }
-        let mut original = receipt();
-        original["decision"]["opening_trade"] =
-            json!({"intervention_sha256":"a".repeat(64),"candidate":"a"});
-        write(&a, &original, 0.0).unwrap();
-        let mut renamed = original.clone();
-        renamed["decision"]["opening_trade"]["candidate"] = json!("b");
-        write(&b, &renamed, 0.0).unwrap();
-        assert!(identical_opening_interventions(&a, &b).unwrap());
-        for (pointer, value) in [
-            (
-                "/decision/opening_trade/intervention_sha256",
-                json!("b".repeat(64)),
-            ),
-            ("/household/inputs_sha256", json!("different")),
-            ("/decision/strategy", json!("different")),
-            ("/compatibility/worlds/deck", json!("different")),
-        ] {
-            let mut changed = renamed.clone();
-            *changed.pointer_mut(pointer).unwrap() = value;
-            write(&b, &changed, 0.0).unwrap();
-            assert!(!identical_opening_interventions(&a, &b).unwrap());
-        }
+            "compatibility":{"worlds":{"deck":"v7","seeds":[1,2]}, "scoring":{"tax":"on"}}})
     }
 
     #[test]
@@ -293,44 +176,44 @@ mod tests {
         changed["decision"]["strategy"] = json!("b");
         write(&b, &changed, 1.0).unwrap();
         let paths = [a.as_path(), b.as_path()];
-        assert_eq!(
-            check(&paths, &[], &ComparisonOptions::default())
-                .unwrap()
-                .summary["status"],
-            "verified"
-        );
+        assert_eq!(check(&paths).unwrap().summary["status"], "verified");
         changed["compatibility"]["worlds"]["deck"] = json!("global");
         write(&b, &changed, 1.0).unwrap();
         assert!(
-            check(&paths, &[], &ComparisonOptions::default())
+            check(&paths)
                 .unwrap_err()
                 .to_string()
                 .contains("/compatibility/worlds")
         );
         changed = receipt();
-        changed["compatibility"]["goals"] = json!({"college":"new bindings"});
-        write(&b, &changed, 1.0).unwrap();
-        assert!(check(&paths, &[], &ComparisonOptions::default()).is_err());
-        changed = receipt();
         changed["household"]["inputs_sha256"] = json!("alternative");
         write(&b, &changed, 1.0).unwrap();
-        assert!(check(&paths, &[], &ComparisonOptions::default()).is_err());
-        let opts = ComparisonOptions {
-            allow_plan_differences: true,
-            ..Default::default()
-        };
-        assert!(check(&paths, &[], &opts).is_ok());
+        assert!(check(&paths).is_err());
+        write(&b, &receipt(), 1.0).unwrap();
+        assert!(check(&paths).is_ok());
         std::fs::write(&b, "seed\n1\n3\n").unwrap();
-        assert!(check(&paths, &[], &opts).is_err());
+        assert!(check(&paths).is_err());
         std::fs::remove_file(sidecar(&b)).unwrap();
-        assert!(check(&paths, &[], &opts).is_err());
-        let opts = ComparisonOptions {
-            allow_unverified: true,
-            ..opts
-        };
-        assert_eq!(
-            check(&paths, &[], &opts).unwrap().summary["status"],
-            "exploratory_unverified"
-        );
+        assert!(check(&paths).is_err());
+    }
+
+    #[test]
+    fn scores_without_a_receipt_are_never_compared() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.csv");
+        let b = dir.path().join("b.csv");
+        for p in [&a, &b] {
+            std::fs::write(p, "seed\n1\n2\n").unwrap();
+        }
+        let mut stated = receipt();
+        stated["compatibility"]["scoring"]["tail_alpha"] = json!(0.25);
+        write(&a, &stated, 0.0).unwrap();
+        write(&b, &stated, 0.0).unwrap();
+        let paths = [a.as_path(), b.as_path()];
+        let evidence = check(&paths).unwrap();
+        assert_eq!(evidence.summary["status"], "verified");
+        std::fs::remove_file(sidecar(&b)).unwrap();
+        let error = check(&paths).unwrap_err().to_string();
+        assert!(error.contains("no comparison is made"), "{error}");
     }
 }

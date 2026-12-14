@@ -272,6 +272,24 @@ fn two_member_prior() -> (
     AccountId,
     (MemberId, MemberId),
 ) {
+    let (mut log, types, cash, (a, b)) = two_member_accounts();
+    // Both 59 to 64 at the end of each year from 2026 to 2031.
+    let born = Date::from_ymd(1967, 1, 1).unwrap();
+    testkit::append_dated_household(
+        &mut log,
+        &[(a, born), (b, born)],
+        Timestamp::from_date(Date::from_ymd(2020, 1, 1).unwrap()),
+    );
+    (log, types, cash, (a, b))
+}
+
+/// [`two_member_prior`]'s accounts and salaries, with no household.
+fn two_member_accounts() -> (
+    EventLog,
+    BTreeMap<AccountId, AccountType>,
+    AccountId,
+    (MemberId, MemberId),
+) {
     let member_a = MemberId::from_path_local(0, 0);
     let member_b = MemberId::from_path_local(0, 1);
     let cash = AccountId::new();
@@ -401,14 +419,16 @@ fn full_path_debit_equals_report_on_two_member_household() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
 
     // Precondition: two income members owe positive tax (proves the path
     // exercised per-member settlement, not a dead path).
     assert!(
-        debit_us > Decimal::ZERO,
-        "precondition: salary income owes positive US tax (debit_us={debit_us})"
+        debit_us + debit_ca > Decimal::ZERO,
+        "precondition: salary income owes tax (debit_us={debit_us}, debit_ca={debit_ca})"
     );
     assert!(
         debit_ca > Decimal::ZERO,
@@ -427,7 +447,8 @@ fn full_path_debit_equals_report_on_two_member_household() {
         ys.dedup();
         ys
     };
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     // --- ASSERT debit == report, per jurisdiction and in total. The only
     //     tolerated gap is f64/FX rounding (the debit sums Decimal TaxPaid
@@ -569,12 +590,14 @@ fn full_path_debit_equals_report_under_non_parity_fx() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
 
     assert!(
-        debit_us > Decimal::ZERO,
-        "precondition: salary income owes positive US tax (debit_us={debit_us})"
+        debit_us + debit_ca > Decimal::ZERO,
+        "precondition: salary income owes tax (debit_us={debit_us}, debit_ca={debit_ca})"
     );
     assert!(
         debit_ca > Decimal::ZERO,
@@ -593,7 +616,8 @@ fn full_path_debit_equals_report_under_non_parity_fx() {
         ys.dedup();
         ys
     };
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_us_f = debit_us.to_f64().unwrap();
     let debit_ca_f = debit_ca.to_f64().unwrap();
@@ -633,7 +657,8 @@ fn full_path_debit_equals_report_under_non_parity_fx() {
     let settle = |us: &tax::projection::TaxReturnProjection<USD>,
                   ca: &BTreeMap<MemberId, tax::projection::TaxReturnProjection<CAD>>|
      -> Decimal {
-        let mut thr = tax_optimize::YearThreader::new(banks.clone(), carryover);
+        let mut thr = tax_optimize::YearThreader::new(banks.clone(), carryover)
+            .with_household(tax_optimize::household_from_log(&result.log).unwrap());
         let ty = tax::annual::TaxYear(2026);
         let us_ret = us.return_for_year(ty);
         let ca_ret: BTreeMap<MemberId, tax::annual::AnnualReturn<CAD>> = ca
@@ -652,12 +677,10 @@ fn full_path_debit_equals_report_under_non_parity_fx() {
     };
     let ca_tax_path = settle(&us_path, &ca_path);
     let ca_tax_pinned = settle(&us_pinned, &ca_pinned);
-    assert!(
-        (ca_tax_path - ca_tax_pinned).abs() > Decimal::new(1, 0),
-        "income-entry rate must be live: 2026 CA tax at path rate ({ca_tax_path}) \
-         must differ from the pinned-rate income entry ({ca_tax_pinned}) by >$1 — \
-         proving 2i73 routes income entry through the path rate, not frozen 0.73"
-    );
+    // The engine reads each payment once, in US dollars, and converts
+    // Canada's figures at the settlement rate: the rate the projection enters
+    // Canadian income at no longer moves Canada's tax.
+    assert_eq!(ca_tax_path, ca_tax_pinned);
 
     eprintln!(
         "2i73 non-parity: debit_us={debit_us_f:.4} report_us={report_us:.4} | \
@@ -764,12 +787,14 @@ fn full_path_debit_equals_report_under_varying_fx() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
 
     assert!(
-        debit_us > Decimal::ZERO,
-        "precondition: salary income owes positive US tax (debit_us={debit_us})"
+        debit_us + debit_ca > Decimal::ZERO,
+        "precondition: salary income owes tax (debit_us={debit_us}, debit_ca={debit_ca})"
     );
     assert!(
         debit_ca > Decimal::ZERO,
@@ -806,7 +831,8 @@ fn full_path_debit_equals_report_under_varying_fx() {
     );
 
     // --- REPORT (FIXED, per-year FX): settle the SAME completed path log.
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_us_f = debit_us.to_f64().unwrap();
     let debit_ca_f = debit_ca.to_f64().unwrap();
@@ -838,6 +864,7 @@ fn full_path_debit_equals_report_under_varying_fx() {
         end_of_path_rate,
     );
     let (old_us, old_ca, _old_ftc) = tax_optimize::settle_path_years(
+        &tax_optimize::household_from_log(&result.log).unwrap(),
         &us_proj,
         &ca_per_member,
         &years,
@@ -845,7 +872,8 @@ fn full_path_debit_equals_report_under_varying_fx() {
         carryover,
         &[],
         end_of_path_rate,
-    );
+    )
+    .unwrap();
     let old_us_f = old_us.to_f64().unwrap();
     let old_ca_f = old_ca.to_f64().unwrap();
     assert!(
@@ -959,6 +987,10 @@ fn december_last_death_debit_equals_report() {
                 lot_id: LotId::new(),
                 quantity: Quantity::<Share>::new(Decimal::from(100)),
                 unit_cost: Currency::new(Decimal::from(1_000)),
+                // $100,000 at the reference rate, rounded to a cent.
+                ca_cost: portfolio::units::reference_cad_cost(Currency::new(Decimal::from(
+                    100_000,
+                ))),
             },
             EventId::new(),
             opened,
@@ -1007,7 +1039,9 @@ fn december_last_death_debit_equals_report() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
 
     // Precondition: the December deemed disposition owes positive CA tax
@@ -1027,7 +1061,8 @@ fn december_last_death_debit_equals_report() {
         ys.dedup();
         ys
     };
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_us_f = debit_us.to_f64().unwrap();
     let debit_ca_f = debit_ca.to_f64().unwrap();
@@ -1103,6 +1138,7 @@ fn december_rebalance_realization_does_not_open_the_timing_seam() {
                 lot_id: LotId::new(),
                 quantity: Quantity::new(Decimal::from(10_000)),
                 unit_cost: Currency::new(Decimal::ZERO),
+                ca_cost: Currency::zero(),
             },
             EventId::new(),
             opened,
@@ -1161,7 +1197,9 @@ fn december_rebalance_realization_does_not_open_the_timing_seam() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
 
     // The realized-gain IncomeObserved that the continuous-to-target
@@ -1190,7 +1228,8 @@ fn december_rebalance_realization_does_not_open_the_timing_seam() {
         .sum();
 
     let years = vec![2026];
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_total = (debit_us + debit_ca).to_f64().unwrap();
     let report_total = report_us + report_ca;
@@ -1272,6 +1311,7 @@ fn december_taxable_drain_debit_equals_report() {
                 lot_id: LotId::new(),
                 quantity: Quantity::new(Decimal::from(10_000)),
                 unit_cost: Currency::new(Decimal::ZERO),
+                ca_cost: Currency::zero(),
             },
             EventId::new(),
             ts(2020, 1),
@@ -1310,7 +1350,9 @@ fn december_taxable_drain_debit_equals_report() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
 
     // PRECONDITION: a gain was realized ON the December 2026 turn — the
     // exact event class that escaped the old December settlement.
@@ -1353,7 +1395,8 @@ fn december_taxable_drain_debit_equals_report() {
         vec![2025, 2026],
         "the Jan turns settle 2025 (empty) + 2026"
     );
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_total = (debit_us + debit_ca).to_f64().unwrap();
     let report_total = report_us + report_ca;
@@ -1384,6 +1427,11 @@ fn tax_liquidation_gain_is_settled_next_year() {
     let opened = ts(2020, 1);
     let ingest = Actor::System(SystemActor::InitialPlanIngest);
     let mut prior = EventLog::in_memory();
+    testkit::append_dated_household(
+        &mut prior,
+        &[(member_a, Date::from_ymd(1967, 1, 1).unwrap())],
+        opened,
+    );
     for (id, ty, amt) in [
         (cash, AccountType::Cash, 5_000i64),
         (taxable, AccountType::Taxable, 2_000_000),
@@ -1426,6 +1474,7 @@ fn tax_liquidation_gain_is_settled_next_year() {
                 lot_id: LotId::new(),
                 quantity: Quantity::new(Decimal::from(20_000)),
                 unit_cost: Currency::new(Decimal::ZERO),
+                ca_cost: Currency::zero(),
             },
             EventId::new(),
             opened,
@@ -1464,7 +1513,9 @@ fn tax_liquidation_gain_is_settled_next_year() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
 
     // PRECONDITION: the Jan-2027 settlement liquidated the taxable —
     // a gain realization dated the settle turn.
@@ -1503,7 +1554,8 @@ fn tax_liquidation_gain_is_settled_next_year() {
         .iter()
         .filter_map(|t| tax_optimize::settled_year(*t))
         .collect();
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_total = (debit_us + debit_ca).to_f64().unwrap();
     let report_total = report_us + report_ca;
@@ -1546,7 +1598,7 @@ fn report_does_not_settle_terminally_when_survivor_outlives_horizon() {
     use plan::{HouseholdEvent, PersonEvent, build_event, build_person_event};
     use sim::MockSampler;
 
-    let (mut prior, account_types, cash_id, (member_a, member_b)) = two_member_prior();
+    let (mut prior, account_types, cash_id, (member_a, member_b)) = two_member_accounts();
     let hh = HouseholdId::new();
     let opened = ts(2020, 1);
     let ingest = Actor::System(SystemActor::InitialPlanIngest);
@@ -1668,7 +1720,9 @@ fn report_does_not_settle_terminally_when_survivor_outlives_horizon() {
         SequencerRewriter::new(ProportionalSequencer, account_types.clone()),
         TaxSettlementRewriter::new(account_types.clone(), banks.clone(), carryover),
     );
-    let result = runner.run_path_with_rewriter(&prior, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
 
     // PRECONDITION: the guard is genuinely exercised — the completed log
     // carries a `last_death` (Member B's) YET the household is NOT empty (Member A
@@ -1686,8 +1740,8 @@ fn report_does_not_settle_terminally_when_survivor_outlives_horizon() {
 
     let (debit_us, debit_ca) = debit_totals_from_log(&result);
     assert!(
-        debit_us > Decimal::ZERO,
-        "precondition: salary income owes positive US tax (debit_us={debit_us})"
+        debit_us + debit_ca > Decimal::ZERO,
+        "precondition: salary income owes tax (debit_us={debit_us}, debit_ca={debit_ca})"
     );
     assert!(
         debit_ca > Decimal::ZERO,
@@ -1706,7 +1760,8 @@ fn report_does_not_settle_terminally_when_survivor_outlives_horizon() {
         ys.dedup();
         ys
     };
-    let (report_us, report_ca, _ftc) = path_tax_totals(&result.log, &years, &banks, carryover);
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &years, &banks, carryover).unwrap();
 
     let debit_us_f = debit_us.to_f64().unwrap();
     let debit_ca_f = debit_ca.to_f64().unwrap();
@@ -1724,5 +1779,199 @@ fn report_does_not_settle_terminally_when_survivor_outlives_horizon() {
         (debit_ca_f - report_ca).abs() < eps,
         "CA: debit ({debit_ca_f}) must equal report ({report_ca}) — the death \
          year settles normally, not under terminal rule B"
+    );
+}
+
+/// Sell half the stock on the first turn and buy it back on every later one.
+struct SellThenRebuy {
+    first: Timestamp,
+    emits: Vec<ActionKind>,
+}
+
+impl Strategy for SellThenRebuy {
+    type PathState = ();
+    fn id(&self) -> StrategyId {
+        StrategyId("sell-then-rebuy".into())
+    }
+    fn init_path<V: sim::StrategyView>(&self, _v: &V, _seed: u64) {}
+    fn act<V: sim::StrategyView>(&self, _v: &V, _s: &(), t: Timestamp, _seed: u64) -> Vec<Action> {
+        vec![Action::Allocation(AllocationDecision {
+            stock_fraction: if t == self.first { 0.5 } else { 1.0 },
+            per_account: BTreeMap::new(),
+        })]
+    }
+    fn emits(&self) -> &[ActionKind] {
+        &self.emits
+    }
+}
+
+/// A loss of December 21, 2027, replaced by the purchase of January 4, 2028:
+/// the US matches it then, and Canada decides it once its period ends on
+/// January 20. Both realize it back on December 21, in 2027, so 2027's tax
+/// is read only once it is decided (`Law/README.md`, "A matched loss on its
+/// sale's date"): at the February turn, not the January one, and the debit
+/// for 2027 is what the report reads from the completed log. Read in January,
+/// the loss would still offset part of the year's $200,000 gain.
+#[test]
+fn december_loss_replaced_in_january_is_settled_in_its_sales_year() {
+    use domain::id::LotId;
+    use domain::quantity::Quantity;
+    use portfolio::{TradeEvent, build_trade_event};
+
+    let member = MemberId::from_path_local(0, 0);
+    let cash = AccountId::new();
+    let taxable = AccountId::new();
+    let opened = Timestamp::from_date(Date::from_ymd(2020, 1, 1).unwrap());
+    let ingest = Actor::System(SystemActor::InitialPlanIngest);
+    let mut prior = EventLog::in_memory();
+    testkit::append_dated_household(
+        &mut prior,
+        &[(member, Date::from_ymd(1967, 1, 1).unwrap())],
+        opened,
+    );
+    for (id, account_type) in [(cash, AccountType::Cash), (taxable, AccountType::Taxable)] {
+        prior
+            .append(build_account_event(
+                &AccountEvent::Opened {
+                    id,
+                    legal_owners: BTreeSet::from([member]),
+                    tax_attribution: domain::tax_attribution::TaxAttribution::SoleOwner(member),
+                    account_type,
+                    brokerage: None,
+                    opened_at: Date::from_ymd(2020, 1, 1).unwrap(),
+                    currency: cashflow::CurrencyFacet::Usd,
+                },
+                EventId::new(),
+                opened,
+                ingest.clone(),
+            ))
+            .unwrap();
+    }
+    prior
+        .append(build_account_event(
+            &AccountEvent::Contributed {
+                id: cash,
+                amount: Currency::<USD>::new(Decimal::from(100_000)),
+                source: None,
+            },
+            EventId::new(),
+            opened,
+            ingest.clone(),
+        ))
+        .unwrap();
+    // 100 shares bought at $500, now worth $400: selling half loses $5,000.
+    // The cash account's synthetic units, at a constant $100, are a security
+    // of their own, which Canada does not pool with these.
+    prior
+        .append(build_trade_event(
+            &TradeEvent::OpeningLot {
+                account: taxable,
+                symbol: Symbol::new(STOCKS),
+                lot_id: LotId::new(),
+                quantity: Quantity::new(Decimal::from(100)),
+                us_basis: Currency::new(Decimal::from(50_000)),
+                ca_cost: portfolio::units::reference_cad_cost(Currency::new(Decimal::from(50_000))),
+                market_unit_price: Currency::new(Decimal::from(400)),
+            },
+            EventId::new(),
+            opened,
+            ingest.clone(),
+        ))
+        .unwrap();
+    // A $200,000 gain earlier in 2027, in both countries, which the loss would offset.
+    for (tax, currency) in [
+        (TaxFacet::RealizedLTCGUS, cashflow::CurrencyFacet::Usd),
+        (TaxFacet::RealizedGainCA, cashflow::CurrencyFacet::Cad),
+    ] {
+        let at = Timestamp::from_date(Date::from_ymd(2027, 6, 1).unwrap());
+        prior
+            .append(cashflow::codec::encode(
+                &CashflowEvent::IncomeObserved {
+                    id: "earlier_gain".into(),
+                    category: "capital_gains".into(),
+                    member,
+                    amount: Currency::<USD>::new(Decimal::from(200_000)),
+                    at: at.date(),
+                    facets: FacetBag {
+                        category: CategoryFacet::TaxObservation,
+                        path_dependence: PathDependenceFacet::Independent,
+                        tax,
+                        social_insurance: cashflow::SocialInsuranceFacet::None,
+                        currency,
+                    },
+                },
+                EventId::new(),
+                at,
+                at,
+                ingest.clone(),
+            ))
+            .unwrap();
+    }
+    let day = |y, m, d| Timestamp::from_date(Date::from_ymd(y, m, d).unwrap());
+    let sold = day(2027, 12, 21);
+    let turns = vec![sold, day(2028, 1, 4), day(2028, 2, 1)];
+    let account_types =
+        BTreeMap::from([(cash, AccountType::Cash), (taxable, AccountType::Taxable)]);
+    let banks = BTreeMap::from([(
+        member,
+        CaLossCarryforward::new(Currency::<CAD>::new(Decimal::ZERO)),
+    )]);
+    let carryover = UsCapitalLossCarryover::zero();
+    let runner = MCRunner::with_strategy_from_log(
+        sim::MockSampler::new(vec![]),
+        SellThenRebuy {
+            first: sold,
+            emits: vec![ActionKind::Allocation],
+        },
+        turns,
+        &prior,
+    )
+    .unwrap();
+    let mut rewriter = TaxSettlementRewriter::new(account_types, banks.clone(), carryover);
+    let result = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .unwrap();
+
+    // The loss is realized back on its sale's date in both countries.
+    let reversals: Vec<_> = result
+        .log
+        .iter()
+        .filter_map(|e| match cashflow::codec::decode(e) {
+            Ok(CashflowEvent::IncomeObserved { id, at, facets, .. })
+                if id.as_str() == "wash_sale_reversal" =>
+            {
+                Some((at, facets.tax))
+            }
+            _ => None,
+        })
+        .collect();
+    assert!(reversals.contains(&(sold.date(), TaxFacet::RealizedLTCGUS)));
+    assert!(reversals.contains(&(sold.date(), TaxFacet::RealizedGainCA)));
+
+    // 2027 is settled once, at the February turn, for what the report reads.
+    let (mut debit_us, mut debit_ca) = (Decimal::ZERO, Decimal::ZERO);
+    for env in result.log.iter() {
+        if let Ok(CashflowEvent::TaxPaid {
+            jurisdiction,
+            year,
+            amount,
+            paid_at,
+        }) = cashflow::codec::decode(env)
+        {
+            assert_eq!(year.0, 2027);
+            assert_eq!(paid_at, Date::from_ymd(2028, 2, 1).unwrap());
+            match jurisdiction {
+                TaxJurisdiction::Us => debit_us += amount.amount(),
+                TaxJurisdiction::Ca | TaxJurisdiction::Bc => debit_ca += amount.amount(),
+            }
+        }
+    }
+    let (report_us, report_ca, _ftc) =
+        path_tax_totals(&result.log, &[2027], &banks, carryover).unwrap();
+    let (debit_us, debit_ca) = (debit_us.to_f64().unwrap(), debit_ca.to_f64().unwrap());
+    assert!(debit_us > 0., "the year's gain is taxed");
+    assert!(
+        (debit_us - report_us).abs() < 1e-6 && (debit_ca - report_ca).abs() < 1e-6,
+        "debit ({debit_us}, {debit_ca}) != report ({report_us}, {report_ca})"
     );
 }

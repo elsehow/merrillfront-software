@@ -29,23 +29,13 @@ def version(command, path, cwd):
 
 def missing_prerequisites(root, path, record=TOOL_PATH_RECORD):
     """Pair everything the gate needs but cannot find with the command that supplies it."""
-    shared, broker = root/'shared', root/'broker'
+    shared = root/'shared'
     def on_path(directory):
         return f'add {directory} to {record} (colon-separated; tools/bootstrap_linux.py writes it on a new VM)'
     missing = []
     for component in ('shared', 'broker'):
         if not (root/component/'.venv/bin/python').is_file():
             missing.append((f'{component}/.venv', f'uv sync --locked --project {component}'))
-    for modules, prefix in ((shared/'web/node_modules', 'shared/web'), (broker/'node_modules', 'broker')):
-        if not modules.is_dir():
-            missing.append((f'{prefix}/node_modules', f'npm --prefix {prefix} ci'))
-    node_pin = 'v' + (shared/'.node-version').read_text().strip()
-    node = version(['node', '--version'], path, shared)
-    if node != node_pin:
-        missing.append((f'Node {node_pin} (found {node or "none"})',
-                        'python3 shared/tools/migration/install_node.py --destination DIR, then ' + on_path('DIR/bin')))
-    if version(['npm', '--version'], path, shared) is None:
-        missing.append(('npm', f'it ships with Node {node_pin}; ' + on_path("that Node's bin directory")))
     channel = tomllib.loads((shared/'rust-toolchain.toml').read_text())['toolchain']['channel']
     cargo = version(['cargo', '--version'], path, shared)
     if cargo is None:
@@ -53,6 +43,11 @@ def missing_prerequisites(root, path, record=TOOL_PATH_RECORD):
     elif not cargo.startswith(f'cargo {channel}.'):
         missing.append((f'Rust {channel} (found {cargo or "no usable toolchain"})',
                         f'rustup toolchain install {channel} --component rustfmt,clippy'))
+    spec = shared/'spec'
+    lean_pin = (spec/'lean-toolchain').read_text().strip()
+    lake = version(['lake', '--version'], path, spec) or ''
+    if f"(Lean version {lean_pin.split(':v')[-1]})" not in lake:
+        missing.append((f'Lake for {lean_pin}', f'install elan, run elan toolchain install {lean_pin}, then ' + on_path('~/.elan/bin')))
     return missing
 
 
@@ -69,13 +64,11 @@ def main():
     steps = [
         (ROOT, [sys.executable, str(ROOT/'tools/publish_boundary.py')]),
         (ROOT, [str(shared/'.venv/bin/python'), '-m', 'pytest', '--import-mode=importlib', '-q', str(ROOT/'tools')]),
+        (shared/'spec', ['lake', '--wfail', 'build']),
         (ROOT, [str(shared/'.venv/bin/python'), str(shared/'tools/development_gate.py')]),
         (ROOT, [str(broker/'.venv/bin/python'), str(broker/'tools/development_gate.py'),
                 '--shared-root', str(shared), '--binaries', str(shared/'target/debug'),
                 '--shared-python', str(shared/'.venv/bin/python')]),
-        (broker, [str(broker/'node_modules/.bin/tsc'), '--noEmit']),
-        (broker, ['npm', 'run', 'test']),
-        (broker, ['npm', 'run', 'build']),
     ]
     failed = [' '.join(command) for cwd, command in steps
               if subprocess.run(command, cwd=cwd, env=env).returncode]

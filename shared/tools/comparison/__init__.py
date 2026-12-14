@@ -1,5 +1,1 @@
-"""Offline paired-outcome comparison. Never an execution authority."""
-
-from .core import compare
-
-__all__ = ['compare']
+"""Paired native outcome packets and their audits. Never an execution authority."""

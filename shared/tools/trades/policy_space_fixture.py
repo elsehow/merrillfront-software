@@ -35,7 +35,7 @@ expenses:
   essential: [{name: rent, amount_per_yr: 12000, end_year: 2050}]
   flexible: [{name: travel, amount_per_yr: 1200, end_year: 2050}]
 goals:
-  - {id: travel, priority: 1, jnd: 0.05, unit: {kind: fraction_of_cost_funded}, binds: [{lines: [travel]}]}
+  - {id: travel, priority: 1, binds: [{lines: [travel]}]}
 opening_tax_year:
   as_of: 2026-01-01
   provenance: synthetic fixture

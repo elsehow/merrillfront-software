@@ -183,3 +183,100 @@ fn opening_year_currency_history_uses_the_same_annual_allowance() {
     p.observe(&fact(member, 2026, 250));
     assert_eq!(gain(&p, 2026), Decimal::from(400));
 }
+
+#[test]
+fn proved_exchange_and_disposition_boundaries() {
+    use taxes::currency::{canada_net, convert, proceeds, us_recognized};
+    assert_eq!(proceeds(1, 1, 2), Some(0));
+    assert_eq!(
+        proceeds(u64::MAX, u32::MAX, u32::MAX),
+        Some(u64::MAX.into())
+    );
+    assert_eq!(proceeds(1, 1, 0), None);
+    assert_eq!(proceeds(1, 0, 1), None);
+    assert_eq!(convert(1, 1, 2), Some(1));
+    assert_eq!(convert(500_000, 7_400, 10_000), Some(370_000));
+    assert_eq!(convert(u64::MAX, u32::MAX, u32::MAX), Some(u64::MAX.into()));
+    assert_eq!(convert(1, 1, 0), None);
+    assert_eq!(convert(1, 0, 1), None);
+    for amount in [-20001, -20000, 0, 20000, 20001] {
+        assert_eq!(us_recognized(false, amount), amount);
+        assert_eq!(
+            us_recognized(true, amount),
+            if amount > 20000 { amount } else { 0 }
+        );
+        assert_eq!(
+            canada_net(amount),
+            amount.signum() * (amount.abs() - 20000).max(0)
+        );
+    }
+}
+
+#[test]
+fn carry_translation_keeps_high_precision_quotes_and_refuses_invalid_rates() {
+    use tax::engine::{Carried, figures::translate_cents};
+    let above = Decimal::new(5_000_000_001, 10);
+    let below = Decimal::new(4_999_999_999, 10);
+    assert_eq!(translate_cents(1, above, false), Some(1));
+    assert_eq!(
+        tax::engine::figures::exchange_cents(1, above, false),
+        Some(0)
+    );
+    assert_eq!(
+        tax::engine::figures::exchange_cents(1, above, true),
+        Some(1)
+    );
+    assert_eq!(translate_cents(1, below, false), Some(0));
+    assert_eq!(translate_cents(3, Decimal::TWO, true), Some(2));
+    assert_eq!(translate_cents(u128::MAX, Decimal::TWO, false), None);
+    assert!(Carried(vec![]).in_us_cents(Decimal::ZERO).is_err());
+    let mut carry = taxes::returns::carry_none(1);
+    carry.owing = 3;
+    carry.us_losses.short = 10;
+    let converted = Carried(vec![carry])
+        .in_us_cents(Decimal::new(5, 1))
+        .unwrap();
+    assert_eq!(converted[0].owing, 2);
+    assert_eq!(converted[0].us_losses.short, 10);
+}
+
+#[test]
+fn us_currency_results_are_ordinary_and_do_not_consume_capital_losses() {
+    use tax::engine::trial::{Trial, TrialPerson, trial};
+    let year = |net: i64, year: i32| {
+        trial(&Trial {
+            year,
+            usd_per_cad: Decimal::new(8, 1),
+            joint: false,
+            people: vec![TrialPerson {
+                born: Date::from_ymd(1955, 1, 1).unwrap(),
+                us: vec![
+                    (TaxFacet::EmploymentSalary, Decimal::from(65_000)),
+                    (TaxFacet::CurrencyInvestmentGainUS, Decimal::from(net)),
+                ],
+                canada: vec![],
+                canada_losses: Decimal::ZERO,
+            }],
+            us_losses: (Decimal::ZERO, Decimal::from(10_000)),
+        })
+        .unwrap()
+    };
+    let wages = year(0, 2028);
+    let loss = year(-5_000, 2028);
+    let gain = year(5_000, 2028);
+    assert_eq!(wages.us_agi, Decimal::from(62_000));
+    assert_eq!(loss.us_agi, Decimal::from(57_000));
+    assert_eq!(gain.us_agi, Decimal::from(67_000));
+    assert_eq!(loss.us_losses, wages.us_losses);
+    assert_eq!(gain.us_losses, wages.us_losses);
+    assert_eq!(gain.us_losses.1, Decimal::from(7_000));
+    assert_eq!(gain.canada[0].tax, wages.canada[0].tax);
+    assert!(gain.us_before_credits > wages.us_before_credits);
+    assert!(loss.us_before_credits < wages.us_before_credits);
+    // Same bracket and age deduction, but the $6,000 senior deduction
+    // expires after 2028. The entire difference is taxed at 12%.
+    assert_eq!(
+        year(0, 2029).us_regular - wages.us_regular,
+        Decimal::from(720)
+    );
+}

@@ -8,12 +8,8 @@ use clap::Args;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
-/// Gift and bequest histogram axes, in $M, log-spaced. These are FIXED and
-/// cell-independent on purpose: every chart in the viewer shares them, so bars
-/// stay comparable as the toggles move. They are also load-bearing beyond this
-/// file — `GiftCard.tsx` and `BequestPanel.tsx` hardcode tick labels that only
-/// line up with these bounds, so changing a bound silently desyncs the axis
-/// labels from the bars.
+/// Fixed log-spaced bins in millions of dollars make gift and bequest
+/// histograms comparable across cells.
 const GIFT_BINS: (f64, f64, u32) = (0.3, 100.0, 24);
 const BEQ_BINS: (f64, f64, u32) = (1.0, 500.0, 24);
 
@@ -34,10 +30,7 @@ pub struct GridArgs {
     /// UTC timestamp the sweep finished.
     #[arg(long)]
     pub generated_at: Option<String>,
-    /// One-line description of the arm that was swept — rendered verbatim as the
-    /// viewer's provenance footer, so it must NAME the strategy that actually
-    /// ran — the footer used to be a hardcoded paragraph, which is how it went
-    /// on describing a run three engines old.
+    /// One-line description of the strategy used for this sweep.
     #[arg(long)]
     pub engine: Option<String>,
     /// CRN futures per cell.

@@ -77,6 +77,14 @@ pub fn settled_year(turn: Timestamp) -> Option<i32> {
     (turn.month() == 1).then(|| turn.year() - 1)
 }
 
+/// Dated tax settlement begins with the opening year of the modeled horizon.
+pub(crate) fn settled_year_in_scope(
+    turn: Timestamp,
+    native_opening_year: Option<i32>,
+) -> Option<i32> {
+    settled_year(turn).filter(|year| native_opening_year.is_none_or(|first| *year >= first))
+}
+
 /// Tax-settlement rewriter. Construct with the per-`AccountId` →
 /// [`AccountType`] lookup (same shape `SequencerRewriter` carries) so it can
 /// pick the cash account(s) to debit.
@@ -101,7 +109,17 @@ pub struct TaxSettlementRewriter {
     /// keeps GROSS income, so the independent report path still reports the full
     /// tax; only this portfolio debit is reduced.
     withholding_rates: BTreeMap<i32, f64>,
+    native_tax_evidence: Option<BTreeMap<i32, tax::engine::native::TaxEvidence>>,
+    modeled_native_tax: bool,
+    table_amendments: Vec<TableAmendment>,
     settled_years: std::collections::BTreeSet<i32>,
+    /// Years whose January boundary has passed and which the default
+    /// settlement has not read yet: a loss of the year, realized back in its
+    /// sale's year, may still be matched until its period ends, so the year
+    /// is read once each of its losses is decided
+    /// (`PortfolioState::losses_decided`). The nominal settlement reassesses
+    /// a year instead, and never defers one.
+    deferred_years: std::collections::BTreeSet<i32>,
     project_taxes: bool,
     forecast_sources: Option<std::sync::Arc<sim::forecast_source::ForecastSources>>,
     forecast_projection: Option<(usize, sim::forecast_source::SourceProjection)>,
@@ -148,7 +166,11 @@ impl TaxSettlementRewriter {
             ledger,
             fx_pinned: false,
             withholding_rates: BTreeMap::new(),
+            native_tax_evidence: None,
+            modeled_native_tax: false,
+            table_amendments: vec![],
             settled_years: std::collections::BTreeSet::new(),
+            deferred_years: std::collections::BTreeSet::new(),
             project_taxes: false,
             forecast_sources: None,
             forecast_projection: None,
@@ -170,6 +192,61 @@ impl TaxSettlementRewriter {
     pub fn with_tax_forecast(mut self, enabled: bool) -> Self {
         self.project_taxes = enabled;
         self
+    }
+
+    /// Use paired USD/CAD returns with explicitly supplied tax payment dates
+    /// and credit quotes for every settled year.
+    pub fn with_native_tax_evidence(
+        mut self,
+        evidence: BTreeMap<i32, tax::engine::native::TaxEvidence>,
+    ) -> Result<Self, &'static str> {
+        if self.modeled_native_tax {
+            return Err("scored payment FX and explicit tax evidence are separate policies");
+        }
+        let ledger::Ledger::Nominal { cache, .. } = &mut self.ledger else {
+            return Err("native evidence requires a fresh nominal tax rewriter");
+        };
+        cache.record_native_observations()?;
+        self.native_tax_evidence = Some(evidence);
+        Ok(self)
+    }
+
+    /// Assess scored nominal years in each return's currency using the
+    /// modeled payment spot. The score's withholding remains its modeled
+    /// cash set-aside and does not assert foreign tax paid on an earlier date.
+    pub fn with_modeled_native_tax(mut self) -> Result<Self, &'static str> {
+        if self.native_tax_evidence.is_some() {
+            return Err("scored payment FX and explicit tax evidence are separate policies");
+        }
+        let ledger::Ledger::Nominal { cache, .. } = &mut self.ledger else {
+            return Err("modeled native tax requires a fresh nominal tax rewriter");
+        };
+        cache.record_native_observations()?;
+        self.modeled_native_tax = true;
+        Ok(self)
+    }
+
+    /// Reassess under declared prior-year table corrections from the turn
+    /// after their announcement. Live cash changes use the existing nominal
+    /// reassessment payment path.
+    pub fn with_table_amendments(
+        mut self,
+        amendments: Vec<TableAmendment>,
+    ) -> Result<Self, &'static str> {
+        if (!amendments.is_empty() || !self.table_amendments.is_empty())
+            && (!self.ledger.nominal() || !self.settled_years.is_empty())
+        {
+            return Err("dated table amendments require an unassessed nominal settlement ledger");
+        }
+        self.table_amendments = table_amendment::checked_amendments(amendments)?;
+        Ok(self)
+    }
+
+    fn amended_indices(&self, now: Timestamp) -> BTreeMap<i32, tax::numeraire::TableIndices> {
+        table_amendment::known_indices(
+            &self.table_amendments,
+            cashflow::YearMonth::from_date(now.date()),
+        )
     }
 
     /// Match strategies whose actual cashflow accounting uses
@@ -306,17 +383,43 @@ impl ActionRewriter for TaxSettlementRewriter {
         &mut self,
         view: &SimView<'_>,
         now: Timestamp,
-    ) -> Option<sim::tax_state::TaxForecast> {
+    ) -> Result<Option<sim::tax_state::TaxForecast>, sim::Refused> {
+        if self.native_tax_evidence.is_some() && self.project_taxes {
+            return Err(sim::Refused(
+                "dated native settlement requires observed tax-payment quotes".into(),
+            ));
+        }
         self.ledger.capture(view, now, self.fx_rate(view));
-        self.project_taxes.then(|| self.forecast(view, now))
+        if !self.project_taxes {
+            return Ok(None);
+        }
+        self.forecast(view, now)
+            .map(Some)
+            .map_err(|e| sim::Refused(format!("the tax forecast was refused: {e}")))
     }
 
+    /// The household decides nothing here: what tax is due is settled after
+    /// the month's draws (`settle`).
     fn rewrite(
+        &mut self,
+        actions: Vec<Action>,
+        _view: &SimView<'_>,
+        _now: Timestamp,
+    ) -> Vec<Action> {
+        actions
+    }
+
+    fn settle(
         &mut self,
         mut actions: Vec<Action>,
         view: &SimView<'_>,
         now: Timestamp,
-    ) -> Vec<Action> {
+    ) -> Result<Vec<Action>, sim::Refused> {
+        if self.native_tax_evidence.is_some() && self.withholding_rates.values().any(|r| *r != 0.) {
+            return Err(sim::Refused(
+                "dated native settlement requires a single tax payment".into(),
+            ));
+        }
         // Settle at a December year boundary OR at the LAST death turn (a36
         // Task 6a). Terminal (deemed-disposition) settlement fires ONLY at
         // the last death (ADR 0045 §6) — when the household has ended
@@ -352,16 +455,25 @@ impl ActionRewriter for TaxSettlementRewriter {
         // unconditionally: when survivors remain on a non-boundary turn the old
         // code's `is_last_death` was already `false` (the `== 0` conjunct), so
         // it returned here too.
-        self.ledger.capture(view, now, self.fx_rate(view));
+        self.ledger.capture_opening(view, now, self.fx_rate(view));
         // Nominal facts may be recorded now but attributed to an already paid
         // year. Replay them before the non-boundary early return.
+        let amended = self.amended_indices(now);
         if self.ledger.nominal() {
-            self.ledger.advance(view.log(), self.fx_rate(view));
+            self.ledger
+                .advance(view.log(), self.fx_rate(view), &amended)
+                .map_err(|e| sim::Refused(format!("a reassessment was refused: {e}")))?;
         }
-        let boundary_year = settled_year(now);
+        let native_opening_year = (self.modeled_native_tax || self.native_tax_evidence.is_some())
+            .then(|| view.horizon().start_at.year());
+        let boundary_year = settled_year_in_scope(now, native_opening_year);
         let household_empty = view.household().n_alive_members() == 0;
-        if boundary_year.is_none() && !household_empty && !self.ledger.has_revisions() {
-            return actions;
+        if boundary_year.is_none()
+            && !household_empty
+            && !self.ledger.has_revisions()
+            && self.deferred_years.is_empty()
+        {
+            return Ok(actions);
         }
 
         // bead 1th + 2i73 / ADR 0054: derive the PATH-realized CAD→USD rate
@@ -390,24 +502,45 @@ impl ActionRewriter for TaxSettlementRewriter {
         // last settlement, incl. any MemberDeceased), then read the terminal
         // death from the cache instead of rescanning the whole log (q49a.3 —
         // kills the 4th O(Y^2) pass). settle_year below re-advances idempotently.
-        self.ledger.advance(view.log(), fx_rate);
+        self.ledger
+            .advance(view.log(), fx_rate, &amended)
+            .map_err(|e| sim::Refused(format!("a reassessment was refused: {e}")))?;
         let last = self.ledger.latest_death();
         let is_last_death = last.is_some_and(|(t, _)| t == now) && household_empty;
-        if boundary_year.is_none() && !is_last_death && !self.ledger.has_revisions() {
-            return actions;
+        // The default settlement reads a year once each of its losses is
+        // decided: a January boundary waits while a loss of the year still
+        // has its period open. The last death settles every year left.
+        let due: Vec<i32> = if self.ledger.nominal() {
+            boundary_year.into_iter().collect()
+        } else {
+            self.deferred_years.extend(boundary_year);
+            let portfolio = view.portfolio();
+            let state = portfolio.state();
+            let due: Vec<i32> = self
+                .deferred_years
+                .iter()
+                .copied()
+                .filter(|year| is_last_death || state.losses_decided(*year, now.date()))
+                .collect();
+            for year in &due {
+                self.deferred_years.remove(year);
+            }
+            due
+        };
+        if due.is_empty() && !is_last_death && !self.ledger.has_revisions() {
+            return Ok(actions);
         }
 
         // Settlement passes, ascending year order (the threader's loss banks
         // thread chronologically):
         //   1. a January boundary settles the COMPLETE previous year (72xo —
         //      every previous-year event, incl. December-turn realizations
-        //      and prior tax-liquidation gains, is in the log by now);
+        //      and prior tax-liquidation gains, is in the log by now), or,
+        //      in the default settlement, the first turn after each of that
+        //      year's losses is decided;
         //   2. the last-death turn ADDITIONALLY settles the death year
         //      terminally (rule B). A January last-death turn runs both.
-        let mut passes: Vec<i32> = Vec::new();
-        if let Some(y) = boundary_year {
-            passes.push(y);
-        }
+        let mut passes: Vec<i32> = due;
         if is_last_death {
             passes.push(now.year());
         }
@@ -419,8 +552,7 @@ impl ActionRewriter for TaxSettlementRewriter {
         // cash-first like any Cash tier. Scoped to the buffer (not a blanket
         // sweep of all live accounts) so the FX-hedge overlay's own cash bucket —
         // an unmapped, freshly-id'd `Cash` account detached around the fold — is
-        // left untouched, preserving its existing settlement behavior + the
-        // kernel↔oracle parity (its subsumption is a separate ticket, fy0eem).
+        // left untouched, preserving its existing settlement behavior.
         // Read it from the authoritative portfolio instead of mutating the
         // configured map: a checkpoint must not turn this derived runtime
         // account into an apparent policy change on a fresh tax instance.
@@ -516,24 +648,37 @@ impl ActionRewriter for TaxSettlementRewriter {
             // The treaty/FTC CA→USD seam settles at the SAME `fx_rate`
             // derived above (bead 1th / ADR 0054). The threader threads the
             // per-member CA banks + US §1212 carryover internally (9zk.71
-            // axis B). `None` is the build-data-only error path — treat as
-            // "no settlement this pass" rather than panicking the MC path.
+            // axis B).
             // Same recorded-marriage/year derivation as both report paths.
             // The modeled household has no QSS-qualifying dependent.
             let filing = filing_history.for_year(year, false);
+            let native_evidence = self
+                .native_tax_evidence
+                .as_ref()
+                .map(|by_year| {
+                    by_year.get(&year).cloned().ok_or_else(|| {
+                        sim::Refused(format!("missing dated tax-payment evidence for {year}"))
+                    })
+                })
+                .transpose()?;
 
-            let Some(assessment) = self.ledger.assess(
-                view.log(),
-                ledger::TaxYearContext {
-                    year,
-                    cutoff: now.date(),
-                    terminal_members,
-                    filing,
-                    fx: fx_rate,
-                },
-            ) else {
-                continue;
-            };
+            // A year the engine refuses is the path's refusal, never a year
+            // without tax.
+            let assessment = self
+                .ledger
+                .assess(
+                    view.log(),
+                    ledger::TaxYearContext {
+                        year,
+                        cutoff: now.date(),
+                        terminal_members,
+                        filing,
+                        fx: fx_rate,
+                        native_evidence,
+                    },
+                    amended.get(&year).copied(),
+                )
+                .map_err(|e| sim::Refused(format!("the {year} settlement was refused: {e}")))?;
             self.settled_years.insert(year);
             assessments.push((year, assessment, Currency::zero()));
         }
@@ -609,6 +754,17 @@ impl ActionRewriter for TaxSettlementRewriter {
                         cash_buffer,
                     )
                     .unwrap_or_default();
+                if self.native_tax_evidence.is_some() {
+                    let funded = attribution
+                        .values()
+                        .map(|cash| cash.amount())
+                        .sum::<Decimal>();
+                    if debit_total - funded * payment_scale > Decimal::new(5, 3) {
+                        return Err(sim::Refused(format!(
+                            "the {year} native tax bill requires full funding on its payment date"
+                        )));
+                    }
+                }
                 let mut payments = Vec::new();
                 for (jur, amount) in [
                     (TaxJurisdiction::Us, settlement.us_paid),
@@ -644,7 +800,7 @@ impl ActionRewriter for TaxSettlementRewriter {
                 });
             }
         }
-        actions
+        Ok(actions)
     }
 }
 
@@ -777,4 +933,6 @@ mod forecast;
 pub mod archive;
 mod ledger;
 mod reassessment;
+pub(crate) mod table_amendment;
 pub use ledger::AnnualOpeningTableIndex;
+pub use table_amendment::TableAmendment;

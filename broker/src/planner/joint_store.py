@@ -25,7 +25,7 @@ def sha(path):
 
 def sources(extra_files=()):
     root=Path(__file__).resolve().parents[2]
-    paths=[*root.joinpath('src/planner').rglob('*.py'),*root.joinpath('web').rglob('*.py'),*extra_files]
+    paths=[*root.joinpath('src/planner').rglob('*.py'),*extra_files]
     from .merrillfront_tax import binary_path
     tax_binary=binary_path()
     if tax_binary.is_file(): paths.append(tax_binary)

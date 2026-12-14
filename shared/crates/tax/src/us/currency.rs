@@ -6,6 +6,7 @@
 //! This ledger does not determine investment/personal classification, an
 //! exclusion, deductibility, residence, or tax character. It returns raw gain.
 //! Opening USD costs must be supplied; current FX is never historical basis.
+use crate::quantity::{cents_as_decimal, exact_cents};
 use domain::{
     currency::{CAD, Currency, USD},
     id::{AccountId, MemberId},
@@ -83,17 +84,37 @@ fn valid(held: Custody) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn add_units(a: Decimal, b: Decimal) -> Result<Decimal, &'static str> {
+    use crate::quantity::ExactUnits;
+    ExactUnits::from_decimal(a)
+        .add(&ExactUnits::from_decimal(b))
+        .to_decimal()
+        .ok_or("CAD cash units cannot be represented exactly")
+}
+
 fn add(a: Decimal, b: Decimal) -> Result<Decimal, &'static str> {
     a.checked_add(b).ok_or("CAD cash addition overflow")
 }
 
-/// Allocate aggregate cost once and retain the exact remaining cost. A final
-/// full withdrawal consumes the remainder, including prior Decimal rounding.
+/// Allocate aggregate cost once and retain the remaining cost. Whole-cent
+/// records take the proved proportion rounded down. Fractional custody and
+/// values outside the books' range retain the original Decimal accounting.
 fn debit(held: &mut Custody, units: Currency<CAD>) -> Result<Currency<USD>, &'static str> {
     let take = units.amount();
     let total = held.units.amount();
+    const REFUSED: &str = "CAD cash disposition exceeds custody or is not positive";
+    if let (Some(count), Some(basis), Some(spend)) = (
+        exact_cents(total),
+        exact_cents(held.cost.amount()),
+        exact_cents(take),
+    ) {
+        let (left, remaining, taken) = books::foreign_debit(count, basis, spend).ok_or(REFUSED)?;
+        held.units = Currency::new(cents_as_decimal(left));
+        held.cost = Currency::new(cents_as_decimal(remaining));
+        return Ok(Currency::new(cents_as_decimal(taken)));
+    }
     if take <= Decimal::ZERO || take > total {
-        return Err("CAD cash disposition exceeds custody or is not positive");
+        return Err(REFUSED);
     }
     let cost = if take == total {
         held.cost.amount()
@@ -104,7 +125,13 @@ fn debit(held: &mut Custody, units: Currency<CAD>) -> Result<Currency<USD>, &'st
             .and_then(|v| v.checked_div(total))
             .ok_or("CAD cash pro-rata cost overflow")?
     };
-    held.units = Currency::new(total.checked_sub(take).ok_or("CAD cash units overflow")?);
+    use crate::quantity::ExactUnits;
+    held.units = Currency::new(
+        ExactUnits::from_decimal(total)
+            .checked_sub(&ExactUnits::from_decimal(take))
+            .and_then(|left| left.to_decimal())
+            .ok_or("CAD cash units cannot be represented exactly")?,
+    );
     held.cost = Currency::new(
         held.cost
             .amount()
@@ -140,6 +167,31 @@ impl Book {
         self.custody.iter().map(|(id, held)| (*id, *held))
     }
 
+    pub(crate) fn exchange_position(held: Custody) -> Option<books::CurrencyPosition> {
+        let balance = exact_cents(held.units.amount())?;
+        Some(books::CurrencyPosition {
+            balance,
+            units: balance,
+            basis: exact_cents(held.cost.amount())?,
+        })
+    }
+
+    pub(crate) fn post_exchange(
+        &mut self,
+        account: AccountId,
+        owner: MemberId,
+        position: books::CurrencyPosition,
+    ) {
+        self.custody.insert(
+            account,
+            Custody {
+                owner,
+                units: Currency::new(cents_as_decimal(position.balance)),
+                cost: Currency::new(cents_as_decimal(position.basis)),
+            },
+        );
+    }
+
     /// A fresh acquisition or interest receipt. Income tax on the interest is
     /// separate; its USD value is also the acquired currency's historical cost.
     /// Accounting evidence for IRC §988; treatment remains separately admitted.
@@ -153,7 +205,7 @@ impl Book {
             return Err("invalid CAD cash acquisition");
         }
         let mut held = self.custody(account)?;
-        held.units = Currency::new(add(held.units.amount(), units.amount())?);
+        held.units = Currency::new(add_units(held.units.amount(), units.amount())?);
         held.cost = Currency::new(add(held.cost.amount(), cost.amount())?);
         self.custody.insert(account, held);
         Ok(())
@@ -208,7 +260,7 @@ impl Book {
             return Err("CAD cash transfer cannot change beneficial owner");
         }
         let cost = debit(&mut source, units)?;
-        destination.units = Currency::new(add(destination.units.amount(), units.amount())?);
+        destination.units = Currency::new(add_units(destination.units.amount(), units.amount())?);
         destination.cost = Currency::new(add(destination.cost.amount(), cost.amount())?);
         self.custody.insert(from, source);
         self.custody.insert(to, destination);
@@ -368,6 +420,40 @@ mod tests {
         assert_eq!(book.custody(a).unwrap().cost, dollars(0));
         assert_eq!(book.custody(a).unwrap().units, dollars(0));
     }
+    #[test]
+    fn cent_debits_leave_rounding_in_the_account_until_the_final_debit() {
+        let (mut book, a, b) = fixture(3, 1);
+        book.transfer(a, b, Currency::new(Decimal::new(1000, 3)))
+            .unwrap();
+        assert_eq!(book.custody(b).unwrap().cost.amount(), Decimal::new(33, 2));
+        let next = book.dispose(a, dollars(1), dollars(1)).unwrap();
+        assert_eq!(next.cost.amount(), Decimal::new(33, 2));
+        assert_eq!(next.gain.amount(), Decimal::new(67, 2));
+        let last = book.dispose(a, dollars(1), dollars(1)).unwrap();
+        assert_eq!(last.cost.amount(), Decimal::new(34, 2));
+        assert_eq!(book.custody(a).unwrap().cost, dollars(0));
+    }
+
+    #[test]
+    fn fractional_custody_is_never_rounded_to_cents_for_a_debit() {
+        let (mut book, a, b) = fixture(1, 1);
+        book.transfer(a, b, Currency::new(Decimal::new(999, 3)))
+            .unwrap();
+        let tiny = Decimal::new(1, 3);
+        assert_eq!(book.custody(a).unwrap().units.amount(), tiny);
+        assert_eq!(book.custody(a).unwrap().cost.amount(), tiny);
+        let last = book.dispose(a, Currency::new(tiny), dollars(0)).unwrap();
+        assert_eq!(last.cost.amount(), tiny);
+        assert_eq!(book.custody(a).unwrap().units, dollars(0));
+        assert_eq!(book.custody(a).unwrap().cost, dollars(0));
+
+        let (mut book, a, _) = fixture(0, 0);
+        book.acquire(a, dollars(2), Currency::new(tiny)).unwrap();
+        let half = book.dispose(a, dollars(1), dollars(0)).unwrap();
+        assert_eq!(half.cost.amount(), Decimal::new(5, 4));
+        assert_eq!(book.custody(a).unwrap().cost, half.cost);
+    }
+
     #[test]
     fn errors_never_partially_move_cash_or_cost() {
         let (mut book, a, b) = fixture(100, 70);

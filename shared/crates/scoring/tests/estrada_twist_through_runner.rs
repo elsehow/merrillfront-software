@@ -204,18 +204,29 @@ fn up_year_does_not_suppress_rebalancing() {
     let base = run(WithdrawalSourcing::ProRata, up);
     let twist = run(WithdrawalSourcing::EstradaT1, up);
 
+    // The month's basket comes at its opening: the first month opens at
+    // target, and each later one opens drifted by the month before.
     assert_eq!(
-        base.rebalance_months, TURNS,
+        base.rebalance_months,
+        TURNS - 1,
         "growth drifts the control every month"
     );
     assert_eq!(
-        twist.rebalance_months, TURNS,
+        twist.rebalance_months,
+        TURNS - 1,
         "a positive trailing year must never suppress rebalancing"
     );
-    let actual_fraction = twist.final_equity / (twist.final_equity + twist.final_bond);
+    // The last month opened at target, with the bonds a tenth of the
+    // balance `b`; equity-first sourcing then drew its spending from equity,
+    // which grew by the month's return. (The sleeves are reconciled to the
+    // strategy's scalar balance, to within a millionth.)
+    let b = twist.final_bond / (1.0 - f64::from(STOCK_FRACTION));
+    let equity = (f64::from(STOCK_FRACTION) * b - MONTHLY_WITHDRAWAL) * 1.01;
     assert!(
-        (actual_fraction - f64::from(STOCK_FRACTION)).abs() < 1e-8,
-        "rebalancing must restore the target allocation, got {actual_fraction}"
+        (twist.final_equity / equity - 1.0).abs() < 1e-6,
+        "rebalancing must restore the target allocation at the last opening: \
+         equity {} vs {equity}",
+        twist.final_equity
     );
 }
 
@@ -241,17 +252,24 @@ fn flat_market_does_not_suppress_and_costs_turnover() {
         twist.rebalance_turnover,
         base.rebalance_turnover
     );
-    // ...and yet the sleeves LAND IN THE SAME PLACE. This is the crispest
+    // ...and yet each month OPENS IN THE SAME PLACE. This is the crispest
     // statement of what the twist is outside a drawdown: with band 0 and
-    // monthly cadence the rebalancer restores the exact target within the same
-    // turn, so equity-first sourcing cannot move the allocation — it only
-    // changes WHICH lots were sold to get there. Outside a drawdown the twist
-    // changes realization and tax timing without changing the allocation.
+    // monthly cadence the rebalancer restores the exact target at each
+    // month's opening, so equity-first sourcing cannot move the allocation a
+    // month is decided and grown at — it only changes WHICH lots are sold.
+    // Outside a drawdown the twist changes realization and tax timing without
+    // changing the allocation. The arms end apart by the last month's draw
+    // alone: equity-first takes all of it from equity, pro-rata 90%.
+    let last_draw = (1.0 - f64::from(STOCK_FRACTION)) * MONTHLY_WITHDRAWAL;
     assert!(
-        (twist.final_equity - base.final_equity).abs() < 1e-6,
-        "flat market: the rebalancer restores target within the turn, so both \
-         arms must end at the same split ({} vs {})",
+        (base.final_equity - twist.final_equity - last_draw).abs() < 1e-6
+            && (twist.final_bond - base.final_bond - last_draw).abs() < 1e-6,
+        "flat market: the rebalancer restores target at each opening, so the \
+         arms differ by the last month's draw alone (equity {} vs {}, bonds \
+         {} vs {})",
         twist.final_equity,
-        base.final_equity
+        base.final_equity,
+        twist.final_bond,
+        base.final_bond
     );
 }

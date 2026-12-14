@@ -104,6 +104,8 @@ impl Recorder {
 #[serde(deny_unknown_fields)]
 pub struct Archive {
     schema_version: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    native_observations: bool,
     members: BTreeSet<MemberId>,
     prices: Vec<(YearMonth, CashflowValuation)>,
     operations: Vec<Operation>,
@@ -135,6 +137,7 @@ impl NominalSettlementCache {
         }
         Ok(Archive {
             schema_version: 1,
+            native_observations: self.inner.records_native_observations(),
             members: record.members.clone(),
             prices: record.prices.iter().map(|(m, p)| (*m, *p)).collect(),
             operations: record.operations.clone(),
@@ -176,6 +179,9 @@ impl Archive {
             }
         }
         let mut cache = NominalSettlementCache::new(self.members.clone());
+        if self.native_observations {
+            cache.record_native_observations()?;
+        }
         let mut prefix = EventLog::in_memory();
         let mut events = source.iter();
         for operation in &self.operations {

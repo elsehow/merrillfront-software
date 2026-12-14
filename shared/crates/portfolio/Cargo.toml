@@ -14,8 +14,13 @@ serde_json = { workspace = true }
 bincode    = { workspace = true }
 thiserror  = { workspace = true }
 rust_decimal = { workspace = true }
+# The books proved against the Lean specification in `shared/spec`.
+# `HoldingsProjection` keeps its accounts in them.
+books      = { path = "../../spec/rust" }
 
 [dev-dependencies]
 proptest = { workspace = true }
 tempfile = { workspace = true }
 test-support = { path = "../test-support" }
+# Checks that the proved translation is of the books' current source.
+sha2 = { workspace = true }

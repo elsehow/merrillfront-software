@@ -1,20 +1,13 @@
 #!/usr/bin/env python3
 """Hard gate over `grid_afford.json` (tk sv3h0y) — exits non-zero on any breach.
 
-The viewer's zod schema catches a malformed artifact at LOAD time, in the
-browser, by rendering nothing. This runs at BUILD time instead, and checks the
-things zod structurally cannot: that the grid is a complete cross-product rather
-than a half-finished sweep, that every cell carries the same goal roster (a
-missing id renders as "not in plan" — indistinguishable from a goal the plan
-really dropped), and that the invariants the viewer's live derivations assume
-actually hold.
+Checks the complete sweep and each cell’s numeric and provenance invariants.
 
 Usage:  python3 tools/afford/verify.py <grid_afford.json> [--allow-smoke]
 
 `--allow-smoke` waives only the futures-count floor, and `sweep.sh` passes it
-when it knows it just ran a smoke sweep. A bare invocation — which is what the
-documented "pull it to web/public and re-verify" step runs — does not, so an
-undersampled bundle cannot be shipped by being forgotten about.
+when it knows it just ran a smoke sweep. A bare invocation applies the
+full futures-count requirement.
 """
 import json
 import re
@@ -31,9 +24,7 @@ def err(msg: str) -> None:
 
 
 def check_bins(grid: dict) -> None:
-    # The viewer's axis tick labels are hardcoded against these bounds
-    # (GiftCard.tsx / BequestPanel.tsx), so a changed bin silently mislabels
-    # every bar rather than failing loudly.
+    # Use the same fixed histogram ranges across cells and sweep outputs.
     for name, want in (("gift_bins", (0.3, 100.0, 24)), ("beq_bins", (1.0, 500.0, 24))):
         b = grid.get(name)
         if not isinstance(b, dict):
@@ -41,10 +32,10 @@ def check_bins(grid: dict) -> None:
             continue
         got = (b.get("lo"), b.get("hi"), b.get("n"))
         if got != want:
-            err(f"{name}: {got} != {want} — the viewer's hardcoded axis labels assume {want}")
+            err(f"{name}: {got} != {want}")
 
 
-def check_cell(key: str, c: dict, roster: set[str]) -> None:
+def check_cell(key: str, c: dict) -> None:
     def need(field, ok, why):
         if not ok:
             err(f"{key}.{field}: {why}")
@@ -59,16 +50,15 @@ def check_cell(key: str, c: dict, roster: set[str]) -> None:
         )
         need("n", c.get("n") == len(pairs), f"n={c.get('n')} != len(pairs)={len(pairs)}")
 
-    re_ess, re_goals = c.get("reserve_ess"), c.get("reserve_goals")
+    re_ess, re_plan = c.get("reserve_ess"), c.get("reserve_plan")
     need("reserve_ess", isinstance(re_ess, (int, float)) and re_ess > 0, "must be positive")
-    need("reserve_goals", isinstance(re_goals, (int, float)) and re_goals > 0, "must be positive")
-    if isinstance(re_ess, (int, float)) and isinstance(re_goals, (int, float)):
-        # essentials + goals costs more than essentials alone; the viewer's
-        # reserve knob assumes this ordering (and derives `buffer` above both).
+    need("reserve_plan", isinstance(re_plan, (int, float)) and re_plan > 0, "must be positive")
+    if isinstance(re_ess, (int, float)) and isinstance(re_plan, (int, float)):
+        # Reserve for total spending covers essential spending.
         need(
-            "reserve_goals",
-            re_goals >= re_ess,
-            f"essentials+goals ({re_goals}) must cost at least essentials alone ({re_ess})",
+            "reserve_plan",
+            re_plan >= re_ess,
+            f"essentials+flexible ({re_plan}) must cost at least essentials alone ({re_ess})",
         )
 
     tw = c.get("tw") or {}
@@ -76,23 +66,21 @@ def check_cell(key: str, c: dict, roster: set[str]) -> None:
     if {"p5", "p50", "p95"} <= set(tw):
         need("tw", tw["p5"] <= tw["p50"] <= tw["p95"], f"not ordered: {tw}")
 
-    goals = c.get("goals") or {}
-    need("goals", set(goals) == roster, f"goal roster differs: {set(goals) ^ roster or 'n/a'}")
-    for gid, g in goals.items():
-        for f in ("d", "c"):
-            v = g.get(f)
-            need(f"goals.{gid}.{f}", isinstance(v, list) and len(v) == DECILES, "must be 10 buckets")
-            if isinstance(v, list):
-                need(
-                    f"goals.{gid}.{f}",
-                    all(isinstance(x, (int, float)) and 0 <= x <= 100 for x in v),
-                    "every bucket is a percent 0..100",
-                )
-        need(
-            f"goals.{gid}.s",
-            isinstance(g.get("s"), (int, float)) and 0 <= g["s"] <= 100,
-            "attainment is a percent 0..100",
-        )
+    flex = c.get("flex") or {}
+    for f in ("d", "c"):
+        v = flex.get(f)
+        need(f"flex.{f}", isinstance(v, list) and len(v) == DECILES, "must be 10 buckets")
+        if isinstance(v, list):
+            need(
+                f"flex.{f}",
+                all(isinstance(x, (int, float)) and 0 <= x <= 100 for x in v),
+                "every bucket is a percent 0..100",
+            )
+    need(
+        "flex.s",
+        isinstance(flex.get("s"), (int, float)) and 0 <= flex["s"] <= 100,
+        "flexible spending paid is a percent 0..100",
+    )
 
     ess = c.get("ess") or {}
     need("ess.s", isinstance(ess.get("s"), (int, float)), "missing")
@@ -132,21 +120,17 @@ def main(path: str, allow_smoke: bool = False) -> int:
             f"({missing} missing) — the sweep did not finish"
         )
 
-    roster = set(next(iter(cells.values())).get("goals") or {})
-    if not roster:
-        err("cells: the first cell declares no goals")
     for key, c in sorted(cells.items()):
-        check_cell(key, c, roster)
+        check_cell(key, c)
 
     meta = grid.get("meta") or {}
     if not str(meta.get("plan_hash", "")).startswith("sha256:"):
         err("meta.plan_hash: missing or not a sha256 — the grid cannot be bound to a plan")
     for f in ("generated_at", "git_rev", "engine", "seeds"):
         if not meta.get(f):
-            err(f"meta.{f}: missing — the viewer renders provenance from this block")
+            err(f"meta.{f}: missing provenance")
     # "unknown" is what a `git rev-parse` in the rsync'd box tree yields. It
-    # satisfies a presence check while identifying no code, which is worse than
-    # absent: the footer would print it as though it meant something.
+    # passes a presence check while identifying no code.
     if str(meta.get("git_rev", "")).lower() in {"unknown", "none", "head"}:
         err(f"meta.git_rev: {meta['git_rev']!r} identifies no revision")
     if (n := meta.get("seeds")) and n < 2000 and not allow_smoke:
@@ -159,7 +143,7 @@ def main(path: str, allow_smoke: bool = False) -> int:
         print("\n".join(f"FAIL {e}" for e in errors), file=sys.stderr)
         return 1
     print(
-        f"afford verify OK — {len(cells)} lives, {len(roster)} goals, "
+        f"afford verify OK — {len(cells)} lives, "
         f"{meta.get('seeds')} futures each, plan {meta['plan_hash'][7:19]}"
     )
     return 0

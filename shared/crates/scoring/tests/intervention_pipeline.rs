@@ -546,7 +546,9 @@ fn assert_p1_life_proceeds_credit_at_death<St: Strategy + Sync, Mk: Fn() -> St>(
         panic!("{label}: failed to decode the ExogenousCredit");
     }
 
-    // Premiums (debits) on each in-force pre-death turn (0..DEATH), none after.
+    // Premiums (debits) on each in-force turn through the death's (0..=DEATH):
+    // the death month is decided with the insured alive, its premium due as it
+    // opens, before the death. None after.
     let debit_turns: Vec<_> = result
         .log
         .iter()
@@ -555,13 +557,14 @@ fn assert_p1_life_proceeds_credit_at_death<St: Strategy + Sync, Mk: Fn() -> St>(
         .collect();
     assert_eq!(
         debit_turns.len(),
-        DEATH,
-        "{label}: a premium debit on each of the {DEATH} in-force pre-death turns; got {}",
+        DEATH + 1,
+        "{label}: a premium debit on each of the {} in-force turns through the death's; got {}",
+        DEATH + 1,
         debit_turns.len()
     );
     assert!(
-        debit_turns.iter().all(|&t| t < t_death),
-        "{label}: no premium debit at/after the death turn (death turn pays the credit, not a premium)"
+        debit_turns.iter().all(|&t| t <= t_death),
+        "{label}: no premium debit after the death turn"
     );
 }
 

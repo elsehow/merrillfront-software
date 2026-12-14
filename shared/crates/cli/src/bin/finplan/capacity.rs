@@ -53,7 +53,6 @@ struct Life {
     salary_end_year: i32,
     home: String,
     housing_description: String,
-    protected_goals: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     group_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -231,11 +230,6 @@ fn validate(m: &Manifest) -> Result<()> {
                 "housing timing differs from child cohort"
             );
         }
-        ensure!(unique(&life.protected_goals), "duplicate protected goal");
-        ensure!(
-            life.home == "rent" || life.protected_goals.contains(&"family_own".into()),
-            "buying requires an ownership commitment"
-        );
     }
     Ok(())
 }
@@ -478,23 +472,11 @@ fn read_cases(m: &Manifest, root: &Path) -> Result<BTreeMap<Key, Checked>> {
                 )?,
             "expanded household inputs differ from scored inputs; regenerate evidence"
         );
-        crate::score_provenance::check(
-            &[&scores],
-            &loaded.compiled.goals,
-            &crate::score_provenance::ComparisonOptions::default(),
-        )?;
-        let life = m.lives.iter().find(|l| l.id == c.life).unwrap();
-        for goal in &life.protected_goals {
-            ensure!(
-                loaded.compiled.goals.iter().any(|g| &g.id == goal),
-                "protected goal absent from plan: {goal}"
-            );
-        }
+        crate::score_provenance::check(&[&scores])?;
         let (seeds, diagnostics) = crate::spending_review::capacity_paths(
             &scores,
             &directory.join("trace.csv"),
             m.cut_dust_usd,
-            &life.protected_goals,
         )?;
         let mut expected = if c.phase == "search" {
             m.search_seeds.clone()
@@ -739,7 +721,7 @@ mod tests {
     fn family_labels_must_match_the_actual_children_and_housing() {
         let mut life: Life = serde_json::from_value(json!({
             "id":"timekids3","group_id":"time","title":"Time","note":"",
-            "salary_end_year":2027,"home":"rent","housing_description":"4 bedrooms","protected_goals":[],
+            "salary_end_year":2027,"home":"rent","housing_description":"4 bedrooms",
             "family":{"child_count":3,"birth_years":[2027,2028,2030],"children_per_bedroom":1,
                 "floor_bedrooms":4,"home_bedrooms":4,"move_year":2029,"empty_nest_year":2053}
         }))
@@ -779,7 +761,7 @@ mod tests {
         assert_eq!(selection(&m, &[&m.lives[0]], &cases)["status"], "supported");
     }
     #[test]
-    fn changed_costs_invalidate_fingerprint_even_with_unchanged_goal_bindings() {
+    fn changed_costs_invalidate_fingerprint() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let plan = root.join("crates/plan-loader/tests/fixtures/invented_integration.yaml");
         let template: plan_loader::DescendantTemplate = serde_yaml::from_slice(
@@ -791,14 +773,10 @@ mod tests {
             plan_loader::load_for_scoring(&plan, plan.parent(), Some(&template), 0, None).unwrap();
         let a = crate::score_provenance::inputs_sha256(&scored.expanded, plan.parent().unwrap())
             .unwrap();
-        // Changing a compiled expense can preserve every goal binding while
-        // changing affordability. The shared fingerprint must still change.
+        // Changing a compiled expense changes affordability. The shared
+        // fingerprint must change.
         let mut changed = scored.expanded.clone();
         changed.expenses.essential[0].amount_per_yr += 1.0;
-        assert_eq!(
-            crate::score_provenance::goal_contracts(&scored.expanded.goals),
-            crate::score_provenance::goal_contracts(&changed.goals)
-        );
         assert_ne!(
             a,
             crate::score_provenance::inputs_sha256(&changed, plan.parent().unwrap()).unwrap()
@@ -807,7 +785,7 @@ mod tests {
     fn manifest() -> Manifest {
         serde_json::from_value(json!({"schema_version":1,"as_of":"2026-09-04","source_plan_sha256":"hash","source_revision":"revision","source_plan":"source.yaml","files":{},
             "spending_start_year":2027,"spending_end_year":2103,"spending_description":"steady","commitment_description":"all","preferences_confirmed":true,"max_cut_probability":0.05,"cut_dust_usd":0.01,
-            "lives":[{"id":"a","title":"A","note":"","salary_end_year":2027,"home":"rent","housing_description":"rent","protected_goals":[]},{"id":"b","title":"B","note":"","salary_end_year":2047,"home":"rent","housing_description":"rent","protected_goals":[]}],
+            "lives":[{"id":"a","title":"A","note":"","salary_end_year":2027,"home":"rent","housing_description":"rent"},{"id":"b","title":"B","note":"","salary_end_year":2047,"home":"rent","housing_description":"rent"}],
             "assumptions":["reference","low"],"stock_percentages":[60,90],"extra_monthly_cad":[0,1000],"search_seeds":[1,2],"validation_seeds":[3,4],"cases":[]})).unwrap()
     }
     fn grid(m: &Manifest) -> BTreeMap<Key, Checked> {
@@ -879,13 +857,10 @@ mod tests {
         assert_eq!(result["result"]["at_grid_ceiling"], false);
     }
     #[test]
-    fn reject_overlapping_futures_and_unprotected_purchase() {
+    fn reject_overlapping_futures() {
         let mut m = manifest();
         validate(&m).unwrap();
         m.validation_seeds = vec![2, 3];
-        assert!(validate(&m).is_err());
-        m.validation_seeds = vec![3, 4];
-        m.lives[0].home = "house".into();
         assert!(validate(&m).is_err());
     }
     #[test]

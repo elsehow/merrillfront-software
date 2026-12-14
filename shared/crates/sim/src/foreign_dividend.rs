@@ -40,8 +40,22 @@ use cashflow::TaxFacet;
 /// treaty election or of qualified withdrawal eligibility.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AccountDividendTax {
+    /// Taxed as paid by both countries; the cash may reach the household's
+    /// buffer.
     Current,
+    /// Taxed as paid by neither, and kept in the wrapper.
     Deferred,
+    /// Kept in the wrapper, and taxed as paid by the one country that does
+    /// not shelter it (`tax::treatment::as_it_arises`): a TFSA's by the US, a
+    /// 529 plan's or an HSA's by Canada.
+    OneCountry,
+}
+
+impl AccountDividendTax {
+    /// Whether some country taxes the income as it is paid.
+    pub fn taxed(self) -> bool {
+        self != Self::Deferred
+    }
 }
 
 pub fn account_tax(kind: domain::AccountType) -> Option<AccountDividendTax> {
@@ -51,9 +65,10 @@ pub fn account_tax(kind: domain::AccountType) -> Option<AccountDividendTax> {
         TraditionalIra | RothIra | Plan401k | Plan457b | Ucrp | Rrsp => {
             Some(AccountDividendTax::Deferred)
         }
-        // These wrappers need their own cross-border treatment, rather than
-        // silently inheriting either taxable brokerage or pension semantics.
-        Tfsa | Hsa | Plan529 { .. } | InsuranceCashValue => None,
+        Tfsa | Hsa | Plan529 { .. } => Some(AccountDividendTax::OneCountry),
+        // A cash value needs its own treatment, rather than silently
+        // inheriting either taxable brokerage or pension semantics.
+        InsuranceCashValue => None,
     }
 }
 
@@ -295,6 +310,41 @@ mod tests {
     fn negative_equity_value_is_floored_to_zero() {
         let e = emit(&sample(), -123.0);
         assert!(e.is_zero());
+    }
+
+    /// A wrapper's dividends are taxed as each country's treatment shelters
+    /// it (`tax::treatment`): by both where neither shelters it, by neither
+    /// where both do, and by the one that does not shelter a TFSA, a 529
+    /// plan or an HSA.
+    #[test]
+    fn account_tax_follows_each_countrys_shelters() {
+        use domain::AccountType::*;
+        use tax::treatment::{CANADA, US};
+        let plan529 = Plan529 {
+            beneficiary: domain::id::MemberId::from_path_local(0, 0),
+        };
+        for kind in [
+            Taxable,
+            CaNonRegistered,
+            Cash,
+            TraditionalIra,
+            RothIra,
+            Plan401k,
+            Plan457b,
+            Ucrp,
+            Rrsp,
+            Tfsa,
+            Hsa,
+            plan529,
+        ] {
+            let expected = match (US.shelters(kind), CANADA.shelters(kind)) {
+                (false, false) => AccountDividendTax::Current,
+                (true, true) => AccountDividendTax::Deferred,
+                _ => AccountDividendTax::OneCountry,
+            };
+            assert_eq!(account_tax(kind), Some(expected), "{kind:?}");
+        }
+        assert_eq!(account_tax(InsuranceCashValue), None);
     }
 
     #[test]

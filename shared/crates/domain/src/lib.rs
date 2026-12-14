@@ -22,7 +22,7 @@ pub mod year_month;
 
 pub use account_type::AccountType;
 pub use asset_class::AssetClass;
-pub use contribution_share::ContributionShare;
+pub use contribution_share::{ContributionShare, ContributionShares};
 pub use country::Country;
 pub use runtime_mode::RuntimeMode;
 pub use sex::Sex;

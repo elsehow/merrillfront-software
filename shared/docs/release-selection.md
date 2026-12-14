@@ -6,8 +6,8 @@ validate financial facts, authorize trades, or deploy from development.
 
 Build at the installation's final absolute path on its destination platform. The
 root contains `shared/` and `broker/`, each from a reviewed source export with its
-`export-receipt.json`. Include both Python environments, the native executables in
-`bin/`, and built frontend assets in `shared/web/dist/` and `broker/static/dist/`.
+`export-receipt.json`. Include both Python environments and the native executables
+`finplan`, `finplan-tax`, and `finplan-tpaw-preview` in `bin/`.
 Package the Python interpreter and standard library within the same root; a venv
 symlink to a developer's external Python installation is insufficient. Dependency
 installation and compilation run without household inputs or credentials.
@@ -15,7 +15,7 @@ installation and compilation run without household inputs or credentials.
 `tools/migration/package.py` constructs this layout from two exact reviewed
 exports and an explicit standalone Python distribution. It checks both source
 inventories, rejects undeclared files and external interpreter links, installs
-locked runtime dependencies, builds both frontends and the native executables,
+locked runtime dependencies, builds the native executables,
 and seals the result. Use a build-only Cargo home without credentials or config,
 explicit tool locations, and OS confinement excluding household inputs. Its clean
 child environment is not itself a filesystem sandbox. The demo profile refuses

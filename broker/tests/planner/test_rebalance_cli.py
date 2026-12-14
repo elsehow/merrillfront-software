@@ -341,7 +341,7 @@ def test_fresh_start_reports_every_goal_without_guessing(world):
     assert {goals[g]['status'] for g in ('bundle', 'identity', 'readiness', 'proposal')} == {'waiting'}
     assert set(goals['readiness']['waiting_on']) == {'compositions', 'bundle', 'identity', 'mandate', 'tax',
                                                      'market', 'policy'}
-    # The two goals owned by the web application are listed, never passed.
+    # External goals are listed, never passed.
     assert {goals[g]['status'] for g in ('recommendation', 'review')} == {'unassessed'}
     assert {s['actor'] for s in payload['next_actions']} == {'user', 'agent'}
     assert all(g['evaluated_on'] == DAY.isoformat() for g in goals.values())

@@ -165,11 +165,22 @@ impl HousingReceipt {
     /// Replace funded ownership cash costs with delivered shelter. Principal
     /// and down payment already remain in home equity and must not be rewarded
     /// again as consumption. Fees/interest reduce wealth; they are not services.
-    pub fn consumption_usd(&self, withdrawal: &WithdrawalDecision) -> Option<f64> {
-        if !self.valid() || self.cash_cost_usd > withdrawal.essential.to_f64_lossy() + 0.01 {
-            return None;
-        }
-        Some((withdrawal.total().to_f64_lossy() - self.cash_cost_usd).max(0.0) + self.service_usd)
+    ///
+    /// `paid` is what the month's spending paid, which scoring reads. The cash
+    /// costs are counted against it: when the accounts could not pay all the
+    /// essential spending they were counted out of, the cash costs take what
+    /// was paid, nothing else was consumed, and the rest is an essential
+    /// shortfall, as other unpaid spending is. `None` only for an invalid
+    /// receipt.
+    pub fn consumption_usd(&self, paid: &WithdrawalDecision) -> Option<f64> {
+        self.valid()
+            .then(|| (paid.total().to_f64_lossy() - self.cash_cost_usd).max(0.0) + self.service_usd)
+    }
+
+    /// Whether the essential spending decided covers the cash costs this
+    /// receipt counts out of it.
+    fn funded_by(&self, decided: &WithdrawalDecision) -> bool {
+        self.valid() && self.cash_cost_usd <= decided.essential.to_f64_lossy() + 0.01
     }
 }
 
@@ -185,10 +196,7 @@ pub(crate) fn fold(
     cash_income_usd: f64,
     receipt: HousingReceipt,
 ) -> PortfolioState {
-    assert!(
-        receipt.consumption_usd(withdrawal).is_some(),
-        "unfunded housing receipt"
-    );
+    assert!(receipt.funded_by(withdrawal), "unfunded housing receipt");
     assert!(cash_income_usd.is_finite() && cash_income_usd >= 0.0);
     let cash_in = cash_income_usd + receipt.sale_proceeds_usd;
     assert!(

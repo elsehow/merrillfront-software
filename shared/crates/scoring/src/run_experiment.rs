@@ -2,7 +2,7 @@
 //!
 //! Runs N MC paths, scores each via `score_path`, aggregates the per-path
 //! PathScores into a `PolicyScore` via `aggregate`. The single chokepoint
-//! between the runner/sim layer and the leximin scoring reducer (Phase 4's BO
+//! between the runner/sim layer and the per-path scores (Phase 4's BO
 //! optimizer was retired per ADR 0082).
 //!
 //! Per docs/architecture/decisions/0009-scoring-layer.md.
@@ -73,87 +73,9 @@ pub fn run_experiment_with_paths<C: SamplerChain + Sync, St: Strategy + Sync>(
     (policy, path_scores)
 }
 
-/// Kernel variant of [`run_experiment_with_paths`] (ADR 0073, bead ve50):
-/// executes each path on the log-free [`KernelRunner`] against pre-captured
-/// drivers and scores through the same `completed_path_view` + `score_path`
-/// seam as the oracle. Drivers carry their seeds; ordering of the returned
-/// collections follows `drivers`.
-pub fn run_experiment_kernel<St: Strategy + Sync>(
-    runner: &sim::kernel::KernelRunner<St>,
-    prior: &EventLog,
-    drivers: &[&sim::FrozenDriver],
-    tail_alpha: f64,
-) -> (PolicyScore, Vec<(u64, PathScore)>) {
-    assert!(
-        !drivers.is_empty(),
-        "run_experiment_kernel: cannot run zero-driver experiment"
-    );
-
-    let path_scores: Vec<(u64, PathScore)> = drivers
-        .par_iter()
-        .map(|driver| {
-            let mut scratch = CompletedPathScratch::new();
-            let result = runner.run_path(prior, driver);
-            let view = sim::runner::completed_path_view(&result, runner.horizon(), &mut scratch);
-            let score = score_path(&view);
-            (driver.seed, score)
-        })
-        .collect();
-
-    let policy = aggregate(&path_scores, tail_alpha);
-    (policy, path_scores)
-}
-
-/// Tax-aware kernel variant of [`run_experiment_with_rewriter`] (ADR 0073,
-/// kernel v2c): each driver runs through
-/// [`sim::kernel::KernelRunner::run_path_with_rewriter`] with a FRESH
-/// rewriter from `make_rewriter`, then `extract(&result)` folds the
-/// completed path's synthesized log (which is tax-complete — the kernel v2
-/// contract) exactly as the oracle variant does. `scoring` stays tax-blind:
-/// rewriter and payload types are generic.
-pub fn run_experiment_kernel_with_rewriter<St, R, MkR, X, T>(
-    runner: &sim::kernel::KernelRunner<St>,
-    prior: &EventLog,
-    drivers: &[&sim::FrozenDriver],
-    tail_alpha: f64,
-    make_rewriter: MkR,
-    extract: X,
-) -> (PolicyScore, Vec<(u64, PathScore)>, Vec<T>)
-where
-    St: Strategy + Sync,
-    R: sim::ActionRewriter,
-    MkR: Fn() -> R + Sync,
-    X: Fn(&sim::runner::PathResult) -> T + Sync,
-    T: Send,
-{
-    assert!(
-        !drivers.is_empty(),
-        "run_experiment_kernel_with_rewriter: cannot run zero-driver experiment"
-    );
-
-    let mut combined: Vec<(u64, PathScore, T)> = drivers
-        .par_iter()
-        .map(|driver| {
-            let mut scratch = CompletedPathScratch::new();
-            let mut rewriter = make_rewriter();
-            let result = runner.run_path_with_rewriter(prior, driver, &mut rewriter);
-            let extra = extract(&result);
-            let view = sim::runner::completed_path_view(&result, runner.horizon(), &mut scratch);
-            let score = score_path(&view);
-            (driver.seed, score, extra)
-        })
-        .collect();
-
-    let mut path_scores: Vec<(u64, PathScore)> = Vec::with_capacity(combined.len());
-    let mut extras: Vec<T> = Vec::with_capacity(combined.len());
-    for (seed, score, extra) in combined.drain(..) {
-        path_scores.push((seed, score));
-        extras.push(extra);
-    }
-
-    let policy = aggregate(&path_scores, tail_alpha);
-    (policy, path_scores, extras)
-}
+/// What an experiment with a rewriter returns: the policy's score, each
+/// path's score by seed, and what was extracted of each path, in seed order.
+pub type Scored<T> = (PolicyScore, Vec<(u64, PathScore)>, Vec<T>);
 
 /// Tax-aware variant of [`run_experiment_with_paths`] that threads an
 /// `ActionRewriter` through each MC path and applies a per-path
@@ -179,7 +101,8 @@ where
 ///
 /// Returns `(PolicyScore, Vec<(seed, PathScore)>, Vec<T>)` — the
 /// per-path `PathScore`s subsume `--emit_per_path`, and the `Vec<T>`
-/// carries the per-path extracted payloads in seed order.
+/// carries the per-path extracted payloads in seed order — or what a path's
+/// rewriter refused (`sim::Refused`), which stops the experiment.
 ///
 /// `par_iter().map().collect()` preserves input order, so all three
 /// returned collections are aligned with `seeds`.
@@ -193,7 +116,7 @@ pub fn run_experiment_with_rewriter<C, St, R, MkR, X, T>(
     tail_alpha: f64,
     make_rewriter: MkR,
     extract: X,
-) -> (PolicyScore, Vec<(u64, PathScore)>, Vec<T>)
+) -> Result<Scored<T>, sim::Refused>
 where
     C: SamplerChain + Sync,
     St: Strategy + Sync,
@@ -212,13 +135,13 @@ where
         .map(|&seed| {
             let mut scratch = CompletedPathScratch::new();
             let mut rewriter = make_rewriter();
-            let result = runner.run_path_with_rewriter(prior, seed, &mut rewriter);
+            let result = runner.run_path_with_rewriter(prior, seed, &mut rewriter)?;
             let extra = extract(&result);
             let view = runner.view_for_completed_path(&result, &mut scratch);
             let score = score_path(&view);
-            (seed, score, extra)
+            Ok((seed, score, extra))
         })
-        .collect();
+        .collect::<Result<_, sim::Refused>>()?;
 
     // Split into the three return vectors, preserving seed order.
     let mut path_scores: Vec<(u64, PathScore)> = Vec::with_capacity(combined.len());
@@ -229,7 +152,7 @@ where
     }
 
     let policy = aggregate(&path_scores, tail_alpha);
-    (policy, path_scores, extras)
+    Ok((policy, path_scores, extras))
 }
 
 #[cfg(test)]
@@ -332,7 +255,8 @@ mod tests {
                 extract_calls.fetch_add(1, Ordering::Relaxed);
                 1usize
             },
-        );
+        )
+        .unwrap();
 
         assert_eq!(
             policy, baseline,

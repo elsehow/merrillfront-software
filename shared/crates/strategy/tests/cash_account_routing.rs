@@ -122,6 +122,7 @@ fn household_log(with_cash: bool) -> (EventLog, Vec<AccountId>) {
             lot_id,
             quantity: Quantity::new(Decimal::from(taxable_opening)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,

@@ -2,7 +2,7 @@
 //!
 //! ## The invariant
 //!
-//! > Weakly more **after-tax** resources ⇒ weakly more goal achievement.
+//! > Weakly more **after-tax** resources ⇒ weakly more flexible spending paid.
 //!
 //! This is the layer-2 analog of the layer-1 (tax-free funding-rule) test
 //! `crates/strategy/src/tpaw/single_month.rs::
@@ -54,7 +54,6 @@ use domain::tax_attribution::TaxAttribution;
 use domain::time::{Date, Timestamp};
 use events::{Actor, EventLog, SamplerId, StrategyId, SystemActor};
 use plan::{HouseholdEvent, PersonEvent, build_event, build_person_event};
-use plan_loader::schema::{GoalBinding, GoalSpec, GoalUnitYaml};
 use portfolio::{AccountEvent, TradeEvent, build_account_event, build_trade_event};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -164,6 +163,7 @@ fn household_log(
             lot_id,
             quantity: Quantity::new(Decimal::from(BASE_TAXABLE)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -292,38 +292,14 @@ fn tpaw_decumulation(id: &str) -> TpawStrategy {
     )
 }
 
-/// The single "travel" flexible goal, scored `FractionOfCostFunded` (continuous /
-/// divisible — funding scales smoothly with wealth, the right unit for a
-/// monotonicity probe).
-fn travel_goal_plans() -> Vec<scoring::GoalPlan> {
-    let spec = GoalSpec {
-        grade_own: None,
-        rent_grade: None,
-        natural_unit: None,
-        id: "travel".into(),
-        priority: 1,
-        jnd: 0.03,
-        unit: GoalUnitYaml::FractionOfCostFunded,
-        binds: vec![GoalBinding {
-            claimant: None,
-            lines: vec!["travel".into()],
-            ..Default::default()
-        }],
-        group: None,
-        label: None,
-        description: None,
-    };
-    scoring::goal_plans_from_specs(&[spec])
-}
-
 struct PathOutcome {
-    goal_score: f64,
+    flexible_paid: f64,
     realized_capital_gain: f64,
 }
 
 /// Run one household log on one seed through the canonical TAX-AWARE path
 /// (`SequencerRewriter(TaxAwareSequencer)` + `TaxSettlementRewriter`), then score
-/// the travel goal. Returns the goal score plus the total realized capital gain
+/// the travel line. Returns the share of the flexible budget paid plus the total realized capital gain
 /// (the tax-channel liveness signal).
 fn run_and_score(log: &EventLog, seed: u64) -> PathOutcome {
     let accounts = events::project(log, &portfolio::AccountProjection, None)
@@ -352,7 +328,9 @@ fn run_and_score(log: &EventLog, seed: u64) -> PathOutcome {
             UsCapitalLossCarryover::zero(),
         ),
     );
-    let result = runner.run_path_with_rewriter(log, seed, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(log, seed, &mut rewriter)
+        .unwrap();
 
     let realized_capital_gain: f64 = result
         .log
@@ -373,11 +351,12 @@ fn run_and_score(log: &EventLog, seed: u64) -> PathOutcome {
 
     let mut scratch = CompletedPathScratch::new();
     let view = runner.view_for_completed_path(&result, &mut scratch);
-    let cap = scoring::lived_months(&view);
-    let goal_score = scoring::goal_scores_for_path(&view, &travel_goal_plans(), cap)[0];
+    // The share of the flexible budget paid: travel is the only flexible line.
+    let (planned, paid) = scoring::monthly_profile_from_view(&view).flexible_planned_and_paid();
+    let flexible_paid = paid / planned;
 
     PathOutcome {
-        goal_score,
+        flexible_paid,
         realized_capital_gain,
     }
 }
@@ -405,23 +384,22 @@ fn run_all() -> Vec<(u64, PathOutcome, PathOutcome)> {
 
 /// THE INVARIANT (layer 2): through the tax-aware sequencer + settlement, the
 /// enriched household (strictly more tax-free wealth) funds the flexible goal at
-/// least as much as the base household, on EVERY seed — up to a small leximin
-/// tie band. A failure is the tax layer manufacturing a resource-monotonicity
+/// least as much as the base household, on EVERY seed — up to a small
+/// tolerance. A failure is the tax layer manufacturing a resource-monotonicity
 /// violation (the `rtc6sq` artifact).
 #[test]
 fn more_tax_free_wealth_funds_the_flexible_goal_at_least_as_much_through_tax_aware_sequencer() {
     let outcomes = run_all();
-    // Tie band: one JND (0.03) on the [0,1] FractionOfCostFunded scale — the
-    // smallest difference the objective treats as real (ADR 0076). Comfortably
+    // Tolerance: 0.03 on the [0,1] FractionOfCostFunded scale. Comfortably
     // above f64 noise; below the per-seed gaps the run actually exhibits.
     const TIE_BAND: f64 = 0.03;
     for (seed, base, enriched) in &outcomes {
         assert!(
-            enriched.goal_score >= base.goal_score - TIE_BAND,
+            enriched.flexible_paid >= base.flexible_paid - TIE_BAND,
             "seed {seed}: enriched goal score ({:.6}) must be >= base ({:.6}) - tie band {TIE_BAND}; \
              the tax layer manufactured a resource-monotonicity violation",
-            enriched.goal_score,
-            base.goal_score,
+            enriched.flexible_paid,
+            base.flexible_paid,
         );
     }
 }
@@ -434,17 +412,25 @@ fn more_tax_free_wealth_funds_the_flexible_goal_at_least_as_much_through_tax_awa
 fn the_flexible_goal_is_binding_and_extra_wealth_strictly_funds_more() {
     let outcomes = run_all();
     let n = outcomes.len() as f64;
-    let mean_base: f64 = outcomes.iter().map(|(_, b, _)| b.goal_score).sum::<f64>() / n;
-    let mean_enriched: f64 = outcomes.iter().map(|(_, _, e)| e.goal_score).sum::<f64>() / n;
+    let mean_base: f64 = outcomes
+        .iter()
+        .map(|(_, b, _)| b.flexible_paid)
+        .sum::<f64>()
+        / n;
+    let mean_enriched: f64 = outcomes
+        .iter()
+        .map(|(_, _, e)| e.flexible_paid)
+        .sum::<f64>()
+        / n;
 
     // Binding: the base goal is not pegged at 1.0 on at least the representative
     // seed (else the assertion would be vacuous).
     let (_, base0, _) = &outcomes[0];
     assert!(
-        base0.goal_score < 0.999,
+        base0.flexible_paid < 0.999,
         "the flexible goal must be BINDING (base score {:.6} < 1.0) so funding can \
          scale with wealth; raise FLEX_MONTHLY if this trips",
-        base0.goal_score,
+        base0.flexible_paid,
     );
 
     // Wealth-responsive: strictly more after-tax wealth funds strictly more goal.

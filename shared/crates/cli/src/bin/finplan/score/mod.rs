@@ -22,9 +22,9 @@ pub(crate) mod conditional_reference;
 pub(crate) mod custody_source;
 pub(crate) use crate::opening_trades;
 pub(crate) mod household_runner;
-pub(crate) mod housing_policy_probe;
 mod model_scope;
 mod output;
+pub(crate) mod pretrade;
 pub(crate) mod resource_policy;
 mod run;
 

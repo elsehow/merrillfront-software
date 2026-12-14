@@ -1,4 +1,4 @@
-"""Tests for dashboard view model computation."""
+"""Tests for portfolio summaries."""
 
 from datetime import date
 from decimal import Decimal

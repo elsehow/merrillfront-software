@@ -6,7 +6,7 @@
 //! `crates/plan/src/state.rs` pattern.
 
 use domain::account_type::AccountType;
-use domain::currency::{CAD, Currency, CurrencyFacet, ExchangeRate, USD};
+use domain::currency::{CAD, Currency, CurrencyFacet, USD};
 use domain::id::{AccountId, BrokerageId, LotId, MemberId};
 use domain::quantity::{Quantity, Share};
 use domain::symbol::Symbol;
@@ -30,54 +30,32 @@ pub struct Account {
     pub currency: CurrencyFacet,
 }
 
-/// Per-jurisdiction cost basis on a single lot (ADR 0096). Generic over the
-/// monetary representation so the f64 hot-loop mirror (`sim::RuntimeLot`)
-/// reuses the same shape (ADR 0006). Fixed at exactly two jurisdictions
+/// Per-jurisdiction cost basis per unit (ADR 0096), as the simulator's f64
+/// lots (`sim::RuntimeLot`) hold it (ADR 0006). A projected [`Lot`] holds
+/// each jurisdiction's total instead. Fixed at exactly two jurisdictions
 /// (US + CA); adding a third jurisdiction requires an explicit design, not a
 /// silent map key (no `BTreeMap<Jurisdiction, M>`, no `Option` for a
 /// hypothetical single-jurisdiction caller).
 ///
 /// Both fields are per-unit, in each jurisdiction's NATIVE currency.
-/// CA acquisition cost remains fixed in CAD as USD/CAD moves. Runtime lots
-/// use f64 for both fields; projected lots keep currency tags in their types.
+/// CA acquisition cost remains fixed in CAD as USD/CAD moves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LotBasis<M, N = M> {
+pub struct LotBasis<M> {
     /// US specific-ID basis per unit (IRC §1012; steps up to FMV under
     /// IRC §1014 at inheritance).
     pub us_per_unit: M,
     /// CA ACB-contribution per unit (ITA §47(1) identical-property cost;
     /// rolls over UNCHANGED to a surviving spouse under ITA §70(6)).
-    pub ca_per_unit: N,
+    pub ca_per_unit: M,
 }
 
 impl<M: Copy> LotBasis<M> {
     /// Equal numeric costs for abstract fixtures. Native-currency purchases
-    /// must translate at acquisition FX; use `from_usd_at_fx` for typed lots.
+    /// must translate at acquisition FX.
     pub fn uniform(per_unit: M) -> Self {
         Self {
             us_per_unit: per_unit,
             ca_per_unit: per_unit,
-        }
-    }
-}
-
-impl LotBasis<Currency<USD>, Currency<CAD>> {
-    /// USD acquisition translated at its own acquisition-date rate.
-    pub fn from_usd_at_fx(us_per_unit: Currency<USD>, rate: ExchangeRate<CAD, USD>) -> Self {
-        Self {
-            us_per_unit,
-            ca_per_unit: Currency::<CAD>::new(us_per_unit.amount() / rate.rate()),
-        }
-    }
-
-    /// Legacy unannotated buys use the planning reference until an explicit
-    /// opening-basis event supplies sourced/estimated native amounts.
-    pub fn from_usd_reference(us_per_unit: Currency<USD>) -> Self {
-        Self {
-            us_per_unit,
-            ca_per_unit: Currency::<CAD>::new(
-                us_per_unit.amount() / domain::currency::REFERENCE_CAD_USD,
-            ),
         }
     }
 }
@@ -88,7 +66,13 @@ pub struct Lot {
     pub id: LotId,
     pub symbol: Symbol,
     pub quantity: Quantity<Share>,
-    pub basis: LotBasis<Currency<USD>, Currency<CAD>>,
+    /// The US basis of the shares held, in all (IRC §1012; steps up to FMV
+    /// under IRC §1014 at inheritance).
+    pub us_basis: Currency<USD>,
+    /// The Canadian cost of the shares held, in all, in CAD (ITA §47(1)
+    /// identical-property cost; rolls over unchanged to a surviving spouse
+    /// under ITA §70(6)). Fixed in CAD as USD/CAD moves.
+    pub ca_cost: Currency<CAD>,
     /// Valuation quote used only to seed market exposure; independent of tax cost.
     pub market_unit_price: Currency<USD>,
     /// Tax holding-period start; not evidence of an actual replacement purchase.
@@ -98,11 +82,43 @@ pub struct Lot {
     pub purchased_at: Option<Date>,
 }
 
-/// Per-account holdings (cash balance + lots).
+impl Lot {
+    /// The US basis of one share, for a reader that works per share: the
+    /// total over the shares, in `f64`. Zero once the lot is all sold.
+    pub fn us_per_share(&self) -> f64 {
+        per_share(self.us_basis.to_f64_lossy(), self)
+    }
+
+    /// The Canadian cost of one share, in the same way.
+    pub fn ca_per_share(&self) -> f64 {
+        per_share(self.ca_cost.to_f64_lossy(), self)
+    }
+}
+
+fn per_share(total: f64, lot: &Lot) -> f64 {
+    use rust_decimal::prelude::ToPrimitive;
+    match lot.quantity.amount().to_f64() {
+        Some(shares) if shares > 0.0 => total / shares,
+        _ => 0.0,
+    }
+}
+
+/// Per-account holdings: cash, and lots of shares.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AccountHoldings {
-    pub balance: Currency<USD>,
+    /// Only cash. Lots held at the opening were not paid for out of it.
+    pub cash: Currency<USD>,
     pub lots: Vec<Lot>,
+}
+
+impl AccountHoldings {
+    /// What the account is worth: its cash plus its lots at their quotes, in
+    /// the account's own currency.
+    pub fn value(&self) -> Currency<USD> {
+        self.lots.iter().fold(self.cash, |total, lot| {
+            total + lot.market_unit_price * lot.quantity
+        })
+    }
 }
 
 /// Full portfolio holdings: per-account map.

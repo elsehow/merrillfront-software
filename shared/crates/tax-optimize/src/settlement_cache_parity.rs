@@ -209,7 +209,15 @@ fn recurring_started(
 /// Seed two `YearThreader`s identically. The banks are keyed per member with a
 /// fresh (non-empty) carryforward so the threader actually threads state across
 /// years (a $0 bank would be a degenerate no-op for the bank-threading check).
-fn seed_threaders(bank_members: &BTreeSet<MemberId>) -> (YearThreader, YearThreader) {
+fn seed_threaders(
+    bank_members: &BTreeSet<MemberId>,
+    members: &BTreeSet<MemberId>,
+) -> (YearThreader, YearThreader) {
+    // Everyone the records name, each 60 at the end of 2026.
+    let household = tax::engine::Household::born_on(
+        &members.iter().copied().collect::<Vec<_>>(),
+        domain::time::Date::from_ymd(1966, 1, 1).unwrap(),
+    );
     let banks: BTreeMap<MemberId, CaLossCarryforward> = bank_members
         .iter()
         .map(|m| {
@@ -220,8 +228,9 @@ fn seed_threaders(bank_members: &BTreeSet<MemberId>) -> (YearThreader, YearThrea
         })
         .collect();
     (
-        YearThreader::new(banks.clone(), UsCapitalLossCarryover::zero()),
-        YearThreader::new(banks, UsCapitalLossCarryover::zero()),
+        YearThreader::new(banks.clone(), UsCapitalLossCarryover::zero())
+            .with_household(household.clone()),
+        YearThreader::new(banks, UsCapitalLossCarryover::zero()).with_household(household.clone()),
     )
 }
 
@@ -291,7 +300,22 @@ fn assert_parity(
     let records = &records[..];
 
     let mut cache = SettlementProjectionCache::new(bank_members.clone());
-    let (mut cache_thr, mut oracle_thr) = seed_threaders(bank_members);
+    let everyone = {
+        let whole = partial_log(
+            records,
+            Timestamp::from_date(Date::from_ymd(2200, 1, 1).unwrap()),
+        );
+        let (_, ca) = crate::per_member_returns(
+            &whole,
+            Date::from_ymd(2200, 1, 1).unwrap(),
+            bank_members.iter().copied(),
+        );
+        ca.keys()
+            .copied()
+            .chain(bank_members.iter().copied())
+            .collect()
+    };
+    let (mut cache_thr, mut oracle_thr) = seed_threaders(bank_members, &everyone);
 
     for &(turn, terminal_member) in settlements {
         let log = partial_log(records, turn);
@@ -371,7 +395,7 @@ fn assert_parity(
         );
 
         match (cache_settlement, oracle_settlement) {
-            (Some(c), Some(o)) => {
+            (Ok(c), Ok(o)) => {
                 assert_eq!(
                     c.us_paid, o.us_paid,
                     "us_paid diverged at turn {turn:?} (year {year})"
@@ -386,9 +410,8 @@ fn assert_parity(
                     "settlement total diverged at turn {turn:?} (year {year})"
                 );
             }
-            (None, None) => {} // build-data error path — neither settled; fine.
             (c, o) => panic!(
-                "threader settle-vs-skip divergence at turn {turn:?} (year {year}): \
+                "threader settle-vs-refusal divergence at turn {turn:?} (year {year}): \
                  cache={:?} oracle={:?}",
                 c.map(|s| s.total()),
                 o.map(|s| s.total())

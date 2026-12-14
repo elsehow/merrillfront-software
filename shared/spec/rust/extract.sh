@@ -1,0 +1,38 @@
+#!/bin/sh
+# Regenerate the translations the proofs are about:
+# ../Merrillfront/Core/Extracted/Books.lean from src/lib.rs (the books), and
+# ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
+# from its entry point `taxes::returns::assess`).
+#
+# Needs `charon` and `aeneas` built from the Aeneas commit pinned in
+# ../lake-manifest.json. Prebuilt bundles: https://github.com/AeneasVerif/aeneas/releases
+# Point AENEAS_HOME at the unpacked bundle (default: ~/.local/aeneas).
+#
+# Then records the SHA-256 of each source and of its translation beside the
+# translation, in Books.sha256.toml and Taxes.sha256.toml. Tests in
+# `portfolio` (`spec_books_agreement.rs`) and `tax`
+# (`spec_engine_translation.rs`) fail if any of them changes without this
+# script being run again.
+set -eu
+cd "$(dirname "$0")"
+tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
+"$tools/charon" cargo --preset=aeneas --dest-file=target/books.llbc
+"$tools/aeneas" -backend lean target/books.llbc -dest ../Merrillfront/Core/Extracted
+{
+  echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
+  for file in src/lib.rs ../Merrillfront/Core/Extracted/Books.lean; do
+    echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
+  done
+} > ../Merrillfront/Core/Extracted/Books.sha256.toml
+(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base \
+    --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
+    --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at --dest-file=target/taxes.llbc)
+"$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
+{
+  echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
+  for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/currency.rs ../taxes/src/canadian_claims.rs \
+      ../taxes/src/us_elections.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
+    echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
+  done
+} > ../Merrillfront/Law/Extracted/Taxes.sha256.toml

@@ -1,6 +1,6 @@
 //! Allocation is part of a joint decision, not permission to change the
 //! household, preferences or accounting. Bind the entire declared set before
-//! capturing worlds. The fixed-basket study path is unchanged when absent.
+//! sampling worlds. The fixed-basket study path is unchanged when absent.
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,7 +15,7 @@ pub(crate) fn matched_continuation(
     reference: &str,
     candidate: &str,
     market: Option<&sim::MarketSpec>,
-) -> Result<(bool, f64)> {
+) -> Result<bool> {
     let input: Input = serde_json::from_slice(&std::fs::read(path)?)?;
     let spec = input
         .policies
@@ -24,7 +24,6 @@ pub(crate) fn matched_continuation(
         .context("missing reference continuation")?
         .params
         .clone();
-    let gamma = f64::from(spec.assumptions.gamma);
     let bound = BoundPolicies::bind(
         input,
         &canonical(spec, market)?,
@@ -35,7 +34,7 @@ pub(crate) fn matched_continuation(
         request.candidates.iter().any(|c| c.id == candidate),
         "missing candidate continuation"
     );
-    Ok((bound.params(reference) == bound.params(candidate), gamma))
+    Ok(bound.params(reference) == bound.params(candidate))
 }
 
 #[derive(Deserialize)]
@@ -224,7 +223,7 @@ mod tests {
         assert!(
             matched_continuation(&policy_path, &request, "baseline", "alternative", None).is_err()
         );
-        let (matched, gamma) = matched_continuation(
+        let matched = matched_continuation(
             &policy_path,
             &request,
             "baseline",
@@ -233,7 +232,6 @@ mod tests {
         )
         .unwrap();
         assert!(!matched); // Same opening securities cannot hide a changed continuation.
-        assert!((gamma - 0.79).abs() < 1e-6);
         alternative["dated_market_forecast"]["observations_sha256"] = json!("a".repeat(64));
         assert!(check(alternative, &inputs.market_spec()).is_err());
     }

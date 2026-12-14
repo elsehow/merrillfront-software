@@ -2,7 +2,6 @@
 //! and holding dates, account-value reconciliation, and non-security filtering.
 
 use plan_loader::load_plan;
-use portfolio::HoldingsProjection;
 use sim::PortfolioState;
 use std::path::PathBuf;
 
@@ -21,8 +20,7 @@ fn fixture_yaml() -> PathBuf {
 /// Load the fixture plan and project to PortfolioState.
 fn load_fixture() -> PortfolioState {
     let compiled = load_plan(fixture_yaml()).expect("load lots_file_fixture.yaml");
-    let holdings =
-        events::project(&compiled.log, &HoldingsProjection, None).expect("HoldingsProjection");
+    let holdings = portfolio::project_holdings(&compiled.log).expect("HoldingsProjection");
     PortfolioState::from_holdings(&holdings)
 }
 
@@ -72,8 +70,8 @@ fn fallback_path_one_synthetic_lot() {
 
     let lot = roth.lots_iter().next().expect("synthetic lot present");
     assert!(
-        (lot.basis.us_per_unit - 1.0).abs() < 1e-9,
-        "synthetic lot basis_per_unit should be 1.0, got {}",
+        (lot.basis.us_per_unit - 100.0).abs() < 1e-9,
+        "synthetic lot basis_per_unit should be the $100 synthetic share price, got {}",
         lot.basis.us_per_unit
     );
     // acquired_at should be > 1 year before 2026-01-01.
@@ -289,8 +287,7 @@ accounts:
 
     let plan: Plan = serde_yaml::from_str(yaml).unwrap();
     let compiled = compile_with_base(plan, None).expect("compile synthetic split plan");
-    let holdings =
-        events::project(&compiled.log, &HoldingsProjection, None).expect("HoldingsProjection");
+    let holdings = portfolio::project_holdings(&compiled.log).expect("HoldingsProjection");
     let state = PortfolioState::from_holdings(&holdings);
 
     // Helper: collect (symbol, quantity) pairs for an account matching a balance.
@@ -316,7 +313,7 @@ accounts:
     );
     assert_eq!(deferred[0].0, "SYNTH_BONDS");
     assert!(
-        (deferred[0].1 - 100_000.0).abs() < 1.0,
+        (deferred[0].1 * 100. - 100_000.0).abs() < 1.0,
         "got {:?}",
         deferred
     );
@@ -330,7 +327,7 @@ accounts:
     );
     assert_eq!(all_stocks[0].0, "SYNTH_STOCKS");
     assert!(
-        (all_stocks[0].1 - 200_000.0).abs() < 1.0,
+        (all_stocks[0].1 * 100. - 200_000.0).abs() < 1.0,
         "got {:?}",
         all_stocks
     );
@@ -344,10 +341,14 @@ accounts:
     );
     // sorted: SYNTH_BONDS, SYNTH_STOCKS
     assert_eq!(mixed[0].0, "SYNTH_BONDS");
-    assert!((mixed[0].1 - 20_000.0).abs() < 1.0, "bonds got {:?}", mixed);
+    assert!(
+        (mixed[0].1 * 100. - 20_000.0).abs() < 1.0,
+        "bonds got {:?}",
+        mixed
+    );
     assert_eq!(mixed[1].0, "SYNTH_STOCKS");
     assert!(
-        (mixed[1].1 - 30_000.0).abs() < 1.0,
+        (mixed[1].1 * 100. - 30_000.0).abs() < 1.0,
         "stocks got {:?}",
         mixed
     );
@@ -415,7 +416,7 @@ expenses: {essential: [], flexible: []}
             "Symbol,Quantity,PositionValue,CostBasisMoney,AssetClass,HoldingPeriodDateTime,OpenDateTime\nABC,10,1000,1200,STK,20200102,{open}\n"
         )).unwrap();
         let compiled = load_plan(&plan_path).unwrap();
-        let holdings = events::project(&compiled.log, &HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&compiled.log).unwrap();
         let state = PortfolioState::from_holdings(&holdings);
         let lot = state
             .accounts()
@@ -447,7 +448,7 @@ fn reported_quantities_are_exact_and_skipped_rows_do_not_renumber_sources() {
             "Symbol,Quantity,PositionValue,CostBasisMoney,AssetClass,HoldingPeriodDateTime,OpenDateTime\nZERO,0,0,0,STK,20200101,20200101\nABC,{quantity},1000,1200,STK,20200102,20261001\n"
         )).unwrap();
         let loaded = load_plan(&plan).unwrap();
-        let holdings = events::project(&loaded.log, &HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.log).unwrap();
         let sources =
             events::project(&loaded.log, &portfolio::OpeningLotSourcesProjection, None).unwrap();
         let lot = holdings
@@ -456,9 +457,11 @@ fn reported_quantities_are_exact_and_skipped_rows_do_not_renumber_sources() {
             .flat_map(|a| &a.lots)
             .next()
             .unwrap();
+        // Exact to the hundred-millionth of a share the ledger counts in,
+        // rounded there where the loader reads it.
         assert_eq!(
             lot.quantity.amount(),
-            domain::decimal_serde::parse_exact(quantity).unwrap()
+            portfolio::units::round_shares(domain::decimal_serde::parse_exact(quantity).unwrap())
         );
         assert_eq!(sources.values().next().unwrap().position_row, 1);
     }

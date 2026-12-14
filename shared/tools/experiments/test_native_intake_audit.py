@@ -1,35 +1,17 @@
 """Invented export fixtures only; never generates or reads reserved futures."""
 from copy import deepcopy
 import json
-import math
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.comparison.native_audit import audit, audit_policy, audit_goal_years, main, sha
-from tools.comparison.native import SCOPE, check_resource_accounting, seed_digest
+from tools.comparison.contract import OUTCOMES
+from tools.comparison.native_audit import audit, audit_policy, main, sha
+from tools.comparison.native import SCOPE, check_outcome_accounting, seed_digest
 
 
 class NativeIntakeAudit(unittest.TestCase):
-    def test_annual_goal_evidence_preserves_units_calendar_and_totals(self):
-        observation = dict(lifespan_months=6, goal_funded_usd=[100, 1.5],
-            goal_funding_by_year=[
-                dict(goal='travel', unit='real_usd', overlapping_credit=False,
-                     years=[dict(year=2026,funded=50,planned=75),dict(year=2027,funded=50,planned=75)]),
-                dict(goal='home', unit='housing_outcome', overlapping_credit=True,
-                     years=[dict(year=2026,funded=1,planned=1),dict(year=2027,funded=.5,planned=1)])])
-        audit_goal_years(observation, ['travel','home'], '2026-10-05')
-        for change in ('total','year','unit','order'):
-            invalid = deepcopy(observation)
-            rows = invalid['goal_funding_by_year']
-            if change == 'total': rows[0]['years'][0]['funded'] += 1
-            if change == 'year': rows[0]['years'][0]['year'] = 2025
-            if change == 'unit': rows[1]['unit'] = 'USD'
-            if change == 'order': rows.reverse()
-            with self.subTest(change=change), self.assertRaises(ValueError):
-                audit_goal_years(invalid, ['travel','home'], '2026-10-05')
-
     def test_standalone_cli_audits_the_declared_roster_without_a_fake_comparison(self):
         validation, _ = self.policy_fixture()
         receipt = self.root/'policy-validation.jsonl'
@@ -60,7 +42,7 @@ class NativeIntakeAudit(unittest.TestCase):
     def policy_fixture(self):
         validation = deepcopy(self.validations[0])
         validation.update(kind='conditional_policy_validation', opening_trade=None,
-                          accounting_scope=SCOPE, relative_risk_aversion=.79)
+                          accounting_scope=SCOPE)
         receipt = json.loads((self.root/'scores.a.csv.provenance.json').read_text())
         receipt['decision'].pop('opening_trade')
         policy = dict(schema_version=2, accounting=dict(schema_version=1),
@@ -77,13 +59,12 @@ class NativeIntakeAudit(unittest.TestCase):
         row['execution_tax_status'] = [dict(seed=w, unresolved_inherited_losses=[],
             canadian_finalization=dict(mode='window_evidence_only', open_sale_windows=0,
                 closed_unresolved_sales=0, unbound_opening_sales=0)) for w in [991,992]]
-        row['household_resources'].update(investment_accounting=model,
-            worlds=receipt['compatibility']['worlds'], scope=SCOPE, gamma=.79,
+        row['path_outcomes'].update(investment_accounting=model,
+            worlds=receipt['compatibility']['worlds'], scope=SCOPE, outcomes=OUTCOMES,
             numeraire='real_usd', execution_authority=False)
-        for path in row['household_resources']['paths']:
-            path['observation'].update(goal_funded_usd=[1500], details=dict(
-                goal_periods=None, essential_periods=None, tax_periods=None,
-                spending_periods=[dict(month=m, realized_usd=250) for m in range(12)]))
+        for path in row['path_outcomes']['paths']:
+            path['observation'].update(details=dict(essential_periods=[
+                dict(month=m, need_usd=100, shortfall_usd=0) for m in range(12)], tax_periods=None))
         (self.root/'score.jsonl').write_text(json.dumps(row)+'\n')
         return validation, row
 
@@ -147,14 +128,15 @@ class NativeIntakeAudit(unittest.TestCase):
         self.assertFalse(result['recommendation_eligible'])
         self.assertFalse(result['execution_authority'])
 
-    def test_policy_retains_the_shared_monthly_detail_and_funded_goal_contract(self):
+    def test_policy_retains_the_shared_monthly_detail_and_outcome_contract(self):
         validation, row = self.policy_fixture()
-        changes = [lambda o: o.update(goal_funded_usd=[-1]),
+        changes = [lambda o: o.update(flexible_paid_usd=-1),
+                   lambda o: o.update(flexible_paid_usd=5000),
                    lambda o: o['details'].pop('tax_periods'),
-                   lambda o: o['details']['spending_periods'][0].update(realized_usd=251)]
+                   lambda o: o['details']['essential_periods'][0].update(shortfall_usd=1)]
         for change in changes:
             changed = deepcopy(row)
-            change(changed['household_resources']['paths'][0]['observation'])
+            change(changed['path_outcomes']['paths'][0]['observation'])
             (self.root/'score.jsonl').write_text(json.dumps(changed)+'\n')
             with self.subTest(change=change), self.assertRaises(ValueError):
                 audit_policy(self.root, validation, [991, 992])
@@ -169,70 +151,70 @@ class NativeIntakeAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'requested worlds'):
             audit_policy(self.root, validation, [991, 993])
 
-    def test_policy_path_goal_and_accounting_changes_fail_shared_reconciliation(self):
+    def test_policy_path_and_accounting_changes_fail_shared_reconciliation(self):
         validation, row = self.policy_fixture()
-        row['household_resources']['paths'][0]['observation']['goal_scores'][0] -= 5e-9
+        row['path_outcomes']['paths'][0]['observation']['flexible_paid_usd'] -= 5e-9
         (self.root/'score.jsonl').write_text(json.dumps(row)+'\n')
-        with self.assertRaisesRegex(ValueError, 'goal score differs'):
+        with self.assertRaisesRegex(ValueError, 'flexible spending differs'):
             audit_policy(self.root, validation, [991, 992])
         validation, row = self.policy_fixture()
-        row['household_resources']['investment_accounting']['tax_reference_validated'] = True
+        row['path_outcomes']['investment_accounting']['tax_reference_validated'] = True
         (self.root/'score.jsonl').write_text(json.dumps(row)+'\n')
         with self.assertRaisesRegex(ValueError, 'accounting differs'):
             audit_policy(self.root, validation, [991, 992])
 
-    def test_policy_resource_units_and_world_identity_cannot_change(self):
+    def test_policy_outcome_units_and_world_identity_cannot_change(self):
         validation, row = self.policy_fixture()
         for key, value in [('numeraire','nominal_usd'), ('worlds',{}), ('scope','fixed-rent'),
-                           ('gamma', .8), ('execution_authority', True)]:
-            changed = deepcopy(row); changed['household_resources'][key] = value
+                           ('outcomes', 'other'), ('execution_authority', True)]:
+            changed = deepcopy(row); changed['path_outcomes'][key] = value
             (self.root/'score.jsonl').write_text(json.dumps(changed)+'\n')
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'resource contract differs'):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, 'outcome contract differs'):
                 audit_policy(self.root, validation, [991, 992])
 
-    def test_nominal_resources_retain_the_bound_accounting_capability(self):
+    def test_nominal_outcomes_retain_the_bound_accounting_capability(self):
         model = dict(annual_tax_aggregation='source_date_nominal', tax_reference_validated=False)
         receipt = dict(binding=dict(investment_accounting=model),
                        decision=dict(params=dict(accounting={'schema_version': 1})))
-        resource = dict(investment_accounting=deepcopy(model))
-        check_resource_accounting(resource, receipt)
+        outcomes = dict(investment_accounting=deepcopy(model))
+        check_outcome_accounting(outcomes, receipt)
         for changed in ({}, dict(investment_accounting=dict(model, tax_reference_validated=True)),
                         dict(investment_accounting=dict(model, annual_tax_aggregation='real'))):
             with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'accounting differs'):
-                check_resource_accounting(changed, receipt)
+                check_outcome_accounting(changed, receipt)
         receipt['binding'] = {}
         with self.assertRaisesRegex(ValueError, 'accounting is missing'):
-            check_resource_accounting({}, receipt)
+            check_outcome_accounting({}, receipt)
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.design = dict(reference='a', candidate='b', world_ids=[991, 992],
-                           goals=[dict(id='g', score_definition='fraction', label='Synthetic')])
+        self.design = dict(reference='a', candidate='b', world_ids=[991, 992])
         self.rows, self.validations = [], []
         for arm in ('a', 'b'):
             opening = dict(id=arm, candidate=dict(id=arm))
             receipt = dict(schema_version=1, binding={'fixed': True},
-                           compatibility=dict(worlds={'deck': 'synthetic'}, scoring={'v': 1}, goals={'g': 'fraction'}),
+                           compatibility=dict(worlds={'deck': 'synthetic'}, scoring={'v': 1}),
                            decision=dict(strategy='conditional-plan', params={}, opening_trade=opening),
                            engine={'executable_sha256': '1' * 64}, household={'inputs_sha256': '2' * 64},
                            futures={'seed_count': 2}, scoring={'v': 1})
             self.validations.append(dict(kind='conditional_comparison_validation', worlds_generated=0,
-                                         execution_authority=False, discount_rate=0,
+                                         execution_authority=False,
                                          opening_trade=opening, provenance=deepcopy(receipt)))
             path = self.root / f'scores.{arm}.csv'
-            path.write_text('seed,g,essential_shortfall,lifespan_months,terminal_wealth\n991,0.5,0,12,1000\n992,1,0,12,2000\n')
+            path.write_text('seed,essential_shortfall,lifespan_months,terminal_wealth,flexible_planned,flexible_paid\n'
+                            '991,0,12,1000,1500,750\n992,0,12,2000,1500,1500\n')
             receipt['retained_scores'] = {'sha256': sha(path)}
             Path(str(path) + '.provenance.json').write_text(json.dumps(receipt))
-            self.rows.append(dict(opening_trade=opening, goal_scorecard=[{'id': 'g'}],
+            self.rows.append(dict(opening_trade=opening,
                                   per_path=[dict(seed=seed, terminal_wealth=wealth, lifespan_months=12, essential_shortfall=0)
                                             for seed, wealth in ((991, 1000), (992, 2000))],
-                                  household_resources=dict(time_preference=0, paths=[
+                                  path_outcomes=dict(paths=[
                                       dict(seed=seed, world_id=seed, observation=dict(lifespan_months=12,
-                                           spending_pv_usd=3000, estate_pv_usd=wealth, resources_usd=3000+wealth,
-                                           essential_shortfall_usd=0, goal_scores=[score]))
-                                      for seed, wealth, score in ((991, 1000, .5), (992, 2000, 1))])))
+                                           terminal_wealth_usd=wealth, essential_shortfall_usd=0,
+                                           flexible_planned_usd=1500, flexible_paid_usd=paid))
+                                      for seed, wealth, paid in ((991, 1000, 750), (992, 2000, 1500))])))
 
     def run_audit(self):
         (self.root / 'score.jsonl').write_text(''.join(json.dumps(r) + '\n' for r in self.rows))
@@ -245,16 +227,14 @@ class NativeIntakeAudit(unittest.TestCase):
         self.assertFalse(result['ranking_performed'])
         self.assertFalse(result['execution_authority'])
 
-    def test_estate_plus_resource_drift_no_longer_passes(self):
-        o = self.rows[1]['household_resources']['paths'][0]['observation']
-        o['estate_pv_usd'] += 1000
-        o['resources_usd'] += 1000
-        with self.assertRaisesRegex(ValueError, 'discounted estate'):
+    def test_end_wealth_drift_no_longer_passes(self):
+        self.rows[1]['path_outcomes']['paths'][0]['observation']['terminal_wealth_usd'] += 1000
+        with self.assertRaisesRegex(ValueError, 'terminal wealth'):
             self.run_audit()
 
-    def test_score_drift_smaller_than_old_tolerance_is_rejected(self):
-        self.rows[1]['household_resources']['paths'][0]['observation']['goal_scores'][0] -= 5e-9
-        with self.assertRaisesRegex(ValueError, 'goal score differs'):
+    def test_flexible_drift_smaller_than_any_tolerance_is_rejected(self):
+        self.rows[1]['path_outcomes']['paths'][0]['observation']['flexible_paid_usd'] -= 5e-9
+        with self.assertRaisesRegex(ValueError, 'flexible spending differs'):
             self.run_audit()
 
     def test_duplicate_validation_and_disagreeing_opening_rejected(self):
@@ -291,16 +271,10 @@ class NativeIntakeAudit(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'essential shortfall'):
             self.run_audit()
 
-    def test_discount_and_order_are_applied_consistently(self):
-        for row, validation in zip(self.rows, self.validations):
-            row['household_resources']['time_preference'] = .03
-            validation['discount_rate'] = .03
-            for path in row['household_resources']['paths']:
-                o = path['observation']
-                o['estate_pv_usd'] *= math.exp(-.03)
-                o['resources_usd'] = o['spending_pv_usd'] + o['estate_pv_usd']
+    def test_order_is_applied_consistently(self):
+        for row in self.rows:
             row['per_path'].reverse()
-            row['household_resources']['paths'].reverse()
+            row['path_outcomes']['paths'].reverse()
         self.assertEqual(self.run_audit()['status'], 'pass')
 
     def test_changed_completed_producer_identity_rejected(self):

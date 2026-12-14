@@ -61,7 +61,8 @@ pub use settle::{
 };
 pub use settlement_rewriter::{TaxSettlementRewriter, settled_year};
 pub use terminal::{
-    all_deaths, first_death, household_empty, last_death, terminal_members_in_year,
+    all_deaths, first_death, household_empty, household_from_log, last_death,
+    terminal_members_in_year,
 };
 pub use threader::YearThreader;
 

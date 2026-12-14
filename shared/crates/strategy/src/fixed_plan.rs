@@ -187,6 +187,15 @@ impl Strategy for FixedPlanH {
         }
         actions
     }
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        seed: u64,
+    ) -> Vec<Action> {
+        self.0.events_bring(view, state, t, seed)
+    }
     fn fold_portfolio<V: StrategyView>(
         &self,
         prior: PortfolioState,
@@ -270,6 +279,8 @@ mod tests {
         );
         let mut ids = [domain::id::AccountId::new(), domain::id::AccountId::new()];
         ids.sort();
+        // Both accounts hold the same index, with 600 and 500 shares.
+        let price = rust_decimal::Decimal::from(portfolio::units::SYNTHETIC_SHARE_PRICE);
         let holdings = portfolio::Holdings {
             per_account: ids
                 .into_iter()
@@ -278,17 +289,22 @@ mod tests {
                     (
                         id,
                         portfolio::AccountHoldings {
-                            balance: Currency::from_f64_retain(balance),
+                            cash: Currency::zero(),
                             lots: vec![portfolio::Lot {
                                 id: domain::id::LotId::new(),
                                 symbol: Symbol::new("SYNTH_STOCKS"),
                                 quantity: domain::quantity::Quantity::new(
-                                    rust_decimal::Decimal::ONE,
+                                    Currency::<domain::currency::USD>::from_f64_retain(balance)
+                                        .amount()
+                                        / price,
                                 ),
-                                basis: portfolio::LotBasis::from_usd_reference(
-                                    Currency::from_f64_retain(balance),
+                                us_basis: Currency::from_f64_retain(balance),
+                                ca_cost: Currency::new(
+                                    Currency::<domain::currency::USD>::from_f64_retain(balance)
+                                        .amount()
+                                        / domain::currency::REFERENCE_CAD_USD,
                                 ),
-                                market_unit_price: Currency::from_f64_retain(balance),
+                                market_unit_price: Currency::new(price),
                                 acquired_at: ts(2020, 1).date(),
                                 purchased_at: None,
                             }],
@@ -342,7 +358,9 @@ mod tests {
             test_support::monthly_turns((2026, 1), 1),
             initial,
         );
-        let result = runner.run_path_with_rewriter(&log, 42, &mut rewriter);
+        let result = runner
+            .run_path_with_rewriter(&log, 42, &mut rewriter)
+            .unwrap();
         assert!(
             (result.portfolio_state.total_balance() - 30000.0).abs() < 0.01,
             "ending balance {}",
@@ -426,7 +444,9 @@ mod tests {
             test_support::monthly_turns((2026, 1), 36),
             initial,
         );
-        let result = runner.run_path_with_rewriter(&log, 42, &mut rewriter);
+        let result = runner
+            .run_path_with_rewriter(&log, 42, &mut rewriter)
+            .unwrap();
         assert!(result.portfolio_state.housing().is_some());
         let cf = cashflow::CashflowState::from_log(&result.log);
         let targets = cashflow::view::CashflowView::new(&cf).essential_per_month(

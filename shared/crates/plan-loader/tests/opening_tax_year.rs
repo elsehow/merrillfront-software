@@ -80,11 +80,11 @@ fn midyear_start_cuts_past_cash_preserves_tax_context_and_restores_next_year_pay
         incremental.fold(event);
     }
     assert_eq!(CashflowView::new(&incremental).schedule(), schedule);
-    let holdings = events::project(&compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+    let holdings = portfolio::project_holdings(&compiled.log).unwrap();
     let wealth: f64 = holdings
         .per_account
         .values()
-        .map(|a| a.balance.amount().to_f64().unwrap())
+        .map(|a| a.cash.amount().to_f64().unwrap())
         .sum();
     assert_eq!(
         wealth, 100000.0,

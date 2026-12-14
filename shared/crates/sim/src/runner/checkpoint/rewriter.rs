@@ -20,9 +20,6 @@ impl<R: CheckpointRewriter + ?Sized> CheckpointRewriter for Box<R> {
 
 pub struct ErasedRewriter<R>(pub R);
 impl<R: ActionRewriter> ActionRewriter for ErasedRewriter<R> {
-    fn canadian_loss_policy(&self) -> Option<&dyn crate::portfolio_state::CanadianLossPolicy> {
-        self.0.canadian_loss_policy()
-    }
     fn needs_cashflow_prices(&self) -> bool {
         self.0.needs_cashflow_prices()
     }
@@ -30,7 +27,7 @@ impl<R: ActionRewriter> ActionRewriter for ErasedRewriter<R> {
         &mut self,
         view: &SimView<'_>,
         now: Timestamp,
-    ) -> Option<crate::tax_state::TaxForecast> {
+    ) -> Result<Option<crate::tax_state::TaxForecast>, crate::Refused> {
         self.0.project_tax(view, now)
     }
     fn rewrite(
@@ -40,6 +37,14 @@ impl<R: ActionRewriter> ActionRewriter for ErasedRewriter<R> {
         now: Timestamp,
     ) -> Vec<crate::Action> {
         self.0.rewrite(actions, view, now)
+    }
+    fn settle(
+        &mut self,
+        actions: Vec<crate::Action>,
+        view: &SimView<'_>,
+        now: Timestamp,
+    ) -> Result<Vec<crate::Action>, crate::Refused> {
+        self.0.settle(actions, view, now)
     }
 }
 impl<R: CheckpointRewriter> CheckpointRewriter for ErasedRewriter<R> {

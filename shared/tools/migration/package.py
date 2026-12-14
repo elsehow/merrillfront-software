@@ -69,8 +69,7 @@ def clean_environment(work, path, data):
                UV_PYTHON_DOWNLOADS='never', UV_LINK_MODE='copy', CARGO_BUILD_JOBS='2',
                CARGO_INCREMENTAL='0', CARGO_PROFILE_DEV_DEBUG='0',
                CARGO_PROFILE_DEV_OPT_LEVEL='2', RAYON_NUM_THREADS='2',
-               PYTHONDONTWRITEBYTECODE='1', npm_config_audit='false',
-               npm_config_fund='false')
+               PYTHONDONTWRITEBYTECODE='1')
     # Compilers and registries are explicit build dependencies. No default
     # credential helpers, forwarded agents or repository environment survive.
     env.update(data)
@@ -79,7 +78,7 @@ def clean_environment(work, path, data):
 
 def build(shared, broker, python_runtime, destination, work, *, profile,
           tool_path, cargo_home, rustup_home, private_data=None, offline=False,
-          uv_cache=None, npm_cache=None):
+          uv_cache=None):
     shared, broker = map(release.absolute_root, (shared, broker))
     reviewed_tree(shared); reviewed_tree(broker)
     python_runtime = release.absolute_root(python_runtime)
@@ -102,9 +101,8 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
         release.absolute_root(path)
     for path in (cargo_home, rustup_home):
         release.absolute_root(path)
-    for path in (uv_cache, npm_cache):
-        if path is not None:
-            release.absolute_root(path)
+    if uv_cache is not None:
+        release.absolute_root(uv_cache)
     # Even read-only registry configuration can invoke credentials or commands.
     if any((Path(cargo_home)/name).exists() for name in
            ('credentials', 'credentials.toml', 'config', 'config.toml')):
@@ -115,8 +113,6 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
     env = clean_environment(work, tool_path, {k:str(v) for k,v in data.items()})
     if uv_cache is not None:
         env['UV_CACHE_DIR'] = str(uv_cache)
-    if npm_cache is not None:
-        env['npm_config_cache'] = str(npm_cache)
     env.update(CARGO_HOME=str(cargo_home), RUSTUP_HOME=str(rustup_home),
                CARGO_TARGET_DIR=str(work/'target'))
     records = []
@@ -138,39 +134,27 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
         raise ValueError('Packaged Python version or prefix differs from the pinned standalone runtime')
     if (broker/'.python-version').read_text().strip() != expected:
         raise ValueError('Consumer Python versions differ')
-    node = subprocess.check_output(['node', '--version'], env=env, text=True).strip()
-    if node != 'v'+(shared/'.node-version').read_text().strip():
-        raise ValueError('Node version differs from the shared pin')
-    if (shared/'.node-version').read_bytes() != (broker/'.node-version').read_bytes():
-        raise ValueError('Consumer Node versions differ')
 
-    for name, source, frontend in [('shared', shared, 'web'), ('broker', broker, '.')]:
+    for name, source in [('shared', shared), ('broker', broker)]:
         shutil.copytree(source, destination/name)
         reviewed_tree(destination/name)
         # Build dependencies stay in scratch; only locked runtime packages enter
         # the installation. UV's project setting is explicit, not cwd discovery.
         run(['uv', 'sync', '--locked', '--no-dev', '--no-editable',
              *(['--offline'] if offline else []), '--python', python], destination/name)
-        source_build = work/name
-        shutil.copytree(source, source_build)
-        reviewed_tree(source_build)
-        run(['npm', 'ci', *(['--offline'] if offline else [])], source_build/frontend)
-        run(['npm', 'run', 'build'], source_build/frontend)
-        asset = 'web/dist' if name == 'shared' else 'static/dist'
-        (destination/name/asset).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(source_build/asset, destination/name/asset)
-
-    run(['cargo', 'build', '--locked', *(['--offline'] if offline else []),
-         '-p', 'cli', '-p', 'webserver',
+    source_build = work/'shared'
+    shutil.copytree(shared, source_build)
+    reviewed_tree(source_build)
+    run(['cargo', 'build', '--locked', *(['--offline'] if offline else []), '-p', 'cli',
          *(['--features', 'market/synthetic-data,home-cost/synthetic-data'] if profile == 'demo' else []),
-         '--bin', 'finplan', '--bin', 'finplan-tax', '--bin', 'merrillfront-web'], work/'shared')
+         *(arg for name in release.NATIVE_BINARIES for arg in ('--bin', name))], source_build)
     (destination/'bin').mkdir()
-    for name in ('finplan', 'finplan-tax', 'merrillfront-web'):
+    for name in release.NATIVE_BINARIES:
         shutil.copy2(work/'target/debug'/name, destination/'bin'/name)
     # Build identity is explicit; logs and input paths remain private for private builds.
     (destination/'build.json').write_text(json.dumps(dict(
         schema_version=1, profile=profile, commands=records,
-        python_version=expected, node_version=node,
+        python_version=expected,
         builder_sha256=release.file_digest(Path(__file__)),
         private_data_embedded=profile == 'private'), indent=2)+'\n')
     return release.seal(destination, profile)
@@ -184,7 +168,6 @@ def main():
     parser.add_argument('--profile', choices=('demo', 'private'), required=True)
     parser.add_argument('--offline', action='store_true')
     parser.add_argument('--uv-cache', type=Path, help='Explicit dependency-only cache for offline builds')
-    parser.add_argument('--npm-cache', type=Path, help='Explicit dependency-only cache for offline builds')
     parser.add_argument('--private-data', type=Path,
                         help='Private JSON mapping of the three external dataset environment keys')
     args = parser.parse_args()
@@ -193,7 +176,7 @@ def main():
                 args.work, profile=args.profile, tool_path=args.tool_path,
                 cargo_home=args.cargo_home, rustup_home=args.rustup_home,
                 private_data=data, offline=args.offline,
-                uv_cache=args.uv_cache, npm_cache=args.npm_cache)
+                uv_cache=args.uv_cache)
     print(json.dumps(dict(installation_sha256=sha, selected=False, started=False)))
 
 

@@ -21,8 +21,6 @@ expenses:
 goals:
   - id: rent
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [rent]}]
 "#,
     )
@@ -53,8 +51,7 @@ goals:
                 "estrada_t1",
                 "--descendant_depth",
                 "0",
-                "--emit_goal_scorecard",
-                "--goal_scores_per_path_csv",
+                "--per_path_csv",
             ])
             .arg(&scores)
             .arg("--trace_csv")

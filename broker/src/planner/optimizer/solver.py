@@ -534,7 +534,6 @@ def _extract_results(
     # Re-evaluate the executed quantities and budgets. The solver's
     # continuous objective is not an estimate of discarded/rounded orders.
     if d.joint_tax is not None:
-        from .joint_tax import Hinges
         source_lots = {l.idx: l for l in d.etf_loss_lots + d.stk_loss_lots + d.etf_rebal_lots}
         source_lots.update({l.idx: l for info in d.symbol_infos.values() for l in info.gaining_lots})
         fractions = {a.lot_idx: float(a.quantity / source_lots[a.lot_idx].quantity)
@@ -557,7 +556,8 @@ def _extract_results(
             fallback = next(c for sym, c in d.buy_symbols_list if sym == symbol)
             for cls, weight in d.buy_exposures.get(symbol, {fallback: Decimal(1)}).items():
                 post[cls] = post.get(cls, 0) + float(dollars) * float(weight)
-        emitted_cost = float(d.joint_tax.value(st, lt, ca, r, d.config, Hinges()))
+        # Reported, so priced by the proved engine; the search above used the graph.
+        emitted_cost = d.joint_tax.priced(st, lt, ca, d.config)
         simplification = d.simplification_value * (len(consolidations) - n_opened)
         tax_alpha = -emitted_cost - txn_cost + simplification
         actual_dev = np.array([post.get(c, 0) - float(d.target_pct.get(c, 0)) * r.V for c in d.classes])

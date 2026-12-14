@@ -74,6 +74,30 @@ pub fn append_birthed(
     .unwrap();
 }
 
+/// Each of `members` born on their date: the tax engine reads every
+/// member's age, so a log the settlement reads must give it. For a log
+/// whose household is already founded.
+pub fn append_births(log: &mut EventLog, members: &[(MemberId, Date)], at: Timestamp) {
+    for (i, &(member, dob)) in members.iter().enumerate() {
+        let sex = if i % 2 == 0 { Sex::Male } else { Sex::Female };
+        append_birthed(log, member, dob, sex, at, &ingest_actor());
+    }
+}
+
+/// A household of `members`, each born on their date: the first founds it,
+/// the others join as partners ([`append_births`] for an already founded
+/// one).
+pub fn append_dated_household(log: &mut EventLog, members: &[(MemberId, Date)], at: Timestamp) {
+    let hh = HouseholdId::new();
+    if let Some(&(first, _)) = members.first() {
+        append_founded(log, hh, first, at, &ingest_actor());
+    }
+    for &(member, _) in members.iter().skip(1) {
+        append_partner_added(log, hh, member, at, &ingest_actor());
+    }
+    append_births(log, members, at);
+}
+
 /// `MemberAdded { role: Partner }` — the projection registers members from
 /// Founded / MemberAdded, not `PersonEvent::Birthed`.
 pub fn append_partner_added(

@@ -22,7 +22,7 @@ fn rows(output: std::process::Output) -> Vec<Value> {
         .collect()
 }
 #[test]
-fn bound_nominal_policy_drives_cash_tax_reports_and_paired_resources() {
+fn bound_nominal_policy_drives_cash_tax_reports_and_paired_outcomes() {
     nominal_policy(false);
 }
 #[test]
@@ -62,8 +62,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -101,9 +99,8 @@ opening_tax_year:
         "--opening_trades",
         "trades.json",
         "--offline_conditional_comparison",
-        "--emit_goal_scorecard",
         "--emit_per_path",
-        "--goal_scores_per_path_csv",
+        "--per_path_csv",
         "scores.csv",
         "--opening_audit_dir",
         "audit",
@@ -143,10 +140,9 @@ opening_tax_year:
         "--offline_conditional_comparison",
         "--opening_arm",
         "original",
-        "--emit_household_resources",
-        "--emit_goal_scorecard",
+        "--emit_path_outcomes",
         "--emit_per_path",
-        "--goal_scores_per_path_csv",
+        "--per_path_csv",
         "selected.csv",
         "--emit_monthly_profile",
         "--monthly_profile_per_path_csv",
@@ -163,11 +159,7 @@ opening_tax_year:
     let selected = rows(invoke(p, &selected_flags));
     assert_eq!(selected.len(), 1);
     assert_eq!(selected[0]["per_path"], output[2]["per_path"]);
-    assert_eq!(
-        selected[0]["household_resources"],
-        output[2]["household_resources"]
-    );
-    assert_eq!(selected[0]["goal_scorecard"], output[2]["goal_scorecard"]);
+    assert_eq!(selected[0]["path_outcomes"], output[2]["path_outcomes"]);
     assert!(selected[0]["monthly_profile"].is_array());
     assert!(p.join("selected.csv").exists());
     assert!(p.join("selected-monthly.csv").exists());
@@ -192,18 +184,21 @@ opening_tax_year:
     assert!(!invoke(p, &ambiguous).status.success());
     for row in &output {
         assert_eq!(row["household_accounting"], accounting);
-        let resources = &row["household_resources"];
-        assert_eq!(resources["numeraire"], "real_usd");
-        let paths = resources["paths"].as_array().unwrap();
+        assert_eq!(row["annual_tax_policy"]["mode"], "native_preferred");
+        let tax_years = &row["annual_tax_policy"]["path_years"];
+        assert!(tax_years["paired_path_years"].is_u64());
+        assert!(tax_years["compatibility_path_years"].is_object());
+        let outcomes = &row["path_outcomes"];
+        assert_eq!(outcomes["numeraire"], "real_usd");
+        let paths = outcomes["paths"].as_array().unwrap();
         assert_eq!(paths.len(), 2);
         for path in paths {
             assert_eq!(path["world_id"], path["seed"]);
             let observation = &path["observation"];
-            assert!(observation["spending_pv_usd"].is_number());
-            assert!(observation["estate_pv_usd"].is_number());
+            assert!(observation["terminal_wealth_usd"].is_number());
             assert!(observation["essential_shortfall_usd"].is_number());
-            assert_eq!(observation["goal_scores"].as_array().unwrap().len(), 1);
-            assert_eq!(observation["goal_funded_usd"].as_array().unwrap().len(), 1);
+            assert!(observation["flexible_planned_usd"].as_f64().unwrap() > 0.);
+            assert!(observation["flexible_paid_usd"].is_number());
             assert_eq!(
                 observation["details"].get("tax_periods"),
                 Some(&Value::Null)
@@ -211,16 +206,10 @@ opening_tax_year:
         }
     }
     assert_eq!(output[0]["per_path"], output[1]["per_path"]);
-    assert_eq!(
-        output[0]["household_resources"],
-        output[1]["household_resources"]
-    );
+    assert_eq!(output[0]["path_outcomes"], output[1]["path_outcomes"]);
     // Equal proceeds and fees, different exact-lot basis: the live tax engine
     // must preserve the resulting difference through household outcomes.
-    assert_ne!(
-        output[2]["household_resources"],
-        output[3]["household_resources"]
-    );
+    assert_ne!(output[2]["path_outcomes"], output[3]["path_outcomes"]);
     let audit: Value =
         serde_json::from_slice(&std::fs::read(p.join("audit/tax.noop.json")).unwrap()).unwrap();
     assert_eq!(audit.as_array().unwrap().len(), 2);
@@ -228,6 +217,16 @@ opening_tax_year:
         assert!(!path["years"].as_array().unwrap().is_empty());
         for year in path["years"].as_array().unwrap() {
             assert_eq!(year["accounting"], "source_date_nominal");
+            if year["annual_engine"] == "common_unit_compatibility" {
+                assert!(
+                    year["compatibility_reason"]
+                        .as_str()
+                        .is_some_and(|r| !r.is_empty())
+                );
+            } else {
+                assert_eq!(year["annual_engine"], "paired_usd_cad");
+                assert!(year["native_bills"].is_object());
+            }
             assert!(year["table_indices"]["us"].as_str().is_some());
             assert!(year["table_indices"]["ca"].as_str().is_some());
             assert!(year["assessment_valuation"].is_object());
@@ -244,9 +243,19 @@ opening_tax_year:
         output.iter().map(|r| format!("{r}\n")).collect::<String>(),
     )
     .unwrap();
-    let adapter = Command::new("python3").current_dir(p)
-        .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
-        .args(["-c", r#"
+    let adapter = Command::new("python3")
+        .current_dir(p)
+        .env(
+            "PYTHONPATH",
+            Path::new(env!("CARGO_MANIFEST_DIR"))
+                .parent()
+                .unwrap()
+                .parent()
+                .unwrap(),
+        )
+        .args([
+            "-c",
+            r#"
 import json
 from pathlib import Path
 from tools.comparison.native import template, export
@@ -254,16 +263,18 @@ from tools.comparison.native_audit import audit
 from tools.comparison.contract import pair
 receipt = json.loads(Path('scores.original.csv.provenance.json').read_text())
 design = dict(reference='original', candidate='alternative', world_ids=[3217,3218],
-    request=json.loads(Path('trades.json').read_text()),
-    goals=[dict(id=k,label=k,score_definition=v) for k,v in receipt['compatibility']['goals'].items()])
+    request=json.loads(Path('trades.json').read_text()))
 validation = json.loads(Path('validation.json').read_text())
 packet = export(Path('.'), design, template(validation, design))
-a,b,goals = pair(packet, 'original', 'alternative')
-assert len(a)==2 and len(b)==2 and a!=b and goals==['travel']
+a,b = pair(packet, 'original', 'alternative')
+assert len(a)==2 and len(b)==2 and a!=b
 assert audit(Path('.'), design, validation)['status']=='pass'
 assert receipt['binding']['investment_accounting']['annual_tax_aggregation']=='source_date_nominal'
 assert receipt['binding']['investment_accounting']['tax_reference_validated'] is False
-"#]).output().unwrap();
+"#,
+        ])
+        .output()
+        .unwrap();
     assert!(
         adapter.status.success(),
         "{}",
@@ -276,10 +287,9 @@ assert receipt['binding']['investment_accounting']['tax_reference_validated'] is
         &[
             "--market_deck",
             "global-developed-with-housing",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "plan-preflight.csv",
-            "--emit_household_resources",
+            "--emit_path_outcomes",
             "--validate_only",
         ],
     ));
@@ -299,18 +309,17 @@ assert receipt['binding']['investment_accounting']['tax_reference_validated'] is
         &[
             "--market_deck",
             "global-developed-with-housing",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "plan-scores.csv",
-            "--emit_household_resources",
+            "--emit_path_outcomes",
             "--emit_per_path",
         ],
     ));
     assert_eq!(planning.len(), 1);
     assert_eq!(planning[0]["household_accounting"], accounting);
     assert_eq!(
-        planning[0]["household_resources"]["paths"],
-        output[0]["household_resources"]["paths"]
+        planning[0]["path_outcomes"]["paths"],
+        output[0]["path_outcomes"]["paths"]
     );
     let planning_receipt: Value =
         serde_json::from_slice(&std::fs::read(p.join("plan-scores.csv.provenance.json")).unwrap())
@@ -320,13 +329,10 @@ assert receipt['binding']['investment_accounting']['tax_reference_validated'] is
         accounting
     );
     assert_eq!(
-        planning[0]["household_resources"]["worlds"],
+        planning[0]["path_outcomes"]["worlds"],
         planning_receipt["compatibility"]["worlds"]
     );
-    assert_eq!(
-        planning[0]["household_resources"]["execution_authority"],
-        false
-    );
+    assert_eq!(planning[0]["path_outcomes"]["execution_authority"], false);
     // Check's spending profile is extracted in the same pass, without changing
     // household outcomes or rerunning another accounting implementation.
     let combined = rows(invoke(
@@ -334,19 +340,15 @@ assert receipt['binding']['investment_accounting']['tax_reference_validated'] is
         &[
             "--market_deck",
             "global-developed-with-housing",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "plan-profile-scores.csv",
-            "--emit_household_resources",
+            "--emit_path_outcomes",
             "--emit_monthly_profile",
             "--emit_per_path",
         ],
     ));
     assert_eq!(combined.len(), 1);
-    assert_eq!(
-        combined[0]["household_resources"],
-        planning[0]["household_resources"]
-    );
+    assert_eq!(combined[0]["path_outcomes"], planning[0]["path_outcomes"]);
     assert!(combined[0]["monthly_profile"].is_array());
     assert_eq!(
         planning[0]["execution_tax_status"],
@@ -402,24 +404,21 @@ assert binding == checked_binding and inputs == checked_inputs and result == che
 batch = root/result['outcomes']['synthetic'][0]['directory']
 assert not (batch/'trades.json').exists()
 actual = native_jobs.rows(batch/'score.jsonl')[0]
-assert actual['household_resources'] == json.loads(Path('plan-output.json').read_text())['household_resources']
+assert actual['path_outcomes'] == json.loads(Path('plan-output.json').read_text())['path_outcomes']
 from tools.trades.native_results import policy_lives
 life, = policy_lives('policy-worker')
 assert [p['world_id'] for p in life['paths']] == [3217,3218]
-for p, native in zip(life['paths'], actual['household_resources']['paths'], strict=True):
+for p, native in zip(life['paths'], actual['path_outcomes']['paths'], strict=True):
     o = native['observation']
-    assert p['resources_usd'] == o['resources_usd'] and p['details'] == o['details']
+    assert p['terminal_wealth_usd'] == o['terminal_wealth_usd'] and p['details'] == o['details']
     assert len(p['flexible_spending_periods']) == p['lifespan_months']
-    assert list(p['goal_funded_usd'].values()) == o['goal_funded_usd']
+    assert p['flexible_paid_usd'] == o['flexible_paid_usd'] and p['flexible_planned_usd'] == o['flexible_planned_usd']
+    # The monthly profile and the per-path total are the same flexible spending.
+    paid = sum(m['planned_flex']-m['flex_shortfall_pos'] for m in p['flexible_spending_periods'])
+    assert abs(paid-o['flexible_paid_usd']) < .01
     essentials = o['details']['essential_periods']
     assert [e['month'] for e in essentials] == list(range(o['lifespan_months']))
     assert abs(sum(e['shortfall_usd'] for e in essentials)-o['essential_shortfall_usd']) < .01
-    annual, = o['goal_funding_by_year']
-    assert annual['goal'] == 'travel' and annual['unit'] == 'real_usd'
-    assert not annual['overlapping_credit']
-    assert abs(sum(y['funded'] for y in annual['years'])-o['goal_funded_usd'][0]) < .01
-    assert o['details']['goal_periods'] is None # annual aggregates are not monthly payment detail
-assert life['goals'][0]['funding_unit'] == 'real_usd'
 monthly = batch/'monthly.csv'
 saved = monthly.read_text()
 monthly.write_text(saved+'tampered\n')
@@ -501,9 +500,9 @@ selected_receipt = native_policy_cache.evaluate(exported, os.environ['NATIVE_BIN
 selected_life, = native_policy_cache.observations(selected_receipt)
 assert selected_life['opening'] == opening
 paired_arm = json.loads(Path('selected-output.json').read_text())
-for p, native in zip(selected_life['paths'], paired_arm['household_resources']['paths'], strict=True):
-    assert p['resources_usd'] == native['observation']['resources_usd']
-    assert p['spending_pv_usd'] == native['observation']['spending_pv_usd']
+for p, native in zip(selected_life['paths'], paired_arm['path_outcomes']['paths'], strict=True):
+    assert p['terminal_wealth_usd'] == native['observation']['terminal_wealth_usd']
+    assert p['flexible_paid_usd'] == native['observation']['flexible_paid_usd']
     assert len(p['flexible_spending_periods']) == p['lifespan_months']
 selected_check = native_check.evaluate(dict(planned_spending=exported, tpaw=allowance_export),
     display, os.environ['NATIVE_BIN'], evaluation, 'native-cache', context_id='synthetic',
@@ -523,7 +522,7 @@ native_jobs.invoke = original_invoke
         "{}",
         String::from_utf8_lossy(&planning_adapter.stderr)
     );
-    let missing_receipt = invoke(p, &["--emit_goal_scorecard", "--emit_household_resources"]);
+    let missing_receipt = invoke(p, &["--emit_path_outcomes"]);
     assert!(!missing_receipt.status.success());
     // The ordinary scalar reporting branch must also use nominal replay.
     let scalar = invoke(p, &["--market_deck", "global-developed-with-housing"]);
@@ -553,10 +552,9 @@ native_jobs.invoke = original_invoke
     let allowance_flags = [
         "--market_deck",
         "global-developed-with-housing",
-        "--emit_goal_scorecard",
-        "--goal_scores_per_path_csv",
+        "--per_path_csv",
         "allowance-scores.csv",
-        "--emit_household_resources",
+        "--emit_path_outcomes",
         "--emit_monthly_profile",
         "--emit_per_path",
     ];
@@ -572,15 +570,11 @@ native_jobs.invoke = original_invoke
         plan_preflight[0]["provenance"]["binding"]
     );
     let allowance = rows(invoke(p, &allowance_flags));
-    for (planned_path, allowance_path) in planning[0]["household_resources"]["paths"]
+    for (planned_path, allowance_path) in planning[0]["path_outcomes"]["paths"]
         .as_array()
         .unwrap()
         .iter()
-        .zip(
-            allowance[0]["household_resources"]["paths"]
-                .as_array()
-                .unwrap(),
-        )
+        .zip(allowance[0]["path_outcomes"]["paths"].as_array().unwrap())
     {
         let planned = &planned_path["observation"]["opening_budget"];
         let full = &allowance_path["observation"]["opening_budget"];
@@ -598,8 +592,8 @@ native_jobs.invoke = original_invoke
     }
     assert_eq!(allowance[0]["household_accounting"], accounting);
     assert_eq!(
-        allowance[0]["household_resources"]["worlds"],
-        planning[0]["household_resources"]["worlds"]
+        allowance[0]["path_outcomes"]["worlds"],
+        planning[0]["path_outcomes"]["worlds"]
     );
     assert!(
         allowance[0]["monthly_profile"][0]["mean_realized_flex_plus_disc"]

@@ -343,6 +343,44 @@ fn p1_disability_raises_essential_cvar_spaw() {
     );
 }
 
+/// A month's events come after its spending, so the care a disability's
+/// onset creates is due from the next month: a household rich enough to fund
+/// every essential leaves none unpaid, the onset month included. It used to
+/// count the onset month's care as unpaid: the month was decided, and paid,
+/// before it.
+#[test]
+fn p1_disability_care_is_due_from_the_month_after_onset() {
+    let hh = essential_household();
+    let (disabled, paths) = run_policy_with_balance(
+        chain_with_toggles(hh.member, &HazardToggles::disability_only(), false),
+        build_tpaw_retired(&hh, BASE_ESSENTIAL as f64),
+        &hh,
+        10_000_000.0,
+    );
+    let onsets: usize = (1..=N_SEEDS)
+        .map(|seed| {
+            count_hazard_events(
+                chain_with_toggles(hh.member, &HazardToggles::disability_only(), false),
+                build_tpaw_retired(&hh, BASE_ESSENTIAL as f64),
+                &hh,
+                10_000_000.0,
+                seed,
+            )
+            .care_expense
+        })
+        .sum();
+    assert!(onsets > 0, "a disability onsets on some seed");
+    let unpaid: Vec<_> = paths
+        .iter()
+        .filter(|(_, p)| p.essential_shortfall > 0.0)
+        .map(|(seed, p)| (*seed, p.essential_shortfall))
+        .collect();
+    assert!(
+        unpaid.is_empty() && disabled.ess_es == 0.0,
+        "every essential is paid when it is due: {unpaid:?}"
+    );
+}
+
 /// P1 disability — the INCOME-LOSS conjunct (the bead's "median bequest down
 /// (income loss)"), asserted as a PAIRED per-seed monotonicity rather than a
 /// median move. `incidence_multiplier: 1000.0` clamps to the SSA empirical
@@ -539,7 +577,7 @@ fn p2_fire_order_and_sole_death_emitter_joint_salaried() {
     // non-`Sampler` actor would be unexpected in this chain → panic.
     let phase_of = |actor_dbg: &str, variant: &str, t: &domain::time::Timestamp| -> u8 {
         if actor_dbg.contains("hazard-pipeline-market") {
-            0
+            4
         } else if actor_dbg.contains("hazard-pipeline-disability") {
             1
         } else if actor_dbg.contains("hazard-pipeline-unemployment") {
@@ -557,9 +595,20 @@ fn p2_fire_order_and_sole_death_emitter_joint_salaried() {
     let mut death_emitters = std::collections::BTreeSet::new();
 
     for t in horizon_turns().iter() {
+        // A month opens with the market's opening level alone; once it is
+        // decided, it draws the household's events (the hard fire-order
+        // below), then the market's row.
+        let opened = chain.opening(&view, &mut state, *t, seed, &mut counter);
+        assert!(
+            opened
+                .iter()
+                .all(|e| format!("{:?}", e.actor).contains("hazard-pipeline-market")),
+            "only the market's opening level is known before the month is decided \
+             (turn {t:?})"
+        );
         let evs = chain.fire(&view, &mut state, *t, seed, &mut counter);
-        // Per-turn phases must be NON-DECREASING:
-        // market(0) → disability(1) → unemployment(2) → mortality(3). This
+        // Per-turn phases of the draws must be NON-DECREASING:
+        // disability(1) → unemployment(2) → mortality(3) → market(4). This
         // single check enforces the full order incl. the disability→unemployment
         // middle boundary (a disability event after an unemployment event in the
         // same turn would drop the phase from 2 back to 1 and trip the assert).
@@ -570,8 +619,8 @@ fn p2_fire_order_and_sole_death_emitter_joint_salaried() {
             assert!(
                 phase >= prev_phase,
                 "fire-order violation in turn {t:?}: {} (phase {phase}) emitted \
-                 after a phase-{prev_phase} event — order must be market → \
-                 disability → unemployment → mortality",
+                 after a phase-{prev_phase} event — order must be disability → \
+                 unemployment → mortality → market",
                 e.variant
             );
             prev_phase = phase;

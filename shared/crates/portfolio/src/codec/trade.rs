@@ -36,6 +36,10 @@ fn variant_string(event: &TradeEvent) -> String {
         TradeEvent::OpeningLotBasis { .. } => "TradeEvent::OpeningLotBasis".to_string(),
         TradeEvent::OpeningLotAcquisition { .. } => "TradeEvent::OpeningLotAcquisition".to_string(),
         TradeEvent::OpeningLotSource { .. } => "TradeEvent::OpeningLotSource".to_string(),
+        TradeEvent::OpeningLot { .. } => "TradeEvent::OpeningLot".to_string(),
+        TradeEvent::InheritedLot { .. } => "TradeEvent::InheritedLot".to_string(),
+        TradeEvent::OwnedLossMatched { .. } => "TradeEvent::OwnedLossMatched".to_string(),
+        TradeEvent::LossMatched { .. } => "TradeEvent::LossMatched".to_string(),
     }
 }
 
@@ -69,6 +73,7 @@ mod tests {
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::new(100, 0)),
             unit_cost: domain::currency::Currency::new(Decimal::new(25000, 2)),
+            ca_cost: domain::currency::Currency::new(Decimal::new(3_424_658, 2)),
         }
     }
 

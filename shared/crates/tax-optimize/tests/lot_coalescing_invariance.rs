@@ -131,6 +131,7 @@ fn augmented_fixture() -> (EventLog, BTreeMap<AccountId, AccountType>, Vec<Times
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::from(10_000)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         anchor,
@@ -197,14 +198,17 @@ fn within_1e6(a: f64, b: f64) -> bool {
     (a - b).abs() <= 1e-6 * a.abs().max(b.abs()).max(1.0)
 }
 
-/// Assert two `PathScore`s agree: f64 axes within 1e-6 relative; the
-/// CRN-frozen integer axis (`lifespan_months`) bit-exact (portfolio-independent
-/// draws — it CAN'T move).
-fn assert_pathscore_close(seed: u64, coalesced: &PathScore, control: &PathScore) {
+/// Assert two `PathScore`s agree: f64 axes within 1e-6 relative, or the
+/// money axes within `cents` dollars, what the proved books' rounding of
+/// each sale can move them by (below); the CRN-frozen integer axis
+/// (`lifespan_months`) bit-exact (portfolio-independent draws — it CAN'T
+/// move).
+fn assert_pathscore_close(seed: u64, coalesced: &PathScore, control: &PathScore, cents: f64) {
     macro_rules! rel {
         ($field:ident) => {
             assert!(
-                within_1e6(coalesced.$field, control.$field),
+                within_1e6(coalesced.$field, control.$field)
+                    || (coalesced.$field - control.$field).abs() <= cents,
                 "seed {seed}: PathScore.{} moved beyond 1e-6: coalesced {} vs control {}",
                 stringify!($field),
                 coalesced.$field,
@@ -214,7 +218,13 @@ fn assert_pathscore_close(seed: u64, coalesced: &PathScore, control: &PathScore)
     }
     rel!(essential_shortfall);
     rel!(terminal_wealth);
-    rel!(prescribed_equity_pct);
+    assert!(
+        within_1e6(
+            coalesced.prescribed_equity_pct,
+            control.prescribed_equity_pct
+        ),
+        "seed {seed}: PathScore.prescribed_equity_pct moved beyond 1e-6"
+    );
     assert_eq!(
         coalesced.lifespan_months, control.lifespan_months,
         "seed {seed}: lifespan_months (CRN-frozen) must be identical"
@@ -267,10 +277,14 @@ fn lot_coalescing_preserves_tax_aware_pathscore_and_compacts_equivalent_state() 
         let seed = driver.seed;
 
         let mut rw_c = tax_chain(&types);
-        let c = coalesced.run_path_with_rewriter(&plan_log, seed, &mut rw_c);
+        let c = coalesced
+            .run_path_with_rewriter(&plan_log, seed, &mut rw_c)
+            .unwrap();
 
         let mut rw_u = tax_chain(&types);
-        let u = control.run_path_with_rewriter(&plan_log, seed, &mut rw_u);
+        let u = control
+            .run_path_with_rewriter(&plan_log, seed, &mut rw_u)
+            .unwrap();
 
         // 1. PathScore parity within the golden tolerance.
         let mut sc = CompletedPathScratch::new();
@@ -279,7 +293,27 @@ fn lot_coalescing_preserves_tax_aware_pathscore_and_compacts_equivalent_state() 
         let mut su = CompletedPathScratch::new();
         let vu = control.view_for_completed_path(&u, &mut su);
         let pu = score_path(&vu);
-        assert_pathscore_close(seed, &pc, &pu);
+        // Coalescing is a no-op on the proved books, which keep each lot a
+        // merge joins in its own slot at its own cost. What differs is
+        // rounding: the control sells each lot as its own sale, its proceeds
+        // rounded to a cent and its cost rounded down, where a merged lot's
+        // slots are sold as one sale, its proceeds rounded once and spread:
+        // at most two cents a sale of the control's, in gains and so in the
+        // tax and the wealth they move.
+        let sales = u
+            .portfolio_state
+            .proved_stats()
+            .expect("the control keeps the proved books")
+            .sales;
+        let cents = 0.02 * sales as f64;
+        assert_pathscore_close(seed, &pc, &pu, cents);
+        // Every share that left an account, the RRSP's and the cash
+        // account's included, was sold or given on the books, each sale's
+        // lots chosen by them (a lot changed outside them is refused).
+        for run in [&c, &u] {
+            let stats = run.portfolio_state.proved_stats().unwrap();
+            assert!(stats.chosen > 0, "seed {seed}: the books chose no sale");
+        }
 
         // 2. Realized LTCG/STCG character preserved within tolerance.
         for facet in [
@@ -290,7 +324,7 @@ fn lot_coalescing_preserves_tax_aware_pathscore_and_compacts_equivalent_state() 
             let gc = realized_gain_by_facet(&c.log, facet);
             let gu = realized_gain_by_facet(&u.log, facet);
             assert!(
-                within_1e6(gc, gu),
+                within_1e6(gc, gu) || (gc - gu).abs() <= cents,
                 "seed {seed}: realized {facet:?} moved beyond 1e-6: \
                  coalesced {gc} vs control {gu}"
             );

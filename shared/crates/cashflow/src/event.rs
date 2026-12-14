@@ -383,7 +383,7 @@ fn default_rung() -> u8 {
 /// `Floor` is the `housing_needs` schedule's stated percentile; `Upgrade` is a
 /// higher percentile of the SAME spec (the old `family_home` vs `family_home_luxe`
 /// pair collapsed to one spec at two percentiles). The tier a buy arm targets is
-/// chosen by the housing composition's selection — it is never a leximin goal row.
+/// chosen by the housing composition's selection — it is never a goal row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum HousingTier {
     Floor,

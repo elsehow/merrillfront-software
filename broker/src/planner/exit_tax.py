@@ -29,9 +29,7 @@ from datetime import date
 from decimal import Decimal
 
 from .consolidation import bucket_pnl
-from .canadian_tax import taxable_capital_gain
-from .tax import estimate_annual_tax, estimate_canadian_tax, tax_on_income
-from .merrillfront_tax import compile_tax, evaluate, canadian_bank
+from .merrillfront_tax import engine_year, assess_year
 
 
 @dataclass(frozen=True)
@@ -84,45 +82,58 @@ def compute_exit_scenarios(
     # netted figure is the right base, not the gainers-only bound.
     deemed = ca_ytd_gain_cad + unrealized.ca_net_cad - ca_exempt_gain_cad
     div_cad = projected_dividends_usd * fx_usd_cad
-    stay = estimate_canadian_tax(
-        profile, ca_ytd_gain_cad, div_cad, Decimal("0"), bank_remaining_cad,
-        fx_usd_cad=fx_usd_cad)
-    go = estimate_canadian_tax(
-        profile, deemed, div_cad, Decimal("0"), bank_remaining_cad,
-        fx_usd_cad=fx_usd_cad)
-    # A loss bank shelters only half of the deemed gain for minimum tax, and an
-    # emigrant has little later Part I tax to recover it against, so it is a cost here.
-    ca_tax_cad = (go["total_tax"] + go["minimum_tax"]) - (stay["total_tax"] + stay["minimum_tax"])
+    if fx_usd_cad <= 0 or min(bank_remaining_cad, carryforward_st, carryforward_lt,
+                              projected_dividends_usd, capital_gain_distributions) < 0:
+        raise ValueError('Invalid FX, loss bank, carryforward or distributions')
+    if capital_gain_distributions > projected_dividends_usd:
+        raise ValueError('Capital gain distributions exceed total distributions')
+    dividends = projected_dividends_usd - capital_gain_distributions
+    qualified = ((dividends if profile.qualified_dividends else Decimal(0))
+                 if qualified_dividends_amount is None else qualified_dividends_amount)
+    if not Decimal(0) <= qualified <= dividends:
+        raise ValueError('Qualified dividends must be between zero and total distributions')
+
+    def annual_request(st_amount, lt_amount, ca_gain):
+        return engine_year(
+            profile, year=as_of.year, fx_cad_per_usd=fx_usd_cad,
+            us_st=st_amount, us_lt=lt_amount + capital_gain_distributions,
+            us_dividends=dividends, us_qualified=qualified,
+            us_carry=(carryforward_st, carryforward_lt),
+            ca_gain=ca_gain, ca_distributions_cad=div_cad, ca_bank=bank_remaining_cad)
+
+    baseline = annual_request(ytd.net_st, ytd.net_lt, ca_ytd_gain_cad)
+    base, _ = assess_year(baseline)
+    departure, _ = assess_year(annual_request(ytd.net_st, ytd.net_lt, deemed))
+    go = departure['canada'][0]
+    stay = base['canada'][0]
+    # Departure treats minimum-tax excess as a cost: the emigrant has little
+    # later Part I tax against which to recover it. The engine includes it.
+    ca_tax_cad = go['before_credits'] - stay['before_credits']
 
     # ── Renounce the US ─────────────────────────────────────────────
     u = bucket_pnl(lots, pnl_attr="unrealized_pnl", as_of=as_of)
-    expatriation = evaluate(compile_tax('expatriation', st_gains=u.st_gains, lt_gains=u.lt_gains,
-        st_losses=abs(u.st_losses), lt_losses=abs(u.lt_losses), exclusion=profile.us_877a_exclusion), {})
-    exclusion, st, lt = (expatriation[k] for k in ('exclusion', 'st', 'lt'))
-
-    def annual(st_amount, lt_amount):
-        return estimate_annual_tax(
-            profile, st_amount, lt_amount + capital_gain_distributions, projected_dividends_usd - capital_gain_distributions, Decimal(0),
-            carryforward_st=carryforward_st, carryforward_lt=carryforward_lt,
-            qualified_dividends_amount=qualified_dividends_amount,
-            fx_usd_cad=fx_usd_cad,
-        )
-
-    base = annual(ytd.net_st, ytd.net_lt)
-    exit_year = annual(ytd.net_st + st, ytd.net_lt + lt)
-    net = evaluate(compile_tax('netting'), {'st': ytd.net_st + st - carryforward_st,
-        'lt': ytd.net_lt + lt - carryforward_lt, 'cap': Decimal(0)})
-    st, lt = net['taxable_st'], net['taxable_lt']
-    niit = exit_year["niit"] - base["niit"]
+    # The native scenario operation shares the existing §877A exclusion
+    # allocation assumption, then assesses the resulting annual return.
+    # No search graph supplies a scenario input or a reported figure.
+    exit_year, _ = assess_year({
+        'operation': 'expatriation_year',
+        'trial': {k: v for k, v in baseline.items() if k != 'operation'},
+        'disposition': {'st_gains': u.st_gains, 'lt_gains': u.lt_gains,
+                        'st_losses': abs(u.st_losses), 'lt_losses': abs(u.lt_losses),
+                        'exclusion': profile.us_877a_exclusion},
+    })
+    exclusion = exit_year['expatriation']['exclusion']
+    st, lt = exit_year['us_taxable_st'], exit_year['us_taxable_lt']
+    niit = exit_year['us_niit'] - base['us_niit']
 
     return ExitScenarios(
         ca_departure_tax_cad=ca_tax_cad,
         ca_departure_tax_usd=ca_tax_cad / fx_usd_cad,
         ca_deemed_gain_cad=deemed,
-        ca_taxable_gain_cad=go["taxable_gains"],
+        ca_taxable_gain_cad=go['taxable_gain'],
         ca_bank_remaining_cad=bank_remaining_cad,
-        ca_bank_after_cad=canadian_bank(deemed, bank_remaining_cad)["bank"],
-        us_expatriation_tax_usd=exit_year["us_tax"] - base["us_tax"],
+        ca_bank_after_cad=go['losses'],
+        us_expatriation_tax_usd=exit_year['us_before_credits'] - base['us_before_credits'],
         us_net_builtin_gain_usd=u.net_total,
         us_exclusion_applied_usd=exclusion,
         us_taxable_st_usd=st,

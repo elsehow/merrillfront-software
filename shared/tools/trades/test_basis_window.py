@@ -117,6 +117,19 @@ def test_reported_prefix_keeps_missing_history_explicit():
         canadian_blocker_source(value)
 
 
+def test_lineage_of_acquisitions_and_closing_lots_is_read():
+    value = blocker()
+    model = value['basis_window']['modeled']
+    model['acquisitions'][0]['held'] = '5'
+    model['closing_positions'][0]['origin'] = model['closing_positions'][0]['lot']
+    canadian_blocker_source(value)
+    model['closing_positions'][0]['origin'] = None
+    canadian_blocker_source(value)
+    model['acquisitions'][0]['held'] = '6'
+    with pytest.raises(ValueError, match='invalid blocker basis window'):
+        canadian_blocker_source(value)
+
+
 def test_owner_direction_is_retained_without_inventing_it_for_old_receipts():
     value = blocker()
     canadian_blocker_source(value)

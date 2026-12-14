@@ -224,7 +224,7 @@ class TestPackageExports:
             # Allocation
             "AllocationRow",
             "compute_allocation_view",
-            # Dashboard Data
+            # Portfolio summaries
             "DividendView",
             "LotDetail",
             "PnlView",

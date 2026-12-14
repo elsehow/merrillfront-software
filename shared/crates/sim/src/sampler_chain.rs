@@ -61,6 +61,21 @@ pub trait SamplerChain {
         seed: u64,
         event_id_counter: &mut u64,
     ) -> Vec<EventEnvelope>;
+
+    /// Emit what is known when month `t` opens, before its draws
+    /// ([`crate::Sampler::opening`]). The runner folds these, lets the
+    /// strategy decide, and only then calls [`Self::fire`]. The default
+    /// emits nothing.
+    fn opening(
+        &self,
+        _view: &SimView,
+        _state: &mut Self::PathState,
+        _t: Timestamp,
+        _seed: u64,
+        _event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        Vec::new()
+    }
 }
 
 /// Blanket impl: any solitary `Sampler` is a one-element `SamplerChain`.
@@ -81,6 +96,17 @@ impl<S: Sampler> SamplerChain for S {
         event_id_counter: &mut u64,
     ) -> Vec<EventEnvelope> {
         Sampler::sample(self, view, state, t, seed, event_id_counter)
+    }
+
+    fn opening(
+        &self,
+        view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        Sampler::opening(self, view, state, t, seed, event_id_counter)
     }
 }
 

@@ -30,7 +30,6 @@
 //! outstanding balance, net of selling costs; never appreciation).
 
 use serde::Serialize;
-use ts_rs::TS;
 
 use cashflow::event::CashflowEvent;
 use cashflow::schedule::{CashflowSchedule, Direction};
@@ -79,9 +78,8 @@ impl Default for FundedRatioParams {
 pub const DEFAULT_DEAD_BELOW: f64 = 1.0;
 pub const DEFAULT_SAFE_ABOVE: f64 = 3.5;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-#[ts(export)]
 pub enum ScreenVerdict {
     /// Clearly under-funded at safe-rate discounting: skip the MC gate,
     /// the cell cannot pass.
@@ -96,8 +94,7 @@ pub enum ScreenVerdict {
 /// One engaged purchase's deterministic PV legs (all real USD, pinned FX).
 /// Positive legs are outlays; `dividend_offset_pv_usd` and
 /// `sale_credit_pv_usd` are recoveries subtracted in `net_pv_usd`.
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize)]
 pub struct PurchaseOutlayView {
     pub phase: String,
     pub rung: u8,
@@ -121,8 +118,7 @@ pub struct PurchaseOutlayView {
 
 /// The screen's full component breakdown — exposed so a study log records
 /// WHY a cell screened `Dead`/`Safe`, not just that it did.
-#[derive(Debug, Clone, Serialize, TS)]
-#[ts(export)]
+#[derive(Debug, Clone, Serialize)]
 pub struct FundedRatioView {
     pub horizon_months: u32,
     pub discount_rate_annual: f64,
@@ -461,12 +457,13 @@ fn build_with_taxes(
 /// Build the funded-ratio screen off a compiled plan log. Income tax is
 /// settled ground-up per income year through the dual-filer engine (planned
 /// ordinary income only — realized capital gains are path-dependent and get
-/// no credit here, consistent with the screen's no-equity-credit stance).
+/// no credit here, consistent with the screen's no-equity-credit stance). A
+/// year's tax the engine refuses is refused here too.
 pub fn build_funded_ratio(
     log: &EventLog,
     wealth_usd: f64,
     params: &FundedRatioParams,
-) -> FundedRatioView {
+) -> Result<FundedRatioView, tax_optimize::settle::SettleError> {
     let horizon = horizon_from_log(log);
     let t0_date = horizon.start_at.date();
     let t0 = YearMonth::from_date(t0_date);
@@ -485,13 +482,10 @@ pub fn build_funded_ratio(
     let tax_by_year: BTreeMap<i32, f64> = income_years
         .into_iter()
         .map(|y| {
-            (
-                y,
-                crate::cash_runway::estimated_annual_tax_usd(log, y, horizon_end),
-            )
+            crate::cash_runway::estimated_annual_tax_usd(log, y, horizon_end).map(|tax| (y, tax))
         })
-        .collect();
-    build_with_taxes(log, wealth_usd, params, &tax_by_year)
+        .collect::<Result<_, _>>()?;
+    Ok(build_with_taxes(log, wealth_usd, params, &tax_by_year))
 }
 
 #[cfg(test)]

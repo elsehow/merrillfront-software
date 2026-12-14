@@ -2,34 +2,39 @@
 
 Merrillfront owns financial state transitions, tax accounting, market sampling,
 policy execution and scoring. The broker adapter creates executable proposals
-and consumes the same installed engine and input identities. Plan, Check and
-Optimize share that policy/accounting machinery.
+and consumes the same installed engine and input identities. Planning,
+evaluation, and trade commands share that policy and accounting machinery.
 
 ## Separate locations
 
-An installation contains software, native binaries, Python dependencies, built
-web assets and reviewed resources. A selected plan and its evidence live outside
+An installation contains software, native binaries, Python dependencies,
+and reviewed resources. A selected plan and its evidence live outside
 that installation. Writable jobs, caches and recommendations have a separate
 state directory. Connector credentials have a separate, explicitly selected file.
 Neither a missing plan nor a changed working directory selects another checkout.
 
 `tools/runtime_launch.py` reads a versioned runtime JSON file. It validates the
-locations before starting the native API; `--validate-only` does not start a
-listener. Relative plan references retain their plan-relative meaning. Broker
-consumers receive the same plan, compatible shared modules and native tax binary.
+locations without starting a service. Relative plan references retain their
+plan-relative meaning. Broker consumers receive the same plan, compatible shared
+modules and native tax binary.
 
 Demo mode strips inherited credentials and refuses live broker transport. Its
 broker adapter calls production read/proposal handlers on invented observations.
-It has no order-execution route. The launcher requires independently generated
+It has no order-execution route. Runtime validation requires independently generated
 market, housing and disability-termination data profiles. This process-level
 configuration is supplemented by operating-system file and network restrictions.
+
+The private coordinator in `tools/broker.py` can still call an explicitly
+configured loopback service via `MERRILLFRONT_BROKER_URL`. This package supplies
+no HTTP server. The broker CLI runs directly, and the offline adapter accepts
+only demo requests.
 
 ## Stable evaluations
 
 Freeze the complete installation before preparing an evaluation: executable,
 coordinator source, resource files and dependency environments. Preserve its
 identities alongside input and policy identities. Leave it unchanged through
-publication and Check evaluation. Rebuilding only the executable, or copying it
+publication and evaluation. Rebuilding only the executable, or copying it
 while editing coordinator modules, does not freeze an installation.
 
 A changed input, policy or engine invalidates old publication. Archived studies

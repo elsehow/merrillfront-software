@@ -21,7 +21,8 @@ pub use condition::Condition;
 pub use discount_curve::{DiscountCurve, FlatRealRateCurve};
 pub use event::{CashflowEvent, Period, RecurringChange, StopReason, TaxJurisdiction, TaxYear};
 pub use facet::{
-    CategoryFacet, CurrencyFacet, FacetBag, PathDependenceFacet, SocialInsuranceFacet, TaxFacet,
+    CategoryFacet, CurrencyFacet, FacetBag, InvestmentIncome, PathDependenceFacet,
+    SocialInsuranceFacet, TaxFacet,
 };
 pub use projection::{apply_change, schedule_from_log};
 pub use pv::{AlwaysSurvives, SurvivalProbability, pv_of_cashflows};

@@ -102,16 +102,6 @@ impl PurchasePolicy {
     }
 }
 
-/// The shared minting path's source-priced acquisition, before tax-book
-/// registration or replacement-loss adjustments.
-pub(crate) struct NamedPurchase {
-    pub lot_id: LotId,
-    pub symbol: Symbol,
-    pub amount: f64,
-    pub unit_price: f64,
-    pub quantity: f64,
-}
-
 impl PortfolioState {
     /// Bind once, before path evaluation. Existing holdings/bases are never
     /// relabeled or rescaled. Admission is atomic across all declared accounts.
@@ -186,6 +176,37 @@ impl PortfolioState {
     }
 }
 
+impl PortfolioState {
+    /// Each account's future purchases name a property for exactly the
+    /// instruments of its baskets, as the opening's custody does.
+    pub(crate) fn check_purchase_properties(
+        &self,
+        declared: &PurchaseProperties,
+    ) -> Result<(), &'static str> {
+        for (id, properties) in declared {
+            let account = self.accounts.get(id).ok_or("purchase account is missing")?;
+            let policy = account
+                .purchase_policy
+                .as_ref()
+                .ok_or("named purchase policy is absent")?;
+            if properties.len() != policy.equity.len() + policy.bond.len()
+                || policy
+                    .equity
+                    .keys()
+                    .chain(policy.bond.keys())
+                    .any(|symbol| !properties.contains_key(symbol))
+                || properties.values().any(|p| {
+                    p.property.trim().is_empty()
+                        || p.shares_per_native_unit <= rust_decimal::Decimal::ZERO
+                })
+            {
+                return Err("future purchase properties must cover the exact instrument baskets");
+            }
+        }
+        Ok(())
+    }
+}
+
 impl RuntimeAccount {
     /// Use the shared lot-minting/basis code and continuously modeled quotes.
     /// Callers supply final deterministic identities, before recording history.
@@ -201,9 +222,6 @@ impl RuntimeAccount {
             Ok(identity(symbol, sleeve, dollars))
         })
         .expect("valid named purchase")
-        .into_iter()
-        .map(|purchase| purchase.lot_id)
-        .collect()
     }
 
     /// Shared minting policy for staged transactions. Discard the staged
@@ -215,7 +233,7 @@ impl RuntimeAccount {
         at: Date,
         fx: f64,
         mut identity: impl FnMut(&Symbol, &Sleeve, f64) -> Result<LotId, &'static str>,
-    ) -> Result<Vec<NamedPurchase>, &'static str> {
+    ) -> Result<Vec<LotId>, &'static str> {
         if !matches!(asset, AssetClass::Equity | AssetClass::Bond)
             || !amount.is_finite()
             || !fx.is_finite()
@@ -278,13 +296,7 @@ impl RuntimeAccount {
                 .get_mut(before)
                 .ok_or("named purchase requires a minted lot")?;
             lot.id = id;
-            ids.push(NamedPurchase {
-                lot_id: id,
-                symbol: symbol.clone(),
-                amount: dollars,
-                unit_price: price,
-                quantity: lot.quantity,
-            });
+            ids.push(id);
         }
         Ok(ids)
     }
@@ -318,6 +330,11 @@ mod tests {
     }
     fn near(a: f64, b: f64) {
         assert!((a - b).abs() < 1e-9, "{a} != {b}");
+    }
+    /// The three sales' losses matched to the cent, each rounded down: no
+    /// more than their exact share, and less by under a cent each.
+    fn within_cents(a: f64, exact: f64) {
+        assert!(a <= exact + 1e-9 && a > exact - 0.03, "{a} vs {exact}");
     }
 
     fn seed_losses(book: &mut PortfolioState, id: AccountId) {
@@ -423,13 +440,11 @@ mod tests {
                 .map(|l| l.quantity)
                 .sum();
             assert!(shares > 0.);
-            near(
+            // Each of the three sales' losses is matched to the cent, rounded
+            // down with the rounding carried: within a cent of its share.
+            within_cents(
                 total_basis(&candidate, id, false) - total_basis(&reference, id, false),
                 shares * 2.,
-            );
-            near(
-                total_basis(&candidate, id, true) - total_basis(&reference, id, true),
-                shares * 3.,
             );
             let reversals = candidate.take_acquisition_reversals();
             assert!(
@@ -437,7 +452,7 @@ mod tests {
                     .iter()
                     .all(|r| r.at == date(2) && r.valuation == valuation)
             );
-            near(
+            within_cents(
                 reversals
                     .iter()
                     .filter(|r| r.facet == cashflow::TaxFacet::RealizedLTCGUS)
@@ -445,14 +460,20 @@ mod tests {
                     .sum(),
                 shares * 2.,
             );
-            near(
-                reversals
-                    .iter()
-                    .filter(|r| r.facet == cashflow::TaxFacet::RealizedGainCA)
-                    .map(|r| r.amount)
-                    .sum(),
+            // Canada decides once the period has ended, from what is held
+            // then (ITA s. 54(b)).
+            let closed = Date::from_ymd(2026, 7, 2).unwrap();
+            candidate.settle_unbound_canada(closed);
+            reference.settle_unbound_canada(closed);
+            within_cents(
+                total_basis(&candidate, id, true) - total_basis(&reference, id, true),
                 shares * 3.,
             );
+            let reversals = candidate.take_acquisition_reversals();
+            assert!(reversals.iter().all(|r| r.at == closed
+                && r.source_at == Some(date(1))
+                && r.facet == cashflow::TaxFacet::RealizedGainCA));
+            within_cents(reversals.iter().map(|r| r.amount).sum(), shares * 3.);
             assert!(candidate.take_acquisition_reversals().is_empty());
             assert!(reference.take_acquisition_reversals().is_empty());
         }
@@ -751,13 +772,12 @@ mod tests {
         let mut counter = 1;
         let bought =
             book.apply_rebalance_with_acquisitions(&id, 0., 100., date(2), 123, &mut counter);
-        let mut reversal = 0.;
-        for lot in bought {
-            let (lines, deferred) =
-                book.match_wash_acquisition(id, AssetClass::Equity, lot, date(2));
-            reversal += lines.iter().map(|l| l.2).sum::<f64>();
-            book.apply_wash_replacement(&id, AssetClass::Equity, deferred, 123, &mut counter);
-        }
+        book.capture_rebalance_acquisitions(id, AssetClass::Equity, bought, date(2));
+        let reversal: f64 = book
+            .take_acquisition_reversals()
+            .iter()
+            .map(|r| r.amount)
+            .sum();
         near(reversal, 16.6);
         for (symbol, basis) in [("VTI", 52.), ("VEA", 25.)] {
             let lot = book.accounts[&id]

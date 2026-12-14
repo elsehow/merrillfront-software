@@ -132,12 +132,12 @@ pub fn housing_policies_from_log(
 /// `flex_buy` rung, emitted as a `CashflowEvent::HousingPurchaseConfigured`. Such
 /// a plan is only modeled correctly by a HOUSING-aware strategy (one wearing the
 /// [`HousingPolicy`](super::HousingPolicy) overlay); a bare strategy silently
-/// IGNORES the goal — the home is never bought and `own_and_hold` scores 0, a
-/// misleading all-rent result rather than an error. `finplan score` uses this to
+/// IGNORES the purchase — the home is never bought, a misleading all-rent
+/// result rather than an error. `finplan score` uses this to
 /// REFUSE a non-housing strategy on a buy-housing plan (the inc5b lesson: a whole
-/// sweep ran on bare `tpawg` and silently never bought). Independent of the
+/// sweep ran on a bare strategy and silently never bought). Independent of the
 /// `buy_rung` scenario selector (which engages a buy WITHIN a housing strategy —
-/// the buy scenario is `tpawg-with-housing --housing_buy_rung <n>`, the rent
+/// the buy scenario is `tpaw-with-housing --housing_buy_rung <n>`, the rent
 /// base case is the unflagged run, and neither is a bare strategy).
 pub fn plan_has_housing_buy(plan: &EventLog) -> bool {
     plan.iter()

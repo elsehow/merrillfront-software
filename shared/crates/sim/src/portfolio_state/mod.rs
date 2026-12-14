@@ -52,6 +52,7 @@ use std::collections::BTreeMap;
 
 mod accounting_flow;
 pub mod archive;
+mod bound;
 pub mod cad_cash;
 pub mod cash;
 pub mod consumption;
@@ -61,27 +62,28 @@ pub mod funding;
 mod hedge_bucket;
 pub mod investment_income;
 mod ownership;
-mod pooled;
 pub mod purchases;
 mod quotes;
 mod sleeve;
 pub(crate) use quotes::PricingUnits;
 pub use sleeve::Sleeve;
+mod premiums;
+pub(crate) mod proved;
+pub use proved::{LotCensus, ProvedStats};
 mod tax_arrears;
 pub(crate) mod wash_sale;
 pub use hedge_bucket::EssentialFirstDraw;
 pub use wash_sale::MatchedShares as ReplacementSegment;
 use wash_sale::ReplacementJournal;
 pub use wash_sale::UsReplacementTreatment;
-pub use wash_sale::canadian_finalization::{
-    CanadianFinalizationBlocker, CanadianFinalizationMode, CanadianFinalizationStatus,
-    CanadianLossPolicy, CanadianLossResolution, CanadianPropertyBlocker, CanadianTaxAssumption,
-};
-pub use wash_sale::canadian_window::{CanadianWindowObservation, ClosingCustody, ModelPurchase};
 pub use wash_sale::inheritance::{InheritedLossWindow, SPOUSAL_DEATH_LOSS_CONVENTION};
 pub use wash_sale::spousal::{
     MATCHING_CONTRACT as US_REPLACEMENT_MATCHING_CONTRACT, SPOUSE_IRA_ASSUMPTION,
     Status as UsReplacementStatus,
+};
+pub use wash_sale::unknown_history::{
+    CanadianFinalizationBlocker, CanadianFinalizationMode, CanadianFinalizationStatus,
+    CanadianPropertyBlocker,
 };
 
 pub(crate) fn acquired_basis(price_usd: f64, cad_to_usd: f64) -> LotBasis<f64> {
@@ -89,6 +91,29 @@ pub(crate) fn acquired_basis(price_usd: f64, cad_to_usd: f64) -> LotBasis<f64> {
         us_per_unit: price_usd,
         ca_per_unit: price_usd / cad_to_usd,
     }
+}
+
+/// Whether an account's synthetic units keep a constant price: a cash
+/// account's and a life-insurance cash value's do not grow with the market.
+fn constant_priced(account_type: AccountType) -> bool {
+    matches!(
+        account_type,
+        AccountType::InsuranceCashValue | AccountType::Cash
+    )
+}
+
+/// The symbol of the synthetic units an account of `account_type` holds in
+/// its sleeve of `class`. Units that keep a constant price are a security of
+/// their own ([`domain::asset_class::CASH_STOCKS`], `CASH_BONDS`), not the
+/// market's units, whose price grows: one security, one price.
+fn synthetic_symbol(class: AssetClass, account_type: AccountType) -> Symbol {
+    let constant = constant_priced(account_type);
+    Symbol::new(match (class, constant) {
+        (AssetClass::Bond, false) => "SYNTH_BONDS",
+        (_, false) => "SYNTH_STOCKS",
+        (AssetClass::Bond, true) => domain::asset_class::CASH_BONDS,
+        (_, true) => domain::asset_class::CASH_STOCKS,
+    })
 }
 
 fn reference_cad_usd() -> f64 {
@@ -193,10 +218,8 @@ pub struct PortfolioState {
     /// Per-lot losses and consumed acquisition quantities. Still gated pending
     /// complete household history, property identity and tax-basis treatment.
     replacement_journal: ReplacementJournal,
-    pooled_book: Option<tax::ca::acb_book::Book>,
     usd_cash_book: Option<tax::ca::currency::usd_cash::Book>,
     cad_cash_book: Option<cad_cash::InvestmentCash>,
-    pooled_purchase_properties: std::sync::Arc<purchases::PurchaseProperties>,
     /// The owned-home net-worth position (ADR 0074 Decision 3, inc3 Step B).
     /// `None` ⇒ the household owns no home ⇒ [`Self::net_worth_f64`] equals
     /// [`Self::balance_f64`] and every golden is byte-identical. Set each turn by
@@ -210,6 +233,19 @@ pub struct PortfolioState {
     /// Assessed but unpaid nominal USD obligations. Assessment/loss banks settle
     /// once; actual payments reduce this ledger, including in later years.
     tax_arrears: Vec<tax_arrears::NominalTaxArrear>,
+    /// What this turn's insurance premiums left unpaid, in USD, because the
+    /// accounts that may pay them held too little (see `premiums`). Reset at
+    /// each turn's payment stage; the policies read it the next turn.
+    unpaid_premiums: f64,
+    /// What this turn's spending left unpaid, in USD, because the accounts
+    /// asked to pay it held too little once the month's pay was spent (see
+    /// `consumption`), in whole cents. Reset when the turn's consumption fold
+    /// begins; the runner logs it after the fold, and scoring reads the
+    /// spending as paid.
+    unpaid_spending: f64,
+    /// The proved books, when a runner asks for them, and the census of the
+    /// path's lots: measurement only (`proved`). Nothing reads them back.
+    proved: proved::Beside,
 }
 
 /// Cash reserve policy and refill destination. Native household coverage counts
@@ -314,7 +350,7 @@ impl Sleeve {
     ///   price` at `basis_per_unit = price` — the post-credit synthetic
     ///   price is unchanged and the new dollars carry zero gain.
     /// - Empty sleeve: reuse the property's retained quote; only a previously
-    ///   unseen synthetic property starts at the `synth_sleeves` price of 1.
+    ///   unseen synthetic property starts at the `synth_sleeves` price.
     /// - Drained-lots edge (`value > 0`, no shares — ADR 0041 §1): credit
     ///   the value only; the sleeve stays in its priceless untaxed-drawdown
     ///   regime rather than minting at an undefined price.
@@ -551,6 +587,18 @@ pub struct RuntimeLot {
     pub asset_class: AssetClass,
 }
 
+/// What a death does to one account's lots in each country's books: the
+/// decedent's part of each lot that Canada deems sold (`canada`) and that the
+/// US steps up (`us`), as each country counts it, from 0 to 1. Zero where the
+/// country shelters the account, carries the share over, or counts none of it
+/// as the decedent's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DeathRebase {
+    pub account: AccountId,
+    pub canada: f64,
+    pub us: f64,
+}
+
 /// Inputs to [`PortfolioState::fold_accounts`] — one turn's per-account
 /// portfolio update, computed by a strategy's `fold_portfolio` impl.
 ///
@@ -617,6 +665,170 @@ pub struct PreFoldSale {
 }
 
 impl PortfolioState {
+    /// Give this path proved books of its own, holding its lots as they open,
+    /// each account with the owners the replacement journal binds (`proved`).
+    /// `realize`: a sale's gains become the books'; otherwise the books only
+    /// watch.
+    pub fn open_proved_books(&mut self, realize: bool) {
+        let level = self.basis_price_level();
+        self.proved.open(
+            &mut self.accounts,
+            &self.replacement_journal,
+            realize,
+            level,
+        );
+    }
+
+    pub fn proved_books_open(&self) -> bool {
+        self.proved.is_open()
+    }
+
+    /// Whether this state was opened from custody on the proved books
+    /// (`opening_sales::CustodyBooks::Proved`): they are its cost book, so a
+    /// runner opens them, realizing, unless it says otherwise.
+    pub fn opened_from_custody(&self) -> bool {
+        self.proved.custody.is_some()
+    }
+
+    /// Mark this state as opened from custody, each security held or bought
+    /// the property `properties` declares it, or its own if none
+    /// ([`Self::opened_from_custody`]).
+    pub(crate) fn keep_custody_books(&mut self, properties: BTreeMap<Symbol, String>) {
+        self.proved.custody = Some(std::sync::Arc::new(properties));
+    }
+
+    /// Bring the proved books up to the lots, if this path keeps them, and
+    /// give each lot Canada pools its owners' pools' cost per share.
+    pub(crate) fn sync_proved_books(&mut self, cause: proved::Cause) {
+        // A fold's purchases wait for its sales to be reported; where they
+        // were not (the last death's month), they reach the books first.
+        self.match_on_proved_books();
+        let journal = &self.replacement_journal;
+        let owners = journal.account_owners();
+        let split_from = |account, lot| journal.split_from(account, lot);
+        let level = self.basis_price_level.value();
+        let accounts = &mut self.accounts;
+        self.proved.with(|books| {
+            books.level = level;
+            books.sync(accounts, owners, &split_from, cause)
+        });
+    }
+
+    /// `died`'s death on the proved books, if this path keeps them, each
+    /// country's rule as `rulings` names it for each account, the shares
+    /// passing to whom `takers` names ([`proved::ProvedBooks::die`]): the
+    /// deemed sales' gains, if the books realize.
+    pub(crate) fn die_on_proved_books(
+        &mut self,
+        died: domain::id::MemberId,
+        rulings: &BTreeMap<AccountId, [Option<proved::Ruling>; 2]>,
+        takers: &BTreeMap<AccountId, proved::Taken>,
+        at: Date,
+    ) -> Option<Vec<proved::DeemedGain>> {
+        let level = self.basis_price_level.value();
+        let rate = self.tax_cad_to_usd();
+        let accounts = &self.accounts;
+        self.proved
+            .with(|books| {
+                books.level = level;
+                let gains = books.die(died, rulings, takers, accounts, rate, at);
+                books.realize.then_some(gains)
+            })
+            .flatten()
+    }
+
+    /// Sell `realization`'s lots on the proved books, if this path keeps
+    /// them, and give its lines the gains the books report. `drained`:
+    /// whether the lots have already given up the sold shares. `valuation`:
+    /// the prices the sale was made at, its lines' dollars being in its price
+    /// level's units (a spending sale's receipt is emitted after the month's
+    /// growth has re-expressed the lots, at the sale point's level).
+    pub(crate) fn sell_on_proved_books(
+        &self,
+        id: AccountId,
+        realization: &mut crate::realization::Realization,
+        drained: bool,
+        at: Date,
+        valuation: cashflow::accounting::AccountingValuation,
+    ) {
+        if self.proved.is_open() {
+            let rate = self.tax_cad_to_usd();
+            let owners = self.replacement_journal.account_owners().get(&id);
+            let level = rust_decimal::prelude::ToPrimitive::to_f64(&valuation.usd_price_level())
+                .expect("a price level is a number");
+            self.proved.with(|books| {
+                books.level = level;
+                books.sell(
+                    id,
+                    self.accounts.get(&id),
+                    owners,
+                    realization,
+                    drained,
+                    rate,
+                    at,
+                )
+            });
+        }
+    }
+
+    /// Who chooses the lots a sale from account `id` takes: the proved
+    /// books, if this path keeps them ([`proved::Chooser`]).
+    pub(crate) fn lot_chooser(&self, id: AccountId) -> proved::Chooser<'_> {
+        match self.accounts.get(&id) {
+            Some(account) => proved::Chooser::of(
+                &self.proved,
+                id,
+                (account.account_type, account.overlay_managed),
+                self.replacement_journal.account_owners().get(&id),
+                self.basis_price_level(),
+            ),
+            None => proved::Chooser::none(),
+        }
+    }
+
+    /// Give each gift in kind out of an account on the proved books, if this
+    /// path keeps them: its shares leave with their cost, realizing nothing
+    /// ([`proved::ProvedBooks::give`]).
+    pub(crate) fn give_on_proved_books(
+        &self,
+        id: AccountId,
+        gifts: &[crate::realization::GiftLine],
+    ) {
+        if gifts.is_empty() {
+            return;
+        }
+        let gifts: Vec<(domain::id::LotId, f64)> = gifts
+            .iter()
+            .map(|gift| (gift.lot_id, gift.quantity))
+            .collect();
+        self.proved.with(|books| books.give(id, &gifts));
+    }
+
+    /// Split each replacement lot the matches since the last call split, on
+    /// the proved books if this path keeps them, and defer into each part
+    /// the loss it replaced, as the match was made.
+    pub(crate) fn match_on_proved_books(&mut self) {
+        let level = self.basis_price_level();
+        self.proved
+            .take_matches(&mut self.replacement_journal, &self.accounts, level, true);
+    }
+
+    /// What the proved books did, if this path kept them.
+    pub fn proved_stats(&self) -> Option<ProvedStats> {
+        self.proved.with(|books| books.stats())
+    }
+
+    /// The most lots this path held at a turn's end.
+    pub fn lot_census(&self) -> LotCensus {
+        self.proved.census
+    }
+
+    pub(crate) fn note_lot_census(&mut self) {
+        self.proved.note(&self.accounts);
+    }
+}
+
+impl PortfolioState {
     /// One liquidation convention for the declared opening book. The supported
     /// highest-US-basis rule applies to USD taxable accounts; sheltered/cash
     /// wrappers keep their existing quantities. Validate before changing any.
@@ -677,15 +889,16 @@ impl PortfolioState {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         }
     }
 
@@ -814,16 +1027,21 @@ impl PortfolioState {
             charitable_inkind_remaining: 0.0,
             consumption_refund: None,
             cash_buffer: None,
-            replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
+            replacement_journal: ReplacementJournal::with_owners(
+                accounts_map
+                    .iter()
+                    .map(|(id, account)| (*id, account.tax_attribution.clone())),
+            ),
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         }
     }
 
@@ -928,6 +1146,16 @@ impl PortfolioState {
         self.grow_account_markets(stocks, bonds, inflation, annual_credits, &BTreeMap::new());
     }
 
+    /// Bind a plan's fund routes: which accounts' synthetic sleeves stand for
+    /// their own named fund or credited contract. Bound at the opening, before
+    /// anything is traded, a match without a pooled book reads a routed
+    /// sleeve as its fund's from the first trade, not only once the first
+    /// month's growth has bound the month's routes.
+    pub fn bind_fund_routes(&mut self, routes: &crate::account_market::FundRoutes) {
+        self.replacement_journal
+            .bind_own_markets(routes.own_markets());
+    }
+
     pub(super) fn grow_account_markets(
         &mut self,
         stocks: f64,
@@ -1011,6 +1239,10 @@ impl PortfolioState {
                     .map(|(id, _)| *id),
             )
             .collect();
+        self.bind_fund_routes(&crate::account_market::FundRoutes::new(
+            annual_credits.keys().copied(),
+            markets.iter().map(|(id, m)| (*id, m.whole_account())),
+        ));
         self.reexpress_basis(inflation);
         for (id, account) in &mut self.accounts {
             if account.account_type == AccountType::Cash
@@ -1084,7 +1316,7 @@ impl PortfolioState {
         self.recompute_aggregate_cache();
     }
 
-    /// Turn-end housekeeping shared by full runner and tax-aware kernel.
+    /// Turn-end housekeeping for live and replayed paths.
     /// Only adjacent equivalent lots outside the replacement window may merge:
     /// property, both unit costs, relative quote and purchase date must agree.
     /// Short-term pieces must also share their exact holding-period start.
@@ -1095,18 +1327,12 @@ impl PortfolioState {
     /// by averaging incompatible tax lots. No values or ownership change here.
     pub fn coalesce_long_term_lots(&mut self, today: Date) {
         for (id, account) in &mut self.accounts {
-            if let Some(book) = &mut self.pooled_book
-                && (matches!(
-                    account.account_type,
-                    AccountType::Taxable | AccountType::CaNonRegistered
-                ) || book
-                    .observed_accounts()
-                    .any(|(observed, _)| observed == *id))
-            {
-                crate::realization::pooled::coalesce_long_term(*id, account, today, book)
-                    .expect("pooled custody compaction");
-            } else {
-                account.coalesce_long_term_recording(today, None, |_| (), |_, _, _| true);
+            // A merge is no trade: the proved books keep each merged lot in
+            // its own slot, at its own cost.
+            let mut merges = Vec::new();
+            account.coalesce_long_term_recording(today, Some(&mut merges), |_| (), |_, _, _| true);
+            if !merges.is_empty() {
+                self.proved.with(|books| books.merge(*id, account, &merges));
             }
         }
     }
@@ -1120,7 +1346,7 @@ impl PortfolioState {
     pub fn apply_security_returns(&mut self, factors: &BTreeMap<String, f64>) {
         for (id, account) in &mut self.accounts {
             if self.independent_market_accounts.contains(id)
-                || account.account_type == AccountType::InsuranceCashValue
+                || constant_priced(account.account_type)
             {
                 continue;
             }
@@ -1159,12 +1385,7 @@ impl PortfolioState {
 
     /// A lots-free copy: every scalar (sleeve values, currency, account
     /// type, FX) identical, `lots` empty — O(accounts), not O(lots).
-    /// Kernel v2 (ADR 0073) hands this to the strategy act/fold views so
-    /// the per-turn copy doesn't grow with every rebalance-minted lot:
-    /// BASE strategies read only balances/fractions through the view,
-    /// never lots (the overlay strategies that do read lots — annuity,
-    /// cad-hedge — are action-blocked in the kernel until v2d, which must
-    /// revisit this). NOT for oracle use.
+    /// Use for balance comparisons only. Strategies receive the live lots.
     pub fn clone_without_lots(&self) -> Self {
         self.require_unpooled("clone_without_lots");
         Self {
@@ -1201,27 +1422,16 @@ impl PortfolioState {
             consumption_refund: None,
             cash_buffer: self.cash_buffer,
             replacement_journal: self.replacement_journal.clone(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: self.housing,
             housing_receipt: self.housing_receipt.clone(),
             housing_book: self.housing_book.clone(),
             funding_policy: self.funding_policy.clone(),
             tax_arrears: self.tax_arrears.clone(),
-        }
-    }
-
-    /// A strategy view must retain an admitted custody book as one coherent
-    /// snapshot. The old lots-free optimization is only valid without Book.
-    /// This full-copy fallback favors accounting fidelity; optimize the view's
-    /// ownership separately rather than discarding tax state to save a copy.
-    pub(crate) fn strategy_snapshot(&self) -> Self {
-        if self.pooled_book.is_some() {
-            self.clone()
-        } else {
-            self.clone_without_lots()
+            unpaid_premiums: self.unpaid_premiums,
+            unpaid_spending: self.unpaid_spending,
+            proved: Default::default(),
         }
     }
 
@@ -1229,23 +1439,31 @@ impl PortfolioState {
         self.accounts.keys()
     }
 
-    /// IRC §1014 basis step-up at inheritance (ADR 0096 / iem9). For the named
-    /// account, rewrite every lot's **US** per-unit basis to the date-of-death
-    /// fair market value per unit (common price scale times its price weight),
-    /// leaving `ca_per_unit` UNCHANGED (ITA §70(6) rolls CA at ACB). This is the
-    /// inheritance write to US basis; Canadian pooling is accounted separately.
+    /// IRC §1014 basis step-up at inheritance (ADR 0096 / iem9) of `share`
+    /// of every lot in the named account: the decedent's part of each lot as
+    /// the US counts it. A lot's **US** per-unit basis moves by `share` of its
+    /// date-of-death value per unit less its basis, as the specification's
+    /// `Ownership.passedBasis` moves it: the survivors' part keeps its basis
+    /// and the decedent's part takes its value. With `share` one the basis is
+    /// the value, a step-down where the value is lower. `ca_per_unit` is
+    /// UNCHANGED; Canada's rule is applied separately
+    /// ([`Self::deem_sold_at_death`]).
     ///
-    /// Called from the runner's spousal-rollover seam (`roll_over_to_spouse`)
-    /// at a NON-last death: the survivor inherits the decedent's US basis at a
-    /// FMV while the CA ACB carries over. Subsequent US realization reads
-    /// that reset basis, including a step-down where FMV is lower. This method
-    /// does not change Canadian basis. No-op for an account not
-    /// present or a sleeve with no shares (no price defined). Sleeve values,
-    /// balances, quantities, and the aggregate cache are untouched;
-    /// US basis and its adjusted holding coordinate change. IRC §1223(9)
-    /// makes eligible inherited property long-term immediately; the actual
-    /// purchase date remains separate and unchanged.
-    pub(crate) fn step_up_us_basis_to_fmv(&mut self, account_id: &AccountId, inherited_at: Date) {
+    /// No-op for an account not present or a sleeve with no shares (no price
+    /// defined). Sleeve values, balances, quantities, and the aggregate cache
+    /// are untouched. IRC §1223(9) makes eligible inherited property
+    /// long-term immediately: a lot stepped up in whole takes the adjusted
+    /// holding start; a lot only partly inherited keeps its own, as one lot
+    /// keeps one holding period. The actual purchase date is unchanged.
+    pub(crate) fn step_up_us_basis(
+        &mut self,
+        account_id: &AccountId,
+        share: f64,
+        inherited_at: Date,
+    ) {
+        if share <= 0.0 {
+            return;
+        }
         self.replacement_journal
             .exclude_inherited_us_capacity(*account_id);
         use chrono::{Datelike, NaiveDate};
@@ -1267,6 +1485,7 @@ impl PortfolioState {
         let Some(acct) = self.accounts.get_mut(account_id) else {
             return;
         };
+        let whole = share >= 1.0;
         for sleeve in [&mut acct.equity, &mut acct.bond] {
             let shares = sleeve.pricing_units();
             if shares <= 0.0 {
@@ -1274,10 +1493,79 @@ impl PortfolioState {
             }
             let fmv_per_unit = sleeve.common_quote();
             for lot in sleeve.lots.iter_mut() {
-                lot.basis.us_per_unit = fmv_per_unit * lot.price_weight;
-                lot.acquired_at = lot.acquired_at.min(inherited_start);
+                let value = fmv_per_unit * lot.price_weight;
+                if whole {
+                    lot.basis.us_per_unit = value;
+                    lot.acquired_at = lot.acquired_at.min(inherited_start);
+                } else {
+                    lot.basis.us_per_unit += share * (value - lot.basis.us_per_unit);
+                }
             }
         }
+    }
+
+    /// Purchases already made in an account that passes at a death are the
+    /// dead owner's, inherited, and not the successor's own: none can
+    /// replace a successor's US loss, whether or not the US steps the
+    /// account up.
+    pub(crate) fn exclude_inherited_purchases(&mut self, account: AccountId) {
+        self.replacement_journal
+            .exclude_inherited_us_capacity(account);
+    }
+
+    /// What a death does to each country's books (ITA §70(5) + IRC §1014),
+    /// account by account: each [`DeathRebase`] names the decedent's part of
+    /// each lot that Canada deems sold and that the US steps up, as each
+    /// counts it, zero where its rule leaves the account alone. Canada deems
+    /// that part sold at its value and whoever gets it to have bought it at
+    /// that value ([`Self::deem_sold_at_death`]); the US steps it up
+    /// ([`Self::step_up_us_basis`]). The caller reports the deemed gain
+    /// first, at the cost the lots had. No shares, values or quotes change.
+    pub(crate) fn rebase_at_death(
+        &mut self,
+        decedent: domain::id::MemberId,
+        rebases: &[DeathRebase],
+        at: Date,
+    ) -> Result<(), &'static str> {
+        let step_ups = |state: &mut Self| {
+            for rebase in rebases {
+                state.step_up_us_basis(&rebase.account, rebase.us, at);
+            }
+        };
+        self.deem_sold_at_death(decedent, rebases)?;
+        step_ups(self);
+        Ok(())
+    }
+
+    /// Canada's side of a death that deems the decedent's share sold (ITA
+    /// §70(5)): the `canada` part of each lot in each named account takes its
+    /// value as its Canadian cost, as `Ownership.passedBasis` gives it.
+    pub(crate) fn deem_sold_at_death(
+        &mut self,
+        _decedent: domain::id::MemberId,
+        rebases: &[DeathRebase],
+    ) -> Result<(), &'static str> {
+        let cad_to_usd = self.tax_cad_to_usd();
+        for rebase in rebases.iter().filter(|r| r.canada > 0.0) {
+            let Some(account) = self.accounts.get_mut(&rebase.account) else {
+                continue;
+            };
+            for sleeve in [&mut account.equity, &mut account.bond] {
+                if sleeve.pricing_units() <= 0.0 {
+                    continue;
+                }
+                let quote = sleeve.common_quote();
+                for lot in sleeve.lots.iter_mut() {
+                    let value = quote * lot.price_weight / cad_to_usd;
+                    if rebase.canada >= 1.0 {
+                        lot.basis.ca_per_unit = value;
+                    } else {
+                        lot.basis.ca_per_unit += rebase.canada * (value - lot.basis.ca_per_unit);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Step the per-account map forward for one turn, then recompute the
@@ -1300,26 +1588,25 @@ impl PortfolioState {
     ///
     /// ## Multi-account (no golden)
     ///
-    /// Genuine per-account dynamics, in the order specified by
-    /// merrillfront-1p9:
+    /// Genuine per-account dynamics, the month's flows at its opening, as on
+    /// one account, then its returns:
     ///
-    /// 1. **Returns per account** — each account takes `fold.stock_fraction`
-    ///    (uniform until per-account allocation, merrillfront-eo6) and grows
-    ///    by `balance · (sf·returns_a + (1-sf)·returns_b)`.
-    /// 2. **Withdrawal debit** — by `fold.attribution`, or proportional to
-    ///    post-return balance when attribution is empty.
-    /// 3. **Income credit** — `fold.income` lands in the first account in
+    /// 1. **Withdrawal debit** — by `fold.attribution`, or proportional to
+    ///    the opening balance when attribution is empty.
+    /// 2. **Income credit** — `fold.income` lands in the first account in
     ///    `AccountId` order. This is a deterministic placeholder, NOT a tax
     ///    decision: the aggregate is invariant to which account receives it,
     ///    and Cash-first / account-type-aware routing arrives with the
     ///    realized-gain bridge (merrillfront-meh / -klt), which is also when
     ///    `RuntimeAccount` gains an `account_type`.
+    /// 3. **Returns per account** — each account's sleeves grow by their own
+    ///    leg returns, `returns_a` and `returns_b`.
     ///
     /// Requires at least one account for a meaningful result; the runner
     /// always constructs ≥1 via [`Self::from_holdings`]. On an empty map the
     /// aggregate cache is zeroed (consistent with the empty sum).
     pub fn fold_accounts(&mut self, fold: AccountFold<'_>) {
-        if self.pooled_book.is_some() {
+        if self.bound_accounting() {
             self.try_fold_bound_accounts(fold)
                 .expect("pooled account fold");
         } else {
@@ -1398,10 +1685,10 @@ impl PortfolioState {
             at: fold.at,
             valuation,
             journal: &mut self.replacement_journal,
-            book: self.pooled_book.as_mut(),
+            books: &self.proved,
+            defer_purchases: true,
             cash_book: self.usd_cash_book.as_mut(),
             cad_cash_book: self.cad_cash_book.as_mut(),
-            properties: &self.pooled_purchase_properties,
         };
         let receipts = self.consumption_withdrawals.get_or_insert_with(Vec::new);
         // Match the runner's income offset: consumed pay is neither a sale nor
@@ -1428,10 +1715,11 @@ impl PortfolioState {
             // from sleeves would drift `final_balance` /
             // `final_stock_fraction_bits`). The sleeves underneath now do
             // genuine per-sleeve GROWTH + reconcile-to-scalar so they carry
-            // embedded gain for the post-fold rebalance realization (Phase 3);
+            // embedded gain for the next opening's rebalance realization;
             // the recorded golden fields read the scalar cache, not the
             // sleeves, so emitted rebalance Sells don't perturb them.
             let mut applied = None;
+            let mut ending = fold.aggregate_ending_balance;
             if let Some(id) = self.accounts.keys().next().copied() {
                 let sf = fold
                     .per_account_stock_fraction
@@ -1450,14 +1738,19 @@ impl PortfolioState {
                 // scalar `aggregate_ending_balance`. Cashflow is applied before
                 // returns below; reconciliation preserves the scalar's policy
                 // calculation and floating-point identity. The emergent sf is the *drifted* fraction;
-                // the post-fold net-flow step returns it to target.
+                // the next month's basket at its opening returns it to target.
                 // TPAW's scalar applies contributions before returns. Mint
                 // saved pay at today's price, then grow it with the old holding.
                 accounting.credit(id, &mut self.accounts, income.max(0.0), "saved-income")?;
                 // The scalar fold also absorbs an overlay's detached-bucket
                 // slice. Only the attribution to this account is an asset sale;
-                // the duplicate outlay is refunded after the base fold.
-                let attributed_draw = if fold.attribution.is_empty() {
+                // the duplicate outlay is refunded after the base fold. An
+                // account the funding policy reserves is never drawn on by
+                // default routing: what it would have paid is unpaid.
+                let reserved = fold.attribution.is_empty() && !eligible.contains(&id);
+                let attributed_draw = if reserved {
+                    0.0
+                } else if fold.attribution.is_empty() {
                     withdrawal_total
                 } else {
                     fold.attribution
@@ -1466,6 +1759,25 @@ impl PortfolioState {
                         .unwrap_or(0.0)
                         .min(withdrawal_total)
                 };
+                // The account gives all it holds or what it is asked; what it
+                // cannot give, and what the attribution names no account
+                // for, is left unpaid and reported.
+                let unnamed = if fold.attribution.is_empty() {
+                    0.0
+                } else {
+                    let named = fold
+                        .attribution
+                        .values()
+                        .map(|a| a.to_f64_lossy() * draw_ratio)
+                        .sum();
+                    crate::unpaid_spending::unnamed(withdrawal_total, named)
+                };
+                self.unpaid_spending += unnamed
+                    + if reserved {
+                        withdrawal_total.max(0.0)
+                    } else {
+                        (attributed_draw - self.accounts[&id].balance().max(0.0)).max(0.0)
+                    };
                 if attributed_draw > 0.0 {
                     let receipt = accounting.withdraw(
                         id,
@@ -1479,50 +1791,50 @@ impl PortfolioState {
                 }
                 let acct = self.accounts.get_mut(&id).unwrap();
                 acct.grow_sleeves(fold.returns_a, fold.returns_b);
-                let before = (acct.equity.value(), acct.bond.value());
-                acct.reconcile_to_sourced(fold.aggregate_ending_balance, priorities[&id]);
-                if withdrawal_total > attributed_draw {
-                    self.consumption_refund = Some((
-                        id,
-                        (before.0 - acct.equity.value()).max(0.0),
-                        (before.1 - acct.bond.value()).max(0.0),
-                    ));
+                if unnamed > 0.0 {
+                    // No account was asked for that part of the draw, so this
+                    // one keeps it: it ends at what its own flows leave, not
+                    // at the strategy's scalar, which spent it.
+                    ending = acct.balance();
+                } else {
+                    let before = (acct.equity.value(), acct.bond.value());
+                    let held = acct.held_quantities();
+                    acct.reconcile_to_sourced(fold.aggregate_ending_balance, priorities[&id]);
+                    accounting.books.clear(id, &held, acct);
+                    if withdrawal_total > attributed_draw && !reserved {
+                        self.consumption_refund = Some((
+                            id,
+                            (before.0 - acct.equity.value()).max(0.0),
+                            (before.1 - acct.bond.value()).max(0.0),
+                        ));
+                    }
                 }
                 applied = Some(sf);
+            } else {
+                // No account at all: nothing pays the draw.
+                self.unpaid_spending += withdrawal_total.max(0.0);
             }
             match applied {
                 // Non-empty: carry the strategy scalar verbatim (byte-identical).
                 Some(sf) => {
-                    self.balance = fold.aggregate_ending_balance;
+                    self.balance = ending;
                     self.stock_fraction = sf;
                 }
                 // Empty map: zero the cache (consistent with the empty sum).
                 None => self.recompute_aggregate_cache(),
             }
+            self.unpaid_spending = crate::unpaid_spending::whole_cents(self.unpaid_spending);
             return Ok(());
         }
 
-        // Multi-account: per-account decomposition.
-        //
-        // ADR 0043 §5 per-sleeve growth: each account's two sleeves grow by
-        // their own leg returns (lots stay → embedded gain accrues), so a
-        // de-risking rebalance in the post-fold net-flow step realizes a real
-        // gain on the appreciated taxable equity sleeve. (`per_account_stock_fraction`
-        // / `fold.stock_fraction` are consumed by the post-fold net-flow step
-        // as the rebalance *target*, not as a reseed fraction here.)
-        for acct in self.accounts.values_mut() {
-            if acct.account_type != AccountType::Cash
-                || acct.cash_growth != cash::CashGrowth::ConstantNominal
-            {
-                acct.grow_sleeves(fold.returns_a, fold.returns_b);
-            }
-        }
-
+        // Multi-account: per-account decomposition. The month's spending is
+        // drawn, and its pay credited, at the month's opening, as on one
+        // account and in `consumption_accounting`; the month's returns follow.
         // Income-funded consumption was already paid (by reducing saved pay).
         // An overlay that also pays that expense must be allowed to refund it;
         // only an unfunded NET draw belongs in the unapplied receipt.
         if fold.attribution.is_empty() {
-            // Default routing: split the total proportional to post-growth
+            // Default routing: split the total proportional to the opening
             // balance. Real per-account-tax-character routing is the
             // sequencer's job (ADR 0038). The debit and matching lot reduction
             // use the same pre-sale price; the receipt retains the tax result.
@@ -1556,21 +1868,29 @@ impl PortfolioState {
                 // scales by the same `W / total_bal` factor), so the applied
                 // debit is exactly `min(W, total_bal)`; any excess landed
                 // nowhere — record it in the typed receipt (see field doc).
+                // The accounts gave all they hold; the rest is unpaid.
                 self.unapplied_attribution = (withdrawal_total - total_bal).max(0.0);
+                self.unpaid_spending += self.unapplied_attribution;
             } else if withdrawal_total > 0.0 {
                 // Depleted-at-turn-start: no assets fund this withdrawal.
                 // The income-funded part was paid by reducing saved pay and
                 // remains refundable if a spending overlay also covers it.
                 self.unapplied_attribution = withdrawal_total;
+                self.unpaid_spending += withdrawal_total;
             }
         } else {
             for (id, amount) in fold.attribution {
                 if self.accounts.contains_key(id) {
-                    // Floor at 0 (mirrors `apply_exogenous_debit`).
+                    // Floor at 0 (mirrors `apply_exogenous_debit`): the
+                    // account gives all it holds or what it is asked, and
+                    // what it cannot give is left unpaid and reported.
+                    let asked = amount.to_f64_lossy() * draw_ratio / flow_fx[id];
+                    self.unpaid_spending +=
+                        (asked - self.accounts[id].balance().max(0.0)).max(0.0) * flow_fx[id];
                     let receipt = accounting.withdraw(
                         *id,
                         &mut self.accounts,
-                        amount.to_f64_lossy() * draw_ratio / flow_fx[id],
+                        asked,
                         priorities[id],
                         self.charitable_inkind_remaining,
                     )?;
@@ -1587,6 +1907,13 @@ impl PortfolioState {
                     self.unapplied_attribution += amount.to_f64_lossy() * draw_ratio;
                 }
             }
+            // What the attribution names no account for is unpaid.
+            let named = fold
+                .attribution
+                .values()
+                .map(|a| a.to_f64_lossy() * draw_ratio)
+                .sum();
+            self.unpaid_spending += crate::unpaid_spending::unnamed(withdrawal_total, named);
         }
 
         if income != 0.0 {
@@ -1639,19 +1966,31 @@ impl PortfolioState {
                             "saved-income",
                         )?;
                     } else {
-                        if accounting.book.is_some() {
-                            return Err(
-                                "negative saved income needs an explicit funded withdrawal",
-                            );
-                        }
                         let acct = self.accounts.get_mut(&id).unwrap();
+                        let held = acct.held_quantities();
                         acct.reconcile_to((acct.balance() + remaining).max(0.0));
+                        accounting.books.clear(id, &held, acct);
                     }
                 }
             }
         }
 
+        // ADR 0043 §5 per-sleeve growth, after the month's flows: each
+        // account's two sleeves grow by their own leg returns (lots stay →
+        // embedded gain accrues), so a de-risking rebalance at the next
+        // month's opening realizes a real gain on the appreciated taxable
+        // equity sleeve. (The decided allocation is the target the month's
+        // basket rebalanced to at its opening, not a reseed fraction here.)
+        for acct in self.accounts.values_mut() {
+            if acct.account_type != AccountType::Cash
+                || acct.cash_growth != cash::CashGrowth::ConstantNominal
+            {
+                acct.grow_sleeves(fold.returns_a, fold.returns_b);
+            }
+        }
+
         self.recompute_aggregate_cache();
+        self.unpaid_spending = crate::unpaid_spending::whole_cents(self.unpaid_spending);
         Ok(())
     }
 
@@ -1659,6 +1998,7 @@ impl PortfolioState {
     pub(crate) fn begin_consumption_fold(&mut self, actions: &[crate::action::Action]) {
         self.consumption_withdrawals = None;
         self.consumption_refund = None;
+        self.unpaid_spending = 0.0;
         self.charitable_inkind_remaining = actions
             .iter()
             .filter_map(|action| {
@@ -1712,7 +2052,7 @@ impl PortfolioState {
         yields: &crate::foreign_dividend::DividendYields,
         at: Date,
     ) -> Vec<crate::foreign_dividend::AccountDividend> {
-        if self.pooled_book.is_some() {
+        if self.bound_accounting() {
             self.try_emit_bound_account_dividends(yields, at)
                 .expect("pooled account dividends")
         } else {
@@ -1726,7 +2066,7 @@ impl PortfolioState {
         yields: &crate::foreign_dividend::DividendYields,
         at: Date,
     ) -> Result<Vec<crate::foreign_dividend::AccountDividend>, &'static str> {
-        self.pooled_state_transaction(|state| state.emit_account_dividends_staged(yields, at))
+        self.staged_transaction(|state| state.emit_account_dividends_staged(yields, at))
     }
 
     fn emit_account_dividends_staged(
@@ -1841,10 +2181,10 @@ impl PortfolioState {
                 at,
                 valuation,
                 journal: &mut self.replacement_journal,
-                book: self.pooled_book.as_mut(),
+                books: &self.proved,
+                defer_purchases: false,
                 cash_book: self.usd_cash_book.as_mut(),
                 cad_cash_book: self.cad_cash_book.as_mut(),
-                properties: &self.pooled_purchase_properties,
             }
             .reserve_credit(
                 buffer.account_id,
@@ -1861,10 +2201,10 @@ impl PortfolioState {
                 at,
                 valuation,
                 journal: &mut self.replacement_journal,
-                book: self.pooled_book.as_mut(),
+                books: &self.proved,
+                defer_purchases: false,
                 cash_book: self.usd_cash_book.as_mut(),
                 cad_cash_book: self.cad_cash_book.as_mut(),
-                properties: &self.pooled_purchase_properties,
             }
             .distribution(id, &mut self.accounts, net / rate, AssetClass::Equity)?;
         }
@@ -1920,7 +2260,7 @@ impl PortfolioState {
     ///   price` — the basis STEPS UP to the current synthetic price (a rebought
     ///   lot carries zero embedded gain at purchase). `price` is the bought
     ///   property's current weighted-unit price, or its retained quote after
-    ///   a full exit. A previously unseen synthetic property starts at 1.
+    ///   a full exit. A previously unseen synthetic property starts at $100.
     ///
     /// Total account balance is unchanged (sell amount == buy amount), and the
     /// aggregate cache is left untouched (see the body comment — keeps the
@@ -1987,6 +2327,19 @@ impl PortfolioState {
                 id
             });
         }
+        // A legacy balance-only sleeve has no units to quote. As in
+        // credit_minting_lot, keep it balance-only: minting shares for
+        // just the increment would price them at the entire balance.
+        let (from, to, amount) = if equity_sell > 0. {
+            (&mut acct.equity, &mut acct.bond, equity_sell)
+        } else {
+            (&mut acct.bond, &mut acct.equity, bond_sell)
+        };
+        if amount > 0. && to.value() > 0. && to.pricing_units() == 0. {
+            from.set_value((from.value() - amount).max(0.));
+            to.set_value(to.value() + amount);
+            return vec![];
+        }
         // Exactly one side sells (plan_rebalance never sets both); the other is
         // bought with a stepped-up-basis lot.
         if equity_sell > 0.0 {
@@ -1995,6 +2348,7 @@ impl PortfolioState {
                 &mut acct.bond,
                 equity_sell,
                 AssetClass::Bond,
+                acct.account_type,
                 sale_date,
                 seed,
                 event_id_counter,
@@ -2006,6 +2360,7 @@ impl PortfolioState {
                 &mut acct.equity,
                 bond_sell,
                 AssetClass::Equity,
+                acct.account_type,
                 sale_date,
                 seed,
                 event_id_counter,
@@ -2078,6 +2433,7 @@ impl PortfolioState {
         to: &mut Sleeve,
         amount: f64,
         to_class: AssetClass,
+        account_type: AccountType,
         sale_date: Date,
         seed: u64,
         event_id_counter: &mut u64,
@@ -2085,10 +2441,7 @@ impl PortfolioState {
     ) {
         // Use the pre-buy live or retained property quote. An empty sleeve
         // does not reset a previously held property's share coordinate.
-        let symbol = match to_class {
-            AssetClass::Bond => Symbol::new("SYNTH_BONDS"),
-            _ => Symbol::new("SYNTH_STOCKS"),
-        };
+        let symbol = synthetic_symbol(to_class, account_type);
         let (price, weight) = to.purchase_quote(symbol.as_str());
         let quantity = amount / price;
         assert!(
@@ -2172,6 +2525,42 @@ impl PortfolioState {
         self.recompute_aggregate_cache();
     }
 
+    /// The runner's exogenous debit that realizes nothing by itself (a
+    /// premium, a cash-value draw): [`Self::apply_exogenous_debit`]'s
+    /// price-preserving pro-rata drain, returning the sale each drain makes
+    /// at the account's quotes on `at`. Every share that leaves is sold: the
+    /// caller reports the gains and takes the shares off the proved books.
+    pub fn debit_selling(
+        &mut self,
+        attribution: &BTreeMap<AccountId, Currency<USD>>,
+        at: Date,
+    ) -> Vec<(AccountId, crate::realization::AccountWithdrawal)> {
+        self.require_unpooled("apply_exogenous_debit");
+        let valuation = self.accounting_valuation();
+        let cad_to_usd = self.tax_cad_to_usd();
+        let level = self.basis_price_level();
+        let mut receipts = Vec::new();
+        for (id, amount) in attribution {
+            if let Some(acct) = self.accounts.get_mut(id) {
+                let debited = (acct.balance() - amount.to_f64_lossy()).max(0.0);
+                let chooser = proved::Chooser::of(
+                    &self.proved,
+                    *id,
+                    (acct.account_type, acct.overlay_managed),
+                    self.replacement_journal.account_owners().get(id),
+                    level,
+                );
+                if let Some(receipt) =
+                    acct.drain_pro_rata_selling(debited, at, cad_to_usd, valuation, &chooser)
+                {
+                    receipts.push((*id, receipt));
+                }
+            }
+        }
+        self.recompute_aggregate_cache();
+        receipts
+    }
+
     /// Realize and debit taxes from the same pre-payment holdings. Amounts use
     /// the existing attribution convention (native account-face currency).
     /// Subtract in Decimal before converting the remainder to f64: a complete
@@ -2199,22 +2588,19 @@ impl PortfolioState {
                 receipts.push((*id, receipt));
                 continue;
             }
-            if self.pooled_book.as_ref().is_some_and(|book| {
-                matches!(
-                    account.account_type,
-                    AccountType::Taxable | AccountType::CaNonRegistered
-                ) || book.custody_owner(*id).is_ok()
-            }) {
-                let receipt = self
-                    .withdraw_bound_for_tax(*id, *amount, at)
-                    .expect("pooled tax payment");
-                receipts.push((*id, receipt));
-                continue;
-            }
+            let level = self.basis_price_level();
             let account = self.accounts.get_mut(id).unwrap();
             let remaining = crate::realization::tax_remaining_balance(account, *amount);
-            let withdrawal =
-                crate::realization::plan_tax_withdrawal(account, remaining, at, valuation);
+            let chooser = proved::Chooser::of(
+                &self.proved,
+                *id,
+                (account.account_type, account.overlay_managed),
+                self.replacement_journal.account_owners().get(id),
+                level,
+            );
+            let withdrawal = crate::realization::plan_tax_withdrawal(
+                account, remaining, at, valuation, &chooser,
+            );
             account.apply_tax_withdrawal(&withdrawal);
             receipts.push((*id, withdrawal.receipt));
         }
@@ -2259,7 +2645,7 @@ impl PortfolioState {
         attribution: &BTreeMap<AccountId, Currency<USD>>,
         at: Date,
     ) {
-        if self.pooled_book.is_some() {
+        if self.bound_accounting() {
             self.try_apply_bound_exogenous_credit(attribution, at)
                 .expect("pooled exogenous credit");
             return;
@@ -2274,10 +2660,11 @@ impl PortfolioState {
                 }
                 let acquired = acct.credit_investment(amt, at, cad_to_usd, *id, "exogenous");
                 self.replacement_journal
-                    .capture(*id, acct, acquired, at, valuation, None)
+                    .capture_staged(*id, acct, acquired, at, valuation)
                     .expect("valid original acquisition capture");
             }
         }
+        self.settle_unbound_us(at);
         self.recompute_aggregate_cache();
     }
 
@@ -2365,15 +2752,27 @@ impl PortfolioState {
             return None;
         }
         let price = sleeve.common_quote();
-        let proceeds = (trade.quantity * price).min(sleeve.value());
+        // An overlay computes its full-sale quantity from value / price.
+        // Close the sleeve when that round trip misses by a few ULPs:
+        // independently rounding the two residuals invents a new price.
+        let proceeds = if trade.quantity >= total_shares * (1. - 8. * f64::EPSILON) {
+            sleeve.value()
+        } else {
+            trade.quantity * price
+        };
         // Realize the SOLD sleeve at the synthetic price for `proceeds` dollars
         // — the SAME helper an in-fold rebalance/withdrawal sale uses. With
         // `amount = proceeds` the helper's `fraction = (amount/value).clamp` is
         // identical to the prior inline `proceeds/value` (proceeds <= value via
         // the `.min` above, so the clamp is a no-op), so the lot decrements are
         // byte-identical to the prior single-phase drain.
-        let realization =
-            acct.realize_withdrawal_at_fx(sleeve, proceeds, sale_date, self.tax_cad_to_usd());
+        let realization = acct.realize_withdrawal_at_fx(
+            sleeve,
+            proceeds,
+            sale_date,
+            self.tax_cad_to_usd(),
+            &self.lot_chooser(trade.account),
+        );
         Some(PreFoldSale {
             account: trade.account,
             asset_class,
@@ -2452,7 +2851,26 @@ impl RuntimeAccount {
         amount: f64,
         at: Date,
         fx: f64,
+        chooser: &proved::Chooser<'_>,
     ) -> crate::realization::Realization {
+        // The books choose the lots, where the path keeps them.
+        let sold = if amount > 0.0 && sleeve.value() > 0.0 {
+            (amount / sleeve.value()).clamp(0., 1.)
+        } else {
+            0.
+        };
+        let rule = if self.lot_selection.is_proportional() {
+            proved::Rule::ProRata { sold }
+        } else {
+            proved::Rule::HighestBasis {
+                retained: 1. - sold,
+            }
+        };
+        if sold > 0.
+            && let Some(chosen) = chooser.sold(sleeve, rule)
+        {
+            return crate::realization::realize_chosen(sleeve, &chosen, at, fx);
+        }
         if self.lot_selection.is_proportional() {
             return crate::realization::realize_taxable_withdrawal_at_fx(sleeve, amount, at, fx);
         }
@@ -2502,15 +2920,13 @@ impl RuntimeAccount {
             }
             return acquired;
         }
-        for (sleeve, dollars, asset, symbol) in [
-            (&mut self.equity, equity, AssetClass::Equity, "SYNTH_STOCKS"),
-            (
-                &mut self.bond,
-                amount - equity,
-                AssetClass::Bond,
-                "SYNTH_BONDS",
-            ),
+        let kind = self.account_type;
+        for (sleeve, dollars, asset) in [
+            (&mut self.equity, equity, AssetClass::Equity),
+            (&mut self.bond, amount - equity, AssetClass::Bond),
         ] {
+            let symbol = synthetic_symbol(asset, kind);
+            let symbol = symbol.as_str();
             let before = sleeve.lots.len();
             // No wall clock or random UUID in path state. Account, turn,
             // channel and existing ledger distinguish acquisitions; both hash
@@ -2582,7 +2998,7 @@ impl RuntimeAccount {
     /// `stock_fraction`, each with one synthetic lot (basis == value, so
     /// zero embedded gain — matches the prior scalar shim's behavior).
     fn from_scalar(balance: f64, stock_fraction: f32, account_type: AccountType) -> Self {
-        let (equity, bond) = Self::synth_sleeves(balance, stock_fraction);
+        let (equity, bond) = Self::synth_sleeves(balance, stock_fraction, account_type);
         Self {
             equity,
             bond,
@@ -2596,22 +3012,28 @@ impl RuntimeAccount {
     }
 
     /// Build a synthetic Equity/Bond sleeve pair from a target balance and
-    /// stock fraction. Each sleeve gets one synthetic lot (basis == value, so
-    /// zero embedded gain) when its value is positive; empty otherwise.
-    fn synth_sleeves(balance: f64, stock_fraction: f32) -> (Sleeve, Sleeve) {
+    /// stock fraction. Each sleeve gets one synthetic lot of shares at the
+    /// synthetic share price (basis == value, so zero embedded gain) when its
+    /// value is positive; empty otherwise.
+    fn synth_sleeves(
+        balance: f64,
+        stock_fraction: f32,
+        account_type: AccountType,
+    ) -> (Sleeve, Sleeve) {
         let eqv = balance * stock_fraction as f64;
         let bdv = balance - eqv;
-        let mk = |value: f64, ac: AssetClass, sym: &str| {
+        let price = f64::from(portfolio::units::SYNTHETIC_SHARE_PRICE);
+        let mk = |value: f64, ac: AssetClass| {
             Sleeve::new(
                 value,
                 if value > 0.0 {
                     vec![RuntimeLot {
                         fund_history: None,
-                        price_weight: 1.0,
+                        price_weight: price,
                         id: LotId::new(),
-                        symbol: Symbol::new(sym),
-                        quantity: value,
-                        basis: acquired_basis(1.0, reference_cad_usd()),
+                        symbol: synthetic_symbol(ac, account_type),
+                        quantity: value / price,
+                        basis: acquired_basis(price, reference_cad_usd()),
                         acquired_at: Date::from_ymd(2000, 1, 1).expect("valid"),
                         purchased_at: None,
                         asset_class: ac,
@@ -2621,10 +3043,7 @@ impl RuntimeAccount {
                 },
             )
         };
-        (
-            mk(eqv, AssetClass::Equity, "SYNTH_STOCKS"),
-            mk(bdv, AssetClass::Bond, "SYNTH_BONDS"),
-        )
+        (mk(eqv, AssetClass::Equity), mk(bdv, AssetClass::Bond))
     }
 
     // `reseed_sleeves` (overwrite both sleeves with fresh basis==value lots)
@@ -2651,10 +3070,7 @@ impl RuntimeAccount {
         // any attributed flow land normally.
         // The cash buffer's contract is zero real return (ADR 0087). It must
         // not inherit the bond sleeve's total return or an investment coupon.
-        if matches!(
-            self.account_type,
-            AccountType::InsuranceCashValue | AccountType::Cash
-        ) {
+        if constant_priced(self.account_type) {
             return;
         }
         let prices = [self.equity.common_quote(), self.bond.common_quote()];
@@ -2805,7 +3221,9 @@ impl RuntimeAccount {
         }
     }
 
-    /// Price, debit and drain a consumption withdrawal atomically.
+    /// Price, debit and drain a consumption withdrawal atomically, the
+    /// floating-point book choosing its lots (tests).
+    #[cfg(test)]
     fn withdraw_for_consumption(
         &mut self,
         amount: f64,
@@ -2814,13 +3232,34 @@ impl RuntimeAccount {
         valuation: cashflow::accounting::AccountingValuation,
         charitable_inkind: f64,
     ) -> crate::realization::AccountWithdrawal {
-        let receipt = crate::realization::plan_account_withdrawal(
+        self.withdraw_for_consumption_chosen(
+            amount,
+            priority,
+            at,
+            valuation,
+            charitable_inkind,
+            &proved::Chooser::none(),
+        )
+    }
+
+    /// [`Self::withdraw_for_consumption`], its lots chosen by `chooser`.
+    fn withdraw_for_consumption_chosen(
+        &mut self,
+        amount: f64,
+        priority: SleevePriority,
+        at: Date,
+        valuation: cashflow::accounting::AccountingValuation,
+        charitable_inkind: f64,
+        chooser: &proved::Chooser<'_>,
+    ) -> crate::realization::AccountWithdrawal {
+        let receipt = crate::realization::plan_account_withdrawal_chosen(
             self,
             amount,
             priority,
             at,
             valuation,
             charitable_inkind,
+            chooser,
         );
         self.apply_consumption_withdrawal(&receipt, None);
         receipt
@@ -2936,9 +3375,9 @@ impl RuntimeAccount {
     /// and the equity/bond split are preserved). This is where the net
     /// per-turn cashflow (the strategy's monolithic withdrawal/income, already
     /// baked into `aggregate_ending_balance`) lands on the sleeve values —
-    /// applied EXACTLY ONCE here in the fold. The post-fold net-flow step
-    /// (runner) then only *redistributes* value between sleeves to hit the
-    /// target allocation (balance-neutral); it does not re-debit the
+    /// applied EXACTLY ONCE here in the fold. The month's basket (runner,
+    /// at the next opening) only *redistributes* value between sleeves to
+    /// hit the target allocation (balance-neutral); it does not re-debit the
     /// withdrawal. On an empty (zero-value) account the target is routed to
     /// the equity sleeve as a synthetic lot so the account still reconciles.
     /// [`Self::reconcile_to`] under an explicit sleeve priority (tk mj9r9k).
@@ -2979,6 +3418,14 @@ impl RuntimeAccount {
         self.bond.set_value(target_total - new_equity);
     }
 
+    /// Each lot's quantity, to see what a scalar reconciliation clears.
+    fn held_quantities(&self) -> Vec<(domain::id::LotId, f64)> {
+        self.lots_iter()
+            .filter(|lot| lot.quantity > 0.)
+            .map(|lot| (lot.id, lot.quantity))
+            .collect()
+    }
+
     fn reconcile_to(&mut self, target_total: f64) {
         if target_total == 0.0 {
             // The unbound scalar path can finish spending a few ULPs before
@@ -2996,8 +3443,8 @@ impl RuntimeAccount {
                 // Scale sleeve *values* only — lot share counts are untouched
                 // here. The synthetic per-sleeve price (`value / Σ q`)
                 // therefore reflects both the growth step and this net
-                // cashflow, and the post-fold net-flow step (runner) drains
-                // lot quantities exactly once when it realizes. Scaling
+                // cashflow, and the runner's rebalance at the next opening
+                // drains lot quantities exactly once when it realizes. Scaling
                 // quantities here too would double-reduce shares against that
                 // realization. The bond sleeve is anchored as the residual
                 // (`target − equity`) so the sleeve sum is bit-exact to
@@ -3047,6 +3494,74 @@ impl RuntimeAccount {
     ///
     /// `target_total <= 0` empties both sleeves (values zero, lots cleared),
     /// leaving no zero-value lot husks for a later credit to misprice.
+    /// [`Self::drain_pro_rata`], returning the sale it makes of the shares
+    /// that leave, at the sleeves' quotes: none if nothing leaves.
+    fn drain_pro_rata_selling(
+        &mut self,
+        target_total: f64,
+        at: Date,
+        cad_to_usd: f64,
+        valuation: cashflow::accounting::AccountingValuation,
+        chooser: &proved::Chooser<'_>,
+    ) -> Option<crate::realization::AccountWithdrawal> {
+        let current = self.balance();
+        if current <= 0.0 {
+            return None;
+        }
+        let (kept, amount) = if target_total <= 0.0 {
+            (0.0, current)
+        } else {
+            let scale = target_total / current;
+            if (scale - 1.0).abs() <= f64::EPSILON {
+                return None;
+            }
+            (scale, current - target_total)
+        };
+        // The same part of every lot, as the books choose it where the path
+        // keeps them; the floating-point book scales its values and keeps
+        // what the sale leaves of each lot.
+        let sold = |sleeve: &Sleeve| {
+            let rule = proved::Rule::ProRata { sold: 1.0 - kept };
+            chooser.sold(sleeve, rule).unwrap_or_else(|| {
+                sleeve
+                    .lots
+                    .iter()
+                    .map(|lot| (lot.id, lot.quantity - lot.quantity * kept))
+                    .collect()
+            })
+        };
+        let (equity_sold, bond_sold) = (sold(&self.equity), sold(&self.bond));
+        let receipt = crate::realization::AccountWithdrawal {
+            valuation,
+            account_type: self.account_type,
+            amount,
+            equity_debit: self.equity.value() * (1.0 - kept),
+            bond_debit: self.bond.value() * (1.0 - kept),
+            equity: crate::realization::realize_chosen(&self.equity, &equity_sold, at, cad_to_usd),
+            bond: crate::realization::realize_chosen(&self.bond, &bond_sold, at, cad_to_usd),
+            charitable_fmv: 0.0,
+            gifts: Vec::new(),
+        };
+        let before: BTreeMap<domain::id::LotId, f64> =
+            self.lots_iter().map(|lot| (lot.id, lot.quantity)).collect();
+        self.drain_pro_rata(target_total);
+        for (sleeve, sold) in [
+            (&mut self.equity, &equity_sold),
+            (&mut self.bond, &bond_sold),
+        ] {
+            for lot in &mut sleeve.lots {
+                let held = before.get(&lot.id).copied().unwrap_or(lot.quantity);
+                lot.quantity = match sold.get(&lot.id) {
+                    Some(&shares) if shares >= held => 0.,
+                    Some(&shares) => held - shares,
+                    None => held,
+                };
+            }
+            sleeve.lots.retain(|lot| lot.quantity > 0.0);
+        }
+        Some(receipt)
+    }
+
     fn drain_pro_rata(&mut self, target_total: f64) {
         let current = self.balance();
         if current <= 0.0 {
@@ -3063,7 +3578,10 @@ impl RuntimeAccount {
         }
         let equity_quotes = self.equity.disposal_quotes();
         let bond_quotes = self.bond.disposal_quotes();
-        self.equity.set_value(self.equity.value() * scale);
+        // Scaling can round the equity a hair above the target when the bond
+        // sleeve holds nothing; cap it so the residual is never negative.
+        self.equity
+            .set_value((self.equity.value() * scale).min(target_total));
         // Bond anchored as the residual so the sleeve sum is bit-exact to
         // `target_total` (mirrors `reconcile_to`).
         self.bond.set_value(target_total - self.equity.value());
@@ -3080,27 +3598,44 @@ impl RuntimeAccount {
     /// Phase-2 (ADR 0043) seeding: each projected lot is classified by symbol
     /// ([`classify`]) into the equity or bond sleeve. Each sleeve's `value` is
     /// the sum of its lots' synthetic-price-at-seed market values
-    /// (`quantity · market_unit_price`). Tax cost never weights exposure. The authoritative balance is `h.balance`,
-    /// so the two sleeve values are reconciled to it: if the lot-value sum
-    /// drifts from `h.balance` (rounding), both sleeves are scaled
-    /// proportionally so `equity.value + bond.value == h.balance`.
+    /// (`quantity · market_unit_price`). Tax cost never weights exposure. The
+    /// account is worth its lots at those quotes plus `h.cash`, so
+    /// `equity.value + bond.value == lot values + h.cash`. Cash beside quoted
+    /// lots is modeled in the safe sleeve, at the same opening unit price as
+    /// the other accounts' synthetic bonds. Its total basis is its amount.
     fn from_holdings(
         h: &AccountHoldings,
         account_type: AccountType,
         currency: CurrencyFacet,
     ) -> Self {
+        use rust_decimal::Decimal;
         let mut equity = Sleeve::default();
         let mut bond = Sleeve::default();
-        for l in &h.lots {
-            let quantity = l.quantity.amount().to_f64().unwrap_or(0.0);
-            // Project both jurisdictions' Decimal basis → f64 at the boundary
-            // (ADR 0096; ADR 0006). The projection-level lot is equal-init
-            // (no step-up at projection time), so the two are identical here;
-            // the market-value-at-seed reads the US side.
+        let quoted = h.lots.iter().any(|l| {
+            l.quantity.amount() > Decimal::ZERO && l.market_unit_price.amount() > Decimal::ZERO
+        });
+        let cash_lot = (quoted && h.cash.amount() > Decimal::ZERO).then(|| {
+            let unit = Decimal::from(portfolio::units::SYNTHETIC_SHARE_PRICE);
+            portfolio::Lot {
+                id: LotId::new(),
+                symbol: synthetic_symbol(AssetClass::Bond, account_type),
+                quantity: domain::quantity::Quantity::new(h.cash.amount() / unit),
+                us_basis: h.cash,
+                ca_cost: Currency::new(h.cash.amount() / domain::currency::REFERENCE_CAD_USD),
+                market_unit_price: Currency::new(unit),
+                // No acquisition date is known: take the synthetic date this
+                // file gives every lot it makes without one, and claim no
+                // actual purchase.
+                acquired_at: Date::from_ymd(2000, 1, 1).expect("valid"),
+                purchased_at: None,
+            }
+        });
+        for l in h.lots.iter().chain(cash_lot.iter()) {
             let basis = LotBasis {
-                us_per_unit: l.basis.us_per_unit.to_f64_lossy(),
-                ca_per_unit: l.basis.ca_per_unit.to_f64_lossy(),
+                us_per_unit: l.us_per_share(),
+                ca_per_unit: l.ca_per_share(),
             };
+            let quantity = l.quantity.amount().to_f64().unwrap_or(0.0);
             let asset_class = classify(&l.symbol);
             let market_value = quantity * l.market_unit_price.to_f64_lossy();
             let runtime_lot = RuntimeLot {
@@ -3148,27 +3683,19 @@ impl RuntimeAccount {
             }
         }
 
-        // The account's authoritative balance is `h.balance`. The lot-value
-        // sum can drift from it by rounding (or because the snapshot's balance
-        // was set independently of lot quotes); scale both sleeves
-        // proportionally so they reconcile to `h.balance`.
-        let balance = h.balance.to_f64_lossy();
-        let lot_total = equity.value() + bond.value();
-        if lot_total > 0.0 {
-            let scale = balance / lot_total;
-            if (scale - 1.0).abs() > f64::EPSILON {
-                equity.set_value(equity.value() * scale);
-                bond.set_value(bond.value() * scale);
+        // With no quoted lots, the account is worth its cash, held without lots
+        // or as the value of lots that have no quote.
+        if !quoted {
+            let cash = h.cash.to_f64_lossy();
+            if account_type == AccountType::Cash {
+                // Currency has no security lots. Keep it out of equity exposure;
+                // the cash return contract controls growth independently of bonds.
+                bond.set_value(cash);
+            } else {
+                // No lots (or zero-value lots): the cash is invested in equity.
+                // Matches the prior Phase-1 behavior for the lot-free case.
+                equity.set_value(cash);
             }
-        } else if account_type == AccountType::Cash {
-            // Currency has no security lots. Keep it out of equity exposure;
-            // the cash return contract controls growth independently of bonds.
-            bond.set_value(balance);
-        } else {
-            // No lots (or zero-value lots): route the whole balance to equity
-            // so the account still reconciles. Matches the prior Phase-1
-            // behavior for the lot-free case.
-            equity.set_value(balance);
         }
 
         Self {
@@ -3240,15 +3767,16 @@ pub mod test_helpers {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         }
     }
 }
@@ -3328,7 +3856,10 @@ mod tests {
                             seed: 991,
                             event_id_counter: &mut counter,
                         },
-                        &BTreeMap::from([(id, domain::id::MemberId::new())]),
+                        &BTreeMap::from([(
+                            id,
+                            domain::TaxAttribution::SoleOwner(domain::id::MemberId::new()),
+                        )]),
                     );
                     let paid: Decimal = log
                         .iter()
@@ -3910,7 +4441,7 @@ mod tests {
                 assert!((a.amount - b.amount).abs() < 1e-8);
             } // Same aggregate value and bases, despite different issuer outcomes.
             assert_eq!(p.account(&id).unwrap().bond.value(), 600.0);
-            p.step_up_us_basis_to_fmv(&id, date());
+            p.step_up_us_basis(&id, 1.0, date());
             let inherited = &p.account(&id).unwrap().equity;
             let inherited_us: f64 = inherited
                 .lots
@@ -3954,7 +4485,7 @@ mod tests {
             lot.basis.ca_per_unit = 70.;
             lot.acquired_at = purchased;
             lot.purchased_at = Some(purchased);
-            p.step_up_us_basis_to_fmv(&id, death);
+            p.step_up_us_basis(&id, 1.0, death);
             let sleeve = &mut p.accounts.get_mut(&id).unwrap().equity;
             assert_eq!(sleeve.lots[0].basis.us_per_unit, fmv / 10.);
             assert_eq!(sleeve.lots[0].basis.ca_per_unit, 70.);
@@ -4138,15 +4669,13 @@ mod tests {
             symbol: Symbol::new(symbol),
             quantity: Quantity::new(Decimal::from(q)),
             market_unit_price: Currency::new(Decimal::from(quote)),
-            basis: LotBasis {
-                us_per_unit: Currency::new(Decimal::from(us)),
-                ca_per_unit: Currency::new(Decimal::from(ca)),
-            },
+            us_basis: Currency::new(Decimal::from(us) * Decimal::from(q)),
+            ca_cost: Currency::new(Decimal::from(ca) * Decimal::from(q)),
             acquired_at: acquired,
             purchased_at: None,
         };
         let h = AccountHoldings {
-            balance: Currency::from_f64(11_000.),
+            cash: Currency::zero(),
             lots: vec![
                 make(
                     "A",
@@ -4315,7 +4844,8 @@ mod tests {
             id: lot_id,
             symbol: Symbol::new("VTI"),
             quantity: Quantity::new(Decimal::new(100, 0)),
-            basis: LotBasis::from_usd_reference(Currency::new(Decimal::new(200, 0))),
+            us_basis: Currency::new(Decimal::new(20_000, 0)),
+            ca_cost: Currency::new(Decimal::new(20_000, 0) / domain::currency::REFERENCE_CAD_USD),
             market_unit_price: Currency::new(Decimal::new(200, 0)),
             acquired_at: date(),
             purchased_at: None,
@@ -4323,15 +4853,16 @@ mod tests {
         let mut per_account = BTreeMap::new();
         per_account.insert(
             acct_a,
+            // $40,000 of cash beside a $20,000 lot: the account is worth $60,000.
             AccountHoldings {
-                balance: Currency::new(Decimal::new(60_000, 0)),
+                cash: Currency::new(Decimal::new(40_000, 0)),
                 lots: vec![lot.clone()],
             },
         );
         per_account.insert(
             acct_b,
             AccountHoldings {
-                balance: Currency::new(Decimal::new(40_000, 0)),
+                cash: Currency::new(Decimal::new(40_000, 0)),
                 lots: vec![],
             },
         );
@@ -4348,13 +4879,22 @@ mod tests {
         let a = p.account(&acct_a).expect("account a present");
         assert_eq!(a.balance(), 60_000.0);
         let a_lots: Vec<_> = a.lots_iter().collect();
-        assert_eq!(a_lots.len(), 1);
+        assert_eq!(a_lots.len(), 2);
         assert_eq!(a_lots[0].id, lot_id);
         assert_eq!(a_lots[0].symbol, Symbol::new("VTI"));
         assert_eq!(a_lots[0].quantity, 100.0);
         assert_eq!(a_lots[0].basis.us_per_unit, 200.0);
-        assert_eq!(a_lots[0].basis.ca_per_unit, 200.0 / 0.73);
+        // The lot's total over its shares, in f64.
+        assert!((a_lots[0].basis.ca_per_unit - 200.0 / 0.73).abs() < 1e-12);
         assert_eq!(a_lots[0].acquired_at, date());
+        assert_eq!(a.equity.value(), 20_000.0, "the lot keeps its quote");
+        // The cash stays cash: $40,000 in the safe sleeve, based at its amount.
+        assert_eq!(a_lots[1].symbol, Symbol::new("SYNTH_BONDS"));
+        assert_eq!(a_lots[1].quantity, 400.0);
+        assert_eq!(a_lots[1].basis.us_per_unit, 100.0);
+        assert_eq!(a_lots[1].quantity * a_lots[1].basis.us_per_unit, 40_000.);
+        assert_eq!(a_lots[1].purchased_at, None);
+        assert_eq!(a.bond.value(), 40_000.0);
 
         let b = p.account(&acct_b).expect("account b present");
         assert_eq!(b.balance(), 40_000.0);
@@ -4367,13 +4907,16 @@ mod tests {
         // price-at-seed: market value = quantity · basis_per_unit, so
         // AAPL 600@1.0 → $600 equity, SYNTH_BONDS 400@1.0 → $400 bond.
         let h = AccountHoldings {
-            balance: Currency::new(Decimal::new(1000, 0)),
+            cash: Currency::zero(),
             lots: vec![
                 Lot {
                     id: LotId::new(),
                     symbol: Symbol::new("AAPL"),
                     quantity: Quantity::new(Decimal::new(600, 0)),
-                    basis: LotBasis::from_usd_reference(Currency::new(Decimal::new(1, 0))),
+                    us_basis: Currency::new(Decimal::new(600, 0)),
+                    ca_cost: Currency::new(
+                        Decimal::new(600, 0) / domain::currency::REFERENCE_CAD_USD,
+                    ),
                     market_unit_price: Currency::new(Decimal::new(1, 0)),
                     acquired_at: date(),
                     purchased_at: None,
@@ -4382,7 +4925,10 @@ mod tests {
                     id: LotId::new(),
                     symbol: Symbol::new("SYNTH_BONDS"),
                     quantity: Quantity::new(Decimal::new(400, 0)),
-                    basis: LotBasis::from_usd_reference(Currency::new(Decimal::new(1, 0))),
+                    us_basis: Currency::new(Decimal::new(400, 0)),
+                    ca_cost: Currency::new(
+                        Decimal::new(400, 0) / domain::currency::REFERENCE_CAD_USD,
+                    ),
                     market_unit_price: Currency::new(Decimal::new(1, 0)),
                     acquired_at: date(),
                     purchased_at: None,
@@ -4396,7 +4942,7 @@ mod tests {
         assert_eq!(acct.equity.lots[0].asset_class, AssetClass::Equity);
         assert_eq!(acct.bond.lots.len(), 1);
         assert_eq!(acct.bond.lots[0].asset_class, AssetClass::Bond);
-        // Reconciled: sleeves sum to the authoritative balance.
+        // The account is worth its lots at their quotes.
         assert!((acct.equity.value() + acct.bond.value() - 1000.0).abs() < 1e-6);
     }
 
@@ -4409,7 +4955,7 @@ mod tests {
         per_account.insert(
             id,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(10_000)),
+                cash: Currency::new(Decimal::from(10_000)),
                 lots: vec![],
             },
         );
@@ -4429,7 +4975,7 @@ mod tests {
         per_account.insert(
             id,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(10_000)),
+                cash: Currency::new(Decimal::from(10_000)),
                 lots: vec![],
             },
         );
@@ -4496,7 +5042,7 @@ mod tests {
             AccountHoldings {
                 // 100k in the account's OWN currency (CAD); the US lot basis
                 // type stays Currency<USD>, but the magnitude is CAD here.
-                balance: Currency::new(Decimal::from(100_000)),
+                cash: Currency::new(Decimal::from(100_000)),
                 lots: vec![],
             },
         );
@@ -4578,15 +5124,16 @@ mod tests {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         };
         assert_eq!(p.total_balance(), 200_000.0);
         assert!((p.aggregate_stock_fraction() - 0.5).abs() < 1e-6);
@@ -4622,14 +5169,14 @@ mod tests {
         per_account.insert(
             id_a,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(bal_a)),
+                cash: Currency::new(Decimal::from(bal_a)),
                 lots: Vec::new(),
             },
         );
         per_account.insert(
             id_b,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(bal_b)),
+                cash: Currency::new(Decimal::from(bal_b)),
                 lots: Vec::new(),
             },
         );
@@ -4801,6 +5348,33 @@ mod tests {
         );
     }
 
+    /// On several accounts, as on one, the month's spending is drawn at its
+    /// opening, from the opening balances, and its returns follow: $10,000
+    /// drawn from $60,000 and $40,000 in proportion, then 10%, leaves
+    /// $59,400 and $39,600. (Grown first, the draw came from $66,000 and
+    /// $44,000 and left $60,000 and $40,000.)
+    #[test]
+    fn fold_accounts_draws_before_the_months_returns() {
+        let id_a = AccountId::new();
+        let id_b = AccountId::new();
+        let mut p = two_account(id_a, 60_000, id_b, 40_000);
+        let empty_pa: BTreeMap<AccountId, f32> = BTreeMap::new();
+        p.fold_accounts(AccountFold {
+            at: date(),
+            aggregate_ending_balance: 0.0, // ignored on the multi-account path
+            stock_fraction: 0.5,
+            per_account_stock_fraction: &empty_pa,
+            returns_a: 0.1,
+            returns_b: 0.1,
+            withdrawal_total: 10_000.0,
+            attribution: &BTreeMap::new(),
+            income: 0.0,
+        });
+        assert!((p.account(&id_a).unwrap().balance() - 59_400.0).abs() < 1e-6);
+        assert!((p.account(&id_b).unwrap().balance() - 39_600.0).abs() < 1e-6);
+        assert!((p.total_balance() - 99_000.0).abs() < 1e-6);
+    }
+
     #[test]
     fn fold_accounts_attributed_unknown_id_reports_typed_receipt() {
         // t1zb: an attribution entry whose id is unknown to this state (the
@@ -4835,6 +5409,72 @@ mod tests {
             "unknown-id slice must be reported: got {}",
             p.unapplied_attribution()
         );
+        // An overlay's slice is not the household's unpaid spending.
+        assert_eq!(p.unpaid_spending_usd(), 0.0);
+    }
+
+    /// The per-account fold TPAW, SPAW, Kaplan and DasDP call directly. An
+    /// account asked for more than it holds gives all it holds, and the rest
+    /// is reported unpaid, not dropped. Asked within what it holds, nothing is.
+    #[test]
+    fn fold_accounts_reports_what_an_account_cannot_give() {
+        let id_a = AccountId::new();
+        let id_b = AccountId::new();
+        let mut p = two_account(id_a, 1_000, id_b, 1_000);
+        let attribution = BTreeMap::from([
+            (id_a, Currency::new(Decimal::from(1_500))),
+            (id_b, Currency::new(Decimal::from(500))),
+        ]);
+        let empty_pa: BTreeMap<AccountId, f32> = BTreeMap::new();
+        p.begin_consumption_fold(&[]);
+        p.fold_accounts(AccountFold {
+            at: date(),
+            aggregate_ending_balance: 0.0,
+            stock_fraction: 0.5,
+            per_account_stock_fraction: &empty_pa,
+            returns_a: 0.0,
+            returns_b: 0.0,
+            withdrawal_total: 2_000.0,
+            attribution: &attribution,
+            income: 0.0,
+        });
+        assert_eq!(p.account(&id_a).unwrap().balance(), 0.0);
+        assert!((p.account(&id_b).unwrap().balance() - 500.0).abs() < 1e-9);
+        assert!((p.unpaid_spending_usd() - 500.0).abs() < 1e-9);
+        assert_eq!(p.unapplied_attribution(), 0.0);
+    }
+
+    /// What an attribution names no account for is unpaid. Here $2,000 is
+    /// due, and the attribution asks one account for nothing and the other
+    /// for $500: the first keeps its $1,000, the second gives $500, and
+    /// $1,500 is reported unpaid. A sequencer that ranks none of the accounts
+    /// it is offered asks each for nothing.
+    #[test]
+    fn fold_accounts_reports_what_the_attribution_names_no_account_for() {
+        let id_a = AccountId::new();
+        let id_b = AccountId::new();
+        let mut p = two_account(id_a, 1_000, id_b, 1_000);
+        let attribution = BTreeMap::from([
+            (id_a, Currency::zero()),
+            (id_b, Currency::new(Decimal::from(500))),
+        ]);
+        let empty_pa: BTreeMap<AccountId, f32> = BTreeMap::new();
+        p.begin_consumption_fold(&[]);
+        p.fold_accounts(AccountFold {
+            at: date(),
+            aggregate_ending_balance: 0.0,
+            stock_fraction: 0.5,
+            per_account_stock_fraction: &empty_pa,
+            returns_a: 0.0,
+            returns_b: 0.0,
+            withdrawal_total: 2_000.0,
+            attribution: &attribution,
+            income: 0.0,
+        });
+        assert!((p.account(&id_a).unwrap().balance() - 1_000.0).abs() < 1e-9);
+        assert!((p.account(&id_b).unwrap().balance() - 500.0).abs() < 1e-9);
+        assert_eq!(p.unpaid_spending_usd(), 1_500.0);
+        assert_eq!(p.unapplied_attribution(), 0.0);
     }
 
     #[test]
@@ -4946,10 +5586,14 @@ mod tests {
     fn fold_accounts_scalar_path_reports_zero_unapplied() {
         // Single-account scalar-absorb: the strategy's aggregate already bakes
         // the FULL withdrawal (covered slice included), so nothing is
-        // "unapplied" even when the attribution carries an unknown id.
-        let mut p = single_account_state(100_000.0, 0.3);
+        // "unapplied" even when the attribution carries an unknown id. The
+        // attribution names the whole withdrawal, as an overlay's does: what
+        // it named no account for would be unpaid.
+        let id = AccountId::new();
+        let mut p = single_account_state_with_id(id, 100_000.0, 0.3);
         let ghost = AccountId::new();
         let mut attribution: BTreeMap<AccountId, Currency<USD>> = BTreeMap::new();
+        attribution.insert(id, Currency::new(Decimal::from(3_400)));
         attribution.insert(ghost, Currency::new(Decimal::from(1_600)));
         let empty_pa: BTreeMap<AccountId, f32> = BTreeMap::new();
         p.fold_accounts(AccountFold {
@@ -5048,15 +5692,16 @@ mod tests {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         };
 
         let empty: BTreeMap<AccountId, Currency<USD>> = BTreeMap::new();
@@ -5128,15 +5773,16 @@ mod tests {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         };
 
         let mut attribution: BTreeMap<AccountId, Currency<USD>> = BTreeMap::new();
@@ -5321,15 +5967,16 @@ mod tests {
             consumption_refund: None,
             cash_buffer: None,
             replacement_journal: ReplacementJournal::default(),
-            pooled_book: None,
             usd_cash_book: None,
             cad_cash_book: None,
-            pooled_purchase_properties: Default::default(),
             housing: None,
             housing_receipt: None,
             housing_book: None,
             funding_policy: Default::default(),
             tax_arrears: Vec::new(),
+            unpaid_premiums: 0.0,
+            unpaid_spending: 0.0,
+            proved: Default::default(),
         };
         ps.recompute_aggregate_cache();
         (ps, id)
@@ -5743,6 +6390,27 @@ mod tests {
     }
 
     #[test]
+    fn full_sale_round_trip_leaves_no_units_to_reprice_the_next_purchase() {
+        use crate::action::{TradeDecision, TradeSide};
+        let mut ps = single_account_state(100_000., 0.6);
+        let id = *ps.account_ids().next().unwrap();
+        let sleeve = &ps.accounts[&id].bond;
+        let price = sleeve.purchase_quote("SYNTH_BONDS").0;
+        let trade = TradeDecision {
+            account: id,
+            symbol: Symbol::new("SYNTH_BONDS"),
+            side: TradeSide::Sell,
+            quantity: sleeve.pricing_units().next_down(),
+            lot_id: None,
+        };
+        apply_pre_fold_sale(&mut ps, &trade);
+        let sleeve = &ps.accounts[&id].bond;
+        assert_eq!(sleeve.value(), 0.);
+        assert_eq!(sleeve.pricing_units(), 0.);
+        assert_eq!(sleeve.purchase_quote("SYNTH_BONDS").0, price);
+    }
+
+    #[test]
     fn apply_pre_fold_trade_buy_is_noop() {
         use crate::action::{TradeDecision, TradeSide};
         // A Buy is NOT a wealth-out conversion at this seam — ignored.
@@ -5990,14 +6658,27 @@ mod coalesce_tests {
                 .equity
                 .lots
                 .push(replacement);
-            let (reversals, _) = state.match_wash_repurchase(id, AssetClass::Equity, today());
-            reversals
+            let replacement = state.accounts[&id].equity.lots.last().unwrap().id;
+            state.capture_rebalance_acquisitions(id, AssetClass::Equity, [replacement], today());
+            state
+                .take_acquisition_reversals()
                 .into_iter()
-                .filter(|(_, f, _)| *f != TaxFacet::RealizedGainCA)
+                .filter(|r| r.facet != TaxFacet::RealizedGainCA)
+                .map(|r| {
+                    (
+                        domain::TaxAttribution::SoleOwner(r.member),
+                        r.facet,
+                        r.amount,
+                    )
+                })
                 .collect::<Vec<_>>()
         };
         let reference = run(original.clone(), false);
-        assert_eq!(reference, vec![(owner, TaxFacet::RealizedSTCGUS, 7.5)]);
+        let owner = domain::TaxAttribution::SoleOwner(owner);
+        assert_eq!(
+            reference,
+            vec![(owner.clone(), TaxFacet::RealizedSTCGUS, 7.5)]
+        );
         assert_eq!(run(original.clone(), true), reference);
         // The old grouping sorted the lower basis first. A quantity-limited
         // replacement then reversed a different amount and a different bucket.

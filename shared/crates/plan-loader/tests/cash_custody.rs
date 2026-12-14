@@ -21,10 +21,10 @@ expenses: {{essential: [], flexible: []}}
         )
         .unwrap();
         let loaded = plan_loader::load_plan(&path).unwrap();
-        let holdings = events::project(&loaded.log, &portfolio::HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.log).unwrap();
         let accounts = events::project(&loaded.log, &portfolio::AccountProjection, None).unwrap();
         let (&id, held) = holdings.per_account.iter().next().unwrap();
-        assert_eq!(held.balance.to_f64_lossy(), balance);
+        assert_eq!(held.cash.to_f64_lossy(), balance);
         assert!(held.lots.is_empty());
         assert_eq!(accounts[&id].account_type, AccountType::Cash);
         assert_eq!(accounts[&id].currency, CurrencyFacet::Usd);

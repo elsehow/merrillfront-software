@@ -190,7 +190,7 @@ fn multi_account_depleted_earner_cannot_mint_the_consumed_paycheck() {
                 (
                     AccountId::new(),
                     portfolio::AccountHoldings {
-                        balance: Currency::<USD>::zero(),
+                        cash: Currency::<USD>::zero(),
                         lots: vec![],
                     },
                 )

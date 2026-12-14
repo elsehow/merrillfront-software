@@ -21,7 +21,6 @@ serde_json  = { workspace = true }
 sim         = { path = "../sim" }
 tax         = { path = "../tax" }
 tax-optimize = { path = "../tax-optimize" }
-ts-rs       = { workspace = true }
 
 [dev-dependencies]
 proptest   = { workspace = true }

@@ -45,6 +45,14 @@ fn assessment() -> tax::ca::superficial_loss::Assessment {
             at: through,
             units: Quantity::new(Decimal::from(20)).into(),
         }),
+        // One purchase of 20 shares, all held at the close.
+        acquisitions: Some(vec![tax::ca::superficial_loss::Acquired {
+            acquisition: tax::ca::superficial_loss::AcquisitionId::Transaction { id: 1 },
+            at: from,
+            units: Quantity::new(Decimal::from(20)),
+            held: Quantity::new(Decimal::from(20)),
+        }]),
+        used: Default::default(),
     })
     .unwrap() else {
         panic!("expected a completed assessment")
@@ -147,7 +155,11 @@ fn january_window_close_changes_the_original_year_only_without_creating_us_incom
         let mut ledger = tax_optimize::threader::NominalYearThreader::new(
             BTreeMap::new(),
             tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-        );
+        )
+        .with_household(tax::engine::Household::born_on(
+            &[owner, other],
+            Date::from_ymd(1966, 1, 1).unwrap(),
+        ));
         ledger
             .settle(
                 &candidate.0,
@@ -174,237 +186,4 @@ fn january_window_close_changes_the_original_year_only_without_creating_us_incom
             tax::us::loss_carryover::UsCapitalLossCarryover::zero()
         );
     }
-}
-
-#[test]
-fn actual_finalization_corrects_intervening_sale_and_the_existing_original_year_assembler() {
-    use domain::{
-        AccountType,
-        currency::CurrencyFacet,
-        id::{AccountId, LotId},
-        symbol::Symbol,
-        tax_attribution::TaxAttribution,
-    };
-    use portfolio::{Account, AccountHoldings, Holdings, Lot, LotBasis};
-    use tax::ca::{
-        acb_book::{Book, PropertyBinding, audit::Point},
-        superficial_loss::finalize::{
-            BasisTreatment, Destination, Evidence, Ledger, Outcome as Finalized,
-        },
-    };
-    let owner = MemberId::new();
-    let account = AccountId::new();
-    let original = LotId::new();
-    let fresh = LotId::new();
-    let date = |y, m, d| Date::from_ymd(y, m, d).unwrap();
-    let opened = date(2026, 1, 1);
-    let accounts = BTreeMap::from([(
-        account,
-        Account {
-            id: account,
-            legal_owners: [owner].into(),
-            tax_attribution: TaxAttribution::SoleOwner(owner),
-            account_type: AccountType::Taxable,
-            brokerage: None,
-            opened_at: opened,
-            closed_at: None,
-            currency: CurrencyFacet::Cad,
-        },
-    )]);
-    let holdings = Holdings {
-        per_account: BTreeMap::from([(
-            account,
-            AccountHoldings {
-                balance: Currency::from_f64(500.),
-                lots: vec![Lot {
-                    id: original,
-                    symbol: Symbol::new("A"),
-                    quantity: Quantity::new(Decimal::from(50)),
-                    basis: LotBasis {
-                        us_per_unit: Currency::from_f64(10.),
-                        ca_per_unit: Currency::from_f64(10.),
-                    },
-                    market_unit_price: Currency::from_f64(10.),
-                    acquired_at: opened,
-                    purchased_at: Some(opened),
-                }],
-            },
-        )]),
-    };
-    let binding = PropertyBinding {
-        account,
-        lot: original,
-        property: "declared-A".into(),
-        shares_per_native_unit: Decimal::ONE,
-    };
-    let mut book =
-        Book::from_holdings(&accounts, &holdings, std::slice::from_ref(&binding)).unwrap();
-    book.begin_accounting_date(date(2026, 12, 10)).unwrap();
-    book.acquire(
-        PropertyBinding {
-            lot: fresh,
-            ..binding
-        },
-        Symbol::new("A"),
-        Decimal::from(50),
-        Currency::from_f64(500.),
-    )
-    .unwrap();
-    let mut log = EventLog::in_memory();
-    let mut source_ids = vec![];
-    for (day, lot, quantity, proceeds) in [(15, original, 20, 160.), (20, fresh, 10, 100.)] {
-        let at = date(2026, 12, day);
-        book.begin_accounting_date(at).unwrap();
-        let sale = book
-            .dispose(
-                account,
-                lot,
-                Decimal::from(quantity),
-                Currency::from_f64(proceeds),
-            )
-            .unwrap();
-        let Point::After(id) = book.accounting_point().unwrap() else {
-            panic!("sale")
-        };
-        source_ids.push(id);
-        let mut original_income = assessment().income_adjustment(owner).unwrap();
-        let CashflowEvent::IncomeObserved {
-            id,
-            amount,
-            at: source_date,
-            ..
-        } = &mut original_income
-        else {
-            unreachable!()
-        };
-        *id = format!("original-{day}").into();
-        *amount = Currency::new(sale.gain.amount());
-        *source_date = at;
-        append(&mut log, &original_income, at);
-    }
-    let members = BTreeSet::from([owner]);
-    let mut cache = NominalSettlementCache::new_recording(members.clone());
-    let before = cache
-        .settle_year(&log, 2026, date(2027, 1, 1), &BTreeMap::new())
-        .unwrap();
-    assert_eq!(
-        before.1[&owner]
-            .as_nominal()
-            .line(tax::lines::CA_T1_LINE_12700)
-            .amount(),
-        Decimal::from(-40)
-    );
-    let mut ledger = Ledger::default();
-    book.begin_accounting_date(date(2027, 1, 20)).unwrap();
-    let mut corrections = 0;
-    for (index, transaction) in source_ids.into_iter().enumerate() {
-        let source = book.recorded_sale(transaction).unwrap();
-        let disposed =
-            NaiveDate::from_ymd_opt(source.at.year(), source.at.month(), source.at.day()).unwrap();
-        let (from, through) = tax::replacement_window::Window::STATUTORY
-            .bounds(disposed)
-            .unwrap();
-        let evidence = Evidence {
-            transaction,
-            observed_through: NaiveDate::from_ymd_opt(2027, 1, 20).unwrap(),
-            purchases: Some(Purchases {
-                from,
-                through,
-                units: Quantity::new(Decimal::from(50)).into(),
-            }),
-            closing_ownership: Some(ClosingOwnership {
-                at: through,
-                units: Quantity::new(Decimal::from(70)).into(),
-            }),
-        };
-        let amount = if index == 0 { 40. } else { 5. };
-        let treatment = BasisTreatment {
-            destinations: vec![Destination {
-                account,
-                lot: fresh,
-                effective: Point::After(transaction),
-                amount: Currency::from_f64(amount),
-            }],
-            ..BasisTreatment::none()
-        };
-        let outcome = ledger
-            .finalize(&mut book, evidence.clone(), |a| {
-                assert_eq!(a.unwrap().denied_nominal_cad, Currency::from_f64(amount));
-                Ok(treatment.clone())
-            })
-            .unwrap();
-        let Finalized::Finalized { income, .. } = outcome else {
-            panic!("closed")
-        };
-        for event in income {
-            let source = book.recorded_sale(event.transaction).unwrap();
-            assert!(
-                matches!(&event.event, CashflowEvent::IncomeObserved { at, member, .. }
-                if *at == source.at && *member == source.member)
-            );
-            append(&mut log, &event.event, date(2027, 1, 20));
-            corrections += 1;
-        }
-        assert_eq!(
-            ledger
-                .finalize(&mut book, evidence, |_| Ok(treatment))
-                .unwrap(),
-            Finalized::AlreadyFinalized
-        );
-    }
-    assert_eq!(corrections, 3); // +40 denial, -5 revised raw gain, +5 later denial.
-    cache.advance(&log, &BTreeMap::new()).unwrap();
-    cache = restored_cache(&cache, &log);
-    let final_year = cache
-        .settle_year(&log, 2026, date(2027, 1, 20), &BTreeMap::new())
-        .unwrap();
-    let mut replay = NominalSettlementCache::new(members);
-    let replayed = replay
-        .settle_year(&log, 2026, date(2027, 1, 20), &BTreeMap::new())
-        .unwrap();
-    for candidate in [&final_year, &replayed] {
-        assert_eq!(
-            candidate.1[&owner]
-                .as_nominal()
-                .line(tax::lines::CA_T1_LINE_12700)
-                .amount(),
-            Decimal::ZERO
-        );
-        assert!(
-            candidate
-                .0
-                .as_nominal()
-                .line_items
-                .values()
-                .all(|v| v.amount().is_zero())
-        );
-        let mut threader = tax_optimize::threader::NominalYearThreader::new(
-            BTreeMap::new(),
-            tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-        );
-        threader
-            .settle(
-                &candidate.0,
-                &candidate.1,
-                &BTreeSet::new(),
-                tax::us::federal::FilingStatus::MarriedJoint,
-                tax::fx::pinned_cad_usd(),
-                tax::numeraire::PriceLevel::BASE,
-            )
-            .unwrap();
-        assert!(
-            threader
-                .loss_state()
-                .0
-                .values()
-                .all(|bank| bank.balance().amount().is_zero())
-        );
-    }
-    assert_eq!(
-        cache.recorded_year(2027).1[&owner]
-            .as_nominal()
-            .line(tax::lines::CA_T1_LINE_12700)
-            .amount(),
-        Decimal::ZERO
-    );
 }

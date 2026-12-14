@@ -17,7 +17,7 @@ system filesystem read-only. Only the developer home is writable. The shared
 expire after four hours. The VM itself has two CPUs, 8 GB RAM and 40 GB disk.
 Dependency downloads and the clean repository remain reachable. The repository
 SSH key is scoped to this repository only; no provider credential or SSH agent
-is forwarded. Preview listeners stay on loopback.
+is forwarded.
 
 A fresh development assistant must start here with only this repository and its
 invented inputs. Do not reuse an old household-bearing conversation, memories,

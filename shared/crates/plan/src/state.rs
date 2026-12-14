@@ -16,7 +16,7 @@ use domain::id::{HouseholdId, MemberId};
 use domain::jurisdiction::Jurisdiction;
 use domain::sex::Sex;
 use domain::time::Date;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Per-person projection state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +30,12 @@ pub struct Person {
     pub sex: Sex,
     pub tax_jurisdictions: Vec<Jurisdiction>,
     pub died_at: Option<Date>,
+    /// Resident in Canada, as last declared (`DeathTaxFactsDeclared`); true
+    /// until a declaration says otherwise.
+    pub resident_in_canada: bool,
+    /// Their legal representative elects under ITA s. 70(6.2) that s. 70(6)
+    /// not apply at their death, as last declared; false until declared.
+    pub elects_out_of_rollover: bool,
 }
 
 /// Household projection state.
@@ -44,6 +50,11 @@ pub struct Household {
     pub members: HashMap<MemberId, MemberInHousehold>,
     pub relationships: Vec<Relationship>,
     pub founded_at: Date,
+    /// Each member's heirs (`HeirsNamed`): who inherits their share of an
+    /// account held alone or in common (a joint account passes to its
+    /// surviving joint owners) when no spouse survives them. For a member not
+    /// here, the living children inherit equally.
+    pub heirs: BTreeMap<MemberId, domain::contribution_share::ContributionShares>,
 }
 
 /// A member's standing within a specific household.

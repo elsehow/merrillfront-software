@@ -21,6 +21,7 @@ use crate::household_state::HouseholdSnapshot;
 use crate::portfolio_state::PortfolioState;
 use crate::tax_state::{TaxState, TaxView};
 use cashflow::CashflowState;
+use domain::currency::{Currency, USD};
 use domain::symbol::Symbol;
 use domain::time::{TimeRange, Timestamp};
 use events::EventLog;
@@ -547,7 +548,7 @@ impl<'a> SimView<'a> {
             ),
         };
         // ADR 0079: the scorer reads income net of earned-income tax too, so
-        // realized take-home pay (not gross) is what funds the goal scorecard.
+        // realized take-home pay (not gross) is what funds the spending it reports.
         self.attach_withholding(view)
     }
 
@@ -588,10 +589,20 @@ impl<'a> SimView<'a> {
     /// tests / one-off lookups; NOT for per-month iteration — see
     /// [`Self::collect_withdrawals_by_month`] for the O(log) one-shot
     /// preferred by scoring's per-month loop.
+    ///
+    /// This is what was spent: the decision less what its funding left
+    /// unpaid (`crate::unpaid_spending`), as [`Self::collect_withdrawals_by_month`].
     pub fn withdrawal_at_month(&self, m: u32) -> Option<action::WithdrawalDecision> {
         let target = self.horizon.start_at;
         let mut first: Option<action::WithdrawalDecision> = None;
+        let mut unpaid = Currency::<USD>::zero();
         for env in self.log.iter() {
+            if env.variant == crate::unpaid_spending::VARIANT
+                && month_index(env.occurred_at, target) == m
+            {
+                unpaid = unpaid + unpaid_amount(env);
+                continue;
+            }
             if env.variant != "Action::Withdrawal" {
                 continue;
             }
@@ -617,12 +628,10 @@ impl<'a> SimView<'a> {
                 );
                 if first.is_none() {
                     first = Some(w);
-                    #[cfg(not(debug_assertions))]
-                    break;
                 }
             }
         }
-        first
+        first.map(|w| w.less_unpaid(unpaid))
     }
 
     /// Pre-bucket the log's `Action::Withdrawal` envelopes by
@@ -643,12 +652,25 @@ impl<'a> SimView<'a> {
     /// Envelopes whose `occurred_at` falls outside `[0, horizon.len_months)`
     /// are silently skipped (consistent with `withdrawal_at_month`'s
     /// monthly-grain semantics).
+    ///
+    /// Each month's withdrawal is what was spent: the decision less what its
+    /// funding left unpaid, logged after the month's consumption fold
+    /// (`crate::unpaid_spending`). A need no account could pay is spent less,
+    /// so scoring sees it as a shortfall, not as consumption.
     pub fn collect_withdrawals_by_month(&self) -> Vec<Option<action::WithdrawalDecision>> {
         let target = self.horizon.start_at;
         let len = self.horizon.len_months as usize;
         let mut by_month: Vec<Option<action::WithdrawalDecision>> =
             std::iter::repeat_with(|| None).take(len).collect();
+        let mut unpaid: Vec<(usize, Currency<USD>)> = Vec::new();
         for env in self.log.iter() {
+            if env.variant == crate::unpaid_spending::VARIANT {
+                let m = month_index(env.occurred_at, target) as usize;
+                if m < len {
+                    unpaid.push((m, unpaid_amount(env)));
+                }
+                continue;
+            }
             if env.variant != "Action::Withdrawal" {
                 continue;
             }
@@ -671,6 +693,11 @@ impl<'a> SimView<'a> {
                 if by_month[m].is_none() {
                     by_month[m] = Some(w);
                 }
+            }
+        }
+        for (m, amount) in unpaid {
+            if let Some(w) = by_month[m].as_mut() {
+                *w = w.less_unpaid(amount);
             }
         }
         by_month
@@ -771,6 +798,13 @@ fn month_index(t: Timestamp, start: Timestamp) -> u32 {
     t.months_since(start)
 }
 
+/// The amount a logged `crate::unpaid_spending` receipt left unpaid.
+fn unpaid_amount(env: &events::EventEnvelope) -> Currency<USD> {
+    crate::unpaid_spending::UnpaidSpending::decode(env)
+        .expect("invalid unpaid spending receipt")
+        .amount
+}
+
 /// Accumulate a per-month inflation-rate map into a realized price-level series
 /// `(YearMonth → P_open(m), fallback)` for pre-growth cashflows.
 /// `P_open(m) = Π_{j<m} (1 + π_j)`, t0-anchored (first month = 1.0);
@@ -819,19 +853,18 @@ pub(crate) fn extend_price_level_with_expected_tail(
     use rust_decimal::prelude::ToPrimitive;
     let mut levels = realized.clone();
     // Terminal realized level P(now) and the last realized month. BTreeMap is
-    // ordered, so the last entry is the most-recent month.
-    let (now, p_now) = match realized.iter().next_back() {
-        Some((ym, p)) => (Some(*ym), p.to_f64().unwrap_or(1.0)),
-        None => (None, 1.0),
+    // ordered, so the last entry is the most-recent month. Before the first
+    // month nothing is realized: the tail starts there, from the opening
+    // level of one.
+    let (first, p_now) = match realized.iter().next_back() {
+        Some((ym, p)) => (ym.add_months(1), p.to_f64().unwrap_or(1.0)),
+        None => (horizon_start, 1.0),
     };
     let fallback =
         rust_decimal::Decimal::from_f64_retain(p_now).unwrap_or(rust_decimal::Decimal::ONE);
-    let Some(now) = now else {
-        return (levels, fallback);
-    };
     // Inclusive horizon-end month (start + len_months).
     let horizon_end = horizon_start.add_months(horizon_len_months as usize);
-    let mut m = now.add_months(1);
+    let mut m = first;
     let mut months_ahead: usize = 1;
     while m <= horizon_end {
         let factor = (1.0 + pi_annual).powf(months_ahead as f64 / 12.0);
@@ -1381,6 +1414,59 @@ mod tests {
         assert_eq!(got.essential.amount(), Decimal::new(100_000, 2));
         // No withdrawal at month 0.
         assert!(view.withdrawal_at_month(0).is_none());
+    }
+
+    /// A month whose spending the accounts could not pay in full is read as
+    /// what was paid: the logged decision less the unpaid receipt, taken off
+    /// discretionary, then flexible, then essential. Other months are as
+    /// decided.
+    #[test]
+    fn a_month_left_partly_unpaid_is_read_as_what_was_paid() {
+        use crate::action::{Action, WithdrawalDecision, materialize};
+        use crate::unpaid_spending::UnpaidSpending;
+        use events::StrategyId;
+        let mut log = events::EventLog::in_memory();
+        let actor = Actor::System(SystemActor::Strategy(StrategyId("test".into())));
+        let mut counter = 0u64;
+        let dollars = |d: i64| Currency::<USD>::new(Decimal::from(d));
+        for month in [2, 3] {
+            let w = Action::Withdrawal(WithdrawalDecision::single_account_default(
+                dollars(1_000),
+                dollars(500),
+                dollars(250),
+            ));
+            log.append(materialize(
+                &w,
+                ts(2026, month),
+                actor.clone(),
+                0,
+                &mut counter,
+            ))
+            .unwrap();
+        }
+        // $1,000 of March's $1,750 went unpaid: all $250 of discretionary,
+        // all $500 of flexible and $250 of essential. February was paid.
+        log.append(
+            UnpaidSpending {
+                amount: dollars(1_000),
+            }
+            .encode(domain::id::EventId::new(), ts(2026, 3), actor),
+        )
+        .unwrap();
+
+        let e = Empties::new();
+        let view = e.view(&log);
+        let by_month = view.collect_withdrawals_by_month();
+        let paid = by_month[2].as_ref().expect("March spent");
+        assert_eq!(
+            (paid.essential, paid.flexible, paid.discretionary),
+            (dollars(750), dollars(0), dollars(0))
+        );
+        assert_eq!(paid.total(), dollars(750));
+        assert_eq!(view.withdrawal_at_month(2).as_ref(), Some(paid));
+        let whole = by_month[1].as_ref().expect("February spent");
+        assert_eq!(whole.total(), dollars(1_750));
+        assert_eq!(view.withdrawal_at_month(1).as_ref(), Some(whole));
     }
 
     /// merrillfront-0nwa: the two withdrawal-projection paths

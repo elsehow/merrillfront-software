@@ -1,17 +1,11 @@
-//! Kernel-v1 parity gate (ADR 0073, bead 4947).
-//!
-//! Contract: `KernelRunner::run_path` over a captured `FrozenDriver` must
-//! produce a **`PathScore` equal** to `MCRunner::run_path` with the live
-//! chain — same strategy, same seed, hazards ON (production V7 chain:
-//! live market/inflation/FX, vendored disability + unemployment, real
-//! mortality), snapshot months configured.
+//! Matching scores for live sampling and compact replay with identical
+//! strategies, seeds, hazards and snapshot months.
 //!
 //! Two fixtures:
 //! - minimal (one member, one scalar account) — the base case;
 //! - two-member + TWO-ACCOUNT portfolio — exercises first-death
 //!   member-causal cashflow truncation, last-death termination, and the
-//!   per-account sleeve-growth path the kernel's rebalance mirror must get
-//!   exactly right (sleeve composition feeds future growth).
+//!   per-account sleeve growth that feeds future returns.
 
 use std::path::PathBuf;
 use std::time::Instant;
@@ -27,7 +21,7 @@ use scoring::score_path;
 use sim::joint_mc::JointMCSamplerChain;
 use sim::optimizable::OptimizableStrategy;
 use sim::runner::{CompletedPathScratch, MCRunner};
-use sim::{CanonicalChainConfig, KernelRunner, PortfolioState, ReplayChain, canonical_v3_chain};
+use sim::{CanonicalChainConfig, PortfolioState, ReplayChain, canonical_v3_chain};
 use strategy::tpaw::{TpawParams, TpawStrategy};
 
 use test_support::monthly_turns;
@@ -79,30 +73,31 @@ fn live_chain(anchor: Timestamp) -> JointMCSamplerChain {
 fn assert_kernel_matches_oracle(fixture_file: &str, portfolio: PortfolioState, label: &str) {
     let (plan_log, turns, anchor) = load_fixture(fixture_file);
 
+    let start = Instant::now();
     let capture = ReplayChain::capture(live_chain(anchor), &plan_log, &turns, &SEEDS);
+    let capture_ms = start.elapsed().as_secs_f64() * 1e3 / SEEDS.len() as f64;
 
-    let oracle = MCRunner::with_strategy_and_portfolio(
+    let live = MCRunner::with_strategy_and_portfolio(
         live_chain(anchor),
         tpaw(&plan_log),
         turns.clone(),
         portfolio.clone(),
     )
     .with_snapshot_months([SNAPSHOT_MONTH]);
-    let kernel = KernelRunner::new(tpaw(&plan_log), turns.clone(), portfolio)
+    let replay = MCRunner::with_strategy_and_portfolio(capture, tpaw(&plan_log), turns, portfolio)
+        .with_compact_trade_log()
         .with_snapshot_months([SNAPSHOT_MONTH]);
 
-    let (mut oracle_time, mut kernel_time) = (0.0f64, 0.0f64);
+    let (mut live_time, mut replay_time) = (0.0f64, 0.0f64);
     let mut deaths_seen = 0usize;
-    for driver in capture.drivers() {
-        let seed = driver.seed;
-
+    for seed in SEEDS {
         let t0 = Instant::now();
-        let o = oracle.run_path(&plan_log, seed);
-        oracle_time += t0.elapsed().as_secs_f64();
+        let o = live.run_path(&plan_log, seed);
+        live_time += t0.elapsed().as_secs_f64();
 
         let t1 = Instant::now();
-        let k = kernel.run_path(&plan_log, driver);
-        kernel_time += t1.elapsed().as_secs_f64();
+        let k = replay.run_path(&plan_log, seed);
+        replay_time += t1.elapsed().as_secs_f64();
 
         deaths_seen += o
             .log
@@ -111,16 +106,16 @@ fn assert_kernel_matches_oracle(fixture_file: &str, portfolio: PortfolioState, l
             .count();
 
         let mut so = CompletedPathScratch::new();
-        let vo = oracle.view_for_completed_path(&o, &mut so);
+        let vo = live.view_for_completed_path(&o, &mut so);
         let po = score_path(&vo);
 
         let mut sk = CompletedPathScratch::new();
-        let vk = oracle.view_for_completed_path(&k, &mut sk);
+        let vk = replay.view_for_completed_path(&k, &mut sk);
         let pk = score_path(&vk);
 
         assert_eq!(
             po, pk,
-            "[{label}] PathScore mismatch (seed {seed}):\n oracle: {po:?}\n kernel: {pk:?}"
+            "[{label}] PathScore mismatch (seed {seed}):\n live: {po:?}\n replay: {pk:?}"
         );
         assert_eq!(
             o.portfolio_state.total_balance().to_bits(),
@@ -134,10 +129,9 @@ fn assert_kernel_matches_oracle(fixture_file: &str, portfolio: PortfolioState, l
         SEEDS.len()
     );
     eprintln!(
-        "[{label}] oracle {:.1} ms/path | kernel {:.3} ms/path | {:.0}x ({} seeds)",
-        oracle_time * 1e3 / SEEDS.len() as f64,
-        kernel_time * 1e3 / SEEDS.len() as f64,
-        oracle_time / kernel_time,
+        "[{label}] live {:.3} ms/path | replay {:.3} ms/path | capture {capture_ms:.3} ms/path ({} seeds)",
+        live_time * 1e3 / SEEDS.len() as f64,
+        replay_time * 1e3 / SEEDS.len() as f64,
         SEEDS.len()
     );
 }
@@ -157,14 +151,14 @@ fn kernel_pathscore_matches_oracle_two_member_multi_account() {
     per_account.insert(
         AccountId::new(),
         AccountHoldings {
-            balance: domain::currency::Currency::new(Decimal::from(600_000)),
+            cash: domain::currency::Currency::new(Decimal::from(600_000)),
             lots: Vec::new(),
         },
     );
     per_account.insert(
         AccountId::new(),
         AccountHoldings {
-            balance: domain::currency::Currency::new(Decimal::from(400_000)),
+            cash: domain::currency::Currency::new(Decimal::from(400_000)),
             lots: Vec::new(),
         },
     );

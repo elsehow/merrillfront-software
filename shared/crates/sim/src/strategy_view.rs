@@ -1,14 +1,7 @@
 //! `StrategyView` — the closed read contract strategies program against.
 //!
-//! Per [ADR 0073](../../../docs/architecture/decisions/0073-dual-backend-execution-strategy-view.md):
-//! `Strategy` methods are generic over this trait so a single strategy
-//! implementation runs on every execution backend — today the event-sourced
-//! `MCRunner` (the *oracle*: semantic spec, forensics, prototyping), later
-//! the flat-array kernel (scoring/BO scale).
-//!
-//! The surface is the 2026-06-11 audit of what the 11 strategy impls
-//! actually read: six sub-view accessors plus two declared feature reads
-//! that were formerly raw-log walks in [`crate::income_seam`].
+//! Live and replayed paths both use `SimView`. A strategy may also mask
+//! part of its portfolio when delegating to an underlying strategy.
 //!
 //! **Raw `log()` access is deliberately NOT on this trait and must not be
 //! added.** A strategy needing history-shaped state declares a named view
@@ -60,7 +53,7 @@ pub trait StrategyView {
 
     /// Current-month budget after this turn's housing cashflow registrations,
     /// stops and modifications. Pure preview; no future-month totals or live
-    /// mutations. Housing is oracle-only until this seam has kernel parity.
+    /// mutations.
     fn preview_housing_cashflow(
         &self,
         _actions: &[crate::action::Action],
@@ -95,9 +88,7 @@ pub trait StrategyView {
     /// overridden by the latest forced-move re-strike. The housing overlay reads
     /// this to mirror the re-struck universal-rent debit with its imputed-rent
     /// dividend (the owner-hedge: the owner nets to zero housing-services and is
-    /// immune to the renter's forced-move risk). Default `None` — the log-free
-    /// kernel, on which housing is `KernelEligibility::No`, so it never runs the
-    /// hazard; `SimView` walks its log.
+    /// immune to the renter's forced-move risk). `SimView` walks its log.
     fn housing_rent_level(&self, _category: &str, _at: Date) -> Option<Currency<USD>> {
         None
     }
@@ -106,8 +97,7 @@ pub trait StrategyView {
     /// `RecurringId`s of every stream whose category starts with `prefix` (the
     /// `<phase>_flex_rent_r<i>` rent-rung premiums), so the housing overlay can
     /// `ModifyCashflowStream` them to 0 when it buys the phase's home
-    /// (rent/own suppression — owning ⇒ renting none of the rungs). Default
-    /// empty (the log-free kernel never runs it).
+    /// (rent/own suppression — owning ⇒ renting none of the rungs). Default empty.
     fn housing_stream_ids(&self, _prefix: &str) -> Vec<domain::id::RecurringId> {
         Vec::new()
     }

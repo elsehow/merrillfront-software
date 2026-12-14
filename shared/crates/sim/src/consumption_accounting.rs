@@ -38,7 +38,34 @@ pub fn execute<V: StrategyView>(
             _ => None,
         })
         .expect("consumption fold requires an allocation");
-    let next = if let Some(quote) = execution.housing {
+    let nominal_credits = execution.nominal_credits;
+    let account_markets = execution.account_markets;
+    let next = settle(prior, actions, t, execution);
+    if !nominal_credits.is_empty() || account_markets.is_some() {
+        grow_routed_accounts(next, view, nominal_credits, account_markets, t)
+    } else {
+        grow_accounts(next, allocation, view, t)
+    }
+}
+
+/// Settle the sequenced actions without the month's growth: the month's
+/// spending and housing paid, and its income credited, from what the accounts
+/// hold. A household's last month ends here: its estate is valued at the
+/// death, and grows no further.
+pub fn settle(
+    prior: PortfolioState,
+    actions: &[Action],
+    t: Timestamp,
+    execution: Execution<'_>,
+) -> PortfolioState {
+    let allocation = actions
+        .iter()
+        .find_map(|a| match a {
+            Action::Allocation(a) => Some(a),
+            _ => None,
+        })
+        .expect("consumption fold requires an allocation");
+    if let Some(quote) = execution.housing {
         let withdrawal = actions
             .iter()
             .find_map(|a| match a {
@@ -58,17 +85,6 @@ pub fn execute<V: StrategyView>(
         quote.fold(prior, withdrawal, allocation, t, execution.income, funded)
     } else {
         fold_cash(prior, actions, t, execution.income)
-    };
-    if !execution.nominal_credits.is_empty() || execution.account_markets.is_some() {
-        grow_routed_accounts(
-            next,
-            view,
-            execution.nominal_credits,
-            execution.account_markets,
-            t,
-        )
-    } else {
-        grow_accounts(next, allocation, view, t)
     }
 }
 
@@ -188,8 +204,8 @@ pub fn grow_accounts<V: StrategyView>(
         return prior;
     }
     // AccountFold ignores this scalar for multiple accounts. For one
-    // account grow the actual remaining sleeves, before the runner's
-    // post-fold rebalance to the proposed allocation (including t0 costs).
+    // account grow the actual remaining sleeves; the runner rebalanced
+    // them to the proposed allocation at the month's opening.
     let growth = prior
         .accounts()
         .next()

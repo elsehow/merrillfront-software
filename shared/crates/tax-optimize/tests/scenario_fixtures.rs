@@ -160,8 +160,7 @@ fn active_scenarios() -> Vec<Scenario> {
 
 fn line_items<C: domain::currency::CurrencyTag>(r: &AnnualReturn<C>) -> Value {
     let m: BTreeMap<String, String> = r
-        .line_items
-        .iter()
+        .form_lines()
         .map(|(k, v)| (k.to_string(), v.amount().to_string()))
         .collect();
     json!(m)
@@ -188,7 +187,10 @@ fn settle_to_value(s: &Scenario) -> Value {
         ca_by_label.insert(label, ret);
     }
 
+    let members: Vec<MemberId> = s.members.iter().map(|(_, m)| *m).collect();
     let outcome = tax_optimize::settle_year(
+        // 60 at the end of the year.
+        &tax::engine::Household::born_on(&members, Date::from_ymd(TAX_YEAR - 60, 1, 1).unwrap()),
         &us_ret,
         &ca_per_member,
         s.banks.clone(),

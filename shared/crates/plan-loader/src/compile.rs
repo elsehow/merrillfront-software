@@ -29,18 +29,16 @@
 //! ## Lot seeding (merrillfront-teq)
 //!
 //! When an `AccountSpec` declares `lots_file:`, the CSV is parsed at
-//! compile time and each STK row is seeded as a `TradeEvent::Buy`.
-//! The `Contributed` amount is inflated by `sum(CostBasisMoney)` so
-//! that the per-Buy cash deduction (`unit_cost × quantity`) leaves the
-//! account balance exactly equal to the declared `balance:` field
-//! (the market-value source of truth). Without `lots_file`, one
-//! synthetic lot (`basis_per_unit = 1.0`, acquired 2 years before
-//! evaluation date) is seeded via the same mechanism, yielding zero
-//! realized gain on withdrawal.
+//! compile time and each STK row is seeded as a `TradeEvent::OpeningLot`:
+//! held when the plan opens, at its reported cost and value, with no cash
+//! contributed or spent. The account is worth its lots at those values.
+//! Without `lots_file`, synthetic sleeves (`basis_per_unit = 1.0`,
+//! acquired 2 years before evaluation date) are held the same way,
+//! yielding zero realized gain on withdrawal.
 
 use crate::schema::{
-    AccountTypeYaml, CadenceYaml, CurrencyYaml, EmployerYaml, GoalSpec, GoalUnitYaml,
-    LumpSumCategory, Plan, SexYaml, TaxCharacterYaml,
+    AccountTypeYaml, CadenceYaml, CurrencyYaml, EmployerYaml, GoalSpec, LumpSumCategory, Plan,
+    SexYaml, TaxCharacterYaml,
 };
 use cashflow::CashflowEvent;
 use cashflow::event::{HousingTier, Period};
@@ -53,7 +51,7 @@ use domain::country::CountryCode;
 use domain::currency::{CAD, Currency, CurrencyFacet, USD};
 use domain::household::HouseholdRole;
 use domain::id::{AccountId, EventId, HouseholdId, LotId, MemberId, RecurringId};
-use domain::quantity::{Quantity, Share};
+use domain::quantity::Quantity;
 use domain::sex::Sex;
 use domain::symbol::Symbol;
 use domain::tax_attribution::TaxAttribution;
@@ -94,6 +92,20 @@ pub enum CompileError {
     AccountsAndInitialWealthConflict,
     #[error("account '{account}' references unknown owner '{owner}'")]
     UnknownAccountOwner { account: String, owner: String },
+    /// An account's `owner:`/`owners:`/`holding:` do not describe a holding:
+    /// no owner or both fields, an owner listed twice, a contribution below
+    /// zero or all of them zero, `joint` with fewer than two owners, or
+    /// `alone` with more than one.
+    #[error("account '{account}': {problem}")]
+    AccountOwnership { account: String, problem: String },
+    /// The plan's top-level `heirs:` names an unknown member, lists one
+    /// twice, or gives shares below zero or all zero.
+    #[error("heirs: {0}")]
+    Heirs(String),
+    /// A member's `heirs:` names an unknown member, lists one twice, gives
+    /// shares below zero or all zero, or names the member themselves.
+    #[error("member '{member}': heirs: {problem}")]
+    MemberHeirs { member: String, problem: String },
     /// CSV lots file could not be opened or read.
     #[error("account '{account}': cannot read lots_file '{path}': {source}")]
     LotsFileIo {
@@ -175,15 +187,11 @@ pub enum CompileError {
     )]
     NegativeIncomeGrowth { stream: String, rate: f64 },
     /// Two goals (ADR 0076) share an `id`; ids must be unique — they tag the
-    /// per-goal `NativeScore` and the leximin comparison.
+    /// per-goal `NativeScore`.
     #[error("duplicate goal id '{0}'")]
     GoalDuplicateId(String),
-    /// A goal declares a `jnd` outside `[0,1]`; it lives on the native [0,1]
-    /// fraction-of-goal-achieved scale (ADR 0076 Decision 4).
-    #[error("goal '{goal}': jnd {jnd} is out of range; must be in [0,1]")]
-    GoalJndOutOfRange { goal: String, jnd: f64 },
-    /// Two goals share a `priority`; the leximin walk needs a total order over
-    /// the ordinal priority (ADR 0076 Decision 2).
+    /// Two goals share a `priority`; the spending tranches and the housing
+    /// reserve need a total order over the ordinal priority.
     #[error("goals '{a}' and '{b}' share priority {priority}; priorities must be distinct")]
     GoalDuplicatePriority { a: String, b: String, priority: u32 },
     /// A goal binds a `line` that is not a declared `expenses.flexible` cashflow.
@@ -213,16 +221,6 @@ pub enum CompileError {
     /// A goal binding group lists no lines.
     #[error("goal '{goal}' has a binding group with no lines")]
     GoalEmptyBinding { goal: String },
-    /// A `fraction_of_claimants_cleared` goal's bindings do not tag exactly the
-    /// claimants `0..claimants`, once each. Without correct per-claimant tags the
-    /// scorer degenerates to a constant 1.0 (the always-cleared bug) — so this is
-    /// a hard compile error, not a silent misscore (ADR 0076 inc 2 finding).
-    #[error(
-        "goal '{goal}' is fraction_of_claimants_cleared with claimants={claimants}, but its \
-         bindings do not tag exactly claimants 0..{claimants} once each \
-         (each claimant needs its own binding group, or the goal scores a constant 1.0)"
-    )]
-    GoalClaimantBindingMismatch { goal: String, claimants: u32 },
     /// A `housing_needs:` phase failed to resolve against the home-cost anchor
     /// table — unknown neighbourhood/type, bad percentile, or a World-B spec with
     /// no rent comp. The loader fails loudly rather than imputing (ADR 0074 Dec 1).
@@ -319,7 +317,9 @@ mod account_allocation_tests {
     fn acct(account_type: AccountTypeYaml, equity_fraction: Option<f64>) -> AccountSpec {
         AccountSpec {
             name: "acct".into(),
-            owner: "example_primary".into(),
+            owner: Some("example_primary".into()),
+            owners: None,
+            holding: None,
             retirement_facts: None,
             account_type,
             balance: Some(1000.0),
@@ -531,6 +531,8 @@ mod child_tests {
                 birth_year: 2027,
                 sex: SexYaml::Male,
                 descendants: vec![],
+                heirs: None,
+                tax_facts: Default::default(),
             }],
             income: vec![crate::schema::RecurringCashflow {
                 name: "career".to_string(),
@@ -571,6 +573,7 @@ mod child_tests {
             accounts: None,
             policy: None,
             descendants: vec![],
+            heirs: None,
         }
     }
 
@@ -591,6 +594,8 @@ mod child_tests {
             birth_year: 2029,
             sex: SexYaml::Female,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         });
         let data = compile_child_plan(plan, eval, 12).unwrap();
         assert!((data.hr_delta - 0.024).abs() < 1e-12);
@@ -701,6 +706,8 @@ mod employer_validation_tests {
                 birth_year: 1985,
                 sex: SexYaml::Male,
                 descendants: vec![],
+                heirs: None,
+                tax_facts: Default::default(),
             }],
             income: vec![crate::schema::RecurringCashflow {
                 name: "salary".to_string(),
@@ -726,6 +733,7 @@ mod employer_validation_tests {
             accounts: None,
             policy: None,
             descendants: vec![],
+            heirs: None,
         }
     }
 
@@ -1065,9 +1073,8 @@ fn parse_lots_csv(
         let position_value = parse_f64(col_position_value, "PositionValue")?;
         let cost_basis = parse_f64(col_cost_basis, "CostBasisMoney")?;
 
-        // Skip zero-value STK rows (expired options, warrants, etc.).
-        // Their CostBasisMoney would inflate Contributed without a matching
-        // Buy deduction (0 × 0 = 0), overstating the account balance.
+        // Skip zero-value STK rows (expired options, warrants, etc.):
+        // they hold nothing to plan with.
         if position_value == 0.0 {
             eprintln!(
                 "plan-loader: debug: account '{}': row {row_idx}: skipping zero-PositionValue \
@@ -1306,13 +1313,9 @@ fn to_currency(usd: f64) -> Result<Currency<USD>, CompileError> {
         .map_err(|_| CompileError::InvalidAmount(usd))
 }
 
-fn to_quantity(val: f64) -> Result<Quantity<Share>, CompileError> {
-    if !val.is_finite() {
-        return Err(CompileError::InvalidAmount(val));
-    }
-    Decimal::try_from(val)
-        .map(Quantity::<Share>::new)
-        .map_err(|_| CompileError::InvalidAmount(val))
+/// Money the ledger holds, rounded to the nearest cent where it is created.
+fn to_cents(usd: f64) -> Result<Currency<USD>, CompileError> {
+    to_currency(usd).map(|amount| Currency::new(portfolio::units::round_cents(amount.amount())))
 }
 
 /// Compile output: the projected `EventLog` plus the identity bindings
@@ -1326,10 +1329,10 @@ pub struct CompiledPlan {
     pub household: HouseholdId,
     pub primary: MemberId,
     pub members: HashMap<String, MemberId>,
-    /// The plan's ADR 0076 goal stack (validated, priority order preserved as
+    /// The plan's goal stack (validated, priority order preserved as
     /// authored). Empty when the plan declares no `goals:`. Not compiled into
-    /// events — goals are scoring metadata the scorer reads via
-    /// `scoring::goal_plans_from_specs`, so they ride through here verbatim.
+    /// events: the housing reserve and the Plan Viewer read the goals'
+    /// priorities and bound lines, so they ride through here verbatim.
     pub goals: Vec<GoalSpec>,
     /// `housing_needs:` phases the home-cost table resolved as **World-B**:
     /// buyable but NOT rentable (no observable AND no imputable market rent —
@@ -1353,18 +1356,14 @@ pub struct CompiledPlan {
 /// in-memory plan literal (no `lots_file:` fields supported in that
 /// case — any `lots_file:` spec will error at the `open` call).
 /// Validate the plan's `goals:` block (ADR 0076 increment 2b). Enforces the
-/// invariants the leximin scorer and the strict-priority waterfall rely on:
+/// invariants the housing reserve and the goal views rely on:
 ///
-/// - goal `id`s and `priority`s are each distinct (the leximin walk needs a
-///   total order and per-goal score tags);
-/// - `jnd` is on the native `[0,1]` scale;
+/// - goal `id`s and `priority`s are each distinct (the priority order must be
+///   total);
 /// - every bound line is a declared `expenses.flexible` cashflow, bound by
-///   exactly one goal (the **pool-provenance** rule: the waterfall pool is
-///   flexible-only, so binding an essential/income line would fabricate
-///   funding the pool never contained; double-binding would double-count);
-/// - a `fraction_of_claimants_cleared` goal tags exactly claimants
-///   `0..claimants`, once each — otherwise the scorer is vacuously `1.0`
-///   (the always-cleared college bug; ADR 0076 inc 2 review finding).
+///   exactly one goal (binding an essential/income line would reserve or
+///   bucket spending the flexible budget never contained; double-binding
+///   would double-count).
 fn validate_goals(plan: &Plan) -> Result<(), CompileError> {
     use std::collections::{HashMap, HashSet};
 
@@ -1383,25 +1382,12 @@ fn validate_goals(plan: &Plan) -> Result<(), CompileError> {
         if !seen_ids.insert(goal.id.as_str()) {
             return Err(CompileError::GoalDuplicateId(goal.id.clone()));
         }
-        if !(0.0..=1.0).contains(&goal.jnd) {
-            return Err(CompileError::GoalJndOutOfRange {
-                goal: goal.id.clone(),
-                jnd: goal.jnd,
-            });
-        }
         if let Some(prev) = priority_owner.insert(goal.priority, goal.id.as_str()) {
             return Err(CompileError::GoalDuplicatePriority {
                 a: prev.to_string(),
                 b: goal.id.clone(),
                 priority: goal.priority,
             });
-        }
-        // `own_and_hold` (ADR 0074 Stage B, tk 215qsp) scores from sim STATE — the
-        // per-path home-ownership trajectory — not from flexible-spending funding,
-        // so it deliberately binds NO flexible line. Skip the bind checks (empty
-        // binds is correct here; no claimant split to validate either).
-        if matches!(goal.unit, GoalUnitYaml::OwnAndHold { .. }) {
-            continue;
         }
         for bind in &goal.binds {
             if bind.lines.is_empty() {
@@ -1423,19 +1409,6 @@ fn validate_goals(plan: &Plan) -> Result<(), CompileError> {
                         b: goal.id.clone(),
                     });
                 }
-            }
-        }
-        // A claimant-split goal must tag exactly claimants 0..N once each, or the
-        // scorer's per-claimant filter degenerates to always-cleared (= 1.0).
-        if let GoalUnitYaml::FractionOfClaimantsCleared { claimants, .. } = &goal.unit {
-            let mut tags: Vec<u32> = goal.binds.iter().filter_map(|b| b.claimant).collect();
-            tags.sort_unstable();
-            let expected: Vec<u32> = (0..*claimants).collect();
-            if tags != expected {
-                return Err(CompileError::GoalClaimantBindingMismatch {
-                    goal: goal.id.clone(),
-                    claimants: *claimants,
-                });
             }
         }
     }
@@ -1516,6 +1489,7 @@ pub fn compile_with_base(
     let member_ids = emit_identity(&mut log, &plan, hh_id, primary_id, founding_ts)?;
     let adult_ids =
         register_adults_and_marriage(&mut log, &plan, &member_ids, hh_id, primary_id, founding_ts)?;
+    emit_heirs(&mut log, &plan, &member_ids, hh_id, founding_ts)?;
     emit_accounts(
         &mut log,
         &plan,
@@ -1603,19 +1577,227 @@ fn emit_identity(
             SexYaml::Male => Sex::Male,
             SexYaml::Female => Sex::Female,
         };
+        // The plan declares only US citizenship, the one a treatment reads.
+        let facts = m.tax_facts;
         log.append(build_person_event(
             &PersonEvent::Birthed {
                 id,
                 dob,
-                citizenship: vec![CountryCode::CA],
+                citizenship: if facts.us_citizen {
+                    vec![CountryCode::US]
+                } else {
+                    vec![]
+                },
                 sex,
             },
             EventId::new(),
             founding_ts,
             actor(),
         ))?;
+        // Residence in Canada and no election are every member's default;
+        // a member is recorded otherwise only when the plan says so.
+        if !facts.resident_in_canada || facts.elects_out_of_rollover {
+            log.append(build_person_event(
+                &PersonEvent::DeathTaxFactsDeclared {
+                    person: id,
+                    resident_in_canada: facts.resident_in_canada,
+                    elects_out_of_rollover: facts.elects_out_of_rollover,
+                },
+                EventId::new(),
+                founding_ts,
+                actor(),
+            ))?;
+        }
     }
     Ok(member_ids)
+}
+
+/// Name whom each member's share of an account held alone or in common
+/// passes to at a death no spouse survives (`HouseholdEvent::HeirsNamed`, one
+/// per member, as `Household.heirs` in the spec): the heirs the member names,
+/// in their shares; or, if they name none, the plan's top-level `heirs:`, or
+/// else the household's children equally, less the member either way. A
+/// member left with no one by that default is named no heirs, and no one
+/// inherits from them.
+fn emit_heirs(
+    log: &mut EventLog,
+    plan: &Plan,
+    member_ids: &HashMap<String, MemberId>,
+    hh_id: HouseholdId,
+    founding_ts: Timestamp,
+) -> Result<(), CompileError> {
+    let listed = |heirs: &[crate::schema::HeirSpec]| -> Vec<(String, f64)> {
+        heirs.iter().map(|h| (h.name.clone(), h.share)).collect()
+    };
+    let default: Vec<(String, f64)> = match &plan.heirs {
+        Some(heirs) => {
+            let named = listed(heirs);
+            heir_shares(&named, member_ids).map_err(CompileError::Heirs)?;
+            named
+        }
+        None => {
+            let mut children: Vec<String> = vec![];
+            for child in plan.descendants.iter().flat_map(|d| d.members.iter()) {
+                if !children.contains(child) {
+                    children.push(child.clone());
+                }
+            }
+            children.into_iter().map(|child| (child, 1.0)).collect()
+        }
+    };
+    for member in &plan.members {
+        let heirs = match &member.heirs {
+            Some(own) => {
+                let problem = |problem: String| CompileError::MemberHeirs {
+                    member: member.name.clone(),
+                    problem,
+                };
+                let named = listed(own);
+                if named.iter().any(|(name, _)| *name == member.name) {
+                    return Err(problem(format!(
+                        "'{}' cannot be their own heir",
+                        member.name
+                    )));
+                }
+                heir_shares(&named, member_ids).map_err(problem)?
+            }
+            None => {
+                let rest: Vec<(String, f64)> = default
+                    .iter()
+                    .filter(|(name, _)| *name != member.name)
+                    .cloned()
+                    .collect();
+                if rest.iter().all(|(_, share)| *share == 0.0) {
+                    continue;
+                }
+                heir_shares(&rest, member_ids).map_err(CompileError::Heirs)?
+            }
+        };
+        log.append(build_event(
+            &HouseholdEvent::HeirsNamed {
+                household: hh_id,
+                member: member_ids[&member.name],
+                heirs,
+            },
+            EventId::new(),
+            founding_ts,
+            actor(),
+        ))?;
+    }
+    Ok(())
+}
+
+/// Heirs in shares: each a member, listed once, with a share not below zero,
+/// the shares not all zero. `Err` says what is wrong.
+fn heir_shares(
+    named: &[(String, f64)],
+    member_ids: &HashMap<String, MemberId>,
+) -> Result<domain::ContributionShares, String> {
+    if named.is_empty() {
+        return Err("names no one".into());
+    }
+    let weights = named
+        .iter()
+        .map(|(name, share)| {
+            let member = member_ids
+                .get(name)
+                .copied()
+                .ok_or_else(|| format!("unknown member '{name}'"))?;
+            Ok((member, name.as_str(), *share))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    contribution_shares(&weights)
+}
+
+/// Weights for members, each named once, none below zero and not all zero,
+/// as shares of their total. `Err` says what is wrong.
+fn contribution_shares(
+    weights: &[(MemberId, &str, f64)],
+) -> Result<domain::ContributionShares, String> {
+    use rust_decimal::prelude::FromPrimitive;
+    let mut seen = BTreeSet::new();
+    let mut exact = vec![];
+    for (member, name, weight) in weights {
+        if !seen.insert(*member) {
+            return Err(format!("'{name}' is listed twice"));
+        }
+        let weight = Decimal::from_f64(*weight)
+            .filter(|w| *w >= Decimal::ZERO)
+            .ok_or_else(|| format!("'{name}' has a weight below zero or not a number"))?;
+        exact.push((*member, weight));
+    }
+    let total: Decimal = exact.iter().map(|(_, w)| *w).sum();
+    if total <= Decimal::ZERO {
+        return Err("the weights are all zero".into());
+    }
+    domain::ContributionShares::new(
+        exact
+            .into_iter()
+            .map(|(member, weight)| {
+                domain::ContributionShare::new(weight / total).map(|share| (member, share))
+            })
+            .collect::<Result<_, _>>()
+            .map_err(|e| e.to_string())?,
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// Who owns an account and how they hold it, from its `owner:`, `owners:`
+/// and `holding:`: its legal owners and its `TaxAttribution`. One owner
+/// holds it alone (`SoleOwner`); several hold it in common
+/// (`SplitByContribution`) or jointly (`Joint`), by what each contributed.
+fn account_ownership(
+    spec: &crate::schema::AccountSpec,
+    member_ids: &HashMap<String, MemberId>,
+) -> Result<(BTreeSet<MemberId>, TaxAttribution), CompileError> {
+    use crate::schema::HoldingYaml;
+    let problem = |problem: &str| CompileError::AccountOwnership {
+        account: spec.name.clone(),
+        problem: problem.to_string(),
+    };
+    let declared: Vec<(String, f64)> = match (&spec.owner, &spec.owners) {
+        (Some(owner), None) => vec![(owner.clone(), 1.0)],
+        (None, Some(owners)) if !owners.is_empty() => owners
+            .iter()
+            .map(|o| (o.name.clone(), o.contributed))
+            .collect(),
+        (Some(_), Some(_)) => return Err(problem("give `owner` or `owners`, not both")),
+        _ => return Err(problem("no owner")),
+    };
+    let weights =
+        declared
+            .iter()
+            .map(|(name, contributed)| {
+                let member = member_ids.get(name).copied().ok_or_else(|| {
+                    CompileError::UnknownAccountOwner {
+                        account: spec.name.clone(),
+                        owner: name.clone(),
+                    }
+                })?;
+                Ok((member, name.as_str(), *contributed))
+            })
+            .collect::<Result<Vec<_>, CompileError>>()?;
+    let shares = contribution_shares(&weights).map_err(|e| problem(&e))?;
+    let owners: BTreeSet<MemberId> = weights.iter().map(|(member, _, _)| *member).collect();
+    let holding = spec.holding.unwrap_or(if spec.owner.is_some() {
+        HoldingYaml::Alone
+    } else {
+        HoldingYaml::InCommon
+    });
+    let attribution = match (holding, owners.len()) {
+        (HoldingYaml::Joint, n) if n < 2 => {
+            return Err(problem("a joint holding needs two or more owners"));
+        }
+        (HoldingYaml::Alone, n) if n > 1 => {
+            return Err(problem("an account held alone has one owner"));
+        }
+        (HoldingYaml::Joint, _) => {
+            TaxAttribution::joint(shares).map_err(|e| problem(&e.to_string()))?
+        }
+        (_, 1) => TaxAttribution::SoleOwner(weights[0].0),
+        _ => TaxAttribution::SplitByContribution(shares),
+    };
+    Ok((owners, attribution))
 }
 
 /// Household structure: register non-founder ADULTS and marry the couple.
@@ -1702,23 +1884,23 @@ fn register_adults_and_marriage(
 
 /// Bootstrap the portfolio. Two paths:
 ///
-/// 1. `accounts:` present → synthesize one `Opened` + one `Contributed`
-///    per declared account. `owner` resolves to a `MemberId` from the
-///    `member_ids` map; `account_type` maps via `From<AccountTypeYaml>`;
-///    `balance` becomes the `Contributed` amount. Each account gets a
+/// 1. `accounts:` present → synthesize one `Opened` per declared account.
+///    `owner` resolves to a `MemberId` from the `member_ids` map;
+///    `account_type` maps via `From<AccountTypeYaml>`. Each account gets a
 ///    fresh `AccountId`. Zero-balance entries still emit `Opened` (the
-///    account exists; it's just empty) but skip `Contributed`.
+///    account exists; it's just empty).
 ///
 ///    When `lots_file:` is present on an account, each STK row from the
-///    CSV is seeded as a `TradeEvent::Buy` ([`seed_lots_from_csv`]).
-///    Without `lots_file:`, synthetic sleeves (`basis_per_unit = 1.0`,
-///    acquired 2 years before evaluation date) are seeded the same way,
-///    yielding zero realized gain on withdrawal
+///    CSV is seeded as a `TradeEvent::OpeningLot` ([`seed_lots_from_csv`]).
+///    Without `lots_file:`, a cash account holds its `balance` as opening
+///    cash, and any other account holds synthetic sleeves
+///    (`basis_per_unit = 1.0`, acquired 2 years before evaluation date) as
+///    opening lots, yielding zero realized gain on withdrawal
 ///    ([`seed_synthetic_sleeves`]).
 ///
 /// 2. `initial_wealth:` only → synthesize ONE Taxable account
-///    (sole-owned by the primary member) + one `Contributed` seeding
-///    the cash balance. Single-account-equivalence fallback for plans
+///    (sole-owned by the primary member) holding `initial_wealth` as
+///    opening cash. Single-account-equivalence fallback for plans
 ///    that haven't migrated to the per-account shape yet.
 ///
 /// Both fields together is a compile error — they describe the same
@@ -1756,12 +1938,7 @@ fn emit_accounts(
     }
     if let Some(accounts) = plan.accounts.as_ref() {
         for spec in accounts {
-            let owner_id = member_ids.get(&spec.owner).copied().ok_or_else(|| {
-                CompileError::UnknownAccountOwner {
-                    account: spec.name.clone(),
-                    owner: spec.owner.clone(),
-                }
-            })?;
+            let (legal_owners, tax_attribution) = account_ownership(spec, member_ids)?;
 
             crate::opening_basis::validate(spec, plan_open_date)?;
 
@@ -1783,8 +1960,8 @@ fn emit_accounts(
             let acct_id = AccountId::new();
             let opened = AccountEvent::Opened {
                 id: acct_id,
-                legal_owners: BTreeSet::from([owner_id]),
-                tax_attribution: TaxAttribution::SoleOwner(owner_id),
+                legal_owners,
+                tax_attribution,
                 account_type: AccountType::from(spec.account_type),
                 brokerage: None,
                 opened_at: plan_open_date,
@@ -1834,14 +2011,13 @@ fn emit_accounts(
             actor(),
         ))?;
 
-        let amount = to_currency(plan.initial_wealth)?;
-        let contributed = AccountEvent::Contributed {
+        let amount = to_cents(plan.initial_wealth)?;
+        let held = AccountEvent::OpeningCash {
             id: acct_id,
             amount,
-            source: None,
         };
         log.append(build_account_event(
-            &contributed,
+            &held,
             EventId::new(),
             founding_ts,
             actor(),
@@ -1851,11 +2027,10 @@ fn emit_accounts(
 }
 
 /// Seed an account's holdings from its `lots_file:` CSV — one
-/// `TradeEvent::Buy` per STK row plus the broker `EndingCash` as a synthetic
-/// bond lot (ADR 0107). The `Contributed` amount is inflated by
-/// `sum(CostBasisMoney)` so that the per-Buy cash deduction
-/// (`unit_cost × quantity`) leaves the account balance exactly equal to the
-/// summed lot value (the market-value source of truth).
+/// `TradeEvent::OpeningLot` per STK row plus the broker `EndingCash` as a
+/// synthetic bond lot (ADR 0107). These are what the account holds when the
+/// plan opens, so no cash is contributed or spent: the account is worth its
+/// lots at their reported values.
 fn seed_lots_from_csv(
     log: &mut EventLog,
     spec: &crate::schema::AccountSpec,
@@ -1886,60 +2061,46 @@ fn seed_lots_from_csv(
     }
 
     if pos_sum > 0.0 {
-        // Contributed amount = market value + total cost basis.
-        // TradeEvent::Buy deducts cost_basis per lot, leaving the
-        // account balance equal to the market value.
-        let total_cost_basis: f64 = rows.iter().map(|r| r.cost_basis).sum();
-        let contributed_amount = to_currency(pos_sum + total_cost_basis)?;
-        let contributed = AccountEvent::Contributed {
-            id: acct_id,
-            amount: contributed_amount,
-            source: None,
-        };
-        log.append(build_account_event(
-            &contributed,
-            EventId::new(),
-            founding_ts,
-            actor(),
-        ))?;
-
-        // Emit one TradeEvent::Buy per STK row.
+        // Emit one TradeEvent::OpeningLot per STK row.
         // Preserve reported shares and price each share independently of cost.
         // acquired_at is derived from occurred_at by the
-        //   HoldingsProjection, so we stamp the buy with the
+        //   HoldingsProjection, so we stamp the lot with the
         //   holding-period date from the CSV.
         for (index, row) in rows.iter().enumerate() {
             let shares = row
                 .quantity
                 .to_f64()
                 .expect("validated Decimal quantity fits f64");
-            let basis_per_unit = row.cost_basis / shares;
             let market_unit_price = row.position_value / shares;
-            let quantity = Quantity::new(row.quantity);
-            let unit_cost = to_currency(basis_per_unit)?;
+            let quantity = Quantity::new(portfolio::units::round_shares(row.quantity));
             let acquired_ts = Timestamp::from_date(row.acquired_at);
             let lot_id = LotId::new();
-            let buy = TradeEvent::Buy {
-                account: acct_id,
-                symbol: Symbol::new(&row.symbol),
-                lot_id,
-                quantity,
-                unit_cost,
-            };
-            log.append(build_trade_event(
-                &buy,
-                EventId::new(),
-                acquired_ts,
-                actor(),
-            ))?;
+            // The lot's whole US basis and Canadian cost, each rounded to a
+            // cent here, where they are worked out.
+            let us_basis = to_cents(row.cost_basis)?;
             let ca_per_usd = crate::opening_basis::imported_cost(
                 spec,
                 index,
                 &row.symbol,
                 row.cost_basis / row.position_value,
             )?;
-            let ca = ca_per_usd * market_unit_price;
-            emit_opening_lot_basis(log, acct_id, lot_id, basis_per_unit, ca, market_unit_price, row.purchased_at,
+            let ca_cost = Currency::<CAD>::new(to_cents(ca_per_usd * row.position_value)?.amount());
+            let held = TradeEvent::OpeningLot {
+                account: acct_id,
+                symbol: Symbol::new(&row.symbol),
+                lot_id,
+                quantity,
+                us_basis,
+                ca_cost,
+                market_unit_price: to_currency(market_unit_price)?,
+            };
+            log.append(build_trade_event(
+                &held,
+                EventId::new(),
+                acquired_ts,
+                actor(),
+            ))?;
+            emit_opening_lot_basis(log, acct_id, lot_id, us_basis, ca_cost, market_unit_price, row.purchased_at,
                 spec.opening_basis.as_ref().map(|b| b.provenance.as_str())
                     .unwrap_or("Reported shares and value; imported US cost; legacy CAD cost at reference FX"), founding_ts)?;
             log.append(build_trade_event(
@@ -1961,28 +2122,20 @@ fn seed_lots_from_csv(
     // already carries — as a basis==value SYNTH_BONDS lot (zero
     // embedded gain, never realizes). Additive to the STK value; the
     // read-model labels this cash a distinct class for display/tax.
-    let cash = read_ending_cash_usd(&csv_path);
-    if cash > 0.0 {
-        let contributed_cash = AccountEvent::Contributed {
-            id: acct_id,
-            amount: to_currency(cash * 2.0)?,
-            source: None,
-        };
-        log.append(build_account_event(
-            &contributed_cash,
-            EventId::new(),
-            founding_ts,
-            actor(),
-        ))?;
-        let buy = TradeEvent::Buy {
+    let cash = to_cents(read_ending_cash_usd(&csv_path))?;
+    if cash.amount() > Decimal::ZERO {
+        // $1 units, one per dollar, with the cash as their basis.
+        let held = TradeEvent::OpeningLot {
             account: acct_id,
             symbol: Symbol::new("SYNTH_BONDS"),
             lot_id: LotId::new(),
-            quantity: to_quantity(cash)?,
-            unit_cost: to_currency(1.0)?,
+            quantity: Quantity::new(cash.amount()),
+            us_basis: cash,
+            ca_cost: portfolio::units::reference_cad_cost(cash),
+            market_unit_price: to_currency(1.0)?,
         };
         log.append(build_trade_event(
-            &buy,
+            &held,
             EventId::new(),
             Timestamp::from_date(synthetic_acquired_at),
             actor(),
@@ -2047,10 +2200,9 @@ fn seed_synthetic_sleeves(
             });
         }
         log.append(build_account_event(
-            &AccountEvent::Contributed {
+            &AccountEvent::OpeningCash {
                 id: acct_id,
-                amount: to_currency(balance)?,
-                source: None,
+                amount: to_cents(balance)?,
             },
             EventId::new(),
             founding_ts,
@@ -2058,39 +2210,32 @@ fn seed_synthetic_sleeves(
         ))?;
         return Ok(());
     }
-    let Some((balance, equity_value, bond_value)) = validated_sleeve_split(spec)? else {
+    let Some((_, equity_value, bond_value)) = validated_sleeve_split(spec)? else {
         return Ok(());
     };
 
-    // Contributed = 2 × balance so that after the per-lot Buy
-    // deductions (unit_cost=1.0 × quantity=value = value), the
-    // account balance remains the declared market value.
-    let contributed = AccountEvent::Contributed {
-        id: acct_id,
-        amount: to_currency(balance * 2.0)?,
-        source: None,
-    };
-    log.append(build_account_event(
-        &contributed,
-        EventId::new(),
-        founding_ts,
-        actor(),
-    ))?;
-
-    let unit_cost = to_currency(1.0)?;
+    // Each sleeve is held at the opening as one lot of shares at the
+    // synthetic share price, valued and based at it, so the account is worth
+    // the declared balance. No cash moves. Each sleeve's value is rounded to
+    // a cent here, where it is worked out.
+    let price = Decimal::from(portfolio::units::SYNTHETIC_SHARE_PRICE);
+    let unit = Currency::new(price);
     // Emit each sleeve, skipping a zero-value sleeve.
     for (symbol, value) in [("SYNTH_STOCKS", equity_value), ("SYNTH_BONDS", bond_value)] {
-        if value > 0.0 {
+        let value = to_cents(value)?;
+        if value.amount() > Decimal::ZERO {
             let lot_id = LotId::new();
-            let buy = TradeEvent::Buy {
+            let held = TradeEvent::OpeningLot {
                 account: acct_id,
                 symbol: Symbol::new(symbol),
                 lot_id,
-                quantity: to_quantity(value)?,
-                unit_cost,
+                quantity: Quantity::new(value.amount() / price),
+                us_basis: value,
+                ca_cost: portfolio::units::reference_cad_cost(value),
+                market_unit_price: unit,
             };
             log.append(build_trade_event(
-                &buy,
+                &held,
                 EventId::new(),
                 Timestamp::from_date(synthetic_acquired_at),
                 actor(),
@@ -2104,13 +2249,14 @@ fn seed_synthetic_sleeves(
                 .ok_or_else(|| {
                     CompileError::OpeningBasis(format!("{}: missing {symbol} cost", spec.name))
                 })?;
+                let per_usd = |rate: f64| to_cents(rate * value.to_f64_lossy());
                 emit_opening_lot_basis(
                     log,
                     acct_id,
                     lot_id,
-                    basis.us_per_usd.value,
-                    basis.cad_per_usd.value,
-                    1.0,
+                    per_usd(basis.us_per_usd.value)?,
+                    Currency::new(per_usd(basis.cad_per_usd.value)?.amount()),
+                    f64::from(portfolio::units::SYNTHETIC_SHARE_PRICE),
                     None,
                     &opening.provenance,
                     founding_ts,
@@ -2667,7 +2813,7 @@ fn desugar_housing_flex_tiers_with(
     plan: &mut Plan,
     anchors: &home_cost::AnchorTable,
 ) -> Result<(), CompileError> {
-    use crate::schema::{CurrencyYaml, GoalBinding, GoalSpec, GoalUnitYaml, RecurringCashflow};
+    use crate::schema::{CurrencyYaml, GoalBinding, GoalSpec, RecurringCashflow};
     use rust_decimal::prelude::ToPrimitive;
 
     let mut new_lines: Vec<RecurringCashflow> = Vec::new();
@@ -2698,8 +2844,8 @@ fn desugar_housing_flex_tiers_with(
         };
         // GRADE goals (ADR 0119): each flex tier is ONE tenure-agnostic home
         // class — funded by the derived rent premium in a rent regime, or by
-        // ownership at >= its ladder rung in a buy regime (the `grade_own`
-        // merge). Each grade carries its own ordinal priority — validated
+        // ownership at >= its ladder rung in a buy regime. Each grade carries
+        // its own ordinal priority — validated
         // DISTINCT, loud (each grade is its own goal).
         {
             let mut seen_priorities = std::collections::HashSet::new();
@@ -2716,10 +2862,6 @@ fn desugar_housing_flex_tiers_with(
                 )));
             }
         }
-        // The planned downsize sells the home at the next phase boundary;
-        // `end_year + 1` is that sale year (this phase ends the year before
-        // the downsize). Ownership windows run `[window_start_year, sale_year)`.
-        let sale_year = ph.end_year + 1;
         let quoted_rents = ph
             .flex_tiers
             .iter()
@@ -2753,10 +2895,6 @@ fn desugar_housing_flex_tiers_with(
                     ph.phase, tier.rent_spec.beds, tier.buy_spec.beds
                 )));
             }
-            let window_start_year = tier
-                .window_start_year
-                .or(ph.start_year)
-                .unwrap_or(ph.end_year);
             let rung_rent = quoted_rents[i];
             if rung_rent <= floor_rent {
                 return Err(CompileError::HousingFlexTier(format!(
@@ -2816,26 +2954,16 @@ fn desugar_housing_flex_tiers_with(
                 )),
                 cadence: Some(CadenceYaml::Monthly),
             });
-            let unit = tier
-                .unit
-                .clone()
-                .unwrap_or(GoalUnitYaml::PNoSustainedBreach {
-                    short_threshold: 0.80,
-                    sustained_periods: 1,
-                });
             new_goals.push(GoalSpec {
                 rent_grade: Some(crate::schema::RentGradeYaml {
                     phase: ph.phase.clone(),
                     cumulative_lines: cumulative_lines.clone(),
                 }),
-                natural_unit: None,
                 // `_r<n>` (1-based ladder order) — stable under repricing, and
                 // the id the priority editor addresses (ADR 0108). The same
                 // index `--housing_buy_rung` selects.
                 id: format!("{}_grade_r{rung}", ph.phase),
                 priority: tier.priority,
-                jnd: tier.jnd,
-                unit,
                 binds: vec![GoalBinding {
                     claimant: None,
                     lines: vec![line_name],
@@ -2876,18 +3004,11 @@ fn desugar_housing_flex_tiers_with(
                     tier.rent_spec.niceness_percentile,
                     tier.buy_spec.niceness_percentile,
                 )),
-                grade_own: Some(crate::schema::GradeOwnYaml {
-                    window_start_year,
-                    sale_year,
-                    min_rung: rung,
-                }),
             });
         }
         // The single tenure-preference goal (ADR 0119): "own our home", any
-        // grade — `own_and_hold` state-scored, credited by ANY purchase
-        // (min_rung 1). This is what makes buying count for something beyond
-        // its consequences; without it rent-vs-buy is decided purely by the
-        // other goals.
+        // grade, at the phase's own_priority. It binds no line; the housing
+        // choice reads own_priority from the phase itself.
         if let Some(own_priority) = ph.own_priority {
             if ph.flex_tiers.is_empty() {
                 return Err(CompileError::HousingFlexTier(format!(
@@ -2896,22 +3017,9 @@ fn desugar_housing_flex_tiers_with(
                     ph.phase
                 )));
             }
-            let window_start_year = ph
-                .flex_tiers
-                .iter()
-                .map(|t| t.window_start_year.or(ph.start_year).unwrap_or(ph.end_year))
-                .min()
-                .unwrap_or(ph.end_year);
             new_goals.push(GoalSpec {
-                natural_unit: None,
                 id: format!("{}_own", ph.phase),
                 priority: own_priority,
-                jnd: ph.own_jnd,
-                unit: GoalUnitYaml::OwnAndHold {
-                    window_start_year,
-                    sale_year,
-                    min_rung: 1,
-                },
                 binds: vec![],
                 group: Some(format!("housing_{}", ph.phase)),
                 // The ownership goal is place-independent:
@@ -2925,7 +3033,6 @@ fn desugar_housing_flex_tiers_with(
                      business, ADR 0119).",
                     ph.phase,
                 )),
-                grade_own: None,
                 rent_grade: None,
             });
         }
@@ -2934,7 +3041,7 @@ fn desugar_housing_flex_tiers_with(
     plan.goals.extend(new_goals);
     // Synthesized goals are appended; restore the by-priority order the rest of the
     // pipeline (and the load_household invariant) expects. Priorities are distinct
-    // (validate_goals enforces the leximin total order), so this is a stable sort.
+    // (validate_goals enforces a total order), so this is a stable sort.
     plan.goals.sort_by_key(|g| g.priority);
     Ok(())
 }
@@ -3257,7 +3364,7 @@ pub struct BuyRungDisplay {
 
 /// Price each phase's BUY rungs for display, keyed by phase name. Phases with
 /// no explicit `buy` flex rung are omitted — this is a presentation read for
-/// the `own_and_hold` goal row, not the simulation catalogue (which also
+/// the grade goal rows, not the simulation catalogue (which also
 /// covers rung-less phases and the Upgrade tier).
 pub fn buy_rung_display_catalogue(
     plan: &Plan,
@@ -3327,6 +3434,8 @@ mod tests {
             birth_year: by,
             sex,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         };
         Plan {
             evaluation_date: Some(NaiveDate::from_ymd_opt(2026, 5, 8).unwrap()),
@@ -3364,6 +3473,7 @@ mod tests {
                 lifecycle: None,
                 overrides: vec![],
             }],
+            heirs: None,
         }
     }
 
@@ -3374,6 +3484,8 @@ mod tests {
             birth_year: 1990,
             sex: SexYaml::Male,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         }];
         p.descendants = vec![];
         p
@@ -3504,7 +3616,6 @@ quantiles = [{ p = 50, cad = 2000.0 }, { p = 80, cad = 2500.0 }]
             end_year: end,
             flex_tiers: vec![],
             own_priority: None,
-            own_jnd: 0.03,
             rent_only: false,
             known_rent: None,
         }
@@ -3853,7 +3964,6 @@ high = 5000.0
             end_year: 2050,
             flex_tiers: tiers,
             own_priority: None,
-            own_jnd: 0.03,
             rent_only: false,
             known_rent: None,
         }
@@ -3894,8 +4004,6 @@ high = 5000.0
     ) -> crate::schema::HousingFlexTier {
         crate::schema::HousingFlexTier {
             priority,
-            jnd: 0.03,
-            unit: None,
             window_start_year: Some(2029),
             window_end_year: Some(2036),
             rent_whole_house: whole_house,
@@ -4032,21 +4140,14 @@ high = 5000.0
         );
         assert!(matches!(line.currency, Some(CurrencyYaml::Cad)));
 
-        // One synthesized GRADE goal at the tier priority, binding the line;
-        // default unit is the p_no_sustained_breach commitment; the ownership
-        // overlay (ADR 0119) carries the grade's ladder rung.
+        // One synthesized GRADE goal at the tier priority, binding the line.
         assert_eq!(plan.goals.len(), 1);
         let goal = &plan.goals[0];
         assert_eq!(goal.id, "family_grade_r1");
         assert_eq!(goal.priority, 5);
         assert_eq!(goal.binds.len(), 1);
         assert_eq!(goal.binds[0].lines, vec!["housing_family_flex_rent_r1"]);
-        assert!(matches!(goal.unit, GoalUnitYaml::PNoSustainedBreach { .. }));
         assert_eq!(goal.label.as_deref(), Some("Home: Nicetown — 2BR (p50)"));
-        let overlay = goal.grade_own.expect("grade goal carries the own overlay");
-        assert_eq!(overlay.window_start_year, 2029);
-        assert_eq!(overlay.sale_year, 2051);
-        assert_eq!(overlay.min_rung, 1);
     }
 
     #[test]
@@ -4241,21 +4342,12 @@ high = 5000.0
         assert_eq!(plan.goals.len(), 3);
         assert_eq!(plan.goals[0].id, "family_grade_r1");
         assert_eq!(plan.goals[0].priority, 6);
-        assert_eq!(plan.goals[0].grade_own.unwrap().min_rung, 1);
         assert_eq!(plan.goals[1].id, "family_own");
         assert_eq!(plan.goals[1].priority, 7);
         assert_eq!(plan.goals[1].label.as_deref(), Some("Own our home"));
-        match plan.goals[1].unit {
-            GoalUnitYaml::OwnAndHold { min_rung, .. } => {
-                assert_eq!(min_rung, 1, "ANY purchase credits the own goal");
-            }
-            _ => panic!("the own goal must carry the own_and_hold unit"),
-        }
-        assert!(plan.goals[1].grade_own.is_none());
         assert!(plan.goals[1].binds.is_empty());
         assert_eq!(plan.goals[2].id, "family_grade_r2");
         assert_eq!(plan.goals[2].priority, 9);
-        assert_eq!(plan.goals[2].grade_own.unwrap().min_rung, 2);
         // Every grade prices a rent premium line; the own goal prices none.
         assert_eq!(plan.expenses.flexible.len(), 2);
     }
@@ -4312,7 +4404,6 @@ high = 5000.0
             end_year: 2060,
             flex_tiers: vec![condo_grade("nicetown", 50, 3)],
             own_priority: None,
-            own_jnd: 0.03,
             rent_only: false,
             known_rent: None,
         });
@@ -4812,7 +4903,7 @@ high = 5000.0
 #[cfg(test)]
 mod goal_validation_tests {
     use super::*;
-    use crate::schema::{Expenses, GoalBinding, GoalSpec, GoalUnitYaml, Member, Plan, SexYaml};
+    use crate::schema::{Expenses, GoalBinding, GoalSpec, Member, Plan, SexYaml};
 
     fn rc(name: &str) -> crate::schema::RecurringCashflow {
         crate::schema::RecurringCashflow {
@@ -4859,6 +4950,8 @@ mod goal_validation_tests {
                 birth_year: 1990,
                 sex: SexYaml::Male,
                 descendants: vec![],
+                heirs: None,
+                tax_facts: Default::default(),
             }],
             income: vec![],
             expenses: Expenses {
@@ -4869,6 +4962,7 @@ mod goal_validation_tests {
             accounts: None,
             policy: None,
             descendants: vec![],
+            heirs: None,
         }
     }
 
@@ -4876,21 +4970,14 @@ mod goal_validation_tests {
         plan_with_flex(essential, flexible.iter().map(|n| rc(n)).collect(), goals)
     }
 
-    fn college(claimants: u32, binds: Vec<GoalBinding>) -> GoalSpec {
+    fn college(binds: Vec<GoalBinding>) -> GoalSpec {
         GoalSpec {
-            natural_unit: None,
             id: "college".to_string(),
             priority: 3,
-            jnd: 0.5,
-            unit: GoalUnitYaml::FractionOfClaimantsCleared {
-                clear_threshold: 0.95,
-                claimants,
-            },
             binds,
             group: None,
             label: None,
             description: None,
-            grade_own: None,
             rent_grade: None,
         }
     }
@@ -4907,28 +4994,18 @@ mod goal_validation_tests {
     fn accepts_valid_college_and_housing_goals() {
         let goals = vec![
             GoalSpec {
-                grade_own: None,
                 rent_grade: None,
-                natural_unit: None,
                 id: "housing".to_string(),
                 priority: 1,
-                jnd: 0.03,
-                unit: GoalUnitYaml::PNoSustainedBreach {
-                    short_threshold: 0.8,
-                    sustained_periods: 24,
-                },
                 binds: vec![bind(None, &["rent_premium"])],
                 group: None,
                 label: None,
                 description: None,
             },
-            college(
-                2,
-                vec![
-                    bind(Some(0), &["child1_college_us_premium"]),
-                    bind(Some(1), &["child2_college_us_premium"]),
-                ],
-            ),
+            college(vec![
+                bind(Some(0), &["child1_college_us_premium"]),
+                bind(Some(1), &["child2_college_us_premium"]),
+            ]),
         ];
         let plan = plan_with(
             &["rent_floor"],
@@ -4948,13 +5025,9 @@ mod goal_validation_tests {
         // sim but never scored ("disappearing into unbound flex"). With goals
         // declared, every flexible line must be bound to a goal.
         let goals = vec![GoalSpec {
-            grade_own: None,
             rent_grade: None,
-            natural_unit: None,
             id: "luxe".to_string(),
             priority: 1,
-            jnd: 0.05,
-            unit: GoalUnitYaml::FractionOfCostFunded,
             binds: vec![bind(None, &["luxe"])],
             group: None,
             label: None,
@@ -4981,13 +5054,9 @@ mod goal_validation_tests {
         // validate_goals/compile — so compiling a descendant-EXPANDED plan (which
         // injects goal-blind flex like `child1_luxe`) does not error.
         let goals = vec![GoalSpec {
-            grade_own: None,
             rent_grade: None,
-            natural_unit: None,
             id: "luxe".to_string(),
             priority: 1,
-            jnd: 0.05,
-            unit: GoalUnitYaml::FractionOfCostFunded,
             binds: vec![bind(None, &["luxe"])],
             group: None,
             label: None,
@@ -5002,13 +5071,9 @@ mod goal_validation_tests {
         // The pool-provenance rule: a goal bound to an essential FLOOR draws
         // against the flexible-only waterfall pool that never held its dollars.
         let goals = vec![GoalSpec {
-            grade_own: None,
             rent_grade: None,
-            natural_unit: None,
             id: "housing".to_string(),
             priority: 1,
-            jnd: 0.03,
-            unit: GoalUnitYaml::FractionOfCostFunded,
             binds: vec![bind(None, &["rent_floor"])],
             group: None,
             label: None,
@@ -5022,55 +5087,21 @@ mod goal_validation_tests {
     }
 
     #[test]
-    fn rejects_claimant_split_goal_with_untagged_claimants() {
-        // THE always-1.0 college guard: claimants=2 but a single untagged binding
-        // → the scorer would score a constant 1.0; reject at compile time.
-        let goals = vec![college(2, vec![bind(None, &["child1_college_us_premium"])])];
-        let plan = plan_with(&[], &["child1_college_us_premium"], goals);
-        assert!(matches!(
-            validate_goals(&plan),
-            Err(CompileError::GoalClaimantBindingMismatch { claimants: 2, .. })
-        ));
-    }
-
-    #[test]
-    fn rejects_claimant_split_goal_missing_a_claimant() {
-        // claimants=2 but only claimant 0 tagged (no kid-1 group) → reject.
-        let goals = vec![college(
-            2,
-            vec![bind(Some(0), &["child1_college_us_premium"])],
-        )];
-        let plan = plan_with(&[], &["child1_college_us_premium"], goals);
-        assert!(matches!(
-            validate_goals(&plan),
-            Err(CompileError::GoalClaimantBindingMismatch { .. })
-        ));
-    }
-
-    #[test]
     fn rejects_duplicate_priority_and_id() {
         let dup_prio = vec![
             GoalSpec {
-                grade_own: None,
                 rent_grade: None,
-                natural_unit: None,
                 id: "a".to_string(),
                 priority: 1,
-                jnd: 0.05,
-                unit: GoalUnitYaml::FractionOfCostFunded,
                 binds: vec![bind(None, &["luxe"])],
                 group: None,
                 label: None,
                 description: None,
             },
             GoalSpec {
-                grade_own: None,
                 rent_grade: None,
-                natural_unit: None,
                 id: "b".to_string(),
                 priority: 1,
-                jnd: 0.05,
-                unit: GoalUnitYaml::FractionOfCostFunded,
                 binds: vec![bind(None, &["trips"])],
                 group: None,
                 label: None,
@@ -5088,26 +5119,18 @@ mod goal_validation_tests {
     fn rejects_line_bound_by_two_goals() {
         let goals = vec![
             GoalSpec {
-                grade_own: None,
                 rent_grade: None,
-                natural_unit: None,
                 id: "a".to_string(),
                 priority: 1,
-                jnd: 0.05,
-                unit: GoalUnitYaml::FractionOfCostFunded,
                 binds: vec![bind(None, &["shared"])],
                 group: None,
                 label: None,
                 description: None,
             },
             GoalSpec {
-                grade_own: None,
                 rent_grade: None,
-                natural_unit: None,
                 id: "b".to_string(),
                 priority: 2,
-                jnd: 0.05,
-                unit: GoalUnitYaml::FractionOfCostFunded,
                 binds: vec![bind(None, &["shared"])],
                 group: None,
                 label: None,
@@ -5122,34 +5145,11 @@ mod goal_validation_tests {
     }
 
     #[test]
-    fn rejects_jnd_out_of_range_and_empty_binding() {
-        let bad_jnd = vec![GoalSpec {
-            grade_own: None,
-            rent_grade: None,
-            natural_unit: None,
-            id: "a".to_string(),
-            priority: 1,
-            jnd: 1.5,
-            unit: GoalUnitYaml::FractionOfCostFunded,
-            binds: vec![bind(None, &["luxe"])],
-            group: None,
-            label: None,
-            description: None,
-        }];
-        let plan = plan_with(&[], &["luxe"], bad_jnd);
-        assert!(matches!(
-            validate_goals(&plan),
-            Err(CompileError::GoalJndOutOfRange { .. })
-        ));
-
+    fn rejects_an_empty_binding() {
         let empty = vec![GoalSpec {
-            grade_own: None,
             rent_grade: None,
-            natural_unit: None,
             id: "a".to_string(),
             priority: 1,
-            jnd: 0.05,
-            unit: GoalUnitYaml::FractionOfCostFunded,
             binds: vec![bind(None, &[])],
             group: None,
             label: None,
@@ -5174,8 +5174,8 @@ fn emit_opening_lot_basis(
     log: &mut EventLog,
     account: AccountId,
     lot_id: LotId,
-    us: f64,
-    cad: f64,
+    us_basis: Currency<USD>,
+    ca_cost: Currency<CAD>,
     market_unit_price: f64,
     purchased_at: Option<Date>,
     provenance: &str,
@@ -5184,8 +5184,8 @@ fn emit_opening_lot_basis(
     let event = TradeEvent::OpeningLotBasis {
         account,
         lot_id,
-        us_per_unit: to_currency(us)?,
-        ca_per_unit: Currency::<CAD>::new(to_currency(cad)?.amount()),
+        us_basis,
+        ca_cost,
         market_unit_price: to_currency(market_unit_price)?,
         provenance: portfolio::events::OpeningBasisProvenance(provenance.to_owned()),
     };

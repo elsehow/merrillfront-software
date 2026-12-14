@@ -38,6 +38,9 @@ pub struct TaxForecast {
     /// Revised settled years contain only the additional liability/refund,
     /// followed by the remaining unassessed years.
     pub years: Vec<TaxYearProjection>,
+    /// Why a projected nominal year requires the common-unit assessment.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub compatibility: std::collections::BTreeMap<i32, String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]

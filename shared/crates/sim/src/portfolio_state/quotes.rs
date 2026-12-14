@@ -84,11 +84,71 @@ impl TryFrom<UncheckedQuoteAnchor> for QuoteAnchor {
     }
 }
 
+impl super::PortfolioState {
+    /// A synthetic fund has a price before any particular account buys it.
+    /// Seed the same opening quote in the unheld sleeves. They follow all
+    /// subsequent market and ex-distribution rows, even while empty. This
+    /// uses the existing checkpointed unheld quotes, with no phantom lots.
+    pub(crate) fn bind_index_quotes(&mut self) -> Result<(), &'static str> {
+        use domain::asset_class::AssetClass;
+        for class in [AssetClass::Equity, AssetClass::Bond] {
+            let symbol = super::synthetic_symbol(class, domain::AccountType::Taxable);
+            let mut price: Option<f64> = None;
+            let mut missing = vec![];
+            for (id, account) in &mut self.accounts {
+                if account.overlay_managed
+                    || super::constant_priced(account.account_type)
+                    || self.replacement_journal.security(&symbol, *id).1.is_some()
+                {
+                    continue;
+                }
+                let sleeve = if class == AssetClass::Equity {
+                    &mut account.equity
+                } else {
+                    &mut account.bond
+                };
+                let common = sleeve.common_quote();
+                let mut held = false;
+                for lot in sleeve
+                    .lots
+                    .iter()
+                    .filter(|l| l.quantity > 0. && l.symbol == symbol)
+                {
+                    let quote = common * lot.price_weight;
+                    if !quote.is_finite() || quote <= 0. {
+                        return Err("invalid synthetic index opening quote");
+                    }
+                    if let Some(first) = price
+                        && (first - quote).abs() > 1e-10 * first.max(1.)
+                    {
+                        return Err("conflicting synthetic index opening quotes");
+                    }
+                    price.get_or_insert(quote);
+                    held = true;
+                }
+                if !held && account.purchase_policy.is_none() {
+                    missing.push(sleeve);
+                }
+            }
+            let price = price.unwrap_or(f64::from(portfolio::units::SYNTHETIC_SHARE_PRICE));
+            for sleeve in missing {
+                sleeve.unheld_quotes.entry(symbol.clone()).or_insert(price);
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Sleeve {
     /// Source quote if the priced state is unchanged; otherwise the current
     /// aggregate establishes a new quote (for example an external market mark).
     pub(crate) fn common_quote(&self) -> f64 {
-        let units = self.pricing_units();
+        self.quote_for_units(self.pricing_units())
+    }
+
+    // Pricing units sum across the entire sleeve. Callers that just
+    // checked for a live position already have this total.
+    fn quote_for_units(&self, units: f64) -> f64 {
         if let Some(anchor) = self.quote_anchor
             && anchor.value == self.value()
             && anchor.units == units
@@ -126,7 +186,7 @@ impl Sleeve {
         if self.value() <= 0. || units <= 0. {
             return BTreeMap::new();
         }
-        let scale = self.common_quote();
+        let scale = self.quote_for_units(units);
         let mut quotes = BTreeMap::new();
         for lot in self.lots.iter().filter(|lot| lot.quantity > 0.) {
             quotes
@@ -181,12 +241,28 @@ impl Sleeve {
         }
     }
 
+    /// The price of one unit of `symbol` here: a held lot's, or the quote kept
+    /// since its last unit left. None if the sleeve has no price for it.
+    pub(super) fn quote_of(&self, symbol: &Symbol) -> Option<f64> {
+        let units = self.pricing_units();
+        (self.value() > 0. && units > 0.)
+            .then(|| {
+                self.lots
+                    .iter()
+                    .find(|lot| lot.quantity > 0. && lot.symbol == *symbol)
+                    .map(|lot| self.quote_for_units(units) * lot.price_weight)
+            })
+            .flatten()
+            .or_else(|| self.unheld_quotes.get(symbol).copied())
+            .filter(|price| price.is_finite() && *price > 0.)
+    }
+
     /// Return (unit price, relative price weight) before minting. New synthetic
     /// properties establish their original coordinate once; an exited property
-    /// reuses its continuously modeled price instead of starting over at $1.
+    /// reuses its continuously modeled price instead of restarting at inception.
     pub(super) fn purchase_quote(&self, symbol: &str) -> (f64, f64) {
         let units = self.pricing_units();
-        let live_scale = (self.value() > 0. && units > 0.).then(|| self.common_quote());
+        let live_scale = (self.value() > 0. && units > 0.).then(|| self.quote_for_units(units));
         if let Some(scale) = live_scale
             && let Some(lot) = self
                 .lots
@@ -199,7 +275,7 @@ impl Sleeve {
             .unheld_quotes
             .get(&Symbol::new(symbol))
             .copied()
-            .unwrap_or_else(|| live_scale.unwrap_or(1.));
+            .unwrap_or(f64::from(portfolio::units::SYNTHETIC_SHARE_PRICE));
         assert!(
             price.is_finite() && price > 0.,
             "invalid acquisition unit quote"
@@ -575,6 +651,78 @@ mod tests {
             p.accounts[&id].equity.purchase_quote("SYNTH_STOCKS").0,
             100.,
         );
+    }
+
+    #[test]
+    fn conflicting_opening_quotes_are_refused_unless_the_symbols_represent_different_funds() {
+        let (mut p, _) = book(false);
+        let (other, second) = book(false);
+        p.accounts.extend(other.accounts);
+        p.accounts.get_mut(&second).unwrap().bond.set_value(18_528.);
+        assert_eq!(
+            p.bind_index_quotes(),
+            Err("conflicting synthetic index opening quotes")
+        );
+        p.bind_fund_routes(&crate::account_market::FundRoutes::new(
+            [],
+            [(second, false)],
+        ));
+        p.bind_index_quotes().unwrap();
+    }
+
+    #[test]
+    fn first_purchase_in_another_account_uses_the_index_ex_distribution_quote() {
+        let (mut p, first) = book(false);
+        let (other, second) = book(true);
+        p.accounts.extend(other.accounts);
+        p.bind_index_quotes().unwrap();
+        p.recompute_aggregate_cache();
+        p.grow_with_bond_income(0., 0.25, 0., &BTreeMap::new(), 0.04, at());
+        p.take_investment_income();
+        // Both accounts see the same $120 bond price after reinvestment.
+        // The second account has never held a bond.
+        assert!(p.accounts[&second].bond.lots.is_empty());
+        approx(
+            p.accounts[&first].bond.purchase_quote("SYNTH_BONDS").0,
+            120.,
+        );
+        approx(
+            p.accounts[&second].bond.purchase_quote("SYNTH_BONDS").0,
+            120.,
+        );
+        let sold = crate::realization::realize_taxable_withdrawal_at_fx(
+            &p.accounts[&second].equity,
+            600.,
+            at(),
+            1.,
+        );
+        p.drain_lots(&second, &sold.decrements);
+        p.apply_rebalance(&second, 600., 0., at(), 0, &mut 0);
+        let lot = &p.accounts[&second].bond.lots[0];
+        approx(lot.quantity, 5.);
+        approx(lot.basis.us_per_unit, 120.);
+        p.grow_with_bond_income(0., 0.5, 0., &BTreeMap::new(), 0., at());
+        for id in [first, second] {
+            approx(p.accounts[&id].bond.purchase_quote("SYNTH_BONDS").0, 180.);
+        }
+    }
+
+    #[test]
+    fn a_balance_without_units_does_not_inflate_the_price_of_a_new_purchase() {
+        let (mut p, id) = book(true);
+        p.accounts.get_mut(&id).unwrap().bond.set_value(4_000.);
+        let sold = crate::realization::realize_taxable_withdrawal_at_fx(
+            &p.accounts[&id].equity,
+            500.,
+            at(),
+            1.,
+        );
+        p.drain_lots(&id, &sold.decrements);
+        let acquired = p.apply_rebalance_with_acquisitions(&id, 500., 0., at(), 0, &mut 0);
+        assert!(acquired.is_empty());
+        assert!(p.accounts[&id].bond.lots.is_empty());
+        approx(p.accounts[&id].bond.value(), 4_500.);
+        approx(p.accounts[&id].balance(), 14_000.);
     }
 
     #[test]

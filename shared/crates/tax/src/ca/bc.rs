@@ -47,7 +47,7 @@ pub fn compute_bc_tax(
 pub fn lowest_marginal_rate(tax_year: i32) -> Result<rust_decimal::Decimal, CaTaxError> {
     let table = load_brackets(tax_year)?;
     Ok(table
-        .brackets
+        .brackets()
         .first()
         .map(|b| b.marginal_rate.value())
         .unwrap_or(rust_decimal::Decimal::ZERO))
@@ -59,7 +59,7 @@ pub fn lowest_marginal_rate(tax_year: i32) -> Result<rust_decimal::Decimal, CaTa
 pub fn highest_marginal_rate(tax_year: i32) -> Result<rust_decimal::Decimal, CaTaxError> {
     let table = load_brackets(tax_year)?;
     Ok(table
-        .brackets
+        .brackets()
         .last()
         .map(|b| b.marginal_rate.value())
         .unwrap_or(rust_decimal::Decimal::ZERO))

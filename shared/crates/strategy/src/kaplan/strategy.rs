@@ -381,10 +381,19 @@ fn household_joint_survival(
 /// plan-schedule arms.
 impl StrategySeams for KaplanBudgetStrategy {}
 
+/// What a month's decision read at its opening: its live (essential,
+/// flexible ask). The fold carries the decision out with these, never
+/// deciding again from what the month's events changed (a death, a
+/// disability, an income event); it credits the pay the month brought.
+#[derive(Debug, Default)]
+pub struct KaplanPathState {
+    decided: std::cell::Cell<Option<(usize, f64, f64)>>,
+}
+
 impl Strategy for KaplanBudgetStrategy {
-    /// All state is precomputed at construction; `F(t)` arrives via the
-    /// view each turn.
-    type PathState = ();
+    /// The balance sheet is precomputed at construction; `F(t)` arrives via
+    /// the view each turn. The path state holds the month's decision.
+    type PathState = KaplanPathState;
 
     fn id(&self) -> StrategyId {
         self.id.clone()
@@ -394,14 +403,23 @@ impl Strategy for KaplanBudgetStrategy {
         &self.emits
     }
 
-    fn init_path<V: StrategyView>(&self, _view: &V, _seed: u64) {}
+    fn init_path<V: StrategyView>(&self, _view: &V, _seed: u64) -> KaplanPathState {
+        KaplanPathState::default()
+    }
 
-    fn act<V: StrategyView>(&self, view: &V, _state: &(), t: Timestamp, _seed: u64) -> Vec<Action> {
+    fn act<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &KaplanPathState,
+        t: Timestamp,
+        _seed: u64,
+    ) -> Vec<Action> {
         let m = self.month_offset(t);
         let portfolio = view.portfolio();
         let f = portfolio.balance_f64();
         let cf = view.cashflow();
         let (_income, essential, flex_ask) = self.live_triple(&cf, m);
+        state.decided.set(Some((m, essential, flex_ask)));
         let d = self.month_decision(f, f, m, essential, flex_ask);
 
         let to_usd = Currency::<USD>::from_f64_retain;
@@ -428,7 +446,7 @@ impl Strategy for KaplanBudgetStrategy {
     fn fold_portfolio<V: StrategyView>(
         &self,
         prior: PortfolioState,
-        _state: &(),
+        state: &KaplanPathState,
         actions: &[Action],
         view: &V,
         t: Timestamp,
@@ -436,7 +454,13 @@ impl Strategy for KaplanBudgetStrategy {
         let m = self.month_offset(t);
         let prior_balance = prior.total_balance();
         let cf = view.cashflow();
-        let (income, essential, flex_ask) = self.live_triple(&cf, m);
+        // The pay the month brought; the spending it was decided on.
+        let (income, _, _) = self.live_triple(&cf, m);
+        let (_, essential, flex_ask) = state
+            .decided
+            .get()
+            .filter(|d| d.0 == m)
+            .expect("a month is folded only after it is decided");
         let d = self.month_decision(
             prior_balance,
             prior_balance + income,
@@ -587,7 +611,7 @@ mod tests {
         let hz = domain::time::TimeRange::new(t0(), 240);
         let view = SimView::new(&log, &p, &m, &c, &pr, &h, &tax, &hz);
 
-        let actions = s.act(&view, &(), t0(), 0);
+        let actions = s.act(&view, &KaplanPathState::default(), t0(), 0);
         let Action::Withdrawal(wd) = &actions[0] else {
             panic!("expected Withdrawal first");
         };
@@ -616,7 +640,7 @@ mod tests {
         let hz = domain::time::TimeRange::new(t0(), 240);
         let view = SimView::new(&log, &p, &m, &c, &pr, &h, &tax, &hz);
 
-        let actions = s.act(&view, &(), t0(), 0);
+        let actions = s.act(&view, &KaplanPathState::default(), t0(), 0);
         let Action::Withdrawal(wd) = &actions[0] else {
             panic!("expected Withdrawal first");
         };
@@ -677,7 +701,7 @@ mod tests {
         let hz = domain::time::TimeRange::new(t0(), 240);
         let view = SimView::new(&log, &p, &m, &c, &pr, &h, &tax, &hz);
 
-        let actions = s.act(&view, &(), t0(), 0);
+        let actions = s.act(&view, &KaplanPathState::default(), t0(), 0);
         let Action::Withdrawal(wd) = &actions[0] else {
             panic!("expected Withdrawal first");
         };

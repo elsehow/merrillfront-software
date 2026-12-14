@@ -17,8 +17,9 @@ the normal lot rules.
 
 ## Starting
 
-With the installed runtime configured as for the web application
-(`IBKR_TRANSITION_CONFIG`, `MERRILLFRONT_*`) and the rebuilt native binaries:
+Set `IBKR_TRANSITION_CONFIG` and the applicable `MERRILLFRONT_*` locations
+from the [runtime settings](../README.md#installed-runtime), then build the
+native binaries before initializing a rebalance workspace.
 
 ```sh
 portfolio rebalance --workspace /path/outside/the/software init --write
@@ -50,7 +51,15 @@ With `IBKR_REBALANCE_WORKSPACE` set, broker review and export restore the select
 proposal’s exact lots and whole-share orders against current inputs. Older bundles
 without retained execution data require a new proposal. Buy instructions require
 confirmed settled USD after the configured reserve. Pass the identifier shown by
-`portfolio plan` to `portfolio export --plan-id ID` in this workspace.
+`portfolio plan` to `portfolio export --plan-id ID --pretrade-accounting accounting.json` in this workspace.
+
+Export requires dated opening evidence accepted by [native pretrade](../../shared/docs/pretrade.md).
+Sales are checked at the supplied marks. Purchases are checked at their limits
+against existing cash. When both files contain orders, a combined check also
+records observed replacement effects. Any refusal blocks the bundle.
+The bundle pairs `opening-trades.json` with its native receipt in `pretrade.json`. Actual
+fills, tax-lot selection and replacement windows still need reconciliation.
+A receipt grants no authority to submit orders.
 
 A goal whose dependencies are unmet is `waiting`. A satisfied goal expires with
 its inputs (`expires_on`). Confirmations (5, 6, 8) bind a fingerprint of what
@@ -168,8 +177,8 @@ Paths are absolute or relative to the workspace.
   `asset_class` is `Equity`, `Reit`, `Bond` or `Cash`; funds listed here need a composition too.
 - Quote file for `quotes freeze --from`: `{"VTI": {"price": "100", "as_of": "2026-10-02"}}`.
 
-`composition-policy.json` is the packet `config.yaml`'s `composition_policy`
-setting accepts, so the web application can use the same pinned inputs.
+Point the `composition_policy` setting in `config.yaml` to
+`composition-policy.json` to use the same pinned inputs for broker planning.
 
 New proposal directories use the evaluation date and full `run_id`. The run hash
 covers the proposal and its evidence, including the effective configuration,

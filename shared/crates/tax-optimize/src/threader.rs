@@ -22,83 +22,129 @@
 //! threader threads only the bank/carryover state, returning each year's
 //! [`YearSettlement`].
 
-use crate::settle::{SettleError, YearSettlement, settle_year_inner};
-use domain::currency::{CAD, ExchangeRate, USD};
+use crate::settle::{Carried, Household, SettleError, YearSettlement, settle_household};
+use domain::currency::{CAD, Currency, ExchangeRate, USD};
 use domain::id::MemberId;
+use domain::time::Date;
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
 pub mod archive;
 use tax::annual::AnnualReturn;
 use tax::ca::CaLossCarryforward;
-use tax::ca::charitable::CaCharitableCarryforward;
+use tax::engine::native::{self, Observation, TaxEvidence};
 use tax::numeraire::{NominalAnnualReturn, PriceLevel, TableIndices};
-use tax::us::charitable::UsCharitableCarryforward;
 use tax::us::federal::FilingStatus;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
 
-/// Holds the cross-year settlement accumulator state — the per-member CA
-/// net-capital-loss banks and the US §1212 capital-loss carryover — and
-/// settles one tax year at a time, threading that state internally.
+/// Holds what each person carries between years and the household's facts,
+/// and settles one tax year at a time through the proved engine
+/// ([`crate::settle::settle_household`]), threading what the year carries out.
 #[derive(Clone)]
 pub struct YearThreader {
-    /// Per-member CA loss banks (ADR 0045 §3), threaded chronologically. Each
-    /// member's bank exhausts independently against its own CA return; absent
-    /// members default to a zero bank inside [`settle_year`].
-    banks: BTreeMap<MemberId, CaLossCarryforward>,
-    /// US §1212 capital-loss carryover (single household-level, MFJ-joint),
-    /// threaded chronologically so a banked net LT loss shelters a later gain.
-    us_carryover: UsCapitalLossCarryover,
-    /// US charitable-deduction carryover (IRC § 170(d)(1), ADR 0094), threaded
-    /// chronologically. Always seeded empty — no config seeds it.
-    us_charitable: UsCharitableCarryforward,
-    /// Per-member CA donation carryover (ITA § 118.1(1)(c), ADR 0094), threaded
-    /// chronologically. Always seeded empty — no config seeds it.
-    ca_charitable: BTreeMap<MemberId, CaCharitableCarryforward>,
+    /// The people whose dates of birth [`Self::with_household`] gave, in
+    /// the order of `carried`.
+    household: Household,
+    carried: Carried,
+    /// What is carried in by members whose dates of birth have not been
+    /// given: each one's Canadian net capital loss, and the US losses until
+    /// someone carries them. A year is refused while any remain.
+    undated: BTreeMap<MemberId, Decimal>,
+    undated_us: Option<(Decimal, Decimal)>,
+    /// Whether the household elected to file jointly in the US last year.
+    joint_before: bool,
+    /// Whether [`Self::with_household`] has given the household's facts.
+    facts_given: bool,
 }
 
 impl YearThreader {
-    /// Read-only audit of the state produced by the canonical settlement.
+    /// What the canonical settlement carries: each member's Canadian net
+    /// capital loss and the household's US capital losses.
     pub fn loss_state(
         &self,
     ) -> (
-        &BTreeMap<MemberId, CaLossCarryforward>,
+        BTreeMap<MemberId, CaLossCarryforward>,
         UsCapitalLossCarryover,
     ) {
-        (&self.banks, self.us_carryover)
+        let (short, long) = self.carried.us_losses();
+        (
+            self.carried
+                .canada_losses(&self.household)
+                .into_iter()
+                .map(|(m, l)| (m, CaLossCarryforward::new(Currency::new(l))))
+                .collect(),
+            UsCapitalLossCarryover::new(Currency::new(short), Currency::new(long)),
+        )
     }
-    /// Seed the threader with the initial per-member CA banks and US §1212
-    /// carryover (the path's starting state). The charitable carryovers (ADR
-    /// 0094) always start empty — nothing seeds them from config — so they are
-    /// not constructor parameters.
+
+    /// Seed the threader with each member's opening Canadian net capital loss
+    /// and the household's US capital losses. No year is settled until
+    /// [`Self::with_household`] gives every member's date of birth.
     pub fn new(
         banks: BTreeMap<MemberId, CaLossCarryforward>,
         us_carryover: UsCapitalLossCarryover,
     ) -> Self {
         Self {
-            banks,
-            us_carryover,
-            us_charitable: UsCharitableCarryforward::zero(),
-            ca_charitable: BTreeMap::new(),
+            household: Household {
+                people: vec![],
+                spouses: None,
+            },
+            carried: Carried::none(0),
+            undated: banks
+                .iter()
+                .map(|(m, b)| (*m, b.balance().amount()))
+                .collect(),
+            undated_us: Some((
+                us_carryover.short_term().amount(),
+                us_carryover.long_term().amount(),
+            )),
+            joint_before: true,
+            facts_given: false,
         }
     }
 
-    /// Settle one tax year, threading the per-member CA loss banks and the
-    /// US §1212 carryover internally. `terminal_members` are the members who
-    /// die DURING `year` (→ terminal rule B, ITA §111(2), for each); empty ⇒
-    /// every member settles normally. Not just the last death — a first
-    /// decedent's death year is terminal too (merrillfront-4zc8). Returns the
-    /// year's [`YearSettlement`], or `None` on the build-data-only error path —
-    /// in which case all banks retain their pre-settlement state.
+    /// The household's facts: its people's dates of birth, deaths and
+    /// citizenship. What each member carries follows them. A member carried
+    /// before whom the facts do not name keeps their place.
+    pub fn with_household(mut self, mut household: Household) -> Self {
+        for p in &self.household.people {
+            if household.index_of(p.member).is_none() {
+                household.people.push(*p);
+            }
+        }
+        let mut carried = self.carried.reordered(&self.household, &household);
+        let opening = Carried::opening(&household, &self.undated, Decimal::ZERO, Decimal::ZERO);
+        for (p, person) in household.people.iter().enumerate() {
+            if self.undated.remove(&person.member).is_some() {
+                carried.0[p].canada_losses = opening.0[p].canada_losses;
+            }
+        }
+        if let (Some((short, long)), Some(first)) = (self.undated_us, carried.0.first_mut()) {
+            first.us_losses.short += tax::engine::figures::cents(short);
+            first.us_losses.long += tax::engine::figures::cents(long);
+            self.undated_us = None;
+        }
+        self.carried = carried;
+        self.household = household;
+        self.facts_given = true;
+        self
+    }
+
+    /// Whether [`Self::with_household`] has given the household's facts.
+    pub fn knows_household(&self) -> bool {
+        self.facts_given
+    }
+
+    /// Settle one tax year at the pinned exchange rate. `terminal_members` are
+    /// the members who die during `year`. Refused, with what is carried left
+    /// unchanged, if a member it carries for or the returns tally has no date
+    /// of birth ([`Self::with_household`]).
     pub fn settle(
         &mut self,
         us: &AnnualReturn<USD>,
         ca_per_member: &BTreeMap<MemberId, AnnualReturn<CAD>>,
         terminal_members: BTreeSet<MemberId>,
         filing: FilingStatus,
-    ) -> Option<YearSettlement> {
-        // Default: the pinned FX rate (v2.0.0 byte-identity). The report path
-        // and tests call this; the in-path DEBIT rewriter calls `settle_at_fx`
-        // with the realized path rate (bead 1th / ADR 0054).
+    ) -> Result<YearSettlement, SettleError> {
         self.settle_at_fx(
             us,
             ca_per_member,
@@ -108,11 +154,7 @@ impl YearThreader {
         )
     }
 
-    /// Like [`Self::settle`] but converts the CA arms CAD→USD at an explicit
-    /// path FX `rate` (bead 1th / ADR 0054). `rate` is CAD→USD (multiply),
-    /// from the path's `SYNTH_CADUSD` level via
-    /// `tax::fx::cad_to_usd_rate_from_level`. Passing `tax::fx::pinned_cad_usd()`
-    /// reproduces [`Self::settle`] exactly.
+    /// Like [`Self::settle`] at the path's CAD→USD `rate`.
     pub fn settle_at_fx(
         &mut self,
         us: &AnnualReturn<USD>,
@@ -120,7 +162,7 @@ impl YearThreader {
         terminal_members: BTreeSet<MemberId>,
         filing: FilingStatus,
         fx_cad_to_usd_rate: ExchangeRate<CAD, USD>,
-    ) -> Option<YearSettlement> {
+    ) -> Result<YearSettlement, SettleError> {
         self.settle_in_units(
             us,
             ca_per_member,
@@ -129,11 +171,9 @@ impl YearThreader {
             fx_cad_to_usd_rate,
             TableIndices::BASE,
         )
-        .ok()
     }
 
-    // A failed calculation leaves every bank unchanged. Forecasting uses a
-    // clone; a successful real settlement advances each vintage exactly once.
+    // A failed calculation leaves what is carried unchanged.
     fn settle_in_units(
         &mut self,
         us: &AnnualReturn<USD>,
@@ -143,37 +183,119 @@ impl YearThreader {
         fx: ExchangeRate<CAD, USD>,
         indices: TableIndices,
     ) -> Result<YearSettlement, SettleError> {
-        let outcome = settle_year_inner(
+        let household = self.household_for_year(us.year.0, terminal_members)?;
+        let outcome = settle_household(
+            &household,
             us,
             ca_per_member,
-            self.banks.clone(),
-            self.us_carryover,
-            self.us_charitable,
-            self.ca_charitable.clone(),
-            terminal_members,
+            &self.carried,
             filing,
+            self.joint_before,
             fx,
             indices,
         )?;
-        self.banks = outcome.ca_banks;
-        self.us_carryover = outcome.us_carryover;
-        self.us_charitable = outcome.us_charitable;
-        self.ca_charitable = outcome.ca_charitable;
+        self.record_year(household, outcome.carried, filing);
         Ok(outcome.settlement)
     }
 
-    fn scale(&mut self, us_factor: Decimal, ca_factor: Decimal) {
-        for bank in self.banks.values_mut() {
-            *bank = CaLossCarryforward::new(bank.balance() * ca_factor);
+    fn household_for_year(
+        &self,
+        year: i32,
+        terminal_members: &BTreeSet<MemberId>,
+    ) -> Result<Household, SettleError> {
+        // The engine refuses anyone the returns tally whom the household
+        // does not name; a member carried for without a date of birth is
+        // refused here.
+        if let Some((member, _)) = self.undated.iter().find(|(_, loss)| !loss.is_zero()) {
+            return Err(tax::engine::EngineError::NoDateOfBirth(*member).into());
         }
-        self.us_carryover = UsCapitalLossCarryover::new(
-            self.us_carryover.short_term() * us_factor,
-            self.us_carryover.long_term() * us_factor,
-        );
-        self.us_charitable = self.us_charitable.scaled(us_factor);
-        for bank in self.ca_charitable.values_mut() {
-            *bank = bank.scaled(ca_factor);
+        if self
+            .undated_us
+            .is_some_and(|(s, l)| !s.is_zero() || !l.is_zero())
+        {
+            return Err(SettleError::Household(
+                "US losses are carried but no member's date of birth is given".into(),
+            ));
         }
+        let mut household = self.household.clone();
+        household.died_in(terminal_members, year);
+        Ok(household)
+    }
+
+    fn record_year(&mut self, household: Household, carried: Carried, filing: FilingStatus) {
+        self.household = household;
+        self.carried = carried;
+        self.joint_before = filing == FilingStatus::MarriedJoint;
+    }
+
+    fn try_native(
+        &mut self,
+        year: i32,
+        terminal_members: &BTreeSet<MemberId>,
+        filing: FilingStatus,
+        fx: ExchangeRate<CAD, USD>,
+        indices: TableIndices,
+        payment: NativePayment<'_>,
+    ) -> Result<NominalSettlement, tax::engine::EngineError> {
+        let mut household = self
+            .household_for_year(year, terminal_members)
+            .map_err(|error| match error {
+                SettleError::Engine(error) => error,
+                error => tax::engine::EngineError::Native(error.to_string()),
+            })?;
+        household.spouses =
+            (filing != FilingStatus::Single && household.people.len() >= 2).then_some((0, 1));
+        let (assessed, (ca_tax, ca_paid)) = match payment.evidence {
+            Some(evidence) => {
+                let quote = evidence.settlement_quote(payment.date, fx.rate())?;
+                let assessed = native::assess(
+                    &household,
+                    &native::Year {
+                        year,
+                        joint: filing == FilingStatus::MarriedJoint,
+                        joint_before: self.joint_before,
+                        indices,
+                        observations: payment.observations,
+                        tax: evidence,
+                    },
+                    &self.carried,
+                )?;
+                let funding = assessed.canada_funding(quote)?;
+                (assessed, funding)
+            }
+            None => {
+                let assessed = native::assess_modeled(
+                    &household,
+                    &native::Year {
+                        year,
+                        joint: filing == FilingStatus::MarriedJoint,
+                        joint_before: self.joint_before,
+                        indices,
+                        observations: payment.observations,
+                        tax: fx.rate(),
+                    },
+                    &self.carried,
+                )?;
+                let funding = assessed.canada_funding_at_spot(fx.rate())?;
+                (assessed, funding)
+            }
+        };
+        self.record_year(household, assessed.carried, filing);
+        Ok(NominalSettlement(
+            YearSettlement {
+                us_tax: assessed.us_before_credits,
+                ca_tax,
+                ftc: assessed.us_before_credits - assessed.us_due + ca_tax - ca_paid,
+                us_paid: assessed.us_due,
+                ca_paid,
+            },
+            Some(NativeTaxes {
+                us_due: assessed.us_due,
+                canada_due: assessed.canada_due,
+                canada_before_credits: assessed.canada_before_credits,
+            }),
+            None,
+        ))
     }
 }
 
@@ -192,11 +314,33 @@ pub struct NominalYearThreader {
 /// A nominal assessed liability. Explicit conversion is required before a
 /// real-dollar portfolio debit; payment timing may differ from the income year.
 #[derive(Debug)]
-pub struct NominalSettlement(YearSettlement);
+pub struct NominalSettlement(YearSettlement, Option<NativeTaxes>, Option<String>);
+
+/// The two assessed bills before the Canadian bill is valued for USD funding.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NativeTaxes {
+    pub us_due: Currency<USD>,
+    pub canada_due: Currency<CAD>,
+    pub canada_before_credits: Currency<CAD>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct NativePayment<'a> {
+    pub date: Date,
+    pub observations: &'a [Observation],
+    pub evidence: Option<&'a TaxEvidence>,
+}
 
 impl NominalSettlement {
     pub fn as_nominal(&self) -> &YearSettlement {
         &self.0
+    }
+    pub fn native_taxes(&self) -> Option<&NativeTaxes> {
+        self.1.as_ref()
+    }
+    pub fn compatibility_reason(&self) -> Option<&str> {
+        self.2.as_deref()
     }
     pub fn at_payment_price(&self, level: PriceLevel) -> YearSettlement {
         scale_settlement(&self.0, Decimal::ONE / level.value())
@@ -229,12 +373,26 @@ impl NominalYearThreader {
         }
     }
 
+    /// The household's facts ([`YearThreader::with_household`]).
+    pub fn with_household(mut self, household: Household) -> Self {
+        if let Some(saved) = &mut self.archive {
+            std::sync::Arc::make_mut(saved).household = Some(household.clone());
+        }
+        self.nominal = self.nominal.with_household(household);
+        self
+    }
+
+    /// Whether the household's facts are known ([`YearThreader::knows_household`]).
+    pub fn knows_household(&self) -> bool {
+        self.nominal.knows_household()
+    }
+
     /// Nominal native-currency balances; neither inflation nor changing FX
     /// revalues these records between years.
     pub fn loss_state(
         &self,
     ) -> (
-        &BTreeMap<MemberId, CaLossCarryforward>,
+        BTreeMap<MemberId, CaLossCarryforward>,
         UsCapitalLossCarryover,
     ) {
         self.nominal.loss_state()
@@ -249,7 +407,20 @@ impl NominalYearThreader {
         fx: ExchangeRate<CAD, USD>,
         indices: impl Into<TableIndices>,
     ) -> Result<NominalSettlement, SettleError> {
-        let indices = indices.into();
+        self.settle_with_payment(us, ca, terminal_members, filing, fx, indices.into(), None)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn settle_with_payment(
+        &mut self,
+        us: &NominalAnnualReturn<USD>,
+        ca: &BTreeMap<MemberId, NominalAnnualReturn<CAD>>,
+        terminal_members: &BTreeSet<MemberId>,
+        filing: FilingStatus,
+        fx: ExchangeRate<CAD, USD>,
+        indices: TableIndices,
+        native_payment: Option<NativePayment<'_>>,
+    ) -> Result<NominalSettlement, SettleError> {
         let year = us.as_nominal().year.0;
         if us.as_nominal().jurisdiction != tax::Jurisdiction::Us
             || ca.values().any(|r| {
@@ -266,272 +437,188 @@ impl NominalYearThreader {
                 "settle consecutive years exactly once",
             ));
         }
-        let archived_input = self
-            .archive
-            .as_ref()
-            .map(|_| archive::Inputs::capture(us, ca, terminal_members, filing, fx, indices));
+        let archived_input = self.archive.as_ref().map(|_| {
+            archive::Inputs::capture(
+                us,
+                ca,
+                terminal_members,
+                filing,
+                fx,
+                indices,
+                &self.nominal.household,
+                native_payment,
+            )
+        });
+        // The engine reads nominal amounts against figures scaled by each
+        // country's index, so nothing carried is re-expressed between years.
         let mut working = self.nominal.clone();
-        working.scale(
-            Decimal::ONE / indices.us.value(),
-            Decimal::ONE / indices.ca.value(),
-        );
-        let mut ca: BTreeMap<_, _> = ca
+        let ca: BTreeMap<_, _> = ca
             .iter()
-            .map(|(m, r)| (*m, r.at_index(indices.ca)))
+            .map(|(m, r)| (*m, r.as_nominal().clone()))
             .collect();
-        // A bank-only member must still have a return; otherwise the canonical
-        // settlement would omit that member's unspent bank from its output.
-        for member in working.banks.keys().chain(working.ca_charitable.keys()) {
-            ca.entry(*member).or_insert_with(|| {
-                AnnualReturn::empty(us.as_nominal().year, tax::Jurisdiction::Ca)
-            });
-        }
-        // Returns now have different table numeraires. Convert CAD table units
-        // into USD table units at the same canonical FTC/settlement seam.
-        let table_fx = ExchangeRate::new(
-            fx.rate() * indices.ca.value() / indices.us.value(),
-            fx.observed_at(),
-        );
-        let settlement = working.settle_in_units(
-            &us.at_index(indices.us),
-            &ca,
-            terminal_members,
-            filing,
-            table_fx,
-            indices,
-        )?;
-        working.scale(indices.us.value(), indices.ca.value());
+        let mut compatibility = None;
+        let native = if let Some(payment) = native_payment {
+            match working.try_native(year, terminal_members, filing, fx, indices, payment) {
+                Ok(settled) => Some(settled),
+                Err(tax::engine::EngineError::NativeCompatibility(reason))
+                    if payment.evidence.is_none() =>
+                {
+                    compatibility = Some(reason);
+                    None
+                }
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            None
+        };
+        let result = match native {
+            Some(settled) => settled,
+            None => NominalSettlement(
+                working.settle_in_units(
+                    us.as_nominal(),
+                    &ca,
+                    terminal_members,
+                    filing,
+                    fx,
+                    indices,
+                )?,
+                None,
+                compatibility,
+            ),
+        };
         self.nominal = working;
         self.last_year = Some(year);
-        let result = scale_settlement(&settlement, indices.us.value());
         if let (Some(saved), Some(input)) = (&mut self.archive, archived_input) {
-            std::sync::Arc::make_mut(saved).record(input, result.clone());
+            std::sync::Arc::make_mut(saved).record(input, result.0.clone());
         }
-        Ok(NominalSettlement(result))
+        Ok(result)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::currency::{CAD, Currency, USD};
-    use rust_decimal::Decimal;
-    use tax::annual::{AnnualReturn, Jurisdiction, TaxYear};
-    use tax::us::federal::FilingStatus;
+    use cashflow::TaxFacet;
 
-    #[test]
-    fn nominal_donation_vintages_keep_amounts_and_expire_once() {
-        let member = MemberId::from_path_local(0, 0);
-        let mut t =
-            NominalYearThreader::new_recording(BTreeMap::new(), UsCapitalLossCarryover::zero());
-        let us = NominalAnnualReturn::from_nominal(us_return(
-            2026,
-            &[
-                (tax::lines::US_1040_LINE_1A, 100_000),
-                (tax::lines::US_1040_SCH_A_CHARITABLE, 60_000),
-            ],
-        ));
-        let ca = BTreeMap::from([(
-            member,
-            NominalAnnualReturn::from_nominal(ca_return(
-                2026,
-                &[
-                    (tax::lines::CA_T1_LINE_10100, 100_000),
-                    (tax::lines::CA_T1_LINE_34900, 120_000),
-                ],
-            )),
-        )]);
-        t.settle(
-            &us,
-            &ca,
-            &BTreeSet::new(),
-            FilingStatus::MarriedJoint,
-            tax::fx::pinned_cad_usd(),
-            TableIndices {
-                bc: None,
-                us: PriceLevel::new(Decimal::from(2)).unwrap(),
-                ca: PriceLevel::new(Decimal::from(3)).unwrap(),
-            },
-        )
-        .unwrap();
-        let restore = |t: &NominalYearThreader| {
-            let bytes = serde_json::to_vec(&t.archive().unwrap()).unwrap();
-            let saved: archive::Archive = serde_json::from_slice(&bytes).unwrap();
-            saved.restore().unwrap()
-        };
-        t = restore(&t);
-        // Division by a nonterminating index (3) can round below 1e-18
-        // nominal dollars; no cent-level revaluation of either bank is allowed.
-        assert_eq!(
-            t.nominal.us_charitable.total().amount().round_dp(18),
-            Decimal::from(30_000)
-        );
-        assert_eq!(
-            t.nominal.ca_charitable[&member]
-                .total()
-                .amount()
-                .round_dp(18),
-            Decimal::from(45_000)
-        );
-        for year in 2027..=2031 {
-            let us = NominalAnnualReturn::from_nominal(us_return(year, &[]));
-            let index = PriceLevel::new(if year % 2 == 0 {
-                Decimal::from(2)
-            } else {
-                Decimal::new(5, 1)
-            })
-            .unwrap();
-            t.settle(
-                &us,
-                &BTreeMap::new(),
-                &BTreeSet::new(),
-                FilingStatus::MarriedJoint,
-                tax::fx::pinned_cad_usd(),
-                TableIndices {
-                    bc: None,
-                    us: index,
-                    ca: PriceLevel::BASE,
-                },
-            )
-            .unwrap();
-            t = restore(&t);
-            let remaining = if year == 2031 { 0 } else { 30_000 };
-            assert_eq!(
-                t.nominal.us_charitable.total().amount().round_dp(18),
-                Decimal::from(remaining)
-            );
-            let remaining = if year == 2031 { 0 } else { 45_000 };
-            assert_eq!(
-                t.nominal.ca_charitable[&member]
-                    .total()
-                    .amount()
-                    .round_dp(18),
-                Decimal::from(remaining)
-            );
-        }
+    fn d(x: i64) -> Decimal {
+        Decimal::from(x)
     }
 
-    fn us_return(year: i32, items: &[(&str, i64)]) -> AnnualReturn<USD> {
-        let mut r = AnnualReturn::empty(TaxYear(year), Jurisdiction::Us);
-        for (k, v) in items {
-            r.line_items
-                .insert((*k).into(), Currency::<USD>::new(Decimal::new(*v, 0)));
-        }
-        r
-    }
-    fn ca_return(year: i32, items: &[(&str, i64)]) -> AnnualReturn<CAD> {
-        let mut r = AnnualReturn::empty(TaxYear(year), Jurisdiction::Ca);
-        for (k, v) in items {
-            r.line_items
-                .insert((*k).into(), Currency::<CAD>::new(Decimal::new(*v, 0)));
-        }
-        r
-    }
-
-    fn fresh_us_carryover() -> UsCapitalLossCarryover {
-        UsCapitalLossCarryover::zero()
-    }
-
-    /// Two sequential years thread the CA loss bank chronologically: a year-1
-    /// seeded bank shelters a year-1 gain and exhausts, so the SAME gain in
-    /// year 2 is fully taxed. If the bank re-applied fresh per year it would
-    /// shelter both years; threaded, only year 1 is sheltered. Models
-    /// `settle_path_years_threads_ca_loss_bank_chronologically` (cli score.rs tests).
+    /// Two sequential years thread Canada's net capital loss: a seeded loss
+    /// shelters the first year's gain and is used up, so the same gain in the
+    /// second year is taxed.
     #[test]
     fn settle_threads_ca_loss_bank_chronologically() {
         let member = MemberId::from_path_local(0, 0);
-        // Each year: $200k gross capital gain (→ $100k included @ 50%).
-        let us = us_return(2030, &[]);
-        let ca_year = |y: i32| {
-            let mut m = BTreeMap::new();
-            m.insert(member, ca_return(y, &[("ca_t1_line_12700", 200_000)]));
-            m
-        };
-
-        // A $100k bank shelters exactly one year's included gain.
-        let mut banks = BTreeMap::new();
-        banks.insert(
+        // A $100,000 CAD net capital loss: the taxable half of the first
+        // year's gain is under it.
+        let banks = BTreeMap::from([(
             member,
-            CaLossCarryforward::new(Currency::<CAD>::new(Decimal::new(100_000, 0))),
+            CaLossCarryforward::new(Currency::<CAD>::new(d(100_000))),
+        )]);
+        let mut threader = YearThreader::new(banks, UsCapitalLossCarryover::zero()).with_household(
+            tax::engine::Household::born_on(
+                &[member],
+                domain::time::Date::from_ymd(1970, 1, 1).unwrap(),
+            ),
         );
-        let mut threader = YearThreader::new(banks, fresh_us_carryover());
-
+        let year =
+            |y| tax::engine::returns_of(y, &[(member, TaxFacet::RealizedGainCA, d(100_000))]);
+        let (us, ca) = year(2030);
         let y1 = threader
-            .settle(
-                &us,
-                &ca_year(2030),
-                BTreeSet::new(),
-                FilingStatus::MarriedJoint,
-            )
+            .settle(&us, &ca, BTreeSet::new(), FilingStatus::Single)
             .expect("year 1 settles");
+        let (us, ca) = year(2031);
         let y2 = threader
-            .settle(
-                &us,
-                &ca_year(2031),
-                BTreeSet::new(),
-                FilingStatus::MarriedJoint,
-            )
+            .settle(&us, &ca, BTreeSet::new(), FilingStatus::Single)
             .expect("year 2 settles");
-
-        // Year 1's gain is fully sheltered by the seeded bank → zero CA tax.
-        assert_eq!(y1.ca_tax.amount(), Decimal::ZERO, "year 1 sheltered");
-        // The bank exhausted in year 1, so year 2's identical gain is taxed —
-        // proving chronological threading (not fresh-per-year re-application).
-        assert!(
-            y2.ca_tax.amount() > Decimal::ZERO,
-            "year 2 must be taxed (bank exhausted in year 1), got {}",
-            y2.ca_tax.amount()
+        assert_eq!(y1.ca_paid.amount(), Decimal::ZERO, "year 1 sheltered");
+        assert!(y2.ca_paid.amount() > Decimal::ZERO, "year 2 taxed");
+        // The second year takes what was left of the loss, and is taxed on
+        // the rest of its gain.
+        assert_eq!(
+            threader.loss_state().0[&member].balance().amount(),
+            Decimal::ZERO
         );
     }
 
-    /// The terminal-member year routes through rule B (ITA §111(2)) and is
-    /// cheaper than a normal year on the same inputs: the leftover bank offsets
-    /// ordinary income after sheltering the gain. Models settle.rs's
-    /// `settle_year_terminal_applies_rule_b_on_dying_member`.
+    /// A year is refused, not assessed at some assumed age, until every
+    /// member it carries for or the returns tally has a date of birth.
     #[test]
-    fn settle_terminal_member_routes_rule_b_cheaper() {
+    fn a_member_without_a_date_of_birth_is_refused() {
         let member = MemberId::from_path_local(0, 0);
-        let us = us_return(2030, &[]);
-        let ca = || {
-            let mut m = BTreeMap::new();
-            m.insert(
-                member,
-                ca_return(
-                    2030,
-                    &[("ca_t1_line_10100", 200_000), ("ca_t1_line_12700", 200_000)],
-                ),
-            );
-            m
-        };
-        let bank = || {
-            let mut b = BTreeMap::new();
-            b.insert(
-                member,
-                CaLossCarryforward::new(Currency::<CAD>::new(Decimal::new(1_000_000, 0))),
-            );
-            b
-        };
-
-        let mut normal_threader = YearThreader::new(bank(), fresh_us_carryover());
-        let normal = normal_threader
-            .settle(&us, &ca(), BTreeSet::new(), FilingStatus::MarriedJoint)
-            .expect("normal settles");
-
-        let mut terminal_threader = YearThreader::new(bank(), fresh_us_carryover());
-        let terminal = terminal_threader
-            .settle(
-                &us,
-                &ca(),
-                BTreeSet::from([member]),
-                FilingStatus::MarriedJoint,
-            )
-            .expect("terminal settles");
-
+        let banks = BTreeMap::from([(
+            member,
+            CaLossCarryforward::new(Currency::<CAD>::new(d(1_000))),
+        )]);
+        let (us, ca) =
+            tax::engine::returns_of(2030, &[(member, TaxFacet::EmploymentSalary, d(50_000))]);
+        let mut undated = YearThreader::new(banks.clone(), UsCapitalLossCarryover::zero());
+        let refused = undated
+            .settle(&us, &ca, BTreeSet::new(), FilingStatus::Single)
+            .unwrap_err();
         assert!(
-            terminal.total().amount() < normal.total().amount(),
-            "terminal (rule B ordinary offset) must be cheaper: terminal {} vs normal {}",
-            terminal.total().amount(),
-            normal.total().amount()
+            refused.to_string().contains("no date of birth"),
+            "{refused}"
         );
+        // Another member's date of birth does not stand in for theirs.
+        let other = MemberId::from_path_local(0, 1);
+        let born = domain::time::Date::from_ymd(1970, 1, 1).unwrap();
+        let mut elsewhere = YearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+            .with_household(tax::engine::Household::born_on(&[other], born));
+        assert!(
+            elsewhere
+                .settle(&us, &ca, BTreeSet::new(), FilingStatus::Single)
+                .is_err()
+        );
+        let mut dated = YearThreader::new(banks, UsCapitalLossCarryover::zero())
+            .with_household(tax::engine::Household::born_on(&[member], born));
+        assert!(
+            dated
+                .settle(&us, &ca, BTreeSet::new(), FilingStatus::Single)
+                .is_ok()
+        );
+    }
+
+    /// A nominal year's US tax at table index 2 is the base year's at half
+    /// the amounts, doubled, up to a cent's rounding of each figure (Canada's
+    /// CPP exemption and pension amount are fixed in nominal dollars).
+    #[test]
+    fn a_nominal_year_at_index_two_doubles_the_base_year() {
+        let member = MemberId::from_path_local(0, 1);
+        let at = |scale: i64| {
+            tax::engine::returns_of(
+                2030,
+                &[
+                    (member, TaxFacet::EmploymentSalary, d(60_000 * scale)),
+                    (member, TaxFacet::OrdinaryInterest, d(5_000 * scale)),
+                ],
+            )
+        };
+        let settle = |scale: i64, index: i64| {
+            let (us, ca) = at(scale);
+            let mut t = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+                .with_household(tax::engine::Household::born_on(
+                    &[member],
+                    domain::time::Date::from_ymd(1970, 1, 1).unwrap(),
+                ));
+            t.settle(
+                &NominalAnnualReturn::from_nominal(us),
+                &ca.into_iter()
+                    .map(|(m, r)| (m, NominalAnnualReturn::from_nominal(r)))
+                    .collect(),
+                &BTreeSet::new(),
+                FilingStatus::Single,
+                tax::fx::pinned_cad_usd(),
+                PriceLevel::new(d(index)).unwrap(),
+            )
+            .unwrap()
+            .as_nominal()
+            .us_paid
+            .amount()
+        };
+        let base = settle(1, 1);
+        let doubled = settle(2, 2);
+        assert!((doubled - base * d(2)).abs() < d(1), "{base} {doubled}");
     }
 }

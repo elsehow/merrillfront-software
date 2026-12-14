@@ -7,58 +7,36 @@ observations for each personal life, keeping unavailable detail explicit.
 from datetime import date
 import math
 from pathlib import Path
-from statistics import fmean
 
 from tools.comparison import batches, native_audit
 from tools.comparison.contract import digest, seal
 from tools.comparison.study import read_sealed
-from tools.runs.native_check import annual_essentials
+from tools.runs.native_check import annual_essentials, distribution
 from tools.runs import native_reference
 from tools.trades import native_jobs
 
 
 def summarize(rows, worlds):
     paths = []
-    goals = None
-    units = None
-    funded, planned = 0., 0.
-    complete_funding = True
     for row in rows:
-        current = [{k:g[k] for k in ('id', 'priority')} for g in row['goal_scorecard']]
-        if goals is not None and goals != current:
-            raise ValueError('Native Plan goal definitions differ across batches')
-        goals = current
-        origin = date.fromisoformat(row['household_resources']['worlds']['evaluation_date'])
-        for path in row['household_resources']['paths']:
+        origin = date.fromisoformat(row['path_outcomes']['worlds']['evaluation_date'])
+        for path in row['path_outcomes']['paths']:
             observation = path['observation']
             months = observation['lifespan_months']
             calendar = [dict(year=origin.year+(origin.month-1+m)//12,
                              month=(origin.month-1+m)%12+1) for m in range(months)]
             paths.append(dict(observation, world_id=path['world_id'], flexible_spending_periods=calendar))
-            annual = observation.get('goal_funding_by_year')
-            if annual is None:
-                complete_funding = False
-                continue
-            metadata = [dict(id=g['goal'], unit=g['unit'], overlapping_credit=g['overlapping_credit']) for g in annual]
-            if units is not None and units != metadata:
-                raise ValueError('Native Plan funding units differ across paths')
-            if [g['id'] for g in metadata] != [g['id'] for g in goals]:
-                raise ValueError('Native Plan funding roster differs from its goals')
-            units = metadata
-            for goal in annual:
-                if goal['unit'] == 'real_usd' and not goal['overlapping_credit']:
-                    funded += math.fsum(y['funded'] for y in goal['years'])
-                    planned += math.fsum(y['planned'] for y in goal['years'])
     if not paths or [p['world_id'] for p in paths] != worlds:
         raise ValueError('Native Plan observations do not cover the complete bound roster')
     essentials = annual_essentials(paths)
+    planned = math.fsum(p['flexible_planned_usd'] for p in paths)
+    paid = math.fsum(p['flexible_paid_usd'] for p in paths)
     return dict(
         ess=None if essentials is None else 100*essentials['paths_with_year_above_threshold']/len(paths),
-        goal=100*funded/planned if complete_funding and planned > 0 else None,
-        goal_statistic='funded_over_planned_nonoverlapping_cash_goals',
+        flex=100*paid/planned if planned > 0 else None,
+        flex_statistic='flexible_paid_over_planned_all_paths',
         essentials=essentials, paths=len(paths),
-        goals=[dict(g, mean_score=fmean(p['goal_scores'][i] for p in paths),
-                    funding=None if units is None else units[i]) for i,g in enumerate(goals)],
+        terminal_wealth_usd=distribution([p['terminal_wealth_usd'] for p in paths]),
         detail=None, unavailable_details=['gift_per_child', 'housing_choice_probabilities'])
 
 

@@ -90,6 +90,14 @@ mod anchored_level;
 use anchored_level::AnchoredLevel;
 pub(crate) use anchored_level::level_change_rows;
 
+/// Levels known when a month opens: the level each closed the month before
+/// at. Emitted by the opening, before the month is decided; never the month's
+/// own row.
+pub const OPENING_LEVELS: [&str; 2] = [
+    "SYNTH_CADUSD",
+    crate::global_developed::CA_NOMINAL_GOVERNMENT_RATE,
+];
+
 /// A closure deriving one leg's value from a *sampled* source column's
 /// `(prior, current)` values. `Send + Sync` so the sampler stays shareable
 /// across MC path threads.
@@ -172,6 +180,10 @@ pub struct BlockBootstrapPathState {
     scratch: Vec<ReturnRate>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     next_anchored_turn: Option<u32>,
+    /// The last turn opened ([`Sampler::opening`]); a turn is sampled only
+    /// once it has opened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opened: Option<u32>,
 }
 
 /// `Sampler` that emits `MarketEvent::ReturnsObserved` events via historical
@@ -220,6 +232,11 @@ pub struct BlockBootstrapSampler {
     anchor: Timestamp,
     sampler_id: SamplerId,
     anchored_level: Option<AnchoredLevel>,
+    /// The level columns known when a month opens (the exchange rate and the
+    /// government rate a mortgage is struck at, [`OPENING_LEVELS`]), in
+    /// column order. They are emitted by [`Sampler::opening`], not with the
+    /// month's draws (see there).
+    opening_levels: Vec<usize>,
 }
 
 impl BlockBootstrapSampler {
@@ -248,11 +265,19 @@ impl BlockBootstrapSampler {
                     .get(at.months_since(self.anchor) as usize)
                     .ok_or("bootstrap checkpoint lacks its completed row")?
                     as usize;
+                let turn = at.months_since(self.anchor);
                 if prior != &state.scratch
+                    || state.opened != Some(turn)
                     || self.columns.iter().enumerate().any(|(index, column)| {
                         matches!(column, ResolvedColumn::Sampled { series, .. }
-                        if self.anchored_level.as_ref().is_none_or(|a| a.column != index)
-                            && series[row] != prior[index])
+                        if !self.opens(index) && series[row] != prior[index])
+                    })
+                    || self.opening_levels.iter().any(|&column| {
+                        self.anchored_level
+                            .as_ref()
+                            .is_none_or(|a| a.column != column)
+                            && prior[column]
+                                != self.unanchored_opening(column, &state.indices, turn)
                     })
                 {
                     return Err("bootstrap checkpoint prior values differ from its completed row");
@@ -488,6 +513,15 @@ impl BlockBootstrapSampler {
             })
             .collect();
 
+        let opening_levels = (0..resolved.len())
+            .filter(|&column| {
+                matches!(&resolved[column], ResolvedColumn::Sampled { symbol, .. }
+                    if OPENING_LEVELS.contains(&symbol.as_str()))
+                    && !resolved.iter().any(|c| {
+                        matches!(c, ResolvedColumn::Derived { source_idx, .. } if *source_idx == column)
+                    })
+            })
+            .collect();
         Self {
             columns: resolved,
             series_len: series_len as u32,
@@ -496,6 +530,7 @@ impl BlockBootstrapSampler {
             anchor,
             sampler_id,
             anchored_level: None,
+            opening_levels,
         }
     }
 
@@ -613,7 +648,55 @@ impl Sampler for BlockBootstrapSampler {
             prior: None,
             scratch: vec![ReturnRate::zero(); self.columns.len()],
             next_anchored_turn: self.anchored_level.as_ref().map(|_| 0),
+            opened: None,
         }
+    }
+
+    /// The level the exchange rate opens month `t` at, before the month is
+    /// drawn: the level the month before closed at, a function of earlier
+    /// rows only (an anchored level compounds their changes from its
+    /// observed opening). The month's own row is drawn by [`Self::sample`],
+    /// whose returns the rate's change over the month then pairs with, at
+    /// the next opening.
+    fn opening(
+        &self,
+        _view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        let turn_idx = t.months_since(self.anchor);
+        assert!(
+            state.opened.is_none_or(|last| last < turn_idx),
+            "a month opens once"
+        );
+        self.ensure_indices(state, turn_idx);
+        state.opened = Some(turn_idx);
+        if self.anchored_level.is_some() {
+            self.sample_anchored_level(state, turn_idx);
+        }
+        let actor = Actor::System(SystemActor::Sampler(self.sampler_id.clone()));
+        self.opening_columns()
+            .into_iter()
+            .map(|column| {
+                if self
+                    .anchored_level
+                    .as_ref()
+                    .is_none_or(|a| a.column != column)
+                {
+                    state.scratch[column] =
+                        self.unanchored_opening(column, &state.indices, turn_idx);
+                }
+                let payload = market::MarketEvent::ReturnsObserved {
+                    symbol: self.columns[column].symbol().clone(),
+                    return_: state.scratch[column],
+                };
+                let id = EventId::from_path_local(seed, *event_id_counter);
+                *event_id_counter += 1;
+                market::codec::encode(&payload, id, t, t, actor.clone())
+            })
+            .collect()
     }
 
     fn sample(
@@ -625,6 +708,11 @@ impl Sampler for BlockBootstrapSampler {
         event_id_counter: &mut u64,
     ) -> Vec<EventEnvelope> {
         let turn_idx = t.months_since(self.anchor);
+        assert_eq!(
+            state.opened,
+            Some(turn_idx),
+            "a month is drawn only once it has opened"
+        );
         self.ensure_indices(state, turn_idx);
         // safe: ensure_indices guarantees state.indices.len() > turn_idx, and
         // every index is computed `% series_len` (series_len > 0 by the
@@ -636,7 +724,9 @@ impl Sampler for BlockBootstrapSampler {
         // own series into the reused scratch buffer (ADR 0029 coherence — one
         // index per turn across all sampled legs).
         for (i, col) in self.columns.iter().enumerate() {
-            if let ResolvedColumn::Sampled { series, .. } = col {
+            if let ResolvedColumn::Sampled { series, .. } = col
+                && !self.opens(i)
+            {
                 state.scratch[i] = series[hist_idx];
             }
         }
@@ -673,15 +763,14 @@ impl Sampler for BlockBootstrapSampler {
             }
         }
 
-        self.sample_anchored_level(state, turn_idx);
-
-        // Emit one envelope per column in list order; the `EventId` counter
-        // advances per envelope, so the id sequence (and therefore the
-        // goldens) match the legacy stocks→bonds→real_rate→inflation→
-        // SYNTH_TIPS→SYNTH_CADUSD order by construction.
+        // Emit one envelope per column in list order, but the level emitted
+        // when the month opened; the `EventId` counter advances per envelope.
         let actor = Actor::System(SystemActor::Sampler(self.sampler_id.clone()));
         let mut envelopes = Vec::with_capacity(self.columns.len());
         for (i, col) in self.columns.iter().enumerate() {
+            if self.opens(i) {
+                continue;
+            }
             let payload = market::MarketEvent::ReturnsObserved {
                 symbol: col.symbol().clone(),
                 return_: state.scratch[i],
@@ -855,6 +944,24 @@ mod sampler_tests {
         )
     }
 
+    /// Open month `t` and draw it, as the runner does, listing the events in
+    /// column order: the level the month opened at in its own column.
+    fn month(
+        s: &BlockBootstrapSampler,
+        view: &SimView,
+        state: &mut BlockBootstrapPathState,
+        t: Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        let opening = s.opening(view, state, t, seed, counter);
+        let mut drawn = s.sample(view, state, t, seed, counter);
+        for (column, level) in s.opening_columns().into_iter().zip(opening) {
+            drawn.insert(column, level);
+        }
+        drawn
+    }
+
     fn run_one(
         s: &BlockBootstrapSampler,
         t: Timestamp,
@@ -880,7 +987,7 @@ mod sampler_tests {
         );
         let mut state = s.init_path(&view, seed);
         let mut counter = 0u64;
-        let events = s.sample(&view, &mut state, t, seed, &mut counter);
+        let events = month(s, &view, &mut state, t, seed, &mut counter);
         (state, events)
     }
 
@@ -1141,24 +1248,59 @@ mod sampler_tests {
             ts(2026, 1),
             SamplerId("test".into()),
         );
-        // Sample many turns across many seeds; EVERY emitted (stocks, fx)
-        // pair must be EXACTLY one stored row — proving the two legs always
-        // share the same hist_idx.
+        // A month opens at the level the month before closed at: the FX
+        // level the NEXT month opens with is the level of the row THIS month
+        // drew its stocks return from. Sample consecutive months across many
+        // seeds; EVERY (this month's stocks, next month's opening fx) pair
+        // must be EXACTLY one stored row — the two legs share one hist_idx,
+        // and the level of a month is never known before it is drawn.
+        let (log, portfolio, market, cashflow, preference, household, tax) = (
+            EventLog::in_memory(),
+            crate::portfolio_state::PortfolioState::default(),
+            market::MarketState::empty(),
+            cashflow::CashflowState::empty(),
+            preference::PreferenceSnapshot::default(),
+            crate::household_state::HouseholdSnapshot::empty(),
+            crate::tax_state::TaxState::default(),
+        );
+        let horizon = domain::time::TimeRange::new(ts(2026, 1), 7);
+        let view = SimView::new(
+            &log,
+            &portfolio,
+            &market,
+            &cashflow,
+            &preference,
+            &household,
+            &tax,
+            &horizon,
+        );
+        let value = |env: &EventEnvelope| {
+            let MarketEvent::ReturnsObserved { return_, .. } = market::codec::decode(env).unwrap();
+            return_
+        };
         for seed in 0..50u64 {
-            for month_off in 0..6u32 {
-                let (_st, events) = run_one(&sampler, ts(2026, 1 + month_off), seed);
-                let MarketEvent::ReturnsObserved {
-                    return_: stocks, ..
-                } = market::codec::decode(&events[0]).unwrap();
-                let MarketEvent::ReturnsObserved { return_: fx, .. } =
-                    market::codec::decode(&events[5]).unwrap();
-                // The (stocks, fx) pair must equal a SINGLE stored row. If
-                // the FX leg used a different index than stocks, this pair
-                // would not appear in `stored` (cross-row mix).
+            let mut state = sampler.init_path(&view, seed);
+            let mut counter = 0;
+            let months: Vec<Vec<EventEnvelope>> = (0..7u32)
+                .map(|off| {
+                    month(
+                        &sampler,
+                        &view,
+                        &mut state,
+                        ts(2026, 1 + off),
+                        seed,
+                        &mut counter,
+                    )
+                })
+                .collect();
+            // The first month opens at the latest historical level.
+            assert_eq!(value(&months[0][5]), stored.last().unwrap().1);
+            for (off, pair) in months.windows(2).enumerate() {
+                let (stocks, fx) = (value(&pair[0][0]), value(&pair[1][5]));
                 assert!(
                     stored.iter().any(|&(s, f)| s == stocks && f == fx),
-                    "emitted (stocks={stocks:?}, fx={fx:?}) is not a single stored row — \
-                     the FX and equity legs must share one hist_idx; seed={seed} off={month_off}"
+                    "(stocks={stocks:?}, next opening fx={fx:?}) is not a single stored row — \
+                     the FX and equity legs must share one hist_idx; seed={seed} off={off}"
                 );
             }
         }
@@ -1522,7 +1664,7 @@ mod sampler_tests {
         // Turn 0 (month 1): no prior → SYNTH_TIPS = 0; state advances to
         // Some(curr).
         let mut counter = 0u64;
-        let envs_t0 = sampler.sample(&view, &mut state, ts(2026, 1), 1, &mut counter);
+        let envs_t0 = month(&sampler, &view, &mut state, ts(2026, 1), 1, &mut counter);
         let MarketEvent::ReturnsObserved {
             return_: synth_t0,
             symbol: sym_t0,
@@ -1540,7 +1682,7 @@ mod sampler_tests {
         // Turn 1 (month 2): hist_idx walks to series[1] (real_rate=0.03);
         // prior = 0.02; carry = 0.02/12 ≈ 0.001667; capital loss =
         // -10 * (0.03 - 0.02) = -0.10 → synth ≈ -0.0983.
-        let envs_t1 = sampler.sample(&view, &mut state, ts(2026, 2), 1, &mut counter);
+        let envs_t1 = month(&sampler, &view, &mut state, ts(2026, 2), 1, &mut counter);
         let MarketEvent::ReturnsObserved {
             return_: synth_t1, ..
         } = market::codec::decode(&envs_t1[4]).unwrap();
@@ -1630,14 +1772,14 @@ mod sampler_tests {
         assert!(state.indices.is_empty(), "init_path produces empty indices");
 
         let mut counter = 0u64;
-        let _ = s.sample(&view, &mut state, ts(2026, 1), 42, &mut counter);
+        let _ = month(&s, &view, &mut state, ts(2026, 1), 42, &mut counter);
         assert!(
             !state.indices.is_empty(),
             "first sample call materializes indices"
         );
         let len_after_month_1 = state.indices.len();
 
-        let _ = s.sample(&view, &mut state, ts(2026, 6), 42, &mut counter);
+        let _ = month(&s, &view, &mut state, ts(2026, 6), 42, &mut counter);
         assert!(
             state.indices.len() >= 6,
             "sampling turn 6 grows state to cover at least 6 months"
@@ -1771,7 +1913,7 @@ mod sampler_tests {
             &tax,
             &horizon,
         );
-        let ev1 = s.sample(&view, &mut state, ts(2026, 2), 1, &mut counter);
+        let ev1 = month(&s, &view, &mut state, ts(2026, 2), 1, &mut counter);
         let expected = ReturnRate::new(
             rust_decimal::Decimal::from_f64_retain(0.20).unwrap()
                 - rust_decimal::Decimal::from_f64_retain(0.10).unwrap(),
@@ -1825,7 +1967,7 @@ mod sampler_tests {
         let mut counter = 0u64;
         (0..horizon)
             .map(|m| {
-                let events = s.sample(&view, &mut state, turn_ts(m), seed, &mut counter);
+                let events = month(s, &view, &mut state, turn_ts(m), seed, &mut counter);
                 let market::MarketEvent::ReturnsObserved { return_, .. } =
                     market::codec::decode(&events[derived_event_idx]).unwrap();
                 return_

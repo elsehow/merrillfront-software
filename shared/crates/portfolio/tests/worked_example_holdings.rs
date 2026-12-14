@@ -12,10 +12,8 @@ use domain::quantity::Quantity;
 use domain::symbol::Symbol;
 use domain::tax_attribution::TaxAttribution;
 use domain::time::{Date, Timestamp};
-use events::{Actor, EventLog, SystemActor, project};
-use portfolio::{
-    AccountEvent, HoldingsProjection, TradeEvent, build_account_event, build_trade_event,
-};
+use events::{Actor, EventLog, SystemActor};
+use portfolio::{AccountEvent, TradeEvent, build_account_event, build_trade_event};
 use rust_decimal::Decimal;
 use std::collections::BTreeSet;
 use tempfile::TempDir;
@@ -27,6 +25,10 @@ fn ts(date: Date) -> Timestamp {
 
 fn actor() -> Actor {
     Actor::System(SystemActor::InitialPlanIngest)
+}
+
+fn cad(amount: &str) -> domain::currency::Currency<domain::currency::CAD> {
+    domain::currency::Currency::new(amount.parse().expect("an amount"))
 }
 
 fn shares(n: i64) -> Quantity<domain::quantity::Share> {
@@ -85,6 +87,8 @@ fn worked_example_holdings_lifecycle() {
                 lot_id: lot_a,
                 quantity: shares(50),
                 unit_cost: usd(200),
+                // $10,000 at the reference rate, rounded to a cent.
+                ca_cost: cad("13698.63"),
             },
             EventId::new(),
             ts(ymd(2026, 1, 3)),
@@ -92,20 +96,20 @@ fn worked_example_holdings_lifecycle() {
         ))
         .expect("append Buy lot_a");
 
-        // 4. Contribute $5,000 → balance $5,000.
+        // 4. Contribute $5,250 → balance $5,250.
         log.append(build_account_event(
             &AccountEvent::Contributed {
                 id: acct1,
-                amount: usd(5_000),
+                amount: usd(5_250),
                 source: None,
             },
             EventId::new(),
             ts(ymd(2026, 2, 1)),
             actor(),
         ))
-        .expect("append acct1.Contributed $5k");
+        .expect("append acct1.Contributed $5,250");
 
-        // 5. Buy 25 VTI @ $210 = $5,250 → balance -$250, lot_b (25 @ $210).
+        // 5. Buy 25 VTI @ $210 = $5,250 → balance $0, lot_b (25 @ $210).
         log.append(build_trade_event(
             &TradeEvent::Buy {
                 account: acct1,
@@ -113,6 +117,8 @@ fn worked_example_holdings_lifecycle() {
                 lot_id: lot_b,
                 quantity: shares(25),
                 unit_cost: usd(210),
+                // $5,250 at the reference rate, rounded to a cent.
+                ca_cost: cad("7191.78"),
             },
             EventId::new(),
             ts(ymd(2026, 2, 2)),
@@ -120,7 +126,7 @@ fn worked_example_holdings_lifecycle() {
         ))
         .expect("append Buy lot_b");
 
-        // 6. Sell 30 from lot_a @ $230 = $6,900 → balance $6,650,
+        // 6. Sell 30 from lot_a @ $230 = $6,900 → balance $6,900,
         //    lot_a (20 @ $200), lot_b (25 @ $210).
         log.append(build_trade_event(
             &TradeEvent::Sell {
@@ -168,40 +174,40 @@ fn worked_example_holdings_lifecycle() {
 
     // Reopen + project.
     let log = EventLog::open(&log_path).expect("reopen log");
-    let state = project(&log, &HoldingsProjection, None).expect("project");
+    let state = portfolio::project_holdings(&log).expect("project");
 
     assert_eq!(state.per_account.len(), 2, "two accounts in holdings");
 
-    // acct1 final balance: 10_000 - 10_000 + 5_000 - 5_250 + 6_900 - 1_000 = 5_650.
+    // acct1 final balance: 10_000 - 10_000 + 5_250 - 5_250 + 6_900 - 1_000 = 5_900.
     let acct1_holdings = state.per_account.get(&acct1).expect("acct1 in holdings");
-    assert_eq!(acct1_holdings.balance, usd(5_650), "acct1 balance");
+    assert_eq!(acct1_holdings.cash, usd(5_900), "acct1 balance");
     assert_eq!(acct1_holdings.lots.len(), 2, "acct1 has two lots");
     assert_eq!(acct1_holdings.lots[0].id, lot_a);
     assert_eq!(acct1_holdings.lots[0].symbol, Symbol::new("VTI"));
     assert_eq!(acct1_holdings.lots[0].quantity, shares(20));
-    assert_eq!(acct1_holdings.lots[0].basis.us_per_unit, usd(200));
-    assert_eq!(
-        acct1_holdings.lots[0].basis.ca_per_unit,
-        portfolio::LotBasis::from_usd_reference(usd(200)).ca_per_unit
-    );
+    // Selling 30 of 50 leaves 20 at the basis they were bought for. In
+    // Canada both lots are one pool of 75 shares at C$20,890.41 (ITA
+    // s. 47(1)): the sale takes 30 of them at the average, rounded down to a
+    // cent, C$8,356.16, and the pool keeps C$12,534.25 for 45. Each lot's
+    // Canadian cost is its shares' part of that, the rounding carried from
+    // the first lot to the second: C$5,570.77 for 20 and C$6,963.48 for 25.
+    assert_eq!(acct1_holdings.lots[0].us_basis, usd(4_000));
+    assert_eq!(acct1_holdings.lots[0].ca_cost, cad("5570.77"));
     assert_eq!(acct1_holdings.lots[0].acquired_at, ymd(2026, 1, 3));
     assert_eq!(acct1_holdings.lots[1].id, lot_b);
     assert_eq!(acct1_holdings.lots[1].symbol, Symbol::new("VTI"));
     assert_eq!(acct1_holdings.lots[1].quantity, shares(25));
-    assert_eq!(acct1_holdings.lots[1].basis.us_per_unit, usd(210));
-    assert_eq!(
-        acct1_holdings.lots[1].basis.ca_per_unit,
-        portfolio::LotBasis::from_usd_reference(usd(210)).ca_per_unit
-    );
+    assert_eq!(acct1_holdings.lots[1].us_basis, usd(5_250));
+    assert_eq!(acct1_holdings.lots[1].ca_cost, cad("6963.48"));
     assert_eq!(acct1_holdings.lots[1].acquired_at, ymd(2026, 2, 2));
 
     let acct2_holdings = state.per_account.get(&acct2).expect("acct2 in holdings");
-    assert_eq!(acct2_holdings.balance, usd(1_000), "acct2 balance");
+    assert_eq!(acct2_holdings.cash, usd(1_000), "acct2 balance");
     assert!(acct2_holdings.lots.is_empty(), "acct2 has no lots");
 
     // Durability: reproject from disk yields identical state.
     let reopened = EventLog::open(&log_path).expect("reopen from disk");
-    let state2 = project(&reopened, &HoldingsProjection, None).expect("reproject");
+    let state2 = portfolio::project_holdings(&reopened).expect("reproject");
     assert_eq!(state, state2, "holdings state must survive disk round-trip");
 }
 
@@ -221,6 +227,7 @@ fn buy_before_open_is_error() {
                 lot_id: LotId::new(),
                 quantity: shares(10),
                 unit_cost: usd(100),
+                ca_cost: cad("1369.86"),
             },
             EventId::new(),
             ts(ymd(2026, 1, 1)),
@@ -230,7 +237,7 @@ fn buy_before_open_is_error() {
     }
 
     let log = EventLog::open(&log_path).expect("reopen log");
-    let res = project(&log, &HoldingsProjection, None);
+    let res = portfolio::project_holdings(&log);
     assert!(res.is_err(), "expected MissingPrerequisite, got {res:?}");
 }
 
@@ -277,6 +284,6 @@ fn sell_unknown_lot_is_error() {
     }
 
     let log = EventLog::open(&log_path).expect("reopen log");
-    let res = project(&log, &HoldingsProjection, None);
+    let res = portfolio::project_holdings(&log);
     assert!(res.is_err(), "expected MissingPrerequisite, got {res:?}");
 }

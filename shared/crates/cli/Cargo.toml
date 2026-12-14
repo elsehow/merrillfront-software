@@ -35,3 +35,9 @@ strategy     = { path = "../strategy" }
 tax          = { path = "../tax" }
 tax-optimize = { path = "../tax-optimize" }
 tempfile     = { workspace = true }
+
+[dev-dependencies]
+proptest     = { workspace = true }
+# The books proved against the Lean specification in `shared/spec`. Tests
+# only: the opening-trade tests run proposed baskets through them.
+books        = { path = "../../spec/rust" }

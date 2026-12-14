@@ -73,7 +73,7 @@ def test_policy_inputs_and_command_do_not_invent_a_broker_intervention(tmp_path)
     settings = dict(market_deck='global-developed-with-housing', global_safe_asset='nominal-bill',
         sequencer='proportional', lifecycle_template=None, security_risk=None, tail_alpha=.1)
     args = native_jobs.command('finplan', inputs['jobs'][0], tmp_path, settings, policy_only=True)
-    assert '--emit_household_resources' in args and '--monthly_profile_per_path_csv' in args
+    assert '--emit_path_outcomes' in args and '--monthly_profile_per_path_csv' in args
     assert '--opening_trades' not in args and '--conditional_policies' not in args
     native_jobs.stage(tmp_path/'batch', inputs['jobs'][0], None, [991,992], .1)
     assert {p.name for p in (tmp_path/'batch').iterdir()} == {'trial.json'}

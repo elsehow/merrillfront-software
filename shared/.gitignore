@@ -29,9 +29,6 @@ Household_Snapshot*.xml
 /target/
 /tools/*/target/
 .venv/
-node_modules/
-/web/dist/
-*.tsbuildinfo
 __pycache__/
 *.py[cod]
 *.egg-info/

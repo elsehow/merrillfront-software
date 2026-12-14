@@ -43,14 +43,6 @@ pub(crate) fn finite_number(text: &str) -> anyhow::Result<f64> {
     Ok(value)
 }
 
-pub(crate) fn goal_score(text: &str) -> anyhow::Result<f64> {
-    let value = finite_number(text)?;
-    if !(0.0..=1.0).contains(&value) {
-        bail!("goal score must lie in [0, 1], got {value}");
-    }
-    Ok(value)
-}
-
 pub(crate) fn require_paired_paths(count: usize) -> anyhow::Result<()> {
     if count < 2 {
         bail!(
@@ -95,9 +87,9 @@ mod tests {
     }
 
     #[test]
-    fn invalid_scores_and_ambiguous_columns_are_rejected() {
-        for value in ["NaN", "inf", "-inf", "-0.01", "1.01"] {
-            assert!(goal_score(value).is_err(), "accepted {value}");
+    fn invalid_numbers_and_ambiguous_columns_are_rejected() {
+        for value in ["NaN", "inf", "-inf"] {
+            assert!(finite_number(value).is_err(), "accepted {value}");
         }
         assert!(validate_columns(&["seed", "goal", "goal"]).is_err());
         assert!(validate_columns(&["seed", ""]).is_err());

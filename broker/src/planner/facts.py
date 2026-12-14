@@ -61,6 +61,9 @@ class Facts:
     us_carryforward_as_of_year: int | None
     members: tuple[str, ...] = ()
     incomes: tuple[IncomeStream, ...] = ()
+    birth_years: tuple[tuple[str, int], ...] = ()
+    """Each member's ``birth_year``, as the plan declares it; the tax engine
+    reads each person's age (a plan's member is born on January 1)."""
     ca_loss_bank_as_of_year: int | None = None
     pinned_positions: Path | None = None
 
@@ -130,6 +133,8 @@ def load_facts(plan_path: Path, account: str) -> Facts:
         us_carryforward_as_of_year=int(as_of) if as_of is not None else None,
         members=members,
         incomes=_income_streams(plan, plan_path),
+        birth_years=tuple((m["name"], int(m["birth_year"])) for m in (plan.get("members") or [])
+                          if m.get("name") and m.get("birth_year") is not None),
         ca_loss_bank_as_of_year=covered_year,
         pinned_positions=(plan_path.parent / lots_file).resolve(),
     )
@@ -177,6 +182,15 @@ NON_INCOME_CHARACTERS = frozenset({
 })
 
 
+# Each ordinary character as the tax engine names the facet it is
+# (`cashflow::TaxFacet`). A name, not a rule: the engine reads each facet.
+ENGINE_FACETS = {
+    "employment_salary": "EmploymentSalary", "self_employment_net": "SelfEmploymentNet",
+    "ucrp_pension": "UcrpPension", "plan457b_distribution": "Plan457bDistribution",
+    "rrsp_distribution": "RrspDistribution",
+}
+
+
 def ordinary_income(
     facts: Facts, cad_usd: Decimal, year: int | None = None,
     member: str | None = None,
@@ -184,8 +198,21 @@ def ordinary_income(
     """This year's declared ordinary income as ``(usd, cad)``: all members'
     (the MFJ return) or one ``member``'s (the CA return). CAD streams
     convert at ``cad_usd``; USD streams back at its inverse."""
-    year = year or clock.today().year
     usd = cad = Decimal("0")
+    for _, u, c in ordinary_incomes(facts, cad_usd, year, member):
+        usd += u
+        cad += c
+    return usd, cad
+
+
+def ordinary_incomes(
+    facts: Facts, cad_usd: Decimal, year: int | None = None,
+    member: str | None = None,
+) -> tuple[tuple[str, Decimal, Decimal], ...]:
+    """This year's declared ordinary incomes, each ``(engine facet, usd,
+    cad)``, of all members or of one ``member``."""
+    year = year or clock.today().year
+    out = []
     for inc in facts.incomes:
         if not inc.active_in(year):
             continue
@@ -201,12 +228,10 @@ def ordinary_income(
                 "or not — add it to facts.US_ORDINARY_CHARACTERS or "
                 "NON_INCOME_CHARACTERS")
         if inc.currency == "cad":
-            cad += inc.amount_per_yr
-            usd += inc.amount_per_yr * cad_usd
+            out.append((ENGINE_FACETS[ch], inc.amount_per_yr * cad_usd, inc.amount_per_yr))
         else:
-            usd += inc.amount_per_yr
-            cad += inc.amount_per_yr / cad_usd
-    return usd, cad
+            out.append((ENGINE_FACETS[ch], inc.amount_per_yr, inc.amount_per_yr / cad_usd))
+    return tuple(out)
 
 
 _FX_HEADER = ["Date/Time", "FromCurrency", "ToCurrency", "Rate"]

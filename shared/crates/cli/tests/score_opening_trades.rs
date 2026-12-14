@@ -1,9 +1,9 @@
-//! End-to-end native scorer / retained evidence / paired reducer contract.
+//! End-to-end native scorer and retained evidence contract.
 use serde_json::{Value, json};
 use std::process::Command;
 
 #[test]
-fn exact_noops_share_worlds_scores_and_verified_goal_evidence() {
+fn exact_noops_share_worlds_scores_and_retained_evidence() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
     std::fs::write(p.join("lots.csv"),"Symbol,Quantity,PositionValue,CostBasisMoney,OpenDateTime,HoldingPeriodDateTime,AssetClass\nVTI,1000,1000000,800000,20200102;120000,20200102;120000,STK\n").unwrap();
@@ -21,8 +21,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -61,9 +59,8 @@ opening_tax_year:
             "trades.json",
             "--security_risk",
             "risk.json",
-            "--emit_goal_scorecard",
             "--emit_per_path",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "scores.csv",
         ])
         .output()
@@ -82,23 +79,25 @@ opening_tax_year:
         .collect();
     assert_eq!(rows.len(), 4);
     assert_eq!(
-        rows[0]["household_resources"]["framework"],
-        "household-resource-ce-v1"
+        rows[0]["path_outcomes"]["outcomes"],
+        "native_path_outcomes_v1"
     );
     assert_eq!(
-        rows[0]["household_resources"],
-        rows[1]["household_resources"]
+        rows[0]["path_outcomes"]["scope"],
+        "fixed_rent_reference_path_outcomes"
     );
-    assert_eq!(
-        rows[1]["household_resources"],
-        rows[2]["household_resources"]
-    );
+    assert_eq!(rows[0]["path_outcomes"], rows[1]["path_outcomes"]);
+    assert_eq!(rows[1]["path_outcomes"], rows[2]["path_outcomes"]);
+    let first = &rows[0]["path_outcomes"]["paths"][0]["observation"];
     assert!(
-        rows[0]["household_resources"]["paths"][0]["observation"]["resources_usd"]
-            .as_f64()
-            .unwrap()
-            > 0.0
+        (first["terminal_wealth_usd"].as_f64().unwrap()
+            - rows[0]["per_path"][0]["terminal_wealth"].as_f64().unwrap())
+        .abs()
+            < 0.01
     );
+    // A 109-year-old may not live a month: the budget can be zero.
+    let planned = first["flexible_planned_usd"].as_f64().unwrap();
+    assert!(planned >= 0.0 && first["flexible_paid_usd"].as_f64().unwrap() <= planned + 0.01);
     let audited = Command::new(env!("CARGO_BIN_EXE_finplan"))
         .current_dir(p)
         .args([
@@ -111,9 +110,8 @@ opening_tax_year:
             "trades.json",
             "--security_risk",
             "risk.json",
-            "--emit_goal_scorecard",
             "--emit_per_path",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "audit-scores.csv",
             "--opening_audit_dir",
             "audit",
@@ -131,20 +129,14 @@ opening_tax_year:
         .map(|s| serde_json::from_str(s).unwrap())
         .collect();
     for (ordinary, audited) in rows.iter().zip(&audit_rows) {
-        assert_eq!(
-            ordinary["household_resources"],
-            audited["household_resources"]
-        );
+        assert_eq!(ordinary["path_outcomes"], audited["path_outcomes"]);
         assert_eq!(ordinary["policy_score"], audited["policy_score"]);
-        assert_eq!(ordinary["goal_scorecard"], audited["goal_scorecard"]);
         assert_eq!(ordinary["per_path"], audited["per_path"]);
     }
-    for artifact in ["trace", "dollars"] {
-        assert_eq!(
-            std::fs::read(p.join(format!("audit/{artifact}.hold.csv"))).unwrap(),
-            std::fs::read(p.join(format!("audit/{artifact}.noop.csv"))).unwrap()
-        );
-    }
+    assert_eq!(
+        std::fs::read(p.join("audit/trace.hold.csv")).unwrap(),
+        std::fs::read(p.join("audit/trace.noop.csv")).unwrap()
+    );
     let tax: Value =
         serde_json::from_slice(&std::fs::read(p.join("audit/tax.hold.json")).unwrap()).unwrap();
     assert_eq!(tax[0]["seed"], 1);
@@ -162,7 +154,6 @@ opening_tax_year:
     assert_eq!(opening["lots"][0]["value_usd"], 1000000.0);
     for row in &rows[1..3] {
         assert_eq!(row["per_path"], rows[0]["per_path"]);
-        assert_eq!(row["goal_scorecard"], rows[0]["goal_scorecard"]);
         assert_eq!(row["policy_score"], rows[0]["policy_score"]);
         assert_eq!(
             row["opening_trade"]["request_sha256"],
@@ -183,70 +174,6 @@ opening_tax_year:
             .len()
             == 64
     );
-    let diff = Command::new(env!("CARGO_BIN_EXE_finplan"))
-        .current_dir(p)
-        .args([
-            "goal-diff",
-            "--plan",
-            "plan.yaml",
-            "--candidate",
-            "hold=scores.hold.csv",
-            "--candidate",
-            "noop=scores.noop.csv",
-            "--compact",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        diff.status.success(),
-        "{}",
-        String::from_utf8_lossy(&diff.stderr)
-    );
-    let result: Value = serde_json::from_slice(&diff.stdout).unwrap();
-    assert_eq!(result["provenance"]["status"], "verified");
-    assert_eq!(result["n_common_seeds"], 2);
-    assert_eq!(result["goals"][0]["delta"], 0.0);
-    assert_eq!(result["goals"][0]["ci95"], 0.0);
-    assert_eq!(result["decision"]["reason"], "structural_equality");
-    assert_eq!(result["decision"]["goals"][0]["improvement_lower"], 0.0);
-    assert_eq!(
-        result["decision"]["goals"][0]["structurally_unchanged"],
-        true
-    );
-    let price_args = [
-        "goal-price",
-        "--plan",
-        "plan.yaml",
-        "--reference",
-        "scores.hold.csv",
-        "--candidate",
-        "scores.noop.csv",
-        "--probe",
-    ];
-    let price = Command::new(env!("CARGO_BIN_EXE_finplan"))
-        .current_dir(p)
-        .args(price_args)
-        .arg("100=scores.cash_probe.csv")
-        .output()
-        .unwrap();
-    assert!(
-        price.status.success(),
-        "{}",
-        String::from_utf8_lossy(&price.stderr)
-    );
-    let result: Value = serde_json::from_slice(&price.stdout).unwrap();
-    assert_eq!(result["provenance"]["status"], "verified");
-    assert_eq!(result["status"], "unresolved");
-    assert!(result["value_usd"].is_null());
-    let wrong = Command::new(env!("CARGO_BIN_EXE_finplan"))
-        .current_dir(p)
-        .args(price_args)
-        .arg("200=scores.cash_probe.csv")
-        .output()
-        .unwrap();
-    assert!(!wrong.status.success());
-    assert!(String::from_utf8_lossy(&wrong.stderr).contains("differs from receipt"));
-
     // Holdout/cash-probe subsets change the request, not starting household facts.
     let mut subset = request.clone();
     subset["candidates"] = json!([request["candidates"][0]]);
@@ -263,8 +190,7 @@ opening_tax_year:
             "subset.json",
             "--security_risk",
             "risk.json",
-            "--emit_goal_scorecard",
-            "--goal_scores_per_path_csv",
+            "--per_path_csv",
             "subset.csv",
         ])
         .output()

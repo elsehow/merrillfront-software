@@ -18,8 +18,9 @@ def commands(python):
         (ROOT, ['cargo','fmt','--all','--check']),
         (ROOT, ['cargo','clippy','--locked','--workspace','--all-targets',*feature,'--','-D','warnings']),
         (ROOT, ['cargo','test','--locked','--workspace',*feature,'--','--test-threads=2']),
+        *[(ROOT, ['cargo', 'test', '--locked', '--manifest-path', f'spec/{crate}/Cargo.toml'])
+          for crate in ('rust', 'taxes')],
         *[(ROOT, [str(python),'-m','pytest','--import-mode=importlib','-q',directory]) for directory in TEST_DIRECTORIES],
-        *[(ROOT/'web',['npm','run',name]) for name in ('lint','typecheck','test','build')],
     ]
 
 
@@ -43,10 +44,6 @@ def run(python):
     if (ROOT/'config/household.yaml').exists():
         raise ValueError('Run the development gate from the clean export, without private config/')
     env=environment(python, os.environ)
-    expected_node='v'+(ROOT/'.node-version').read_text().strip()
-    actual_node=subprocess.check_output(['node','--version'],env=env,text=True).strip()
-    if actual_node != expected_node:
-        raise ValueError(f'Development requires Node {expected_node}; found {actual_node}')
     with tempfile.TemporaryDirectory(prefix='merrillfront-development-') as temporary:
         env['MERRILLFRONT_STATE_DIR']=str(Path(temporary)/'state')
         return failed_stages(commands(python), env)

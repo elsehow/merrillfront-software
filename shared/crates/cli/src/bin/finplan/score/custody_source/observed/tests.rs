@@ -59,8 +59,9 @@ fn estimated_retirement_custody_enters_both_arms_without_tax_pools_or_history_cl
                 review["accounts"]["roth"]["basis"]["kind"],
                 "modeled_estimate"
             );
+            assert_eq!(review["accounts"]["roth"]["canadian_cost_pooled"], false);
             assert_eq!(review["unbound_market_accounts"], json!([]));
-            let book = &source.opening.book;
+            let book = &source.opening.custody;
             let observed: Vec<_> = book.observed_accounts().collect();
             assert_eq!(observed.len(), 1);
             assert!(book.tax_owner(observed[0].0).is_err());
@@ -82,7 +83,7 @@ fn estimated_retirement_custody_enters_both_arms_without_tax_pools_or_history_cl
             for name in ["hold", request.candidates[0].id.as_str()] {
                 let arm = prepared.arm(name).unwrap();
                 let opening = arm.custody.as_ref().unwrap().executed().clone();
-                assert_eq!(opening.book.observed_accounts().count(), 1);
+                assert_eq!(opening.custody.observed_accounts().count(), 1);
                 sim::opening_sales::initial_state(
                     &arm.log,
                     Some(crate::opening_trades::date(request.as_of)),
@@ -123,7 +124,7 @@ fn source_admission_rejects_changed_custody_and_false_reported_provenance() {
 }
 
 #[test]
-fn omission_is_explicit_and_canadian_scope_cannot_name_unbound_observations() {
+fn omission_is_explicit_and_a_later_declaration_binds_the_observed_account() {
     fixture(|path, request, mut raw| {
         let base = path.parent().unwrap();
         raw.as_object_mut().unwrap().remove("observed_securities");
@@ -132,21 +133,15 @@ fn omission_is_explicit_and_canadian_scope_cannot_name_unbound_observations() {
             super::super::load_bytes(&serde_json::to_vec(raw).unwrap(), base, loaded, request)
         };
         let (loaded, source, receipt) = load(&raw).unwrap();
-        assert_eq!(source.opening.book.observed_accounts().count(), 0);
+        assert_eq!(source.opening.custody.observed_accounts().count(), 0);
         assert_eq!(
             receipt["observed_custody"]["unbound_market_accounts"],
             json!(["roth"])
         );
-        raw["canadian_policy"] = super::super::canadian::tests::declaration(&loaded, &raw);
-        raw["canadian_policy"]["scopes"][0]["affiliated_observed_accounts"] = json!(["roth"]);
-        assert!(load(&raw).is_err());
         raw["observed_securities"] = json!({"roth":declaration(&loaded,base)});
         let (_, source, receipt) = load(&raw).unwrap();
-        assert!(source.canadian_loss_policy.is_some());
-        assert_eq!(
-            receipt["canadian_finalization"]["recommendation_eligible"],
-            false
-        );
+        assert_eq!(source.opening.custody.observed_accounts().count(), 1);
+        assert_eq!(receipt["canadian_finalization"]["mode"], "proved_books");
     });
 }
 
@@ -183,4 +178,84 @@ fn saved_credit_contract_cannot_be_replaced_by_market_purchase_baskets() {
                 .unwrap();
         assert!(error.to_string().contains("credited contract"), "{error}");
     });
+}
+
+/// Name each security `declared` holds or buys the property the taxable
+/// accounts' evidence in `raw` names it, where it names one.
+fn same_properties(raw: &Value, declared: &mut Value) {
+    let mut names: BTreeMap<String, Value> = BTreeMap::new();
+    for account in raw["securities"].as_object().unwrap().values() {
+        for lot in account["lots"].as_array().unwrap() {
+            let symbol = lot["symbol"].as_str().unwrap().to_owned();
+            names.insert(symbol, lot["property"]["identity"].clone());
+        }
+        for (symbol, property) in account["purchase_properties"].as_object().unwrap() {
+            names.insert(symbol.clone(), property["identity"].clone());
+        }
+    }
+    for lot in declared["lots"].as_array_mut().unwrap() {
+        if let Some(identity) = names.get(lot["symbol"].as_str().unwrap()) {
+            lot["property"]["identity"] = identity.clone();
+        }
+    }
+    for (symbol, property) in declared["purchase_properties"].as_object_mut().unwrap() {
+        if let Some(identity) = names.get(symbol) {
+            property["identity"] = identity.clone();
+        }
+    }
+}
+
+/// Pooled scoring has no tax-free sale path: a TFSA or an HSA, in which a
+/// country taxes what arises, must be declared in the observed custody
+/// evidence, and a plan that leaves one out is refused, naming it. Declared,
+/// an HSA keeps its Canadian cost in its owner's pool and a TFSA does not.
+#[test]
+fn an_undeclared_tfsa_or_hsa_refuses_the_plan() {
+    for (kind, pooled) in [("tfsa", false), ("hsa", true)] {
+        fixture(|path, request, mut raw| {
+            let base = path.parent().unwrap();
+            let text = std::fs::read_to_string(path)
+                .unwrap()
+                .replace("type: roth_ira", &format!("type: {kind}"));
+            std::fs::write(path, text).unwrap();
+            let loaded = plan_loader::load_for_scoring(path, Some(base), None, 0, None).unwrap();
+            raw["household_inputs_sha256"] =
+                json!(crate::score_provenance::inputs_sha256(&loaded.expanded, base).unwrap());
+            let mut declared = declaration(&loaded, base);
+            if pooled {
+                // The household names identical properties by one security:
+                // the HSA's shares of a security the taxable account holds are
+                // that account's property, pooled with it.
+                same_properties(&raw, &mut declared);
+            }
+            raw.as_object_mut().unwrap().remove("observed_securities");
+            let load = |raw: &Value| {
+                let loaded =
+                    plan_loader::load_for_scoring(path, Some(base), None, 0, None).unwrap();
+                super::super::load_bytes(&serde_json::to_vec(raw).unwrap(), base, loaded, request)
+            };
+            let error = load(&raw).err().unwrap().to_string();
+            assert!(
+                error.contains("must be declared in the observed custody evidence")
+                    && error.ends_with(": roth"),
+                "{kind}: {error}"
+            );
+            raw["observed_securities"] = json!({ "roth": declared });
+            let (_, source, receipt) = load(&raw).unwrap();
+            let review = &receipt["observed_custody"];
+            assert_eq!(review["accounts"]["roth"]["canadian_cost_pooled"], pooled);
+            assert_eq!(review["unbound_market_accounts"], json!([]));
+            let book = &source.opening.custody;
+            let wrapper =
+                |k: domain::AccountType| matches!(k, AccountType::Tfsa | AccountType::Hsa);
+            let id = book
+                .tax_accounts()
+                .chain(book.observed_accounts())
+                .map(|(id, _)| id)
+                .find(|id| book.account_type(*id).is_some_and(wrapper))
+                .unwrap();
+            assert_eq!(book.tax_owner(id).is_ok(), pooled, "{kind}");
+            assert!(book.custody_owner(id).is_ok());
+        });
+    }
 }

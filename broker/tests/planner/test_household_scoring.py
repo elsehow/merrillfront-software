@@ -38,17 +38,6 @@ def test_wire_preserves_specific_fraction_native_basis_and_fees():
     assert request['candidates'][0]['buys'][0]['quantity'] == 80
 
 
-def test_retired_policy_has_no_fallback_even_when_binary_is_missing(monkeypatch, tmp_path):
-    from src.planner.merrillfront_trades import module
-    config = tmp_path/'config'
-    config.mkdir()
-    (config/'household_trade_trial.json').write_text(json.dumps(dict(strategy='tpawg-with-housing')))
-    monkeypatch.setattr(module('scoring'), 'ROOT', tmp_path)
-    monkeypatch.setenv('MERRILLFRONT_SCORE_BIN', str(tmp_path/'missing'))
-    with pytest.raises(ValueError, match='Legacy household scoring is retired'):
-        simulation.evaluate({}, tmp_path/'plan.yaml')
-
-
 def test_finalized_trade_marks_are_not_silently_repaired():
     lot = TaxLot('VTI', D(100), D(8000), date(2020,1,1), D(100), date(2020,1,1))
     portfolio = SimpleNamespace(lots=[lot],cash=Cash('USD', D(2000)))

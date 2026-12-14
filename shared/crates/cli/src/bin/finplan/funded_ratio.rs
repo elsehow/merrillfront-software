@@ -66,7 +66,7 @@ pub fn run(args: FundedRatioArgs) -> anyhow::Result<()> {
         dead_below: args.dead_below,
         safe_above: args.safe_above,
     };
-    let view = build_funded_ratio(&compiled.log, wealth_usd, &params);
+    let view = build_funded_ratio(&compiled.log, wealth_usd, &params)?;
     println!("{}", serde_json::to_string_pretty(&view)?);
     Ok(())
 }

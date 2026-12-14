@@ -10,7 +10,7 @@ use cashflow::{
 use domain::currency::{CAD, ExchangeRate};
 use domain::time::Date;
 use events::EventLog;
-use tax::numeraire::PriceLevel;
+use tax::numeraire::{PriceLevel, TableIndices};
 use tax::us::federal::FilingStatus;
 
 pub use tax::numeraire::AnnualOpeningTableIndex;
@@ -41,6 +41,25 @@ pub(super) struct TaxYearContext {
     pub terminal_members: BTreeSet<MemberId>,
     pub filing: FilingStatus,
     pub fx: ExchangeRate<CAD, USD>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_evidence: Option<tax::engine::native::TaxEvidence>,
+}
+
+impl TaxYearContext {
+    pub fn native_payment<'a>(
+        &'a self,
+        cache: &'a NominalSettlementCache,
+    ) -> Result<Option<crate::threader::NativePayment<'a>>, crate::nominal_cache::NominalCacheError>
+    {
+        if !cache.records_native_observations() && self.native_evidence.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(crate::threader::NativePayment {
+            date: self.cutoff,
+            observations: cache.native_observations(self.year)?,
+            evidence: self.native_evidence.as_ref(),
+        }))
+    }
 }
 
 impl Ledger {
@@ -67,6 +86,41 @@ impl Ledger {
 
     pub fn nominal(&self) -> bool {
         matches!(self, Self::Nominal { .. })
+    }
+
+    #[cfg(test)]
+    pub fn matches_native_tax_evidence(
+        &self,
+        evidence: Option<&BTreeMap<i32, tax::engine::native::TaxEvidence>>,
+    ) -> bool {
+        self.matches_native_tax_policy(evidence, false)
+    }
+
+    pub fn matches_native_tax_policy(
+        &self,
+        evidence: Option<&BTreeMap<i32, tax::engine::native::TaxEvidence>>,
+        modeled: bool,
+    ) -> bool {
+        matches!(self, Self::Nominal { history, cache, .. }
+            if cache.records_native_observations() == (modeled || evidence.is_some())
+                && history.matches_native_tax_evidence(evidence))
+    }
+
+    /// [`Self::capture`], unless this month's opening is already captured: a
+    /// month is settled after its fold, which moves the books' price level
+    /// to its close, so its opening is the one its decision captured.
+    pub fn capture_opening(
+        &mut self,
+        view: &SimView<'_>,
+        now: Timestamp,
+        fx: ExchangeRate<CAD, USD>,
+    ) {
+        if let Self::Nominal { prices, .. } = self
+            && prices.contains_key(&YearMonth::from_date(now.date()))
+        {
+            return;
+        }
+        self.capture(view, now, fx);
     }
 
     /// Called on EVERY turn, before the no-settlement early return. A forecast
@@ -181,7 +235,37 @@ impl Ledger {
         }
     }
 
-    pub fn advance(&mut self, log: &EventLog, fx: ExchangeRate<CAD, USD>) {
+    pub fn forecast_fx(
+        &self,
+        year: i32,
+        cutoff: Date,
+        terminal: bool,
+        current: ExchangeRate<CAD, USD>,
+    ) -> ExchangeRate<CAD, USD> {
+        if let Self::Nominal { prices, cache, .. } = self
+            && cache.records_native_observations()
+            && !terminal
+        {
+            let next_january = YearMonth::from_date(Date::from_ymd(year + 1, 1, 1).unwrap());
+            let payment = next_january.min(YearMonth::from_date(cutoff));
+            let date = Date::from_ymd(payment.year(), payment.month(), 1).unwrap();
+            return ExchangeRate::new(
+                prices[&payment].accounting().cad_to_usd(),
+                Timestamp::from_date(date),
+            );
+        }
+        current
+    }
+
+    /// Reads what the log adds; a nominal ledger reassesses the years it
+    /// revises. A reassessment the engine refuses is refused here: a prior
+    /// liability is never retained in its place.
+    pub fn advance(
+        &mut self,
+        log: &EventLog,
+        fx: ExchangeRate<CAD, USD>,
+        amended: &BTreeMap<i32, TableIndices>,
+    ) -> Result<(), crate::settle::SettleError> {
         match self {
             Self::Legacy { cache, .. } => {
                 cache.set_fx_rate(fx);
@@ -194,15 +278,12 @@ impl Ledger {
                 threader,
                 ..
             } => {
-                cache
-                    .advance(log, prices)
-                    .expect("invalid nominal accounting observations");
-                let changed = cache.take_revised_years();
-                history
-                    .replay(&changed, cache, threader)
-                    .expect("nominal reassessment failed; prior liability cannot be retained");
+                cache.advance(log, prices)?;
+                history.replay(cache.revised_years(), amended, cache, threader)?;
+                cache.take_revised_years();
             }
         }
+        Ok(())
     }
 
     pub fn has_revisions(&self) -> bool {
@@ -232,7 +313,15 @@ impl Ledger {
         }
     }
 
-    pub fn assess(&mut self, log: &EventLog, context: TaxYearContext) -> Option<Assessment> {
+    /// The year's assessment. A year the engine refuses to assess (a member
+    /// it is given no date of birth for, say) is refused here, with the
+    /// reason: a liability is never treated as zero.
+    pub fn assess(
+        &mut self,
+        log: &EventLog,
+        context: TaxYearContext,
+        amended: Option<TableIndices>,
+    ) -> Result<Assessment, crate::settle::SettleError> {
         let original_context = context.clone();
         let TaxYearContext {
             year,
@@ -240,12 +329,27 @@ impl Ledger {
             terminal_members,
             filing,
             fx,
+            native_evidence: _,
         } = context;
+        // The household's facts reach the threader before its first year.
+        match self {
+            Self::Legacy { threader, .. } if !threader.knows_household() => {
+                *threader = threader
+                    .clone()
+                    .with_household(crate::household_from_log(log)?);
+            }
+            Self::Nominal { threader, .. } if !threader.knows_household() => {
+                *threader = threader
+                    .clone()
+                    .with_household(crate::household_from_log(log)?);
+            }
+            _ => {}
+        }
         match self {
             Self::Legacy { cache, threader } => {
                 let (us, ca) = cache.settle_year(log, year, cutoff);
                 let settlement = threader.settle_at_fx(&us, &ca, terminal_members, filing, fx)?;
-                Some(Assessment::new(settlement, &us, ca.into_values(), fx))
+                Ok(Assessment::new(settlement, &us, ca.into_values(), fx))
             }
             Self::Nominal {
                 cache,
@@ -254,22 +358,26 @@ impl Ledger {
                 index,
                 history,
             } => {
-                let (us, ca) = cache
-                    .settle_year(log, year, cutoff, prices)
-                    .expect("invalid nominal annual return");
+                let (us, ca) = cache.settle_year(log, year, cutoff, prices)?;
                 let before = threader.clone();
-                let indices = index.index(year, prices);
-                let settlement = threader
-                    .settle(&us, &ca, &terminal_members, filing, fx, indices)
-                    .expect("nominal assessment failed; liability must not be treated as zero");
-                let assessment = Assessment::new(
-                    settlement.as_nominal().clone(),
+                let indices = amended.unwrap_or_else(|| index.index(year, prices));
+                let settlement = threader.settle_with_payment(
+                    &us,
+                    &ca,
+                    &terminal_members,
+                    filing,
+                    fx,
+                    indices,
+                    original_context.native_payment(cache)?,
+                )?;
+                let assessment = Assessment::from_nominal(
+                    &settlement,
                     us.as_nominal(),
                     ca.into_values().map(|r| r.as_nominal().clone()),
                     fx,
                 );
                 history.record(before, original_context, indices, assessment.clone());
-                Some(assessment)
+                Ok(assessment)
             }
         }
     }
@@ -278,7 +386,6 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tax::numeraire::TableIndices;
     #[test]
     fn annual_index_uses_january_not_payment_price_or_later_inflation() {
         let policy = AnnualOpeningTableIndex {

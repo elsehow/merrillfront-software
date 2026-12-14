@@ -39,13 +39,12 @@ pub struct RothConversionConfig {
 /// Errors produced by `RothConversionSequencer::propose`.
 #[derive(Debug, thiserror::Error)]
 pub enum RothConversionError {
-    /// No bracket schedule vendored for the requested year (or filing
-    /// status). Underlying error from `tax::us::federal::load_brackets`.
+    /// The proved engine's figures for the year could not be read.
     #[error("bracket data unavailable for year {year}: {source}")]
     NoBracketData {
         year: i32,
         #[source]
-        source: tax::us::federal::UsTaxError,
+        source: tax::engine::EngineError,
     },
     /// `target_top_rate` is strictly above every marginal rate in the
     /// bracket table — there is no bracket to cap against, so the
@@ -86,28 +85,41 @@ impl RothConversionSequencer {
         available_deferred: Currency<USD>,
         tax_year: i32,
     ) -> Result<Currency<USD>, RothConversionError> {
-        let table =
-            tax::us::federal::load_brackets(self.config.filing, tax_year).map_err(|source| {
-                RothConversionError::NoBracketData {
-                    year: tax_year,
-                    source,
-                }
+        // The year's §1 schedule as the proved engine reads it (its
+        // figures), so the sequencer fills headroom under the same law the
+        // year is settled by.
+        let figures = tax::engine::figures::us_figures(tax_year, rust_decimal::Decimal::ONE)
+            .map_err(|source| RothConversionError::NoBracketData {
+                year: tax_year,
+                source,
             })?;
-
-        // Find the threshold of the first bracket whose marginal_rate is
-        // `>=` target_top_rate. Conversion fills headroom up to this
-        // threshold but no further — converted dollars stay strictly
-        // below this rate.
-        // `marginal_rate` is `TaxRate` (Ord) and `target_top_rate` is
-        // `TaxRate`, so compare the wrapped types directly.
-        let target_threshold = table
-            .brackets
-            .iter()
-            .find(|b| b.marginal_rate >= self.config.target_top_rate)
-            .map(|b| b.threshold)
-            .ok_or(RothConversionError::TargetAboveTop(
-                self.config.target_top_rate,
-            ))?;
+        let schedule = match self.config.filing {
+            FilingStatus::MarriedJoint | FilingStatus::QualifyingSurvivingSpouse => {
+                &figures.ordinary.joint
+            }
+            FilingStatus::MarriedSeparate => &figures.ordinary.separate,
+            FilingStatus::Single | FilingStatus::HeadOfHousehold => &figures.ordinary.other,
+        };
+        // Find the threshold of the first band whose rate is `>=`
+        // target_top_rate. Conversion fills headroom up to this threshold
+        // but no further: converted dollars stay strictly below this rate.
+        let target = self.config.target_top_rate.value() * rust_decimal::Decimal::from(1_000_000);
+        let mut from = 0u128;
+        let mut threshold = None;
+        for band in &schedule.bands {
+            if rust_decimal::Decimal::from(band.rate) >= target {
+                threshold = Some(from);
+                break;
+            }
+            from += band.width;
+        }
+        if threshold.is_none() && rust_decimal::Decimal::from(schedule.top) >= target {
+            threshold = Some(from);
+        }
+        let target_threshold =
+            Currency::<USD>::new(tax::engine::figures::dollars(threshold.ok_or(
+                RothConversionError::TargetAboveTop(self.config.target_top_rate),
+            )?));
 
         let headroom = std::cmp::max(target_threshold - current_taxable_income, Currency::zero());
         let conversion = std::cmp::min(

@@ -18,6 +18,7 @@
 use super::federal::UsTaxError;
 use chrono::{Datelike, NaiveDate};
 use domain::currency::{Currency, USD};
+use domain::time::Date;
 use rust_decimal::Decimal;
 #[cfg(test)]
 use rust_decimal::prelude::FromPrimitive;
@@ -88,7 +89,7 @@ pub fn post_sale_replacement_holding_start(
     disposed: NaiveDate,
     reacquired: NaiveDate,
 ) -> Result<NaiveDate, &'static str> {
-    if disposed < prior_adjusted_start || reacquired < disposed {
+    if reacquired < disposed {
         return Err("replacement holding period requires an ordered post-sale acquisition");
     }
     replacement_holding_start(prior_adjusted_start, disposed, reacquired)
@@ -109,12 +110,15 @@ pub fn replacement_holding_start(
     disposed: NaiveDate,
     reacquired: NaiveDate,
 ) -> Result<NaiveDate, &'static str> {
-    if disposed < prior_adjusted_start {
-        return Err("replacement holding period ends before it begins");
-    }
-    prior_adjusted_start
-        .checked_add_signed(reacquired.signed_duration_since(disposed))
-        .ok_or("replacement holding period exceeds calendar range")
+    let date = |d: NaiveDate| Date::from_ymd(d.year(), d.month(), d.day()).expect("valid date");
+    portfolio::replacement::holding_start(
+        date(prior_adjusted_start),
+        date(disposed),
+        date(reacquired),
+    )
+    .map(|start| {
+        NaiveDate::from_ymd_opt(start.year(), start.month(), start.day()).expect("valid date")
+    })
 }
 
 /// US LTCG tax with bracket stacking (IRC § 1(h)(1)).
@@ -170,7 +174,7 @@ pub fn ltcg_brackets_for(
     )
     .map_err(|e| UsTaxError::Malformed(e.0))?;
     Ok(table
-        .brackets
+        .brackets()
         .iter()
         .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
         .collect())
@@ -303,6 +307,12 @@ mod tests {
         assert!(
             post_sale_replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31),)
                 .is_err()
+        );
+        // The general matcher has already admitted a purchase one day
+        // before the sale. Its adjusted start shifts by that same day.
+        assert_eq!(
+            replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31)).unwrap(),
+            d(2019, 12, 31)
         );
     }
 

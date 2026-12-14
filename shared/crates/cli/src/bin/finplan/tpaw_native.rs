@@ -251,8 +251,7 @@ fn export(
                 &loaded.compiled.log,
                 &loaded.compiled.members,
             )?;
-            let holdings =
-                events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+            let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
             let openings =
                 events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
             let book = sim::PortfolioState::from_holdings_with_accounts(&holdings, &openings);

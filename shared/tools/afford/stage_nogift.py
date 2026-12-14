@@ -8,7 +8,7 @@ at 30) and `child_gift_stretch` (+$4M), so it already gives. Scoring it as
 authored breaks that derivation in two places — measured on one cell, both arms
 at the same seeds:
 
-  * THE RESERVE SWALLOWS THE GIFT. `reserve_goals` is the PV of post-2057
+  * THE RESERVE SWALLOWS THE GIFT. `reserve_plan` is the PV of post-2057
     planned spending, and the gift premiums ARE post-2057 planned spending: the
     reserve goes 9.22 -> 19.03 ($M). The gift would then be "surplus left after
     setting aside the money to make the gift", which is not a quantity — and
@@ -19,28 +19,20 @@ at the same seeds:
     `bequestsOf` then subtracts a derived gift from it a second time.
 
 Note what does NOT break, because it is the obvious guess and it is wrong: W2057
-itself barely moves (±0.6 on 5-38, and mostly UP, as the waterfall trims other
-spending in anticipation). The gift fires at each child's 30th — 2057 and 2058 —
+itself barely moves (±0.6 on 5-38, and mostly UP). The gift fires at each child's 30th — 2057 and 2058 —
 both AFTER the January 2057 instant, so the net worth being read is pre-gift in
 either arm.
 
-Worth knowing rather than hiding: the with-gift run answers the same question
-directly and closed-loop, as goal attainment — `child_gift_base` 88%,
-`child_gift_stretch` 73% at 8 futures — with the waterfall deciding affordability
-month by month and the tax engine seeing the outflow. That is the alternative
-ADR 0126 records as "strictly more faithful" and defers, and it is what would
-make this file unnecessary.
-
 Two edits, because the gift is declared in two places:
 
-  * the two goals in the corner plan, which bind the spend into the waterfall;
+  * the two goals in the corner plan, which bind the gift lines;
   * the two one-shot lines in the shared children template, which are what the
-    waterfall would actually pay.
+    household would actually pay.
 
 Both are dropped. The filtered template and the plan's other referenced assets
 (lot CSVs) are staged INTO the corners directory, because the loader resolves a
-plan's relative `template:` / `lots_file:` against the plan's own directory —
-`expand-uncertainty` writes the corner plans but not the files they point at.
+plan's relative `template:` / `lots_file:` against the plan's own directory, and
+the corner plans arrive without the files they point at.
 
 A missing goal id or line name is FATAL rather than a no-op: a renamed gift goal
 would otherwise leave the gift in the sweep and produce a grid that looks

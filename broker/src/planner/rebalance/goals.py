@@ -189,7 +189,7 @@ def check_bundle(ctx, r):
     if ctx.cfg.composition_policy_path is not None:
         r.note('config_policy_file_ignored', 'bundle',
                'config.yaml also names a composition policy file. These commands use the workspace records; '
-               'each saved proposal writes an equivalent composition-policy.json for the web application.',
+               'each saved proposal includes an equivalent composition-policy.json.',
                dict(config_policy=ctx.cfg.composition_policy_path))
     return r.finish(f'{len(bundle["snapshots"])} funds · frozen {bundle["frozen_on"]}')
 
@@ -554,7 +554,7 @@ GOALS = (
     Goal('market', 7, 'Market snapshot', INPUTS, check=check_market),
     Goal('policy', 8, 'Policy', INPUTS, check=check_policy),
     Goal('recommendation', 9, 'Household recommendation', BEYOND,
-         external='Optional lifetime policy study in Optimize.'),
+         external='Optional lifetime policy study.'),
     Goal('readiness', 10, 'Readiness', GATES, _LEAVES, check_readiness),
     Goal('proposal', 11, 'Proposal', RESULT, ('readiness',), check_proposal),
     Goal('review', 12, 'Export review', BEYOND,

@@ -626,7 +626,7 @@ pub fn run(args: Args) -> Result<()> {
             &loaded.compiled.log,
             &loaded.compiled.members,
         )?;
-        let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+        let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
         let openings = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
         let book = sim::PortfolioState::from_holdings_with_accounts(&holdings, &openings);
         resolved.bind(&accounts, &book)?;
@@ -1107,8 +1107,7 @@ expenses: {essential: [], flexible: []}
             &loaded.compiled.members,
         )
         .unwrap();
-        let holdings =
-            events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.compiled.log).unwrap();
         let openings =
             events::project(&loaded.compiled.log, &portfolio::AccountProjection, None).unwrap();
         let mut book = sim::PortfolioState::from_holdings_with_accounts(&holdings, &openings);
@@ -1249,8 +1248,7 @@ expenses: {essential: [], flexible: []}
             &loaded.compiled.members,
         )
         .unwrap();
-        let holdings =
-            events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.compiled.log).unwrap();
         let openings =
             events::project(&loaded.compiled.log, &portfolio::AccountProjection, None).unwrap();
         let book = sim::PortfolioState::from_holdings_with_accounts(&holdings, &openings);

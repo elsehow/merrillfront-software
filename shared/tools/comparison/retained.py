@@ -1,51 +1,78 @@
-"""Read-only adapters for existing frozen native outcome exports."""
+"""Read a retained native per-path record and its receipt; no comparison."""
+import csv
+from dataclasses import dataclass
+import hashlib
+import math
+from pathlib import Path
 import json
+import re
 
-from tools.experiments.concrete_rebalance import load_phase
-from tools.experiments.goal_distributions import check_pair, load_sample, sha256
-from .contract import DETAILS, digest, seal
-
-
-def metadata(receipt,source_hash):
-    return dict(engine=receipt['engine']['executable_sha256'],household=receipt['household']['inputs_sha256'],
-                worlds=digest(dict(futures=receipt['futures'],worlds=receipt['compatibility']['worlds'])),
-                scoring=digest(dict(scoring=receipt['scoring'],goals=receipt['compatibility']['goals'])),
-                accounting=digest(dict(binding=receipt['binding'],policy=receipt['decision']['strategy'],params=receipt['decision']['params'])),
-                decision=receipt['decision']['opening_trade']['intervention_sha256'],source=source_hash)
+# Columns every retained per-path record carries besides `seed`.
+COLUMNS = ('essential_shortfall', 'lifespan_months', 'terminal_wealth',
+           'flexible_planned', 'flexible_paid')
 
 
-def native_packet(directory,arms,goals,context,gamma,rho):
-    rows,_=load_phase(directory,arms,goals,gamma,rho)
-    packet=dict(schema_version=1,kind='paired_plan_outcomes',sample_status='previously_examined',
-                accounting=dict(numeraire='real_usd',discount_rate=rho,resource_definition='discounted_consumption_gifts_plus_post_tax_estate_v1',scope='frozen rent-reference continuation'),
-                goals=[],arms=[])
-    by_id={g['id']:g for g in context}
-    receipt=json.loads((directory/f'scores.{arms[0]}.csv.provenance.json').read_text())
-    for key in goals:
-        packet['goals'].append(dict(id=key,label=by_id[key].get('label',key),score_definition=receipt['compatibility']['goals'][key],authored_context=by_id[key]))
-    for arm in arms:
-        receipt=json.loads((directory/f'scores.{arm}.csv.provenance.json').read_text())
-        source_hash=digest(dict(native_jsonl=sha256(directory/'score.jsonl'),csv=sha256(directory/f'scores.{arm}.csv'),receipt=sha256(directory/f'scores.{arm}.csv.provenance.json')))
-        paths=[dict(world_id=p['seed'],lifespan_months=int(p['lifespan']),spending_pv_usd=p['spending_pv'],estate_pv_usd=p['estate_pv'],
-                    essential_shortfall_usd=p['essentials'],goal_scores=dict(zip(goals,p['scores'])),goal_funded_usd=dict(zip(goals,p['funded'])),
-                    details={key:None for key in DETAILS}) for p in rows[arm]]
-        packet['arms'].append(dict(id=arm,label=arm,provenance=metadata(receipt,source_hash),outcomes=paths))
-    return seal(packet)
+def sha256(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def legacy_packet(directory,arms):
-    """CSV-only runs retain missing resources as null, never terminal wealth as R."""
-    receipt=json.loads((directory/f'scores.{arms[0]}.csv.provenance.json').read_text())
-    goals=sorted(receipt['compatibility']['goals'])
-    samples={arm:load_sample(directory/f'scores.{arm}.csv',goals) for arm in arms}
-    for s in samples.values():check_pair(s,samples[arms[0]])
-    packet=dict(schema_version=1,kind='paired_plan_outcomes',sample_status='previously_examined',
-                accounting=dict(numeraire='real_usd',discount_rate=receipt['decision']['params']['time_preference'],
-                                resource_definition='discounted_consumption_gifts_plus_post_tax_estate_v1',scope='legacy CSV: spending and resource decomposition unavailable'),
-                goals=[dict(id=g,label=g,score_definition=receipt['compatibility']['goals'][g]) for g in goals],arms=[])
-    for arm,s in samples.items():
-        paths=[dict(world_id=seed,lifespan_months=int(s.lifespans[i]),spending_pv_usd=None,estate_pv_usd=None,
-                    essential_shortfall_usd=s.essentials[i],goal_scores=dict(zip(goals,s.vectors[i])),goal_funded_usd=None,details={k:None for k in DETAILS})
-               for i,seed in enumerate(s.seeds)]
-        packet['arms'].append(dict(id=arm,label=arm,provenance=metadata(s.receipt,sha256(directory/f'scores.{arm}.csv')),outcomes=paths))
-    return seal(packet)
+@dataclass
+class Sample:
+    seeds: list
+    essentials: list
+    lifespans: list
+    terminal_wealth: list
+    flexible_planned: list
+    flexible_paid: list
+    receipt: dict
+
+
+def load_sample(path):
+    """Accept only bound native per-path records, with complete declared columns."""
+    path = Path(path)
+    receipt = json.loads(Path(str(path) + '.provenance.json').read_text())
+    if receipt.get('schema_version') != 1:
+        raise ValueError('unsupported provenance schema')
+    for key in ('binding', 'compatibility', 'decision', 'engine', 'household',
+                'futures', 'scoring', 'retained_scores'):
+        if not isinstance(receipt.get(key), dict) or not receipt[key]:
+            raise ValueError(f'missing provenance: {key}')
+    for section, key in (('engine', 'executable_sha256'),
+                         ('household', 'inputs_sha256'),
+                         ('retained_scores', 'sha256')):
+        if not re.fullmatch('[0-9a-f]{64}', str(receipt[section].get(key, ''))):
+            raise ValueError(f'missing content identity: {section}/{key}')
+    if sha256(path) != receipt['retained_scores']['sha256']:
+        raise ValueError('CSV does not match receipt hash')
+    for key in ('worlds', 'scoring'):
+        if not receipt['compatibility'].get(key):
+            raise ValueError(f'missing compatibility/{key}')
+    rows = {}
+    with path.open(newline='') as source:
+        reader = csv.DictReader(source)
+        headers = reader.fieldnames or []
+        if len(headers) != len(set(headers)):
+            raise ValueError('duplicate CSV header')
+        if not {'seed', *COLUMNS}.issubset(headers):
+            raise ValueError('missing CSV columns')
+        for row in reader:
+            if None in row or any(value is None for value in row.values()):
+                raise ValueError('malformed CSV row')
+            seed_text = row['seed']
+            if not re.fullmatch('[0-9]+', seed_text):
+                raise ValueError('seed must be an unsigned integer')
+            seed = int(seed_text)
+            if seed > 2**64 - 1 or seed in rows:
+                raise ValueError('invalid or duplicate seed')
+            values = {key: float(row[key]) for key in COLUMNS}
+            if any(not math.isfinite(v) for v in values.values()) or any(
+                    values[k] < 0 for k in COLUMNS if k != 'terminal_wealth'):
+                raise ValueError('invalid per-path record')
+            rows[seed] = values
+    if len(rows) < 2 or receipt['futures'].get('seed_count') != len(rows):
+        raise ValueError('insufficient paths or receipt path count mismatch')
+    seeds = sorted(rows)
+    column = lambda key: [rows[s][key] for s in seeds]
+    return Sample(seeds, column('essential_shortfall'), column('lifespan_months'),
+                  column('terminal_wealth'), column('flexible_planned'),
+                  column('flexible_paid'), receipt)

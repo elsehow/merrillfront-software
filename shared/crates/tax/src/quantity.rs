@@ -7,6 +7,17 @@ use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::{cmp::Ordering, fmt, marker::PhantomData, str::FromStr};
 
+/// Exact admission to the cents books. A fractional cent stays outside.
+pub(crate) fn exact_cents(amount: Decimal) -> Option<u64> {
+    let normalized = amount.normalize();
+    let places = 2_u32.checked_sub(normalized.scale())?;
+    u64::try_from(normalized.mantissa() * 10_i128.pow(places)).ok()
+}
+
+pub(crate) fn cents_as_decimal(cents: u64) -> Decimal {
+    Decimal::from_i128_with_scale(i128::from(cents), 2)
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExactUnits {
     coefficient: BigUint,
@@ -177,6 +188,37 @@ impl ExactUnits {
     }
 
     /// Presentation/selection coordinate only, never custody accounting.
+    /// A loss of `cents` over `whole` shares, up to the end of `self` of
+    /// them, rounded down to a cent: `cents × self / whole`, worked out
+    /// exactly, as `portfolio::replacement::Shares::part_of` divides a loss.
+    /// All of it once `self` reaches `whole`, and nothing of no shares.
+    pub fn part_of_cents(&self, whole: &Self, cents: u64) -> u64 {
+        if whole.is_zero() || self.is_zero() {
+            return 0;
+        }
+        if self >= whole {
+            return cents;
+        }
+        let (upto, whole) = self.ratio(whole).expect("checked: below the whole");
+        let digits = (BigUint::from(cents) * upto / whole).to_u64_digits();
+        assert!(digits.len() <= 1, "a part of a loss is below the loss");
+        digits.first().copied().unwrap_or(0)
+    }
+
+    /// A loss of `money` over `whole` shares, up to the end of `self` of
+    /// them, rounded down to a cent: `money × self / whole`, worked out
+    /// exactly, as [`Self::part_of_cents`] divides a loss in whole cents.
+    /// None if `self` passes `whole`, or the part is not representable.
+    pub(crate) fn part_of_money_in_cents(&self, whole: &Self, money: Decimal) -> Option<Decimal> {
+        if money < Decimal::ZERO {
+            return None;
+        }
+        let (upto, whole) = self.ratio(whole)?;
+        let cents = BigUint::from(money.mantissa().unsigned_abs()) * upto * BigUint::from(100_u8)
+            / (whole * BigUint::from(10_u8).pow(money.scale()));
+        Decimal::try_from_i128_with_scale(i128::try_from(cents).ok()?, 2).ok()
+    }
+
     pub fn to_f64(&self) -> Option<f64> {
         self.to_string()
             .parse::<f64>()
@@ -216,6 +258,16 @@ impl ExactUnits {
             &self.coefficient * BigUint::from(10_u8).pow(denominator.scale),
             &denominator.coefficient * BigUint::from(10_u8).pow(self.scale),
             false,
+        )
+    }
+
+    /// One rounding for this fraction of a recorded monetary amount.
+    pub(crate) fn proportional_money(&self, whole: &Self, cost: Decimal) -> Option<Decimal> {
+        let (part, total) = self.ratio(whole)?;
+        rounded_ratio(
+            part * BigUint::from(cost.mantissa().unsigned_abs()),
+            total * BigUint::from(10_u8).pow(cost.scale()),
+            cost.is_sign_negative(),
         )
     }
 

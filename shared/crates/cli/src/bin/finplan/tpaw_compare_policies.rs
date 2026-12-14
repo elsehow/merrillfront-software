@@ -764,8 +764,8 @@ mod tests {
                "stock_purchase_pool": "STOCKS", "bond_purchase_pool": "BONDS",
                "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
                "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,
-               "us_filing_status": "MarriedJoint", "wage_usd": 0., "wage_cad": 0.,
-               "working_months": 0})
+               "us_filing_status": "MarriedJoint", "dates_of_birth": ["1970-03-01", "1972-03-01"],
+               "wage_usd": 0., "wage_cad": 0., "working_months": 0})
     }
     fn lot(asset: &str, value: f64, cost: f64) -> Value {
         json!({"account": 0, "asset": asset, "value": value, "us_cost": cost, "ca_cost": cost,

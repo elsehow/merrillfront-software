@@ -1,5 +1,5 @@
 //! Withdrawal sourcing policy — which sleeve funds the turn's net withdrawal,
-//! and whether the post-fold rebalance fires (tk mj9r9k).
+//! and whether the month's rebalance at its opening fires (tk mj9r9k).
 //!
 //! The default [`WithdrawalSourcing::ProRata`] is the model as it stood before
 //! this module: `reconcile_to` scales BOTH sleeves by the same factor, so the
@@ -142,7 +142,8 @@ impl WithdrawalSourcing {
         }
     }
 
-    /// Whether the post-fold rebalance realization is SUPPRESSED this turn.
+    /// Whether the month's rebalance at its opening is SUPPRESSED, read
+    /// from the trailing year to the month before.
     ///
     /// Only Estrada's down-year leg suppresses it — that suppression IS the
     /// "let equities recover" half of the rule. Pro-rata never suppresses, so

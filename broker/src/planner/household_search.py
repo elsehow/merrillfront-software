@@ -82,12 +82,6 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
                     for k, p in plans.items()], excluded=excluded)
 
 
-def score_candidates(request, plan_path, proposal_receipt, paths=64, *, mandate, refine=None):
-    """Transport executable proposals; Merrillfront owns search and selection."""
-    from .merrillfront_trades import module
-    return module('search').recommend(request, plan_path, proposal_receipt, mandate, paths, **({'refine':refine} if refine is not None else {}))
-
-
 def make_mandate(inputs, plans):
     """Expose existing execution requirements and instrument facts verbatim."""
     reference = plans['reference']

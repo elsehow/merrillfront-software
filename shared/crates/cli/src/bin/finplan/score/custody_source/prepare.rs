@@ -42,7 +42,7 @@ fn opening_facts(
         .as_ref()
         .context("missing named source custody")?;
     let accounts = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
     let lot_sources = events::project(
         &loaded.compiled.log,
         &portfolio::OpeningLotSourcesProjection,
@@ -83,7 +83,7 @@ fn opening_facts(
             .map(|id| names.member(id).map(str::to_owned))
             .collect::<std::result::Result<std::collections::BTreeSet<_>, _>>()
             .map_err(anyhow::Error::msg)?;
-        let portfolio::AccountHoldings { balance, lots } = &holdings.per_account[&id];
+        let portfolio::AccountHoldings { cash, lots } = &holdings.per_account[&id];
         let lots = lots
             .iter()
             .map(|lot| {
@@ -97,7 +97,7 @@ fn opening_facts(
             json!({"legal_owners":owners,"tax_owner":owner,"account_type":account_type,
                 "opened_at":opened_at,"closed_at":closed_at,"currency":currency,
                 "owner_birth_year":member.birth_year,"owner_sex":format!("{:?}",member.sex),
-                "balance":balance,"lots":lots}),
+                "cash":cash,"lots":lots}),
         );
     }
     let contracts: BTreeMap<_, _> =
@@ -209,7 +209,7 @@ fn prepare(args: &Args) -> Result<Value> {
         .collect::<Result<_>>()?;
     let dependencies = || -> Result<plan_loader::fingerprint::SourceFiles> {
         let mut combined = plan_loader::fingerprint::SourceFiles::default();
-        let declared: super::Evidence = serde_json::from_slice(&std::fs::read(&args.evidence)?)?;
+        let declared = super::parse_evidence(&std::fs::read(&args.evidence)?)?;
         for path in files.keys() {
             let plan = plan_loader::fingerprint::plan_source_files(path)?;
             combined.files.extend(plan.files);
@@ -388,6 +388,7 @@ mod tests {
                     &loaded.expanded,
                     &loaded.compiled.log
                 )
+                .unwrap()
             );
             assert_ne!(
                 reserve.target_real_usd,
@@ -419,8 +420,6 @@ mod tests {
                     .unwrap();
             original["acquisition_history"] =
                 json!({"broker":super::super::tests::acquisition_report(&loaded,"broker")});
-            original["canadian_policy"] =
-                super::super::canadian::tests::declaration(&loaded, &original);
             std::fs::write(&args.evidence, serde_json::to_vec(&original).unwrap()).unwrap();
             let result = prepare(&args).unwrap();
             let target = &result["targets"]["selected"];
@@ -430,7 +429,6 @@ mod tests {
                 derived["acquisition_history"],
                 original["acquisition_history"]
             );
-            assert_eq!(derived["canadian_policy"], original["canadian_policy"]);
             assert_eq!(
                 target["admission"]["canadian_finalization"],
                 result["source_admission"]["canadian_finalization"]
@@ -452,22 +450,16 @@ mod tests {
                 result["source_admission"]["sha256"]
             );
             assert_ne!(changed["targets"]["selected"]["sha256"], target["sha256"]);
-            assert_ne!(
-                changed["source_admission"]["canadian_finalization"]["sha256"],
-                result["source_admission"]["canadian_finalization"]["sha256"]
-            );
             assert_eq!(
                 changed["targets"]["selected"]["admission"]["acquisition_history"]["accounts"]["broker"]
                     ["unobserved_days_after_report"],
                 2
             );
-            original["canadian_policy"]["scopes"][0]["affiliated_taxable_accounts"] =
-                json!(["broker", "other", "roth"]);
+            // The evidence-policy Canadian finalization is retired: a
+            // supplied policy is refused, not silently ignored.
+            original["canadian_policy"] = json!({"schema_version": 1});
             std::fs::write(&args.evidence, serde_json::to_vec(&original).unwrap()).unwrap();
-            assert!(
-                prepare(&args).is_err(),
-                "an excluded wrapper needs its own evidence producer"
-            );
+            assert!(prepare(&args).is_err());
         });
     }
 

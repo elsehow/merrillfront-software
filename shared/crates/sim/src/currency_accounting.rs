@@ -123,6 +123,35 @@ impl CurrencyClock {
         );
         clock
     }
+    /// Month `t` opens: from it on, the forecast values months at the level
+    /// the exchange rate opened at, at the opening US price level `us_open`
+    /// and the Canadian one the clock holds. `observe` then records the same
+    /// opening occurrence, so a decision made before the month's draws reads
+    /// the prices the month is valued at.
+    pub fn open(
+        &mut self,
+        market: &MarketProjection,
+        t: Timestamp,
+        horizon: &TimeRange,
+        us_open: f64,
+    ) {
+        let symbol = Symbol::new("SYNTH_CADUSD");
+        if market.latest_at(&symbol) != Some(t) {
+            return;
+        }
+        let level = market.latest(&symbol).expect("an observed level").value();
+        if level <= Decimal::ZERO {
+            return;
+        }
+        let ca = self.ca_level;
+        self.extend(
+            YearMonth::from_date(t.date()),
+            horizon,
+            us_open,
+            ca,
+            Decimal::ONE / level,
+        );
+    }
     pub fn observe(
         &mut self,
         market: &MarketProjection,

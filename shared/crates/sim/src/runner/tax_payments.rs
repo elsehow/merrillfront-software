@@ -17,7 +17,7 @@ pub(super) fn pay(
     sell_emission: SellEmission,
     book: &mut PortfolioState,
     ctx: &mut EmitCtx<'_>,
-    owners: &BTreeMap<AccountId, MemberId>,
+    owners: &Owners,
 ) {
     let due: Decimal = obligations.iter().map(|p| p.amount.amount()).sum();
     assert!(

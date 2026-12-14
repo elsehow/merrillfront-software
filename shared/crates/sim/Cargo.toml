@@ -25,6 +25,11 @@ bincode      = { workspace = true }
 thiserror    = { workspace = true }
 toml         = { workspace = true }
 sha2         = "0.10"
+# The books proved against the Lean specification in `shared/spec`. The
+# opt-in proved books (`portfolio_state::proved`) keep the simulator's lots in
+# them beside the floating-point book, to measure roadmap item 12;
+# `tests/spec_rebalance.rs` and `tests/spec_step.rs` run trades through them.
+books        = { path = "../../spec/rust" }
 
 [dev-dependencies]
 proptest     = { workspace = true }

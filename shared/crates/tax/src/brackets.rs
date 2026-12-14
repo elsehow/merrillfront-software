@@ -3,6 +3,13 @@
 //! Total tax for income I is computed as the sum over brackets where
 //! `I > bracket.threshold` of `min(I, next.threshold) - bracket.threshold` * rate.
 //!
+//! A table is well formed by construction, as the specification's `Schedule`
+//! in `shared/spec/Merrillfront/Law/Schedule.lean` is: thresholds from zero up,
+//! each above the one before, and every rate from 0 to 100%
+//! ([`check_brackets`]). Malformed brackets are refused when a table is built
+//! or read, so its tax is zero on no income, never falls as income rises, and
+//! never rises by more than the income does.
+//!
 //! CPI indexation: brackets defined in some base-year YAML; runtime
 //! computation scales thresholds by CPI ratio (base → tax_year).
 
@@ -23,14 +30,75 @@ pub struct Bracket<C: CurrencyTag> {
     pub marginal_rate: TaxRate,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Brackets from the bottom up. The brackets are private: [`Self::new`] is
+/// the only way to build a table, and reading one goes through it too.
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(bound = "")]
 pub struct BracketTable<C: CurrencyTag> {
     pub base_year: i32,
-    pub brackets: Vec<Bracket<C>>,
+    brackets: Vec<Bracket<C>>,
+}
+
+/// Refuse brackets, as `(threshold, rate)` from the bottom up, that do not
+/// describe a schedule: a threshold below zero or not above the one before
+/// it, or a rate below 0 or over 1. No brackets at all is a schedule that
+/// taxes nothing.
+pub fn check_brackets(brackets: &[(Decimal, Decimal)]) -> Result<(), BracketParseError> {
+    for &(threshold, rate) in brackets {
+        if threshold < Decimal::ZERO {
+            return Err(BracketParseError(format!(
+                "bracket threshold {threshold} is below zero"
+            )));
+        }
+        if rate < Decimal::ZERO || rate > Decimal::ONE {
+            return Err(BracketParseError(format!(
+                "marginal_rate {rate} is not from 0 to 1"
+            )));
+        }
+    }
+    if let Some(pair) = brackets.windows(2).find(|pair| pair[1].0 <= pair[0].0) {
+        return Err(BracketParseError(format!(
+            "bracket threshold {} does not rise above {}",
+            pair[1].0, pair[0].0
+        )));
+    }
+    Ok(())
+}
+
+impl<'de, C: CurrencyTag> Deserialize<'de> for BracketTable<C> {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(bound = "")]
+        struct Unchecked<C: CurrencyTag> {
+            base_year: i32,
+            brackets: Vec<Bracket<C>>,
+        }
+        let table = Unchecked::<C>::deserialize(d)?;
+        Self::new(table.base_year, table.brackets).map_err(|e| serde::de::Error::custom(e.0))
+    }
 }
 
 impl<C: CurrencyTag> BracketTable<C> {
+    /// A table of `brackets` from the bottom up, refused unless they pass
+    /// [`check_brackets`].
+    pub fn new(base_year: i32, brackets: Vec<Bracket<C>>) -> Result<Self, BracketParseError> {
+        check_brackets(
+            &brackets
+                .iter()
+                .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
+                .collect::<Vec<_>>(),
+        )?;
+        Ok(Self {
+            base_year,
+            brackets,
+        })
+    }
+
+    /// The brackets, from the bottom up.
+    pub fn brackets(&self) -> &[Bracket<C>] {
+        &self.brackets
+    }
+
     /// Compute total tax for `income` using these brackets.
     /// Monotone non-decreasing in income (property test enforced).
     pub fn tax_owed(&self, income: Currency<C>) -> Currency<C> {
@@ -48,12 +116,13 @@ impl<C: CurrencyTag> BracketTable<C> {
     /// with thresholds scaled by `cpi_ratio = cpi(year) / cpi(base_year)`.
     ///
     /// `cpi_ratio` is a dimensionless ratio (not money or a rate), so it stays
-    /// a naked `Decimal`; thresholds scale via `Currency<C> * Decimal`.
-    pub fn indexed(&self, cpi_ratio: Decimal) -> Self {
-        Self {
-            base_year: self.base_year,
-            brackets: self
-                .brackets
+    /// a naked `Decimal`; thresholds scale via `Currency<C> * Decimal`. A
+    /// ratio that is not positive cannot keep the thresholds rising, and is
+    /// refused.
+    pub fn indexed(&self, cpi_ratio: Decimal) -> Result<Self, BracketParseError> {
+        Self::new(
+            self.base_year,
+            self.brackets
                 .iter()
                 .map(|b| Bracket {
                     // `Currency<C> * Decimal` consumes the lhs; the threshold
@@ -63,7 +132,7 @@ impl<C: CurrencyTag> BracketTable<C> {
                     marginal_rate: b.marginal_rate,
                 })
                 .collect(),
-        }
+        )
     }
 }
 
@@ -81,6 +150,7 @@ pub struct BracketParseError(pub String);
 /// provincial): each `brackets` entry must carry an integer `threshold` and a
 /// float `marginal_rate`, which become a `Currency<C>` threshold and a
 /// [`TaxRate`] respectively. `base_year` is recorded verbatim on the table.
+/// Brackets that fail [`check_brackets`] are refused.
 ///
 /// Callers pass the currency tag `C` so each jurisdiction produces its own
 /// typed table; the per-entry parsing is otherwise identical across sites.
@@ -108,10 +178,7 @@ pub fn parse_bracket_sequence<C: CurrencyTag>(
             marginal_rate: TaxRate::new(marginal_rate),
         });
     }
-    Ok(BracketTable {
-        base_year,
-        brackets,
-    })
+    BracketTable::new(base_year, brackets)
 }
 
 #[cfg(test)]

@@ -150,7 +150,9 @@ fn checkpoint_resumes_policy_currency_and_cross_year_tax_without_changing_action
             .capture_accounted_reference(binding.clone())
             .unwrap(),
     );
-    let (_, reference_state) = capture.run_path_with_rewriter_and_state(&prior, 7, &mut make_tax());
+    let (_, reference_state) = capture
+        .run_path_with_rewriter_and_state(&prior, 7, &mut make_tax())
+        .unwrap();
     let reference = reference_state
         .into_inner()
         .into_accounted_reference()
@@ -166,7 +168,9 @@ fn checkpoint_resumes_policy_currency_and_cross_year_tax_without_changing_action
             .unwrap(),
     );
     let mut control_tax = make_tax();
-    let control = runner.run_path_with_rewriter(&prior, 42, &mut control_tax);
+    let control = runner
+        .run_path_with_rewriter(&prior, 42, &mut control_tax)
+        .unwrap();
     let mut tax = make_tax();
     let mut session = runner.begin_path_with_rewriter(&prior, 42, &mut tax);
     // Restore into a fresh tax engine each time, not the already live object.
@@ -200,9 +204,9 @@ fn checkpoint_resumes_policy_currency_and_cross_year_tax_without_changing_action
         if session.is_complete() {
             break;
         }
-        session.advance(1);
+        session.advance(1).unwrap();
     }
-    let resumed = session.finish().0;
+    let resumed = session.finish().unwrap().0;
     assert_eq!(
         resumed.log.iter().collect::<Vec<_>>(),
         control.log.iter().collect::<Vec<_>>()

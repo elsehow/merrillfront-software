@@ -119,7 +119,7 @@ pub fn donation_credit_at_indices(
     let bc_lowest = bc::lowest_marginal_rate(tax_year)?;
     let bc_highest = bc::highest_marginal_rate(tax_year)?;
     let bc_top = bc::load_brackets(tax_year)?
-        .brackets
+        .brackets()
         .last()
         .ok_or_else(|| CaTaxError::Malformed("missing BC top bracket".into()))?
         .threshold

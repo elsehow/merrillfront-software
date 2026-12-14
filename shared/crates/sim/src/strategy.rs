@@ -51,8 +51,8 @@ pub trait Strategy {
     fn init_path<V: StrategyView>(&self, view: &V, seed: u64) -> Self::PathState;
 
     /// Emit typed decisions for turn `t`. Reads state through `view`
-    /// (which sees the accumulated log up to this turn, including this
-    /// turn's sampler emissions) and the precomputed `state`. Per-turn
+    /// (earlier turns and this month's opening levels, before this
+    /// month's draws) and the precomputed `state`. Per-turn
     /// seed is available for strategies that want randomization (rare;
     /// most strategies are deterministic given inputs).
     fn act<V: StrategyView>(
@@ -62,6 +62,25 @@ pub trait Strategy {
         t: Timestamp,
         seed: u64,
     ) -> Vec<Action>;
+
+    /// What the household's contracts bring at the month's own events, once
+    /// the step has drawn them: a life policy's proceeds at the insured's
+    /// death, a disability benefit starting or stopping with a disability,
+    /// a housing hedge following a forced move's rent. The runner asks after
+    /// the month is decided (`act`) and its draws are folded, and carries
+    /// the actions out with the month's. They are never decisions: the
+    /// runner admits only [`ActionKind::is_brought_by_events`] kinds, so no
+    /// trade, allocation or spending can be chosen from what the month
+    /// brought. Default: nothing.
+    fn events_bring<V: StrategyView>(
+        &self,
+        _view: &V,
+        _state: &Self::PathState,
+        _t: Timestamp,
+        _seed: u64,
+    ) -> Vec<Action> {
+        Vec::new()
+    }
 
     /// Declare which `ActionKind`s this strategy may emit. Used by
     /// `WithOverlay::new` (crates/strategy) for compose-time conflict

@@ -13,19 +13,20 @@ use domain::{
 use events::{EventLog, StrategyId};
 use rust_decimal::Decimal;
 use sim::{
-    FrozenDriver, KernelRunner, MCRunner, MockSampler, PortfolioState, Strategy, StrategyView,
+    FrozenDriver, MCRunner, MockSampler, PortfolioState, ReplayChain, Strategy, StrategyView,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use tax::{
     AnnualReturn, Jurisdiction, TaxYear,
     ca::currency::usd_cash::{Book, Custody},
+    engine::native::{Rate, TaxDates, TaxEvidence},
     lines,
     numeraire::{NominalAnnualReturn, NominalReturnProjection, PriceLevel},
     us::{federal::FilingStatus, loss_carryover::UsCapitalLossCarryover},
 };
 use tax_optimize::{
     TaxSettlementRewriter,
-    nominal_report::{NominalReportPolicy, replay},
+    nominal_report::{NominalReportPolicy, replay, replay_native},
     settlement_rewriter::AnnualOpeningTableIndex,
     threader::NominalYearThreader,
 };
@@ -111,20 +112,42 @@ fn scenario(cost_cad: i64, terminal_gain: i64, annual_net: i64, family: Family, 
         family,
         reserve,
         CurrencyFacet::Usd,
+        false,
     );
 }
 
 #[test]
 fn cad_currency_terminal_and_spousal_inheritance_do_not_realize_us_gain() {
     for family in [Family::Single, Family::Spouses] {
-        scenario_native(60_000, 0, 0, family, false, CurrencyFacet::Cad);
+        scenario_native(60_000, 0, 0, family, false, CurrencyFacet::Cad, false);
     }
 }
 
 #[test]
 #[should_panic(expected = "non-spousal currency inheritance requires beneficiary accounting")]
 fn cad_currency_cannot_continue_with_a_dead_tax_owner() {
-    scenario_native(60_000, 0, 0, Family::Unmarried, false, CurrencyFacet::Cad);
+    scenario_native(
+        60_000,
+        0,
+        0,
+        Family::Unmarried,
+        false,
+        CurrencyFacet::Cad,
+        false,
+    );
+}
+
+#[test]
+fn dated_native_assessment_debits_terminal_cad_cash_and_replays_both_runners() {
+    scenario_native(
+        60_000,
+        0,
+        0,
+        Family::Single,
+        false,
+        CurrencyFacet::Cad,
+        true,
+    );
 }
 
 fn scenario_native(
@@ -134,9 +157,12 @@ fn scenario_native(
     family: Family,
     reserve: bool,
     currency: CurrencyFacet,
+    dated: bool,
 ) {
-    let start = ts(2027, 10);
-    let death = ts(2027, 11);
+    // The January native opening has no assessed history for 2025.
+    let (year, month) = if dated { (2026, 1) } else { (2027, 10) };
+    let start = ts(year, month);
+    let death = ts(year, month + 1);
     let owner = MemberId::new();
     let partner = MemberId::new();
     let terminal_owner = if family == Family::Spouses {
@@ -250,7 +276,7 @@ fn scenario_native(
             ))
             .unwrap();
     }
-    let holdings = events::project(&prior, &portfolio::HoldingsProjection, None).unwrap();
+    let holdings = portfolio::project_holdings(&prior).unwrap();
     let structure = events::project(&prior, &portfolio::AccountProjection, None).unwrap();
     let source = Book::from_opening(
         accounts
@@ -269,19 +295,18 @@ fn scenario_native(
         &BTreeMap::from([(owner, Currency::new(Decimal::from(cost_cad)))]),
     )
     .unwrap();
-    let initial = sim::opening_sales::initial_state(
+    let initial = sim::opening_sales::initial_state_routed(
         &prior,
         Some(start.date()),
         Some(sim::opening_sales::PooledOpening {
             fund_history: Default::default(),
-            canadian_loss_policy: None,
             acquisition_history: Default::default(),
             cash_reserve: reserve.then_some(sim::opening_sales::BoundCashReserve {
                 account: accounts[0],
                 target_real_usd: 60_000.,
                 coverage: Default::default(),
             }),
-            book: tax::ca::acb_book::Book::from_holdings(&structure, &holdings, &[]).unwrap(),
+            custody: tax::custody::Custody::open(&structure, &holdings, &[]).unwrap(),
             valuation,
             purchase_policies: BTreeMap::new(),
             purchase_properties: BTreeMap::new(),
@@ -320,8 +345,10 @@ fn scenario_native(
             },
             usd_cash: (currency == CurrencyFacet::Usd).then_some(source.clone()),
         }),
+        &Default::default(),
     )
     .unwrap();
+    assert!(initial.opened_from_custody());
     let turns = vec![start, death];
     let emissions: Vec<Vec<_>> = turns
         .iter()
@@ -339,7 +366,7 @@ fn scenario_native(
                 (sim::inflation::CA_CONTRACT, Decimal::ZERO),
                 (
                     "SYNTH_CADUSD",
-                    if i == 0 {
+                    if i == 0 || dated {
                         Decimal::from(2)
                     } else {
                         Decimal::from(4)
@@ -378,11 +405,35 @@ fn scenario_native(
         .collect();
     let index = AnnualOpeningTableIndex {
         bc_indexation: Default::default(),
-        opening_year: 2027,
+        opening_year: year,
         opening_index: PriceLevel::BASE.into(),
     };
+    let evidence = BTreeMap::from([(
+        year,
+        TaxEvidence {
+            dates: BTreeMap::from([(
+                owner,
+                TaxDates {
+                    us: death.date(),
+                    canada: death.date(),
+                    elects_payment_rate: false,
+                },
+            )]),
+            spot_usd_per_cad: BTreeMap::from([(
+                death.date(),
+                Rate {
+                    numerator: 1,
+                    denominator: 2,
+                },
+            )]),
+            average_usd_per_cad: Some(Rate {
+                numerator: 3,
+                denominator: 5,
+            }),
+        },
+    )]);
     let make = || {
-        TaxSettlementRewriter::new_nominal(
+        let settlement = TaxSettlementRewriter::new_nominal(
             accounts
                 .into_iter()
                 .map(|id| (id, AccountType::Cash))
@@ -390,25 +441,33 @@ fn scenario_native(
             BTreeMap::new(),
             UsCapitalLossCarryover::default(),
             index,
-        )
+        );
+        if dated {
+            settlement
+                .with_native_tax_evidence(evidence.clone())
+                .unwrap()
+        } else {
+            settlement
+        }
     };
     let full = MCRunner::with_strategy_and_portfolio(
-        MockSampler::new(emissions.iter().flatten().cloned().collect()),
+        MockSampler::by_phase(emissions.iter().flatten().cloned().collect()),
         Hold,
         turns.clone(),
         initial.clone(),
     )
-    .run_path_with_rewriter(&prior, 29, &mut make());
-    let kernel = KernelRunner::new(Hold, turns.clone(), initial.clone()).run_path_with_rewriter(
-        &prior,
-        &FrozenDriver {
-            seed: 29,
-            turn_timestamps: turns,
-            emissions,
-        },
-        &mut make(),
-    );
-    assert_eq!(full.portfolio_state, kernel.portfolio_state);
+    .run_path_with_rewriter(&prior, 29, &mut make())
+    .unwrap();
+    let replayed = MCRunner::with_strategy_and_portfolio(
+        ReplayChain::new([FrozenDriver::by_phase(29, turns.clone(), emissions.clone())]),
+        Hold,
+        turns.clone(),
+        initial.clone(),
+    )
+    .with_compact_trade_log()
+    .run_path_with_rewriter(&prior, 29, &mut make())
+    .unwrap();
+    assert_eq!(full.portfolio_state, replayed.portfolio_state);
     if currency == CurrencyFacet::Usd {
         assert_eq!(initial.usd_cash_book().unwrap(), &source);
     } else {
@@ -438,23 +497,25 @@ fn scenario_native(
         );
         assert!(held.accounts().all(|(_, c)| c.owner == terminal_owner));
     }
-    let mut us_return = AnnualReturn::<USD>::empty(TaxYear(2027), Jurisdiction::Us);
+    let mut us_return = AnnualReturn::<USD>::empty(TaxYear(year), Jurisdiction::Us);
     if currency == CurrencyFacet::Cad {
         us_return.line_items.insert(
             lines::US_1040_LINE_8Z_CURRENCY.into(),
             Currency::from_f64(100_000.),
         );
     }
+    tax::engine::tally_form_lines(&mut us_return, terminal_owner);
     let us = NominalAnnualReturn::from_nominal(us_return);
-    let mut ca = AnnualReturn::<CAD>::empty(TaxYear(2027), Jurisdiction::Ca);
+    let mut ca = AnnualReturn::<CAD>::empty(TaxYear(year), Jurisdiction::Ca);
     ca.line_items.insert(
         lines::CA_T1_LINE_12700.into(),
         Currency::new(Decimal::from(annual_net)),
     );
+    tax::engine::tally_form_lines(&mut ca, terminal_owner);
     let mut returns = BTreeMap::from([(terminal_owner, NominalAnnualReturn::from_nominal(ca))]);
     let mut terminal_members = BTreeSet::from([terminal_owner]);
     if family == Family::Spouses {
-        let mut first = AnnualReturn::<CAD>::empty(TaxYear(2027), Jurisdiction::Ca);
+        let mut first = AnnualReturn::<CAD>::empty(TaxYear(year), Jurisdiction::Ca);
         first.line_items.insert(
             lines::CA_T1_LINE_12700.into(),
             Currency::from_f64(if currency == CurrencyFacet::Usd {
@@ -463,10 +524,12 @@ fn scenario_native(
                 0.
             }),
         );
+        tax::engine::tally_form_lines(&mut first, owner);
         returns.insert(owner, NominalAnnualReturn::from_nominal(first));
         terminal_members.insert(owner);
     }
     let expected = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::default())
+        .with_household(tax_optimize::household_from_log(&prior).unwrap())
         .settle(
             &us,
             &returns,
@@ -476,13 +539,20 @@ fn scenario_native(
             } else {
                 FilingStatus::Single
             },
-            domain::currency::ExchangeRate::new(Decimal::new(25, 2), death),
+            domain::currency::ExchangeRate::new(
+                if dated {
+                    Decimal::new(5, 1)
+                } else {
+                    Decimal::new(25, 2)
+                },
+                death,
+            ),
             PriceLevel::BASE,
         )
         .unwrap()
         .as_nominal()
         .total();
-    for path in [&full, &kernel] {
+    for path in [&full, &replayed] {
         let mut nominal = NominalReturnProjection::new(
             tax::TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, terminal_owner),
         );
@@ -517,25 +587,34 @@ fn scenario_native(
         );
         assert_eq!(
             nominal
-                .return_for_year(TaxYear(2027))
+                .return_for_year(TaxYear(year))
                 .as_nominal()
                 .line(lines::CA_T1_LINE_12700)
                 .amount(),
             Decimal::from(annual_net)
         );
-        let report = replay(
-            path,
-            &NominalReportPolicy {
-                table_index: index,
-                withholding_rates: BTreeMap::new(),
-                initial_ca_loss_banks: BTreeMap::new(),
-                initial_us_carryover: UsCapitalLossCarryover::default(),
-                tax_fx_pinned: false,
-            },
-        )
+        let policy = NominalReportPolicy {
+            table_index: index,
+            withholding_rates: BTreeMap::new(),
+            initial_ca_loss_banks: BTreeMap::new(),
+            initial_us_carryover: UsCapitalLossCarryover::default(),
+            tax_fx_pinned: false,
+        };
+        let report = if dated {
+            replay_native(path, &policy, &evidence)
+        } else {
+            replay(path, &policy)
+        }
         .unwrap();
         assert_eq!(report.years.len(), 1);
+        assert_eq!(report.years[0].year, year);
         let year = &report.years[0];
+        if dated {
+            let native = year.assessed.native_taxes().unwrap();
+            assert_eq!(native.us_due, expected);
+            assert_eq!(native.canada_due, Currency::zero());
+            assert!(replay_native(path, &policy, &BTreeMap::new()).is_err());
+        }
         assert!(
             (year.assessed.as_nominal().total().amount() - expected.amount()).abs()
                 < Decimal::new(1, 6),
@@ -559,6 +638,8 @@ fn scenario_native(
             (path.portfolio_state.total_balance() + report.payments_real_usd.to_f64_lossy()
                 - if currency == CurrencyFacet::Usd {
                     80_000.
+                } else if dated {
+                    40_000.
                 } else {
                     20_000.
                 })

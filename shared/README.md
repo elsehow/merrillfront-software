@@ -1,9 +1,9 @@
 # Merrillfront
 
 Merrillfront evaluates household plans and proposed opening trades with a shared
-native simulator. Plan, Check, and Optimize consume the same published allocation,
-continuation policy, accounting inputs, and evidence identities. The broker adapter
-proposes executable baskets; it does not implement a separate household simulator.
+native simulator. Evaluation and trade commands consume the same published
+allocation, continuation policy, accounting inputs, and evidence identities.
+The broker adapter proposes executable baskets with the shared simulator.
 
 Development uses reviewed software and independently invented inputs. Original
 household inputs, historical studies, and licensed datasets remain in a separate
@@ -15,8 +15,10 @@ the location contract and the remaining operational migration checks.
 The Rust workspace owns typed financial state, events, cashflows, tax settlement,
 market sampling, policy execution, and outcome scoring. Historical market blocks
 are sampled into shared futures; candidate policies act on the state observable
-at each simulated step. Evaluated actions and subsequent accounting produce goal
-funding, consumption, shortfalls, and estate outcomes.
+at each simulated step. Evaluated actions and subsequent accounting produce each
+path's outcomes: essential spending left unpaid, flexible spending paid against
+its budget, and wealth at the end. Candidates are compared path by path on the
+same futures; summaries across paths are the consumer's.
 
 The Python coordinator prepares and binds inputs, schedules native evaluations,
 checks evidence, and publishes one policy/basket together. It owns no alternative
@@ -24,13 +26,9 @@ tax or welfare formula. Confirmation futures remain separate from exploration.
 Publication is revoked when household facts, choices, market inputs, or engine
 identities change. Publication does not authorize order execution.
 
-The React application presents three views:
-
-- **Plan:** select the life paths that must remain possible and view their shared
-  recommended policy.
-- **Check:** compare spending continuations using that policy and opening basket.
-- **Optimize:** inspect the allocation and executable trade proposal, or explicitly
-  request a new native recommendation.
+The command-line tools include `finplan plan-view` for materialized plans,
+`finplan score` for path scoring, `finplan trade-compare` for comparing opening
+baskets, and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
 
 Software, source inputs, writable state, and credentials have separate locations.
 The [runtime boundary](docs/runtime-boundary.md)
@@ -38,23 +36,12 @@ records the contract and remaining migration checks.
 
 ## Development dependencies
 
-Use the versions in `rust-toolchain.toml`, `.python-version`, `.node-version`,
-`Cargo.lock`, `uv.lock`, and `web/package-lock.json`. The companion broker checkout
-has its own Python lock and environment.
+Use the versions in `rust-toolchain.toml`, `.python-version`, `Cargo.lock`,
+and `uv.lock`. The companion broker checkout has its own Python lock and environment.
 
 ```sh
 uv sync --locked
-npm --prefix web ci
 ```
-
-If the pinned Node version is unavailable, the optional installer verifies its
-official archive checksum and writes only the selected new directory:
-
-```sh
-python tools/migration/install_node.py --destination /absolute/new/node-runtime
-```
-
-Add that directory's `bin` to `PATH` for frontend commands.
 
 ## Synthetic build and gates
 
@@ -66,10 +53,9 @@ recommendations.
 
 ```sh
 MERRILLFRONT_MODE=demo CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
-  cargo build --locked -p cli -p webserver \
+  cargo build --locked -p cli \
   --features market/synthetic-data,home-cost/synthetic-data \
-  --bin finplan --bin finplan-tax --bin merrillfront-web
-npm --prefix web run build
+  --bin finplan --bin finplan-tax --bin finplan-tpaw-preview
 ```
 
 From an approved clean export, run all development checks:
@@ -78,12 +64,11 @@ From an approved clean export, run all development checks:
 uv run --locked python tools/development_gate.py
 ```
 
-The gate runs formatting, clippy, Rust tests, Python contract tests, and frontend
-lint, types, tests, and build. It supplies explicit application resources, limits
-build/test concurrency, and rejects a checkout containing `config/household.yaml`.
-This tripwire is not a substitute for export review.
+The gate runs formatting, clippy, Rust tests, and Python contract tests. It
+supplies explicit application resources, limits build/test concurrency, and
+rejects a checkout containing `config/household.yaml`. Export review is separate.
 
-The routine kernel/oracle parity gate uses a bounded two-year fixture with
+The live and replay scoring comparison uses a bounded two-year fixture with
 accelerated mortality, preserving death, rollover, tax and overlay assertions.
 The original full-lifetime diagnostic remains available explicitly:
 
@@ -116,22 +101,22 @@ uv run --locked python tools/runtime_launch.py \
   --config /absolute/new/demo/runtime.json
 ```
 
-Open the loopback address printed by the server. Creating inputs or opening the
-page does not start Monte Carlo. Optimize's recommendation button explicitly
-starts the bounded native search. Keep the selected inputs and executable stable
-until publication. Freeze the complete installation, including coordinator
-modules, resources, dependencies and executables, before rebuilding in parallel
-with a study. The demo cannot use the live broker transport or load a credential file.
+Input creation and runtime validation prepare the demo for offline commands.
+Use `finplan --help` to list the available native commands. Keep the selected
+inputs and executable stable until publication. Freeze the complete installation,
+including coordinator modules, resources, dependencies and executables, before
+rebuilding in parallel with a study. The demo uses an offline broker adapter and
+invented observations.
 
 ## Installed private runtime
 
 `tools/runtime_launch.py --config RUNTIME_JSON` validates an explicit runtime
-configuration before starting the installed server. The JSON contains
+configuration for CLI work. The JSON contains
 `schema_version: 1` and an `environment` object. Core settings are:
 
 | Setting | Location |
 | --- | --- |
-| `MERRILLFRONT_APP_ROOT` | Installed Python modules, frontend, and reviewed resources |
+| `MERRILLFRONT_APP_ROOT` | Installed Python modules and reviewed resources |
 | `MERRILLFRONT_BIN_DIR` | Compatible native executables |
 | `MERRILLFRONT_PYTHON` | Installed Python environment's executable |
 | `MERRILLFRONT_PLAN` | Selected plan outside software and writable state |
@@ -166,3 +151,7 @@ promotion, compatible state snapshots, rollback, and remote access isolation
 remain acceptance requirements of the migration epic. The [release-selection
 tool](docs/release-selection.md) verifies immutable installations and records a
 private-side selection without starting processes or changing household state.
+
+The [offline pretrade command](docs/pretrade.md) checks supplied brokerage
+baskets on the existing native books and returns execution receipts without
+generating futures or placing orders.

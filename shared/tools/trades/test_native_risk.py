@@ -16,7 +16,7 @@ def test_all_cases_support_improvement_but_only_nominal_case_ranks_it():
               for scale in native_risk.SCALES}
     values[.5]['a']['y'] = result(1000)
     values[2.]['b']['y'] = result(1000)
-    assert native_risk.reduce(values, 'baseline') == ('x', 'common_native_resource_maximizer', ['x','y'])
+    assert native_risk.reduce(values, 'baseline') == ('x', 'supported_improvement_at_least_as_good_on_every_path', ['x','y'])
     values[2.]['b']['x'] = result(80, supported=False)
     assert native_risk.reduce(values, 'baseline')[0] == 'y'
     values[.5]['a']['y'] = result(1000, eligible=False)

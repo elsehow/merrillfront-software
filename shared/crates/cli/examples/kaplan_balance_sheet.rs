@@ -9,7 +9,7 @@
 //! movement across months isolates the state response to H/L, the arm's
 //! distinguishing behavior in the retirement-timing corner).
 //!
-//! Run (base plan, then a corner instance from `finplan expand-uncertainty`):
+//! Run (base plan, then a corner instance of it):
 //!     cargo run --release --example kaplan_balance_sheet -p cli -- PLAN
 //!     cargo run --release --example kaplan_balance_sheet -p cli -- \
 //!         <corners>/retirement.yaml PLAN_BASE
@@ -43,7 +43,7 @@ fn main() -> anyhow::Result<()> {
 
     // Actual starting wealth from the compiled log — the same projections
     // the runners perform.
-    let holdings = events::project(&log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&log)?;
     let accounts = events::project(&log, &portfolio::AccountProjection, None)?;
     let f0 = sim::PortfolioState::from_holdings_with_accounts(&holdings, &accounts).total_balance();
 

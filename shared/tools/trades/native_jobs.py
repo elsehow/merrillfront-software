@@ -51,9 +51,9 @@ def command(binary, job, directory, settings, *, policy_only=False):
     if type(settings['tail_alpha']) not in (int, float) or not 0 < settings['tail_alpha'] < 1:
         raise ValueError('Explicit native essential-tail probability required')
     args = [str(binary), 'score', '--plan', job['plan'], '--trial', str(directory/'trial.json'),
-        '--emit_goal_scorecard', '--emit_per_path', '--goal_scores_per_path_csv', str(directory/'scores.csv')]
+        '--emit_per_path', '--per_path_csv', str(directory/'scores.csv')]
     if policy_only:
-        args.extend(['--emit_household_resources', '--emit_monthly_profile',
+        args.extend(['--emit_path_outcomes', '--emit_monthly_profile',
                      '--monthly_profile_per_path_csv', str(directory/'monthly.csv')])
         if job.get('opening') is not None:
             args.extend(['--opening_trades', str(directory/'trades.json'),
@@ -270,7 +270,6 @@ def designs(validation, request, reference, worlds):
         if candidate['id'] == reference:
             continue
         design = dict(reference=reference, candidate=candidate['id'], request=request, world_ids=worlds,
-            goals=[dict(id=k, label=k, score_definition=v) for k,v in receipt['compatibility']['goals'].items()],
             scenario_inputs=dict(conditional_policy_set_sha256=
                 receipt['decision']['joint_intervention']['set_sha256']))
         joint_native.template(validation, design)
@@ -344,8 +343,7 @@ def preflight(inputs, binary, settings, worlds, destination, *, phase, excluded_
     sources.update(accounting_sources)
     sources.update(reference_sources)
     from tools.comparison import native
-    from tools.experiments import goal_distributions
-    support = [*Path(native.__file__).parent.glob('*.py'), Path(goal_distributions.__file__),
+    support = [*Path(native.__file__).parent.glob('*.py'),
                *Path(__file__).parent.glob('native_*.py'), Path(__file__).with_name('identity.py'),
                Path(__file__).with_name('property_evidence.py')]
     for path in support:

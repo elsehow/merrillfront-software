@@ -22,7 +22,8 @@ pub(super) fn bridge(
         "invalid tax schedule length"
     );
     let (us, ca) = tax_optimize::per_member_returns(log, end, ca_banks.keys().copied());
-    let mut threader = tax_optimize::YearThreader::new(ca_banks, us_carryover);
+    let mut threader = tax_optimize::YearThreader::new(ca_banks, us_carryover)
+        .with_household(tax_optimize::household_from_log(log)?);
     let last_year = start.year() + (start.month() as usize - 1 + income.len() - 1) as i32 / 12;
     let mut schedule = Vec::new();
     let mut projections = Vec::new();
@@ -83,13 +84,57 @@ mod tests {
     use domain::time::Timestamp;
     use events::{Actor, SystemActor};
 
-    fn log_with_opening(tax: TaxFacet, amount: f64, paid: f64) -> events::EventLog {
+    /// A household of `members`, each 60 at the end of 2026: the first
+    /// founds it, the others join as partners. The tax engine reads every
+    /// member's age.
+    fn dated(log: &mut events::EventLog, members: &[MemberId]) {
+        let born = Date::from_ymd(1966, 1, 1).unwrap();
+        let at = Timestamp::from_date(born);
+        let actor = Actor::System(SystemActor::InitialPlanIngest);
+        let hh = domain::id::HouseholdId::new();
+        for (i, &member) in members.iter().enumerate() {
+            let event = if i == 0 {
+                plan::HouseholdEvent::Founded {
+                    id: hh,
+                    founding_member: member,
+                }
+            } else {
+                plan::HouseholdEvent::MemberAdded {
+                    household: hh,
+                    member,
+                    role: domain::household::HouseholdRole::Partner,
+                }
+            };
+            log.append(plan::build_event(&event, EventId::new(), at, actor.clone()))
+                .unwrap();
+            log.append(plan::build_person_event(
+                &plan::PersonEvent::Birthed {
+                    id: member,
+                    dob: born,
+                    citizenship: vec![],
+                    sex: domain::sex::Sex::Female,
+                },
+                EventId::new(),
+                at,
+                actor.clone(),
+            ))
+            .unwrap();
+        }
+    }
+
+    fn log_with_opening(
+        member: MemberId,
+        tax: TaxFacet,
+        amount: f64,
+        paid: f64,
+    ) -> events::EventLog {
         let mut log = events::EventLog::in_memory();
+        dated(&mut log, &[member]);
         let date = Date::from_ymd(2026, 9, 4).unwrap();
         let ev = CashflowEvent::TaxYearOpening {
             as_of: date,
             income: vec![OpeningTaxIncome {
-                member: MemberId::new(),
+                member,
                 usd: Currency::<USD>::from_f64(amount),
                 cad: Currency::from_f64(amount / 0.73),
                 facets: FacetBag {
@@ -171,8 +216,8 @@ mod tests {
 
     #[test]
     fn opening_losses_survive_zero_income_year_and_exhaust_once() {
-        let mut log = log_with_opening(TaxFacet::RealizedLTCGUS, -600_000.0, 0.0);
         let member = MemberId::new();
+        let mut log = log_with_opening(member, TaxFacet::RealizedLTCGUS, -600_000.0, 0.0);
         for year in 2027..=2029 {
             observe(&mut log, member, year, TaxFacet::RealizedLTCGUS, 300_000.0);
         }
@@ -200,6 +245,7 @@ mod tests {
         let member_b = MemberId::new();
         let run = |owner| {
             let mut log = events::EventLog::in_memory();
+            dated(&mut log, &[member_a, member_b]);
             observe(&mut log, owner, 2026, TaxFacet::RealizedGainCA, 600_000.0);
             let bank = CaLossCarryforward::new(Currency::from_f64(600_000.0 / 0.73 * 0.5));
             bridge(
@@ -214,13 +260,22 @@ mod tests {
             .unwrap()
             .1
         };
-        assert_eq!(run(member_a), 0.0);
-        assert!(run(member_b) > 100_000.0);
+        // The bank shelters the gain's taxable half from member a's regular
+        // tax; what is left is Canada's minimum tax (s. 127.52: the whole gain,
+        // a carried net capital loss at half), which the engine assesses.
+        let (a, b) = (run(member_a), run(member_b));
+        assert!(a > 0.0 && a < b / 2.0, "{a} {b}");
+        assert!(b > 100_000.0);
     }
 
     #[test]
     fn opening_tax_is_reserved_even_without_remaining_income() {
-        let log = log_with_opening(TaxFacet::EmploymentSalary, 200_000.0, 12_345.0);
+        let log = log_with_opening(
+            MemberId::new(),
+            TaxFacet::EmploymentSalary,
+            200_000.0,
+            12_345.0,
+        );
         let mut income = vec![0.0; 16];
         let mut essential = vec![100.0; 16];
         let (schedule, reserve) = bridge(

@@ -202,6 +202,7 @@ fn bench_tax_settlement(c: &mut Criterion) {
                 &make_rewriter,
                 |_result| 0u8,
             )
+            .unwrap()
         });
     });
 
@@ -220,6 +221,7 @@ fn bench_tax_settlement(c: &mut Criterion) {
                 &make_identity,
                 |_result| 0u8,
             )
+            .unwrap()
         });
     });
 
@@ -254,6 +256,7 @@ fn bench_tax_settlement(c: &mut Criterion) {
                 &make_ih_rewriter,
                 |_result| 0u8,
             )
+            .unwrap()
         });
     });
     ih_group.finish();

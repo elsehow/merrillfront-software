@@ -114,6 +114,10 @@ fn single_member_with_embedded_gain() -> (EventLog, MemberId, HouseholdId, Accou
                 lot_id: LotId::new(),
                 quantity: Quantity::<Share>::new(Decimal::new(100, 0)),
                 unit_cost: Currency::new(Decimal::new(1_000, 0)),
+                // $100,000 at the reference rate, rounded to a cent.
+                ca_cost: portfolio::units::reference_cad_cost(Currency::new(Decimal::new(
+                    100_000, 0,
+                ))),
             },
             EventId::new(),
             at,

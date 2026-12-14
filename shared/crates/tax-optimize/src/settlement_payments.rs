@@ -11,8 +11,21 @@ pub(crate) struct Assessment {
     pub settlement: crate::YearSettlement,
     pub prepaid: Currency<USD>,
     pub earned_since_opening: Decimal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compatibility_reason: Option<String>,
 }
 impl Assessment {
+    pub fn from_nominal(
+        settlement: &crate::threader::NominalSettlement,
+        us: &AnnualReturn<USD>,
+        ca: impl Iterator<Item = AnnualReturn<CAD>>,
+        fx: ExchangeRate<CAD, USD>,
+    ) -> Self {
+        let mut assessment = Self::new(settlement.as_nominal().clone(), us, ca, fx);
+        assessment.compatibility_reason = settlement.compatibility_reason().map(str::to_owned);
+        assessment
+    }
+
     pub fn new(
         settlement: crate::YearSettlement,
         us: &AnnualReturn<USD>,
@@ -28,6 +41,7 @@ impl Assessment {
                 + us.line(lines::US_1040_SCH_C_NET_PROFIT).amount()
                 - us.opening_earned_income.amount())
             .max(Decimal::ZERO),
+            compatibility_reason: None,
         }
     }
     pub fn withheld(&self, rate: Option<f64>) -> Currency<USD> {

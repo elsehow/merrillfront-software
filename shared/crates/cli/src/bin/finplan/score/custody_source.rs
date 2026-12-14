@@ -5,6 +5,7 @@ use anyhow::{Context, Result, ensure};
 use domain::{
     AccountType,
     currency::{CAD, Currency, CurrencyFacet, USD},
+    quantity::Quantity,
     symbol::Symbol,
     time::Date,
 };
@@ -22,23 +23,20 @@ use std::{collections::BTreeMap, path::Path};
 #[cfg(test)]
 mod broker_cad_tests;
 mod cad;
-mod canadian;
 mod declarations;
 mod fund_history;
 mod history;
 pub(crate) mod inventory;
 mod observed;
 pub(crate) mod prepare;
-#[cfg(test)]
-#[path = "custody_source/property_prefix_tests.rs"]
-mod property_prefix_tests;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Evidence {
     #[serde(default)]
     fund_distributions: Vec<fund_history::Evidence>,
-    schema_version: u32,
+    #[serde(rename = "schema_version")]
+    _schema_version: u32,
     as_of: Date,
     household_inputs_sha256: String,
     provenance: String,
@@ -63,9 +61,10 @@ struct Evidence {
     /// balances, absence of reports, or a holdings proxy.
     #[serde(default)]
     acquisition_declarations: Vec<declarations::Evidence>,
-    /// Explicit modeled legal scope; absence retains the existing diagnostic
-    /// path and does not create an inferred household declaration.
-    canadian_policy: Option<canadian::Evidence>,
+    /// Purchases by members' affiliates outside the household's accounts,
+    /// as the household declares them; none is ever inferred.
+    #[serde(default)]
+    affiliate_purchases: Vec<declarations::AffiliatePurchase>,
 }
 
 /// The caller must explicitly declare the supported modeling domain. A balance
@@ -89,8 +88,9 @@ struct Lot {
     symbol: Symbol,
     #[serde(with = "domain::decimal_serde")]
     quantity: Decimal,
-    us_per_unit: Currency<USD>,
-    cad_per_unit: Currency<CAD>,
+    /// The lot's whole US basis and Canadian cost, as the opening holds them.
+    us_basis: Currency<USD>,
+    cad_cost: Currency<CAD>,
     reported_source: Option<portfolio::events::ReportedLotSource>,
     property: Property,
 }
@@ -102,10 +102,12 @@ struct Property {
     shares_per_native_unit: Decimal,
 }
 impl Property {
+    /// The household names identical properties by one security, so a share
+    /// of the security is a share of its property.
     fn native(&self) -> Result<PurchaseProperty> {
         ensure!(
-            !self.identity.trim().is_empty() && self.shares_per_native_unit > Decimal::ZERO,
-            "empty property identity or invalid native-share conversion"
+            !self.identity.trim().is_empty() && self.shares_per_native_unit == Decimal::ONE,
+            "empty property identity, or a native share that is not one share of its property"
         );
         Ok(PurchaseProperty {
             property: self.identity.clone(),
@@ -113,6 +115,37 @@ impl Property {
         })
     }
 }
+/// The property the evidence names each security of the accounts Canada
+/// pools in: one name per security, from the taxable accounts' lots and
+/// purchases, and `observed`, the observed accounts' that Canada pools.
+fn property_names(
+    securities: &BTreeMap<String, Securities>,
+    observed: Vec<(Symbol, String)>,
+) -> Result<BTreeMap<Symbol, String>> {
+    let mut names = BTreeMap::new();
+    let mut named = Vec::new();
+    for declared in securities.values() {
+        let properties = declared
+            .lots
+            .iter()
+            .map(|lot| (&lot.symbol, &lot.property))
+            .chain(&declared.purchase_properties);
+        for (symbol, property) in properties {
+            named.push((symbol.clone(), property.native()?.property));
+        }
+    }
+    named.extend(observed);
+    for (symbol, identity) in named {
+        let was = names.insert(symbol.clone(), identity.clone());
+        ensure!(
+            was.is_none_or(|was| was == identity),
+            "opening evidence names {} two properties",
+            symbol.as_str()
+        );
+    }
+    Ok(names)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CashReport {
@@ -134,6 +167,31 @@ struct Reserve {
     coverage: sim::portfolio_state::CashReserveCoverage,
 }
 
+/// Schema 2 uses exact whole-lot costs. Refuse per-unit evidence before
+/// interpreting any of its monetary fields, including during preparation.
+fn parse_evidence(bytes: &[u8]) -> Result<Evidence> {
+    #[derive(Deserialize)]
+    struct Header {
+        schema_version: u32,
+    }
+    let header: Header = serde_json::from_slice(bytes)?;
+    ensure!(
+        header.schema_version == 2,
+        "opening accounting requires schema 2 with whole-lot us_basis and cad_cost"
+    );
+    serde_json::from_slice(bytes).context("parsing opening accounting evidence")
+}
+
+/// External evidence files read during native admission, beyond the plan's
+/// own source-file closure. Readers bind and recheck this same typed list.
+pub(super) fn source_paths(bytes: &[u8], base: &Path) -> Result<Vec<std::path::PathBuf>> {
+    let evidence = parse_evidence(bytes)?;
+    Ok(fund_history::source_paths(
+        &evidence.fund_distributions,
+        base,
+    ))
+}
+
 pub(super) fn load(
     path: &Path,
     base: &Path,
@@ -150,12 +208,10 @@ fn load_bytes(
     mut loaded: plan_loader::LoadedPlan,
     request: &Request,
 ) -> Result<(plan_loader::LoadedPlan, CustodySource, serde_json::Value)> {
-    let evidence: Evidence =
-        serde_json::from_slice(bytes).context("parsing opening accounting evidence")?;
+    let evidence = parse_evidence(bytes)?;
     ensure!(
-        evidence.schema_version == 1
-            && evidence.as_of == super::opening_trades::date(request.as_of),
-        "opening accounting schema/date differs from the trade snapshot"
+        evidence.as_of == super::opening_trades::date(request.as_of),
+        "opening accounting date differs from the trade snapshot"
     );
     ensure!(
         !evidence.provenance.trim().is_empty(),
@@ -207,7 +263,7 @@ fn load_bytes(
         match (&bound.source.cad, &report.cad) {
             (Some(cash), Some(declared)) => {
                 ensure!(
-                    declared.owner == spec.owner
+                    spec.sole_owner() == Some(declared.owner.as_str())
                         && declared.reported_at == report.reported_at
                         && declared.units_cad == cash.units,
                     "broker CAD cost evidence differs from its report owner, date or units"
@@ -229,7 +285,16 @@ fn load_bytes(
         request.valuation()?.cad_to_usd(),
     )?;
     let accounts = events::project(&loaded.compiled.log, &portfolio::AccountProjection, None)?;
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let mut books = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    // Canada's pools are keyed by the property the evidence names each
+    // security; the household names identical properties by one security.
+    books
+        .name_properties(&property_names(
+            &evidence.securities,
+            observed::pooled_property_names(&evidence.observed_securities, &named)?,
+        )?)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    let holdings = books.holdings();
     let (mut acquisition_history, mut history_receipt) = history::admit(
         &evidence.acquisition_history,
         &ids,
@@ -258,8 +323,24 @@ fn load_bytes(
     let mut bindings = vec![];
     let mut purchase_policies = BTreeMap::new();
     let mut purchase_properties = BTreeMap::new();
+    // Each owner's Canadian pools as the evidence declares them: its lots,
+    // with every lot it does not declare as the source states it.
+    let declared_lots = evidence
+        .securities
+        .keys()
+        .filter_map(|name| holdings.per_account.get(&taxable[name]))
+        .flat_map(|held| &held.lots)
+        .map(|lot| lot.id)
+        .collect();
+    let mut declared_pools = books.canadian_pools_stated(&declared_lots);
     for (name, declared) in &evidence.securities {
         let account = taxable[name];
+        let Some((_, domain::tax_attribution::TaxAttribution::SoleOwner(owner))) =
+            books.account(&account)
+        else {
+            anyhow::bail!("opening evidence for {name} requires one tax owner");
+        };
+        let owner = *owner;
         let held = holdings
             .per_account
             .get(&account)
@@ -273,13 +354,20 @@ fn load_bytes(
                 lot.row == row
                     && lot.symbol == actual.symbol
                     && lot.quantity == actual.quantity.amount()
-                    && lot.us_per_unit == actual.basis.us_per_unit
-                    && lot.cad_per_unit == actual.basis.ca_per_unit
+                    && lot.us_basis == actual.us_basis
                     && lot.reported_source.as_ref() == sources.get(&(account, actual.id)),
                 "opening identity/quantity/tax cost/source mismatch for {name} row {row}"
             );
+            // A lot all sold holds no shares and no cost, and adds to no pool.
+            if lot.quantity != Decimal::ZERO || lot.cad_cost != Currency::zero() {
+                let pool = declared_pools
+                    .entry((owner, books.property(&lot.symbol)))
+                    .or_default();
+                pool.shares = Quantity::new(pool.shares.amount() + lot.quantity);
+                pool.cost = pool.cost + lot.cad_cost;
+            }
             let property = lot.property.native()?;
-            bindings.push(tax::ca::acb_book::PropertyBinding {
+            bindings.push(tax::custody::PropertyBinding {
                 account,
                 lot: actual.id,
                 property: property.property,
@@ -296,6 +384,13 @@ fn load_bytes(
                 .collect::<Result<_>>()?,
         );
     }
+    // Canada fixes an owner's cost of a security across every account it does
+    // not shelter (ITA s. 47(1)), not each lot's: the declared pools must be
+    // the books' exactly, shares and cost.
+    ensure!(
+        declared_pools == books.canadian_pools(),
+        "opening Canadian pools differ from the declared lots' Canadian costs"
+    );
     let mut currency_custody = BTreeMap::new();
     for (id, account) in &accounts {
         if account.account_type != AccountType::Cash {
@@ -326,7 +421,7 @@ fn load_bytes(
             *id,
             tax::ca::currency::usd_cash::Custody {
                 owner,
-                units: held.balance,
+                units: held.cash,
             },
         );
     }
@@ -369,7 +464,7 @@ fn load_bytes(
                     read_model::cash_runway::monthly_burn_usd(
                         &loaded.expanded,
                         &loaded.compiled.log,
-                    ),
+                    )?,
                 )?
                 .0
             } else {
@@ -388,8 +483,8 @@ fn load_bytes(
             })
         })
         .transpose()?;
-    let mut book = tax::ca::acb_book::Book::from_holdings(&accounts, &holdings, &bindings)
-        .map_err(anyhow::Error::msg)?;
+    let mut book =
+        tax::custody::Custody::open(&accounts, &holdings, &bindings).map_err(anyhow::Error::msg)?;
     let observed = observed::admit(
         &evidence.observed_securities,
         &named,
@@ -421,25 +516,27 @@ fn load_bytes(
         &book,
         evidence.as_of,
     )?;
-    let history_identity = if declarations.is_empty() {
-        serde_json::to_vec(&evidence.acquisition_history)?
-    } else {
+    if !declarations.is_empty() {
         history_receipt["household_declarations"] = serde_json::json!(declarations);
-        serde_json::to_vec(&serde_json::json!({"reports":evidence.acquisition_history,
-            "declarations":evidence.acquisition_declarations}))?
-    };
-    let (canadian_loss_policy, canadian_receipt) = canadian::admit(
-        evidence.canadian_policy.as_ref(),
-        &acquisition_history,
+    }
+    let declared_properties = purchase_properties
+        .values()
+        .flat_map(|by_symbol| {
+            by_symbol
+                .iter()
+                .map(|(symbol, p)| (symbol.clone(), p.property.clone()))
+        })
+        .collect();
+    let affiliates = declarations::admit_affiliates(
+        &evidence.affiliate_purchases,
+        &mut acquisition_history,
         &loaded.compiled.members,
-        &taxable,
-        &observed.names,
-        &known_properties,
-        &super::output::sha256_hex(&history_identity),
+        &book,
+        &declared_properties,
     )?;
-    let policy_identity = canadian_loss_policy
-        .as_ref()
-        .map(|p| p.identity().to_owned());
+    if !affiliates.is_empty() {
+        history_receipt["affiliate_purchases"] = serde_json::json!(affiliates);
+    }
     let (fund_history, fund_receipt) = fund_history::admit(
         &evidence.fund_distributions,
         base,
@@ -448,12 +545,10 @@ fn load_bytes(
         &accounts,
     )?;
     let source = CustodySource {
-        canadian_loss_policy,
         names: Some(source_names(&loaded)?),
         opening: PooledOpening {
             fund_history,
-            canadian_loss_policy: policy_identity,
-            book,
+            custody: book,
             valuation: request.valuation()?,
             purchase_policies,
             purchase_properties,
@@ -480,7 +575,8 @@ fn load_bytes(
         "acquisition_history": history_receipt,
         "fund_distributions": fund_receipt,
         "observed_custody": observed.receipt,
-        "canadian_finalization": canadian_receipt,
+        "canadian_finalization": {"mode":"proved_books", "sha256":null,
+            "source":"period_end_matching_on_the_proved_books"},
     });
     Ok((loaded, source, receipt))
 }
@@ -533,7 +629,7 @@ fn source_names(loaded: &plan_loader::LoadedPlan) -> Result<tax::custody_identit
         accounts.keys().eq(names.accounts.keys()),
         "source names must cover every account"
     );
-    let holdings = events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)?;
+    let holdings = portfolio::project_holdings(&loaded.compiled.log)?;
     for (account, held) in &holdings.per_account {
         for (row, lot) in held.lots.iter().enumerate() {
             ensure!(
@@ -566,8 +662,7 @@ pub(super) mod tests {
             .find(|a| a.contract.name == name)
             .unwrap()
             .id;
-        let holdings =
-            events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.compiled.log).unwrap();
         let sources = events::project(
             &loaded.compiled.log,
             &portfolio::OpeningLotSourcesProjection,
@@ -785,7 +880,6 @@ pub(super) mod tests {
                     );
                     let without =
                         initial_state(&arm.log, Some(value_date()), Some(no_history)).unwrap();
-                    assert_eq!(state.pooled_book(), without.pooled_book());
                     assert_eq!(state.total_balance(), without.total_balance());
                     let mut missing_sale = events::EventLog::in_memory();
                     for env in arm
@@ -867,8 +961,7 @@ pub(super) mod tests {
             &loaded.compiled.members,
         )
         .unwrap();
-        let holdings =
-            events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+        let holdings = portfolio::project_holdings(&loaded.compiled.log).unwrap();
         let sources = events::project(
             &loaded.compiled.log,
             &portfolio::OpeningLotSourcesProjection,
@@ -884,9 +977,9 @@ pub(super) mod tests {
                 continue;
             }
             let lots: Vec<_> = holdings.per_account[&account.id].lots.iter().enumerate().map(|(row, lot)| {
-                let (identity, scale) = source.opening.book.property_units(account.id, lot.id).unwrap();
+                let (identity, scale) = source.opening.custody.property_units(account.id, lot.id).unwrap();
                 json!({"row":row,"symbol":lot.symbol,"quantity":lot.quantity.amount().to_string(),
-                    "us_per_unit":lot.basis.us_per_unit,"cad_per_unit":lot.basis.ca_per_unit,
+                    "us_basis":lot.us_basis,"cad_cost":lot.ca_cost,
                     "reported_source":sources.get(&(account.id, lot.id)),
                     "property":{"identity":identity,"shares_per_native_unit":scale.to_string()}})
             }).collect();
@@ -929,12 +1022,19 @@ pub(super) mod tests {
                     .map(|cost| (name.clone(), cost))
             })
             .collect();
-        json!({"schema_version":1,"as_of":"2026-10-05",
+        json!({"schema_version":2,"as_of":"2026-10-05",
             "household_inputs_sha256":crate::score_provenance::inputs_sha256(&loaded.expanded,base).unwrap(),
             "provenance":"synthetic explicit source-cost fixture", "securities":securities,
             "broker_cash":broker_cash,"currency_treatment":"individual_capital_usd",
             "usd_currency_cost_cad":costs,"minimum_cash_usd":source.minimum_cash_usd,
             "cash_reserve":reserve})
+    }
+
+    #[test]
+    fn refuses_legacy_cost_units_before_loading_lots() {
+        let old = br#"{"schema_version":1,"securities":{"old":{"lots":[{"us_per_unit":"3"}]}}}"#;
+        let err = super::parse_evidence(old).err().unwrap();
+        assert!(err.to_string().contains("whole-lot us_basis and cad_cost"));
     }
 
     #[test]
@@ -992,41 +1092,16 @@ pub(super) mod tests {
         crate::opening_trades::tests::with_native_source_fixture(|loaded, _req, source, _path| {
             let names = source_names(&loaded).unwrap();
             let original = source.opening.named_binding_sha256(&names).unwrap();
-            let mut bound = source.opening.clone();
-            bound.canadian_loss_policy = Some("a".repeat(64));
-            assert_ne!(original, bound.named_binding_sha256(&names).unwrap());
-            assert!(
-                sim::opening_sales::PairedOpening::new(source.opening.clone(), bound.clone())
-                    .is_err()
-            );
-            let bound_identity = bound.named_binding_sha256(&names).unwrap();
-            let mut other_policy = bound.clone();
-            other_policy.canadian_loss_policy = Some("b".repeat(64));
-            assert_ne!(
-                bound_identity,
-                other_policy.named_binding_sha256(&names).unwrap()
-            );
-            assert!(sim::opening_sales::PairedOpening::new(bound.clone(), other_policy).is_err());
-            sim::opening_sales::PairedOpening::new(bound.clone(), bound).unwrap();
-            let account = source.opening.book.tax_accounts().next().unwrap().0;
+            let account = source.opening.custody.tax_accounts().next().unwrap().0;
             let (lot, _, units) = source
                 .opening
-                .book
+                .custody
                 .account_positions(account)
                 .unwrap()
                 .next()
                 .unwrap();
             let mut changed = source.opening.clone();
-            changed
-                .book
-                .increase_basis(account, lot, Currency::from_f64(1.))
-                .unwrap();
-            assert_ne!(original, changed.named_binding_sha256(&names).unwrap());
-            let mut changed = source.opening.clone();
-            changed
-                .book
-                .dispose(account, lot, units, Currency::zero())
-                .unwrap();
+            changed.custody.sell(account, lot, units).unwrap();
             assert_ne!(original, changed.named_binding_sha256(&names).unwrap());
             let mut omitted_retired = names.clone();
             omitted_retired.lots.remove(&(account, lot));
@@ -1118,7 +1193,8 @@ pub(super) mod tests {
                 serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let owner = original.expanded.accounts.as_ref().unwrap()[0]
                 .owner
-                .clone();
+                .clone()
+                .unwrap();
             yaml["accounts"].as_sequence_mut().unwrap().push(
                 serde_yaml::from_str(&format!(
                     "{{name: savings, owner: {owner}, type: cash, balance: 100}}"
@@ -1143,9 +1219,7 @@ pub(super) mod tests {
                 .find(|(id, _)| names.account(*id).unwrap() == "saved/savings")
                 .unwrap();
             assert_eq!(held.units, Currency::from_f64(100.));
-            let holdings =
-                events::project(&loaded.compiled.log, &portfolio::HoldingsProjection, None)
-                    .unwrap();
+            let holdings = portfolio::project_holdings(&loaded.compiled.log).unwrap();
             assert!(holdings.per_account[&cash].lots.is_empty());
             // The existing ACB primitive stores a Decimal per-unit average;
             // a repeating average can differ at the final Decimal digit.
@@ -1210,7 +1284,8 @@ pub(super) mod tests {
                 serde_yaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let owner = original.expanded.accounts.as_ref().unwrap()[0]
                 .owner
-                .clone();
+                .clone()
+                .unwrap();
             let usd = Decimal::from(1000) * req.valuation().unwrap().cad_to_usd();
             yaml["accounts"].as_sequence_mut().unwrap().push(serde_yaml::from_str(&format!(
                 "{{name: cad-bank, owner: {owner}, type: cash, currency: cad, native_balance: 1000, balance: {usd}}}"
@@ -1321,10 +1396,7 @@ pub(super) mod tests {
                     format!("/securities/{account}/lots/0/quantity"),
                     json!("101"),
                 ),
-                (
-                    format!("/securities/{account}/lots/0/cad_per_unit"),
-                    json!("0"),
-                ),
+                (format!("/securities/{account}/lots/0/cad_cost"), json!("0")),
                 (
                     format!("/securities/{account}/lots/0/reported_source"),
                     Value::Null,

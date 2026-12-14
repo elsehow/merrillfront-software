@@ -53,7 +53,7 @@ use crate::state::{Household, MemberInHousehold, Person, Relationship};
 use domain::household::{HouseholdRole, MemberExitReason, RelationshipKind};
 use domain::id::MemberId;
 use events::{EventEnvelope, Projection};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// Folds the event log into the (optional) household state. Starts as
 /// `None`; `HouseholdEvent::Founded` initializes it; subsequent
@@ -101,6 +101,7 @@ impl Projection for HouseholdProjection {
                     members,
                     relationships: vec![],
                     founded_at: at,
+                    heirs: BTreeMap::new(),
                 });
             }
             HouseholdEvent::MemberAdded {
@@ -184,6 +185,17 @@ impl Projection for HouseholdProjection {
                 mih.exited_at = Some(at);
                 mih.exit_reason = Some(MemberExitReason::Death);
             }
+            HouseholdEvent::HeirsNamed {
+                household: _,
+                member,
+                heirs,
+            } => {
+                let hh = require_household(state)?;
+                if heirs.iter().any(|(heir, _)| *heir == member) {
+                    return Err(PlanProjectionError::OwnHeir(member));
+                }
+                hh.heirs.insert(member, heirs);
+            }
         }
         Ok(())
     }
@@ -220,6 +232,8 @@ impl Projection for PersonProjection {
                         sex,
                         tax_jurisdictions: vec![],
                         died_at: None,
+                        resident_in_canada: true,
+                        elects_out_of_rollover: false,
                     });
                 }
                 PersonEvent::TaxJurisdictionAssigned { person, juris } => {
@@ -229,6 +243,17 @@ impl Projection for PersonProjection {
                     if !p.tax_jurisdictions.contains(&juris) {
                         p.tax_jurisdictions.push(juris);
                     }
+                }
+                PersonEvent::DeathTaxFactsDeclared {
+                    person,
+                    resident_in_canada,
+                    elects_out_of_rollover,
+                } => {
+                    let p = state
+                        .get_mut(&person)
+                        .ok_or(PlanProjectionError::UnknownMember(person))?;
+                    p.resident_in_canada = resident_in_canada;
+                    p.elects_out_of_rollover = elects_out_of_rollover;
                 }
             }
         } else if env.variant == crate::codec::household::MEMBER_DECEASED_VARIANT {
@@ -606,5 +631,64 @@ mod tests {
         );
         let err = proj.apply(&mut state, &env).unwrap_err();
         assert!(matches!(err, PlanProjectionError::MissingPrerequisite(_)));
+    }
+
+    /// Each member's heirs are their own, a later naming replaces an earlier
+    /// one, and no member is their own heir.
+    #[test]
+    fn heirs_named_are_each_members_own() {
+        use domain::contribution_share::{ContributionShare, ContributionShares};
+        let heirs = |pairs: &[(MemberId, &str)]| {
+            ContributionShares::new(
+                pairs
+                    .iter()
+                    .map(|(member, share)| {
+                        let share = share.parse::<Decimal>().unwrap();
+                        (*member, ContributionShare::new(share).unwrap())
+                    })
+                    .collect(),
+            )
+            .unwrap()
+        };
+        let hh_id = HouseholdId::new();
+        let [ada, ben, cy, di] = [(); 4].map(|_| MemberId::new());
+        let named = |member, to: ContributionShares| {
+            build_household_event(
+                &HouseholdEvent::HeirsNamed {
+                    household: hh_id,
+                    member,
+                    heirs: to,
+                },
+                date(2026, 1, 1),
+            )
+        };
+        let (mut log, _dir) = fresh_log();
+        append(
+            &mut log,
+            build_household_event(
+                &HouseholdEvent::Founded {
+                    id: hh_id,
+                    founding_member: ada,
+                },
+                date(2026, 1, 1),
+            ),
+        );
+        append(&mut log, named(ada, heirs(&[(cy, "1")])));
+        append(&mut log, named(ben, heirs(&[(di, "1")])));
+        append(&mut log, named(ada, heirs(&[(cy, "0.75"), (di, "0.25")])));
+        let state = project(&log, &HouseholdProjection, None).unwrap().unwrap();
+        assert_eq!(
+            state.heirs,
+            BTreeMap::from([
+                (ada, heirs(&[(cy, "0.75"), (di, "0.25")])),
+                (ben, heirs(&[(di, "1")])),
+            ])
+        );
+
+        let mut state = Some(state);
+        let err = HouseholdProjection
+            .apply(&mut state, &named(cy, heirs(&[(cy, "0.5"), (di, "0.5")])))
+            .unwrap_err();
+        assert!(matches!(err, PlanProjectionError::OwnHeir(member) if member == cy));
     }
 }

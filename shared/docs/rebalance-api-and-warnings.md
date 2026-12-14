@@ -1,6 +1,6 @@
 # Rebalancer contract, deployment data and warnings
 
-This describes the integrated implementation, not a second optimizer or a UI.
+The broker and shared commands use the same optimizer.
 
 ## The benchmark target is an input
 
@@ -21,7 +21,7 @@ so the intended benchmark is visible rather than relying on the default.
 
 ## Deployment selects data explicitly
 
-The normal broker/web path enables company constraints only when configuration
+The broker planner enables company constraints only when configuration
 sets `composition_policy: /absolute/policy.json`. The selected policy embeds a
 pinned composition bundle, direct-security observations, classifications,
 allocation and matching tolerance; it may also select a dated security master,
@@ -125,7 +125,7 @@ The vector is exposed in projection wrappers, readiness reports and retained
 `structured_warnings`, with `warning_assessment` for the full report. Its old
 string `warnings` and `export_blockers` fields remain for compatibility. New
 consumers should use the structured vector; they must continue respecting export
-gates. No frontend changes are included.
+gates.
 
 ## User-relevant warning inventory
 
@@ -157,17 +157,6 @@ code rather than guessed from message text. The assessor explicitly leaves
 household scope, full tax completeness, execution/settlement and total error bounds
 unassessed; missing composition inputs add further unassessed domains.
 
-## UI boundary
-
-The standalone fictional-portfolio and evidence pages are analysis artifacts.
-The application rebalance UI remains in `broker/src/components/rebalance`.
-`CompanyDrift.jsx` is already mounted in `PlanDetails.jsx`; the existing optimizer
-serves the company-constrained results. It is not a second solver awaiting a merge.
-
-Remaining product plumbing includes selecting deployment composition data/policy
-and rendering the unified warning contract. The warning work changes backend
-results only. It does not build a UI or activate a private deployment.
-
 ## Proposed deployment workflow
 
 ```text
@@ -181,7 +170,7 @@ User preferences + broker/account constraints + data rules -> Policy
 All inputs -> ReadinessReport { warnings, unmet_requirements }
            -> Rebalancer -> RebalanceProposal
            -> Share sizing + emitted-trade checks
-           -> UI or CLI review
+           -> CLI review
            -> Broker checks on the reviewed rebalance and settled cash
            -> IBKR basket CSV + specific-lot instructions
            -> Submit, reconcile fills, reimport
@@ -208,8 +197,6 @@ and provenance, not a capability implemented by this change. Automated market
 and source acquisition likewise belongs upstream of a pinned rebalance request.
 It must not silently update an already-reviewed proposal.
 
-Merrillfront's shared Optimize route still exists in `shared/web/src/planning`,
-including `JointRecommendation.jsx` for a published basket and its broker review.
-The separate broker rebalance view and `CompanyDrift` display also exist. The
-remaining work is to connect the guided input/policy/warning experience to these
-surfaces; no replacement UI or second trade optimizer is required.
+Use the rebalance commands and their output packets to inspect an executable
+proposal and its warnings. The guided input and policy selection workflow
+described above remains application work.

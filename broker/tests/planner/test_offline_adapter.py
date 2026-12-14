@@ -57,3 +57,29 @@ def test_invalid_observations_have_no_fallback(observations):
     path.write_text(json.dumps(value))
     with pytest.raises(ValueError,match='Invalid'):offline.cache('.price_cache.json')
     with pytest.raises(PermissionError):deny_network('socket.connect',())
+
+
+def test_offline_cli_snapshot_runs_with_flask_imports_forbidden(monkeypatch):
+    """Use the gate's invented fixture through the real command entrypoint."""
+    import subprocess
+    import sys
+    broker = Path(__file__).resolve().parents[2]
+    monkeypatch.setenv('MERRILLFRONT_MODE', 'demo')
+    code = """import importlib.abc, runpy, sys
+class NoFlask(importlib.abc.MetaPathFinder):
+    def find_spec(self, fullname, path=None, target=None):
+        if fullname == 'flask' or fullname.startswith('flask.'):
+            raise AssertionError('Offline CLI attempted to import Flask')
+sys.meta_path.insert(0, NoFlask())
+sys.argv = ['tools/offline_broker.py', '--http-response']
+runpy.run_path('tools/offline_broker.py', run_name='__main__')
+"""
+    completed = subprocess.run([sys.executable, '-c', code], cwd=broker,
+        input=json.dumps(dict(path='/api/optimizer/allocation-snapshot', command=None)),
+        text=True, capture_output=True, timeout=30)
+    assert completed.returncode == 0, completed.stderr
+    result = json.loads(completed.stdout)
+    assert result['status'] == 200
+    assert result['headers']['Content-Type'] == 'application/json'
+    assert result['body']['book_sha256']
+    assert result['body']['source_inputs_sha256']

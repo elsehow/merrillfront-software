@@ -526,8 +526,6 @@ mod tests {
             id: "senior".into(),
             label: "Senior".into(),
             priority: 1,
-            unit: scoring::GoalUnit::FractionOfCostFunded,
-            target_description: String::new(),
             unsupported: None,
             gift_tier: None,
             slices: vec![(

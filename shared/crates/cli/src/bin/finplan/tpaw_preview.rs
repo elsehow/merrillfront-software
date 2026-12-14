@@ -228,11 +228,11 @@ struct Request {
     /// life and holds its stock share, then continues under its own plan.
     #[serde(default)]
     chain: Vec<SharedStretch>,
-    /// Emit only each life's current-trajectory essentials and goal outcomes.
+    /// Emit only each life's current-trajectory essentials.
     #[serde(default)]
     summary: bool,
-    /// With `summary`: also each life's gifts and housing outcomes under both
-    /// spending trajectories.
+    /// With `summary`: also each life's housing outcomes under both spending
+    /// trajectories.
     #[serde(default)]
     detail: bool,
 }
@@ -718,8 +718,6 @@ struct Case {
     essential_shortfall_probability: f64,
     worst_annual_flexible_cut: Quantiles,
     years: Vec<YearRow>,
-    goals: Vec<goals::GoalOutcome>,
-    gifts: Vec<goals::GiftOutcome>,
     expected_essential_years_funded: f64,
     essential_years: usize,
     essential_years_cost_vs_planned: Option<goals::Difference>,
@@ -732,14 +730,11 @@ struct PathSummary {
     balances: Vec<f64>,
     essential_failure: bool,
     worst_flexible_cut: f64,
-    goals: goals::PathGoals,
     essential_years_funded: f64,
     housing: Option<housing::State>,
 }
 struct GoalContext<'a> {
     start_month: u32,
-    demands: &'a [scoring::GoalDemand],
-    years: &'a [i32],
     named_targets: &'a [f64],
     planned_spending: bool,
     housing: Option<&'a housing::Engine>,
@@ -855,7 +850,6 @@ fn continuation<'a>(
 }
 
 fn path(
-    life: &Life,
     p: &Policy,
     wealth: f64,
     stocks: &[f64],
@@ -873,7 +867,6 @@ fn path(
     let mut need_f = vec![0.0; years];
     let mut paid_f = vec![0.0; years];
     let mut balance = wealth;
-    let mut flexible_pool = vec![0.0; indices.len()];
     let schedule = continuation(p, context.housing, context.shared);
     let mut state = schedule.initial();
     for (m, &idx) in indices.iter().enumerate() {
@@ -912,7 +905,6 @@ fn path(
         paid_e[y] += out.month_result.withdrawals_essential;
         need_f[y] += budget_now.flexible;
         paid_f[y] += budget.flexible_funded;
-        flexible_pool[m] = budget.named_pool;
     }
     for (e, n) in extra.iter_mut().zip(months) {
         *e /= n.max(1) as f64;
@@ -934,13 +926,6 @@ fn path(
             .zip(&paid_e)
             .filter(|(n, p)| **n <= 0.0 || **p + 1.0 >= **n * 0.99)
             .count() as f64,
-        goals: goals::score_path(
-            &life.goals,
-            context.demands,
-            &flexible_pool,
-            context.years,
-            life.spec.child_count as usize,
-        ),
         extras: extra,
         balances,
         essential_failure,
@@ -959,16 +944,11 @@ fn evaluate(
     housing: Option<&housing::Engine>,
     shared: &[Stretch<'_>],
 ) -> (Case, Vec<PathSummary>) {
-    let demands = goals::demands(&life.goals);
     let named_targets = named_targets(life);
-    let year_of_month: Vec<i32> = (0..life.income.len())
-        .map(|m| bundle.start_year + (bundle.start_month as usize - 1 + m) as i32 / 12)
-        .collect();
     let paths = indices
         .iter()
         .map(|idx| {
             path(
-                life,
                 p,
                 bundle.liquid_wealth_usd,
                 stocks,
@@ -976,8 +956,6 @@ fn evaluate(
                 idx,
                 &GoalContext {
                     start_month: bundle.start_month,
-                    demands: &demands,
-                    years: &year_of_month,
                     named_targets: &named_targets,
                     planned_spending: model == "planned_spending",
                     housing,
@@ -993,12 +971,6 @@ fn evaluate(
             liquid_wealth_usd: quantiles(paths.iter().map(|p| p.balances[y]).collect()),
         })
         .collect();
-    let (goals, gifts) = goals::reduce(
-        &life.goals,
-        &paths.iter().map(|p| &p.goals).collect::<Vec<_>>(),
-        &year_of_month,
-        life.spec.child_count as usize,
-    );
     (
         Case {
             expected_essential_years_funded: paths
@@ -1011,8 +983,6 @@ fn evaluate(
             essential_years_histogram: None,
             housing: vec![],
             essential_comparison: None,
-            goals,
-            gifts,
             life_id: life.spec.id.clone(),
             model: model.into(),
             essential_shortfall_probability: paths.iter().filter(|p| p.essential_failure).count()
@@ -1217,7 +1187,7 @@ fn simulate(bundle: &Bundle, request: Request, bundle_hash: String) -> Result<se
                 &shared,
             );
             let detail = request.detail.then(|| {
-                let (full, full_paths) = evaluate(
+                let (_, full_paths) = evaluate(
                     life,
                     own,
                     bundle,
@@ -1230,18 +1200,12 @@ fn simulate(bundle: &Bundle, request: Request, bundle_hash: String) -> Result<se
                 );
                 let (planned_homes, full_homes) =
                     housing::reports(life, &planned_paths, &full_paths);
-                serde_json::json!({"gifts":{"planned_spending":case.gifts,"tpaw":full.gifts},
-                    "housing":{"planned_spending":planned_homes,"tpaw":full_homes},
+                serde_json::json!({"housing":{"planned_spending":planned_homes,"tpaw":full_homes},
                     "housing_schedule":life.housing_schedule})
             });
             summaries.push(serde_json::json!({"life_id":life.spec.id,"detail":detail,
                 "extra_now_usd":own.extra,
-                "essential_shortfall_probability":case.essential_shortfall_probability,
-                "goals":case.goals.iter().map(|g| {
-                    let g = serde_json::to_value(g).unwrap_or_default();
-                    serde_json::json!({"id":g["id"],"status":g["status"],
-                        "expected_funded_fraction":g["expected_funded_fraction"],"planned_usd":g["planned_usd"]})
-                }).collect::<Vec<_>>()}));
+                "essential_shortfall_probability":case.essential_shortfall_probability}));
             continue;
         }
         let (mut full_case, full_paths) = evaluate(
@@ -1268,16 +1232,6 @@ fn simulate(bundle: &Bundle, request: Request, bundle_hash: String) -> Result<se
         );
         (planned_case.housing, full_case.housing) =
             housing::reports(life, &planned_paths, &full_paths);
-        goals::attach_differences(
-            &life.goals,
-            &planned_paths.iter().map(|p| &p.goals).collect::<Vec<_>>(),
-            &full_paths.iter().map(|p| &p.goals).collect::<Vec<_>>(),
-            &mut full_case.goals,
-            &mut full_case.gifts,
-            &mut planned_case.goals,
-            &mut planned_case.gifts,
-            bundle.cad_usd,
-        );
         let (left, right) = goals::histograms(
             &planned_paths
                 .iter()
@@ -1338,7 +1292,7 @@ fn simulate(bundle: &Bundle, request: Request, bundle_hash: String) -> Result<se
         serde_json::json!({"id":"planned_spending","label":"Current trajectory","gamma":gamma,"cases":planned_cases,"individual":individual}),
     ];
     Ok(
-        serde_json::json!({"schema_version":9,"goal_reporting_version":7,"kind":"tpaw_plan_comparison","evaluation":"independent_plans","relative_risk_aversion":request.relative_risk_aversion,"chain":request.chain,"as_of":bundle.as_of,"bundle_sha256":bundle_hash,"runtime_ms":clock.elapsed().as_millis(),"paths_per_case":request.paths,"seed":request.seed,"selected":request.selected,"cad_usd":bundle.cad_usd,"liquid_wealth_usd":bundle.liquid_wealth_usd,"reserved_accounts_usd":bundle.reserved_accounts_usd,"total_wealth_usd":bundle.total_wealth_usd,"current_stock_percent":100.0*bundle.current_equity_usd/bundle.total_wealth_usd,"current_liquid_stock_percent":current_liquid_stock_percent,"expected_stock_annual":bundle.expected_stock_annual,"expected_bond_annual":bundle.expected_bond_annual,"investment_drag_annual":0.005,"lives":lives.iter().map(|l|serde_json::json!({"id":l.spec.id,"title":l.spec.title,"child_count":l.spec.child_count,"salary_end_year":l.spec.salary_end_year,"home":l.spec.home,"housing_description":l.spec.housing_description,"housing_schedule":l.housing_schedule,"input_limitations":l.spec.input_limitations,"fingerprint":l.fingerprint,"regular_budget_usd":l.regular_budget_usd,"shared_gift_year":l.spec.shared_gift_year,"family_spending_assumptions":l.spec.family_spending_assumptions,"ordinary_tax_schedule":l.ordinary_tax_schedule,"retirement_facts":l.retirement_facts,"retirement_continuation":l.retirement_continuation(),"future_home_assumption":l.native_housing.as_ref().and_then(|h|h.ownership_assumption).map(|a|a.label())})).collect::<Vec<_>>(),"alternatives":alternatives,"limitations":bundle.limitations,"interpretation":"Conditional TPAW exploration. Relative risk aversion (RRA), not the TPAW risk-tolerance slider score, is the stated household input, shared by all plans. Spending adapts over time; today's extra allowance is not a guaranteed lifelong increase. Probabilities are model-conditional frequencies, not validated household safety bounds."}),
+        serde_json::json!({"schema_version":10,"kind":"tpaw_plan_comparison","evaluation":"independent_plans","relative_risk_aversion":request.relative_risk_aversion,"chain":request.chain,"as_of":bundle.as_of,"bundle_sha256":bundle_hash,"runtime_ms":clock.elapsed().as_millis(),"paths_per_case":request.paths,"seed":request.seed,"selected":request.selected,"cad_usd":bundle.cad_usd,"liquid_wealth_usd":bundle.liquid_wealth_usd,"reserved_accounts_usd":bundle.reserved_accounts_usd,"total_wealth_usd":bundle.total_wealth_usd,"current_stock_percent":100.0*bundle.current_equity_usd/bundle.total_wealth_usd,"current_liquid_stock_percent":current_liquid_stock_percent,"expected_stock_annual":bundle.expected_stock_annual,"expected_bond_annual":bundle.expected_bond_annual,"investment_drag_annual":0.005,"lives":lives.iter().map(|l|serde_json::json!({"id":l.spec.id,"title":l.spec.title,"child_count":l.spec.child_count,"salary_end_year":l.spec.salary_end_year,"home":l.spec.home,"housing_description":l.spec.housing_description,"housing_schedule":l.housing_schedule,"input_limitations":l.spec.input_limitations,"fingerprint":l.fingerprint,"regular_budget_usd":l.regular_budget_usd,"shared_gift_year":l.spec.shared_gift_year,"family_spending_assumptions":l.spec.family_spending_assumptions,"ordinary_tax_schedule":l.ordinary_tax_schedule,"retirement_facts":l.retirement_facts,"retirement_continuation":l.retirement_continuation(),"future_home_assumption":l.native_housing.as_ref().and_then(|h|h.ownership_assumption).map(|a|a.label())})).collect::<Vec<_>>(),"alternatives":alternatives,"limitations":bundle.limitations,"interpretation":"Conditional TPAW exploration. Relative risk aversion (RRA), not the TPAW risk-tolerance slider score, is the stated household input, shared by all plans. Spending adapts over time; today's extra allowance is not a guaranteed lifelong increase. Probabilities are model-conditional frequencies, not validated household safety bounds."}),
     )
 }
 
@@ -1514,14 +1468,12 @@ mod tests {
         }];
         let context = GoalContext {
             start_month: 1,
-            demands: &[],
-            years: &[2026],
             named_targets: &[0.0],
             planned_spending: false,
             housing: None,
             shared: &stretch,
         };
-        let held = path(&l, &p, 500_000.0, &[rs], &[rb], &[0], &context);
+        let held = path(&p, 500_000.0, &[rs], &[rb], &[0], &context);
         let after_spending = spending_month(&l, &p, 0, 500_000.0, 0., 0., false).balance_ending;
         // Independent account-dollar check, without the old f32 rounded
         // blended-return shortcut or TPAW's unconstrained allocation.
@@ -1537,27 +1489,6 @@ mod tests {
     }
 
     #[test]
-    fn identical_cashflows_share_initial_path_history() {
-        let a = life("a", 1000.0);
-        let b = life("b", 200_000.0);
-        let p = policy(&b, 500_000.0, 4.0, 0.004, 0.001, 0.03);
-        let idx = vec![0; 24];
-        let returns = vec![0.001];
-        let context = GoalContext {
-            start_month: 1,
-            demands: &[],
-            years: &[2026; 24],
-            named_targets: &[0.0; 24],
-            planned_spending: false,
-            housing: None,
-            shared: &[],
-        };
-        let x = path(&a, &p, 500_000.0, &returns, &returns, &idx, &context);
-        let y = path(&b, &p, 500_000.0, &returns, &returns, &idx, &context);
-        assert_eq!(x.extras, y.extras);
-        assert_eq!(x.balances, y.balances);
-    }
-    #[test]
     fn a_shared_prefix_gives_indistinguishable_lives_one_history_until_the_split() {
         // `a` and `b` share cashflows until month 60, then b's cost lands.
         let a = life("a", 1000.0);
@@ -1569,10 +1500,9 @@ mod tests {
             .map(|m| if m % 7 == 0 { -0.03 } else { 0.01 })
             .collect::<Vec<f64>>();
         let bonds = vec![0.001; 120];
-        let years = (0..120).map(|m| 2026 + m / 12).collect::<Vec<i32>>();
-        let run = |life: &Life, p: &Policy, shared: &[Stretch<'_>]| {
+        // A life's history is its policy's: the life itself is not read.
+        let run = |_: &Life, p: &Policy, shared: &[Stretch<'_>]| {
             path(
-                life,
                 p,
                 500_000.0,
                 &returns,
@@ -1580,8 +1510,6 @@ mod tests {
                 &idx,
                 &GoalContext {
                     start_month: 1,
-                    demands: &[],
-                    years: &years,
                     named_targets: &[0.0; 120],
                     planned_spending: false,
                     housing: None,
@@ -1630,8 +1558,6 @@ mod tests {
             id: "lifestyle".into(),
             label: "Lifestyle".into(),
             priority: 1,
-            unit: scoring::GoalUnit::FractionOfCostFunded,
-            target_description: "Full cost".into(),
             unsupported: None,
             gift_tier: None,
             slices: vec![(None, named.flexible.clone())],
@@ -1640,10 +1566,8 @@ mod tests {
         let returns = vec![-0.6, 0.005];
         let mut indices = vec![1; 120];
         indices[12] = 0;
-        let years: Vec<i32> = (0..120).map(|m| 2026 + m / 12).collect();
         let run = |l: &Life| {
             path(
-                l,
                 &p,
                 500_000.0,
                 &returns,
@@ -1651,8 +1575,6 @@ mod tests {
                 &indices,
                 &GoalContext {
                     start_month: 1,
-                    demands: &goals::demands(&l.goals),
-                    years: &years,
                     named_targets: &named_targets(l),
                     planned_spending: false,
                     housing: None,
@@ -1726,14 +1648,12 @@ mod tests {
             .unwrap()
         };
         // The summary is the current trajectory only; detail adds both
-        // trajectories' gifts and homes for the same life.
+        // trajectories' homes for the same life.
         let (short, long) = (brief(false), brief(true));
         assert_eq!(short["kind"], "tpaw_planned_summary");
         assert!(short["lives"][0]["detail"].is_null());
-        for key in ["gifts", "housing"] {
-            assert!(long["lives"][0]["detail"][key]["planned_spending"].is_array());
-            assert!(long["lives"][0]["detail"][key]["tpaw"].is_array());
-        }
+        assert!(long["lives"][0]["detail"]["housing"]["planned_spending"].is_array());
+        assert!(long["lives"][0]["detail"]["housing"]["tpaw"].is_array());
         assert_eq!(
             short["lives"][0]["essential_shortfall_probability"],
             long["lives"][0]["essential_shortfall_probability"]

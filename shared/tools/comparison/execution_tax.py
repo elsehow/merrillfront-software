@@ -174,7 +174,7 @@ def status_roster(rows, worlds):
         inherited_loss_windows(row)
         status = row.get('canadian_finalization')
         if (not isinstance(status, dict)
-                or status.get('mode') not in ('legacy_matcher', 'window_evidence_only', 'bound_window_policy')
+                or status.get('mode') not in ('legacy_matcher', 'window_evidence_only', 'bound_window_policy', 'proved_books')
                 or any(type(status.get(k)) is not int or status[k] < 0
                        for k in ('open_sale_windows', 'closed_unresolved_sales', 'unbound_opening_sales'))):
             raise ValueError('Native execution tax status lacks valid Canadian closing counts')

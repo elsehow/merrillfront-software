@@ -86,6 +86,8 @@ impl HouseholdBuilder {
             birth_year,
             sex,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         });
         self
     }
@@ -174,7 +176,9 @@ impl HouseholdBuilder {
     ) -> Self {
         self.accounts.push(AccountSpec {
             name: name.into(),
-            owner: owner.into(),
+            owner: Some(owner.into()),
+            owners: None,
+            holding: None,
             retirement_facts: None,
             account_type,
             balance: Some(balance),
@@ -255,6 +259,7 @@ impl HouseholdBuilder {
             housing_whole_house_rent_edge: Default::default(),
             uncertainty: vec![],
             children: None,
+            heirs: None,
         }
     }
 

@@ -14,10 +14,16 @@ pub mod codec;
 pub mod error;
 pub mod events;
 pub mod projection;
+pub mod replacement;
+pub mod shelters;
 pub mod state;
+pub mod units;
 
 pub use builder::{build_account_event, build_trade_event};
 pub use error::PortfolioError;
-pub use events::{AccountEvent, PortfolioEvent, TradeEvent};
-pub use projection::{AccountProjection, HoldingsProjection, OpeningLotSourcesProjection};
+pub use events::{AccountEvent, PortfolioEvent, TaxCountry, TradeEvent};
+pub use projection::{
+    AccountProjection, Books, HoldingsProjection, OpeningLotSourcesProjection, Pool,
+    project_holdings,
+};
 pub use state::{Account, AccountHoldings, Holdings, Lot, LotBasis};

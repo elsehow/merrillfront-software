@@ -18,6 +18,9 @@ serde_yaml   = "0.9"
 smol_str     = { workspace = true }
 thiserror    = { workspace = true }
 num-bigint   = "0.4.6"
+books        = { path = "../../spec/rust" }
+taxes        = { path = "../../spec/taxes" }
+uuid         = { workspace = true }
 
 [dev-dependencies]
 proptest    = { workspace = true }
@@ -25,3 +28,5 @@ test-support = { path = "../test-support" }
 rand        = { workspace = true }
 serde_json  = { workspace = true }
 paste       = "1"
+# Checks that the proved tax engine's translation is of its current source.
+sha2        = { workspace = true }

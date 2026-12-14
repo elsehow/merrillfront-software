@@ -1,4 +1,4 @@
-"""One offline request to production proposal handlers; never opens a listener."""
+"""One offline request to planning services; never opens a listener."""
 import contextlib
 import argparse
 from datetime import date
@@ -46,30 +46,64 @@ def deny_network(event, args):
         raise PermissionError('Offline broker has no network authority')
 
 
+def pretrade_review(command, review, accounting):
+    """Inspect the exact retained basket already checked by joint-review."""
+    if mode() != 'demo' or command['path'] != '/api/optimizer/joint-review':
+        raise ValueError('Native pretrade requires an explicit offline joint review')
+    from src.planner.service import state
+    from src.planner import joint_store, pretrade
+    if state.CONFIG.facts is None:
+        raise ValueError('Native pretrade requires a successful retained joint review')
+    plan = state.CONFIG.facts.plan_path
+    current = state._get_state()
+    artifact, _, _, identity = joint_store.load(plan, command['command']['proposal_id'], current.csv_mtimes)
+    envelope = artifact['envelope']
+    if (review.get('artifact') != identity or review.get('context_id') != envelope['context_id']
+            or review.get('selection_id') != envelope['selection_id']
+            or review.get('candidate') not in envelope['opening_request']['candidates']):
+        raise ValueError('Pretrade basket differs from the retained broker review')
+    request = {**envelope['opening_request'], 'candidates': [review['candidate']]}
+    result = pretrade.assess(request, plan, accounting)
+    _, _, _, after = joint_store.load(plan, command['command']['proposal_id'], current.csv_mtimes)
+    if state._get_state() is not current or state._csv_mtimes() != current.csv_mtimes or after != identity:
+        raise ValueError('Broker inputs changed during offline pretrade review')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--http-response', action='store_true')
+    parser.add_argument('--pretrade-accounting', type=Path,
+                        help='Attach a native dry run to joint-review using this explicit accounting evidence')
     args = parser.parse_args()
     command = json.load(sys.stdin)
     validate(command)
+    if args.pretrade_accounting is not None and command['path'] != '/api/optimizer/joint-review':
+        raise ValueError('--pretrade-accounting requires joint-review')
     sys.addaudithook(deny_network)
     from src.planner import offline, clock
     with contextlib.redirect_stdout(sys.stderr):
         with clock.freeze(date.fromisoformat(offline.observations()['as_of'])):
-            from web import app
-            with app.test_client() as client:
-                response = client.open(command['path'], method=ROUTES[command['path']],
-                                       json=command['command'], query_string=command.get('query', {}))
-        result = response.get_json()
+            from src.planner.service.commands import dispatch
+            response = dispatch(command['path'], command['command'], command.get('query', {}))
+        result = response.body
         if not isinstance(result, dict):
-            raise ValueError(f'Offline broker response {response.status_code}: {result}')
+            raise ValueError(f'Offline broker response {response.status}: {result}')
+        if args.pretrade_accounting is not None:
+            if response.status != 200:
+                raise ValueError('Native pretrade requires a successful broker review')
+            with clock.freeze(date.fromisoformat(offline.observations()['as_of'])):
+                result['native_pretrade'] = pretrade_review(command, result, args.pretrade_accounting)
         if args.http_response:
-            result = dict(status=response.status_code, body=result,
+            result = dict(status=response.status, body=result,
                           headers={k:response.headers[k] for k in ('Content-Type','Content-Disposition')
                                    if k in response.headers})
-        elif response.status_code != 200:
-            raise ValueError(f'Offline broker response {response.status_code}: {result}')
+        elif response.status != 200:
+            raise ValueError(f'Offline broker response {response.status}: {result}')
     print(json.dumps(result, allow_nan=False))
+    body = result['body'] if args.http_response else result
+    if args.pretrade_accounting is not None and not body['native_pretrade']['all_execution_feasible']:
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':

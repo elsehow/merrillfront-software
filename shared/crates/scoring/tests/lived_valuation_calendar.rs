@@ -127,16 +127,7 @@ fn essentials_profiles_and_goals_read_only_lived_occurrence_prices() {
         assert_eq!(score.essential_shortfall, cap as f64 * 100.);
         let profile = scoring::score::monthly_profile_from_view(&view);
         assert_eq!(profile.planned_flex, vec![50.; cap]);
-        let spec: plan_loader::schema::GoalSpec = serde_json::from_value(serde_json::json!({
-            "id":"travel","priority":1,"jnd":0.05,"unit":{"kind":"fraction_of_cost_funded"},"binds":[{"lines":["travel"]}]
-        })).unwrap();
-        let goals = scoring::goal_funding::goal_plans_from_specs(&[spec]);
-        let funding = scoring::goal_funding::goal_funding_for_path(&view, &goals, cap as u32);
-        assert_eq!(
-            funding[0].iter().map(|p| p.planned).sum::<f64>(),
-            cap as f64 * 50.
-        );
-        assert_eq!(funding[0].iter().map(|p| p.funded).sum::<f64>(), 0.);
+        assert_eq!(profile.flexible_planned_and_paid(), (cap as f64 * 50., 0.));
         if cap > 0 {
             let mut incomplete = prices.clone();
             incomplete.remove(&origin);

@@ -1,5 +1,13 @@
 """One cash-first review using the household's adopted funding and allocation rules."""
 import calendar
+import csv
+import fcntl
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import tempfile
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -151,11 +159,34 @@ def check_in(snapshot, inputs, policy):
     allocation = {'action': 'no_scheduled_review'}
     early = bool(inputs.get('early'))
     stale = snapshot['stale']
-    if (scheduled or early) and not stale:
-        if opening['shortfall_for_taxable_lot_review_usd']:
+    timing = None
+    breach = False
+    if 'equity_band' in snapshot and day >= snapshot['policy_start']:
+        lower, upper = map(number, snapshot['equity_band'])
+        weight = snapshot['equity'] / post_total
+        breach = weight < lower or weight > upper
+        timing = dict(weight=weight, lower=lower, upper=upper, outside_band=breach)
+        if 'equity_target' in snapshot:
+            timing.update(target=number(snapshot['equity_target']),
+                          drift_percentage_points=100 * (weight - number(snapshot['equity_target'])))
+    # Some adapters can show a dated comparison while explicitly blocking selection.
+    drift_review = breach and not stale
+    if (scheduled or early or drift_review) and (not stale or policy.get('dated_allocation_preview')):
+        if (opening['shortfall_for_taxable_lot_review_usd'] or
+                policy.get('dated_allocation_preview') and opening['taxable_bond_sale_usd']):
             allocation = {'action': 'reconcile_funding_first'}
         else:
-            allocation = policy['allocation'](day, snapshot['equity'], post_total, early or scheduled)
+            allocation = policy['allocation'](day, snapshot['equity'], post_total, early or scheduled or drift_review)
+    if timing is not None:
+        if stale:
+            timing['message'] = 'Refresh balances to assess whether a rebalance is due.'
+        elif (opening['shortfall_for_taxable_lot_review_usd'] or opening['taxable_bond_sale_usd']
+              or allocation['action'] == 'reconcile_funding_first'):
+            timing['message'] = 'Reconcile cash funding before deciding on allocation trades.'
+        elif allocation['action'] == 'no_scheduled_review' or allocation['action'] == 'hold':
+            timing['message'] = 'Hold and check the allocation again at the next review.'
+        else:
+            timing['message'] = allocation.get('verdict') or 'Review the allocation now.'
     observed_kinds = {row['kind'] for row in comparisons if row['actual'] is not None}
     missing = observed_kinds != {'income', 'spending'}
     material = any(r['material'] for r in comparisons)
@@ -167,6 +198,8 @@ def check_in(snapshot, inputs, policy):
         verdict = 'Review taxable lots for the remaining cash need'
     elif opening['taxable_bond_sale_usd']:
         verdict = 'Raise cash from taxable short-term bonds'
+    elif allocation.get('verdict'):
+        verdict = allocation['verdict']
     elif allocation.get('internal_exchanges'):
         verdict = 'Rebalance inside the sheltered account'
     elif withdrawal['action'] != 'skip_distribution':
@@ -208,4 +241,82 @@ def check_in(snapshot, inputs, policy):
                 opening=opening, funding=funding, first_gap=first_gap, forecast=forecast,
                 equity_weight=snapshot['equity'] / snapshot['total'], floor=floor, settling=settling,
                 post_cash=snapshot['cash'] + settling, post_total=post_total,
-                allocation=allocation, withdrawal=withdrawal, scheduled=scheduled, due=due, early=early)
+                allocation=allocation, allocation_timing=timing, withdrawal=withdrawal, scheduled=scheduled, due=due, early=early)
+
+
+def current_inputs(store, snapshot):
+    """Load saved inputs, keeping only choices valid for this snapshot."""
+    path = store / 'current.json'
+    raw = path.read_bytes() if path.exists() else b''
+    data = json.loads(raw) if raw else {}
+    closed = month_key(last_closed(snapshot['as_of']))
+    if data.get('closed') != closed:
+        for k in ('YTD', 'TTM', 'explained', 'cash_sheet_receipt'):
+            data.pop(k, None)
+    if data.get('as_of') != snapshot['as_of'].isoformat():
+        for k in ('early','bonds_first','credits','future_rate','no_prior_draw'):
+            data.pop(k, None)
+    data.update(as_of=snapshot['as_of'].isoformat(), closed=closed)
+    if not data.get('instalments') and snapshot.get('tax_prepaid') is not None:
+        data['instalments'] = str(snapshot['tax_prepaid'])
+    return data, hashlib.sha256(raw).hexdigest()
+
+
+def save_inputs(store, snapshot, values, revision, *, complete_with=None):
+    """Save atomically, optionally closing the review under the supplied policy."""
+    if complete_with is not None:
+        report = check_in(snapshot, values, complete_with)
+        if not report['scheduled'] or snapshot['stale']:
+            raise ValueError('A due allocation review needs current balances before it can be marked reviewed.')
+        allocation = report['allocation']
+        if (allocation['action'] == 'reconcile_funding_first' or
+                allocation['action'] == 'household_comparison' and not allocation.get('selected')):
+            raise ValueError('Finish the household allocation comparison before marking it reviewed.')
+        values = {**values, 'last_reviewed': str(report['due'])}
+    store.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (store/'write.lock').open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if current_inputs(store, snapshot)[1] != revision:
+            raise ValueError('Another check-in was saved. Reload before saving these edits.')
+        text = json.dumps(values, sort_keys=True, indent=2) + '\n'
+        with tempfile.NamedTemporaryFile(dir=store, mode='w', delete=False) as out:
+            out.write(text)
+            name = out.name
+        try:
+            os.replace(name, store/'current.json')
+        finally:
+            Path(name).unlink(missing_ok=True)
+
+
+def monthly_totals(upload, snapshot):
+    """Only complete calendar months enter either aggregate. Zero is a reported amount."""
+    reader = csv.DictReader(io.StringIO(upload.read().decode('utf-8-sig')))
+    required = {'month','currency','net_income','spending'}
+    if not required <= set(reader.fieldnames or ()) or set(reader.fieldnames) - required - {'usd_per_unit'}:
+        raise ValueError('CSV columns must be month,currency,net_income,spending with optional usd_per_unit.')
+    rows = {}
+    seen = set()
+    for r in reader:
+        day = date.fromisoformat(r['month']+'-01')
+        currency = r['currency']
+        if (day,currency) in seen or day > last_closed(snapshot['as_of']):
+            raise ValueError('Use unique, completed month and currency pairs.')
+        seen.add((day,currency))
+        fx = snapshot['fx']
+        if r.get('usd_per_unit'):
+            fx = number(r['usd_per_unit'])
+            if fx <= 0 or (currency == 'USD' and fx != 1):
+                raise ValueError('Invalid monthly FX rate.')
+        totals = rows.setdefault(day, dict(income=0,spending=0))
+        for kind,key in [('income','net_income'),('spending','spending')]:
+            totals[kind] += dollars(r[key],currency,fx)
+    end = last_closed(snapshot['as_of'])
+    result = {}
+    for period, count in [('YTD', end.month if end.year==snapshot['as_of'].year else 0),('TTM',12)]:
+        months = [month(end,-i) for i in range(count)]
+        if count and all(m in rows for m in months):
+            result[period] = {kind: str(sum(rows[m][kind] for m in months)) for kind in ('income','spending')}
+            result[period].update(income_currency='USD',spending_currency='USD')
+    if not result:
+        raise ValueError('CSV coverage is incomplete for both review windows. Enter period totals or provide the missing months.')
+    return result

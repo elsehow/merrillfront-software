@@ -119,6 +119,11 @@ impl TaxFacetResolver for UsResolver {
             // deduction base, read in `settle::us_tax_owed` (30%-AGI cap, 5-yr
             // carryover), NOT income.
             TaxFacet::CharitableContribution => lines::US_1040_SCH_A_CHARITABLE.into(),
+            // Income paid into a TFSA: on the US return as its character is.
+            TaxFacet::InvestmentIncomeUS(income) => Self::line_key(income.facet()),
+            TaxFacet::InvestmentIncomeCA(_) => {
+                unreachable!("Canada's income alone is filtered at US entry")
+            }
         }
     }
 }
@@ -210,6 +215,12 @@ impl TaxFacetResolver for CaResolver {
             // § 118.1 credit base (75%-net-income cap). The gain is a § 38(a.1)
             // 0%-inclusion non-event (not emitted), so no cap-gains line here.
             TaxFacet::CharitableContribution => lines::CA_T1_LINE_34900.into(),
+            // Income paid into a 529 plan or an HSA: on Canada's return as
+            // its character is.
+            TaxFacet::InvestmentIncomeCA(income) => Self::line_key(income.facet()),
+            TaxFacet::InvestmentIncomeUS(_) => {
+                unreachable!("the US's income alone is filtered at CA entry")
+            }
         }
     }
 }

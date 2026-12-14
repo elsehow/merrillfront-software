@@ -98,4 +98,20 @@ pub trait Sampler {
         seed: u64,
         event_id_counter: &mut u64,
     ) -> Vec<EventEnvelope>;
+
+    /// Emit what is known when month `t` opens, before its draws: only
+    /// functions of earlier months' draws, such as the level an exchange
+    /// rate closed the month before at. The runner folds these before the
+    /// strategy decides, and fires [`Self::sample`] only after it has. The
+    /// default emits nothing.
+    fn opening(
+        &self,
+        _view: &SimView,
+        _state: &mut Self::PathState,
+        _t: Timestamp,
+        _seed: u64,
+        _event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        Vec::new()
+    }
 }

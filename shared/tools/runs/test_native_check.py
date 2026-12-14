@@ -14,13 +14,12 @@ def life(mode='planned_spending'):
         policy=dict(params=params), execution_authority=False,
         provenance=dict(decision=dict(params=params), engine='engine',
                         futures=dict(seed_count=3, seed_digest='worlds'), binding=dict(tax='native')),
-        resource_frame=dict(worlds=dict(evaluation_date='2026-10-05')),
+        outcome_frame=dict(worlds=dict(evaluation_date='2026-10-05')),
         binding_sha256='binding', completion_sha256='completion',
-        goals=[dict(id='travel', priority=1)],
         paths=[dict(world_id=i, lifespan_months=1, essential_shortfall_usd=0,
+            flexible_planned_usd=20, flexible_paid_usd=min(value, 20), terminal_wealth_usd=1000*i,
             opening_budget=dict(current_targets_funded=True, extra_after_scheduled_usd=value,
                 essential_target_usd=100, flexible_target_usd=20),
-            goal_scores=dict(travel=.8), goal_funded_usd=dict(travel=20),
             flexible_spending_periods=[dict(year=2026, month=10, planned_flex=20,
                                             realized_flex_plus_disc=value)])
             for i,value in enumerate([0, 10, 1000])]))
@@ -88,13 +87,16 @@ def test_published_trajectory_requires_exact_basket_policy_and_model(tmp_path, s
             check.published_opening(record, exports, evaluation, [])
 
 
-def test_only_explicit_cash_goal_units_are_described_as_dollars():
+def test_each_path_reports_its_flexible_budget_paid_and_end_wealth():
+    result = check.life_case(life())
+    assert result['flexible_paid_fraction']['p50'] == .5
+    assert result['flexible_paid_fraction']['mean'] == pytest.approx(.5)
+    assert result['terminal_wealth_usd']['p50'] == 1000
     record = life()
-    assert check.life_case(record)['goals'][0]['funded_usd'] is None
-    record['goals'][0]['funding_unit'] = 'housing_outcome'
-    assert check.life_case(seal(record))['goals'][0]['funded_usd'] is None
-    record['goals'][0]['funding_unit'] = 'real_usd'
-    assert check.life_case(seal(record))['goals'][0]['funded_usd']['mean'] == 20
+    record['paths'][0]['flexible_planned_usd'] = 0
+    record['paths'][0]['flexible_paid_usd'] = 0
+    # A path that budgeted nothing was short of nothing.
+    assert check.life_case(seal(record))['flexible_paid_fraction']['mean'] == pytest.approx(2.5/3)
 
 
 @pytest.mark.parametrize('setting', ['lifecycle_template', 'security_risk'])

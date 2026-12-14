@@ -86,3 +86,47 @@ def test_build_refuses_cargo_credentials_before_copying(tmp_path):
                       profile='demo', tool_path='/usr/bin', cargo_home=cargo,
                       rustup_home=tmp_path)
     assert not (tmp_path/'out').exists()
+
+
+def test_demo_package_requires_only_locked_python_and_cli_builds(tmp_path, monkeypatch):
+    """Exercise the packaging commands with invented sources and build outputs."""
+    shared, broker = [export(tmp_path/name) for name in ('shared', 'broker')]
+    for source in (shared, broker):
+        pin = source/'.python-version'
+        pin.write_text('3.12.12')
+        receipt = source/'export-receipt.json'
+        data = json.loads(receipt.read_text())
+        data['files'][pin.name] = {'sha256': release.file_digest(pin)}
+        receipt.write_text(json.dumps(data))
+    runtime = tmp_path/'python'
+    (runtime/'bin').mkdir(parents=True)
+    python = runtime/'bin/python3'
+    python.write_text('invented interpreter')
+    python.chmod(0o755)
+    out, work = tmp_path/'out', tmp_path/'work'
+    native = {'finplan', 'finplan-tax', 'finplan-tpaw-preview'}
+
+    def build_step(command, *, cwd, env, check):
+        assert check and '--locked' in command and '--offline' in command
+        if command[:2] == ['uv', 'sync']:
+            assert '--no-dev' in command and '--no-editable' in command
+            (cwd/'.venv/bin').mkdir(parents=True)
+            (cwd/'.venv/bin/python').symlink_to(out/'python/bin/python3')
+            return
+        assert command[:2] == ['cargo', 'build']
+        assert {command[i+1] for i, arg in enumerate(command) if arg == '-p'} == {'cli'}
+        bins = {command[i+1] for i, arg in enumerate(command) if arg == '--bin'}
+        assert bins == native
+        target = Path(env['CARGO_TARGET_DIR'])/'debug'
+        target.mkdir(parents=True)
+        for name in bins:
+            (target/name).write_text('invented binary')
+
+    monkeypatch.setattr(package.subprocess, 'check_output',
+                        lambda *a, **kw: json.dumps([[3, 12, 12], str(out/'python')]))
+    monkeypatch.setattr(package.subprocess, 'run', build_step)
+    monkeypatch.setattr(release, 'seal', lambda root, profile: None)
+    package.build(shared, broker, runtime, out, work, profile='demo', offline=True,
+                  tool_path='/invented', cargo_home=tmp_path, rustup_home=tmp_path)
+    assert {p.name for p in (out/'bin').iterdir()} == native
+    assert all((out/name/'.venv/bin/python').is_file() for name in ('shared', 'broker'))

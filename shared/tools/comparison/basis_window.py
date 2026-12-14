@@ -30,6 +30,10 @@ def validate(diagnostic):
         def quantity(raw):
             if not isinstance(raw, str) or not Decimal(raw).is_finite() or Decimal(raw) <= 0:
                 raise ValueError('invalid native quantity')
+        def held(raw, acquired):
+            # Shares of an acquisition its own lots still hold at the close.
+            if not isinstance(raw, str) or not Decimal(raw).is_finite() or not 0 <= Decimal(raw) <= Decimal(acquired):
+                raise ValueError('invalid held quantity')
         window = diagnostic['basis_window']
         fields(window, 'modeled prefixes reported')
         if diagnostic['reason'] not in REASONS or not isinstance(diagnostic.get('source'), dict):
@@ -107,10 +111,19 @@ def validate(diagnostic):
             seen = set()
             for row in rows:
                 common = 'member account native_units property_shares '
+                # Lineage fields: each acquisition's shares still held by its
+                # own lots, and each closing lot's origin.
+                lineage = {'acquisitions': 'held', 'closing_positions': 'origin',
+                           'reported': 'lot held'}[name]
                 fields(row, common + {'acquisitions':'transaction at lot',
-                    'closing_positions':'lot', 'reported':'trade_id at'}[name])
-                for key in ('member', 'account') + (() if name == 'reported' else ('lot',)):
+                    'closing_positions':'lot', 'reported':'trade_id at'}[name]
+                    + (' ' + lineage if lineage.split()[-1] in row else ''))
+                for key in ('member', 'account') + (('lot',) if name != 'reported' or 'lot' in row else ()):
                     identity(row[key])
+                if 'held' in row:
+                    held(row['held'], row['property_shares'])
+                if row.get('origin') is not None:
+                    identity(row['origin'])
                 if row['account'] not in accounts:
                     raise ValueError('record outside declared accounts')
                 for key in ('native_units', 'property_shares'):

@@ -160,3 +160,23 @@ fn settled_housing_and_unpaid_costs_survive_portfolio_restoration() {
     assert_eq!(restored, p);
     roundtrip(&restored);
 }
+
+/// A checkpoint keeps the turn's unpaid spending, as it keeps unpaid
+/// premiums. An older checkpoint without it reads as nothing unpaid, and a
+/// negative amount cannot restore.
+#[test]
+fn unpaid_spending_survives_restoration() {
+    let mut p = PortfolioState::new(100., 0.5);
+    p.unpaid_spending = 250.;
+    let restored = roundtrip(&p);
+    assert_eq!(restored.unpaid_spending_usd(), 250.);
+
+    let mut value = serde_json::to_value(p.archive().unwrap()).unwrap();
+    value.as_object_mut().unwrap().remove("unpaid_spending");
+    let saved: Archive = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(saved.restore(None).unwrap().unpaid_spending_usd(), 0.);
+
+    value["unpaid_spending"] = serde_json::json!(-1.);
+    let saved: Archive = serde_json::from_value(value).unwrap();
+    assert!(saved.restore(None).is_err());
+}

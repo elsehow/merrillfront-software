@@ -138,7 +138,7 @@ pub struct SpendingNullYear {
     pub n: usize,
     /// 101-point P0..P100 quantiles of annualized realized flex+disc spend
     /// across covering paths (real USD). Same shape + quantile convention as
-    /// `wealth.json`'s `nw[101]`, so the web viewer's `pctile` reads it directly.
+    /// `wealth.json`'s `nw[101]`.
     pub annual_flex: Vec<f64>,
     /// Median annualized plan flex *target* across covering paths — the
     /// reference line for the effect-size reading ("≈$X / Y% above plan").
@@ -146,8 +146,7 @@ pub struct SpendingNullYear {
 }
 
 /// 101-point P0..P100 quantiles of a sample, linear-interpolated on the SORTED
-/// values at index `(k/100)·(n−1)` — the exact rule the web viewer's `pctile`
-/// uses, so the artifact and the frontend agree. Empty sample ⇒ all-zero.
+/// values at index `(k/100)·(n−1)`. An empty sample gives all zeros.
 pub(crate) fn quantiles_101(sorted: &[f64]) -> Vec<f64> {
     if sorted.is_empty() {
         return vec![0.0; 101];

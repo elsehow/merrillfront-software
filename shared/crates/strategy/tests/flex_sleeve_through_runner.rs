@@ -128,6 +128,7 @@ fn household_log() -> EventLog {
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::from(1_000_000)),
             unit_cost: Currency::new(Decimal::ZERO), // $0 basis → all LTCG
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,

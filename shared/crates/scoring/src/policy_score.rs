@@ -1,12 +1,10 @@
 //! `PolicyScore` — distributional summary across N MC paths.
 //!
-//! Post-ADR 0082 the objective is leximin native-unit goal scoring (see
-//! `crate::goal` / `crate::goal_funding`); the ES/CVaR objective vector that
+//! Post-ADR 0082 the ES/CVaR objective vector that
 //! `PolicyScore` used to carry (flex-shortfall ES, net-worth CVaR, the EU-FR /
 //! ICU / LPM-0 literature axes) is retired. What remains is:
 //! - `ess_es`: R-U 2002 Expected Shortfall on per-path `essential_shortfall` at
-//!   `tail_alpha` — the essentials feasibility metric the leximin admissibility
-//!   gate reads (ADR 0072).
+//!   `tail_alpha` — the essentials feasibility metric (ADR 0072).
 //! - a handful of parameter-free diagnostics: median bequest, mean/median
 //!   lifespan, the prescribed turn-0 equity fraction, and the re-runnable
 //!   worst-essentials seeds.
@@ -18,11 +16,11 @@ use crate::score::PathScore;
 pub struct PolicyScore {
     /// R-U 2002 coherent Expected Shortfall on `PathScore.essential_shortfall`
     /// at `tail_alpha`. Real USD total over the path lifetime — the essentials
-    /// feasibility metric the leximin admissibility gate constrains (ADR 0072).
+    /// feasibility metric (ADR 0072).
     pub ess_es: f64,
     /// Cross-path **median** of `PathScore.terminal_wealth` (real USD) — the
     /// LIVED-frame estate diagnostic. Median, not mean: the bequest distribution
-    /// is right-skewed, and the child-gift goals now carry the bequest objective.
+    /// is right-skewed.
     pub median_bequest: f64,
     /// Cross-path mean of `PathScore.lifespan_months` (household-end month).
     /// Parameter-free diagnostic — the honest counterweight to bequest: an estate

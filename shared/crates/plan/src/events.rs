@@ -1,9 +1,10 @@
 //! Event variants for the household + person event families.
 //!
 //! `HouseholdEvent` records membership and structural relationships (Founded,
-//! MemberAdded, MarriageRecorded, ChildBorn, MemberDeceased — Phase 0 subset).
+//! MemberAdded, MarriageRecorded, ChildBorn, MemberDeceased — Phase 0 subset —
+//! and HeirsNamed).
 //! `PersonEvent` records per-person facts (Birthed,
-//! TaxJurisdictionAssigned — Phase 0 subset).
+//! TaxJurisdictionAssigned — Phase 0 subset — and DeathTaxFactsDeclared).
 //!
 //! **No payload `at` fields.** The calendar day an event happened on is
 //! recovered from `envelope.occurred_at.date()` — single source of truth, no
@@ -16,6 +17,7 @@
 //! - HouseholdEvent: MemberRemoved, DivorceRecorded, RoleChanged
 //! - PersonEvent: Renamed, CitizenshipChanged, RetirementPlanned
 
+use domain::contribution_share::ContributionShares;
 use domain::country::CountryCode;
 use domain::currency::{Currency, USD};
 use domain::household::HouseholdRole;
@@ -57,6 +59,18 @@ pub enum HouseholdEvent {
         /// v1.1.3 aggregates it cross-path as `PolicyScore.expected_bequest`.
         wealth_at_death: Currency<USD>,
     },
+    /// Who inherits `member`'s share of an account held alone or in common
+    /// (a joint account passes to its surviving joint owners) when they die
+    /// with no spouse surviving them, and in what shares (`Household.heirs`
+    /// in `shared/spec/Merrillfront/Household/Spec.lean`). No member is their
+    /// own heir. A later naming for the same member replaces an earlier one.
+    /// For a member never named, the household's living children inherit
+    /// equally. Appended for binary stability.
+    HeirsNamed {
+        household: HouseholdId,
+        member: MemberId,
+        heirs: ContributionShares,
+    },
 }
 
 /// Per-person facts.
@@ -76,6 +90,18 @@ pub enum PersonEvent {
     TaxJurisdictionAssigned {
         person: MemberId,
         juris: Jurisdiction,
+    },
+    /// What a country's tax treatment needs to know about this person at
+    /// their death besides their citizenship (which `Birthed` records):
+    /// whether they are resident in Canada, and whether their legal
+    /// representative elects under ITA s. 70(6.2) that s. 70(6) not apply.
+    /// A person with no declaration is resident in Canada, as the household
+    /// is (ADR 0045), and makes no election. A later declaration replaces an
+    /// earlier one. Appended for binary stability.
+    DeathTaxFactsDeclared {
+        person: MemberId,
+        resident_in_canada: bool,
+        elects_out_of_rollover: bool,
     },
 }
 

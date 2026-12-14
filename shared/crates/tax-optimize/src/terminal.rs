@@ -120,6 +120,12 @@ impl FilingHistory {
     }
 }
 
+/// Filing classification for a single modeled year without a declaration
+/// of qualifying surviving-spouse dependents.
+pub fn filing_on_log(log: &EventLog, year: i32) -> tax::us::federal::FilingStatus {
+    FilingHistory::from_log(log).for_year(year, false)
+}
+
 /// Decode EVERY `HouseholdEvent::MemberDeceased` in `log`, in chronological
 /// (turn) order, as `(occurred_at, member)`.
 ///
@@ -186,6 +192,36 @@ pub fn household_empty(log: &EventLog) -> bool {
         .ok()
         .flatten()
         .is_none_or(|hh| hh.members.values().all(|m| m.exited_at.is_some()))
+}
+
+/// The household's facts as the tax engine reads them, from the log: each
+/// member, in the order the household lists them, with their date of birth
+/// and the day they died, if they have; US citizens resident in Canada, the
+/// first two married to each other. Every member the log records has a date
+/// of birth (a plan's `birth_year`); a log that cannot be read is refused.
+pub fn household_from_log(
+    log: &EventLog,
+) -> Result<tax::engine::Household, crate::settle::SettleError> {
+    let snapshot = sim::household_state::HouseholdSnapshot::from_log(log)
+        .map_err(|e| crate::settle::SettleError::Household(e.to_string()))?;
+    let deaths = all_deaths(log);
+    let mut members: Vec<MemberId> = snapshot.all_member_ids().collect();
+    members.sort();
+    let mut people = Vec::new();
+    for member in members {
+        let born = snapshot
+            .dob_of(member)
+            .ok_or(tax::engine::EngineError::NoDateOfBirth(member))?;
+        people.push(tax::engine::Person {
+            died: deaths
+                .iter()
+                .find(|(_, m)| *m == member)
+                .map(|(at, _)| at.date()),
+            ..tax::engine::Person::citizen_in_canada(member, born)
+        });
+    }
+    let spouses = (people.len() >= 2).then_some((0, 1));
+    Ok(tax::engine::Household { people, spouses })
 }
 
 #[cfg(test)]

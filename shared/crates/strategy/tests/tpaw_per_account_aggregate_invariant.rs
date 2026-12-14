@@ -118,14 +118,14 @@ fn multi_account_invariant_holds_after_every_fold() {
         per_account.insert(
             id_a,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(60_000)),
+                cash: Currency::new(Decimal::from(60_000)),
                 lots: Vec::new(),
             },
         );
         per_account.insert(
             id_b,
             AccountHoldings {
-                balance: Currency::new(Decimal::from(40_000)),
+                cash: Currency::new(Decimal::from(40_000)),
                 lots: Vec::new(),
             },
         );

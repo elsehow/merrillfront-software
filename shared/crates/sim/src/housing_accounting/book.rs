@@ -147,10 +147,9 @@ impl Book {
             payments.insert(key.clone(), p.ledger.payment_due());
             // Accrue once on the opening debt BEFORE paying or selling. A sale
             // cannot forgive the final period's interest or accrue it twice.
+            // The home stands at its value at the month's opening: the month
+            // marks it at its close, with what it brought (`settle`).
             let _accrual = p.ledger.accrue_month();
-            if valuation.is_none() {
-                p.ledger.mark(world.house_return);
-            }
             if p.ledger.is_owned() {
                 valuations.insert(key.clone(), p.ledger.value() * world.cad_to_usd);
             }
@@ -267,6 +266,22 @@ impl Book {
 }
 
 impl Month {
+    /// What the month brought, known after its draws: the house's return
+    /// over it and the prices it closed at. A quote is prepared when the month
+    /// is decided, at its opening, with only what was known then; the month
+    /// marks its homes at what it brought. The exchange rate stays the one the
+    /// month opened at.
+    #[must_use]
+    pub fn with_outcome(mut self, house_return: f64, closing: Option<HousingPrices>) -> Self {
+        assert!(house_return.is_finite() && house_return >= -1.0);
+        self.world.house_return = house_return;
+        if let (Some(valuation), Some(closing)) = (&mut self.valuation, closing) {
+            valuation.closing = closing;
+            assert!(valuation.valid(), "a month closes at the rate it opened at");
+        }
+        self
+    }
+
     fn cad_to_real_usd(&self) -> f64 {
         self.world.cad_to_usd / self.valuation.map_or(1., |v| v.opening.usd_price_level())
     }
@@ -433,6 +448,10 @@ impl Month {
                 position.ledger.mark(nominal_return);
             }
             self.next.closing_prices = Some(valuation.closing);
+        } else {
+            for position in self.next.positions.values_mut() {
+                position.ledger.mark(self.world.house_return);
+            }
         }
         self.next.last_month = Some(self.month);
         let home_value_cad = self.next.positions.values().map(|p| p.ledger.value()).sum();
@@ -538,13 +557,16 @@ mod tests {
         let first = Book::default().prepare(0, world(), Some(old.clone()));
         let due = first.cash_due_usd();
         let (book, _) = first.settle(due);
-        let month = book.prepare(1, world(), Some(old));
+        // The home loses half its value over month 1: it closes the month,
+        // and opens month 2, at $50,000.
+        let mut observed = world();
+        observed.house_return = -0.5;
+        let month = book.prepare(1, observed, Some(old));
         let (book, receipt) = month.settle(0.);
         assert_eq!(receipt.mortgage_balance_cad, 80_800.);
         assert_eq!(receipt.unpaid_costs_cad, 100.); // 800 interest + 100 unpaid costs
-        let mut observed = world();
-        observed.house_return = -0.5;
-        let moved = book.prepare(2, observed, Some(choice("empty-nest")));
+        assert_eq!(receipt.home_value_cad, 50_000.);
+        let moved = book.prepare(2, world(), Some(choice("empty-nest")));
         assert_eq!(moved.sale_proceeds_usd(), 0.);
         let upfront = moved.upfront_usd();
         let (book, receipt) = moved.settle(upfront);

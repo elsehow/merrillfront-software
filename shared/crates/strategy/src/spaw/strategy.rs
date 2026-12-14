@@ -95,6 +95,18 @@ pub struct SpawPathState {
     /// stays immutable-for-the-path). See `tpaw/strategy.rs::TpawPathState` +
     /// ADR 0055.
     recomputed_tail: std::cell::RefCell<RecomputedTail>,
+    /// The month's decision as `act` made it, at the month's opening (see
+    /// TPAW's): the fold carries it out.
+    decided: std::cell::Cell<Option<Decided>>,
+}
+
+/// What a month's decision was made from at its opening: the live (income,
+/// essential, flexible) it read, and the NPV entry it decided on.
+#[derive(Clone, Copy, Debug)]
+struct Decided {
+    month: usize,
+    live: (f64, f64, f64),
+    entry: SpawPerMonthEntry,
 }
 
 impl SpawStrategy {
@@ -274,6 +286,7 @@ impl Strategy for SpawStrategy {
                 entries: None,
                 recomputed_from: self.horizon_months,
             }),
+            decided: std::cell::Cell::new(None),
         }
     }
 
@@ -291,15 +304,10 @@ impl Strategy for SpawStrategy {
         let portfolio = view.portfolio();
         let balance = portfolio.balance_f64();
 
-        let market = view.market();
-        let returns_stocks = market
-            .latest_return_f64(&self.stocks_symbol)
-            .expect("SpawStrategy::act requires SYNTH_STOCKS return at turn t")
-            as f32;
-        let returns_bonds = market
-            .latest_return_f64(&self.bonds_symbol)
-            .expect("SpawStrategy::act requires SYNTH_BONDS return at turn t")
-            as f32;
+        // The month's returns are applied in the fold, after the decision.
+        // Only the month's ending balance depends on them, and `act` emits
+        // none of it, so it reads no return.
+        let (returns_stocks, returns_bonds) = (0.0, 0.0);
 
         // v3.0.0: LIVE income AND LIVE expenses (shared accessors) + path-aware
         // NPV entry (ADR 0055 income; ADR 0063 expenses-live). A mid-path expense
@@ -315,6 +323,11 @@ impl Strategy for SpawStrategy {
         let (live_income, live_essential, live_flexible) = self.live_triple(&cf, m);
         let entry =
             self.per_month_entry(&cf, state, m, (live_income, live_essential, live_flexible));
+        state.decided.set(Some(Decided {
+            month: m,
+            live: (live_income, live_essential, live_flexible),
+            entry,
+        }));
         let outcome = single_month_with_rate_recovery(
             m,
             balance,
@@ -410,31 +423,57 @@ impl Strategy for SpawStrategy {
             .expect("fold_portfolio requires SYNTH_BONDS return at turn t")
             as f32;
 
-        // v3.0.0: LIVE income (shared accessor) + path-aware NPV entry, mirroring
-        // `act`. The same live read feeds wealth math (`balance_ending`) AND
-        // `AccountFold.income`, so realized wealth reacts to a sampler-emitted
-        // income change. Expenses stay frozen. See ADR 0055.
-        // Build the per-turn cashflow view ONCE (mirrors `act`); reuse it across
-        // the live income/essential/flex reads + the per_month_entry guard. See
-        // merrillfront-j515.2.
+        // The month was decided at its opening (`act`): the fold carries out
+        // that decision, from what `act` read, never deciding again from what
+        // the month's events changed since; it credits the pay the month
+        // brought (the shared live read, ADR 0055), as TPAW's fold does.
         let cf = view.cashflow();
-        // ONE batched read at `m`, mirroring `act` (see live_triple).
-        let (live_income, live_essential, live_flexible) = self.live_triple(&cf, m);
-        let entry =
-            self.per_month_entry(&cf, state, m, (live_income, live_essential, live_flexible));
-        let outcome = single_month_with_rate_recovery(
+        let (live_income, _, _) = self.live_triple(&cf, m);
+        let Decided {
+            live: (decided_income, decided_essential, decided_flexible),
+            entry,
+            ..
+        } = state
+            .decided
+            .get()
+            .filter(|d| d.month == m)
+            .expect("a month is folded only after it is decided");
+        let mut outcome = single_month_with_rate_recovery(
             m,
             prior.total_balance(),
             &self.params,
-            live_income,
-            live_essential,
-            live_flexible,
+            decided_income,
+            decided_essential,
+            decided_flexible,
             returns_stocks,
             returns_bonds,
             &entry,
             false,
             Some(&state.expected_run[m]),
         );
+        if decided_income != live_income {
+            // The month brought other pay than it was decided on: the decided
+            // spending and allocation, on the pay that came.
+            let mr = &mut outcome.month_result;
+            let acw = crate::withdrawal::common::apply_contributions_and_withdrawals(
+                prior.total_balance(),
+                live_income,
+                crate::withdrawal::common::TargetWithdrawals {
+                    essential: mr.withdrawals_essential,
+                    flexible: mr.withdrawals_flexible,
+                    discretionary: mr.withdrawals_discretionary,
+                },
+            );
+            outcome.balance_ending = crate::withdrawal::common::apply_allocation(
+                mr.after_withdrawals_allocation_savings_portfolio,
+                returns_stocks,
+                returns_bonds,
+                acw.balance,
+                entry.npv_approx.income_bond_rate_without_current_month,
+            )
+            .balance;
+            mr.withdrawals_total = acw.withdrawals.total;
+        }
 
         // Per-account writes (merrillfront-1p9), mirroring TPAW.
         // `outcome.balance_ending` is the monolithic f64-pure aggregate
@@ -819,6 +858,7 @@ mod tests {
                 entries: None,
                 recomputed_from: s.horizon_months,
             }),
+            decided: std::cell::Cell::new(None),
         }
     }
 

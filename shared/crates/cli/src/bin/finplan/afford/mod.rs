@@ -1,10 +1,9 @@
-//! `finplan afford` — the affordability grid the web app's front door reads
-//! (`web/public/grid_afford.json`, tk sv3h0y).
+//! `finplan afford` — aggregate scoring artifacts into `grid_afford.json`.
 //!
 //! The grid answers "how much can we give the kids?": for each LIFE (a cell of
 //! the kids × home × retire grid) it carries that life's futures as
 //! `(net worth at 2057, terminal wealth)` pairs plus the reserve those futures
-//! must cover, and the viewer derives the gift live as
+//! must cover. The affordable gift per child is
 //! `max(0, W2057 − reserve) / kids`.
 //!
 //! The grid had no generator in this repo — it was built by scratchpad scripts

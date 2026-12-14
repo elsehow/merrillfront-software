@@ -19,6 +19,4 @@ expenses:
 goals:
   - id: leisure
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [hobby]}]

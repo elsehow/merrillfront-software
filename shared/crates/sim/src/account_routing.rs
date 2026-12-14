@@ -14,14 +14,100 @@ use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// How the listed accounts pay a single spending need.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum FundingMethod {
+    #[default]
+    Ordered,
+    Proportional,
+}
+
+/// `Books.fund` and `Books.fundProportional`. Keep the second withdrawal
+/// separate when a residual cent comes from an account paid in the first
+/// pass. Replay then observes the same sequence of debits as the spec.
+pub(crate) fn fund(
+    method: FundingMethod,
+    mut cash: Vec<(AccountId, u64)>,
+    due: u64,
+) -> (Vec<(AccountId, u64)>, u64) {
+    let mut draws = Vec::new();
+    let mut left = due;
+    if matches!(method, FundingMethod::Proportional) {
+        let total: u128 = cash.iter().map(|(_, b)| u128::from(*b)).sum();
+        if total == 0 {
+            return (draws, due);
+        }
+        let paid = u128::from(due).min(total);
+        let largest = cash
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, (_, b))| b)
+            .unwrap()
+            .0;
+        for (id, available) in &mut cash {
+            let share = (paid * u128::from(*available) / total) as u64;
+            if share != 0 {
+                draws.push((*id, share));
+                *available -= share;
+                left -= share;
+            }
+        }
+        // The last maximum moves to the front. Preserve everyone else's order.
+        cash[..=largest].rotate_right(1);
+    }
+    for (id, available) in cash {
+        if left == 0 {
+            break;
+        }
+        if available != 0 {
+            let amount = available.min(left);
+            draws.push((id, amount));
+            left -= amount;
+        }
+    }
+    (draws, left)
+}
+
+/// A strategy asks for the gross amount, even when pay will cover part
+/// of it. Only a fully covered whole-cent request is itself a cash draw.
+/// Retain the original weights for fractional valuations or excess need.
+fn split_cents(
+    balances: &[(AccountId, f64)],
+    total: Decimal,
+) -> Option<BTreeMap<AccountId, Currency<USD>>> {
+    use portfolio::units;
+    let due = units::to_cents(total)?;
+    let cash: Vec<_> = balances
+        .iter()
+        .map(|&(id, b)| {
+            // Recover only amounts that round-trip as whole cents.
+            // Above 2^46 dollars adjacent cents can share an f64.
+            let cents = (b * 100.0).round() as u64;
+            (b < (1_u64 << 46) as f64 && cents as f64 / 100.0 == b).then_some((id, cents))
+        })
+        .collect::<Option<_>>()?;
+    let (draws, unpaid) = fund(FundingMethod::Proportional, cash, due);
+    if unpaid != 0 {
+        return None;
+    }
+    let mut out: BTreeMap<_, _> = balances
+        .iter()
+        .map(|&(id, _)| (id, Currency::<USD>::zero()))
+        .collect();
+    for (id, cents) in draws {
+        let amount = out.get_mut(&id).unwrap();
+        *amount = *amount + Currency::new(units::from_cents(cents));
+    }
+    Some(out)
+}
+
 /// Split `total` across portfolio accounts in proportion to balance.
 ///
 /// Returns an empty map iff `total <= 0` or no accounts have positive
 /// balance. Zero-balance accounts are omitted from the output.
 ///
-/// Sum invariant: `sum(values) == total` exactly. Residual rounding error
-/// from the per-account float share computation is absorbed into the
-/// largest-balance account.
+/// Sum invariant: `sum(values) == total` exactly. For covered whole-cent requests
+/// use the same largest-first residual rule as dated cash spending.
 pub fn proportional_by_balance(
     portfolio: &PortfolioState,
     total: Currency<USD>,
@@ -46,9 +132,7 @@ pub fn proportional_by_balance(
 /// USD control arm at IDENTICAL FX — the artifact the FX-symmetry fix removes.
 ///
 /// `skip` empty ⇒ identical to [`proportional_by_balance`]. The weighting is by
-/// USD NUMÉRAIRE value (not native face); for an all-`Usd` portfolio (every
-/// golden) native face == numéraire, so this is BYTE-IDENTICAL to the prior
-/// native-face split.
+/// USD numéraire value. Whole-cent USD splits use the cash rule above.
 pub fn proportional_by_balance_excluding(
     portfolio: &PortfolioState,
     total: Currency<USD>,
@@ -60,16 +144,24 @@ pub fn proportional_by_balance_excluding(
         return BTreeMap::new();
     }
     let rate = portfolio.cad_to_usd();
+    let mut usd_only = true;
     let pos_balance: Vec<(AccountId, f64)> = portfolio
         .accounts()
         .filter(|(id, _)| !skip.contains(*id) && portfolio.can_fund(id))
         .filter_map(|(id, a)| {
+            usd_only &= a.currency == domain::currency::CurrencyFacet::Usd;
             let v = a.balance_in_numeraire(rate);
             (v > 0.0).then_some((*id, v))
         })
         .collect();
     if pos_balance.is_empty() {
         return BTreeMap::new();
+    }
+    if pos_balance.len() > 1
+        && usd_only
+        && let Some(split) = split_cents(&pos_balance, total_dec)
+    {
+        return split;
     }
     let total_bal: f64 = pos_balance.iter().map(|(_, b)| b).sum();
     let mut out: BTreeMap<AccountId, Currency<USD>> = BTreeMap::new();
@@ -118,14 +210,14 @@ mod tests {
         per_account.insert(
             id_a,
             AccountHoldings {
-                balance: Currency::from_f64(bal_a),
+                cash: Currency::from_f64(bal_a),
                 lots: Vec::new(),
             },
         );
         per_account.insert(
             id_b,
             AccountHoldings {
-                balance: Currency::from_f64(bal_b),
+                cash: Currency::from_f64(bal_b),
                 lots: Vec::new(),
             },
         );
@@ -245,14 +337,14 @@ mod tests {
         per_account.insert(
             id_a,
             AccountHoldings {
-                balance: Currency::from_f64(bal_a),
+                cash: Currency::from_f64(bal_a),
                 lots: Vec::new(),
             },
         );
         per_account.insert(
             id_b,
             AccountHoldings {
-                balance: Currency::from_f64(bal_b),
+                cash: Currency::from_f64(bal_b),
                 lots: Vec::new(),
             },
         );

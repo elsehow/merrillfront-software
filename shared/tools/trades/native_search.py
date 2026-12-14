@@ -230,7 +230,7 @@ def run(directory, *, refine):
 def result_receipt(design, inputs, refinement, screened, confirmation):
     """One projection of the frozen choice; never select again on holdout data."""
     chosen = screened['provisional_id'] if confirmation and confirmation['passed'] else inputs['reference']
-    reason = ('confirmed_native_resource_improvement' if chosen != inputs['reference']
+    reason = ('confirmed_native_improvement' if chosen != inputs['reference']
               else 'confirmation_not_established' if confirmation else screened['reason'])
     return seal(dict(schema_version=1, kind='selected_life_native_search_result',
         design_sha256=design['content_sha256'], inputs_id=inputs['inputs_id'],

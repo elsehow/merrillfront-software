@@ -41,7 +41,7 @@ fn imported_market_exposure_is_independent_of_zero_us_cost_and_native_ca_estimat
     let dir = fixture();
     let path = dir.path().join("plan.yaml");
     let compiled = load_plan(&path).unwrap();
-    let holdings = events::project(&compiled.log, &portfolio::HoldingsProjection, None).unwrap();
+    let holdings = portfolio::project_holdings(&compiled.log).unwrap();
     let accounts = events::project(&compiled.log, &portfolio::AccountProjection, None).unwrap();
     let portfolio = sim::PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
     let (&id, held) = holdings.per_account.iter().next().unwrap();
@@ -67,7 +67,7 @@ fn imported_market_exposure_is_independent_of_zero_us_cost_and_native_ca_estimat
     .unwrap();
     assert_ne!(old_hash, plan_fingerprint(&path).unwrap());
     let revised = load_plan(&path).unwrap();
-    let h = events::project(&revised.log, &portfolio::HoldingsProjection, None).unwrap();
+    let h = portfolio::project_holdings(&revised.log).unwrap();
     let a = events::project(&revised.log, &portfolio::AccountProjection, None).unwrap();
     let p = sim::PortfolioState::from_holdings_with_accounts(&h, &a);
     let runtime = p.account(h.per_account.keys().next().unwrap()).unwrap();

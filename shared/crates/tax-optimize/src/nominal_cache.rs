@@ -35,6 +35,8 @@ pub enum NominalCacheError {
     AssembledForecast,
     #[error("invalid cashflow observation: {0}")]
     InvalidObservation(String),
+    #[error("missing dated observations for the native tax year")]
+    MissingNativeObservations,
 }
 
 #[derive(Clone)]
@@ -44,6 +46,10 @@ pub struct NominalSettlementCache {
 }
 
 impl NominalSettlementCache {
+    pub(crate) fn revised_years(&self) -> &BTreeSet<i32> {
+        self.inner.revised_years()
+    }
+
     pub(crate) fn take_revised_years(&mut self) -> BTreeSet<i32> {
         if let Some(record) = &mut self.archive {
             record.drain();
@@ -132,5 +138,22 @@ impl NominalSettlementCache {
                 .map(|(member, ret)| (member, NominalAnnualReturn::from_nominal(ret)))
                 .collect(),
         )
+    }
+
+    /// Occurrence-dated nominal tax facts, after the year's schedules have
+    /// been materialized with `settle_year`.
+    pub(crate) fn native_observations(
+        &self,
+        year: i32,
+    ) -> Result<&[tax::engine::native::Observation], NominalCacheError> {
+        self.inner.native_observations(year)
+    }
+
+    pub(crate) fn record_native_observations(&mut self) -> Result<(), &'static str> {
+        self.inner.record_native_observations()
+    }
+
+    pub(crate) fn records_native_observations(&self) -> bool {
+        self.inner.records_native_observations()
     }
 }

@@ -12,7 +12,9 @@ pub const VARIANT: &str = "OpeningExecution::CashFunding";
 
 /// Cash belongs to the declared physical brokerage account but is represented
 /// as a distinct native currency account. This records funding, not a new cash
-/// endowment or a claim that estimated trading fees are deductible.
+/// endowment. A candidate's commission is part of the trades it is paid on, so
+/// it is inside `sale_proceeds` and `purchases`; `fees` stays zero for the
+/// opening-trade candidates executed now.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FundingReceipt {

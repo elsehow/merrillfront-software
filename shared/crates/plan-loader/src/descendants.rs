@@ -211,6 +211,8 @@ pub fn expand_descendants(
                         } else {
                             vec![]
                         },
+                        heirs: None,
+                        tax_facts: Default::default(),
                     });
                     materialized_child_names.push(kid_name.clone());
                     plan.expenses.flexible.push(gift_cashflow(
@@ -455,6 +457,8 @@ fn materialize_standalone_plan(
         } else {
             vec![]
         },
+        heirs: None,
+        tax_facts: Default::default(),
     }];
     if template.has_partner {
         let partner_sex = match sex {
@@ -466,6 +470,8 @@ fn materialize_standalone_plan(
             birth_year: birth_year + 2,
             sex: partner_sex,
             descendants: vec![],
+            heirs: None,
+            tax_facts: Default::default(),
         });
     }
 
@@ -511,6 +517,7 @@ fn materialize_standalone_plan(
         housing_needs: vec![],
         uncertainty: vec![],
         children: None,
+        heirs: None,
     }
 }
 
@@ -631,18 +638,24 @@ mod augmentation_tests {
                     birth_year: 1970,
                     sex: SexYaml::Male,
                     descendants: vec![],
+                    heirs: None,
+                    tax_facts: Default::default(),
                 },
                 Member {
                     name: "parent_b".into(),
                     birth_year: 1975,
                     sex: SexYaml::Female,
                     descendants: vec![],
+                    heirs: None,
+                    tax_facts: Default::default(),
                 },
                 Member {
                     name: "child1".into(),
                     birth_year: 2027,
                     sex: SexYaml::Male,
                     descendants: vec![],
+                    heirs: None,
+                    tax_facts: Default::default(),
                 },
             ],
             income: vec![],
@@ -657,6 +670,7 @@ mod augmentation_tests {
                 members: vec!["child1".into()],
                 ..Default::default()
             }],
+            heirs: None,
         }
     }
 

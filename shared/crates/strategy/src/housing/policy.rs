@@ -70,8 +70,9 @@ pub struct HousingPathState {
     /// read before `purchased` is set).
     bought_offset: Cell<u32>,
     /// Home-value multiplier since purchase: `Π (1 + SYNTH_HOUSE_CAPGAIN)` over
-    /// the months strictly after `t*`. `1.0` at and before purchase (you buy at
-    /// price), so `home_value = price × capgain_factor`.
+    /// the months from `t*` marked so far, each at its close. `1.0` at the
+    /// purchase month's opening (you buy at price), so `home_value = price ×
+    /// capgain_factor`.
     capgain_factor: Cell<f64>,
     /// Realized annual mortgage rates, one per term seen so far: index 0 is the
     /// origination rate, index k the rate locked at renewal k. Grows as the path
@@ -506,7 +507,12 @@ impl HousingPolicy {
         // equity is bequeathable corpus, not a windfall to spend).
         let net_proceeds_usd = self.cad_to_usd(view, Currency::<CAD>::from_f64(net_proceeds_cad));
         if net_proceeds_usd > 0.0 {
-            if let Some(account) = crate::funding::premium_funding_account(view.portfolio().state())
+            // The picker skips an account the funding policy reserves. When no
+            // other account holds anything, the proceeds still land, as a
+            // death benefit does, rather than being lost.
+            let portfolio = view.portfolio();
+            if let Some(account) = crate::funding::premium_funding_account(portfolio.state())
+                .or_else(|| crate::funding::proceeds_deposit_account(portfolio.state()))
             {
                 let mut attribution = std::collections::BTreeMap::new();
                 attribution.insert(account, Currency::<USD>::from_f64(net_proceeds_usd));
@@ -689,17 +695,10 @@ impl Strategy for HousingPolicy {
                 });
             }
         } else {
-            // A later held turn: compound the home value by this month's capgain
-            // and record any renewal rate just crossed.
+            // A later held turn: the home stands at its value at the month's
+            // opening, marked at each earlier month's close
+            // (`events_bring`). Record any renewal rate just crossed.
             let mm = m - state.bought_offset.get();
-            let capgain = view
-                .market()
-                .latest_return_f64(&self.capgain_symbol)
-                .unwrap_or(0.0);
-            state
-                .capgain_factor
-                .set(state.capgain_factor.get() * (1.0 + capgain));
-
             let term = self.mortgage.term_months();
             let current_term = mm.checked_div(term).unwrap_or(0) as usize;
             while state.last_term_idx.get() < current_term {
@@ -721,8 +720,8 @@ impl Strategy for HousingPolicy {
 
         // SALE (ADR 0074 inc5): at/after the sale month, realize the downsize —
         // credit net proceeds, realize the §121 gain, clear the position — and
-        // emit nothing further. Checked AFTER this month's capgain compound so the
-        // sale value reflects month `m`. `None` ⇒ held to horizon (no sale).
+        // emit nothing further. Sold at the month's opening, at the value the
+        // month before closed at. `None` ⇒ held to horizon (no sale).
         if let Some(sale) = self.purchase.sale_month_offset {
             if m >= sale {
                 actions.extend(self.realize_sale(view, state, mm));
@@ -731,16 +730,43 @@ impl Strategy for HousingPolicy {
             }
         }
 
-        // OWNER-HEDGE (ADR 0074 inc6): re-strike the imputed dividend to mirror
-        // the owned phase's live (forced-move re-struck) universal-rent debit, so
-        // the owner nets to zero housing-services and is immune to forced moves.
-        // Runs on held turns only (the sale turn returned above); a no-op with the
-        // hazard off (the debit never moves).
-        if let Some(a) = self.mirror_dividend(view, state, t) {
-            actions.push(a);
+        // The purchase month's position at its opening, the home at its
+        // price; every held month is marked at its close (`events_bring`).
+        if mm == 0 {
+            let term_rates = state.term_rates.borrow();
+            actions.push(self.position_at(mm, &term_rates, state.capgain_factor.get()));
         }
+        actions
+    }
 
-        // Push the net-worth position every turn at/after purchase.
+    /// Once the month is drawn, for each held month (none before the
+    /// purchase or from the sale): mark the home at the month's close with
+    /// the month's `SYNTH_HOUSE_CAPGAIN`, as native housing does
+    /// (`housing_accounting::Month::with_outcome`), and push the net-worth
+    /// position; and (OWNER-HEDGE, ADR 0074 inc6) re-strike the imputed
+    /// dividend to mirror the owned phase's live (forced-move re-struck)
+    /// universal-rent debit, so the owner nets to zero housing-services in
+    /// the month of the move too and is immune to forced moves, a no-op with
+    /// the hazard off (the debit never moves).
+    fn events_bring<V: StrategyView>(
+        &self,
+        view: &V,
+        state: &Self::PathState,
+        t: Timestamp,
+        _seed: u64,
+    ) -> Vec<Action> {
+        if !state.purchased.get() || state.sold.get() {
+            return Vec::new();
+        }
+        let capgain = view
+            .market()
+            .latest_return_f64(&self.capgain_symbol)
+            .unwrap_or(0.0);
+        state
+            .capgain_factor
+            .set(state.capgain_factor.get() * (1.0 + capgain));
+        let mm = t.months_since(self.start_at) - state.bought_offset.get();
+        let mut actions: Vec<Action> = self.mirror_dividend(view, state, t).into_iter().collect();
         let term_rates = state.term_rates.borrow();
         actions.push(self.position_at(mm, &term_rates, state.capgain_factor.get()));
         actions

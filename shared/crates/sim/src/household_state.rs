@@ -129,6 +129,61 @@ impl HouseholdSnapshot {
             .find(|&other| other != member && alive.contains(&other))
     }
 
+    /// What each country's tax treatment needs to know about `member` at a
+    /// death: US citizenship from their recorded citizenship, and residence
+    /// in Canada and the s. 70(6.2) election as last declared. A member never
+    /// `Birthed` in this log is taken as a resident of Canada who is not a US
+    /// citizen and makes no election, as every member is by default.
+    pub fn facts_of(&self, member: MemberId) -> tax::treatment::Facts {
+        let person = self.people.get(&member);
+        tax::treatment::Facts {
+            us_citizen: person
+                .is_some_and(|p| p.citizenship.contains(&domain::country::CountryCode::US)),
+            resident_in_canada: person.is_none_or(|p| p.resident_in_canada),
+            elects_out_of_rollover: person.is_some_and(|p| p.elects_out_of_rollover),
+        }
+    }
+
+    /// Who inherits `died`'s share of an account held alone or in common (a
+    /// joint account passes to its surviving joint owners) when no spouse
+    /// survives them, each with a weight: `died`'s own heirs, as named, or,
+    /// if none were named for them, the household's living children equally.
+    /// Neither `died` nor anyone who has died is an heir. Empty if no one is
+    /// left to inherit.
+    pub fn heirs_of(&self, died: MemberId) -> Vec<(MemberId, rust_decimal::Decimal)> {
+        let Some(hh) = self.household.as_ref() else {
+            return vec![];
+        };
+        let dead = |member: &MemberId| {
+            *member == died
+                || hh
+                    .members
+                    .get(member)
+                    .is_some_and(|m| m.exited_at.is_some())
+                || self.people.get(member).is_some_and(|p| p.died_at.is_some())
+        };
+        match hh.heirs.get(&died) {
+            Some(heirs) => heirs
+                .iter()
+                .filter(|(member, share)| !dead(member) && !share.value().is_zero())
+                .map(|(member, share)| (*member, share.value()))
+                .collect(),
+            None => {
+                let mut children: Vec<MemberId> = hh
+                    .members
+                    .values()
+                    .filter(|m| m.role == HouseholdRole::Child && !dead(&m.member))
+                    .map(|m| m.member)
+                    .collect();
+                children.sort();
+                children
+                    .into_iter()
+                    .map(|child| (child, rust_decimal::Decimal::ONE))
+                    .collect()
+            }
+        }
+    }
+
     /// All members ever in the household, including deceased.
     /// Prior-info reads that must be invariant under simulated mortality
     /// should use this iterator, NOT `alive_member_ids()` which filters

@@ -38,8 +38,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -78,7 +76,7 @@ opening_tax_year:
         Decimal::from_f64_retain(1. / 1.5).unwrap(),
     )
     .unwrap();
-    let holdings = events::project(&bound.log, &portfolio::HoldingsProjection, None).unwrap();
+    let holdings = portfolio::project_holdings(&bound.log).unwrap();
     let sources =
         events::project(&bound.log, &portfolio::OpeningLotSourcesProjection, None).unwrap();
     let lots: Vec<_> = holdings.per_account[&account]
@@ -88,7 +86,7 @@ opening_tax_year:
         .map(|(row, lot)| {
             json!({
         "row":row,"symbol":lot.symbol,"quantity":lot.quantity.amount().to_string(),
-        "us_per_unit":lot.basis.us_per_unit,"cad_per_unit":lot.basis.ca_per_unit,
+        "us_basis":lot.us_basis,"cad_cost":lot.ca_cost,
         "reported_source":sources.get(&(account, lot.id)),
         "property":{"identity":"synthetic-ABC-common","shares_per_native_unit":"1"}})
         })
@@ -106,7 +104,7 @@ opening_tax_year:
             "originating_transaction_id":"transaction-1","originating_order_id":"order-1"}],
         "trade_adjustments":[],"corporate_actions":[],"transfers":[],"cash_transactions":[],
         "reconciliation":{"status":"not_reconciled","replacement_capacity":null}});
-    let evidence = json!({"schema_version":1,"as_of":at,
+    let evidence = json!({"schema_version":2,"as_of":at,
         "household_inputs_sha256":plan_loader::scoring_inputs_sha256(&loaded.expanded, root).unwrap(),
         "provenance":"synthetic costs and property identities; no household records",
         "securities":{"broker":{"lots":lots,
@@ -142,7 +140,7 @@ opening_tax_year:
     let request = json!({"schema_version":2,"account":"broker","as_of":"2026-10-05",
         "source_revision":"a".repeat(64),"cash_usd":2000.,"cad_per_usd":1.5,
         "lots":[{"symbol":"ABC","quantity":100.,"value_usd":10000.,"basis_usd":8000.,
-            "basis_cad":(lot.basis.ca_per_unit * Decimal::from(100)).to_f64_lossy(),
+            "basis_cad":lot.ca_cost.to_f64_lossy(),
             "acquired":"2020-01-02"}],
         "candidates":[{"id":"baseline","sales":[],"buys":[],"fees_usd":0.},
             {"id":"trade","sales":[{"lot":0,"fraction":0.5}],

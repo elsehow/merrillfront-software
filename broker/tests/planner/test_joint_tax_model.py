@@ -25,13 +25,18 @@ def model():
     (0, 500000, 1000000), (500000, -100000, 0), (-500000, 100000, 0),
     (2000, 1000, -5000),
 ])
-def test_joint_ledger_and_dashboard_adapters_agree(st, lt, ca):
+def test_joint_ledger_and_reporting_adapters_agree(st, lt, ca):
     m = model()
-    actual = m.accounts(st, lt, ca, Hinges())
+    # Compare the optimizer's final assessment with the portfolio report.
+    # The MILP's search graph is checked against its scalar form below.
+    actual, _ = m.assess(st, lt, ca)
     expected = estimate_annual_tax(m.profile, D(st - 5000), D(lt + 2000), D(50000), D(0),
                     D(100000), D(30000 + ca), D('1.37'), qualified_dividends_amount=D(12000))
     assert actual['us_tax'] == pytest.approx(float(expected['us_tax']), abs=1e-6)
-    assert actual['ca_tax_cad'] == pytest.approx(float(expected['ca_tax']), abs=1e-6)
+    # This household has no OAS recovery. The optimizer includes any
+    # minimum tax, which the report lists separately from regular tax.
+    assert expected['ca_before_credits'] == expected['ca_tax'] + expected['ca_minimum_tax']
+    assert actual['ca_tax_cad'] == pytest.approx(float(expected['ca_before_credits']), abs=1e-6)
     assert actual['carryforward_st'] == pytest.approx(float(expected['loss_carryforward_st']))
     assert actual['carryforward_lt'] == pytest.approx(float(expected['loss_carryforward_lt']))
 

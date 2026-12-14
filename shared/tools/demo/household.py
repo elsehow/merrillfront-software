@@ -31,7 +31,7 @@ def create(root, monkeypatch):
                     currency='usd',real_growth_rate=.01)
     def goal(name,priority,lines=None,children=None):
         binding=dict(lines=lines) if lines is not None else dict(per_child_lines=children)
-        return dict(id=name,priority=priority,jnd=.05,unit=dict(kind='fraction_of_cost_funded'),binds=[binding])
+        return dict(id=name,priority=priority,binds=[binding])
     spec=dict(beds=2,type='condo',city='example',niceness_percentile=50)
     tiers=[dict(rent_spec=copy.deepcopy(spec),buy_spec=copy.deepcopy(spec),priority=10+i,
                 window_start_year=2039,window_end_year=2039) for i in range(3)]

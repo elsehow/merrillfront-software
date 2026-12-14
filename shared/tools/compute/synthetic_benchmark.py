@@ -38,8 +38,6 @@ expenses:
 goals:
   - id: travel
     priority: 1
-    jnd: 0.05
-    unit: {kind: fraction_of_cost_funded}
     binds: [{lines: [travel]}]
 opening_tax_year:
   as_of: 2026-10-05
@@ -123,7 +121,7 @@ def _run_locked(binary, output, paths, workers):
                 (folder/'trial.json').write_text(json.dumps(trial))
                 command=[str(binary),'score','--plan',str(output/'plan.yaml'),'--trial',str(folder/'trial.json'),
                          '--opening_trades',str(output/'trades.json'),'--security_risk',str(output/'risk.json'),
-                         '--emit_goal_scorecard','--emit_per_path','--goal_scores_per_path_csv',str(folder/'scores.csv')]
+                         '--emit_per_path','--per_path_csv',str(folder/'scores.csv')]
                 started=time.monotonic()
                 with (folder/'score.jsonl').open('w') as out, (folder/'stderr.log').open('w') as err:
                     child=subprocess.Popen(command,stdout=out,stderr=err,start_new_session=True,

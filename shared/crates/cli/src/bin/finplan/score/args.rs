@@ -112,6 +112,54 @@ impl From<WithdrawalSourcingArg> for sim::withdrawal_sourcing::WithdrawalSourcin
     }
 }
 
+/// What the proved books do (`--proved_books`). Without the flag a run keeps
+/// them, realizing, a custody opening's included: they are its cost book.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum ProvedBooks {
+    /// Keep no books: for comparison only.
+    Off,
+    /// Keep the books and count what they would change; tax as before.
+    Observe,
+    /// Tax each sale on the gain the books report.
+    Realize,
+}
+
+impl ProvedBooks {
+    /// The runner's choice of books for this setting.
+    pub(crate) fn apply<C: sim::SamplerChain, St: sim::strategy::Strategy>(
+        self,
+        runner: sim::MCRunner<C, St>,
+    ) -> sim::MCRunner<C, St> {
+        match self {
+            ProvedBooks::Off => runner.without_proved_books(),
+            ProvedBooks::Observe => runner.with_proved_books(false),
+            ProvedBooks::Realize => runner.with_proved_books(true),
+        }
+    }
+}
+
+/// How a sale in a taxable account picks among a security's lots when the
+/// strategy does not say (`--lot_relief`, measurement only). Mirrors
+/// [`sim::lot_selection::LotSelection`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum LotRelief {
+    /// A slice of every lot, as every non-native strategy does today.
+    Proportional,
+    /// The highest US basis per dollar of proceeds first, within each
+    /// security, as native TPAW does.
+    #[value(name = "highest-basis")]
+    HighestBasis,
+}
+
+impl From<LotRelief> for sim::lot_selection::LotSelection {
+    fn from(relief: LotRelief) -> Self {
+        match relief {
+            LotRelief::Proportional => Self::Proportional,
+            LotRelief::HighestBasis => Self::UsHighestBasisWithinSecurity,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
 pub enum FxRisk {
     /// PRODUCTION (default): the FX leg carries each bootstrapped month's
@@ -166,10 +214,10 @@ pub struct ScoreArgs {
     )]
     pub trial: Option<PathBuf>,
     /// Exact opening brokerage candidates; score hold plus every candidate
-    /// using one household policy and one captured set of futures. Requires
-    /// --emit_goal_scorecard and --goal_scores_per_path_csv PREFIX.csv;
-    /// writes PREFIX.<candidate>.csv with the normal retained-score receipts.
-    #[arg(long = "opening_trades", conflicts_with_all = ["trial_batch", "trial_serve", "manifest_out", "trace_csv", "goal_dollars_per_path_csv", "emit_goal_spending_null"])]
+    /// using one household policy and the same seeded futures. Requires
+    /// --per_path_csv PREFIX.csv; writes PREFIX.<candidate>.csv with the
+    /// normal retained-score receipts.
+    #[arg(long = "opening_trades", requires = "per_path_csv", conflicts_with_all = ["trial_batch", "trial_serve", "manifest_out", "trace_csv"])]
     pub opening_trades: Option<PathBuf>,
     /// Explicit source costs/property identities for the offline native book.
     #[arg(long = "opening_accounting", requires_all = ["opening_trades", "offline_conditional_comparison"])]
@@ -180,7 +228,7 @@ pub struct ScoreArgs {
     /// Evaluate one declared opening basket for Plan/Check. Retains the same
     /// pre-trade reference and native accounting as the paired comparison.
     /// Writes the supplied score CSV directly; grants no execution authority.
-    #[arg(long = "opening_arm", requires_all = ["opening_trades", "offline_conditional_comparison", "emit_household_resources"])]
+    #[arg(long = "opening_arm", requires_all = ["opening_trades", "offline_conditional_comparison", "emit_path_outcomes"])]
     pub opening_arm: Option<String>,
     /// Offline conditional-plan accounting comparison; grants no recommendation
     /// or execution authority. Requires validated, source-bound native inputs.
@@ -199,10 +247,6 @@ pub struct ScoreArgs {
     #[arg(long = "validate_only")]
     pub validate_only: bool,
 
-    /// Local one-decision housing stress comparison, using the native household
-    /// runner. An authored finite scenario design, never an MC risk certificate.
-    #[arg(long = "housing_policy_probe", requires = "emit_household_resources")]
-    pub housing_policy_probe: Option<PathBuf>,
     #[arg(skip)]
     pub silent_validation: bool,
     /// Internal, invocation-local cache of reconciled native references.
@@ -229,17 +273,15 @@ pub struct ScoreArgs {
         domain::id::AccountId,
         sim::portfolio_state::purchases::PurchasePolicy,
     >,
+    /// The plan's fund routes and credited contracts, bound at the opening.
+    #[arg(skip)]
+    pub fund_routes: sim::account_market::FundRoutes,
     /// Invocation-bound native custody. Reference and candidate are explicit;
     /// source admission owns construction, and no CLI flag invents tax costs.
     #[arg(skip)]
     pub pooled_openings: Option<sim::opening_sales::PairedOpening>,
-    /// Invocation-bound authority, supplied by native evidence admission. The
-    /// exact identity must match both opening arms; never inferred by a CLI flag.
-    #[arg(skip)]
-    pub canadian_loss_policy:
-        Option<std::sync::Arc<dyn sim::portfolio_state::CanadianLossPolicy + Send + Sync>>,
-    /// Diagnostic only: native opening ledger, monthly traces, goal dollars,
-    /// and annual tax/carryforward reports for each exact opening candidate.
+    /// Diagnostic only: native opening ledger, monthly traces, and annual
+    /// tax/carryforward reports for each exact opening candidate.
     #[arg(long = "opening_audit_dir", requires = "opening_trades")]
     pub opening_audit_dir: Option<PathBuf>,
     /// Paired empirical issuer residuals; requires exact opening trades.
@@ -249,36 +291,20 @@ pub struct ScoreArgs {
     pub security_risk_model: Option<std::sync::Arc<sim::security_risk::SecurityRiskModel>>,
     #[arg(skip)]
     pub opening_trade_receipt: Option<serde_json::Value>,
-    /// Path to a JSON ARRAY of trial objects (bead ve50): scores every
-    /// trial in ONE process, compiling the plan once and capturing the
-    /// exogenous world once (ADR 0073 frozen drivers) — sampling is reused
-    /// across all trials, and eligible pre-tax base strategies run on the
-    /// log-free kernel. All trials must share `seeds` and `tail_alpha`
-    /// (the CRN contract). Output is NDJSON: one compact JSON object per
-    /// trial, in input order, same per-trial shape as single-trial mode.
+    /// Score a JSON array of trials in order, compiling the plan once.
+    /// Trials use the same seeds, tail_alpha and opening currency contract.
+    /// Each line of output is the corresponding single-trial JSON result.
     #[arg(long = "trial_batch")]
     pub trial_batch: Option<PathBuf>,
-    /// Serve mode (bead dicd): read trial JSON objects one per line from
-    /// STDIN and emit one compact JSON result line per trial — a
-    /// long-lived worker for the BO loop (q=1 iterations share ONE
-    /// process, ONE plan compile, ONE exogenous-world capture). First
-    /// trial's seeds anchor the capture; later trials must match
-    /// (CRN contract). EOF ends the process.
+    /// Read one trial JSON object per line from stdin until EOF. Each
+    /// trial shares the first trial's seeds, tail_alpha and opening currency
+    /// contract. Emit one compact JSON result per line.
     #[arg(
         long = "trial_serve",
         conflicts_with = "trial",
         conflicts_with = "trial_batch"
     )]
     pub trial_serve: bool,
-    /// (internal) shared exogenous-world capture for batch mode.
-    #[arg(skip)]
-    pub batch_replay: Option<std::sync::Arc<sim::ReplayChain>>,
-    /// Opening rate bound into the captured nominal currency path, if any.
-    #[arg(skip)]
-    pub batch_opening_cad_to_usd: Option<f64>,
-    /// (internal) current trial may run on the log-free kernel.
-    #[arg(skip)]
-    pub kernel_eligible: bool,
     /// (internal) emit compact one-line JSON (batch/NDJSON mode).
     #[arg(skip)]
     pub compact_output: bool,
@@ -318,6 +344,20 @@ pub struct ScoreArgs {
     /// Diagnostic only — not emitted by default to keep the JSON parse cost low.
     #[arg(long = "emit_per_path")]
     pub emit_per_path: bool,
+    /// Roadmap item 12: each path keeps its lots on the proved books and is
+    /// taxed on the gain they report (`realize`, the default); `observe`
+    /// only watches and `off` keeps none, for comparison. Tax-aware runs
+    /// only.
+    #[arg(long = "proved_books", hide = true, value_enum)]
+    pub proved_books: Option<ProvedBooks>,
+    /// Measurement only: how a sale in a taxable account picks among a
+    /// security's lots. Unset leaves each strategy's own rule.
+    #[arg(long = "lot_relief", hide = true, value_enum)]
+    pub lot_relief: Option<LotRelief>,
+    /// Measurement only: one row per path with each country's tax, the most
+    /// lots the path held, and what the proved books did.
+    #[arg(long = "accounting_csv", hide = true)]
+    pub accounting_csv: Option<PathBuf>,
     /// Initial stock-allocation fraction of the portfolio at t=0. TPAW
     /// recomputes allocation every turn via Merton's α, so this only
     /// affects turn 0; the value washes out by turn 1. Default 0.6.
@@ -568,56 +608,26 @@ pub struct ScoreArgs {
     #[arg(long = "emit_spending_null")]
     pub emit_spending_null: Option<PathBuf>,
 
-    /// Optional path to write the PER-GOAL spending-adherence null as JSON
-    /// (ADR 0105): for each goal in the plan's `goals:` stack, its derived
-    /// lifecycle (`recurring` / `lump` / `state`) and, per calendar year, the
-    /// across-path 101-point quantiles of annualized realized goal funding (real
-    /// USD; ownership-fraction for `state` housing goals) + the median plan demand.
-    /// The goal-itemized parallel of `--emit_spending_null`, reducing the same
-    /// per-path `goal_funding` waterfall the scorecard arm runs. Tax-aware only
-    /// (per-path `SimView` seam); errors if the plan declares no `goals:` stack.
-    #[arg(long = "emit_goal_spending_null")]
-    pub emit_goal_spending_null: Option<PathBuf>,
+    /// Export each path's household outcomes: essential spending left unpaid,
+    /// flexible spending paid against its budget, and wealth at the end, with
+    /// the monthly essential records behind the shortfall. Uses the same
+    /// observer as opening-trade comparisons; requires the retained per-path
+    /// record and, for a conditional Plan policy, a valid native policy. No
+    /// publication or execution authority is granted.
+    #[arg(long = "emit_path_outcomes", requires = "per_path_csv")]
+    pub emit_path_outcomes: bool,
 
-    /// Emit the ADR 0076 goal scorecard: for each goal in the plan's `goals:`
-    /// stack, the full-distribution native score (mean ± SE over ALL paths) in
-    /// priority order. Tax-aware only (it reads tax-correct realized flexible
-    /// spending via the per-path waterfall). The output JSON gains a
-    /// `goal_scorecard` array; pass `--goal_scores_per_path_csv` to also write
-    /// the retained per-path native scores (the full distribution, for offline
-    /// tail reslicing).
-    #[arg(long = "emit_goal_scorecard")]
-    pub emit_goal_scorecard: bool,
-
-    /// Export native household consumption/services, post-tax estate, shortfalls
-    /// and per-goal outcomes without requiring a proposed opening trade.
-    /// Uses the same resource observer as trade comparisons; requires retained
-    /// scores and a source-bound nominal conditional policy. No publication or
-    /// execution authority is granted.
-    #[arg(long = "emit_household_resources", requires_all = ["emit_goal_scorecard", "goal_scores_per_path_csv"])]
-    pub emit_household_resources: bool,
-
-    /// Optional path to write the COMPLETE per-path record as CSV: one row per
-    /// path = `seed`, every goal's native score, and every scalar `PathScore`
-    /// field (flex/essential shortfalls incl. the L2 downside selectors, terminal
-    /// wealth, lifespan, …). No effect unless `--emit_goal_scorecard` is set. This
-    /// is the "retain everything per path" artifact (br5enh): once written, ANY
-    /// offline reslice — any worst-tail definition, the essentials gate, a
-    /// different downside metric — is a zero-re-sim read of this file.
+    /// Write the COMPLETE per-path record as CSV: one row per path = `seed`,
+    /// every scalar `PathScore` field (essential shortfall, lifespan, terminal
+    /// wealth, …), then `flexible_planned` and `flexible_paid` (the flexible
+    /// budget over the lived months, and what was paid toward it, each month
+    /// at most its budget). This is the "retain everything per path" artifact
+    /// (br5enh): any offline reslice is a zero-re-sim read of this file.
     /// Automatically writes `<csv>.provenance.json`, binding the run manifest
-    /// and essentials gate score to the CSV's content hash. Single-trial only.
-    #[arg(long = "goal_scores_per_path_csv")]
-    pub goal_scores_per_path_csv: Option<PathBuf>,
-
-    /// Optional path to write per-path goal DOLLARS as CSV: one row per path =
-    /// `seed`, then `<goal>_funded` and `<goal>_planned` (real-USD totals from
-    /// the strict-priority waterfall, summed over the path's life), then
-    /// `terminal_wealth` and `lifespan_months`. Same real-USD frame as
-    /// `terminal_wealth`, so funded-goal dollars and bequest are summable
-    /// (e.g. total lifetime+estate charitable giving). No effect unless
-    /// `--emit_goal_scorecard` is set.
-    #[arg(long = "goal_dollars_per_path_csv")]
-    pub goal_dollars_per_path_csv: Option<PathBuf>,
+    /// and essentials score to the CSV's content hash. Single-trial only;
+    /// needs a tax mode, which realized flexible spending depends on.
+    #[arg(long = "per_path_csv")]
+    pub per_path_csv: Option<PathBuf>,
 
     /// THROWAWAY DIAGNOSTIC (mf-retire2030 income-channel trace): write a
     /// per-lived-month CSV of the cashflow mechanics for EVERY path the trial

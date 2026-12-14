@@ -17,6 +17,7 @@ import tempfile
 
 MANIFEST = 'installation.json'
 COMPONENTS = ('shared', 'broker')
+NATIVE_BINARIES = ('finplan', 'finplan-tax', 'finplan-tpaw-preview')
 FORBIDDEN = {'.git', '.env', '.aws', '.ssh', '.codex', '.agents', '.tk', '.beads'}
 
 
@@ -94,9 +95,8 @@ def seal(root, profile):
         raise ValueError('Never reseal an installation in place')
     sources = source_receipts(root)
     # No inferred dependency paths: interpreters must be packaged inside the root.
-    required = ['bin/finplan', 'bin/finplan-tax', 'bin/merrillfront-web',
-                'shared/.venv/bin/python', 'broker/.venv/bin/python',
-                'shared/web/dist/index.html', 'broker/static/dist/index.html']
+    required = [*(f'bin/{name}' for name in NATIVE_BINARIES),
+                'shared/.venv/bin/python', 'broker/.venv/bin/python']
     for name in required:
         if not (root/name).is_file():
             raise ValueError('Missing installed runtime component: '+name)

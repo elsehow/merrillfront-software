@@ -88,6 +88,9 @@ pub enum ExogenousDebitKind {
     /// post-fold and the strategy's frictionless wealth math never sees it.
     /// Unlike [`ExogenousDebitKind::Tax`] it emits **no** `CashflowEvent::TaxPaid`
     /// (it is not a tax payment); the `coverage` it funds is recorded for audit.
+    /// The attribution names the account the policy picked. What that account
+    /// cannot pay comes from the others the funding policy lets pay, and what
+    /// none can is reported (`PortfolioState::unpaid_premiums_usd`).
     InsurancePremium {
         coverage: Currency<USD>,
     },
@@ -480,6 +483,25 @@ pub enum ActionKind {
     ModifyCashflowStream,
 }
 
+impl ActionKind {
+    /// Whether a month's own events may bring an action of this kind
+    /// ([`crate::strategy::Strategy::events_bring`]): a payment in or out,
+    /// a stream starting, stopping or re-struck, or a home's net-worth
+    /// position marked at the month's close. A trade, an allocation or
+    /// spending is a decision, made before the month is drawn.
+    pub fn is_brought_by_events(self) -> bool {
+        matches!(
+            self,
+            ActionKind::ExogenousCredit
+                | ActionKind::ExogenousDebit
+                | ActionKind::RegisterCashflowStream
+                | ActionKind::StopCashflowStream
+                | ActionKind::ModifyCashflowStream
+                | ActionKind::SetHousingPosition
+        )
+    }
+}
+
 /// A withdrawal decision — three typed amounts.
 ///
 /// **Vocabulary** (load-bearing; differs from upstream TPAW):
@@ -539,7 +561,7 @@ pub struct WithdrawalDecision {
     /// **Telemetry, not a cashflow.** Like `prescribed_discretionary`, it is NOT
     /// part of the total withdrawal and so is excluded from the
     /// `per_account_attribution` invariant — `essential`/`flexible`/
-    /// `discretionary` stay GROSS (the consumption signal the goal scorecard
+    /// `discretionary` stay GROSS (the consumption signal the per-path record
     /// reads). [`WithdrawalDecision::new`] defaults it to zero (no offset →
     /// pre-rtc6sq behavior); the strategy opts in via
     /// [`WithdrawalDecision::with_income_offset`].
@@ -547,9 +569,13 @@ pub struct WithdrawalDecision {
     /// Per-account source attribution of the total withdrawal.
     ///
     /// **Invariant:** when non-empty,
-    /// `sum(per_account_attribution.values()) == essential + flexible + discretionary`
+    /// `sum(per_account_attribution.values()) <= essential + flexible + discretionary`
     /// to within ADR 0006 epsilon (1e-6 Decimal absolute). Enforced by
-    /// [`WithdrawalDecision::new`] via `debug_assert!`.
+    /// [`WithdrawalDecision::new`] via `debug_assert!`. Every strategy names
+    /// the whole total. What an attribution names no account for no account
+    /// may pay, and the fold reports it unpaid
+    /// (`PortfolioState::unpaid_spending_usd`): a sequencer that ranks none of
+    /// the accounts it is offered names them with nothing.
     ///
     /// **Empty map semantics:** "use the runtime's default-account routing".
     /// This is the back-compat construction path during the v2.0.0 portfolio
@@ -573,8 +599,8 @@ impl WithdrawalDecision {
     /// Construct with per-account attribution; validates the invariant.
     ///
     /// Empty `per_account_attribution` is allowed (single-account default
-    /// routing). When populated, the sum must match
-    /// `essential + flexible + discretionary` to within ADR 0006 epsilon.
+    /// routing). When populated, the sum must be at most
+    /// `essential + flexible + discretionary`, to within ADR 0006 epsilon.
     pub fn new(
         essential: Currency<USD>,
         flexible: Currency<USD>,
@@ -587,10 +613,10 @@ impl WithdrawalDecision {
                 .values()
                 .copied()
                 .fold(Currency::zero(), |acc, x| acc + x);
-            let diff = (total.amount() - attrib_sum.amount()).abs();
+            let diff = attrib_sum.amount() - total.amount();
             debug_assert!(
                 diff <= rust_decimal::Decimal::new(1, 6),
-                "per_account_attribution sum {:?} differs from total {:?} by {:?}",
+                "per_account_attribution sum {:?} exceeds total {:?} by {:?}",
                 attrib_sum,
                 total,
                 diff
@@ -663,6 +689,28 @@ impl WithdrawalDecision {
     /// Total withdrawal across all three categories.
     pub fn total(&self) -> Currency<USD> {
         self.essential + self.flexible + self.discretionary
+    }
+
+    /// What was spent when `unpaid` of this withdrawal could not be paid
+    /// (`crate::unpaid_spending`). Spending is paid essential first, then
+    /// flexible, then discretionary, so what is unpaid comes off discretionary
+    /// first, then flexible, then essential. An in-kind gift is a slice of
+    /// flexible, so it is kept within what flexible paid. The attribution and
+    /// the telemetry fields are the decision's, unchanged.
+    pub fn less_unpaid(&self, unpaid: Currency<USD>) -> Self {
+        let mut left = unpaid.amount().max(rust_decimal::Decimal::ZERO);
+        let mut paid = self.clone();
+        for bucket in [
+            &mut paid.discretionary,
+            &mut paid.flexible,
+            &mut paid.essential,
+        ] {
+            let cut = left.min(bucket.amount().max(rust_decimal::Decimal::ZERO));
+            *bucket = Currency::new(bucket.amount() - cut);
+            left -= cut;
+        }
+        paid.charitable_inkind = paid.charitable_inkind.min(paid.flexible);
+        paid
     }
 }
 

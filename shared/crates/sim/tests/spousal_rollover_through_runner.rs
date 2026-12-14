@@ -47,6 +47,12 @@ fn ingest() -> Actor {
 /// married, A holds a `SoleOwner(A)` Taxable account seeded with $100k cash.
 /// Returns the log + the three ids.
 fn married_household_with_a_taxable_account() -> (EventLog, MemberId, MemberId, AccountId) {
+    married_household_with_opening_cash(100_000)
+}
+
+/// The same household, its Taxable account holding `cash` dollars at the
+/// opening (none if zero).
+fn married_household_with_opening_cash(cash: i64) -> (EventLog, MemberId, MemberId, AccountId) {
     let mut prior = EventLog::in_memory();
     let hh = HouseholdId::new();
     let a = MemberId::new();
@@ -130,18 +136,19 @@ fn married_household_with_a_taxable_account() -> (EventLog, MemberId, MemberId, 
             ingest(),
         ))
         .unwrap();
-    prior
-        .append(build_account_event(
-            &AccountEvent::Contributed {
-                id: acct,
-                amount: Currency::new(Decimal::new(100_000, 0)),
-                source: None,
-            },
-            EventId::new(),
-            at,
-            ingest(),
-        ))
-        .unwrap();
+    if cash > 0 {
+        prior
+            .append(build_account_event(
+                &AccountEvent::OpeningCash {
+                    id: acct,
+                    amount: Currency::new(Decimal::new(cash, 0)),
+                },
+                EventId::new(),
+                at,
+                ingest(),
+            ))
+            .unwrap();
+    }
 
     (prior, a, b, acct)
 }
@@ -262,35 +269,25 @@ fn last_death_emits_no_retitle() {
 // --- a36 Task 5: deemed-disposition LTCG at the LAST death (ITA 70(5)) -------
 
 /// Like [`married_household_with_a_taxable_account`] but A's `SoleOwner`
-/// Taxable account carries an *embedded gain*: contribute $300k cash, then
-/// `Buy` 100 shares @ $1,000 (cost basis $100k). After the buy `h.balance` is
-/// $200k (the authoritative FMV) while the lot cost basis is $100k, so the
-/// deemed-disposition gain (FMV − ACB) is $100k.
+/// Taxable account holds, at the opening and with no cash, 100 shares with a
+/// cost basis of $1,000 each ($100k), quoted at $2,000. The account is worth
+/// $200k (the FMV) against a $100k ACB, so the deemed-disposition gain
+/// (FMV − ACB) is $100k.
 fn married_household_with_embedded_gain() -> (EventLog, MemberId, MemberId, AccountId) {
-    let (mut prior, a, b, acct) = married_household_with_a_taxable_account();
+    let (mut prior, a, b, acct) = married_household_with_opening_cash(0);
     let at = ts(2026, 1);
-    // Top up so contributed cash exceeds 2× the buy cost (gain = contributed
-    // − 2·buy_cost = 300k − 200k = 100k).
-    prior
-        .append(build_account_event(
-            &AccountEvent::Contributed {
-                id: acct,
-                amount: Currency::new(Decimal::new(200_000, 0)),
-                source: None,
-            },
-            EventId::new(),
-            at,
-            ingest(),
-        ))
-        .unwrap();
     prior
         .append(build_trade_event(
-            &TradeEvent::Buy {
+            &TradeEvent::OpeningLot {
                 account: acct,
                 symbol: Symbol::new("VTI"),
                 lot_id: LotId::new(),
                 quantity: Quantity::<Share>::new(Decimal::new(100, 0)),
-                unit_cost: Currency::new(Decimal::new(1_000, 0)),
+                us_basis: Currency::new(Decimal::new(100_000, 0)),
+                ca_cost: portfolio::units::reference_cad_cost(Currency::new(Decimal::new(
+                    100_000, 0,
+                ))),
+                market_unit_price: Currency::new(Decimal::new(2_000, 0)),
             },
             EventId::new(),
             at,
@@ -479,15 +476,14 @@ fn regular_cap_gain_dated_on(log: &EventLog, t: Timestamp) -> f64 {
         .sum()
 }
 
-/// At the LAST death the deemed disposition realizes the WHOLE taxable account
-/// at FMV (ITA 70(5)). The death-month consumption withdrawal must NOT also
-/// realize a slice of those same un-drained lots: the runner's settlement
-/// rewriter settles the in-path debit BEFORE `realize_net_flow` runs, so a
-/// same-turn slice is invisible to the debit but is folded by
-/// `path_tax_totals`, taxing the consumed-slice gain twice in the report
-/// (9zk.70). The fix suppresses `realize_net_flow` on the last-death turn.
+/// At the LAST death the deemed disposition realizes the taxable account at
+/// FMV (ITA 70(5)). The death comes after the month's spending, as the step
+/// orders: the death month's consumption withdrawal is a sale before it,
+/// realized like any other, and the deemed disposition covers only what is
+/// left. The terminal settlement is made after both, so neither is taxed
+/// twice (9zk.70 suppressed the slice while the death came first).
 #[test]
-fn last_death_turn_realizes_no_consumption_slice() {
+fn last_death_turn_realizes_its_consumption_slice_before_the_death() {
     let (prior, a, b, _acct) = married_household_with_embedded_gain();
     let hh = household_id_of(&prior);
 
@@ -495,16 +491,11 @@ fn last_death_turn_realizes_no_consumption_slice() {
     // 2026-05 holding the embedded-gain Taxable account. The strategy withdraws
     // $20k every turn from the (single) Taxable account.
     let death_turn = ts(2026, 5);
-    let sampler = MockSampler::new(vec![
-        deceased(a, hh, ts(2026, 3)),
-        deceased(b, hh, death_turn),
-    ]);
     let withdraw = Action::Withdrawal(WithdrawalDecision::single_account_default(
         Currency::new(Decimal::new(20_000, 0)),
         Currency::new(Decimal::ZERO),
         Currency::new(Decimal::ZERO),
     ));
-    let strategy = MockStrategy::new(StrategyId("death-consume".into()), withdraw);
     let turns = vec![
         ts(2026, 2),
         ts(2026, 3),
@@ -512,31 +503,37 @@ fn last_death_turn_realizes_no_consumption_slice() {
         death_turn,
         ts(2026, 6),
     ];
-    let runner = MCRunner::with_strategy_from_log(sampler, strategy, turns, &prior)
-        .expect("with_strategy_from_log");
+    let run = |deaths| {
+        let strategy = MockStrategy::new(StrategyId("death-consume".into()), withdraw.clone());
+        MCRunner::with_strategy_from_log(MockSampler::new(deaths), strategy, turns.clone(), &prior)
+            .expect("with_strategy_from_log")
+            .run_path(&prior, 0)
+    };
+    let result = run(vec![
+        deceased(a, hh, ts(2026, 3)),
+        deceased(b, hh, death_turn),
+    ]);
+    let b_lives = run(vec![deceased(a, hh, ts(2026, 3))]);
 
-    let result = runner.run_path(&prior, 0);
-
-    // Sanity: a PRE-death withdrawal turn (2026-04, B alive) DOES realize a
-    // regular slice — proving the harness is actually selling the taxable lot.
+    // Sanity: a withdrawal before any death realizes a regular slice —
+    // proving the harness is actually selling the taxable lot.
     assert!(
-        regular_cap_gain_dated_on(&result.log, ts(2026, 4)) > 0.0,
+        regular_cap_gain_dated_on(&result.log, ts(2026, 2)) > 0.0,
         "pre-death withdrawal must realize a regular cap-gain slice (proves the harness sells)"
     );
 
-    // The fix: on the LAST-death turn, the consumption withdrawal realizes NO
-    // regular cap-gain slice (only the deemed disposition realizes that turn).
+    // The death month's sale is the one B would have made alive.
     let slice_on_death_turn = regular_cap_gain_dated_on(&result.log, death_turn);
     assert_eq!(
-        slice_on_death_turn, 0.0,
-        "last-death turn must realize NO consumption slice beyond the deemed disposition \
-         (else path_tax_totals double-counts it — 9zk.70); got {slice_on_death_turn}"
+        slice_on_death_turn,
+        regular_cap_gain_dated_on(&b_lives.log, death_turn),
+        "the last death's month sells as if alive, before the death"
     );
 
     // The deemed disposition itself still fires on the last-death turn.
     assert!(
         n_ltcg_events(&result.log) >= 1,
-        "deemed disposition still realizes the whole account at the last death"
+        "deemed disposition still realizes what is left at the last death"
     );
 }
 

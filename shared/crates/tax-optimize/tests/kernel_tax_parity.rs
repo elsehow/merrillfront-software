@@ -1,21 +1,6 @@
-//! Kernel-v2 full-fidelity parity gate (ADR 0073, beads ntk4 + wjur + b7dq).
-//!
-//! Contract: `KernelRunner::run_path_with_rewriter` over a captured
-//! `FrozenDriver` must produce — against `MCRunner::run_path_with_rewriter`
-//! with the live production chain, same strategy, same seed, same rewriter
-//! config — equal `PathScore`, bitwise-equal terminal balance, AND
-//! payload-equal sequences of every read-bearing event family:
-//! `TradeEvent::Sell` (lot math), `CashflowEvent::IncomeObserved`
-//! (LTCG/STCG, deferred distributions, deemed disposition),
-//! `AccountEvent::Retitled` (spousal rollover), `CashflowEvent::TaxPaid`
-//! (settlement debit), the recurring-stream family (the overlay-registered
-//! DI/annuity streams + every sampler stream; `RecurringId`s stripped — they
-//! are counter-minted and the two backends' counters legitimately tick
-//! differently) and the materialized overlay action envelopes
-//! (`Action::Trade` / `ExogenousDebit` / `ExogenousCredit` /
-//! `RegisterCashflowStream`). `path_tax_totals` is a pure fold of a subset
-//! of these families, so payload parity here implies report parity
-//! downstream.
+//! Compare live sampling with replay on the same monthly runner.
+//! Require identical event envelopes (including generated IDs), terminal
+//! accounts with all lots, and scores. Compact logs omit sale envelopes.
 //!
 //! Fixtures: the two-member kernel-parity household augmented with a REAL
 //! account structure (taxable with a zero-basis lot → every realization
@@ -25,7 +10,7 @@
 //! sizes off native-CAD essentials).
 //!
 //! Arms:
-//! - `IdentityRewriter` — isolates the kernel's lot / realization /
+//! - `IdentityRewriter` — isolates lot / realization /
 //!   rollover / deemed-disposition fidelity (v2a);
 //! - `ChainedRewriter(SequencerRewriter(TaxAware), TaxSettlementRewriter)`
 //!   — the production tax-aware config end-to-end (v2b);
@@ -37,10 +22,6 @@
 //!   `with_portfolio` shadow masking) — all through the SAME tax-settlement
 //!   chain the canonical campaigns run.
 //!
-//! Sell payloads are compared WITHOUT `lot_id`: rebalance-minted lots take
-//! their `LotId` from the per-path event-id counter, whose tick sequence
-//! legitimately differs between backends (the oracle's counter also ticks
-//! for live sampler emissions). Quantities + proceeds pin the math.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
@@ -65,8 +46,7 @@ use sim::optimizable::OptimizableStrategy;
 use sim::runner::{CompletedPathScratch, MCRunner};
 use sim::strategy::Strategy;
 use sim::{
-    ActionRewriter, CanonicalChainConfig, IdentityRewriter, KernelRunner, PortfolioState,
-    ReplayChain, canonical_v3_chain,
+    ActionRewriter, CanonicalChainConfig, IdentityRewriter, ReplayChain, canonical_v3_chain,
 };
 use strategy::annuity::WithAnnuity;
 use strategy::annuity::build::{AnnuityParams, annuity_from_params};
@@ -170,11 +150,12 @@ fn augmented_fixture(
             ingest.clone(),
         ))
         .unwrap();
+        // What the account holds at the opening, not a contribution, so the
+        // opening lot's cost can still be restated below.
         log.append(build_account_event(
-            &AccountEvent::Contributed {
+            &AccountEvent::OpeningCash {
                 id,
                 amount: Currency::<USD>::new(Decimal::from(amount)),
-                source: None,
             },
             EventId::new(),
             anchor,
@@ -194,12 +175,14 @@ fn augmented_fixture(
     // Zero-basis lot in the taxable account: every realized dollar of it is
     // capital gain, so lot fidelity is observable in every Sell/IncomeObserved.
     log.append(build_trade_event(
-        &TradeEvent::Buy {
+        &TradeEvent::OpeningLot {
             account: taxable,
             symbol: Symbol::new("STOCKS"),
             lot_id: opening_lot,
             quantity: Quantity::new(Decimal::from(10_000)),
-            unit_cost: Currency::new(Decimal::ZERO),
+            us_basis: Currency::zero(),
+            ca_cost: Currency::zero(),
+            market_unit_price: Currency::zero(),
         },
         EventId::new(),
         anchor,
@@ -211,8 +194,9 @@ fn augmented_fixture(
             &TradeEvent::OpeningLotBasis {
                 account: taxable,
                 lot_id: opening_lot,
-                us_per_unit: Currency::new(Decimal::ZERO),
-                ca_per_unit: Currency::new(Decimal::from(60)),
+                us_basis: Currency::new(Decimal::ZERO),
+                // C$60 a share on 10,000 shares.
+                ca_cost: Currency::new(Decimal::from(600_000)),
                 market_unit_price: Currency::new(Decimal::from(100)),
                 provenance: portfolio::events::OpeningBasisProvenance(
                     "Synthetic CAD basis independent of US; older owner exercises rollover".into(),
@@ -244,9 +228,7 @@ fn augmented_fixture(
 }
 
 /// Payload digest of the read-bearing event families, in log order.
-/// `Sell.lot_id` and every `RecurringId` are excluded (counter-minted; the
-/// two backends' counters legitimately tick differently — see module docs);
-/// everything else is the full decoded payload.
+/// Activity markers for the fixtures. Full envelopes are checked separately.
 fn tax_event_digest(log: &EventLog) -> Vec<String> {
     log.iter()
         .filter_map(|env| match env.variant.as_str() {
@@ -270,7 +252,7 @@ fn tax_event_digest(log: &EventLog) -> Vec<String> {
                 let ev = portfolio::codec::account::decode(env).expect("decode account event");
                 Some(format!("{ev:?}"))
             }
-            // Recurring-stream family (kernel v2d): the overlay-registered
+            // Recurring-stream family: the overlay-registered
             // DI/annuity streams + sampler streams, ids stripped.
             "CashflowEvent::RecurringIncomeStarted" => {
                 match cashflow::codec::decode(env).expect("decode cashflow event") {
@@ -325,7 +307,7 @@ fn tax_event_digest(log: &EventLog) -> Vec<String> {
                     other => panic!("RecurringIncomeStopped decoded to {other:?}"),
                 }
             }
-            // Materialized overlay action envelopes (kernel v2d): full
+            // Materialized overlay action envelopes: full
             // decoded payloads — funding trades, premium debits, the
             // death-benefit credit, stream registrations.
             "Action::Trade"
@@ -344,23 +326,33 @@ fn count_variant(digest: &[String], needle: &str) -> usize {
     digest.iter().filter(|d| d.contains(needle)).count()
 }
 
-/// Run both backends over every seed with per-path strategies from
+/// Run both sampling modes over every seed with per-path strategies from
 /// `make_strategy` and rewriters from `make_rw` (same config, fresh per
 /// path) and assert the full parity contract. Returns the concatenated
 /// digests for arm-specific activity assertions.
 fn assert_full_fidelity_parity<St, R>(
     label: &str,
     fixture: &str,
-    // `true`: the strategy emits overlay actions — the kernel runs with
-    // `with_overlay_seams()` (lots-bearing views + the 3b–3d seams).
-    overlay_seams: bool,
-    // `true`: kernel emits the forensic per-lot Sell trail and the digests
-    // (Sells included) must match the oracle's exactly. `false`: the
-    // kernel's default score-complete log — Sells are excluded from BOTH
-    // digests before comparison (the kernel legitimately skips them), and
-    // everything read-bearing must still match.
-    kernel_forensic: bool,
-    // Built once per backend from the fixture's OWN compiled log —
+    forensic: bool,
+    make_strategy: impl Fn(&EventLog) -> St,
+    make_rw: impl Fn(&BTreeMap<AccountId, AccountType>) -> R,
+) -> Vec<String>
+where
+    St: Strategy,
+    R: ActionRewriter,
+{
+    parity_on_books(label, Some(true), fixture, forensic, make_strategy, make_rw)
+}
+
+/// [`assert_full_fidelity_parity`], each runner keeping its paths' lots on
+/// the proved books as `books` asks: `Some(true)`, the default, each sale
+/// taxed on the books' gain; `None`, no books.
+fn parity_on_books<St, R>(
+    label: &str,
+    books: Option<bool>,
+    fixture: &str,
+    forensic: bool,
+    // Built once per mode from the fixture's OWN compiled log —
     // `load_plan` mints fresh ids per call, so everything must come from
     // the same compile.
     make_strategy: impl Fn(&EventLog) -> St,
@@ -374,49 +366,60 @@ where
     let (plan_log, types, turns) = augmented_fixture(fixture);
     let anchor = turns[0];
 
+    let start = Instant::now();
     let capture = ReplayChain::capture(live_chain(anchor), &plan_log, &turns, &SEEDS);
+    let capture_ms = start.elapsed().as_secs_f64() * 1e3 / SEEDS.len() as f64;
 
-    let oracle = MCRunner::with_strategy_from_log(
-        live_chain(anchor),
-        make_strategy(&plan_log),
-        turns.clone(),
-        &plan_log,
-    )
-    .expect("oracle from log")
-    .with_snapshot_months([snapshot_month()]);
-
-    // Kernel initial portfolio: the SAME projections `with_strategy_from_log`
-    // performs.
-    let holdings = events::project(&plan_log, &portfolio::HoldingsProjection, None)
-        .expect("holdings projection");
-    let accounts = events::project(&plan_log, &portfolio::AccountProjection, None)
-        .expect("account projection");
-    let initial_portfolio = PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
-    let mut kernel = KernelRunner::new(make_strategy(&plan_log), turns.clone(), initial_portfolio)
+    // Construct the opening once. A cash balance with no recorded lots
+    // receives a fresh synthetic lot ID when holdings are projected.
+    let opening = sim::opening_sales::initial_state(&plan_log, Some(anchor.date()), None).unwrap();
+    let live_runner = || {
+        let runner = MCRunner::with_strategy_and_portfolio(
+            live_chain(anchor),
+            make_strategy(&plan_log),
+            turns.clone(),
+            opening.clone(),
+        )
         .with_snapshot_months([snapshot_month()]);
-    if kernel_forensic {
-        kernel = kernel.with_forensic_sells();
-    }
-    if overlay_seams {
-        kernel = kernel.with_overlay_seams();
-    }
+        match books {
+            Some(realize) => runner.with_proved_books(realize),
+            None => runner.without_proved_books(),
+        }
+    };
+    let live = live_runner();
+    // Isolate the cost and effects of logging from those of replay.
+    let compact = (!forensic).then(|| live_runner().with_compact_trade_log());
+    let mut compact_time = 0.0;
 
-    let (mut oracle_time, mut kernel_time) = (0.0f64, 0.0f64);
+    let mut replay =
+        MCRunner::with_strategy_and_portfolio(capture, make_strategy(&plan_log), turns, opening)
+            .with_snapshot_months([snapshot_month()]);
+    if !forensic {
+        replay = replay.with_compact_trade_log();
+    }
+    replay = match books {
+        Some(realize) => replay.with_proved_books(realize),
+        None => replay.without_proved_books(),
+    };
+
+    let (mut live_time, mut replay_time) = (0.0f64, 0.0f64);
     let mut all_digests: Vec<String> = Vec::new();
     let mut deaths_seen = 0usize;
 
-    for driver in capture.drivers() {
-        let seed = driver.seed;
-
-        let mut rw_o = make_rw(&types);
+    for seed in SEEDS {
+        let mut rw_live = make_rw(&types);
         let t0 = Instant::now();
-        let o = oracle.run_path_with_rewriter(&plan_log, seed, &mut rw_o);
-        oracle_time += t0.elapsed().as_secs_f64();
+        let o = live
+            .run_path_with_rewriter(&plan_log, seed, &mut rw_live)
+            .unwrap();
+        live_time += t0.elapsed().as_secs_f64();
 
-        let mut rw_k = make_rw(&types);
+        let mut rw_replay = make_rw(&types);
         let t1 = Instant::now();
-        let k = kernel.run_path_with_rewriter(&plan_log, driver, &mut rw_k);
-        kernel_time += t1.elapsed().as_secs_f64();
+        let k = replay
+            .run_path_with_rewriter(&plan_log, seed, &mut rw_replay)
+            .unwrap();
+        replay_time += t1.elapsed().as_secs_f64();
 
         deaths_seen += o
             .log
@@ -424,38 +427,54 @@ where
             .filter(|e| e.variant == plan::codec::household::MEMBER_DECEASED_VARIANT)
             .count();
 
-        let strip_sells = |d: Vec<String>| -> Vec<String> {
-            if kernel_forensic {
-                d
-            } else {
-                d.into_iter().filter(|x| !x.starts_with("Sell ")).collect()
-            }
-        };
-        let digest_o = strip_sells(tax_event_digest(&o.log));
-        let digest_k = strip_sells(tax_event_digest(&k.log));
-        assert_eq!(
-            digest_o.len(),
-            digest_k.len(),
-            "[{label}] tax-event count mismatch (seed {seed}): oracle {} vs kernel {}",
-            digest_o.len(),
-            digest_k.len()
-        );
-        for (i, (a, b)) in digest_o.iter().zip(digest_k.iter()).enumerate() {
+        let mut replayed = k.log.iter();
+        for event in o.log.iter().enumerate().filter_map(|(i, e)| {
+            (i < plan_log.len() || forensic || e.variant != "TradeEvent::Sell").then_some(e)
+        }) {
             assert_eq!(
-                a, b,
-                "[{label}] tax-event payload mismatch (seed {seed}, position {i})"
+                Some(event),
+                replayed.next(),
+                "[{label}] {} mismatch (seed {seed})",
+                event.variant
+            );
+        }
+        assert!(
+            replayed.next().is_none(),
+            "[{label}] extra replay event (seed {seed})"
+        );
+        let activity = tax_event_digest(&k.log);
+
+        let mut so = CompletedPathScratch::new();
+        let vo = live.view_for_completed_path(&o, &mut so);
+        let po = score_path(&vo);
+        let mut sk = CompletedPathScratch::new();
+        let vk = replay.view_for_completed_path(&k, &mut sk);
+        let pk = score_path(&vk);
+        if let Some(compact) = &compact {
+            let mut rw = make_rw(&types);
+            let start = Instant::now();
+            let result = compact
+                .run_path_with_rewriter(&plan_log, seed, &mut rw)
+                .unwrap();
+            compact_time += start.elapsed().as_secs_f64();
+            assert!(
+                result.log.iter().eq(k.log.iter()),
+                "[{label}] compact live log differs (seed {seed})"
+            );
+            assert_eq!(
+                result.portfolio_state, k.portfolio_state,
+                "[{label}] compact live portfolio differs (seed {seed})"
+            );
+            let mut scratch = CompletedPathScratch::new();
+            assert_eq!(
+                score_path(&compact.view_for_completed_path(&result, &mut scratch)),
+                pk
             );
         }
 
-        let mut so = CompletedPathScratch::new();
-        let vo = oracle.view_for_completed_path(&o, &mut so);
-        let po = score_path(&vo);
-        let mut sk = CompletedPathScratch::new();
-        let vk = oracle.view_for_completed_path(&k, &mut sk);
-        let pk = score_path(&vk);
         assert_eq!(
             po, pk,
-            "[{label}] PathScore mismatch (seed {seed}):\n oracle: {po:?}\n kernel: {pk:?}"
+            "[{label}] PathScore mismatch (seed {seed}):\n live: {po:?}\n replay: {pk:?}"
         );
         assert_eq!(
             o.portfolio_state.total_balance().to_bits(),
@@ -463,7 +482,19 @@ where
             "[{label}] terminal balance differs (seed {seed})"
         );
 
-        all_digests.extend(digest_o);
+        assert_eq!(
+            o.portfolio_state.accounts().count(),
+            k.portfolio_state.accounts().count(),
+            "[{label}] terminal account count differs (seed {seed})"
+        );
+        for (id, expected) in o.portfolio_state.accounts() {
+            assert_eq!(
+                k.portfolio_state.account(id),
+                Some(expected),
+                "[{label}] terminal account {id:?} differs (seed {seed})"
+            );
+        }
+        all_digests.extend(activity);
     }
 
     assert!(
@@ -472,13 +503,18 @@ where
         SEEDS.len()
     );
     eprintln!(
-        "[{label}] oracle {:.1} ms/path | kernel {:.1} ms/path | {:.1}x ({} seeds, {} tax events)",
-        oracle_time * 1e3 / SEEDS.len() as f64,
-        kernel_time * 1e3 / SEEDS.len() as f64,
-        oracle_time / kernel_time,
+        "[{label}] live {:.3} ms/path | replay {:.3} ms/path | capture {capture_ms:.3} ms/path ({} seeds, {} tax events)",
+        live_time * 1e3 / SEEDS.len() as f64,
+        replay_time * 1e3 / SEEDS.len() as f64,
         SEEDS.len(),
         all_digests.len()
     );
+    if compact.is_some() {
+        eprintln!(
+            "[{label}] live compact {:.3} ms/path",
+            compact_time * 1e3 / SEEDS.len() as f64
+        );
+    }
     all_digests
 }
 
@@ -501,9 +537,9 @@ fn tax_chain(
 /// rewriters in the loop.
 #[test]
 fn kernel_full_fidelity_matches_oracle_identity_rewriter() {
-    // Forensic arm: the kernel's per-lot Sell trail must equal the oracle's.
+    // Forensic arm: the replayed per-lot Sell trail must equal the live's.
     let digests =
-        assert_full_fidelity_parity("identity/forensic", FIXTURE_BASE, false, true, tpaw, |_| {
+        assert_full_fidelity_parity("identity/forensic", FIXTURE_BASE, true, tpaw, |_| {
             IdentityRewriter
         });
 
@@ -521,32 +557,40 @@ fn kernel_full_fidelity_matches_oracle_identity_rewriter() {
 
     // Default (score-complete) arm: Sells skipped, everything read-bearing
     // still exact.
-    assert_full_fidelity_parity(
-        "identity/score-complete",
-        FIXTURE_BASE,
-        false,
-        false,
-        tpaw,
-        |_| IdentityRewriter,
-    );
+    assert_full_fidelity_parity("identity/score-complete", FIXTURE_BASE, false, tpaw, |_| {
+        IdentityRewriter
+    });
 }
 
 /// v2b: the production tax-aware rewriter chain end-to-end — sequencing,
 /// January + terminal settlements, the ExogenousDebit realization loop.
 #[test]
 fn kernel_full_fidelity_matches_oracle_tax_settlement() {
-    let digests = assert_full_fidelity_parity(
-        "tax-settlement",
-        FIXTURE_BASE,
-        false,
-        false,
-        tpaw,
-        tax_chain,
-    );
+    let digests =
+        assert_full_fidelity_parity("tax-settlement", FIXTURE_BASE, false, tpaw, tax_chain);
 
     assert!(
         count_variant(&digests, "TaxPaid") > 0,
         "no settlement debit fired — the tax arm is vacuous"
+    );
+    assert!(
+        count_variant(&digests, "deemed_disposition") > 0,
+        "no deemed disposition across the seed set"
+    );
+}
+
+/// Without the proved books (each sale taxed on the floating-point book's
+/// gain, for comparison), every tax event, the score and the terminal
+/// balance still match.
+#[test]
+fn kernel_without_the_proved_books_matches_oracle() {
+    let digests = parity_on_books(
+        "tax-settlement/no-books",
+        None,
+        FIXTURE_BASE,
+        false,
+        tpaw,
+        tax_chain,
     );
     assert!(
         count_variant(&digests, "deemed_disposition") > 0,
@@ -559,7 +603,6 @@ fn kernel_opening_tax_year_and_refund_match_oracle() {
     let digests = assert_full_fidelity_parity(
         "opening-tax-year",
         "crates/plan-loader/tests/fixtures/kernel_two_member_opening.yaml",
-        false,
         false,
         tpaw,
         tax_chain,
@@ -584,14 +627,12 @@ fn kernel_opening_tax_year_and_refund_match_oracle() {
 /// v2a + v2b for the Kaplan budget arm (ADR 0122, tk 7q3vr8): a base
 /// Withdrawal/Allocation emitter like tpaw, so parity runs the same two
 /// configs — forensic identity (per-lot trail through the Kaplan fold) and
-/// the production tax-settlement chain. This is the ADR 0073 gate behind
-/// the `kaplan-b-*` registry entries' `KernelEligibility::Base`.
+/// the production tax-settlement chain.
 #[test]
 fn kernel_base_kaplan_matches_oracle() {
     let digests = assert_full_fidelity_parity(
         "kaplan/identity-forensic",
         FIXTURE_BASE,
-        false,
         true,
         kaplan_t55,
         |_| IdentityRewriter,
@@ -601,7 +642,6 @@ fn kernel_base_kaplan_matches_oracle() {
     let digests = assert_full_fidelity_parity(
         "kaplan/tax-settlement",
         FIXTURE_BASE,
-        false,
         false,
         kaplan_t55,
         tax_chain,
@@ -623,9 +663,8 @@ fn kernel_overlay_annuity_matches_oracle() {
         "overlay/annuity",
         FIXTURE_OVERLAY,
         true,
-        true,
         |log| {
-            // Annuity-overlay kernel parity via the retained `WithAnnuity` library
+            // Annuity-overlay replay parity via the retained `WithAnnuity` library
             // combinator. Every annuity STRATEGY was retired (the fraction-dial
             // family in c3z8; annuitize-the-floor in tzfe3v as an informative null
             // — ADR 0083 / study 2026-06-17-annuitize-floor-vs-d1), so the overlay
@@ -674,7 +713,6 @@ fn kernel_overlay_life_matches_oracle() {
     let digests = assert_full_fidelity_parity(
         "overlay/perm-life-partner",
         FIXTURE_OVERLAY,
-        true,
         false,
         |log| {
             // Repointed off the (deleted) TpawPermLifePartner arm onto the KEPT
@@ -720,7 +758,6 @@ fn kernel_overlay_di_matches_oracle() {
     let digests = assert_full_fidelity_parity(
         "overlay/di",
         FIXTURE_OVERLAY,
-        true,
         false,
         |log| {
             TpawWithDisabilityInsurance::from_params(

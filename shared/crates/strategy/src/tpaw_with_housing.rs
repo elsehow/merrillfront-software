@@ -32,7 +32,7 @@ use crate::tpaw::{TpawParams, TpawStrategy};
 /// Union of the TPAW base's params + the housing **selection** (which homes the
 /// arm owns). Serde-flattened so a trial JSON carries γ/tilt/ρ at the top level
 /// and the selection under a `housing` key. The selection carries no search dims
-/// (ADR 0074 Decision 4); a `goal-rank`/grid sweep varies only the TPAW dims.
+/// (ADR 0074 Decision 4); a grid sweep varies only the TPAW dims.
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct TpawWithHousingParams {
     #[serde(flatten)]

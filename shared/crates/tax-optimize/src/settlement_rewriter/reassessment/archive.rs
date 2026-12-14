@@ -48,6 +48,7 @@ impl Archive {
         live: &NominalYearThreader,
         index: tax::numeraire::AnnualOpeningTableIndex,
         prices: &crate::nominal_cache::IncomeValuations,
+        amended: &BTreeMap<i32, TableIndices>,
     ) -> Result<History, String> {
         if live.archive()?.years() != self.years.iter().map(|(y, _)| *y).collect::<Vec<_>>() {
             return Err("archived assessment years differ from live settlement history".into());
@@ -58,8 +59,15 @@ impl Archive {
         for (year, saved) in &self.years {
             // Validate the prerequisites before calling the canonical index
             // policy, whose normal execution contract asserts them.
-            if !index.can_index(*year, prices) || saved.indices != index.index(*year, prices) {
-                return Err("archived assessment table indices differ from price history".into());
+            let expected = amended.get(year).copied().or_else(|| {
+                index
+                    .can_index(*year, prices)
+                    .then(|| index.index(*year, prices))
+            });
+            if expected != Some(saved.indices) {
+                return Err(
+                    "archived assessment indices differ from the known table policy".into(),
+                );
             }
             if *year != saved.context.year
                 || saved.context.cutoff.year() < *year
@@ -77,10 +85,18 @@ impl Archive {
             let (us, ca) = cache.recorded_year(*year);
             let c = &saved.context;
             let settlement = next
-                .settle(&us, &ca, &c.terminal_members, c.filing, c.fx, saved.indices)
+                .settle_with_payment(
+                    &us,
+                    &ca,
+                    &c.terminal_members,
+                    c.filing,
+                    c.fx,
+                    saved.indices,
+                    c.native_payment(cache).map_err(|e| e.to_string())?,
+                )
                 .map_err(|e| e.to_string())?;
-            let assessment = Assessment::new(
-                settlement.as_nominal().clone(),
+            let assessment = Assessment::from_nominal(
+                &settlement,
                 us.as_nominal(),
                 ca.into_values().map(|r| r.as_nominal().clone()),
                 c.fx,

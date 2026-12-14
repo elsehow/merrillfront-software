@@ -82,6 +82,10 @@ pub struct FlexSleevePathState {
     /// The bucket-free portfolio's stock fraction observed at the END of the
     /// previous turn's `act` — the weights this turn's returns acted on.
     pub prev_stock_fraction: Cell<f64>,
+    /// This turn's (essential, flex) plan in USD as `act` read it at the
+    /// month's opening. The fold carries out the month as decided: a death
+    /// or a disability drawn since does not change what the sleeve pays.
+    pub decided_targets_usd: Cell<(f64, f64)>,
 }
 
 /// The flex-defense sleeve mechanics component. Carries the sleeve size `N`
@@ -182,18 +186,34 @@ fn flex_usd_per_month<V: StrategyView>(view: &V, t: Timestamp) -> f64 {
         .max(0.0)
 }
 
+/// The household's essential plan THIS month, in USD numéraire.
+fn essential_usd_per_month<V: StrategyView>(view: &V, t: Timestamp) -> f64 {
+    use cashflow::schedule::YearMonth;
+    use cashflow::view::MfnWindow;
+
+    let window = MfnWindow::from_origin(YearMonth::from_date(t.date()), 1);
+    view.cashflow()
+        .essential_per_month(window)
+        .first()
+        .copied()
+        .unwrap_or(0.0)
+}
+
 /// Pick the funding account for a refill sale: largest-balance taxable
 /// account, falling back to the largest account of ANY type — EXCLUDING the
-/// sleeve itself and every `Cash`/overlay-managed account (an overlay bucket
-/// must never fund another overlay's top-up). Deterministic tie-break by
-/// `AccountId`.
+/// sleeve itself, every `Cash`/overlay-managed account (an overlay bucket
+/// must never fund another overlay's top-up) and every account the funding
+/// policy reserves. Deterministic tie-break by `AccountId`.
 fn choose_funding_account_id(
     portfolio: &PortfolioState,
     bucket_id: AccountId,
 ) -> Option<AccountId> {
     let taxable = |t: AccountType| matches!(t, AccountType::Taxable | AccountType::CaNonRegistered);
     let excluded = |id: &AccountId, a: &sim::portfolio_state::RuntimeAccount| {
-        *id == bucket_id || a.account_type == AccountType::Cash || a.overlay_managed
+        *id == bucket_id
+            || a.account_type == AccountType::Cash
+            || a.overlay_managed
+            || !portfolio.can_fund(id)
     };
     let by_balance =
         |(ia, a): &(&AccountId, &sim::portfolio_state::RuntimeAccount),
@@ -296,6 +316,7 @@ impl Strategy for FlexSleevePolicy {
             prev_stock_fraction: Cell::new(
                 view.portfolio().state().aggregate_stock_fraction() as f64
             ),
+            decided_targets_usd: Cell::new((0.0, 0.0)),
         }
     }
 
@@ -309,6 +330,9 @@ impl Strategy for FlexSleevePolicy {
         // Default: no top-up this turn (clear any prior plan so the fold never
         // re-credits on a non-refill turn).
         state.planned_topup_usd.set(0.0);
+        state
+            .decided_targets_usd
+            .set((essential_usd_per_month(view, t), self.flex_usd_due(view, t)));
 
         let (draw_open, refill_open) = self.advance_trigger(view, state);
         state.draw_gate_open.set(draw_open);
@@ -454,18 +478,13 @@ impl crate::overlay::OverlayPolicy for FlexSleevePolicy {
         t: Timestamp,
     ) -> Self::FoldMemo {
         let detached = prior.detach_hedge_bucket(&state.bucket_id);
+        // The month's actual pay; the spending it was decided on.
         let (funding_capacity, essential_target_usd, flex_target_usd) = {
             use cashflow::schedule::YearMonth;
             use cashflow::view::MfnWindow;
             let window = MfnWindow::from_origin(YearMonth::from_date(t.date()), 1);
-            let cf = view.cashflow();
-            let income = cf.net_income_at_mfn(window)[0].max(0.0);
-            let essential = cf
-                .essential_per_month(window)
-                .first()
-                .copied()
-                .unwrap_or(0.0);
-            let flex = cf.flex_per_month(window).first().copied().unwrap_or(0.0);
+            let income = view.cashflow().net_income_at_mfn(window)[0].max(0.0);
+            let (essential, flex) = state.decided_targets_usd.get();
             (prior.total_balance().max(0.0) + income, essential, flex)
         };
         FlexSleeveFoldMemo {
@@ -485,7 +504,7 @@ impl crate::overlay::OverlayPolicy for FlexSleevePolicy {
         state: &Self::PathState,
         next: &mut PortfolioState,
         memo: Self::FoldMemo,
-        view: &V,
+        _view: &V,
         t: Timestamp,
     ) {
         // Reattach (`None` ⇒ no bucket yet; the refill credit below mints it).
@@ -501,7 +520,7 @@ impl crate::overlay::OverlayPolicy for FlexSleevePolicy {
         // credit back what the base actually outlaid toward the covered slice
         // (the bounds below) — the sleeve, not risk wealth, paid it.
         let released = if state.draw_gate_open.get() {
-            let flex_due = self.flex_usd_due(view, t);
+            let flex_due = state.decided_targets_usd.get().1;
             next.draw_usd_from_hedge_bucket(state.bucket_id, flex_due)
         } else {
             0.0

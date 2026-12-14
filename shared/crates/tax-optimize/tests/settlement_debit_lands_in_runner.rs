@@ -227,6 +227,12 @@ fn multi_account_prior(
     let ingest = Actor::System(SystemActor::InitialPlanIngest);
 
     let mut log = EventLog::in_memory();
+    // 59 to 64 at the end of each year from 2026 to 2031.
+    testkit::append_dated_household(
+        &mut log,
+        &[(member, domain::time::Date::from_ymd(1967, 1, 1).unwrap())],
+        opened,
+    );
 
     let open = |log: &mut EventLog, id: AccountId, ty: AccountType, cash_amt: i64| {
         log.append(build_account_event(
@@ -284,6 +290,7 @@ fn multi_account_prior(
             lot_id: LotId::new(),
             quantity: Quantity::new(Decimal::from(10_000)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -346,6 +353,15 @@ impl ActionRewriter for CapturingRewriter {
         _view: &SimView<'_>,
         _now: domain::time::Timestamp,
     ) -> Vec<Action> {
+        actions
+    }
+    /// The settlement's debits arrive after the month's draws.
+    fn settle(
+        &mut self,
+        actions: Vec<Action>,
+        _view: &SimView<'_>,
+        _now: domain::time::Timestamp,
+    ) -> Result<Vec<Action>, sim::Refused> {
         for action in &actions {
             if let Action::ExogenousDebit {
                 per_account_attribution,
@@ -357,7 +373,7 @@ impl ActionRewriter for CapturingRewriter {
                 }
             }
         }
-        actions
+        Ok(actions)
     }
 }
 
@@ -397,7 +413,9 @@ fn injected_tax_debit_lands_in_full_runner_path() {
     )
     .expect("runner A");
     let mut rewriter_a = SequencerRewriter::new(ProportionalSequencer, account_types.clone());
-    let result_a = runner_a.run_path_with_rewriter(&prior_with_income, 7, &mut rewriter_a);
+    let result_a = runner_a
+        .run_path_with_rewriter(&prior_with_income, 7, &mut rewriter_a)
+        .unwrap();
     let wealth_no_settlement = result_a.portfolio_state.total_balance();
 
     // --- Run B: sequencer + settlement + capturing ---
@@ -434,7 +452,9 @@ fn injected_tax_debit_lands_in_full_runner_path() {
         ),
         CapturingRewriter::new(),
     );
-    let result_b = runner_b.run_path_with_rewriter(&prior_with_income, 7, &mut rewriter_b);
+    let result_b = runner_b
+        .run_path_with_rewriter(&prior_with_income, 7, &mut rewriter_b)
+        .unwrap();
     let wealth_with_settlement = result_b.portfolio_state.total_balance();
 
     // Recover the attributed total from the CapturingRewriter (second stage).
@@ -489,4 +509,47 @@ fn injected_tax_debit_lands_in_full_runner_path() {
          diff={:.4}",
         (gap - attributed_total).abs()
     );
+}
+
+/// A year the engine refuses, here a salary of someone the household gives no
+/// date of birth for, stops the path: the runner returns the refusal to its
+/// caller, never a panic and never a year without tax. The report refuses the
+/// same year.
+#[test]
+fn a_refused_settlement_is_returned_to_the_caller() {
+    let member = MemberId::new();
+    let undated = MemberId::new();
+    let (mut prior, account_types, taxable_id) = multi_account_prior(member);
+    append_salary(&mut prior, ts(2026, 3), 50_000, undated);
+    let turns = monthly_turns((2026, 1), 14);
+    let runner = MCRunner::with_strategy_from_log(
+        sampler(turns.len() as u32),
+        FirstWithdrawalStrategy::new(2_000, taxable_id),
+        turns,
+        &prior,
+    )
+    .expect("runner");
+    let mut rewriter = TaxSettlementRewriter::new(
+        account_types,
+        BTreeMap::new(),
+        tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
+    );
+    let refused = runner
+        .run_path_with_rewriter(&prior, 7, &mut rewriter)
+        .expect_err("the 2026 settlement is refused");
+    assert!(
+        refused
+            .to_string()
+            .contains("the 2026 settlement was refused")
+            && refused.to_string().contains("no date of birth"),
+        "{refused}"
+    );
+    let report = tax_optimize::path_tax_totals(
+        &prior,
+        &[2026],
+        &BTreeMap::new(),
+        tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
+    )
+    .expect_err("the report refuses the same year");
+    assert!(report.to_string().contains("no date of birth"), "{report}");
 }

@@ -190,7 +190,6 @@ def stage_life(source, life, cohort, children_per_bedroom, move_year=None, housi
         family.pop('own_priority', None)
         description = f"Rent a {bedrooms}-bedroom {model['rent_location']} condo from {move_year}; downsize in {empty_nest_year}"
         home_bedrooms = bedrooms
-        protected = []
     elif home in ('condo', 'house'):
         tier = copy.deepcopy(tiers[0 if home == 'condo' else 2])
         # This life chooses ONE quality, with a 2029 purchase commitment.
@@ -202,7 +201,6 @@ def stage_life(source, life, cohort, children_per_bedroom, move_year=None, housi
         family['flex_tiers'] = [tier]
         family['own_priority'] = 12
         description = f"Buy a {home_bedrooms}-bedroom {model['purchase_location']} " + ('condo' if home == 'condo' else 'detached home') + f' in {move_year}; downsize to renting in {empty_nest_year}'
-        protected = ['family_own']
     else:
         raise ValueError('unknown home choice')
     if housing_outcomes:
@@ -235,7 +233,7 @@ def stage_life(source, life, cohort, children_per_bedroom, move_year=None, housi
     limitations = [model['limitations']['additional_children']] if count > 1 else []
     if bedrooms >= 4:
         limitations.append(model['limitations']['large_condo'])
-    life = dict(life, housing_description=description, protected_goals=protected,
+    life = dict(life, housing_description=description,
         input_limitations=limitations, housing_outcomes=housing_outcomes,
         group_id=life['id'], family=dict(child_count=count, birth_years=birth_years,
             children_per_bedroom=children_per_bedroom, floor_bedrooms=bedrooms,
@@ -326,8 +324,8 @@ def prepare(args):
             plan['expenses']['flexible'].append(dict(name='one_tool_extra', label='Extra everyday spending',
                 amount_per_yr=extra * 12, currency='cad', cadence='monthly', real_growth_rate=0.0,
                 start_year=recipe['spending_start_year'], end_year=recipe['spending_end_year']))
-            plan['goals'].append(dict(id='one_tool_extra', priority=1000, jnd=0.01,
-                unit=dict(kind='fraction_of_cost_funded'), binds=[dict(lines=['one_tool_extra'])]))
+            plan['goals'].append(dict(id='one_tool_extra', priority=1000,
+                binds=[dict(lines=['one_tool_extra'])]))
             name = f"{life['id']}-{extra}.yaml"
             (out / name).write_text(yaml.safe_dump(plan, sort_keys=False))
             for assumption in ['reference', 'equity_real_2pct']:
@@ -414,7 +412,7 @@ def run(args):
         write(directory/'running.json', receipt)
         flags = FLAGS + ['--calibration_toml',str(out/'calibration.toml'), '--lifecycle_template',str(out/'lifecycle.yaml')] + (['--equity_real_drift', '0.02'] if c['assumption'] == 'equity_real_2pct' else [])
         command = [str(binary), 'score', '--plan', str(out/c['plan']), '--trial', str(directory/'trial.json'),
-            *flags, '--emit_goal_scorecard', '--trace_csv', str(directory/'trace.csv'), '--goal_scores_per_path_csv', str(directory/'scores.csv')]
+            *flags, '--trace_csv', str(directory/'trace.csv'), '--per_path_csv', str(directory/'scores.csv')]
         with (directory/'score.json').open('x') as stdout, (directory/'run.log').open('x') as stderr:
             subprocess.run(command, cwd=ROOT, stdout=stdout, stderr=stderr, check=True)
         print(f"completed {c['directory']}", flush=True)

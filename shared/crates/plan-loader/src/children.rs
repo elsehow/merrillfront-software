@@ -21,7 +21,7 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::schema::{
-    CadenceYaml, Children, CurrencyYaml, DescendantDecl, GoalBinding, GoalUnitYaml, Member, Plan,
+    CadenceYaml, Children, CurrencyYaml, DescendantDecl, GoalBinding, Member, Plan,
     RecurringCashflow, TaxCharacterYaml,
 };
 
@@ -128,6 +128,8 @@ pub fn materialize_children(plan: &mut Plan, plan_dir: Option<&Path>) -> Result<
                 count: 2,
                 ..Default::default()
             }],
+            heirs: None,
+            tax_facts: Default::default(),
         });
 
         for stream in &template.streams {
@@ -190,19 +192,16 @@ fn load_template(
 /// - `per_child_lines: [a, b]` → one binding whose `lines` are `child{i}_a`,
 ///   `child{i}_b` for every child `i` (1-based, child-major order).
 /// - `per_child_claimant_line: a` → fans the binding out into one binding per
-///   child (claimant `j` ⇒ `child{j+1}_a`) and DERIVES the goal's `claimants`
-///   count = cohort length.
+///   child (claimant `j` ⇒ `child{j+1}_a`).
 ///
 /// Explicit `lines:`/`claimant:` bindings (no per-child form) pass through
 /// unchanged.
 fn expand_goal_bindings(plan: &mut Plan, cohort_size: usize) {
     for goal in &mut plan.goals {
         let mut new_binds: Vec<GoalBinding> = Vec::new();
-        let mut used_claimant_form = false;
 
         for bind in &goal.binds {
             if let Some(stream) = &bind.per_child_claimant_line {
-                used_claimant_form = true;
                 for j in 0..cohort_size {
                     new_binds.push(GoalBinding {
                         claimant: Some(j as u32),
@@ -228,12 +227,5 @@ fn expand_goal_bindings(plan: &mut Plan, cohort_size: usize) {
         }
 
         goal.binds = new_binds;
-
-        // A claimant-split goal's `claimants` count is derived from the cohort.
-        if used_claimant_form {
-            if let GoalUnitYaml::FractionOfClaimantsCleared { claimants, .. } = &mut goal.unit {
-                *claimants = cohort_size as u32;
-            }
-        }
     }
 }

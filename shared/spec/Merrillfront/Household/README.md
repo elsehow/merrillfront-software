@@ -1,0 +1,107 @@
+# Household: what the spec knows about a household
+
+A household (`Spec.lean`) is everything the spec knows about one at a
+moment: each person's facts (whether they are a member, whom they married,
+and what the law reads of them), whom each person's share passes to, its
+books (`../Core/README.md`, "The books": the holdings once, with each
+account's wrapper and holding, and each country's record of each member), and
+what each country keeps beside them (`Register.lean`). The facts and the heirs
+are given at the opening, as a receipt's cost is, and only life events change
+the facts (`../Law/Life.lean`); nothing here works them out from families,
+wills or estates, or checks them against the law. The household layer may
+import Core and the law's types. It takes the types of an account's wrapper
+and a person's status as parameters, so it looks inside neither; the US's and
+Canada's are in `../Law/Facts.lean`.
+
+| File | What it is |
+| --- | --- |
+| `Spec.lean` | `Household`: each person's facts and heirs, the books, and the register. |
+| `Register.lean` | What each country keeps beside the books for matching and taxing: each taxpayer's acquisitions and losses still to be matched, and each member's gains realized (`Books.Register`); and whose acquisitions count, said of taxpayers and their spouses (`Matching.ofSpouses`). |
+| `Examples.lean` | An invented household, described once, with books kept by the US and by Canada under their 2026 law. |
+
+## The household
+
+| Field | What it is |
+| --- | --- |
+| `facts` | Each person's facts (`Facts`): whether they are a member of the household (there at the opening or born since, and not dead), whom they married, and their status, what the law reads of them besides: for the US and Canada, US citizenship, residence in Canada, and whether their legal representative elects out of the rollover. Only a life event changes them. |
+| `heirs` | Whom each person's share of an account held alone or in common passes to, and in what shares, when no spouse survives them: those of them who are members. A share held jointly passes to the surviving joint owners instead, whatever the heirs. |
+| `books` | The holdings (each account's wrapper, holding and cash, and its blocks of shares, each owner's part of each) and each country's record of each member, agreeing with the holdings by construction. |
+| `register` | Each country's acquisitions and losses still to be matched, per taxpayer, and each person's gains realized, where and when. |
+| `plan` | What the household has set for itself, which no step changes (`Plan`): the essentials due each month, which the step pays first and no policy can change; and the securities it never holds, such as a Canadian fund the US would tax as a passive foreign investment company. Whether a fund is one is data about the fund. The step refuses any basket that would acquire one. |
+| `paid` | Every payment to or from each person, in the order made, kept as the register keeps each gain realized: income from outside, what each account earned, and each withdrawal (`Payment`). A year's returns read it. |
+| `carried` | What each person carries from one year's returns to the next, of whatever type the tax engine carries: for the US and Canada, the US's unused foreign tax in each separate limitation and the investment in each contract (`Law.Carry`). Only the year's tax changes it. |
+| `assessed` | Each country's tax for each year it has assessed, the tax of the year before it refunds, and the base of the next year's instalments, as the law reads the year's returns (`Assessment`); the opening gives the years before it. The next year's instalments are shares of the base, and the year's balance is what is left of its tax after what was paid on account. Only a year's assessment changes it. |
+| `taxPaid` | Every payment toward each country's tax, in the order made (`TaxPaid`): an instalment or a year's balance, what was due, paid, left unpaid and refunded. What was paid on account of a year by instalments is read from it (`TaxPaid.onAccount`). |
+| `withheld` | Every amount withheld at source toward each country's tax, in the order withheld (`Withheld`): from whom, toward which country, on what day, how much. It is paid on account of the tax of the year of its day (`Withheld.toward`, `paidOnAccount`). |
+
+An account's wrapper is how it is registered for tax: an ordinary account, an
+RRSP, a TFSA, an IRA, a 529 plan, an HSA, a 401(k) or 403(b), a governmental
+§457(b) plan. Each country's shelter reads it: at
+a death, for a replaced loss, and for what it taxes as it arises. Its holding
+is its owners, what each furnished, and whether jointly with right of
+survivorship.
+
+A household is well formed by construction, so a household that breaks any of
+these cannot be written down, and no theorem is needed to say it does not:
+
+* Everyone a run can involve, and its accounts, are types (`Person`,
+  `Account`). Owners, members and heirs are all persons of that one type. So
+  every owner a holding names, and every heir, is a person of the run, and
+  each person and each account is there once.
+* An account's ownership names each owner once, and its weights are not all
+  zero; a joint holding has at least two owners (`Ownership`, `Holding`, in
+  `../Core/Ownership/Spec.lean`).
+* No one is their own heir (`heirs_alive`), nor their own spouse
+  (`spouse_other`), and no life event makes anyone so.
+* Each country's record of each member agrees with the holdings
+  (`Books.agrees`), and no acquisition has used more shares than it acquired,
+  nor any loss more matched than it sold (`Acquisition`, `Loss`).
+
+The simulator's step changes a household a month at a time
+(`../Simulator/README.md`): every event is a history on its books, a death
+passes each account's holding, only a life event changes the facts, and
+nothing changes the heirs or the wrappers.
+
+`Examples.lean` describes the invented household, of the invented cast every
+example uses (`../Core/Cast.lean`): two spouses, Ada and Ben, US citizens
+resident in Canada, who hold checking and the brokerage jointly with right of
+survivorship, the brokerage a quarter and three quarters by what each
+furnished, the RRSP hers and the TFSA his, and two children, Cy and Di. Ada's
+and Ben's heirs are their children; Cy's is Di, and Di's and Eve's are Cy. Its
+books are kept by the US, a basis per lot, and by Canada, a cost per pool. It
+shows what cannot be written down: ownership that names someone twice or no
+one, or gives everyone no weight, a joint holding with one owner, and a
+household in which a member is their own heir.
+
+## How production compares
+
+The plan loader is production's household. It records every member as a
+Canadian citizen with no tax residence. A
+plan file names one owner per account (`owner` in the `accounts:` entry),
+compiled to a sole owner. Nothing in a plan file declares joint owners, what
+each furnished, whether an account is held with right of survivorship, heirs,
+a member's US citizenship or residence in Canada, or an election out of the
+rollover. The plan loader registers no children. What that means at a death is
+in `../Simulator/README.md`.
+
+## What is left out, on purpose
+
+* **A joint registered account.** A household does not tie an account's
+  holding to its wrapper, so a joint RRSP can be written down. No treatment
+  needs it excluded: a sheltered account's count is never used.
+* **Legal title.** Production records who holds an account separately from
+  who reports its income. The spec has one ownership, the weights income is
+  divided by, and passes that.
+* **Moves and naturalizations.** A person's status (citizenship, residence)
+  is as given at the opening; no life event changes it, as no theorem reads a
+  change yet (`../Simulator/README.md`, "Time"). A move would be a life event
+  of its own kind, changing the status.
+* **A divorce.** A marriage lasts until a death; a remarriage after a spouse's
+  death replaces the spouse. Nothing ends a marriage between living spouses.
+* **Estates, wills and families.** Each person's heirs, and their shares, are
+  given by the household, as are the facts at the opening. The heirs inherit
+  at once: no estate holds the accounts, earns income or pays tax in between.
+  An heir who has died takes nothing, nor one not yet born; if no heir is a
+  member, the heirs as named take the share, which their estates would hold
+  (roadmap item 15). Two deaths are two life events, one after the other, in
+  the order the scenario lists them.

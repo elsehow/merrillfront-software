@@ -75,6 +75,7 @@ mod tests {
                 lot_id: LotId::new(),
                 quantity: Quantity::new(Decimal::new(100, 0)),
                 unit_cost: Currency::new(Decimal::new(25000, 2)),
+                ca_cost: Currency::new(Decimal::new(3_424_658, 2)),
             },
             EventId::new(),
             occ,

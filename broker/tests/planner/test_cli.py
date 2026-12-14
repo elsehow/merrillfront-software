@@ -176,28 +176,80 @@ def test_plan_json_has_solver_status():
     assert isinstance(data["buys"], list)
 
 
-@pytest.mark.integration
-def test_export_writes_csv(tmp_path):
-    """`portfolio export --output X.csv` writes a CSV with IBKR header row."""
-    out = tmp_path / "basket.csv"
-    runner = CliRunner()
-    result = runner.invoke(main, [
-        "export",
-        "--target", "target",
-        "--positions", str(POSITIONS),
-        "--realized", str(REALIZED),
-        "--output", str(out),
-    ])
-    assert result.exit_code == 0, result.output
+@pytest.mark.parametrize('outcome', ['accepted', 'unsettled', 'missing', 'refused', 'changed'])
+def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monkeypatch, outcome):
+    from datetime import date
+    from decimal import Decimal as D
+    from types import SimpleNamespace as Record
+    from zipfile import ZipFile
+    from importlib import import_module
+    from src.planner import pretrade
+    cli = import_module('src.planner.cli')
+    from src.planner.optimizer.trade_plan import BuyAction, SellAction, TradePlan
+    from src.planner.optimizer.types import BuyOrder
 
-    if "No trades" in result.output:
-        pytest.skip("Fixture portfolio is at target; no basket to write.")
+    today = date.today()
+    when = today.isoformat()
+    lot = Record(symbol='OLD', lot_id='first', open_date=today, holding_period_date=today,
+                 quantity=D(10), cost_basis=D(120), market_value=D(100))
+    balances = (('USD', D(100)),)
+    cash = Record(usd_balance=D(100), balances=balances,
+                  settled_balances=() if outcome == 'unsettled' else balances)
+    portfolio = Record(price_as_of=when, export_date=today, cash=cash, lots=[lot], data_warnings=())
+    cfg = Record(default_allocation='target', allocations={'target': {}},
+                 facts=Record(account='test', plan_path=tmp_path / 'plan.yaml'),
+                 min_cash_reserve=D(5), min_commission=D(1), commission_per_share=D('.01'),
+                 estimated_spread_pct=D(0), buy_limit_buffer=D('.01'))
+    plan = TradePlan((SellAction('OLD', 'US', 50., -10., 0, 'sell', 5.),),
+                     (BuyAction('NEW', 'US', 40., quantity=2),), {}, 0, 0, 0, 10, 0, 2, 'optimal',
+                     source_revision='a'*64, tax_scenarios={'test': True})
+    orders = [BuyOrder('NEW', 'US', 2, D(21 if outcome == 'changed' else 20), D(22), D(44), when)]
+    model = Record(fx=1.2, ca_gain_per_lot=[-24.])
+    monkeypatch.delenv('IBKR_REBALANCE_WORKSPACE', raising=False)
+    monkeypatch.setattr(cli, 'load_portfolio', lambda *_: portfolio)
+    monkeypatch.setattr(cli, 'load_config', lambda _: cfg)
+    monkeypatch.setattr(cli, 'load_symbol_mapping', lambda _: {})
+    monkeypatch.setattr(cli, 'load_equivalents', lambda _: None)
+    monkeypatch.setattr(cli, '_selected_or_finalized', lambda *_: (plan, orders, model))
 
-    assert out.exists()
-    text = out.read_text().splitlines()
-    assert text[0] == "Action,Quantity,Symbol,SecType,Exchange,Currency,TimeInForce,OrderType,LmtPrice"
-    # At least one trade row
-    assert len(text) >= 2
+    evidence = tmp_path / 'opening.json'
+    calls = []
+    def native(request, path, accounting):
+        assert path == cfg.facts.plan_path and accounting == evidence
+        assert request['account'] == 'test' and request['as_of'] == when
+        stages = {row['id']: row for row in request['candidates']}
+        assert stages['sales']['sales'] == [{'lot': 0, 'fraction': .5}]
+        assert stages['sales']['buys'] == [] and stages['sales']['fees_usd'] == 1
+        if outcome == 'unsettled':
+            assert list(stages) == ['sales']
+        else:
+            assert stages['purchases']['sales'] == []
+            assert stages['purchases']['buys'] == [dict(symbol='NEW', quantity=2, value_usd=44.)]
+            assert stages['combined']['fees_usd'] == 2
+        calls.append(request)
+        return dict(all_execution_feasible=outcome != 'refused', execution_authority=False,
+                    candidates=[dict(id='sales', status='refused', error='native refusal')]
+                    if outcome == 'refused' else [])
+
+    monkeypatch.setattr(pretrade, '_native', native)
+    args = ['--config-dir', str(tmp_path), 'export', '--positions', str(POSITIONS),
+            '--realized', str(REALIZED), '--output', str(tmp_path / 'orders.csv')]
+    if outcome != 'missing':
+        args.extend(['--pretrade-accounting', str(evidence)])
+    result = CliRunner().invoke(main, args)
+    bundle = tmp_path / 'orders.zip'
+    if outcome in ('missing', 'refused', 'changed'):
+        assert result.exit_code == 1 and 'Orders blocked by native' in result.output, result.exception
+        assert bool(calls) == (outcome == 'refused')
+        assert not bundle.exists()
+        return
+    assert result.exit_code == 0 and len(calls) == 1, (result.exception, result.output)
+    with ZipFile(bundle) as archive:
+        assert b'SELL,5.0,OLD' in archive.read('sells.csv')
+        assert (b'BUY,2,NEW' in archive.read('buys-from-current-usd-only.csv')) == (outcome == 'accepted')
+        assert json.loads(archive.read('opening-trades.json')) == calls[0]
+        assert json.loads(archive.read('pretrade.json'))['execution_authority'] is False
+        assert archive.read('review.json') == (tmp_path / 'orders.review.json').read_bytes()
 
 
 def test_config_text_output():

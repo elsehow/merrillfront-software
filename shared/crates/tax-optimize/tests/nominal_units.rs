@@ -15,6 +15,14 @@ fn money<C: CurrencyTag>(n: i64) -> Currency<C> {
 fn level(n: i64) -> PriceLevel {
     PriceLevel::new(Decimal::from(n)).unwrap()
 }
+/// The one member every return tallies, 60 at the end of 2026: 61 to 64 in
+/// these years, past §72(t)'s 59½ and short of 65.
+fn household() -> tax::engine::Household {
+    tax::engine::Household::born_on(
+        &[MemberId::from_path_local(0, 0)],
+        domain::time::Date::from_ymd(1966, 1, 1).unwrap(),
+    )
+}
 fn ret<C: CurrencyTag>(
     year: i32,
     jurisdiction: Jurisdiction,
@@ -24,6 +32,7 @@ fn ret<C: CurrencyTag>(
     for (key, value) in items {
         r.line_items.insert((*key).into(), money(*value));
     }
+    tax::engine::tally_form_lines(&mut r, MemberId::from_path_local(0, 0));
     NominalAnnualReturn::from_nominal(r)
 }
 
@@ -33,7 +42,8 @@ fn nominal_loss_banks_do_not_inflate_or_deflate_between_years() {
     let mut t = NominalYearThreader::new(
         BTreeMap::from([(member, CaLossCarryforward::new(money(20_000)))]),
         UsCapitalLossCarryover::new(money(10_000), money(20_000)),
-    );
+    )
+    .with_household(household());
     for (year, index, st_left) in [
         (2027, level(2), 7_000),
         (2028, PriceLevel::new(Decimal::new(5, 1)).unwrap(), 4_000),
@@ -89,7 +99,8 @@ fn nominal_loss_banks_do_not_inflate_or_deflate_between_years() {
 
 #[test]
 fn fixed_niit_threshold_and_payment_date_are_separate_from_indexed_brackets() {
-    let mut t = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero());
+    let mut t = NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+        .with_household(household());
     let us = ret(2030, Jurisdiction::Us, &[(lines::US_1040_LINE_2B, 300_000)]);
     let actual = t
         .settle(
@@ -102,10 +113,11 @@ fn fixed_niit_threshold_and_payment_date_are_separate_from_indexed_brackets() {
         )
         .unwrap();
     // At table index 2, $300k nominal is $150k in indexed-table units.
-    // Ordinary brackets/deduction double, but NIIT still starts at $250k
-    // nominal: exactly $50k * 3.8% = $1,900 added to nominal regular tax.
+    // Ordinary brackets/deduction double, but the NIIT's threshold stays
+    // nominal.
     let base = ret::<USD>(2030, Jurisdiction::Us, &[(lines::US_1040_LINE_2B, 150_000)]);
     let regular = tax_optimize::settle_year(
+        &household(),
         base.as_nominal(),
         &BTreeMap::new(),
         BTreeMap::new(),
@@ -113,7 +125,10 @@ fn fixed_niit_threshold_and_payment_date_are_separate_from_indexed_brackets() {
     )
     .unwrap()
     .settlement;
-    let expected = regular.us_tax.amount() * Decimal::from(2) + Decimal::from(1900);
+    // One person files alone (`Other`): the NIIT's threshold is $200,000
+    // (§1411(b)), so $100k * 3.8% = $3,800 is added. Production's own
+    // settlement read the joint threshold for a household of one.
+    let expected = regular.us_tax.amount() * Decimal::from(2) + Decimal::from(3800);
     assert_eq!(actual.as_nominal().us_tax.amount(), expected);
     assert_eq!(
         actual.at_payment_price(level(4)).us_tax.amount(),
@@ -169,7 +184,7 @@ fn base_index_matches_existing_settlement_and_repeated_year_cannot_consume_banks
             ],
         ),
     )]);
-    let mut t = NominalYearThreader::new(banks.clone(), carry);
+    let mut t = NominalYearThreader::new(banks.clone(), carry).with_household(household());
     let result = t
         .settle(
             &us,
@@ -184,9 +199,10 @@ fn base_index_matches_existing_settlement_and_repeated_year_cannot_consume_banks
         .iter()
         .map(|(m, r)| (*m, r.as_nominal().clone()))
         .collect();
-    let old = tax_optimize::settle_year(us.as_nominal(), &ca_plain, banks, carry).unwrap();
+    let old =
+        tax_optimize::settle_year(&household(), us.as_nominal(), &ca_plain, banks, carry).unwrap();
     assert_eq!(result.as_nominal(), &old.settlement);
-    assert_eq!(t.loss_state(), (&old.ca_banks, old.us_carryover));
+    assert_eq!(t.loss_state(), (old.ca_banks.clone(), old.us_carryover));
     assert!(
         t.settle(
             &us,
@@ -198,7 +214,7 @@ fn base_index_matches_existing_settlement_and_repeated_year_cannot_consume_banks
         )
         .is_err()
     );
-    assert_eq!(t.loss_state(), (&old.ca_banks, old.us_carryover));
+    assert_eq!(t.loss_state(), (old.ca_banks.clone(), old.us_carryover));
 }
 
 #[test]
@@ -235,6 +251,7 @@ fn separate_country_indices_preserve_nominal_liabilities_and_treaty_units() {
                       ca: &BTreeMap<MemberId, NominalAnnualReturn<CAD>>,
                       indices: TableIndices| {
             NominalYearThreader::new(BTreeMap::new(), UsCapitalLossCarryover::zero())
+                .with_household(household())
                 .settle(
                     us,
                     ca,
@@ -265,10 +282,25 @@ fn separate_country_indices_preserve_nominal_liabilities_and_treaty_units() {
             |a: Decimal, b: Decimal| assert!((a - b).abs() < Decimal::new(1, 15), "{a} != {b}");
         close(actual.us_tax.amount(), expected_us);
         close(actual.ca_tax.amount(), expected_ca);
-        // No social insurance or third-country source tax in this fixture:
-        // the shared treaty rule leaves the larger nominal national liability.
-        close(actual.ftc.amount(), expected_us.min(expected_ca));
-        close(actual.total().amount(), expected_us.max(expected_ca));
+        // The member files alone in the US (no spouse in the household):
+        // the interest, 300,000 nominal, is `us_index`'s 300,000 / index in
+        // the 2026 single tables, less the 16,100 standard deduction.
+        // At index 2, 133,900: 12,400 * 10% + 38,000 * 12% + 55,300 * 22%
+        //   + 28,200 * 24% = 1,240 + 4,560 + 12,166 + 6,768 = 24,734,
+        //   nominal 49,468.
+        // At index 3, 83,900: 1,240 + 4,560 + 33,500 * 22% = 13,170, nominal
+        //   39,510.
+        // §1411(b)'s single threshold, 200,000, is fixed in nominal dollars:
+        // (300,000 - 200,000) * 3.8% = 3,800 at either index.
+        let regular = if us_index == level(2) { 49_468 } else { 39_510 };
+        close(expected_us, Decimal::from(regular + 3_800));
+        // Neither country has the other's income to credit: the fixture's US
+        // return has only the interest, which Canada does not read, and its
+        // Canadian return only the wages, which the US does not. Art. XXIV
+        // credits a country's tax only on income the other also taxes, so
+        // nothing is credited and the household pays both.
+        close(actual.ftc.amount(), Decimal::ZERO);
+        close(actual.total().amount(), expected_us + expected_ca);
         close(
             joint.at_payment_price(level(4)).total().amount(),
             actual.total().amount() / Decimal::from(4),

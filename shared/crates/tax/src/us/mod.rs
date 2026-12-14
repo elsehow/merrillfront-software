@@ -5,8 +5,10 @@
 // for the FTC-absorption rationale (merrillfront-8xmn). The former `amt` module
 // computed only a tentative figure that was never wired into settlement; per the
 // tax ground-up-or-nothing rule, dead-but-wired-looking code was removed.
+pub mod annual_elections;
 pub mod cap_gains;
 pub mod charitable;
+pub mod classified_credit;
 pub mod currency;
 pub mod federal;
 pub mod fund_loss;

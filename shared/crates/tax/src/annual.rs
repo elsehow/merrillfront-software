@@ -161,6 +161,14 @@ impl<C: CurrencyTag> AnnualReturn<C> {
         }
     }
 
+    /// The form lines, without the proved engine's tallies by member and
+    /// facet (`crate::engine::facet_key`).
+    pub fn form_lines(&self) -> impl Iterator<Item = (&TaxLineKey, &Currency<C>)> {
+        self.line_items
+            .iter()
+            .filter(|(k, _)| !crate::engine::is_tally(k.as_str()))
+    }
+
     /// Value folded onto `line_items[key]`, or zero if that key was never
     /// observed. The ubiquitous read pattern in the settlement bracket math.
     /// Takes `&str` (resolved via `Borrow<str>`) so call sites need not

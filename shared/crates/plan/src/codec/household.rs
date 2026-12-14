@@ -76,6 +76,7 @@ fn variant_string(event: &HouseholdEvent) -> String {
         HouseholdEvent::MarriageRecorded { .. } => "HouseholdEvent::MarriageRecorded".to_string(),
         HouseholdEvent::ChildBorn { .. } => "HouseholdEvent::ChildBorn".to_string(),
         HouseholdEvent::MemberDeceased { .. } => MEMBER_DECEASED_VARIANT.to_string(),
+        HouseholdEvent::HeirsNamed { .. } => "HouseholdEvent::HeirsNamed".to_string(),
     }
 }
 

@@ -36,10 +36,13 @@
 //!   stream (partial loss falls out for free — a 60%-loss episode multiplies
 //!   the stream by 0.4), PLUS a [`CashflowEvent::RecurringExpenseStarted`]
 //!   for care, marked [`CategoryFacet::Essential`] so it hits the
-//!   essential-CVaR objective.
+//!   essential-CVaR objective. The care is due from the next month: a
+//!   month's events come after its spending, which was decided and paid
+//!   before the onset.
 //! - **Recovery** → restore the salary to its pre-disability amount (an
 //!   `AmountSet` back to the recorded pre-loss amount) and
-//!   [`CashflowEvent::RecurringExpenseStopped`] the care stream.
+//!   [`CashflowEvent::RecurringExpenseStopped`] the care stream from the
+//!   next month (the recovery month's care was due at its opening).
 //! - **Offset** → CPP-D as a flat-rate [`CashflowEvent::RecurringIncomeStarted`]
 //!   on SEVERE (high-residual-loss) episodes, ending at age 65 (or recovery /
 //!   episode end, whichever is first). The BC PWD asset-tested benefit is not
@@ -1251,6 +1254,13 @@ impl Sampler for DisabilitySampler {
         let mut emitted = Vec::new();
         let m_target = t.months_since(view.horizon().start_at);
         let at = crate::sampler_util::first_of_month(t);
+        // A month's own events come after its spending (the step's order), so
+        // a care cost the onset creates is due from the next month, and the
+        // month a recovery ends it still pays it: it was due at the opening.
+        let next_month = {
+            let ym = YearMonth::from_date(at).next();
+            Date::from_ymd(ym.year(), ym.month(), 1).expect("a valid first-of-month")
+        };
 
         // Stable member iteration for deterministic emission order.
         for (member, episodes) in state.episodes_by_member.iter() {
@@ -1331,7 +1341,7 @@ impl Sampler for DisabilitySampler {
                             payer: *member,
                             amount_per_period: care_amount,
                             period: Period::Monthly,
-                            start: at,
+                            start: next_month,
                             end: None, // stopped on recovery (or runs to death)
                             facets: care_facets(
                                 salary
@@ -1432,7 +1442,7 @@ impl Sampler for DisabilitySampler {
                                 &self.sampler_id,
                                 &CashflowEvent::RecurringExpenseStopped {
                                     id: care_id,
-                                    at,
+                                    at: next_month,
                                     reason: StopReason::UserDirected,
                                 },
                                 t,
@@ -2087,11 +2097,18 @@ mod tests {
             .iter()
             .find(|e| e.variant == "CashflowEvent::RecurringExpenseStarted")
             .unwrap();
-        if let Ok(CashflowEvent::RecurringExpenseStarted { facets, payer, .. }) =
-            cashflow::codec::decode(care)
+        if let Ok(CashflowEvent::RecurringExpenseStarted {
+            facets,
+            payer,
+            start,
+            ..
+        }) = cashflow::codec::decode(care)
         {
             assert_eq!(facets.category, CategoryFacet::Essential);
             assert_eq!(payer, member);
+            // The onset comes after the month's spending: care is due from
+            // the next month.
+            assert_eq!(start, domain::time::Date::from_ymd(2026, 2, 1).unwrap());
         } else {
             panic!("could not decode care expense");
         }

@@ -282,7 +282,7 @@ def test_context_binds_engine_household_and_full_broker_book(tmp_path,monkeypatc
     monkeypatch.setattr(a.one_tool,'sha',lambda path:'engine')
     s=dict(source_inputs_sha256='inputs',book_sha256='book',as_of='2026-10-06')
     first=a.context(tmp_path/'plan',s)['id']
-    monkeypatch.setattr(a,'__file__',str(a.ROOT/'crates/webserver/../../tools/trades/allocation.py'))
+    monkeypatch.setattr(a,'__file__',str(a.ROOT/'tools/runs/../trades/allocation.py'))
     assert a.context(tmp_path/'plan',s)['id']==first
     assert a.context(tmp_path/'plan',dict(s,book_sha256='newbook'))['id']!=first
     monkeypatch.setattr(a.one_tool,'sha',lambda path:'newengine')

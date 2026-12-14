@@ -98,10 +98,7 @@ pub fn member_salary_streams(view: &SimView) -> BTreeMap<MemberId, SalaryStream>
     member_salary_streams_from_log(view.log())
 }
 
-/// Log-taking core of [`member_salary_streams`] (kernel v2d): the kernel's
-/// `KernelView` carries the synthesized path log rather than a `SimView`, so
-/// the discovery walk is exposed on the log directly. Byte-identical — the
-/// view wrapper above delegates here.
+/// Discover salary streams directly from the plan log.
 pub fn member_salary_streams_from_log(log: &events::EventLog) -> BTreeMap<MemberId, SalaryStream> {
     let mut out: BTreeMap<MemberId, SalaryStream> = BTreeMap::new();
     for env in log.iter() {

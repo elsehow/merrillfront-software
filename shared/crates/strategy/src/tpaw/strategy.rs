@@ -5,8 +5,8 @@
 //! Phase 1d.6 wires `act` and `fold_portfolio` against `PortfolioView`
 //! live state. `init_path` reads the initial balance from
 //! `view.portfolio().balance_f64()`. Per turn, `act` reads the live
-//! balance + the just-sampled market returns and emits
-//! `Withdrawal + Allocation` Actions; `fold_portfolio` applies
+//! balance and emits `Withdrawal + Allocation` Actions, none of which
+//! depends on the month's returns; `fold_portfolio` applies
 //! contributions+withdrawals then allocation+returns to step the live
 //! `PortfolioState` forward.
 //!
@@ -202,6 +202,28 @@ pub struct TpawPathState {
     /// ADR 0092: the next month index `shadow_realized` should be advanced for
     /// (start-of-month cursor; see `shadow_realized`).
     shadow_month: std::cell::Cell<usize>,
+    /// The month's decision as `act` made it, at the month's opening. The
+    /// fold carries it out; it never decides again from what the month's
+    /// events changed (a death, a disability, an income event).
+    decided: std::cell::Cell<Option<Decided>>,
+}
+
+/// What a month's decision was made from at its opening: the live (income,
+/// essential, flexible) it read, and the NPV entry it decided on.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Decided {
+    pub(crate) month: usize,
+    pub(crate) live: (f64, f64, f64),
+    pub(crate) entry: TpawPerMonthEntry,
+}
+
+impl Decided {
+    /// The decision made for month `m`; a fold without one is a runner bug.
+    pub(crate) fn of(cell: &std::cell::Cell<Option<Decided>>, m: usize) -> Decided {
+        cell.get()
+            .filter(|d| d.month == m)
+            .expect("a month is folded only after it is decided")
+    }
 }
 
 /// ADR 0091: turn the priority-split flex demand schedule into per-month tranches
@@ -291,8 +313,8 @@ impl TpawStrategy {
 
     /// Set the dial's funding rule (ADR 0085). `Dial` (the default) is the
     /// canonical wealth-relative dial; `Goals` drives the dial from risky
-    /// financial surplus only. Consumed by the `tpawg` newtype's
-    /// `from_params` to flip the otherwise-byte-identical base.
+    /// financial surplus only. No registered strategy uses `Goals` since the
+    /// `tpawg` family was retired.
     pub fn with_funding_rule(mut self, funding_rule: FundingRule) -> Self {
         self.params.funding_rule = funding_rule;
         self
@@ -576,6 +598,7 @@ impl Strategy for TpawStrategy {
             }),
             shadow_month: std::cell::Cell::new(0),
             fw_by_tranche,
+            decided: std::cell::Cell::new(None),
         }
     }
 
@@ -593,17 +616,10 @@ impl Strategy for TpawStrategy {
         let portfolio = view.portfolio();
         let balance = portfolio.balance_f64();
 
-        // Reads stocks/bonds returns from MarketView. The chain.fire() in
-        // this turn appended them; SimView re-reads here.
-        let market = view.market();
-        let returns_stocks = market
-            .latest_return_f64(&self.stocks_symbol)
-            .expect("TpawStrategy::act requires SYNTH_STOCKS return at turn t")
-            as f32;
-        let returns_bonds = market
-            .latest_return_f64(&self.bonds_symbol)
-            .expect("TpawStrategy::act requires SYNTH_BONDS return at turn t")
-            as f32;
+        // The month's returns are applied in the fold, after the decision.
+        // Only the month's ending balance depends on them, and `act` emits
+        // none of it, so it reads no return.
+        let (returns_stocks, returns_bonds) = (0.0, 0.0);
 
         // v3.0.0: LIVE income AND LIVE expenses (shared accessors) feed the
         // withdrawal decision (ADR 0055 income; ADR 0063 expenses-live extends it
@@ -626,6 +642,11 @@ impl Strategy for TpawStrategy {
         let (live_income, live_essential, live_flexible) = self.live_triple(&cf, m);
         let entry =
             self.per_month_entry(&cf, state, m, (live_income, live_essential, live_flexible));
+        state.decided.set(Some(Decided {
+            month: m,
+            live: (live_income, live_essential, live_flexible),
+            entry,
+        }));
         // ADR 0092: the per-path realized senior-cohort shadow balances (numerator
         // of the per-priority dial). The Ref guard lives across the call.
         let shadow_ref = state.shadow_realized.as_ref().map(|c| c.borrow());
@@ -755,37 +776,36 @@ impl Strategy for TpawStrategy {
             .expect("fold_portfolio requires SYNTH_BONDS return at turn t")
             as f32;
 
-        // v3.0.0: LIVE income + LIVE expenses (shared accessors) + the path-aware
-        // NPV entry, mirroring `act`. The SAME live reads feed both the wealth
-        // math here (`outcome.balance_ending`, which bakes the income credit into
-        // the single-account aggregate via `apply_contributions_and_withdrawals`,
-        // and draws the realized essential need) AND `AccountFold.income` below —
-        // so realized wealth reacts to a sampler-emitted income OR expense change
-        // (ADR 0055 income; ADR 0063 expenses-live).
-        // Build the per-turn cashflow view ONCE (mirrors `act`); reuse it across
-        // the live income/essential/flex reads + the per_month_entry guard rather
-        // than rebuilding it per accessor. See merrillfront-j515.2.
+        // The month was decided at its opening (`act`): the fold carries out
+        // that decision, from what `act` read (the live income, essential and
+        // flexible spending, and the path-aware NPV entry), never deciding
+        // again from what the month's events changed since (a death, a
+        // disability, an income event). The pay the month actually brought
+        // (the shared live read, ADR 0055) is what it credits: on a month
+        // without such an event the two are the same read.
         let cf = view.cashflow();
-        // ONE batched read at `m`, mirroring `act` (see live_triple).
-        let (live_income, live_essential, live_flexible) = self.live_triple(&cf, m);
-        let entry =
-            self.per_month_entry(&cf, state, m, (live_income, live_essential, live_flexible));
+        let (live_income, _, _) = self.live_triple(&cf, m);
+        let Decided {
+            live: (decided_income, decided_essential, decided_flexible),
+            entry,
+            ..
+        } = Decided::of(&state.decided, m);
         // ADR 0092: read the realized senior-cohort shadow balances (numerator)
         // for THIS month's decision, then advance them for next month below.
         let shadow_ref = state.shadow_realized.as_ref().map(|c| c.borrow());
         let shadow_slice = shadow_ref.as_deref().map(|v| v.as_slice());
-        let outcome = super::spending_policy::spending_decision(
+        let mut outcome = super::spending_policy::spending_decision(
             self.planned_spending,
-            live_flexible,
+            decided_flexible,
             &self.params,
             |params| {
                 single_month_with_savings_allocation(
                     m,
                     prior.total_balance(),
                     params,
-                    live_income,
-                    live_essential,
-                    live_flexible,
+                    decided_income,
+                    decided_essential,
+                    decided_flexible,
                     returns_stocks,
                     returns_bonds,
                     &entry,
@@ -799,6 +819,29 @@ impl Strategy for TpawStrategy {
             },
         );
         drop(shadow_ref);
+        if decided_income != live_income {
+            // The month brought other pay than it was decided on: the decided
+            // spending and allocation, on the pay that came.
+            let mr = &mut outcome.month_result;
+            let acw = crate::withdrawal::common::apply_contributions_and_withdrawals(
+                prior.total_balance(),
+                live_income,
+                crate::withdrawal::common::TargetWithdrawals {
+                    essential: mr.withdrawals_essential,
+                    flexible: mr.withdrawals_flexible,
+                    discretionary: mr.withdrawals_discretionary,
+                },
+            );
+            outcome.balance_ending = crate::withdrawal::common::apply_allocation(
+                mr.after_withdrawals_allocation_savings_portfolio,
+                returns_stocks,
+                returns_bonds,
+                acw.balance,
+                entry.npv_approx.income_without_current_month,
+            )
+            .balance;
+            mr.withdrawals_total = acw.withdrawals.total;
+        }
 
         // ADR 0092: advance the realized senior-cohort shadow balances by one
         // month, using the path's REALIZED returns but the FROZEN spending plan +
@@ -967,8 +1010,8 @@ impl TpawStrategy {
             withdrawal_start_month: config.withdrawal_start_month,
             discretionary_spending_ceiling: ceiling.map(to_f64),
             discretionary_spending_floor: floor.map(to_f64),
-            // Canonical TPAW dial by default; the `tpawg` strategy
-            // flips this to `Goals` via `with_funding_rule` (ADR 0085).
+            // Canonical TPAW dial by default; `with_funding_rule` can
+            // flip this to `Goals` (ADR 0085).
             funding_rule: FundingRule::default(),
         };
 

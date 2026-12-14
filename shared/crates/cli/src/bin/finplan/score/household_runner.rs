@@ -20,13 +20,18 @@ use tax_optimize::{ChainedRewriter, SequencerRewriter, TaxSettlementRewriter};
 type PersistableRewriter = Box<dyn CheckpointRewriter<Archive = serde_json::Value>>;
 
 mod checkpoint_sources;
-mod loss_policy;
 
-/// These built-in score paths consume live custody, tax journals and cashflow
-/// observations, not serialized Sell envelopes. Keep the choice shared with
-/// provenance; the general-purpose runner still defaults to forensic logging.
-pub(super) fn uses_compact_trade_log(strategy: &str) -> bool {
-    matches!(strategy, "conditional-plan" | "tpawg")
+/// Scores consume live custody, tax journals and cashflow observations.
+/// Keep the existing conditional-plan log for all its outputs. Other
+/// strategies retain the full audit trail when producing diagnostics.
+/// The same decision is recorded in the run manifest.
+pub(super) fn uses_compact_trade_log(strategy: &str, args: &ScoreArgs) -> bool {
+    strategy == "conditional-plan"
+        || (args.accounting_csv.is_none()
+            && args.trace_csv.is_none()
+            && args.per_path_csv.is_none()
+            && !args.emit_monthly_profile
+            && args.emit_spending_null.is_none())
 }
 
 /// Zero-world admission and scoring initialize the same source-bound state.
@@ -36,14 +41,9 @@ pub(crate) fn opening_state(
     accounting: Option<strategy::conditional_plan::native::NativeAccounting>,
     start: Option<domain::time::Date>,
 ) -> anyhow::Result<sim::PortfolioState> {
-    loss_policy::validate(args)?;
     if let Some(openings) = &args.pooled_openings {
         let policy =
             accounting.context("pooled custody requires conditional nominal accounting")?;
-        anyhow::ensure!(
-            !args.kernel_eligible,
-            "pooled custody requires the full conditional runner"
-        );
         let reserve = openings.executed().cash_reserve;
         anyhow::ensure!(
             args.cash_buffer_target.unwrap_or(0.) == reserve.map_or(0., |r| r.target_real_usd)
@@ -63,10 +63,12 @@ pub(crate) fn opening_state(
             "runner purchase policy differs from pooled continuation"
         );
     }
-    sim::opening_sales::initial_state(
+    // A custody opening's costs are the proved books'.
+    sim::opening_sales::initial_state_routed(
         log,
         start,
         args.pooled_openings.as_ref().map(|p| p.executed().clone()),
+        &args.fund_routes,
     )
     .context("building tax-aware state from opening source")
 }
@@ -75,9 +77,9 @@ pub(crate) struct Setup<'a> {
     plan_log: &'a EventLog,
     args: &'a ScoreArgs,
     trial: TrialJson,
-    pub accounts: BTreeMap<AccountId, portfolio::Account>,
     pub account_types: BTreeMap<AccountId, AccountType>,
     pub withholding: BTreeMap<i32, f64>,
+    pub withholding_compatibility: BTreeMap<i32, String>,
     pub tax_fx_pinned: bool,
     kind: SequencerKind,
     ca_loss_banks: BTreeMap<MemberId, CaLossCarryforward>,
@@ -86,6 +88,19 @@ pub(crate) struct Setup<'a> {
     rewriter_policy: TaxRewriterPolicy,
 }
 impl<'a> Setup<'a> {
+    pub(super) fn annual_tax_policy(
+        &self,
+        results: &super::conditional_accounting::AnnualTaxSummary,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "mode": "native_preferred",
+            "foreign_tax_credit": "modeled_payment_spot",
+            "withholding": "modeled_household_set_aside",
+            "withholding_compatibility": self.withholding_compatibility,
+            "path_years": results,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn new<St: Strategy>(
         strategy: &St,
@@ -98,13 +113,7 @@ impl<'a> Setup<'a> {
         us_carryover: tax::us::loss_carryover::UsCapitalLossCarryover,
     ) -> anyhow::Result<Self> {
         let accounting = super::conditional_accounting::policy(trial, args, start)?;
-        loss_policy::validate(args)?;
-        anyhow::ensure!(
-            args.canadian_loss_policy.is_none()
-                || (trial.strategy == "conditional-plan" && accounting.is_some()),
-            "Canadian finalization requires conditional nominal accounting"
-        );
-        let (accounts, account_types) = project_account_types(plan_log)?;
+        let account_types = project_account_types(plan_log)?;
         let tax_fx_pinned = matches!(
             args.fx_risk.expect("hazard toggle resolved in run()"),
             FxRisk::SpendingOnly
@@ -112,15 +121,18 @@ impl<'a> Setup<'a> {
         let sources = strategy.forecast_sources();
         // Fixed from the common opening forecast; settlement charges the
         // actual liability of each realized life.
-        let withholding =
-            build_withholding_table(sources.as_ref().map_or(plan_log, |s| s.opening_log()));
+        let opening_log = sources.as_ref().map_or(plan_log, |s| s.opening_log());
+        let (withholding, withholding_compatibility) = match accounting {
+            Some(policy) => build_modeled_withholding(opening_log, start, policy)?,
+            None => (build_withholding_table(opening_log)?, BTreeMap::new()),
+        };
         Ok(Self {
             plan_log,
             args,
             trial: trial.clone(),
-            accounts,
             account_types,
             withholding,
+            withholding_compatibility,
             tax_fx_pinned,
             kind,
             ca_loss_banks: ca_loss_banks.clone(),
@@ -131,7 +143,6 @@ impl<'a> Setup<'a> {
                 conditional_plan: trial.strategy == "conditional-plan",
                 nominal_tables: accounting.map(|p| p.tax_tables),
                 sources,
-                canadian_loss_policy: args.canadian_loss_policy.clone(),
                 recording: false,
             },
         })
@@ -230,14 +241,132 @@ impl<'a> Setup<'a> {
         if let Some(model) = &args.security_risk_model {
             runner = runner.with_security_risk(std::sync::Arc::clone(model));
         }
-        if uses_compact_trade_log(&self.trial.strategy) {
-            // Native scoring reads live custody/tax journals and cashflow
-            // receipts, never replays simulated Sell envelopes as holdings.
-            // Omitted IDs stay reserved, preserving the sampled continuation.
+        if let Some(relief) = args.lot_relief {
+            runner = runner
+                .with_lot_selection(relief.into())
+                .map_err(anyhow::Error::msg)?;
+        }
+        if let Some(books) = args.proved_books {
+            // With a custody opening the state keeps its cost on these books
+            // (`opening_state`).
+            runner = books.apply(runner);
+        }
+        if uses_compact_trade_log(&self.trial.strategy, args) {
             runner = runner.with_compact_trade_log();
         }
         Ok(runner)
     }
+}
+
+type ModeledWithholding = (BTreeMap<i32, f64>, BTreeMap<i32, String>);
+
+fn build_modeled_withholding(
+    log: &EventLog,
+    start: Timestamp,
+    policy: strategy::conditional_plan::native::NativeAccounting,
+) -> anyhow::Result<ModeledWithholding> {
+    use cashflow::{
+        CashflowEvent, CashflowState, CashflowView, PathDependenceFacet, TaxFacet, YearMonth,
+        accounting::{AccountingValuation, CashflowValuation},
+    };
+    use domain::{
+        currency::{Currency, ExchangeRate},
+        time::Date,
+    };
+    use rust_decimal::Decimal;
+    use tax::{TaxYear as ReturnYear, engine::native::Observation};
+
+    let spot = Decimal::try_from(policy.currency.initial_cad_to_usd)?;
+    let fx = ExchangeRate::new(spot, start);
+    let opening_valuation = CashflowValuation::common_usd(
+        AccountingValuation::new(Decimal::ONE, spot)
+            .context("invalid modeled opening valuation")?,
+    );
+    let state = CashflowState::from_log(log);
+    let view = CashflowView::new(&state);
+    let mut observations: BTreeMap<i32, Vec<Observation>> = BTreeMap::new();
+    let mut prices = BTreeMap::new();
+    for (month, flows) in &view.schedule().by_month {
+        prices.insert(*month, opening_valuation);
+        for flow in flows.iter().filter(|flow| flow.is_earned_income()) {
+            // A setup estimate uses the model's month bucket, its opening
+            // price and spot throughout. It never uses an unobserved path.
+            let at = Date::from_ymd(month.year(), month.month(), 1)?.max(start.date());
+            let mut facets = flow.facets.clone();
+            facets.path_dependence = PathDependenceFacet::Nominal;
+            observations
+                .entry(month.year())
+                .or_default()
+                .push(Observation {
+                    event: CashflowEvent::IncomeObserved {
+                        id: flow.source_event.to_string().into(),
+                        category: "modeled_withholding".into(),
+                        member: flow.member,
+                        amount: flow.amount,
+                        at,
+                        facets,
+                    },
+                    usd_per_cad: Some(spot),
+                });
+        }
+    }
+    for env in log.iter() {
+        if let Ok(CashflowEvent::TaxYearOpening {
+            as_of,
+            mut income,
+            provenance,
+            ..
+        }) = cashflow::codec::decode(env)
+        {
+            income.retain(|entry| {
+                matches!(
+                    entry.facets.tax,
+                    TaxFacet::EmploymentSalary | TaxFacet::SelfEmploymentNet
+                )
+            });
+            if !income.is_empty() {
+                observations
+                    .entry(as_of.year())
+                    .or_default()
+                    .push(Observation {
+                        event: CashflowEvent::TaxYearOpening {
+                            as_of,
+                            income,
+                            provenance,
+                            tax_paid_usd: Currency::zero(),
+                            tax_paid_cad: BTreeMap::new(),
+                        },
+                        usd_per_cad: None,
+                    });
+            }
+        }
+    }
+    let household = tax_optimize::household_from_log(log)?;
+    let mut rates = BTreeMap::new();
+    let mut compatibility = BTreeMap::new();
+    for (year, rows) in observations {
+        if year < start.year() {
+            continue;
+        }
+        prices.insert(YearMonth::new(year, 1)?, opening_valuation);
+        let indices = policy.tax_tables.index(year, &prices);
+        let filing = tax_optimize::terminal::filing_on_log(log, year);
+        let (rate, reason) = tax_optimize::withholding::modeled_earned_income_withholding_rate(
+            &household,
+            ReturnYear(year),
+            &rows,
+            fx,
+            indices,
+            filing,
+        )?;
+        if let Some(rate) = rate {
+            rates.insert(year, rate);
+        }
+        if let Some(reason) = reason {
+            compatibility.insert(year, reason);
+        }
+    }
+    Ok((rates, compatibility))
 }
 
 /// Build the per-year earned-income withholding-rate table (ADR 0079; tk
@@ -247,7 +376,7 @@ impl<'a> Setup<'a> {
 /// investment-tax remainder). Empty when the plan has no earned income (a pure
 /// retiree) — then nothing is withheld and behavior is byte-identical to
 /// pre-0079. Only the tax-aware path builds this; frictionless runs never do.
-pub(super) fn build_withholding_table(plan_log: &EventLog) -> BTreeMap<i32, f64> {
+pub(super) fn build_withholding_table(plan_log: &EventLog) -> anyhow::Result<BTreeMap<i32, f64>> {
     use cashflow::{CashflowState, CashflowView};
     use domain::currency::{CAD, Currency, USD};
     use tax_optimize::withholding::{EarnedObs, earned_income_withholding_rates};
@@ -307,24 +436,19 @@ pub(super) fn build_withholding_table(plan_log: &EventLog) -> BTreeMap<i32, f64>
             }
         }
     }
-    earned_income_withholding_rates(&obs_by_year)
+    let household = tax_optimize::household_from_log(plan_log)?;
+    Ok(earned_income_withholding_rates(&household, &obs_by_year)?)
 }
 
 /// The per-`AccountId` → `AccountType` lookup, projected from the plan log.
 /// Both the sequencer and the settlement rewriter carry a clone.
-fn project_account_types(
-    plan_log: &EventLog,
-) -> anyhow::Result<(
-    BTreeMap<AccountId, portfolio::Account>,
-    BTreeMap<AccountId, AccountType>,
-)> {
+fn project_account_types(plan_log: &EventLog) -> anyhow::Result<BTreeMap<AccountId, AccountType>> {
     let accounts = events::project(plan_log, &portfolio::AccountProjection, None)
         .context("projecting accounts for tax-aware sequencing")?;
-    let account_types: BTreeMap<AccountId, AccountType> = accounts
-        .iter()
-        .map(|(id, acct)| (*id, acct.account_type))
-        .collect();
-    Ok((accounts, account_types))
+    Ok(accounts
+        .into_iter()
+        .map(|(id, acct)| (id, acct.account_type))
+        .collect())
 }
 
 #[derive(Clone, Default)]
@@ -333,7 +457,6 @@ pub(super) struct TaxRewriterPolicy {
     conditional_plan: bool,
     sources: Option<std::sync::Arc<sim::forecast_source::ForecastSources>>,
     nominal_tables: Option<tax::numeraire::AnnualOpeningTableIndex>,
-    canadian_loss_policy: Option<loss_policy::Shared>,
     recording: bool,
 }
 
@@ -389,7 +512,9 @@ fn checkpoint_tax_rewriter_factory(
                 ca_loss_banks.clone(),
                 us_carryover,
                 index,
-            ),
+            )
+            .with_modeled_native_tax()
+            .expect("a fresh nominal scoring rewriter accepts modeled tax FX"),
             None => TaxSettlementRewriter::new(
                 account_types.clone(),
                 ca_loss_banks.clone(),
@@ -426,13 +551,7 @@ fn checkpoint_tax_rewriter_factory(
                     .with_consumption_funding(policy.conditional_plan),
             ))),
         };
-        match &policy.canadian_loss_policy {
-            Some(authority) => Box::new(ErasedRewriter(loss_policy::Rewriter::new(
-                inner,
-                authority.clone(),
-            ))),
-            None => inner,
-        }
+        inner
     }
 }
 
@@ -508,13 +627,12 @@ expenses:
         };
         args.unemployment = Some(false);
         args.disability = Some(false);
-        args.goal_scores_per_path_csv = Some(dir.path().join("unused.csv"));
+        args.per_path_csv = Some(dir.path().join("unused.csv"));
         args.score_provenance = super::super::run::resolved_run_manifest(
             &args,
             std::slice::from_ref(&trial),
             &loaded.log,
             &plan_loader::load_plan_schema(&path).unwrap(),
-            &loaded.goals,
         )
         .unwrap();
         let prepared = PreparedNative::new(spec).unwrap();
@@ -611,12 +729,13 @@ expenses:
             .capture_accounted_reference(binding.clone())
             .unwrap();
         let runner = setup.runner(world(false), capture, &turns, &[]).unwrap();
-        let (expected, state) =
-            runner.run_path_with_rewriter_and_state(&loaded.log, 42, &mut make_rewriter());
+        let (expected, state) = runner
+            .run_path_with_rewriter_and_state(&loaded.log, 42, &mut make_rewriter())
+            .unwrap();
         let reference = state.into_inner().into_accounted_reference().unwrap();
         assert_eq!(reference.financial_wealth().len(), 24);
         let report = setup.report_policy().unwrap();
-        tax_optimize::nominal_report::replay(&expected, &report).unwrap();
+        tax_optimize::nominal_report::replay_modeled(&expected, &report).unwrap();
         // Reuse the complete reconciled reference, not candidate wealth or a
         // scored future. Cloned score arguments share this invocation's cache.
         let cached = args
@@ -670,10 +789,14 @@ expenses:
             .with_accounted_reference(&binding, reference.clone())
             .unwrap();
         let runner = setup.runner(world(false), replay, &turns, &[]).unwrap();
-        let same = runner.run_path_with_rewriter(&loaded.log, 42, &mut make_rewriter());
+        let same = runner
+            .run_path_with_rewriter(&loaded.log, 42, &mut make_rewriter())
+            .unwrap();
         let make_recording = setup.rewriter_factory_with_recording(true).unwrap();
         let mut recorded_tax = make_recording();
-        let recorded = runner.run_path_with_rewriter(&loaded.log, 42, &mut recorded_tax);
+        let recorded = runner
+            .run_path_with_rewriter(&loaded.log, 42, &mut recorded_tax)
+            .unwrap();
         assert_eq!(
             same.log.iter().collect::<Vec<_>>(),
             recorded.log.iter().collect::<Vec<_>>()
@@ -710,7 +833,7 @@ expenses:
             recorded.realized_price_level_by_month
         );
         assert_eq!(same.currency, recorded.currency);
-        tax_optimize::nominal_report::replay(&recorded, &report).unwrap();
+        tax_optimize::nominal_report::replay_modeled(&recorded, &report).unwrap();
         let context = sim::runner::checkpoint::Context {
             binding: &binding,
             seed: 42,
@@ -801,13 +924,15 @@ expenses:
             expected.portfolio_state.total_balance(),
             same.portfolio_state.total_balance()
         );
-        tax_optimize::nominal_report::replay(&same, &report).unwrap();
+        tax_optimize::nominal_report::replay_modeled(&same, &report).unwrap();
         let adopted = policy()
             .with_accounted_reference(&binding, reference)
             .unwrap();
         let runner = setup.runner(world(true), adopted, &turns, &[]).unwrap();
-        let loss = runner.run_path_with_rewriter(&loaded.log, 42, &mut make_rewriter());
-        tax_optimize::nominal_report::replay(&loss, &report).unwrap();
+        let loss = runner
+            .run_path_with_rewriter(&loaded.log, 42, &mut make_rewriter())
+            .unwrap();
+        tax_optimize::nominal_report::replay_modeled(&loss, &report).unwrap();
         let flexible = |result: &sim::runner::PathResult| {
             actions(result)
                 .into_iter()
@@ -886,8 +1011,7 @@ expenses:
                     audit.to_str().unwrap(),
                     "--offline_conditional_comparison",
                     "--validate_only",
-                    "--emit_goal_scorecard",
-                    "--goal_scores_per_path_csv",
+                    "--per_path_csv",
                     scores.to_str().unwrap(),
                     "--sequencer",
                     "tax-aware",
@@ -1024,11 +1148,6 @@ expenses:
                 let accounting = spec.accounting;
                 assert!(opening_state(executed_log, &args, None, Some(start.date())).is_err());
                 assert!(opening_state(adopted_log, &args, accounting, Some(start.date())).is_err());
-                args.kernel_eligible = true;
-                assert!(
-                    opening_state(executed_log, &args, accounting, Some(start.date())).is_err()
-                );
-                args.kernel_eligible = false;
                 args.cash_buffer_target = Some(2000.);
                 assert!(
                     opening_state(executed_log, &args, accounting, Some(start.date())).is_err()
@@ -1047,7 +1166,14 @@ expenses:
                     .map(|month| Timestamp::from_date(Date::from_ymd(2026, month, 5).unwrap()))
                     .collect();
                 let losses = BTreeMap::new();
-                for reference in [true, false] {
+                // On the proved books, by default and as asked
+                // (`--proved_books realize`), which keep the currency books
+                // and the bound reserve.
+                for (books, reference) in [None, Some(crate::score::args::ProvedBooks::Realize)]
+                    .into_iter()
+                    .flat_map(|books| [(books, true), (books, false)])
+                {
+                    args.proved_books = books;
                     args.pooled_openings = Some(if reference {
                         pair.for_reference()
                     } else {
@@ -1097,17 +1223,18 @@ expenses:
                         events::SamplerId("paired-custody-conditional-test".into()),
                     );
                     let runner = setup.runner(world, policy, &turns, &[]).unwrap();
-                    let result = runner.run_path_with_rewriter(
-                        opening_log,
-                        19,
-                        &mut setup.rewriter_factory()(),
-                    );
-                    tax_optimize::nominal_report::replay(&result, &setup.report_policy().unwrap())
+                    let result = runner
+                        .run_path_with_rewriter(opening_log, 19, &mut setup.rewriter_factory()())
                         .unwrap();
+                    tax_optimize::nominal_report::replay_modeled(
+                        &result,
+                        &setup.report_policy().unwrap(),
+                    )
+                    .unwrap();
                     let initial = if reference { 22000. } else { 21990. };
                     assert!(result.portfolio_state.total_balance() < initial - 250.);
                     assert!(result.portfolio_state.usd_cash_book().is_some());
-                    assert!(result.portfolio_state.pooled_book().is_some());
+                    assert!(result.portfolio_state.proved_books_open());
                     assert_eq!(
                         result.portfolio_state.cash_buffer().map(|b| b.target),
                         reserve_target

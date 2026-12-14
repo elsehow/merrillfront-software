@@ -48,7 +48,7 @@ def prepared(tmp_path, monkeypatch, *, accounting=False):
         policy=declared_policy(plan,['a'],'80'),
         exports=[dict(policies=[dict(life='a',params={'share':.8})])]))
     result = dict(context_id='context', selection_id=allocation.selection_id(saved), selected=['a'], root_label='80', candidate=candidate,
-        proposal_id='proposal', content_sha256='result', reason='confirmed_native_resource_improvement')
+        proposal_id='proposal', content_sha256='result', reason='confirmed_native_improvement')
     binding = dict(tax_binding, sources={str(engine):sha(engine)}, settings={'synthetic':True})
     cases = {scale: (search, binding, inputs, tax_completion) for scale in (.5,1.,2.)}
     monkeypatch.setattr(r.native_choice, 'load_run', lambda _: cases[1.])

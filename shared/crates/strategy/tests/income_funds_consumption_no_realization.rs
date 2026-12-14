@@ -133,6 +133,7 @@ fn household_log() -> EventLog {
             lot_id,
             quantity: Quantity::new(Decimal::from(1_000_000)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,
@@ -315,7 +316,9 @@ fn realized_capital_gain_tax_aware() -> f64 {
     .with_rebalance_policy(1.0, 1);
     let mut rewriter =
         SequencerRewriter::new(TaxAwareSequencer::new(account_types.clone()), account_types);
-    let result = runner.run_path_with_rewriter(&log, 7, &mut rewriter);
+    let result = runner
+        .run_path_with_rewriter(&log, 7, &mut rewriter)
+        .unwrap();
     result
         .log
         .iter()

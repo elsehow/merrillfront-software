@@ -6,18 +6,17 @@ changes its producer, grants publication authority, or selects a preference.
 """
 import argparse
 import csv
-from datetime import date
 import hashlib
 import json
 import math
 from pathlib import Path
 
-from .contract import digest, finite, validate_outcome
+from .contract import OUTCOMES, digest, finite, validate_outcome
 from .execution_tax import status_roster
-from .native import (SCOPE, check_resource_accounting, seed_digest,
+from .native import (SCOPE, check_outcome_accounting, seed_digest,
                      reference_declaration, check_reference_completion)
+from .retained import load_sample
 from .study import read_sealed, write
-from tools.experiments.goal_distributions import load_sample
 
 
 def sha(path):
@@ -79,71 +78,37 @@ def close_money(a, b, label):
         raise ValueError(label + ' does not reconcile')
 
 
-def audit_goal_years(observation, goals, evaluation_date):
-    """Optional native annual evidence, preserving nonmonetary goal units."""
-    records = observation.get('goal_funding_by_year')
-    if records is None:
-        return
-    if not isinstance(records, list) or [r['goal'] for r in records] != goals:
-        raise ValueError('Annual goal evidence has a different goal roster')
-    origin = date.fromisoformat(evaluation_date)
-    months = observation['lifespan_months']
-    final_year = origin.year + (origin.month-1+months-1)//12 if months else None
-    for record, funded in zip(records, observation['goal_funded_usd'], strict=True):
-        if (record['unit'] not in ('real_usd', 'housing_outcome')
-                or type(record['overlapping_credit']) is not bool):
-            raise ValueError('Unknown annual goal funding units')
-        rows = record['years']
-        years = [r['year'] for r in rows]
-        if (years != sorted(set(years))
-                or any(type(y) is not int or final_year is None or not origin.year <= y <= final_year for y in years)):
-            raise ValueError('Annual goal evidence is outside the lived calendar')
-        for row in rows:
-            finite(row['funded'], 'native annual funding')
-            finite(row['planned'], 'native annual demand')
-        close_money(math.fsum(r['funded'] for r in rows), funded, 'Annual goal funding')
-
-
-def audit_outcomes(row, csv_path, sample, worlds, goals, discount_rate):
+def audit_outcomes(row, csv_path, sample, worlds):
     """One reconciliation for native planning and opening-trade outcomes."""
     check_reference_completion(row, sample.receipt)
     with csv_path.open(newline='') as csv_stream:
         csv_rows = {int(r['seed']): r for r in csv.DictReader(csv_stream)}
     per_path = indexed(row['per_path'], 'seed')
-    resources = row['household_resources']
-    check_resource_accounting(resources, sample.receipt)
-    observations = indexed(resources['paths'], 'world_id')
-    rho = resources['time_preference']
-    finite(rho, 'discount rate')
-    if rho != discount_rate:
-        raise ValueError('discount rate differs from validation')
+    outcomes = row['path_outcomes']
+    check_outcome_accounting(outcomes, sample.receipt)
+    observations = indexed(outcomes['paths'], 'world_id')
     if sorted(per_path) != worlds or sorted(observations) != worlds or sample.seeds != worlds:
         raise ValueError('native/CSV world roster differs from design')
-    order = [g['id'] for g in row['goal_scorecard']]
-    if len(order) != len(goals) or set(order) != set(goals):
-        raise ValueError('native goal order/coverage differs')
     for i, world in enumerate(worlds):
         p = per_path[world]
         path = observations[world]
         o = path['observation']
-        audit_goal_years(o, order, resources.get('worlds', {}).get('evaluation_date'))
         if path['seed'] != world:
-            raise ValueError('resource seed differs from world identity')
+            raise ValueError('outcome seed differs from world identity')
         months = o['lifespan_months']
         if (type(months) is not int or months < 0
                 or p['lifespan_months'] != months or sample.lifespans[i] != months):
             raise ValueError('native/CSV lifetimes differ')
         close_money(p['terminal_wealth'], float(csv_rows[world]['terminal_wealth']), 'native/CSV terminal wealth')
-        close_money(o['estate_pv_usd'], p['terminal_wealth'] * math.exp(-rho * months / 12), 'discounted estate')
-        close_money(o['resources_usd'], o['spending_pv_usd'] + o['estate_pv_usd'], 'total resources')
+        close_money(o['terminal_wealth_usd'], p['terminal_wealth'], 'terminal wealth')
         close_money(o['essential_shortfall_usd'], p['essential_shortfall'], 'native essential shortfall')
         close_money(o['essential_shortfall_usd'], sample.essentials[i], 'CSV essential shortfall')
-        values = dict(zip(order, o['goal_scores'], strict=True))
-        # These are redundant exports of the SAME f64 result. The
-        # native CSV writer uses round-trip formatting; this is not
-        # the comparison of separately executed platforms or models.
-        if any(values[g] != sample.vectors[i][j] for j, g in enumerate(goals)):
-            raise ValueError('same-run native/CSV goal score differs')
+        # These are redundant exports of the SAME f64 result. The native CSV
+        # writer uses round-trip formatting; this is not the comparison of
+        # separately executed platforms or models.
+        if (o['flexible_planned_usd'] != sample.flexible_planned[i]
+                or o['flexible_paid_usd'] != sample.flexible_paid[i]):
+            raise ValueError('same-run native/CSV flexible spending differs')
 
 
 def audit(directory, design, validation_rows):
@@ -157,7 +122,6 @@ def audit(directory, design, validation_rows):
             or any(type(w) is not int or not 0 <= w < 2**64 for w in worlds)):
         raise ValueError('distinct uint64 study worlds required')
     worlds = sorted(worlds)
-    goals = [g['id'] for g in design['goals']]
     checked = {}
     inputs = {'score.jsonl': sha(directory / 'score.jsonl')}
     with (directory / 'score.jsonl').open() as stream:
@@ -171,7 +135,7 @@ def audit(directory, design, validation_rows):
             if arm in checked:
                 raise ValueError('duplicate selected output arm')
             csv_path = directory / f'scores.{arm}.csv'
-            sample = load_sample(csv_path, goals)
+            sample = load_sample(csv_path)
             validation = validations[arm]
             if row['opening_trade'] != sample.receipt['decision']['opening_trade']:
                 raise ValueError('output opening differs from CSV receipt')
@@ -182,7 +146,7 @@ def audit(directory, design, validation_rows):
             inputs[csv_path.name] = sha(csv_path)
             receipt_path = Path(str(csv_path) + '.provenance.json')
             inputs[receipt_path.name] = sha(receipt_path)
-            audit_outcomes(row, csv_path, sample, worlds, goals, validation['discount_rate'])
+            audit_outcomes(row, csv_path, sample, worlds)
             checked[arm] = len(worlds)
     if set(checked) != set(ids):
         raise ValueError('missing selected output arm')
@@ -193,8 +157,8 @@ def audit(directory, design, validation_rows):
                 design_sha256=digest(design), validation_rows_sha256=digest(validation_rows),
                 auditor_sha256=sha(Path(__file__)), files_sha256=inputs, arms=checked,
                 checks=['distinct validation arms', 'opening/provenance agreement',
-                        'native/CSV world and lifetime agreement', 'terminal wealth and discounted estate',
-                        'resource and essential reconciliation', 'exact same-run goal scores'],
+                        'native/CSV world and lifetime agreement', 'terminal wealth',
+                        'essential reconciliation', 'exact same-run flexible spending'],
                 ranking_performed=False, execution_authority=False,
                 scope='Supplemental integrity checks only. Original frozen adapter must still verify full identities, accounting and outcome contract before original frozen analysis.')
 
@@ -243,32 +207,26 @@ def audit_policy(directory, validation, worlds, *, opening_trade=None):
         raise ValueError('exactly one native policy output required')
     row = rows[0]
     status_roster(row.get('execution_tax_status'), worlds)
-    goals = list(expected['compatibility']['goals'])
-    sample = load_sample(root/'scores.csv', goals)
+    sample = load_sample(root/'scores.csv')
     for key in ('binding', 'compatibility', 'decision', 'engine', 'household', 'futures', 'scoring'):
         if sample.receipt[key] != expected[key]:
             raise ValueError('completed policy differs from validation: '+key)
-    resource = row['household_resources']
+    outcomes = row['path_outcomes']
     if (row.get('opening_trade') != opening_trade
             or row.get('household_accounting') != params['accounting']
-            or resource.get('worlds') != expected['compatibility']['worlds']
-            or resource.get('scope') != SCOPE or validation.get('accounting_scope') != SCOPE
-            or resource.get('numeraire') != 'real_usd'
-            or resource.get('execution_authority') is not False
-            or resource.get('gamma') != validation.get('relative_risk_aversion')
-            or validation.get('discount_rate') != 0):
-        raise ValueError('completed policy resource contract differs from validation')
-    order = [goal['id'] for goal in row['goal_scorecard']]
-    for path in resource['paths']:
+            or outcomes.get('worlds') != expected['compatibility']['worlds']
+            or outcomes.get('scope') != SCOPE or validation.get('accounting_scope') != SCOPE
+            or outcomes.get('outcomes') != OUTCOMES
+            or outcomes.get('numeraire') != 'real_usd'
+            or outcomes.get('execution_authority') is not False):
+        raise ValueError('completed policy outcome contract differs from validation')
+    for path in outcomes['paths']:
         o = path['observation']
         validate_outcome(dict(world_id=path['world_id'], lifespan_months=o['lifespan_months'],
-            spending_pv_usd=o['spending_pv_usd'], estate_pv_usd=o['estate_pv_usd'],
             essential_shortfall_usd=o['essential_shortfall_usd'],
-            goal_scores=dict(zip(order, o['goal_scores'], strict=True)),
-            goal_funded_usd=dict(zip(order, o['goal_funded_usd'], strict=True)),
-            details=o['details']), goals, validation['discount_rate'])
-    finite(validation['relative_risk_aversion'], 'native policy risk aversion')
-    audit_outcomes(row, root/'scores.csv', sample, worlds, goals, validation['discount_rate'])
+            flexible_planned_usd=o['flexible_planned_usd'], flexible_paid_usd=o['flexible_paid_usd'],
+            terminal_wealth_usd=o['terminal_wealth_usd'], details=o['details']))
+    audit_outcomes(row, root/'scores.csv', sample, worlds)
     if any(sha(root/n) != value for n, value in hashes.items()):
         raise ValueError('native policy artifact changed during audit')
     return dict(schema_version=1, kind='native_policy_export_audit', status='pass',

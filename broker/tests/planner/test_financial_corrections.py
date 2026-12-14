@@ -11,7 +11,7 @@ from src.planner.config import FutureCashNeed, SymbolMapping
 from src.planner.dashboard_data import compute_dividend_view
 from src.planner.loader import ParseError, _load_positions, _load_realized_and_dividends, load_portfolio
 from src.planner.optimizer.stages import compute_tax_position
-from src.planner.tax import estimate_annual_tax, estimate_canadian_tax, tax_on_income
+from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax, tax_on_income
 from src.planner.types import Cash, DividendPayment, Portfolio, TaxLot
 from tests.planner.test_tax import TestEstimateAnnualTax as ProfileFixture
 
@@ -35,7 +35,9 @@ def test_offsetting_gain_characters_create_neither_tax_nor_loss_asset(profile, s
 def test_carryforward_nets_with_its_own_character_first(profile):
     result = annual(profile, st=10000, lt=10000, carryforward_lt=D(10000))
     assert result["lt_income"] == 0
-    assert result["ordinary_income"] == profile.expected_salary - profile.standard_deduction + 10000
+    # The engine uses the enacted $32,200 joint deduction, not the fixture's
+    # obsolete $31,400 search deduction.
+    assert result["ordinary_income"] == D(277800)
 
 
 def test_loss_deduction_preserves_remaining_character(profile):
@@ -45,7 +47,9 @@ def test_loss_deduction_preserves_remaining_character(profile):
 
 
 def test_niit_uses_magi_before_standard_deduction(profile):
-    profile = replace(profile, expected_salary=D(240000), standard_deduction=D(30000))
+    profile = replace(profile, members=(
+        EngineMember(1980, (("EmploymentSalary", D(120000), D(120000)),)),
+        EngineMember(1982, (("EmploymentSalary", D(120000), D(120000)),))))
     result = annual(profile, lt=20000)
     assert result["magi"] == 260000
     assert result["niit"] == D(380)
@@ -61,12 +65,17 @@ def test_no_salary_weighted_foreign_credit(profile):
 
 
 def test_bpa_credit_phaseout_uses_net_income_before_loss_bank(profile):
-    profile = replace(profile, canada_salary_cad=D(100000),
-                      canada_basic_personal=D(16000), canada_basic_personal_min=D(14000),
-                      canada_bpa_phaseout_start=D(100000), canada_bpa_phaseout_end=D(200000))
-    result = estimate_canadian_tax(profile, D(200000), D(0), D(0), D(100000))
-    expected = tax_on_income(D(100000), profile.canada_federal_brackets) - D(14000) * profile.canada_federal_brackets[0].rate
-    assert result["federal_tax"] == expected
+    # At par, use interest to isolate the federal BPA from payroll credits.
+    # C$400k gain contributes C$200k to net income before the allowable
+    # loss bank, so the enacted BPA reaches its C$14,829 minimum.
+    profile = replace(profile, members=(
+        EngineMember(1980, (("OrdinaryInterest", D(100000), D(100000)),)),
+        EngineMember(1982)))
+    result = estimate_canadian_tax(profile, D(400000), D(0), D(0), D(200000),
+                                  fx_usd_cad=D(1))
+    # C$100k taxable: 58,523 × .14 + 41,477 × .205, rounded down,
+    # less 14,829 × .14 = 14,619.94.
+    assert result['federal_tax'] == D('14619.94')
 
 
 def book(cash=100000):

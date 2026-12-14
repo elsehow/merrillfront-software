@@ -202,12 +202,13 @@ fn single_equity_holdings(account: AccountId) -> Holdings {
     use domain::id::LotId;
     use domain::quantity::Quantity;
     use domain::time::Date;
-    use portfolio::state::{Lot, LotBasis};
+    use portfolio::state::Lot;
     let lot = Lot {
         id: LotId::new(),
         symbol: Symbol::new("SYNTH_STOCKS"),
         quantity: Quantity::new(Decimal::new(100_000, 0)),
-        basis: LotBasis::from_usd_reference(Currency::new(Decimal::new(1, 0))),
+        us_basis: Currency::new(Decimal::new(100_000, 0)),
+        ca_cost: Currency::new(Decimal::new(100_000, 0) / domain::currency::REFERENCE_CAD_USD),
         market_unit_price: Currency::new(Decimal::new(1, 0)),
         acquired_at: Date::from_ymd(2020, 1, 1).unwrap(),
         purchased_at: None,
@@ -216,7 +217,7 @@ fn single_equity_holdings(account: AccountId) -> Holdings {
     per_account.insert(
         account,
         AccountHoldings {
-            balance: Currency::new(Decimal::new(100_000, 0)),
+            cash: Currency::zero(),
             lots: vec![lot],
         },
     );
@@ -262,10 +263,9 @@ fn compact_log_preserves_many_lot_trades_and_later_world_event_identities() {
             let mut lot = source.clone();
             lot.id = LotId::from_path_local(7, i);
             lot.quantity = Quantity::new(Decimal::from(20));
-            lot.basis = portfolio::LotBasis::from_usd_reference(Currency::new(Decimal::new(
-                5_000 + i as i64,
-                4,
-            )));
+            let us = Decimal::new(5_000 + i as i64, 4) * Decimal::from(20);
+            lot.us_basis = Currency::new(us);
+            lot.ca_cost = Currency::new(us / domain::currency::REFERENCE_CAD_USD);
             lot
         })
         .collect();
@@ -321,7 +321,7 @@ fn compact_log_preserves_many_lot_trades_and_later_world_event_identities() {
     );
     let mut rewriter = sim::IdentityRewriter;
     let mut session = compact_runner.begin_path_with_rewriter(&prior, 42, &mut rewriter);
-    session.advance(1);
+    session.advance(1).unwrap();
     let binding = "c".repeat(64);
     let checkpoint = session.checkpoint(&binding).unwrap();
     drop(session);
@@ -334,6 +334,7 @@ fn compact_log_preserves_many_lot_trades_and_later_world_event_identities() {
         )
         .unwrap()
         .finish()
+        .unwrap()
         .0;
     assert!(!resumed.forensic_sales);
     assert_eq!(resumed.portfolio_state, compact.portfolio_state);
@@ -524,6 +525,7 @@ fn prior_log_appreciated_equity(
             lot_id,
             quantity: Quantity::new(Decimal::from(shares)),
             unit_cost: Currency::new(Decimal::ZERO),
+            ca_cost: Currency::zero(),
         },
         EventId::new(),
         opened,

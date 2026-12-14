@@ -10,7 +10,7 @@
 //! sampling work. A [`FrozenDriver`] captures one seed's emission stream
 //! from a strategy-free run; [`ReplayChain`] is a [`SamplerChain`] that
 //! re-emits it, so any strategy/trial can consume the same world without
-//! re-sampling. This is also the kernel's input contract (ADR 0073).
+//! re-sampling.
 //!
 //! Two fields are NOT verbatim-replayable, and the replayer reconstructs
 //! both exactly as a live chain would:
@@ -50,7 +50,7 @@ use cashflow::event::CashflowEvent;
 use domain::currency::{Currency, USD};
 use domain::id::{EventId, RecurringId};
 use domain::time::Timestamp;
-use events::{Actor, EventEnvelope, EventLog, SystemActor};
+use events::{EventEnvelope, EventLog};
 use plan::HouseholdEvent;
 
 use crate::runner::MCRunner;
@@ -70,6 +70,29 @@ pub struct FrozenDriver {
     /// strategy replaying this driver.
     pub turn_timestamps: Vec<Timestamp>,
     pub emissions: Vec<Vec<EventEnvelope>>,
+    /// `openings[i]` is what turn `i` opened with (`SamplerChain::opening`),
+    /// folded before the strategy decides; `emissions[i]` are its draws,
+    /// fired after. Empty for a driver whose chain opens with nothing.
+    #[serde(default)]
+    pub openings: Vec<Vec<EventEnvelope>>,
+}
+
+impl FrozenDriver {
+    /// A driver whose turns emit `emissions` as the production chain does:
+    /// each opens with those known when its month opens
+    /// ([`crate::mock::known_at_opening`]) and draws the rest.
+    pub fn by_phase(seed: u64, turns: Vec<Timestamp>, emissions: Vec<Vec<EventEnvelope>>) -> Self {
+        let (openings, emissions) = emissions
+            .into_iter()
+            .map(|turn| turn.into_iter().partition(crate::mock::known_at_opening))
+            .unzip();
+        Self {
+            seed,
+            turn_timestamps: turns,
+            emissions,
+            openings,
+        }
+    }
 }
 
 /// A [`SamplerChain`] that replays captured drivers (one per seed).
@@ -99,11 +122,19 @@ impl ReplayChain {
         turns: &[Timestamp],
         seeds: &[u64],
     ) -> Self {
-        let runner = MCRunner::new(chain, turns.to_vec());
-        let prior_len = prior.iter().count();
+        let recorded = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let runner = MCRunner::new(
+            Recording {
+                chain,
+                recorded: recorded.clone(),
+            },
+            turns.to_vec(),
+        );
         Self::new(seeds.iter().map(|&seed| {
-            let result = runner.run_path(prior, seed);
-            extract_driver(&result.log, prior_len, turns, seed)
+            recorded.lock().expect("capture record").clear();
+            runner.run_path(prior, seed);
+            let recorded = std::mem::take(&mut *recorded.lock().expect("capture record"));
+            driver_from_record(recorded, seed)
         }))
     }
 
@@ -116,44 +147,82 @@ impl ReplayChain {
     }
 }
 
-/// Partition a completed capture-path log into a [`FrozenDriver`]: the
-/// sampler-actor envelopes appended during the path, grouped by turn.
-fn extract_driver(
-    log: &EventLog,
-    prior_len: usize,
-    turns: &[Timestamp],
-    seed: u64,
-) -> FrozenDriver {
-    let mut by_turn: BTreeMap<Timestamp, Vec<EventEnvelope>> = BTreeMap::new();
-    for env in log.iter().skip(prior_len) {
-        if matches!(&env.actor, Actor::System(SystemActor::Sampler(_))) {
-            by_turn
-                .entry(env.occurred_at)
-                .or_default()
-                .push(env.clone());
-        }
+/// One turn of a capture run, as the chain emitted it.
+struct Recorded {
+    t: Timestamp,
+    opening: Vec<EventEnvelope>,
+    drawn: Vec<EventEnvelope>,
+}
+
+/// A chain that records what it opens each turn with and what it draws,
+/// kept apart, so a replay opens and draws each turn as the live chain did.
+struct Recording<C> {
+    chain: C,
+    recorded: std::sync::Arc<std::sync::Mutex<Vec<Recorded>>>,
+}
+
+impl<C: SamplerChain> SamplerChain for Recording<C> {
+    type PathState = C::PathState;
+
+    fn init_path(&self, view: &SimView, seed: u64) -> Self::PathState {
+        self.chain.init_path(view, seed)
     }
-    // The market sampler emits every fired turn, so the last sampler
-    // emission marks the capture run's final turn (the runner breaks AFTER
-    // firing the last-death turn).
-    let last_fired = *by_turn
-        .keys()
-        .next_back()
-        .expect("capture path fired at least one turn with sampler emissions");
-    let fired: Vec<Timestamp> = turns
-        .iter()
-        .take_while(|t| **t <= last_fired)
-        .copied()
-        .collect();
-    let emissions = fired
-        .iter()
-        .map(|t| by_turn.remove(t).unwrap_or_default())
-        .collect();
-    FrozenDriver {
+
+    fn opening(
+        &self,
+        view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        let opening = self.chain.opening(view, state, t, seed, event_id_counter);
+        self.recorded
+            .lock()
+            .expect("capture record")
+            .push(Recorded {
+                t,
+                opening: opening.clone(),
+                drawn: Vec::new(),
+            });
+        opening
+    }
+
+    fn fire(
+        &self,
+        view: &SimView,
+        state: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        let drawn = self.chain.fire(view, state, t, seed, event_id_counter);
+        let mut recorded = self.recorded.lock().expect("capture record");
+        let turn = recorded
+            .last_mut()
+            .expect("a month is drawn after it opens");
+        assert_eq!(turn.t, t, "a month is drawn after it opens");
+        turn.drawn = drawn.clone();
+        drawn
+    }
+}
+
+/// The driver a capture run recorded: every turn it fired, in order (the
+/// runner breaks AFTER firing the last-death turn).
+fn driver_from_record(recorded: Vec<Recorded>, seed: u64) -> FrozenDriver {
+    assert!(!recorded.is_empty(), "capture path fired at least one turn");
+    let mut driver = FrozenDriver {
         seed,
-        turn_timestamps: fired,
-        emissions,
+        turn_timestamps: Vec::with_capacity(recorded.len()),
+        emissions: Vec::with_capacity(recorded.len()),
+        openings: Vec::with_capacity(recorded.len()),
+    };
+    for turn in recorded {
+        driver.turn_timestamps.push(turn.t);
+        driver.openings.push(turn.opening);
+        driver.emissions.push(turn.drawn);
     }
+    driver
 }
 
 /// Per-path replay state: the turn cursor plus the capture→live map for
@@ -165,6 +234,30 @@ pub struct ReplayCursor {
 
 impl SamplerChain for ReplayChain {
     type PathState = ReplayCursor;
+
+    fn opening(
+        &self,
+        view: &SimView,
+        cursor: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        event_id_counter: &mut u64,
+    ) -> Vec<EventEnvelope> {
+        let driver = &self.drivers[&seed];
+        let i = cursor.turn;
+        assert!(
+            i < driver.turn_timestamps.len() && driver.turn_timestamps[i] == t,
+            "ReplayChain: turn mismatch at cursor {i} (seed {seed}): this driver was \
+             captured for a different (prior, turns, chain) than it is replaying under"
+        );
+        driver
+            .openings
+            .get(i)
+            .into_iter()
+            .flatten()
+            .map(|captured| restamp(captured, view, &mut cursor.id_map, event_id_counter))
+            .collect()
+    }
 
     fn init_path(&self, _view: &SimView, seed: u64) -> Self::PathState {
         assert!(
@@ -220,7 +313,10 @@ fn restamp(
         c
     };
 
-    if captured.variant.starts_with("CashflowEvent::") {
+    // Only recurring streams embed sampler-minted IDs. Copy other
+    // payloads verbatim below. Decoding an accounting observation as a
+    // plain cash flow would discard its source prices and exchange rate.
+    if captured.variant.starts_with("CashflowEvent::Recurring") {
         let mut ev = cashflow::codec::decode(captured).expect("captured cashflow envelope decodes");
         match &mut ev {
             // Sampler-minted stream ids: one counter tick, minted BEFORE the
@@ -235,16 +331,13 @@ fn restamp(
             // stream was sampler-started in-path; plan-log ids pass through.
             CashflowEvent::RecurringIncomeStopped { id, .. }
             | CashflowEvent::RecurringIncomeModified { id, .. }
+            | CashflowEvent::RecurringExpenseModified { id, .. }
             | CashflowEvent::RecurringExpenseStopped { id, .. } => {
                 if let Some(n) = id_map.get(id) {
                     *id = *n;
                 }
             }
-            // Any other sampler-emitted cashflow variant carries no minted
-            // ids today; decode→encode below is a byte-stable round trip,
-            // and the parity gate fails loudly if a future variant breaks
-            // this assumption.
-            _ => {}
+            _ => unreachable!("expected a recurring cash flow"),
         }
         let env_id = EventId::from_path_local(mixed_seed, next_id(event_id_counter));
         return cashflow::codec::encode(
@@ -288,49 +381,4 @@ fn restamp(
     let mut env = captured.clone();
     env.id = id;
     env
-}
-
-/// A [`SamplerChain`] that is either the live chain or a replay — the
-/// score-CLI seam (bead ve50): every monomorphized strategy arm wraps its
-/// chain in this enum so batch mode can swap in a shared capture with zero
-/// per-arm changes. `Live` is pure delegation (byte-identical to the bare
-/// chain); `Replay` shares one capture across a whole trial batch.
-pub enum DriverOrLive<C: SamplerChain> {
-    Live(C),
-    Replay(std::sync::Arc<ReplayChain>),
-}
-
-pub enum DriverOrLiveState<S> {
-    Live(S),
-    Replay(ReplayCursor),
-}
-
-impl<C: SamplerChain> SamplerChain for DriverOrLive<C> {
-    type PathState = DriverOrLiveState<C::PathState>;
-
-    fn init_path(&self, view: &SimView, seed: u64) -> Self::PathState {
-        match self {
-            DriverOrLive::Live(c) => DriverOrLiveState::Live(c.init_path(view, seed)),
-            DriverOrLive::Replay(r) => DriverOrLiveState::Replay(r.init_path(view, seed)),
-        }
-    }
-
-    fn fire(
-        &self,
-        view: &SimView,
-        state: &mut Self::PathState,
-        t: Timestamp,
-        seed: u64,
-        event_id_counter: &mut u64,
-    ) -> Vec<EventEnvelope> {
-        match (self, state) {
-            (DriverOrLive::Live(c), DriverOrLiveState::Live(s)) => {
-                c.fire(view, s, t, seed, event_id_counter)
-            }
-            (DriverOrLive::Replay(r), DriverOrLiveState::Replay(s)) => {
-                r.fire(view, s, t, seed, event_id_counter)
-            }
-            _ => unreachable!("DriverOrLive state/chain variant mismatch"),
-        }
-    }
 }

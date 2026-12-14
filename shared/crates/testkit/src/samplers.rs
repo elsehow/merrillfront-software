@@ -58,8 +58,9 @@ impl sim::sampler::Sampler for ForcedDeathSampler {
     }
 }
 
-/// A market sampler + a forced-death sampler, fired in that order (market first
-/// so the strategy sees this turn's returns; death after, like the joint chain).
+/// A market sampler + a forced-death sampler: like the joint chain, each
+/// month opens with the market's opening level and, once it is decided,
+/// draws the death and then the market.
 /// Used by the P1-life turn-placement probe, which needs a SPECIFIC death month
 /// to assert the proceeds `ExogenousCredit` lands at the right turn (the
 /// high-hazard joint chain gives deaths but not a controlled month).
@@ -73,6 +74,16 @@ impl sim::sampler_chain::SamplerChain for MarketPlusDeath {
     fn init_path(&self, v: &sim::view::SimView, seed: u64) -> Self::PathState {
         sim::sampler::Sampler::init_path(&self.market, v, seed)
     }
+    fn opening(
+        &self,
+        v: &sim::view::SimView,
+        s: &mut Self::PathState,
+        t: Timestamp,
+        seed: u64,
+        counter: &mut u64,
+    ) -> Vec<events::EventEnvelope> {
+        sim::sampler::Sampler::opening(&self.market, v, s, t, seed, counter)
+    }
     fn fire(
         &self,
         v: &sim::view::SimView,
@@ -81,12 +92,12 @@ impl sim::sampler_chain::SamplerChain for MarketPlusDeath {
         seed: u64,
         counter: &mut u64,
     ) -> Vec<events::EventEnvelope> {
-        let mut out = sim::sampler::Sampler::sample(&self.market, v, s, t, seed, counter);
         let mut unit = ();
+        let mut out = sim::sampler::Sampler::sample(&self.death, v, &mut unit, t, seed, counter);
         out.extend(sim::sampler::Sampler::sample(
-            &self.death,
+            &self.market,
             v,
-            &mut unit,
+            s,
             t,
             seed,
             counter,

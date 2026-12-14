@@ -4,12 +4,14 @@
 use crate::{
     nominal_cache::{IncomeValuations, NominalSettlementCache},
     settlement_payments::Assessment,
-    settlement_rewriter::AnnualOpeningTableIndex,
-    threader::{NominalSettlement, NominalYearThreader},
+    settlement_rewriter::{
+        AnnualOpeningTableIndex, TableAmendment, settled_year_in_scope, table_amendment,
+    },
+    threader::{NativePayment, NominalSettlement, NominalYearThreader},
 };
 use cashflow::{
     CashflowEvent, CashflowState, CashflowView, MfnWindow, YearMonth,
-    accounting::AccountingValuation,
+    accounting::AccountingValuation, event::TaxJurisdiction,
 };
 use domain::{
     currency::{Currency, USD},
@@ -22,6 +24,7 @@ use std::{
     borrow::Cow,
     collections::{BTreeMap, BTreeSet},
 };
+use tax::engine::native::TaxEvidence;
 use tax::{
     ca::CaLossCarryforward, numeraire::TableIndices, us::loss_carryover::UsCapitalLossCarryover,
 };
@@ -57,7 +60,7 @@ pub enum NominalReportError {
 pub struct NominalYearReport {
     pub year: i32,
     pub assessed_at: Timestamp,
-    /// Price/FX at the actual assessment cash phase, not the annual table index.
+    /// Price and FX at the original assessment cash phase. Later receipts carry their own values.
     pub assessment_valuation: AccountingValuation,
     pub table_index: TableIndices,
     pub settlement_cad_to_usd: Decimal,
@@ -220,13 +223,13 @@ impl Frame {
             terminal,
         })
     }
-    fn settlement_turns(&self) -> BTreeMap<i32, Timestamp> {
+    fn settlement_turns(&self, native_opening_year: Option<i32>) -> BTreeMap<i32, Timestamp> {
         let mut turns = BTreeMap::new();
         for month in self.income.keys().filter(|m| m.month() == 1) {
-            turns.insert(
-                month.year() - 1,
-                Timestamp::from_date(Date::from_ymd(month.year(), 1, 1).unwrap()),
-            );
+            let turn = Timestamp::from_date(Date::from_ymd(month.year(), 1, 1).unwrap());
+            if let Some(year) = settled_year_in_scope(turn, native_opening_year) {
+                turns.insert(year, turn);
+            }
         }
         if let Some(t) = self.terminal {
             turns.insert(t.year(), t);
@@ -238,11 +241,16 @@ impl Frame {
 #[derive(Default)]
 struct Cash {
     paid_nominal: BTreeMap<i32, Decimal>,
+    native_paid: BTreeMap<i32, [Decimal; 2]>,
     refunded_nominal: BTreeMap<i32, Decimal>,
     paid_real: Decimal,
     refunded_real: Decimal,
 }
-fn cash_receipts(path: &PathResult, frame: &Frame) -> Result<Cash, NominalReportError> {
+fn cash_receipts(
+    path: &PathResult,
+    frame: &Frame,
+    evidence: Option<&BTreeMap<i32, TaxEvidence>>,
+) -> Result<Cash, NominalReportError> {
     let mut result = Cash::default();
     for env in path.log.iter() {
         if env.variant == "Action::ExogenousDebit" || env.variant == "Action::ExogenousCredit" {
@@ -273,18 +281,18 @@ fn cash_receipts(path: &PathResult, frame: &Frame) -> Result<Cash, NominalReport
                 "unpriced tax cash receipt".into(),
             ));
         };
-        let (year, amount, date, refund) = match event {
+        let (year, amount, date, jurisdiction) = match event {
             CashflowEvent::TaxPaid {
                 year,
                 amount,
                 paid_at,
-                ..
-            } => (year.0, amount.amount(), paid_at, false),
+                jurisdiction,
+            } => (year.0, amount.amount(), paid_at, Some(jurisdiction)),
             CashflowEvent::TaxRefunded {
                 year,
                 amount,
                 refunded_at,
-            } => (year.0, amount.amount(), refunded_at, true),
+            } => (year.0, amount.amount(), refunded_at, None),
             _ => {
                 return Err(NominalReportError::InvalidInput(
                     "cash receipt variant mismatch".into(),
@@ -304,12 +312,32 @@ fn cash_receipts(path: &PathResult, frame: &Frame) -> Result<Cash, NominalReport
             ));
         }
         let nominal = amount * source.usd_price_level();
-        if refund {
-            result.refunded_real += amount;
-            *result.refunded_nominal.entry(year).or_default() += nominal
-        } else {
+        if let Some(jurisdiction) = jurisdiction {
+            if let Some(evidence) = evidence {
+                let year_evidence = evidence.get(&year).ok_or_else(|| {
+                    NominalReportError::Reconciliation(format!(
+                        "missing evidence for the {year} tax cash receipt"
+                    ))
+                })?;
+                year_evidence
+                    .settlement_quote(date, source.cad_to_usd())
+                    .map_err(|error| NominalReportError::Reconciliation(error.to_string()))?;
+                let index = match jurisdiction {
+                    TaxJurisdiction::Us => 0,
+                    TaxJurisdiction::Ca => 1,
+                    TaxJurisdiction::Bc => {
+                        return Err(NominalReportError::Reconciliation(
+                            "native settlement includes BC tax in the Canadian bill".into(),
+                        ));
+                    }
+                };
+                result.native_paid.entry(year).or_default()[index] += nominal;
+            }
             result.paid_real += amount;
-            *result.paid_nominal.entry(year).or_default() += nominal
+            *result.paid_nominal.entry(year).or_default() += nominal;
+        } else {
+            result.refunded_real += amount;
+            *result.refunded_nominal.entry(year).or_default() += nominal;
         }
     }
     Ok(result)
@@ -387,10 +415,62 @@ pub fn replay(
     path: &PathResult,
     policy: &NominalReportPolicy,
 ) -> Result<NominalPathReport, NominalReportError> {
+    replay_with_evidence(path, policy, None, false, &[])
+}
+
+/// Replay the scoring rewriter's dated nominal assessments and cash payments.
+pub fn replay_modeled(
+    path: &PathResult,
+    policy: &NominalReportPolicy,
+) -> Result<NominalPathReport, NominalReportError> {
+    replay_with_evidence(path, policy, None, true, &[])
+}
+
+/// Reconcile a path using the same announced amendments as its nominal
+/// rewriter. The final year's carry and bills use the last known indices.
+pub fn replay_amended(
+    path: &PathResult,
+    policy: &NominalReportPolicy,
+    amendments: Vec<TableAmendment>,
+) -> Result<NominalPathReport, NominalReportError> {
+    let amendments = table_amendment::checked_amendments(amendments)
+        .map_err(|error| NominalReportError::InvalidInput(error.into()))?;
+    replay_with_evidence(path, policy, None, false, &amendments)
+}
+
+/// Replay a path whose rewriter used the same dated payment evidence.
+pub fn replay_native(
+    path: &PathResult,
+    policy: &NominalReportPolicy,
+    evidence: &BTreeMap<i32, TaxEvidence>,
+) -> Result<NominalPathReport, NominalReportError> {
+    if policy.withholding_rates.values().any(|r| *r != 0.) {
+        return Err(NominalReportError::InvalidInput(
+            "dated native settlement requires a single tax payment".into(),
+        ));
+    }
+    replay_with_evidence(path, policy, Some(evidence), false, &[])
+}
+
+fn replay_with_evidence(
+    path: &PathResult,
+    policy: &NominalReportPolicy,
+    evidence: Option<&BTreeMap<i32, TaxEvidence>>,
+    modeled_native: bool,
+    amendments: &[TableAmendment],
+) -> Result<NominalPathReport, NominalReportError> {
     let frame = Frame::from_path(path, policy)?;
-    let cash = cash_receipts(path, &frame)?;
+    let amended = path
+        .realized_price_level_by_month
+        .last_key_value()
+        .map_or_else(BTreeMap::new, |(&month, _)| {
+            table_amendment::known_indices(amendments, month)
+        });
+    let cash = cash_receipts(path, &frame, evidence)?;
     let (withheld, withholding_real) = withholding(path, &frame, policy)?;
-    let turns = frame.settlement_turns();
+    let turns = frame.settlement_turns(
+        (modeled_native || evidence.is_some()).then_some(policy.table_index.opening_year),
+    );
     if cash
         .paid_nominal
         .keys()
@@ -403,10 +483,16 @@ pub fn replay(
     }
     let mut cache =
         NominalSettlementCache::new(policy.initial_ca_loss_banks.keys().copied().collect());
+    if modeled_native || evidence.is_some() {
+        cache
+            .record_native_observations()
+            .map_err(|e| NominalReportError::InvalidInput(e.into()))?;
+    }
     let mut threader = NominalYearThreader::new(
         policy.initial_ca_loss_banks.clone(),
         policy.initial_us_carryover,
-    );
+    )
+    .with_household(crate::household_from_log(&path.log)?);
     let deaths = crate::all_deaths(&path.log);
     let filing_history = crate::terminal::FilingHistory::from_log(&path.log);
     let mut years = Vec::new();
@@ -418,14 +504,41 @@ pub fn replay(
         let value = frame.income[&month];
         let fx = domain::currency::ExchangeRate::new(value.cad_to_usd(), turn);
         let filing = filing_history.for_year(year, false);
-        let table_index = policy.table_index.index(year, &frame.income);
-        let assessed = threader.settle(
+        let table_index = amended
+            .get(&year)
+            .copied()
+            .unwrap_or_else(|| policy.table_index.index(year, &frame.income));
+        let evidenced_native = evidence
+            .map(|by_year| {
+                let evidence = by_year.get(&year).ok_or_else(|| {
+                    NominalReportError::InvalidInput(format!(
+                        "missing dated tax-payment evidence for {year}"
+                    ))
+                })?;
+                Ok::<_, NominalReportError>(NativePayment {
+                    date: turn.date(),
+                    observations: cache.native_observations(year)?,
+                    evidence: Some(evidence),
+                })
+            })
+            .transpose()?;
+        let native = if modeled_native {
+            Some(NativePayment {
+                date: turn.date(),
+                observations: cache.native_observations(year)?,
+                evidence: None,
+            })
+        } else {
+            evidenced_native
+        };
+        let assessed = threader.settle_with_payment(
             &us,
             &ca,
             &crate::terminal::members_in_year(&deaths, year),
             filing,
             fx,
             table_index,
+            native,
         )?;
         let amounts = Assessment::new(
             assessed.as_nominal().clone(),
@@ -451,6 +564,17 @@ pub fn replay(
         // Reconcile actual net cash with the final bill and this year's debt,
         // rather than assuming refunds exist only when the final bill is < 0.
         let unpaid = due - paid + refunded;
+        if evidence.is_some() {
+            let [us_paid, ca_paid] = cash.native_paid.get(&year).copied().unwrap_or_default();
+            if (us_paid - assessed.as_nominal().us_paid.amount()).abs() > tolerance
+                || (ca_paid - assessed.as_nominal().ca_paid.amount()).abs() > tolerance
+                || refunded > tolerance
+            {
+                return Err(NominalReportError::Reconciliation(format!(
+                    "{year} native tax cash must settle both bills in full on the evidenced payment date"
+                )));
+            }
+        }
         let carried = path
             .portfolio_state
             .unpaid_nominal_tax_for_year(cashflow::TaxYear(year))
