@@ -18,7 +18,7 @@
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
 //! above that year's payouts and any wage, net of the carried losses, through
-//! the proved tax engine (`tax::engine::one_name`): both countries' returns
+//! the proved tax engine (`tax::engine::one_name_with_baseline`): both countries' returns
 //! with the credits between them in the treaty's order. The bill falls due
 //! the next month. Pretax withdrawals lose a flat rate.
 //! Payouts are taxed in the taxable account only.
@@ -680,7 +680,7 @@ impl Ledger {
     }
 
     /// The tax on `gains` above the year's payouts and wage, both countries'
-    /// returns assessed by the proved engine (`tax::engine::one_name`) with
+    /// returns assessed by the proved engine (`tax::engine::one_name_with_baseline`) with
     /// the credits between them, and the losses carried forward.
     fn assess(
         &self,
@@ -695,30 +695,26 @@ impl Ledger {
         let level = self.price_level;
         let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
         let wage = if working { self.wage_usd } else { 0. };
-        let year = |gains: [f64; 3], banks: [f64; 3]| {
-            tax::engine::one_name(&tax::engine::OneName {
-                // `tax_year`'s law, at the filers' ages in the calendar year.
-                year: self.date(month).year(),
-                joint: self.joint,
-                born: self.born,
-                spouse_born: self.spouse_born,
-                wages: d(wage),
-                dividends: d(payouts[0]),
-                interest: d(payouts[1]),
-                us_short: d(gains[0] / level),
-                us_long: d(gains[1] / level),
-                canada_gain: d(gains[2] / level * usd_per_cad),
-                us_losses: (d(banks[0] / level), d(banks[1] / level)),
-                canada_losses: d(banks[2] / level * usd_per_cad),
-                usd_per_cad: d(usd_per_cad),
-            })
-            .expect("the vendored tax data loads")
-        };
-        let with = year(gains, banks);
-        let base = year([0.; 3], [0.; 3]);
+        let (with, base_tax) = tax::engine::one_name_with_baseline(&tax::engine::OneName {
+            // `tax_year`'s law, at the filers' ages in the calendar year.
+            year: self.date(month).year(),
+            joint: self.joint,
+            born: self.born,
+            spouse_born: self.spouse_born,
+            wages: d(wage),
+            dividends: d(payouts[0]),
+            interest: d(payouts[1]),
+            us_short: d(gains[0] / level),
+            us_long: d(gains[1] / level),
+            canada_gain: d(gains[2] / level * usd_per_cad),
+            us_losses: (d(banks[0] / level), d(banks[1] / level)),
+            canada_losses: d(banks[2] / level * usd_per_cad),
+            usd_per_cad: d(usd_per_cad),
+        })
+        .expect("the vendored tax data loads");
         let f = |x: rust_decimal::Decimal| x.to_f64().unwrap_or(0.);
         (
-            f(with.tax - base.tax),
+            f(with.tax - base_tax),
             [
                 f(with.us_losses.0) * level,
                 f(with.us_losses.1) * level,

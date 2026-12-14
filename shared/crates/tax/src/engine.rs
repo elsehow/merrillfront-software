@@ -855,7 +855,35 @@ pub struct OneNameYear {
 
 /// The proved engine's year for [`OneName`].
 pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
-    let people = if x.joint { 2 } else { 1 };
+    Ok(assess_one_name(&one_name_input(x)?))
+}
+
+/// The year's assessment and the tax without gains or capital loss carryovers.
+/// Both returns use the same income, filing facts and tax figures.
+pub fn one_name_with_baseline(x: &OneName) -> Result<(OneNameYear, Decimal), EngineError> {
+    let mut input = one_name_input(x)?;
+    let with_gains = assess_one_name(&input);
+    let holder = &mut input.people[0];
+    let no_us_losses = taxes::us::Losses { short: 0, long: 0 };
+    if holder.us_gains.is_empty()
+        && holder.canada_gains.is_empty()
+        && holder.us_short_gain == 0
+        && holder.us_short_loss == 0
+        && holder.carried.us_losses == no_us_losses
+        && holder.carried.canada_losses == 0
+    {
+        return Ok((with_gains, with_gains.tax));
+    }
+    holder.us_gains.clear();
+    holder.canada_gains.clear();
+    holder.us_short_gain = 0;
+    holder.us_short_loss = 0;
+    holder.carried.us_losses = no_us_losses;
+    holder.carried.canada_losses = 0;
+    Ok((with_gains, assess_one_name(&input).tax))
+}
+
+fn one_name_input(x: &OneName) -> Result<Input, EngineError> {
     let spouse_born = match (x.joint, x.spouse_born) {
         (true, None) => return Err(EngineError::NoSpouseDateOfBirth),
         (_, b) => b.unwrap_or(x.born),
@@ -872,12 +900,13 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
         (x.dividends, Item::Dividends(true, false, true)),
         (x.interest, Item::Interest(false)),
     ] {
-        if cents(amount) > 0 {
+        let amount = cents(amount);
+        if amount > 0 {
             paid.push(Payment {
                 person: 0,
                 date: end,
                 account: Kind::Ordinary.account(0),
-                amount: cents(amount),
+                amount,
                 flow: Flow::Income(item, None),
             });
         }
@@ -894,8 +923,7 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
             }]
         }
     };
-    let accounts = people * Kind::ALL.len();
-    let mut carried = carry_none(accounts);
+    let mut carried = one_name_carry();
     carried.us_losses.short = cents(x.us_losses.0);
     carried.us_losses.long = cents(x.us_losses.1);
     carried.canada_losses = cents(x.canada_losses);
@@ -937,16 +965,16 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
             },
         }
     };
-    let mut everyone = vec![person(0, gains(x.us_long), gains(x.canada_gain), carried)];
+    let mut everyone = Vec::with_capacity(if x.joint { 2 } else { 1 });
+    everyone.push(person(0, gains(x.us_long), gains(x.canada_gain), carried));
     if x.joint {
-        everyone.push(person(1, vec![], vec![], carry_none(accounts)));
+        everyone.push(person(1, vec![], vec![], one_name_carry()));
     }
-    let input = Input {
+    Ok(Input {
         year: end.year,
         people: everyone,
-        wrappers: (0..people)
-            .flat_map(|_| Kind::ALL.map(Kind::wrapper))
-            .collect(),
+        // The engine reads an account past the wrapper list as ordinary.
+        wrappers: Vec::new(),
         joint: x.joint,
         joint_before: x.joint,
         us_shelters: US_SHELTERS,
@@ -954,25 +982,65 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
         us_figures,
         canada_rates,
         paid,
-    };
-    let a = taxes::returns::assess(&input);
+    })
+}
+
+fn assess_one_name(input: &Input) -> OneNameYear {
+    // The full assessment also copies the carry and updates instalments.
+    let returns = taxes::returns::assemble(input);
+    read_one_name(&returns, taxes::returns::refund(&returns), &returns.carried)
+}
+
+fn read_one_name(
+    returns: &taxes::returns::Returns,
+    refund: u128,
+    carried: &[Carry],
+) -> OneNameYear {
     let mut tax = 0u128;
-    for r in &a.year.us {
+    for r in &returns.us {
         tax += taxes::us::owed_total(&r.owed);
     }
-    for c in &a.year.canada {
+    for c in &returns.canada {
         tax += c.federal + c.provincial + c.recovery + c.contributions;
     }
     let mut out = OneNameYear {
-        tax: dollars(tax) - dollars(a.refund),
+        tax: dollars(tax) - dollars(refund),
         us_losses: (Decimal::ZERO, Decimal::ZERO),
-        canada_losses: dollars(a.carried[0].canada_losses),
+        canada_losses: dollars(carried[0].canada_losses),
     };
-    for c in &a.carried {
+    for c in carried {
         out.us_losses.0 += dollars(c.us_losses.short);
         out.us_losses.1 += dollars(c.us_losses.long);
     }
-    Ok(out)
+    out
+}
+
+fn one_name_carry() -> Carry {
+    // The ledger carries only capital losses. An empty history and a history
+    // of zeros contribute the same amount to this year's tax and refund.
+    let unused_tax = || taxes::us::Carried {
+        left: Vec::new(),
+        room: 0,
+    };
+    let per_source = || taxes::PerSource {
+        us: unused_tax(),
+        canada: unused_tax(),
+        resourced: unused_tax(),
+    };
+    Carry {
+        foreign: taxes::us::PerCategory {
+            passive: per_source(),
+            general: per_source(),
+        },
+        investment: Vec::new(),
+        minimum: Vec::new(),
+        rrsp_room: 0,
+        sponsor_wages: 0,
+        owing: 0,
+        us_losses: taxes::us::Losses { short: 0, long: 0 },
+        canada_losses: 0,
+        gifts: Vec::new(),
+    }
 }
 
 /// A year's returns as a run would record them: each `(member, facet,
@@ -1066,5 +1134,137 @@ pub fn tally_form_lines<C: domain::currency::CurrencyTag>(
             .entry(facet_key(member, f))
             .or_insert_with(domain::currency::Currency::<C>::zero);
         *slot = domain::currency::Currency::<C>::new(slot.amount() + amount);
+    }
+}
+
+#[cfg(test)]
+mod one_name_tests {
+    use super::*;
+
+    #[test]
+    fn published_tables_preserve_calendar_and_index_changes() {
+        let base = figures::us_figures(2028, Decimal::ONE).unwrap();
+        let expired = figures::us_figures(2029, Decimal::ONE).unwrap();
+        let doubled = figures::us_figures(2028, Decimal::TWO).unwrap();
+        let prior = figures::us_figures(2027, Decimal::ONE).unwrap();
+        assert_eq!(base.senior, 600_000);
+        assert_eq!(expired.senior, 0);
+        assert_eq!(doubled.senior, base.senior);
+        assert_eq!(
+            doubled.basic_deduction.joint,
+            2 * base.basic_deduction.joint
+        );
+        assert_eq!(prior.senior, base.senior);
+        assert_eq!(prior.basic_deduction.joint, base.basic_deduction.joint);
+    }
+
+    fn full_assessment(x: &OneName) -> OneNameYear {
+        let mut input = one_name_input(x).unwrap();
+        input.wrappers = (0..input.people.len())
+            .flat_map(|_| Kind::ALL.map(Kind::wrapper))
+            .collect();
+        for person in &mut input.people {
+            let mut carry = carry_none(input.wrappers.len());
+            carry.us_losses = person.carried.us_losses;
+            carry.canada_losses = person.carried.canada_losses;
+            person.carried = carry;
+        }
+        let assessed = taxes::returns::assess(&input);
+        read_one_name(&assessed.year, assessed.refund, &assessed.carried)
+    }
+
+    #[test]
+    fn paired_returns_match_the_full_assessment() {
+        let date = |year| Date::from_ymd(year, 7, 1).unwrap();
+        let amount = Decimal::from;
+        let x = OneName {
+            year: 2028,
+            joint: true,
+            born: date(1962),
+            spouse_born: Some(date(1963)),
+            wages: amount(148_000),
+            dividends: amount(11_500),
+            interest: amount(4_201),
+            us_short: amount(-8_950),
+            us_long: amount(366_400),
+            canada_gain: amount(358_910),
+            us_losses: (amount(17_400), amount(9_955)),
+            canada_losses: amount(15_210),
+            usd_per_cad: Decimal::new(72_550_917, 8),
+        };
+        let without_gains = |x| OneName {
+            us_short: Decimal::ZERO,
+            us_long: Decimal::ZERO,
+            canada_gain: Decimal::ZERO,
+            us_losses: (Decimal::ZERO, Decimal::ZERO),
+            canada_losses: Decimal::ZERO,
+            ..x
+        };
+        let baseline = without_gains(x);
+        let out_of_bounds = dollars((1 << 50) + 1);
+        let bytes = |y: OneNameYear| {
+            [y.tax, y.us_losses.0, y.us_losses.1, y.canada_losses].map(|d| d.serialize())
+        };
+        for x in [
+            x,
+            baseline,
+            OneName {
+                us_short: Decimal::new(-4, 3),
+                us_long: Decimal::new(4, 3),
+                canada_gain: Decimal::new(-4, 3),
+                us_losses: (Decimal::new(4, 3), Decimal::new(-4, 3)),
+                canada_losses: Decimal::new(4, 3),
+                ..baseline
+            },
+            OneName {
+                us_short: Decimal::new(-6, 3),
+                ..baseline
+            },
+            OneName {
+                born: date(1984),
+                spouse_born: Some(date(1985)),
+                ..x
+            },
+            OneName {
+                us_short: out_of_bounds,
+                ..baseline
+            },
+            OneName {
+                wages: Decimal::ZERO,
+                dividends: Decimal::ZERO,
+                interest: Decimal::ZERO,
+                us_long: amount(-32_700),
+                canada_gain: amount(-32_900),
+                ..baseline
+            },
+            OneName { year: 2026, ..x },
+            OneName { year: 2027, ..x },
+            OneName { year: 2029, ..x },
+            OneName {
+                usd_per_cad: Decimal::new(89, 2),
+                ..x
+            },
+            OneName {
+                joint: false,
+                spouse_born: None,
+                ..x
+            },
+            x,
+        ] {
+            if x.us_short == out_of_bounds {
+                assert!(matches!(
+                    one_name_with_baseline(&x),
+                    Err(EngineError::ShortTerm)
+                ));
+                continue;
+            }
+            let (with_gains, baseline_tax) = one_name_with_baseline(&x).unwrap();
+            assert_eq!(bytes(with_gains), bytes(full_assessment(&x)), "{x:?}");
+            assert_eq!(
+                baseline_tax.serialize(),
+                full_assessment(&without_gains(x)).tax.serialize(),
+                "{x:?}"
+            );
+        }
     }
 }

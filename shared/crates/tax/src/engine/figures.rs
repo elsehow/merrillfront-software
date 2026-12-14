@@ -16,6 +16,7 @@ use super::EngineError;
 use crate::numeraire::TableIndices;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
+use std::sync::OnceLock;
 use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
 use taxes::schedule::{Band, Schedule};
 use taxes::us::{Exemption, Figures, Limits, PerFiling};
@@ -156,6 +157,19 @@ fn yaml_f64(v: &serde_yaml::Value, what: &str) -> Result<Decimal, EngineError> {
         .ok_or_else(|| EngineError::Data(what.into()))
 }
 
+// Keep only the published tables, never household inputs or outcomes.
+// Failed reads propagate to the caller and leave the cell uninitialized.
+fn published<T>(
+    cell: &'static OnceLock<T>,
+    read: impl FnOnce() -> Result<T, EngineError>,
+) -> Result<&'static T, EngineError> {
+    if let Some(value) = cell.get() {
+        return Ok(value);
+    }
+    let value = read()?;
+    Ok(cell.get_or_init(|| value))
+}
+
 /// The US's figures for the frozen year, with indexed amounts multiplied by
 /// `index`. From the data: the joint and single schedules, their §1(h)
 /// schedules and standard deductions. From the specification (Rev. Proc.
@@ -163,6 +177,22 @@ fn yaml_f64(v: &serde_yaml::Value, what: &str) -> Result<Decimal, EngineError> {
 /// the aged, the senior deduction, the minimum tax's exemption, phase-out and
 /// schedule, and the plan limits.
 pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
+    // §151(d)(5)(C)(i): $6,000 through 2028, not indexed.
+    let senior = if year <= 2028 { 600_000 } else { 0 };
+    if index != Decimal::ONE {
+        return indexed_us(index, senior);
+    }
+    static WITH_SENIOR: OnceLock<Figures> = OnceLock::new();
+    static WITHOUT_SENIOR: OnceLock<Figures> = OnceLock::new();
+    let cell = if senior == 0 {
+        &WITHOUT_SENIOR
+    } else {
+        &WITH_SENIOR
+    };
+    published(cell, || indexed_us(index, senior)).cloned()
+}
+
+fn indexed_us(index: Decimal, senior: u128) -> Result<Figures, EngineError> {
     use crate::us::{cap_gains, federal};
     use federal::FilingStatus::{MarriedJoint, Single};
     let ordinary = |filing| -> Result<Schedule, EngineError> {
@@ -217,8 +247,7 @@ pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
             separate: s(165_000),
             other: s(205_000),
         },
-        // §151(d)(5)(C)(i): $6,000 through 2028, not indexed.
-        senior: if year <= 2028 { 600_000 } else { 0 },
+        senior,
         exemption: PerFiling {
             joint: Exemption {
                 amount: s(14_020_000),
@@ -270,7 +299,8 @@ pub fn canada_rates(
 ) -> Result<canada::Rates, EngineError> {
     let fed = indices.ca.value() * usd_per_cad;
     let prov = indices.bc_index().value() * usd_per_cad;
-    let policy = crate::income::CaPolicy::load(YEAR)?;
+    static POLICY: OnceLock<crate::income::CaPolicy> = OnceLock::new();
+    let policy = published(&POLICY, || Ok(crate::income::CaPolicy::load(YEAR)?))?;
     let ca_doc = crate::ca::brackets_doc_2026();
     let bc_doc = crate::ca::bc::brackets_doc_2026();
     let c = |dollars: Decimal, scale: Decimal| cents(dollars * scale);
