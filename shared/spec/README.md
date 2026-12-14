@@ -207,7 +207,22 @@ statistics across scenarios stay outside the spec.
     General trust and estate returns, distributions, provincial
     tax and annual household routing remain open.
 
-**15a. Performance.** The [bounded comparisons](Merrillfront/Simulator/README.md#bounded-measurement)
+**15a. Monthly execution.** The [Rust runner](../crates/sim/src/runner/monthly.rs)
+orders the decision, opening trades, draw, settlement and close. A refusal
+ends the turn. A terminal month counts once, after settlement. Event paths,
+dated trades and [scheduled accounts](../crates/sim/src/runner/accounts.rs)
+use this order. A scheduled policy reads the opening book, sets a target,
+then budgets against the reviewed book before the return is drawn. A branch
+keeps the original calendar and the pending tax bill.
+
+The [two-month comparison](../crates/sim/tests/monthly_account_routes.rs)
+checks spending and marked holdings on a shared example. The models have
+different domains. Scheduled accounts use one taxable holder, asset-class
+returns and a flat charge on pretax withdrawals. They do not model succession
+or an ownership split. The pooled comparison has no taxable lots. These
+limits also apply when comparing outcomes across the models.
+
+**15b. Performance.** The [bounded comparisons](Merrillfront/Simulator/README.md#bounded-measurement)
 separate the costs of sampling, replay and recording sales. Five simulated
 paths check each retained event, score and terminal lot across modes.
 A separate three-month case with 5,000 lots compares full and compact

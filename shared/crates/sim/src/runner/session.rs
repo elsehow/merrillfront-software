@@ -2,7 +2,7 @@
 //! This retains state in memory. Components explicitly implementing the
 //! checkpoint contracts can also persist a complete boundary; that does not
 //! admit observed history or swapping the engine/policy between turns.
-use super::{MCRunner, PathCtx, PathResult};
+use super::{MCRunner, PathCtx, PathResult, monthly};
 use crate::{ActionRewriter, SamplerChain, SimView, Strategy};
 use domain::time::Timestamp;
 use events::EventLog;
@@ -68,18 +68,26 @@ impl<C: SamplerChain, St: Strategy, R: ActionRewriter> PathSession<'_, C, St, R>
     /// the refused turn is incomplete.
     pub fn advance(&mut self, maximum_turns: usize) -> Result<usize, crate::Refused> {
         self.require_healthy();
-        let before = self.next;
-        for _ in 0..maximum_turns {
-            let Some(at) = self.next_turn() else { break };
+        if self.terminated {
+            return Ok(0);
+        }
+        let end = self
+            .next
+            .saturating_add(maximum_turns)
+            .min(self.runner.turns.len());
+        monthly::advance(self.next..end, |index| {
             self.poisoned = true;
-            self.terminated = self
-                .runner
-                .step_turn(&mut self.path, self.rewriter, at, None)?
-                .is_break();
+            let stop = self.runner.step_turn(
+                &mut self.path,
+                self.rewriter,
+                self.runner.turns[index],
+                None,
+            )?;
+            self.terminated = stop.is_break();
             self.next += 1;
             self.poisoned = false;
-        }
-        Ok(self.next - before)
+            Ok(stop)
+        })
     }
 
     /// Complete all remaining turns before exporting a PathResult. An

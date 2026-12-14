@@ -54,8 +54,10 @@
 //! `sampler_chain.rs`) or a hand-written named struct composing multiple
 //! samplers (see ADR 0005 + `sampler_chain.rs`).
 
+pub mod accounts;
 pub mod checkpoint;
 pub mod dated;
+mod monthly;
 mod session;
 mod tax_payments;
 pub use session::PathSession;
@@ -79,6 +81,7 @@ use events::{Actor, EventEnvelope, EventLog, SystemActor};
 use market::MarketState;
 use preference::PreferenceSnapshot;
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 /// Mint a per-path-deterministic [`EventId`] and bump the path's event
 /// counter. Shared by the realization / distribution / debit emitters (each
@@ -766,20 +769,65 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         }
     }
 
-    /// Execute one month over the per-path context: sampler
-    /// fire + world-fact folds, death handling, strategy act/rewrite/
-    /// materialize, the pre-fold seams, the portfolio fold, and the post-fold
-    /// settlement — the same phases, in the same order, the monolithic loop
-    /// body always ran (see the realization phase map in the module docs).
-    /// Returns `Break` when the path ends at the last death (step 5), and
-    /// what the rewriter refuses, mid-turn.
+    /// Run one native or dated-account month in the shared execution order.
     fn step_turn<R: ActionRewriter>(
         &self,
-        p: &mut PathCtx<'_, C::PathState, St::PathState>,
+        path: &mut PathCtx<'_, C::PathState, St::PathState>,
         rewriter: &mut R,
-        t: Timestamp,
-        mut exact: Option<&mut dated::Turn<'_>>,
-    ) -> Result<std::ops::ControlFlow<()>, crate::Refused> {
+        at: Timestamp,
+        exact: Option<&mut dated::Turn<'_>>,
+    ) -> Result<ControlFlow<()>, crate::Refused> {
+        monthly::step_turn(NativeTurn {
+            runner: self,
+            path,
+            rewriter,
+            at,
+            exact,
+        })
+    }
+}
+
+struct NativeTurn<'turn, 'runner, 'dated, C: SamplerChain, St: Strategy, R: ActionRewriter> {
+    runner: &'turn MCRunner<C, St>,
+    path: &'turn mut PathCtx<'runner, C::PathState, St::PathState>,
+    rewriter: &'turn mut R,
+    at: Timestamp,
+    exact: Option<&'turn mut dated::Turn<'dated>>,
+}
+
+struct NativeDecision {
+    decided: Decided,
+    price_level_series: Option<PriceLevelSeries>,
+    series_gated_empty: bool,
+    pi_annual_turn_start: f64,
+}
+
+struct NativeDraw {
+    start: usize,
+    deceased: Vec<MemberId>,
+}
+
+enum NativeSettlement {
+    Dated {
+        valuation: Timestamp,
+        inheritance_start: usize,
+    },
+    Household {
+        is_last_death_turn: bool,
+    },
+}
+
+impl<C: SamplerChain, St: Strategy, R: ActionRewriter> monthly::Turn
+    for NativeTurn<'_, '_, '_, C, St, R>
+{
+    type Decision = NativeDecision;
+    type Draw = NativeDraw;
+    type Settlement = NativeSettlement;
+    type Error = crate::Refused;
+
+    fn decide(&mut self) -> Result<Self::Decision, Self::Error> {
+        let p = &mut *self.path;
+        let t = self.at;
         close_canadian_windows_before_turn(
             &mut p.states.portfolio,
             &mut EmitCtx {
@@ -794,7 +842,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         // 1. The month opens: what is known before its market is drawn (the
         //    levels it opens at) is folded into the live states. Nothing of
         //    the household's month: its events are among the month's draws.
-        self.open_turn(p, t);
+        self.runner.open_turn(p, t);
 
         // Price-level series the strategy view receives this turn
         // (merrillfront-ia0j / ADR 0064, nwn7-gated — see
@@ -821,43 +869,78 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
             &p.states.cashflow,
             pi_annual_turn_start,
             &p.horizon,
-            rewriter.needs_cashflow_prices(),
+            self.rewriter.needs_cashflow_prices(),
         );
 
         // 2/2b/2c. The decision, from what is known at the month's opening:
         //    the tax projection, the strategy's actions, the rewriter's
         //    attribution and the charitable-gift tag. Nothing of the month's
         //    draws exists yet: they fire only once it is made.
-        let decided = self.decide_actions(p, rewriter, &price_level_series, t)?;
+        let decided = self
+            .runner
+            .decide_actions(p, self.rewriter, &price_level_series, t)?;
+        Ok(NativeDecision {
+            decided,
+            price_level_series,
+            series_gated_empty,
+            pi_annual_turn_start,
+        })
+    }
 
+    fn trade(&mut self, decision: &Self::Decision) -> Result<(), Self::Error> {
         // 2c'. The month's basket, at its opening with the decision: the
         //      decided component trades (a down payment, an annuity premium),
         //      then each account rebalanced to the decided allocation, at the
         //      opening's values, before the month is drawn, its spending paid
         //      or its returns earned.
-        if let Some(turn) = exact.as_deref_mut() {
-            turn.execute(p)?;
+        if let Some(turn) = self.exact.as_deref_mut() {
+            turn.execute(self.path)?;
         } else {
-            self.trade_basket_at_opening(p, &decided, t);
+            self.runner
+                .trade_basket_at_opening(self.path, &decision.decided, self.at);
         }
+        Ok(())
+    }
 
+    fn draw(&mut self, decision: &Self::Decision) -> Result<Self::Draw, Self::Error> {
         // 2d. The month's draws: the household's events (deaths, disability,
         //     unemployment, a forced move) and its market's returns, rates
         //     and inflation, folded into the live states, with the price
         //     level. A death changes the household's facts (who is alive)
         //     and its streams now, a joint annuity passing to the survivor;
         //     it reaches the books after the month's spending (4a').
-        let draw_start = p.log.len();
-        let deceased_this_turn = self.fire_and_fold_samplers(p, t, &decided);
-        if let Some(turn) = exact {
+        let start = self.path.log.len();
+        let deceased = self
+            .runner
+            .fire_and_fold_samplers(self.path, self.at, &decision.decided);
+        Ok(NativeDraw { start, deceased })
+    }
+
+    fn settle(
+        &mut self,
+        decision: Self::Decision,
+        draw: Self::Draw,
+    ) -> Result<Self::Settlement, Self::Error> {
+        let p = &mut *self.path;
+        let t = self.at;
+        let deceased_this_turn = draw.deceased;
+        let NativeDecision {
+            decided,
+            price_level_series,
+            series_gated_empty,
+            pi_annual_turn_start,
+        } = decision;
+        if let Some(turn) = self.exact.as_deref_mut() {
             // Dated execution has already funded the month. Value the
             // actual holdings before passing them, then close the register.
             // No sleeve returns or automatic drains belong on these books.
-            let valuation = turn.mark(p, draw_start, &deceased_this_turn)?;
-            let start = p.log.len();
+            let valuation = turn.mark(p, draw.start, &deceased_this_turn)?;
+            let inheritance_start = p.log.len();
             p.pass_at_deaths(&deceased_this_turn, valuation);
-            turn.close(p, valuation, start)?;
-            return Ok(std::ops::ControlFlow::Continue(()));
+            return Ok(NativeSettlement::Dated {
+                valuation,
+                inheritance_start,
+            });
         }
         if !deceased_this_turn.is_empty() {
             let mut ctx = EmitCtx {
@@ -884,7 +967,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //      stopping): the step asks once they are drawn.
         let brought = {
             let view = p.view().with_price_level_series(price_level_series.clone());
-            brought_by_events(&self.strategy, &view, &p.strategy_state, t, p.seed)
+            brought_by_events(&self.runner.strategy, &view, &p.strategy_state, t, p.seed)
         };
         let mut actions = decided.actions;
         actions.extend(brought);
@@ -911,7 +994,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         // 3c–3d. The pre-fold action seams (cashflow registrations / stops /
         // modifications, annuity registration). The component trades (3b)
         // were the month's basket, at its opening.
-        self.apply_pre_fold_actions(p, &actions, t);
+        self.runner.apply_pre_fold_actions(p, &actions, t);
 
         // nwn7 gate re-check: the fold view below must carry the REAL
         // series if step 3d registered an annuity this turn, realized through
@@ -930,18 +1013,20 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         p.states
             .portfolio
             .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
-        self.fold_strategy_portfolio(p, &actions, &price_level_series, t);
+        self.runner
+            .fold_strategy_portfolio(p, &actions, &price_level_series, t);
         assert_eq!(
             p.states.portfolio.proved_books_open(),
-            self.proved_books
-                .for_state(&self.initial_portfolio_state)
+            self.runner
+                .proved_books
+                .for_state(&self.runner.initial_portfolio_state)
                 .is_some(),
             "the fold keeps the path's proved books"
         );
 
         // 4a. The month's spending sales, and what the fold could not pay,
         //     reported before any of its deaths: they were the household's.
-        self.report_month_sales(p, &actions, t);
+        self.runner.report_month_sales(p, &actions, t);
 
         // 4a'. Each death, after the month's basket and spending, as the step
         //      orders: the books pass at the values the fold leaves (Canada's
@@ -950,7 +1035,9 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
 
         // 4a''. What tax the month settles, read after its draws, spending
         //       and deaths: a last death settles the terminal year.
-        let settled = self.settle_actions(p, rewriter, &price_level_series, t)?;
+        let settled = self
+            .runner
+            .settle_actions(p, self.rewriter, &price_level_series, t)?;
         for action in &settled {
             let env = materialize(
                 action,
@@ -966,8 +1053,28 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         // 4b–4c. Exogenous credits/debits, the dividend / housing layers, and
         // the net-worth snapshot. `is_last_death_turn` gates `realize_drains`
         // at 4b and the step-5 break.
-        self.apply_post_fold_settlement(p, &actions, is_last_death_turn, t);
+        self.runner
+            .apply_post_fold_settlement(p, &actions, is_last_death_turn, t);
+        Ok(NativeSettlement::Household { is_last_death_turn })
+    }
 
+    fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
+        let p = &mut *self.path;
+        let t = self.at;
+        let is_last_death_turn = match settlement {
+            NativeSettlement::Dated {
+                valuation,
+                inheritance_start,
+            } => {
+                self.exact.as_deref_mut().expect("dated accounting").close(
+                    p,
+                    valuation,
+                    inheritance_start,
+                )?;
+                return Ok(ControlFlow::Continue(()));
+            }
+            NativeSettlement::Household { is_last_death_turn } => is_last_death_turn,
+        };
         // 5. ADR 0048: death is the first hazard — the cashflow projection
         //    gates consumption on member-state. When the LAST death lands
         //    this turn (someone died this turn AND the household is now fully
@@ -986,7 +1093,7 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //    `n_alive == 0` from the start — Phase 1d.3 / market-scrape
         //    runs) iterates its full horizon as before.
         if is_last_death_turn {
-            return Ok(std::ops::ControlFlow::Break(()));
+            return Ok(ControlFlow::Break(()));
         }
 
         // 4d. Lot-ledger housekeeping: merge adjacent equivalent tax cohorts
@@ -997,16 +1104,18 @@ impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
         //     nothing will read.
         //     `coalesce_lots` is true on every production path; false
         //     only in the invariance gate's control arm (see the field).
-        if self.coalesce_lots {
+        if self.runner.coalesce_lots {
             p.states.portfolio.coalesce_long_term_lots(t.date());
         }
         p.states
             .portfolio
             .sync_proved_books(crate::portfolio_state::proved::Cause::Turn);
         check_lot_ledger(&mut p.states.portfolio, t);
-        Ok(std::ops::ControlFlow::Continue(()))
+        Ok(ControlFlow::Continue(()))
     }
+}
 
+impl<C: SamplerChain, St: Strategy> MCRunner<C, St> {
     /// Step 1 of the turn: the month opens. What the chain knows before any
     /// of the month's draws (the levels it opens at, `SamplerChain::opening`)
     /// is appended to the log and folded into the market, and drives the

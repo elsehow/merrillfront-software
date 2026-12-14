@@ -1,5 +1,8 @@
 //! Household account ledger for paired policy comparisons.
 //!
+//! The shared [account runner](crate::runner::accounts) owns monthly changes.
+//! A policy receives a read-only ledger at each decision.
+//!
 //! A pooled comparison holds one balance and taxes investment payouts only, so
 //! a sale that funds spending realizes no gain and a pretax account is spent at
 //! face value. This ledger pays the same dated plan from named accounts:
@@ -11,7 +14,7 @@
 //! Spending draws accounts in the declared order, cash before bonds before
 //! stocks. A taxable sale takes the highest US cost first and realizes a US
 //! specific-lot gain and a Canadian pooled-cost gain through
-//! [`realize_taxable_withdrawal_at_fx`]. Costs stay nominal while balances are
+//! [`realize_plain_lots_at_fx`]. Costs stay nominal while balances are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
 //! above that year's payouts and any wage, net of the carried losses, through
@@ -559,7 +562,7 @@ impl Ledger {
     /// Sweep spare cash into bonds, then trade toward `target` when stocks are
     /// outside the band. `level` is the real value of the Canadian dollar
     /// against the opening rate.
-    pub fn rebalance(&mut self, target: f64, level: f64, month: usize) {
+    pub(crate) fn rebalance(&mut self, target: f64, level: f64, month: usize) {
         let before = self.balances[self.taxable];
         let floor = self.rules.cash_floor;
         for (a, row) in self.balances.iter_mut().enumerate() {
@@ -593,7 +596,7 @@ impl Ledger {
 
     /// Take `net_need` from the accounts, or bank a surplus as taxable cash.
     /// Returns what the accounts could not supply.
-    pub fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> f64 {
+    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> f64 {
         if net_need <= 0. {
             self.balances[self.taxable][CASH] -= net_need;
             return 0.;
@@ -620,7 +623,7 @@ impl Ledger {
 
     /// Settle the tax and costs already assessed, then pay this month's
     /// spending in priority order from income and the accounts.
-    pub fn pay(
+    pub(crate) fn pay(
         &mut self,
         month: usize,
         level: f64,
@@ -645,7 +648,7 @@ impl Ledger {
 
     /// Apply one month of real total returns to stocks and bonds, pay out the
     /// yields as cash and tax the taxable account's payouts at `payout_rate`.
-    pub fn grow(&mut self, returns: [f64; 2], payout_rate: f64) {
+    pub(crate) fn grow(&mut self, returns: [f64; 2], payout_rate: f64) {
         let inflation = (1. + self.rules.inflation).powf(1. / 12.);
         let cash_interest = (1. + self.rules.cash_interest).powf(1. / 12.) - 1.;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
@@ -790,7 +793,7 @@ impl Ledger {
     /// `level` is the Canadian dollar's real value after this month's change.
     /// With `last`, returns the estate after a Canadian deemed disposition of
     /// the taxable lots; the US cost steps up.
-    pub fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
+    pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let working = self.working_year(month);
         let (bill, banks) = self.assess(
@@ -910,6 +913,67 @@ mod tests {
 
     fn ledger(positions: Vec<Position>) -> Ledger {
         Ledger::open(&opening(positions), &rules()).unwrap()
+    }
+
+    #[test]
+    fn projection_keeps_the_calendar_and_settles_the_bill_after_december() {
+        use crate::runner::accounts::{Allocation, Market, Spending, run};
+        use std::ops::ControlFlow;
+
+        let opening = ledger(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
+        let mut branch = opening.clone();
+        let mut observed = Vec::new();
+        // A look at the start of December. The proposal spends from a
+        // copy, and can stop after January without a second terminal close.
+        let months = run(
+            &mut branch,
+            &mut observed,
+            11..15,
+            |_, book, m| {
+                if m == 12 {
+                    assert!(book.pending > 0.);
+                    assert_eq!(book.resources(), book.available() - book.pending);
+                }
+                Ok::<_, ()>(Allocation {
+                    level: 1.,
+                    target: 1.,
+                    decision: book.pending,
+                })
+            },
+            |_, _, m, &bill| {
+                (
+                    Spending {
+                        income: 0.,
+                        essential: if m == 11 { 500_000. } else { 10. },
+                        flexible: 0.,
+                        extra: 0.,
+                        payout_rate: 0.,
+                    },
+                    bill,
+                )
+            },
+            |_, _| Market {
+                returns: [0., 0.],
+                closing_level: 1.,
+            },
+            |rows, m, receipt, bill| {
+                rows.push((bill, receipt.estate, receipt.resources));
+                Ok(if m == 12 {
+                    ControlFlow::Break(())
+                } else {
+                    ControlFlow::Continue(())
+                })
+            },
+        )
+        .unwrap();
+        assert_eq!(months, 2);
+        assert_eq!(observed[0], (0., Some(0.), 200_000.));
+        assert_eq!(observed[1].0, branch.realized_gain_tax);
+        assert_eq!(observed[1].1, None);
+        assert!((observed[1].2 - (200_000. - branch.realized_gain_tax - 10.)).abs() < 1e-6);
+        assert_eq!(branch.pending, 0.);
+        assert_eq!(opening.total(), 700_000.);
+        assert_eq!(opening.realized_gain_tax, 0.);
     }
 
     #[test]

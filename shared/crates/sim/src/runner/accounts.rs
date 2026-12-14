@@ -1,0 +1,147 @@
+//! Run a scheduled account path through the same turn phases as an event path.
+//!
+//! The policy owns its observations and choices. It can read the opening book
+//! to set a target, then the reviewed book to set spending. Neither decision
+//! takes the month's realized returns. Only this module advances the ledger.
+//! This is the single-holder account model of [`crate::account_ledger`]. It
+//! does not infer owners, account transfers at death or missing tax facts.
+
+use super::monthly;
+use crate::account_ledger::{Ledger, Paid};
+use std::ops::{ControlFlow, Range};
+
+/// An opening target and the policy's own record of its decision.
+pub struct Allocation<D> {
+    pub target: f64,
+    /// Real value of local currency relative to the start of the path.
+    pub level: f64,
+    pub decision: D,
+}
+
+pub struct Spending {
+    pub income: f64,
+    pub essential: f64,
+    pub flexible: f64,
+    pub extra: f64,
+    pub payout_rate: f64,
+}
+
+pub struct Market {
+    /// Real total returns on stocks and bonds.
+    pub returns: [f64; 2],
+    pub closing_level: f64,
+}
+
+/// The balances are after growth and before annual or terminal assessment.
+/// Read the ledger after the run for terminal resources net of the final bill.
+pub struct Receipt {
+    pub paid: Paid,
+    pub stock: f64,
+    pub resources: f64,
+    pub estate: Option<f64>,
+}
+
+/// Review a target without advancing time, including on an opening-only quote.
+pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) {
+    if book.reviews(month) {
+        book.rebalance(target, level, month);
+    }
+}
+
+/// Run to the horizon, or stop after a complete month at the observer's request.
+/// A projection may start from a copy of the opening ledger and policy state at
+/// any month. Indices stay absolute so calendar reviews and tax years don't
+/// restart. The range ends at the plan horizon, never at an intermediate mark.
+///
+/// The policy can carry a decision from allocation to budgeting and a record
+/// from budgeting to reporting. Neither needs mutable access to the ledger.
+pub fn run<S, D, R, E>(
+    book: &mut Ledger,
+    state: &mut S,
+    months: Range<usize>,
+    mut decide: impl FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
+    mut budget: impl FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
+    mut market: impl FnMut(&mut S, usize) -> Market,
+    mut observe: impl FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
+) -> Result<usize, E> {
+    let end = months.end;
+    monthly::advance(months, |month| {
+        monthly::step_turn(AccountTurn {
+            month,
+            last: month + 1 == end,
+            book,
+            state,
+            decide: &mut decide,
+            budget: &mut budget,
+            market: &mut market,
+            observe: &mut observe,
+        })
+    })
+}
+
+struct AccountTurn<'a, S, A, B, M, O> {
+    month: usize,
+    last: bool,
+    book: &'a mut Ledger,
+    state: &'a mut S,
+    decide: &'a mut A,
+    budget: &'a mut B,
+    market: &'a mut M,
+    observe: &'a mut O,
+}
+
+impl<S, D, R, E, A, B, M, O> monthly::Turn for AccountTurn<'_, S, A, B, M, O>
+where
+    A: FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
+    B: FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
+    M: FnMut(&mut S, usize) -> Market,
+    O: FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
+{
+    type Decision = Allocation<D>;
+    type Draw = (Spending, R, Market);
+    type Settlement = (Receipt, R, f64);
+    type Error = E;
+
+    fn decide(&mut self) -> Result<Self::Decision, E> {
+        (self.decide)(self.state, self.book, self.month)
+    }
+
+    fn trade(&mut self, d: &Self::Decision) -> Result<(), E> {
+        review(self.book, self.month, d.level, d.target);
+        Ok(())
+    }
+
+    fn draw(&mut self, d: &Self::Decision) -> Result<Self::Draw, E> {
+        let (spending, record) = (self.budget)(self.state, self.book, self.month, &d.decision);
+        let market = (self.market)(self.state, self.month);
+        Ok((spending, record, market))
+    }
+
+    fn settle(&mut self, d: Self::Decision, draw: Self::Draw) -> Result<Self::Settlement, E> {
+        let (spending, record, market) = draw;
+        let paid = self.book.pay(
+            self.month,
+            d.level,
+            spending.income,
+            spending.essential,
+            spending.flexible,
+            spending.extra,
+        );
+        self.book.grow(market.returns, spending.payout_rate);
+        let receipt = Receipt {
+            paid,
+            stock: self.book.stock_share(),
+            resources: self.book.resources(),
+            estate: None,
+        };
+        Ok((receipt, record, market.closing_level))
+    }
+
+    fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, E> {
+        let (mut receipt, record, level) = settlement;
+        if self.last || self.book.closes_tax_year(self.month) {
+            receipt.estate = Some(self.book.close_tax_year(self.month, level, self.last));
+        }
+        (self.observe)(self.state, self.month, receipt, record)
+    }
+}

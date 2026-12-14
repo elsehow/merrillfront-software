@@ -3,13 +3,15 @@
 //!
 //! Without `accounts` every policy holds one pooled balance and only payouts
 //! are taxed. With `accounts` the same months are paid from the household's
-//! accounts through [`sim::account_ledger`], which taxes each sale by lot.
+//! accounts through the shared account runner, which taxes each sale by lot.
 use super::{goals::monthly_budget, quantiles};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sim::account_ledger::{Ledger, Opening, Rules};
+use sim::account_ledger::{Ledger, Opening, Paid, Rules};
 use sim::block_bootstrap::block_bootstrap_indices;
+use sim::runner::accounts::{self, Allocation, Market, Receipt, Spending};
+use std::ops::ControlFlow;
 use strategy::conditional_plan::{Assumptions, CurrentBudget, Forecast, ForecastPolicy};
 use strategy::withdrawal::common::{
     TargetWithdrawals, apply_allocation, apply_contributions_and_withdrawals,
@@ -43,6 +45,14 @@ struct ExchangeRate {
 impl Month {
     fn essential(&self) -> f64 {
         self.tax_bill + self.core + self.gift
+    }
+
+    fn current_budget(&self) -> CurrentBudget {
+        CurrentBudget {
+            income: self.income,
+            essential: self.essential(),
+            flexible: self.flexible,
+        }
     }
 }
 /// The household's accounts on the first month. When present, spending is
@@ -120,13 +130,44 @@ enum Policy {
     Tpaw { planned: bool },
 }
 struct Payment {
-    essential: f64,
-    flexible: f64,
-    extra: f64,
+    paid: Paid,
     stock: f64,
     ending: f64,
-    // Cash the accounts could not supply for assessed tax or the amounts above.
-    unfunded: f64,
+}
+impl Outcome {
+    fn record(&mut self, budget: &Month, payment: &Payment, gamma: f32) -> Result<()> {
+        ensure!(
+            payment.ending.is_finite()
+                && payment.ending >= 0.
+                && (0.0..=1.).contains(&payment.stock),
+            "invalid policy outcome"
+        );
+        let paid = payment.paid;
+        // Obligations inside the essential bucket are paid in this order.
+        let core_paid = (paid.essential - budget.tax_bill).clamp(0., budget.core);
+        let gift_paid = (paid.essential - budget.tax_bill - budget.core).clamp(0., budget.gift);
+        let flex = monthly_budget(budget.flexible, 0., paid.flexible, paid.extra);
+        let cut = (budget.core - core_paid + budget.flexible - flex.flexible_funded).max(0.);
+        self.cut += cut;
+        self.core_gap += budget.core - core_paid;
+        self.max_monthly_cut = self.max_monthly_cut.max(cut);
+        if cut > 1. {
+            self.cut_months += 1;
+            self.streak += 1;
+            self.longest = self.longest.max(self.streak);
+        } else {
+            self.streak = 0;
+        }
+        self.gift += gift_paid;
+        self.bill_gap += (budget.tax_bill - paid.essential).max(0.);
+        self.gift_gap += budget.gift - gift_paid;
+        self.extra += flex.extra;
+        // A month with nothing spent counts as one dollar, where utility is defined.
+        let spent = core_paid + gift_paid + flex.flexible_funded + flex.extra;
+        self.utility += scoring::utility::crra_utility(spent.max(1.), f64::from(gamma));
+        self.unfunded += paid.unfunded;
+        Ok(())
+    }
 }
 impl Policy {
     fn step(
@@ -145,20 +186,18 @@ impl Policy {
                     returns[0],
                     returns[1],
                     planned,
-                    CurrentBudget {
-                        income: budget.income,
-                        essential: budget.essential(),
-                        flexible: budget.flexible,
-                    },
+                    budget.current_budget(),
                 );
                 let w = step.month_result;
                 Payment {
-                    essential: w.withdrawals_essential,
-                    flexible: w.withdrawals_flexible,
-                    extra: w.withdrawals_discretionary,
+                    paid: Paid {
+                        essential: w.withdrawals_essential,
+                        flexible: w.withdrawals_flexible,
+                        extra: w.withdrawals_discretionary,
+                        unfunded: 0.,
+                    },
                     stock: w.after_withdrawals_allocation_savings_portfolio.into(),
                     ending: step.balance_ending,
-                    unfunded: 0.,
                 }
             }
             Self::Fixed(weight) => {
@@ -173,77 +212,51 @@ impl Policy {
                 );
                 let alloc = apply_allocation(weight, returns[0], returns[1], flow.balance, 0.);
                 Payment {
-                    essential: flow.withdrawals.essential,
-                    flexible: flow.withdrawals.flexible,
-                    extra: 0.,
+                    paid: Paid {
+                        essential: flow.withdrawals.essential,
+                        flexible: flow.withdrawals.flexible,
+                        extra: 0.,
+                        unfunded: 0.,
+                    },
                     stock: weight.into(),
                     ending: alloc.balance,
-                    unfunded: 0.,
                 }
             }
         }
     }
 
-    /// The same month paid from the household's accounts. A fixed policy
-    /// schedules every dollar and reviews its target inside the ledger's band.
-    /// TPAW asks its engine with `planning`, the balance it may count as its
-    /// own, and reviews toward the share the engine wants.
-    #[allow(clippy::too_many_arguments)]
-    fn step_accounts(
+    /// Spending and allocation targets based on the opening account resources.
+    fn account_decision(
         self,
         engine: &ForecastPolicy,
         month: usize,
         budget: &Month,
-        ledger: &mut Ledger,
-        planning: f64,
-        level: f64,
-        net: [f32; 2],
-        gross: [f64; 2],
-        payout_rate: f64,
-    ) -> Payment {
-        let (essential, flexible, extra, target) = match self {
+        planning: impl FnOnce() -> f64,
+    ) -> (f64, TargetWithdrawals) {
+        match self {
             // The decimal weight, not its single-precision neighbour.
             Self::Fixed(weight) => (
-                budget.essential(),
-                budget.flexible,
-                0.,
                 (f64::from(weight) * 1e4).round() / 1e4,
+                TargetWithdrawals {
+                    essential: budget.essential(),
+                    flexible: budget.flexible,
+                    discretionary: 0.,
+                },
             ),
             Self::Tpaw { planned } => {
+                // The ledger applies the sampled returns after paying these withdrawals.
                 let w = engine
-                    .step_observed(
-                        month,
-                        planning,
-                        net[0],
-                        net[1],
-                        planned,
-                        CurrentBudget {
-                            income: budget.income,
-                            essential: budget.essential(),
-                            flexible: budget.flexible,
-                        },
-                    )
+                    .step_observed(month, planning(), 0., 0., planned, budget.current_budget())
                     .month_result;
                 (
-                    w.withdrawals_essential,
-                    w.withdrawals_flexible,
-                    w.withdrawals_discretionary,
                     w.after_withdrawals_allocation_savings_portfolio.into(),
+                    TargetWithdrawals {
+                        essential: w.withdrawals_essential,
+                        flexible: w.withdrawals_flexible,
+                        discretionary: w.withdrawals_discretionary,
+                    },
                 )
             }
-        };
-        if ledger.reviews(month) {
-            ledger.rebalance(target, level, month);
-        }
-        let paid = ledger.pay(month, level, budget.income, essential, flexible, extra);
-        ledger.grow(gross, payout_rate);
-        Payment {
-            essential: paid.essential,
-            flexible: paid.flexible,
-            extra: paid.extra,
-            stock: ledger.stock_share(),
-            ending: ledger.resources(),
-            unfunded: paid.unfunded,
         }
     }
 }
@@ -349,7 +362,7 @@ pub(super) fn compare(r: Request) -> Result<Value> {
             "invalid exchange-rate model"
         );
     }
-    let ledger = match &r.accounts {
+    let account_book = match &r.accounts {
         Some(accounts) => {
             ensure!(
                 accounts.payout_tax_rate_by_month.len() == n
@@ -365,7 +378,7 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 (ledger.total() - r.opening_wealth).abs() <= 1.,
                 "account positions do not sum to opening wealth"
             );
-            Some(ledger)
+            Some((accounts, ledger))
         }
         None => None,
     };
@@ -424,9 +437,9 @@ pub(super) fn compare(r: Request) -> Result<Value> {
             ledger.resources()
         }
     };
-    let planning_wealth = ledger
+    let planning_wealth = account_book
         .as_ref()
-        .map_or(r.opening_wealth, |ledger| plannable(ledger, 0, 1.));
+        .map_or(r.opening_wealth, |(_, ledger)| plannable(ledger, 0, 1.));
     let engine = ForecastPolicy::new(
         forecast,
         planning_wealth,
@@ -464,92 +477,94 @@ pub(super) fn compare(r: Request) -> Result<Value> {
             // The level after the last month values the final tax year.
             rate_levels.push((x - fx.opening_log_deviation).exp());
         }
+        let level = |m| rate_levels.get(m).copied().unwrap_or(1.);
+        let observed_budget = |m: usize| -> Result<Month> {
+            let mut budget = r.months[m];
+            if let Some(&level) = rate_levels.get(m) {
+                budget.core += budget.local_currency_spending * (level - 1.);
+                budget.income += budget.local_currency_income * (level - 1.);
+                ensure!(
+                    budget.core.is_finite() && budget.income.is_finite(),
+                    "invalid revalued cash flow"
+                );
+            }
+            Ok(budget)
+        };
         for (policy, history) in policies.iter().zip(&mut histories) {
             let mut p = Outcome::default();
-            let mut balance = r.opening_wealth;
-            let mut ledger = ledger.clone();
-            for (m, (&idx, planned)) in indices.iter().zip(&r.months).enumerate() {
-                let mut budget = *planned;
-                if let Some(&level) = rate_levels.get(m) {
-                    budget.core += planned.local_currency_spending * (level - 1.);
-                    budget.income += planned.local_currency_income * (level - 1.);
-                    ensure!(
-                        budget.core.is_finite() && budget.income.is_finite(),
-                        "invalid revalued cash flow"
-                    );
-                }
-                let charge = dated_tax.get(m).copied().unwrap_or(monthly_tax);
-                let realized: [f64; 2] = if dated_tax.is_empty() {
-                    tape[idx as usize]
-                } else {
-                    std::array::from_fn(|i| gross[idx as usize][i] - charge[i])
-                };
-                let level = rate_levels.get(m).copied().unwrap_or(1.);
-                let w = match (&mut ledger, &r.accounts) {
-                    (Some(ledger), Some(accounts)) => policy.step_accounts(
-                        &engine,
-                        m,
-                        &budget,
-                        ledger,
-                        plannable(ledger, m, level),
-                        level,
-                        realized.map(|x| x as f32),
-                        gross[idx as usize],
-                        accounts.payout_tax_rate_by_month[m],
-                    ),
-                    _ => policy.step(&engine, m, &budget, balance, realized.map(|x| x as f32)),
-                };
-                ensure!(
-                    w.ending.is_finite() && w.ending >= 0. && (0.0..=1.).contains(&w.stock),
-                    "invalid policy outcome"
-                );
-                if ledger.is_none() {
-                    let invested =
-                        (balance + budget.income - w.essential - w.flexible - w.extra).max(0.);
-                    p.tax += invested * (w.stock * charge[0] + (1. - w.stock) * charge[1]);
-                }
-                // Obligations inside the essential bucket are paid in this order.
-                let core_paid = (w.essential - budget.tax_bill).clamp(0., budget.core);
-                let gift_paid =
-                    (w.essential - budget.tax_bill - budget.core).clamp(0., budget.gift);
-                let flex = monthly_budget(budget.flexible, 0., w.flexible, w.extra);
-                let cut =
-                    (budget.core - core_paid + budget.flexible - flex.flexible_funded).max(0.);
-                p.cut += cut;
-                p.core_gap += budget.core - core_paid;
-                p.max_monthly_cut = p.max_monthly_cut.max(cut);
-                if cut > 1. {
-                    p.cut_months += 1;
-                    p.streak += 1;
-                    p.longest = p.longest.max(p.streak);
-                } else {
-                    p.streak = 0;
-                }
-                p.gift += gift_paid;
-                p.bill_gap += (budget.tax_bill - w.essential).max(0.);
-                p.gift_gap += budget.gift - gift_paid;
-                p.extra += flex.extra;
-                // A month with nothing spent counts as one dollar, where utility is defined.
-                let spent = core_paid + gift_paid + flex.flexible_funded + flex.extra;
-                p.utility += scoring::utility::crra_utility(spent.max(1.), f64::from(r.gamma));
-                p.unfunded += w.unfunded;
-                balance = w.ending;
-                if let Some(ledger) = &mut ledger {
-                    let last = m + 1 == n;
-                    if ledger.closes_tax_year(m) || last {
-                        let next = rate_levels.get(m + 1).copied().unwrap_or(1.);
-                        p.estate = ledger.close_tax_year(m, next, last);
-                    }
-                }
-            }
-            p.terminal = balance;
-            if let Some(ledger) = &ledger {
-                // After the final assessment, which the last month's balance precedes.
+            if let Some((a, opening)) = &account_book {
+                let mut ledger = opening.clone();
+                accounts::run(
+                    &mut ledger,
+                    &mut p,
+                    0..n,
+                    |_, ledger, m| {
+                        let budget = observed_budget(m)?;
+                        let level = level(m);
+                        let (target, withdrawals) =
+                            policy.account_decision(&engine, m, &budget, || {
+                                plannable(ledger, m, level)
+                            });
+                        Ok(Allocation {
+                            target,
+                            level,
+                            decision: (budget, withdrawals),
+                        })
+                    },
+                    |_, _, m, &(budget, withdrawals)| {
+                        (
+                            Spending {
+                                income: budget.income,
+                                essential: withdrawals.essential,
+                                flexible: withdrawals.flexible,
+                                extra: withdrawals.discretionary,
+                                payout_rate: a.payout_tax_rate_by_month[m],
+                            },
+                            budget,
+                        )
+                    },
+                    |_, m| Market {
+                        returns: gross[indices[m] as usize],
+                        closing_level: level(m + 1),
+                    },
+                    |p, _, receipt: Receipt, budget| -> Result<_> {
+                        let payment = Payment {
+                            paid: receipt.paid,
+                            stock: receipt.stock,
+                            ending: receipt.resources,
+                        };
+                        p.record(&budget, &payment, r.gamma)?;
+                        if let Some(estate) = receipt.estate {
+                            p.estate = estate;
+                        }
+                        Ok(ControlFlow::Continue(()))
+                    },
+                )?;
                 p.terminal = ledger.resources();
                 p.tax = ledger.payout_tax;
                 p.gain_tax = ledger.realized_gain_tax;
                 p.pretax_tax = ledger.pretax_withdrawal_tax;
                 p.trading_costs = ledger.trading_costs;
+            } else {
+                let mut balance = r.opening_wealth;
+                for (m, &idx) in indices.iter().enumerate() {
+                    let budget = observed_budget(m)?;
+                    let charge = dated_tax.get(m).copied().unwrap_or(monthly_tax);
+                    let realized: [f64; 2] = if dated_tax.is_empty() {
+                        tape[idx as usize]
+                    } else {
+                        std::array::from_fn(|i| gross[idx as usize][i] - charge[i])
+                    };
+                    let w = policy.step(&engine, m, &budget, balance, realized.map(|x| x as f32));
+                    p.record(&budget, &w, r.gamma)?;
+                    let paid = w.paid;
+                    let invested =
+                        (balance + budget.income - paid.essential - paid.flexible - paid.extra)
+                            .max(0.);
+                    p.tax += invested * (w.stock * charge[0] + (1. - w.stock) * charge[1]);
+                    balance = w.ending;
+                }
+                p.terminal = balance;
             }
             history.push(p);
         }
@@ -564,13 +579,13 @@ pub(super) fn compare(r: Request) -> Result<Value> {
             .after_withdrawals_allocation_savings_portfolio
             .into(),
     ];
-    let by_account = ledger.is_some();
+    let by_account = account_book.is_some();
     let mut report = json!({"paths":r.paths,"block_months":r.block_months,"gamma":r.gamma,"planned_spending":r.planned_spending,"seed":r.seed,
         "gift_target":r.months.iter().map(|m|m.gift).sum::<f64>(),
         "scheduled_tax":r.months.iter().map(|m|m.tax_bill).sum::<f64>(),
         "policies":(0..3).map(|i|summarize(&histories[i],names[i],weights[i],n as f64/12.,by_account,
             r.report_certainty_equivalent.then_some(f64::from(r.gamma)))).collect::<Vec<_>>()});
-    if let Some(ledger) = &ledger {
+    if let Some((_, ledger)) = &account_book {
         report["sale_taxes"] = json!("lots");
         // What TPAW may not count as its own on the first month.
         report["deferred_gain_tax_at_opening"] =
@@ -842,6 +857,14 @@ mod tests {
             assert!(policy["distribution_tax"]["p50"].as_f64().unwrap() > 0.);
         }
         assert_eq!(by_account["policies"][1]["opening_equity"], 0.8);
+    }
+    #[test]
+    fn account_paths_use_gross_returns_and_ledger_payout_tax() {
+        let report = compare(in_accounts()).unwrap();
+        let mut charged = in_accounts();
+        charged.annual_distribution_tax_per_dollar_by_month =
+            vec![[0.08, 0.12]; charged.months.len()];
+        assert_eq!(compare(charged).unwrap(), report);
     }
     #[test]
     fn a_sale_that_funds_spending_is_taxed_by_lot() {
