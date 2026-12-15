@@ -1,7 +1,7 @@
 //! Evidence for the independent filing units of a household's annual trial.
 //! Other returns still go through the ordinary annual assembler.
 
-use super::{Trial, TrialError, TrialYear, assess_household, bracket_rate, member};
+use super::{Sale, Sources, Trial, TrialError, TrialYear, assess_household, bracket_rate, member};
 use crate::ca::annual_evidence as ca;
 use crate::engine::{Household, Person, figures};
 use crate::numeraire::TableIndices;
@@ -382,6 +382,15 @@ fn apply_us(result: &mut TrialYear, r: UsReturn) -> Result<UsAssessment, TrialEr
 /// evidence. An evidence-supported return may share a household with other
 /// returns when its tax cannot affect them through a joint return or treaty.
 pub fn trial_with_evidence(t: &Trial, facts: &HouseholdEvidence) -> Result<TrialYear, TrialError> {
+    trial_with_evidence_and_sales(t, facts, &[]).map(|r| r.0)
+}
+
+/// As in [super::trial_with_sales], with explicit filing and household facts.
+pub fn trial_with_evidence_and_sales(
+    t: &Trial,
+    facts: &HouseholdEvidence,
+    sales: &[Vec<Sale>],
+) -> Result<(TrialYear, Vec<Sources>), TrialError> {
     if t.people.is_empty()
         || t.people.len() > 2
         || t.people.len() != facts.members.len()
@@ -472,7 +481,12 @@ pub fn trial_with_evidence(t: &Trial, facts: &HouseholdEvidence) -> Result<Trial
             person.us.clear();
         }
     }
-    let mut result = assess_household(&trial, &household)?;
+    if !sales.iter().all(Vec::is_empty) && us.is_some() {
+        return Err(evidence_error(
+            "explicit US credit elections require separate sale evidence",
+        ));
+    }
+    let (mut result, sources) = assess_household(&trial, &household, sales)?;
     let rates = figures::canada_rates(TableIndices::BASE, Decimal::ONE)?;
     for (p, assessment) in canadian.iter().enumerate() {
         if let Some(assessment) = assessment {
@@ -484,5 +498,5 @@ pub fn trial_with_evidence(t: &Trial, facts: &HouseholdEvidence) -> Result<Trial
         canada: canadian,
         us,
     });
-    Ok(result)
+    Ok((result, sources))
 }

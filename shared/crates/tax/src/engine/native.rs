@@ -134,6 +134,9 @@ pub struct Year<'a, Credits = &'a TaxEvidence> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct NativeSettlement {
+    /// Per-person source classification before loss limitations. The aggregate
+    /// gain tag in the annual income records cannot represent a mixed year.
+    pub sources: Vec<Sources>,
     pub us_before_credits: Currency<USD>,
     /// US liabilities after credits. A prior-year refund is in `assessed`.
     pub us_due: Currency<USD>,
@@ -510,101 +513,205 @@ pub fn assess(
     year: &Year<'_>,
     carried: &Carried,
 ) -> Result<NativeSettlement, EngineError> {
-    let members: BTreeSet<_> = household.people.iter().map(|p| p.member).collect();
-    if year.tax.dates.keys().copied().collect::<BTreeSet<_>>() != members {
-        return Err(unsupported(
-            "tax-payment dates must identify the household's members",
-        ));
-    }
-    assess_with_credits(household, year, carried, |member| {
-        year.tax.credits(year.year, member)
-    })
+    dated(household, year, carried, Evidence::Forecast)
 }
 
-/// Check the annual source estimate against the Canadian income tax actually
-/// paid on each profitable stock sale (IRC §865(g)(2)). The caller supplies
-/// the tax in CAD cents by US sale observation ID, after any applicable credits.
-/// This checks the source only. The §904 basket amounts still come from the
-/// annual return. Loss sales require a different test and are unsupported here.
+/// Canadian tax in CAD cents by profitable US stock observation, after credits.
+/// Without matching Canadian IDs, the annual Canadian stock gain is divided
+/// by positive US gains for credit allocation only. Losses assume ordinary
+/// taxable BC stock. Use [assess_with_sale_evidence] for explicit facts.
 pub fn assess_with_sale_taxes(
     household: &Household,
     year: &Year<'_>,
     carried: &Carried,
     paid_cad: &BTreeMap<String, u64>,
 ) -> Result<NativeSettlement, EngineError> {
-    let result = assess(household, year, carried)?;
-    let returns = &result.assessed.year;
+    dated(household, year, carried, Evidence::Payments(paid_cad))
+}
+
+/// Evidence by US observation ID. Link the same owner's Canadian disposition
+/// on the same day. Payment belongs only to a profitable US sale.
+pub struct SaleEvidence {
+    pub canadian_id: String,
+    pub fact: SaleFact,
+}
+
+pub enum SaleFact {
+    Gain { paid_cad: u64 },
+    Loss(LossRule),
+    Flat,
+}
+
+pub fn assess_with_sale_evidence(
+    household: &Household,
+    year: &Year<'_>,
+    carried: &Carried,
+    facts: &BTreeMap<String, SaleEvidence>,
+) -> Result<NativeSettlement, EngineError> {
+    dated(household, year, carried, Evidence::Linked(facts))
+}
+
+#[derive(Clone, Copy)]
+enum Evidence<'a> {
+    Forecast,
+    Payments(&'a BTreeMap<String, u64>),
+    Linked(&'a BTreeMap<String, SaleEvidence>),
+}
+
+fn dated(
+    household: &Household,
+    year: &Year<'_>,
+    carried: &Carried,
+    evidence: Evidence<'_>,
+) -> Result<NativeSettlement, EngineError> {
+    let members: BTreeSet<_> = household.people.iter().map(|p| p.member).collect();
+    if year.tax.dates.keys().copied().collect::<BTreeSet<_>>() != members {
+        return Err(unsupported(
+            "tax-payment dates must identify the household's members",
+        ));
+    }
+    assess_with_credits(household, year, carried, evidence, |member| {
+        year.tax.credits(year.year, member)
+    })
+}
+
+// Rows::read has already checked amounts, currency, membership and dates.
+// Never pair observations implicitly by their input order.
+fn dispositions<T>(
+    household: &Household,
+    year: &Year<'_, T>,
+    quotes: &[CreditQuotes],
+    evidence: Evidence<'_>,
+) -> Result<(Vec<Vec<Sale>>, Vec<u128>), EngineError> {
+    let n = quotes.len();
+    let mut sales = vec![Vec::new(); n];
+    let mut assigned = vec![0u128; n];
+    let mut canadian = BTreeMap::new();
+    let mut net = vec![0i128; n];
     let mut seen = BTreeSet::new();
-    let mut assigned = vec![0u128; household.people.len()];
-    for observation in year.observations {
+    let mut supplied = 0;
+    for obs in year.observations {
         let CashflowEvent::IncomeObserved {
             id,
             member,
+            at,
             amount,
             facets,
             ..
-        } = &observation.event
+        } = &obs.event
+        else {
+            continue;
+        };
+        if facets.tax == TaxFacet::RealizedGainCA {
+            let gain = amount_cents(amount.amount())?;
+            let p = household
+                .index_of(*member)
+                .ok_or(EngineError::NoDateOfBirth(*member))?;
+            net[p] += gain;
+            if matches!(evidence, Evidence::Linked(_))
+                && (id.is_empty() || canadian.insert(id.as_str(), (p, *at, gain)).is_some())
+            {
+                return Err(unsupported("each Canadian sale needs a distinct ID"));
+            }
+        }
+    }
+    for obs in year.observations {
+        let CashflowEvent::IncomeObserved {
+            id,
+            member,
+            at,
+            amount,
+            facets,
+            ..
+        } = &obs.event
         else {
             continue;
         };
         match facets.tax {
             TaxFacet::RealizedLTCGUS | TaxFacet::RealizedSTCGUS => {}
-            TaxFacet::PrincipalResidenceGainUS => {
+            TaxFacet::PrincipalResidenceGainUS if !matches!(evidence, Evidence::Forecast) => {
                 return Err(unsupported("expected only stock sales"));
             }
             _ => continue,
         }
-        let gain = amount_cents(amount.amount())?;
-        if gain <= 0 {
-            return Err(unsupported("sale tax check requires positive US gains"));
-        }
-        if id.is_empty() || !seen.insert(id.as_str()) {
-            return Err(unsupported("each sale needs a distinct observation ID"));
-        }
-        let paid = *paid_cad
-            .get(id.as_str())
-            .ok_or_else(|| unsupported(format!("missing Canadian tax for sale {id}")))?;
         let p = household
             .index_of(*member)
             .ok_or(EngineError::NoDateOfBirth(*member))?;
         let person = &household.people[p];
-        if !(person.us_citizen && person.resident_in_canada) {
-            return Err(unsupported(
-                "sale tax check requires a US citizen resident in Canada",
-            ));
+        if !matches!(evidence, Evidence::Forecast) {
+            if !(person.us_citizen && person.resident_in_canada) {
+                return Err(unsupported(
+                    "sale evidence requires a US citizen resident in Canada",
+                ));
+            }
+            if id.is_empty() || !seen.insert(id.as_str()) {
+                return Err(unsupported("each sale needs a distinct observation ID"));
+            }
         }
-        assigned[p] += u128::from(paid);
-        let q = year.tax.credits(year.year, *member)?.cad_to_usd;
-        let usd = taxes::currency::convert(paid, q.numerator, q.denominator)
-            .ok_or(EngineError::Currency)?;
-        let source = taxes::treaty::source(true, gain as u128, taxes::treaty::Item::Gains(usd));
-        let annual = returns
-            .us
-            .iter()
-            .flat_map(|r| &r.years)
-            .find(|(i, _)| *i == p);
-        if annual.is_none_or(|(_, m)| m.gain_at != source) {
-            return Err(unsupported(format!(
-                "sale {id} disagrees with the annual gain source"
-            )));
+        let us = amount_cents(amount.amount())?;
+        let mut row = Sale::projection(us, 0);
+        let payment = match evidence {
+            Evidence::Forecast => None,
+            Evidence::Payments(map) if us > 0 => {
+                supplied += 1;
+                Some(
+                    *map.get(id.as_str()).ok_or_else(|| {
+                        unsupported(format!("missing Canadian tax for sale {id}"))
+                    })?,
+                )
+            }
+            Evidence::Payments(_) => None,
+            Evidence::Linked(map) => {
+                supplied += 1;
+                let item = map
+                    .get(id.as_str())
+                    .ok_or_else(|| unsupported("missing sale evidence"))?;
+                let (_, _, ca) = canadian
+                    .remove(item.canadian_id.as_str())
+                    .filter(|(owner, day, _)| *owner == p && day == at)
+                    .ok_or_else(|| unsupported("missing, reused or mismatched Canadian sale"))?;
+                row.canada = ca;
+                match item.fact {
+                    SaleFact::Gain { paid_cad } if us > 0 => Some(paid_cad),
+                    SaleFact::Loss(rule) if us < 0 && rule.highest_rate_ppm <= 1_000_000 => {
+                        row.loss_rule = rule;
+                        None
+                    }
+                    SaleFact::Flat if us == 0 => None,
+                    _ => return Err(unsupported("evidence does not match the disposition")),
+                }
+            }
+        };
+        if let Some(paid) = payment {
+            assigned[p] += u128::from(paid);
+            let q = quotes[p].cad_to_usd;
+            row.paid_us = Some(
+                taxes::currency::convert(paid, q.numerator, q.denominator)
+                    .ok_or(EngineError::Currency)?,
+            );
+        }
+        sales[p].push(row);
+    }
+    let expected = match evidence {
+        Evidence::Forecast => 0,
+        Evidence::Payments(m) => m.len(),
+        Evidence::Linked(m) => m.len(),
+    };
+    if supplied != expected || !canadian.is_empty() {
+        return Err(unsupported("unmatched sale evidence"));
+    }
+    if !matches!(evidence, Evidence::Linked(_)) {
+        for (rows, ca) in sales.iter_mut().zip(net) {
+            let mut positive = rows.iter().map(|s| s.us.max(0)).sum::<i128>();
+            let mut left = ca.max(0);
+            for row in rows.iter_mut().filter(|s| s.us > 0) {
+                row.canada = left * row.us / positive;
+                positive -= row.us;
+                left -= row.canada;
+            }
         }
     }
-    if seen.len() != paid_cad.len() {
-        return Err(unsupported("Canadian tax supplied for an unknown sale"));
-    }
-    for (p, paid) in assigned.into_iter().enumerate() {
-        let tax = returns
-            .canada
-            .iter()
-            .find(|r| r.person == p)
-            .map_or(0, |r| r.federal + r.provincial);
-        if paid > tax {
-            return Err(unsupported(
-                "assigned sale taxes exceed Canadian income tax",
-            ));
-        }
-    }
-    Ok(result)
+    Ok((sales, assigned))
 }
 
 /// Scoring assumes foreign income tax is taken into account when the model
@@ -645,13 +752,14 @@ pub fn assess_modeled(
             denominator,
         },
     };
-    assess_with_credits(household, year, carried, |_| Ok(quotes))
+    assess_with_credits(household, year, carried, Evidence::Forecast, |_| Ok(quotes))
 }
 
 fn assess_with_credits<T>(
     household: &Household,
     year: &Year<'_, T>,
     carried: &Carried,
+    evidence: Evidence<'_>,
     credits: impl Fn(MemberId) -> Result<CreditQuotes, EngineError>,
 ) -> Result<NativeSettlement, EngineError> {
     let last = Date::from_ymd(year.year, 12, 31).map_err(|_| unsupported("invalid tax year"))?;
@@ -732,25 +840,26 @@ fn assess_with_credits<T>(
         .iter()
         .map(|person| credits(person.member))
         .collect::<Result<Vec<_>, _>>()?;
-    use taxes::returns::{assemble_native, canada_base, canada_owing, refund, us_base};
-    let returns = assemble_native(&input, &amounts, &quotes)
+    let (sales, assigned) = dispositions(household, year, &quotes, evidence)?;
+    let (returns, sources) = taxes::returns::sales::native(&input, &amounts, &quotes, &sales)
         .ok_or_else(|| unsupported("misaligned native return inputs"))?;
-    let mut carried = returns.carried.clone();
-    for carry in &mut carried {
-        carry.owing = 0;
+    for (p, paid) in assigned.into_iter().enumerate() {
+        let tax = returns
+            .canada
+            .iter()
+            .find(|r| r.person == p)
+            .map_or(0, |r| r.federal + r.provincial);
+        if paid > tax {
+            return Err(unsupported(
+                "assigned sale taxes exceed Canadian income tax",
+            ));
+        }
     }
-    for c in &returns.canada {
-        carried[c.person].owing = canada_owing(&input, c);
-    }
-    let assessed = Assessed {
-        refund: refund(&returns),
-        us_base: us_base(&returns),
-        canada_base: canada_base(&input, &returns),
-        carried: carried.clone(),
-        year: returns,
-    };
-    let read = read_settlement(&input, assessed, Carried(carried));
+    let assessed = settlement(&input, returns);
+    let carried = Carried(assessed.carried.clone());
+    let read = read_settlement(&input, assessed, carried);
     Ok(NativeSettlement {
+        sources,
         us_before_credits: Currency::new(read.us_before_credits),
         us_due: Currency::new(read.us + dollars(read.assessed.refund)),
         canada_before_credits: Currency::new(read.canada_before_credits),

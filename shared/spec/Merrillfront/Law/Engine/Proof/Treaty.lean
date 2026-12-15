@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Law.Engine.Proof.Reading
+public import Merrillfront.Law.US.StockSales
 
 /-!
 # The Rust treaty
@@ -92,6 +93,37 @@ theorem treaty_source_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.
   · simp_all [CanadaUS.source, source]
   · step as ⟨h, h_eq⟩
     split <;> simp_all [CanadaUS.source, source]
+
+/-! ## Source and capital limitation for portfolio stock -/
+
+theorem stock_gain_spec (abroad : Bool) (gain paid : U128) (fits : paid.val ≤ big) :
+    taxes.treaty.source abroad gain (.Gains paid)
+      ⦃ r => source r = StockSales.gainSource abroad gain.val paid.val ⦄ :=
+  treaty_source_spec abroad gain (.Gains paid) (by simpa [treatyItem] using fits)
+
+@[step]
+theorem stock_loss_spec (abroad taxable : Bool) (highest : U32) :
+    taxes.returns.foreign_stock_loss abroad taxable highest
+      ⦃ r => r = StockSales.foreignLoss abroad taxable highest.val ⦄ := by
+  cases abroad <;> cases taxable <;>
+    simp [taxes.returns.foreign_stock_loss, StockSales.foreignLoss]
+
+@[step]
+theorem stock_reduction_spec (gains foreignLosses domesticLoss : U128) :
+    taxes.returns.stock_reduction gains foreignLosses domesticLoss
+      ⦃ r => r.val = StockSales.reduction gains.val foreignLosses.val domesticLoss.val ⦄ := by
+  unfold taxes.returns.stock_reduction
+  step as ⟨net, h⟩
+  step as ⟨cut, hc⟩
+  rw [hc, h]
+  rfl
+
+@[step]
+theorem canadian_part_spec (admitted canada total : U128)
+    (fits : admitted.val * min canada.val total.val ≤ U128.max) :
+    taxes.returns.canadian_part admitted canada total
+      ⦃ r => r.val = share admitted.val canada.val total.val ⦄ :=
+  share_spec admitted canada total fits
 
 /-! ## What a non-citizen would owe -/
 

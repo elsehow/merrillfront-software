@@ -1,7 +1,13 @@
 use super::{BTreeMap, Datelike, Decimal, Receipt, Request, ledger::SoldLot};
 use cashflow::TaxFacet;
 use serde::{Deserialize, Serialize};
-use tax::engine::trial::{HouseholdEvidence, Trial, TrialYear, trial, trial_with_evidence};
+use tax::engine::trial::{
+    HouseholdEvidence, Trial, TrialYear, trial_with_evidence_and_sales, trial_with_sales,
+};
+use tax::engine::{
+    Sale,
+    figures::{dollars, signed_cents},
+};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +32,18 @@ pub(super) struct CanadianBasis {
 }
 
 #[derive(Serialize)]
+pub struct SaleSourcing {
+    pub canadian_gain_usd: Decimal,
+    pub treaty_gain_usd: Decimal,
+    pub foreign_loss_usd: Decimal,
+    pub domestic_loss_usd: Decimal,
+    pub estimated_payments: usize,
+}
+
+#[derive(Serialize)]
 pub struct AnnualScenario {
+    /// Selling owner's full-year amounts before the loss limitation, including carry.
+    pub sourcing: SaleSourcing,
     pub before: TrialYear,
     pub after: TrialYear,
     pub sale_gain_cad: Decimal,
@@ -120,7 +137,21 @@ pub(super) fn assess(
             *total += gain;
         }
     }
-    let assessment = |base: &Trial, ca_gain| -> Result<AnnualScenario, String> {
+    if !sells.is_empty() {
+        out.unsupported("Stock sale sourcing estimates Canadian tax per sale using positive Canadian gains after annual netting. Opening aggregates and loss carryovers lack sale evidence.");
+    }
+    let assessment = |base: &Trial, index: usize| -> Result<AnnualScenario, String> {
+        let ca_gain = ca[index];
+        let mut sales = vec![Vec::new(); base.people.len()];
+        for sale in sells {
+            let gain = sale
+                .ca_gain_cad
+                .ok_or("Missing verified native CAD disposition")?[index];
+            sales[t.owner_index].push(Sale::projection(
+                signed_cents(sale.tax_gain_usd),
+                signed_cents(gain * base.usd_per_cad),
+            ));
+        }
         let mut with_trades = base.clone();
         let owner = &mut with_trades.people[t.owner_index];
         owner.us.extend([
@@ -128,13 +159,21 @@ pub(super) fn assess(
             (TaxFacet::RealizedLTCGUS, lt),
         ]);
         owner.canada.push((TaxFacet::RealizedGainCA, ca_gain));
-        let run = |input: &Trial| match &t.household_evidence {
-            None => trial(input),
-            Some(evidence) => trial_with_evidence(input, evidence),
+        let run = |input: &Trial, rows: &[Vec<Sale>]| match &t.household_evidence {
+            None => trial_with_sales(input, rows),
+            Some(evidence) => trial_with_evidence_and_sales(input, evidence, rows),
         };
-        let before = run(base).map_err(|e| e.to_string())?;
-        let after = run(&with_trades).map_err(|e| e.to_string())?;
+        let (before, _) = run(base, &[]).map_err(|e| e.to_string())?;
+        let (after, sources) = run(&with_trades, &sales).map_err(|e| e.to_string())?;
+        let owner = sources[t.owner_index];
         Ok(AnnualScenario {
+            sourcing: SaleSourcing {
+                canadian_gain_usd: dollars(owner.canadian_gain),
+                treaty_gain_usd: dollars(owner.treaty_gain),
+                foreign_loss_usd: dollars(owner.foreign_loss),
+                domestic_loss_usd: dollars(owner.domestic_loss),
+                estimated_payments: owner.estimated,
+            },
             incremental_us_tax_before_credits_usd: after.us_before_credits
                 - before.us_before_credits,
             incremental_household_tax_usd: after.tax - before.tax,
@@ -144,16 +183,12 @@ pub(super) fn assess(
         })
     };
     Ok(Some(TaxReceipt {
-        reference: assessment(&t.reference, ca[0])?,
-        low: t
-            .low
-            .as_ref()
-            .map(|base| assessment(base, ca[1]))
-            .transpose()?,
+        reference: assessment(&t.reference, 0)?,
+        low: t.low.as_ref().map(|base| assessment(base, 1)).transpose()?,
         high: t
             .high
             .as_ref()
-            .map(|base| assessment(base, ca[2]))
+            .map(|base| assessment(base, 2))
             .transpose()?,
         tax_owner_index: t.owner_index,
         usd_per_cad: t.reference.usd_per_cad,

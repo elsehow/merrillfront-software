@@ -12,7 +12,7 @@
 //! proved engine assesses the resulting annual return; §877A itself is not
 //! part of the proved return.
 
-use super::{Carried, EngineError, Household, Year, assess, facet_key};
+use super::{Carried, EngineError, Household, Sale, Sources, Year, assess_sales, facet_key};
 use crate::annual::{AnnualReturn, Jurisdiction, TaxYear};
 use crate::numeraire::TableIndices;
 use cashflow::TaxFacet;
@@ -26,7 +26,7 @@ use taxes::{canada, schedule, us};
 mod evidence;
 pub use evidence::{
     CanadaTreatment, CanadianAssessment, EvidenceReport, HouseholdEvidence, MemberFacts,
-    UsAssessment, UsTreatment, trial_with_evidence,
+    UsAssessment, UsTreatment, trial_with_evidence, trial_with_evidence_and_sales,
 };
 
 /// One person of a trial: their date of birth, and what each country reads
@@ -293,6 +293,15 @@ fn cad(usd: Decimal, usd_per_cad: Decimal) -> Decimal {
 
 /// The year the trial describes, assessed by the proved engine.
 pub fn trial(t: &Trial) -> Result<TrialYear, TrialError> {
+    trial_with_sales(t, &[]).map(|r| r.0)
+}
+
+/// Linked dispositions already included in the trial, by owner in USD cents.
+/// A remaining annual balance is treated as an estimated opening position.
+pub fn trial_with_sales(
+    t: &Trial,
+    sales: &[Vec<Sale>],
+) -> Result<(TrialYear, Vec<Sources>), TrialError> {
     if t.people.is_empty() || t.people.len() > 2 || (t.joint && t.people.len() != 2) {
         return Err(TrialError::People);
     }
@@ -306,10 +315,14 @@ pub fn trial(t: &Trial) -> Result<TrialYear, TrialError> {
             .map(|(p, person)| (member(p), person.born, None))
             .collect::<Vec<_>>(),
     );
-    assess_household(t, &household)
+    assess_household(t, &household, sales)
 }
 
-fn assess_household(t: &Trial, household: &Household) -> Result<TrialYear, TrialError> {
+fn assess_household(
+    t: &Trial,
+    household: &Household,
+    sales: &[Vec<Sale>],
+) -> Result<(TrialYear, Vec<Sources>), TrialError> {
     let year = TaxYear(t.year);
     let mut us = AnnualReturn::<USD>::empty(year, Jurisdiction::Us);
     let mut ca = BTreeMap::new();
@@ -326,7 +339,7 @@ fn assess_household(t: &Trial, household: &Household) -> Result<TrialYear, Trial
         .map(|(p, person)| (member(p), person.canada_losses))
         .collect();
     let carried = Carried::opening(household, &losses, t.us_losses.0, t.us_losses.1);
-    let settled = assess(
+    let (settled, sources) = assess_sales(
         household,
         &Year {
             year: t.year,
@@ -338,6 +351,7 @@ fn assess_household(t: &Trial, household: &Household) -> Result<TrialYear, Trial
             indices: TableIndices::BASE,
         },
         &carried,
+        sales,
     )?;
     let d = super::figures::dollars;
     let a = &settled.assessed;
@@ -459,5 +473,5 @@ fn assess_household(t: &Trial, household: &Household) -> Result<TrialYear, Trial
         }
         out.canada.push(year);
     }
-    Ok(out)
+    Ok((out, sources))
 }

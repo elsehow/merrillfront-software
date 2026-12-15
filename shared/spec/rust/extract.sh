@@ -24,14 +24,14 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
-(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base \
+(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
     --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
     --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
-      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/currency.rs ../taxes/src/canadian_claims.rs \
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/currency.rs ../taxes/src/canadian_claims.rs \
       ../taxes/src/us_elections.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done

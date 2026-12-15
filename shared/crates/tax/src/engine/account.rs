@@ -9,7 +9,7 @@ use figures::{dollars, signed_cents, translate_cents};
 use rust_decimal::Decimal;
 use taxes::{
     Item, Realized,
-    returns::{Input, Returns, assemble, refund},
+    returns::{Input, Returns, refund, sales},
 };
 
 /// Nonnegative loss carryovers in the cents of each country.
@@ -53,8 +53,21 @@ pub struct Assessment {
 /// Assess the baseline and actual year with the shared annual engine.
 /// Both assessments reuse the filing facts, projected schedules and payments.
 pub fn assess(household: &Household, year: &Year<'_>) -> Result<Assessment, EngineError> {
+    assess_sales(household, year, &[])
+}
+
+/// Per-owner sale rows use the same common USD cents as the projection.
+pub fn assess_sales(
+    household: &Household,
+    year: &Year<'_>,
+    sales: &[Vec<sales::Sale>],
+) -> Result<Assessment, EngineError> {
+    if !sales.is_empty() && sales.len() != year.filers.len() {
+        return Err(EngineError::AccountFilers);
+    }
     let mut input = input(household, year)?;
-    let returns = assemble(&input);
+    super::validate_sales(sales, input.people.len())?;
+    let (returns, _) = sales::project(&input, sales);
     let (us, canada) = net_due(&returns);
     let carried = returns
         .carried
@@ -73,8 +86,8 @@ pub fn assess(household: &Household, year: &Year<'_>) -> Result<Assessment, Engi
     for person in &mut input.people {
         has_capital |= clear_capital(person);
     }
-    let (base_us, base_canada) = if has_capital {
-        net_due(&assemble(&input))
+    let (base_us, base_canada) = if has_capital || sales.iter().any(|rows| !rows.is_empty()) {
+        net_due(&sales::project(&input, &[]).0)
     } else {
         (us, canada)
     };

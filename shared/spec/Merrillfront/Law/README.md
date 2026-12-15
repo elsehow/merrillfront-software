@@ -30,6 +30,7 @@ examples of its own, each marked with where it comes from.
 | `Schedule.lean` | A bracket schedule, what is proved about every one, and an invented one. |
 | `ForeignTax.lean` | A return's income by kind and by where it arises (`Income`, `Source`), with what the treaty re-sources apart, and the arithmetic of a credit for foreign tax, the same for every country (`share`, `credit`). |
 | `US/Rates.lean` | The US's rates for a tax year, its figures (`US.Figures`) with §1(h)'s schedules rising: §1's schedule for each filing and §1(h)'s on capital gains, and the year's limits on deferrals and IRA contributions (`US.Limits`); 2026's, enacted, from Rev. Proc. 2025-32 and Notice 2025-67 (`US.rates2026`); what a later year keeps of them, the deduction for seniors ending after 2028 (`US.Rates.inForce`, `US.assume_ends`). |
+| `US/StockSales.lean` | Separate payment and loss tests, the capital gain limitation and the three examples from §1.904(b)-1(a)(4). |
 | `US/ForeignTaxCredit.lean` | The US's credit: IRC §901 and §904(a), (d), by category and re-sourced income apart, with each foreign tax allocated among the categories (Treas. Reg. §1.904-6(a), §1.861-20); the source of a sale (§865); a capital gain in the limit, in each basket's part (§904(b)(2); Treas. Reg. §1.904(b)-1); and the credit or a deduction instead (§164(a)(3), §275(a)(4)). From the statute text. |
 | `US/NetInvestmentIncome.lean` | The US's NIIT, IRC §1411, on modified adjusted gross income and net investment income. From the statute text. |
 | `US/CapitalGains.lean` | §1(h)'s and §55(b)(3)'s shape: adjusted net capital gain stacked on other income at rates that rise, and the regular tax (`US.gainsTax`). From the statute text. |
@@ -1768,20 +1769,51 @@ with every figure checked by hand.
   and provincial tax and uses the regular income base even when minimum tax
   binds. A Canadian minimum-tax calculation can still include a gain that
   regular losses offset. Separate allocation by levy remains open.
-* IRC §865(g)(2) asks how much foreign tax was actually paid on **each sale**.
-  The annual projection estimates that amount using the same Canadian
-  fraction multiplied by tax before item-specific foreign credits. It
-  translates the resulting cents at the credit quote and compares ten times
-  that amount with the person's net US gain. The allocation regulation does
-  not prescribe this estimate for §865. For two sales with US gains of $150
-  and $450 and attributed tax of $15.75 and $44.25, the total reaches 10%
-  while only the first sale does individually. With separate payment evidence,
-  `tax::engine::native::assess_with_sale_taxes` checks each profitable stock
-  sale and refuses disagreement with the annual source. It cannot assess
-  mixed sources or certify a loss sale. A net annual loss arises nowhere in
-  the projection. Losses §1211(b) allows reduce taxable income in each basket
-  by its share of gross income, as the standard deduction does. The model
-  omits the capital loss adjustments of §904(b)(2) and Treas. Reg. §1.904(b)-1.
+* [Stock sales](US/StockSales.lean) treats an ordinary portfolio disposition
+  by a US citizen with a Canadian tax home separately. IRC §865(g)(2)
+  requires foreign income tax actually paid on that gain of at least 10%.
+  On US gains of $150 and $450 with $15.75 and $44.25 paid, only the first
+  qualifies. The other gain enters the separate treaty category under
+  Articles XIII and XXIV and §904(d)(6). The projection uses Canadian
+  residence as a proxy for the foreign tax home.
+* Treas. Reg. §1.865-2(a)(3)(i) instead asks whether a hypothetical gain
+  would be taxable abroad and the highest marginal rate on it at least 10%.
+  Paragraph (a)(5) controls the category. The projection assumes ordinary
+  taxable BC stock, a 26.75% top effective rate and ordinary passive losses.
+  Foreign offices, affiliates, special property and paragraph (b) exceptions
+  need separate facts. The model also assumes past loss balances have the
+  same source as ordinary stock losses for the current residence.
+* `tax::engine::native::assess_with_sale_evidence` links both dispositions
+  by ID, owner and date. It translates CAD payments at the credit quote.
+  A payment determines source only. The credit still uses the allocated
+  Canadian return tax. `assess_with_sale_taxes` accepts payments alone and
+  weights unlinked Canadian stock gains by positive US gains.
+* Forecasts have no payment evidence. The model allocates the Canadian
+  annual tax on net inclusion by each positive Canadian gain, then tests
+  each US gain. For example, $60 on $900 and $100 of Canadian gains gives
+  $54 and $6. We found no §865(g)(2) rule prescribing this estimate for
+  offsetting sales. Canadian-only income is assigned to ordinary passive.
+  Unlinked annual balances, including opening balances and rounding
+  differences, enter as one estimated residual per owner. The Canadian
+  credit split uses positive Canadian amounts in the respective categories.
+  This omits the asset method for excess foreign basis differences.
+* The projection limits currently used losses under §1211(b), dividing use
+  ratably between sources. Apply losses in the same category first. Under
+  §1.904(b)-1(a), net domestic loss limits positive categories to the extent
+  net foreign gain exceeds worldwide gain. A remaining foreign loss reduces
+  other income in its category, then positive foreign categories ratably
+  under §904(f)(5), then domestic income. Regular and minimum tax each use
+  these weights with their respective taxable bases. The model omits future
+  recapture accounts, high-tax reclassification and preferential rate
+  adjustments to these weights. The separate `US.counted` rule is not
+  applied by the annual assembler.
+* The translated Rust proofs in [Treaty](Engine/Proof/Treaty.lean) cover
+  both source tests, the domestic-loss reduction and the proportional share.
+  The annual assembly proof still concerns its aggregate inputs. The sale
+  adapter that builds and substitutes the credit weights, including its
+  evidence matching and rounding, is tested separately. The annual gain tag
+  on a member's income record is provisional. Use the per-owner source
+  report for a mixed year.
 * The US's unused tax carried back to the year before (`US.Moved.back`) is
   refunded at the settlement that assesses the year (`Returns.refund`), as
   the year before's credit grows by it; the minimum tax's own credit takes no

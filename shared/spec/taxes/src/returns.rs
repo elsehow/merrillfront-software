@@ -1660,8 +1660,46 @@ fn losses_on(members: &Vec<usize>, out: &Losses, each: &Vec<Totals>) -> Vec<(usi
     v
 }
 
+/// Split an admitted foreign gain between two passive baskets after
+/// domestic loss reduction. Round the Canadian share down and conserve the
+/// remaining cent in the treaty basket. The caller supplies the section 904
+/// weights and a total no greater than their sum.
+pub fn canadian_part(admitted: u128, canada: u128, total: u128) -> u128 {
+    share(admitted, canada, total)
+}
+
+/// Treas. Reg. §1.865-2(a)(3)(i). The highest rate is in millionths.
+pub fn foreign_stock_loss(abroad: bool, taxable: bool, highest: u32) -> bool {
+    abroad && taxable && highest >= 100_000
+}
+
+/// §1.904(b)-1(a)(1). Only an excess of net foreign gain over worldwide
+/// net gain reduces positive categories. Domestic loss is already net.
+pub fn stock_reduction(gains: u128, foreign_loss: u128, domestic_loss: u128) -> u128 {
+    min(sub(gains, foreign_loss), domestic_loss)
+}
+
+pub mod sales;
+
+/// Only the income used by the foreign tax credit changes. The annual
+/// capital character, taxable base and investment income are unchanged.
+fn assign_basis(each: &mut Vec<Totals>, members: &Vec<usize>, baskets: &Vec<Baskets>) {
+    let mut i = 0;
+    while i < members.len() {
+        let p = members[i];
+        each[p].foreign = baskets[p];
+        i += 1;
+    }
+}
+
 /// One group's US return (`usReturns`' body).
-fn us_return(input: &Input, y: &Year1, members: &Vec<usize>, filing: Filing) -> UsReturn {
+fn us_return(
+    input: &Input,
+    y: &Year1,
+    members: &Vec<usize>,
+    filing: Filing,
+    assigned: Option<&Vec<Baskets>>,
+) -> UsReturn {
     let mut years = Vec::new();
     let mut each = Vec::new();
     let n = input.people.len();
@@ -1677,6 +1715,9 @@ fn us_return(input: &Input, y: &Year1, members: &Vec<usize>, filing: Filing) -> 
         each[m] = us::member_totals(&input.us_figures.limits, &r);
         years.push((m, r));
         i += 1;
+    }
+    if let Some(baskets) = assigned {
+        assign_basis(&mut each, members, baskets);
     }
     let t = totals_of(&each, members, 0);
     let regular = us::regular_tax(&input.us_figures, filing, &t);
@@ -2218,7 +2259,7 @@ pub fn gifts_out(
 /// A year's returns (`Returns.assemble`).
 pub fn assemble(input: &Input) -> Returns {
     let y = year1(input);
-    assemble_from(input, &input.paid, &y)
+    assemble_from(input, &input.paid, &y, None)
 }
 
 /// Assemble returns from paired payments and selected native-currency
@@ -2252,12 +2293,17 @@ pub fn assemble_native(
         i += 1;
     }
     let y = year1_at(input, &paid_ca, Some(quotes));
-    Some(assemble_from(input, &paid_ca, &y))
+    Some(assemble_from(input, &paid_ca, &y, None))
 }
 
 /// File the returns and carry the year out from its assessed treaty stage.
 /// Canadian gifts use the Canadian payment view, and US carries use USD.
-fn assemble_from(input: &Input, canadian_payments: &Vec<Payment>, y: &Year1) -> Returns {
+fn assemble_from(
+    input: &Input,
+    canadian_payments: &Vec<Payment>,
+    y: &Year1,
+    assigned: Option<&Vec<Baskets>>,
+) -> Returns {
     let us_views = views(&input.people, true);
     let ca_views = views(&input.people, false);
     let groups = us_groups(
@@ -2268,7 +2314,7 @@ fn assemble_from(input: &Input, canadian_payments: &Vec<Payment>, y: &Year1) -> 
     let mut us_returns = Vec::new();
     let mut g = 0;
     while g < groups.len() {
-        us_returns.push(us_return(input, y, &groups[g].0, groups[g].1));
+        us_returns.push(us_return(input, y, &groups[g].0, groups[g].1, assigned));
         g += 1;
     }
     let ca_filers = filers(&input.people, &ca_views, &y.paid, &y.ca_gain, false);

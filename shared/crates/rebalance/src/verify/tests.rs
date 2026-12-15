@@ -71,6 +71,8 @@ fn rounded_sale_releases_basis_and_prices_annual_tax_and_carries() {
     assert_eq!(tax.reference.sale_gain_cad, Decimal::new(-2625, 2));
     assert_eq!(tax.usd_per_cad, Decimal::new(8, 1));
     assert_eq!(tax.sale_gain_lt_usd, Decimal::from(-51));
+    assert_eq!(tax.reference.sourcing.foreign_loss_usd, Decimal::from(3651));
+    assert_eq!(tax.reference.sourcing.estimated_payments, 0);
     assert_ne!(
         tax.reference.before.us_losses,
         tax.reference.after.us_losses

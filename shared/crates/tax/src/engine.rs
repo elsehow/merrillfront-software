@@ -30,6 +30,7 @@
 //!   ([`figures::canada_rates`]), and what Canada carries kept in Canadian
 //!   cents between years ([`Carried`]).
 
+pub use taxes::returns::sales::{LossRule, Sale, Sources};
 pub mod account;
 pub mod figures;
 pub mod native;
@@ -52,6 +53,8 @@ use taxes::{Facts, Flow, Gift, Item, Legal, Payment, Realized, Shelters, Status,
 /// Why the engine's input could not be built.
 #[derive(Debug, thiserror::Error)]
 pub enum EngineError {
+    #[error("invalid sale projection, supply payment evidence through the native return")]
+    SaleProjection,
     #[error("short-term net exceeds the engine amount bound")]
     ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
@@ -804,10 +807,59 @@ pub fn assess(
     y: &Year<'_>,
     carried: &Carried,
 ) -> Result<Settled, EngineError> {
+    assess_sales(household, y, carried, &[]).map(|r| r.0)
+}
+
+fn validate_sales(sales: &[Vec<Sale>], people: usize) -> Result<(), EngineError> {
+    if sales.len() > people
+        || sales
+            .iter()
+            .flatten()
+            .try_fold(0u128, |n, s| {
+                if s.loss_rule.highest_rate_ppm > 1_000_000 || s.paid_us.is_some() {
+                    return None;
+                }
+                n.checked_add(s.us.unsigned_abs())?
+                    .checked_add(s.canada.unsigned_abs())
+                    .filter(|v| *v <= 1 << 50)
+            })
+            .is_none()
+    {
+        return Err(EngineError::SaleProjection);
+    }
+    Ok(())
+}
+
+fn assess_sales(
+    household: &Household,
+    y: &Year<'_>,
+    carried: &Carried,
+    sales: &[Vec<Sale>],
+) -> Result<(Settled, Vec<Sources>), EngineError> {
+    validate_sales(sales, household.people.len())?;
     let input = input(household, y, carried.in_us_cents(y.usd_per_cad)?)?;
-    let assessed = taxes::returns::assess(&input);
+    let (year, sources) = taxes::returns::sales::project(&input, sales);
+    let assessed = settlement(&input, year);
     let carried = Carried::from_us_cents(assessed.carried.clone(), y.usd_per_cad)?;
-    Ok(read_settlement(&input, assessed, carried))
+    Ok((read_settlement(&input, assessed, carried), sources))
+}
+
+fn settlement(input: &Input, year: taxes::returns::Returns) -> taxes::returns::Assessed {
+    use taxes::returns::{Assessed, canada_base, canada_owing, refund, us_base};
+    let mut carried = year.carried.clone();
+    for carry in &mut carried {
+        carry.owing = 0;
+    }
+    for c in &year.canada {
+        carried[c.person].owing = canada_owing(input, c);
+    }
+    Assessed {
+        refund: refund(&year),
+        us_base: us_base(&year),
+        canada_base: canada_base(input, &year),
+        carried,
+        year,
+    }
 }
 
 fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: Carried) -> Settled {
@@ -891,9 +943,19 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
 /// The year's assessment and the tax without gains or capital loss carryovers.
 /// Both returns use the same income, filing facts and tax figures.
 pub fn one_name_with_baseline(x: &OneName) -> Result<(OneNameYear, Decimal), EngineError> {
+    one_name_with_sales(x, &[])
+}
+
+/// Same return with sale-level gain source information for the credit.
+pub fn one_name_with_sales(
+    x: &OneName,
+    sales: &[Vec<Sale>],
+) -> Result<(OneNameYear, Decimal), EngineError> {
     let mut input = one_name_input(x)?;
-    let with_gains = assess_one_name(&input);
-    if clear_capital(&mut input.people[0]) {
+    validate_sales(sales, input.people.len())?;
+    let (r, _) = taxes::returns::sales::project(&input, sales);
+    let with_gains = read_one_name(&r, taxes::returns::refund(&r), &r.carried);
+    if clear_capital(&mut input.people[0]) || sales.iter().any(|rows| !rows.is_empty()) {
         Ok((with_gains, assess_one_name(&input).tax))
     } else {
         Ok((with_gains, with_gains.tax))
@@ -1021,7 +1083,7 @@ fn one_name_input(x: &OneName) -> Result<Input, EngineError> {
 
 fn assess_one_name(input: &Input) -> OneNameYear {
     // The full assessment also copies the carry and updates instalments.
-    let returns = taxes::returns::assemble(input);
+    let (returns, _) = taxes::returns::sales::project(input, &[]);
     read_one_name(&returns, taxes::returns::refund(&returns), &returns.carried)
 }
 
@@ -1209,7 +1271,7 @@ mod one_name_tests {
             carry.canada_losses = person.carried.canada_losses;
             person.carried = carry;
         }
-        let assessed = taxes::returns::assess(&input);
+        let assessed = settlement(&input, taxes::returns::sales::project(&input, &[]).0);
         read_one_name(&assessed.year, assessed.refund, &assessed.carried)
     }
 

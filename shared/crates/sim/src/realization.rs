@@ -916,6 +916,19 @@ pub fn realize_plain_lots_at_fx(
     cad_to_usd: f64,
     gains: &mut [f64; 3],
 ) {
+    realize_with_sales(lots, value, sale_date, cad_to_usd, gains, |_, _| {});
+}
+
+/// Keep each pair of recognized gains on the same arithmetic path as the
+/// annual totals. The observer receives nominal USD and CAD respectively.
+pub(crate) fn realize_with_sales(
+    lots: &[PlainLot],
+    value: f64,
+    sale_date: Date,
+    cad_to_usd: f64,
+    gains: &mut [f64; 3],
+    mut observe: impl FnMut(f64, f64),
+) {
     // The whole sleeve is withdrawn: the amount is its value.
     let fraction = withdrawn_fraction(value, value);
     assert!(
@@ -952,6 +965,7 @@ pub fn realize_plain_lots_at_fx(
         } else {
             -0.0
         };
+        observe(us_gain, ca_gain);
         gains[0] += us_gain - long;
         gains[1] += long;
         gains[2] += ca_gain;

@@ -15,6 +15,11 @@ input that means something (`InputValid`), is small enough
 (`Engine.Input.Small`) and describes the household and law it is read with
 (`Engine.Input.Describes`).
 
+These theorems use the annual source estimates (`assigned = none`).
+The stock-sale adapter substitutes source weights for the credit. Its
+individual rules are proved in `Treaty.lean`. The construction and
+substitution of the weights are outside the assembly theorem.
+
 **Bounds.** A member's year is at most 2⁵⁰ in each amount, so a return of
 one or two reads at most `big`; Canada's tax on a person's category's income
 from a source reaches 2⁷⁶, so what a US return credits, carries back and
@@ -468,7 +473,7 @@ for a group of at most two of the people. -/
 theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize) (fl : taxes.us.Filing)
     (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
-    taxes.returns.us_return x y members fl ⦃ u =>
+    taxes.returns.us_return x y members fl none ⦃ u =>
       usReturn x.people.length u = Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain
         (input x).carried (groupAs x.people.length (members, fl)) ∧ UsReturnOk x.people.length u ⦄ := by
   have hbig := us_big_eq
@@ -773,7 +778,7 @@ theorem assemble_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
     (hm : ∀ grp ∈ groups.val, (∀ m ∈ grp.1.val, m.val < x.people.length) ∧ grp.1.length ≤ 2) :
     taxes.returns.assemble_from_loop0 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
       x.us_figures x.canada_rates x.paid y.xs_us y.paid y.us_gain y.ca_gain y.filed y.gain_at y.treaty y.canada_paid
-      groups (alloc.vec.Vec.new _) 0#usize ⦃ out =>
+      none groups (alloc.vec.Vec.new _) 0#usize ⦃ out =>
       out.val.map (usReturn x.people.length) = groups.val.map (fun grp =>
         Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
           (groupAs x.people.length grp)) ∧
@@ -1286,7 +1291,7 @@ countries share the common-unit payment view. -/
 theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
     (hp : PaidRepAt x ctx.cad ctx.views.canada y.paid) :
-    taxes.returns.assemble_from x ctx.cad y ⦃ r => returns x.people.length r =
+    taxes.returns.assemble_from x ctx.cad y none ⦃ r => returns x.people.length r =
       Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
         ctx.views.toUS ctx.views.toCA ∧ ReturnsOk x r ⦄ := by
   unfold taxes.returns.assemble_from
@@ -1388,7 +1393,7 @@ theorem assemble_prepared_at_spec (hv : InputValid x) (hs : (input x).Small) (hd
     (ready : AssemblyInputs ctx quotes) :
     (do
       let y ← taxes.returns.year1_at x ctx.cad quotes
-      taxes.returns.assemble_from x ctx.cad y) ⦃ r => returns x.people.length r =
+      taxes.returns.assemble_from x ctx.cad y none) ⦃ r => returns x.people.length r =
         Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
           ctx.views.toUS ctx.views.toCA ∧ ReturnsOk x r ⦄ := by
   step with year1_at_spec hv hs hd ctx.cad ctx.views ctx.usd ctx.caGain ctx.gainLaw ready.sameLength quotes
@@ -1399,7 +1404,7 @@ theorem assemble_prepared_at_spec (hv : InputValid x) (hs : (input x).Small) (hd
 /-- Filing for the original common-unit entry point. -/
 theorem assemble_from_common_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {y : taxes.returns.Year1} (ht : TablesRep x g us ca y) :
-    taxes.returns.assemble_from x x.paid y ⦃ r => returns x.people.length r =
+    taxes.returns.assemble_from x x.paid y none ⦃ r => returns x.people.length r =
       Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).carried ∧ ReturnsOk x r ⦄ := by
   let common : AssemblyView x g ca := ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca,
     rfl, fun _ => rfl, fun _ => rfl⟩

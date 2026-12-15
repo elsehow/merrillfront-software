@@ -215,7 +215,8 @@ impl Ledger {
     }
 }
 
-pub(super) struct Income {
+pub(super) struct Income<'a> {
+    pub sales: &'a super::Sales,
     pub year: i32,
     pub born: [Date; 2],
     pub working: bool,
@@ -312,7 +313,7 @@ impl Filers {
         }
     }
 
-    pub(super) fn assess(&self, mut x: Income) -> (f64, TaxAmounts) {
+    pub(super) fn assess(&self, mut x: Income<'_>) -> (f64, TaxAmounts) {
         self.divide_uniform(&mut x.gains);
         self.divide_uniform(&mut x.payouts);
         let people: Vec<_> = self
@@ -354,7 +355,11 @@ impl Filers {
                 },
             };
         }
-        let assessed = account::assess(
+        let sales: Vec<_> = people
+            .iter()
+            .map(|&(id, _, _)| super::sale_cents(&x.sales[self.index(id)], x.level, x.usd_per_cad))
+            .collect();
+        let assessed = account::assess_sales(
             &household,
             &account::Year {
                 year: x.year,
@@ -363,6 +368,7 @@ impl Filers {
                 usd_per_cad: fx,
                 filers: &filers[..people.len()],
             },
+            &sales,
         )
         .expect("validated account return");
         let mut banks = [[0.; 3]; 2];

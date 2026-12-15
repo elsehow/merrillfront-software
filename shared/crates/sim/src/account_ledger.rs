@@ -14,7 +14,7 @@
 //! Spending draws accounts in the declared order, cash before bonds before
 //! stocks. A taxable sale takes the highest US cost first and realizes a US
 //! specific-lot gain and a Canadian pooled-cost gain through
-//! [`realize_plain_lots_at_fx`]. Costs stay nominal while balances are
+//! `realize_with_sales`. Costs stay nominal while balances are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
 //! above that year's payouts and any wage, net of the carried losses, through
@@ -28,11 +28,23 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use crate::realization::{PlainLot, realize_plain_lots_at_fx};
+use crate::realization::{PlainLot, realize_with_sales};
 use domain::{YearMonth, id::MemberId, time::Date};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
+type Sales = [Vec<[f64; 2]>; 2];
+
+fn sale_cents(rows: &[[f64; 2]], level: f64, fx: f64) -> Vec<tax::engine::Sale> {
+    rows.iter()
+        .map(|[us, ca]| {
+            tax::engine::Sale::projection(
+                (us / level * 100.).round_ties_even() as i128,
+                (ca / level * fx * 100.).round_ties_even() as i128,
+            )
+        })
+        .collect()
+}
 
 mod owners;
 mod wages;
@@ -224,8 +236,9 @@ impl Book {
         usd_per_cad: f64,
         date: Date,
         shares: &[Shares; 3],
-        gains: &mut TaxAmounts,
+        realized: (&mut TaxAmounts, &mut Sales),
     ) {
+        let (gains, sales) = realized;
         if amount < 1e-7 {
             return;
         }
@@ -263,9 +276,16 @@ impl Book {
                 self.lots.pop();
             }
         }
-        // The shared realization prices the lots sold; only its totals are kept.
+        // The shared realization prices the lots sold; retain the paired basis differences too.
         for i in 0..2 {
-            realize_plain_lots_at_fx(&sold[i], proceeds[i], date, usd_per_cad, &mut gains[i]);
+            realize_with_sales(
+                &sold[i],
+                proceeds[i],
+                date,
+                usd_per_cad,
+                &mut gains[i],
+                |us, ca| sales[i].push([us, ca]),
+            );
             sold[i].clear();
         }
         self.sold = sold;
@@ -327,6 +347,7 @@ pub struct Ledger {
     price_level: f64,
     /// This tax year's realized gains and taxable payouts.
     gains: TaxAmounts,
+    sales: Sales,
     payouts: Payouts,
     /// Assessed tax and trading costs not yet paid.
     pub pending: f64,
@@ -550,6 +571,7 @@ impl Ledger {
             price: [1.; 2],
             price_level: 1.,
             gains: [[0.; 3]; 2],
+            sales: Default::default(),
             payouts: [[0.; 2]; 2],
             pending: 0.,
             arrears_nominal: 0.,
@@ -647,7 +669,7 @@ impl Ledger {
                     usd_per_cad,
                     date,
                     shares,
-                    &mut self.gains,
+                    (&mut self.gains, &mut self.sales),
                 );
             }
             let fee = delta.abs() * self.rules.trade_cost_rate;
@@ -813,6 +835,7 @@ impl Ledger {
         &self,
         month: usize,
         gains: TaxAmounts,
+        sales: &Sales,
         payouts: Payouts,
         banks: TaxAmounts,
         usd_per_cad: f64,
@@ -825,6 +848,7 @@ impl Ledger {
                 born: [self.born, self.spouse_born.unwrap()],
                 working,
                 gains,
+                sales,
                 payouts,
                 banks,
                 level: self.price_level,
@@ -837,22 +861,25 @@ impl Ledger {
         use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
         let level = self.price_level;
         let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
-        let (with, base_tax) = tax::engine::one_name_with_baseline(&tax::engine::OneName {
-            // `tax_year`'s law, at the filers' ages in the calendar year.
-            year: self.date(month).year(),
-            joint: self.joint,
-            born: self.born,
-            spouse_born: self.spouse_born,
-            wages: d(wage),
-            dividends: d(payouts[0]),
-            interest: d(payouts[1]),
-            us_short: d(gains[0] / level),
-            us_long: d(gains[1] / level),
-            canada_gain: d(gains[2] / level * usd_per_cad),
-            us_losses: (d(banks[0] / level), d(banks[1] / level)),
-            canada_losses: d(banks[2] / level * usd_per_cad),
-            usd_per_cad: d(usd_per_cad),
-        })
+        let (with, base_tax) = tax::engine::one_name_with_sales(
+            &tax::engine::OneName {
+                // `tax_year`'s law, at the filers' ages in the calendar year.
+                year: self.date(month).year(),
+                joint: self.joint,
+                born: self.born,
+                spouse_born: self.spouse_born,
+                wages: d(wage),
+                dividends: d(payouts[0]),
+                interest: d(payouts[1]),
+                us_short: d(gains[0] / level),
+                us_long: d(gains[1] / level),
+                canada_gain: d(gains[2] / level * usd_per_cad),
+                us_losses: (d(banks[0] / level), d(banks[1] / level)),
+                canada_losses: d(banks[2] / level * usd_per_cad),
+                usd_per_cad: d(usd_per_cad),
+            },
+            &[sale_cents(&sales[0], level, usd_per_cad)],
+        )
         .expect("the vendored tax data loads");
         let f = |x: rust_decimal::Decimal| x.to_f64().unwrap_or(0.);
         (
@@ -878,6 +905,7 @@ impl Ledger {
         self.assess(
             self.tax_month,
             self.gains,
+            &self.sales,
             self.payouts,
             self.banks,
             self.usd_per_cad * level,
@@ -886,6 +914,13 @@ impl Ledger {
     }
 
     fn unrealized(&self, usd_per_cad: f64) -> TaxAmounts {
+        self.unrealized_sales(usd_per_cad, None)
+    }
+    fn unrealized_sales(
+        &self,
+        usd_per_cad: f64,
+        mut sales: Option<(&mut Sales, f64)>,
+    ) -> TaxAmounts {
         let mut gains = [[0.; 3]; 2];
         let shares = self.owners.as_ref().map_or(&DEFAULT_SHARES, |f| &f.shares);
         for (book, price) in self.books.iter().zip(self.price) {
@@ -893,6 +928,17 @@ impl Ledger {
                 let gain = lot.units * (price - lot.us);
                 for (i, share) in shares[lot.holding].into_iter().enumerate() {
                     gains[i][1] += gain * share;
+                    if share > 0.
+                        && let Some((rows, years)) = &mut sales
+                    {
+                        let [units, cost] = book.pools[lot.pool][i];
+                        if units > 0. {
+                            rows[i].push([
+                                gain * share / *years,
+                                lot.units * share * (price / usd_per_cad - cost / units) / *years,
+                            ]);
+                        }
+                    }
                 }
             }
             for (i, owner_gains) in gains.iter_mut().enumerate() {
@@ -916,11 +962,13 @@ impl Ledger {
             taxable[BOND] * self.rules.bond_payout_yield,
             taxable[CASH] * self.rules.cash_interest,
         );
+        let mut sales = Sales::default();
         let bill = self
             .assess(
                 month,
-                self.unrealized(usd_per_cad)
+                self.unrealized_sales(usd_per_cad, Some((&mut sales, years)))
                     .map(|gains| gains.map(|g| g / years)),
+                &sales,
                 payouts,
                 self.banks.map(|losses| losses.map(|bank| bank / years)),
                 usd_per_cad,
@@ -940,7 +988,14 @@ impl Ledger {
     /// the taxable lots; the US cost steps up.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
-        let (bill, banks) = self.assess(month, self.gains, self.payouts, self.banks, usd_per_cad);
+        let (bill, banks) = self.assess(
+            month,
+            self.gains,
+            &self.sales,
+            self.payouts,
+            self.banks,
+            usd_per_cad,
+        );
         let bill = if self.rules.tax_realized_gains {
             bill
         } else {
@@ -954,8 +1009,15 @@ impl Ledger {
                 owner_gains[2] += remaining[2];
             }
             let death = if self.rules.tax_realized_gains {
-                self.assess(month, gains, self.payouts, self.banks, usd_per_cad)
-                    .0
+                self.assess(
+                    month,
+                    gains,
+                    &self.sales,
+                    self.payouts,
+                    self.banks,
+                    usd_per_cad,
+                )
+                .0
             } else {
                 0.
             };
@@ -964,6 +1026,9 @@ impl Ledger {
         self.pending += bill;
         self.banks = banks;
         self.gains = [[0.; 3]; 2];
+        for sales in &mut self.sales {
+            sales.clear()
+        }
         self.payouts = [[0.; 2]; 2];
         if let Some(wages) = self.owners.as_mut().and_then(|f| f.monthly.as_mut()) {
             *wages = [Wages::default(); 2];

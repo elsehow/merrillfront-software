@@ -11,6 +11,12 @@ treatment. In February one spouse dies. Compare what each spouse owns
 and what the household can pay with [the Rust run](../crates/sim/tests/spec_step.rs).
 The [roadmap](#roadmap) lists what the comparison covers and what remains open.
 
+For the foreign tax credit on a portfolio sale, start with
+[StockSales](Merrillfront/Law/US/StockSales.lean). It separates payment
+evidence for gains from the hypothetical tax rate for losses.
+[Law](Merrillfront/Law/README.md) records the estimates used for future
+sales and the boundary between the proved rules and the tested adapter.
+
 ## Four layers
 
 | Layer | Question it answers |
