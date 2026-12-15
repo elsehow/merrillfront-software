@@ -24,7 +24,7 @@
 //! Payouts are taxed in the taxable account only.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
-//! recovery, ownership between spouses, a first death, more than one taxable
+//! recovery, multiple taxable ownership groups, more than one taxable
 //! account and a change of tax residence. Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
@@ -33,6 +33,11 @@ use domain::{YearMonth, time::Date};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
+
+mod owners;
+pub use owners::{FirstDeath, Ownership};
+
+type Losses = [[f64; 3]; 2];
 
 const STOCK: usize = 0;
 const BOND: usize = 1;
@@ -63,6 +68,7 @@ pub struct Position {
     pub asset: Asset,
     pub value: f64,
     /// Canadian identical-property pool of a taxable stock or bond lot.
+    /// Each pool belongs to one sleeve, whose units share a price.
     #[serde(default)]
     pub pool: Option<String>,
     /// Total US cost of a taxable lot, in US dollars.
@@ -248,7 +254,7 @@ pub struct Paid {
     pub essential: f64,
     pub flexible: f64,
     pub extra: f64,
-    /// Cash the accounts could not supply after the amounts above were set.
+    /// Cash the accounts could not supply, excluding arrears already reported.
     pub unfunded: f64,
 }
 
@@ -275,7 +281,8 @@ pub struct Ledger {
     balances: Vec<[f64; 3]>,
     books: [Book; 2],
     /// US short-term, US long-term and Canadian carried losses.
-    banks: [f64; 3],
+    banks: Losses,
+    owners: Option<Box<owners::Filers>>,
     /// Nominal price of one stock and one bond unit.
     price: [f64; 2],
     price_level: f64,
@@ -284,6 +291,8 @@ pub struct Ledger {
     payouts: [f64; 2],
     /// Assessed tax and trading costs not yet paid.
     pub pending: f64,
+    /// The already reported portion of `pending`, held in nominal US dollars.
+    arrears_nominal: f64,
     pub realized_gain_tax: f64,
     pub payout_tax: f64,
     pub pretax_withdrawal_tax: f64,
@@ -382,6 +391,12 @@ impl Ledger {
             .chain([&opening.stock_purchase_pool, &opening.bond_purchase_pool])
             .collect();
         let pools: BTreeMap<&String, usize> = names.into_iter().zip(0..).collect();
+        if opening.stock_purchase_pool == opening.bond_purchase_pool {
+            return Err("a Canadian pool cannot span the stock and bond sleeves".into());
+        }
+        let mut pool_sleeves = vec![None; pools.len()];
+        pool_sleeves[pools[&opening.stock_purchase_pool]] = Some(STOCK);
+        pool_sleeves[pools[&opening.bond_purchase_pool]] = Some(BOND);
         let book = |purchase: &String| Book {
             lots: vec![],
             pools: vec![[0.; 2]; pools.len()],
@@ -421,6 +436,11 @@ impl Ledger {
             }
             let book = &mut books[k];
             let id = pools[pool];
+            if *pool_sleeves[id].get_or_insert(k) != k {
+                return Err(format!(
+                    "Canadian pool {pool:?} spans the stock and bond sleeves"
+                ));
+            }
             book.pools[id][0] += p.value;
             book.pools[id][1] += p.ca_cost;
             book.units += p.value;
@@ -454,16 +474,21 @@ impl Ledger {
             usd_per_cad: opening.usd_per_cad,
             balances,
             books,
+            owners: None,
             banks: [
-                opening.us_short_term_loss_carryforward,
-                opening.us_long_term_loss_carryforward,
-                opening.canadian_net_capital_loss,
+                [
+                    opening.us_short_term_loss_carryforward,
+                    opening.us_long_term_loss_carryforward,
+                    opening.canadian_net_capital_loss,
+                ],
+                [0.; 3],
             ],
             price: [1.; 2],
             price_level: 1.,
             gains: [0.; 3],
             payouts: [0.; 2],
             pending: 0.,
+            arrears_nominal: 0.,
             realized_gain_tax: 0.,
             payout_tax: 0.,
             pretax_withdrawal_tax: 0.,
@@ -638,11 +663,18 @@ impl Ledger {
         let flex = flexible.min((available - paid).max(0.));
         let more = extra.min((available - paid - flex).max(0.));
         let unfunded = self.cashflow(settlement + paid + flex + more - income, level, month);
+        // Pay older debt first, counting each missed payment once. Only an
+        // unpaid assessed charge can join the arrears.
+        let unpaid_settlement = unfunded.min(settlement.max(0.));
+        let newly_due = (settlement - self.arrears_nominal / self.price_level).max(0.);
+        let unpaid_older = (unpaid_settlement - newly_due).max(0.);
+        self.pending += unpaid_settlement;
+        self.arrears_nominal = unpaid_settlement * self.price_level;
         Paid {
             essential: paid,
             flexible: flex,
             extra: more,
-            unfunded,
+            unfunded: unfunded - unpaid_older,
         }
     }
 
@@ -676,7 +708,9 @@ impl Ledger {
         for k in 0..2 {
             self.price[k] *= (1. + returns[k] - yields[k] / 12.) * inflation;
         }
+        let old_level = self.price_level;
         self.price_level *= inflation;
+        self.pending += self.arrears_nominal / self.price_level - self.arrears_nominal / old_level;
     }
 
     /// The tax on `gains` above the year's payouts and wage, both countries'
@@ -685,16 +719,30 @@ impl Ledger {
     fn assess(
         &self,
         month: usize,
-        working: bool,
+        actual: bool,
         gains: [f64; 3],
         payouts: [f64; 2],
-        banks: [f64; 3],
+        banks: Losses,
         usd_per_cad: f64,
-    ) -> (f64, [f64; 3]) {
+    ) -> (f64, Losses) {
+        let working = self.working_year(month);
+        let wage = if working { self.wage_usd } else { 0. };
+        if let Some(owners) = &self.owners {
+            return owners.assess(owners::Income {
+                year: self.date(month).year(),
+                actual,
+                wage,
+                gains,
+                payouts,
+                banks,
+                level: self.price_level,
+                usd_per_cad,
+            });
+        }
+        let banks = banks[0];
         use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
         let level = self.price_level;
         let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
-        let wage = if working { self.wage_usd } else { 0. };
         let (with, base_tax) = tax::engine::one_name_with_baseline(&tax::engine::OneName {
             // `tax_year`'s law, at the filers' ages in the calendar year.
             year: self.date(month).year(),
@@ -716,9 +764,12 @@ impl Ledger {
         (
             f(with.tax - base_tax),
             [
-                f(with.us_losses.0) * level,
-                f(with.us_losses.1) * level,
-                f(with.canada_losses) / usd_per_cad * level,
+                [
+                    f(with.us_losses.0) * level,
+                    f(with.us_losses.1) * level,
+                    f(with.canada_losses) / usd_per_cad * level,
+                ],
+                [0.; 3],
             ],
         )
     }
@@ -732,7 +783,7 @@ impl Ledger {
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
         self.assess(
             0,
-            self.working_year(0),
+            true,
             self.gains,
             [0.; 2],
             self.banks,
@@ -770,10 +821,10 @@ impl Ledger {
         let bill = self
             .assess(
                 month,
-                self.working_year(month),
+                false,
                 [0., us / years, ca / years],
                 payouts,
-                self.banks.map(|bank| bank / years),
+                self.banks.map(|losses| losses.map(|bank| bank / years)),
                 usd_per_cad,
             )
             .0;
@@ -791,10 +842,9 @@ impl Ledger {
     /// the taxable lots; the US cost steps up.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
-        let working = self.working_year(month);
         let (bill, banks) = self.assess(
             month,
-            working,
+            true,
             self.gains,
             self.payouts,
             self.banks,
@@ -814,7 +864,7 @@ impl Ledger {
             let mut gains = self.gains;
             gains[2] += deemed;
             let death = if self.rules.tax_realized_gains {
-                self.assess(month, working, gains, self.payouts, self.banks, usd_per_cad)
+                self.assess(month, true, gains, self.payouts, self.banks, usd_per_cad)
                     .0
             } else {
                 0.
@@ -832,6 +882,9 @@ impl Ledger {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    mod ownership;
+    mod reconciliation;
 
     fn rules() -> Rules {
         Rules {
@@ -1028,6 +1081,24 @@ mod tests {
     }
 
     #[test]
+    fn a_canadian_pool_has_one_sleeve_price() {
+        let mut stock = lot(Asset::Stock, 100., 100., 100.);
+        let mut bond = lot(Asset::Bond, 100., 100., 100.);
+        stock.pool = Some("SHARED".into());
+        bond.pool = stock.pool.clone();
+        let mut o = opening(vec![stock, bond]);
+        assert!(Ledger::open(&o, &rules()).unwrap_err().contains("SHARED"));
+
+        o.positions.pop();
+        o.bond_purchase_pool = "SHARED".into();
+        assert!(Ledger::open(&o, &rules()).unwrap_err().contains("SHARED"));
+
+        o.positions.clear();
+        o.stock_purchase_pool = o.bond_purchase_pool.clone();
+        assert!(Ledger::open(&o, &rules()).is_err());
+    }
+
+    #[test]
     fn a_large_gain_is_billed_the_month_after_the_tax_year_closes() {
         // What is left after the sale pays the bill: both countries' tax,
         // and the US's NIIT on top, which no credit reaches.
@@ -1049,6 +1120,49 @@ mod tests {
         assert_eq!((paid.essential, paid.unfunded), (10., 0.));
         assert!((before - l.total() - bill - 10.).abs() < 1e-6);
         assert_eq!(l.pending, 0.);
+    }
+
+    #[test]
+    fn unpaid_assessments_keep_nominal_principal_and_report_each_shortfall_once() {
+        let mut inflating = rules();
+        inflating.inflation = 0.12;
+        let inflation = (1. + inflating.inflation).powf(1. / 12.);
+        let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
+        o.start = YearMonth::new(2030, 12).unwrap();
+        let mut l = Ledger::open(&o, &inflating).unwrap();
+        l.pay(0, 1., 0., 700_000., 0., 0.);
+        l.grow([0.; 2], 0.);
+        l.close_tax_year(0, 1., false);
+        let bill = l.pending;
+        assert!(bill > 1_000.);
+
+        let january = l.pay(1, 1., 0., 10., 0., 0.);
+        assert_eq!(january.essential, 0.);
+        assert_eq!(january.unfunded, bill);
+        assert_eq!(l.pending, bill);
+
+        // A newly assessed charge is still in real dollars. Only the debt
+        // already left unpaid is revalued until the next payment.
+        l.pending += 100.;
+        l.grow([0.; 2], 0.);
+        let old_due = bill / inflation;
+        assert!((l.pending - old_due - 100.).abs() < 1e-8);
+        let february = l.pay(2, 1., old_due / 2., 10., 0., 0.);
+        assert_eq!(february.essential, 0.);
+        assert!((february.unfunded - 100.).abs() < 1e-8);
+        assert!((l.pending - old_due / 2. - 100.).abs() < 1e-8);
+        assert!(l.pay(3, 1., 0., 10., 0., 0.).unfunded.abs() < 1e-8);
+
+        let april = l.pay(4, 1., l.pending + 20., 10., 0., 0.);
+        assert_eq!(april.essential, 10.);
+        assert_eq!(april.unfunded, 0.);
+        assert_eq!(l.pending, 0.);
+        assert!((l.resources() - 10.).abs() < 1e-8);
+
+        l.pending = -5.;
+        assert_eq!(l.pay(5, 1., 0., 0., 0., 0.).unfunded, 0.);
+        assert_eq!(l.arrears_nominal, 0.);
+        assert!((l.resources() - 15.).abs() < 1e-8);
     }
 
     #[test]

@@ -1466,26 +1466,10 @@ impl PortfolioState {
         }
         self.replacement_journal
             .exclude_inherited_us_capacity(*account_id);
-        use chrono::{Datelike, NaiveDate};
-        let inherited_start = tax::us::cap_gains::inherited_holding_start(
-            NaiveDate::from_ymd_opt(
-                inherited_at.year(),
-                inherited_at.month(),
-                inherited_at.day(),
-            )
-            .unwrap(),
-        )
-        .expect("supported inheritance calendar");
-        let inherited_start = Date::from_ymd(
-            inherited_start.year(),
-            inherited_start.month(),
-            inherited_start.day(),
-        )
-        .unwrap();
+        let inheritance = crate::realization::Inheritance::new(share, inherited_at);
         let Some(acct) = self.accounts.get_mut(account_id) else {
             return;
         };
-        let whole = share >= 1.0;
         for sleeve in [&mut acct.equity, &mut acct.bond] {
             let shares = sleeve.pricing_units();
             if shares <= 0.0 {
@@ -1494,12 +1478,7 @@ impl PortfolioState {
             let fmv_per_unit = sleeve.common_quote();
             for lot in sleeve.lots.iter_mut() {
                 let value = fmv_per_unit * lot.price_weight;
-                if whole {
-                    lot.basis.us_per_unit = value;
-                    lot.acquired_at = lot.acquired_at.min(inherited_start);
-                } else {
-                    lot.basis.us_per_unit += share * (value - lot.basis.us_per_unit);
-                }
+                inheritance.apply(&mut lot.basis.us_per_unit, &mut lot.acquired_at, value);
             }
         }
     }

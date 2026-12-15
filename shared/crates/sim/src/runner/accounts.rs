@@ -3,7 +3,7 @@
 //! The policy owns its observations and choices. It can read the opening book
 //! to set a target, then the reviewed book to set spending. Neither decision
 //! takes the month's realized returns. Only this module advances the ledger.
-//! This is the single-holder account model of [`crate::account_ledger`]. It
+//! The account model in [`crate::account_ledger`]
 //! does not infer owners, account transfers at death or missing tax facts.
 
 use super::monthly;
@@ -139,6 +139,7 @@ where
 
     fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, E> {
         let (mut receipt, record, level) = settlement;
+        self.book.pass_at_death(self.month, level);
         if self.last || self.book.closes_tax_year(self.month) {
             receipt.estate = Some(self.book.close_tax_year(self.month, level, self.last));
         }

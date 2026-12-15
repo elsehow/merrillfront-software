@@ -36,6 +36,48 @@ use crate::portfolio_state::{PricingUnits, Sleeve};
 use cashflow::TaxFacet;
 use domain::id::LotId;
 use domain::time::Date;
+
+/// The US step-up used by both the event and scheduled books. A partial
+/// inheritance blends basis and keeps the lot's original holding period.
+pub(crate) struct Inheritance {
+    share: f64,
+    inherited_start: Date,
+}
+
+impl Inheritance {
+    pub(crate) fn new(share: f64, inherited_at: Date) -> Self {
+        use chrono::{Datelike, NaiveDate};
+        let inherited_start = tax::us::cap_gains::inherited_holding_start(
+            NaiveDate::from_ymd_opt(
+                inherited_at.year(),
+                inherited_at.month(),
+                inherited_at.day(),
+            )
+            .unwrap(),
+        )
+        .expect("supported inheritance calendar");
+        let inherited_start = Date::from_ymd(
+            inherited_start.year(),
+            inherited_start.month(),
+            inherited_start.day(),
+        )
+        .unwrap();
+        Self {
+            share,
+            inherited_start,
+        }
+    }
+
+    pub(crate) fn apply(&self, basis: &mut f64, acquired: &mut Date, value: f64) {
+        if self.share >= 1. {
+            *basis = value;
+            *acquired = (*acquired).min(self.inherited_start);
+        } else {
+            *basis += self.share * (value - *basis);
+        }
+    }
+}
+
 use rust_decimal::prelude::ToPrimitive;
 
 pub(crate) mod legacy;
