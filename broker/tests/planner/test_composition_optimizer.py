@@ -311,8 +311,18 @@ def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     after, _ = joint.assess(st, lt, ca)
     assert float(reference['incremental_us_tax_before_credits_usd']) == pytest.approx(
         after['us_tax'] - before['us_tax'])
-    assert float(reference['incremental_household_tax_usd']) == pytest.approx(
-        after['household_tax'] - before['household_tax'])
+    # The Canadian bank absorbs the gain. The new sale is treaty
+    # re-sourced while the opening stock loss remains ordinary passive.
+    # An annual-only trial loses that distinction.
+    assert reference['sourcing'] == {
+        'canadian_gain_usd': '0.00', 'treaty_gain_usd': str(lt),
+        'foreign_loss_usd': '3000.00', 'domestic_loss_usd': '0.00',
+        'estimated_payments': 1,
+    }
+    assert lt == D('129.65')
+    assert D(reference['after']['us_credit']) - D(reference['before']['us_credit']) == D('12.20')
+    assert D(reference['incremental_household_tax_usd']) == D('21.45')
+    assert after['household_tax'] - before['household_tax'] == pytest.approx(-0.63)
     assert lt < D(str(final.total_gains_realized))
     assert len(reference['before']['us_losses']) == len(reference['after']['us_losses']) == 2
 

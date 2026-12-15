@@ -288,10 +288,12 @@ const EXPECTED: [(&str, [&str; 6], &str); 5] = [
     (
         "single: a pension, losses carried and a gift",
         [
-            "3820.00", "813.61", "4633.61", "3371.70", "654.41", "4026.11",
+            "3820.00", "813.61", "4633.61", "3574.00", "654.41", "4228.41",
         ],
         "US regular tax $3,820 against $3,574: the aged ($2,050) \
-         deduction. Canada's age amount. The gift is credited in \
+         deduction. The $3,000 allowable stock loss exhausts the $3,000 \
+         passive interest base, leaving no US credit. Canada's age amount. \
+         The gift is credited in \
          Canada by both; neither deducts it in the US (production itemizes \
          only above the standard deduction; the engine has no itemized \
          deductions). The engine credits the first CAD 200 of it at the \
@@ -327,7 +329,13 @@ fn production_against_the_engine() {
     for (case, (name, want, _why)) in cases().into_iter().zip(EXPECTED) {
         assert_eq!(case.name, name);
         let p = production(&case);
-        let (e, _) = engine(&case);
+        let (e, settlement) = engine(&case);
+        if name == "single: a pension, losses carried and a gift" {
+            let r = &settlement.assessed.year.us[0];
+            assert_eq!(r.owed.credit, 0);
+            assert_eq!(r.owed.regular, 357_400);
+            assert_eq!(settlement.assessed.carried[0].us_losses.long, 2_200_000);
+        }
         assert_eq!(p, e, "{name}: production settles by the engine");
         let got = [e.us, e.ca, e.total].map(|x| format!("{:.2}", x.round_dp(2)));
         table.push_str(&format!(
