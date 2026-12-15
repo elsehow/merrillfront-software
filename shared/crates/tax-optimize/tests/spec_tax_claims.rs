@@ -4,17 +4,14 @@
 //! schedule, that tax on no income is zero, that more income never means less
 //! tax, and that a raise never adds more tax than the raise.
 //! `crates/tax/tests/spec_tax_agreement.rs` checks production's schedules
-//! against it. A year's settlement is more than a schedule: deductions, the
-//! basic personal credits and their phase-out, Canadian and US payroll
-//! contributions, dividend gross-up and credit, the donation credit, and the
-//! treaty credit between the two returns. The specification does not model
-//! these, so this file checks the three claims on production's settlement as
-//! properties, on invented households, one kind of income at a time.
+//! against it. A year's settlement includes credits
+//! and deductions. In particular the US sources a resident's gain
+//! differently when Canadian tax allocated to it reaches 10% (IRC §865(g)(2)).
+//! Reassigning an existing gain to a different foreign credit basket can
+//! change the total abruptly. We check pre-credit taxes even across that
+//! boundary and pin the change in credit on the cent that crosses it.
 //!
-//! The claims do not hold for every household, and should not: the law breaks
-//! them for Canadian eligible dividends, and for US income once a gift reaches
-//! the deduction limit. The property tests leave those out; the tests at the
-//! end pin each, with an invented example.
+//! Eligible Canadian dividends and gifts can also break the schedule bounds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,13 +19,14 @@ use cashflow::CashflowEvent;
 use cashflow::facet::{
     CategoryFacet, FacetBag, PathDependenceFacet, SocialInsuranceFacet, TaxFacet,
 };
-use domain::currency::{Currency, USD};
+use domain::currency::{CAD, Currency, USD};
 use domain::id::MemberId;
 use domain::time::Date;
 use proptest::prelude::*;
 use rust_decimal::Decimal;
-use tax::annual::{Jurisdiction, TaxYear};
+use tax::annual::{AnnualReturn, Jurisdiction, TaxYear};
 use tax::ca::CaLossCarryforward;
+use tax::engine::{self, taxes::Source};
 use tax::us::federal::FilingStatus;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
 use tax_optimize::YearSettlement;
@@ -57,8 +55,7 @@ fn income_event(index: usize, &(member, cents, tax, social_insurance): &Item) ->
     }
 }
 
-/// An invented household: two members, one joint US return and one Canadian
-/// return each, as the simulation files them.
+/// Two members filing jointly or separately in the US and individually in Canada.
 #[derive(Debug, Clone)]
 struct Household {
     members: [MemberId; 2],
@@ -69,7 +66,7 @@ struct Household {
 }
 
 impl Household {
-    fn settle(&self) -> YearSettlement {
+    fn returns(&self) -> (AnnualReturn<USD>, BTreeMap<MemberId, AnnualReturn<CAD>>) {
         let year = TaxYear(YEAR);
         let mut us = tax::projection::TaxReturnProjection::new(Jurisdiction::Us);
         for (index, item) in self.items.iter().enumerate() {
@@ -84,17 +81,59 @@ impl Household {
             }
             ca.insert(member, own.return_for_year(year));
         }
+        (us.return_for_year(year), ca)
+    }
+
+    fn people(&self) -> engine::Household {
+        let mut household =
+            engine::Household::born_on(&self.members, Date::from_ymd(YEAR - 60, 1, 1).unwrap());
+        if self.filing == FilingStatus::Single {
+            household.spouses = None;
+        }
+        household
+    }
+
+    /// Only the first member has a gain before a raise. Read its source
+    /// directly from the engine and check that we reproduced the settlement.
+    fn gain_source(&self, settlement: &YearSettlement) -> Option<Source> {
+        let (us, ca) = self.returns();
+        let people = self.people();
+        let joint = self.filing == FilingStatus::MarriedJoint;
+        let losses = BTreeMap::from([(self.members[0], Decimal::new(self.bank, 2))]);
+        let result = engine::assess(
+            &people,
+            &engine::Year {
+                year: YEAR,
+                us: &us,
+                ca: &ca,
+                joint,
+                joint_before: joint,
+                usd_per_cad: tax::fx::pinned_cad_usd().rate(),
+                indices: tax::numeraire::TableIndices::BASE,
+            },
+            &engine::Carried::opening(&people, &losses, Decimal::ZERO, Decimal::ZERO),
+        )
+        .unwrap();
+        assert_eq!(settlement.total().amount(), result.us + result.canada);
+        result
+            .assessed
+            .year
+            .us
+            .iter()
+            .flat_map(|r| &r.years)
+            .find(|(p, y)| *p == 0 && (y.income.gains.resourced > 0 || y.income.gains.canada > 0))
+            .map(|(_, y)| y.gain_at)
+    }
+
+    fn settle(&self) -> YearSettlement {
+        let (us, ca) = self.returns();
         let banks = BTreeMap::from([(
             self.members[0],
             CaLossCarryforward::new(Currency::new(Decimal::new(self.bank, 2))),
         )]);
         settle_year_at_fx(
-            // 60 at the end of the year.
-            &tax::engine::Household::born_on(
-                &self.members,
-                Date::from_ymd(YEAR - 60, 1, 1).unwrap(),
-            ),
-            &us.return_for_year(year),
+            &self.people(),
+            &us,
             &ca,
             banks,
             UsCapitalLossCarryover::new(Currency::zero(), Currency::zero()),
@@ -111,18 +150,6 @@ impl Household {
         more.items.push(item);
         more
     }
-}
-
-/// The three amounts checked: the household's total, what is paid to the US,
-/// and the US and Canadian taxes before their credits. All in dollars. What the
-/// US is paid after its credits can fall as income rises: the US credits
-/// Canada's tax on income arising in Canada, which rises with it.
-fn amounts(settled: &YearSettlement) -> [(&'static str, Decimal); 3] {
-    [
-        ("household total", settled.total().amount()),
-        ("US tax", settled.us_tax.amount()),
-        ("Canadian tax", settled.ca_tax.amount()),
-    ]
 }
 
 /// Every kind of taxable income the settlement takes, with the payroll regime
@@ -211,20 +238,20 @@ fn a_household_with_no_income_owes_nothing() {
             items: Vec::new(),
             bank: 0,
         };
-        for (what, amount) in amounts(&none.settle()) {
-            assert_eq!(amount, Decimal::ZERO, "{filing:?}: {what}");
-        }
+        let settled = none.settle();
+        assert_eq!(settled.us_tax.amount(), Decimal::ZERO);
+        assert_eq!(settled.ca_tax.amount(), Decimal::ZERO);
+        assert_eq!(settled.total().amount(), Decimal::ZERO);
     }
 }
 
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
-    /// More of any kind of income, earned by either member, never lowers the
-    /// household's tax, the US tax or the Canadian tax, and never adds more
-    /// tax than the raise.
+    /// The schedule bounds for each country before credits, and for
+    /// household tax while gains stay in the same credit baskets.
     #[test]
-    fn more_income_never_lowers_tax_or_costs_more_than_itself(
+    fn income_bounds_before_credits_and_with_unchanged_gain_sources(
         household in household(),
         kind in 0..KINDS.len(),
         second in any::<bool>(),
@@ -233,18 +260,23 @@ proptest! {
         let (tax, social_insurance) = KINDS[kind];
         let earner = household.members[usize::from(second)];
         let before = household.settle();
-        let after = household.with((earner, raise, tax, social_insurance)).settle();
-        for ((what, before), (_, after)) in amounts(&before).into_iter().zip(amounts(&after)) {
-            // Each return's parts round down to a cent apiece, so across them a
-            // raise of a cent can move the tax a few cents either way.
-            prop_assert!(
-                before <= after + Decimal::new(5, 2),
-                "{what} falls from {before} to {after} when {tax:?} rises by {raise} cents"
-            );
-            prop_assert!(
-                after - before <= Decimal::new(raise + 5, 2),
-                "{what} rises from {before} to {after} when {tax:?} rises by {raise} cents"
-            );
+        let more = household.with((earner, raise, tax, social_insurance));
+        let after = more.settle();
+        // Each component rounds separately to cents.
+        let bounded = |delta: Decimal| {
+            (-Decimal::new(5, 2)..=Decimal::new(raise + 5, 2)).contains(&delta)
+        };
+        let us = after.us_tax.amount() - before.us_tax.amount();
+        let ca = after.ca_tax.amount() - before.ca_tax.amount();
+        let total = after.total().amount() - before.total().amount();
+        prop_assert!(bounded(us), "US tax changed by {us} for {raise} cents of {tax:?}");
+        prop_assert!(bounded(ca), "Canadian tax changed by {ca} for {raise} cents of {tax:?}");
+        if !bounded(total) {
+            let sources = (household.gain_source(&before), more.gain_source(&after));
+            prop_assert!(matches!(sources,
+                (Some(Source::Canada), Some(Source::Resourced)) |
+                (Some(Source::Resourced), Some(Source::Canada))
+            ), "household tax changed by {total} for {raise} cents of {tax:?}, sources {sources:?}");
         }
     }
 
@@ -322,4 +354,46 @@ fn eligible_canadian_dividends_lower_tax_at_a_low_income() {
         fall,
         "the US takes nothing at this income, so the household pays the Canadian tax"
     );
+}
+
+/// One cent of interest moves the existing gain across the §865(g)(2)
+/// threshold. The two pre-credit amounts each rise one cent. The change
+/// in credit is much larger and accounts for the fall in household tax.
+#[test]
+fn one_cent_can_move_a_gain_between_foreign_tax_credit_baskets() {
+    let [a, b] = [
+        MemberId::from_path_local(1, 1),
+        MemberId::from_path_local(1, 2),
+    ];
+    let h = Household {
+        members: [a, b],
+        filing: FilingStatus::Single,
+        items: vec![
+            (
+                a,
+                2_509_748,
+                TaxFacet::EmploymentSalary,
+                SocialInsuranceFacet::CaCppEiEmployee,
+            ),
+            (
+                a,
+                10_220_329,
+                TaxFacet::OrdinaryInterest,
+                SocialInsuranceFacet::None,
+            ),
+            (a, 9_419_636, TaxFacet::LTCG, SocialInsuranceFacet::None),
+        ],
+        bank: 6_451_797,
+    };
+    let more = h.with((a, 1, TaxFacet::OrdinaryInterest, SocialInsuranceFacet::None));
+    let before = h.settle();
+    let after = more.settle();
+    let cents = |n| Decimal::new(n, 2);
+    assert_eq!(h.gain_source(&before), Some(Source::Resourced));
+    assert_eq!(more.gain_source(&after), Some(Source::Canada));
+    assert_eq!(after.us_tax.amount() - before.us_tax.amount(), cents(1));
+    assert_eq!(after.ca_tax.amount() - before.ca_tax.amount(), cents(1));
+    assert_eq!(after.ftc.amount() - before.ftc.amount(), cents(479_109));
+    assert_eq!(before.total().amount(), cents(4_223_813));
+    assert_eq!(after.total().amount(), cents(3_744_706));
 }

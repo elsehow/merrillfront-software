@@ -2284,30 +2284,22 @@ threshold each have a test. Production also refuses two brackets at one
 threshold, which the specification can write down as a band of no width, as
 the bridge always has.
 
-A whole return is more than a schedule. The specification now states a
-Canadian return ("A Canadian return", above), not yet compared with
-production; it does not model US deductions, gains stacked on ordinary
-income, or the donation credit and deduction.
-The US surtax on investment income and the credits between the two returns
-are stated ("Foreign tax credits and the treaty", below) and not yet compared
-with production. The same test checks the three claims as properties on the
-shared return kernels, `income::us_account` and `income::ca_account`, which
-only the search graph uses now.
-`shared/crates/tax-optimize/tests/spec_tax_claims.rs` checks them on a year's
-settlement for invented two-member households, one kind of income at a time,
-for 18 kinds. They hold, except where pinned:
+For a whole return, deductions, credits and the source of a gain can change
+as income rises. The schedule theorems alone cannot bound the resulting
+change in household tax. The [settlement tests](../../../crates/tax-optimize/tests/spec_tax_claims.rs)
+try 18 income types on invented two-member households. They check each
+country's pre-credit amounts and check household totals while existing
+gains stay in the same foreign tax credit baskets.
 
-| Where | Example |
+| Effect | Example |
 | --- | --- |
-| Canadian eligible dividends at a low income. The gross-up and credit give back more than the lowest rates take. This is the law. | $1,000 of eligible dividends on a $20,000 salary lowers the household's tax by about $102. |
-| US income once a gift reaches the deduction limit. A gift of appreciated property is deductible up to 30% of adjusted gross income, so a qualified dividend taxed at 0% raises the deduction against ordinary income. This is the law. | $1,000 more of qualified dividends, on a $100,000 salary, $20,000 of qualified dividends and a $50,000 gift, lowers US tax from $7,184 to $7,148. |
+| The Canadian dividend credit can exceed tax on the grossed-up income. | On a $20,000 salary, $1,000 in eligible dividends lowers modeled Canadian tax by about $53 after BC's low-income tax reduction. |
+| A gift deduction limited by income can grow faster than the tax on additional income. | A qualified dividend at the 0% rate can increase the deduction for appreciated property against ordinary income. |
+| At the 10% threshold in IRC §865(g)(2), the model can move a gain from the treaty re-sourced basket to the Canadian basket. | In the regression case, one cent more interest raises both pre-credit amounts by one cent each. The foreign tax credit increases by $4,791.09. Household tax falls from $42,238.13 to $37,447.06. |
 
-So the claims are proved for a schedule and tested on whole returns. A credit
-should keep them if it never grows as income rises and never shrinks faster
-than the rates leave room for, as the basic personal credits do. They are not
-made for Canadian eligible dividends, or for US income once a gift reaches the
-deduction limit. Canada's donation credit, whose limit also rises with income,
-kept them on every invented household tried.
+The last example checks the actual source on both US returns. It illustrates
+the effect of the model's allocation of Canadian tax to a gain. The proof
+does not establish that the allocation fits a particular taxpayer's facts.
 
 **Where production computes a Canadian return today**, for the engine swap
 (roadmap item 13): the federal schedule and basic personal amount in
