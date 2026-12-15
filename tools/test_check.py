@@ -102,13 +102,31 @@ def test_native_gate_can_build_the_locked_crate(tmp_path):
     solver = shared/'solvers'
     solver.mkdir(parents=True)
     (solver/'Cargo.toml').touch()
-    env = {'SCIPOPTDIR': str(tmp_path/'scip')}
+    env = {}
     stages = check.solver_stages(shared, env)
     assert [command[:2] for _, command in stages] == [
         ['cargo', 'fmt'], ['cargo', 'test'], ['cargo', 'build'],
     ]
     assert all('--locked' in command for _, command in stages[1:])
     assert env['MERRILLFRONT_SOLVER_BIN'] == str(solver/'target/release/mf-milp')
+
+
+def test_scip_only_adds_a_validation_stage(tmp_path):
+    shared = tmp_path/'shared'
+    solver = shared/'solvers'
+    solver.mkdir(parents=True)
+    (solver/'Cargo.toml').touch()
+    normal = {}
+    stages = check.solver_stages(shared, normal)
+    env = {'SCIPOPTDIR': str(tmp_path/'scip')}
+    validation = check.solver_stages(shared, env)
+    assert validation[:-1] == stages
+    _, command = validation[-1]
+    assert command[:3] == ['cargo', 'test', '--locked']
+    assert command[-2:] == ['--features', 'scip-validation']
+    assert check.stage_environment(command, env)['LD_LIBRARY_PATH'] == str(tmp_path/'scip/lib')
+    assert all('LD_LIBRARY_PATH' not in check.stage_environment(c, env) for _, c in stages)
+    assert env['MERRILLFRONT_SOLVER_BIN'] == normal['MERRILLFRONT_SOLVER_BIN']
 
 
 def test_a_blocked_gate_exits_with_its_own_status_and_runs_no_check(tmp_path):

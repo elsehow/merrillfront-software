@@ -120,16 +120,15 @@ struct Claim {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Response {
     highs: Claim,
-    scip: Claim,
 }
 
 struct Candidate {
     values: Vec<f64>,
     cost: f64,
     bound: Option<f64>,
-    finished: bool,
     status: Status,
 }
 
@@ -393,9 +392,6 @@ impl Model {
             values: rounded,
             cost: evaluated_cost,
             bound,
-            finished: status == Status::Optimal
-                || (claim.status == Status::Feasible
-                    && matches!(claim.message.as_deref(), Some("Optimal" | "GapLimit"))),
             status,
         })
     }
@@ -433,27 +429,40 @@ impl Model {
         absolute_gap: f64,
         response: Response,
     ) -> Result<Solution, String> {
-        let highs = self.audit(cost, &response.highs);
-        let scip = self.audit(cost, &response.scip);
-        match (highs, scip) {
-            (Ok(highs), Ok(scip)) => Ok(compare(highs, scip, absolute_gap)),
-            (Ok(highs), Err(reason)) => {
-                Ok(only("HiGHS", highs, "SCIP", response.scip.status, &reason))
+        let candidate = self.audit(cost, &response.highs).map_err(|reason| {
+            let status = match response.highs.status {
+                Status::Infeasible => "infeasible model",
+                Status::Unbounded => "unbounded model",
+                _ => "no audited solution",
+            };
+            format!("{status}: HiGHS {reason}")
+        })?;
+        // A time limit by itself says nothing about the gap. Use the
+        // objective after integer rounding and the numerical lower bound.
+        let verification = match candidate.bound {
+            Some(bound)
+                if candidate.cost - bound <= absolute_gap + tolerance(candidate.cost.abs()) =>
+            {
+                "verified".into()
             }
-            (Err(reason), Ok(scip)) => {
-                Ok(only("SCIP", scip, "HiGHS", response.highs.status, &reason))
+            Some(bound) => format!(
+                "unverified: HiGHS bound is ${:.2} below the audited incumbent",
+                candidate.cost - bound
+            ),
+            None => "unverified: HiGHS did not supply a bound".into(),
+        };
+        Ok(Solution {
+            values: candidate.values,
+            cost: candidate.cost,
+            bound: candidate.bound,
+            verification,
+            status: if candidate.status == Status::Optimal {
+                "optimal"
+            } else {
+                "feasible"
             }
-            (Err(highs), Err(scip)) => {
-                let status = match (response.highs.status, response.scip.status) {
-                    (Status::Infeasible, Status::Unbounded)
-                    | (Status::Unbounded, Status::Infeasible) => "solver disagreement",
-                    (Status::Infeasible, _) | (_, Status::Infeasible) => "infeasible model",
-                    (Status::Unbounded, _) | (_, Status::Unbounded) => "unbounded model",
-                    _ => "no audited solution",
-                };
-                Err(format!("{status}: HiGHS {highs}, SCIP {scip}"))
-            }
-        }
+            .into(),
+        })
     }
 }
 
@@ -468,88 +477,4 @@ fn solver_path() -> Result<PathBuf, String> {
     let exe =
         std::env::current_exe().map_err(|error| format!("Locating solver executable: {error}"))?;
     Ok(exe.with_file_name(format!("mf-milp{}", std::env::consts::EXE_SUFFIX)))
-}
-
-fn only(
-    engine: &str,
-    candidate: Candidate,
-    checker: &str,
-    status: Status,
-    reason: &str,
-) -> Solution {
-    let note = if matches!(status, Status::Infeasible | Status::Unbounded) {
-        format!("DISAGREEMENT: {checker} reported {reason} despite the audited {engine} incumbent")
-    } else {
-        format!("unverified: {checker} has no audited incumbent ({reason}); using {engine}")
-    };
-    retain(candidate, None, note)
-}
-
-fn compare(highs: Candidate, scip: Candidate, absolute_gap: f64) -> Solution {
-    // Each independently audited incumbent can use one feasibility tolerance.
-    let pair_tolerance = |scale| 2. * tolerance(scale);
-    if scip
-        .bound
-        .is_some_and(|bound| highs.cost < bound - pair_tolerance(bound.abs()))
-    {
-        let (engine, candidate) = if highs.finished {
-            ("HiGHS", highs)
-        } else {
-            ("SCIP", scip)
-        };
-        let note = format!("DISAGREEMENT: HiGHS incumbent beats the SCIP bound; using {engine}");
-        return retain(candidate, None, note);
-    }
-    if highs
-        .bound
-        .is_some_and(|bound| scip.cost < bound - pair_tolerance(bound.abs()))
-    {
-        return retain(
-            scip,
-            None,
-            "DISAGREEMENT: SCIP incumbent beats the HiGHS bound; using SCIP".into(),
-        );
-    }
-
-    let highs_bound = highs.bound;
-    let candidate =
-        if highs.finished && highs.cost <= scip.cost + absolute_gap + tolerance(scip.cost.abs()) {
-            highs
-        } else {
-            scip
-        };
-    let note = match highs_bound {
-        Some(bound) if bound - candidate.cost > pair_tolerance(candidate.cost.abs()) => {
-            "unverified: audited incumbent is below the HiGHS bound".into()
-        }
-        Some(bound) if candidate.cost - bound <= absolute_gap + tolerance(candidate.cost.abs()) => {
-            "verified".into()
-        }
-        Some(bound) => format!(
-            "unverified: HiGHS bound is ${:.2} below the audited incumbent",
-            candidate.cost - bound
-        ),
-        None => "unverified: HiGHS did not supply a bound".into(),
-    };
-    let cross_bound =
-        highs_bound.filter(|bound| *bound <= candidate.cost + pair_tolerance(candidate.cost.abs()));
-    retain(candidate, cross_bound, note)
-}
-
-fn retain(candidate: Candidate, cross_bound: Option<f64>, verification: String) -> Solution {
-    let bound = cross_bound
-        .or(candidate.bound)
-        .map(|bound| bound.min(candidate.cost));
-    Solution {
-        values: candidate.values,
-        cost: candidate.cost,
-        bound,
-        verification,
-        status: if candidate.status == Status::Optimal {
-            "optimal"
-        } else {
-            "feasible"
-        }
-        .into(),
-    }
 }

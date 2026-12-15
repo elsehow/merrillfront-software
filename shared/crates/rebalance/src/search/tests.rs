@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-#[ignore = "requires the installed mf-milp executable with HiGHS and SCIP"]
+#[ignore = "requires the installed mf-milp executable with HiGHS"]
 fn native_sale_quantities_allow_a_fraction_only_on_a_full_exit() {
     let trim = json!({
         "idx":0,"symbol":"FUND","mv":105,"pnl":0,"long":true,"restricted":false,

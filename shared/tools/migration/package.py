@@ -79,6 +79,8 @@ def clean_environment(work, path, data):
 def solver_files(binary, libraries):
     paths = {'mf-milp': Path(binary)}
     for path in map(Path, libraries):
+        if path.name.lower().startswith('libscip'):
+            raise ValueError('SCIP is a validation dependency and cannot be packaged')
         if (not path.name.startswith('lib')
                 or not ('.so' in path.name or path.suffix == '.dylib')
                 or path.name in paths):
@@ -104,10 +106,11 @@ def check_solver(binary, path):
     result = subprocess.run([str(binary)], input=json.dumps(problem), env={'PATH': path},
                             capture_output=True, text=True, check=True, timeout=10)
     claims = json.loads(result.stdout)
-    if any(claims[solver].get('status') != 'optimal'
-           or claims[solver].get('values') != [1] or claims[solver].get('bound') != 3
-           for solver in ('highs', 'scip')):
-        raise ValueError('Installed solver failed its invented two-backend check')
+    highs = claims.get('highs')
+    if (set(claims) != {'highs'} or not isinstance(highs, dict)
+            or highs.get('status') != 'optimal' or highs.get('values') != [1]
+            or highs.get('objective') != 3 or highs.get('bound') != 3):
+        raise ValueError('Installed solver failed its HiGHS-only check')
 
 
 def build(shared, broker, python_runtime, destination, work, *, profile,

@@ -26,7 +26,8 @@ private datasets; the private profile requires all three dataset directories.
 Build the destination-platform `mf-milp` from the exact reviewed source and
 locked dependencies. Pass the executable with `--solver-bin` and each adjacent
 shared library with a separate `--solver-library`. The installer runs a bounded
-invented problem against both engines before sealing. [Solver build instructions](../solvers/README.md)
+invented problem with HiGHS and checks its bound before sealing.
+Keep SCIP and its supporting libraries on validation hosts. [Solver build instructions](../solvers/README.md)
 
 The build is deliberately bound to its final location. Rebuild and reseal for a
 different platform or installation path. A private-data build can contain licensed

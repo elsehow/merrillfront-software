@@ -24,128 +24,47 @@ fn no_incumbent(status: Status) -> Claim {
     }
 }
 
-fn scenarios(highs: Claim, scip: Claim, gap: f64) -> Result<Solution, String> {
+fn judge(highs: Claim, gap: f64) -> Result<Solution, String> {
     let mut model = Model::default();
     let cost = model.var(0.0, 1000.0, false);
-    model.judge(&cost, gap, Response { highs, scip })
+    model.judge(&cost, gap, Response { highs })
 }
 
 #[test]
-fn different_incumbents_do_not_contradict_compatible_bounds() {
-    let scip = scenarios(
-        claim(108.0, Some(95.0), true),
-        claim(100.0, None, false),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(scip.cost, 100.0);
-    assert_eq!(scip.bound, Some(95.0));
-    assert!(scip.verification.starts_with("unverified"));
+fn only_a_tight_audited_highs_bound_passes() {
+    let exact = judge(claim(100.0, Some(100.0), true), 0.0).unwrap();
+    assert_eq!(exact.status, "optimal");
+    assert_eq!(exact.verification, "verified");
 
-    let highs = scenarios(
-        claim(100.0, Some(99.9), true),
-        claim(108.0, None, false),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(highs.cost, 100.0);
-    assert_eq!(highs.verification, "verified");
-
-    let nearly_equal = scenarios(
-        claim(101.25, Some(100.0), true),
-        claim(100.0, Some(100.0), true),
-        1.5,
-    )
-    .unwrap();
-    assert_eq!(nearly_equal.cost, 101.25);
-    assert_eq!(nearly_equal.verification, "verified");
-}
-
-#[test]
-fn contradiction_is_reported_in_both_directions() {
-    // A one-cent contradiction still invalidates the search certificate.
-    for (a, b) in [(100.0, 100.01), (100.01, 100.0)] {
-        let proposal = scenarios(claim(a, Some(a), true), claim(b, Some(b), true), 1.).unwrap();
-        assert!(proposal.verification.starts_with("DISAGREEMENT"));
+    let limited = judge(claim(100.0, Some(99.8), false), 0.2).unwrap();
+    assert_eq!(limited.status, "feasible");
+    assert_eq!(limited.bound, Some(99.8));
+    assert_eq!(limited.verification, "verified");
+    for bound in [Some(99.79), None] {
+        let candidate = judge(claim(100.0, bound, false), 0.2).unwrap();
+        assert!(candidate.verification.starts_with("unverified"));
     }
-    let scip = scenarios(
-        claim(108.0, Some(107.9), true),
-        claim(100.0, None, false),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(scip.cost, 100.0);
-    assert!(scip.verification.starts_with("DISAGREEMENT"));
-
-    let highs = scenarios(
-        claim(100.0, Some(99.9), true),
-        claim(108.0, Some(108.0), true),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(highs.cost, 100.0);
-    assert!(highs.verification.starts_with("DISAGREEMENT"));
-
-    let timeout = scenarios(
-        claim(100.0, Some(90.0), false),
-        claim(108.0, Some(108.0), true),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(timeout.cost, 108.0);
-    assert!(timeout.verification.starts_with("DISAGREEMENT"));
+    let mut false_optimum = claim(100.0, Some(99.9), true);
+    false_optimum.status = Status::Optimal;
+    assert!(judge(false_optimum, 1.0).is_err());
 }
 
 #[test]
-fn only_the_audited_solver_supplies_a_fallback() {
-    let highs = scenarios(
-        claim(100.0, Some(99.8), false),
-        no_incumbent(Status::Unknown),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(highs.status, "feasible");
-    assert_eq!(highs.bound, Some(99.8));
-    assert!(highs.verification.starts_with("unverified"));
-
-    let scip = scenarios(
-        no_incumbent(Status::Error),
-        claim(108.0, Some(108.0), true),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(scip.status, "optimal");
-    assert!(scip.verification.starts_with("unverified"));
-
-    let timeout = scenarios(
-        claim(100.0, Some(90.0), false),
-        claim(108.0, None, false),
-        1.0,
-    )
-    .unwrap();
-    assert_eq!(timeout.cost, 108.0);
-
-    let rejected = scenarios(
-        no_incumbent(Status::Infeasible),
-        no_incumbent(Status::Unknown),
-        1.0,
-    )
-    .unwrap_err();
-    assert!(rejected.contains("infeasible"));
-    let disagreement = scenarios(
-        claim(100.0, Some(100.0), true),
-        no_incumbent(Status::Infeasible),
-        1.0,
-    )
-    .unwrap();
-    assert!(disagreement.verification.starts_with("DISAGREEMENT"));
-    let no_plan = scenarios(
-        no_incumbent(Status::Error),
-        no_incumbent(Status::Unknown),
-        1.0,
-    )
-    .unwrap_err();
-    assert!(no_plan.contains("no audited solution"));
+fn no_fallback_on_solver_failure_or_stale_dual_backend() {
+    for (status, reason) in [
+        (Status::Infeasible, "infeasible model"),
+        (Status::Unbounded, "unbounded model"),
+        (Status::Unknown, "no audited solution"),
+        (Status::Error, "no audited solution"),
+    ] {
+        assert!(
+            judge(no_incumbent(status), 1.0)
+                .unwrap_err()
+                .contains(reason)
+        );
+    }
+    let old = r#"{"highs":{"status":"error"},"scip":{"status":"optimal","objective":1,"values":[1],"bound":1}}"#;
+    assert!(serde_json::from_str::<Response>(old).is_err());
 }
 
 #[test]
@@ -210,7 +129,7 @@ fn negligible_terms_relax_solver_rows_and_remain_in_the_audit() {
 }
 
 #[test]
-#[ignore = "requires the installed mf-milp executable with HiGHS and SCIP"]
+#[ignore = "requires the installed mf-milp executable with HiGHS"]
 fn native_solver_certifies_an_enumerable_problem_and_its_restriction() {
     let worth = [60.0, 100.0, 120.0, 75.0, 40.0];
     let size = [10.0, 20.0, 30.0, 15.0, 5.0];

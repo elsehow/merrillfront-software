@@ -139,6 +139,7 @@ fn option_error(error: impl std::fmt::Debug) -> String {
     format!("Setting solver option: {error:?}")
 }
 
+#[cfg(all(test, feature = "scip-validation"))]
 pub(crate) fn scip(problem: &Problem) -> Result<Solution, String> {
     use russcip::{
         Model, ProblemOrSolving, VarType, Variable, WithSolutions, WithSolvingStats, ffi,

@@ -59,23 +59,26 @@ def solver_stages(shared, env):
     stages = [(solver, ['cargo', 'fmt', '--check'])]
     configured = env.get('MERRILLFRONT_SOLVER_BIN')
     target = solver/'target'
-    binary = target/'release/mf-milp'
+    options = ['--locked', '--release', '--target-dir', str(target)]
     if configured:
         binary = Path(configured)
-    elif env.get('SCIPOPTDIR'):
-        options = ['--locked', '--release', '--target-dir', str(target)]
+        if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
+            raise ValueError('Set MERRILLFRONT_SOLVER_BIN to an absolute executable path')
+    else:
+        binary = target/'release/mf-milp'
         stages.extend((solver, ['cargo', action, *options]) for action in ('test', 'build'))
-    elif not binary.is_file():
-        binary = shared/'target/debug/mf-milp'
-    if (configured or not env.get('SCIPOPTDIR')) and (
-            not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK)):
-        raise ValueError('Install the locked solver as described in shared/solvers/README.md, '
-                         'or set MERRILLFRONT_SOLVER_BIN to an absolute executable path')
-    if scip := env.get('SCIPOPTDIR'):
-        env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, (
-            str(Path(scip)/'lib'), env.get('LD_LIBRARY_PATH'))))
+    if env.get('SCIPOPTDIR'):
+        stages.append((solver, ['cargo', 'test', *options, '--features', 'scip-validation']))
     env['MERRILLFRONT_SOLVER_BIN'] = str(binary)
     return stages
+
+
+def stage_environment(command, env):
+    if 'scip-validation' not in command:
+        return env
+    libraries = os.pathsep.join(filter(None, (
+        str(Path(env['SCIPOPTDIR'])/'lib'), env.get('LD_LIBRARY_PATH'))))
+    return {**env, 'LD_LIBRARY_PATH': libraries}
 
 
 def main():
@@ -104,7 +107,7 @@ def main():
                 '--shared-python', str(shared/'.venv/bin/python')]),
     ]
     failed = [' '.join(command) for cwd, command in steps
-              if subprocess.run(command, cwd=cwd, env=env).returncode]
+              if subprocess.run(command, cwd=cwd, env=stage_environment(command, env)).returncode]
     for step in failed:
         print('FAILED:', step, file=sys.stderr, flush=True)
     return 1 if failed else 0

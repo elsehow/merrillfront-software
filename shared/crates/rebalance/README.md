@@ -59,11 +59,13 @@ lot decision, reprice the entire basket, and compare the resulting books
 on paired lifetime paths. A loss used by one trade may be unavailable to
 another. Adding independently estimated savings can count it twice.
 
-[HiGHS and SCIP](../../solvers/README.md) solve the same sparse model.
-Rust checks their incumbents against the original rows before and after
-integer rounding, compares the bounds and reports any disagreement.
-The search gate requires both audited incumbents and a numerical gap
-of at most one US dollar. A positive gap remains visible as `feasible`.
+[HiGHS](../../solvers/README.md) solves the sparse model. Rust checks
+the incumbent against the original rows before and after integer rounding,
+recomputes the objective and checks the reported lower bound for consistency.
+The search gate requires an audited incumbent, a numerical bound within
+the requested solve tolerance and a total gap of at most one US dollar
+including the tangent error. A positive numerical gap remains visible as
+`feasible`. SCIP runs only in the optional independent validation suite.
 The claim applies to this search model. It excludes execution rounding,
 differences from annual tax, and long-term policy value.
 

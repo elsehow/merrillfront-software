@@ -450,7 +450,7 @@ def build_and_solve(
     verified = search_passed(v.status, audit)
     note = 'verified' if verified else 'unverified'
     amount = f"${gap:.4f}" if gap is not None else "unavailable"
-    note += f" search (HiGHS and SCIP), objective gap {amount}"
+    note += f" search (HiGHS), objective gap {amount}"
     if not verified:
         note += ". " + ', '.join(audit['checks'])
     return _extract_results(v, r, d, verification=note)

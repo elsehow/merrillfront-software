@@ -48,16 +48,16 @@ struct Problem {
     absolute_gap: f64,
     #[serde(default)]
     relative_gap: f64,
-    #[serde(default = "enable_cross_check")]
+    // Accept old explicit HiGHS-only requests. Never silently skip a requested check.
+    #[serde(default)]
     cross_check: bool,
-}
-
-const fn enable_cross_check() -> bool {
-    true
 }
 
 impl Problem {
     fn validate(&mut self) -> Result<(), String> {
+        if self.cross_check {
+            return Err("SCIP cross-checks are available only in the validation suite".into());
+        }
         for (index, variable) in self.variables.iter().enumerate() {
             if reversed(variable.lower, variable.upper) {
                 return Err(format!("Variable {index} has reversed bounds"));
@@ -139,7 +139,6 @@ impl Solution {
 #[derive(Serialize)]
 struct Response {
     highs: Solution,
-    scip: Solution,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -166,8 +165,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn invalid(message: String) -> Response {
     Response {
-        highs: Solution::error(message.clone()),
-        scip: Solution::error(message),
+        highs: Solution::error(message),
     }
 }
 
@@ -176,13 +174,9 @@ fn solve(mut problem: Problem) -> Response {
         return invalid(message);
     }
 
-    let highs = attempt(|| solver::highs(&problem));
-    let scip = if problem.cross_check {
-        attempt(|| solver::scip(&problem))
-    } else {
-        Solution::default()
-    };
-    Response { highs, scip }
+    Response {
+        highs: attempt(|| solver::highs(&problem)),
+    }
 }
 
 fn attempt(run: impl FnOnce() -> Result<Solution, String> + std::panic::UnwindSafe) -> Solution {
