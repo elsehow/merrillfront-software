@@ -55,6 +55,30 @@ def test_milp_credit_hinges_cannot_invent_tax_offsets():
         assert a[key].value == pytest.approx(expected[key], abs=.01)
 
 
+def test_final_assessment_keeps_broker_interest_separate_from_dividends():
+    from src.planner.merrillfront_tax import assess_year
+
+    m = replace(model(), dividends=12000, ca_distributions_usd=15000,
+                broker_interest_usd=D("2750.25"))
+    graph_before = replace(m, dividends=14750.25, ca_distributions_usd=17750.25,
+                           broker_interest_usd=D(0))
+    request = m.year(0, 0, 0)
+    owner = request["people"][0]
+    assert ["OrdinaryInterest", D("2750.25")] in owner["us"]
+    assert ["QualifiedDividendUS", D("12000")] in owner["us"]
+    assert all(facet != "OrdinaryDividendUS" for facet, _ in owner["us"])
+    assert ["OrdinaryInterest", D("2750.25") * D("1.37")] in owner["canada"]
+    assert ["OrdinaryDividendUS", D("15000") * D("1.37")] in owner["canada"]
+    assert m.inputs(0, 0, 0) == graph_before.inputs(0, 0, 0)
+
+    annual, receipt = assess_year(request)
+    actual, actual_receipt = m.assess(0, 0, 0)
+    assert actual["household_tax"] == float(annual["tax"])
+    assert actual_receipt == receipt
+    with pytest.raises(ValueError, match="interest expense"):
+        replace(m, broker_interest_usd=D("-1")).year(0, 0, 0)
+
+
 def test_canadian_bank_does_not_erase_us_tax():
     m = replace(model(), starting_st=0, starting_lt=0, ca_bank=1e9)
     before = m.accounts(0, 0, 0, Hinges())

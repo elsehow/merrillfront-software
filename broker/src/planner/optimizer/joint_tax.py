@@ -69,14 +69,17 @@ class JointTaxModel:
     future_loss_uses: tuple[tuple[float, float, float], ...] = ()  # US gross, CA allowable, years
     carryforward_st: float = 0.0  # US losses carried in, netted into starting_st/lt for the graph
     carryforward_lt: float = 0.0
+    broker_interest_usd: Decimal = Decimal(0)
 
     def inputs(self, st, lt, ca_gain):
         p = self.profile
         salary = float(p.canada_salary_cad if p.canada_salary_cad is not None else p.canada_salary * Decimal(str(self.fx)))
+        interest = float(self.broker_interest_usd)
+        ca_distributions = self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd
         return {
-            'salary': float(p.expected_salary), 'distributions': self.dividends, 'qualified': self.qualified,
+            'salary': float(p.expected_salary), 'distributions': self.dividends + interest, 'qualified': self.qualified,
             'st': self.starting_st + st, 'lt': self.starting_lt + lt,
-            'ca_ordinary': salary + (self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd) * self.fx,
+            'ca_ordinary': salary + (ca_distributions + interest) * self.fx,
             'ca_gain': self.ca_ytd + ca_gain, 'ca_bank': self.ca_bank,
         }
 
@@ -89,14 +92,24 @@ class JointTaxModel:
         """The proved engine's request for the year with these sales: the
         year's gains as realized, and the US losses carried in apart."""
         from ..merrillfront_tax import engine_year
-        return engine_year(
+        interest = self.broker_interest_usd
+        if not interest.is_finite() or interest < 0:
+            raise ValueError('Broker net interest expense requires separate tax evidence.')
+        distributions = self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd
+        fx = Decimal(str(self.fx))
+        request = engine_year(
             self.profile, fx_cad_per_usd=self.fx,
             us_st=self.starting_st + self.carryforward_st + st,
             us_lt=self.starting_lt + self.carryforward_lt + lt,
             us_dividends=self.dividends, us_qualified=self.qualified,
             ca_gain=self.ca_ytd + ca_gain,
-            ca_distributions_cad=(self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd) * self.fx,
+            ca_distributions_cad=Decimal(str(distributions)) * fx,
             us_carry=(self.carryforward_st, self.carryforward_lt), ca_bank=self.ca_bank)
+        if interest:
+            owner = request['people'][0]
+            owner['us'].append(['OrdinaryInterest', interest])
+            owner['canada'].append(['OrdinaryInterest', interest * fx])
+        return request
 
     def assess(self, st, lt, ca_gain):
         """The proved engine's year with these sales: the US tax before
@@ -183,7 +196,7 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
         return None
     # Dated Cash Report interest is ordinary investment income, not a dividend
     # or a second capital gain. Do not project additional interest from it.
-    dividends = Decimal(str(dividends)) + portfolio.broker_interest_ytd
+    dividends = Decimal(str(dividends))
     if profile.brackets_year != clock.today().year:
         from ..facts import FactsUnavailable
         raise FactsUnavailable('Update statutory tax tables in merrillfront for the planning year')
@@ -219,7 +232,8 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
                          'US and Canadian tax are before credits; loss benefits assume no household wash or superficial losses. '
                          'Loss assets reflect scheduled withdrawals and the remaining holding horizon; future use and US LT character of future withdrawals are assumptions.',
                          float(dividends) + float(capital_gain_distributions), tuple(future_uses),
-                         float(config.loss_carryforward_st), float(config.loss_carryforward_lt))
+                         float(config.loss_carryforward_st), float(config.loss_carryforward_lt),
+                         portfolio.broker_interest_ytd)
 
 
 def assess_joint_plan(model, plan, portfolio, config):
