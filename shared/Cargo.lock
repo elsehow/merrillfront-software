@@ -1756,6 +1756,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "rebalance"
+version = "0.0.0-dev"
+dependencies = [
+ "books",
+ "cashflow",
+ "chrono",
+ "domain",
+ "portfolio",
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tax",
+ "tax-optimize",
+]
+
+[[package]]
 name = "regex"
 version = "1.12.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"

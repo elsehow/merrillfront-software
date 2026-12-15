@@ -1,25 +1,19 @@
-"""Tests for optimizer helper functions extracted from build_and_solve.
+"""Tests for broker-side lot classification, pricing and result transport."""
 
-Tests each phase independently: variable creation, rate computation,
-objective construction, constraint building, result extraction, and
-wash-safe buy symbol selection.
-"""
-
+from dataclasses import replace
 from decimal import Decimal
 
-import cvxpy as cp
 import numpy as np
 import pytest
 
 from src.planner.config import Config, TaxRates
 from src.planner.optimizer import LotAction, OptLot, ProblemData, SymbolInfo, filter_rebal_lots
-from src.planner.optimizer.types import _Rates, _Vars
-from src.planner.optimizer.constraints import _build_constraints, _wash_restrict
-from src.planner.optimizer.objective import _build_objective, _effective_gain_rate
+from src.planner.optimizer.types import Decisions, _Rates
+from src.planner.optimizer.objective import _effective_gain_rate
 from src.planner.optimizer.solver import (
     _compute_rates,
     _compute_realized_txn_cost,
-    _create_variables,
+    build_and_solve,
     _extract_results,
     _read_decisions,
 )
@@ -124,69 +118,6 @@ def _problem_data(**overrides) -> ProblemData:
     return ProblemData(**defaults)
 
 
-# ---------------------------------------------------------------------------
-# _create_variables
-# ---------------------------------------------------------------------------
-
-
-class TestCreateVariables:
-
-    def test_all_nonempty(self):
-        v = _create_variables(3, 2, 4, 2, 2)
-        assert v.sell.shape == (3,)
-        assert v.harvest.shape == (2,)
-        assert v.consol.shape == (4,)
-        assert v.buy.shape == (2,)
-        assert v.total_losses is not None
-        assert v.total_gains is not None
-        assert v.absorbed is not None
-        assert v.excess_absorbed is not None
-
-    def test_zero_etf_lots(self):
-        v = _create_variables(0, 2, 1, 1, 1)
-        assert v.sell is None
-        assert v.harvest is not None
-
-    def test_zero_stk_lots(self):
-        v = _create_variables(2, 0, 1, 1, 1)
-        assert v.harvest is None
-        assert v.sell is not None
-
-    def test_zero_symbols(self):
-        v = _create_variables(1, 1, 0, 1, 1)
-        assert v.consol is None
-
-    def test_zero_classes(self):
-        v = _create_variables(1, 1, 1, 0, 0)
-        assert v.buy is None
-
-    def test_all_empty(self):
-        v = _create_variables(0, 0, 0, 0, 0)
-        assert v.sell is None
-        assert v.harvest is None
-        assert v.consol is None
-        assert v.buy is None
-        # Continuous vars always exist
-        assert v.total_losses is not None
-
-    def test_boolean_attribute(self):
-        v = _create_variables(2, 0, 0, 0, 0)
-        assert v.sell.attributes['boolean'] is True
-
-    def test_buy_is_nonneg(self):
-        v = _create_variables(0, 0, 0, 3, 3)
-        assert v.buy.attributes.get('nonneg', False) is True
-
-    def test_drift_dev_active_with_rebal(self):
-        """drift_dev has num_classes elements when num_rebal > 0."""
-        v = _create_variables(0, 0, 0, 3, 3, num_rebal=2)
-        assert v.drift_dev.shape == (3,)
-        assert v.rebal.shape == (2,)
-
-    def test_drift_dev_present_for_buys_only(self):
-        """Buys-only plans still price their allocation drift."""
-        v = _create_variables(0, 0, 0, 3, 3, num_rebal=0)
-        assert v.drift_dev is not None
 
 
 # ---------------------------------------------------------------------------
@@ -353,357 +284,8 @@ class TestComputeRates:
         assert r.free_room == pytest.approx(22000.0)
 
 
-# ---------------------------------------------------------------------------
-# _build_objective
-# ---------------------------------------------------------------------------
 
 
-class TestBuildObjective:
-
-    def _rates(self, **overrides):
-        defaults = dict(rate_st=0.32, rate_lt=0.24, cv_st=0.25, cv_lt=0.20,
-                        free_room=0.0, blended_gain_rate=0.28, V=1_000_000.0)
-        defaults.update(overrides)
-        return _Rates(**defaults)
-
-    def test_empty_returns_valid_objective(self):
-        """No lots, no symbols → objective is still a valid Minimize."""
-        v = _create_variables(0, 0, 0, 0, 0)
-        r = self._rates()
-        d = _problem_data()
-        obj = _build_objective(v, r, d)
-        assert isinstance(obj, cp.Minimize)
-
-    def test_loss_coefficient_is_negative(self):
-        """Harvesting losses should reduce objective (negative coefficient).
-
-        Loss value now comes from per-lot coefficients on sell
-        variables (not from total_losses in the objective).
-        """
-        v = _create_variables(1, 0, 0, 0, 0)
-        r = self._rates(cv_st=0.25, cv_lt=0.20)
-        etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT")]
-        d = _problem_data(etf_loss_lots=etf)
-        obj = _build_objective(v, r, d)
-
-        # Per-lot loss coefficient should drive sell=1 (harvesting is beneficial)
-        prob = cp.Problem(obj, [v.total_losses >= 0,
-                                v.excess_absorbed == 0, v.absorbed == 0])
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert prob.status == cp.OPTIMAL
-        assert v.sell.value[0] == pytest.approx(1.0, abs=0.1)
-
-    def test_consolidation_cost_includes_gain_tax_and_simplification(self):
-        """Consolidation term = gain_tax - simplification_value + txn_cost."""
-        syms = ["AAPL"]
-        infos = {"AAPL": _sym_info("AAPL", 500, 100, 0, 2, st_gain=60, lt_gain=40)}
-        v = _create_variables(0, 0, 1, 0, 0)
-        r = self._rates()
-        d = _problem_data(symbols_list=syms, symbol_infos=infos)
-        obj = _build_objective(v, r, d)
-        assert isinstance(obj, cp.Minimize)
-
-    def test_buy_cost_positive(self):
-        """Buying should have a positive transaction cost (spread + commission).
-
-        The total objective may be negative because the cash_drag term
-        incentivizes deploying cash. We verify the txn cost component
-        is positive by checking the objective exceeds the cash_drag benefit.
-        """
-        v = _create_variables(0, 0, 0, 2, 2)
-        r = self._rates()
-        d = _problem_data()
-        obj = _build_objective(v, r, d)
-        # If we force a buy, txn cost should exceed the cash_drag benefit.
-        # cash_drag = -0.001 * 1000 = -1.0, so objective > -1.0 means
-        # there is a positive txn cost component.
-        prob = cp.Problem(obj, [v.buy == 1000, v.total_losses == 0,
-                                v.total_gains == 0, v.absorbed == 0,
-                                v.excess_absorbed == 0])
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        # 2 buy vars each set to 1000 → sum(buy) = 2000
-        cash_drag_benefit = 0.001 * 2000
-        assert prob.value > -cash_drag_benefit
-
-
-# ---------------------------------------------------------------------------
-# _build_constraints
-# ---------------------------------------------------------------------------
-
-
-class TestBuildConstraints:
-
-    def _rates(self, **overrides):
-        defaults = dict(rate_st=0.32, rate_lt=0.24, cv_st=0.25, cv_lt=0.20,
-                        free_room=0.0, blended_gain_rate=0.28, V=1_000_000.0)
-        defaults.update(overrides)
-        return _Rates(**defaults)
-
-    def test_wash_restricted_etf_zeroed(self):
-        """C2: wash-restricted lots forced to sell=0."""
-        lots = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT",
-                         wash_restricted=True)]
-        v = _create_variables(1, 0, 0, 1, 1)
-        r = self._rates()
-        d = _problem_data(
-            etf_loss_lots=lots, classes=["US"], cls_idx={"US": 0},
-            buy_symbols_list=[("US", "US")], buy_sym_idx={"US": 0},
-            allocation={"US": D("600000")}, target_pct={"US": D("0.60")},
-        )
-        constraints = _build_constraints(v, r, d)
-        prob = cp.Problem(cp.Minimize(-v.sell), constraints)
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.sell.value[0] == pytest.approx(0, abs=0.01)
-
-    def test_wash_restricted_stock_zeroed(self):
-        """C3: wash-restricted stock lots can't be harvested."""
-        stk = [_stk_lot("AAPL", 1000, -100, wash_restricted=True)]
-        v = _create_variables(0, 1, 0, 0, 0)
-        r = self._rates()
-        d = _problem_data(stk_loss_lots=stk)
-        constraints = _build_constraints(v, r, d)
-        prob = cp.Problem(cp.Minimize(-v.harvest), constraints)
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.harvest.value[0] == pytest.approx(0, abs=0.01)
-
-    def test_consolidation_requires_harvest(self):
-        """C4: consol[s] <= harvest[i] for each losing lot of s."""
-        stk = [
-            _stk_lot("AAPL", 500, -50, idx=10),
-            _stk_lot("AAPL", 300, -30, idx=11),
-        ]
-        infos = {"AAPL": _sym_info("AAPL", 2000, 200, 80, 4,
-                                   losing_indices=(0, 1))}
-        v = _create_variables(0, 2, 1, 0, 0)
-        r = self._rates()
-        d = _problem_data(
-            stk_loss_lots=stk, symbols_list=["AAPL"], sym_idx={"AAPL": 0},
-            symbol_infos=infos,
-        )
-        constraints = _build_constraints(v, r, d)
-        # Try to consolidate without harvesting — should be infeasible
-        prob = cp.Problem(
-            cp.Minimize(0),
-            constraints + [v.consol == 1, v.harvest[0] == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert prob.status == cp.INFEASIBLE
-
-    def test_consolidation_allowed_when_all_harvested(self):
-        """C4: consol allowed when all losing lots are harvested."""
-        stk = [_stk_lot("AAPL", 500, -50, idx=10)]
-        infos = {"AAPL": _sym_info("AAPL", 2000, 200, 50, 2,
-                                   losing_indices=(0,))}
-        v = _create_variables(0, 1, 1, 0, 0)
-        r = self._rates()
-        d = _problem_data(
-            stk_loss_lots=stk, symbols_list=["AAPL"], sym_idx={"AAPL": 0},
-            symbol_infos=infos,
-        )
-        constraints = _build_constraints(v, r, d)
-        prob = cp.Problem(
-            cp.Minimize(0),
-            constraints + [v.consol == 1, v.harvest == 1],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert prob.status == cp.OPTIMAL
-
-    def test_total_losses_accounting(self):
-        """C5: total_losses = sum of |pnl| for sold/harvested lots."""
-        etf = [_etf_lot("VTI", 10000, -500, "US", swap_target="ITOT")]
-        stk = [_stk_lot("AAPL", 1000, -200)]
-        v = _create_variables(1, 1, 0, 1, 1)
-        r = self._rates()
-        d = _problem_data(
-            etf_loss_lots=etf, stk_loss_lots=stk,
-            classes=["US"], cls_idx={"US": 0},
-            buy_symbols_list=[("US", "US")], buy_sym_idx={"US": 0},
-            allocation={"US": D("600000")}, target_pct={"US": D("0.60")},
-            cash_available=D("50000"),
-        )
-        constraints = _build_constraints(v, r, d)
-        # Sell ETF, harvest stock — total losses should be 700
-        prob = cp.Problem(
-            cp.Minimize(0),
-            constraints + [v.sell == 1, v.harvest == 1,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert prob.status == cp.OPTIMAL
-        assert v.total_losses.value == pytest.approx(700, abs=1)
-
-    def test_total_losses_from_sell(self):
-        """C5: selling captures losses."""
-        etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT")]
-        v = _create_variables(1, 0, 0, 1, 1)
-        r = self._rates()
-        d = _problem_data(
-            etf_loss_lots=etf,
-            classes=["US"], cls_idx={"US": 0},
-            buy_symbols_list=[("US", "US")], buy_sym_idx={"US": 0},
-            allocation={"US": D("600000")}, target_pct={"US": D("0.60")},
-            cash_available=D("50000"),
-        )
-        constraints = _build_constraints(v, r, d)
-        prob = cp.Problem(
-            cp.Minimize(0),
-            constraints + [v.sell == 1,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.total_losses.value == pytest.approx(1000, abs=1)
-
-    def test_gains_accounting(self):
-        """C6: total_gains = sum of consol gains."""
-        infos = {
-            "A": _sym_info("A", 1000, 300, 0, 2),
-            "B": _sym_info("B", 1000, 500, 0, 2),
-        }
-        v = _create_variables(0, 0, 2, 0, 0)
-        r = self._rates()
-        d = _problem_data(
-            symbols_list=["A", "B"], sym_idx={"A": 0, "B": 1},
-            symbol_infos=infos,
-        )
-        constraints = _build_constraints(v, r, d)
-        # Consolidate both → total gains = 800
-        prob = cp.Problem(
-            cp.Minimize(0),
-            constraints + [v.consol == 1, v.total_losses == 0,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.total_gains.value == pytest.approx(800, abs=1)
-
-    def test_absorbed_capped_by_gains(self):
-        """C7: absorbed <= total_gains. With no symbols, gains=0 → absorbed=0."""
-        v = _create_variables(0, 0, 0, 0, 0)
-        r = self._rates(free_room=10000)
-        d = _problem_data()
-        constraints = _build_constraints(v, r, d)
-        # C6 forces total_gains=0 (no consol), C7: absorbed <= 0
-        prob = cp.Problem(cp.Maximize(v.absorbed), constraints)
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.absorbed.value == pytest.approx(0, abs=0.1)
-
-    def test_absorbed_capped_by_losses_plus_free_room(self):
-        """C8: absorbed <= total_losses + free_room."""
-        infos = {"A": _sym_info("A", 1000, 1000, 0, 1)}
-        v = _create_variables(0, 0, 1, 0, 0)
-        r = self._rates(free_room=200)
-        d = _problem_data(
-            symbols_list=["A"], sym_idx={"A": 0}, symbol_infos=infos,
-        )
-        constraints = _build_constraints(v, r, d)
-        # Consolidate A (1000 gain), no losses → absorbed <= 0 + 200
-        prob = cp.Problem(
-            cp.Maximize(v.absorbed),
-            constraints + [v.consol == 1, v.total_losses == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert v.absorbed.value == pytest.approx(200, abs=1)
-
-    def test_budget_constraint(self):
-        """C10: buys cannot exceed cash + sell proceeds."""
-        etf = [_etf_lot("VTI", 10000, -500, "US", swap_target="ITOT")]
-        v = _create_variables(1, 0, 0, 2, 2)
-        r = self._rates()
-        config = _config(min_cash_reserve=D("0"))
-        d = _problem_data(
-            etf_loss_lots=etf,
-            classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
-            buy_symbols_list=[("Bonds", "Bonds"), ("US", "US")], buy_sym_idx={"Bonds": 0, "US": 1},
-            allocation={"Bonds": D("400000"), "US": D("600000")},
-            target_pct={"Bonds": D("0.40"), "US": D("0.60")},
-            config=config, cash_available=D("1000"),
-        )
-        constraints = _build_constraints(v, r, d)
-        # No sells, cash=1000 → total buys <= 1000
-        prob = cp.Problem(
-            cp.Maximize(cp.sum(v.buy)),
-            constraints + [v.sell == 0,
-                           v.total_losses == 0, v.total_gains == 0,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert cp.sum(v.buy).value <= 1000 + 1  # small tolerance
-
-    def test_budget_increases_with_sell_proceeds(self):
-        """C10: selling an ETF lot adds its MV to the budget."""
-        etf = [_etf_lot("VTI", 10000, -500, "US", swap_target="ITOT")]
-        v = _create_variables(1, 0, 0, 2, 2)
-        r = self._rates()
-        config = _config(min_cash_reserve=D("0"))
-        d = _problem_data(
-            etf_loss_lots=etf,
-            classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
-            buy_symbols_list=[("Bonds", "Bonds"), ("US", "US")], buy_sym_idx={"Bonds": 0, "US": 1},
-            allocation={"Bonds": D("400000"), "US": D("600000")},
-            target_pct={"Bonds": D("0.40"), "US": D("0.60")},
-            config=config, cash_available=D("1000"),
-        )
-        constraints = _build_constraints(v, r, d)
-        # Sell VTI (MV=10000), cash=1000 → total buys <= 11000
-        prob = cp.Problem(
-            cp.Maximize(cp.sum(v.buy)),
-            constraints + [v.sell == 1,
-                           v.total_losses == 500, v.total_gains == 0,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        assert cp.sum(v.buy).value <= 11000 + 1
-        assert cp.sum(v.buy).value > 1000  # More than cash alone
-
-    def test_drift_band_lower_bound(self):
-        """C11: buys can't push allocation below band floor."""
-        etf = [_etf_lot("BND", 50000, -5000, "Bonds", swap_target=None)]
-        v = _create_variables(1, 0, 0, 2, 2)
-        r = self._rates(V=1_000_000.0)
-        d = _problem_data(
-            etf_loss_lots=etf,
-            classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
-            buy_symbols_list=[("Bonds", "Bonds"), ("US", "US")], buy_sym_idx={"Bonds": 0, "US": 1},
-            allocation={"Bonds": D("400000"), "US": D("600000")},
-            target_pct={"Bonds": D("0.40"), "US": D("0.60")},
-            cash_available=D("100000"),
-        )
-        constraints = _build_constraints(v, r, d)
-        # Sell BND → Bonds drops by 50K. Buy must compensate enough
-        # to keep Bonds >= (0.40 - 0.05) * 1M = 350K
-        prob = cp.Problem(
-            cp.Minimize(v.buy[0]),  # Minimize Bonds buy
-            constraints + [v.sell == 1,
-                           v.total_losses == 5000, v.total_gains == 0,
-                           v.absorbed == 0, v.excess_absorbed == 0],
-        )
-        prob.solve(solver=cp.HIGHS, verbose=False)
-        if prob.status == cp.OPTIMAL:
-            # Post-trade Bonds = 400K - 50K + buy[Bonds]
-            post_bonds = 400000 - 50000 + v.buy.value[0]
-            assert post_bonds >= 350000 - 1  # band floor
-
-    def test_wash_restricted_lots_add_constraints(self):
-        """Wash-restricted lots generate additional C2a zero-constraints."""
-        etf_clean = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT")]
-        v1 = _create_variables(1, 0, 0, 1, 1)
-        d1 = _problem_data(
-            etf_loss_lots=etf_clean, classes=["US"], cls_idx={"US": 0},
-            buy_symbols_list=[("US", "US")], buy_sym_idx={"US": 0},
-            allocation={"US": D("600000")}, target_pct={"US": D("0.60")},
-        )
-        c1 = _build_constraints(v1, self._rates(), d1)
-
-        etf_wash = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT",
-                             wash_restricted=True)]
-        v2 = _create_variables(1, 0, 0, 1, 1)
-        d2 = _problem_data(
-            etf_loss_lots=etf_wash, classes=["US"], cls_idx={"US": 0},
-            buy_symbols_list=[("US", "US")], buy_sym_idx={"US": 0},
-            allocation={"US": D("600000")}, target_pct={"US": D("0.60")},
-        )
-        c2 = _build_constraints(v2, self._rates(), d2)
-        # Wash-restricted adds 1 extra constraint (sell[i]==0)
-        assert len(c2) == len(c1) + 1
 
 
 
@@ -715,70 +297,22 @@ class TestBuildConstraints:
 class TestExtractResults:
     """Test result extraction with manually set variable values."""
 
-    def _solved_vars(self, sell_vals=None, harvest_vals=None,
-                     consol_vals=None, buy_vals=None,
-                     total_losses=0.0, total_gains=0.0,
-                     absorbed=0.0, excess_absorbed=0.0):
-        """Create _Vars with manually injected .value arrays.
-
-        Uses continuous variables (not boolean) so we can set arbitrary
-        float values for testing extraction logic without solver validation.
-        """
-        def _cont(n):
-            v = cp.Variable(n, nonneg=True)
-            return v
-
-        sell = harvest = consol = buy = None
-        if sell_vals is not None:
-            sell = _cont(len(sell_vals))
-            sell.value = np.array(sell_vals, dtype=float)
-        if harvest_vals is not None:
-            harvest = _cont(len(harvest_vals))
-            harvest.value = np.array(harvest_vals, dtype=float)
-        if consol_vals is not None:
-            consol = _cont(len(consol_vals))
-            consol.value = np.array(consol_vals, dtype=float)
-        if buy_vals is not None:
-            buy = _cont(len(buy_vals))
-            buy.value = np.array(buy_vals, dtype=float)
-
-        tl = cp.Variable(nonneg=True)
-        tl.value = total_losses
-        tg = cp.Variable(nonneg=True)
-        tg.value = total_gains
-        ab = cp.Variable(nonneg=True)
-        ab.value = absorbed
-        ea = cp.Variable(nonneg=True)
-        ea.value = excess_absorbed
-
-        return _Vars(
-            sell=sell, harvest=harvest, consol=consol, buy=buy,
-            total_losses=tl, total_gains=tg, absorbed=ab,
-            excess_absorbed=ea, rebal=None, drift_dev=None,
+    def _solved_vars(self, sell_vals=(), harvest_vals=(), consol_vals=(), buy_vals=(), cost=0.0):
+        return Decisions(
+            sell=list(sell_vals), harvest=list(harvest_vals), consol=list(consol_vals),
+            buy=list(buy_vals), rebal=[], opens=[], drift_dev=[],
+            proceeds=0.0, cost=cost, status="optimal", diagnostics={},
         )
 
     def _rates(self):
         return _Rates(rate_st=0.32, rate_lt=0.24, cv_st=0.25, cv_lt=0.20,
                       free_room=0.0, blended_gain_rate=0.28, V=1_000_000.0)
 
-    def _mock_problem(self, value=0.0, status="optimal"):
-        """Create a minimal object that looks like a solved cp.Problem."""
-
-        class FakeProblem:
-            pass
-
-        p = FakeProblem()
-        p.value = value
-        p.status = status
-        return p
-
     def test_etf_sell_extracted(self):
         etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT", idx=5)]
-        v = self._solved_vars(sell_vals=[1.0],
-                              total_losses=1000.0)
-        prob = self._mock_problem(value=-200.0)
+        v = self._solved_vars(sell_vals=[1.0], cost=-200.0)
         d = _problem_data(etf_loss_lots=etf, classes=["US"], cls_idx={"US": 0})
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert len(result.etf_sells) == 1
         assert result.etf_sells[0].lot_idx == 5
         assert result.etf_sells[0].symbol == "VTI"
@@ -786,32 +320,29 @@ class TestExtractResults:
 
     def test_stock_harvest_extracted(self):
         stk = [_stk_lot("AAPL", 1000, -100, idx=20)]
-        v = self._solved_vars(harvest_vals=[1.0], total_losses=100.0)
-        prob = self._mock_problem()
+        v = self._solved_vars(harvest_vals=[1.0])
         d = _problem_data(stk_loss_lots=stk)
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert len(result.stock_harvests) == 1
         assert result.stock_harvests[0].lot_idx == 20
 
     def test_consolidation_extracted(self):
         infos = {"AAPL": _sym_info("AAPL", 2000, 200, 0, 3)}
-        v = self._solved_vars(consol_vals=[1.0], total_gains=200.0)
-        prob = self._mock_problem()
+        v = self._solved_vars(consol_vals=[1.0])
         d = _problem_data(
             symbols_list=["AAPL"], sym_idx={"AAPL": 0}, symbol_infos=infos,
         )
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.consolidations == ("AAPL",)
 
     def test_buys_above_threshold(self):
         v = self._solved_vars(buy_vals=[5000.0, 0.5])
-        prob = self._mock_problem()
         d = _problem_data(
             classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
             buy_symbols_list=[("BND", "Bonds"), ("VTI", "US")],
             buy_sym_idx={"BND": 0, "VTI": 1},
         )
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert "Bonds" in result.buys
         assert result.buys["Bonds"] + result.transaction_cost <= D("5000.0")
         assert "US" not in result.buys  # 0.5 < 1.0 threshold
@@ -819,22 +350,18 @@ class TestExtractResults:
     def test_below_tolerance_not_extracted(self):
         """Values below 0.5 tolerance treated as zero."""
         etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT")]
-        v = self._solved_vars(sell_vals=[0.3],
-                              total_losses=0.0)
-        prob = self._mock_problem()
+        v = self._solved_vars(sell_vals=[0.3])
         d = _problem_data(etf_loss_lots=etf, classes=["US"], cls_idx={"US": 0})
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.etf_sells == ()
 
     def test_transaction_cost_computed(self):
         """Transaction cost is computed from sell/harvest decisions."""
         etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT",
                         quantity=100)]
-        v = self._solved_vars(sell_vals=[1.0],
-                              total_losses=1000.0)
-        prob = self._mock_problem(value=-200.0)
+        v = self._solved_vars(sell_vals=[1.0], cost=-200.0)
         d = _problem_data(etf_loss_lots=etf, classes=["US"], cls_idx={"US": 0})
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.transaction_cost > D("0")
 
     def test_net_benefit_is_negated_objective(self):
@@ -844,10 +371,9 @@ class TestExtractResults:
         penalty), all excluding the cash-drag tiebreaker; with empty data
         every adjustment is zero and it reduces to the negated objective.
         """
-        v = self._solved_vars(total_losses=0.0)
-        prob = self._mock_problem(value=-500.0)
+        v = self._solved_vars(cost=-500.0)
         d = _problem_data()
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.net_benefit == D("500.0")
 
     def test_simplification_value_scaled_by_consolidations(self):
@@ -856,21 +382,19 @@ class TestExtractResults:
             "A": _sym_info("A", 1000, 100, 0, 1),
             "B": _sym_info("B", 1000, 100, 0, 1),
         }
-        v = self._solved_vars(consol_vals=[1.0, 1.0], total_gains=200.0)
-        prob = self._mock_problem()
+        v = self._solved_vars(consol_vals=[1.0, 1.0])
         d = _problem_data(
             symbols_list=["A", "B"], sym_idx={"A": 0, "B": 1},
             symbol_infos=infos, simplification_value=150.0,
         )
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.simplification_value == D("300.0")  # 150 * 2
 
     def test_empty_portfolio(self):
         """All-empty extraction returns zeroed result."""
-        v = self._solved_vars(total_losses=0.0, total_gains=0.0)
-        prob = self._mock_problem(value=0.0)
+        v = self._solved_vars(cost=0.0)
         d = _problem_data()
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.etf_sells == ()
         assert result.stock_harvests == ()
         assert result.consolidations == ()
@@ -892,14 +416,12 @@ class TestExtractResults:
         v = self._solved_vars(
             sell_vals=[1.0, 1.0],
             harvest_vals=[1.0, 0.0],
-            total_losses=900.0,
-        )
-        prob = self._mock_problem(value=-300.0)
+            cost=-300.0)
         d = _problem_data(
             etf_loss_lots=etf, stk_loss_lots=stk,
             classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
         )
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert len(result.etf_sells) == 2
         assert result.etf_sells[0].symbol == "VTI"
         assert result.etf_sells[1].symbol == "BND"
@@ -909,12 +431,11 @@ class TestExtractResults:
     def test_consolidation_txn_cost_included(self):
         """Consolidation transaction costs are included in the total."""
         infos = {"AAPL": _sym_info("AAPL", 5000, 500, 0, 5)}
-        v = self._solved_vars(consol_vals=[1.0], total_gains=500.0)
-        prob = self._mock_problem()
+        v = self._solved_vars(consol_vals=[1.0])
         d = _problem_data(
             symbols_list=["AAPL"], sym_idx={"AAPL": 0}, symbol_infos=infos,
         )
-        result = _extract_results(v, self._rates(), d, prob)
+        result = _extract_results(v, self._rates(), d)
         assert result.transaction_cost > D("0")
 
 
@@ -1043,9 +564,7 @@ class TestExtractActions:
     """Tests for the _extract_actions helper."""
 
     def _var_with_vals(self, vals):
-        v = cp.Variable(len(vals), nonneg=True)
-        v.value = np.array(vals, dtype=float)
-        return v
+        return list(vals)
 
     def test_basic_sell_extraction(self):
         """Lots with variable > threshold are extracted."""
@@ -1343,46 +862,6 @@ class TestProblemDataBuild:
         )
         assert d.etf_loss_lots == etf
         assert d.stk_loss_lots == stk
-        assert d.cash_available == D("5000")
-        assert d.simplification_value == 200.0
-        assert d.drift_band == 0.03
-
-
-class TestWashRestrict:
-    """Tests for _wash_restrict helper."""
-
-    def test_restricts_wash_lots(self):
-        lots = [
-            _etf_lot("VTI", 1000, -100, wash_restricted=True, idx=0),
-            _etf_lot("VEA", 2000, -200, wash_restricted=False, idx=1),
-            _etf_lot("VWO", 3000, -300, wash_restricted=True, idx=2),
-        ]
-        var = cp.Variable(3, boolean=True, name="test")
-        constraints = _wash_restrict(var, lots)
-        # Should produce 2 constraints (lots 0 and 2 are wash-restricted)
-        assert len(constraints) == 2
-
-    def test_no_restricted_lots(self):
-        lots = [
-            _etf_lot("VTI", 1000, -100, wash_restricted=False, idx=0),
-            _etf_lot("VEA", 2000, -200, wash_restricted=False, idx=1),
-        ]
-        var = cp.Variable(2, boolean=True, name="test")
-        constraints = _wash_restrict(var, lots)
-        assert len(constraints) == 0
-
-    def test_all_restricted(self):
-        lots = [
-            _etf_lot("VTI", 1000, -100, wash_restricted=True, idx=0),
-            _etf_lot("VEA", 2000, -200, wash_restricted=True, idx=1),
-        ]
-        var = cp.Variable(2, boolean=True, name="test")
-        constraints = _wash_restrict(var, lots)
-        assert len(constraints) == 2
-
-    def test_empty_lots(self):
-        constraints = _wash_restrict(None, [])
-        assert len(constraints) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1422,15 +901,17 @@ class TestEffectiveGainRate:
 
 
 def test_required_exit_is_hard_constraint_and_rejects_unknown_symbol():
-    """Proposal generator cannot label a zero-sale/ineligible solve consolidation."""
-    infos={'AAPL':_sym_info('AAPL',2000,200,80,4)}
-    data=_problem_data(symbols_list=['AAPL'],sym_idx={'AAPL':0},symbol_infos=infos,
-                       required_exits=frozenset({'AAPL'}))
-    variables=_create_variables(0,0,1,0,0)
-    constraints=_build_constraints(variables,TestBuildConstraints()._rates(),data)
-    problem=cp.Problem(cp.Minimize(0),constraints+[variables.consol[0]==0])
-    problem.solve(solver=cp.HIGHS,verbose=False)
-    assert problem.status=='infeasible'
-    from dataclasses import replace
-    with pytest.raises(ValueError):
-        _build_constraints(variables,TestBuildConstraints()._rates(),replace(data,required_exits=frozenset({'MISSING'})))
+    lot = _stk_lot('INVENTED', 1000, 100, is_long_term=True)
+    info = replace(_sym_info('INVENTED', 1000, 100, 0, 1, st_gain=0, lt_gain=100),
+                   gaining_lots=(lot,))
+    data = ProblemData.build(
+        [], [], {'INVENTED': info}, {'US': D(1000)}, {'US': D('0.5')},
+        _config(), D(1000), 0.0, [('VTI', 'US')],
+    )
+    data = replace(data, source_quantities={0: (lot.symbol, lot.quantity)},
+                   required_exits=frozenset({lot.symbol}))
+    result = build_and_solve(data, D(2000), D(0), D(0))
+    assert result.solver_status == 'optimal'
+    assert result.consolidations == (lot.symbol,)
+    with pytest.raises(ValueError, match='not an eligible consolidation'):
+        build_and_solve(replace(data, required_exits=frozenset({'MISSING'})), D(2000), D(0), D(0))

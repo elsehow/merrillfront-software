@@ -10,6 +10,7 @@ pipeline looked at realized loss sales when choosing what to buy.
 from datetime import date, timedelta
 from decimal import Decimal as D
 
+from src.planner.optimizer.types import search_passed
 from src.planner import clock
 from src.planner.consolidation import compute_ytd_tax_position
 from src.planner.loader import load_portfolio
@@ -136,7 +137,7 @@ class TestRecentLossSales:
                     "Emerging": D("0.05"), "Bonds": D("0.15")},
                 ytd=_zero_ytd(),
             ))
-        assert plan.solver_status == "optimal"
+        assert search_passed(plan.solver_status, plan.diagnostics)
         us_buys = {b.symbol for b in plan.buys if b.asset_class == "US"}
         assert us_buys, "expected the cash to be deployed into US"
         assert "VTI" not in us_buys

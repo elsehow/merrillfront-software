@@ -235,11 +235,12 @@ def _aggregate_sells_from_plan(
     """
     agg: dict[str, SellAgg] = {}
 
-    lot_qty = {i: float(lot.quantity) for i, lot in enumerate(portfolio.lots)}
+    lot_qty = {i: lot.quantity for i, lot in enumerate(portfolio.lots)}
 
-    position_qty: dict[str, float] = {}
+    position_qty: dict[str, Decimal] = {}
     for lot in portfolio.lots:
-        position_qty[lot.symbol] = position_qty.get(lot.symbol, 0.0) + float(lot.quantity)
+        position_qty[lot.symbol] = position_qty.get(lot.symbol, Decimal(0)) + lot.quantity
+    sold_qty: dict[str, Decimal] = {}
 
     # Track per-symbol warning sets accumulated across sell actions.
     sym_warnings: dict[str, set[str]] = {}
@@ -250,10 +251,11 @@ def _aggregate_sells_from_plan(
     for sell in plan.sells:
         # SellAction.quantity is authoritative (fractional rebal sells
         # take part of a lot); 0.0 means whole lot from older callers.
-        qty = sell.quantity if sell.quantity > 0 else lot_qty.get(sell.lot_idx, 0)
+        qty = Decimal(str(sell.quantity)) if sell.quantity > 0 else lot_qty.get(sell.lot_idx, Decimal(0))
+        sold_qty[sell.symbol] = sold_qty.get(sell.symbol, Decimal(0)) + qty
         prev = agg.get(sell.symbol, SellAgg(0, 0.0, 0.0, False, ()))
         agg[sell.symbol] = SellAgg(
-            prev.quantity + qty,
+            float(sold_qty[sell.symbol]),
             prev.market_value + sell.market_value,
             prev.pnl + sell.pnl,
             False,
@@ -266,11 +268,10 @@ def _aggregate_sells_from_plan(
             if open_date is not None and open_date >= cutoff:
                 sym_warnings.setdefault(sell.symbol, set()).add("recent_lot_30d")
 
-    # Second pass: mark quantity-based full liquidations (within float tolerance)
-    # and stitch in IBKR-equivalent-swap warnings.
+    # Match the complete source position and attach equivalent-swap warnings.
     for symbol, sell_agg in list(agg.items()):
-        total = position_qty.get(symbol, 0.0)
-        is_full = total > 0 and sell_agg.quantity >= total - 1e-6
+        total = position_qty.get(symbol, Decimal(0))
+        is_full = total > 0 and sold_qty[symbol] == total
 
         if equivalents is not None and sell_agg.pnl < 0:
             for eq in equivalents.get_equivalents(symbol):
@@ -279,12 +280,8 @@ def _aggregate_sells_from_plan(
                     break
 
         warnings = tuple(sorted(sym_warnings.get(symbol, set())))
-        # Lot quantities carry at most 4 decimals (IBKR's fractional
-        # granularity from DRIP), so any digits beyond that are float
-        # addition noise (e.g. 47.00000000000001) — round them away
-        # before the value reaches the report and the basket CSV.
         agg[symbol] = SellAgg(
-            round(sell_agg.quantity, 4),
+            sell_agg.quantity,
             sell_agg.market_value,
             sell_agg.pnl,
             is_full,
@@ -766,7 +763,7 @@ def compute_buy_orders(plan: TradePlan, portfolio, config) -> list[BuyOrder]:
 
     orders: list[BuyOrder] = []
 
-    if plan.allocation_anchor or plan.composition_review:
+    if plan.diagnostics or plan.allocation_anchor or plan.composition_review:
         from .transition import matched_buy_orders
         for buy in plan.buys:
             price = price_by_symbol.get(buy.symbol)
@@ -857,7 +854,7 @@ def compute_holdings(portfolio) -> dict[str, float]:
     return holdings
 
 
-def finalize_buy_orders(plan, portfolio, orders, config, mapping, target):
+def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, frozen_marks=None):
     """Recompute allocation and benefit for the actual whole-share orders.
 
     Marks estimate fill value; limit prices separately reserve worst-case
@@ -870,8 +867,13 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target):
     from .optimizer.costs import _txn_cost
     from .optimizer.objective import _drift_penalty_value
     from .optimizer.types import ProblemData, _Rates
-    from .optimizer.validate import validate_plan
+    from .optimizer.validate import Violation
     from .optimizer.errors import PostconditionViolation
+    from .optimizer.verify import verify_plan
+
+    if plan.composition_review:
+        from .optimizer.composition import review, validate_review
+        validate_review(plan, portfolio)
 
     bought = tuple(BuyAction(o.symbol, o.asset_class, float(o.price * o.shares),
                              tuple(mapping.get_exposure(o.symbol).items()), o.shares) for o in orders)
@@ -895,11 +897,25 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target):
                      tax_alpha=plan.tax_alpha + cost_change,
                      net_benefit=plan.net_benefit + cost_change + penalty(plan.post_trade_allocation) - penalty(post),
                      tracking_error_post=config.cma.active_risk({c: (post.get(c, 0) / rates.V - float(w)) for c, w in target.items()}) if config.cma and rates.V > 0 else None)
-    violations = validate_plan(result, portfolio=portfolio, config=config)
-    if violations:
-        raise PostconditionViolation(tuple(violations))
+    receipt = verify_plan(result, portfolio, config, mapping, orders=orders, target=target,
+                          frozen_marks=frozen_marks, **plan.verification_context)
+    if receipt['violations']:
+        raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
+    # A lot substitution must be checked against the baseline mandate.
+    # Retain only serializable policy data, never callable runtime objects.
+    retained = {}
+    if plan.verification_context.get('evidence') is not None:
+        retained = dict(evidence=plan.verification_context['evidence'],
+                        blocked_buys=sorted(plan.verification_context.get('blocked_buys', ())))
+    result = replace(result, verification_receipt=receipt, verification_context=retained)
+    if receipt['tax'] is not None and (joint_tax := plan.verification_context.get('joint_tax')) is not None:
+        from .optimizer.joint_tax import assess_joint_plan
+        tax_scenarios = assess_joint_plan(joint_tax, result, portfolio, config)
+        exact_alpha = (result.simplification_value - result.transaction_cost
+                       - tax_scenarios['ca']['reference']['before_credit_economic_cost_usd'])
+        result = replace(result, tax_alpha=exact_alpha,
+                         net_benefit=result.net_benefit + exact_alpha - result.tax_alpha)
     if plan.composition_review:
-        from .optimizer.composition import review, validate_review
-        validate_review(plan, portfolio)
-        result = review(result, portfolio, plan.composition_review['packet'])
+        result = review(result, portfolio, plan.composition_review['packet'],
+                        native_result=receipt['composition'])
     return result

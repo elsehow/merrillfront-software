@@ -116,6 +116,7 @@ public import Merrillfront.Simulator.Run.Spec
 public import Merrillfront.Simulator.Run.Examples
 public import Merrillfront.Simulator.Step.Parts
 public import Merrillfront.Simulator.Step.Rebalance
+public import Merrillfront.Simulator.Step.Review
 public import Merrillfront.Simulator.Step.Spec
 public import Merrillfront.Simulator.Tax.Spec
 public import Merrillfront.Simulator.Tax.Wages

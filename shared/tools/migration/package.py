@@ -76,11 +76,51 @@ def clean_environment(work, path, data):
     return env
 
 
+def solver_files(binary, libraries):
+    paths = {'mf-milp': Path(binary)}
+    for path in map(Path, libraries):
+        if (not path.name.startswith('lib')
+                or not ('.so' in path.name or path.suffix == '.dylib')
+                or path.name in paths):
+            raise ValueError('Specify each solver shared library by a unique filename')
+        paths[path.name] = path
+    if any(not path.is_absolute() or not path.is_file() for path in paths.values()):
+        raise ValueError('Use absolute paths to the built solver executable and its shared libraries')
+    if not os.access(paths['mf-milp'], os.X_OK):
+        raise ValueError('The solver executable must have execute permission')
+    return paths
+
+
+def check_solver(binary, path):
+    source = binary.parents[1]/'shared/solvers'
+    result = subprocess.run([str(binary), '--build-inputs'], env={'PATH': path},
+                            capture_output=True, text=True, check=True, timeout=10)
+    expected = {name: (source/name).read_text() for name in
+                ('Cargo.toml', 'Cargo.lock', 'src/main.rs', 'src/solver.rs')}
+    if dict(json.loads(result.stdout)) != expected:
+        raise ValueError('Prebuilt solver differs from the reviewed solver sources or lockfile')
+    problem = {'variables': [{'lower': 0, 'upper': 1, 'integer': True, 'objective': 3}],
+               'sense': 'maximize', 'time_limit_seconds': 2}
+    result = subprocess.run([str(binary)], input=json.dumps(problem), env={'PATH': path},
+                            capture_output=True, text=True, check=True, timeout=10)
+    claims = json.loads(result.stdout)
+    if any(claims[solver].get('status') != 'optimal'
+           or claims[solver].get('values') != [1] or claims[solver].get('bound') != 3
+           for solver in ('highs', 'scip')):
+        raise ValueError('Installed solver failed its invented two-backend check')
+
+
 def build(shared, broker, python_runtime, destination, work, *, profile,
           tool_path, cargo_home, rustup_home, private_data=None, offline=False,
-          uv_cache=None):
+          uv_cache=None, solver_binary=None, solver_libraries=()):
     shared, broker = map(release.absolute_root, (shared, broker))
     reviewed_tree(shared); reviewed_tree(broker)
+    native_rebalance = (shared/'solvers/Cargo.toml').is_file()
+    if native_rebalance and solver_binary is None:
+        raise ValueError('This reviewed export requires the built mf-milp executable')
+    if not native_rebalance and (solver_binary is not None or solver_libraries):
+        raise ValueError('The reviewed export does not contain the native solver source')
+    solver_install = solver_files(solver_binary, solver_libraries) if native_rebalance else {}
     python_runtime = release.absolute_root(python_runtime)
     runtime_tree(python_runtime)
     destination, work = map(Path, (destination, work))
@@ -151,9 +191,18 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
     (destination/'bin').mkdir()
     for name in release.NATIVE_BINARIES:
         shutil.copy2(work/'target/debug'/name, destination/'bin'/name)
+    if native_rebalance:
+        run(['cargo', 'build', '--locked', *(['--offline'] if offline else []), '-p', 'rebalance',
+             *(['-p', 'market', '--features', 'market/synthetic-data'] if profile == 'demo' else []),
+             '--bin', 'finplan-rebalance'], source_build)
+        shutil.copy2(work/'target/debug/finplan-rebalance', destination/'bin/finplan-rebalance')
+        for name, source in solver_install.items():
+            shutil.copy2(source, destination/'bin'/name)
+        check_solver(destination/'bin/mf-milp', tool_path)
     # Build identity is explicit; logs and input paths remain private for private builds.
     (destination/'build.json').write_text(json.dumps(dict(
         schema_version=1, profile=profile, commands=records,
+        solver_files={name: release.file_digest(destination/'bin'/name) for name in solver_install},
         python_version=expected,
         builder_sha256=release.file_digest(Path(__file__)),
         private_data_embedded=profile == 'private'), indent=2)+'\n')
@@ -170,13 +219,17 @@ def main():
     parser.add_argument('--uv-cache', type=Path, help='Explicit dependency-only cache for offline builds')
     parser.add_argument('--private-data', type=Path,
                         help='Private JSON mapping of the three external dataset environment keys')
+    parser.add_argument('--solver-bin', type=Path, help='Built destination-platform mf-milp executable')
+    parser.add_argument('--solver-library', type=Path, action='append', default=[],
+                        help='Shared library to install beside mf-milp, repeat as needed')
     args = parser.parse_args()
     data = json.loads(args.private_data.read_text()) if args.private_data else None
     sha = build(args.shared, args.broker, args.python_runtime, args.destination,
                 args.work, profile=args.profile, tool_path=args.tool_path,
                 cargo_home=args.cargo_home, rustup_home=args.rustup_home,
                 private_data=data, offline=args.offline,
-                uv_cache=args.uv_cache)
+                uv_cache=args.uv_cache, solver_binary=args.solver_bin,
+                solver_libraries=args.solver_library)
     print(json.dumps(dict(installation_sha256=sha, selected=False, started=False)))
 
 

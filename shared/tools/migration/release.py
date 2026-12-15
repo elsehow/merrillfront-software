@@ -97,6 +97,8 @@ def seal(root, profile):
     # No inferred dependency paths: interpreters must be packaged inside the root.
     required = [*(f'bin/{name}' for name in NATIVE_BINARIES),
                 'shared/.venv/bin/python', 'broker/.venv/bin/python']
+    if (root/'shared/solvers/Cargo.toml').is_file():
+        required.extend(['bin/finplan-rebalance', 'bin/mf-milp'])
     for name in required:
         if not (root/name).is_file():
             raise ValueError('Missing installed runtime component: '+name)

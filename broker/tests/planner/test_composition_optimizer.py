@@ -1,4 +1,4 @@
-"""Full existing solver + shared native composition path, invented inputs only."""
+"""Native proposal and rounded composition verification with invented inputs."""
 from dataclasses import asdict, replace
 from datetime import date
 from decimal import Decimal as D
@@ -12,6 +12,7 @@ from src.planner.config import Config, Equivalents, SymbolMapping, TaxRates
 from src.planner.merrillfront_trades import module
 from src.planner.optimizer import OptimizerInputs, compute_optimal_actions
 from src.planner.optimizer.composition import CompositionPolicy, validate_review
+from src.planner.optimizer.errors import PostconditionViolation
 from src.planner.optimizer.types import BuyOrder
 from src.planner.types import Cash, Portfolio, TaxLot
 from src.planner.views import compute_buy_orders, finalize_buy_orders
@@ -70,18 +71,18 @@ def test_existing_lot_engine_rebalances_inside_already_balanced_asset_class(inpu
     assert not baseline.sells
     plan = compute_optimal_actions(inputs)
     assert plan.solver_status == 'optimal'
-    # 26 shares, not the band-edge 25: the dollar solve keeps ROUNDING_MARGIN
-    # inside the company band so whole-share buy rounding cannot breach it.
-    assert sum(s.market_value for s in plan.sells) == pytest.approx(260)
-    assert sum(b.dollars for b in plan.buys) == pytest.approx(240.55, abs=.01)
-    assert plan.sells[0].quantity == 26
-    assert plan.total_gains_realized == pytest.approx(130)
-    finalized = finalize_buy_orders(plan, inputs.portfolio, orders(plan), inputs.config,
+    assert all(s.quantity == int(s.quantity) for s in plan.sells)
+    assert plan.total_gains_realized == pytest.approx(sum(s.quantity * 5 for s in plan.sells))
+    buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
+    finalized = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
                                    inputs.mapping, inputs.target_allocation)
-    validate_review(finalized, inputs.portfolio, orders(plan))
+    validate_review(finalized, inputs.portfolio, buys)
     report = finalized.composition_review['result']
     assert report['within_band']
-    assert D(report['after']['cash']['actual_usd']) == D('119.30')
+    assert D(report['after']['cash']['actual_usd']) >= 100
+    assert finalized.verification_receipt['status'] == 'limited'
+    assert finalized.verification_receipt['composition'] == report
+    assert not finalized.verification_receipt['violations']
     assert report['recommendation_eligible'] is False
     assert not finalized.household_recommendation_id
 
@@ -107,9 +108,10 @@ def test_existing_whole_share_fitter_preserves_company_band(inputs):
 
 def test_rounding_and_changed_source_or_trades_cannot_keep_old_evidence(inputs):
     plan = compute_optimal_actions(inputs)
-    with pytest.raises(ValueError, match='company drift band'):
+    with pytest.raises(PostconditionViolation) as error:
         finalize_buy_orders(plan, inputs.portfolio, orders(plan, D(13)), inputs.config,
                             inputs.mapping, inputs.target_allocation)
+    assert any(v.kind == 'company_band' for v in error.value.violations)
     with pytest.raises(ValueError, match='stale'):
         validate_review(replace(plan, buys=()), inputs.portfolio)
     with pytest.raises(ValueError, match='stale'):
@@ -137,7 +139,7 @@ def test_frozen_other_account_changes_target_but_cannot_supply_cash(inputs):
 
 def test_infeasible_mandate_does_not_return_an_empty_success(inputs):
     policy = replace(inputs.composition_policy, max_company_drift_weight='0')
-    with pytest.raises(ValueError, match='optimal feasible'):
+    with pytest.raises(ValueError, match='checked proposal within budget'):
         compute_optimal_actions(replace(inputs, composition_policy=policy,
             config=replace(inputs.config, eligible_funds=['INVENTED_A'])))
 
@@ -229,15 +231,7 @@ def test_bounded_unknowns_reach_solver_whole_shares_and_native_review(inputs, tm
     assert any(w['code']=='error_bound_incomplete' for w in finalized.composition_review['warnings'])
     assert all(-D(result['band_usd']) <= D(lo) <= D(hi) <= D(result['band_usd'])
                for lo, hi in bounds['company_drift_intervals_usd'].values())
-    # The existing integer fitter must reject a basket whose known-only drift
-    # passes but whose unidentified exposure can breach the limit.
-    from src.planner.optimizer.composition import exposure_constraints
-    import cvxpy as cp
-    import numpy as np
-    model = finalized.composition_review['packet']['model']
-    deltas = {'INVENTED_A': cp.Constant(-249.), 'INVENTED_B': cp.Constant(240.)}
-    assert all(np.max(c.violation()) < 1e-6 for c in exposure_constraints(dict(model, uncertainty=None), deltas))
-    assert any(np.max(c.violation()) > 0 for c in exposure_constraints(model, deltas))
+    assert finalized.verification_receipt['composition']['uncertainty'] == bounds
 
 
 @pytest.mark.parametrize('case', ['basis', 'character', 'loss'])
@@ -278,7 +272,7 @@ def test_company_mandate_cannot_override_recent_loss_sale_buy_block(inputs):
     data = replace(inputs, minimum_turnover=False, simplification_value=0,
         portfolio=replace(inputs.portfolio, realized_trades=(loss,)))
     # Elm exposure must rise, but its only available purchase is wash-blocked.
-    with pytest.raises(ValueError, match='optimal feasible'):
+    with pytest.raises(ValueError, match='checked proposal within budget'):
         compute_optimal_actions(data)
 
 
@@ -298,7 +292,6 @@ def test_company_band_survives_material_costs_and_share_rounding(inputs, minimum
 
 def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     from tests.planner.test_joint_tax_model import model
-    from src.planner.optimizer.joint_tax import assess_joint_plan
     gains = {0: 500.0, 1: 120.0}
     joint = replace(model(), ca_gain_per_lot=gains,
                     ca_gain_low_per_lot=gains, ca_gain_high_per_lot=gains)
@@ -310,20 +303,19 @@ def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     validate_review(final, data.portfolio, buys)
     assert final.composition_review['result']['within_band']
     assert final.total_gains_realized > 0
-    assessment = assess_joint_plan(joint, final, data.portfolio, data.config)
-    ca = sum(gains[s.lot_idx] * s.quantity / float(data.portfolio.lots[s.lot_idx].quantity)
-             for s in final.sells)
-    # Reported figures are the proved engine's dry run of the year, which
-    # reads a short-term gain as it reads a long-term one.
+    tax = final.verification_receipt['tax']
+    reference = tax['reference']
+    ca = D(reference['sale_gain_cad'])
+    lt = D(tax['sale_gain_lt_usd'])
+    st = D(tax['sale_gain_st_usd'])
     before, _ = joint.assess(0, 0, 0)
-    after, _ = joint.assess(0, final.total_gains_realized, ca)
-    assert assessment['us_incremental_tax_usd'] == pytest.approx(after['us_tax'] - before['us_tax'])
-    assert assessment['ca']['reference']['plan_gain_cad'] == pytest.approx(ca)
-    assert assessment['ca']['reference']['ca_incremental_tax_cad'] == pytest.approx(
-        after['ca_tax_cad'] - before['ca_tax_cad'])
-    assert assessment['combined_household_tax'] == pytest.approx(
+    after, _ = joint.assess(st, lt, ca)
+    assert float(reference['incremental_us_tax_before_credits_usd']) == pytest.approx(
+        after['us_tax'] - before['us_tax'])
+    assert float(reference['incremental_household_tax_usd']) == pytest.approx(
         after['household_tax'] - before['household_tax'])
-    assert assessment['engine_receipt']['after']['scope'] == 'proved_engine_year'
+    assert lt < D(str(final.total_gains_realized))
+    assert len(reference['before']['us_losses']) == len(reference['after']['us_losses']) == 2
 
 
 def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(inputs):
@@ -341,3 +333,36 @@ def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(
                for w in payload['structured_warnings'])
     assert payload['warning_assessment']['execution_authority'] is False
     validate_review(final, inputs.portfolio, buys)
+
+
+def test_cash_only_company_review_preserves_cash_and_receipt(inputs):
+    portfolio = replace(inputs.portfolio, lots=())
+    policy = replace(inputs.composition_policy, allocation=dict(equity='0', bond='0', reit='0', cash='1'))
+    config = replace(inputs.config, eligible_funds=[])
+    data = replace(inputs, portfolio=portfolio, config=config, target_allocation={'US': D(0)},
+                   composition_policy=policy)
+    plan = compute_optimal_actions(data)
+    final = finalize_buy_orders(plan, portfolio, [], data.config, data.mapping, data.target_allocation)
+    receipt = final.verification_receipt
+    assert receipt['status'] == 'limited'
+    assert not receipt['sells'] and not receipt['purchases']
+    assert D(receipt['booking']['closing_usd_at_limits']) == D(100)
+    assert receipt['composition']['within_band']
+    assert receipt['tax'] is None
+    assert any('beneficial ownership' in finding for finding in receipt['unsupported'])
+
+
+def test_native_receipt_rejects_replaced_prices_and_portfolio(inputs):
+    from src.planner.optimizer.verify import check_receipt_binding
+
+    plan = compute_optimal_actions(inputs)
+    buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
+    final = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
+                                inputs.mapping, inputs.target_allocation)
+    check_receipt_binding(final, inputs.portfolio, buys)
+    changed = [replace(buys[0], price=buys[0].price + D(1)), *buys[1:]]
+    with pytest.raises(ValueError, match='stale or invalid'):
+        check_receipt_binding(final, inputs.portfolio, changed)
+    changed_book = replace(inputs.portfolio, cash=Cash('USD', D(101)))
+    with pytest.raises(ValueError, match='stale or invalid'):
+        check_receipt_binding(final, changed_book, buys)

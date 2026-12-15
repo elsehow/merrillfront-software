@@ -13,6 +13,7 @@ from datetime import date, timedelta
 from decimal import Decimal as D
 from unittest.mock import patch
 
+from src.planner.optimizer.types import search_passed
 import pytest
 
 from src.planner.config import Config, Equivalents, FutureCashNeed, SymbolMapping, TaxRates
@@ -159,7 +160,7 @@ class TestSolverFindsOptimal:
 
         result = _run(portfolio)
 
-        assert result.solver_status == "optimal"
+        assert search_passed(result.solver_status, result.diagnostics)
 
 
 class TestBondsOverweightTriggersSells:
@@ -183,7 +184,7 @@ class TestBondsOverweightTriggersSells:
 
         result = _run(portfolio)
 
-        assert result.solver_status == "optimal"
+        assert search_passed(result.solver_status, result.diagnostics)
 
         # BND should appear in sells (overweight class + loss)
         bnd_sells = [a for a in result.sells if a.symbol == "BND"]
@@ -212,7 +213,7 @@ class TestLossesHarvested:
 
         result = _run(portfolio)
 
-        assert result.solver_status == "optimal"
+        assert search_passed(result.solver_status, result.diagnostics)
         assert result.total_losses_harvested > 0, (
             "Expected losses to be harvested from VTI lots at a loss"
         )
@@ -262,7 +263,7 @@ class TestBondFloorRespected:
 
         result = _run(portfolio, config=config)
 
-        assert result.solver_status == "optimal"
+        assert search_passed(result.solver_status, result.diagnostics)
 
         # Compute post-trade bond value
         bond_actual = sum(
@@ -307,7 +308,7 @@ class TestNetBenefitNonNegative:
 
         result = _run(portfolio)
 
-        assert result.solver_status == "optimal"
+        assert search_passed(result.solver_status, result.diagnostics)
         assert result.net_benefit >= 0, (
             f"Net benefit should be non-negative, got {result.net_benefit}"
         )

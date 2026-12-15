@@ -5,7 +5,6 @@ from datetime import date as date_type
 from decimal import Decimal
 from typing import Any
 
-import cvxpy as cp
 
 from ..config import Config
 
@@ -92,11 +91,9 @@ class OptimizerResult:
     tax_alpha: Decimal
     solver_status: str
     etf_rebal_sells: tuple[LotAction, ...] = ()
-    # Independent-verification note from solver._cross_check: "verified:
-    # within $X of optimal ..." on the happy path; "unverified: ..." when
-    # the proof stopped short; "DISAGREEMENT: ..." when one solver's plan
-    # beat the optimum the other claimed.
+    # Bound for the proposed mark-price basket, before integer buy fitting.
     verification: str = ""
+    diagnostics: dict | None = None
     symbol_buys: dict[str, Decimal] = field(default_factory=dict)
 
 
@@ -119,32 +116,18 @@ class BuyOrder:
 
 
 @dataclass(frozen=True)
-class _Vars:
-    """Decision variables for the MIP.
-
-    Lot-based variables (sell, swap, harvest, consol, rebal) are None
-    when no lots of that type exist. Code guards on data-list emptiness
-    rather than variable nullness (the invariant v.X is None ⟺
-    len(data_list) == 0 is maintained by _create_variables).
-    """
-
-    sell: cp.Variable | None
-    harvest: cp.Variable | None
-    consol: cp.Variable | None
-    buy: cp.Variable | None
-    total_losses: cp.Variable
-    total_gains: cp.Variable
-    absorbed: cp.Variable
-    excess_absorbed: cp.Variable
-    rebal: cp.Variable | None
-    drift_dev: cp.Variable | None
-    # Binary per buy symbol NOT currently held: 1 if the plan opens it.
-    # Carries the mirror of the simplification credit (C16 / objective).
-    opens: cp.Variable | None = None
-    # Binary selecting which side of min(total_gains, total_losses+free_room)
-    # binds absorbed (C7b). Only created when the objective would otherwise
-    # under-absorb — see _c7b_absorption_is_mandatory.
-    absorb_side: cp.Variable | None = None
+class Decisions:
+    sell: list[float]
+    harvest: list[float]
+    consol: list[float]
+    rebal: list[float]
+    buy: list[float]
+    opens: list[float]
+    drift_dev: list[float]
+    proceeds: float
+    cost: float
+    status: str
+    diagnostics: dict
 
 
 @dataclass(frozen=True)
@@ -219,6 +202,7 @@ class ProblemData:
     source_quantities: dict[int, tuple[str, Decimal]] = field(default_factory=dict)
     allocation_anchor: dict[str, float] | None = None
     minimum_turnover: bool = False
+    minimum_options: dict | None = None
     required_exits: frozenset[str] = frozenset()
     composition_model: dict | None = None
 
@@ -278,3 +262,15 @@ class ProblemData:
                 if sym not in held_symbols
             ) if held_symbols is not None else (),
         )
+
+
+def search_passed(status, diagnostics):
+    """Legacy exact optimum or a checked search inside the dollar budget."""
+    if status == 'substitution' and diagnostics:
+        status, diagnostics = diagnostics['source_status'], diagnostics['source_search']
+    if not diagnostics:
+        return status == 'optimal'
+    gap = diagnostics.get('gap_usd')
+    checks = diagnostics.get('checks')
+    return (status in ('optimal', 'feasible') and bool(checks)
+            and all(c == 'verified' for c in checks) and gap is not None and 0 <= gap <= 1.)

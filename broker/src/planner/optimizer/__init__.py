@@ -1,13 +1,7 @@
-"""MIP-based portfolio optimizer for tax-loss harvesting and consolidation.
+"""Planner inputs and review for the native lot optimizer.
 
-Solves a single-period mixed-integer linear program that jointly optimizes:
-- ETF loss harvesting (sell outright vs swap to equivalent)
-- Individual stock loss harvesting
-- Stock consolidation (sell individual stocks, buy VTI)
-- Cash rebalancing across asset classes
-
-The tax function is piecewise-linear with a convex kink at z = -$3,000,
-allowing a clean LP encoding with no indicator binaries.
+Rust constructs the search model from the shared tax graph, fits whole
+purchases and rebooks the orders for annual assessment.
 """
 
 # Public API — types

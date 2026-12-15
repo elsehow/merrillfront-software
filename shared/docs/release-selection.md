@@ -8,6 +8,8 @@ Build at the installation's final absolute path on its destination platform. The
 root contains `shared/` and `broker/`, each from a reviewed source export with its
 `export-receipt.json`. Include both Python environments and the native executables
 `finplan`, `finplan-tax`, and `finplan-tpaw-preview` in `bin/`.
+Exports with the native rebalancer also include `finplan-rebalance` and `mf-milp`
+in that directory, with any required solver shared libraries.
 Package the Python interpreter and standard library within the same root; a venv
 symlink to a developer's external Python installation is insufficient. Dependency
 installation and compilation run without household inputs or credentials.
@@ -20,6 +22,11 @@ and seals the result. Use a build-only Cargo home without credentials or config,
 explicit tool locations, and OS confinement excluding household inputs. Its clean
 child environment is not itself a filesystem sandbox. The demo profile refuses
 private datasets; the private profile requires all three dataset directories.
+
+Build the destination-platform `mf-milp` from the exact reviewed source and
+locked dependencies. Pass the executable with `--solver-bin` and each adjacent
+shared library with a separate `--solver-library`. The installer runs a bounded
+invented problem against both engines before sealing. [Solver build instructions](../solvers/README.md)
 
 The build is deliberately bound to its final location. Rebuild and reseal for a
 different platform or installation path. A private-data build can contain licensed

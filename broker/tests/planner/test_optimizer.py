@@ -114,7 +114,7 @@ def _solve(
     allocation=None, target_pct=None, total_value=1_000_000,
     starting_overall=-25000, expected_future_gains=80000,
     cash=5000, simplification_value=200.0, drift_band=0.05,
-    config=None, _return_problem=False, etf_all_lots=None,
+    config=None, etf_all_lots=None,
     buy_symbols_list=None,
 ):
     """Wrapper for build_and_solve with sensible defaults."""
@@ -143,7 +143,6 @@ def _solve(
     )
     return build_and_solve(
         data, tv, D(str(starting_overall)), D(str(expected_future_gains)),
-        _return_problem=_return_problem,
     )
 
 
@@ -747,55 +746,25 @@ class TestOptimizerEdgeCases:
 
 
 # ---------------------------------------------------------------------------
-# Dual value / shadow price tests
+# Sensitivity checks against the native mixed-integer optimum
 # ---------------------------------------------------------------------------
 
 
-class TestDualValues:
-    """Tests using dual values (shadow prices) to verify model economics."""
+class TestSensitivity:
+    def test_scarce_cash_increases_available_purchases(self):
+        def invested(cash):
+            return sum(_solve(cash=cash).buys.values())
+        assert invested(4000) > invested(1000)
 
-    def test_budget_dual_positive_when_cash_scarce(self):
-        """When budget is binding, its dual value should be positive."""
-        lots = [
-            _etf_lot("BND", 50000, -5000, "Bonds", swap_target="AGG"),
-        ]
-        r, prob = _solve(
-            etf_lots=lots, cash=1000,
-            allocation={"US": D("500000"), "Bonds": D("500000")},
-            _return_problem=True,
-        )
-        assert r.solver_status == "optimal"
-        budget = next(c for c in prob.constraints if getattr(c, '_name', None) == "budget")
-        assert budget.dual_value is not None
-        assert float(budget.dual_value) >= -0.001
+    def test_more_loss_capacity_makes_consolidation_cheaper(self):
+        def benefit(loss):
+            return _solve(symbols={"SYM": _sym_info("SYM", 50000, 20000, 0, 10)}, simplification_value=5000,
+                          starting_overall=-loss, expected_future_gains=0).net_benefit
+        assert benefit(50000) > benefit(0)
 
-    def test_absorption_dual_reflects_tax_savings(self):
-        """The dual on absorption capacity should exist when consolidating."""
-        symbols = {
-            "SYM": _sym_info("SYM", 50000, 20000, 0, 10),
-        }
-        r, prob = _solve(
-            symbols=symbols, starting_overall=-50000,
-            simplification_value=200.0,
-            _return_problem=True,
-        )
-        assert r.solver_status == "optimal"
-        absorption = next(
-            c for c in prob.constraints
-            if getattr(c, '_name', None) == "absorption_capacity"
-        )
-        assert absorption.dual_value is not None
-
-    def test_zero_dual_when_constraint_slack(self):
-        """When no actions are taken, budget constraint is slack -> dual = 0."""
-        r, prob = _solve(_return_problem=True)
-        assert r.solver_status == "optimal"
-        budget = next(
-            (c for c in prob.constraints if getattr(c, '_name', None) == "budget"),
-            None,
-        )
-        if budget is not None and budget.dual_value is not None:
-            assert abs(float(budget.dual_value)) < 0.01
+    def test_slack_budget_has_no_value_without_assets_to_buy(self):
+        assert _solve(cash=0, buy_symbols_list=[]).net_benefit == _solve(
+            cash=1000, buy_symbols_list=[]).net_benefit
 
 
 # ---------------------------------------------------------------------------

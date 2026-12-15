@@ -37,7 +37,8 @@ def configure(path, overrides=None, inherited=None):
         raise ValueError('Invalid runtime configuration; put credentials in a separate environment file')
     # Do not let an unrelated shell silently override another installation.
     inherited=os.environ if inherited is None else inherited
-    env={k:v for k,v in inherited.items() if k not in ALLOWED}
+    selected_binaries = {'MERRILLFRONT_SOLVER_BIN', 'MERRILLFRONT_REBALANCE_BIN'}
+    env={k:v for k,v in inherited.items() if k not in ALLOWED and k not in selected_binaries}
     env.update(config['environment']);env.update(overrides or {})
     locations=Locations.read(env)
     for name in ('finplan', 'finplan-tax', 'finplan-tpaw-preview'):

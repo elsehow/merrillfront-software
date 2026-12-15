@@ -97,7 +97,11 @@ the underlying statutes, worked examples and production comparisons.
 5. **Rebalancing.** [Execution](Merrillfront/Simulator/Step/Rebalance.lean)
    checks the date, permissions, sales, transfers, fee and purchases. The
    basket succeeds as a whole or leaves the opening unchanged. Feasibility
-   depends on order. No theorem says the strategy reaches a target.
+   depends on order. [Review](Merrillfront/Simulator/Step/Review.lean)
+   accepts exactly those executions whose closing books satisfy every
+   supplied interval. The cost theorem requires an independent lower
+   bound and an allowance for every approximation, including rounding.
+   Neither theorem establishes solver correctness or policy suitability.
 6. **Shelters and death.** The step uses the country's treatment of each
    wrapper. Separate Canadian calculations cover
    [an RRSP death benefit](Merrillfront/Law/Canada/RRSPDeath.lean) and

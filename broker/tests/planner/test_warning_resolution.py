@@ -1,14 +1,10 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
-from types import SimpleNamespace
-
-import cvxpy as cp
 import pytest
 
 from src.planner.loader import ParseError
 from src.planner.realized_reconciliation import reconcile_realized
-from src.planner.optimizer.constraints import _c17_executable_quantities
 from src.planner.optimizer.helpers import _extract_fractional_actions
 from src.planner.optimizer.types import OptLot
 
@@ -18,43 +14,9 @@ def optlot(idx=0, qty='10.5', symbol='ETF'):
                   'US', True, None, False, None)
 
 
-def problem(lot, other_qty='3'):
-    v = SimpleNamespace(rebal=cp.Variable(1, nonneg=True), sell=None, harvest=None)
-    d = SimpleNamespace(source_quantities={0: (lot.symbol, lot.quantity), 1: (lot.symbol, D(other_qty))},
-                        etf_loss_lots=[], stk_loss_lots=[], etf_rebal_lots=[lot], symbols_list=[])
-    return v, d
-
-
-def test_partial_rebalance_is_solved_in_whole_shares():
-    v, d = problem(optlot())
-    q = float(d.etf_rebal_lots[0].quantity)*v.rebal[0]
-    p = cp.Problem(cp.Maximize(q), _c17_executable_quantities(v, d) + [q <= 2.75])
-    p.solve(solver='SCIP')
-    assert p.status == 'optimal'
-    assert q.value == pytest.approx(2)
-
-
-def test_fractional_full_exit_requires_every_source_lot():
-    lot = optlot()
-    v, d = problem(lot)
-    d.source_quantities.pop(1)
-    q = float(lot.quantity)*v.rebal[0]
-    p = cp.Problem(cp.Maximize(q), _c17_executable_quantities(v, d) + [v.rebal <= 1])
-    p.solve(solver='SCIP')
-    assert q.value == pytest.approx(10.5)
-    # A retained source lot rules out the fractional exit.
-    v, d = problem(lot)
-    q = float(lot.quantity)*v.rebal[0]
-    p = cp.Problem(cp.Maximize(q), _c17_executable_quantities(v, d) + [v.rebal <= 1])
-    p.solve(solver='SCIP')
-    assert q.value == pytest.approx(10)
-
-
 def test_solver_tolerance_does_not_create_fractional_order():
     lot = optlot(qty='100')
-    var = cp.Variable(1)
-    var.value = [0.0399999999]
-    actions = _extract_fractional_actions(var, [lot], 'sell')
+    actions = _extract_fractional_actions([0.0399999999], [lot], 'sell')
     assert actions[0].quantity == 4
     assert actions[0].market_value == 400
 

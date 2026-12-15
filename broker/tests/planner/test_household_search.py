@@ -90,7 +90,8 @@ def test_minimum_turnover_sells_only_required_rebalance_amount():
     assert sum(float(s.market_value) for s in result.etf_rebal_sells) == pytest.approx(1000)
 
 
-def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypatch):
+@pytest.mark.parametrize('joint', [False, True])
+def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypatch, joint):
     from dataclasses import replace
     from decimal import Decimal as D
     from types import SimpleNamespace
@@ -100,11 +101,16 @@ def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypat
     from src.planner.household_scoring import make_request
     from tests.planner.test_optimizer import _config
     from tests.planner.test_optimizer_stages import _lot, _portfolio, _equivalents
-    book=_portfolio([_lot('VTI',100,8000,100),_lot('VTI',100,11000,100)],cash=2400)
+    book=_portfolio([_lot('VTI',100,8000,100),replace(_lot('VTI',100,11000,100),lot_id='other')],cash=2400)
     cfg=_config(min_cash_reserve=D(2000))
     mapping=SymbolMapping({'VTI':{'US':D(1)}},{},True)
     plan=TradePlan((SellAction('VTI','US',500,100,0,'rebal_sell',5),),(),{'US':19500},0,0,0,0,100,0,'optimal',allocation_anchor={'US':19500})
     inputs=SimpleNamespace(portfolio=book,config=cfg,mapping=mapping,target_allocation={'US':D(1)},joint_tax=None,equivalents=_equivalents())
+    if joint:
+        from tests.planner.test_joint_tax_model import model as annual
+        gains = {0: 2600., 1: 2600.}
+        inputs.joint_tax = replace(annual(), ca_gain_per_lot=gains, ca_gain_low_per_lot=gains,
+                                   ca_gain_high_per_lot=gains)
     model=SimpleNamespace(fx=1.3,ca_gain_per_lot=[2600,-1300])
     plans={'baseline':plan,'reference':plan};orders={'baseline':[],'reference':[]}
     proposals={'candidates':[],'excluded':[]}
@@ -112,6 +118,11 @@ def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypat
     assert search.add_lot_neighbors(inputs,plans,orders,proposals,request)
     candidate=plans[proposals['candidates'][0]['id']]
     assert candidate.sells[0].lot_idx==1
+    assert candidate.sells[0].lot_id=='other'
+    assert candidate.solver_status=='substitution'
+    if joint:
+        assert candidate.verification_receipt['tax']
+        assert candidate.tax_scenarios['engine_receipt']['after']['scope']=='proved_engine_year'
     assert candidate.sells[0].quantity==pytest.approx(5)
     assert candidate.sells[0].pnl==pytest.approx(-50)
     assert candidate.total_losses_harvested==pytest.approx(50)

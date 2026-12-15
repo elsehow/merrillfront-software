@@ -85,6 +85,32 @@ def test_the_recorded_tool_path_precedes_the_ambient_shell(tmp_path):
     assert check.tool_path(record, '/usr/bin') == '/pinned/python/bin:/pinned/cargo/bin:/usr/bin'
 
 
+def test_native_gate_uses_an_explicit_executable(tmp_path):
+    shared = tmp_path/'shared'
+    solver = shared/'solvers'
+    solver.mkdir(parents=True)
+    (solver/'Cargo.toml').touch()
+    tool(tmp_path/'bin', 'mf-milp', 'invented solver')
+    binary = tmp_path/'bin/mf-milp'
+    env = {'MERRILLFRONT_SOLVER_BIN': str(binary)}
+    assert check.solver_stages(shared, env) == [(solver, ['cargo', 'fmt', '--check'])]
+    assert env['MERRILLFRONT_SOLVER_BIN'] == str(binary)
+
+
+def test_native_gate_can_build_the_locked_crate(tmp_path):
+    shared = tmp_path/'shared'
+    solver = shared/'solvers'
+    solver.mkdir(parents=True)
+    (solver/'Cargo.toml').touch()
+    env = {'SCIPOPTDIR': str(tmp_path/'scip')}
+    stages = check.solver_stages(shared, env)
+    assert [command[:2] for _, command in stages] == [
+        ['cargo', 'fmt'], ['cargo', 'test'], ['cargo', 'build'],
+    ]
+    assert all('--locked' in command for _, command in stages[1:])
+    assert env['MERRILLFRONT_SOLVER_BIN'] == str(solver/'target/release/mf-milp')
+
+
 def test_a_blocked_gate_exits_with_its_own_status_and_runs_no_check(tmp_path):
     root = checkout(tmp_path)
     (root/'tools').mkdir()

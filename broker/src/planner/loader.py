@@ -192,6 +192,8 @@ def _load_positions(positions_path: Path) -> tuple[Cash, list[TaxLot]]:
                         market_price=Decimal(row["MarkPrice"]),
                         holding_period_date=_parse_date(row["HoldingPeriodDateTime"] or row["OpenDateTime"]),
                         lot_id=row.get("LotID") or row.get("OriginatingTransactionID") or row.get("OriginatingOrderID") or None,
+                        originating_reference=not row.get("LotID") and bool(
+                            row.get("OriginatingTransactionID") or row.get("OriginatingOrderID")),
                     )
                 )
 

@@ -2,14 +2,13 @@
 
 from decimal import Decimal, ROUND_DOWN
 
-import cvxpy as cp
 import numpy as np
 
 from .types import LotAction, OptLot
 
 
 def _extract_actions(
-    var: cp.Variable,
+    var: list[float],
     lots: list[OptLot],
     action: str,
     tol: float = 0.5,
@@ -25,12 +24,12 @@ def _extract_actions(
             quantity=lot.quantity,
         )
         for i, lot in enumerate(lots)
-        if var.value[i] > tol
+        if var[i] > tol
     ]
 
 
 def _extract_fractional_actions(
-    var: cp.Variable,
+    var: list[float],
     lots: list[OptLot],
     action: str,
     eps: float = 0.005,
@@ -43,10 +42,10 @@ def _extract_fractional_actions(
     so downstream tax accounting matches the emitted order exactly.
     """
     actions: list[LotAction] = []
-    if var is None or var.value is None:
+    if var is None:
         return actions
     for i, lot in enumerate(lots):
-        frac = max(Decimal(0), min(Decimal(1), Decimal(str(var.value[i]))))
+        frac = max(Decimal(0), min(Decimal(1), Decimal(str(var[i]))))
         raw = frac * lot.quantity
         # Integer constraints have solver tolerances; don't turn 10-1e-8 into
         # an unsupported 9.999999-share order. Never exceed source quantity.

@@ -11,13 +11,13 @@ import dataclasses
 from datetime import timedelta
 from decimal import Decimal as D
 
-import cvxpy as cp
+
 import numpy as np
 import pytest
 
 from src.planner import clock
-from src.planner.optimizer.objective import _obj_absorption
-from src.planner.optimizer.solver import _compute_rates, _create_variables
+
+from src.planner.optimizer.solver import _compute_rates
 from src.planner.optimizer.types import SymbolInfo
 from tests.planner import test_optimizer as T
 from tests.planner.test_symbol_level_buys import (
@@ -78,17 +78,6 @@ class TestAbsorptionChargesGrossCarryforward:
         cfg = _pair_config()
         r = _compute_rates(cfg, None, 0.0, {}, D("-25000"), D("80000"), D("1000000"))
         assert r.cv_st_gross > r.cv_st and r.cv_lt_gross > r.cv_lt
-        d = T.ProblemData.build(
-            etf_loss_lots=[], stk_loss_lots=[T._stk_lot("X", 5000, -1000)],
-            symbol_infos={}, allocation={"US": D("600000"), "Bonds": D("400000")},
-            target_pct={"US": D("0.6"), "Bonds": D("0.4")}, config=cfg,
-            cash_available=D("0"), simplification_value=0.0, buy_symbols_list=[],
-        )
-        v = _create_variables(0, 1, 0, 2, 0)
-        v.excess_absorbed.value = 0.0
-        v.absorbed.value = 1.0
-        assert sum(_obj_absorption(v, r, d)).value == pytest.approx(r.cv_st_gross - r.blended_gain_rate)
-
     def test_matched_harvest_and_absorb_pair_adds_no_value(self):
         """Harvest a $1,000 loss and consolidate a $1,000 gain: tax now is
         zero and the two basis resets cancel, so offering the gain symbol

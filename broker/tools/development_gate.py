@@ -15,6 +15,10 @@ def environment(inherited):
     if inherited.get('IBKR_PRIVATE_VALIDATION') == '1':
         raise ValueError('Development gate cannot run private validation')
     env = {key: inherited[key] for key in ('PATH', 'HOME', 'TMPDIR', 'LANG') if key in inherited}
+    if solver := inherited.get('MERRILLFRONT_SOLVER_BIN'):
+        env['MERRILLFRONT_SOLVER_BIN'] = solver
+        if libraries := inherited.get('LD_LIBRARY_PATH'):
+            env['LD_LIBRARY_PATH'] = libraries
     env.update(PYTHONDONTWRITEBYTECODE='1', RAYON_NUM_THREADS='2',
                OPENBLAS_NUM_THREADS='2', OMP_NUM_THREADS='2')
     return env

@@ -133,11 +133,13 @@ def test_comparison_can_trim_high_basis_direct_lot_and_buy_only_benchmark(inputs
     assert {b.symbol for b in benchmark.buys} == {'VT'}
 
 
-def test_sparse_risk_cuts_reproduce_full_grid_solution(inputs, monkeypatch):
-    import numpy as np
-    reduced = compute_optimal_actions(inputs)
-    monkeypatch.setattr(composition, '_drift_bounds', lambda model, companies, data:
-                        (np.full(len(companies), -np.inf), np.full(len(companies), np.inf)))
-    full = compute_optimal_actions(inputs)
-    assert bought(reduced) == pytest.approx(bought(full), abs=.05)
-    assert drifts(reduced) == pytest.approx(drifts(full), abs=.05)
+def test_sparse_risk_cuts_price_the_full_tangent_grid(inputs):
+    plan = compute_optimal_actions(inputs)
+    model = plan.composition_review['packet']['model']
+    wealth = float(model['before']['portfolio_usd'])
+    coeff = composition.company_risk_coeff(model, inputs.config)
+    points = [0., *(wealth * 1e-4 * 2**k for k in range(13))]
+    # A direct full-grid evaluation on the emitted cent-rounded purchases.
+    cost = sum(max(2 * p * abs(float(drift)) - p*p for p in points) * coeff
+               for drift in drifts(plan).values())
+    assert plan.diagnostics['company_risk_usd'] == pytest.approx(cost, abs=.01)

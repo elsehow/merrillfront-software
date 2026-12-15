@@ -75,6 +75,7 @@ class OptimizerInputs:
     joint_tax: JointTaxModel | None = None
     allocation_only: bool = False
     minimum_turnover: bool = False
+    minimum_options: dict | None = None
     required_exits: frozenset[str] = frozenset()
     # Dollar exposures chosen by the allocation reference. Household risk
     # proposals may change holdings, never silently change this allocation.
@@ -432,6 +433,7 @@ def assemble_plan(
         transaction_cost=float(result.transaction_cost),
         solver_status=result.solver_status,
         verification=result.verification,
+        diagnostics=result.diagnostics,
         simplification_value=float(result.simplification_value),
         tracking_error_pre=te_pre,
         tracking_error_post=te_post,

@@ -41,6 +41,8 @@ class TaxLot:
     market_price: Decimal
     holding_period_date: date
     lot_id: str | None = None
+    # An order or transaction can give rise to several adjusted tax lots.
+    originating_reference: bool = False
 
     @property
     def market_value(self) -> Decimal:

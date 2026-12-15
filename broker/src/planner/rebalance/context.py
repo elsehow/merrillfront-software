@@ -116,6 +116,7 @@ class Context:
         import platform
         from ..merrillfront_tax import engine_revision
         from ..runtime import resources
+        from ..optimizer.native import binaries
 
         broker = Path(__file__).resolve().parents[3]
         shared = resources()
@@ -126,10 +127,11 @@ class Context:
                            if 'tests' not in p.relative_to(root).parts and not p.name.startswith('test_')})
 
         receipt = dict(finplan=self.engine_id, finplan_tax=engine_revision(),
+                       optimizer={p.name: file_digest(p) for p in binaries()},
                        broker_planner=source_hash(broker / 'src/planner'),
                        shared_tools=source_hash(shared / 'tools'),
                        python=platform.python_version(),
-                       packages={p: version(p) for p in ('cvxpy', 'pyscipopt', 'highspy', 'numpy', 'scipy')})
+                       packages={p: version(p) for p in ('numpy',)})
         for name, root in (('broker', broker), ('shared', shared)):
             lock = root / 'uv.lock'
             if lock.is_file():

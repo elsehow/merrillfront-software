@@ -527,7 +527,7 @@ def export_cmd(
     writer.writerow(BASKET_HEADER)
     for symbol, agg in sorted(sells.items()):
         limit = (Decimal(str(agg.market_value / agg.quantity)) * (1 - cfg.buy_limit_buffer)).quantize(Decimal('.01'))
-        writer.writerow(['SELL', agg.quantity, symbol, 'STK', 'SMART', 'USD', 'DAY', 'LMT', str(limit)])
+        writer.writerow(['SELL', format(Decimal(str(agg.quantity)), 'f'), symbol, 'STK', 'SMART', 'USD', 'DAY', 'LMT', str(limit)])
     lots_file = io.StringIO()
     if review['specific_lots']:
         lot_writer = _csv.DictWriter(lots_file, fieldnames=list(review['specific_lots'][0]))

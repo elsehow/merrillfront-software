@@ -51,6 +51,33 @@ def missing_prerequisites(root, path, record=TOOL_PATH_RECORD):
     return missing
 
 
+def solver_stages(shared, env):
+    """Use an explicit prebuilt solver or build the locked standalone crate."""
+    solver = shared/'solvers'
+    if not (solver/'Cargo.toml').is_file():
+        return []
+    stages = [(solver, ['cargo', 'fmt', '--check'])]
+    configured = env.get('MERRILLFRONT_SOLVER_BIN')
+    target = solver/'target'
+    binary = target/'release/mf-milp'
+    if configured:
+        binary = Path(configured)
+    elif env.get('SCIPOPTDIR'):
+        options = ['--locked', '--release', '--target-dir', str(target)]
+        stages.extend((solver, ['cargo', action, *options]) for action in ('test', 'build'))
+    elif not binary.is_file():
+        binary = shared/'target/debug/mf-milp'
+    if (configured or not env.get('SCIPOPTDIR')) and (
+            not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK)):
+        raise ValueError('Install the locked solver as described in shared/solvers/README.md, '
+                         'or set MERRILLFRONT_SOLVER_BIN to an absolute executable path')
+    if scip := env.get('SCIPOPTDIR'):
+        env['LD_LIBRARY_PATH'] = os.pathsep.join(filter(None, (
+            str(Path(scip)/'lib'), env.get('LD_LIBRARY_PATH'))))
+    env['MERRILLFRONT_SOLVER_BIN'] = str(binary)
+    return stages
+
+
 def main():
     path = tool_path(TOOL_PATH_RECORD, os.environ.get('PATH', os.defpath))
     missing = missing_prerequisites(ROOT, path)
@@ -61,10 +88,16 @@ def main():
         return BLOCKED
     env = {**os.environ, 'PATH': path}
     shared, broker = ROOT/'shared', ROOT/'broker'
+    try:
+        native_stages = solver_stages(shared, env)
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return BLOCKED
     steps = [
         (ROOT, [sys.executable, str(ROOT/'tools/publish_boundary.py')]),
         (ROOT, [str(shared/'.venv/bin/python'), '-m', 'pytest', '--import-mode=importlib', '-q', str(ROOT/'tools')]),
         (shared/'spec', ['lake', '--wfail', 'build']),
+        *native_stages,
         (ROOT, [str(shared/'.venv/bin/python'), str(shared/'tools/development_gate.py')]),
         (ROOT, [str(broker/'.venv/bin/python'), str(broker/'tools/development_gate.py'),
                 '--shared-root', str(shared), '--binaries', str(shared/'target/debug'),

@@ -1,4 +1,4 @@
-"""Transport frozen identities to native constraints; retain the existing solver.
+"""Transport frozen identities to the native model and order review.
 
 The policy is opt-in. Its band is a user-supplied feasibility mandate, not an
 invented dollar value for company tracking error or a new welfare score.
@@ -10,8 +10,6 @@ import hashlib
 import json
 from pathlib import Path
 
-import cvxpy as cp
-from scipy import sparse
 
 from ..composition import marked_holdings
 from .. import clock
@@ -160,226 +158,27 @@ def prepare(policy, inputs, problem):
                 binary=str(Path(policy.binary).resolve()), source_id=_source(inputs.portfolio))
 
 
-def _fund_deltas(v, data):
-    """Each fund's dollar change as one vector expression over the decisions.
-
-    One sparse coefficient product per decision vector. Adding lot terms one at
-    a time builds expression trees as deep as the lot count, which cvxpy cannot
-    canonicalize at household scale.
-    """
-    model = data.composition_model['model']
-    symbols = sorted(model['exposures'])
-    position = {symbol: i for i, symbol in enumerate(symbols)}
-    terms = []
-
-    def add(variable, entries):
-        # entries: (symbol, variable index, coefficient); duplicates are summed.
-        if variable is None or not entries:
-            return
-        rows, columns, values = [], [], []
-        for symbol, index, coefficient in entries:
-            rows.append(position[symbol])
-            columns.append(index)
-            values.append(coefficient)
-        matrix = sparse.coo_matrix((values, (rows, columns)), shape=(len(symbols), variable.shape[0])).tocsr()
-        terms.append(matrix @ variable)
-
-    for lots, variable in ((data.etf_loss_lots, v.sell), (data.stk_loss_lots, v.harvest),
-                           (data.etf_rebal_lots, v.rebal)):
-        add(variable, [(lot.symbol, i, -float(lot.market_value)) for i, lot in enumerate(lots)])
-    add(v.consol, [(symbol, data.sym_idx[symbol], -float(lot.market_value))
-                   for symbol, info in data.symbol_infos.items() for lot in info.gaining_lots])
-    add(v.buy, [(symbol, index, 1.0) for symbol, index in data.buy_sym_idx.items()])
-    if not terms:
-        return model, symbols, None
-    return model, symbols, (cp.sum(terms) if len(terms) > 1 else terms[0])
-
-
-def constraints(v, data):
-    """Encode the native affine exposure rows in the existing variable space."""
-    if not data.composition_model:
-        return []
-    model, symbols, deltas = _fund_deltas(v, data)
-    if deltas is None:
-        return exposure_constraints(model, {})
-    # The dollar solve keeps a rounding margin inside the band: the whole-share
-    # fitter checks the full band, and a dollar plan that sits exactly on the
-    # band edge cannot survive rounding any buy to whole shares.
-    _, risk_cuts = _risk_epigraph(v, data)
-    return _vector_constraints(model, symbols, deltas, margin=ROUNDING_MARGIN) + risk_cuts
-
-
-# Company drift is priced as RISK, the same way the asset-class drift penalty is
-# (objective._drift_penalty_coeff): the CRRA certainty-equivalent cost of carrying
-# stock-specific (idiosyncratic) risk that VT would have diversified away,
-#   cost ($) = (risk_aversion / 2) * drift_duration_years * sigma_idio^2 * sum_i dev_i^2 / W
-# with dev_i the company's dollar drift and W the household value. Quadratic on
-# purpose: small differences cost almost nothing, concentrated bets cost a lot, so
-# the solver trims real bets and leaves small ones rather than paying tax for
-# tidiness. Class-level (market/region) risk is already in the class penalty, so
-# only the stock-specific part is charged here. The company band stays a hard
-# backstop. sigma_idio: residual volatility of a typical large-cap stock after
-# market exposure is ~25-35%/yr; 0.30 is the midpoint.
 COMPANY_IDIOSYNCRATIC_VOL = 0.30
-
-# Tangent points, as fractions of household value, for the convex piecewise-linear
-# under-estimate of the quadratic that keeps the model a MILP for SCIP and HiGHS:
-# 0.01% doubling to ~41%. Exact at each point; between neighbouring points a and 2a
-# it under-states the cost by at most a quarter of the cost at a (dollars, not
-# hundreds, at household scale).
-_RISK_TANGENT_FRACTIONS = tuple(1e-4 * 2 ** k for k in range(13))
-
-_RISK_EPIGRAPHS = {}
 
 
 def company_risk_coeff(model, config):
-    """Dollar coefficient on sum_i dev_i^2 (see COMPANY_IDIOSYNCRATIC_VOL)."""
+    """The search uses a piecewise approximation to company-specific risk."""
     wealth = float(model['before']['portfolio_usd'])
     if wealth <= 0:
         return 0.0
     return (config.risk_aversion / 2.0) * config.drift_duration_years * COMPANY_IDIOSYNCRATIC_VOL ** 2 / wealth
 
 
-def _drift_bounds(model, companies, data):
-    """Outer bounds solely for removing company-risk tangents dominated by zero."""
-    import numpy as np
-    from .constraints import _buy_big_m
-
-    config = data.config
-    if not data.classes or min(config.buy_limit_buffer, config.min_commission,
-                               config.estimated_spread_pct, config.commission_per_share) < 0:
-        return np.full(len(companies), -np.inf), np.full(len(companies), np.inf)
-    before = model['before']['companies']
-    lower = np.array([float(before.get(c, {}).get('drift_usd', 0)) for c in companies])
-    upper = lower.copy()
-    indices = {company: i for i, company in enumerate(companies)}
-    # Overcounting a lot available via two sale decisions merely widens the interval.
-    sales = {}
-    for lots in (data.etf_loss_lots, data.stk_loss_lots, data.etf_rebal_lots,
-                 *(info.gaining_lots for info in data.symbol_infos.values())):
-        for lot in lots:
-            sales[lot.symbol] = sales.get(lot.symbol, 0.) + float(lot.market_value)
-    max_buy = _buy_big_m(data)
-    min_weight = np.zeros(len(companies))
-    max_weight = np.zeros(len(companies))
-    for symbol, exposures in model['exposures'].items():
-        for company, weight in exposures.items():
-            i, w = indices[company], float(weight)
-            sale_delta = -sales.get(symbol, 0.) * w
-            lower[i] += min(0., sale_delta)
-            upper[i] += max(0., sale_delta)
-            if symbol in data.buy_sym_idx:
-                min_weight[i] = min(min_weight[i], w)
-                max_weight[i] = max(max_weight[i], w)
-    # C10 bounds total buying power. Each company can receive at most that
-    # amount times its largest buy weight; signed exposures work on both sides.
-    return lower + max_buy * min_weight - 1., upper + max_buy * max_weight + 1.
-
-
-def _risk_epigraph(v, data):
-    """Epigraph variable t >= coeff*dev^2 (tangent cuts), created once per problem."""
-    key = id(v)
-    cached = _RISK_EPIGRAPHS.get(key)
-    if cached is not None and cached[0] is v:
-        return cached[1], []
-    model, symbols, deltas = _fund_deltas(v, data)
-    coeff = company_risk_coeff(model, data.config)
-    if deltas is None or coeff <= 0:  # no decision moves a company: constant cost
-        _RISK_EPIGRAPHS[key] = (v, None)
-        return None, []
-    rows, companies = _company_rows(model, symbols, deltas)
-    # One equality materializes the drift vector; the cuts then touch only it.
-    drift = cp.Variable(len(companies), name='company_drift')
-    t = cp.Variable(len(companies), nonneg=True, name='company_risk')
-    cuts = [drift == rows]
-    wealth = float(model['before']['portfolio_usd'])
-    lower, upper = _drift_bounds(model, companies, data)
-    for point in (f * wealth for f in _RISK_TANGENT_FRACTIONS):
-        for x0 in (point, -point):
-            # A tangent below zero throughout the reachable interval is already
-            # enforced by t >= 0. Removing those rows preserves the same MILP.
-            active = upper >= x0 / 2 if x0 > 0 else lower <= x0 / 2
-            if active.any():
-                cuts.append(t[active] >= (2 * coeff * x0) * drift[active] - coeff * x0 * x0)
-    _RISK_EPIGRAPHS.clear()  # one live problem at a time
-    _RISK_EPIGRAPHS[key] = (v, t)
-    return t, cuts
-
-
-def drift_penalty(v, data):
-    """Objective term: certainty-equivalent cost of company-specific drift."""
-    if not data.composition_model:
-        return []
-    t, cuts = _risk_epigraph(v, data)
-    if cuts:
-        raise RuntimeError('company risk cuts must be added by composition.constraints first')
-    return [] if t is None else [cp.sum(t)]
-
-
-def exposure_constraints(model, deltas):
-    """Same native rows for the dollar solve and existing whole-share fitter.
-
-    ``deltas`` maps fund symbols to scalar dollar-change expressions.
-    """
-    symbols = sorted(deltas)
-    if not symbols:
-        return _vector_constraints(model, [], None)
-    vector = cp.hstack([cp.reshape(deltas[s], (1,), order='F') for s in symbols])
-    return _vector_constraints(model, symbols, vector)
-
-
-ROUNDING_MARGIN = 0.01  # fraction of the band reserved for whole-share rounding
-
-
-def _company_rows(model, symbols, deltas):
-    """Company drift after trades: before + W @ deltas (vector), and the weights."""
-    import numpy as np
-    companies = sorted(set(model['before']['companies'])
-                       | {c for exposures in model['exposures'].values() for c in exposures})
-    row_of = {company: i for i, company in enumerate(companies)}
-    before = np.zeros(len(companies))
-    for company, row in model['before']['companies'].items():
-        before[row_of[company]] = float(row['drift_usd'])
-    column = {symbol: j for j, symbol in enumerate(symbols)}
-    rows, columns, values = [], [], []
-    for symbol, exposures in model['exposures'].items():
-        if symbol not in column:
-            continue
-        for company, weight in exposures.items():
-            rows.append(row_of[company])
-            columns.append(column[symbol])
-            values.append(float(weight))
-    company_rows = cp.Constant(before)
-    if deltas is not None and values:
-        weights = sparse.coo_matrix((values, (rows, columns)), shape=(len(companies), len(symbols))).tocsr()
-        company_rows = company_rows + weights @ deltas
-    return company_rows, companies
-
-
-def _vector_constraints(model, symbols, deltas, margin=0.0):
-    """Company rows as before + W @ deltas, bounded by the band (vectorized)."""
-    import numpy as np
-    company_rows, _ = _company_rows(model, symbols, deltas)
-    band = float(model['band_usd']) * (1 - margin)
-    bounds = model.get('uncertainty')
-    if bounds is None:
-        return [company_rows <= band, company_rows >= -band]
-    actual = cp.Constant(float(bounds['actual_usd']))
-    if deltas is not None:
-        coefficients = np.array([float(bounds['instrument_weights'].get(s, 0)) for s in symbols])
-        if coefficients.any():
-            actual = actual + coefficients @ deltas
-    target = float(bounds['target_usd'])
-    return [actual >= 0, actual <= float(bounds['maximum_usd']), actual <= band, cp.Constant(target) <= band,
-            company_rows + actual <= band, company_rows - target >= -band]
-
-
-def review(plan, portfolio, packet):
+def review(plan, portfolio, packet, *, native_result=None):
     from dataclasses import replace
     if _source(portfolio) != packet['source_id']:
         raise ValueError('Composition source portfolio changed')
-    result, engine_id = module('composition')._invoke(dict(model=packet['request'], trades=_trades(plan),
-        transaction_cost_usd=str(plan.transaction_cost)), packet['binary'], 'composition-review')
+    if native_result is None:
+        result, engine_id = module('composition')._invoke(dict(model=packet['request'], trades=_trades(plan),
+            transaction_cost_usd=str(plan.transaction_cost)), packet['binary'], 'composition-review')
+    else:
+        result = native_result
+        engine_id = hashlib.sha256(Path(packet['binary']).read_bytes()).hexdigest()
     if engine_id != packet['engine_id']:
         raise ValueError('Composition engine changed since constraint compilation')
     if not result['within_band']:

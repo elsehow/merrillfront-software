@@ -25,6 +25,7 @@ class SellAction:
     action: str        # "sell", "swap", "harvest", "rebal_sell", "consolidate"
     quantity: float = 0.0
     exposure: tuple[tuple[str, Decimal], ...] = ()
+    lot_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,7 @@ class TradePlan:
     total_gains_realized: float
     transaction_cost: float
     solver_status: str
-    # Independent-verification note (solver._cross_check): how close to
-    # optimal the plan is proven, or which solver's plan won a disagreement.
+    # Bound for the proposed mark-price basket, before integer buy fitting.
     verification: str = ""
     # Total simplification credit the plan collects (count of
     # consolidated symbols × simplification_value_per_symbol, USD).
@@ -86,6 +86,9 @@ class TradePlan:
     allocation_tolerance: dict[str, float] = field(default_factory=dict)
     allocation_before: dict[str, float] = field(default_factory=dict)
     composition_review: dict = field(default_factory=dict)
+    verification_context: dict = field(default_factory=dict, repr=False, compare=False)
+    verification_receipt: dict = field(default_factory=dict)
+    diagnostics: dict | None = None
 
 
 def compute_post_trade_allocation(

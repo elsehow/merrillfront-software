@@ -27,6 +27,7 @@ from .stages import (
     route_buys,
 )
 from .trade_plan import TradePlan
+from .verify import freeze_evidence
 
 
 def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
@@ -121,6 +122,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
 
     problem = replace(problem, joint_tax=inputs.joint_tax,
                       minimum_turnover=inputs.minimum_turnover,
+                      minimum_options=inputs.minimum_options,
                       allocation_anchor=inputs.allocation_anchor,
                       required_exits=inputs.required_exits,
                       source_quantities={i: (lot.symbol, lot.quantity)
@@ -152,12 +154,23 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         target_allocation=inputs.target_allocation,
         total_value=inputs.portfolio.total_value,
     )
+    from .composition import _source
+
+    context = {
+        'evidence': freeze_evidence(problem), 'joint_tax': inputs.joint_tax,
+        'blocked_buys': blocked, 'equivalents': inputs.equivalents,
+        'expected_source_id': _source(inputs.portfolio), 'as_of': clock.today(),
+    }
     plan = replace(plan, allocation_anchor=inputs.allocation_anchor or {},
-                   allocation_before={c:float(v) for c,v in allocation.current.items()} if inputs.allocation_anchor else {})
+                   allocation_before={c:float(v) for c,v in allocation.current.items()} if inputs.allocation_anchor else {},
+                   sells=tuple(replace(s, lot_id=inputs.portfolio.lots[s.lot_idx].lot_id or None)
+                               if 0 <= s.lot_idx < len(inputs.portfolio.lots) else s for s in plan.sells),
+                   verification_context=context)
     enforce_postconditions(plan, blocked_buys=blocked, portfolio=inputs.portfolio, config=inputs.config)
     if problem.composition_model is not None:
-        if plan.solver_status != 'optimal':
-            raise ValueError('Company-constrained optimizer did not establish an optimal feasible proposal: ' + plan.solver_status)
+        from .types import search_passed
+        if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
+            raise ValueError('Company-constrained optimizer did not establish a checked proposal within budget. ' + plan.solver_status + " " + plan.verification)
         from .composition import review
         plan = review(plan, inputs.portfolio, problem.composition_model)
     return plan

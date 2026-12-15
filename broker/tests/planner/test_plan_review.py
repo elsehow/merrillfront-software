@@ -115,3 +115,12 @@ def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
     assert result.post_trade_allocation['US'] == 10000 + invested
     assert sum(result.post_trade_allocation.values()) == pytest.approx(float(book.total_value) - result.transaction_cost)
     assert sum(o.limit_price * o.shares + max(cfg.min_commission, cfg.commission_per_share * o.shares) for o in orders) <= book.cash.usd_balance
+
+
+def test_originating_order_is_not_a_persistent_broker_lot_id():
+    plan, book = fixture()
+    book = replace(book, lots=(replace(book.lots[0], originating_reference=True),))
+    row = review_plan(plan, book, [])['specific_lots'][0]
+    assert row['broker_lot_id'] is None
+    assert row['originating_reference'] == 'broker-123'
+    assert row['matching_reference'] == 'origin_date_quantity_basis'

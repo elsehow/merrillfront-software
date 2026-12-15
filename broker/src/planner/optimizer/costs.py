@@ -1,7 +1,7 @@
 """Transaction cost helpers.
 
-Single source of truth for all txn cost calculations. Used by both
-the MIP objective (objective.py) and result extraction (solver.py).
+Estimates for the search request and the unrounded proposal. The native
+order verifier calculates commissions on the grouped orders.
 """
 
 from decimal import Decimal

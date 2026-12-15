@@ -71,7 +71,12 @@ def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
             raise ValueError('Explicit frozen quote date required: '+buy.symbol) from None
         if not 0<=age<=inputs.config.max_data_staleness_days:
             raise ValueError('Frozen quote is stale or future-dated: '+buy.symbol)
+    # Freeze independently of the orders returned by the numerical fitter.
+    marks = {buy.symbol: prices[buy.symbol] for buy in plan.buys}
+    stamps = {buy.symbol: quote_dates[buy.symbol] for buy in plan.buys}
     orders=matched_buy_orders(plan,inputs.portfolio,inputs.config,prices,quote_dates)
-    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation)
+    if any(order.quote_as_of != stamps.get(order.symbol) for order in orders):
+        raise ValueError('Fitted quote date differs from the frozen source')
+    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation, frozen_marks=marks)
     validate_review(finalized,inputs.portfolio,orders,policy=policy)
     return CompositionProposal(report, finalized, tuple(orders), tuple(plan.buys))

@@ -2,10 +2,10 @@ from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 
-import cvxpy as cp
+
 import pytest
 
-from src.planner.optimizer.joint_tax import Hinges, JointTaxModel
+from src.planner.optimizer.joint_tax import JointTaxModel
 from src.planner.tax import estimate_annual_tax
 from src.planner.shared_basis import load_shared_basis
 from src.planner.facts import FactsUnavailable, newest_export_pair
@@ -41,20 +41,6 @@ def test_joint_ledger_and_reporting_adapters_agree(st, lt, ca):
     assert actual['carryforward_lt'] == pytest.approx(float(expected['loss_carryforward_lt']))
 
 
-def test_milp_credit_hinges_cannot_invent_tax_offsets():
-    m = model()
-    st, lt, ca = cp.Variable(), cp.Variable(), cp.Variable()
-    h = Hinges(1e7)
-    a = m.accounts(st, lt, ca, h)
-    problem = cp.Problem(cp.Minimize(a['us_tax'] + a['ca_tax_cad'] - .2 * a['carryforward_lt']),
-                          h.constraints + [st == 20000, lt == -30000, ca == 450000])
-    problem.solve(solver=cp.SCIP)
-    expected = m.accounts(20000, -30000, 450000, Hinges())
-    assert problem.status == 'optimal'
-    for key in ('us_tax', 'ca_tax_cad', 'carryforward_st', 'carryforward_lt'):
-        assert a[key].value == pytest.approx(expected[key], abs=.01)
-
-
 def test_final_assessment_keeps_broker_interest_separate_from_dividends():
     from src.planner.merrillfront_tax import assess_year
 
@@ -81,8 +67,8 @@ def test_final_assessment_keeps_broker_interest_separate_from_dividends():
 
 def test_canadian_bank_does_not_erase_us_tax():
     m = replace(model(), starting_st=0, starting_lt=0, ca_bank=1e9)
-    before = m.accounts(0, 0, 0, Hinges())
-    after = m.accounts(0, 10000, 20000, Hinges())
+    before = m.accounts(0, 0, 0)
+    after = m.accounts(0, 10000, 20000)
     assert after['us_tax'] - before['us_tax'] == pytest.approx(1880)
     assert after['ca_tax_cad'] == before['ca_tax_cad']
     assert after['ca_bank'] == before['ca_bank'] - 10000
@@ -119,4 +105,4 @@ def test_scheduled_withdrawals_raise_the_cost_of_consuming_retained_losses():
     rates = _Rates(.32, .24, 0, 0, 37000, .24, 1e6)
     later = replace(model(), starting_st=-40000, starting_lt=0, ca_ytd=0, ca_bank=0)
     soon = replace(later, future_loss_uses=((100000, 0, 1),))
-    assert soon.value(0, 10000, 0, rates, config, Hinges()) > later.value(0, 10000, 0, rates, config, Hinges())
+    assert soon.value(0, 10000, 0, rates, config) > later.value(0, 10000, 0, rates, config)

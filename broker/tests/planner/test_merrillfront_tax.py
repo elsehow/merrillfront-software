@@ -7,11 +7,11 @@ language boundary, not a second implementation of the tax rules.
 from copy import deepcopy
 from decimal import Decimal as D
 
-import cvxpy as cp
+
 import pytest
 
 from src.planner import merrillfront_tax as tax
-from src.planner.optimizer.joint_tax import Hinges
+
 from tests.planner.test_joint_tax_model import model
 
 
@@ -19,27 +19,13 @@ from tests.planner.test_joint_tax_model import model
     (0,0,0), (-10000,10000,-20000), (10000,-10000,200000),
     (-500000,-100000,-500000), (100000,0,1000000), (0,613700,150000),
 ])
-def test_native_decimal_vm_and_solver_match_even_when_maximizing_tax(st, lt, ca):
+def test_native_decimal_and_numeric_evaluation_match(st, lt, ca):
     m = model()
     expected = {k: float(v) for k, v in tax.evaluate(tax.annual_program(m.profile),
                 {k: D(str(v)) for k, v in m.inputs(st, lt, ca).items()}).items()}
-    numeric = m.accounts(st, lt, ca, Hinges())
+    numeric = m.accounts(st, lt, ca)
     for key in expected:
         assert numeric[key] == pytest.approx(expected[key], abs=1e-7)
-    a,b,c = cp.Variable(), cp.Variable(), cp.Variable()
-    h = Hinges(1e8)
-    symbolic = m.accounts(a,b,c,h)
-    # Maximization catches positive-part epigraph relaxations that only
-    # happen to work when minimizing a tax bill.
-    prob = cp.Problem(cp.Maximize(symbolic['us_tax']+symbolic['ca_tax_cad']+symbolic['ca_bank']),
-                      h.constraints+[a==st,b==lt,c==ca])
-    prob.solve(solver=cp.SCIP)
-    assert prob.status == 'optimal'
-    for key in ('us_tax', 'ca_tax_cad', 'ca_bank', 'carryforward_st', 'carryforward_lt'):
-        result = symbolic[key]
-        assert (result.value if isinstance(result,cp.Expression) else result) == pytest.approx(expected[key], abs=.01)
-
-
 @pytest.mark.parametrize('st,lt,ca', [(0,0,0), (-10000,10000,-20000), (0,613700,150000)])
 def test_reported_figures_are_the_proved_engines_year(st, lt, ca):
     m = model()

@@ -28,7 +28,10 @@ def sources(extra_files=()):
     paths=[*root.joinpath('src/planner').rglob('*.py'),*extra_files]
     from .merrillfront_tax import binary_path
     tax_binary=binary_path()
-    if tax_binary.is_file(): paths.append(tax_binary)
+    from .optimizer.native import binaries
+    for binary in (tax_binary, *binaries()):
+        if binary.is_file():
+            paths.append(binary)
     return {str(Path(p).resolve()):sha(p) for p in paths}
 
 
@@ -64,10 +67,15 @@ def validate_orders(plan, orders, portfolio, config, mandate):
     """Use existing execution constraints and require the exact retained orders."""
     from .optimizer.composition import configured_policy, validate_review
     validate_review(plan, portfolio, orders, policy=configured_policy(config))
+    from .optimizer.verify import check_receipt_binding
+    check_receipt_binding(plan, portfolio, orders)
+    if plan.solver_status == 'substitution' and not plan.verification_receipt:
+        raise ValueError('A lot substitution requires a fresh rounded review')
     violations=validate_plan(plan,blocked_buys=frozenset(mandate['blocked_buy_symbols']),
                              portfolio=portfolio,config=config)
     if violations: raise ValueError('Retained plan is infeasible: '+'; '.join(v.message for v in violations))
-    if plan.solver_status!='optimal' or plan.household_recommendation_id:
+    from .optimizer.types import search_passed
+    if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)) or plan.household_recommendation_id:
         raise ValueError('Retain an optimal proposal without publication authority')
     if any(s.lot_idx in mandate['restricted_loss_lots'] and s.pnl<0 for s in plan.sells):
         raise ValueError('Retained proposal sells a restricted loss lot')

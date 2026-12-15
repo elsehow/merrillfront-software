@@ -20,7 +20,8 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
 
     def finalize(label, candidate_inputs):
         plan = compute_optimal_actions(candidate_inputs)
-        if plan.solver_status != 'optimal':
+        from .optimizer.types import search_passed
+        if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
             raise ValueError('Candidate solve did not establish feasibility and optimality')
         buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
         plan = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
@@ -44,7 +45,8 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
             simplification_value=0, required_exits=frozenset()))
     else:
         reference, baseline_orders = baseline
-        if reference.solver_status != 'optimal':
+        from .optimizer.types import search_passed
+        if not search_passed(reference.solver_status, getattr(reference, "diagnostics", None)):
             raise ValueError('The tax-aware baseline must be optimal')
         plans['reference'], orders['reference'] = reference, baseline_orders
     anchor = {c: v for c, v in reference.post_trade_allocation.items() if c != 'Cash'}
@@ -110,6 +112,9 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
         request, source_id, mandate['restricted_loss_lots'], refine=refine, limit=limit)
     added = False
     source = plans[source_id]
+    from .optimizer.verify import check_receipt_binding
+    check_receipt_binding(source, inputs.portfolio, orders[source_id])
+    context = dict(source.verification_context, joint_tax=inputs.joint_tax, equivalents=inputs.equivalents)
     for candidate in candidates:
         label = candidate['id']
         try:
@@ -121,11 +126,14 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
                 asset_class = max(exposure, key=lambda x: x[1])[0]
                 sales.append(SellAction(lot.symbol, asset_class,
                     float(lot.market_value)*fraction, float(lot.unrealized_pnl)*fraction,
-                    i, 'rebal_sell', float(lot.quantity)*fraction, exposure))
+                    i, 'rebal_sell', float(lot.quantity)*fraction, exposure, lot.lot_id))
             plan = replace(source, sells=tuple(sales), net_benefit=0, tax_alpha=0,
                 total_losses_harvested=sum(-s.pnl for s in sales if s.pnl<0),
                 total_gains_realized=sum(s.pnl for s in sales if s.pnl>0),
-                verification='Exact lot substitution; native household value determines selection')
+                verification_context=context, verification_receipt={}, tax_scenarios={},
+                verification='Lot substitution. Search bound applies only to its source basket.',
+                diagnostics=dict(source_search=source.diagnostics, source_status=source.solver_status),
+                solver_status='substitution')
             plan = finalize_buy_orders(plan, inputs.portfolio, orders[source_id], inputs.config,
                                        inputs.mapping, inputs.target_allocation)
             if inputs.joint_tax is not None:

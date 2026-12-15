@@ -88,7 +88,8 @@ def test_build_refuses_cargo_credentials_before_copying(tmp_path):
     assert not (tmp_path/'out').exists()
 
 
-def test_demo_package_requires_only_locked_python_and_cli_builds(tmp_path, monkeypatch):
+@pytest.mark.parametrize('with_solver', [False, True])
+def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypatch, with_solver):
     """Exercise the packaging commands with invented sources and build outputs."""
     shared, broker = [export(tmp_path/name) for name in ('shared', 'broker')]
     for source in (shared, broker):
@@ -98,6 +99,21 @@ def test_demo_package_requires_only_locked_python_and_cli_builds(tmp_path, monke
         data = json.loads(receipt.read_text())
         data['files'][pin.name] = {'sha256': release.file_digest(pin)}
         receipt.write_text(json.dumps(data))
+    solver_args = {}
+    if with_solver:
+        marker = shared/'solvers/Cargo.toml'
+        marker.parent.mkdir()
+        marker.write_text('[workspace]\n')
+        receipt = shared/'export-receipt.json'
+        data = json.loads(receipt.read_text())
+        data['files']['solvers/Cargo.toml'] = {'sha256': release.file_digest(marker)}
+        receipt.write_text(json.dumps(data))
+        executable = tmp_path/'built-solver'
+        executable.write_text('invented solver')
+        executable.chmod(0o755)
+        library = tmp_path/'libscip.so.10.0'
+        library.write_text('invented library')
+        solver_args = {'solver_binary': executable, 'solver_libraries': [library]}
     runtime = tmp_path/'python'
     (runtime/'bin').mkdir(parents=True)
     python = runtime/'bin/python3'
@@ -114,11 +130,14 @@ def test_demo_package_requires_only_locked_python_and_cli_builds(tmp_path, monke
             (cwd/'.venv/bin/python').symlink_to(out/'python/bin/python3')
             return
         assert command[:2] == ['cargo', 'build']
-        assert {command[i+1] for i, arg in enumerate(command) if arg == '-p'} == {'cli'}
+        packages = {command[i+1] for i, arg in enumerate(command) if arg == '-p'}
         bins = {command[i+1] for i, arg in enumerate(command) if arg == '--bin'}
-        assert bins == native
+        if 'rebalance' in packages:
+            assert (packages, bins) == ({'rebalance', 'market'}, {'finplan-rebalance'})
+        else:
+            assert (packages, bins) == ({'cli'}, native)
         target = Path(env['CARGO_TARGET_DIR'])/'debug'
-        target.mkdir(parents=True)
+        target.mkdir(parents=True, exist_ok=True)
         for name in bins:
             (target/name).write_text('invented binary')
 
@@ -126,7 +145,12 @@ def test_demo_package_requires_only_locked_python_and_cli_builds(tmp_path, monke
                         lambda *a, **kw: json.dumps([[3, 12, 12], str(out/'python')]))
     monkeypatch.setattr(package.subprocess, 'run', build_step)
     monkeypatch.setattr(release, 'seal', lambda root, profile: None)
+    checked = []
+    monkeypatch.setattr(package, 'check_solver', lambda binary, path: checked.append(binary))
     package.build(shared, broker, runtime, out, work, profile='demo', offline=True,
-                  tool_path='/invented', cargo_home=tmp_path, rustup_home=tmp_path)
+                  tool_path='/invented', cargo_home=tmp_path, rustup_home=tmp_path, **solver_args)
+    if with_solver:
+        native.update({'finplan-rebalance', 'mf-milp', 'libscip.so.10.0'})
+        assert checked == [out/'bin/mf-milp']
     assert {p.name for p in (out/'bin').iterdir()} == native
     assert all((out/name/'.venv/bin/python').is_file() for name in ('shared', 'broker'))

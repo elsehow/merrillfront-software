@@ -18,6 +18,8 @@ def commands(python):
         (ROOT, ['cargo','fmt','--all','--check']),
         (ROOT, ['cargo','clippy','--locked','--workspace','--all-targets',*feature,'--','-D','warnings']),
         (ROOT, ['cargo','test','--locked','--workspace',*feature,'--','--test-threads=2']),
+        (ROOT, ['cargo','build','--locked','-p','rebalance','--bin','finplan-rebalance',
+                '-p','market','--features','market/synthetic-data']),
         *[(ROOT, ['cargo', 'test', '--locked', '--manifest-path', f'spec/{crate}/Cargo.toml'])
           for crate in ('rust', 'taxes')],
         *[(ROOT, [str(python),'-m','pytest','--import-mode=importlib','-q',directory]) for directory in TEST_DIRECTORIES],
@@ -34,6 +36,8 @@ def environment(python, inherited):
     # path evaluation. These settings also bound build memory and artifact size.
     env.update(CARGO_PROFILE_DEV_OPT_LEVEL='2',CARGO_PROFILE_TEST_OPT_LEVEL='2',
                CARGO_PROFILE_DEV_DEBUG='0',CARGO_PROFILE_TEST_DEBUG='0')
+    if solver := inherited.get('MERRILLFRONT_SOLVER_BIN'):
+        env['MERRILLFRONT_SOLVER_BIN'] = solver
     return env
 
 
@@ -46,7 +50,12 @@ def run(python):
     env=environment(python, os.environ)
     with tempfile.TemporaryDirectory(prefix='merrillfront-development-') as temporary:
         env['MERRILLFRONT_STATE_DIR']=str(Path(temporary)/'state')
-        return failed_stages(commands(python), env)
+        stages = commands(python)
+        if 'MERRILLFRONT_SOLVER_BIN' in env:
+            stages.append((ROOT, ['cargo', 'test', '--locked', '-p', 'rebalance', '-p', 'market',
+                                  '--features', 'market/synthetic-data', '--lib',
+                                  'native_', '--', '--ignored']))
+        return failed_stages(stages, env)
 
 
 def failed_stages(stages, env):

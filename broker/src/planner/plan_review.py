@@ -11,15 +11,19 @@ from . import clock
 
 def review_plan(plan, portfolio, buy_orders):
     def identity(lot):
-        return (lot.symbol, lot.open_date, lot.holding_period_date,
+        return (lot.symbol, lot.lot_id, lot.open_date, lot.holding_period_date,
                 lot.quantity, lot.cost_basis)
     identities = Counter(identity(lot) for lot in portfolio.lots)
+    references = Counter((lot.symbol, lot.lot_id) for lot in portfolio.lots)
     lots = []
     for sell in plan.sells:
         lot = portfolio.lots[sell.lot_idx]
+        origin = getattr(lot, 'originating_reference', False)
         lots.append({'symbol': sell.symbol, 'source_row': sell.lot_idx,
-                     'broker_lot_id': lot.lot_id,
-                     'matching_reference': ('broker_lot_id' if lot.lot_id else
+                     'broker_lot_id': None if origin else lot.lot_id,
+                     'originating_reference': lot.lot_id if origin else None,
+                     'matching_reference': ('broker_lot_id' if not origin and lot.lot_id and references[lot.symbol, lot.lot_id] == 1 else
+                                            'origin_date_quantity_basis' if origin and identities[identity(lot)] == 1 else
                                             'acquisition_date_quantity_basis' if identities[identity(lot)] == 1 else 'ambiguous'),
                      'acquired': lot.open_date.isoformat(),
                      'holding_period_start': lot.holding_period_date.isoformat() if lot.holding_period_date else lot.open_date.isoformat(),
@@ -29,6 +33,12 @@ def review_plan(plan, portfolio, buy_orders):
                      'sold_us_basis': str(lot.cost_basis * Decimal(str(sell.quantity)) / lot.quantity),
                      'estimated_us_gain': sell.pnl})
     blockers = []
+    if plan.verification_receipt:
+        from .optimizer.verify import check_receipt_binding
+        try:
+            check_receipt_binding(plan, portfolio, buy_orders)
+        except ValueError as error:
+            blockers.append(str(error))
     if plan.composition_review:
         if plan.composition_review.get('packet', {}).get('analysis_only'):
             blockers.append('Conditional composition analysis cannot be exported as orders; generate a verified plan from reviewed account inputs.')
@@ -37,7 +47,8 @@ def review_plan(plan, portfolio, buy_orders):
             validate_review(plan, portfolio, buy_orders)
         except ValueError as error:
             blockers.append(str(error))
-    if plan.solver_status != 'optimal':
+    from .optimizer.types import search_passed
+    if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
         blockers.append(f'Optimizer did not produce an optimal plan: {plan.solver_status}')
     if plan.household_recommendation_id:
         blockers.append('Use the reviewed rebalance for order export. This publication is a household study.')
@@ -75,7 +86,7 @@ def review_plan(plan, portfolio, buy_orders):
                 blockers.append(f"{row['symbol']}: selected lot is ambiguous by date, quantity and basis; provide broker lot details or OriginatingTransactionID before a partial sale.")
     instructions = [
         'Use the exact lots in specific-lots.csv. A symbol-level basket does not transmit tax-lot selection.',
-        'Where an originating broker ID is absent (including transferred lots), match the unique acquisition date, source quantity and adjusted cost shown in the lot file. Stop if the broker lot details do not match.',
+        'An originating reference may cover several lots. Without a broker lot ID, also match acquisition date, source quantity and adjusted cost. Stop if the broker lot details do not match.',
         'In IBKR Tax Optimizer, match the listed lots before the broker deadline; reconcile filled shares, prices, fees and lot allocations with this review.',
         'Check purchases and DRIPs across both spouses, affiliated accounts and retirement accounts during the US wash-sale and Canadian superficial-loss windows. Account-only history cannot certify the household.',
         'Review provisional Canadian basis and YTD ranges and the before-credit US/Canadian tax estimates with the shared household plan.',
@@ -96,6 +107,7 @@ def review_plan(plan, portfolio, buy_orders):
             evidence=dict(domains=','.join(domains)))], unassessed_domains=domains,
             execution_authority=False)
     for code, severity, scope, messages in (
+        ('rounded_basket_coverage', 'caution', 'proposal', plan.verification_receipt.get('unsupported', ())),
         ('external_planning_finding', 'caution', 'portfolio', portfolio.data_warnings + plan.planning_warnings),
         ('existing_gate_blocked', 'blocker', 'order_export', blockers),
     ):
@@ -111,6 +123,8 @@ def review_plan(plan, portfolio, buy_orders):
                'specific_lots': lots, 'buys': [asdict(o) for o in buy_orders],
                'tax_scenarios': plan.tax_scenarios, 'review_instructions': instructions,
                'composition_review': plan.composition_review,
+               'rounded_verification': {k: plan.verification_receipt[k] for k in ('status', 'receipt_sha256')
+                                        if k in plan.verification_receipt},
                'warnings': list(dict.fromkeys(portfolio.data_warnings + plan.planning_warnings)),
                'structured_warnings': diagnostics['warnings'],
                'warning_assessment': diagnostics,

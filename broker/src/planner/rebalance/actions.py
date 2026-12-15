@@ -278,6 +278,7 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
         orders=plain([asdict(o) for o in orders]),
         intended_buys=plain([asdict(b) for b in result.intended_buys]),
         software=ctx.software, verification=plan.verification,
+        diagnostics=plan.diagnostics, order_review={k: v for k, v in plan.verification_receipt.items() if k != 'composition'},
         construction=dict(benchmark_equity_buys_only=benchmark_buys, experiment_stock_trims=stock_trims),
         within_band=bool(exposure['within_band']),
         # A reading aid copied from the native review; review.json holds every company.
