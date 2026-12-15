@@ -86,7 +86,9 @@ fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() 
     book.pending = 0.;
     for b in [&mut book, &mut survivor] {
         b.cashflow(500_000., 1., 12);
+        let quote = b.tax_on_gains_to_date(1.);
         b.close_tax_year(23, 1., false);
+        assert_eq!(quote, b.pending);
     }
     assert!(survivor.pending > 0.);
     assert_eq!(book.pending, survivor.pending);

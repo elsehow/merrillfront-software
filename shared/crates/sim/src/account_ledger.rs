@@ -261,6 +261,8 @@ pub struct Paid {
 #[derive(Debug, Clone)]
 pub struct Ledger {
     start: YearMonth,
+    /// Month of the open tax balances. A close starts a new period.
+    tax_month: usize,
     treatments: Vec<Treatment>,
     taxable: usize,
     spending_order: Vec<usize>,
@@ -459,6 +461,7 @@ impl Ledger {
         }
         Ok(Self {
             start: opening.start,
+            tax_month: 0,
             treatments: opening.accounts.clone(),
             taxable,
             spending_order: opening.spending_order.clone(),
@@ -589,6 +592,7 @@ impl Ledger {
     /// against the opening rate.
     pub(crate) fn rebalance(&mut self, target: f64, level: f64, month: usize) {
         let before = self.balances[self.taxable];
+        self.tax_month = month;
         let floor = self.rules.cash_floor;
         for (a, row) in self.balances.iter_mut().enumerate() {
             let excess = (row[CASH] - if a == self.taxable { floor } else { 0. }).max(0.);
@@ -622,6 +626,7 @@ impl Ledger {
     /// Take `net_need` from the accounts, or bank a surplus as taxable cash.
     /// Returns what the accounts could not supply.
     fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> f64 {
+        self.tax_month = month;
         if net_need <= 0. {
             self.balances[self.taxable][CASH] -= net_need;
             return 0.;
@@ -782,10 +787,10 @@ impl Ledger {
     /// Tax on the gains realized so far this year, as if the year closed now.
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
         self.assess(
-            0,
+            self.tax_month,
             true,
             self.gains,
-            [0.; 2],
+            self.payouts,
             self.banks,
             self.usd_per_cad * level,
         )
@@ -875,6 +880,7 @@ impl Ledger {
         self.banks = banks;
         self.gains = [0.; 3];
         self.payouts = [0.; 2];
+        self.tax_month = month + 1;
         estate
     }
 }
@@ -1233,6 +1239,22 @@ mod tests {
             both < bill(400_000., 0.) && both < bill(0., 200_000.),
             "{both}"
         );
+    }
+
+    #[test]
+    fn a_running_quote_agrees_with_the_close_after_wages_stop() {
+        let mut o = opening(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
+        o.wage_usd = 300_000.;
+        o.wage_cad = o.wage_usd;
+        o.working_months = 12;
+        let mut book = Ledger::open(&o, &rules()).unwrap();
+        book.close_tax_year(11, 1., false);
+        book.cashflow(200_000., 1., 12);
+        book.payouts = [10_000., 30_000.];
+        let quote = book.tax_on_gains_to_date(1.);
+        book.close_tax_year(23, 1., false);
+        assert!(quote > 0.);
+        assert_eq!(quote, book.pending);
     }
 
     #[test]
