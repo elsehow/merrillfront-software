@@ -45,6 +45,9 @@ enum PreviewCommand {
     ComparePolicies {
         #[arg(long)]
         request: PathBuf,
+        /// Run independent paired paths on this many workers.
+        #[arg(long, default_value_t = 1, value_parser = clap::value_parser!(u32).range(1..=64))]
+        workers: u32,
     },
     /// Materialize plans once, including child costs and ordinary-income tax.
     Prepare {
@@ -1309,9 +1312,10 @@ fn read_request(path: PathBuf) -> Result<Vec<u8>> {
 
 pub fn run(args: PreviewArgs) -> Result<()> {
     let value = match args.command {
-        PreviewCommand::ComparePolicies { request } => {
+        PreviewCommand::ComparePolicies { request, workers } => {
             let bytes = std::fs::read(request)?;
-            let mut report = compare_policies::compare(serde_json::from_slice(&bytes)?)?;
+            let mut report =
+                compare_policies::compare(serde_json::from_slice(&bytes)?, workers as usize)?;
             report["input_sha256"] = digest(&bytes).into();
             report
         }
