@@ -1161,30 +1161,16 @@ fn non_last_december_death_settles_normally_with_bank_intact() {
 
 #[test]
 fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
-    // nqt Task 4: the US §1212 capital-loss carryover must thread across the
-    // rewriter's December settlements (just like the CA loss bank). Year 1
-    // (2027) realizes a $20K net long-term capital LOSS; year 2 (2028) realizes
-    // a $20K long-term capital GAIN. The year-1 loss, banked into the carryover,
-    // must shelter the year-2 gain — so the year-2 US tax is STRICTLY LOWER than
-    // a control path whose year 1 had NO loss (a fresh carryover into year 2).
-    //
-    // The discriminating signal is the year-2 *US* TaxObligation amount: a pure
-    // capital gain can be fully credited against the CA arm in the post-FTC
-    // total (masking the carryover there), but the pre-FTC US arm reflects the
-    // sheltering directly.
-    //
-    // Add salary each year so a US liability is owed and the US TaxObligation is
-    // emitted (positive amount).
+    // A settlement is the US payment after foreign tax credits. Keep the
+    // Canadian loss fixed when testing the US §1212 carryover. Otherwise
+    // sheltering the Canadian inclusion can also remove the US credit.
     let dec_2027 = ts(2027, 12);
     let dec_2028 = ts(2028, 12);
     // 72xo: each year settles on the FOLLOWING January turn.
     let settle_2027 = ts(2028, 1);
     let settle_2028 = ts(2029, 1);
 
-    // Drive a rewriter through BOTH Decembers and return the year-2 US
-    // TaxObligation amount. `year_one_lt` is the year-1 long-term figure
-    // (negative = loss); year 2 always realizes a +$20K LT gain.
-    let drive = |year_one_lt: i64| -> Decimal {
+    let drive = |year_one_lt: i64, facet: TaxFacet| -> Decimal {
         let mut log = EventLog::in_memory();
         let member = MemberId::new();
         testkit::append_dated_household(&mut log, &[(member, born())], ts(2020, 1));
@@ -1195,7 +1181,7 @@ fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
             TaxFacet::EmploymentSalary,
             member,
         );
-        append_income(&mut log, ts(2027, 3), year_one_lt, TaxFacet::LTCG, member);
+        append_income(&mut log, ts(2027, 3), year_one_lt, facet, member);
         append_income(&mut log, dec_2027, 0, TaxFacet::EmploymentSalary, member); // mark Dec 2027 latest
         append_income(
             &mut log,
@@ -1265,15 +1251,14 @@ fn year_one_us_loss_shelters_year_two_us_gain_across_decembers() {
             .amount()
     };
 
-    let with_year_one_loss = drive(-20_000);
-    let control_no_loss = drive(0);
-
-    assert!(
-        with_year_one_loss < control_no_loss,
-        "year-1 LT loss banked into the §1212 carryover must shelter the year-2 \
-         LT gain (lower year-2 US tax): with_loss={with_year_one_loss}, \
-         control={control_no_loss}"
-    );
+    let both = drive(-20_000, TaxFacet::LTCG);
+    let canada_only = drive(-20_000, TaxFacet::RealizedGainCA);
+    let neither = drive(0, TaxFacet::LTCG);
+    let us_only = drive(-20_000, TaxFacet::RealizedLTCGUS);
+    assert!(us_only < neither, "US carryover with no Canadian loss");
+    assert!(both < canada_only, "US carryover with a Canadian loss");
+    // In this example the lost credit outweighs the US loss relief.
+    assert!(both > neither, "the two losses also change the credit");
 }
 
 #[test]
