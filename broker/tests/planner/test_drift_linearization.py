@@ -8,11 +8,14 @@ presolve unsound, and no second free MIQP solver exists to check it).
 These tests pin the three properties the substitution rests on:
 - a tangent is a GLOBAL lower bound on the parabola (cut validity),
 - one refinement at a point makes the model exact there (Kelley step),
+- the initial grid is fine enough that a plan inside the expected range
+  needs no refinement, each one being a whole MILP solve,
 - the full solve lands within DRIFT_LIN_TOL of the true MIQP optimum —
   proven by brute force: every binary assignment, exact quadratic,
   independent conic solver.
 """
 
+import re
 from dataclasses import replace
 from decimal import Decimal
 from itertools import product
@@ -21,11 +24,16 @@ import cvxpy as cp
 import numpy as np
 import pytest
 
+import src.planner.optimizer.solver as solver_mod
 from src.planner.config import AssetCMA, CapitalMarketAssumptions
 from src.planner.optimizer import ProblemData, build_and_solve, filter_rebal_lots
 from src.planner.optimizer.drift_linearization import (
+    _MAX_GRID_INTERVALS,
+    _MIN_GRID_INTERVALS,
+    _SEED_SHARE,
     DRIFT_LIN_TOL,
     DriftCuts,
+    _initial_grid,
     build_drift_cuts,
 )
 from src.planner.optimizer.objective import (
@@ -92,8 +100,7 @@ def test_refinement_makes_the_model_exact_at_the_incumbent():
     assert cuts.gap() <= 1e-3  # tangent touches the parabola at the point
 
 
-def test_factor_reproduces_sigma():
-    """L·Lᵀ must equal Σ, and the coefficient must be the CRRA one."""
+def _two_asset_book() -> tuple[ProblemData, _Rates]:
     cma = CapitalMarketAssumptions(
         assets={
             "US": AssetCMA(mu=0.05, sigma=0.158),
@@ -112,6 +119,45 @@ def test_factor_reproduces_sigma():
     )
     r = _Rates(rate_st=0.32, rate_lt=0.24, cv_st=0.3, cv_lt=0.2,
                free_room=0.0, blended_gain_rate=0.3, V=1_000_000.0)
+    return data, r
+
+
+def test_initial_grid_leaves_less_than_its_share_of_the_tolerance():
+    """A plan anywhere in the expected range is under-stated by no more than the seed share.
+
+    Between tangents `s` apart the model is short by at most c·(s/2)².
+    The spacing keeps the factors' sum inside the seed share, checked
+    here on the spacing itself and then by solving for the tightest t
+    at plans drawn from the range.
+    """
+    data, r = _two_asset_book()
+    cuts = build_drift_cuts(cp.Variable(2), r, data)
+    budget = _SEED_SHARE * DRIFT_LIN_TOL
+
+    worst = 0.0
+    for pts in cuts.points:
+        assert _MIN_GRID_INTERVALS < len(pts) < _MAX_GRID_INTERVALS  # the spacing rule set this grid, not a cap
+        grid = np.sort(np.array(pts + [0.0]))  # t ≥ 0 is the tangent at zero
+        worst += cuts.coeff * (float(np.max(np.diff(grid))) / 2.0) ** 2
+    assert worst <= budget * (1 + 1e-9)
+
+    reach = 1.5 * data.drift_band * r.V  # per class, as _initial_grid bounds it
+    rng = np.random.default_rng(11)
+    for dev in rng.uniform(-reach, reach, size=(12, 2)):
+        _min_t_at(cuts, dev)
+        assert cuts.gap() <= budget + 1e-3
+
+
+def test_initial_grid_size_is_bounded_both_ways():
+    data, r = _two_asset_book()
+    L = np.eye(2)
+    assert all(len(pts) == _MIN_GRID_INTERVALS for pts in _initial_grid(L, r, data, coeff=1e-18))
+    assert all(len(pts) == _MAX_GRID_INTERVALS for pts in _initial_grid(L, r, data, coeff=1.0))
+
+
+def test_factor_reproduces_sigma():
+    """L·Lᵀ must equal Σ, and the coefficient must be the CRRA one."""
+    data, r = _two_asset_book()
     cuts = build_drift_cuts(cp.Variable(2), r, data)
     sigma = _drift_sigma(data)
     assert sigma is not None
@@ -193,10 +239,11 @@ def test_solve_lands_within_tolerance_of_the_true_miqp_optimum():
     achieved = float(result.net_tax_change)
     best = _brute_force_optimum(data, tv, so, efg)
 
-    # Cannot beat the true optimum (up to solver default MIP gaps)…
-    assert achieved >= best - 2.5
-    # …and the refinement certificate says it gets this close.
-    assert achieved <= best + DRIFT_LIN_TOL + 2.5
+    # Cannot beat the true optimum (up to the conic solver's accuracy)…
+    assert achieved >= best - 0.05
+    # …and the certificate, a dollar bound from the proof plus the
+    # tangent gap, says it gets this close.
+    assert achieved <= best + DRIFT_LIN_TOL + 0.05
 
 
 def _no_drift_penalty(data):
@@ -207,11 +254,48 @@ def _no_drift_penalty(data):
     return replace(data, config=replace(data.config, cma=cma, risk_aversion=0.0))
 
 
-@pytest.mark.parametrize("variant, note", [
-    (lambda data: data, "verified: SCIP and HiGHS agree"),
-    (_no_drift_penalty, "verified: SCIP and HiGHS agree"),
-    (lambda data: replace(data, minimum_turnover=True), "minimum turnover; verified: SCIP and HiGHS agree"),
+_VERIFIED = r"verified: within \$(\d+\.\d\d) of optimal \(HiGHS bound, consistent with SCIP\)"
+
+
+@pytest.mark.parametrize("variant, prefix", [
+    (lambda data: data, ""),
+    (_no_drift_penalty, ""),
+    (lambda data: replace(data, minimum_turnover=True), "minimum turnover; "),
 ], ids=["drift cuts", "no drift penalty", "minimum turnover"])
-def test_every_mixed_integer_path_is_solved_twice_and_reports_agreement(variant, note):
+def test_every_mixed_integer_path_is_solved_twice_and_proven_within_the_tolerance(variant, prefix):
     data, tv, so, efg = _small_problem()
-    assert build_and_solve(variant(data), tv, so, efg).verification == note
+    note = build_and_solve(variant(data), tv, so, efg).verification
+    proven = re.fullmatch(re.escape(prefix) + _VERIFIED, note)
+    assert proven, note
+    assert float(proven.group(1)) <= DRIFT_LIN_TOL
+
+
+def test_a_plan_inside_the_expected_range_is_proven_in_one_round(monkeypatch):
+    """No refinement round: the proof runs once on the first plan."""
+    rounds = []
+    cross_check = solver_mod._cross_check
+
+    def counted(problem, model_gap=None):
+        rounds.append(model_gap())
+        return cross_check(problem, model_gap)
+
+    monkeypatch.setattr(solver_mod, "_cross_check", counted)
+    data, tv, so, efg = _small_problem()
+    result = build_and_solve(data, tv, so, efg)
+    assert result.verification.startswith("verified: ")
+    assert len(rounds) == 1
+    assert rounds[0] <= _SEED_SHARE * DRIFT_LIN_TOL + 1e-3
+
+
+def test_a_scip_stall_still_returns_a_plan_proven_by_highs_alone(monkeypatch):
+    """SCIP reaching its limit with no plan must not cost the whole proposal."""
+    monkeypatch.setattr(solver_mod, "_scip_solve", lambda problem: True)  # gave up, ruled nothing out
+    data, tv, so, efg = _small_problem()
+    stalled = build_and_solve(data, tv, so, efg)
+    assert re.fullmatch(r"unverified: SCIP found no plan; HiGHS alone proves its plan "
+                        r"within \$\d+\.\d\d of optimal", stalled.verification), stalled.verification
+    assert stalled.solver_status == cp.OPTIMAL
+    monkeypatch.undo()
+    both = build_and_solve(data, tv, so, efg)
+    # Each is within the tolerance of the same optimum (net_tax_change is the exact objective).
+    assert float(stalled.net_tax_change) == pytest.approx(float(both.net_tax_change), abs=DRIFT_LIN_TOL)

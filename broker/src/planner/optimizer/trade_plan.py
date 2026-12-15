@@ -61,8 +61,8 @@ class TradePlan:
     total_gains_realized: float
     transaction_cost: float
     solver_status: str
-    # Independent-verification note (solver._cross_check): SCIP/HiGHS
-    # agreement, or which solver's plan won a disagreement.
+    # Independent-verification note (solver._cross_check): how close to
+    # optimal the plan is proven, or which solver's plan won a disagreement.
     verification: str = ""
     # Total simplification credit the plan collects (count of
     # consolidated symbols × simplification_value_per_symbol, USD).

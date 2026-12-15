@@ -21,17 +21,21 @@ by tangent lines: for any point p,
 is a GLOBAL lower bound on c·yᵢ², exact at yᵢ = p. Every cut is valid
 wherever the optimum lies — placement affects tightness, never
 correctness. The model becomes a pure MILP, which SCIP and HiGHS both
-solve, and their agreement (solver._cross_check) is the independent
-verification the ill-scaled MIQP could never have.
+solve, so one can check the other (solver._cross_check): the
+independent verification the ill-scaled MIQP could never have.
 
-The certificate: tangents UNDER-approximate the penalty, so the MILP
-optimum is a lower bound on the true MIQP optimum (minimization). The
-incumbent evaluated under the exact quadratic is an upper bound.
-gap() is their difference at the incumbent, and it bounds the
-incumbent's suboptimality. refine() adds a tangent at the incumbent's
-own y, which makes the model exact there — Kelley's cutting-plane
-method on a parabola — so solver.py drives the gap below
-DRIFT_LIN_TOL in a few 0.1s re-solves.
+The certificate: tangents UNDER-approximate the penalty, so a lower
+bound on the MILP optimum is a lower bound on the true MIQP optimum
+(minimization). The incumbent evaluated under the exact quadratic is
+an upper bound. gap() is how far the model under-states the incumbent,
+and with the solver's own proven gap it bounds the incumbent's
+suboptimality; DRIFT_LIN_TOL is the budget for the two together.
+refine() adds a tangent at the incumbent's own y, which makes the
+model exact there — Kelley's cutting-plane method on a parabola.
+
+A refinement costs a whole MILP solve, minutes on a large book, so the
+initial grid is fine enough that an incumbent inside the expected range
+needs none (_initial_grid).
 
 Scaling note: the solver never sees c alone, only the products 2cp
 and cp² with p at dollar scale — mid-range coefficients, with t in
@@ -39,6 +43,7 @@ dollars. This is the unit fix. Rescaling C11 itself to fractions of V
 would have pushed 1e-7 coefficients INTO the constraint rows.
 """
 
+import math
 from dataclasses import dataclass
 
 import cvxpy as cp
@@ -47,17 +52,25 @@ import numpy as np
 from .objective import _LEGACY_GAMMA_TILDE, _drift_penalty_coeff, _drift_sigma
 from .types import ProblemData, _Rates
 
-# Maximum under-approximation ($) tolerated at the accepted incumbent.
-# Below this, the linearized objective and the exact quadratic agree to
-# less than solver noise.
+# Dollars an accepted plan may sit above the true optimum: what the
+# tangent model under-states at the incumbent plus what the solver left
+# unproven (solver.PROOF_ABS_GAP).
 DRIFT_LIN_TOL = 1.0
 
-# Safety cap on refinement rounds. Convergence is geometric; typical
-# instances need 0-5 rounds.
+# Safety cap on refinement rounds. Convergence is geometric, and the
+# initial grid makes a round rare.
 MAX_REFINEMENTS = 30
 
-# Tangents per factor in the initial grid (before refinement).
-_INITIAL_GRID_POINTS = 8
+# Share of DRIFT_LIN_TOL the initial grid may under-state anywhere in
+# the expected range. The remainder covers the solver's proven gap.
+_SEED_SHARE = 0.65
+
+# Intervals per factor in the initial grid: at least the first, however
+# small the range, and at most the second, however large. Past the cap
+# the grid is coarser than _SEED_SHARE asks and refinement makes up the
+# difference.
+_MIN_GRID_INTERVALS = 8
+_MAX_GRID_INTERVALS = 2000
 
 
 @dataclass
@@ -83,8 +96,9 @@ class DriftCuts:
         cons = [self.y == self.L.T @ self.drift_dev]
         c = self.coeff
         for i, pts in enumerate(self.points):
-            for p in pts:
-                cons.append(self.t[i] >= 2.0 * c * p * self.y[i] - c * p * p)
+            if pts:  # one vector constraint per factor: a row per tangent
+                p = np.asarray(pts, dtype=float)
+                cons.append(self.t[i] >= self.y[i] * (2.0 * c * p) - c * p * p)
         return cons
 
     def exact_penalty(self) -> float:
@@ -141,12 +155,17 @@ def build_drift_cuts(
         coeff=c,
         y=cp.Variable(n, name="drift_y"),
         t=cp.Variable(n, nonneg=True, name="drift_t"),
-        points=_initial_grid(L, r, d),
+        points=_initial_grid(L, r, d, c),
     )
 
 
-def _initial_grid(L: np.ndarray, r: _Rates, d: ProblemData) -> list[list[float]]:
+def _initial_grid(L: np.ndarray, r: _Rates, d: ProblemData, coeff: float) -> list[list[float]]:
     """Symmetric tangent grid per factor over the reachable |y| range.
+
+    A tangent at p under-states c·y² by c·(y − p)², so tangents `step`
+    apart leave at most c·(step/2)² between them. The spacing gives each
+    factor an equal part of _SEED_SHARE·DRIFT_LIN_TOL, so an incumbent
+    inside the range is accepted without a refinement round.
 
     The range estimate only affects how many refinements the loop needs
     — every tangent is a valid global bound (module docstring) — so a
@@ -161,11 +180,14 @@ def _initial_grid(L: np.ndarray, r: _Rates, d: ProblemData) -> list[list[float]]
         ) + 1.0
         for cls in d.classes
     ])
+    factors = L.shape[1]
+    step = 2.0 * math.sqrt(_SEED_SHARE * DRIFT_LIN_TOL / (factors * coeff))
     grids: list[list[float]] = []
-    for i in range(L.shape[1]):
+    for i in range(factors):
         ymax = float(np.abs(L[:, i]) @ devmax)
-        # Odd linspace count puts a point at 0, where the tangent is the
-        # trivial t ≥ 0 already implied by nonneg=True — drop it.
-        pts = np.linspace(-ymax, ymax, _INITIAL_GRID_POINTS + 1)
+        intervals = min(_MAX_GRID_INTERVALS, max(_MIN_GRID_INTERVALS, math.ceil(2.0 * ymax / step)))
+        # An even interval count puts a point at 0, where the tangent is
+        # the trivial t ≥ 0 already implied by nonneg=True — drop it.
+        pts = np.linspace(-ymax, ymax, intervals + 1)
         grids.append([float(p) for p in pts if abs(p) > 1e-9])
     return grids

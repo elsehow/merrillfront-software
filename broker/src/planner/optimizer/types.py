@@ -93,8 +93,9 @@ class OptimizerResult:
     solver_status: str
     etf_rebal_sells: tuple[LotAction, ...] = ()
     # Independent-verification note from solver._cross_check: "verified:
-    # SCIP and HiGHS agree" on the happy path; "DISAGREEMENT: ..." means
-    # one solver returned a dominated plan and the better one was kept.
+    # within $X of optimal ..." on the happy path; "unverified: ..." when
+    # the proof stopped short; "DISAGREEMENT: ..." when one solver's plan
+    # beat the optimum the other claimed.
     verification: str = ""
     symbol_buys: dict[str, Decimal] = field(default_factory=dict)
 

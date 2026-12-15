@@ -1,6 +1,9 @@
 """MIP builder and solver."""
 
 import logging
+import math
+from collections.abc import Callable
+from dataclasses import dataclass
 from decimal import Decimal
 
 import cvxpy as cp
@@ -9,7 +12,7 @@ import numpy as np
 from ..config import Config
 from ..constants import (
     CASH_DRAG_RATE, EXPECTED_RETURN, IRS_LOSS_DEDUCTION_LIMIT_FLOAT,
-    REBAL_DRIFT_BAND, SOLVER_TIMEOUT,
+    PROOF_ABS_GAP, PROOF_TIMEOUT, REBAL_DRIFT_BAND, SOLVER_TIMEOUT,
 )
 from ..tax_engine import TaxEngine
 from ..tax_math import compute_carryforward_rates
@@ -47,13 +50,33 @@ SCIP_PARAMS = {
     "limits/time": SOLVER_TIMEOUT,
 }
 
+# HiGHS settings for the proof. It stops on a dollar gap, never a
+# relative one: a relative gap is measured against the solver's own
+# objective, which grows with the book, so on a large book two sound
+# solves could stop dollars apart and read as a disagreement. The
+# thread count is fixed so the search does not follow the host's.
+HIGHS_PROOF_OPTIONS = {
+    "time_limit": PROOF_TIMEOUT,
+    "mip_abs_gap": PROOF_ABS_GAP,
+    "mip_rel_gap": 0.0,
+    "threads": 3,
+    "parallel": "on",
+}
+
 _OK_STATUSES = (cp.OPTIMAL, cp.OPTIMAL_INACCURATE)
 
-# Two proven optima of the same MILP may still differ by the solvers'
-# default relative MIP gaps (~1e-4 each — single dollars on plans this
-# size). A difference beyond this is a real disagreement: one solver's
-# "optimum" is dominated, the bug class _cross_check exists to catch.
+# highspy's kSolutionStatusFeasible, as HighsInfo.primal_solution_status reports it.
+_HIGHS_FEASIBLE_POINT = 2
+
+# Dollars of solver arithmetic (feasibility and integrality tolerances)
+# allowed between one solver's plan and the other's bound. Past this,
+# one of them claims an optimum the other's plan beats: the bug class
+# _cross_check exists to catch.
 VERIFY_TOL = 2.50
+
+# Dollars the tangent model may under-state the accepted plan, once the
+# proof's own gap is taken out of the budget.
+_MODEL_GAP_BUDGET = DRIFT_LIN_TOL - PROOF_ABS_GAP
 
 # Pure-QP path (no binaries). Clarabel's default 1e-8 tolerances are
 # unreachable on this scaling — a 1e-10 quadratic coefficient against
@@ -63,41 +86,140 @@ VERIFY_TOL = 2.50
 _CLARABEL_SETTINGS = {"tol_gap_abs": 1e-6, "tol_gap_rel": 1e-6, "tol_feas": 1e-6}
 
 
-def _cross_check(problem: cp.Problem) -> str:
-    """Re-solve the SCIP-solved MILP with HiGHS and keep the better plan.
+@dataclass(frozen=True)
+class _Claim:
+    """What one solver reports for a MILP it was given to minimize."""
 
-    Independent verification: SCIP and HiGHS share no code, so their
-    agreement on a MILP is strong evidence the optimum is real — the
-    evidence a single solver's self-reported `optimal` is not (see
-    SCIP_PARAMS above for the failure that proved it).
+    value: float  # objective of its own plan
+    bound: float  # the lowest optimum it has not ruled out; -inf when it proved nothing
+    finished: bool  # it stopped on its own gap, not on a limit
 
-    cvxpy overwrites variable values on every solve, so when SCIP's
-    answer must be kept, it is restored by re-solving (SCIP is
-    deterministic). Returns the note for OptimizerResult.verification;
-    on return, the problem's variables hold the winning solution.
+
+def _scip_solve(problem: cp.Problem) -> bool:
+    """Solve with SCIP. False when SCIP rules a plan out.
+
+    A limit reached before any plan is not a verdict. cvxpy raises
+    then; the problem is left unsolved instead, and _cross_check gives
+    HiGHS the model.
     """
-    scip_value = problem.value
     try:
-        problem.solve(solver=cp.HIGHS, verbose=False, highs_options={"time_limit": SOLVER_TIMEOUT})
-        highs_ok = problem.status in _OK_STATUSES
+        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
+    except cp.SolverError:
+        return True
+    return problem.status not in cp.settings.INF_OR_UNB
+
+
+def _scip_claim(problem: cp.Problem) -> _Claim | None:
+    """SCIP's plan and what it proved; None when it has no plan."""
+    if problem.status not in _OK_STATUSES:
+        return None
+    proven = problem.status == cp.OPTIMAL  # stopped by a limit, it claims no bound
+    return _Claim(value=problem.value, bound=problem.value if proven else -math.inf, finished=proven)
+
+
+def _highs_claim(problem: cp.Problem) -> _Claim | None:
+    """Solve with HiGHS and read its plan's value and proven bound.
+
+    On return the variables hold HiGHS's plan. None when HiGHS has no
+    plan or no usable bound to report.
+    """
+    try:
+        problem.solve(solver=cp.HIGHS, verbose=False, highs_options=HIGHS_PROOF_OPTIONS)
     except (cp.SolverError, ValueError):
-        highs_ok = False
-    if not highs_ok:
-        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
-        return "unverified: HiGHS could not solve the model"
-    highs_value = problem.value
-    if highs_value <= scip_value - VERIFY_TOL:
-        note = (f"DISAGREEMENT: HiGHS {highs_value:,.2f} beat SCIP "
-                f"{scip_value:,.2f}; using the HiGHS solution")
-        logger.warning("optimizer %s", note)
-        return note
-    if highs_value >= scip_value + VERIFY_TOL:
-        note = (f"DISAGREEMENT: SCIP {scip_value:,.2f} beat HiGHS "
-                f"{highs_value:,.2f}; using the SCIP solution")
-        logger.warning("optimizer %s", note)
-        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
-        return note
-    return "verified: SCIP and HiGHS agree"
+        return None
+    info = problem.solver_stats.extra_stats if problem.solver_stats else None
+    if problem.status not in (*_OK_STATUSES, cp.USER_LIMIT) or info is None or not info.valid:
+        return None
+    if (info.primal_solution_status != _HIGHS_FEASIBLE_POINT
+            or problem.value is None or not math.isfinite(problem.value)):
+        return None  # stopped before it found a plan
+    finished = problem.status == cp.OPTIMAL
+    if problem.is_mixed_integer():
+        # Both figures leave out the objective's constant, so only their
+        # difference carries over to problem.value.
+        gap = info.objective_function_value - info.mip_dual_bound
+    else:
+        gap = 0.0 if finished else math.inf  # an optimal LP is its own bound
+    if math.isnan(gap) or gap < -1e-6 * max(1.0, abs(info.objective_function_value)):
+        return None  # a bound above its own plan is no bound
+    return _Claim(value=problem.value, bound=problem.value - max(0.0, gap), finished=finished)
+
+
+def _judge(scip: _Claim, highs: _Claim) -> tuple[str, str | None]:
+    """Which solver's plan to keep, and the contradiction between them if any.
+
+    Any plan's value is an upper bound on the optimum and any proven
+    bound a lower one, whichever solver they come from. A plan below
+    the other solver's bound therefore means one of the two is wrong.
+    Plans that merely differ do not: a solver stopped by its limit
+    holds a worse plan and claims nothing. A plan HiGHS did not finish
+    is never kept; the result must come from a completed solve.
+    """
+    if highs.value < scip.bound - VERIFY_TOL:
+        keep = "HiGHS" if highs.finished else "SCIP"
+        return keep, (f"DISAGREEMENT: HiGHS {highs.value:,.2f} beat SCIP "
+                      f"{scip.value:,.2f}; using the {keep} solution")
+    if scip.value < highs.bound - VERIFY_TOL:
+        return "SCIP", (f"DISAGREEMENT: SCIP {scip.value:,.2f} beat HiGHS "
+                        f"{highs.value:,.2f}; using the SCIP solution")
+    if highs.finished and highs.value <= scip.value + VERIFY_TOL:
+        return "HiGHS", None
+    return "SCIP", None
+
+
+def _cross_check(
+    problem: cp.Problem,
+    model_gap: Callable[[], float] | None = None,
+) -> tuple[cp.Problem, str]:
+    """Have HiGHS check the MILP SCIP was given and prove how good the kept plan is.
+
+    Independent verification: SCIP and HiGHS share no code, so a plan
+    from one that respects the bound proved by the other is strong
+    evidence the optimum is real — the evidence a single solver's
+    self-reported `optimal` is not (see SCIP_PARAMS above for the
+    failure that proved it).
+
+    The note says how far the kept plan can be from the optimum: its
+    value less the bound HiGHS proved, plus model_gap() — what the
+    model under-states at that plan (the drift tangents; nothing for an
+    exact model). Within DRIFT_LIN_TOL it is verified.
+
+    Where SCIP found no plan before its limit, a plan HiGHS finished is
+    returned with its own proof. One solver vouching for itself is not
+    verification, and the note says so.
+
+    cvxpy overwrites variable values on every solve. HiGHS therefore
+    solves a second problem over the same variables, and SCIP's plan is
+    put back when it is the one kept. Returns the problem whose solve
+    produced the kept plan — its status and value describe the plan the
+    variables hold — and the note for OptimizerResult.verification.
+    """
+    scip = _scip_claim(problem)
+    check = cp.Problem(problem.objective, problem.constraints)
+    if scip is None:
+        highs = _highs_claim(check)
+        if highs is None or not highs.finished:
+            return check, "unverified: not solved"
+        within = highs.value - highs.bound + (model_gap() if model_gap else 0.0)
+        return check, ("unverified: SCIP found no plan; HiGHS alone proves its plan "
+                       f"within ${within:,.2f} of optimal")
+    scip_plan = [(variable, np.array(variable.value)) for variable in problem.variables()]
+    highs = _highs_claim(check)
+    keep, disagreement = ("SCIP", None) if highs is None else _judge(scip, highs)
+    if keep == "SCIP":
+        for variable, value in scip_plan:
+            variable.save_value(value)
+    kept = problem if keep == "SCIP" else check
+    if highs is None:
+        return kept, "unverified: HiGHS could not solve the model"
+    if disagreement:
+        logger.warning("optimizer %s", disagreement)
+        return kept, disagreement
+    within = max(0.0, kept.value - highs.bound) + (model_gap() if model_gap else 0.0)
+    if within <= DRIFT_LIN_TOL:
+        return kept, f"verified: within ${within:,.2f} of optimal (HiGHS bound, consistent with SCIP)"
+    limit = "" if highs.finished else " (HiGHS reached its limit)"
+    return kept, f"unverified: proven only within ${within:,.2f} of optimal{limit}"
 
 
 def _solve_with_drift_cuts(
@@ -105,15 +227,18 @@ def _solve_with_drift_cuts(
     base_constraints: list,
     cuts: DriftCuts,
 ) -> tuple[cp.Problem, list, str]:
-    """Solve the linearized MILP, refining tangents until it is exact.
+    """Solve the linearized MILP and prove the plan against the exact penalty.
 
-    Each round solves the MILP, measures how far the tangent model
-    under-states the true quadratic penalty at the incumbent
-    (cuts.gap()), and adds a tangent there. The gap is a CERTIFICATE:
-    the MILP value bounds the true optimum from below, the incumbent's
-    exact value bounds it from above, so gap ≤ DRIFT_LIN_TOL proves the
-    plan is within a dollar of the true MIQP optimum. Converged, the
-    cut set is handed to _cross_check for independent verification.
+    Each round SCIP solves the MILP and _cross_check has HiGHS bound it.
+    The tangents under-state the true quadratic penalty, so a lower
+    bound on the MILP is a lower bound on the true MIQP optimum, and
+    the plan's exact value is at most its MILP value plus cuts.gap().
+    The proven gap and cuts.gap() together are the CERTIFICATE: within
+    DRIFT_LIN_TOL the plan is within a dollar of the true optimum.
+
+    A round is repeated only where the tangent model is loose at the
+    plan it produced; a tangent is added there first. The initial grid
+    (drift_linearization._initial_grid) makes that rare.
 
     Returns (problem, constraints_with_cuts, verification) — the
     constraint list includes the final cut set, which the _lp_resolve
@@ -121,24 +246,20 @@ def _solve_with_drift_cuts(
     """
     problem = None
     cs = base_constraints
-    for _ in range(MAX_REFINEMENTS):
+    verification = "unverified: not solved"
+    for attempt in range(MAX_REFINEMENTS):
+        last = attempt == MAX_REFINEMENTS - 1
         cs = base_constraints + cuts.constraints()
         problem = cp.Problem(objective, cs)
-        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
-        if problem.status not in _OK_STATUSES:
+        if not _scip_solve(problem):
             return problem, cs, "unverified: not solved"
-        if cuts.gap() <= DRIFT_LIN_TOL or not cuts.refine():
+        if (problem.status in _OK_STATUSES and not last
+                and cuts.gap() > _MODEL_GAP_BUDGET and cuts.refine()):
+            continue  # loose where SCIP landed: tighten before paying for the proof
+        problem, verification = _cross_check(problem, cuts.gap)
+        if (problem.status not in _OK_STATUSES or last
+                or cuts.gap() <= _MODEL_GAP_BUDGET or not cuts.refine()):
             break
-    verification = _cross_check(problem)
-    if verification.startswith("DISAGREEMENT: HiGHS") and cuts.gap() > DRIFT_LIN_TOL:
-        # HiGHS won on ground where the tangent model was loose. Tighten
-        # there and re-run once so the winner is certified too.
-        cuts.refine()
-        cs = base_constraints + cuts.constraints()
-        problem = cp.Problem(objective, cs)
-        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
-        if problem.status in _OK_STATUSES:
-            verification = _cross_check(problem)
     return problem, cs, verification
 
 
@@ -690,9 +811,9 @@ def build_and_solve(
         # a proposal-construction objective, never a household welfare score.
         objective = cp.Minimize(sell_proceeds_expr(v, d) + cp.sum(v.buy))
         problem = cp.Problem(objective, constraints)
-        problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS, verbose=False)
-        if problem.status in _OK_STATUSES:
-            verification = 'minimum turnover; ' + _cross_check(problem)
+        if _scip_solve(problem):
+            problem, note = _cross_check(problem)
+            verification = 'minimum turnover; ' + note
     elif has_binaries:
         if v.drift_dev is not None:
             cuts = build_drift_cuts(v.drift_dev, r, d)
@@ -706,10 +827,8 @@ def build_and_solve(
         else:
             objective = _build_objective(v, r, d, drift_terms=[], joint_term=joint_term)
             problem = cp.Problem(objective, constraints)
-            problem.solve(solver=cp.SCIP, scip_params=SCIP_PARAMS,
-                          verbose=False)
-            if problem.status in _OK_STATUSES:
-                verification = _cross_check(problem)
+            if _scip_solve(problem):
+                problem, verification = _cross_check(problem)
     else:
         objective = _build_objective(v, r, d, joint_term=joint_term)
         problem = cp.Problem(objective, constraints)

@@ -45,5 +45,11 @@ NEAR_LT_THRESHOLD_DAYS = 90  # Lots within this many days of LT use LT rate in o
 # MIP solver timeout in seconds.
 SOLVER_TIMEOUT = 300
 
+# The solve that proves how close a plan is to the optimum gets longer,
+# and stops once the plan is within this many dollars of the best
+# possible. A dollar gap means the same on a small book and a large one.
+PROOF_TIMEOUT = 900
+PROOF_ABS_GAP = 0.20
+
 # yfinance HTTP request timeout in seconds.
 YFINANCE_TIMEOUT = 10
