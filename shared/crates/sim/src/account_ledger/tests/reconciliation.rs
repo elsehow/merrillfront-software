@@ -284,6 +284,7 @@ fn native_lot_sales_agree_through_two_year_closes_and_the_scheduled_settlement()
             };
             (
                 accounts::Spending {
+                    wages: None,
                     income: 0.,
                     essential,
                     flexible: 0.,

@@ -2,26 +2,17 @@
 
 use super::{Ledger, Opening, Payouts, Rules, Shares, TaxAmounts};
 use crate::{realization::Inheritance, runner::Death};
-use cashflow::TaxFacet;
-use domain::{
-    currency::{CAD, Currency, USD},
-    id::MemberId,
-    tax_attribution::TaxAttribution,
-    time::Date,
-};
+use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{
     Decimal,
     prelude::{FromPrimitive, ToPrimitive},
 };
 use serde::Deserialize;
-use std::collections::BTreeMap;
 use tax::{
-    annual::{AnnualReturn, Jurisdiction, TaxYear},
     engine::{
-        self, Carried, Household, Year, facet_key,
+        Household, account,
         figures::{cents, dollars},
     },
-    numeraire::TableIndices,
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
 };
@@ -55,8 +46,8 @@ pub struct OwnerOpening {
     /// Tax attribution of taxable cash interest, including on later cash balances.
     pub cash_interest_owner: TaxAttribution,
     /// Annual US-dollar wages in filer order, totaling `Opening::wage_usd`.
-    /// Both use the opening's working-year convention. The decedent earns
-    /// the annual wage prorated through the calendar month of first death.
+    /// Used only when monthly pay is absent. In that case the opening
+    /// convention prorates wages through the month of first death.
     pub wages_usd: [f64; 2],
     pub opening_loss_owner: MemberId,
     pub first_death: Option<FirstDeath>,
@@ -73,20 +64,21 @@ pub struct FirstDeath {
 
 #[derive(Debug, Clone)]
 pub(super) struct Filers {
-    ids: [MemberId; 2],
+    pub(super) ids: [MemberId; 2],
     /// Filer one alone, filer two alone, and purchases (also legacy opening lots).
     holdings: [TaxAttribution; 3],
     pub shares: [Shares; 3],
     pub cash_shares: Shares,
     pub opening_loss_owner: usize,
-    wages_usd: [f64; 2],
-    individual_positions: bool,
+    pub(super) wages_usd: [f64; 2],
+    pub(super) individual_positions: bool,
+    pub(super) monthly: Option<[super::Wages; 2]>,
     first_death: Option<FirstDeath>,
-    last_closed: Option<usize>,
-    died: Option<(MemberId, Date)>,
+    pub(super) last_closed: Option<usize>,
+    pub(super) died: Option<(MemberId, Date)>,
 }
 
-fn decimal(x: f64) -> Decimal {
+pub(super) fn decimal(x: f64) -> Decimal {
     Decimal::from_f64(x).expect("finite ledger amount")
 }
 
@@ -284,6 +276,7 @@ impl Filers {
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             wages_usd: facts.wages_usd,
             individual_positions,
+            monthly: None,
             first_death: facts.first_death,
             last_closed: None,
             died: None,
@@ -337,84 +330,48 @@ impl Filers {
         let household = Household::citizens_in_canada(&people);
         let joint = people.len() == 2;
         let fx = decimal(x.usd_per_cad);
-        let mut carried = Carried::none(people.len());
-        let mut us = AnnualReturn::<USD>::empty(TaxYear(x.year), Jurisdiction::Us);
-        let mut ca = BTreeMap::new();
+        let mut filers = [account::Filer::default(); 2];
         for (p, &(id, _, died)) in people.iter().enumerate() {
             let i = self.index(id);
-            let [short, long, cad] = x.banks[i].map(|a| cents(decimal(a / x.level)));
-            carried.0[p].us_losses.short = short;
-            carried.0[p].us_losses.long = long;
-            carried.0[p].canada_losses = cad;
-            let mut wage = if x.working { self.wages_usd[i] } else { 0. };
-            if let Some(date) = died.filter(|_| self.individual_positions) {
-                wage *= f64::from(date.month()) / 12.;
-            }
-            let mut canadian = AnnualReturn::<CAD>::empty(TaxYear(x.year), Jurisdiction::Ca);
-            for (facet, amount) in [
-                (TaxFacet::EmploymentSalary, wage),
-                (TaxFacet::QualifiedDividendUS, x.payouts[i][0]),
-                (TaxFacet::OrdinaryInterest, x.payouts[i][1]),
-            ] {
-                let amount = decimal(amount);
-                us.line_items
-                    .insert(facet_key(id, facet), Currency::new(amount));
-                canadian
-                    .line_items
-                    .insert(facet_key(id, facet), Currency::new(amount / fx));
-            }
-            ca.insert(id, canadian);
-        }
-        let assess = |us: &AnnualReturn<USD>,
-                      ca: &BTreeMap<MemberId, AnnualReturn<CAD>>,
-                      losses: &Carried| {
-            engine::assess(
-                &household,
-                &Year {
-                    year: x.year,
-                    us,
-                    ca,
-                    joint,
-                    joint_before: joint
-                        || self.died.is_some_and(|(_, date)| date.year() + 1 == x.year),
-                    usd_per_cad: fx,
-                    indices: TableIndices::BASE,
+            let [us_short, us_long, canada_gain] = x.gains[i].map(|a| decimal(a / x.level));
+            let [short_loss, long_loss, canada_loss] =
+                x.banks[i].map(|a| cents(decimal(a / x.level)));
+            let payouts = x.payouts[i].map(|a| {
+                let usd = decimal(a);
+                (usd, usd / fx)
+            });
+            filers[p] = account::Filer {
+                wages: self.tax_wages(i, x.working, died, fx),
+                dividends: payouts[0],
+                interest: payouts[1],
+                us_short,
+                us_long,
+                canada_gain,
+                carried: account::CapitalLosses {
+                    us_short: short_loss,
+                    us_long: long_loss,
+                    canada: canada_loss,
                 },
-                losses,
-            )
-            .expect("validated account return")
-        };
-        let base = assess(&us, &ca, &Carried::none(people.len()));
-        for &(id, _, _) in &people {
-            let [short, long, cad] = x.gains[self.index(id)].map(|a| decimal(a / x.level));
-            us.line_items.insert(
-                facet_key(id, TaxFacet::RealizedSTCGUS),
-                Currency::new(short),
-            );
-            us.line_items
-                .insert(facet_key(id, TaxFacet::RealizedLTCGUS), Currency::new(long));
-            ca.get_mut(&id)
-                .unwrap()
-                .line_items
-                .insert(facet_key(id, TaxFacet::RealizedGainCA), Currency::new(cad));
+            };
         }
-        let with = assess(&us, &ca, &carried);
+        let assessed = account::assess(
+            &household,
+            &account::Year {
+                year: x.year,
+                joint,
+                joint_before: joint || self.died.is_some_and(|(_, date)| date.year() + 1 == x.year),
+                usd_per_cad: fx,
+                filers: &filers[..people.len()],
+            },
+        )
+        .expect("validated account return");
         let mut banks = [[0.; 3]; 2];
-        for ((id, _, died), carry) in people.into_iter().zip(with.carried.0) {
+        for ((id, _, died), carry) in people.into_iter().zip(assessed.carried) {
             if died.is_none() {
-                banks[self.index(id)] = [
-                    carry.us_losses.short,
-                    carry.us_losses.long,
-                    carry.canada_losses,
-                ]
-                .map(|c| dollars(c).to_f64().unwrap() * x.level);
+                banks[self.index(id)] = [carry.us_short, carry.us_long, carry.canada]
+                    .map(|c| dollars(c).to_f64().unwrap() * x.level);
             }
         }
-        (
-            (with.us + with.canada - base.us - base.canada)
-                .to_f64()
-                .unwrap(),
-            banks,
-        )
+        (assessed.incremental_tax.to_f64().unwrap(), banks)
     }
 }

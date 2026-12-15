@@ -7,7 +7,7 @@
 //! does not infer owners, account transfers at death or missing tax facts.
 
 use super::monthly;
-use crate::account_ledger::{Ledger, Paid};
+use crate::account_ledger::{Ledger, Paid, Wages};
 use std::ops::{ControlFlow, Range};
 
 /// An opening target and the policy's own record of its decision.
@@ -19,6 +19,9 @@ pub struct Allocation<D> {
 }
 
 pub struct Spending {
+    /// Gross tax wages in filer order when using [Ledger::use_monthly_wages].
+    /// The separate income field already includes spendable pay.
+    pub wages: Option<[Wages; 2]>,
     pub income: f64,
     pub essential: f64,
     pub flexible: f64,
@@ -119,6 +122,7 @@ where
 
     fn settle(&mut self, d: Self::Decision, draw: Self::Draw) -> Result<Self::Settlement, E> {
         let (spending, record, market) = draw;
+        self.book.record_wages(self.month, d.level, spending.wages);
         let paid = self.book.pay(
             self.month,
             d.level,

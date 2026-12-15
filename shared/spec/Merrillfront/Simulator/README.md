@@ -21,6 +21,7 @@ summaries are outside the spec.
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
 | `Tax/Spec.lean`, `Tax/Examples.lean` | The tax engine the step pays by, for a household the US and Canada both tax: the year's returns read from what the household keeps (`Household.assess`), and from the year's reports alone. A worked year, every figure checked by hand. |
+| `Tax/Wages.lean` | Each person’s gross wages in a year from dated payments. A branch keeps earlier earnings and adds only its own subsequent pay. |
 
 ## The household
 

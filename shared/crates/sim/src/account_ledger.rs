@@ -35,7 +35,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
 
 mod owners;
+mod wages;
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
+pub use wages::Wages;
 
 type TaxAmounts = [[f64; 3]; 2];
 type Payouts = [[f64; 2]; 2];
@@ -963,6 +965,9 @@ impl Ledger {
         self.banks = banks;
         self.gains = [[0.; 3]; 2];
         self.payouts = [[0.; 2]; 2];
+        if let Some(wages) = self.owners.as_mut().and_then(|f| f.monthly.as_mut()) {
+            *wages = [Wages::default(); 2];
+        }
         self.tax_month = month + 1;
         estate
     }
@@ -1081,6 +1086,7 @@ mod tests {
             |_, _, m, &bill| {
                 (
                     Spending {
+                        wages: None,
                         income: 0.,
                         essential: if m == 11 { 500_000. } else { 10. },
                         flexible: 0.,

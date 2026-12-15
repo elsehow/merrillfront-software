@@ -175,6 +175,7 @@ fn scheduled_and_dated_accounts_pay_before_marking_the_remaining_lot() {
             },
             |_, _, month, _| (
                 accounts::Spending {
+                    wages: None,
                     income: 0.,
                     essential: dollars(essential[month]),
                     flexible: dollars(flexible[month]),

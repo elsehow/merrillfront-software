@@ -333,3 +333,110 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     assert_eq!(book.gains[0][0], 0.);
     assert_eq!(book.gains[1][0], -0.01);
 }
+
+#[test]
+fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
+    let o = opening(vec![]);
+    let mut book = Ledger::open_with_owners(&o, &rules(), &owner_opening(&[])).unwrap();
+    book.use_monthly_wages().unwrap();
+    let first = Wages {
+        usd: 0.,
+        cad: 4000.,
+    };
+    let second = Wages {
+        usd: 1500.,
+        cad: 0.,
+    };
+    let off = Wages::default();
+    book.record_wages(0, 0.75, Some([first, second]));
+    book.pass_at_death(0, 0.75);
+    let mut branch = book.clone();
+    book.record_wages(1, 0.5, Some([off, second.earned(0.5)]));
+    book.pass_at_death(1, 0.5);
+    book.record_wages(2, 0.5, Some([first, off]));
+    branch.record_wages(1, 1., Some([off, off]));
+    let totals = |b: &Ledger| b.owners.as_ref().unwrap().monthly.unwrap();
+    assert_eq!(
+        totals(&branch),
+        [
+            Wages {
+                usd: 3000.,
+                cad: 4000.
+            },
+            Wages {
+                usd: 1500.,
+                cad: 2000.
+            },
+        ]
+    );
+    assert_eq!(
+        totals(&book),
+        [
+            Wages {
+                usd: 5000.,
+                cad: 8000.
+            },
+            Wages {
+                usd: 2250.,
+                cad: 3500.
+            },
+        ]
+    );
+    assert_eq!(book.total(), 0.);
+    assert!(branch.use_monthly_wages().is_err());
+}
+
+#[test]
+fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
+    let mut o = opening(vec![]);
+    o.wage_usd = 120_000.;
+    o.working_months = 12;
+    let mut facts = owner_opening(&[]);
+    facts.wages_usd = [120_000., 0.];
+    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    book.use_monthly_wages().unwrap();
+    let mut annual = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let wages = Wages {
+        usd: 20_000.,
+        cad: 0.,
+    };
+    let off = Wages::default();
+    book.gains[0] = [80_000., 0., 0.];
+    annual.gains = book.gains;
+    assert_ne!(
+        book.tax_on_gains_to_date(1.),
+        annual.tax_on_gains_to_date(1.)
+    );
+    for month in 0..12 {
+        let pay = if month % 2 == 0 { wages } else { off };
+        book.record_wages(month, 1., Some([pay, off]));
+        book.pass_at_death(month, 1.);
+    }
+    book.close_tax_year(11, 1., false);
+    annual.close_tax_year(11, 1., false);
+    assert_eq!(book.pending, annual.pending);
+    assert_eq!(book.owners.as_ref().unwrap().monthly, Some([off; 2]));
+    assert!(ledger(vec![]).use_monthly_wages().is_err());
+}
+
+#[test]
+fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
+    let o = opening(vec![]);
+    let mut facts = owner_opening(&[]);
+    facts.first_death = joint().first_death;
+    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    book.use_monthly_wages().unwrap();
+    for month in 0..6 {
+        let mut pay = [Wages::default(); 2];
+        if month == 1 {
+            pay[0].cad = 8000.;
+        }
+        book.record_wages(month, 1., Some(pay));
+        book.pass_at_death(month, 1.);
+    }
+    let f = book.owners.as_ref().unwrap();
+    assert_eq!(
+        f.tax_wages(0, false, f.died.map(|d| d.1), Decimal::ONE),
+        (Decimal::from(8000), Decimal::from(8000))
+    );
+}
