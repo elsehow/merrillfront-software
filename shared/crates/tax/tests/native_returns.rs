@@ -232,3 +232,69 @@ fn dated_views_match_the_lean_wage_and_cash_gain_example() {
         8_000_000
     );
 }
+
+#[test]
+fn the_annual_threshold_cannot_certify_two_individual_sales() {
+    use tax::engine::native::assess_with_sale_taxes;
+
+    let member = MemberId::new();
+    let household = Household::born_on(&[member], date(1990, 3, 2));
+    let carried = Carried::none(1);
+    let at = date(2026, 10, 5);
+    let paid = date(2027, 4, 15);
+    let rate = Rate {
+        numerator: 3,
+        denominator: 4,
+    };
+    let tax = TaxEvidence {
+        dates: BTreeMap::from([(
+            member,
+            TaxDates {
+                us: paid,
+                canada: paid,
+                elects_payment_rate: true,
+            },
+        )]),
+        spot_usd_per_cad: BTreeMap::from([(paid, rate)]),
+        average_usd_per_cad: None,
+    };
+    let mut observations = [
+        (TaxFacet::EmploymentSalary, CurrencyFacet::Cad, 200_000),
+        (TaxFacet::RealizedLTCGUS, CurrencyFacet::Usd, 150),
+        (TaxFacet::RealizedSTCGUS, CurrencyFacet::Usd, 450),
+        (TaxFacet::RealizedGainCA, CurrencyFacet::Cad, 1_000),
+    ]
+    .map(|(facet, currency, amount)| {
+        observation(member, facet, currency, amount, at, Decimal::new(75, 2))
+    });
+    let check = |rows: &[Observation], sales: &[(&str, u64)]| {
+        let year = Year {
+            year: 2026,
+            joint: false,
+            joint_before: false,
+            indices: TableIndices::BASE,
+            observations: rows,
+            tax: &tax,
+        };
+        let payments = sales
+            .iter()
+            .map(|(id, paid)| (id.to_string(), *paid))
+            .collect();
+        assess_with_sale_taxes(&household, &year, &carried, &payments)
+    };
+    let (a, b) = ("RealizedLTCGUS", "RealizedSTCGUS");
+    // CAD 80 converts to USD 60 in both cases. Each sale needs at least
+    // 10% individually. Moving CAD 1 to the first disqualifies the second.
+    assert!(check(&observations, &[(a, 2_000), (b, 6_000)]).is_ok());
+    let error = check(&observations, &[(a, 2_100), (b, 5_900)]).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("disagrees with the annual gain source")
+    );
+    assert!(check(&observations, &[(a, 2_000)]).is_err());
+    assert!(check(&observations, &[(a, 2_000), (b, 6_000), ("extra", 0)]).is_err());
+    assert!(check(&observations, &[(a, 2_000), (b, 100_000_000)]).is_err());
+    observations[2] = observations[1].clone();
+    assert!(check(&observations, &[(a, 2_000)]).is_err());
+}

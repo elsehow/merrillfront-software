@@ -959,13 +959,14 @@ fn ca_base_sources(
 
 /// Canada's income by kind and source. Both payment views use the same row
 /// positions and item identities. Canada reads CAD cash values; the treaty
-/// tests gross wages against its USD threshold.
+/// tests gross wages against its USD threshold. Pass the Canadian inclusion
+/// remaining after the loss deduction, in the same units as the payments.
 pub fn ca_base_at(
     abroad: bool,
     paid: &Vec<Payment>,
     in_usd: &Vec<Payment>,
     xs: &Vec<(usize, treaty::Item)>,
-    gain: i128,
+    net_gain: u128,
     gain_at: Source,
     deducted: u128,
 ) -> Income {
@@ -973,7 +974,7 @@ pub fn ca_base_at(
         wages: ca_base_sources(abroad, paid, in_usd, xs, Kind::Wages, deducted),
         interest: ca_base_sources(abroad, paid, in_usd, xs, Kind::Interest, deducted),
         dividends: ca_base_sources(abroad, paid, in_usd, xs, Kind::Dividends, deducted),
-        gains: gain_sources(canada::taxable_capital_gain(to_nat(gain)), gain_at),
+        gains: gain_sources(net_gain, gain_at),
         pensions: ca_base_sources(abroad, paid, in_usd, xs, Kind::Pensions, deducted),
         benefits: ca_base_sources(abroad, paid, in_usd, xs, Kind::Benefits, deducted),
     }
@@ -984,11 +985,11 @@ pub fn ca_base(
     abroad: bool,
     paid: &Vec<Payment>,
     xs: &Vec<(usize, treaty::Item)>,
-    gain: i128,
+    net_gain: u128,
     gain_at: Source,
     deducted: u128,
 ) -> Income {
-    ca_base_at(abroad, paid, paid, xs, gain, gain_at, deducted)
+    ca_base_at(abroad, paid, paid, xs, net_gain, gain_at, deducted)
 }
 
 // Who files, and how
@@ -1448,25 +1449,24 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
         untaxed.foreign_tax = 0;
         let b = canada::return_tax(&input.canada_rates, &untaxed);
         let a = canada::return_tax(&input.canada_rates, &x);
-        // Where the person's gain arises, by Canada's tax on it (§865(g)(2)).
+        // Allocate Canadian tax only to the inclusion left after carried losses.
+        // The annual share estimates tax paid on the gain for §865(g)(2).
+        let net_gain = sub(canada::capital(&x.income), canada::loss_deduction(&x));
         let whole = income_total(&ca_base_at(
             abroad,
             paid_ca,
             &input.paid,
             xs,
-            ca_gain[p],
+            net_gain,
             Source::Canada,
             deducted,
         ));
         let at = treaty::source(
             abroad,
             to_nat(us_gain[p] + person.us_short_gain as i128 - person.us_short_loss as i128),
-            treaty::Item::Gains(credit_amount(
-                share(b, canada::taxable_capital_gain(to_nat(ca_gain[p])), whole),
-                to_us,
-            )),
+            treaty::Item::Gains(credit_amount(share(b, net_gain, whole), to_us)),
         );
-        let base = ca_base_at(abroad, paid_ca, &input.paid, xs, ca_gain[p], at, deducted);
+        let base = ca_base_at(abroad, paid_ca, &input.paid, xs, net_gain, at, deducted);
         // The treaty's credits on each kind arising in the US.
         let total = income_total(&base);
         let canada_on = FromUs {

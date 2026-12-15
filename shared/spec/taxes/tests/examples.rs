@@ -824,6 +824,16 @@ fn canada_minimum_tax_binds() {
     assert_eq!(canada::minimum_tax(&r, &gain), 8476677);
     assert_eq!(canada::federal(&r, &gain), 8476677);
     assert_eq!(canada::provincial_minimum(&r, &gain), 554671);
+    // A prior loss can absorb the full regular inclusion and still leave
+    // minimum tax. The annual regular-income allocation cannot identify
+    // the tax paid on this sale.
+    let sheltered = Return {
+        net_capital_losses: 30_000_000,
+        ..gain
+    };
+    assert_eq!(canada::taxable(&r, &sheltered), 0);
+    assert_eq!(canada::adjusted_taxable(&r, &sheltered), 30_000_000);
+    assert!(canada::minimum_tax(&r, &sheltered) > 0);
     let smaller = canada_return(
         canada::Income {
             gains: 30000000,
@@ -1547,4 +1557,60 @@ fn native_assembly_uses_each_payments_currency_and_the_members_credit_quotes() {
     assert_eq!(returns::assemble_native(&input, &cad, &quotes), None);
     cad.pop();
     assert_eq!(returns::assemble_native(&input, &cad, &quotes), None);
+}
+
+/// Half the $20,000 Canadian gain is included, then $6,000 of carried
+/// losses leave $4,000. Allocate tax over $94,000 including the wage.
+/// The test sets the US basis independently, at and one cent above the
+/// largest US gain qualifying at the converted tax payment.
+#[test]
+fn sale_source_uses_the_remaining_inclusion_and_the_payment_quote() {
+    use taxes::currency::Quote;
+    use taxes::returns::{CanadaAmounts, CreditQuotes};
+
+    let mut x = worked_year();
+    x.paid = vec![x.paid[3].clone()];
+    x.people[ADA].canada_gains[0].gain = 2_000_000;
+    x.people[ADA].carried.canada_losses = 600_000;
+    let cad = vec![CanadaAmounts {
+        amount: 9_000_000,
+        deferral_or_account_value: 0,
+    }];
+    let quotes = vec![
+        CreditQuotes {
+            usd_to_cad: Quote {
+                numerator: 4,
+                denominator: 3
+            },
+            cad_to_usd: Quote {
+                numerator: 3,
+                denominator: 4
+            },
+        };
+        x.people.len()
+    ];
+    let assess = |x: &Input| returns::assemble_native(x, &cad, &quotes).unwrap();
+    let y = assess(&x);
+    let filed = &y.canada.iter().find(|r| r.person == ADA).unwrap().filed;
+    assert_eq!(canada::capital(&filed.income), 1_000_000);
+    assert_eq!(canada::loss_deduction(filed), 600_000);
+    let allocated = canada::return_tax(&x.canada_rates, filed) * 400_000 / 9_400_000;
+    let paid = (3 * allocated + 2) / 4;
+    assert!(paid > 0);
+    let source = |x: &Input| {
+        let y = assess(x);
+        y.us.iter()
+            .flat_map(|u| &u.years)
+            .find(|(p, _)| *p == ADA)
+            .unwrap()
+            .1
+            .gain_at
+    };
+    x.people[ADA].us_gains[0].gain = (paid * 10) as i128;
+    assert_eq!(source(&x), Source::Canada);
+    x.people[ADA].us_gains[0].gain += 1;
+    assert_eq!(source(&x), Source::Resourced);
+    x.people[ADA].us_gains[0].gain = 1;
+    x.people[ADA].carried.canada_losses = 1_000_000;
+    assert_eq!(source(&x), Source::Resourced);
 }

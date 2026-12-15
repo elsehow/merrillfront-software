@@ -503,6 +503,8 @@ fn checked_carry_size(carried: &Carried, accounts: usize) -> Result<u128, Engine
 
 /// Assess the evidence-supported paired returns. Gains retain their original
 /// book currency, and Canadian carryovers never pass through an FX quote.
+/// Gain sourcing is an annual estimate. To check a source against payments
+/// attributed to individual sales, use [`assess_with_sale_taxes`].
 pub fn assess(
     household: &Household,
     year: &Year<'_>,
@@ -517,6 +519,92 @@ pub fn assess(
     assess_with_credits(household, year, carried, |member| {
         year.tax.credits(year.year, member)
     })
+}
+
+/// Check the annual source estimate against the Canadian income tax actually
+/// paid on each profitable stock sale (IRC §865(g)(2)). The caller supplies
+/// the tax in CAD cents by US sale observation ID, after any applicable credits.
+/// This checks the source only. The §904 basket amounts still come from the
+/// annual return. Loss sales require a different test and are unsupported here.
+pub fn assess_with_sale_taxes(
+    household: &Household,
+    year: &Year<'_>,
+    carried: &Carried,
+    paid_cad: &BTreeMap<String, u64>,
+) -> Result<NativeSettlement, EngineError> {
+    let result = assess(household, year, carried)?;
+    let returns = &result.assessed.year;
+    let mut seen = BTreeSet::new();
+    let mut assigned = vec![0u128; household.people.len()];
+    for observation in year.observations {
+        let CashflowEvent::IncomeObserved {
+            id,
+            member,
+            amount,
+            facets,
+            ..
+        } = &observation.event
+        else {
+            continue;
+        };
+        match facets.tax {
+            TaxFacet::RealizedLTCGUS | TaxFacet::RealizedSTCGUS => {}
+            TaxFacet::PrincipalResidenceGainUS => {
+                return Err(unsupported("expected only stock sales"));
+            }
+            _ => continue,
+        }
+        let gain = amount_cents(amount.amount())?;
+        if gain <= 0 {
+            return Err(unsupported("sale tax check requires positive US gains"));
+        }
+        if id.is_empty() || !seen.insert(id.as_str()) {
+            return Err(unsupported("each sale needs a distinct observation ID"));
+        }
+        let paid = *paid_cad
+            .get(id.as_str())
+            .ok_or_else(|| unsupported(format!("missing Canadian tax for sale {id}")))?;
+        let p = household
+            .index_of(*member)
+            .ok_or(EngineError::NoDateOfBirth(*member))?;
+        let person = &household.people[p];
+        if !(person.us_citizen && person.resident_in_canada) {
+            return Err(unsupported(
+                "sale tax check requires a US citizen resident in Canada",
+            ));
+        }
+        assigned[p] += u128::from(paid);
+        let q = year.tax.credits(year.year, *member)?.cad_to_usd;
+        let usd = taxes::currency::convert(paid, q.numerator, q.denominator)
+            .ok_or(EngineError::Currency)?;
+        let source = taxes::treaty::source(true, gain as u128, taxes::treaty::Item::Gains(usd));
+        let annual = returns
+            .us
+            .iter()
+            .flat_map(|r| &r.years)
+            .find(|(i, _)| *i == p);
+        if annual.is_none_or(|(_, m)| m.gain_at != source) {
+            return Err(unsupported(format!(
+                "sale {id} disagrees with the annual gain source"
+            )));
+        }
+    }
+    if seen.len() != paid_cad.len() {
+        return Err(unsupported("Canadian tax supplied for an unknown sale"));
+    }
+    for (p, paid) in assigned.into_iter().enumerate() {
+        let tax = returns
+            .canada
+            .iter()
+            .find(|r| r.person == p)
+            .map_or(0, |r| r.federal + r.provincial);
+        if paid > tax {
+            return Err(unsupported(
+                "assigned sale taxes exceed Canadian income tax",
+            ));
+        }
+    }
+    Ok(result)
 }
 
 /// Scoring assumes foreign income tax is taken into account when the model

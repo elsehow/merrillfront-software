@@ -662,22 +662,31 @@ def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : 
   gains := gain.toNat
   losses := (-gain).toNat
 
-/-- **`p`'s taxable income in Canada by kind and by where it arises**: each
-item at Canada's amount, less the s. 20(11) deduction on dividends arising in
-the US, and half the gain (s. 38(a)), arising at `gainAt`. Canada's tax falls
-on the US's categories by it (`US.taxOn`; Treas. Reg. §1.861-20(d), (e)). -/
-def caBaseAt (p : Person) (xs inUSD : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (gainAt : Source)
+/-- The part of the Canadian capital gain that still bears regular tax
+after inclusion (s. 38(a)) and the loss deduction (s. 111(1)(b)). -/
+def netCapital (x : Canada.Return) : ℕ := x.income.capital - x.lossDeduction
+
+/-- A fully offset gain receives no share of tax, even when other income
+leaves tax to pay. -/
+theorem sheltered_gain (x : Canada.Return) (covered : x.income.capital ≤ x.netCapitalLosses)
+    (tax income : ℕ) : share tax (netCapital x) income = 0 := by
+  simp [netCapital, Canada.Return.lossDeduction, Nat.min_eq_right covered, share]
+
+/-- Canadian taxable income by kind and source. Deduct s. 20(11) from US
+dividends and assign the remaining capital inclusion to its source
+(Treas. Reg. §1.861-20(d)–(f)). -/
+def caBaseAt (p : Person) (xs inUSD : List (Payment Person Account Item × CanadaUS.Item)) (netGain : ℕ) (gainAt : Source)
     (deducted : ℕ) : Income :=
   ⟨fun k s =>
-    if k = .gains then (if s = gainAt then Canada.taxableCapitalGain gain.toNat else 0)
+    if k = .gains then (if s = gainAt then netGain else 0)
     else total xs (fun e => if e.2.kind = k ∧ source g p inUSD e.2 = s then canadaAmount e else 0) -
       if k = .dividends ∧ s = .us then deducted else 0⟩
 
 /-- The common-unit specialization of `caBaseAt`. Treaty wage thresholds
 are stated in US dollars. With two currencies the income is in CAD but
 `inUSD` supplies the US-dollar gross for the source test. -/
-def caBase (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (gainAt : Source)
-    (deducted : ℕ) : Income := caBaseAt g p xs xs gain gainAt deducted
+def caBase (p : Person) (xs : List (Payment Person Account Item × CanadaUS.Item)) (netGain : ℕ) (gainAt : Source)
+    (deducted : ℕ) : Income := caBaseAt g p xs xs netGain gainAt deducted
 
 /-! ### Who files, and how -/
 
@@ -798,11 +807,13 @@ def assembleAt (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : Tax
        foreign := total fromUS (caFromUS p) - deducted p, foreignTax := total fromUS (creditable p) } : Canada.Return)
   let before := fun p => Canada.Return.tax ca.rates { filed p with foreignTax := 0 }
   let after := fun p => Canada.Return.tax ca.rates (filed p)
-  -- Where each person's gain arises, by Canada's tax on it (§865(g)(2)).
+  -- §865(g)(2) tests tax paid on each sale. With annual records we estimate
+  -- it from the share of Canadian tax on the remaining taxable gain.
+  let netGain := fun p => netCapital (filed p)
   let gainAt := fun p => CanadaUS.source (g.abroad p) (usGain p + g.usShort year p).toNat
-    (.gains (translatedTaxShare (toUS p) (before p) (Canada.taxableCapitalGain (caGain p).toNat)
-      (caBaseAt g p (xsCA p) (caInUSD p) (caGain p) .canada (deducted p)).total))
-  let base := fun p => caBaseAt g p (xsCA p) (caInUSD p) (caGain p) (gainAt p) (deducted p)
+    (.gains (translatedTaxShare (toUS p) (before p) (netGain p)
+      (caBaseAt g p (xsCA p) (caInUSD p) (netGain p) .canada (deducted p)).total))
+  let base := fun p => caBaseAt g p (xsCA p) (caInUSD p) (netGain p) (gainAt p) (deducted p)
   -- The treaty's credits on each kind arising in the US (XXIV(4), (5); §1.861-20(f)).
   let usCredit := fun p k => usTreatyCredit (toUS p) (usTax p k) (atSource p k) (before p) (after p)
     ((base p).amount k .us) (base p).total (creditable p k) (total fromUS (creditable p))

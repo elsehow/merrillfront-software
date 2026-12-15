@@ -1377,20 +1377,20 @@ theorem nonBusinessIncomeTax_le (k : Kind) (income paid claim : ℕ) :
     Canada.nonBusinessIncomeTax k income paid claim ≤ paid := by
   unfold Canada.nonBusinessIncomeTax; omega
 
-theorem caBaseAt_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℤ)
+theorem caBaseAt_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
     (gainAt : Source) (deducted : ℕ) (k : Kind) (s : Source) :
     (Returns.caBaseAt g p xs inUSD gain gainAt deducted).amount k s ≤
-      2 * total xs (·.1.amount) + Canada.taxableCapitalGain gain.toNat := by
+      2 * total xs (·.1.amount) + gain := by
   have := caBaseAt_cell_le g p xs inUSD k s
   simp only [Returns.caBaseAt]
   split
   · split <;> omega
   · omega
 
-theorem caBase_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℤ)
+theorem caBase_amount_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
     (gainAt : Source) (deducted : ℕ) (k : Kind) (s : Source) :
     (Returns.caBase g p xs gain gainAt deducted).amount k s ≤
-      2 * total xs (·.1.amount) + Canada.taxableCapitalGain gain.toNat := caBaseAt_amount_le g p xs xs gain gainAt deducted k s
+      2 * total xs (·.1.amount) + gain := caBaseAt_amount_le g p xs xs gain gainAt deducted k s
 
 theorem usIncomeWithin_of (i : taxes.Income) {m : ℕ} (h : ∀ k s, (income i).amount k s ≤ m) : usIncomeWithin m i :=
   ⟨⟨h .wages .us, h .wages .canada, h .wages .resourced⟩, ⟨h .interest .us, h .interest .canada, h .interest .resourced⟩,
@@ -1667,13 +1667,13 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have std : st.dividends.val ≤ 2 * 2 ^ 50 := by rw [st_d]; exact stle _
       have stp : st.pensions.val ≤ 2 * 2 ^ 50 := by rw [st_p]; exact stle _
       -- Canada's reading of income arising in the US.
-      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c 0#i128 .Canada 0#u128 rep.caPlaced sourcePlaced (by omega) caFits2
+      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c 0#u128 .Canada 0#u128 rep.caPlaced sourcePlaced (by omega) caFits2
         as ⟨fu, fu_eq⟩
       have fule : ∀ k, (income fu).amount k .us ≤ 2 * 2 ^ 50 := fun k => by
         rw [fu_eq]
         refine le_trans (caBaseAt_amount_le _ _ _ _ _ _ _ _ _)
           (le_trans (Nat.add_le_add (Nat.mul_le_mul_left 2 (caItemsW _)) (le_refl _)) ?_)
-        simp [Canada.taxableCapitalGain]
+        simp
       have cfS : ∀ k, Stages.At.caFromUS g ca view P k = (income fu).amount k .us := fun k => by
         rw [fu_eq, rep.xsCA, sourceItems]
         unfold Stages.At.caFromUS
@@ -1807,11 +1807,17 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         rw [b2_eq]
         obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, -⟩ := inc
         exact canadaTax_le _ i13 _ rfl ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12⟩ dnle
+      -- The taxable gain is the inclusion left after carried losses.
+      step with canada_capital_spec i13 as ⟨included, included_eq⟩
+      step with canada_loss_deduction_spec _ as ⟨loss, loss_eq⟩
+      step as ⟨netGain, netGain_eq⟩
+      have tcgle : netGain.val ≤ 2 ^ 49 := by
+        rw [netGain_eq, included_eq, i13_eq]
+        exact le_trans (Nat.sub_le _ _) (le_trans (Nat.sub_le _ _)
+          (show Canada.taxableCapitalGain cg.val.toNat ≤ 2 ^ 49 by unfold Canada.taxableCapitalGain; omega))
       -- Where the gain arises.
-      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c cg .Canada deducted rep.caPlaced sourcePlaced (by omega) caFits2
+      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c netGain .Canada deducted rep.caPlaced sourcePlaced (by omega) caFits2
         as ⟨i20, i20_eq⟩
-      have tcgle : Canada.taxableCapitalGain cg.val.toNat ≤ 2 ^ 49 := by
-        simp only [Canada.taxableCapitalGain]; omega
       have i20le : ∀ k s, (income i20).amount k s ≤ 2 * 2 ^ 50 + 2 ^ 49 := fun k s => by
         rw [i20_eq]
         exact le_trans (caBaseAt_amount_le _ _ _ _ _ _ _ _ _) (Nat.add_le_add (Nat.mul_le_mul_left 2 (caItemsW _)) tcgle)
@@ -1833,11 +1839,8 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with UScalar.hcast_inBounds_spec .I128 person.us_short_loss (by scalar_tac) as ⟨shortLoss, shortLoss_eq⟩
       step as ⟨withShort, withShort_eq⟩
       step as ⟨i22, i22_eq⟩
-      step as ⟨i23, i23_eq⟩
-      step as ⟨i24, i24_eq⟩
-      have i24le : i24.val ≤ 2 ^ 49 := by rw [i24_eq, i23_eq]; exact tcgle
-      have := Nat.mul_le_mul b2le (le_trans (Nat.min_le_left i24.val whole.val) i24le)
-      step with share_spec b2 i24 whole (by scalar_tac) as ⟨i25, i25_eq⟩
+      have := Nat.mul_le_mul b2le (le_trans (Nat.min_le_left netGain.val whole.val) tcgle)
+      step with share_spec b2 netGain whole (by scalar_tac) as ⟨i25, i25_eq⟩
       have i25le : i25.val ≤ 2 ^ 75 := by rw [i25_eq]; exact le_trans (share_le _ _ _) b2le
       step with intoUS i25 i25le as ⟨i25USD, i25USD_eq⟩
       have i25USDle := smallUS P i25.val i25le
@@ -1845,7 +1848,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with treaty_source_wide_spec person.facts.status.resident_in_canada i22 (.Gains i25USD)
         (fun t' ht' => by simp only [treatyItem, CanadaUS.Item.gains.injEq] at ht'; subst ht'; scalar_tac)
         as ⟨at1, at1_eq⟩
-      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c cg at1 deducted rep.caPlaced sourcePlaced (by omega) caFits2
+      step with ca_base_at_spec (personOr x.people.length P) cad x.paid g P _ hab c netGain at1 deducted rep.caPlaced sourcePlaced (by omega) caFits2
         as ⟨base, base_eq⟩
       have basele : ∀ k s, (income base).amount k s ≤ 2 * 2 ^ 50 + 2 ^ 49 := fun k s => by
         rw [base_eq]
@@ -1939,12 +1942,16 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have afterS : Stages.At.after g us ca view (usGainS x g us) caGain (input x).carried P = af.val := by
         unfold Stages.At.after
         rw [filedS, hrates, af_eq]
+      have netGainS : Stages.At.netGain g us ca view (usGainS x g us) caGain (input x).carried P = netGain.val := by
+        unfold Stages.At.netGain Returns.netCapital
+        rw [filedS, netGain_eq, included_eq, loss_eq]
+        rfl
       have gainAtS : Stages.At.gainAt g us ca view (usGainS x g us) caGain (input x).carried P =
           source at1 := by
         unfold Stages.At.gainAt
-        rw [hUS, beforeS, dedS, ← rep.xsCA, ← nativeGain, ← rep.usGain, hab, at1_eq]
+        rw [hUS, beforeS, netGainS, dedS, ← rep.xsCA, ← rep.usGain, hab, at1_eq]
         simp only [treatyItem]
-        rw [i25USD_eq, i25_eq, i24_eq, i23_eq, whole_eq, i20_eq, i22_eq]
+        rw [i25USD_eq, i25_eq, whole_eq, i20_eq, i22_eq]
         have sg := hd.shortGain P
         have sl := hd.shortLoss P
         change (g.usShort (input x).year P).toNat = _ at sg
@@ -1958,7 +1965,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
         rfl
       have baseS : Stages.At.base g us ca view (usGainS x g us) caGain (input x).carried P = income base := by
         unfold Stages.At.base
-        rw [hUS, gainAtS, dedS, ← rep.xsCA, ← nativeGain, base_eq, sourceItems]
+        rw [hUS, gainAtS, netGainS, dedS, ← rep.xsCA, base_eq, sourceItems]
       have onS : ∀ k (r y : U128), (income base).amount k .us = y.val → r.val = view.toUS P (share b2.val y.val tot.val) →
           Stages.At.canadaOn g us ca view (usGainS x g us) caGain (input x).carried P k = r.val := by
         intro k r y hy hr

@@ -1811,7 +1811,7 @@ theorem ca_base_sources_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P 
     (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (k : taxes.Kind) (deducted : U128) (ok : placed paid xs)
     (sourcePlaced : placed inUSD xs) (sourceFits : total (pairsOf inUSD xs.val) (·.1) ≤ big)
     (fits : 2 * total (pairsOf paid xs.val) (·.1) ≤ big) :
-    taxes.returns.ca_base_sources abroad paid inUSD xs k deducted ⦃ r => ∀ (gain : ℤ) (gainAt : Source), kind k ≠ .gains →
+    taxes.returns.ca_base_sources abroad paid inUSD xs k deducted ⦃ r => ∀ (gain : ℕ) (gainAt : Source), kind k ≠ .gains →
       ∀ s, amounts r s = (Returns.caBaseAt g p (itemsAs who paid xs) (itemsAs who inUSD xs) gain gainAt deducted.val).amount (kind k) s ⦄ := by
   unfold taxes.returns.ca_base_sources
   step with ca_amount_from_spec who paid inUSD g p abroad hab xs k .Us ok sourcePlaced sourceFits fits 0#usize as ⟨a, a_eq⟩
@@ -1851,7 +1851,7 @@ theorem caBase_cell_le (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item 
 (`Returns.caBase`), the gross-ups summing to at most `big`. -/
 @[step]
 theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.abroad p = abroad)
-    (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : I128) (gainAt : taxes.Source) (deducted : U128)
+    (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : U128) (gainAt : taxes.Source) (deducted : U128)
     (ok : placed paid xs) (sourcePlaced : placed inUSD xs)
     (sourceFits : total (pairsOf inUSD xs.val) (·.1) ≤ big) (fits : 2 * total (pairsOf paid xs.val) (·.1) ≤ big) :
     taxes.returns.ca_base_at abroad paid inUSD xs gain gainAt deducted ⦃ r =>
@@ -1860,8 +1860,6 @@ theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) 
   step with ca_base_sources_spec who paid inUSD g p abroad hab xs .Wages deducted ok sourcePlaced sourceFits fits as ⟨a, a_eq⟩
   step with ca_base_sources_spec who paid inUSD g p abroad hab xs .Interest deducted ok sourcePlaced sourceFits fits as ⟨b, b_eq⟩
   step with ca_base_sources_spec who paid inUSD g p abroad hab xs .Dividends deducted ok sourcePlaced sourceFits fits as ⟨c, c_eq⟩
-  step as ⟨n, n_eq⟩
-  step as ⟨t, t_eq⟩
   step as ⟨d, d_eq⟩
   step with ca_base_sources_spec who paid inUSD g p abroad hab xs .Pensions deducted ok sourcePlaced sourceFits fits as ⟨e, e_eq⟩
   step with ca_base_sources_spec who paid inUSD g p abroad hab xs .Benefits deducted ok sourcePlaced sourceFits fits as ⟨f, f_eq⟩
@@ -1873,7 +1871,7 @@ theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) 
   · exact b_eq gain.val (source gainAt) (by simp) s
   · exact c_eq gain.val (source gainAt) (by simp) s
   · show amounts d s = _
-    rw [d_eq s, t_eq, n_eq]
+    rw [d_eq s]
     simp
   · exact e_eq gain.val (source gainAt) (by simp) s
   · exact f_eq gain.val (source gainAt) (by simp) s
@@ -1881,7 +1879,7 @@ theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) 
 /-- The single-table reader specializes the native reader to a common unit. -/
 @[step]
 theorem ca_base_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.abroad p = abroad)
-    (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : I128) (gainAt : taxes.Source) (deducted : U128)
+    (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : U128) (gainAt : taxes.Source) (deducted : U128)
     (ok : placed paid xs) (fits : 2 * total (pairsOf paid xs.val) (·.1) ≤ big) :
     taxes.returns.ca_base abroad paid xs gain gainAt deducted ⦃ r =>
       income r = Returns.caBase g p (itemsAs who paid xs) gain.val (source gainAt) deducted.val ⦄ := by
@@ -2736,13 +2734,13 @@ theorem total_sum_comm {α β : Type} (l : List α) (K : List β) (f : β → α
 
 /-- **Canada's taxable income from a person's items is at most twice what
 they pay**, with the taxable part of their gain. -/
-theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℤ)
+theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
     (gainAt : Source) (deducted : ℕ) :
-    (Returns.caBaseAt g p xs inUSD gain gainAt deducted).total ≤ 2 * total xs (·.1.amount) + Canada.taxableCapitalGain gain.toNat := by
+    (Returns.caBaseAt g p xs inUSD gain gainAt deducted).total ≤ 2 * total xs (·.1.amount) + gain := by
   let ind : Kind → Source → Payment P ℕ Item × CanadaUS.Item → ℕ := fun k s e =>
     if k = .gains then 0 else if e.2.kind = k ∧ Returns.source g p inUSD e.2 = s then Returns.canadaAmount e else 0
   let gk : Kind → Source → ℕ := fun k s =>
-    if k = .gains ∧ s = gainAt then Canada.taxableCapitalGain gain.toNat else 0
+    if k = .gains ∧ s = gainAt then gain else 0
   have cell : ∀ k s, (Returns.caBaseAt g p xs inUSD gain gainAt deducted).amount k s ≤ total xs (ind k s) + gk k s := by
     intro k s
     simp only [Returns.caBaseAt, ind, gk]
@@ -2758,7 +2756,7 @@ theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List 
     generalize e.2.kind = kk
     generalize Returns.source g p inUSD e.2 = ss
     cases kk <;> cases ss <;> simp [Kind.all, Source.all] <;> omega
-  have gains : (Kind.all.map fun k => (Source.all.map fun s => gk k s).sum).sum = Canada.taxableCapitalGain gain.toNat := by
+  have gains : (Kind.all.map fun k => (Source.all.map fun s => gk k s).sum).sum = gain := by
     simp only [gk]
     cases gainAt <;> simp [Kind.all, Source.all]
   calc (Returns.caBaseAt g p xs inUSD gain gainAt deducted).total
@@ -2771,7 +2769,7 @@ theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List 
         intro s _
         exact cell k s
     _ = total xs (fun e => (Kind.all.map fun k => (Source.all.map fun s => ind k s e).sum).sum) +
-          Canada.taxableCapitalGain gain.toNat := by
+          gain := by
         rw [← gains]
         simp only [List.sum_map_add]
         congr 1
@@ -2779,14 +2777,14 @@ theorem caBaseAt_total_le {P : Type} (g : Given P ℕ) (p : P) (xs inUSD : List 
         congr 1
         refine List.map_congr_left fun k _ => ?_
         rw [total_sum_comm]
-    _ ≤ 2 * total xs (·.1.amount) + Canada.taxableCapitalGain gain.toNat := by
+    _ ≤ 2 * total xs (·.1.amount) + gain := by
         rw [← total_two]
         have := total_le xs _ _ fun e _ => each e
         omega
 
-theorem caBase_total_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℤ)
+theorem caBase_total_le {P : Type} (g : Given P ℕ) (p : P) (xs : List (Payment P ℕ Item × CanadaUS.Item)) (gain : ℕ)
     (gainAt : Source) (deducted : ℕ) :
-    (Returns.caBase g p xs gain gainAt deducted).total ≤ 2 * total xs (·.1.amount) + Canada.taxableCapitalGain gain.toNat := caBaseAt_total_le g p xs xs gain gainAt deducted
+    (Returns.caBase g p xs gain gainAt deducted).total ≤ 2 * total xs (·.1.amount) + gain := caBaseAt_total_le g p xs xs gain gainAt deducted
 
 /-- What a country reads of a person's items of a kind and source is at most
 what they pay. -/

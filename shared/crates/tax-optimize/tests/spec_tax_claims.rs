@@ -356,11 +356,7 @@ fn eligible_canadian_dividends_lower_tax_at_a_low_income() {
     );
 }
 
-/// One cent of interest moves the existing gain across the §865(g)(2)
-/// threshold. The two pre-credit amounts each rise one cent. The change
-/// in credit is much larger and accounts for the fall in household tax.
-#[test]
-fn one_cent_can_move_a_gain_between_foreign_tax_credit_baskets() {
+fn source_example(bank: i64, interest: i64) -> (Household, Household) {
     let [a, b] = [
         MemberId::from_path_local(1, 1),
         MemberId::from_path_local(1, 2),
@@ -377,23 +373,45 @@ fn one_cent_can_move_a_gain_between_foreign_tax_credit_baskets() {
             ),
             (
                 a,
-                10_220_329,
+                interest,
                 TaxFacet::OrdinaryInterest,
                 SocialInsuranceFacet::None,
             ),
             (a, 9_419_636, TaxFacet::LTCG, SocialInsuranceFacet::None),
         ],
-        bank: 6_451_797,
+        bank,
     };
     let more = h.with((a, 1, TaxFacet::OrdinaryInterest, SocialInsuranceFacet::None));
+    (h, more)
+}
+
+/// The old allocation assigned $9,419.63 and $9,419.64 of Canadian tax
+/// to a gain with only six cents left after carried losses. The credit
+/// jumped $4,791.09. Neither return reaches the threshold on the net gain.
+#[test]
+fn carried_losses_keep_the_almost_sheltered_gain_below_the_threshold() {
+    let (h, more) = source_example(6_451_797, 10_220_329);
+    let before = h.settle();
+    let after = more.settle();
+    assert_eq!(h.gain_source(&before), Some(Source::Resourced));
+    assert_eq!(more.gain_source(&after), Some(Source::Resourced));
+    assert_eq!(before.total().amount(), Decimal::new(5_165_775, 2));
+    assert_eq!(after.total().amount(), Decimal::new(5_165_776, 2));
+}
+
+/// A smaller loss leaves enough taxable gain to cross §865(g)(2)'s
+/// threshold. The change in credit still accounts for the fall in tax.
+#[test]
+fn one_cent_can_move_a_gain_between_foreign_tax_credit_baskets() {
+    let (h, more) = source_example(1_000_000, 3_481_149);
     let before = h.settle();
     let after = more.settle();
     let cents = |n| Decimal::new(n, 2);
     assert_eq!(h.gain_source(&before), Some(Source::Resourced));
     assert_eq!(more.gain_source(&after), Some(Source::Canada));
-    assert_eq!(after.us_tax.amount() - before.us_tax.amount(), cents(1));
+    assert_eq!(after.us_tax.amount(), before.us_tax.amount());
     assert_eq!(after.ca_tax.amount() - before.ca_tax.amount(), cents(1));
-    assert_eq!(after.ftc.amount() - before.ftc.amount(), cents(479_109));
-    assert_eq!(before.total().amount(), cents(4_223_813));
-    assert_eq!(after.total().amount(), cents(3_744_706));
+    assert_eq!(after.ftc.amount() - before.ftc.amount(), cents(176_152));
+    assert_eq!(before.total().amount(), cents(2_711_108));
+    assert_eq!(after.total().amount(), cents(2_534_957));
 }

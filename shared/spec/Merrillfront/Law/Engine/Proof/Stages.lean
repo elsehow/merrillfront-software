@@ -82,10 +82,12 @@ def filed (p : Fin n) : Canada.Return :=
     foreignTax := total fromUS (creditable g us ca view usGain carried p) }
 def before (p : Fin n) := Canada.Return.tax ca.rates { filed g us ca view usGain caGain carried p with foreignTax := 0 }
 def after (p : Fin n) := Canada.Return.tax ca.rates (filed g us ca view usGain caGain carried p)
+def netGain (p : Fin n) := netCapital (filed g us ca view usGain caGain carried p)
 def gainAt (p : Fin n) := CanadaUS.source (g.abroad p) (usGain p + g.usShort year p).toNat
-  (.gains (view.toUS p (share (before g us ca view usGain caGain carried p) (Canada.taxableCapitalGain (caGain p).toNat)
-    (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (caGain p) .canada (deducted g us ca view usGain carried p)).total)))
-def base (p : Fin n) := caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (caGain p) (gainAt g us ca view usGain caGain carried p)
+  (.gains (view.toUS p (share (before g us ca view usGain caGain carried p) (netGain g us ca view usGain caGain carried p)
+    (caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p) .canada (deducted g us ca view usGain carried p)).total)))
+def base (p : Fin n) := caBaseAt g p (xsCA g ca view.canada p) (xsCA g ca view.us p) (netGain g us ca view usGain caGain carried p)
+  (gainAt g us ca view usGain caGain carried p)
   (deducted g us ca view usGain carried p)
 def canadaOn (p : Fin n) (k : Kind) := view.toUS p (share (before g us ca view usGain caGain carried p)
   ((base g us ca view usGain caGain carried p).amount k .us) (base g us ca view usGain caGain carried p).total)

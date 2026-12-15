@@ -1759,12 +1759,29 @@ with every figure checked by hand.
 * Canada's one credit for US tax (s. 126(1), per country) is divided among the
   kinds of US income by the creditable tax on each; neither text says how
   ("Foreign tax credits and the treaty").
-* A gain's source is figured on the person's net gain for the year, with
-  Canada's tax on it its share of their Canadian tax by taxable income; a net
-  loss arises nowhere, and the losses §1211(b) allows reduce taxable income in
-  each basket by its share of gross income, as the standard deduction does
-  (§904(b)(2) and Treas. Reg. §1.904(b)-1's adjustments for capital losses are
-  not stated).
+* For §904, Treas. Reg. §1.861-20(e)–(f) allocates tax by foreign taxable
+  income after the relevant deductions. `Returns.netCapital` takes the
+  Canadian inclusion less the s. 111(1)(b) deduction from the filed return.
+  The numerator and denominator both use that remainder. A fully offset
+  inclusion receives zero weight (`Returns.sheltered_gain`). Credits for
+  US tax on other items stay with those items. This model combines federal
+  and provincial tax and uses the regular income base even when minimum tax
+  binds. A Canadian minimum-tax calculation can still include a gain that
+  regular losses offset. Separate allocation by levy remains open.
+* IRC §865(g)(2) asks how much foreign tax was actually paid on **each sale**.
+  The annual projection estimates that amount using the same Canadian
+  fraction multiplied by tax before item-specific foreign credits. It
+  translates the resulting cents at the credit quote and compares ten times
+  that amount with the person's net US gain. The allocation regulation does
+  not prescribe this estimate for §865. For two sales with US gains of $150
+  and $450 and attributed tax of $15.75 and $44.25, the total reaches 10%
+  while only the first sale does individually. With separate payment evidence,
+  `tax::engine::native::assess_with_sale_taxes` checks each profitable stock
+  sale and refuses disagreement with the annual source. It cannot assess
+  mixed sources or certify a loss sale. A net annual loss arises nowhere in
+  the projection. Losses §1211(b) allows reduce taxable income in each basket
+  by its share of gross income, as the standard deduction does. The model
+  omits the capital loss adjustments of §904(b)(2) and Treas. Reg. §1.904(b)-1.
 * The US's unused tax carried back to the year before (`US.Moved.back`) is
   refunded at the settlement that assesses the year (`Returns.refund`), as
   the year before's credit grows by it; the minimum tax's own credit takes no
@@ -2295,11 +2312,12 @@ gains stay in the same foreign tax credit baskets.
 | --- | --- |
 | The Canadian dividend credit can exceed tax on the grossed-up income. | On a $20,000 salary, $1,000 in eligible dividends lowers modeled Canadian tax by about $53 after BC's low-income tax reduction. |
 | A gift deduction limited by income can grow faster than the tax on additional income. | A qualified dividend at the 0% rate can increase the deduction for appreciated property against ordinary income. |
-| At the 10% threshold in IRC §865(g)(2), the model can move a gain from the treaty re-sourced basket to the Canadian basket. | In the regression case, one cent more interest raises both pre-credit amounts by one cent each. The foreign tax credit increases by $4,791.09. Household tax falls from $42,238.13 to $37,447.06. |
+| A carried loss leaves six cents of Canadian taxable gain. | A cent more interest raises combined tax from $51,657.75 to $51,657.76. Using the full inclusion before deducting losses had produced a $4,791.07 fall. |
+| With less loss to deduct, a gain can still cross the 10% sourcing threshold. | A cent more interest increases the credit by $1,761.52. Combined tax falls from $27,111.08 to $25,349.57. |
 
-The last example checks the actual source on both US returns. It illustrates
-the effect of the model's allocation of Canadian tax to a gain. The proof
-does not establish that the allocation fits a particular taxpayer's facts.
+Both regressions read the actual source on both US returns. The native
+currency example in `taxes/tests/examples.rs` checks the threshold at equality
+and a cent above, with independent US and Canadian gains and a payment quote.
 
 **Where production computes a Canadian return today**, for the engine swap
 (roadmap item 13): the federal schedule and basic personal amount in
