@@ -142,11 +142,17 @@ pub fn enhanced_schedule(p: &Payroll) -> Schedule {
 
 /// `Payroll.credited`.
 pub fn credited(p: &Payroll, wages: u128) -> u128 {
+    if wages == 0 {
+        return 0;
+    }
     tax(&base_cpp(p), wages) + tax(&premium(p), wages)
 }
 
 /// What the person pays on wages: CPP, CPP2 and EI.
 pub fn contributions(p: &Payroll, wages: u128) -> u128 {
+    if wages == 0 {
+        return 0;
+    }
     tax(&base_cpp(p), wages) + tax(&enhanced_schedule(p), wages) + tax(&premium(p), wages)
 }
 
@@ -241,6 +247,9 @@ pub const MINIMUM_RATE: u128 = 205000;
 
 /// `Return.enhanced`.
 pub fn enhanced(r: &Rates, x: &Return) -> u128 {
+    if x.income.employment == 0 {
+        return 0;
+    }
     tax(&enhanced_schedule(&r.payroll), x.income.employment)
 }
 

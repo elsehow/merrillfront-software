@@ -199,6 +199,9 @@ theorem canada_credited_spec (p : taxes.canada.Payroll) (wages : U128) (ok : pay
     (fits : 1000000 * wages.val ≤ U128.max) :
     taxes.canada.credited p wages ⦃ r => r.val = (payroll p).credited wages.val ⦄ := by
   unfold taxes.canada.credited
+  split
+  · have zero : wages.val = 0 := by scalar_tac
+    simp [Canada.Payroll.credited, zero, Schedule.tax_zero]
   step with canada_base_cpp_spec p ok.1 as ⟨s, s_eq, s_ok⟩
   step as ⟨a, a_eq⟩
   step with canada_premium_spec p ok.2.2.2 as ⟨t, t_eq, t_ok⟩
@@ -217,6 +220,9 @@ theorem canada_contributions_spec (p : taxes.canada.Payroll) (wages : U128) (ok 
       r.val = (payroll p).baseCpp.tax wages.val + (payroll p).enhanced.tax wages.val +
         (payroll p).premium.tax wages.val ⦄ := by
   unfold taxes.canada.contributions
+  split
+  · have zero : wages.val = 0 := by scalar_tac
+    simp [zero, Schedule.tax_zero]
   step with canada_base_cpp_spec p ok.1 as ⟨s, s_eq, s_ok⟩
   step as ⟨a, a_eq⟩
   step with canada_enhanced_schedule_spec p ok.2.1 ok.2.2.1 as ⟨e, e_eq, e_ok⟩
@@ -581,6 +587,9 @@ theorem canada_enhanced_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) 
     (small : x.income.employment.val ≤ big) :
     taxes.canada.enhanced r x ⦃ e => e.val = Canada.Return.enhanced (canadaRates r) (canadaReturn x) ⦄ := by
   unfold taxes.canada.enhanced
+  split
+  · have zero : x.income.employment.val = 0 := by scalar_tac
+    simp [Canada.Return.enhanced, canadaReturn, canadaIncome, zero, Schedule.tax_zero]
   step with canada_enhanced_schedule_spec r.payroll ok.2.1 ok.2.2.1 as ⟨s, s_eq, s_ok⟩
   have := big_eq
   have : 1000000 * x.income.employment.val ≤ U128.max := by scalar_tac
