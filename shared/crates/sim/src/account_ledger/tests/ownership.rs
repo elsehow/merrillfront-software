@@ -41,13 +41,13 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         book.pass_at_death(5, 0.5);
         assert!((book.books[0].lots[0].us - 0.6).abs() < 1e-10);
         let deemed = if elects_out { 400_000. } else { 0. };
-        assert_eq!(book.books[0].canadian_cost(), 400_000. + deemed);
+        assert_eq!(book.books[0].canadian_cost(1), 400_000. + deemed);
         assert_eq!(book.total(), 1_000_000.);
         book.close_tax_year(11, 0.5, false);
         assert_eq!(book.pending > 0., elects_out);
         book.cashflow(1_000_000., 0.5, 12);
-        assert!((book.gains[1] - 400_000.).abs() < 1e-6);
-        assert_eq!(book.gains[2], 1_600_000. - deemed);
+        assert!((book.gains[1][1] - 400_000.).abs() < 1e-6);
+        assert_eq!(book.gains[1][2], 1_600_000. - deemed);
     }
 }
 
@@ -63,7 +63,7 @@ fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() 
     let mut original = Ledger::open(&o, &rules()).unwrap();
     for b in [&mut book, &mut original] {
         b.cashflow(400_000., 1., 0);
-        b.payouts = [4000., 3000.];
+        b.payouts[0] = [4000., 3000.];
     }
     assert_eq!(
         book.tax_on_gains_to_date(1.),
@@ -118,4 +118,202 @@ fn ownership_cannot_name_an_unassessed_third_person() {
     let mut f = joint();
     f.first_death.as_mut().unwrap().died = stranger;
     assert!(Ledger::open_attributed(&o, &rules(), &f).is_err());
+}
+
+fn owner_opening(positions: &[Option<usize>]) -> OwnerOpening {
+    let [a, b] = joint().filers;
+    OwnerOpening {
+        filers: [a, b],
+        positions: positions.iter().map(|p| p.map(|i| [a, b][i])).collect(),
+        purchase_owner: TaxAttribution::SoleOwner(a),
+        cash_interest_owner: TaxAttribution::SoleOwner(b),
+        wages_usd: [0.; 2],
+        opening_loss_owner: b,
+        first_death: None,
+    }
+}
+
+fn near(got: f64, expected: f64) {
+    assert!((got - expected).abs() < 1e-8, "{got} != {expected}");
+}
+
+#[test]
+fn highest_us_cost_lots_sell_first_and_canadian_cost_pools_by_filer() {
+    let mut recent = lot(Asset::Stock, 100., 80., 200.);
+    recent.acquired = Some(Date::from_ymd(2029, 12, 1).unwrap());
+    let o = opening(vec![
+        lot(Asset::Stock, 100., 20., 10.),
+        lot(Asset::Stock, 100., 40., 50.),
+        recent,
+    ]);
+    let facts = owner_opening(&[Some(0), Some(0), Some(1)]);
+    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    assert_eq!(book.cashflow(150., 1., 0), 0.);
+    near(book.gains[0][1], 30.);
+    near(book.gains[0][2], 35.);
+    near(book.gains[1][0], 20.);
+    near(book.gains[1][2], -100.);
+    near(book.books[STOCK].canadian_cost(0), 45.);
+    near(book.books[STOCK].canadian_cost(1), 0.);
+    let quote = book.tax_on_gains_to_date(1.);
+    book.close_tax_year(11, 1., false);
+    assert_eq!(book.pending, quote);
+    assert_eq!(book.banks[0][2], 0.);
+    assert_eq!(book.banks[1][2], 50.);
+}
+
+#[test]
+fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares() {
+    let o = opening(vec![
+        lot(Asset::Stock, 100., 100., 100.),
+        lot(Asset::Stock, 300., 300., 300.),
+        lot(Asset::Bond, 200., 100., 100.),
+        held(0, Asset::Cash, 1200.),
+        held(2, Asset::Stock, 300.),
+    ]);
+    let mut facts = owner_opening(&[Some(0), Some(1), Some(0), None, None]);
+    facts.purchase_owner = joint().taxable;
+    let mut paying = rules();
+    paying.stock_payout_yield = 0.12;
+    paying.bond_payout_yield = 0.06;
+    paying.cash_interest = 1.01_f64.powi(12) - 1.;
+    let mut book = Ledger::open_with_owners(&o, &paying, &facts).unwrap();
+    book.grow([0.01, 0.005], 0.);
+    near(book.payouts[0][0], 1.);
+    near(book.payouts[1][0], 3.);
+    near(book.payouts[0][1], 1.);
+    near(book.payouts[1][1], 12.);
+    let cash = book.balances[0][CASH];
+    book.rebalance(book.stock_share(), 1., 1);
+    near(book.books[BOND].owned_units[0], 200. + cash * 0.25);
+    near(book.books[BOND].owned_units[1], cash * 0.75);
+    near(book.books[BOND].canadian_cost(0), 100. + cash * 0.25);
+    near(book.books[BOND].canadian_cost(1), cash * 0.75);
+    assert_eq!(book.cashflow(200., 1., 1), 0.);
+    near(book.gains[0][2], 50. * 100. / (200. + cash * 0.25));
+    near(book.gains[1][2], 0.);
+}
+
+#[test]
+fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
+    let mut o = opening(vec![lot(Asset::Stock, 300_000., 0., 0.)]);
+    o.wage_usd = 200_000.;
+    o.wage_cad = o.wage_usd;
+    o.working_months = 12;
+    o.canadian_net_capital_loss = 40_000.;
+    let quote = |wages_usd, loss_owner| {
+        let mut facts = owner_opening(&[Some(0)]);
+        facts.wages_usd = wages_usd;
+        facts.opening_loss_owner = facts.filers[loss_owner];
+        let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+        let deferred = book.deferred_gain_tax(0, 1., 1);
+        book.cashflow(300_000., 1., 0);
+        assert_eq!(deferred, book.tax_on_gains_to_date(1.));
+        book.close_tax_year(11, 1., false);
+        assert_eq!(book.pending, deferred);
+        book.pending
+    };
+    assert!(quote([180_000., 20_000.], 1) > quote([20_000., 180_000.], 1));
+    assert!(quote([180_000., 20_000.], 1) > quote([180_000., 20_000.], 0));
+}
+
+#[test]
+fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() {
+    let o = opening(vec![
+        lot(Asset::Stock, 100., 20., 50.),
+        lot(Asset::Stock, 100., 80., 70.),
+    ]);
+    let facts = owner_opening(&[Some(0), Some(1)]);
+    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let death = FirstDeath {
+        month: 5,
+        died: facts.filers[0],
+        elects_out_of_rollover: true,
+    };
+    book.set_first_death(Some(death)).unwrap();
+    let mut independent = book.clone();
+    independent.set_first_death(None).unwrap();
+    independent.pass_at_death(5, 0.5);
+    assert!(independent.set_first_death(Some(death)).is_err());
+    independent
+        .set_first_death(Some(FirstDeath { month: 6, ..death }))
+        .unwrap();
+    assert_eq!(independent.books[STOCK].lots[0].us, 0.2);
+    book.pass_at_death(5, 0.5);
+    assert_eq!(book.books[STOCK].lots[0].us, 0.8);
+    assert_eq!(book.books[STOCK].lots[1].us, 1.);
+    assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
+    assert_eq!(book.books[STOCK].canadian_cost(1), 270.);
+    assert_eq!(book.gains, [[0., 0., 150.], [0.; 3]]);
+    assert_eq!(book.cashflow(100., 0.5, 6), 0.);
+    // The inherited lot now sells first by US basis. Canada uses the
+    // survivor's pooled cost over both lots after the transfer.
+    assert_eq!(book.gains[0], [0., 0., 150.]);
+    assert_eq!(&book.gains[1][..2], &[0.; 2]);
+    near(book.gains[1][2], 65.);
+    assert!(book.set_first_death(Some(death)).is_err());
+    book.set_first_death(None).unwrap();
+}
+
+#[test]
+fn the_decedent_earns_wages_through_the_death_month_only() {
+    let mut o = opening(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
+    o.wage_usd = 240_000.;
+    o.wage_cad = o.wage_usd;
+    o.working_months = 24;
+    let mut facts = owner_opening(&[Some(0)]);
+    facts.wages_usd[0] = o.wage_usd;
+    let death = FirstDeath {
+        month: 0,
+        died: facts.filers[0],
+        elects_out_of_rollover: false,
+    };
+    facts.first_death = Some(death);
+    let mut model = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let early_quote = model.deferred_gain_tax(0, 1., 1);
+    let mut no_death = model.clone();
+    no_death.set_first_death(None).unwrap();
+    assert_eq!(early_quote, no_death.deferred_gain_tax(0, 1., 1));
+    let mut comparison = o.clone();
+    comparison.wage_usd = 20_000.;
+    comparison.wage_cad = comparison.wage_usd;
+    let legacy = Ownership {
+        filers: facts.filers,
+        taxable: TaxAttribution::SoleOwner(death.died),
+        wage_earner: death.died,
+        opening_loss_owner: death.died,
+        first_death: Some(death),
+    };
+    let mut benchmark = Ledger::open_attributed(&comparison, &rules(), &legacy).unwrap();
+    assert!(early_quote > benchmark.deferred_gain_tax(0, 1., 1));
+    for book in [&mut model, &mut benchmark] {
+        book.cashflow(400_000., 1., 0);
+        book.pass_at_death(0, 1.);
+        let quote = book.tax_on_gains_to_date(1.);
+        book.close_tax_year(11, 1., false);
+        assert_eq!(book.pending, quote);
+    }
+    assert_eq!(model.pending, benchmark.pending);
+}
+
+#[test]
+fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
+    let o = opening(vec![
+        lot(Asset::Stock, 100., 100., 100.),
+        held(0, Asset::Cash, 20.),
+    ]);
+    let r = rules();
+    let mut facts = owner_opening(&[Some(0)]);
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    facts.positions.push(Some(facts.filers[0]));
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    facts.positions = vec![None, None];
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    facts.positions[0] = Some(MemberId::from_path_local(1, 3));
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    facts.positions[0] = Some(facts.filers[0]);
+    facts.wages_usd[0] = 100.;
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    facts.wages_usd = [-100., 100.];
+    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
 }

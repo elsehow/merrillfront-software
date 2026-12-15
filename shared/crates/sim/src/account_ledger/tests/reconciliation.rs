@@ -38,7 +38,7 @@ fn compare_holdings(scheduled: &Ledger, native: &AccountHoldings) {
         near(lot.us * lot.units, native.us_basis.to_f64_lossy());
     }
     near(
-        book.canadian_cost(),
+        book.canadian_cost(0),
         active.iter().map(|lot| lot.ca_cost.to_f64_lossy()).sum(),
     );
     near(scheduled.balances[0][CASH], native.cash.to_f64_lossy());
@@ -251,19 +251,19 @@ fn native_lot_sales_agree_through_two_year_closes_and_the_scheduled_settlement()
                 1 => {
                     compare_holdings(book, &native.months[0].closing.per_account[&account]);
                     check_carry(book, carry);
-                    assert_eq!(book.gains, [0.; 3]);
+                    assert_eq!(book.gains, [[0.; 3]; 2]);
                     assert_eq!(book.pending, 0.);
                 }
                 2 => {
                     compare_holdings(book, &native.months[1].closing.per_account[&account]);
-                    for (got, expected) in book.gains.into_iter().zip(year_two) {
+                    for (got, expected) in book.gains[0].into_iter().zip(year_two) {
                         near(got, expected.to_f64().unwrap());
                     }
                     assert_eq!(book.pending, 0.);
                 }
                 13 => {
                     check_carry(book, assessment);
-                    assert_eq!(book.gains, [0.; 3]);
+                    assert_eq!(book.gains, [[0.; 3]; 2]);
                     near(book.pending, bill);
                     near(book.resources(), book.available() - bill);
                 }
@@ -314,5 +314,5 @@ fn native_lot_sales_agree_through_two_year_closes_and_the_scheduled_settlement()
     near(scheduled.total(), 1_000_000. - bill - 100.);
     near(scheduled.books[STOCK].units, 500_000. - (bill + 100.) / 2.);
     // Funding the prior year's tax realizes a gain in the new tax year.
-    near(scheduled.gains[1], (bill + 100.) / 2. * 1.8);
+    near(scheduled.gains[0][1], (bill + 100.) / 2. * 1.8);
 }
