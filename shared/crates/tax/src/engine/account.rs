@@ -68,10 +68,11 @@ pub fn assess(household: &Household, year: &Year<'_>) -> Result<Assessment, Engi
             })
         })
         .collect::<Result<_, EngineError>>()?;
-    let has_capital = input
-        .people
-        .iter_mut()
-        .fold(false, |any, person| clear_capital(person) || any);
+    // Clear every filer's gains before pricing the household without sales.
+    let mut has_capital = false;
+    for person in &mut input.people {
+        has_capital |= clear_capital(person);
+    }
     let (base_us, base_canada) = if has_capital {
         net_due(&assemble(&input))
     } else {
