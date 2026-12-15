@@ -110,19 +110,21 @@ def assess_export(portfolio, cfg, model, plan, orders, sells, include_buys, revi
         raise ValueError('Sell orders differ from the selected lot quantities.')
 
     # Price the sales at supplied marks. The purchases together must fit
-    # at their limits without any proceeds from the sales.
+    # at their limits without any proceeds from the sales. These staged
+    # baskets differ from the verifier's original marked basket.
     stages = {}
     if sells:
         fees = sum(_txn_cost(Decimal(str(s.market_value)), Decimal(str(s.quantity)), cfg)
                    for s in sells.values())
-        stages['sales'] = replace(plan, buys=(), transaction_cost=fees)
+        stages['sales'] = replace(plan, buys=(), transaction_cost=fees, verification_receipt={})
     if include_buys and orders:
         buys = tuple(replace(b, dollars=float(o.dollars)) for b, o in zip(plan.buys, orders))
         fees = sum(_txn_cost(o.dollars, Decimal(o.shares), cfg) for o in orders)
-        stages['purchases'] = replace(plan, sells=(), buys=buys, transaction_cost=fees)
+        stages['purchases'] = replace(plan, sells=(), buys=buys, transaction_cost=fees, verification_receipt={})
         if sells:
             # Retain same-day replacement effects as well as each isolated stage.
-            stages['combined'] = replace(plan, buys=buys, transaction_cost=fees + stages['sales'].transaction_cost)
+            stages['combined'] = replace(plan, buys=buys, transaction_cost=fees + stages['sales'].transaction_cost,
+                                         verification_receipt={})
     if not stages:
         raise ValueError('No executable orders remain after the settled cash check.')
     revision = hashlib.sha256(json.dumps(review, sort_keys=True, default=str).encode()).hexdigest()

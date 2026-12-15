@@ -1,5 +1,8 @@
 //! Build the lot model once, including all sources of sell proceeds.
 //! The search uses mark prices. A later fit spends cash at buy limits.
+mod fixed;
+use fixed::FixedBasket;
+
 use crate::{
     company::{Amounts, Company, Weights},
     model::{Expr, Model},
@@ -64,6 +67,12 @@ struct Allocation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Search {
+    fixed: Option<FixedBasket>,
+    #[serde(default)]
+    skip_eligible_bound: bool,
+    // Optional exploration interval for net US realization before commissions.
+    // It restricts proposals only. The closing comparison covers the original menu.
+    realization_range_usd: Option<[f64; 2]>,
     etf: Vec<Lot>,
     stock: Vec<Lot>,
     trims: Vec<Lot>,
@@ -256,6 +265,18 @@ impl Search {
     }
 
     pub fn run(mut self) -> Result<Value, String> {
+        let fixed = self
+            .fixed
+            .as_ref()
+            .map(|f| f.decisions(&self))
+            .transpose()?;
+        if fixed.is_some() {
+            // A rounded basket can depart from the allocation anchor by a share.
+            // Dropping the anchor altogether gives a superset for the lower bound.
+            for c in &mut self.classes {
+                c.anchor = None;
+            }
+        }
         let mut m = Model::default();
         let mut t = Trades::default();
         let r = &self.rates;
@@ -315,9 +336,23 @@ impl Search {
             }
         }
         t.quantities(&mut m, &self)?;
+        if let Some([lo, hi]) = self.realization_range_usd {
+            if lo > hi || self.sources.is_empty() {
+                return Err("invalid realization interval or missing lot evidence".into());
+            }
+            if fixed.is_none() {
+                let mut gain = t.lt.clone();
+                gain.add(&t.st, 1.);
+                m.constrain(&gain, Some(lo), Some(hi));
+            }
+        }
         let mut buy = vec![];
         let mut opens = vec![];
-        let maximum = self.cash + m.bounds(&t.proceeds).1;
+        let mut maximum = self.cash + m.bounds(&t.proceeds).1;
+        if fixed.is_some() {
+            // A positive cent-rounded buy limit is at least half the mark.
+            maximum = 2. * (maximum + 0.01 * (self.sources.len() + self.buys.len()) as f64);
+        }
         for b in &self.buys {
             let x = m.dollars(0., maximum);
             if let Some(losses) = t.loss_sales.get(&b.symbol) {
@@ -340,7 +375,9 @@ impl Search {
             buy.push(x)
         }
         let mut spending = t.purchases.difference(&t.proceeds);
-        if self.company.is_some() || self.classes.iter().any(|c| c.anchor.is_some()) {
+        if fixed.is_none()
+            && (self.company.is_some() || self.classes.iter().any(|c| c.anchor.is_some()))
+        {
             spending.add(&t.purchases, self.buffer + self.buy_rate);
             spending.add(&t.fees, 1.);
             // Do not make a hold infeasible just because the buy menu
@@ -359,12 +396,39 @@ impl Search {
                 spending = spending.plus(reserve);
             }
         }
-        m.constrain(&spending, None, Some(self.cash));
+        if let Some(basket) = &self.fixed {
+            for (item, dollars) in self.buys.iter().zip(&buy) {
+                // A missing quote cannot justify a tighter lower bound. A
+                // positive rounded limit is at least half its unrounded mark.
+                let ratio = basket
+                    .limit_ratios
+                    .get(&item.symbol)
+                    .copied()
+                    .unwrap_or(0.5);
+                if !ratio.is_finite() || ratio < 0.5 {
+                    return Err("invalid limit to mark ratio".into());
+                }
+                spending.add(dollars, ratio - 1.);
+            }
+        }
+        // The order ledger rounds each sale credit and purchase debit to cents.
+        // In the outer model only, allow a cent per possible posting.
+        let cash = if fixed.is_some() {
+            self.cash + 0.01 * (self.sources.len() + buy.len()) as f64
+        } else {
+            self.cash
+        };
+        m.constrain(&spending, None, Some(cash));
         t.fees.add(&t.purchases, self.buy_rate);
         let mut limits = BTreeMap::new();
         let dev = t.allocation(&mut m, &self, &mut limits)?;
+        let stage = if fixed.is_some() {
+            crate::company::Stage::AtMarks
+        } else {
+            crate::company::Stage::Search
+        };
         let company = match &self.company {
-            Some(c) => c.apply(&mut m, &t.funds, true)?,
+            Some(c) => c.apply(&mut m, &t.funds, stage)?,
             None => Expr::default(),
         };
         let mut turnover = t.proceeds.clone();
@@ -412,6 +476,39 @@ impl Search {
             tangent(&mut m, &price, &y, 0.);
             risks.push((y, price))
         }
+        // Obtain the lower bound *before* fixing any order. Keep the same six
+        // prices, but omit search-only cushions that could exclude executable
+        // orders. Continuous purchases and risk tangents relax the model.
+        let eligible_lower_bound = if let Some(selected) = &fixed {
+            let bound = if self.skip_eligible_bound {
+                None
+            } else {
+                m.solve(&cost, self.seconds.min(60.), 0.2)?.bound
+            };
+            for (open, &amount) in opens.iter().zip(
+                self.buys
+                    .iter()
+                    .zip(&selected.buy)
+                    .filter_map(|(menu, amount)| menu.new.then_some(amount)),
+            ) {
+                let active = f64::from(amount > 0.);
+                m.constrain(open, Some(active), Some(active));
+            }
+            for (variables, values) in [
+                (&sell, &selected.sell),
+                (&harvest, &selected.harvest),
+                (&rebal, &selected.rebal),
+                (&consol, &selected.consol),
+                (&buy, &selected.buy),
+            ] {
+                for (variable, &value) in variables.iter().zip(values) {
+                    m.constrain(variable, Some(value), Some(value));
+                }
+            }
+            bound
+        } else {
+            None
+        };
         // Reserve part of the one dollar budget for the tangent error.
         let mut best = m.solve(&cost, self.seconds, 0.2)?;
         let mut error = 0.;
@@ -456,6 +553,8 @@ impl Search {
             "consol":values(&consol),"buy":values(&buy),"opens":values(&opens),"drift_dev":values(&dev),
             "proceeds":t.proceeds.eval(&best.values),"cost":best.cost+error,"status":best.status,
             "diagnostics": {
+                "coverage": if fixed.is_some() { "fixed_basket" } else if self.realization_range_usd.is_some() { "realization_range" } else { "eligible_lots" },
+                "trim_lots": self.trims.len(), "realization_range_usd": self.realization_range_usd, "eligible_lower_bound": eligible_lower_bound,
                 "class_limits": limits, "checks": [best.verification],
                 "economic_cost_usd": best.cost + error, "components_usd": terms,
                 "approximation_usd": error, "lower_bound": best.bound, "gap_usd": gap,

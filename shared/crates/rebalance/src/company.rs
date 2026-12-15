@@ -24,9 +24,20 @@ pub struct Uncertainty {
     weights: Weights,
 }
 
+pub enum Stage {
+    Search,
+    Fit,
+    AtMarks,
+}
+
 impl Company {
-    pub fn apply(&self, m: &mut Model, deltas: &Amounts, search: bool) -> Result<Expr, String> {
-        let band = self.band * if search { 0.99 } else { 1. };
+    pub fn apply(&self, m: &mut Model, deltas: &Amounts, stage: Stage) -> Result<Expr, String> {
+        let band = self.band
+            * if matches!(stage, Stage::Search) {
+                0.99
+            } else {
+                1.
+            };
         if band < 0. || self.wealth <= 0. || self.risk < 0. {
             return Err("invalid company model".into());
         }
@@ -69,7 +80,7 @@ impl Company {
             if m.bounds(&upper).1 > band {
                 m.constrain(&upper, None, Some(band))
             }
-            if !search || self.risk == 0. {
+            if matches!(stage, Stage::Fit) || self.risk == 0. {
                 continue;
             }
             // Mandated piecewise company penalty. Drop only tangents

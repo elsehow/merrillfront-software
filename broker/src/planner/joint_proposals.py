@@ -6,6 +6,7 @@ the actual finalized plan/order objects so later selection cannot rebuild a
 different basket under the winning label.
 """
 from copy import deepcopy
+from dataclasses import replace
 
 from . import household_scoring, household_search
 from .optimizer.errors import OptimizerError
@@ -85,11 +86,16 @@ def build(inputs_by_root, reference_root, *, account, as_of, context_id, book_sh
                 family_plans, family_orders, proposals = household_search.build_candidates(inputs,
                     **(dict(baseline_only=True) if baseline_only else {}))
                 request = household_scoring.make_request(first.portfolio, inputs.joint_tax,
-                    family_plans, account, as_of, context_id)
+                    family_plans, account, as_of, context_id, orders_by_plan=family_orders)
                 if not baseline_only and household_search.add_lot_neighbors(
                         inputs, family_plans, family_orders, proposals, request):
                     request = household_scoring.make_request(first.portfolio, inputs.joint_tax,
-                        family_plans, account, as_of, context_id)
+                        family_plans, account, as_of, context_id, orders_by_plan=family_orders)
+                for label, plan in family_plans.items():
+                    context = getattr(plan, 'verification_context', {})
+                    if 'closing_search' in context:
+                        context = {k: v for k, v in context.items() if k != 'closing_search'}
+                        family_plans[label] = replace(plan, verification_context=context)
                 mandate = household_search.make_mandate(inputs, family_plans)
                 prepared[id(inputs)] = (family_plans, family_orders, proposals, request, mandate)
             family_plans, family_orders, proposals, request, mandate = prepared[id(inputs)]
@@ -178,7 +184,7 @@ def refine(inputs_by_root, plans, orders, envelope, source_id):
     if not added:
         return None
     request = household_scoring.make_request(inputs.portfolio, inputs.joint_tax, local_plans,
-        facts['account'], facts['as_of'], facts['source_revision'])
+        facts['account'], facts['as_of'], facts['source_revision'], orders_by_plan=local_orders)
     if {k:v for k,v in request.items() if k != 'candidates'} != facts:
         raise ValueError('Refinement changed opening facts or native tax bases')
     mandate = (household_search.make_mandate(inputs, local_plans) if retained_mandate is None

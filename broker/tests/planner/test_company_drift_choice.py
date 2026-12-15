@@ -132,6 +132,12 @@ def test_comparison_can_trim_high_basis_direct_lot_and_buy_only_benchmark(inputs
                                                composition_policy=replace(policy, max_company_drift_weight='.3')))
     assert {b.symbol for b in benchmark.buys} == {'VT'}
 
+    # Even below the $800 issuer band both direct lots can supply partial sales.
+    ordinary = compute_optimal_actions(replace(data, experiment_stock_trims=False,
+                                              composition_policy=replace(policy, max_company_drift_weight='.4')))
+    assert ordinary.diagnostics['trim_lots'] == 3  # two direct lots and one fund
+    assert benchmark.diagnostics['trim_lots'] == 2
+
 
 def test_sparse_risk_cuts_price_the_full_tangent_grid(inputs):
     plan = compute_optimal_actions(inputs)

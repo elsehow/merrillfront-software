@@ -162,6 +162,7 @@ impl Opening {
                 })
                 .collect(),
             fees_usd: 0.0,
+            fee_breakdown: None,
             cash_topup_usd: 0.0,
         }
     }

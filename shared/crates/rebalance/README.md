@@ -39,9 +39,10 @@ model with an equity range in USD, restricted source lots, a purchase
 menu or an allocation anchor. The fitter and verifier recheck the equity
 range. The verifier checks blocked sales even on a complete liquidation.
 The broker's sale universe includes fund trims, partial direct losses,
-eligible complete exits and eligible long-term gain trims for concentrated
-direct positions. A direct position is concentrated here if its value is
-at least the issuer band in dollars. Search bounds apply only to the
+eligible complete exits and every eligible long-term gain trim on a
+direct position. Ordinary sale restrictions still apply. The optional
+`realization_range_usd` constrains the sum of short and long US gains
+before commissions for a trial proposal. Search bounds apply only to the
 admitted trades. A fund's presence in the dated fund inputs does not
 grant a replacement purchase.
 
@@ -68,6 +69,33 @@ including the tangent error. A positive numerical gap remains visible as
 `feasible`. SCIP runs only in the optional independent validation suite.
 The claim applies to this search model. It excludes execution rounding,
 differences from annual tax, and long-term policy value.
+
+### Pricing fitted orders
+
+The broker resubmits the same search request with `fixed` quantities.
+First Rust obtains a fresh lower bound before fixing any order. It drops
+the exact allocation anchor and trial realization interval, uses the full
+issuer band, and replaces the proposal's cash cushion with spending at
+limit-to-mark ratios. Unknown purchase ratios use a conservative half
+mark under the positive cent-rounded limit convention. The model allows
+one cent per possible posting for cash rounding and omits the fee reserve.
+Estimated fees remain in the objective. Continuous buys and lower risk
+tangents keep this a relaxation. The comparison retains the source menu,
+equity range, trading restrictions and class constraints at marks.
+
+Rust then pins the sales, exits and purchases and computes the marked
+objective including the quadratic correction. For the same request and
+ratios the broker may reuse the first bound. A missing bound or an order
+outside this model leaves the closing gap unavailable. The comparison
+requires coverage of the modeled alternatives and a sound solver bound.
+The verifier independently determines whether the orders pass review.
+
+The Lean results separate coverage of the relaxation, rounding, model
+error and sampling error. Lifetime comparisons require one valuation
+date and unit, eligibility under the household's protected outcomes and
+error bounds that hold across every alternative. An observed maximum
+over a finite study applies only to its tested comparisons. Paired
+confidence intervals alone cannot supply either global bound.
 
 ## Order fitting
 

@@ -430,6 +430,8 @@ def build_and_solve(
     tax_engine: TaxEngine | None = None,
     expected_income: float = 0.0,
     investment_income: float = 0.0,
+    *,
+    search_context: dict | None = None,
 ) -> OptimizerResult:
     """Ask the native optimizer for an audited lot proposal."""
     d = data
@@ -438,13 +440,17 @@ def build_and_solve(
                        starting_overall, expected_future_gains, total_value,
                        etf_rebal_lots=d.etf_rebal_lots, investment_income=investment_income)
 
+    request = search_request(d, r)
     try:
-        v = Decisions(**invoke('search', search_request(d, r)))
+        v = Decisions(**invoke('search', request))
     except ValueError as error:
         if not str(error).startswith('Native search failed. infeasible'):
             raise
         return OptimizerResult((), (), (), (), {}, {}, *(Decimal(0) for _ in range(7)),
                                solver_status='infeasible', verification=str(error))
+    if search_context is not None:
+        search_context['closing_search'] = dict(request=request, consolidation_indices=d.sym_idx,
+                                                eligible_bounds={})
     audit = v.diagnostics
     gap = audit['gap_usd']
     verified = search_passed(v.status, audit)

@@ -869,6 +869,7 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
     from .optimizer.types import ProblemData, _Rates
     from .optimizer.validate import Violation
     from .optimizer.errors import PostconditionViolation
+    from .optimizer.native import reprice_closing_objective
     from .optimizer.verify import verify_plan
 
     if plan.composition_review:
@@ -897,8 +898,10 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
                      tax_alpha=plan.tax_alpha + cost_change,
                      net_benefit=plan.net_benefit + cost_change + penalty(plan.post_trade_allocation) - penalty(post),
                      tracking_error_post=config.cma.active_risk({c: (post.get(c, 0) / rates.V - float(w)) for c, w in target.items()}) if config.cma and rates.V > 0 else None)
+    context = dict(plan.verification_context)
+    closing_model = context.pop('closing_search', None)
     receipt = verify_plan(result, portfolio, config, mapping, orders=orders, target=target,
-                          frozen_marks=frozen_marks, **plan.verification_context)
+                          frozen_marks=frozen_marks, **context)
     if receipt['violations']:
         raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
     # A lot substitution must be checked against the baseline mandate.
@@ -918,4 +921,7 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
     if plan.composition_review:
         result = review(result, portfolio, plan.composition_review['packet'],
                         native_result=receipt['composition'])
+    if plan.diagnostics is not None:
+        closing = reprice_closing_objective(result, orders, closing_model)
+        result = replace(result, diagnostics=dict(plan.diagnostics, closing_objective=closing))
     return result

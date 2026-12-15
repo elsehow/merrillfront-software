@@ -891,6 +891,7 @@ pub(crate) fn run_loaded(
             sales: vec![],
             buys: vec![],
             fees_usd: 0.0,
+            fee_breakdown: None,
             cash_topup_usd: 0.0,
         };
         // Revalue the baseline from the same quote snapshot as every candidate.
@@ -1011,12 +1012,17 @@ pub(crate) fn run_loaded(
                 } else {
                     output.clone()
                 };
+                let mut intervention = serde_json::json!({
+                    "sales": candidate.sales, "buys": candidate.buys, "fees_usd": candidate.fees_usd,
+                    "cash_topup_usd": candidate.cash_topup_usd,
+                });
+                if let Some(fees) = &candidate.fee_breakdown {
+                    intervention["fee_breakdown"] = serde_json::to_value(fees)?;
+                }
                 let receipt = serde_json::json!({"id": candidate.id,
                 "schema_version": 1, "request_sha256": request_hash,
                 "source_revision": request.source_revision, "as_of": request.as_of,
-                "intervention_sha256": sha256_hex(&serde_json::to_vec(&serde_json::json!({
-                    "sales":candidate.sales,"buys":candidate.buys,"fees_usd":candidate.fees_usd,
-                    "cash_topup_usd":candidate.cash_topup_usd}))?),
+                "intervention_sha256": sha256_hex(&serde_json::to_vec(&intervention)?),
                 "score_csv": receipt_csv, "candidate": candidate, "security_risk": risk_receipt,
                 "original_acquisition_review":prepared.arm(&candidate.id)?.original_acquisition_review});
                 args.opening_trade_receipt = Some(receipt.clone());

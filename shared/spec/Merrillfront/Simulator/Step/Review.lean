@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Step.Rebalance
+public import Mathlib.Algebra.Order.Field.Rat
 
 /-!
 # Reviewing a proposed rebalance
@@ -97,5 +98,91 @@ theorem cost_bound {Basket : Type} (allowed : Basket → Prop)
   have := bound b ok
   have := coverage b ok
   omega
+
+/-- A relaxation gives a lower bound for all allowed baskets if each has a
+feasible representation whose objective is no greater than its model cost.
+The representation covers the full set of alternatives, even when the search
+for an integer incumbent considers only a subset. -/
+theorem relaxation_lower_bound {Basket Relaxed : Type}
+    (allowed : Basket → Prop) (admissible : Relaxed → Prop)
+    (toRelaxed : Basket → Relaxed) (model : Basket → ℚ) (objective : Relaxed → ℚ)
+    (lower : ℚ)
+    (bound : ∀ r, admissible r → lower ≤ objective r)
+    (covers : ∀ b, allowed b → admissible (toRelaxed b) ∧ objective (toRelaxed b) ≤ model b) :
+    ∀ b, allowed b → lower ≤ model b := by
+  intro b ok
+  obtain ⟨admissibleImage, objectiveBound⟩ := covers b ok
+  exact (bound (toRelaxed b) admissibleImage).trans objectiveBound
+
+/-- Compare the executable rounded proposal with every allowed alternative.
+Use the restricted integer incumbent's evaluated objective for the search gap
+and a lower bound over the full model. Check the rounded proposal separately
+for feasibility and its executable cost. The rounding allowance bounds the
+change from the incumbent's objective to this checked cost. -/
+theorem rounded_cost_bound {Basket : Type} (allowed : Basket → Prop)
+    (model actual : Basket → ℚ) (proposal : Basket)
+    (lower incumbentCost gap rounding overstatement : ℚ)
+    (feasible : allowed proposal)
+    (bound : ∀ b, allowed b → lower ≤ model b)
+    (search : incumbentCost ≤ lower + gap)
+    (checked : actual proposal ≤ incumbentCost + rounding)
+    (coverage : ∀ b, allowed b → model b ≤ actual b + overstatement) :
+    allowed proposal ∧ ∀ b, allowed b →
+      actual proposal ≤ actual b + gap + rounding + overstatement := by
+  refine ⟨feasible, ?_⟩
+  intro b ok
+  calc
+    actual proposal ≤ incumbentCost + rounding := checked
+    _ ≤ lower + gap + rounding := add_le_add_left search rounding
+    _ ≤ model b + gap + rounding := add_le_add_left (add_le_add_left (bound b ok) gap) rounding
+    _ ≤ actual b + overstatement + gap + rounding :=
+      add_le_add_left (add_le_add_left (coverage b ok) gap) rounding
+    _ = actual b + gap + rounding + overstatement := by ac_rfl
+
+/-- Rank money only among baskets that pass the applicable protected-spending
+checks, included in `allowed`. Declare all costs in the same currency at the
+same valuation date. The allowances are upper bounds on the error in the
+proposal's cost difference against every allowed alternative. Modeling covers
+the change from the economic comparison to the sampled comparison. Sampling
+covers the change from the sampled comparison to the declared lifetime comparison. -/
+theorem lifetime_cost_bound {Basket : Type} (allowed : Basket → Prop)
+    (economic sampled lifetime : Basket → ℚ) (proposal : Basket)
+    (gap modelingError samplingError : ℚ)
+    (feasible : allowed proposal)
+    (search : ∀ b, allowed b → economic proposal - economic b ≤ gap)
+    (modeling : ∀ b, allowed b →
+      sampled proposal - sampled b ≤ economic proposal - economic b + modelingError)
+    (sampling : ∀ b, allowed b →
+      lifetime proposal - lifetime b ≤ sampled proposal - sampled b + samplingError) :
+    allowed proposal ∧ ∀ b, allowed b →
+      lifetime proposal ≤ lifetime b + gap + modelingError + samplingError := by
+  refine ⟨feasible, ?_⟩
+  intro b ok
+  have difference : lifetime proposal - lifetime b ≤ gap + modelingError + samplingError :=
+    calc
+      lifetime proposal - lifetime b ≤ sampled proposal - sampled b + samplingError := sampling b ok
+      _ ≤ economic proposal - economic b + modelingError + samplingError :=
+        add_le_add_left (modeling b ok) samplingError
+      _ ≤ gap + modelingError + samplingError :=
+        add_le_add_left (add_le_add_left (search b ok) modelingError) samplingError
+  simpa only [add_assoc, add_comm, add_left_comm] using sub_le_iff_le_add.mp difference
+
+open scoped BigOperators in
+/-- A uniform error on paired cost differences also bounds their mean over
+the same nonempty finite set of path indices. Each difference compares two
+baskets on one path. A bound on the mean over this sample is deterministic. -/
+theorem paired_path_average_le {Path : Type} (paths : Finset Path)
+    (nonempty : paths.Nonempty) (referenceDifference sampledDifference : Path → ℚ) (error : ℚ)
+    (pathwise : ∀ p ∈ paths, referenceDifference p ≤ sampledDifference p + error) :
+    (∑ p ∈ paths, referenceDifference p) / (paths.card : ℚ) ≤
+      (∑ p ∈ paths, sampledDifference p) / (paths.card : ℚ) + error := by
+  have positive : (0 : ℚ) < paths.card := Nat.cast_pos.mpr (Finset.card_pos.mpr nonempty)
+  apply (div_le_iff₀ positive).mpr
+  calc
+    (∑ p ∈ paths, referenceDifference p) ≤ ∑ p ∈ paths, (sampledDifference p + error) :=
+      Finset.sum_le_sum pathwise
+    _ = ((∑ p ∈ paths, sampledDifference p) / (paths.card : ℚ) + error) * paths.card := by
+      rw [Finset.sum_add_distrib, Finset.sum_const, nsmul_eq_mul, add_mul,
+        div_mul_cancel₀ _ (ne_of_gt positive), mul_comm error]
 
 end Merrillfront

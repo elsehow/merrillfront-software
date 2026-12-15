@@ -11,7 +11,6 @@ Optimization" — two-stage pattern: fix direction, then solve.
 """
 
 from dataclasses import replace
-from decimal import Decimal
 
 from .. import clock
 from ..wash import symbols_with_recent_loss_sales
@@ -86,16 +85,13 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         raise ValueError('Stock trim comparison requires a composition policy')
     if inputs.composition_policy is not None and not inputs.allocation_only:
         policy = inputs.composition_policy
-        household = inputs.portfolio.total_value + sum(Decimal(row['value_usd']) for row in policy.additional_holdings)
-        band = household * Decimal(policy.max_company_drift_weight)
         direct = {row['ticker'] for row in policy.direct_rows}
         # Permit partial harvests. The source cap and replacement ban
         # apply even when a whole-lot harvest is also possible.
         trims = [lot for lot in classification.stk_loss_lots if lot.symbol in direct]
         for symbol, info in routing.eligible_symbols.items():
-            # Partial gains address concentration. Smaller positions
-            # remain eligible for ordinary complete exits.
-            if symbol in direct and info.total_mv >= band:
+            # Every eligible long-term lot can contribute to a partial sale.
+            if symbol in direct:
                 candidates = [lot for lot in info.gaining_lots if lot.is_long_term and lot.market_value > 0]
                 if inputs.experiment_stock_trims and candidates:
                     candidates = [min(candidates, key=lambda lot: (lot.pnl / lot.market_value, lot.idx))]
@@ -117,6 +113,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
     )
 
     problem = replace(problem, joint_tax=inputs.joint_tax,
+                      realization_range_usd=inputs.realization_range_usd,
                       equity_range=inputs.equity_range, blocked_sales=inputs.blocked_sales,
                       allocation_anchor=inputs.allocation_anchor,
                       required_exits=inputs.required_exits,
@@ -133,6 +130,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         max(0.0, float(tax_position.starting_overall))
         + float(inputs.projected_dividends or 0.0)
     )
+    search_context = {}
     result = build_and_solve(
         problem,
         inputs.portfolio.total_value,
@@ -141,7 +139,15 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         tax_engine=inputs.tax_engine,
         expected_income=expected_income,
         investment_income=investment_income,
+        search_context=search_context,
     )
+    if model := search_context.get('closing_search'):
+        model['restrictions'] = dict(
+            allocation_only=inputs.allocation_only,
+            benchmark_equity_buys_only=inputs.benchmark_equity_buys_only,
+            experiment_stock_trims=inputs.experiment_stock_trims,
+            required_exits=sorted(inputs.required_exits),
+        )
 
     plan = assemble_plan(
         result, classification, allocation,
@@ -155,6 +161,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         'evidence': freeze_evidence(problem), 'joint_tax': inputs.joint_tax,
         'blocked_buys': blocked, 'equivalents': inputs.equivalents,
         'expected_source_id': _source(inputs.portfolio), 'as_of': clock.today(),
+        **search_context,
     }
     plan = replace(plan, allocation_anchor=inputs.allocation_anchor or {},
                    allocation_before={c:float(v) for c,v in allocation.current.items()} if inputs.allocation_anchor else {},

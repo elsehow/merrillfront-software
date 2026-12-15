@@ -5,6 +5,7 @@ from decimal import Decimal as D
 import pytest
 
 from src.planner.config import SymbolMapping
+from src.planner.constants import CASH_DRAG_RATE
 from src.planner.optimizer import ProblemData, build_and_solve
 from src.planner.optimizer.trade_plan import BuyAction, TradePlan
 from src.planner.optimizer.validate import validate_plan
@@ -54,6 +55,89 @@ def test_whole_share_orders_match_all_exposures_and_preserve_reserve(mixed):
     # A matching table cannot hide mismatching actual orders.
     tampered = replace(result, buys=(replace(result.buys[0], dollars=1000),))
     assert any(v.kind == 'allocation_match' for v in validate_plan(tampered))
+
+
+@pytest.mark.parametrize('anchor', [None, {'US': 10150}])
+def test_fitted_basket_cost_uses_whole_shares_and_eligible_bound(anchor):
+    from src.planner.optimizer import OptimizerInputs, compute_optimal_actions
+
+    book = _portfolio([_lot('VTI', 100, 8000, 100)], cash=250)
+    target = {'US': D(1)}
+    config = _config(allocations={'test': target}, eligible_funds=['VTI'])
+    mapping = _mapping()
+    inputs = OptimizerInputs(book, mapping, _equivalents(), config, target, allocation_anchor=anchor)
+    proposed = compute_optimal_actions(inputs)
+    assert proposed.diagnostics['coverage'] == 'eligible_lots'
+    orders = compute_buy_orders(proposed, book, config)
+    assert len(orders) == 1
+    fitted = finalize_buy_orders(proposed, book, orders, config, mapping, target)
+    assert 'closing_search' not in fitted.verification_context
+    assert fitted.verification_receipt['status'] in {'verified', 'limited'}
+    closing = fitted.diagnostics['closing_objective']
+    assert closing['scope'] == 'eligible_lots_at_marks'
+    assert closing['valuation'] == 'search_model_at_marks'
+    assert closing['status'] == 'priced'
+    assert closing['economic_cost_usd'] == pytest.approx(sum(closing['components_usd'].values()))
+    assert closing['gap_usd'] == pytest.approx(closing['economic_cost_usd'] - closing['lower_bound_usd'])
+    assert closing['components_usd']['idle_cash'] == pytest.approx(-100 * orders[0].shares * CASH_DRAG_RATE)
+    if anchor:
+        assert fitted.post_trade_allocation['US'] != anchor['US']
+        assert closing['lower_bound_usd'] < proposed.diagnostics['lower_bound']
+    else:
+        assert orders[0].shares == 2
+
+
+def test_fitted_basket_missing_eligible_bound_stays_unavailable(monkeypatch):
+    from src.planner.optimizer import native
+
+    plan, *_ = execution_fixture()
+    plan = replace(plan, diagnostics={'coverage': 'eligible_lots', 'lower_bound': 10.})
+    monkeypatch.setattr(native, 'invoke', lambda *_: {'diagnostics': dict(
+        coverage='fixed_basket', checks=['verified'], economic_cost_usd=12.,
+        components_usd={'positions': 12.}, approximation_usd=0.)})
+    closing = native.reprice_closing_objective(plan, [], dict(
+        request={}, consolidation_indices={}, restrictions={}, eligible_bounds={}))
+    assert closing['status'] == 'unavailable'
+    assert closing['economic_cost_usd'] == 12.
+    assert closing['lower_bound_usd'] is None
+    assert closing['gap_usd'] is None
+
+
+def test_fitted_baskets_can_share_only_the_same_limit_to_mark_bound(monkeypatch):
+    from src.planner.optimizer import BuyOrder, native
+
+    plan, *_ = execution_fixture()
+    model = dict(request={}, consolidation_indices={}, restrictions={}, eligible_bounds={})
+    order = BuyOrder('VTI', 'US', 3, D(100), D(102), D(306))
+    calls = []
+
+    def price(operation, request):
+        calls.append(request)
+        lower_bound = None if request['skip_eligible_bound'] else 10.
+        return {'diagnostics': dict(coverage='fixed_basket', checks=['verified'],
+                                    eligible_lower_bound=lower_bound, economic_cost_usd=12.,
+                                    components_usd={'positions': 12.}, approximation_usd=0.)}
+
+    monkeypatch.setattr(native, 'invoke', price)
+    for selected in (order, replace(order, shares=4), replace(order, limit_price=D(103))):
+        assert native.reprice_closing_objective(plan, [selected], model)['gap_usd'] == 2.
+    assert [call['skip_eligible_bound'] for call in calls] == [False, True, False]
+    assert calls[1]['fixed']['buy_dollars'] == {'VTI': 400.}
+    assert calls[2]['fixed']['limit_ratios'] == {'VTI': 1.03}
+
+
+def test_fitted_mark_objective_prices_a_new_position():
+    from src.planner.optimizer import BuyOrder, OptimizerInputs, compute_optimal_actions
+
+    book = _portfolio([], cash=10000)
+    target = {'US': D(1)}
+    config = _config(allocations={'test': target}, eligible_funds=['VTI'], position_hassle_usd=D(40))
+    mapping = _mapping()
+    proposed = compute_optimal_actions(OptimizerInputs(book, mapping, _equivalents(), config, target))
+    assert proposed.buys[0].symbol == 'VTI'
+    order = BuyOrder('VTI', 'US', 96, D(100), D(103), D(9888))
+    fitted = finalize_buy_orders(proposed, book, [order], config, mapping, target)
+    assert fitted.diagnostics['closing_objective']['components_usd']['positions'] == 40
 
 
 def test_unfundable_matched_orders_fail_instead_of_selling_allocation_progress():

@@ -225,10 +225,25 @@ software. Benchmark restricts equity purchases, including routed swap partners,
 to the confirmed benchmark, retaining eligible bond purchases and all sale
 choices. A wash block on the benchmark still applies.
 
-The ordinary solve can trim direct stock lots at a loss. Eligible long-term
-gain trims require a direct position worth at least the company band in
-dollars. The stock-trims variant limits gain trims to one eligible lot
+The ordinary solve can trim direct stock lots at a loss and every eligible
+long-term gain lot, regardless of the position's size. The stock-trims
+variant limits gain trims to one eligible lot
 per directly held symbol, choosing the lowest US gain per dollar sold and
 breaking ties by source lot index. The joint tax objective prices each sale.
 A position-closing credit requires a complete exit. The combined variant
 applies the gain trim restriction and the benchmark purchase restriction.
+
+### Interpreting the two gaps
+
+The search gap covers proposed sales and continuous dollar purchases.
+After the independent order review, `diagnostics.closing_objective` prices
+the fitted quantities on the same six terms at marks. Its gap uses a new
+lower bound over the eligible model. The one-dollar search tolerance
+applies only to the initial proposal. Check the closing status, any menu
+restrictions and the reason if the gap is unavailable. Neither gap includes
+the difference between modeled prices and the final tax assessment.
+
+For finalized household comparisons the verified sale and purchase
+commissions follow the orders into the opening books. The spread allowance
+is a separate cash debit. Hypothetical stages priced at limits and older
+requests without a fee breakdown retain the aggregate fee convention.

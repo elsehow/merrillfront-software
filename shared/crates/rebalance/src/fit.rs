@@ -99,7 +99,7 @@ impl Fit {
         }
         m.constrain(&cost, None, Some(self.available));
         if let Some(c) = self.company {
-            c.apply(&mut m, &deltas, false)?;
+            c.apply(&mut m, &deltas, crate::company::Stage::Fit)?;
         }
         let mut errors = vec![];
         let mut primary = Expr::default();

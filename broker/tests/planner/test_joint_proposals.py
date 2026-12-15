@@ -18,7 +18,8 @@ def setup(monkeypatch):
         orders = {k: [object()] for k in plans}
         generated[id(value)] = (plans, orders)
         return plans, orders, dict(baseline_id='baseline', candidates=[dict(id=k) for k in plans], excluded=[])
-    def request(portfolio, model, plans, account, as_of, revision):
+    def request(portfolio, model, plans, account, as_of, revision, *, orders_by_plan):
+        assert set(orders_by_plan) == set(plans)
         return dict(account=account, as_of=as_of, source_revision=revision,
             cash_usd=2000, lots=[dict(symbol='TEST', basis_usd=100)],
             candidates=[dict(id=k, sales=[dict(lot=0, fraction=.5 if k == 'baseline' else .25)],
@@ -73,8 +74,8 @@ def test_infeasible_alternative_is_retained_but_reference_failure_cannot_fallbac
 def test_changed_opening_bases_or_portfolio_fail_before_joint_intake(monkeypatch):
     inputs, _ = setup(monkeypatch)
     original = joint.household_scoring.make_request
-    def request(portfolio, model, *args):
-        result = deepcopy(original(portfolio, model, *args))
+    def request(portfolio, model, *args, **kwargs):
+        result = deepcopy(original(portfolio, model, *args, **kwargs))
         if model is inputs['80'].joint_tax: result['lots'][0]['basis_usd'] = 101
         return result
     monkeypatch.setattr(joint.household_scoring, 'make_request', request)
@@ -119,8 +120,8 @@ def test_refinement_cannot_reprice_an_original_basket(monkeypatch):
         return True
     monkeypatch.setattr(joint.household_search, 'add_lot_neighbors', neighbors)
     original = joint.household_scoring.make_request
-    def changed(*args):
-        result = original(*args); result['candidates'][0]['fees_usd'] += 1
+    def changed(*args, **kwargs):
+        result = original(*args, **kwargs); result['candidates'][0]['fees_usd'] += 1
         return result
     monkeypatch.setattr(joint.household_scoring, 'make_request', changed)
     with pytest.raises(ValueError, match='existing finalized basket'):

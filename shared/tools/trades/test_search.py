@@ -29,3 +29,13 @@ def test_refinement_is_bounded_deduplicated_and_centered_on_native_choice():
     request['candidates']+=lot_neighbors(request,'baseline')
     assert lot_neighbors(request,request['candidates'][1]['id'],refine=True)==[]
 
+
+def test_neighbor_requires_a_new_fee_booking_for_replaced_lots():
+    request = request_fixture()
+    request['candidates'][0]['fee_breakdown'] = dict(
+        sale_commissions_usd=[.75], buy_commissions_usd=[], spread_allowance_usd=.25,
+    )
+    proposals = lot_neighbors(request, 'baseline')
+    assert proposals and all('fee_breakdown' not in candidate for candidate in proposals)
+    assert request['candidates'][0]['fee_breakdown']['sale_commissions_usd'] == [.75]
+

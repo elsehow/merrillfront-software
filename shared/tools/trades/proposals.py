@@ -61,6 +61,8 @@ def lot_neighbors(request, source_id, restricted=(), *, refine=False, limit=4):
             else:
                 candidate = copy.deepcopy(source)
                 candidate['sales'] = [dict(lot=i, fraction=f) for i,f in sorted(sales.items())]
+                # The broker verifier will book fees for the substituted lots.
+                candidate.pop('fee_breakdown', None)
                 sig = signature(candidate)
                 if sig not in seen:
                     seen.add(sig)

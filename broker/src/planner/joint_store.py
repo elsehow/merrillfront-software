@@ -106,7 +106,8 @@ def retain(plan_path, envelope, plans, orders, inputs, revision, source_files):
         value=inputs[root]
         validate_orders(plan,orders[label],value.portfolio,value.config,envelope['families'][root]['mandate'])
         request=household_scoring.make_request(value.portfolio,value.joint_tax,{label:plan},
-            envelope['opening_request']['account'],envelope['opening_request']['as_of'],envelope['context_id'])
+            envelope['opening_request']['account'],envelope['opening_request']['as_of'],envelope['context_id'],
+            orders_by_plan=orders)
         expected={**envelope['opening_request'],'candidates':[next(c for c in envelope['opening_request']['candidates'] if c['id']==label)]}
         if request!=expected: raise ValueError('Retained orders differ from native opening inputs')
     artifact=dict(schema_version=1,kind='retained_joint_broker_proposals',envelope=envelope,
@@ -173,7 +174,8 @@ def review(plan_path, proposal_id, candidate_id, inputs, snapshot, selection_id,
     plan=plans[candidate_id];buys=orders[candidate_id]
     validate_orders(plan,buys,inputs.portfolio,inputs.config,family['mandate'])
     request=household_scoring.make_request(inputs.portfolio,inputs.joint_tax,{candidate_id:plan},
-        envelope['opening_request']['account'],snapshot['as_of'],envelope['context_id'])
+        envelope['opening_request']['account'],snapshot['as_of'],envelope['context_id'],
+        orders_by_plan={candidate_id:buys})
     candidate=next(c for c in envelope['opening_request']['candidates'] if c['id']==candidate_id)
     if request!={**envelope['opening_request'],'candidates':[candidate]}:
         raise ValueError('Current native tax facts or orders differ from retained inputs')

@@ -116,5 +116,6 @@ def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(joint):
     assert candidate.post_trade_allocation['US']==pytest.approx(19500)
     assert candidate.post_trade_allocation['Cash']>=2000
     assert candidate.net_benefit==candidate.tax_alpha==0
-    wire=make_request(book,model,{'candidate':candidate},'broker','2026-10-06','a'*64)
+    wire=make_request(book,model,{'candidate':candidate},'broker','2026-10-06','a'*64,
+                      orders_by_plan={'candidate': orders[proposals['candidates'][0]['id']]})
     assert wire['candidates'][0]['sales']==[dict(lot=1,fraction=.05),dict(lot=2,fraction=1)]

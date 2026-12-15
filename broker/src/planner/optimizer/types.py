@@ -203,6 +203,7 @@ class ProblemData:
     allocation_anchor: dict[str, float] | None = None
     # Frozen USD limits on managed equity and excluded source lots.
     equity_range: tuple[Decimal, Decimal] | None = None
+    realization_range_usd: tuple[Decimal, Decimal] | None = None
     blocked_sales: frozenset[int] = frozenset()
     required_exits: frozenset[str] = frozenset()
     composition_model: dict | None = None

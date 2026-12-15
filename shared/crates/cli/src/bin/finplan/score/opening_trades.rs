@@ -54,9 +54,20 @@ pub(crate) struct Candidate {
     pub sales: Vec<Sale>,
     pub buys: Vec<Buy>,
     pub fees_usd: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fee_breakdown: Option<FeeBreakdown>,
     /// Hypothetical, non-taxable cash endowment for valuation only; never an order.
     #[serde(default)]
     pub cash_topup_usd: f64,
+}
+#[derive(Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct FeeBreakdown {
+    /// Commissions in candidate sale and purchase order, respectively.
+    pub sale_commissions_usd: Vec<f64>,
+    pub buy_commissions_usd: Vec<f64>,
+    /// A separate cash debit that does not alter securities proceeds or basis.
+    pub spread_allowance_usd: f64,
 }
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -382,7 +393,8 @@ impl Request {
         Ok(fractions)
     }
 
-    /// A candidate's fee is the commission on its trades, as in `shared/spec`
+    /// Use explicit commissions when supplied. For aggregate-only requests the
+    /// candidate's fee is the commission on its trades, as in `shared/spec`
     /// (`Merrillfront/Simulator/Rebalance/Spec.lean`): it comes out of a sale's proceeds,
     /// and so out of its gain, and goes into a purchase's cost, and so into
     /// the new lot's US basis and Canadian adjusted cost base. The one fee is
@@ -398,6 +410,52 @@ impl Request {
         c: &Candidate,
         fractions: &BTreeMap<usize, f64>,
     ) -> Result<(BTreeMap<usize, f64>, Vec<f64>, f64)> {
+        if let Some(fees) = &c.fee_breakdown {
+            ensure!(
+                fees.sale_commissions_usd.len() == c.sales.len()
+                    && fees.buy_commissions_usd.len() == c.buys.len(),
+                "opening fee breakdown must cover each sale and purchase"
+            );
+            let cents = |amount| {
+                Decimal::from_f64(amount)
+                    .and_then(portfolio::units::to_cents)
+                    .context("opening fee breakdown amounts must be nonnegative whole cents")
+            };
+            let total = fees
+                .sale_commissions_usd
+                .iter()
+                .chain(&fees.buy_commissions_usd)
+                .chain(std::iter::once(&fees.spread_allowance_usd))
+                .try_fold(0_u64, |sum, &amount| {
+                    sum.checked_add(cents(amount)?)
+                        .context("opening fee breakdown exceeds cent book capacity")
+                })?;
+            ensure!(
+                total == cents(c.fees_usd)?,
+                "opening fee breakdown differs from total fees"
+            );
+            ensure!(
+                total == 0 || !c.sales.is_empty() || !c.buys.is_empty(),
+                "opening fee breakdown requires a trade"
+            );
+            let sale_fees = c
+                .sales
+                .iter()
+                .zip(&fees.sale_commissions_usd)
+                .map(|(sale, &fee)| {
+                    ensure!(
+                        self.lots[sale.lot].value_usd * sale.fraction > fee,
+                        "an opening fee exceeds the sale it is paid on"
+                    );
+                    Ok((sale.lot, fee))
+                })
+                .collect::<Result<_>>()?;
+            return Ok((
+                sale_fees,
+                fees.buy_commissions_usd.clone(),
+                fees.spread_allowance_usd,
+            ));
+        }
         let sales: Vec<(usize, f64)> = fractions
             .iter()
             .map(|(i, f)| (*i, self.lots[*i].value_usd * f))
@@ -670,7 +728,7 @@ impl Request {
                 result.append(e.clone())?;
             }
         }
-        let mut cash = self.cash_usd - withdrawn;
+        let mut cash = self.cash_usd;
         for (i, lot) in self.lots.iter().enumerate() {
             let f = fractions.get(&i).copied().unwrap_or(0.0);
             let commission = sale_fees.get(&i).copied().unwrap_or(0.0);
@@ -855,9 +913,6 @@ impl Request {
                 cash += lot.value_usd * f - commission;
             }
         }
-        if let Some(funding) = &mut staged_cash {
-            funding.pay(withdrawn, true, &mut result, at, "opening-currency-fees")?;
-        }
         for (index, b) in c.buys.iter().enumerate() {
             // The commission is part of what the purchase costs.
             let cost = b.value_usd + buy_fees[index];
@@ -916,6 +971,10 @@ impl Request {
                 .encode(EventId::new(), at, actor()),
             )?;
             cash -= cost;
+        }
+        cash -= withdrawn;
+        if let Some(funding) = &mut staged_cash {
+            funding.pay(withdrawn, true, &mut result, at, "opening-currency-fees")?;
         }
         // Endowments cannot finance the proposed orders: fractions() checked
         // their budget first. They enter afterward for a cash compensation test.
@@ -1346,6 +1405,7 @@ opening_tax_year:
                     value_usd: 1000.0,
                 }],
                 fees_usd: 100.0,
+                fee_breakdown: None,
                 cash_topup_usd: 0.0,
             }],
         };
@@ -2542,6 +2602,65 @@ opening_tax_year:
             .contains("synthetic cash")
         );
         assert_eq!(book, before);
+    }
+
+    #[test]
+    fn booked_commissions_change_gains_and_basis_while_spread_only_debits_cash() {
+        let (_dir, loaded, mut req) = fixture();
+        req.candidates[0].fees_usd = 7.07;
+        req.candidates[0].fee_breakdown = Some(FeeBreakdown {
+            sale_commissions_usd: vec![0.35],
+            buy_commissions_usd: vec![3.50],
+            spread_allowance_usd: 3.22,
+        });
+        let id = req.validate(&loaded).unwrap();
+        let log = req
+            .apply(&loaded.compiled.log, id, &req.candidates[0])
+            .unwrap();
+        let audit = req.audit(&log, id).unwrap();
+        let gain = audit["opening_sales"][0]["line"]["tax"]["us_gain"]
+            .as_f64()
+            .unwrap();
+        assert!((gain - 999.65).abs() < 1e-6);
+        let lots = audit["lots"].as_array().unwrap();
+        let vti = lots.iter().find(|row| row["symbol"] == "VTI").unwrap();
+        assert_eq!(vti["basis_usd"], 1003.50);
+        assert_eq!(vti["basis_cad"], 1505.25);
+        let cash = lots
+            .iter()
+            .find(|row| row["symbol"] == "SYNTH_BONDS")
+            .unwrap();
+        assert_eq!(cash["value_usd"], 3992.93);
+    }
+
+    #[test]
+    fn rejects_inconsistent_explicit_fee_breakdowns() {
+        let (_dir, _loaded, mut req) = fixture();
+        req.cash_usd = 20.;
+        let packet = |total, sales, buys, spread| {
+            serde_json::from_value::<Candidate>(serde_json::json!({
+                "id": "different", "sales": [{"lot": 0, "fraction": 0.001}],
+                "buys": [{"symbol": "VTI", "quantity": 1, "value_usd": 1}],
+                "fees_usd": total, "fee_breakdown": {
+                    "sale_commissions_usd": sales, "buy_commissions_usd": buys,
+                    "spread_allowance_usd": spread,
+                },
+            }))
+            .unwrap()
+        };
+        for (total, sales, buys, spread, expected) in [
+            (2., vec![], vec![1.], 0., "cover each sale"),
+            (2., vec![0.5], vec![1.], 0., "differs from total"),
+            (2., vec![0.005], vec![1.], 0.995, "whole cents"),
+            (2., vec![-1.], vec![1.], 2., "whole cents"),
+            (10., vec![10.], vec![0.], 0., "exceeds the sale"),
+        ] {
+            let candidate = packet(total, sales, buys, spread);
+            let failure = req.fractions(&candidate).unwrap_err();
+            assert!(failure.to_string().contains(expected), "{failure}");
+        }
+        let candidate = packet(2., vec![0.25], vec![1.], 0.75);
+        assert!(req.fractions(&candidate).is_ok());
     }
 
     #[test]

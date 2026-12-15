@@ -88,6 +88,7 @@ impl PreparedBatch {
             sales: vec![],
             buys: vec![],
             fees_usd: 0.,
+            fee_breakdown: None,
             cash_topup_usd: 0.,
         };
         let execute = |candidate: &Candidate| -> Result<(EventLog, Option<PooledOpening>, Option<serde_json::Value>)> {

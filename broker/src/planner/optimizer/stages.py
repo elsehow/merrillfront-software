@@ -76,6 +76,7 @@ class OptimizerInputs:
     allocation_only: bool = False
     # Frozen USD limits on managed equity and excluded source lots.
     equity_range: tuple[Decimal, Decimal] | None = None
+    realization_range_usd: tuple[Decimal, Decimal] | None = None
     blocked_sales: frozenset[int] = frozenset()
     required_exits: frozenset[str] = frozenset()
     # Dollar exposures chosen by the allocation reference. Household risk

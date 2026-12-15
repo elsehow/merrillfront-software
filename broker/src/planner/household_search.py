@@ -45,9 +45,13 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
         plan = compute_optimal_actions(candidate_inputs)
         if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
             raise ValueError('Candidate solve requires a verified search bound')
+        closing_model = plan.verification_context.get('closing_search')
         buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
         plan = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
                                    inputs.mapping, inputs.target_allocation)
+        if closing_model is not None:
+            plan = replace(plan, verification_context=dict(plan.verification_context,
+                                                           closing_search=closing_model))
         if inputs.joint_tax is not None:
             plan = replace(plan, tax_scenarios=assess_joint_plan(
                 inputs.joint_tax, plan, inputs.portfolio, inputs.config))
@@ -161,7 +165,7 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
                 total_losses_harvested=sum(-s.pnl for s in sales if s.pnl<0),
                 total_gains_realized=sum(s.pnl for s in sales if s.pnl>0),
                 verification_context=context, verification_receipt={}, tax_scenarios={},
-                verification='Lot substitution. Search bound applies only to its source basket.',
+                verification='Lot substitution using the source basket\'s eligible model.',
                 diagnostics=dict(source_search=source.diagnostics, source_status=source.solver_status),
                 solver_status='substitution')
             plan = finalize_buy_orders(plan, inputs.portfolio, orders[source_id], inputs.config,
