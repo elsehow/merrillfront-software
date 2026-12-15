@@ -5,7 +5,7 @@ use super::{
     engine_person, figures, push_income, short_term, taxes_due, wrappers,
 };
 use crate::numeraire::TableIndices;
-use figures::{dollars, signed_cents, translate_cents};
+use figures::{cents, dollars, signed_cents, translate_cents};
 use rust_decimal::Decimal;
 use taxes::{
     Item, Realized,
@@ -20,11 +20,22 @@ pub struct CapitalLosses {
     pub canada: u128,
 }
 
+/// Gross benefits and distributions in the projection's common USD.
+/// Governmental plans are fully taxable here, with no after-tax basis.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Retirement {
+    pub social_security: Decimal,
+    pub cpp: Decimal,
+    pub oas: Decimal,
+    pub governmental: Decimal,
+}
+
 /// Income and gains for a filer, in dollars before the engine rounds them.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Filer {
     /// US and Canadian dollar amounts used by the respective return.
     pub wages: (Decimal, Decimal),
+    pub retirement: Retirement,
     pub dividends: (Decimal, Decimal),
     pub interest: (Decimal, Decimal),
     pub us_short: Decimal,
@@ -44,6 +55,9 @@ pub struct Year<'a> {
 
 #[derive(Debug, PartialEq)]
 pub struct Assessment {
+    /// Both returns after inter-country credits, including Canadian employee
+    /// contributions and net of refundable credits. Excludes cash prepayments.
+    pub total_tax: Decimal,
     /// Tax with gains and loss carryovers, less tax with neither, in USD.
     pub incremental_tax: Decimal,
     /// Loss carryovers in household order.
@@ -92,6 +106,7 @@ pub fn assess_sales(
         (us, canada)
     };
     Ok(Assessment {
+        total_tax: us + canada,
         incremental_tax: us + canada - base_us - base_canada,
         carried,
     })
@@ -141,6 +156,31 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
         ] {
             push_income(&mut paid, p, end, item, us, ca * fx);
         }
+        use taxes::{Flow, Program};
+        let r = filer.retirement;
+        for (program, amount) in [
+            (Program::SocialSecurity, r.social_security),
+            (Program::Cpp, r.cpp),
+            (Program::Oas, r.oas),
+        ] {
+            super::push_payment(
+                &mut paid,
+                p,
+                end,
+                Kind::Ordinary,
+                cents(amount),
+                Flow::Income(Item::Benefits(program), None),
+            );
+        }
+        let distribution = cents(r.governmental);
+        super::push_payment(
+            &mut paid,
+            p,
+            end,
+            Kind::Governmental,
+            distribution,
+            Flow::Withdrawn(distribution),
+        );
         let mut carry = capital_loss_carry();
         carry.us_losses.short = filer.carried.us_short;
         carry.us_losses.long = filer.carried.us_long;
@@ -240,6 +280,7 @@ mod tests {
         }
         let actual = assess(&us, &ca, &carried);
         Assessment {
+            total_tax: actual.us + actual.canada,
             incremental_tax: actual.us + actual.canada - base.us - base.canada,
             carried: actual
                 .carried
@@ -258,6 +299,7 @@ mod tests {
         let d = Decimal::from;
         [
             Filer {
+                retirement: Retirement::default(),
                 wages: (d(81_300), d(91_350)),
                 dividends: (d(7_230), d(9_988)),
                 interest: (Decimal::new(1_440_505, 3), d(1_985)),
@@ -271,6 +313,7 @@ mod tests {
                 },
             },
             Filer {
+                retirement: Retirement::default(),
                 wages: (d(29_450), d(75_410)),
                 dividends: (d(14_880), d(20_510)),
                 interest: (d(210), Decimal::ZERO),
@@ -330,6 +373,7 @@ mod tests {
                         let expected = reference(&household, &input);
                         let actual = assess(&household, &input).unwrap();
                         assert_eq!(actual.carried, expected.carried);
+                        assert_eq!(actual.total_tax, expected.total_tax);
                         assert_eq!(
                             actual.incremental_tax.serialize(),
                             expected.incremental_tax.serialize()

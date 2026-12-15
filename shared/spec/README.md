@@ -228,21 +228,43 @@ keeps the original calendar and the pending tax bill.
 The [two-month comparison](../crates/sim/tests/monthly_account_routes.rs)
 checks spending and marked holdings. A [two-year comparison](../crates/sim/src/account_ledger/tests/reconciliation.rs)
 tracks US lots, Canadian cost, realized gains, carried losses and the sale
-to pay January tax. The scheduled book still uses asset-class returns,
-a flat charge on pretax withdrawals and a single taxable account. Its
-December bill falls due with the next payment. Unpaid charges retain their
-nominal amount and count as a shortfall only once.
+to pay January tax. The scheduled book uses asset-class returns and a
+single taxable account. A named opening can attribute taxable lots,
+purchases, cash interest, wages and losses separately. The two filers are
+US citizens resident in Canada. At a first death the taxable account
+passes to the survivor after the month's trades and growth. Each country
+applies its own share and basis rules. Income through the death month
+remains with its recipient. The following year only the survivor files.
 
-An opening alone assigns taxable income and losses to one holder.
-[Explicit ownership](../crates/sim/src/account_ledger/owners.rs) can instead
-name two married US citizens resident in Canada. They file jointly in the US.
-Both supply birth dates. A wage earner and one owner of the opening losses
-must be named. All taxable lots share one attribution. At a scheduled first
-death the surviving spouse takes the entire account after that month's
-trades and growth. The US and Canada each apply their own share and basis
-rules. The year of death includes income from both sides of the transfer.
-The following year only the survivor files. The wage is an annual input
-in the final working year, with no proration for the month of death.
+**Annual settlement.** The [annual specification](Merrillfront/Simulator/Tax/Annual.lean)
+starts with the opening records and the monthly reports. The return receives
+gross pay, investment payouts and gross distributions. Cash receives the
+deposits after withholding. The annual balance is the US and Canadian tax
+after credits and refunds, less the prepayments. A negative balance adds cash.
+The difference made by sales is a diagnostic already included in the tax.
+
+In [scheduled accounts](../crates/sim/src/account_ledger/income.rs) select
+monthly wages and supply a governmental plan owner for every pretax account.
+Report external withholding and gross benefits for each filer each month.
+The model supports fully taxable US governmental distributions, Canadian
+CPP and OAS, and US Social Security. Monthly payout and withdrawal rates
+determine withholding. The withdrawal rate also estimates the spendable
+value of remaining balances. Without the annual inputs the caller supplies
+income already taxed and the ledger assesses the effect of sales alone.
+Both use the same return engine. The December balance falls due with the
+next payment. Unpaid charges retain their nominal value. The final mark
+reserves the closing bill and reports any additional shortfall once.
+
+Lean proves the relation between reports and the bounded common-unit
+Rust assessment given a faithful encoding, and the balance identities
+for any return. The [translated assignment](Merrillfront/Law/Engine/Proof/Basis.lean)
+preserves every field outside the foreign credit weights. Choosing those
+weights, the complete sale-adjusted assembly, the floating-point calendar
+and its conversion to cents remain outside this proof. The
+[ledger tests](../crates/sim/src/account_ledger/tests/annual.rs) compare
+the actual cash, refunds, remaining debt and owner records with annual
+assessments on invented inputs.
+
 The [examples](../crates/sim/src/account_ledger/tests/ownership.rs)
 cover unequal contributions, a rollover, an election out and a survivor's
 losses. These are comparison tests. General estates, tax residence changes,

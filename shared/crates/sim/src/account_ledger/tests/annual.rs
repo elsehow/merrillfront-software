@@ -1,0 +1,330 @@
+use super::*;
+use rust_decimal::prelude::ToPrimitive;
+use tax::engine::{
+    Household,
+    account::{self, Filer, Retirement, Year},
+};
+
+fn book(o: &Opening, rules: &Rules, facts: &OwnerOpening) -> Ledger {
+    let mut b = Ledger::open_with_owners(o, rules, facts).unwrap();
+    b.use_monthly_wages().unwrap();
+    b.use_annual_tax(&[None, Some(facts.filers[0]), None])
+        .unwrap();
+    b
+}
+
+fn due(filers: [Filer; 2]) -> f64 {
+    let o = opening(vec![]);
+    let ids = joint().filers;
+    let household = Household::citizens_in_canada(&[
+        (ids[0], o.dates_of_birth[0], None),
+        (ids[1], o.dates_of_birth[1], None),
+    ]);
+    account::assess(
+        &household,
+        &Year {
+            year: 2030,
+            joint: true,
+            joint_before: true,
+            usd_per_cad: Decimal::ONE,
+            filers: &filers,
+        },
+    )
+    .unwrap()
+    .total_tax
+    .to_f64()
+    .unwrap()
+}
+
+fn dollars(x: i32) -> (Decimal, Decimal) {
+    (x.into(), x.into())
+}
+
+#[test]
+fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
+    let o = opening(vec![
+        lot(Asset::Stock, 1_200_000., 1_200_000., 1_200_000.),
+        lot(Asset::Bond, 600_000., 600_000., 600_000.),
+    ]);
+    let mut b = book(
+        &o,
+        &Rules {
+            stock_payout_yield: 0.06,
+            bond_payout_yield: 0.04,
+            ..rules()
+        },
+        &owner_opening(&[Some(0), Some(1)]),
+    );
+    let taxes = due([
+        Filer {
+            wages: dollars(94000),
+            dividends: dollars(6000),
+            ..Filer::default()
+        },
+        Filer {
+            interest: dollars(2000),
+            retirement: Retirement {
+                social_security: 19000.into(),
+                cpp: 8000.into(),
+                oas: 7000.into(),
+                governmental: 47000.into(),
+            },
+            ..Filer::default()
+        },
+    ]);
+    assert!(taxes > 10000.);
+    let gross = 94000. + 19000. + 8000. + 7000. + 47000.;
+    b.record_wages(
+        0,
+        1.,
+        Some([
+            Wages {
+                usd: 0.,
+                cad: 94000.,
+            },
+            Wages::default(),
+        ]),
+    );
+    // Same income with no withholding, or with an overpayment and a refund.
+    for (mut path, held, rate) in [(b.clone(), 0., 0.), (b, 60000., 0.4)] {
+        path.record_income(
+            1.,
+            Some([
+                IncomeTax {
+                    withheld: Wages { usd: 0., cad: held },
+                    ..IncomeTax::default()
+                },
+                IncomeTax {
+                    cpp_cad: 8000.,
+                    oas_cad: 7000.,
+                    social_security_usd: 19000.,
+                    governmental_usd: 47000.,
+                    ..IncomeTax::default()
+                },
+            ]),
+        );
+        path.pay(0, 1., gross - held, 0., 0., 0.);
+        path.grow([0.005, 0.04 / 12.], rate);
+        let before_bill = path.total();
+        let estate = path.close_tax_year(0, 1., true);
+        near(path.assessed_tax, taxes);
+        near(path.realized_gain_tax, 0.);
+        near(path.pending, taxes - held - 8000. * rate);
+        near(path.resources(), 1_800_000. + gross + 8000. - taxes);
+        near(estate, path.resources());
+        let levy = path.pending;
+        path.pay(1, 1., 0., 0., 0., 0.);
+        near(path.total(), before_bill - levy);
+        path.pay(2, 1., 0., 0., 0., 0.);
+        near(path.total(), before_bill - levy);
+        path.close_tax_year(11, 1., false);
+        near(path.pending, 0.);
+    }
+}
+
+#[test]
+fn a_sale_changes_the_full_return_exactly_once() {
+    let o = opening(vec![lot(Asset::Stock, 200_000., 80_000., 80_000.)]);
+    let mut b = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    b.record_wages(
+        0,
+        1.,
+        Some([
+            Wages {
+                usd: 100_000.,
+                cad: 0.,
+            },
+            Wages::default(),
+        ]),
+    );
+    b.record_income(
+        1.,
+        Some([
+            IncomeTax {
+                withheld: Wages {
+                    usd: 28_000.,
+                    cad: 0.,
+                },
+                ..IncomeTax::default()
+            },
+            IncomeTax::default(),
+        ]),
+    );
+    b.pay(0, 1., 72_000., 172_000., 0., 0.);
+    let salary = Filer {
+        wages: dollars(100000),
+        ..Filer::default()
+    };
+    let baseline = due([salary, Filer::default()]);
+    let total = due([
+        Filer {
+            us_long: 60000.into(),
+            canada_gain: 60000.into(),
+            ..salary
+        },
+        Filer::default(),
+    ]);
+    assert!(total > baseline);
+    near(b.tax_on_gains_to_date(1.), total - baseline);
+    let estate = b.close_tax_year(0, 1., true);
+    near(b.realized_gain_tax, total - baseline);
+    near(b.assessed_tax, total);
+    near(b.pending, total - 28_000.);
+    near(b.resources(), 128_000. - total);
+    assert!(estate < b.resources());
+}
+
+#[test]
+fn gross_plan_draws_are_taxable_even_if_withholding_is_zero() {
+    let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
+    let taxes = due([
+        Filer {
+            retirement: Retirement {
+                governmental: 100000.into(),
+                ..Retirement::default()
+            },
+            ..Filer::default()
+        },
+        Filer::default(),
+    ]);
+    assert!(taxes > 0.);
+    for rate in [0., 0.25, 0.5] {
+        let mut b = book(
+            &o,
+            &Rules {
+                pretax_withdrawal_tax_rate: rate,
+                ..rules()
+            },
+            &owner_opening(&[None]),
+        );
+        let take = 100_000. * (1. - rate);
+        near(b.pay(0, 1., 0., take, 0., 0.).essential, take);
+        b.close_tax_year(0, 1., false);
+        near(b.total(), 0.);
+        near(b.pretax_withdrawal_tax, 100_000. * rate);
+        near(take - b.pending, 100_000. - taxes);
+        let missed = b.pay(1, 1., 0., 0., 0., 0.).unfunded;
+        near(missed, (taxes - 100_000. * rate).max(0.));
+        near(b.pay(2, 1., 0., 0., 0., 0.).unfunded, 0.);
+    }
+}
+
+#[test]
+fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
+    let o = opening(vec![held(1, Asset::Cash, 200_000.)]);
+    let mut b = book(&o, &rules(), &owner_opening(&[None]));
+    b.record_income(
+        0.5,
+        Some([
+            IncomeTax {
+                cpp_cad: 6000.,
+                withheld: Wages {
+                    cad: 500.,
+                    usd: 120.,
+                },
+                ..IncomeTax::default()
+            },
+            IncomeTax::default(),
+        ]),
+    );
+    let mut fork = b.clone();
+    fork.set_first_death(Some(FirstDeath {
+        month: 0,
+        died: joint().filers[0],
+        elects_out_of_rollover: false,
+    }))
+    .unwrap();
+    fork.pass_at_death(0, 0.5);
+    for (mut branch, who) in [(fork, 1), (b, 0)] {
+        branch.pay(1, 1., 0., 30_000., 0., 0.);
+        let y = branch.owners.as_ref().unwrap().income.as_ref().unwrap();
+        assert_eq!(y.retirement(0).cpp, 3000.into());
+        assert_eq!(y.retirement(who).governmental, 40000.into());
+        assert_eq!(y.retirement(1 - who).governmental, 0.into());
+        near(y.withheld, 10370.);
+    }
+}
+
+#[test]
+fn annual_tax_requires_an_explicit_plan_owner() {
+    let facts = owner_opening(&[]);
+    let mut b = Ledger::open_with_owners(&opening(vec![]), &rules(), &facts).unwrap();
+    let owners = [None, Some(facts.filers[0]), None];
+    assert!(b.use_annual_tax(&owners).is_err());
+    b.use_monthly_wages().unwrap();
+    assert!(b.use_annual_tax(&[None; 3]).is_err());
+    assert!(
+        b.use_annual_tax(&[Some(facts.filers[1]), None, None])
+            .is_err()
+    );
+    assert!(
+        b.use_annual_tax(&[None, Some(MemberId::from_path_local(9, 9)), None])
+            .is_err()
+    );
+    b.use_annual_tax(&owners).unwrap();
+    assert!(b.use_annual_tax(&owners).is_err());
+}
+
+#[test]
+fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
+    use crate::runner::accounts::{Allocation, Market, Spending, run};
+    use std::ops::ControlFlow;
+    let facts = owner_opening(&[None]);
+    let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
+    let mut b = Ledger::open_with_owners(
+        &o,
+        &Rules {
+            pretax_withdrawal_tax_rate: 0.,
+            ..rules()
+        },
+        &facts,
+    )
+    .unwrap();
+    b.use_monthly_wages().unwrap();
+    b.use_annual_tax(&[None, Some(facts.filers[0]), None])
+        .unwrap();
+    let mut observations = Vec::new();
+    run(
+        &mut b,
+        &mut observations,
+        0..1,
+        |_, _, _| {
+            Ok::<_, ()>(Allocation {
+                level: 1.,
+                target: 0.,
+                decision: (),
+            })
+        },
+        |_, _, _, _| {
+            (
+                Spending {
+                    wages: Some([Wages::default(); 2]),
+                    income_tax: Some([IncomeTax::default(); 2]),
+                    income: 0.,
+                    essential: 100_000.,
+                    flexible: 0.,
+                    extra: 0.,
+                    payout_rate: 0.,
+                },
+                (),
+            )
+        },
+        |_, _| Market {
+            returns: [0., 0.],
+            closing_level: 1.,
+        },
+        |obs, _, r, _| {
+            obs.push(r.paid.unfunded);
+            Ok(ControlFlow::Continue(()))
+        },
+    )
+    .unwrap();
+    assert!(b.assessed_tax > 1.);
+    assert_eq!(observations, [b.assessed_tax]);
+    // With prior arrears the last bill is all that is new.
+    b.arrears_nominal = 900.;
+    b.pending += 900.;
+    near(b.terminal_shortfall(), b.assessed_tax);
+    b.pending = 800.;
+    near(b.terminal_shortfall(), 0.);
+}

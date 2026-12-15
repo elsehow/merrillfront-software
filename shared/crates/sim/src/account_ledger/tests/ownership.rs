@@ -440,3 +440,6 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
         (Decimal::from(8000), Decimal::from(8000))
     );
 }
+
+#[path = "annual.rs"]
+mod annual;

@@ -19,6 +19,8 @@ pub struct Allocation<D> {
 }
 
 pub struct Spending {
+    /// Gross benefits and external prepayments if reconciling all income.
+    pub income_tax: Option<[crate::account_ledger::IncomeTax; 2]>,
     /// Gross tax wages in filer order when using [Ledger::use_monthly_wages].
     /// The separate income field already includes spendable pay.
     pub wages: Option<[Wages; 2]>,
@@ -35,8 +37,9 @@ pub struct Market {
     pub closing_level: f64,
 }
 
-/// The balances are after growth and before annual or terminal assessment.
-/// Read the ledger after the run for terminal resources net of the final bill.
+/// Intermediate marks follow growth, before the next bill is assessed.
+/// At the horizon resources are net of the last bill and any newly
+/// uncovered liability is included in the reported shortfall.
 pub struct Receipt {
     pub paid: Paid,
     pub stock: f64,
@@ -123,6 +126,7 @@ where
     fn settle(&mut self, d: Self::Decision, draw: Self::Draw) -> Result<Self::Settlement, E> {
         let (spending, record, market) = draw;
         self.book.record_wages(self.month, d.level, spending.wages);
+        self.book.record_income(d.level, spending.income_tax);
         let paid = self.book.pay(
             self.month,
             d.level,
@@ -146,6 +150,10 @@ where
         self.book.pass_at_death(self.month, level);
         if self.last || self.book.closes_tax_year(self.month) {
             receipt.estate = Some(self.book.close_tax_year(self.month, level, self.last));
+        }
+        if self.last {
+            receipt.paid.unfunded += self.book.terminal_shortfall();
+            receipt.resources = self.book.resources();
         }
         (self.observe)(self.state, self.month, receipt, record)
     }

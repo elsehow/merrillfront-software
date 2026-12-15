@@ -8,7 +8,9 @@ use super::{goals::monthly_budget, quantiles};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sim::account_ledger::{Ledger, Opening, OwnerOpening, Ownership, Paid, Rules, Wages};
+use sim::account_ledger::{
+    IncomeTax, Ledger, Opening, OwnerOpening, Ownership, Paid, Rules, Wages,
+};
 use sim::block_bootstrap::block_bootstrap_indices;
 use sim::runner::accounts::{self, Allocation, Market, Receipt, Spending};
 use std::ops::{ControlFlow, Range};
@@ -54,6 +56,13 @@ impl Month {
         }
     }
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AnnualTax {
+    governmental_owners: Vec<Option<domain::id::MemberId>>,
+    months: Vec<[IncomeTax; 2]>,
+}
+
 /// The household's accounts on the first month. When present, spending is
 /// drawn from them and sales are taxed; `opening_wealth` must equal their sum.
 #[derive(Deserialize)]
@@ -64,6 +73,7 @@ struct Accounts {
     owner_opening: Option<OwnerOpening>,
     // Real gross USD and CAD wages, in explicit opening filer order.
     wages: Option<Vec<[Wages; 2]>>,
+    annual_tax: Option<AnnualTax>,
     rules: Rules,
     // Tax rate on the taxable account's payouts, one per month. The per-dollar
     // distribution charges then inform the planning forecast only.
@@ -104,6 +114,12 @@ pub(super) struct Request {
     seed: u64,
 }
 
+struct AnnualTotals {
+    assessment: f64,
+    income_withheld: f64,
+    settlement: f64,
+}
+
 #[derive(Default)]
 struct Outcome {
     gift: f64,
@@ -124,6 +140,7 @@ struct Outcome {
     unfunded: f64,
     gain_tax: f64,
     pretax_tax: f64,
+    annual: Option<AnnualTotals>,
     trading_costs: f64,
     estate: f64,
 }
@@ -241,7 +258,16 @@ fn summarize(
     });
     if accounts {
         summary["realized_gain_tax"] = json!(q(|p| p.gain_tax));
-        summary["pretax_withdrawal_tax"] = json!(q(|p| p.pretax_tax));
+        if paths[0].annual.is_some() {
+            summary.as_object_mut().unwrap().remove("distribution_tax");
+            summary["payout_withheld"] = json!(q(|p| p.tax));
+            summary["withdrawal_withheld"] = json!(q(|p| p.pretax_tax));
+            summary["income_withheld"] = json!(q(|p| p.annual.as_ref().unwrap().income_withheld));
+            summary["assessed_tax"] = json!(q(|p| p.annual.as_ref().unwrap().assessment));
+            summary["tax_settlements"] = json!(q(|p| p.annual.as_ref().unwrap().settlement));
+        } else {
+            summary["pretax_withdrawal_tax"] = json!(q(|p| p.pretax_tax));
+        }
         summary["trading_costs"] = json!(q(|p| p.trading_costs));
         summary["estate_after_final_tax"] = json!(q(|p| p.estate));
     }
@@ -320,6 +346,12 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         .all(|x| (0.0..1.).contains(x)),
                 "invalid payout tax rate by month"
             );
+            if let Some(tax) = &accounts.annual_tax {
+                ensure!(
+                    tax.months.len() == n && tax.months.iter().flatten().all(IncomeTax::valid),
+                    "expected gross benefits and prepayments for each month"
+                );
+            }
             if let Some(wages) = &accounts.wages {
                 let owners = accounts
                     .owner_opening
@@ -335,6 +367,15 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         .iter()
                         .position(|id| *id == event.died)
                         .ok_or_else(|| anyhow!("first death must name a joint filer"))?;
+                    if let Some(tax) = &accounts.annual_tax {
+                        ensure!(
+                            tax.months
+                                .iter()
+                                .skip(event.month.saturating_add(1))
+                                .all(|pair| pair[filer] == IncomeTax::default()),
+                            "gross benefits and prepayments must stop after death"
+                        );
+                    }
                     ensure!(
                         wages
                             .iter()
@@ -365,6 +406,11 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
             .map_err(|e| anyhow!(e))?;
             if accounts.wages.is_some() {
                 ledger.use_monthly_wages().map_err(|e| anyhow!(e))?;
+            }
+            if let Some(tax) = &accounts.annual_tax {
+                ledger
+                    .use_annual_tax(&tax.governmental_owners)
+                    .map_err(|e| anyhow!(e))?;
             }
             ensure!(
                 (ledger.total() - r.opening_wealth).abs() <= 1.,
@@ -510,6 +556,7 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         |_, _, m, &(budget, withdrawals)| {
                             (
                                 Spending {
+                                    income_tax: a.annual_tax.as_ref().map(|y| y.months[m]),
                                     income: budget.income,
                                     essential: withdrawals.essential,
                                     flexible: withdrawals.flexible,
@@ -538,6 +585,11 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                         },
                     )?;
                     p.terminal = ledger.resources();
+                    p.annual = a.annual_tax.as_ref().map(|_| AnnualTotals {
+                        assessment: ledger.assessed_tax,
+                        income_withheld: ledger.income_withheld,
+                        settlement: ledger.tax_settlements,
+                    });
                     p.tax = ledger.payout_tax;
                     p.gain_tax = ledger.realized_gain_tax;
                     p.pretax_tax = ledger.pretax_withdrawal_tax;
@@ -1003,6 +1055,52 @@ mod tests {
             late["policies"][1]["realized_gain_tax"]
         );
         assert!(run(24).is_err());
+    }
+
+    #[test]
+    fn prepayments_and_the_annual_bill_are_reported_separately() {
+        let run = |n, missing: bool| {
+            let mut r = drawdown(true);
+            let a = "00000000-0000-0000-0000-000000000001";
+            let b = "00000000-0000-0000-0000-000000000002";
+            let accounts = r.accounts.as_mut().unwrap();
+            accounts.owner_opening = Some(
+                serde_json::from_value(json!({
+                    "filers": [a,b], "positions": [a,b], "purchase_owner":{"SoleOwner":a},
+                    "cash_interest_owner":{"SoleOwner":a}, "wages_usd":[0.,0.],
+                    "opening_loss_owner":a
+                }))
+                .unwrap(),
+            );
+            if !missing {
+                accounts.wages = Some(vec![[Wages::default(); 2]; 24]);
+            }
+            let monthly = IncomeTax {
+                governmental_usd: 4_000.,
+                withheld: Wages {
+                    usd: 1_000.,
+                    cad: 0.,
+                },
+                ..IncomeTax::default()
+            };
+            for m in &mut r.months {
+                m.income = 3_000.;
+            }
+            accounts.annual_tax = Some(AnnualTax {
+                governmental_owners: vec![None],
+                months: vec![[monthly, IncomeTax::default()]; n],
+            });
+            compare(r)
+        };
+        let report = run(24, false).unwrap();
+        for policy in report["policies"].as_array().unwrap() {
+            assert_eq!(policy["income_withheld"]["p50"], 24_000.);
+            assert!(policy.get("distribution_tax").is_none());
+            assert!(policy["assessed_tax"]["p50"].as_f64().unwrap() > 0.);
+            assert!(policy["tax_settlements"]["p50"].is_number());
+        }
+        assert!(run(23, false).is_err());
+        assert!(run(24, true).is_err());
     }
 
     #[test]

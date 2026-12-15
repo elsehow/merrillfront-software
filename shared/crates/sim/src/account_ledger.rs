@@ -20,7 +20,9 @@
 //! above that year's payouts and any wage, net of the carried losses, through
 //! the proved tax engine. It assesses both countries' returns
 //! with the credits between them in the treaty's order. The bill falls due
-//! the next month. Pretax withdrawals lose a flat rate.
+//! the next month. With explicit withholding and governmental plan owners,
+//! the full annual return settles against all prepayments. Otherwise the
+//! calendar supplies net income and only incremental sale tax is due.
 //! Payouts are taxed in the taxable account only.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
@@ -33,6 +35,13 @@ use domain::{YearMonth, id::MemberId, time::Date};
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
+
+struct TaxBill {
+    gains: f64,
+    total: f64,
+    banks: TaxAmounts,
+}
+
 type Sales = [Vec<[f64; 2]>; 2];
 
 fn sale_cents(rows: &[[f64; 2]], level: f64, fx: f64) -> Vec<tax::engine::Sale> {
@@ -46,8 +55,10 @@ fn sale_cents(rows: &[[f64; 2]], level: f64, fx: f64) -> Vec<tax::engine::Sale> 
         .collect()
 }
 
+mod income;
 mod owners;
 mod wages;
+pub use income::IncomeTax;
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
 pub use wages::Wages;
 
@@ -354,6 +365,12 @@ pub struct Ledger {
     /// The already reported portion of `pending`, held in nominal US dollars.
     arrears_nominal: f64,
     pub realized_gain_tax: f64,
+    /// Sum of full annual liabilities when reconciling all income.
+    pub assessed_tax: f64,
+    /// Prepayments embedded in external net cash income.
+    pub income_withheld: f64,
+    /// Sum of signed annual settlements, before funding from the accounts.
+    pub tax_settlements: f64,
     pub payout_tax: f64,
     pub pretax_withdrawal_tax: f64,
     pub trading_costs: f64,
@@ -576,6 +593,9 @@ impl Ledger {
             pending: 0.,
             arrears_nominal: 0.,
             realized_gain_tax: 0.,
+            assessed_tax: 0.,
+            income_withheld: 0.,
+            tax_settlements: 0.,
             payout_tax: 0.,
             pretax_withdrawal_tax: 0.,
             trading_costs: 0.,
@@ -611,7 +631,7 @@ impl Ledger {
         self.balances.iter().flatten().sum()
     }
 
-    /// Every account after the flat tax on pretax balances.
+    /// Spendable at the modeled withholding rate, before annual settlement.
     pub fn available(&self) -> f64 {
         self.balances
             .iter()
@@ -630,6 +650,13 @@ impl Ledger {
     /// `available` less the tax and costs already assessed.
     pub fn resources(&self) -> f64 {
         (self.available() - self.pending).max(0.)
+    }
+
+    /// Debt that remains at the horizon, excluding missed bills already
+    /// reported in earlier months. Cash pays those older debts first.
+    pub fn terminal_shortfall(&self) -> f64 {
+        let older = self.arrears_nominal / self.price_level;
+        (self.pending - self.available().max(older)).max(0.)
     }
 
     /// Stocks as a share of every account at face value.
@@ -741,7 +768,14 @@ impl Ledger {
                 let take = self.balances[a][k].min(need / keep).max(0.);
                 self.balances[a][k] -= take;
                 need = (need - take * keep).max(0.);
-                self.pretax_withdrawal_tax += take * (1. - keep);
+                let withheld = take * (1. - keep);
+                self.pretax_withdrawal_tax += withheld;
+                if take > 0.
+                    && self.treatments[a] == Treatment::Pretax
+                    && let Some(f) = self.owners.as_deref_mut()
+                {
+                    f.record_distribution(a, take, withheld);
+                }
             }
         }
         self.settle_trades(before, self.usd_per_cad * level, month);
@@ -811,6 +845,9 @@ impl Ledger {
                 0.
             };
             self.payout_tax += charge;
+            if let Some(y) = self.owners.as_mut().and_then(|f| f.income.as_mut()) {
+                y.withheld += charge;
+            }
             row[CASH] = row[CASH] * (1. + cash_interest) / inflation + payouts - charge;
         }
         for k in 0..2 {
@@ -839,7 +876,7 @@ impl Ledger {
         payouts: Payouts,
         banks: TaxAmounts,
         usd_per_cad: f64,
-    ) -> (f64, TaxAmounts) {
+    ) -> TaxBill {
         let working = self.working_year(month);
         let wage = if working { self.wage_usd } else { 0. };
         if let Some(owners) = &self.owners {
@@ -882,9 +919,10 @@ impl Ledger {
         )
         .expect("the vendored tax data loads");
         let f = |x: rust_decimal::Decimal| x.to_f64().unwrap_or(0.);
-        (
-            f(with.tax - base_tax),
-            [
+        TaxBill {
+            gains: f(with.tax - base_tax),
+            total: f(with.tax),
+            banks: [
                 [
                     f(with.us_losses.0) * level,
                     f(with.us_losses.1) * level,
@@ -892,7 +930,7 @@ impl Ledger {
                 ],
                 [0.; 3],
             ],
-        )
+        }
     }
 
     fn working_year(&self, month: usize) -> bool {
@@ -910,7 +948,7 @@ impl Ledger {
             self.banks,
             self.usd_per_cad * level,
         )
-        .0
+        .gains
     }
 
     fn unrealized(&self, usd_per_cad: f64) -> TaxAmounts {
@@ -973,7 +1011,7 @@ impl Ledger {
                 self.banks.map(|losses| losses.map(|bank| bank / years)),
                 usd_per_cad,
             )
-            .0;
+            .gains;
         (bill * years).max(0.)
     }
 
@@ -988,7 +1026,7 @@ impl Ledger {
     /// the taxable lots; the US cost steps up.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
-        let (bill, banks) = self.assess(
+        let assessed = self.assess(
             month,
             self.gains,
             &self.sales,
@@ -996,35 +1034,49 @@ impl Ledger {
             self.banks,
             usd_per_cad,
         );
-        let bill = if self.rules.tax_realized_gains {
-            bill
-        } else {
-            0.
+        let prepayments = self
+            .owners
+            .as_ref()
+            .and_then(|f| f.income.as_ref())
+            .map(|y| y.withheld);
+        let include_sales = self.rules.tax_realized_gains;
+        let liability = |assessment: &TaxBill| match (prepayments, include_sales) {
+            (Some(_), true) => assessment.total,
+            (Some(_), false) => assessment.total - assessment.gains,
+            (None, true) => assessment.gains,
+            (None, false) => 0.,
         };
-        self.realized_gain_tax += bill;
+        let bill = liability(&assessed) - prepayments.unwrap_or_default();
+        if prepayments.is_some() {
+            self.assessed_tax += liability(&assessed);
+        }
+        self.tax_settlements += bill;
+        if include_sales {
+            self.realized_gain_tax += assessed.gains;
+        }
         let mut estate = 0.;
         if last {
             let mut gains = self.gains;
             for (owner_gains, remaining) in gains.iter_mut().zip(self.unrealized(usd_per_cad)) {
                 owner_gains[2] += remaining[2];
             }
-            let death = if self.rules.tax_realized_gains {
-                self.assess(
-                    month,
-                    gains,
-                    &self.sales,
-                    self.payouts,
-                    self.banks,
-                    usd_per_cad,
-                )
-                .0
-            } else {
-                0.
-            };
+            // The death return replaces the living return for the estate
+            // quote. Both use the same reported income and prepayments.
+            let death = liability(&self.assess(
+                month,
+                gains,
+                &self.sales,
+                self.payouts,
+                self.banks,
+                usd_per_cad,
+            )) - prepayments.unwrap_or_default();
             estate = (self.available() - self.pending - death).max(0.);
         }
         self.pending += bill;
-        self.banks = banks;
+        self.banks = assessed.banks;
+        if let Some(y) = self.owners.as_mut().and_then(|f| f.income.as_mut()) {
+            y.reset();
+        }
         self.gains = [[0.; 3]; 2];
         for sales in &mut self.sales {
             sales.clear()
@@ -1151,6 +1203,7 @@ mod tests {
             |_, _, m, &bill| {
                 (
                     Spending {
+                        income_tax: None,
                         wages: None,
                         income: 0.,
                         essential: if m == 11 { 500_000. } else { 10. },

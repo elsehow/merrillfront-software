@@ -73,6 +73,7 @@ pub(super) struct Filers {
     pub(super) wages_usd: [f64; 2],
     pub(super) individual_positions: bool,
     pub(super) monthly: Option<[super::Wages; 2]>,
+    pub(super) income: Option<super::income::Year>,
     first_death: Option<FirstDeath>,
     pub(super) last_closed: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
@@ -278,6 +279,7 @@ impl Filers {
             wages_usd: facts.wages_usd,
             individual_positions,
             monthly: None,
+            income: None,
             first_death: facts.first_death,
             last_closed: None,
             died: None,
@@ -313,7 +315,7 @@ impl Filers {
         }
     }
 
-    pub(super) fn assess(&self, mut x: Income<'_>) -> (f64, TaxAmounts) {
+    pub(super) fn assess(&self, mut x: Income<'_>) -> super::TaxBill {
         self.divide_uniform(&mut x.gains);
         self.divide_uniform(&mut x.payouts);
         let people: Vec<_> = self
@@ -342,6 +344,11 @@ impl Filers {
                 (usd, usd / fx)
             });
             filers[p] = account::Filer {
+                retirement: self
+                    .income
+                    .as_ref()
+                    .map(|year| year.retirement(i))
+                    .unwrap_or_default(),
                 wages: self.tax_wages(i, x.working, died, fx),
                 dividends: payouts[0],
                 interest: payouts[1],
@@ -378,6 +385,10 @@ impl Filers {
                     .map(|c| dollars(c).to_f64().unwrap() * x.level);
             }
         }
-        (assessed.incremental_tax.to_f64().unwrap(), banks)
+        super::TaxBill {
+            gains: assessed.incremental_tax.to_f64().unwrap(),
+            total: assessed.total_tax.to_f64().unwrap(),
+            banks,
+        }
     }
 }
