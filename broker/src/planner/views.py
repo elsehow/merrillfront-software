@@ -911,7 +911,7 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
     if receipt['tax'] is not None and (joint_tax := plan.verification_context.get('joint_tax')) is not None:
         from .optimizer.joint_tax import assess_joint_plan
         tax_scenarios = assess_joint_plan(joint_tax, result, portfolio, config)
-        exact_alpha = (result.simplification_value - result.transaction_cost
+        exact_alpha = (-result.transaction_cost
                        - tax_scenarios['ca']['reference']['before_credit_economic_cost_usd'])
         result = replace(result, tax_alpha=exact_alpha,
                          net_benefit=result.net_benefit + exact_alpha - result.tax_alpha)

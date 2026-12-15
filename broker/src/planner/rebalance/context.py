@@ -23,7 +23,8 @@ from .workspace import Workspace, digest, file_digest, plain
 
 LOOK_THROUGH_CLASSES = ('Equity', 'Reit')
 TARGET_BASES = ('published_stock_only_v1', 'reported_stock_market_values_v1', 'published_fund')
-OBJECTIVES = ('tax_aware', 'minimum_turnover')
+TAX_AWARE_OBJECTIVE = 'tax_aware'
+POLICY_CONFIRM_COMMAND = 'portfolio rebalance policy confirm --confirmed-by NAME --write'
 IDENTITY_BASES = ('identifiers_only_v1', 'security_master_v1')
 SLEEVES = ('equity', 'bond', 'reit', 'cash')
 # Config fields that describe trading policy. Tax facts and file locations are
@@ -229,6 +230,20 @@ class Context:
     def policy_record(self):
         return self.workspace.current('policy')
 
+    @property
+    def policy_objective_error(self):
+        record = self.policy_record
+        if record is None or record.get('objective') == TAX_AWARE_OBJECTIVE:
+            return None
+        if record.get('objective') == 'minimum_turnover':
+            return 'The selected policy uses the retired minimum_turnover objective.'
+        return 'The selected policy has no supported recorded objective.'
+
+    def require_policy_objective(self):
+        message = self.policy_objective_error
+        if message:
+            raise ValueError(f'{message} Reconfirm the trading policy with `{POLICY_CONFIRM_COMMAND}`.')
+
     @cached_property
     def tax_record(self):
         return self.workspace.current('tax')
@@ -328,11 +343,11 @@ class Context:
 
     @cached_property
     def inputs(self):
-        """Production inputs plus the pinned policy and the recorded objective."""
+        """Production inputs plus the pinned composition policy and optional drift band."""
+        self.require_policy_objective()
         base, _, _ = self.base_inputs
         record = self.policy_record or {}
-        changes = dict(composition_policy=self.composition_policy,
-                       minimum_turnover=record.get('objective') == 'minimum_turnover')
+        changes = dict(composition_policy=self.composition_policy)
         if record.get('drift_band') is not None:
             changes['drift_band'] = float(record['drift_band'])
         return replace(base, **changes)

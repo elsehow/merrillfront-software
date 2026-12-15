@@ -66,10 +66,9 @@ def _small_problem() -> tuple[ProblemData, D, D, D]:
     return data, tv, D("-25000"), D("80000")
 
 
-@pytest.mark.parametrize("minimum", [False, True])
-def test_both_search_modes_require_independent_checked_incumbents(minimum):
+def test_economic_search_requires_independent_checked_incumbents():
     data, *args = _small_problem()
-    plan = build_and_solve(replace(data, minimum_turnover=minimum), *args)
+    plan = build_and_solve(data, *args)
     assert search_passed(plan.solver_status, plan.diagnostics)
     proof = plan.diagnostics
     assert proof["checks"] == ["verified"]
@@ -95,7 +94,8 @@ def test_enumerated_whole_lot_optimum_is_inside_the_certificate():
     best = min(.1 * (6400 - 1000 * q)**2 / 100000 for q in range(11))
     assert proof["lower_bound"] <= best + 1e-6
     assert proof["lower_bound"] + proof["gap_usd"] >= best - 1e-6
-    assert float(result.net_tax_change) == pytest.approx(best, abs=1.01)
+    assert proof["economic_cost_usd"] == pytest.approx(best, abs=1.01)
+    assert result.net_tax_change == 0  # Allocation risk is not a tax.
     assert proof["gap_usd"] <= 1.
 
 
@@ -112,19 +112,31 @@ def test_integer_fit_respects_the_reinvestment_floor_when_nearest_rounds_down():
         invoke('fit', dict(request, available=29.))
 
 
-def test_turnover_refinement_respects_its_bound_and_blocked_sale():
+def test_equity_range_and_sale_block_preserve_the_economic_objective():
     lots = [replace(_etf_lot("ABC", 100, 10, "US", idx=i), quantity=D(10)) for i in [0, 1]]
     data = ProblemData.build(
         etf_loss_lots=[], stk_loss_lots=[], symbol_infos={},
         allocation={"US": D("200"), "Bonds": D(0)}, target_pct={"US": D(".75"), "Bonds": D(".25")},
         config=_config(), cash_available=D(0), simplification_value=0., buy_symbols_list=[("DEF", "Bonds")],
         etf_rebal_lots=lots, drift_band=.5)
-    options = dict(lower=130., upper=150., blocked=[0], allowance=10.)
-    data = replace(data, minimum_turnover=True, minimum_options=options,
+    data = replace(data, equity_range=(D(130), D(150)), blocked_sales=frozenset({0}),
                    source_quantities={0: ("ABC", D(10)), 1: ("ABC", D(10))})
     result = build_and_solve(data, D(200), D(0), D(0))
     assert [(s.lot_idx, s.quantity) for s in result.etf_rebal_sells] == [(1, D(5))]
     diagnostic = result.diagnostics
-    assert diagnostic["checks"] == ["verified", "verified"]
-    assert diagnostic["turnover_floor"] == pytest.approx(100.)
-    assert diagnostic["turnover"] <= diagnostic["turnover_floor"] + options["allowance"]
+    assert diagnostic["checks"] == ["verified"]
+    assert sum(diagnostic["components_usd"].values()) == pytest.approx(diagnostic["economic_cost_usd"])
+    assert diagnostic["gap_usd"] <= 1
+    assert "turnover" not in diagnostic["components_usd"]
+
+
+def test_fitter_charges_only_active_orders_and_enforces_total_equity():
+    from src.planner.optimizer.native import invoke
+    request = dict(
+        buys=[dict(symbol=s, mark=10., limit=10., desired=v, exposure={s: 1.})
+              for s, v in [('US', 9.), ('Intl', 1.)]],
+        base={'US': 0., 'Intl': 0.}, sales={}, anchor={'US': 9., 'Intl': 1.},
+        available=11., floor=0., minimum=1., commission=0., spread=0., company=None, seconds=5.)
+    assert invoke('fit', dict(request, equity_range=[10., 10.]))['shares'] == [1, 0]
+    with pytest.raises(ValueError, match='infeasible'):
+        invoke('fit', dict(request, equity_range=[11., 20.]))

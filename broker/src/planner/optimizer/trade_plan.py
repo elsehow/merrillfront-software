@@ -51,7 +51,7 @@ class TradePlan:
     buys: tuple[BuyAction, ...]
     post_trade_allocation: dict[str, float]
     cashflow_bond_floor: float
-    # net_benefit: improvement over doing nothing = tax_alpha + CE value of
+    # net_benefit: tax_alpha plus position preference and CE value of
     # risk reduced (do-nothing carries the drift penalty at the current
     # deviation). tax_alpha: tax economics only — savings and PV credits
     # minus transaction/basis-reset costs. Both exclude the solver's

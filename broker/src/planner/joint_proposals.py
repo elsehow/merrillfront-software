@@ -86,10 +86,10 @@ def build(inputs_by_root, reference_root, *, account, as_of, context_id, book_sh
                     **(dict(baseline_only=True) if baseline_only else {}))
                 request = household_scoring.make_request(first.portfolio, inputs.joint_tax,
                     family_plans, account, as_of, context_id)
-                if not baseline_only:
-                    household_search.add_lot_neighbors(inputs, family_plans, family_orders, proposals, request)
-                request = household_scoring.make_request(first.portfolio, inputs.joint_tax,
-                    family_plans, account, as_of, context_id)
+                if not baseline_only and household_search.add_lot_neighbors(
+                        inputs, family_plans, family_orders, proposals, request):
+                    request = household_scoring.make_request(first.portfolio, inputs.joint_tax,
+                        family_plans, account, as_of, context_id)
                 mandate = household_search.make_mandate(inputs, family_plans)
                 prepared[id(inputs)] = (family_plans, family_orders, proposals, request, mandate)
             family_plans, family_orders, proposals, request, mandate = prepared[id(inputs)]

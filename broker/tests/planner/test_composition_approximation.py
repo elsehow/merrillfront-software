@@ -28,7 +28,7 @@ def test_conditional_report_uses_existing_optimizer_and_keeps_bound_meaning(tmp_
     result=run(scenario,fixture,binary=binary,destination=tmp_path/'report',today=day,band='.1')
     assert result.composition_review['packet']['analysis_only']
     codes={w['code'] for w in result.composition_review['warnings']}
-    assert {'analysis_only','taxes_omitted','costs_omitted','minimum_turnover_objective','error_bound_incomplete'} <= codes
+    assert {'analysis_only','taxes_omitted','costs_omitted','error_bound_incomplete'} <= codes
     review=result.composition_review['result'];assert review['within_band']
     assert Decimal(review['before']['portfolio_usd'])==1000
     assert Decimal(review['after']['portfolio_usd'])==1000

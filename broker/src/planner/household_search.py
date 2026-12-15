@@ -6,7 +6,8 @@ from .optimizer import compute_optimal_actions
 from .optimizer.classify import partition_symbols_by_lt
 from .optimizer.errors import OptimizerError
 from .optimizer.joint_tax import assess_joint_plan
-from .optimizer.stages import classify
+from .optimizer.stages import classify, composition_funds
+from .optimizer.types import search_passed
 from .views import compute_buy_orders, finalize_buy_orders
 
 
@@ -14,70 +15,93 @@ def turnover(plan):
     return sum(s.market_value for s in plan.sells) + sum(b.dollars for b in plan.buys)
 
 
-def build_candidates(inputs, *, baseline=None, baseline_only=False):
-    """Finite declared proposals; solver optimality is not global welfare optimality."""
-    plans, orders, excluded = {}, {}, []
+def _allocation_anchor(inputs, plan):
+    return {cls: value for cls, value in (inputs.allocation_anchor or plan.post_trade_allocation).items()
+            if cls != 'Cash'}
 
-    def finalize(label, candidate_inputs):
+
+def _check_anchor(plan, anchor):
+    for cls, value in anchor.items():
+        actual = plan.post_trade_allocation.get(cls, 0)
+        if not math.isfinite(actual) or abs(actual - value) > plan.allocation_tolerance.get(cls, 0) + .02:
+            raise ValueError('Executed allocation differs from the reference')
+
+
+def _basket(plan):
+    return (
+        tuple(sorted((s.lot_idx, s.quantity) for s in plan.sells)),
+        tuple(sorted((b.symbol, b.quantity, b.dollars) for b in plan.buys)),
+        plan.transaction_cost,
+    )
+
+
+def build_candidates(inputs, *, baseline=None, baseline_only=False):
+    """Use one tax-aware baseline for bounded household comparisons.
+
+    A supplied baseline contains an already finalized plan and its orders.
+    """
+
+    def finalize(candidate_inputs):
         plan = compute_optimal_actions(candidate_inputs)
-        from .optimizer.types import search_passed
         if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
-            raise ValueError('Candidate solve did not establish feasibility and optimality')
+            raise ValueError('Candidate solve requires a verified search bound')
         buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
         plan = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
                                    inputs.mapping, inputs.target_allocation)
         if inputs.joint_tax is not None:
             plan = replace(plan, tax_scenarios=assess_joint_plan(
                 inputs.joint_tax, plan, inputs.portfolio, inputs.config))
+        return plan, buys
+
+    def check_cash(plan):
         cash = plan.post_trade_allocation.get('Cash', 0)
         if cash + .01 < min(float(inputs.config.min_cash_reserve), float(inputs.portfolio.cash.amount)):
             raise ValueError('Candidate breaches cash minimum')
-        plans[label], orders[label] = plan, buys
-        return plan
 
-    classification = classify(inputs.portfolio, inputs.mapping, inputs.equivalents)
-    eligible, _ = partition_symbols_by_lt(dict(classification.symbol_infos))
-    # Preserve the existing tax-aware basket as one challenger. Its allocation
-    # supplies the already-configured exposure mandate, not selection authority.
     if baseline is None:
-        reference = finalize('reference', replace(
-            inputs, allocation_only=False, allocation_anchor=None,
-            simplification_value=0, required_exits=frozenset()))
+        reference, reference_orders = finalize(inputs)
     else:
-        reference, baseline_orders = baseline
-        from .optimizer.types import search_passed
+        reference, reference_orders = baseline
         if not search_passed(reference.solver_status, getattr(reference, "diagnostics", None)):
-            raise ValueError('The tax-aware baseline must be optimal')
-        plans['reference'], orders['reference'] = reference, baseline_orders
-    anchor = {c: v for c, v in reference.post_trade_allocation.items() if c != 'Cash'}
-    finalize('baseline', replace(inputs, minimum_turnover=True, allocation_only=False,
-        allocation_anchor=anchor, simplification_value=0, required_exits=frozenset()))
-    from .merrillfront_trades import module
-    groups = [] if baseline_only else module('proposals').schedule([
-        dict(symbol=s, value_usd=float(info.total_mv)) for s, info in eligible.items()])
-    signatures = set()
+            raise ValueError('The tax-aware baseline requires a verified search bound')
+    check_cash(reference)
+    anchor = _allocation_anchor(inputs, reference)
+    _check_anchor(reference, anchor)
+    plans, orders, excluded = {'baseline': reference}, {'baseline': reference_orders}, []
+    groups = []
+    if not baseline_only:
+        from .merrillfront_trades import module
+        classification = classify(inputs.portfolio, inputs.mapping, inputs.equivalents, composition_funds(inputs))
+        eligible, _ = partition_symbols_by_lt(dict(classification.symbol_infos))
+        groups = module('proposals').schedule([
+            dict(symbol=s, value_usd=float(info.total_mv)) for s, info in eligible.items()])
+    constraints, baskets = set(), {_basket(reference): 'baseline'}
     for label, allocation_only, symbols in groups:
-        signature = (allocation_only, tuple(sorted(symbols)))
-        if signature in signatures or (not allocation_only and not symbols):
+        if not allocation_only and not symbols:
             continue
-        signatures.add(signature)
+        allocation_only = inputs.allocation_only or allocation_only
+        required_exits = inputs.required_exits.union(symbols)
+        constraint = (allocation_only, required_exits)
+        if constraint in constraints:
+            continue
+        constraints.add(constraint)
         try:
-            plan = finalize(label, replace(
-                inputs, allocation_only=allocation_only, simplification_value=0,
-                allocation_anchor=anchor, required_exits=frozenset(symbols)))
-            for cls, value in anchor.items():
-                actual = plan.post_trade_allocation.get(cls, 0)
-                if not math.isfinite(actual) or abs(actual-value) > plan.allocation_tolerance.get(cls, 0)+.02:
-                    raise ValueError('Executed allocation differs from the reference')
+            plan, buys = finalize(replace(inputs,
+                allocation_only=allocation_only, required_exits=required_exits, allocation_anchor=anchor))
+            check_cash(plan)
+            _check_anchor(plan, anchor)
+            basket = _basket(plan)
+            if basket in baskets:
+                raise ValueError(f'Finalized trades duplicate {baskets[basket]}')
+            plans[label], orders[label] = plan, buys
+            baskets[basket] = label
         except (OptimizerError, ValueError) as error:
-            plans.pop(label, None)
-            orders.pop(label, None)
             excluded.append(dict(id=label, reason=str(error)))
     return plans, orders, dict(
         method='bounded exact-lot proposals; native household ranking',
         allocation_anchor=anchor, reference_kind='tax_aware', baseline_id='baseline',
-        baseline_kind='minimum_turnover',
-        baseline_scope='Minimum turnover within classified tradable lots and available buy funds; finalized whole-share orders are independently validated.',
+        baseline_kind='tax_aware',
+        baseline_scope='Tax-aware optimization with the configured constraints and independently validated whole-share orders.',
         configured_cash_minimum_usd=float(inputs.config.min_cash_reserve),
         candidates=[dict(id=k, turnover_usd=turnover(p), fees_usd=p.transaction_cost,
                          losses_harvested_usd=p.total_losses_harvested)
@@ -86,7 +110,7 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
 
 def make_mandate(inputs, plans):
     """Expose existing execution requirements and instrument facts verbatim."""
-    reference = plans['reference']
+    reference = plans['baseline']
     symbols = {lot.symbol for lot in inputs.portfolio.lots}
     symbols.update(b.symbol for plan in plans.values() for b in plan.buys)
     from . import clock
@@ -99,7 +123,7 @@ def make_mandate(inputs, plans):
         restricted_loss_lots=restricted,
         blocked_buy_symbols=sorted(symbols_with_recent_loss_sales(inputs.portfolio.realized_trades, clock.today())),
         symbol_exposures={s:{k:float(v) for k,v in inputs.mapping.get_exposure(s).items()} for s in sorted(symbols)},
-        allocation_anchor={k:v for k,v in reference.post_trade_allocation.items() if k != 'Cash'},
+        allocation_anchor=_allocation_anchor(inputs, reference),
         allocation_tolerances={k:p.allocation_tolerance for k,p in plans.items()})
 
 
@@ -115,6 +139,7 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
     from .optimizer.verify import check_receipt_binding
     check_receipt_binding(source, inputs.portfolio, orders[source_id])
     context = dict(source.verification_context, joint_tax=inputs.joint_tax, equivalents=inputs.equivalents)
+    source_sales = {sale.lot_idx: sale for sale in source.sells}
     for candidate in candidates:
         label = candidate['id']
         try:
@@ -122,11 +147,16 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
             for sale in candidate['sales']:
                 i, fraction = sale['lot'], sale['fraction']
                 lot = inputs.portfolio.lots[i]
+                quantity = float(lot.quantity) * fraction
+                original = source_sales.get(i)
+                if original is not None and math.isclose(quantity, original.quantity, rel_tol=0, abs_tol=1e-8):
+                    sales.append(original)
+                    continue
                 exposure = tuple(inputs.mapping.get_exposure(lot.symbol).items())
                 asset_class = max(exposure, key=lambda x: x[1])[0]
                 sales.append(SellAction(lot.symbol, asset_class,
                     float(lot.market_value)*fraction, float(lot.unrealized_pnl)*fraction,
-                    i, 'rebal_sell', float(lot.quantity)*fraction, exposure, lot.lot_id))
+                    i, 'rebal_sell', quantity, exposure, lot.lot_id))
             plan = replace(source, sells=tuple(sales), net_benefit=0, tax_alpha=0,
                 total_losses_harvested=sum(-s.pnl for s in sales if s.pnl<0),
                 total_gains_realized=sum(s.pnl for s in sales if s.pnl>0),
@@ -136,6 +166,7 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
                 solver_status='substitution')
             plan = finalize_buy_orders(plan, inputs.portfolio, orders[source_id], inputs.config,
                                        inputs.mapping, inputs.target_allocation)
+            _check_anchor(plan, mandate['allocation_anchor'])
             if inputs.joint_tax is not None:
                 plan = replace(plan, tax_scenarios=assess_joint_plan(
                     inputs.joint_tax, plan, inputs.portfolio, inputs.config))

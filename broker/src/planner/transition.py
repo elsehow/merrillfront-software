@@ -52,7 +52,9 @@ def matched_buy_orders(plan, portfolio, config, prices, quote_dates):
         from .optimizer.composition import validate_review
         validate_review(plan, portfolio)
         company = company_request(plan.composition_review['packet']['model'], config)
-    request = dict(buys=selected, sales={k: float(s.market_value) for k, s in sales.items()},
+    equity = plan.verification_context.get('evidence', {}).get('equity_range')
+    request = dict(equity_range=None if equity is None else list(map(float, equity)),
+                   buys=selected, sales={k: float(s.market_value) for k, s in sales.items()},
                    base=base, anchor=weights(allocation_anchor), available=available - reserve,
                    floor=float(plan.cashflow_bond_floor), minimum=float(config.min_commission),
                    commission=float(config.commission_per_share), spread=float(config.estimated_spread_pct),

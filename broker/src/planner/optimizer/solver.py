@@ -7,7 +7,7 @@ import numpy as np
 
 from ..config import Config
 from ..constants import (
-    CASH_DRAG_RATE, EXPECTED_RETURN, IRS_LOSS_DEDUCTION_LIMIT_FLOAT,
+    EXPECTED_RETURN, IRS_LOSS_DEDUCTION_LIMIT_FLOAT,
     REBAL_DRIFT_BAND,
 )
 from ..tax_engine import TaxEngine
@@ -323,25 +323,15 @@ def _extract_results(
     if v.opens:
         n_opened = int(np.sum(np.asarray(v.opens) > 0.5))
 
-    # Decompose the objective into numbers that mean something:
-    #   v.cost = tax_costs + drift_penalty(post-trade) - cash_drag_reward
-    #
-    #   tax_alpha   = -tax_costs: the economic value of the trades (tax
-    #                 savings and PV credits minus transaction and basis
-    #                 reset costs), excluding both the tracking-error
-    #                 penalty that steered the optimizer and the cash-drag
-    #                 tiebreaker (a deploy-idle-cash nudge, not economics).
-    #   net_benefit = improvement over doing nothing. The do-nothing plan
-    #                 is not free — it carries the drift penalty at the
-    #                 CURRENT deviation — so:
-    #                 net_benefit = tax_alpha
-    #                             + (baseline_drift_penalty - drift_penalty)
-    #                 i.e. tax alpha plus the CE value of risk reduced.
-    drift_penalty_value = 0.0
+    # Report the native components separately. Tracking risk and the
+    # position preference are never changes in the tax bill.
+    components = v.diagnostics.get('components_usd', {})
+    tax_cost = components.get('tax_and_deferral', v.cost)
+    tax_alpha = -tax_cost - components.get('fees', 0.)
+    position_value = -components.get('positions', 0.)
+    drift_penalty_value = components.get('allocation_risk', 0.)
     baseline_drift_penalty = 0.0
     if v.drift_dev:
-        drift_penalty_value = _drift_penalty_value(
-            np.asarray(v.drift_dev), r, d)
         baseline_dev = np.array([
             float(d.allocation.get(c, Decimal("0")))
             - float(d.target_pct.get(c, Decimal("0"))) * r.V
@@ -349,18 +339,9 @@ def _extract_results(
         ])
         baseline_drift_penalty = _drift_penalty_value(baseline_dev, r, d)
 
-    # Net value of the cash-drag term (rate × (buys − proceeds)), added
-    # back below so the incentive never colors the reported numbers.
-    cash_drag_reward = 0.0
-    if v.buy:
-        proceeds_value = v.proceeds
-        cash_drag_reward = CASH_DRAG_RATE * (
-            float(np.sum(v.buy)) - proceeds_value)
-
-    # Rust replaces tangent prices with the exact class-risk cost at the incumbent.
-    objective_value = v.cost
-    tax_alpha = -(objective_value + cash_drag_reward - drift_penalty_value)
-    raw_benefit = tax_alpha + (baseline_drift_penalty - drift_penalty_value)
+    # This display compares tax, trading costs, position preference and
+    # class risk. The search receipt retains the full six-term objective.
+    raw_benefit = tax_alpha + position_value + baseline_drift_penalty - drift_penalty_value
 
     # Preserve every solved symbol; combining same-class purchases can
     # change exposure and reintroduce a symbol the wash constraints excluded.
@@ -403,11 +384,11 @@ def _extract_results(
         # Reported, so priced by the proved engine; the search above used the graph.
         emitted_cost = d.joint_tax.priced(st, lt, ca, d.config)
         simplification = d.simplification_value * (len(consolidations) - n_opened)
-        tax_alpha = -emitted_cost - txn_cost + simplification
+        tax_alpha = -emitted_cost - txn_cost
         actual_dev = np.array([post.get(c, 0) - float(d.target_pct.get(c, 0)) * r.V for c in d.classes])
         actual_drift = _drift_penalty_value(actual_dev, r, d)
-        raw_benefit = tax_alpha + baseline_drift_penalty - actual_drift
-        objective_value = emitted_cost
+        raw_benefit = tax_alpha + simplification + baseline_drift_penalty - actual_drift
+        tax_cost = emitted_cost
 
     return OptimizerResult(
         symbol_buys=symbol_buys,
@@ -422,7 +403,7 @@ def _extract_results(
         # orders are share-rounded — the plan reports what it executes.
         total_losses_harvested=emitted_losses,
         total_gains_realized=emitted_gains,
-        net_tax_change=Decimal(str(round(objective_value, 2))),
+        net_tax_change=Decimal(str(round(tax_cost, 2))),
         transaction_cost=Decimal(str(round(txn_cost, 2))),
         simplification_value=Decimal(str(
             d.simplification_value * (len(consolidations) - n_opened))),
@@ -465,6 +446,4 @@ def build_and_solve(
     note += f" search (HiGHS and SCIP), objective gap {amount}"
     if not verified:
         note += ". " + ', '.join(audit['checks'])
-    if d.minimum_turnover:
-        note = 'minimum turnover, ' + note
     return _extract_results(v, r, d, verification=note)

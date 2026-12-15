@@ -18,7 +18,7 @@ fn native_sale_quantities_allow_a_fraction_only_on_a_full_exit() {
             "etf":[],"stock":[],"trims":[trim.clone()],"consolidations":[],"buys":[],
             "sources":sources,"classes":[],"wealth":135,"cash":0,"band":0,"floor":0,
             "simplification":0,"minimum_fee":0,"buy_rate":0,"buffer":0,"cash_drag":0,
-            "minimum_turnover":false,"rates":{"rate_st":0,"rate_lt":0,"cv_st":0,"cv_lt":0,
+            "rates":{"rate_st":0,"rate_lt":0,"cv_st":0,"cv_lt":0,
             "free_room":0,"gain_deferral_credit":0,"blended_gain_rate":0},"factors":[],"seconds":2
         }))
         .unwrap();

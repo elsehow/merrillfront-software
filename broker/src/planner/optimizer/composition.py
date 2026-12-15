@@ -96,8 +96,6 @@ def _plan_id(plan):
 def prepare(policy, inputs, problem):
     transport = module('composition')
     warning_findings = []
-    if inputs.minimum_turnover:
-        warning_findings.append(dict(code='minimum_turnover_objective', scope='proposal'))
     if all(getattr(inputs.config, key) == 0 for key in ('commission_per_share', 'min_commission', 'estimated_spread_pct')):
         warning_findings.append(dict(code='costs_omitted', scope='proposal'))
     if inputs.joint_tax is None and inputs.config.tax_rates.short_term == 0 and inputs.config.tax_rates.long_term == 0:

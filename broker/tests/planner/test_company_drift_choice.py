@@ -69,7 +69,7 @@ def inputs(tmp_path, monkeypatch):
         security_classes={s: 'Equity' for s in funds},
         binary=binary, today=DAY, max_company_drift_weight='.25', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config, {'US': D('.9')},
-        drift_band=.2, minimum_turnover=False, composition_policy=policy, simplification_value=0)
+        drift_band=.2, composition_policy=policy, simplification_value=0)
 
 
 def drifts(plan):

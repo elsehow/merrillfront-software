@@ -55,17 +55,47 @@ theorem review_iff (after : Household J P A S W Status Item Carry)
 
 end Household
 
-/-- A bound for the search objective applies to the emitted basket only
-after charging every approximation and rounding error. Costs may be
-negative. The lower bound is an assumption, not a proof of solver code. -/
+/-- Signed changes in one currency, at one valuation date. Tax includes
+the current bill and the change in discounted future liabilities net of
+usable loss balances. A negative change is a benefit. -/
+structure EconomicCost where
+  taxAndDeferral : ℤ
+  fees : ℤ
+  companyRisk : ℤ
+  allocationRisk : ℤ
+  positions : ℤ
+  idleCash : ℤ
+
+def EconomicCost.total (c : EconomicCost) : ℤ :=
+  c.taxAndDeferral + c.fees + c.companyRisk + c.allocationRisk + c.positions + c.idleCash
+
+/-- The extra cost of a trade depends on the surrounding basket.
+Successive differences telescope even across tax brackets. -/
+def marginalCost (before after : EconomicCost) : ℤ := after.total - before.total
+
+theorem marginalCost_add (a b c : EconomicCost) :
+    marginalCost a b + marginalCost b c = marginalCost a c := by
+  unfold marginalCost
+  omega
+
+/-- A search certificate transfers to executable orders only with both
+a bound on the model's overstatement for every feasible alternative
+and an assessment of the actual proposal. All errors are in the same
+money units. This makes no assumption that a solver proves itself. -/
 theorem cost_bound {Basket : Type} (allowed : Basket → Prop)
-    (cost : Basket → ℤ) (proposal : Basket) (lower estimate error budget : ℤ)
-    (bound : ∀ b, allowed b → lower ≤ cost b)
-    (checked : cost proposal ≤ estimate + error)
-    (gap : estimate - lower + error ≤ budget) :
-    ∀ b, allowed b → cost proposal ≤ cost b + budget := by
+    (model actual : Basket → EconomicCost) (proposal : Basket)
+    (lower gap rounding overstatement : ℤ)
+    (feasible : allowed proposal)
+    (bound : ∀ b, allowed b → lower ≤ (model b).total)
+    (search : (model proposal).total ≤ lower + gap)
+    (checked : (actual proposal).total ≤ (model proposal).total + rounding)
+    (coverage : ∀ b, allowed b → (model b).total ≤ (actual b).total + overstatement) :
+    allowed proposal ∧ ∀ b, allowed b →
+      (actual proposal).total ≤ (actual b).total + gap + rounding + overstatement := by
+  refine ⟨feasible, ?_⟩
   intro b ok
   have := bound b ok
+  have := coverage b ok
   omega
 
 end Merrillfront

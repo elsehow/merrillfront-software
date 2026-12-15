@@ -91,6 +91,7 @@ def classify_lots(
     mapping: SymbolMapping,
     equivalents: Equivalents,
     as_of: date_type | None = None,
+    *, funds: frozenset[str] = frozenset(),
 ) -> tuple[list[OptLot], list[OptLot], dict[str, SymbolInfo], list[OptLot]]:
     """Classify portfolio lots into ETF losses, stock losses, and symbol summaries.
 
@@ -105,7 +106,7 @@ def classify_lots(
     etf_all_lots: list[OptLot] = []
     stk_loss_lots: list[OptLot] = []
     accumulators: dict[str, _SymbolAccumulator] = {}
-    etf_symbols = equivalents.all_symbols
+    etf_symbols = set(equivalents.all_symbols).union(funds)
 
     from ..instruments import NON_TRADABLE
     for i, lot in enumerate(portfolio.lots):

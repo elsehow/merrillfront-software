@@ -14,6 +14,7 @@ import subprocess
 
 from . import records
 from ..runtime import stated_mode
+from .context import TAX_AWARE_OBJECTIVE
 from .workspace import digest, plain
 
 OPERATOR_FILE = Path(__file__).resolve().parents[3] / 'operator' / 'REBALANCE_AGENT.md'
@@ -222,10 +223,10 @@ def quotes_freeze(ctx, source_file, write):
 
 
 # -- 8 Policy ---------------------------------------------------------------------
-def policy_confirm(ctx, objective, drift_band, confirmed_by, note, write):
+def policy_confirm(ctx, drift_band, confirmed_by, note, write):
     record = records.confirmation(subject='policy', fingerprint=digest(ctx.effective_policy),
                                   confirmed_by=confirmed_by, confirmed_on=ctx.as_of, note=note,
-                                  **records.objective(objective, drift_band))
+                                  **records.policy_choices(drift_band))
     if write:
         record = ctx.workspace.put('policy', record)
     return _outcome(write, confirmation=record, configuration=ctx.effective_policy)
@@ -242,8 +243,8 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
     from ..optimizer.composition import company_risk_coeff, policy_id
     from ..plan_review import review_plan
     from ..planning_inputs import attach_shared_review
-    _, model, warnings = ctx.base_inputs
     inputs = replace(ctx.inputs, benchmark_equity_buys_only=benchmark_buys, experiment_stock_trims=stock_trims)
+    _, model, warnings = ctx.base_inputs
     if ctx.quotes is None:
         raise ValueError('Freeze buy quotes before proposing')
     prices = {s: Decimal(row['price']) for s, row in ctx.quotes['quotes'].items()}
@@ -273,7 +274,7 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
     return dict(
         as_of=ctx.as_of.isoformat(), inputs=ctx.fingerprints(), plan_id=review['plan_id'],
         trades_id=records.trades_identity(plan, orders), solver_status=plan.solver_status,
-        objective=(ctx.policy_record or {}).get('objective'),
+        objective=TAX_AWARE_OBJECTIVE,
         sells=plain([asdict(s) for s in plan.sells]), buys=plain([asdict(b) for b in plan.buys]),
         orders=plain([asdict(o) for o in orders]),
         intended_buys=plain([asdict(b) for b in result.intended_buys]),
@@ -324,8 +325,8 @@ def compare(ctx, variant, write):
     if variant not in ('reference', 'benchmark', 'stock-trims', 'combined'):
         raise ValueError('Unrecognized comparison variant')
     reference = ctx.proposal
-    if not reference or reference['objective'] != 'tax_aware':
-        raise ValueError('Select a tax-aware reference proposal before comparing')
+    if not reference or reference.get('objective') != TAX_AWARE_OBJECTIVE:
+        raise ValueError('Generate and save a tax-aware reference with `portfolio rebalance propose --write` before comparing')
     current = ctx.fingerprints()
     changed = [key for key, value in current.items() if key != 'software'
                and reference['inputs'].get(key) != value]

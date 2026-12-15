@@ -1,8 +1,11 @@
 from copy import deepcopy
+import json
+
 import pytest
-from . import native_choice, joint
+from . import native_choice, native_jobs, native_risk, joint
 from .test_joint import fixture
 from .identity import digest
+from tools.comparison.native_audit import sha
 
 
 def result(value, supported=True, eligible=True):
@@ -25,6 +28,38 @@ def test_native_choice_does_not_pool_selected_lives_or_weigh_conflicting_candida
     cases['b']['x'] = result(70, supported=False)
     assert native_choice.common_choice(cases, 'baseline') == ('baseline', 'no_supported_challenger')
     with pytest.raises(ValueError): native_choice.common_choice({}, 'baseline')
+
+
+def test_single_executable_baseline_yields_no_comparison_or_superiority_claim(tmp_path, monkeypatch):
+    request = dict(candidates=[dict(id='baseline')])
+    validation = []
+    for label in ('hold', 'baseline'):
+        opening = dict(id=label)
+        validation.append(dict(kind='conditional_comparison_validation', worlds_generated=0,
+            execution_authority=False, opening_trade=opening,
+            provenance=dict(decision=dict(opening_trade=opening, params={}))))
+    designs = native_jobs.designs(validation, request, 'baseline', [991, 992])
+    assert designs == {}
+    with pytest.raises(ValueError, match='declared reference'):
+        native_jobs.designs(validation, request, 'missing', [991, 992])
+
+    folder = tmp_path / 'life-000'
+    folder.mkdir()
+    path = folder / 'validation.jsonl'
+    path.write_text(''.join(json.dumps(row) + '\n' for row in validation))
+    binding = dict(phase='synthetic', content_sha256='binding', jobs=[
+        dict(life='a', folder=folder.name, validation_sha256=sha(path), designs=designs)])
+    inputs = dict(inputs_id='inputs', request=request, reference='baseline', jobs=[dict(life='a')])
+    outcomes = dict(content_sha256='outcomes', outcomes=dict(a={}))
+    monkeypatch.setattr(native_choice, 'load_run', lambda _: (tmp_path, binding, inputs, outcomes))
+
+    decision = native_choice.screen(tmp_path)
+    assert decision['comparisons'] == {'a': {}}
+    assert decision['provisional_id'] == 'baseline'
+    assert decision['reason'] == 'no_supported_challenger'
+    assert decision['confirmation_required'] is False
+    risk_cases = {scale: decision['comparisons'] for scale in native_risk.SCALES}
+    assert native_risk.reduce(risk_cases, 'baseline') == ('baseline', 'no_supported_challenger', [])
 
 
 def test_a_candidate_is_chosen_over_another_only_path_by_path():

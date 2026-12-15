@@ -11,6 +11,7 @@ Optimization" — two-stage pattern: fix direction, then solve.
 """
 
 from dataclasses import replace
+from decimal import Decimal
 
 from .. import clock
 from ..wash import symbols_with_recent_loss_sales
@@ -20,6 +21,7 @@ from .stages import (
     assemble_plan,
     build_problem,
     classify,
+    composition_funds,
     compute_allocation_state,
     compute_tax_position,
     enforce_postconditions,
@@ -49,19 +51,8 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
                    or inputs.config.position_hassle_usd)
     )
 
-    classification = classify(inputs.portfolio, inputs.mapping, inputs.equivalents)
-    minimal_lots = None
-    if inputs.minimum_turnover:
-        # A feasibility proposal: every classified tradable lot can supply
-        # required rebalancing. No loss credit or consolidation reward.
-        minimal_lots = tuple(sorted(
-            (*classification.etf_all_lots, *classification.stk_loss_lots,
-             *(lot for info in classification.symbol_infos.values() for lot in info.gaining_lots)),
-            key=lambda lot: lot.idx))
-        classification = replace(classification, etf_loss_lots=(),
-                                 stk_loss_lots=(), symbol_infos={})
-        simplification_value = 0.0
-    elif inputs.allocation_only:
+    classification = classify(inputs.portfolio, inputs.mapping, inputs.equivalents, composition_funds(inputs))
+    if inputs.allocation_only:
         # Retain ETF rebalance candidates, but remove voluntary harvesting
         # and individual-stock consolidation opportunities.
         classification = replace(classification, etf_loss_lots=(),
@@ -73,9 +64,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         inputs.portfolio, inputs.mapping, classification,
         inputs.target_allocation, inputs.config,
     )
-    if minimal_lots is not None:
-        allocation = replace(allocation, rebal_lots=minimal_lots)
-    elif inputs.composition_policy is not None:
+    if inputs.composition_policy is not None:
         # Balanced asset classes can still contain concentrated companies.
         # Keep every ETF eligible for a trim; C13 prevents double-selling loss lots.
         allocation = replace(allocation, rebal_lots=classification.etf_all_lots)
@@ -94,16 +83,24 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         routing = replace(routing, buy_symbols_list=tuple(
             (symbol, cls) for symbol, cls in routing.buy_symbols_list
             if symbol == policy.target_fund or policy.security_classes[symbol] == 'Bond'))
-    if inputs.experiment_stock_trims:
-        if inputs.minimum_turnover or inputs.composition_policy is None:
-            raise ValueError('Stock trim comparison requires a tax-aware composition policy')
-        direct = {row['ticker'] for row in inputs.composition_policy.direct_rows}
-        trims = []
+    if inputs.experiment_stock_trims and inputs.composition_policy is None:
+        raise ValueError('Stock trim comparison requires a composition policy')
+    if inputs.composition_policy is not None and not inputs.allocation_only:
+        policy = inputs.composition_policy
+        household = inputs.portfolio.total_value + sum(Decimal(row['value_usd']) for row in policy.additional_holdings)
+        band = household * Decimal(policy.max_company_drift_weight)
+        direct = {row['ticker'] for row in policy.direct_rows}
+        # Permit partial harvests. The source cap and replacement ban
+        # apply even when a whole-lot harvest is also possible.
+        trims = [lot for lot in classification.stk_loss_lots if lot.symbol in direct]
         for symbol, info in routing.eligible_symbols.items():
-            if symbol in direct:
+            # Partial gains address concentration. Smaller positions
+            # remain eligible for ordinary complete exits.
+            if symbol in direct and info.total_mv >= band:
                 candidates = [lot for lot in info.gaining_lots if lot.is_long_term and lot.market_value > 0]
-                if candidates:
-                    trims.append(min(candidates, key=lambda lot: (lot.pnl / lot.market_value, lot.idx)))
+                if inputs.experiment_stock_trims and candidates:
+                    candidates = [min(candidates, key=lambda lot: (lot.pnl / lot.market_value, lot.idx))]
+                trims.extend(candidates)
         # C17 bounds the sum of the trim and consolidation on each source
         # lot to its actual executable quantity. Consolidation still closes
         # the entire name and is the only path that earns the closing credit.
@@ -121,8 +118,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
     )
 
     problem = replace(problem, joint_tax=inputs.joint_tax,
-                      minimum_turnover=inputs.minimum_turnover,
-                      minimum_options=inputs.minimum_options,
+                      equity_range=inputs.equity_range, blocked_sales=inputs.blocked_sales,
                       allocation_anchor=inputs.allocation_anchor,
                       required_exits=inputs.required_exits,
                       source_quantities={i: (lot.symbol, lot.quantity)

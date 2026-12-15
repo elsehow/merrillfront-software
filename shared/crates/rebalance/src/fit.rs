@@ -26,6 +26,7 @@ pub struct Fit {
     anchor: Weights,
     #[serde(default)]
     limits: std::collections::BTreeMap<String, [f64; 2]>,
+    equity_range: Option<[f64; 2]>,
     available: f64,
     floor: f64,
     minimum: f64,
@@ -70,7 +71,19 @@ impl Fit {
             }
             let max = (self.available / b.limit).floor();
             let qty = m.var(0., max, true);
-            let fee = m.dollars(self.minimum, self.minimum.max(max * self.commission));
+            // A proposed ticker can round to zero shares. Charge its minimum
+            // commission only when an order survives the fit.
+            let fee = m.dollars(0., self.minimum.max(max * self.commission));
+            if self.minimum > 0. {
+                let active = m.var(0., 1., true);
+                m.constrain(&qty.difference(&active.scaled(max)), None, Some(0.));
+                m.constrain(&qty.difference(&active), Some(0.), None);
+                m.constrain(
+                    &fee.difference(&active.scaled(self.minimum)),
+                    Some(0.),
+                    None,
+                );
+            }
             m.constrain(
                 &fee.difference(&qty.scaled(self.commission)),
                 Some(0.),
@@ -90,6 +103,7 @@ impl Fit {
         }
         let mut errors = vec![];
         let mut primary = Expr::default();
+        let mut equity = Expr::default();
         for (class, anchor) in self.anchor {
             let mut post = Expr::constant(*self.base.get(&class).ok_or("missing class")?);
             let mut tolerance = 0_f64;
@@ -97,6 +111,9 @@ impl Fit {
                 let amount = b.exposure.get(&class).unwrap_or(&0.) * b.mark;
                 tolerance = tolerance.max(amount);
                 post.add(qty, amount);
+            }
+            if class != "Bonds" && class != "Cash" {
+                equity.add(&post, 1.);
             }
             let floor = if class == "Bonds" { self.floor } else { 0. };
             let mut lo = floor.max(anchor - tolerance);
@@ -112,6 +129,12 @@ impl Fit {
             let dev = post.plus(-anchor);
             primary.add(&distance(&mut m, &dev), 1.);
             errors.push(dev)
+        }
+        if let Some([lower, upper]) = self.equity_range {
+            if lower > upper {
+                return Err("invalid household equity range".into());
+            }
+            m.constrain(&equity, Some(lower), Some(upper));
         }
         let mut best = m.solve(&primary, self.seconds, 0.000001)?;
         let mut checks = vec![best.verification.clone()];

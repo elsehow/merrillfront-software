@@ -57,7 +57,7 @@ def inputs(tmp_path, monkeypatch):
         binary=binary, today=DAY, max_company_drift_weight='.05', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={'INVENTED_A': 'INVENTED_B',
         'INVENTED_B': 'INVENTED_A'}), config, {'US': D('.9')}, drift_band=.2,
-        minimum_turnover=True, composition_policy=policy)
+        composition_policy=policy)
 
 
 def orders(plan, price=D(10)):
@@ -88,7 +88,7 @@ def test_existing_lot_engine_rebalances_inside_already_balanced_asset_class(inpu
 
 
 def test_tax_aware_mode_uses_same_company_constraints(inputs):
-    plan = compute_optimal_actions(replace(inputs, minimum_turnover=False, simplification_value=0))
+    plan = compute_optimal_actions(replace(inputs, simplification_value=0))
     assert plan.composition_review['result']['within_band']
     assert plan.total_gains_realized > 0
     assert plan.post_trade_allocation['Cash'] >= 99.99
@@ -109,7 +109,7 @@ def test_existing_whole_share_fitter_preserves_company_band(inputs):
 def test_rounding_and_changed_source_or_trades_cannot_keep_old_evidence(inputs):
     plan = compute_optimal_actions(inputs)
     with pytest.raises(PostconditionViolation) as error:
-        finalize_buy_orders(plan, inputs.portfolio, orders(plan, D(13)), inputs.config,
+        finalize_buy_orders(plan, inputs.portfolio, orders(plan, D(175)), inputs.config,
                             inputs.mapping, inputs.target_allocation)
     assert any(v.kind == 'company_band' for v in error.value.violations)
     with pytest.raises(ValueError, match='stale'):
@@ -246,7 +246,7 @@ def test_tax_lot_preference_with_company_band_and_final_share_fit(inputs, case):
                  for basis, when in zip((basis0, basis1), dates)) + (
         TaxLot('INVENTED_B', D(20), D(200), old, D(10), old),)
     data = replace(inputs, portfolio=replace(inputs.portfolio, lots=lots),
-                   minimum_turnover=False, simplification_value=0)
+                   simplification_value=0)
     plan = compute_optimal_actions(data)
     a_sales = [s for s in plan.sells if s.symbol == 'INVENTED_A']
     assert a_sales and all(s.lot_idx == 1 for s in a_sales)
@@ -269,16 +269,15 @@ def test_company_mandate_cannot_override_recent_loss_sale_buy_block(inputs):
     from src.planner.types import RealizedTrade
     loss = RealizedTrade('INVENTED_B', DAY - timedelta(days=10), D(10),
                          D(-50), D(150), date(2023, 1, 1))
-    data = replace(inputs, minimum_turnover=False, simplification_value=0,
+    data = replace(inputs, simplification_value=0,
         portfolio=replace(inputs.portfolio, realized_trades=(loss,)))
     # Elm exposure must rise, but its only available purchase is wash-blocked.
     with pytest.raises(ValueError, match='checked proposal within budget'):
         compute_optimal_actions(data)
 
 
-@pytest.mark.parametrize('minimum_turnover', [False, True])
-def test_company_band_survives_material_costs_and_share_rounding(inputs, minimum_turnover):
-    data = replace(inputs, minimum_turnover=minimum_turnover, simplification_value=0,
+def test_company_band_survives_material_costs_and_share_rounding(inputs):
+    data = replace(inputs, simplification_value=0,
         config=replace(inputs.config, min_commission=D(5), estimated_spread_pct=D('.002')))
     plan = compute_optimal_actions(data)
     buys = compute_buy_orders(plan, data.portfolio, data.config)
@@ -295,7 +294,7 @@ def test_joint_us_canadian_tax_model_with_company_constraints(inputs):
     gains = {0: 500.0, 1: 120.0}
     joint = replace(model(), ca_gain_per_lot=gains,
                     ca_gain_low_per_lot=gains, ca_gain_high_per_lot=gains)
-    data = replace(inputs, minimum_turnover=False, simplification_value=0, joint_tax=joint)
+    data = replace(inputs, simplification_value=0, joint_tax=joint)
     plan = compute_optimal_actions(data)
     buys = compute_buy_orders(plan, data.portfolio, data.config)
     final = finalize_buy_orders(plan, data.portfolio, buys, data.config,
@@ -325,7 +324,7 @@ def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(
     final = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
                                 inputs.mapping, inputs.target_allocation)
     codes = {w['code'] for w in final.composition_review['warnings']}
-    assert {'minimum_turnover_objective', 'issuer_relationship_unverified',
+    assert {'issuer_relationship_unverified',
             'residual_drift', 'assessment_incomplete'} <= codes
     payload = review_plan(final, inputs.portfolio, buys)
     assert payload['export_blockers']  # composition success is not order authority
@@ -366,3 +365,25 @@ def test_native_receipt_rejects_replaced_prices_and_portfolio(inputs):
     changed_book = replace(inputs.portfolio, cash=Cash('USD', D(101)))
     with pytest.raises(ValueError, match='stale or invalid'):
         check_receipt_binding(final, changed_book, buys)
+
+
+def test_frozen_fund_without_a_swap_partner_can_be_trimmed(inputs):
+    # The fund register establishes the security type. No substitute purchase
+    # is inferred when there is no named replacement.
+    from src.planner.optimizer.stages import classify, composition_funds
+    data = replace(inputs, equivalents=Equivalents(_pairs={}),
+                   config=replace(inputs.config, eligible_funds=['INVENTED_B']))
+    book = classify(data.portfolio, data.mapping, data.equivalents, composition_funds(data))
+    assert {lot.symbol for lot in book.etf_all_lots} == {'INVENTED_A', 'INVENTED_B'}
+    assert all(lot.swap_target is None for lot in book.etf_all_lots)
+    plan = compute_optimal_actions(data)
+    assert len(plan.sells) == 1
+    assert plan.sells[0].action == 'rebal_sell'
+    assert 0 < plan.sells[0].quantity < data.portfolio.lots[0].quantity
+    assert {buy.symbol for buy in plan.buys} == {'INVENTED_B'}
+
+
+def test_archived_turnover_request_is_never_reinterpreted_as_economic():
+    from src.planner.optimizer.native import invoke
+    with pytest.raises(ValueError, match='unknown field .*minimum_turnover'):
+        invoke('search', {'minimum_turnover': True})

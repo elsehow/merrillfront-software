@@ -62,14 +62,6 @@ struct Allocation {
 }
 
 #[derive(Deserialize)]
-struct Minimum {
-    lower: f64,
-    upper: f64,
-    allowance: f64,
-    blocked: BTreeSet<usize>,
-}
-
-#[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Search {
     etf: Vec<Lot>,
@@ -88,8 +80,9 @@ pub struct Search {
     buy_rate: f64,
     buffer: f64,
     cash_drag: f64,
-    minimum_turnover: bool,
-    minimum: Option<Minimum>,
+    equity_range: Option<[f64; 2]>,
+    #[serde(default)]
+    blocked_sales: BTreeSet<usize>,
     rates: Rates,
     joint: Option<Joint>,
     company: Option<Company>,
@@ -218,7 +211,7 @@ impl Trades {
             }
             if c.name == "Bonds" {
                 lo = lo.max(s.floor)
-            } else {
+            } else if c.name != "Cash" {
                 equity.add(&post, 1.)
             }
             if lo > hi || c.anchor.is_some_and(|v| v < lo - 1e-6 || v > hi + 1e-6) {
@@ -232,12 +225,11 @@ impl Trades {
             m.equal(&y, &post.plus(-target));
             dev.push(y);
         }
-        if let Some(b) = &s.minimum {
-            if !s.minimum_turnover || b.lower > b.upper || b.allowance < 0. {
-                return Err("invalid turnover mandate".into());
+        if let Some([lower, upper]) = s.equity_range {
+            if lower > upper {
+                return Err("invalid household equity range".into());
             }
-            m.constrain(&equity, Some(b.lower), Some(b.upper));
-            m.constrain(&self.proceeds.difference(&self.purchases), None, Some(0.));
+            m.constrain(&equity, Some(lower), Some(upper));
         }
         Ok(dev)
     }
@@ -270,11 +262,7 @@ impl Search {
         let mut sale_vars = |lots: &[Lot], binary| {
             lots.iter()
                 .map(|l| {
-                    let blocked = l.restricted && l.pnl < 0.
-                        || self
-                            .minimum
-                            .as_ref()
-                            .is_some_and(|b| b.blocked.contains(&l.idx));
+                    let blocked = l.restricted && l.pnl < 0.;
                     let x = m.var(0., if blocked { 0. } else { 1. }, binary);
                     t.sell(l, &x, false, r);
                     x
@@ -308,6 +296,16 @@ impl Search {
             t.preference.add(&x, -self.simplification);
             consol.push(x)
         }
+        // A household restriction follows the source lot through every kind
+        // of sale, including a complete exit via consolidation.
+        for idx in &self.blocked_sales {
+            if !self.sources.contains_key(idx) {
+                return Err("unknown restricted source lot".into());
+            }
+            if let Some(sold) = t.fractions.get(idx) {
+                m.constrain(sold, None, Some(0.));
+            }
+        }
         t.quantities(&mut m, &self)?;
         let mut buy = vec![];
         let mut opens = vec![];
@@ -323,10 +321,10 @@ impl Search {
                 spending.add(&sold, maximum);
                 m.constrain(&spending, None, Some(maximum));
             }
-            if b.new {
+            if b.new && self.simplification > 0. {
                 let open = m.var(0., 1., true);
                 m.constrain(&x.difference(&open.scaled(maximum)), None, Some(0.));
-                t.preference.add(&open, self.simplification.max(1.));
+                t.preference.add(&open, self.simplification);
                 opens.push(open)
             }
             t.change(&b.symbol, &b.exposure, &x, 1.);
@@ -358,80 +356,56 @@ impl Search {
         let mut limits = BTreeMap::new();
         let dev = t.allocation(&mut m, &self, &mut limits)?;
         let company = match &self.company {
-            Some(c) => c.apply(&mut m, &t.funds, !self.minimum_turnover)?,
+            Some(c) => c.apply(&mut m, &t.funds, true)?,
             None => Expr::default(),
         };
         let mut turnover = t.proceeds.clone();
         turnover.add(&t.purchases, 1.);
-        let mut floor = None;
-        let mut first_cost = None;
-        let mut checks = vec![];
-        if let Some(b) = self.minimum.as_ref() {
-            // Use the lower bound for the cap so the approximation can
-            // never increase the authorized turnover allowance.
-            let first = m.solve(&turnover, self.seconds, b.allowance.min(0.8))?;
-            if first.verification != "verified" {
-                return Err(format!(
-                    "unresolved minimum turnover. {}",
-                    first.verification
-                ));
-            }
-            checks.push(first.verification);
-            first_cost = Some(first.cost);
-            floor = first.bound;
-            let cap = first.bound.ok_or("missing turnover bound")? + b.allowance;
-            m.constrain(&turnover, None, Some(cap));
-        }
-        let mut cost = if self.minimum_turnover && self.minimum.is_none() {
-            turnover.clone()
+        let tax = if let Some(j) = self.joint.take() {
+            j.cost(&mut m, &t.st, &t.lt, &t.ca)?
         } else {
-            let mut tax = if let Some(j) = self.joint.take() {
-                j.cost(&mut m, &t.st, &t.lt, &t.ca)?
-            } else {
-                let excess = t.gains.difference(&t.losses).plus(-r.free_room);
-                let absorbed = t.gains.difference(&m.positive(&excess));
-                let mut legacy = t.legacy;
-                legacy.add(&absorbed, self.absorption_rate() - r.blended_gain_rate);
-                legacy
-            };
-            tax.add(&t.fees, 1.);
-            tax
+            let excess = t.gains.difference(&t.losses).plus(-r.free_room);
+            let absorbed = t.gains.difference(&m.positive(&excess));
+            let mut legacy = t.legacy;
+            legacy.add(&absorbed, self.absorption_rate() - r.blended_gain_rate);
+            legacy
         };
-        let mut risks = vec![];
-        if !self.minimum_turnover {
-            cost.add(&company, 1.);
-            cost.add(&t.preference, 1.);
-            if !buy.is_empty() {
-                cost.add(&t.proceeds.difference(&t.purchases), self.cash_drag)
-            }
-            for factor in &self.factors {
-                if factor.len() != dev.len() {
-                    return Err("invalid risk factor".into());
-                }
-                let mut y = Expr::default();
-                for (d, w) in dev.iter().zip(factor) {
-                    y.add(d, *w)
-                }
-                let (lo, hi) = m.bounds(&y);
-                let size = lo.abs().max(hi.abs());
-                if size == 0. {
-                    continue;
-                }
-                let y = m.bind(&y);
-                let price = m.var(0., size * size, false);
-                cost.add(&price, 1.);
-                let n = ((size * (dev.len() as f64 / 0.65).sqrt()).ceil() as usize).clamp(2, 512);
-                for k in 0..=n {
-                    tangent(&mut m, &price, &y, lo + (hi - lo) * k as f64 / n as f64);
-                }
-                tangent(&mut m, &price, &y, 0.);
-                risks.push((y, price))
-            }
+        let cash = if buy.is_empty() {
+            Expr::default()
+        } else {
+            t.proceeds.difference(&t.purchases).scaled(self.cash_drag)
+        };
+        // One dollar objective for every mandate. Turnover is reported only.
+        let mut cost = tax.clone();
+        for term in [&t.fees, &company, &t.preference, &cash] {
+            cost.add(term, 1.);
         }
-        // Only class-risk tangents need part of the one dollar budget.
-        // Leave room for evaluation noise on a purely linear refinement.
-        let solver_gap = if self.minimum.is_some() { 0.98 } else { 0.2 };
-        let mut best = m.solve(&cost, self.seconds, solver_gap)?;
+        let mut risks = vec![];
+        for factor in &self.factors {
+            if factor.len() != dev.len() {
+                return Err("invalid risk factor".into());
+            }
+            let mut y = Expr::default();
+            for (d, w) in dev.iter().zip(factor) {
+                y.add(d, *w)
+            }
+            let (lo, hi) = m.bounds(&y);
+            let size = lo.abs().max(hi.abs());
+            if size == 0. {
+                continue;
+            }
+            let y = m.bind(&y);
+            let price = m.var(0., size * size, false);
+            cost.add(&price, 1.);
+            let n = ((size * (dev.len() as f64 / 0.65).sqrt()).ceil() as usize).clamp(2, 512);
+            for k in 0..=n {
+                tangent(&mut m, &price, &y, lo + (hi - lo) * k as f64 / n as f64);
+            }
+            tangent(&mut m, &price, &y, 0.);
+            risks.push((y, price))
+        }
+        // Reserve part of the one dollar budget for the tangent error.
+        let mut best = m.solve(&cost, self.seconds, 0.2)?;
         let mut error = 0.;
         for iteration in 0..=16 {
             error = risks
@@ -447,7 +421,23 @@ impl Search {
             best = m.solve(&cost, self.seconds, 0.2)?;
         }
         let gap = best.bound.map(|lb| (best.cost + error - lb).max(0.));
-        checks.push(best.verification);
+        let risk: f64 = risks
+            .iter()
+            .map(|(y, _)| y.eval(&best.values).powi(2))
+            .sum();
+        let terms = BTreeMap::from([
+            ("tax_and_deferral", tax.eval(&best.values)),
+            ("fees", t.fees.eval(&best.values)),
+            ("company_risk", company.eval(&best.values)),
+            ("allocation_risk", risk),
+            ("positions", t.preference.eval(&best.values)),
+            ("idle_cash", cash.eval(&best.values)),
+        ]);
+        if !terms.values().all(|x| x.is_finite())
+            || (terms.values().sum::<f64>() - best.cost - error).abs() > 0.0001
+        {
+            return Err("economic cost disagrees with audited objective".into());
+        }
         let values = |vars: &[Expr]| {
             vars.iter()
                 .map(|x| x.eval(&best.values))
@@ -457,8 +447,12 @@ impl Search {
             "sell":values(&sell),"harvest":values(&harvest),"rebal":values(&rebal),
             "consol":values(&consol),"buy":values(&buy),"opens":values(&opens),"drift_dev":values(&dev),
             "proceeds":t.proceeds.eval(&best.values),"cost":best.cost+error,"status":best.status,
-            "diagnostics":{"class_limits":limits,"checks":checks,"approximation_usd":error,"lower_bound":best.bound,
-            "gap_usd":gap,"company_risk_usd":company.eval(&best.values),"turnover_floor":floor,"turnover_incumbent":first_cost,"turnover":turnover.eval(&best.values)}
+            "diagnostics": {
+                "class_limits": limits, "checks": [best.verification],
+                "economic_cost_usd": best.cost + error, "components_usd": terms,
+                "approximation_usd": error, "lower_bound": best.bound, "gap_usd": gap,
+                "company_risk_usd": company.eval(&best.values), "turnover": turnover.eval(&best.values)
+            }
         }))
     }
 }

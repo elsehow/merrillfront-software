@@ -20,14 +20,44 @@ declared value for future use of losses. A rates-only planning case uses
 the supplied capital gain and loss prices. Neither price is an annual
 assessment of the resulting trades.
 
-The standard objective includes trading costs, position preferences,
-idle cash and risk. Company risk uses a fixed piecewise-linear price.
+### One economic objective
+
+Every proposal minimizes the same sum in USD. The six terms in
+`diagnostics.components_usd` add up to `economic_cost_usd`.
+
+| Component | Meaning in the search |
+| --- | --- |
+| Tax and deferral | Current modeled tax plus the change in discounted future tax on gains and remaining loss balances |
+| Fees | Estimated commissions and spreads |
+| Company risk | Piecewise linear cost of deviations from issuer weights |
+| Allocation risk | Quadratic cost of class exposures away from the target |
+| Positions | Declared value of opening or closing a position |
+| Idle cash | Cost of leaving more cash uninvested when purchases are available |
+
+Turnover is descriptive. Alternative proposals can constrain the same
+model with an equity range in USD, restricted source lots, a purchase
+menu or an allocation anchor. The fitter and verifier recheck the equity
+range. The verifier checks blocked sales even on a complete liquidation.
+The broker's sale universe includes fund trims, partial direct losses,
+eligible complete exits and eligible long-term gain trims for concentrated
+direct positions. A direct position is concentrated here if its value is
+at least the issuer band in dollars. Search bounds apply only to the
+admitted trades. A fund's presence in the dated fund inputs does not
+grant a replacement purchase.
+
 Class risk uses lower tangents to a quadratic. The receipt adds the
 difference between these tangents and the quadratic at the incumbent
-to the numerical gap. A minimum-turnover request can include a second
-stage. Its spending cap uses the first stage's lower bound plus the
-allowed extra turnover. Tax and fees then determine the choice within
-that cap.
+to the numerical gap. The company price uses its own fixed grid.
+The search estimates sale fees per lot and buy fees from a nominal
+order size. Final review charges commissions on the grouped orders.
+
+The [Lean specification](../../spec/Merrillfront/Simulator/Step/Review.lean)
+defines the same signed components. Its bound for executable alternatives
+also requires an error bound for every such alternative. No such global
+bound is assumed here. To measure a marginal effect, change one feasible
+lot decision, reprice the entire basket, and compare the resulting books
+on paired lifetime paths. A loss used by one trade may be unavailable to
+another. Adding independently estimated savings can count it twice.
 
 [HiGHS and SCIP](../../solvers/README.md) solve the same sparse model.
 Rust checks their incumbents against the original rows before and after

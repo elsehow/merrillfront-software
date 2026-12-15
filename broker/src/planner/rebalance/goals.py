@@ -20,6 +20,7 @@ import yaml
 
 from ..loader import ParseError
 from . import envelope
+from .context import POLICY_CONFIRM_COMMAND
 from .envelope import GoalResult, action
 from .workspace import digest
 
@@ -430,23 +431,26 @@ def check_policy(ctx, r):
     r.fingerprint = digest(policy)
     r.evidence['configuration'] = policy
     record = ctx.policy_record
-    confirm = f'{CMD} policy confirm --objective tax_aware|minimum_turnover --confirmed-by NAME --write'
+    confirm = POLICY_CONFIRM_COMMAND
+    status = 'confirmation required'
     if record is None:
         r.ask('policy', 'Confirm the trading policy with the owner (eligible purchases, cash reserve, costs, planned '
-                        'cash needs, restrictions) and choose the objective: tax_aware uses the production tax-aware '
-                        'objective; minimum_turnover minimizes dollars traded, does not optimize tax cost and may '
-                        'leave sleeves off target. Ask too whether to change the asset-class drift band.',
-              short='confirm the trading policy and choose the objective', command=confirm)
+                        'cash needs, restrictions). Ask whether to change the asset-class drift band.',
+              short='confirm the trading policy', command=confirm)
+    elif ctx.policy_objective_error:
+        r.ask('policy_objective_unsupported', ctx.policy_objective_error + ' Review and reconfirm the trading policy.',
+              short='reconfirm the trading policy for the tax-aware objective', command=confirm,
+              objective=record.get('objective'), drift_band=record.get('drift_band'), confirmed_on=record['confirmed_on'])
     elif record['fingerprint'] != r.fingerprint:
-        r.ask('policy_changed', 'The trading policy changed since it was confirmed; review it with the owner and '
-                                'confirm again.', short='re-confirm the changed trading policy', command=confirm,
+        r.ask('policy_changed', 'The trading policy changed since it was confirmed. Review it with the owner and '
+                                'confirm again.', short='reconfirm the changed trading policy', command=confirm,
               confirmed_on=record['confirmed_on'])
     else:
+        status = record['objective']
         r.evidence['confirmed'] = dict(by=record['confirmed_by'], on=record['confirmed_on'],
                                        objective=record['objective'], drift_band=record.get('drift_band'),
                                        note=record.get('note'))
-    objective = record['objective'] if record and record['fingerprint'] == r.fingerprint else 'objective not chosen'
-    return r.finish(f'{len(ctx.cfg.eligible_funds)} eligible buys · reserve ${ctx.cfg.min_cash_reserve} · {objective}')
+    return r.finish(f'{len(ctx.cfg.eligible_funds)} eligible buys · reserve ${ctx.cfg.min_cash_reserve} · {status}')
 
 
 # -- 10 Readiness -------------------------------------------------------------
@@ -529,7 +533,7 @@ def check_proposal(ctx, r, replay=False):
                   + ', '.join(sorted(off)) + '. "Within band" refers to company drift only.',
                   {name: f'actual ${float(row["actual_usd"]):,.0f} vs target ${float(row["target_usd"]):,.0f}'
                    for name, row in off.items()},
-                  action('user', 'Decide whether that is acceptable, or choose another objective or eligible funds.'))
+                  action('user', 'Decide whether to accept the sleeve drift or change the eligible funds.'))
     for finding in record['structured_warnings']:
         if finding['severity'] == 'caution':
             r.caution(finding['code'], finding['scope'], finding['message'], finding.get('evidence') or {})

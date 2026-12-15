@@ -117,6 +117,9 @@ struct Reported {
 struct Evidence {
     sale_actions: BTreeMap<usize, BTreeSet<String>>,
     blocked_loss_lots: BTreeSet<usize>,
+    #[serde(default)]
+    blocked_sales: BTreeSet<usize>,
+    equity_range: Option<[Decimal; 2]>,
     buy_classes: BTreeMap<String, String>,
     harvest_classes: BTreeSet<String>,
     required_exits: BTreeSet<String>,
@@ -245,7 +248,10 @@ fn check_domain(r: &Request) -> Result<(), String> {
         return Err("invalid amount, share count or exposure in the emitted basket".into());
     }
     if let Some(e) = &r.evidence {
-        if !rate(e.drift_band)
+        if e.equity_range
+            .is_some_and(|[lo, hi]| lo > hi || !money(lo) || !money(hi))
+            || e.blocked_sales.iter().any(|i| *i >= r.lots.len())
+            || !rate(e.drift_band)
             || !nonnegative(e.bond_floor)
             || e.target
                 .values()
@@ -442,9 +448,11 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 "sell" | "swap" | "harvest" | "rebal_sell" | "consolidate"
             )
             || r.evidence.as_ref().is_some_and(|e| {
-                !e.sale_actions
-                    .get(&s.lot)
-                    .is_some_and(|v| v.contains(&s.action))
+                e.blocked_sales.contains(&s.lot)
+                    || !e
+                        .sale_actions
+                        .get(&s.lot)
+                        .is_some_and(|v| v.contains(&s.action))
             })
             || lot.price_usd <= Decimal::ZERO
         {
@@ -692,6 +700,19 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
         .iter()
         .map(|o| o.mark * Decimal::from(o.shares))
         .sum();
+    if let Some([lo, hi]) = r.evidence.as_ref().and_then(|e| e.equity_range) {
+        let equity: Decimal = after
+            .iter()
+            .filter(|(k, _)| !matches!(k.as_str(), "Bonds" | "Cash"))
+            .map(|(_, v)| *v)
+            .sum();
+        if equity < lo || equity > hi {
+            out.reject(
+                "equity_range",
+                "Rounded equity exposure misses the household range",
+            );
+        }
+    }
     let marked_cash = r.valued_cash_usd + marked_proceeds - marked_buys - book.transaction_cost;
     for class in after
         .keys()

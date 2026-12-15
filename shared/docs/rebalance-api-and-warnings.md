@@ -139,7 +139,7 @@ following categories describe what consumers can surface:
 | Identity | Estimated/unresolved matches and affected dollars; issuer vs security comparison groups; conflicting identifiers; share-class/ADR/corporate-action issues; expired evidence; cross-date assumptions |
 | Coverage/economics | Missing stock weights; rounded zero weights; non-stock rows including zero-weight derivatives; outside-stock residuals; legacy coverage; stock-only normalization; vendor/NAV/FX valuation mismatch; unsupported exposure/leverage; arithmetic residue |
 | Accuracy/mandate | Explicit unknown-stock budget and dollar bounds; improvement not certified; incomplete overall error bound; assumed stress vs measured evidence; missing policy; infeasible mandate; residual drift and band breaches |
-| Account/tax assumptions | Incomplete household/sleeve scope; stale balances/quotes; provisional tax basis; omitted taxes; minimum-turnover objective; unverified household wash/superficial-loss and tax-credit scope |
+| Account/tax assumptions | Incomplete household/sleeve scope; stale balances/quotes; provisional tax basis; omitted taxes; unverified household wash/superficial-loss and tax-credit scope |
 | Trading/execution | Omitted costs; solver disagreement; fractional/specific-lot support; ambiguous lot matching; settled cash/FX uncertainty; stale retained review; conditional analysis; unverified recommendation; existing export blockers |
 | Assessment coverage | Domains the warning assessor did not assess; absence of a warning is not a passed check |
 

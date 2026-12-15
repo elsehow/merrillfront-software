@@ -52,7 +52,7 @@ def inputs(scenario, fixture, binary, today, band):
     compiled,_=transport._invoke(dict(template=template,stock_rows=scenario['stock_rows'],assumptions=scenario['assumptions']),binary,'composition-scenario')
     projection,_=transport._invoke(compiled['model_request']['projection'],binary,'composition-project')
     return OptimizerInputs(portfolio,mapping,Equivalents(_pairs={}),config,config.allocations['target'],
-        minimum_turnover=True,composition_policy=policy,
+        composition_policy=policy,
         allocation_anchor={'US':float(projection['equity']['actual_usd']),
                            'Bonds':float(projection['bonds']['actual_usd'])})
 

@@ -97,8 +97,9 @@ def search_request(d, r):
         band=float(d.drift_band), floor=float(d.cashflow_bond_floor),
         simplification=float(d.simplification_value), cash_drag=CASH_DRAG_RATE,
         minimum_fee=float(config.min_commission), buy_rate=_buy_cost_rate(config),
-        buffer=float(config.buy_limit_buffer), minimum_turnover=d.minimum_turnover,
-        minimum=d.minimum_options, rates=asdict(r), seconds=PROOF_TIMEOUT,
+        buffer=float(config.buy_limit_buffer),
+        equity_range=None if d.equity_range is None else list(map(float, d.equity_range)),
+        blocked_sales=sorted(d.blocked_sales), rates=asdict(r), seconds=PROOF_TIMEOUT,
         factors=_factors(d, r), company=company_request(d.composition_model['model'], config)
         if d.composition_model else None,
         joint=None if joint is None else dict(

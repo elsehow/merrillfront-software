@@ -233,3 +233,15 @@ fn internally_consistent_order_is_checked_against_the_frozen_quote() {
     v["frozen_marks"] = json!({"ALT":"90.00"});
     assert!(!violation(&check(v), "order_price"));
 }
+
+#[test]
+fn household_limits_are_checked_again_on_the_emitted_orders() {
+    let mut v = example();
+    v["evidence"]["equity_range"] = json!(["190", "190"]);
+    assert!(check(v.clone()).violations.is_empty());
+    v["evidence"]["equity_range"] = json!(["180", "189.99"]);
+    assert!(violation(&check(v.clone()), "equity_range"));
+    v["evidence"]["equity_range"] = json!(["190", "190"]);
+    v["evidence"]["blocked_sales"] = json!([0]);
+    assert!(violation(&check(v), "sale_eligibility"));
+}

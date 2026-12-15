@@ -74,8 +74,9 @@ class OptimizerInputs:
     projected_dividends: float | None = None
     joint_tax: JointTaxModel | None = None
     allocation_only: bool = False
-    minimum_turnover: bool = False
-    minimum_options: dict | None = None
+    # Frozen USD limits on managed equity and excluded source lots.
+    equity_range: tuple[Decimal, Decimal] | None = None
+    blocked_sales: frozenset[int] = frozenset()
     required_exits: frozenset[str] = frozenset()
     # Dollar exposures chosen by the allocation reference. Household risk
     # proposals may change holdings, never silently change this allocation.
@@ -132,14 +133,24 @@ class BuyRouting:
 # ---------------------------------------------------------------------------
 
 
+def composition_funds(inputs: OptimizerInputs) -> frozenset[str]:
+    """A documented fund can be trimmed even without a harvest partner."""
+    policy = inputs.composition_policy
+    if policy is None:
+        return frozenset()
+    direct = {row['ticker'] for row in policy.direct_rows}
+    return frozenset(policy.bundle.get('snapshots', {})).union(inputs.config.eligible_funds) - direct
+
+
 def classify(
     portfolio: Portfolio,
     mapping: SymbolMapping,
     equivalents: Equivalents,
+    funds: frozenset[str] = frozenset(),
 ) -> Classification:
     """Classify lots into ETF losses, stock losses, and symbol summaries."""
     etf_loss, stk_loss, symbol_infos, etf_all = classify_lots(
-        portfolio, mapping, equivalents,
+        portfolio, mapping, equivalents, funds=funds,
     )
     return Classification(
         etf_loss_lots=tuple(etf_loss),

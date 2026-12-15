@@ -36,14 +36,10 @@ It is a test setting, not a recommended tracking tolerance.
 
 `tax_optimize::composition_optimizer` calls the existing Rust projection to
 compile per-symbol company exposures and frozen pre-trade target dollars.
-The broker encodes those coefficients against its existing ETF sale, stock
-harvest, consolidation, rebalance and symbol-buy variables. Company constraints
-are hard feasibility limits; no uncalibrated company-risk dollar penalty is
-added to the tax objective. Tax-aware and minimum-turnover modes retain their
-existing objectives and tax, wash, allocation, reserve and quantity constraints.
-All classified ETFs can be trimmed even when their broad asset class is already
-balanced. Individual-stock eligibility and consolidation restrictions remain
-those of the existing pipeline; this is not an expanded trading universe.
+Rust applies the issuer constraints to the same economic objective
+for every basket. The company risk price guides choices within the hard
+limits. See the [economic search](../crates/rebalance/README.md) for
+eligible trims, cost components and solver guarantees.
 
 The same native module applies emitted marked-dollar trades, subtracts fees,
 reprojects the result, and checks every company against the frozen target. It
@@ -91,9 +87,9 @@ Bounded regression examples live in
 ## Development verification, 2026-10-28
 
 The invented $1,100 example starts with $800/$200 in two companies and $100
-cash. A 90% equity policy implies frozen $495 company targets. The existing
-minimum-turnover solver sells 25 shares of the first fund ($250, $125 gain)
-and buys 24 shares of the second ($240). Initial company drift of +$305/-$295
+cash. A 90% equity policy implies frozen $495 company targets. The historical
+minimum-turnover solver sold 25 shares of the first fund ($250, $125 gain)
+and bought 24 shares of the second ($240). Initial company drift of +$305/-$295
 becomes +$55/-$55; finalized fees are $0.70 and cash is $109.30. A tighter band
 also passes through the existing whole-share fitter. Separate cases reject
 altered rounding, stale evidence, changed policy, missing coverage and an
@@ -338,7 +334,7 @@ the existing optimizer; the result is not issuer evidence or full fund economics
 The offline broker module `src.planner.composition_approximation` consumes that
 scenario and an independently invented marked portfolio. It preserves the marked
 balances and sleeve dollar anchors, uses explicitly invented $1 share units,
-cost basis equal to value and zero costs, then calls the existing minimum-turnover
+cost basis equal to value and zero costs, then calls the economic
 optimizer and buy share fitter. It retains native emitted-trade review, a separate
 unmatched-stock reassignment review, and native drift-error stress cases. The
 scenario is bound into the policy hash. Application policy configuration cannot

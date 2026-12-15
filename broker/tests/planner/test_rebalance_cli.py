@@ -64,7 +64,7 @@ class World:
         self.run('bundle', 'freeze', '--write')
         self.run('quotes', 'freeze', '--write')
         self.run('tax', 'confirm', '--confirmed-by', OWNER, '--write')
-        self.run('policy', 'confirm', '--objective', 'minimum_turnover', '--confirmed-by', OWNER, '--write')
+        self.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
         return self.run('propose', '--write')['proposal']
 
 
@@ -223,7 +223,7 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
 
 def test_tax_aware_objective_harvests_the_loss_lot_and_funds_every_sleeve(fund_world):
     world = fund_world
-    world.run('policy', 'confirm', '--objective', 'tax_aware', '--confirmed-by', OWNER, '--write')
+    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     aware = world.run('propose', '--write')['proposal']
     assert world.status()[0]['complete']
     assert aware['objective'] == 'tax_aware' and search_passed(aware['solver_status'], aware['diagnostics']) and aware['within_band']
@@ -236,20 +236,9 @@ def test_tax_aware_objective_harvests_the_loss_lot_and_funds_every_sleeve(fund_w
     assert bought.get('VXUS', 0) > 0 and bought.get('VGSH', 0) > 0  # the Elm gap and the bond sleeve
     assert aware['tax_scenarios']['ca']  # before-credit Canadian assessment travels with the proposal
     assert any(f['code'] == 'replay_matched' for f in world.run('check', 'proposal', '--replay')['findings'])
-    # Changing only the objective reopens the proposal, and the same inputs then trade differently.
-    world.run('policy', 'confirm', '--objective', 'minimum_turnover', '--confirmed-by', OWNER, '--write')
+    world.run('policy', 'confirm', '--drift-band', '.02', '--confirmed-by', OWNER, '--write')
     outdated = world.run('check', 'proposal', code=1)
     assert outdated['findings'][0]['code'] == 'proposal_outdated' and 'objective' in outdated['findings'][0]['message']
-    turnover = world.run('propose')['proposal']
-    assert search_passed(turnover['solver_status'], turnover['diagnostics']) and turnover['trades_id'] != aware['trades_id']
-    assert 'VGSH' not in {o['symbol'] for o in turnover['orders']}
-    world.run('propose', '--write')
-    saved = world.run('check', 'proposal')
-    flagged = next(f for f in saved['findings'] if f['code'] == 'sleeves_off_target')
-    assert 'bonds' in flagged['message'] and flagged['next_action']['actor'] == 'user'
-    assert 'sleeves off target: bonds' in saved['summary'] and saved['status'] == 'satisfied'
-    assert aware['stats']['net_benefit'] > turnover['stats']['net_benefit']
-    assert any(f['code'] == 'minimum_turnover_objective' for f in turnover['structured_warnings'])
     # A held fund's swap partner can be bought when a loss is harvested, so it needs a quote
     # (and a composition) even when it is not listed as an eligible purchase.
     settings = yaml.safe_load((world.config / 'config.yaml').read_text())
@@ -259,9 +248,42 @@ def test_tax_aware_objective_harvests_the_loss_lot_and_funds_every_sleeve(fund_w
     assert 'SCHB' in world.run('check', 'compositions')['evidence']['required']
 
 
+def test_archived_turnover_confirmation_requires_reconfirmation(world):
+    from src.planner.rebalance.workspace import Workspace
+
+    world.run('init', '--write')
+    confirmation = world.run('policy', 'confirm', '--confirmed-by', OWNER)['confirmation']
+    workspace = Workspace(world.workspace)
+    assert workspace.current('policy') is None
+    assert confirmation['objective'] == 'tax_aware'
+    workspace.put('policy', confirmation)
+    assert world.run('check', 'policy')['evidence']['confirmed']['objective'] == 'tax_aware'
+    archived = workspace.put('policy', dict(confirmation, objective='minimum_turnover', drift_band='0.02'))
+    path = workspace.record_path('policy', archived['content_sha256'])
+    original = path.read_bytes()
+
+    policy = world.run('check', 'policy', code=1)
+    assert policy['status'] == 'needs_user'
+    question, = policy['questions']
+    assert question['id'] == 'policy_objective_unsupported'
+    assert question['objective'] == 'minimum_turnover'
+    assert question['drift_band'] == '0.02'
+    assert question['command'] == 'portfolio rebalance policy confirm --confirmed-by NAME --write'
+    assert 'No such option: --objective' in world.run('policy', 'confirm', '--objective', 'tax_aware',
+                                                      '--confirmed-by', OWNER, code=2)
+    refusal = json.loads(world.run('propose', '--write', code=2))
+    assert 'retired minimum_turnover objective' in refusal['error'] and question['command'] in refusal['error']
+    assert not refusal['written'] and workspace.current('policy') == archived
+
+    updated = world.run('policy', 'confirm', '--drift-band', '.02', '--confirmed-by', OWNER, '--write')['confirmation']
+    assert updated['objective'] == 'tax_aware' and updated['drift_band'] == archived['drift_band']
+    assert updated['fingerprint'] == archived['fingerprint'] and path.read_bytes() == original
+    assert world.run('check', 'policy')['evidence']['confirmed']['objective'] == 'tax_aware'
+
+
 def test_real_shaped_funds_need_an_explicit_limit_and_every_ignored_share_is_logged(real_shaped_fund_world):
     world = real_shaped_fund_world
-    world.run('policy', 'confirm', '--objective', 'tax_aware', '--confirmed-by', OWNER, '--write')
+    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     # Without a limit the reserves and the weightless benchmark row block, as they do today.
     strict = world.run('check', 'readiness', code=1)
     codes = {f['code'] for f in strict['findings'] if f['severity'] == 'blocker'}
@@ -353,7 +375,8 @@ def test_full_path_reaches_a_replayable_proposal(world):
     payload, goals = world.status()
     assert payload['complete'] and payload['met'] == len(IN_SCOPE) and not payload['next_actions']
     assert search_passed(proposal['solver_status'], proposal['diagnostics']) and proposal['within_band']
-    assert [s['symbol'] for s in proposal['sells']] == ['EXAMPLE'] and [o['symbol'] for o in proposal['orders']] == ['VTI']
+    assert [s['symbol'] for s in proposal['sells']] == ['EXAMPLE']
+    assert {o['symbol'] for o in proposal['orders']} == {'VTI', 'VGSH'}
     assert all(isinstance(o['shares'], int) for o in proposal['orders'])
     # Bound to the exact inputs and to this evaluation date only.
     assert goals['proposal']['evidence']['inputs']['as_of'] == DAY.isoformat()
@@ -599,7 +622,7 @@ def test_existing_report_import_is_a_validated_dry_run(world):
 
 def test_comparison_keeps_reference_selected(fund_world):
     world = fund_world
-    world.run('policy', 'confirm', '--objective', 'tax_aware', '--confirmed-by', OWNER, '--write')
+    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     reference = world.run('propose', '--write')['proposal']
     pointer = (world.workspace / 'current.json').read_bytes()
     result = world.run('compare', '--variant', 'stock-trims', '--write')

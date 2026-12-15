@@ -26,6 +26,8 @@ def freeze_evidence(problem):
     ]
     add(consolidate, 'consolidate')
     return {
+        'equity_range': problem.equity_range,
+        'blocked_sales': sorted(problem.blocked_sales),
         'sale_actions': {idx: sorted(names) for idx, names in actions.items()},
         'blocked_loss_lots': sorted({lot.idx for lot in (
             *problem.etf_loss_lots, *problem.stk_loss_lots, *problem.etf_rebal_lots,

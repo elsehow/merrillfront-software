@@ -1,13 +1,13 @@
 """Validation of the few values this workflow lets the owner author directly.
 
-Nothing here supplies a default for a choice that belongs to the owner. A
-missing tolerance, benchmark or objective is an error, not a zero.
+Nothing here supplies a default for a choice that belongs to the owner.
+The recorded policy identifies the tax-aware objective used by the optimizer.
 """
 from __future__ import annotations
 
 from datetime import date
 
-from .context import IDENTITY_BASES, OBJECTIVES, SLEEVES, TARGET_BASES, decimal
+from .context import IDENTITY_BASES, SLEEVES, TARGET_BASES, TAX_AWARE_OBJECTIVE, decimal
 
 FILING_STATUSES = ('single', 'married_filing_jointly', 'married_filing_separately', 'head_of_household')
 
@@ -65,11 +65,9 @@ def confirmation(*, subject, fingerprint, confirmed_by, confirmed_on, note=None,
                 confirmed_on=confirmed_on.isoformat(), note=note, **choices)
 
 
-def objective(value, drift_band=None):
-    if value not in OBJECTIVES:
-        raise ValueError('objective must be one of: ' + ', '.join(OBJECTIVES))
+def policy_choices(drift_band=None):
     band = None if drift_band is None else str(_fraction(drift_band, 'asset-class drift band', positive=True))
-    return dict(objective=value, drift_band=band)
+    return dict(objective=TAX_AWARE_OBJECTIVE, drift_band=band)
 
 
 def quotes(rows, *, symbols, as_of: date, max_age_days, source):

@@ -257,7 +257,10 @@ def validate_job(rows, inputs, worlds, job):
 
 
 def designs(validation, request, reference, worlds):
-    expected = ['hold', *[c['id'] for c in request['candidates']]]
+    candidate_ids = [c['id'] for c in request['candidates']]
+    if reference not in candidate_ids:
+        raise ValueError('Joint evaluation requires a declared reference basket')
+    expected = ['hold', *candidate_ids]
     if [r['opening_trade']['id'] for r in validation] != expected:
         raise ValueError('Native preflight returned different or duplicate baskets')
     native_audit.selected_validation(validation, expected)
@@ -274,8 +277,6 @@ def designs(validation, request, reference, worlds):
                 receipt['decision']['joint_intervention']['set_sha256']))
         joint_native.template(validation, design)
         result[candidate['id']] = design
-    if not result:
-        raise ValueError('Joint evaluation requires a reference and at least one challenger')
     return result
 
 

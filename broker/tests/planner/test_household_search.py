@@ -1,98 +1,80 @@
-"""Broker proposals cannot substitute the tax-aware plan for a failed baseline."""
+"""Household proposals share one finalized tax-aware baseline."""
+from dataclasses import replace
+
 import pytest
-def test_failed_feasible_baseline_has_no_tax_aware_fallback(monkeypatch):
-    """Failure must propagate without publishing the tax-aware challenger."""
-    from dataclasses import replace
-    from decimal import Decimal as D
-    from types import SimpleNamespace
-    from src.planner import household_search as search
+
+
+@pytest.fixture
+def baseline_inputs():
     from src.planner.optimizer import OptimizerInputs
+    from tests.planner.test_optimizer_stages import _equivalents
+    from tests.planner.test_transition_allocation import execution_fixture
+
+    plan, book, config, mapping = execution_fixture()
+    plan = replace(plan, buys=(replace(plan.buys[0], quantity=3),), allocation_anchor={},
+                   post_trade_allocation={**plan.post_trade_allocation, 'Cash': 2000})
+    inputs = OptimizerInputs(book, mapping, _equivalents(), config, config.allocations['test'],
+                             simplification_value=45, required_exits=frozenset({'CONFIGURED'}))
+    return plan, inputs
+
+
+@pytest.mark.parametrize('status', ['optimal', 'infeasible'])
+def test_supplied_baseline_is_kept_or_rejected_without_solving(monkeypatch, baseline_inputs, status):
+    from src.planner import household_search as search
+
+    plan, inputs = baseline_inputs
+    plan = replace(plan, solver_status=status)
+    buys = [object()]
+    monkeypatch.setattr(search, 'compute_optimal_actions', lambda _: pytest.fail('must reuse the supplied basket'))
+    if status == 'infeasible':
+        with pytest.raises(ValueError, match='tax-aware baseline'):
+            search.build_candidates(inputs, baseline=(plan, buys), baseline_only=True)
+    else:
+        plans, orders, proposals = search.build_candidates(inputs, baseline=(plan, buys), baseline_only=True)
+        assert list(plans) == list(orders) == ['baseline']
+        assert plans['baseline'] is plan
+        assert orders['baseline'] is buys
+        assert proposals['baseline_kind'] == 'tax_aware'
+
+
+def test_solve_once_for_baseline_and_keep_distinct_anchored_challengers(monkeypatch, baseline_inputs):
+    from types import SimpleNamespace
+    from src.planner import household_search as search, merrillfront_trades
     from src.planner.optimizer.trade_plan import SellAction
-    from tests.planner.test_transition_allocation import execution_fixture
-    from tests.planner.test_optimizer_stages import _equivalents
-    plan, book, config, mapping = execution_fixture()
-    plan = replace(plan, sells=(SellAction('LOSS', 'US', 100, -50, 0, 'harvest', 1),),
-                   total_losses_harvested=50)
-    inputs = OptimizerInputs(book, mapping, _equivalents(), config, config.allocations['test'])
-    baseline_orders = [object()]
+
+    baseline, inputs = baseline_inputs
+    anchor = {k: v for k, v in baseline.post_trade_allocation.items() if k != 'Cash'}
+    distinct = replace(baseline, sells=(SellAction('VTI', 'US', 100, 20, 0, 'rebal_sell', 1),))
+    different_allocation = replace(distinct, post_trade_allocation={**anchor, 'US': 2000, 'Cash': 2000})
     monkeypatch.setattr(search, 'classify', lambda *a: SimpleNamespace(symbol_infos={}))
+    groups = [('allocation_only', True, ()), ('exit', False, ('EXIT',)), ('bad_anchor', False, ('OTHER',))]
+    monkeypatch.setattr(merrillfront_trades, 'module', lambda _: SimpleNamespace(schedule=lambda _: groups))
     calls = []
+
     def solve(candidate):
         calls.append(candidate)
-        assert candidate.config is config
-        assert candidate.config.min_cash_reserve == D(2000)
-        assert candidate.minimum_turnover
-        assert candidate.allocation_anchor == plan.post_trade_allocation
-        raise ValueError('Synthetic allocation-only control infeasible')
-    monkeypatch.setattr(search, 'compute_optimal_actions', solve)
-    with pytest.raises(ValueError, match='Synthetic allocation-only control infeasible'):
-        search.build_candidates(inputs, baseline=(plan, baseline_orders))
-    assert len(calls) == 1
+        return (baseline, baseline, distinct, different_allocation)[len(calls) - 1]
 
-
-def test_generated_baseline_is_separate_from_tax_aware_challenger(monkeypatch):
-    from types import SimpleNamespace
-    from src.planner import household_search as search
-    from src.planner.optimizer import OptimizerInputs
-    from tests.planner.test_transition_allocation import execution_fixture
-    from tests.planner.test_optimizer_stages import _equivalents
-    plan, book, config, mapping = execution_fixture()
-    inputs = OptimizerInputs(book, mapping, _equivalents(), config, config.allocations['test'])
-    monkeypatch.setattr(search, 'classify', lambda *a: SimpleNamespace(symbol_infos={}))
-    calls = []
-    def solve(candidate):
-        calls.append(candidate)
-        if len(calls) > 2:
-            raise ValueError('No synthetic control')
-        assert candidate.allocation_only is False
-        assert candidate.minimum_turnover == (len(calls) == 2)
-        assert candidate.allocation_anchor == ({k:v for k,v in plan.post_trade_allocation.items() if k != 'Cash'} if len(calls) == 2 else None)
-        assert candidate.config is config
-        return plan
     monkeypatch.setattr(search, 'compute_optimal_actions', solve)
     monkeypatch.setattr(search, 'compute_buy_orders', lambda *a: [])
-    monkeypatch.setattr(search, 'finalize_buy_orders', lambda *a: plan)
-    # Use a valid reserve in the small synthetic post-trade book.
-    plan.post_trade_allocation['Cash'] = 2000
-    plans, _, _ = search.build_candidates(inputs)
-    assert plans['reference'] is plan
-    assert plans['baseline'] is plan
-
-
-def test_minimum_turnover_does_not_harvest_unneeded_losses():
-    from dataclasses import replace
-    from decimal import Decimal as D
-    from tests.planner.test_optimizer import _config, _etf_lot
-    from src.planner.optimizer import ProblemData, build_and_solve
-    data = ProblemData.build([], [], {}, {'US':D(6000),'Bonds':D(4000)},
-        {'US':D('.6'),'Bonds':D('.4')}, _config(), D(0), 0,
-        [('VTI','US'),('BND','Bonds')],
-        etf_rebal_lots=[_etf_lot('VTI',6000,-1000,'US')])
-    data = replace(data, minimum_turnover=True)
-    result = build_and_solve(data,D(10000),D(0),D(80000))
-    assert result.solver_status == 'optimal'
-    assert not result.etf_rebal_sells
-    assert sum(result.buys.values()) == 0
-
-
-def test_minimum_turnover_sells_only_required_rebalance_amount():
-    from dataclasses import replace
-    from decimal import Decimal as D
-    from tests.planner.test_optimizer import _config, _etf_lot
-    from src.planner.optimizer import ProblemData, build_and_solve
-    data = ProblemData.build([], [], {}, {'US':D(7000),'Bonds':D(3000)},
-        {'US':D('.6'),'Bonds':D('.4')}, _config(commission_per_share=D(0),min_commission=D(0),estimated_spread_pct=D(0)), D(0), 0,
-        [('BND','Bonds')], cashflow_bond_floor=4000,
-        etf_rebal_lots=[_etf_lot('VTI',7000,-1000,'US')])
-    result = build_and_solve(replace(data,minimum_turnover=True),D(10000),D(0),D(80000))
-    assert result.solver_status == 'optimal'
-    assert float(result.buys['Bonds']) == pytest.approx(1000)
-    assert sum(float(s.market_value) for s in result.etf_rebal_sells) == pytest.approx(1000)
+    monkeypatch.setattr(search, 'finalize_buy_orders', lambda plan, *a: plan)
+    plans, orders, proposals = search.build_candidates(inputs)
+    assert calls == [
+        inputs,
+        replace(inputs, allocation_only=True, allocation_anchor=anchor),
+        replace(inputs, allocation_anchor=anchor, required_exits=frozenset({'CONFIGURED', 'EXIT'})),
+        replace(inputs, allocation_anchor=anchor, required_exits=frozenset({'CONFIGURED', 'OTHER'})),
+    ]
+    assert plans == {'baseline': baseline, 'exit': distinct}
+    assert list(orders) == [c['id'] for c in proposals['candidates']] == ['baseline', 'exit']
+    assert proposals['excluded'] == [
+        {'id': 'allocation_only', 'reason': 'Finalized trades duplicate baseline'},
+        {'id': 'bad_anchor', 'reason': 'Executed allocation differs from the reference'},
+    ]
 
 
 @pytest.mark.parametrize('joint', [False, True])
-def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypatch, joint):
-    from dataclasses import replace
+def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(joint):
     from decimal import Decimal as D
     from types import SimpleNamespace
     from src.planner import household_search as search
@@ -101,33 +83,38 @@ def test_lot_neighbor_materializes_exact_broker_basis_and_keeps_orders(monkeypat
     from src.planner.household_scoring import make_request
     from tests.planner.test_optimizer import _config
     from tests.planner.test_optimizer_stages import _lot, _portfolio, _equivalents
-    book=_portfolio([_lot('VTI',100,8000,100),replace(_lot('VTI',100,11000,100),lot_id='other')],cash=2400)
+    book=_portfolio([_lot('VTI',100,8000,100),replace(_lot('VTI',100,11000,100),lot_id='other'),
+                     _lot('MSFT',2,400,100)],cash=2400)
     cfg=_config(min_cash_reserve=D(2000))
-    mapping=SymbolMapping({'VTI':{'US':D(1)}},{},True)
-    plan=TradePlan((SellAction('VTI','US',500,100,0,'rebal_sell',5),),(),{'US':19500},0,0,0,0,100,0,'optimal',allocation_anchor={'US':19500})
-    inputs=SimpleNamespace(portfolio=book,config=cfg,mapping=mapping,target_allocation={'US':D(1)},joint_tax=None,equivalents=_equivalents())
+    mapping=SymbolMapping({'VTI':{'US':D(1)},'MSFT':{'US':D(1)}},{},True)
+    unchanged_sale=SellAction('MSFT','US',200,-200,2,'harvest',2)
+    plan=TradePlan((SellAction('VTI','US',500,100,0,'rebal_sell',5),unchanged_sale),
+                   (),{'US':19500},0,0,0,200,100,0,'optimal')
+    inputs=SimpleNamespace(portfolio=book,config=cfg,mapping=mapping,target_allocation={'US':D(1)},
+                           joint_tax=None,equivalents=_equivalents(),allocation_anchor=None)
     if joint:
         from tests.planner.test_joint_tax_model import model as annual
-        gains = {0: 2600., 1: 2600.}
+        gains = {0: 2600., 1: 2600., 2: -274.}
         inputs.joint_tax = replace(annual(), ca_gain_per_lot=gains, ca_gain_low_per_lot=gains,
                                    ca_gain_high_per_lot=gains)
-    model=SimpleNamespace(fx=1.3,ca_gain_per_lot=[2600,-1300])
-    plans={'baseline':plan,'reference':plan};orders={'baseline':[],'reference':[]}
+    model=SimpleNamespace(fx=1.3,ca_gain_per_lot=[2600,-1300,-260])
+    plans={'baseline':plan};orders={'baseline':[]}
     proposals={'candidates':[],'excluded':[]}
     request=make_request(book,model,plans,'broker','2026-10-06','a'*64)
     assert search.add_lot_neighbors(inputs,plans,orders,proposals,request)
     candidate=plans[proposals['candidates'][0]['id']]
     assert candidate.sells[0].lot_idx==1
     assert candidate.sells[0].lot_id=='other'
+    assert candidate.sells[1] is unchanged_sale
     assert candidate.solver_status=='substitution'
     if joint:
         assert candidate.verification_receipt['tax']
         assert candidate.tax_scenarios['engine_receipt']['after']['scope']=='proved_engine_year'
     assert candidate.sells[0].quantity==pytest.approx(5)
     assert candidate.sells[0].pnl==pytest.approx(-50)
-    assert candidate.total_losses_harvested==pytest.approx(50)
+    assert candidate.total_losses_harvested==pytest.approx(250)
     assert candidate.post_trade_allocation['US']==pytest.approx(19500)
     assert candidate.post_trade_allocation['Cash']>=2000
     assert candidate.net_benefit==candidate.tax_alpha==0
     wire=make_request(book,model,{'candidate':candidate},'broker','2026-10-06','a'*64)
-    assert wire['candidates'][0]['sales']==[dict(lot=1,fraction=.05)]
+    assert wire['candidates'][0]['sales']==[dict(lot=1,fraction=.05),dict(lot=2,fraction=1)]

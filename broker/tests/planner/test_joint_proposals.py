@@ -12,14 +12,17 @@ def setup(monkeypatch):
         target_allocation=dict(US=share, Bonds=1-share)) for root, share in [('60', .6), ('80', .8)]}
     generated = {}
     def build(value, **options):
-        plans = dict(reference=object(), baseline=object())
+        plans = dict(baseline=object())
+        if not options.get('baseline_only'):
+            plans['allocation_only'] = object()
         orders = {k: [object()] for k in plans}
         generated[id(value)] = (plans, orders)
         return plans, orders, dict(baseline_id='baseline', candidates=[dict(id=k) for k in plans], excluded=[])
     def request(portfolio, model, plans, account, as_of, revision):
         return dict(account=account, as_of=as_of, source_revision=revision,
             cash_usd=2000, lots=[dict(symbol='TEST', basis_usd=100)],
-            candidates=[dict(id=k, sales=[dict(lot=0, fraction=.5)], buys=[], fees_usd=1) for k in plans])
+            candidates=[dict(id=k, sales=[dict(lot=0, fraction=.5 if k == 'baseline' else .25)],
+                             buys=[], fees_usd=1) for k in plans])
     monkeypatch.setattr(joint.household_search, 'build_candidates', build)
     monkeypatch.setattr(joint.household_search, 'add_lot_neighbors', lambda *args: None)
     monkeypatch.setattr(joint.household_search, 'make_mandate', lambda i, plans: dict(
@@ -40,8 +43,8 @@ def test_each_allocation_preserves_its_executable_objects_and_native_mandate(mon
     assert not result['recommendation_eligible'] and not result['execution_authority']
     assert result['broker_book_sha256'] == 'book'
     assert result['opening_request']['source_revision'] == 'context'
-    assert result['arm_roots'] == dict(hold='60', baseline='60', root_0_reference='60',
-                                     root_1_reference='80', root_1_baseline='80')
+    assert result['arm_roots'] == dict(hold='60', baseline='60', root_0_allocation_only='60',
+                                     root_1_allocation_only='80', root_1_baseline='80')
     assert plans['baseline'] is generated[id(inputs['60'])][0]['baseline']
     assert orders['root_1_baseline'] is generated[id(inputs['80'])][1]['baseline']
     for root in inputs:
@@ -88,20 +91,20 @@ def test_refinement_keeps_existing_orders_and_changes_only_the_selected_family(m
     calls = []
     def neighbors(value, local_plans, local_orders, proposals, request, center, **options):
         calls.append((value, center, options))
-        assert local_plans[center] is plans['root_1_reference']
+        assert local_plans[center] is plans['root_1_allocation_only']
         local_plans['lot_refine_1_us_basis'] = object()
         local_orders['lot_refine_1_us_basis'] = local_orders[center]
         proposals['candidates'].append(dict(id='lot_refine_1_us_basis'))
         return True
     monkeypatch.setattr(joint.household_search, 'add_lot_neighbors', neighbors)
-    next_plans, next_orders, updated = joint.refine(inputs, plans, orders, envelope, 'root_1_reference')
+    next_plans, next_orders, updated = joint.refine(inputs, plans, orders, envelope, 'root_1_allocation_only')
     assert envelope == before
     assert all(next_plans[k] is plan for k,plan in plans.items())
     assert all(next_orders[k] is order for k,order in orders.items())
     assert updated['families']['60'] == before['families']['60']
     assert updated['arm_roots']['joint_lot_refine_1_us_basis'] == '80'
     assert updated['opening_request']['candidates'][:-1] == before['opening_request']['candidates']
-    assert calls == [(inputs['80'], 'reference', dict(refine=True, limit=4))]
+    assert calls == [(inputs['80'], 'allocation_only', dict(refine=True, limit=4))]
     assert updated['refinement']['new_candidates'] == ['joint_lot_refine_1_us_basis']
     with pytest.raises(ValueError, match='one round'):
         joint.refine(inputs, next_plans, next_orders, updated, 'joint_lot_refine_1_us_basis')
@@ -121,7 +124,7 @@ def test_refinement_cannot_reprice_an_original_basket(monkeypatch):
         return result
     monkeypatch.setattr(joint.household_scoring, 'make_request', changed)
     with pytest.raises(ValueError, match='existing finalized basket'):
-        joint.refine(inputs, plans, orders, envelope, 'root_0_reference')
+        joint.refine(inputs, plans, orders, envelope, 'root_0_allocation_only')
 
 
 def test_allocation_inputs_use_only_saved_complete_roots():
@@ -213,8 +216,8 @@ def test_policy_search_binds_baseline_only_challengers_and_refines_the_selected_
     monkeypatch.setattr(joint.household_search, 'build_candidates', build)
     plans, orders, envelope = joint.build(inputs, '60', account='broker', as_of='2026-10-07',
         context_id='context', book_sha256='book', policy_search=declaration)
-    assert len(plans) == 4  # Two reference baskets, one per alternative policy.
-    assert set(envelope['families']['60']['candidate_ids']) == {'reference', 'baseline'}
+    assert len(plans) == 4  # Two baskets at the reference root and one at each alternative root.
+    assert set(envelope['families']['60']['candidate_ids']) == {'allocation_only', 'baseline'}
     for root in ('80', 'later_80'):
         family = envelope['families'][root]
         assert set(family['candidate_ids']) == {'baseline'}
@@ -229,7 +232,7 @@ def test_policy_search_binds_baseline_only_challengers_and_refines_the_selected_
     calls = []
     def neighbors(value, local_plans, local_orders, proposals, request, source, **options):
         calls.append(options)
-        assert set(local_plans) == {'baseline'}  # No invented tax-aware reference.
+        assert set(local_plans) == {'baseline'}
         assert options['mandate']['allocation_anchor'] == envelope['families']['later_80']['mandate']['allocation_anchor']
         local_plans['lot_refine_1_us_basis'] = SimpleNamespace(allocation_tolerance=dict(US=1))
         local_orders['lot_refine_1_us_basis'] = local_orders[source]

@@ -42,7 +42,7 @@ provider parser changed.
 | 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances; the sleeves agree with `config.yaml`'s asset-class target within `tolerance` |
 | 6 | `tax` | Tax profile and joint US/Canadian model load; owner confirmed the effective configuration |
 | 7 | `market` | Frozen dated quotes exist for every eligible purchase |
-| 8 | `policy` | Owner confirmed the effective trading policy and chose an objective |
+| 8 | `policy` | Owner confirmed the effective trading policy used by the tax-aware optimizer |
 | 10 | `readiness` | Native readiness accepts the assembled inputs with no blockers |
 | 11 | `proposal` | A saved optimal, in-band, whole-share proposal matches today's inputs exactly |
 
@@ -88,6 +88,12 @@ from `$IBKR_TRANSITION_APP_ROOT`.
 | `propose` | Readiness, existing lot solve, whole-share fit, emitted-trade review |
 
 Every mutating command is a dry run without `--write`.
+`policy confirm --confirmed-by NAME --write` records the tax-aware objective
+and any explicit `--drift-band`. Existing `tax_aware` confirmations still apply
+to the configuration they reviewed. If the selected confirmation records the
+retired `minimum_turnover` objective, review and reconfirm the policy, then
+generate a new proposal. Archived confirmations and proposals remain in the workspace.
+
 Exit codes: `0` satisfied or done, `1` goal not satisfied, `2` could not run
 (with `--json`, `{"error": …}`).
 
@@ -219,8 +225,10 @@ software. Benchmark restricts equity purchases, including routed swap partners,
 to the confirmed benchmark, retaining eligible bond purchases and all sale
 choices. A wash block on the benchmark still applies.
 
-The stock-trims experiment adds one eligible long-term gain lot per directly
-held company to the existing specific-lot sale decisions. It chooses the lot
-with the lowest US gain per dollar sold, breaking ties by source lot index.
-The existing joint tax objective prices the actual sale and the position-closing
-credit still requires a complete exit. Combined applies both changes.
+The ordinary solve can trim direct stock lots at a loss. Eligible long-term
+gain trims require a direct position worth at least the company band in
+dollars. The stock-trims variant limits gain trims to one eligible lot
+per directly held symbol, choosing the lowest US gain per dollar sold and
+breaking ties by source lot index. The joint tax objective prices each sale.
+A position-closing credit requires a complete exit. The combined variant
+applies the gain trim restriction and the benchmark purchase restriction.

@@ -201,8 +201,9 @@ class ProblemData:
     # to distinguish a complete exit from a partial specific-lot sale.
     source_quantities: dict[int, tuple[str, Decimal]] = field(default_factory=dict)
     allocation_anchor: dict[str, float] | None = None
-    minimum_turnover: bool = False
-    minimum_options: dict | None = None
+    # Frozen USD limits on managed equity and excluded source lots.
+    equity_range: tuple[Decimal, Decimal] | None = None
+    blocked_sales: frozenset[int] = frozenset()
     required_exits: frozenset[str] = frozenset()
     composition_model: dict | None = None
 

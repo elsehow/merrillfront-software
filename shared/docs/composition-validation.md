@@ -1,6 +1,6 @@
 # Composition and tax integration validation
 
-The conditional VT demonstration is a minimum-turnover calculation with invented
+The conditional VT demonstration is an economic search with invented
 basis equal to value and zero costs. It does not establish tax-aware selection.
 The regression cases in `broker/tests/planner/test_composition_optimizer.py`
 exercise the existing tax-aware optimizer with native company constraints:
