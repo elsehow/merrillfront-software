@@ -13,7 +13,7 @@ from ..constants import (
 from ..tax_engine import TaxEngine
 from ..tax_math import compute_carryforward_rates
 
-from .costs import _buy_cost_rate, _consol_txn_cost, _txn_cost
+from .costs import _buy_cost_rate, _txn_cost, _unitemized_fees
 from .helpers import _extract_actions, _extract_fractional_actions
 from .objective import _drift_penalty_value, _effective_gain_rate
 from .types import (
@@ -98,7 +98,10 @@ def _compute_rates(
     # the absorbed credit matches what the objective charged.
     total_st_gain = sum(float(info.st_gain) for info in symbol_infos.values())
     total_lt_gain = sum(float(info.lt_gain) for info in symbol_infos.values())
+    closing = {lot.idx for info in symbol_infos.values() for lot in info.gaining_lots}
     for lot in etf_rebal_lots:
+        if lot.idx in closing:
+            continue
         gain = max(0.0, float(lot.pnl))
         if gain == 0.0:
             continue
@@ -222,7 +225,9 @@ def _compute_realized_txn_cost(
         if v.harvest[i] > 0.5:
             cost += _txn_cost(lot.market_value, lot.quantity, d.config)
     for s in consolidations:
-        cost += _consol_txn_cost(d.symbol_infos[s], d.config)
+        cost += _unitemized_fees(d.symbol_infos[s], d.config)
+        cost += sum(_txn_cost(lot.market_value, lot.quantity, d.config)
+                    for lot in d.symbol_infos[s].gaining_lots)
     for i, lot in enumerate(d.etf_rebal_lots):
         frac = float(v.rebal[i]) if v.rebal else 0.0
         if frac > 0.005:
@@ -314,7 +319,9 @@ def _extract_results(
     emitted_gains, emitted_losses, emitted_proceeds = _emitted_tax_totals(
         etf_sells + stock_harvests + rebal_sells, consolidations, d,
     )
-    txn_cost = _compute_realized_txn_cost(v, d, consolidations)
+    txn_cost = v.diagnostics.get('components_usd', {}).get('fees')
+    if txn_cost is None:
+        txn_cost = _compute_realized_txn_cost(v, d, consolidations)
     buys = _clamp_buys_to_budget(buys, emitted_proceeds, d, Decimal(str(txn_cost)))
 
     # Tickers the plan opens (C16) net against the ones it closes: the

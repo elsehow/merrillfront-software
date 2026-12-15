@@ -256,6 +256,20 @@ def validate_job(rows, inputs, worlds, job):
     return designs(rows, inputs['request'], inputs['reference'], worlds)
 
 
+def baseline_audit(directory, validation, inputs, worlds):
+    """Audit the original hold and one executable baseline without ranking them."""
+    reference = inputs['reference']
+    if [c['id'] for c in inputs['request']['candidates']] != [reference]:
+        raise ValueError('Missing paired designs for multiple executable baskets')
+    declared = validation[0]['provenance']['decision']['joint_intervention']['set_sha256']
+    design = dict(reference='hold', candidate=reference, request=inputs['request'], world_ids=worlds,
+                  audit_baseline=True, scenario_inputs=dict(conditional_policy_set_sha256=declared))
+    template = joint_native.template(validation, design)
+    audit = native_audit.audit(directory, design, validation)
+    packet = joint_native.export(directory, design, template)
+    return dict(audit=audit, packet_sha256=packet['content_sha256'])
+
+
 def designs(validation, request, reference, worlds):
     candidate_ids = [c['id'] for c in request['candidates']]
     if reference not in candidate_ids:
@@ -432,6 +446,7 @@ def run(destination):
     write(root/'started.json', dict(binding_sha256=binding['content_sha256']))
     outputs = {}
     execution_tax_files = {}
+    baseline_audits = {}
     for job, record in zip(inputs['jobs'], binding['jobs'], strict=True):
         folder = root/record['folder']
         if record['life'] != job['life'] or native_audit.sha(folder/'validation.jsonl') != record['validation_sha256']:
@@ -460,6 +475,9 @@ def run(destination):
             if policy_only:
                 write(batch/'audit.json', native_audit.audit_policy(batch, actual[0], worlds,
                     opening_trade=opening_receipt(actual[0], job)))
+            elif not record['designs']:
+                audit = baseline_audit(batch, actual, inputs, worlds)
+                baseline_audits.setdefault(job['life'], []).append(audit)
             for design in record['designs'].values():
                 native_audit.audit(batch, dict(design, world_ids=worlds), actual)
             completed.append((batch, worlds))
@@ -496,6 +514,8 @@ def run(destination):
         personal_life_probabilities=None, recommendation_eligible=False, execution_authority=False)
     if not policy_only:
         result['execution_tax_files'] = execution_tax_files
+    if baseline_audits:
+        result['baseline_audits'] = baseline_audits
     result = seal(result)
     write(root/'outcomes.json', result)
     return result

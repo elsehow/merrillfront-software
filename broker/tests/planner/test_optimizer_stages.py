@@ -500,5 +500,5 @@ def test_allocation_only_excludes_voluntary_tax_and_consolidation_actions(monkey
     assert not problem.stk_loss_lots
     assert not problem.etf_loss_lots
     assert not problem.symbol_infos
-    assert problem.simplification_value == 0
+    assert problem.simplification_value == 150  # The price of opening a new position is unchanged.
     assert problem.allocation['US'] > 0

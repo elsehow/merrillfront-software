@@ -10,7 +10,7 @@ import numpy as np
 
 from ..constants import CASH_DRAG_RATE, PROOF_TIMEOUT
 from ..merrillfront_tax import binary_path as tax_binary, policies, _wire
-from .costs import _txn_cost, _consol_txn_cost, _buy_cost_rate
+from .costs import _txn_cost, _buy_cost_rate, _unitemized_fees
 from .objective import _drift_sigma, _drift_penalty_coeff, _LEGACY_GAMMA_TILDE
 
 
@@ -78,9 +78,11 @@ def search_request(d, r):
                     fee=_txn_cost(l.market_value, l.quantity, config))
 
     def consolidation(info):
+        if info.total_gain and not info.gaining_lots and (joint or d.source_quantities):
+            raise ValueError('Executable consolidations require individual gain lots')
         return dict(losses=list(info.losing_lot_indices), lots=list(map(lot, info.gaining_lots)),
                     required=info.symbol in d.required_exits, short=float(info.st_gain),
-                    long=float(info.lt_gain), legacy_fee=_consol_txn_cost(info, config))
+                    long=float(info.lt_gain), unitemized_fees=_unitemized_fees(info, config))
 
     forward = d.target_pct if d.target_forward_pct is None else d.target_forward_pct
     return dict(

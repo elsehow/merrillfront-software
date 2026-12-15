@@ -27,9 +27,9 @@ struct Consolidation {
     losses: Vec<usize>,
     lots: Vec<Lot>,
     required: bool,
+    unitemized_fees: f64,
     short: f64,
     long: f64,
-    legacy_fee: f64,
 }
 
 #[derive(Deserialize)]
@@ -285,13 +285,21 @@ impl Search {
             for l in &c.lots {
                 t.sell(l, &x, true, r)
             }
+            if c.unitemized_fees != 0. {
+                if c.unitemized_fees < 0.
+                    || self.joint.is_some()
+                    || !self.sources.is_empty()
+                    || !c.lots.is_empty()
+                {
+                    return Err("unitemized fees require a rates-only summary".into());
+                }
+                t.fees.add(&x, c.unitemized_fees);
+            }
             let gains = c.short + c.long;
             t.gains.add(&x, gains);
             t.legacy.add(
                 &x,
-                c.short * r.rate_st + c.long * r.rate_lt - gains * r.gain_deferral_credit
-                    + c.legacy_fee
-                    - c.lots.iter().map(|l| l.fee).sum::<f64>(),
+                c.short * r.rate_st + c.long * r.rate_lt - gains * r.gain_deferral_credit,
             );
             t.preference.add(&x, -self.simplification);
             consol.push(x)

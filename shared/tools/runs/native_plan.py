@@ -67,8 +67,12 @@ def from_case(case, candidate, *, require_reference=False):
         validation = native_jobs.rows(folder/'validation.jsonl')
         # Every comparison shares one reference. If that reference was retained,
         # any declared pair carries its exact same opening trajectory.
-        label = candidate if candidate != inputs['reference'] else min(record['designs'])
-        design = record['designs'][label]
+        design = None
+        if record['designs']:
+            label = candidate if candidate != inputs['reference'] else min(record['designs'])
+            design = record['designs'][label]
+        elif candidate != inputs['reference'] or completion['outcomes'][job['life']]:
+            raise ValueError('Missing paired evidence for the selected basket')
         selected_rows, audits, completed = [], [], []
         retained_reference = None
         for index, worlds in enumerate(binding['batches']):
@@ -77,7 +81,10 @@ def from_case(case, candidate, *, require_reference=False):
             native_jobs.validate_job(admitted, inputs, worlds, job)
             for a,b in zip(admitted,validation,strict=True):
                 batches.compatible_receipt(a['provenance'],b['provenance'])
-            audit = native_audit.audit(directory,dict(design,world_ids=worlds),admitted)
+            if design is None:
+                audit = native_jobs.baseline_audit(directory, admitted, inputs, worlds)
+            else:
+                audit = native_audit.audit(directory,dict(design,world_ids=worlds),admitted)
             rows = [r for r in native_jobs.rows(directory/'score.jsonl') if r['opening_trade']['id']==candidate]
             if len(rows) != 1:
                 raise ValueError('Native Plan needs exactly the selected basket in each batch')
@@ -93,14 +100,19 @@ def from_case(case, candidate, *, require_reference=False):
             selected_rows.extend(rows)
             audits.append(digest(audit))
             completed.append((directory,worlds))
-        packet = batches.assemble(design,validation,completed,joint=True)
-        status = {'synthetic':'synthetic','exploration':'previously_examined','confirmation':'fresh_fixed_design'}[binding['phase']]
-        packet = seal(dict(packet,sample_status=status))
-        artifact = completion['outcomes'][job['life']][label]
-        path = (root/artifact['path']).resolve()
-        if (not path.is_relative_to(folder.resolve()) or read_sealed(path) != packet
-                or packet['content_sha256'] != artifact['content_sha256']):
-            raise ValueError('Native Plan observations differ from the validated comparison packet')
+        if design is None:
+            expected = completion.get('baseline_audits', {}).get(job['life'])
+            if not expected or [digest(a) for a in expected] != audits:
+                raise ValueError('Native Plan baseline observations changed after scoring')
+        else:
+            packet = batches.assemble(design,validation,completed,joint=True)
+            status = {'synthetic':'synthetic','exploration':'previously_examined','confirmation':'fresh_fixed_design'}[binding['phase']]
+            packet = seal(dict(packet,sample_status=status))
+            artifact = completion['outcomes'][job['life']][label]
+            path = (root/artifact['path']).resolve()
+            if (not path.is_relative_to(folder.resolve()) or read_sealed(path) != packet
+                    or packet['content_sha256'] != artifact['content_sha256']):
+                raise ValueError('Native Plan observations differ from the validated comparison packet')
         output[job['life']] = dict(summarize(selected_rows,binding['world_ids']),
             evidence=dict(kind='native_opening_trajectories',candidate_id=candidate,
                           binding_sha256=binding['content_sha256'], sample_status=binding['phase'],

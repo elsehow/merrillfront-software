@@ -57,7 +57,6 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         # and individual-stock consolidation opportunities.
         classification = replace(classification, etf_loss_lots=(),
                                  stk_loss_lots=(), symbol_infos={})
-        simplification_value = 0.0
     require_swap_targets(classification, inputs.equivalents)
     tax_position = compute_tax_position(inputs.portfolio, inputs.config, inputs.ytd)
     allocation = compute_allocation_state(

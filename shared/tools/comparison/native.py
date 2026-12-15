@@ -157,6 +157,10 @@ def check_receipt(receipt, design):
     if trade['request_sha256'] != digest(design['request']):
         raise ValueError('native request bytes must be the canonical frozen request')
     expected=next((c for c in design['request']['candidates'] if c['id']==trade['id']),None)
+    if (expected is None and trade['id'] == 'hold' and design.get('audit_baseline') is True
+            and design['reference'] == 'hold'
+            and [c['id'] for c in design['request']['candidates']] == [design['candidate']]):
+        expected = dict(id='hold', sales=[], buys=[], fees_usd=0.)
     if expected is None:
         raise ValueError('unexpected native comparison arm')
     # Native decoding fills omitted optional cash topups. Compare this single
