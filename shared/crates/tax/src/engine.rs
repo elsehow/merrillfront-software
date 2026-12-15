@@ -30,6 +30,7 @@
 //!   ([`figures::canada_rates`]), and what Canada carries kept in Canadian
 //!   cents between years ([`Carried`]).
 
+pub mod account;
 pub mod figures;
 pub mod native;
 pub mod trial;
@@ -55,6 +56,8 @@ pub enum EngineError {
     ShortTerm,
     #[error("currency conversion needs a positive quote and a representable amount")]
     Currency,
+    #[error("account income and capital losses must be supplied for each filer")]
+    AccountFilers,
     #[error("native tax return: {0}")]
     Native(String),
     #[error("native tax return requires common-unit compatibility: {0}")]
@@ -534,6 +537,47 @@ fn date(d: Date) -> taxes::Date {
     }
 }
 
+fn push_payment(
+    paid: &mut Vec<Payment>,
+    person: usize,
+    date: taxes::Date,
+    kind: Kind,
+    amount: u128,
+    flow: Flow,
+) {
+    if amount > 0 {
+        paid.push(Payment {
+            person,
+            date,
+            account: kind.account(person),
+            amount,
+            flow,
+        });
+    }
+}
+
+fn push_income(
+    paid: &mut Vec<Payment>,
+    p: usize,
+    date: taxes::Date,
+    item: Item,
+    us: Decimal,
+    ca_usd: Decimal,
+) {
+    let (u, c) = (cents(us), cents(ca_usd));
+    let both = u.min(c);
+    push_payment(
+        paid,
+        p,
+        date,
+        Kind::Ordinary,
+        both,
+        Flow::Income(item, None),
+    );
+    push_payment(paid, p, date, Kind::Tfsa, u - both, Flow::Earned(item));
+    push_payment(paid, p, date, Kind::Hsa, c - both, Flow::Earned(item));
+}
+
 /// What the engine is given for one year.
 pub struct Year<'a> {
     pub year: i32,
@@ -582,16 +626,8 @@ pub fn input(
         let mut us_currency_gain = 0;
         let mut us_currency_loss = 0;
         let mut canada_gains = Vec::new();
-        let pay = |paid: &mut Vec<Payment>, kind: Kind, amount: u128, flow: Flow| {
-            if amount > 0 {
-                paid.push(Payment {
-                    person: p,
-                    date: year_end,
-                    account: kind.account(p),
-                    amount,
-                    flow,
-                });
-            }
+        let pay = |paid: &mut Vec<Payment>, kind, amount, flow| {
+            push_payment(paid, p, year_end, kind, amount, flow);
         };
         for facet in facets() {
             let us = tally(Some(y.us), person.member, facet);
@@ -617,13 +653,7 @@ pub fn input(
                 continue;
             }
             match reads(facet) {
-                Reads::Income(item) => {
-                    let (u, c) = (cents(us), cents(ca_usd));
-                    let both = u.min(c);
-                    pay(&mut paid, Kind::Ordinary, both, Flow::Income(item, None));
-                    pay(&mut paid, Kind::Tfsa, u - both, Flow::Earned(item));
-                    pay(&mut paid, Kind::Hsa, c - both, Flow::Earned(item));
-                }
+                Reads::Income(item) => push_income(&mut paid, p, year_end, item, us, ca_usd),
                 Reads::Withdrawn(kind) => {
                     let amount = cents(us).max(cents(ca_usd));
                     pay(&mut paid, kind, amount, Flow::Withdrawn(amount));
@@ -863,24 +893,28 @@ pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
 pub fn one_name_with_baseline(x: &OneName) -> Result<(OneNameYear, Decimal), EngineError> {
     let mut input = one_name_input(x)?;
     let with_gains = assess_one_name(&input);
-    let holder = &mut input.people[0];
-    let no_us_losses = taxes::us::Losses { short: 0, long: 0 };
-    if holder.us_gains.is_empty()
-        && holder.canada_gains.is_empty()
-        && holder.us_short_gain == 0
-        && holder.us_short_loss == 0
-        && holder.carried.us_losses == no_us_losses
-        && holder.carried.canada_losses == 0
-    {
-        return Ok((with_gains, with_gains.tax));
+    if clear_capital(&mut input.people[0]) {
+        Ok((with_gains, assess_one_name(&input).tax))
+    } else {
+        Ok((with_gains, with_gains.tax))
     }
-    holder.us_gains.clear();
-    holder.canada_gains.clear();
-    holder.us_short_gain = 0;
-    holder.us_short_loss = 0;
-    holder.carried.us_losses = no_us_losses;
-    holder.carried.canada_losses = 0;
-    Ok((with_gains, assess_one_name(&input).tax))
+}
+
+fn clear_capital(person: &mut EnginePerson) -> bool {
+    let no_us_losses = taxes::us::Losses { short: 0, long: 0 };
+    let had_capital = !person.us_gains.is_empty()
+        || !person.canada_gains.is_empty()
+        || person.us_short_gain != 0
+        || person.us_short_loss != 0
+        || person.carried.us_losses != no_us_losses
+        || person.carried.canada_losses != 0;
+    person.us_gains.clear();
+    person.canada_gains.clear();
+    person.us_short_gain = 0;
+    person.us_short_loss = 0;
+    person.carried.us_losses = no_us_losses;
+    person.carried.canada_losses = 0;
+    had_capital
 }
 
 fn one_name_input(x: &OneName) -> Result<Input, EngineError> {
@@ -923,7 +957,7 @@ fn one_name_input(x: &OneName) -> Result<Input, EngineError> {
             }]
         }
     };
-    let mut carried = one_name_carry();
+    let mut carried = capital_loss_carry();
     carried.us_losses.short = cents(x.us_losses.0);
     carried.us_losses.long = cents(x.us_losses.1);
     carried.canada_losses = cents(x.canada_losses);
@@ -968,7 +1002,7 @@ fn one_name_input(x: &OneName) -> Result<Input, EngineError> {
     let mut everyone = Vec::with_capacity(if x.joint { 2 } else { 1 });
     everyone.push(person(0, gains(x.us_long), gains(x.canada_gain), carried));
     if x.joint {
-        everyone.push(person(1, vec![], vec![], one_name_carry()));
+        everyone.push(person(1, vec![], vec![], capital_loss_carry()));
     }
     Ok(Input {
         year: end.year,
@@ -996,15 +1030,9 @@ fn read_one_name(
     refund: u128,
     carried: &[Carry],
 ) -> OneNameYear {
-    let mut tax = 0u128;
-    for r in &returns.us {
-        tax += taxes::us::owed_total(&r.owed);
-    }
-    for c in &returns.canada {
-        tax += c.federal + c.provincial + c.recovery + c.contributions;
-    }
+    let (us, canada) = taxes_due(returns);
     let mut out = OneNameYear {
-        tax: dollars(tax) - dollars(refund),
+        tax: dollars(us + canada) - dollars(refund),
         us_losses: (Decimal::ZERO, Decimal::ZERO),
         canada_losses: dollars(carried[0].canada_losses),
     };
@@ -1015,7 +1043,19 @@ fn read_one_name(
     out
 }
 
-fn one_name_carry() -> Carry {
+fn taxes_due(returns: &taxes::returns::Returns) -> (u128, u128) {
+    let mut us = 0u128;
+    for r in &returns.us {
+        us += taxes::us::owed_total(&r.owed);
+    }
+    let mut canada = 0u128;
+    for c in &returns.canada {
+        canada += c.federal + c.provincial + c.recovery + c.contributions;
+    }
+    (us, canada)
+}
+
+fn capital_loss_carry() -> Carry {
     // The ledger carries only capital losses. An empty history and a history
     // of zeros contribute the same amount to this year's tax and refund.
     let unused_tax = || taxes::us::Carried {
