@@ -80,7 +80,7 @@ pub(super) struct Filers {
     pub cash_shares: Shares,
     pub opening_loss_owner: usize,
     wages_usd: [f64; 2],
-    prorate_final_wage: bool,
+    individual_positions: bool,
     first_death: Option<FirstDeath>,
     last_closed: Option<usize>,
     died: Option<(MemberId, Date)>,
@@ -166,6 +166,8 @@ impl Ledger {
         };
         let date = self.date(month);
         let filers = self.owners.as_mut().unwrap();
+        filers.divide_uniform(&mut self.gains);
+        filers.divide_uniform(&mut self.payouts);
         let decedent = filers.index(event.died);
         let survivor = 1 - decedent;
         let citizen = Facts {
@@ -236,7 +238,7 @@ impl Filers {
     fn new(
         opening: &Opening,
         facts: &OwnerOpening,
-        prorate_final_wage: bool,
+        individual_positions: bool,
     ) -> Result<Self, String> {
         let ids = facts.filers;
         if opening.us_filing_status != FilingStatus::MarriedJoint || ids[0] == ids[1] {
@@ -281,7 +283,7 @@ impl Filers {
             cash_shares: shares(&facts.cash_interest_owner)?,
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             wages_usd: facts.wages_usd,
-            prorate_final_wage,
+            individual_positions,
             first_death: facts.first_death,
             last_closed: None,
             died: None,
@@ -292,7 +294,34 @@ impl Filers {
         usize::from(id == self.ids[1])
     }
 
-    pub(super) fn assess(&self, x: Income) -> (f64, TaxAmounts) {
+    /// One attribution covers the entire account in a uniform opening.
+    /// Divide its annual totals once, carrying fractional cents to the last
+    /// owner. A transfer ends the period of common ownership.
+    fn divide_uniform<const N: usize>(&self, values: &mut [[f64; N]; 2]) {
+        if self.individual_positions || self.died.is_some() {
+            return;
+        }
+        let holding = &self.holdings[super::PURCHASE_HOLDING];
+        if matches!(holding, TaxAttribution::SoleOwner(_)) {
+            return;
+        }
+        let [first, second] = values;
+        for (a, b) in first.iter_mut().zip(second) {
+            let total = decimal(*a + *b);
+            for (id, part) in holding.divide(total) {
+                let value = part.to_f64().unwrap();
+                if id == self.ids[0] {
+                    *a = value;
+                } else {
+                    *b = value;
+                }
+            }
+        }
+    }
+
+    pub(super) fn assess(&self, mut x: Income) -> (f64, TaxAmounts) {
+        self.divide_uniform(&mut x.gains);
+        self.divide_uniform(&mut x.payouts);
         let people: Vec<_> = self
             .ids
             .into_iter()
@@ -318,7 +347,7 @@ impl Filers {
             carried.0[p].us_losses.long = long;
             carried.0[p].canada_losses = cad;
             let mut wage = if x.working { self.wages_usd[i] } else { 0. };
-            if let Some(date) = died.filter(|_| self.prorate_final_wage) {
+            if let Some(date) = died.filter(|_| self.individual_positions) {
                 wage *= f64::from(date.month()) / 12.;
             }
             let mut canadian = AnnualReturn::<CAD>::empty(TaxYear(x.year), Jurisdiction::Ca);

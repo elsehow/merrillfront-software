@@ -317,3 +317,19 @@ fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
     facts.wages_usd = [-100., 100.];
     assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
 }
+
+#[test]
+fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
+    let o = opening(vec![lot(Asset::Stock, 100., 100., 100.)]);
+    let mut facts = joint();
+    facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
+    let mut book = Ledger::open_attributed(&o, &rules(), &facts).unwrap();
+    // Two half cents must still add up to one cent. The second member
+    // receives the remainder under TaxAttribution::divide.
+    book.payouts = [[0.005, 0.]; 2];
+    book.gains = [[-0.005, 0., 0.]; 2];
+    book.pass_at_death(5, 1.);
+    assert_eq!(book.payouts, [[0., 0.], [0.01, 0.]]);
+    assert_eq!(book.gains[0][0], 0.);
+    assert_eq!(book.gains[1][0], -0.01);
+}
