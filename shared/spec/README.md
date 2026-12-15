@@ -216,11 +216,32 @@ then budgets against the reviewed book before the return is drawn. A branch
 keeps the original calendar and the pending tax bill.
 
 The [two-month comparison](../crates/sim/tests/monthly_account_routes.rs)
-checks spending and marked holdings on a shared example. The models have
-different domains. Scheduled accounts use one taxable holder, asset-class
-returns and a flat charge on pretax withdrawals. They do not model succession
-or an ownership split. The pooled comparison has no taxable lots. These
-limits also apply when comparing outcomes across the models.
+checks spending and marked holdings. A [two-year comparison](../crates/sim/src/account_ledger/tests/reconciliation.rs)
+tracks US lots, Canadian cost, realized gains, carried losses and the sale
+to pay January tax. The scheduled book still uses asset-class returns,
+a flat charge on pretax withdrawals and a single taxable account. Its
+December bill falls due with the next payment. Unpaid charges retain their
+nominal amount and count as a shortfall only once.
+
+An opening alone assigns taxable income and losses to one holder.
+[Explicit ownership](../crates/sim/src/account_ledger/owners.rs) can instead
+name two married US citizens resident in Canada. They file jointly in the US.
+Both supply birth dates. A wage earner and one owner of the opening losses
+must be named. All taxable lots share one attribution. At a scheduled first
+death the surviving spouse takes the entire account after that month's
+trades and growth. The US and Canada each apply their own share and basis
+rules. The year of death includes income from both sides of the transfer.
+The following year only the survivor files. The wage is an annual input
+in the final working year, with no proration for the month of death.
+The [examples](../crates/sim/src/account_ledger/tests/ownership.rs)
+cover unequal contributions, a rollover, an election out and a survivor's
+losses. These are comparison tests. General estates, tax residence changes,
+replacement matching and exact event-by-event settlement remain outside
+the scheduled model.
+
+The [pooled comparison](../crates/strategy/src/withdrawal/pooled.rs)
+also uses the monthly phases. It keeps a single balance and cannot assess
+tax on a sale of a particular lot.
 
 **15b. Performance.** The [bounded comparisons](Merrillfront/Simulator/README.md#bounded-measurement)
 separate the costs of sampling, replay and recording sales. Five simulated
@@ -228,6 +249,10 @@ paths check each retained event, score and terminal lot across modes.
 A separate three-month case with 5,000 lots compares full and compact
 logs. The compact log removes 5,000 events and preserves holdings and
 checkpoint replay. The full log is needed for individual sales.
+The [paired tax benchmark](../crates/tax/examples/README.md) checks the
+output fingerprint before measuring CPU time and allocation requests.
+The zero-wage payroll shortcut follows from `Schedule.tax_zero` in the
+[proof of the Canadian return](Merrillfront/Law/Engine/Proof/Canada.lean).
 A full-lifetime performance study is separate work.
 
 **16. Integration.** The development gate builds Lean with warnings as

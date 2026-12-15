@@ -13,9 +13,7 @@ use sim::block_bootstrap::block_bootstrap_indices;
 use sim::runner::accounts::{self, Allocation, Market, Receipt, Spending};
 use std::ops::ControlFlow;
 use strategy::conditional_plan::{Assumptions, CurrentBudget, Forecast, ForecastPolicy};
-use strategy::withdrawal::common::{
-    TargetWithdrawals, apply_allocation, apply_contributions_and_withdrawals,
-};
+use strategy::withdrawal::{common::TargetWithdrawals, pooled};
 
 #[derive(Deserialize, Clone, Copy)]
 #[serde(deny_unknown_fields)]
@@ -61,6 +59,7 @@ impl Month {
 #[serde(deny_unknown_fields)]
 struct Accounts {
     opening: Opening,
+    ownership: Option<sim::account_ledger::Ownership>,
     rules: Rules,
     // Tax rate on the taxable account's payouts, one per month. The per-dollar
     // distribution charges then inform the planning forecast only.
@@ -170,73 +169,17 @@ impl Outcome {
     }
 }
 impl Policy {
-    fn step(
-        self,
-        engine: &ForecastPolicy,
-        month: usize,
-        budget: &Month,
-        balance: f64,
-        returns: [f32; 2],
-    ) -> Payment {
-        match self {
-            Self::Tpaw { planned } => {
-                let step = engine.step_observed(
-                    month,
-                    balance,
-                    returns[0],
-                    returns[1],
-                    planned,
-                    budget.current_budget(),
-                );
-                let w = step.month_result;
-                Payment {
-                    paid: Paid {
-                        essential: w.withdrawals_essential,
-                        flexible: w.withdrawals_flexible,
-                        extra: w.withdrawals_discretionary,
-                        unfunded: 0.,
-                    },
-                    stock: w.after_withdrawals_allocation_savings_portfolio.into(),
-                    ending: step.balance_ending,
-                }
-            }
-            Self::Fixed(weight) => {
-                let flow = apply_contributions_and_withdrawals(
-                    balance,
-                    budget.income,
-                    TargetWithdrawals {
-                        essential: budget.essential(),
-                        flexible: budget.flexible,
-                        discretionary: 0.,
-                    },
-                );
-                let alloc = apply_allocation(weight, returns[0], returns[1], flow.balance, 0.);
-                Payment {
-                    paid: Paid {
-                        essential: flow.withdrawals.essential,
-                        flexible: flow.withdrawals.flexible,
-                        extra: 0.,
-                        unfunded: 0.,
-                    },
-                    stock: weight.into(),
-                    ending: alloc.balance,
-                }
-            }
-        }
-    }
-
-    /// Spending and allocation targets based on the opening account resources.
-    fn account_decision(
+    /// Spending and allocation targets based on the opening resources.
+    fn decision(
         self,
         engine: &ForecastPolicy,
         month: usize,
         budget: &Month,
         planning: impl FnOnce() -> f64,
-    ) -> (f64, TargetWithdrawals) {
+    ) -> (f32, TargetWithdrawals) {
         match self {
-            // The decimal weight, not its single-precision neighbour.
             Self::Fixed(weight) => (
-                (f64::from(weight) * 1e4).round() / 1e4,
+                weight,
                 TargetWithdrawals {
                     essential: budget.essential(),
                     flexible: budget.flexible,
@@ -244,12 +187,13 @@ impl Policy {
                 },
             ),
             Self::Tpaw { planned } => {
-                // The ledger applies the sampled returns after paying these withdrawals.
+                // ForecastPolicy computes affordable withdrawals and the resulting
+                // allocation before the runner applies the sampled returns.
                 let w = engine
                     .step_observed(month, planning(), 0., 0., planned, budget.current_budget())
                     .month_result;
                 (
-                    w.after_withdrawals_allocation_savings_portfolio.into(),
+                    w.after_withdrawals_allocation_savings_portfolio,
                     TargetWithdrawals {
                         essential: w.withdrawals_essential,
                         flexible: w.withdrawals_flexible,
@@ -372,8 +316,17 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                         .all(|x| (0.0..1.).contains(x)),
                 "invalid payout tax rate by month"
             );
-            let ledger =
-                Ledger::open(&accounts.opening, &accounts.rules).map_err(|e| anyhow!(e))?;
+            let ledger = match &accounts.ownership {
+                Some(facts) => {
+                    ensure!(
+                        facts.first_death.is_none_or(|event| event.month < n),
+                        "first death is outside the simulated months"
+                    );
+                    Ledger::open_attributed(&accounts.opening, &accounts.rules, facts)
+                }
+                None => Ledger::open(&accounts.opening, &accounts.rules),
+            }
+            .map_err(|e| anyhow!(e))?;
             ensure!(
                 (ledger.total() - r.opening_wealth).abs() <= 1.,
                 "account positions do not sum to opening wealth"
@@ -402,7 +355,7 @@ pub(super) fn compare(r: Request) -> Result<Value> {
     for row in &r.returns {
         let before_tax: [f64; 2] = std::array::from_fn(|i| (1. + row[i]) * drag - 1.);
         gross.push(before_tax);
-        let net = std::array::from_fn(|i| before_tax[i] - monthly_tax[i]);
+        let net: [f64; 2] = std::array::from_fn(|i| before_tax[i] - monthly_tax[i]);
         ensure!(
             (0..2).all(|i| (net[i] as f32).is_finite() && ((before_tax[i] - max_tax[i]) as f32) > -1.),
             "invalid net return"
@@ -501,10 +454,13 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                     |_, ledger, m| {
                         let budget = observed_budget(m)?;
                         let level = level(m);
-                        let (target, withdrawals) =
-                            policy.account_decision(&engine, m, &budget, || {
-                                plannable(ledger, m, level)
-                            });
+                        let (stock, withdrawals) =
+                            policy.decision(&engine, m, &budget, || plannable(ledger, m, level));
+                        // Fixed targets enter the account ledger at their declared decimal weights.
+                        let target = match policy {
+                            Policy::Fixed(_) => (f64::from(stock) * 1e4).round() / 1e4,
+                            Policy::Tpaw { .. } => stock.into(),
+                        };
                         Ok(Allocation {
                             target,
                             level,
@@ -547,23 +503,44 @@ pub(super) fn compare(r: Request) -> Result<Value> {
                 p.trading_costs = ledger.trading_costs;
             } else {
                 let mut balance = r.opening_wealth;
-                for (m, &idx) in indices.iter().enumerate() {
-                    let budget = observed_budget(m)?;
-                    let charge = dated_tax.get(m).copied().unwrap_or(monthly_tax);
-                    let realized: [f64; 2] = if dated_tax.is_empty() {
-                        tape[idx as usize]
-                    } else {
-                        std::array::from_fn(|i| gross[idx as usize][i] - charge[i])
-                    };
-                    let w = policy.step(&engine, m, &budget, balance, realized.map(|x| x as f32));
-                    p.record(&budget, &w, r.gamma)?;
-                    let paid = w.paid;
-                    let invested =
-                        (balance + budget.income - paid.essential - paid.flexible - paid.extra)
-                            .max(0.);
-                    p.tax += invested * (w.stock * charge[0] + (1. - w.stock) * charge[1]);
-                    balance = w.ending;
-                }
+                let charge = |m| dated_tax.get(m).copied().unwrap_or(monthly_tax);
+                pooled::run(
+                    &mut balance,
+                    &mut p,
+                    0..n,
+                    |_, balance, m| {
+                        let budget = observed_budget(m)?;
+                        let (stock, withdrawals) = policy.decision(&engine, m, &budget, || balance);
+                        Ok(pooled::Decision {
+                            income: budget.income,
+                            withdrawals,
+                            stock,
+                            record: budget,
+                        })
+                    },
+                    |_, m| {
+                        let before_tax = gross[indices[m] as usize];
+                        let charge = charge(m);
+                        std::array::from_fn(|i| (before_tax[i] - charge[i]) as f32)
+                    },
+                    |p, m, receipt, budget| -> Result<_> {
+                        let payment = Payment {
+                            paid: Paid {
+                                essential: receipt.withdrawals.essential,
+                                flexible: receipt.withdrawals.flexible,
+                                extra: receipt.withdrawals.discretionary,
+                                unfunded: 0.,
+                            },
+                            stock: receipt.stock.into(),
+                            ending: receipt.ending,
+                        };
+                        p.record(&budget, &payment, r.gamma)?;
+                        let [stock_charge, bond_charge] = charge(m);
+                        p.tax += receipt.invested
+                            * (payment.stock * stock_charge + (1. - payment.stock) * bond_charge);
+                        Ok(ControlFlow::Continue(()))
+                    },
+                )?;
                 p.terminal = balance;
             }
             history.push(p);
@@ -644,6 +621,97 @@ mod tests {
                 > 0.
         );
     }
+
+    #[test]
+    fn pooled_tpaw_matches_the_forecast_step_with_realized_returns() {
+        let opening = 23.125;
+        let forecast = Forecast {
+            income: vec![7.25, 59., 1.125],
+            essential: vec![31.5, 5., 4.5],
+            flexible: vec![2.5, 3., 4.],
+        };
+        let engine = ForecastPolicy::new(
+            forecast,
+            opening,
+            Assumptions {
+                gamma: 2.,
+                stock_monthly: 0.01,
+                bond_monthly: 0.001,
+                stock_annual_log_variance: 0.04,
+            },
+        )
+        .unwrap();
+        let budgets = [(7.25, 31.5), (67.25, 5.125), (1.125, 4.875)].map(|(income, core)| Month {
+            income,
+            core,
+            flexible: 2.25,
+            gift: 0.,
+            tax_bill: 0.,
+            local_currency_spending: 0.,
+            local_currency_income: 0.,
+        });
+        let returns = [[0.0625, 0.], [0.0625, -0.015625], [-0.125, 0.03125]];
+        for planned in [false, true] {
+            let policy = Policy::Tpaw { planned };
+            let mut actual = opening;
+            let mut expected = opening;
+            let completed = pooled::run(
+                &mut actual,
+                &mut expected,
+                0..budgets.len(),
+                |_, balance, month| {
+                    let budget = budgets[month];
+                    let (stock, withdrawals) = policy.decision(&engine, month, &budget, || balance);
+                    Ok(pooled::Decision {
+                        income: budget.income,
+                        withdrawals,
+                        stock,
+                        record: budget,
+                    })
+                },
+                |_, month| returns[month],
+                |expected, month, receipt, budget| -> Result<_> {
+                    let [stock, bond] = returns[month];
+                    let outcome = engine.step_observed(
+                        month,
+                        *expected,
+                        stock,
+                        bond,
+                        planned,
+                        budget.current_budget(),
+                    );
+                    let w = outcome.month_result;
+                    assert_eq!(
+                        receipt.stock.to_bits(),
+                        w.after_withdrawals_allocation_savings_portfolio.to_bits()
+                    );
+                    let paid = receipt.withdrawals;
+                    assert_eq!(
+                        [
+                            paid.essential,
+                            paid.flexible,
+                            paid.discretionary,
+                            receipt.ending
+                        ]
+                        .map(f64::to_bits),
+                        [
+                            w.withdrawals_essential,
+                            w.withdrawals_flexible,
+                            w.withdrawals_discretionary,
+                            outcome.balance_ending
+                        ]
+                        .map(f64::to_bits),
+                    );
+                    *expected = outcome.balance_ending;
+                    Ok(ControlFlow::Continue(()))
+                },
+            )
+            .unwrap();
+            assert_eq!(completed, budgets.len());
+            assert_eq!(actual.to_bits(), expected.to_bits());
+        }
+    }
+
     #[test]
     fn dated_distribution_tax_replaces_the_constant_in_realized_returns() {
         let constant = compare(inputs(true)).unwrap();
@@ -833,6 +901,30 @@ mod tests {
             .unwrap(),
         );
         r
+    }
+    #[test]
+    fn first_death_changes_the_close_but_never_the_opening_quote() {
+        let run = |month| {
+            let mut r = drawdown(true);
+            let a = "00000000-0000-0000-0000-000000000001";
+            let b = "00000000-0000-0000-0000-000000000002";
+            r.accounts.as_mut().unwrap().ownership = Some(serde_json::from_value(json!({
+                "filers":[a,b], "taxable":{"SoleOwner":a}, "wage_earner":a, "opening_loss_owner":a,
+                "first_death":{"month":month,"died":a,"elects_out_of_rollover":true}
+            })).unwrap());
+            compare(r)
+        };
+        let early = run(0).unwrap();
+        let late = run(23).unwrap();
+        assert_eq!(
+            early["deferred_gain_tax_at_opening"],
+            late["deferred_gain_tax_at_opening"]
+        );
+        assert_ne!(
+            early["policies"][1]["realized_gain_tax"],
+            late["policies"][1]["realized_gain_tax"]
+        );
+        assert!(run(24).is_err());
     }
     #[test]
     fn accounts_add_the_tax_lines_and_leave_the_pooled_report_alone() {

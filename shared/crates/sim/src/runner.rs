@@ -57,7 +57,7 @@
 pub mod accounts;
 pub mod checkpoint;
 pub mod dated;
-mod monthly;
+pub mod monthly;
 mod session;
 mod tax_payments;
 pub use session::PathSession;

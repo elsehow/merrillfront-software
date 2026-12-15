@@ -53,6 +53,7 @@
 //! See [`SYNC.md`](SYNC.md).
 
 pub mod common;
+pub mod pooled;
 pub mod result;
 
 use cashflow::{MfnWindow, YearMonth};

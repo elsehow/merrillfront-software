@@ -1,7 +1,8 @@
-//! Monthly execution order shared by the simulator's account paths.
+//! Monthly execution order shared by simulation paths.
 use std::ops::{ControlFlow, Range};
 
-pub(super) trait Turn {
+/// A month's policy decision, trading, observations, settlement, and reporting.
+pub trait Turn {
     type Decision;
     type Draw;
     type Settlement;
@@ -18,7 +19,8 @@ pub(super) trait Turn {
     fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error>;
 }
 
-pub(super) fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Error> {
+/// Execute the phases in order, stopping immediately on an error.
+pub fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Error> {
     let decision = turn.decide()?;
     turn.trade(&decision)?;
     let draw = turn.draw(&decision)?;
@@ -26,7 +28,8 @@ pub(super) fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Erro
     turn.close(settlement)
 }
 
-pub(super) fn advance<E>(
+/// Advance through absolute month indices and count each completed month.
+pub fn advance<E>(
     months: Range<usize>,
     mut step: impl FnMut(usize) -> Result<ControlFlow<()>, E>,
 ) -> Result<usize, E> {
