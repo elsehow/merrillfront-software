@@ -839,44 +839,23 @@ fn assess_sales(
     validate_sales(sales, household.people.len())?;
     let input = input(household, y, carried.in_us_cents(y.usd_per_cad)?)?;
     let (year, sources) = taxes::returns::sales::project(&input, sales);
-    let assessed = settlement(&input, year);
+    let assessed = taxes::returns::settle(&input, year);
     let carried = Carried::from_us_cents(assessed.carried.clone(), y.usd_per_cad)?;
     Ok((read_settlement(&input, assessed, carried), sources))
 }
 
-fn settlement(input: &Input, year: taxes::returns::Returns) -> taxes::returns::Assessed {
-    use taxes::returns::{Assessed, canada_base, canada_owing, refund, us_base};
-    let mut carried = year.carried.clone();
-    for carry in &mut carried {
-        carry.owing = 0;
-    }
-    for c in &year.canada {
-        carried[c.person].owing = canada_owing(input, c);
-    }
-    Assessed {
-        refund: refund(&year),
-        us_base: us_base(&year),
-        canada_base: canada_base(input, &year),
-        carried,
-        year,
-    }
-}
-
 fn read_settlement(input: &Input, assessed: taxes::returns::Assessed, carried: Carried) -> Settled {
-    let mut us = 0u128;
+    let (us, canada) = taxes_due(&assessed.year);
     let mut us_before = 0u128;
     for r in &assessed.year.us {
-        us += taxes::us::owed_total(&r.owed);
         us_before += taxes::us::owed_total(&taxes::us::Owed {
             credit: 0,
             ..r.owed
         });
     }
-    let mut canada = 0u128;
     let mut canada_before = 0u128;
     let mut canada_uncredited = Vec::new();
     for c in &assessed.year.canada {
-        canada += c.federal + c.provincial + c.recovery + c.contributions;
         let uncredited = taxes::canada::Return {
             foreign_tax: 0,
             ..c.filed
@@ -1290,7 +1269,8 @@ mod one_name_tests {
             carry.canada_losses = person.carried.canada_losses;
             person.carried = carry;
         }
-        let assessed = settlement(&input, taxes::returns::sales::project(&input, &[]).0);
+        let assessed =
+            taxes::returns::settle(&input, taxes::returns::sales::project(&input, &[]).0);
         read_one_name(&assessed.year, assessed.refund, &assessed.carried)
     }
 

@@ -1435,14 +1435,14 @@ theorem canadaReturnOf_ok {c : taxes.returns.CanadaReturn} (hok : CaReturnOk x c
 
 /-- **What each person carries out of the year, with their net tax owing to
 Canada, is the specification's** (`Engine.carriedOut`). -/
-theorem assess_loop_spec (r : taxes.returns.Returns) (hr : ReturnsOk x r) :
-    taxes.returns.assess_loop x r (alloc.vec.Vec.new _) 0#usize ⦃ o =>
+theorem settle_loop_spec (r : taxes.returns.Returns) (hr : ReturnsOk x r) :
+    taxes.returns.settle_loop x r (alloc.vec.Vec.new _) 0#usize ⦃ o =>
       o.1 = r.us ∧ o.2.1 = r.canada ∧ o.2.2.1 = r.carried ∧ o.2.2.2.length = x.people.length ∧
       (∀ q : Fin x.people.length, ∃ c, o.2.2.2.val[q.val]? = some c ∧
         carry c = Engine.carriedOut (returns x.people.length r) (input x).withheld q) ∧
       ∀ c ∈ o.2.2.2.val, carryValid c ⦄ := by
   have hlen := hr.carriedLen
-  unfold taxes.returns.assess_loop
+  unfold taxes.returns.settle_loop
   apply loop.spec_decr_nat (measure := fun (_, i) => r.carried.length - i.val)
     (inv := fun (out, i) => i.val ≤ r.carried.length ∧ out.length = i.val ∧
       (∀ q : Fin x.people.length, q.val < i.val → ∃ c, out.val[q.val]? = some c ∧
@@ -1450,7 +1450,7 @@ theorem assess_loop_spec (r : taxes.returns.Returns) (hr : ReturnsOk x r) :
       ∀ c ∈ out.val, carryValid c)
   · rintro ⟨out, i⟩ ⟨le, olen, rows, ook⟩
     simp only
-    unfold taxes.returns.assess_loop.body
+    unfold taxes.returns.settle_loop.body
     dsimp only
     split
     · have lt : i.val < r.carried.length := by scalar_tac
@@ -1531,15 +1531,14 @@ structure OutputValid (n : ℕ) (a : taxes.returns.Assessed) : Prop where
   carriedLen : a.carried.length = n
   carried : ∀ c ∈ a.carried.val, carryValid c
 
-/-- **The Rust's year, assessed, is the specification's**
-(`Engine.Input.assess`), and reads exactly (`OutputValid`). -/
-theorem assess_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca) :
-    taxes.returns.assess x ⦃ a =>
-      assessed x.people.length a = (input x).assess g us ca ∧ OutputValid x.people.length a ⦄ := by
-  have hn : x.people.length < 2 ^ 32 := hs.people
-  unfold taxes.returns.assess
-  step with assemble_spec hv hs hd as ⟨r, r_eq, r_ok⟩
-  step with assess_loop_spec r r_ok as ⟨v, v1, v2, carried, h1, h2, h3, clen, crows, cok⟩
+/-- **Settlement of an assembled year.** This does not assume how the
+returns were assembled. Their representation and bounds are required. -/
+theorem settle_spec (r : taxes.returns.Returns) (r_ok : ReturnsOk x r) (hn : x.people.length < 2 ^ 32) :
+    taxes.returns.settle x r ⦃ a =>
+      assessed x.people.length a = (input x).settle (input x).canadaRates (returns x.people.length r) ∧
+      OutputValid x.people.length a ⦄ := by
+  unfold taxes.returns.settle
+  step with settle_loop_spec r r_ok as ⟨v, v1, v2, carried, h1, h2, h3, clen, crows, cok⟩
   subst h1 h2 h3
   have hc : ∀ u ∈ r.us.val, ∀ m ∈ u.carried.val, m.1.val < x.people.length :=
     fun u um m mm => ((r_ok.us u um).carried m mm).1
@@ -1586,20 +1585,24 @@ theorem assess_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).D
   step with canada_base_wide_spec x r (fun c m => (r_ok.canada c m).person)
     (fun c m => ⟨le_trans (r_ok.canada c m).parts.1 b92, le_trans (r_ok.canada c m).parts.2.1 b92,
       le_trans (r_ok.canada c m).parts.2.2 b92⟩) fits3 as ⟨cb, cb_eq⟩
-  have key : ∀ R : Returns (Fin x.people.length) ℕ,
-      R = Returns.of g us ca (input x).paid (input x).usGains (input x).canadaGains (input x).carried →
-      (input x).assess g us ca = ⟨R, R.refund, Engine.usBase R,
-        Engine.canadaBase (input x).canadaRates R (input x).withheld (input x).carried,
-        Engine.carriedOut R (input x).withheld⟩ := by
-    rintro R rfl; rw [← hd.canadaRates]; rfl
   refine ⟨?_, ?_⟩
-  · rw [key _ r_eq]
+  · unfold Engine.Input.settle
     refine (Engine.Assessed.mk.injEq _ _ _ _ _ _ _ _ _ _).mpr ⟨rfl, rf_eq, ub_eq, cb_eq, funext fun q => ?_⟩
     obtain ⟨c, h1, h2⟩ := crows q
     simp only [carriedOut, List.getD_eq_getElem?_getD, List.getElem?_map, h1, Option.map_some, Option.getD_some]
     exact h2
   · exact ⟨fun u um => ⟨(r_ok.us u um).members, (r_ok.us u um).years, (r_ok.us u um).carried⟩,
       fun c cm => ⟨(r_ok.canada c cm).person, (r_ok.canada c cm).carried, (r_ok.canada c cm).gifts⟩, r_ok.carriedLen, r_ok.carried, clen, cok⟩
+
+/-- **The Rust's year, assessed, is the specification's**
+(`Engine.Input.assess`), and reads exactly (`OutputValid`). -/
+theorem assess_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca) :
+    taxes.returns.assess x ⦃ a =>
+      assessed x.people.length a = (input x).assess g us ca ∧ OutputValid x.people.length a ⦄ := by
+  unfold taxes.returns.assess
+  step with assemble_spec hv hs hd as ⟨r, r_eq, r_ok⟩
+  step with settle_spec r r_ok hs.people as ⟨a, a_eq, a_ok⟩
+  exact ⟨by rw [a_eq, r_eq, ← hd.canadaRates]; rfl, a_ok⟩
 
 end Setting
 

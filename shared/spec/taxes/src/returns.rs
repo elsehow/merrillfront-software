@@ -50,10 +50,9 @@ pub struct GiftClaim {
     pub up_to: Option<u128>,
 }
 
-/// A person: their facts as the year ends, date of birth, what each country
-/// reads of them, each country's record of their gains, what they carry in,
-/// what was withheld from them toward Canada in the year, and what the
-/// household chooses of their gifts in Canada.
+/// A person's year-end facts, birth date, each country's reading of them
+/// and record of gains, prior carry, Canadian withholding and the household's
+/// choices for claiming their gifts in Canada.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Person {
     pub facts: Facts,
@@ -141,7 +140,8 @@ pub struct Returns {
     pub carried: Vec<Carry>,
 }
 
-/// What the engine returns for a year (`Engine.Assessed`).
+/// Only the engine constructs a settled year (`Engine.Assessed`).
+#[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Assessed {
     pub year: Returns,
@@ -2489,7 +2489,13 @@ fn copy_carry(c: &Carry, owing: u128) -> Carry {
 /// The tax engine: a year's returns and what follows from them
 /// (`Engine.Input.assess`).
 pub fn assess(input: &Input) -> Assessed {
-    let r = assemble(input);
+    settle(input, assemble(input))
+}
+
+/// Refunds, instalment bases and carry for returns assembled for this input
+/// (`Engine.Input.settle`). The caller supplies one carry per person and
+/// at most one Canadian return per person.
+pub fn settle(input: &Input, r: Returns) -> Assessed {
     let mut carried = Vec::new();
     let mut p = 0;
     while p < r.carried.len() {

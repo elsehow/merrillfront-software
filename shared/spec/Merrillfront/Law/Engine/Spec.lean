@@ -147,12 +147,16 @@ structure Describes (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fi
   usView : ∀ p, us.view (e.facts p) = e.usView p
   canadaView : ∀ p, ca.view (e.facts p) = e.canadaView p
 
+/-- Once the returns are assembled, their refund, instalment bases and
+carry depend only on the returns, rates, withholding and prior carry. -/
+def settle (rates : Canada.Rates) (r : Returns (Fin e.people) ℕ) : Assessed (Fin e.people) :=
+  ⟨r, r.refund, usBase r, canadaBase rates r e.withheld e.carried, carriedOut r e.withheld⟩
+
 /-- **The year, assessed**: the returns the specification gives for the
 household and law the input describes, and what follows from them. -/
 def assess (g : Given (Fin e.people) ℕ) (us : TaxTreatment e.year (Fin e.people) Wrapper Status US.Rates)
     (ca : TaxTreatment e.year (Fin e.people) Wrapper Status Canada.Rates) : Assessed (Fin e.people) :=
-  let r := Returns.of g us ca e.paid e.usGains e.canadaGains e.carried
-  ⟨r, r.refund, usBase r, canadaBase ca.rates r e.withheld e.carried, carriedOut r e.withheld⟩
+  e.settle ca.rates (Returns.of g us ca e.paid e.usGains e.canadaGains e.carried)
 
 end Input
 

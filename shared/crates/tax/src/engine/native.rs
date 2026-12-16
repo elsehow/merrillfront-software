@@ -855,7 +855,7 @@ fn assess_with_credits<T>(
             ));
         }
     }
-    let assessed = settlement(&input, returns);
+    let assessed = taxes::returns::settle(&input, returns);
     let carried = Carried(assessed.carried.clone());
     let read = read_settlement(&input, assessed, carried);
     Ok(NativeSettlement {

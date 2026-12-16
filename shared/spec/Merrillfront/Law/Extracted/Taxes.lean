@@ -1698,7 +1698,7 @@ structure returns.GiftClaim where
   up_to : Option Std.U128
 
 /-- [taxes::returns::Person]
-    Source: 'src/returns.rs', lines 58:0-74:1
+    Source: 'src/returns.rs', lines 57:0-73:1
     Visibility: public -/
 structure returns.Person where
   facts : Facts
@@ -1716,14 +1716,14 @@ structure returns.Person where
   claim : returns.GiftClaim
 
 /-- [taxes::returns::CanadaAmounts]
-    Source: 'src/returns.rs', lines 80:0-83:1
+    Source: 'src/returns.rs', lines 79:0-82:1
     Visibility: public -/
 structure returns.CanadaAmounts where
   amount : Std.U128
   deferral_or_account_value : Std.U128
 
 /-- [taxes::returns::CreditQuotes]
-    Source: 'src/returns.rs', lines 88:0-91:1
+    Source: 'src/returns.rs', lines 87:0-90:1
     Visibility: public -/
 structure returns.CreditQuotes where
   usd_to_cad : currency.Quote
@@ -1770,7 +1770,7 @@ structure us.Figures where
   limits : us.Limits
 
 /-- [taxes::returns::Input]
-    Source: 'src/returns.rs', lines 95:0-106:1
+    Source: 'src/returns.rs', lines 94:0-105:1
     Visibility: public -/
 structure returns.Input where
   year : Std.U128
@@ -1886,7 +1886,7 @@ inductive us.Filing where
 | Other : us.Filing
 
 /-- [taxes::returns::UsReturn]
-    Source: 'src/returns.rs', lines 110:0-118:1
+    Source: 'src/returns.rs', lines 109:0-117:1
     Visibility: public -/
 structure returns.UsReturn where
   members : alloc.vec.Vec Std.Usize
@@ -1907,7 +1907,7 @@ structure schedule.Moved where
   added : Std.U128
 
 /-- [taxes::returns::CanadaReturn]
-    Source: 'src/returns.rs', lines 123:0-134:1
+    Source: 'src/returns.rs', lines 122:0-133:1
     Visibility: public -/
 structure returns.CanadaReturn where
   person : Std.Usize
@@ -1922,7 +1922,7 @@ structure returns.CanadaReturn where
   gifts_moved : schedule.Moved
 
 /-- [taxes::returns::Returns]
-    Source: 'src/returns.rs', lines 138:0-142:1
+    Source: 'src/returns.rs', lines 137:0-141:1
     Visibility: public -/
 structure returns.Returns where
   us : alloc.vec.Vec returns.UsReturn
@@ -5137,7 +5137,7 @@ def treaty.leftover
   sub i i1
 
 /-- [taxes::returns::zeros]: loop body 0:
-    Source: 'src/returns.rs', lines 2555:4-2558:5
+    Source: 'src/returns.rs', lines 2561:4-2564:5
     Visibility: public -/
 @[rust_loop_body]
 def returns.zeros_loop.body
@@ -5153,7 +5153,7 @@ def returns.zeros_loop.body
   else ok (done out)
 
 /-- [taxes::returns::zeros]: loop 0:
-    Source: 'src/returns.rs', lines 2555:4-2558:5
+    Source: 'src/returns.rs', lines 2561:4-2564:5
     Visibility: public -/
 @[rust_loop]
 def returns.zeros_loop
@@ -5165,7 +5165,7 @@ def returns.zeros_loop
     (out, i)
 
 /-- [taxes::returns::zeros]:
-    Source: 'src/returns.rs', lines 2552:0-2560:1
+    Source: 'src/returns.rs', lines 2558:0-2566:1
     Visibility: public -/
 @[reducible]
 def returns.zeros (n : Std.Usize) : Result (alloc.vec.Vec Std.U128) := do
@@ -7877,11 +7877,11 @@ def returns.copy_carry
     { c with foreign := pc, investment := v, minimum := v1, owing, gifts := v2
     }
 
-/-- [taxes::returns::assess]: loop body 0:
-    Source: 'src/returns.rs', lines 2495:4-2502:5
+/-- [taxes::returns::settle]: loop body 0:
+    Source: 'src/returns.rs', lines 2501:4-2508:5
     Visibility: public -/
 @[rust_loop_body]
-def returns.assess_loop.body
+def returns.settle_loop.body
   (input : returns.Input) (r : returns.Returns)
   (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec returns.Carry) × Std.Usize)
@@ -7910,11 +7910,11 @@ def returns.assess_loop.body
     ok (cont (carried1, p1))
   else ok (done (r.us, r.canada, r.carried, carried))
 
-/-- [taxes::returns::assess]: loop 0:
-    Source: 'src/returns.rs', lines 2495:4-2502:5
+/-- [taxes::returns::settle]: loop 0:
+    Source: 'src/returns.rs', lines 2501:4-2508:5
     Visibility: public -/
 @[rust_loop]
-def returns.assess_loop
+def returns.settle_loop
   (input : returns.Input) (r : returns.Returns)
   (carried : alloc.vec.Vec returns.Carry) (p : Std.Usize) :
   Result ((alloc.vec.Vec returns.UsReturn) × (alloc.vec.Vec
@@ -7922,16 +7922,16 @@ def returns.assess_loop
     returns.Carry))
   := do
   loop
-    (fun (carried1, p1) => returns.assess_loop.body input r carried1 p1)
+    (fun (carried1, p1) => returns.settle_loop.body input r carried1 p1)
     (carried, p)
 
-/-- [taxes::returns::assess]:
-    Source: 'src/returns.rs', lines 2491:0-2513:1
+/-- [taxes::returns::settle]:
+    Source: 'src/returns.rs', lines 2498:0-2519:1
     Visibility: public -/
-def returns.assess (input : returns.Input) : Result returns.Assessed := do
-  let r ← returns.assemble input
+def returns.settle
+  (input : returns.Input) (r : returns.Returns) : Result returns.Assessed := do
   let (v, v1, v2, carried) ←
-    returns.assess_loop input r (alloc.vec.Vec.new returns.Carry) 0#usize
+    returns.settle_loop input r (alloc.vec.Vec.new returns.Carry) 0#usize
   let refund ← returns.refund { us := v, canada := v1, carried := v2 }
   let us_base ← returns.us_base { us := v, canada := v1, carried := v2 }
   let canada_base ←
@@ -7944,6 +7944,13 @@ def returns.assess (input : returns.Input) : Result returns.Assessed := do
       canada_base,
       carried
     }
+
+/-- [taxes::returns::assess]:
+    Source: 'src/returns.rs', lines 2491:0-2493:1
+    Visibility: public -/
+def returns.assess (input : returns.Input) : Result returns.Assessed := do
+  let r ← returns.assemble input
+  returns.settle input r
 
 /-- [taxes::treaty::canada_credit_at]:
     Source: 'src/treaty.rs', lines 230:0-252:1
