@@ -157,7 +157,29 @@ pub(crate) fn sum(values: impl IntoIterator<Item = Decimal>) -> Result<Decimal> 
 }
 
 fn amount(row: &Element, field: &str) -> Result<Decimal> {
-    decimal(row.need(field)?).with_context(|| format!("{}: invalid {field}", row.name))
+    source_amount(row.need(field)?).with_context(|| format!("{}: invalid {field}", row.name))
+}
+
+// The retained CSVs preserve the sign and scale of source zeros. Decimal
+// parsing can discard the sign, changing receipt bytes despite equal values.
+fn source_amount(text: &str) -> Result<Decimal> {
+    let mut value = decimal(text)?;
+    if value.is_zero() {
+        value.set_sign_negative(text.trim_start().starts_with('-'));
+    }
+    Ok(value)
+}
+
+#[test]
+fn signed_zeros_survive_source_rendering_but_sum_normally() {
+    for text in ["0", "-0", "0.00", "-0.00"] {
+        let n = source_amount(text).unwrap();
+        assert_eq!(money(n), text);
+        assert_eq!(
+            money(add(Decimal::ZERO, n).unwrap()),
+            text.trim_start_matches('-')
+        );
+    }
 }
 
 pub(crate) fn tax_character(notes: &str) -> Result<&'static str> {
