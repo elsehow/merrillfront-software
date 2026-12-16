@@ -16,7 +16,7 @@ mod package;
 mod release;
 
 const COMPONENTS: [&str; 2] = ["shared", "broker"];
-const BINARIES: &str = include_str!("../../../tools/native-binaries.txt");
+const BINARIES: &str = include_str!("../../../tools/native-binaries.toml");
 
 #[derive(Parser)]
 struct Cli {

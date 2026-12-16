@@ -5,14 +5,15 @@ import os
 from pathlib import Path
 import sys
 import subprocess
+import tomllib
 
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from tools.runtime import Locations, absolute
 
 
 def native_binaries(root):
-    for line in Path(__file__).with_name('native-binaries.txt').read_text().splitlines():
-        name, _, marker = line.partition(' ')
+    files = tomllib.loads(Path(__file__).with_name('native-binaries.toml').read_text())
+    for name, marker in files.items():
         if not marker or (root/marker).is_file():
             yield name
 

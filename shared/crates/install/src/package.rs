@@ -43,12 +43,12 @@ pub struct Build {
 }
 
 pub fn binaries(shared: &Path) -> Vec<&'static str> {
-    BINARIES
-        .lines()
-        .filter_map(|row| match row.split_once(' ') {
-            Some((name, marker)) => shared.join(marker).is_file().then_some(name),
-            None => Some(row),
-        })
+    static NAMES: std::sync::LazyLock<BTreeMap<String, String>> =
+        std::sync::LazyLock::new(|| toml::from_str(BINARIES).expect("invalid CLI manifest"));
+    NAMES
+        .iter()
+        .filter(|(_, marker)| marker.is_empty() || shared.join(marker).is_file())
+        .map(|(name, _)| name.as_str())
         .collect()
 }
 
