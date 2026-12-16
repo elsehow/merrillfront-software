@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -44,9 +43,11 @@ class TaxProfile:
         NIIT = niit_rate × min(net_investment_income, MAGI - threshold).
         Returns 0 if MAGI is below threshold or NIIT is disabled.
         """
-        from .merrillfront_tax import compile_tax, evaluate
-        graph = compile_tax('niit', threshold=self.niit_threshold, rate=self.niit_rate if self.niit_threshold > 0 else 0)
-        return float(evaluate(graph, {'magi': Decimal(str(magi)), 'nii': Decimal(str(investment_income))})['niit'])
+        from .merrillfront_tax import evaluate_bridge
+        result = evaluate_bridge('niit', {'magi': magi, 'nii': investment_income},
+                                 threshold=self.niit_threshold,
+                                 rate=self.niit_rate if self.niit_threshold > 0 else 0)
+        return float(result['niit'])
 
     def marginal_ordinary_rate(self, taxable_income: float) -> float:
         """Marginal ordinary income tax rate at the given income level."""
@@ -156,19 +157,21 @@ class TaxEngine:
         Canadian costs and the Canadian loss bank are priced separately.
         The standard deduction affects brackets, not the NIIT threshold.
         """
-        from .merrillfront_tax import compile_tax, slope, parameters
+        from .merrillfront_tax import bridge_slopes, parameters
         p = self._profile
-        graph = compile_tax('annual', us={
+        us_policy = {
             'ordinary': p.ordinary_brackets, 'long_term': p.capital_gains_brackets,
             'deduction': p.standard_deduction, 'loss_cap': parameters(p.filing_status)['loss_cap'],
             'niit_threshold': p.niit_threshold, 'niit_rate': p.niit_rate if p.niit_threshold > 0 else 0,
-        }, ca={'federal': [], 'bc': [], 'inclusion': 1, 'bpa_max': 0, 'bpa_min': 0,
-               'bpa_start': 0, 'bpa_end': 0, 'bc_bpa': 0})
-        inputs = dict.fromkeys(['st','lt','ca_ordinary','ca_gain','ca_bank'], Decimal(0))
-        inputs.update(salary=Decimal(str(expected_income)), distributions=Decimal(str(investment_income)),
-                      qualified=Decimal(str(investment_income)))
-        return OptimizerRates(short_term=float(slope(graph, inputs, 'st', 'us_tax')),
-                              long_term=float(slope(graph, inputs, 'lt', 'us_tax')))
+        }
+        ca_policy = {'federal': [], 'bc': [], 'inclusion': 1, 'bpa_max': 0, 'bpa_min': 0,
+                     'bpa_start': 0, 'bpa_end': 0, 'bc_bpa': 0}
+        inputs = dict.fromkeys(('st', 'lt', 'ca_ordinary', 'ca_gain', 'ca_bank'), 0)
+        inputs.update(salary=expected_income, distributions=investment_income,
+                      qualified=investment_income)
+        slopes = bridge_slopes('annual', inputs, {'st': 'us_tax', 'lt': 'us_tax'},
+                               us=us_policy, ca=ca_policy)
+        return OptimizerRates(short_term=float(slopes['st']), long_term=float(slopes['lt']))
 
 
 def load_tax_profile(path: Path, facts: Facts) -> TaxProfile:

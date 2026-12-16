@@ -13,11 +13,16 @@
 //! `us_regular_credit_limit` checks the regular-tax limit on vetted groups.
 //! `canadian_acb` projects already-valued acquisitions and dispositions
 //! supplied by the broker adapter, using the shared Canadian cost pool.
-//! Every other operation compiles
-//! `tax::bridge`'s piecewise-linear graph, which an optimizer searches over
-//! and never reports (`tax::bridge`).
+//! `evaluate_bridge` evaluates the shared arithmetic bridge and can return
+//! right slopes for optimizer inputs. Other operations compile the bridge's
+//! piecewise-linear graph for optimizer use.
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json, to_value};
-use std::io::{self, Read};
+use std::{
+    collections::BTreeMap,
+    io::{self, Read},
+};
 use tax::ca::annual_evidence as canada;
 use tax::engine::trial;
 
@@ -70,6 +75,7 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
             output["expatriation"] = to_value(allocation)?;
             Ok(output)
         }
+        "evaluate_bridge" => assessment(name, evaluate_bridge(from_value(value)?)?),
         "native_year" => assessment(name, native_year::evaluate(value)?),
         "canadian_acb" => assessment(name, acb::evaluate(from_value(value)?)?),
         "canada_estate_year" => assessment(name, canada::assess_estate(&from_value(value)?)?),
@@ -97,6 +103,48 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
             compile(value, inputs)
         }
     }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BridgeEvaluation {
+    graph: tax::bridge::Request,
+    inputs: BTreeMap<String, Decimal>,
+    #[serde(default)]
+    right_slopes: BTreeMap<String, String>,
+}
+
+#[derive(Serialize)]
+struct BridgeResult {
+    values: BTreeMap<String, Decimal>,
+    right_slopes: BTreeMap<String, Decimal>,
+}
+
+fn evaluate_bridge(request: BridgeEvaluation) -> anyhow::Result<BridgeResult> {
+    anyhow::ensure!(
+        request.right_slopes.len() <= 16,
+        "too many requested slopes"
+    );
+    let program = tax::bridge::compile(request.graph)
+        .map_err(anyhow::Error::msg)?
+        .program;
+    let values = program
+        .evaluate(&request.inputs)
+        .map_err(anyhow::Error::msg)?;
+    let right_slopes = request
+        .right_slopes
+        .into_iter()
+        .map(|(variable, output)| {
+            let slope = program
+                .right_slope(&request.inputs, &variable, &output)
+                .map_err(anyhow::Error::msg)?;
+            Ok((variable, slope))
+        })
+        .collect::<anyhow::Result<_>>()?;
+    Ok(BridgeResult {
+        values,
+        right_slopes,
+    })
 }
 
 fn compile(value: Value, inputs: Option<Value>) -> anyhow::Result<Value> {

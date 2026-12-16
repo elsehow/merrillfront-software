@@ -17,7 +17,7 @@ wash sales via swap targets (sell BND → buy AGG, not BND).
 from datetime import date as date_type
 
 from .config import Equivalents
-from .merrillfront_tax import compile_tax, evaluate
+from .merrillfront_tax import evaluate_bridge
 from .types import RealizedTrade, TaxLot
 
 
@@ -28,13 +28,12 @@ def _screen_dates(recent_dates, as_of, wash_window, *, past_only=False):
     The caller supplies the possible related securities. This cannot certify
     tax identity, matched quantity, or complete household transaction history.
     """
-    program = compile_tax(
+    result = evaluate_bridge(
         "replacement_window", as_of=as_of.isoformat(),
         related_dates={symbol: sorted(d.isoformat() for d in dates)
                        for symbol, dates in recent_dates.items()},
         radius_days=wash_window, past_only=past_only,
     )
-    result = evaluate(program, {})
     expected = {"screening_only", *(f"clear_ordinal:{s}" for s in recent_dates)}
     if set(result) != expected or result["screening_only"] != 1:
         raise ValueError("Unsupported native replacement-window result")

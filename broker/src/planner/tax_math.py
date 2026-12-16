@@ -56,8 +56,8 @@ def compute_irs_netting(
     Returns:
         TaxPosition with all fields computed.
     """
-    from .merrillfront_tax import compile_tax, evaluate
-    values = evaluate(compile_tax('netting'), {'st': gains_st-losses_st-carryforward_st,
+    from .merrillfront_tax import evaluate_bridge
+    values = evaluate_bridge('netting', {'st': gains_st-losses_st-carryforward_st,
                      'lt': gains_lt-losses_lt-carryforward_lt, 'cap': ordinary_cap})
     tax = values.pop('taxable_st') * rate_st + values.pop('taxable_lt') * rate_lt - values['ordinary_offset'] * rate_st
     return TaxPosition(**values, tax_owed=tax)
@@ -91,9 +91,9 @@ def compute_marginal_loss_rate(
         discount_rate: Annual discount rate for PV computation.
         ordinary_cap: Annual ordinary income offset cap ($3,000).
     """
-    from .merrillfront_tax import compile_tax, evaluate
-    return evaluate(compile_tax('loss_rates', position=current_overall, future_gains=expected_future_gains,
-        rate_st=rate_st, rate_lt=rate_lt, discount=discount_rate, cap=ordinary_cap), {})['single']
+    from .merrillfront_tax import evaluate_bridge
+    return evaluate_bridge('loss_rates', position=current_overall, future_gains=expected_future_gains,
+        rate_st=rate_st, rate_lt=rate_lt, discount=discount_rate, cap=ordinary_cap)['single']
 
 
 def compute_carryforward_rate(
@@ -140,7 +140,7 @@ def compute_carryforward_rates(
     In the deep carryforward drip regime, both converge to the same
     deeply-discounted value.
     """
-    from .merrillfront_tax import compile_tax, evaluate
-    v = evaluate(compile_tax('loss_rates', position=starting_overall, future_gains=expected_future_gains,
-        rate_st=rate_st, rate_lt=rate_lt, discount=discount_rate, cap=ordinary_cap), {})
+    from .merrillfront_tax import evaluate_bridge
+    v = evaluate_bridge('loss_rates', position=starting_overall, future_gains=expected_future_gains,
+        rate_st=rate_st, rate_lt=rate_lt, discount=discount_rate, cap=ordinary_cap)
     return v['st'], v['lt']

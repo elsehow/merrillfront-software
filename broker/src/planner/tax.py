@@ -84,11 +84,11 @@ class PortfolioTaxProfile:
 
     def canada_basic_personal_at(self, taxable_income: Decimal) -> Decimal:
         """The federal BPA at this income (ITA §118(1.1))."""
-        from .merrillfront_tax import compile_tax, evaluate
-        return evaluate(compile_tax('basic_personal_amount', max=self.canada_basic_personal,
+        from .merrillfront_tax import evaluate_bridge
+        return evaluate_bridge('basic_personal_amount', {'income': taxable_income},
+            max=self.canada_basic_personal,
             min=self.canada_basic_personal_min if self.canada_basic_personal_min is not None else self.canada_basic_personal,
-            start=self.canada_bpa_phaseout_start or 0, end=self.canada_bpa_phaseout_end or 0),
-            {'income': taxable_income})['bpa']
+            start=self.canada_bpa_phaseout_start or 0, end=self.canada_bpa_phaseout_end or 0)['bpa']
 
 
 _MOVED_TO_MERRILLFRONT = (

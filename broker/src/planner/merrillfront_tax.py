@@ -1,16 +1,8 @@
-"""Adapter to Merrillfront's one tax engine; it contains no tax rules.
+"""Transport the broker's tax requests to Merrillfront's native engine.
 
-Every tax figure this planner reports, stores or acts on is a dry run of the
-year by the proved engine (``assess_year``: ``finplan-tax``'s ``year``
-operation, ``tax::engine::trial``), given what each country reads of the
-year with a candidate's trades. Rust also supplies a piecewise-linear
-expression graph of the same year (``compile_tax``): an approximation the
-optimizer searches over, because a mixed-integer program needs its kinks,
-and never a figure a plan reports. ``tax::bridge`` documents where it
-departs from the engine. The portfolio's annual estimate and exit
-scenario taxes also read the proved engine; the existing expatriation
-exclusion allocator supplies scenario inputs only. Missing/stale protocol support is an error, never a Python
-fallback.
+Annual assessments and exit scenarios use the proved engine. The arithmetic
+bridge supplies exact calendar screens and evaluates the optimizer's
+piecewise-linear search model independently of annual assessment.
 """
 from decimal import Decimal
 from functools import lru_cache
@@ -47,105 +39,64 @@ def _wire(value):
     return value
 
 
-def compile_tax(operation, **parameters):
+def evaluate_bridge(operation, inputs=None, **parameters):
+    """Evaluate the native arithmetic bridge and return Decimal outputs."""
+    values, _ = _bridge_result(operation, inputs or {}, {}, parameters)
+    return dict(values)
+
+
+def bridge_slopes(operation, inputs, outputs, **parameters):
+    """Return right slopes, with `outputs` mapping each input to its output."""
+    _, slopes = _bridge_result(operation, inputs, outputs, parameters)
+    return dict(slopes)
+
+
+def _bridge_result(operation, inputs, outputs, parameters):
     binary = binary_path()
     try:
         stat = binary.stat()
     except OSError as error:
         raise TaxEngineUnavailable('Build Merrillfront’s finplan-tax binary before planning trades.') from error
-    request = json.dumps(_wire({'operation': operation, **parameters}), sort_keys=True, allow_nan=False)
-    return _compile(str(binary), stat.st_mtime_ns, stat.st_size, request)
+    request = {
+        'operation': 'evaluate_bridge',
+        'graph': {'operation': operation, **parameters},
+        'inputs': inputs,
+        'right_slopes': outputs,
+    }
+    payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
+    return _evaluate_bridge(str(binary), stat.st_mtime_ns, stat.st_size, payload, tuple(sorted(outputs)))
 
 
 @lru_cache(maxsize=256)
-def _compile(binary, mtime, size, request):
+def _evaluate_bridge(binary, mtime, size, payload, requested_slopes):
+    def numbers(raw):
+        if not isinstance(raw, dict):
+            raise ValueError('Invalid native arithmetic outputs')
+        values = {}
+        for key, value in raw.items():
+            if not key or not isinstance(value, str):
+                raise ValueError('Invalid native arithmetic output')
+            decimal = Decimal(value)
+            if not decimal.is_finite():
+                raise ValueError('Non-finite native arithmetic result')
+            values[key] = decimal
+        return values
+
     try:
-        result = subprocess.run([binary], input=request, text=True, capture_output=True,
+        result = subprocess.run([binary], input=payload, text=True, capture_output=True,
                                 timeout=15, check=True)
         response = json.loads(result.stdout)
-        if response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax' or response['scope'] != 'separate_jurisdictions_before_credits':
-            raise ValueError('Unsupported Merrillfront tax protocol')
-        program = response['program']
-        _validate(program)
+        if (response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax'
+                or response['scope'] != 'evaluate_bridge'):
+            raise ValueError('Unsupported Merrillfront arithmetic protocol')
+        data = response['result']
+        values = numbers(data['values'])
+        slopes = numbers(data['right_slopes'])
+        if not values or set(slopes) != set(requested_slopes):
+            raise ValueError('Incomplete native arithmetic result')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
         raise TaxEngineUnavailable('Merrillfront tax evaluation is unavailable or incompatible; rebuild finplan-tax.') from error
-    return program
-
-
-def _validate(program):
-    if not isinstance(program, dict) or set(program) != {'version', 'nodes', 'outputs'}:
-        raise ValueError('Invalid tax program')
-    if type(program['version']) is not int or program['version'] != 1 or not isinstance(program['nodes'], list) or not 0 < len(program['nodes']) <= 20000:
-        raise ValueError('Unsupported tax arithmetic')
-    refs = {'add': ('a', 'b'), 'sub': ('a', 'b'), 'scale': ('a',), 'divide': ('a',), 'positive': ('a',), 'constant': (), 'input': ()}
-    for i, node in enumerate(program['nodes']):
-        if not isinstance(node, dict) or node.get('op') not in refs:
-            raise ValueError('Unknown tax arithmetic')
-        op = node['op']
-        fields = {'op', *refs[op]}
-        fields.update({'value'} if op in ('constant', 'scale', 'divide') else {'name'} if op == 'input' else set())
-        if set(node) != fields:
-            raise ValueError('Invalid tax node fields')
-        for key in refs[op]:
-            if type(node[key]) is not int or not 0 <= node[key] < i:
-                raise ValueError('Invalid tax graph reference')
-        if op == 'input' and (not isinstance(node['name'], str) or not node['name']):
-            raise ValueError('Invalid tax input name')
-        if op in ('constant', 'scale', 'divide'):
-            try:
-                coefficient = Decimal(str(node['value']))
-            except ArithmeticError as error:
-                raise ValueError('Invalid tax coefficient') from error
-            if not coefficient.is_finite() or (op == 'divide' and coefficient == 0):
-                raise ValueError('Invalid tax coefficient or divisor')
-    outputs = program['outputs']
-    if not isinstance(outputs, dict) or not outputs or any(not isinstance(k,str) or not k or type(i) is not int or not 0 <= i < len(program['nodes']) for k,i in outputs.items()):
-        raise ValueError('Invalid tax output')
-
-
-def evaluate(program, inputs, *, positive=None, number=Decimal):
-    positive = positive or (lambda value: max(number(0), value))
-    values = []
-    for node in program['nodes']:
-        op = node['op']
-        if op == 'constant':
-            value = number(str(node['value']))
-        elif op == 'input':
-            value = inputs[node['name']]
-        elif op == 'add':
-            value = values[node['a']] + values[node['b']]
-        elif op == 'sub':
-            value = values[node['a']] - values[node['b']]
-        elif op == 'scale':
-            value = values[node['a']] * number(str(node['value']))
-        elif op == 'divide':
-            value = values[node['a']] / number(str(node['value']))
-        elif op == 'positive':
-            value = positive(values[node['a']])
-        else:
-            raise ValueError('Unknown tax arithmetic')
-        values.append(value)
-    return {name: values[i] for name, i in program['outputs'].items()}
-
-
-def slope(program, inputs, variable, output):
-    """Right directional derivative of the supplied arithmetic, including kinks."""
-    values, slopes = [], []
-    for n in program['nodes']:
-        op = n['op']
-        if op == 'constant': v, d = Decimal(str(n['value'])), Decimal(0)
-        elif op == 'input': v, d = inputs[n['name']], Decimal(n['name'] == variable)
-        elif op == 'add': v, d = values[n['a']]+values[n['b']], slopes[n['a']]+slopes[n['b']]
-        elif op == 'sub': v, d = values[n['a']]-values[n['b']], slopes[n['a']]-slopes[n['b']]
-        elif op == 'scale': v, d = values[n['a']]*Decimal(str(n['value'])), slopes[n['a']]*Decimal(str(n['value']))
-        elif op == 'divide': v, d = values[n['a']]/Decimal(str(n['value'])), slopes[n['a']]/Decimal(str(n['value']))
-        elif op == 'positive':
-            a = values[n['a']]
-            v = max(Decimal(0), a)
-            d = slopes[n['a']] if a > 0 else (max(Decimal(0), slopes[n['a']]) if a == 0 else Decimal(0))
-        else: raise ValueError('Unknown tax arithmetic')
-        values.append(v); slopes.append(d)
-    return slopes[program['outputs'][output]]
+    return values, slopes
 
 
 def policies(profile):
@@ -164,27 +115,23 @@ def policies(profile):
     }
 
 
-def annual_program(profile):
-    return compile_tax('annual', **policies(profile))
-
-
 def parameters(filing='married_filing_jointly', year=2026):
     names = {'married_filing_jointly': 'MarriedJoint', 'married_filing_separately': 'MarriedSeparate',
              'single': 'Single', 'head_of_household': 'HeadOfHousehold', 'qualifying_surviving_spouse': 'QualifyingSurvivingSpouse'}
-    return evaluate(compile_tax('parameters', filing=names[filing], year=year), {})
+    return evaluate_bridge('parameters', filing=names[filing], year=year)
 
 
 def bracket_tax(income, brackets):
-    return evaluate(compile_tax('brackets', brackets=brackets), {'income': Decimal(str(income))})['tax']
+    return evaluate_bridge('brackets', {'income': income}, brackets=brackets)['tax']
 
 
 def bracket_rate(income, brackets):
-    return slope(compile_tax('brackets', brackets=brackets), {'income': Decimal(str(income))}, 'income', 'tax')
+    return bridge_slopes('brackets', {'income': income}, {'income': 'tax'}, brackets=brackets)['income']
 
 
 def canadian_bank(gain, bank, year=2026):
-    return evaluate(compile_tax('canadian_bank', inclusion=parameters(year=year)['inclusion']),
-                    {'gain': Decimal(str(gain)), 'bank': Decimal(str(bank))})
+    return evaluate_bridge('canadian_bank', {'gain': gain, 'bank': bank},
+                           inclusion=parameters(year=year)['inclusion'])
 
 
 def engine_revision():

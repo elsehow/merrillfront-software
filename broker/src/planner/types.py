@@ -10,8 +10,8 @@ from . import clock
 
 def long_term_anniversary(acquired: date) -> date:
     """Merrillfront's calendar boundary, including leap-day acquisitions."""
-    from .merrillfront_tax import compile_tax, evaluate
-    result = evaluate(compile_tax('holding_period', acquired=acquired.isoformat()), {})
+    from .merrillfront_tax import evaluate_bridge
+    result = evaluate_bridge('holding_period', acquired=acquired.isoformat())
     return date.fromordinal(int(result['last_short_term_day']))
 
 

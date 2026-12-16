@@ -110,19 +110,18 @@ def test_an_exclusion_indexed_for_another_year_is_refused():
 
 def test_exit_tax_is_the_increment_of_the_proved_engine_without_tax_search_graphs(monkeypatch):
     from src.planner import exit_tax, merrillfront_tax
-    from src.planner.merrillfront_tax import assess_year, compile_tax
+    from src.planner.merrillfront_tax import assess_year, evaluate_bridge
     assessed = []
     def record(request):
         result, audit = assess_year(request)
         assessed.append((request, result))
         return result, audit
     def no_tax_graph(operation, **parameters):
-        # The existing exact calendar boundary is transported as a constant
-        # program. No annual or scenario-tax graph may supply a figure.
+        # The bridge supplies the calendar boundary for holding periods.
         assert operation == 'holding_period'
-        return compile_tax(operation, **parameters)
+        return evaluate_bridge(operation, **parameters)
     monkeypatch.setattr(exit_tax, 'assess_year', record)
-    monkeypatch.setattr(merrillfront_tax, 'compile_tax', no_tax_graph)
+    monkeypatch.setattr(merrillfront_tax, 'evaluate_bridge', no_tax_graph)
     r = scenarios([lot(400000, long_term=False), lot(1200000)], 2000000,
                   bank=Decimal(1000000))
     assert len(assessed) == 3  # stay, departure, expatriation

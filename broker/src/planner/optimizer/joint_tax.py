@@ -57,9 +57,9 @@ class JointTaxModel:
         }
 
     def accounts(self, st, lt, ca_gain):
-        from ..merrillfront_tax import annual_program, evaluate
-        return evaluate(annual_program(self.profile), self.inputs(st, lt, ca_gain),
-                        number=float)
+        from ..merrillfront_tax import evaluate_bridge, policies
+        values = evaluate_bridge('annual', self.inputs(st, lt, ca_gain), **policies(self.profile))
+        return {key: float(value) for key, value in values.items()}
 
     def year(self, st, lt, ca_gain):
         """The proved engine's request for the year with these sales: the
@@ -131,15 +131,15 @@ class JointTaxModel:
             inclusion=parameters(year=self.profile.brackets_year or 2026)['inclusion'])
 
     def _valued(self, after, before, st, lt, ca_gain, us_rate, config):
-        from ..merrillfront_tax import compile_tax, evaluate
-        graph = compile_tax('valuation', **self.valuation_terms(us_rate, config))
+        from ..merrillfront_tax import evaluate_bridge
         inputs = {'us_tax_after': after['us_tax'], 'us_tax_before': before['us_tax'],
                   'ca_tax_after': after['ca_tax_cad'], 'ca_tax_before': before['ca_tax_cad'],
                   'us_bank_after': after['carryforward_st']+after['carryforward_lt'],
                   'us_bank_before': before['carryforward_st']+before['carryforward_lt'],
                   'ca_bank_after': after['ca_bank'], 'ca_bank_before': before['ca_bank'],
                   'us_gain': st+lt, 'ca_gain': ca_gain}
-        return evaluate(graph, inputs, number=float)['value']
+        result = evaluate_bridge('valuation', inputs, **self.valuation_terms(us_rate, config))
+        return float(result['value'])
 
 
 def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capital_gain_distributions=0):

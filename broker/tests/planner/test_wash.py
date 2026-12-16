@@ -23,9 +23,9 @@ def test_replacement_screen_rejects_invalid_native_policy():
         is_wash_restricted("VTI", _empty_equivalents(), {}, as_of=date(2026, 3, 31), wash_window=-1)
 
 
-def test_replacement_screen_compiles_one_batch_for_all_symbols(monkeypatch):
+def test_replacement_screen_evaluates_one_batch_for_all_symbols(monkeypatch):
     from src.planner import merrillfront_tax as tax
-    tax._compile.cache_clear()
+    tax._evaluate_bridge.cache_clear()
     original = tax.subprocess.run
     calls = []
     def run(*args, **kwargs):

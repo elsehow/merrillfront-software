@@ -62,6 +62,10 @@ published household recommendation is not authorization to place orders.
 
 ## Tax assessments
 
+The broker uses the `finplan-tax` JSON operation `evaluate_bridge` for
+holding-period and replacement screens, loss-bank calculations, and optimizer
+marginal rates. The installed tax executable must support this operation.
+
 Annual estimates, liquidation, Canadian departure and US expatriation scenarios
 read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared
 US/CAD income facets, enacted figures, native Canadian gains and separate loss
