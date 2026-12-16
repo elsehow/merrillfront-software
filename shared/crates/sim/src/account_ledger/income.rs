@@ -34,6 +34,17 @@ impl IncomeTax {
     }
 }
 
+/// A completed month of the opening calendar year, in chronological order.
+/// The opening balance already contains the net deposits. The historical
+/// exchange level uses the same units as a simulated monthly observation.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PriorIncome {
+    pub level: f64,
+    pub wages: [Wages; 2],
+    pub income: [IncomeTax; 2],
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Year {
     plans: Vec<Option<usize>>,
@@ -64,6 +75,37 @@ impl Ledger {
     /// remaining accounts have no entry. A surviving spouse takes over
     /// plan distributions after the modeled spousal transfer.
     pub fn use_annual_tax(&mut self, governmental: &[Option<MemberId>]) -> Result<(), String> {
+        self.start_annual(governmental, &[])
+    }
+
+    /// Include gross employment, benefits and advances before a midyear
+    /// start. Require one observation for each elapsed month, including zeros.
+    /// No deposits, investment income or trades are inferred from the opening.
+    pub fn use_annual_tax_with_history(
+        &mut self,
+        governmental: &[Option<MemberId>],
+        history: &[PriorIncome],
+    ) -> Result<(), String> {
+        if history.len() + 1 != self.start.month() as usize {
+            return Err("supply each month from January through the month before opening".into());
+        }
+        self.start_annual(governmental, history)
+    }
+
+    fn start_annual(
+        &mut self,
+        governmental: &[Option<MemberId>],
+        history: &[PriorIncome],
+    ) -> Result<(), String> {
+        if history.iter().any(|m| {
+            let fx = self.usd_per_cad * m.level;
+            !fx.is_finite()
+                || fx <= 0.
+                || !m.wages.iter().all(|w| w.valid())
+                || !m.income.iter().all(IncomeTax::valid)
+        }) {
+            return Err("invalid opening income or exchange level".into());
+        }
         let f = self
             .owners
             .as_deref_mut()
@@ -93,6 +135,11 @@ impl Ledger {
             benefits: [[0.; 4]; 2],
             withheld: 0.,
         });
+        for m in history {
+            // No simulation turns have run yet. Replay just the tax reports.
+            self.record_wages(0, m.level, Some(m.wages));
+            self.record_income(m.level, Some(m.income));
+        }
         Ok(())
     }
 

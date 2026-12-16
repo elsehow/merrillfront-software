@@ -328,3 +328,68 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     b.pending = 800.;
     near(b.terminal_shortfall(), 0.);
 }
+
+#[test]
+fn midyear_history_changes_the_return_once_without_redepositing_cash() {
+    let mut o = opening(vec![]);
+    o.start = YearMonth::new(2030, 3).unwrap();
+    let facts = owner_opening(&[]);
+    let plans = [None, Some(facts.filers[0]), None];
+    let mut b = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    b.use_monthly_wages().unwrap();
+    let month = PriorIncome {
+        level: 0.5,
+        wages: [
+            Wages {
+                usd: 0.,
+                cad: 84000.,
+            },
+            Wages::default(),
+        ],
+        income: [
+            IncomeTax {
+                withheld: Wages {
+                    usd: 0.,
+                    cad: 20000.,
+                },
+                ..IncomeTax::default()
+            },
+            IncomeTax {
+                cpp_cad: 5000.,
+                ..IncomeTax::default()
+            },
+        ],
+    };
+    assert!(b.use_annual_tax_with_history(&plans, &[month]).is_err());
+    assert!(
+        b.use_annual_tax_with_history(
+            &plans,
+            &[
+                month,
+                PriorIncome {
+                    level: f64::NAN,
+                    ..month
+                }
+            ]
+        )
+        .is_err()
+    );
+    b.use_annual_tax_with_history(&plans, &[month; 2]).unwrap();
+    assert!(b.use_annual_tax_with_history(&plans, &[month; 2]).is_err());
+    assert_eq!(b.total(), 0.);
+    assert_eq!(b.income_withheld, 20000.);
+    let mut full = book(&opening(vec![]), &rules(), &facts);
+    for _ in 0..2 {
+        full.record_wages(0, month.level, Some(month.wages));
+        full.record_income(month.level, Some(month.income));
+    }
+    for (path, end) in [(&mut full, 11), (&mut b, 9)] {
+        path.close_tax_year(end, 1., false);
+        assert!(path.assessed_tax > 0.);
+        near(path.pending, path.assessed_tax - 20000.);
+        let first = path.pending;
+        path.close_tax_year(end + 12, 1., false);
+        near(path.pending, first);
+    }
+    near(b.pending, full.pending);
+}

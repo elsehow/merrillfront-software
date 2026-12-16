@@ -58,7 +58,7 @@ fn sale_cents(rows: &[[f64; 2]], level: f64, fx: f64) -> Vec<tax::engine::Sale> 
 mod income;
 mod owners;
 mod wages;
-pub use income::IncomeTax;
+pub use income::{IncomeTax, PriorIncome};
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
 pub use wages::Wages;
 
