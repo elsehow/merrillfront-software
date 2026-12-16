@@ -1,6 +1,7 @@
 //! Offline readers for the provider holdings formats used by the reference tools.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::io::Read;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -9,7 +10,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
-use crate::{decimal, sha256, xml};
+use crate::{sha256, xml};
 
 static XML_DECLARATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<!\s*(?:DOCTYPE|ENTITY)\b").unwrap());
@@ -18,7 +19,10 @@ static HOLDINGS_SHEET: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static DATE_PREFIX: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-").unwrap());
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+static SHEET_NUMBER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?$").unwrap()
+});
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_ROWS: usize = 50_000;
 
 #[derive(Clone, Debug, Serialize)]
@@ -29,7 +33,7 @@ pub enum Cell {
 }
 
 impl Cell {
-    fn text(&self) -> Option<&str> {
+    pub(crate) fn text(&self) -> Option<&str> {
         match self {
             Self::Text(text) => Some(text),
             Self::Numeric { .. } => None,
@@ -55,12 +59,32 @@ pub struct HoldingsTable {
     pub records: Records,
 }
 
-fn decode(raw: &[u8]) -> Result<&str> {
+pub(crate) fn decode(raw: &[u8]) -> Result<&str> {
     ensure!(
         raw.len() <= MAX_BYTES,
         "provider holdings file exceeds 32 MiB"
     );
     Ok(std::str::from_utf8(raw)?.trim_start_matches('\u{feff}'))
+}
+
+/// Read two retained sources framed by the big-endian size of the first file.
+pub fn read_pair(mut input: impl Read) -> Result<(Vec<u8>, Vec<u8>)> {
+    let mut prefix = [0; 4];
+    input.read_exact(&mut prefix)?;
+    let first_size = usize::try_from(u32::from_be_bytes(prefix))?;
+    ensure!(
+        first_size <= MAX_BYTES,
+        "first provider file exceeds 32 MiB"
+    );
+    let mut first = vec![0; first_size];
+    input.read_exact(&mut first)?;
+    let mut second = Vec::new();
+    input.take(MAX_BYTES as u64 + 1).read_to_end(&mut second)?;
+    ensure!(
+        second.len() <= MAX_BYTES,
+        "second provider file exceeds 32 MiB"
+    );
+    Ok((first, second))
 }
 
 fn csv_rows(raw: &str) -> Result<Vec<Vec<Cell>>> {
@@ -156,7 +180,10 @@ fn spreadsheet_rows(text: &str) -> Result<Vec<Vec<Cell>>> {
                 match data.get("ss:Type") {
                     "String" => Cell::Text(value),
                     "Number" => {
-                        decimal(&value).context("invalid iShares numeric cell")?;
+                        ensure!(
+                            SHEET_NUMBER.is_match(&value),
+                            "invalid iShares numeric cell"
+                        );
                         Cell::Numeric { decimal: value }
                     }
                     _ => bail!("unsupported iShares cell type"),
@@ -348,21 +375,21 @@ pub fn schwab(raw: &[u8]) -> Result<HoldingsTable> {
 
 // Borrowing raw field values retains provider decimal lexemes without changing
 // the shared JSON feature set or rounding any number through binary floats.
-type Object<'a> = BTreeMap<String, &'a RawValue>;
+pub(crate) type Object<'a> = BTreeMap<String, &'a RawValue>;
 
-fn field<'a>(object: &Object<'a>, name: &str) -> Result<&'a RawValue> {
+pub(crate) fn field<'a>(object: &Object<'a>, name: &str) -> Result<&'a RawValue> {
     object
         .get(name)
         .copied()
         .with_context(|| format!("missing Vanguard {name}"))
 }
 
-fn text(object: &Object<'_>, name: &str) -> Result<String> {
+pub(crate) fn text(object: &Object<'_>, name: &str) -> Result<String> {
     serde_json::from_str(field(object, name)?.get())
         .with_context(|| format!("invalid Vanguard {name}"))
 }
 
-fn objects<'a>(object: &Object<'a>, name: &str) -> Result<Vec<Object<'a>>> {
+pub(crate) fn objects<'a>(object: &Object<'a>, name: &str) -> Result<Vec<Object<'a>>> {
     serde_json::from_str(field(object, name)?.get())
         .with_context(|| format!("invalid Vanguard {name}"))
 }

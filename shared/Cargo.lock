@@ -1275,6 +1275,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "csv",
+ "num-bigint",
  "quick-xml",
  "regex",
  "rust_decimal",
@@ -1283,6 +1284,18 @@ dependencies = [
  "sha2",
  "tax",
  "tempfile",
+]
+
+[[package]]
+name = "mf-install"
+version = "0.0.0-dev"
+dependencies = [
+ "anyhow",
+ "clap",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "wait-timeout",
 ]
 
 [[package]]

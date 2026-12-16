@@ -1,5 +1,6 @@
 """Verify the installed Rust readers against the original invented fixtures."""
 from pathlib import Path
+import hashlib
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -40,14 +41,16 @@ def test_flex_replays_original_python_derivatives(tmp_path, monkeypatch, native_
         assert verify_bundle(Path(output['manifest'])) == original_audit
 
 
-def test_all_supported_provider_layouts_match_legacy(monkeypatch, native_binary):
-    samples = [(provider_tables.ishares_source, raw) for raw in ISHARES_LAYOUTS.values()]
-    samples += [(provider_tables.schwab_records, raw) for raw in SCHWAB_LAYOUTS.values()]
-    for reader, raw in samples:
-        with monkeypatch.context() as legacy:
-            legacy.delenv('MERRILLFRONT_BIN_DIR')
-            expected = reader(raw)
-        assert reader(raw) == expected
+def test_all_supported_provider_layouts_report_the_original_hash(native_binary):
+    for provider, layouts in (('ishares', ISHARES_LAYOUTS), ('schwab', SCHWAB_LAYOUTS)):
+        for raw in layouts.values():
+            assert native_readers.read_reference(provider, raw)['source_sha256'] == hashlib.sha256(raw).hexdigest()
+
+
+def test_provider_tables_require_the_configured_importer(tmp_path, monkeypatch):
+    monkeypatch.setenv('MERRILLFRONT_BIN_DIR', str(tmp_path))
+    with pytest.raises(ValueError, match='directory containing mf-broker-import'):
+        provider_tables.ishares_source(ISHARES_LAYOUTS['csv'])
 
 
 def test_required_reader_resolves_the_packaged_binary_without_override(tmp_path, monkeypatch, native_binary):

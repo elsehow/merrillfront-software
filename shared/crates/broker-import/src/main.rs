@@ -2,11 +2,11 @@ use std::fs;
 use std::io::{self, Read};
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
-use mf_broker_import::{flex, ishares_evidence, portfolio, reference};
+use anyhow::{Context, Result, bail, ensure};
+use mf_broker_import::{flex, ishares_evidence, portfolio, reference, vanguard_evidence};
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -16,6 +16,24 @@ fn input(name: &str) -> Result<Vec<u8>> {
     } else {
         fs::read(name).with_context(|| format!("reading {name}"))
     }
+}
+
+fn reference_input(name: &str) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    let bound = reference::MAX_BYTES as u64 + 1;
+    if name == "-" {
+        io::stdin().lock().take(bound).read_to_end(&mut bytes)?;
+    } else {
+        fs::File::open(name)
+            .with_context(|| format!("reading {name}"))?
+            .take(bound)
+            .read_to_end(&mut bytes)?;
+    }
+    ensure!(
+        bytes.len() <= reference::MAX_BYTES,
+        "provider holdings file exceeds 32 MiB"
+    );
+    Ok(bytes)
 }
 
 fn run() -> Result<()> {
@@ -41,21 +59,49 @@ fn run() -> Result<()> {
             serde_json::to_value(portfolio::load(Path::new(positions), Path::new(realized))?)?
         }
         ["reference", "ishares", source] => {
-            serde_json::to_value(reference::ishares(&input(source)?)?)?
+            serde_json::to_value(reference::ishares(&reference_input(source)?)?)?
         }
         ["reference", "schwab", source] => {
-            serde_json::to_value(reference::schwab(&input(source)?)?)?
+            serde_json::to_value(reference::schwab(&reference_input(source)?)?)?
         }
         ["reference", "vanguard", source] => {
-            serde_json::to_value(reference::vanguard(&input(source)?)?)?
+            serde_json::to_value(reference::vanguard(&reference_input(source)?)?)?
         }
-        ["reference", "ishares-observations", source] => ishares_evidence::read(&input(source)?)?,
+        ["reference", "ishares-observations", source] => {
+            ishares_evidence::read(&reference_input(source)?)?
+        }
+        ["reference", "ishares-inventory", source, evaluated_on] => {
+            ishares_evidence::inventory(&reference_input(source)?, evaluated_on)?
+        }
         ["reference", "ishares-bridge", original, enriched] => {
-            ishares_evidence::bridge(&input(original)?, &input(enriched)?)?
+            ishares_evidence::bridge(&reference_input(original)?, &reference_input(enriched)?)?
         }
         ["reference", "ishares-bridge", "-"] => {
             ishares_evidence::bridge_stream(io::stdin().lock())?
         }
+        [
+            "reference",
+            "vanguard-bridge",
+            "-",
+            primary_hash,
+            supplement_hash,
+        ] => {
+            let (primary, supplement) = reference::read_pair(io::stdin().lock())?;
+            vanguard_evidence::compare(&primary, &supplement, primary_hash, supplement_hash)?
+        }
+        [
+            "reference",
+            "vanguard-bridge",
+            primary,
+            supplement,
+            primary_hash,
+            supplement_hash,
+        ] => vanguard_evidence::compare(
+            &reference_input(primary)?,
+            &reference_input(supplement)?,
+            primary_hash,
+            supplement_hash,
+        )?,
         ["--help" | "-h"] => {
             println!("{USAGE}");
             return Ok(());

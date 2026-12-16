@@ -4,6 +4,8 @@ pub mod flex;
 pub mod ishares_evidence;
 pub mod portfolio;
 pub mod reference;
+mod sealed_json;
+pub mod vanguard_evidence;
 mod xml;
 
 use anyhow::{Context, Result};

@@ -36,3 +36,20 @@ def read(*arguments, input_bytes=None, required=False):
         stderr = getattr(error, 'stderr', None)
         detail = stderr.decode(errors='replace').strip() if stderr else str(error)
         raise ValueError(detail) from error
+
+
+def _original_bytes(raw):
+    if not isinstance(raw, bytes) or len(raw) > 32 * 1024 * 1024:
+        raise ValueError('Bounded original provider bytes required')
+    return raw
+
+
+def read_reference(command, raw, *arguments):
+    return read('reference', command, '-', *arguments,
+                input_bytes=_original_bytes(raw), required=True)
+
+
+def read_reference_pair(command, first, second, *arguments):
+    first, second = _original_bytes(first), _original_bytes(second)
+    packet = len(first).to_bytes(4, 'big') + first + second
+    return read('reference', command, '-', *arguments, input_bytes=packet, required=True)

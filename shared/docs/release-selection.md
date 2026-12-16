@@ -1,8 +1,14 @@
 # Private release selection
 
-`tools/migration/release.py` records and verifies an installation's exact contents
+The Rust executable `mf-install` records and verifies an installation's exact contents
 and selects it on the private machine. Selection does not start the application,
 validate financial facts, authorize trades, or deploy from development.
+
+From a reviewed checkout in `shared/`, run `cargo build --locked -p mf-install`.
+Use the resulting `target/debug/mf-install` from outside the destination.
+For a demo rehearsal pass its trusted path to `tools/rehearse_demo.py --installer`.
+The legacy Python packaging commands have been retired. The build options retain
+their existing names. Run `mf-install build --help` for the required paths.
 
 Build at the installation's final absolute path on its destination platform. The
 root contains `shared/` and `broker/`, each from a reviewed source export with its
@@ -14,7 +20,7 @@ Package the Python interpreter and standard library within the same root; a venv
 symlink to a developer's external Python installation is insufficient. Dependency
 installation and compilation run without household inputs or credentials.
 
-`tools/migration/package.py` constructs this layout from two exact reviewed
+`mf-install build` constructs this layout from two exact reviewed
 exports and an explicit standalone Python distribution. It checks both source
 inventories, rejects undeclared files and external interpreter links, installs
 locked runtime dependencies, builds the native executables,
@@ -29,15 +35,17 @@ shared library with a separate `--solver-library`. The installer runs a bounded
 invented problem with HiGHS and checks its bound before sealing.
 Keep SCIP and its supporting libraries on validation hosts. [Solver build instructions](../solvers/README.md)
 
+The build command seals the installation automatically. Use the separate
+`seal` command only for an unsealed installation assembled at its final path.
 The build is deliberately bound to its final location. Rebuild and reseal for a
 different platform or installation path. A private-data build can contain licensed
 observations in its executable and must remain private, even when its source came
 from the clean development repository.
 
 ```sh
-python tools/migration/release.py seal \
+mf-install seal \
   --root /absolute/final/installation --profile private
-python tools/migration/release.py verify \
+mf-install verify \
   --root /absolute/final/installation --sha256 REVIEWED_MANIFEST_DIGEST
 ```
 
@@ -72,7 +80,7 @@ record and its sensitive paths private. A changed input or runtime configuration
 requires validation again.
 
 ```sh
-python tools/migration/release.py select \
+mf-install select \
   --root /absolute/final/installation --sha256 REVIEWED_MANIFEST_DIGEST \
   --runtime-config /absolute/private/runtime.json \
   --validation /absolute/private/validation.json \

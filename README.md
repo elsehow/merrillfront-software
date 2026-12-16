@@ -66,9 +66,9 @@ A new remote agent session must not inherit the household-bearing conversation.
 
 ## Private releases
 
-`shared/tools/migration/package.py` builds both components for the destination
-platform with locked runtime dependencies. `shared/tools/migration/release.py`
-seals, verifies and records private-side release selections. Development commits
+The Rust command `mf-install build` packages both components for the destination
+platform with locked dependencies. Its `seal`, `verify` and `select` commands
+manage private releases. Development commits
 do not activate private software. See `shared/docs/release-selection.md`.
 
 This repository's history was restarted on 2026-12-01 from the reviewed main tree.

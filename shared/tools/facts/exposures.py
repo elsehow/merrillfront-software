@@ -11,7 +11,7 @@ import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import csv
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal, InvalidOperation, localcontext
 import hashlib
 import json
@@ -161,22 +161,9 @@ def _parse(provider, raw):
                                 rows=len(records), unweighted_rows=len(records) - len(values))
 
     if provider == 'vanguard':
-        native = provider_tables.vanguard_source(raw)
-        data = json.loads(raw, parse_float=Decimal) if native is None else None
-        layout = native['layout'] if native is not None else (
-            'holdingDetails' if 'holdingDetails' in data else
-            'stockPage' if isinstance(data.get('fund'), dict) and 'entity' in data['fund'] else
-            'effectiveDate')
+        source = provider_tables.vanguard_source(raw)
+        stamp, layout, equity = source['as_of'], source['layout'], source['equity']
         if layout == 'holdingDetails':
-            if native is not None:
-                stamp, equity, categories_in = native['as_of'], native['equity'], native['categories']
-            else:
-                details = data['holdingDetails']
-                stamp = datetime.strptime(details['asOfDate'], '%m/%d/%Y').date().isoformat()
-                equity = details['equityHoldings']
-                categories_in = {name: details[source] for source, name in
-                                 [('shortTermReservesHoldings', 'short_term_reserves'),
-                                  ('derivativeHoldings', 'derivatives')] if source in details}
             for r in equity:
                 value, display = r.get('marketValue'), None
                 if r.get('marketValueBaseCurrency') not in ('', None):
@@ -194,43 +181,19 @@ def _parse(provider, raw):
                     ticker=r.get('ticker', ''), cusip=r.get('cusip', ''),
                     sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), value, display)
-            for name, records in categories_in.items():
+            for name, records in source['categories'].items():
                 category(name, records, 'marketValuePercentage')
         elif layout == 'stockPage':
-            # Vanguard's portfolio-holding/stock API page. The page reports its
-            # total size; a truncated or multi-date page is not a holdings file.
-            if native is not None:
-                stamp, entities = native['as_of'], native['equity']
-            else:
-                entities = data['fund']['entity']
-                if not isinstance(entities, list) or data.get('size') != len(entities):
-                    raise ValueError('Vanguard holdings page is incomplete')
-                dates = {data.get('asOfDate')} | {r.get('asOfDate') for r in entities}
-                if len(dates) != 1 or not isinstance(data.get('asOfDate'), str):
-                    raise ValueError('Vanguard holdings page must have exactly one source date')
-                stamp = date.fromisoformat(data['asOfDate'][:10]).isoformat()
-            for r in entities:
-                if native is None and r.get('type') != 'portfolioHolding':
-                    raise ValueError('Unsupported Vanguard holdings entity')
+            for r in equity:
                 add(r.get('percentWeight'), dict(name=r['longName'], ticker=r.get('ticker', ''),
                     cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('isin',)})), r.get('marketValue'))
         else:
-            if native is not None:
-                stamp, equity, categories_in = native['as_of'], native['equity'], native['categories']
-            else:
-                stamp = data['latestEffectiveDate']
-                holdings = data[stamp]
-                equity = holdings['equity']
-                categories_in = {name: holdings[source] for source, name in
-                                 [('fixedIncome', 'fixed_income'),
-                                  ('shortTermReserves', 'short_term_reserves'),
-                                  ('derivatives', 'derivatives')] if source in holdings}
             for r in equity:
                 add(r.get('percentOfFunds'), dict(name=r['holdingName'], ticker=r.get('ticker', ''),
                     cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), r.get('marketValue'))
-            for name, records in categories_in.items():
+            for name, records in source['categories'].items():
                 category(name, records, 'percentOfFunds')
     elif provider == 'ishares':
         stamp, records, _ = provider_tables.ishares_source(raw)

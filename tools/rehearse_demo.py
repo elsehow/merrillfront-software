@@ -12,16 +12,27 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--installation', type=Path, required=True)
 parser.add_argument('--destination', type=Path, required=True)
 parser.add_argument('--world-base', type=int, required=True)
+parser.add_argument('--installer', type=Path,
+                    default=Path(__file__).resolve().parents[1]/'shared/target/debug/mf-install')
 args = parser.parse_args()
 install = args.installation.resolve()
 out = args.destination.resolve()
-sys.path.insert(0, str(install/'shared'))
-from tools.demo.create import create
-from tools.migration.release import verify, file_digest
-from tools.runtime_launch import configure
-from tools.trades import allocation
+def verify(root, digest):
+    subprocess.run([args.installer.resolve(strict=True), 'verify', '--root', root, '--sha256', digest],
+                   check=True, stdout=subprocess.DEVNULL)
+
+
+def file_digest(path):
+    with path.open('rb') as stream:
+        return hashlib.file_digest(stream, 'sha256').hexdigest()
+
+
 sha = file_digest(install/'installation.json')
 verify(install, sha)
+sys.path.insert(0, str(install/'shared'))
+from tools.demo.create import create
+from tools.runtime_launch import configure
+from tools.trades import allocation
 assert not out.exists(), 'Never overwrite a previous rehearsal'
 create(out, app_root=install/'shared', binaries=install/'bin',
        python=install/'shared/.venv/bin/python', broker_root=install/'broker',

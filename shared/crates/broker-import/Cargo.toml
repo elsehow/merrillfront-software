@@ -10,6 +10,7 @@ publish.workspace = true
 anyhow.workspace = true
 chrono.workspace = true
 csv.workspace = true
+num-bigint = "0.4"
 quick-xml = "0.31.0"
 regex = "1"
 rust_decimal.workspace = true

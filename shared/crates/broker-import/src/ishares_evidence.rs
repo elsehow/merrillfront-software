@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::reference::{self, Cell};
-use crate::sha256;
+use crate::{sealed_json, sha256};
 
 const MAX_SOURCE_BYTES: usize = 32 * 1024 * 1024;
 const TEXT: [&str; 6] = [
@@ -134,31 +134,38 @@ fn observations(raw: &[u8]) -> Result<Observations> {
     let mut rows = Vec::with_capacity(table.records.len());
     let mut remaining = MAX_SOURCE_BYTES;
     for (index, record) in table.records.iter().enumerate() {
-        let value = |key| {
-            record
-                .get(key)
-                .map(text)
-                .context("complete observation columns required")
-        };
         let mut fields = BTreeMap::new();
         for key in TEXT {
-            let item = value(key)?;
+            let item = record
+                .get(key)
+                .and_then(Cell::text)
+                .context("complete textual observation columns required")?
+                .trim();
             ensure!(!item.is_empty(), "empty provider observation field");
             fields.insert(key, item.to_owned());
         }
         for key in NUMERIC {
-            let exact = normalize_number(value(key)?)?;
+            let item = record
+                .get(key)
+                .context("complete numeric observation columns required")?;
+            let exact = normalize_number(text(item))?;
             remaining = remaining
                 .checked_sub(exact.len())
                 .context("expanded decimal fields exceed 32 MiB")?;
             fields.insert(key, exact);
         }
-        let identifiers = IDENTIFIERS
-            .into_iter()
-            .filter_map(|key| record.get(key).map(|item| (key, text(item))))
-            .filter(|(_, item)| !matches!(*item, "" | "-" | "--"))
-            .map(|(key, item)| (key, item.to_owned()))
-            .collect();
+        let mut identifiers = BTreeMap::new();
+        for key in IDENTIFIERS {
+            if let Some(cell) = record.get(key) {
+                let item = cell
+                    .text()
+                    .context("provider identifiers must be text")?
+                    .trim();
+                if !matches!(item, "" | "-" | "--") {
+                    identifiers.insert(key, item.to_owned());
+                }
+            }
+        }
         rows.push(Observation {
             index,
             fields,
@@ -176,6 +183,47 @@ fn observations(raw: &[u8]) -> Result<Observations> {
 
 pub fn read(raw: &[u8]) -> Result<Value> {
     Ok(serde_json::to_value(observations(raw)?)?)
+}
+
+/// Inventory dated USD reporting values while preserving observation receipts.
+pub fn inventory(raw: &[u8], evaluated_on: &str) -> Result<Value> {
+    let source = observations(raw)?;
+    let evaluated_on = NaiveDate::parse_from_str(evaluated_on, "%Y-%m-%d")?;
+    let age = evaluated_on.signed_duration_since(source.as_of).num_days();
+    ensure!(age >= 0, "future source date");
+    let mut categories = BTreeMap::new();
+    let mut rows = Vec::with_capacity(source.rows.len());
+    for row in &source.rows {
+        ensure!(
+            row.fields["Currency"] == "USD",
+            "USD reporting currency required for dollar inventory"
+        );
+        let metadata: BTreeMap<_, _> = TEXT
+            .iter()
+            .map(|&field| (field, &row.fields[field]))
+            .collect();
+        *categories.entry(&row.fields["Asset Class"]).or_insert(0) += 1;
+        rows.push(json!({
+            "source_row": row.index,
+            "metadata": metadata,
+            "identifiers": row.identifiers,
+            "market_value_usd": row.fields["Market Value"],
+            "notional_value_usd": row.fields["Notional Value"],
+        }));
+    }
+    let source_id = sealed_json::seal(serde_json::to_value(&source)?)?;
+    sealed_json::seal(json!({
+        "kind": "ishares_evidence_inventory",
+        "source_id": source_id["content_sha256"],
+        "source_sha256": source.source_sha256,
+        "as_of": source.as_of,
+        "age_days": age,
+        "rows": rows,
+        "categories": categories,
+        "limitations": ["Values use provider pricing, not necessarily accounting NAV.",
+            "Zero market value does not imply zero derivative exposure.",
+            "Provider identifiers do not establish issuer relationships."],
+    }))
 }
 
 pub fn bridge(original_raw: &[u8], enriched_raw: &[u8]) -> Result<Value> {
@@ -249,19 +297,7 @@ pub fn bridge(original_raw: &[u8], enriched_raw: &[u8]) -> Result<Value> {
 }
 
 /// The Python adapter streams a big-endian four-byte length and the two exports.
-pub fn bridge_stream(mut input: impl Read) -> Result<Value> {
-    let mut prefix = [0; 4];
-    input.read_exact(&mut prefix)?;
-    let original_size = usize::try_from(u32::from_be_bytes(prefix))?;
-    ensure!(
-        original_size <= MAX_SOURCE_BYTES,
-        "original provider file exceeds 32 MiB"
-    );
-    let mut original = vec![0; original_size];
-    input.read_exact(&mut original)?;
-    let mut enriched = Vec::new();
-    input
-        .take(u64::try_from(MAX_SOURCE_BYTES)? + 1)
-        .read_to_end(&mut enriched)?;
+pub fn bridge_stream(input: impl Read) -> Result<Value> {
+    let (original, enriched) = reference::read_pair(input)?;
     bridge(&original, &enriched)
 }

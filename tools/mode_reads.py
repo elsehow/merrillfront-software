@@ -16,9 +16,6 @@ READERS = {
     'broker/src/planner/runtime.py': 'mode() or stated_mode() from src.planner.runtime',
     'shared/crates/domain/src/runtime_mode.rs': 'domain::RuntimeMode::current()',
 }
-# Compares the mode written in a runtime configuration file with a release
-# manifest; it never asks which mode this process runs in.
-CONFIGURATION_CHECKS = {'shared/tools/migration/release.py'}
 PYTHON = ('shared/tools', 'broker/src', 'broker/tools')
 RUST = ('shared/crates',)
 RUST_READ = re.compile(r'\bvar(_os)?\(\s*"' + VARIABLE + r'"\s*\)')
@@ -48,7 +45,7 @@ def _files(root, locations, suffix):
         for path in ([start] if start.is_file() else sorted(start.rglob('*' + suffix))):
             name = path.relative_to(root).as_posix()
             if (not SKIPPED & set(path.parts) and not path.name.startswith('test_')
-                    and name not in READERS and name not in CONFIGURATION_CHECKS):
+                    and name not in READERS):
                 yield name, path.read_text()
 
 

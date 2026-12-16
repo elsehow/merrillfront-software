@@ -2,7 +2,9 @@
 import hashlib
 import json
 import pytest
-from tools.facts.vanguard_bridge import compare, displayed_dollars
+from tools.comparison.contract import seal
+from tools.facts import native_readers
+from tools.facts.vanguard_bridge import compare
 
 
 def pair():
@@ -30,6 +32,18 @@ def test_precision_and_missing_values():
     assert run(a, b)['rows'][0]['reported_value'] is None
 
 
+def test_native_replay_preserves_v1_receipt_and_source_hashes(tmp_path):
+    a, b = pair()
+    receipt = run(a, b)
+    assert receipt == seal(receipt)
+    assert receipt['content_sha256'] == '207b113deca492fb2502d0e7fa8d5f9ab8450088e863ce3e76a09a4f050ba157'
+    primary, supplement = tmp_path / 'primary.json', tmp_path / 'supplement.json'
+    primary.write_bytes(json.dumps(a).encode())
+    supplement.write_bytes(json.dumps(b).encode())
+    assert native_readers.read('reference', 'vanguard-bridge', primary, supplement,
+        receipt['primary_sha256'], receipt['supplement_sha256'], required=True) == receipt
+
+
 @pytest.mark.parametrize('field,value,status', [
     ('sedol', '7654321', 'missing_or_ambiguous_identifiers'),
     ('marketValueBaseCurrency', '$1,235', 'market_value_conflict'),
@@ -52,7 +66,10 @@ def test_duplicates_dates_hashes():
 
 @pytest.mark.parametrize('value', ['$NaN', '$-1', '$1,23', '0', 0, '$1e3', '$1000000000000001'])
 def test_bad_dollars(value):
-    with pytest.raises(ValueError): displayed_dollars(value)
+    a, b = pair()
+    b['holdingDetails']['equityHoldings'][0]['marketValueBaseCurrency'] = value
+    with pytest.raises(ValueError, match='dollar value'):
+        run(a, b)
 
 
 def test_quantity_comparison_respects_display_precision():
@@ -61,3 +78,32 @@ def test_quantity_comparison_respects_display_precision():
     assert run(a, b)['counts'] == {'corroborated': 1}
     b['holdingDetails']['equityHoldings'][0]['shareQuantity'] = '10.0'
     assert run(a, b)['counts'] == {'quantity_conflict': 1}
+
+
+def test_comparison_respects_exact_half_display_unit_and_exponent():
+    a, b = pair()
+    primary = a['2026-09-30']['equity'][0]
+    supplement = b['holdingDetails']['equityHoldings'][0]
+    primary.update(marketValue='1234.5', quantity='9.5e-8')
+    supplement['shareQuantity'] = '1.0E-7'
+    receipt = run(a, b)
+    assert receipt['counts'] == {'corroborated': 1}
+    assert receipt['rows'][0]['quantity_display_quantum'] == '1E-8'
+    primary['quantity'] = '0.00000009499999999999999999999999999'
+    assert run(a, b)['counts'] == {'quantity_conflict': 1}
+
+
+def test_every_supplied_identifier_must_match_and_unused_rows_are_retained():
+    a, b = pair()
+    original = a['2026-09-30']['equity'][0]
+    supplement = b['holdingDetails']['equityHoldings'][0]
+    b['holdingDetails']['equityHoldings'].append(dict(supplement, cusip='987654321', isin='XX0987654321'))
+    assert run(a, b)['unused_supplement_indices'] == [1]
+    original['isin'] = 'XX0987654321'
+    receipt = run(a, b)
+    assert receipt['unused_supplement_indices'] == [0, 1]
+    assert receipt['rows'][0]['identifiers'] == {'cusip': '123456789', 'sedol': '1234567', 'isin': 'XX0987654321'}
+    assert receipt['rows'][0]['status'] == 'missing_or_ambiguous_identifiers'
+    original['isin'] = ' XX0987654321'
+    with pytest.raises(ValueError, match='unmodified text'):
+        run(a, b)
