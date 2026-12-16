@@ -168,7 +168,7 @@ def payroll2026 : Payroll where
 
 def Payroll.inForce (year : ℕ) (p : Payroll) : Payroll :=
   let p := if 2027 ≤ year then
-    { p with insurable := 7080000, base := ⟨47500, by decide⟩, ei := ⟨16400, by decide⟩ }
+    { p with contributory := 7670000 - 350000, additional := 8740000 - 7670000, insurable := 7080000, base := ⟨47500, by decide⟩, ei := ⟨16400, by decide⟩ }
   else p
   p
 -- End payroll figures
@@ -186,6 +186,14 @@ example :
 CPP is: $3,000 of wages pay only EI, $48.90. -/
 example : payroll2026.credited 20000000 = 351945 + 112307 ∧ payroll2026.enhanced.tax 20000000 = 112700 ∧
     payroll2026.baseCpp.tax 300000 = 0 ∧ payroll2026.premium.tax 300000 = 4890 := by
+  decide
+
+/-- CRA 2027 ceilings of $76,700 and $87,400, at the rates in CPP Schedules 1 and 2.
+The first ceiling gives $3,477 base and $732 enhanced. CPP2 adds at most $428. -/
+example :
+    let p := Payroll.inForce 2027 payroll2026
+    p.baseCpp.tax 7670000 = 347700 ∧ p.enhanced.tax 7670000 = 73200 ∧
+    p.enhanced.tax 8740000 = 73200 + 42800 := by
   decide
 
 end Merrillfront.Law.Canada

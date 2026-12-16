@@ -38,3 +38,15 @@ fn employee_premiums_at_and_above_the_insurable_limit() {
     assert_eq!(projected(2030).year, 2027);
     assert!(cpp_ei::ei_employee(Currency::new(Decimal::ONE), 2030).is_err());
 }
+
+#[test]
+fn employee_cpp_at_both_2027_ceilings() {
+    // CRA 2027 YMPE and YAMPE. ($76,700 - $3,500) × 5.75% = $4,209.
+    // The next $10,700 × 4% adds $428. Only the original 4.75% is credited.
+    for (wage, cents) in [(76_700, 420_900), (87_400, 463_700), (90_000, 463_700)] {
+        let paid = cpp_ei::cpp_employee(Currency::new(Decimal::from(wage)), 2027).unwrap();
+        assert_eq!(paid.contribution.amount(), Decimal::new(cents, 2));
+        assert_eq!(paid.credit_base.amount(), Decimal::new(347_700, 2));
+        assert_eq!(paid.deduction.amount(), Decimal::new(cents - 347_700, 2));
+    }
+}

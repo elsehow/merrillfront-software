@@ -95,8 +95,11 @@ changes:
   # CPP Schedule 1 (2026 c. 22 ss. 42–43) and CEIC 2027 announcement.
   # https://laws-lois.justice.gc.ca/eng/acts/C-8/FullText.html
   # https://www.canada.ca/en/employment-social-development/news/2026/09/canada-employment-insurance-commission-confirms-2027-employment-insurance-premium-rate.html
-  # CPP ceilings remain indexed projections pending published table review.
+  # CRA, MP, DB, RRSP, DPSP limits, YMPE and the YAMPE, 2027 row (2026-12-01).
+  # https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/pspa/mp-rrsp-dpsp-tfsa-limits-ympe.html
   - year: 2027
+    ympe: 76700
+    yampe: 87400
     cpp_employee: 0.0575
     ei_employee: 0.0164
     insurable: 70800

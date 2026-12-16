@@ -117,8 +117,8 @@ pub fn cpp_self_employed_at_index(
 ///
 /// Income-tax split: the original-base portion is a non-refundable credit
 /// (ITA § 118.7); the first-additional (enhanced) portion + CPP2 are a
-/// deduction (ITA § 60(e), § 60(e.1)). Enhanced fraction derived from
-/// [`ENHANCED_RATE_EMPLOYEE`].
+/// deduction (ITA § 60(e), § 60(e.1)). Apply each rate directly to the pensionable
+/// earnings to avoid rounding a repeating ratio of rates.
 pub fn cpp_employee(earnings: Currency<CAD>, year: i32) -> Result<CppEiResult, CaTaxError> {
     cpp_employee_at_index(earnings, year, crate::numeraire::PriceLevel::BASE)
 }
@@ -137,8 +137,7 @@ pub fn cpp_employee_at_index(
     let e = earnings.amount();
     let base = base_contribution(e, p.cpp_rate_employee, &p);
     let cpp2 = cpp2_contribution(e, p.cpp2_rate_employee, &p);
-    let enhanced_rate = p.enhanced_rate;
-    let enhanced = base * (enhanced_rate / p.cpp_rate_employee);
+    let enhanced = base_contribution(e, p.enhanced_rate, &p);
     let credit_base = base - enhanced;
     Ok(CppEiResult {
         contribution: Currency::new(base + cpp2),
@@ -207,8 +206,9 @@ mod tests {
         let base = Decimal::new(595, 4) * Decimal::from(46_500);
         assert_eq!(r.contribution.amount(), base);
 
-        let enhanced = base * (Decimal::new(10, 3) / Decimal::new(595, 4));
-        let credit = base - enhanced;
+        // 1% enhancement and 4.95% original rate on $46,500.
+        let enhanced = Decimal::from(465);
+        let credit = Decimal::new(230175, 2);
         assert_eq!(r.credit_base.amount(), credit);
         assert_eq!(r.deduction.amount(), enhanced);
         assert_eq!(
