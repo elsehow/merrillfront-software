@@ -256,9 +256,13 @@ fn cases() -> Vec<Case> {
 /// These returns are for 2030. IRC §151(d)(5)(C) ended after 2028.
 /// The historical column predates the 2027 CPP cut. Schedule 1 reduces the
 /// employee base rate by 0.20 percentage points. After federal and BC credits,
-/// the saving per capped earner is (74,600 − 3,500) × 0.002 × 0.73 ×
+/// the CPP saving per capped earner is (74,600 − 3,500) × 0.002 × 0.73 ×
 /// (1 − 0.14 − 0.056) = USD 83.46. On USD 40,000 of pay, substitute
 /// (40,000 − 3,500 × 0.73) for the capped USD base before rounding.
+/// The higher EI premium offsets part of this saving. Per capped earner,
+/// (70,800 × 0.0164 − 68,900 × 0.0163) × 0.73 × (1 − 0.14 − 0.056)
+/// adds USD 22.33 after credits, with cent rounding at each step. On USD
+/// 40,000 of pay, the extra USD 4 of EI costs USD 3.22 after credits.
 ///
 /// Removing $6,000 per eligible member raises regular US tax at 12% by
 /// $720, $720 and $1,440 in the three older households. After credits the
@@ -268,11 +272,11 @@ const EXPECTED: [(&str, [&str; 6], &str); 5] = [
     (
         "wages, interest, dividends and gains",
         [
-            "24630.00", "30238.56", "54868.56", "625.14", "53390.11", "54015.25",
+            "24630.00", "30238.56", "54868.56", "625.14", "53434.78", "54059.92",
         ],
-        "The US's regular tax is the same, $24,630. The engine's total is $853 \
+        "The US's regular tax is the same, $24,630. The engine's total is $809 \
          lower: the employment amount ($1,501 CAD at 14%, each earner) and \
-         BC's CPP and EI credit, and the 2027 CPP rate cut.",
+         BC's CPP and EI credit, and the 2027 payroll changes.",
     ),
     (
         "retired: IRA and RRSP withdrawals, US and Canadian dividends",
@@ -304,22 +308,22 @@ const EXPECTED: [(&str, [&str; 6], &str); 5] = [
     (
         "a death: the deemed disposition",
         [
-            "8840.00", "39482.90", "48322.90", "1468.53", "46427.71", "47896.24",
+            "8840.00", "39482.90", "48322.90", "1468.53", "46450.04", "47918.57",
         ],
         "US regular tax $8,840 against $8,444: both spouses are over 65 \
          (aged deductions, $3,300 in all). The deemed gain is \
          Canada's alone in both. The dead spouse's $30,000 CAD of losses is \
          under the gain's taxable half, so production's terminal rule \
-         (s. 111(2)) changes nothing here. One earner gets the CPP cut.",
+         (s. 111(2)) changes nothing here. One earner has the 2027 payroll changes.",
     ),
     (
         "single, 50: an early IRA withdrawal",
         [
-            "6570.00", "9822.96", "16392.96", "5815.72", "13223.31", "19039.03",
+            "6570.00", "9822.96", "16392.96", "5815.72", "13226.53", "19042.25",
         ],
         "§72(t)'s additional 10% on a withdrawal before 59½, $3,000, which \
          production does not have; less the employment amount and BC's CPP \
-         and EI credit and the CPP rate cut.",
+         and EI credit and the net payroll savings.",
     ),
 ];
 
