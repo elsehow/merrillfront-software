@@ -159,6 +159,15 @@ theorem divideFrom_length (owners : List (ℕ × ℕ)) (amount total before : �
 theorem portion_spec (amount upto total : U64) (pos : 0 < total.val) (le : upto.val ≤ total.val) :
     books.portion amount upto total ⦃ r => r.val = amount.val * upto.val / total.val ⦄ := by
   unfold books.portion
+  have nonzero : total ≠ 0#u64 := by scalar_tac
+  simp only [bne_iff_ne]
+  rw [ite_eq_left nonzero]
+  split
+  · subst upto
+    simp [Nat.mul_div_cancel _ pos]
+  split
+  · subst upto
+    simp
   step with UScalar.cast_inBounds_spec .U128 amount (by scalar_tac) as ⟨a, a_eq⟩
   step with UScalar.cast_inBounds_spec .U128 upto (by scalar_tac) as ⟨u, u_eq⟩
   have : a.val * u.val ≤ U128.max := by
@@ -181,7 +190,7 @@ theorem portion_spec (amount upto total : U64) (pos : 0 < total.val) (le : upto.
 theorem divide_spec (v : alloc.vec.Vec books.Part) (amount : U64) (pos : 0 < amounts (parts v))
     (fits : amounts (parts v) ≤ U64.max) :
     books.divide v amount ⦃ w => parts w = divideList (parts v) amount.val ⦄ := by
-  unfold books.divide
+  unfold books.divide alloc.vec.Vec.with_capacity
   step with total_spec v fits as ⟨all, all_eq⟩
   unfold books.divide_loop
   apply loop.spec_decr_nat (measure := fun (_, _, i) => v.length - i.val)
@@ -285,7 +294,7 @@ theorem less_spec (v : alloc.vec.Vec books.Part) (amount : U64) (pos : 0 < amoun
     (fits : amounts (parts v) ≤ U64.max) :
     books.less v amount ⦃ r => r.map parts
       = if amount.val < amounts (parts v) then some (lessList (parts v) amount.val) else none ⦄ := by
-  unfold books.less
+  unfold books.less alloc.vec.Vec.with_capacity
   step with total_spec v fits as ⟨all, all_eq⟩
   split
   · have some_left : amount.val < amounts (parts v) := by scalar_tac

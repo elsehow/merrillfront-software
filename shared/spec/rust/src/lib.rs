@@ -141,6 +141,14 @@ pub fn amount_of(person: usize, owners: &Vec<Part>) -> u64 {
 /// `amount` times `upto` over `total`, rounded down. The product of two
 /// `u64`s always fits in a `u128`.
 fn portion(amount: u64, upto: u64, total: u64) -> u64 {
+    if total != 0 {
+        if upto == total {
+            return amount;
+        }
+        if upto == 0 {
+            return 0;
+        }
+    }
     (amount as u128 * upto as u128 / total as u128) as u64
 }
 
@@ -162,7 +170,7 @@ fn carry(cost: u64, shares: u64, reached: u64, value: u64) -> u64 {
 /// must add up to more than none and no more than a `u64` holds.
 pub fn divide(owners: &Vec<Part>, amount: u64) -> Vec<Part> {
     let all = total(owners);
-    let mut parts = Vec::new();
+    let mut parts = Vec::with_capacity(owners.len());
     let mut before = 0;
     let mut i = 0;
     while i < owners.len() {
@@ -183,7 +191,7 @@ pub fn divide(owners: &Vec<Part>, amount: u64) -> Vec<Part> {
 fn less(owners: &Vec<Part>, amount: u64) -> Option<Vec<Part>> {
     if amount < total(owners) {
         let parts = divide(owners, amount);
-        let mut left = Vec::new();
+        let mut left = Vec::with_capacity(owners.len());
         let mut i = 0;
         while i < owners.len() {
             left.push(Part {
@@ -265,7 +273,7 @@ fn find(entries: &Vec<Entry>, key: &Key) -> Option<Entry> {
 /// A list of entries under pool keys with the entry under `key` replaced by
 /// `slot` (`Record.set`): every other entry in order, then the new one.
 fn set(entries: &Vec<Entry>, key: &Key, slot: Option<Entry>) -> Vec<Entry> {
-    let mut kept = Vec::new();
+    let mut kept = Vec::with_capacity(entries.len());
     let mut i = 0;
     while i < entries.len() {
         if !same_key(&entries[i].key, key) {

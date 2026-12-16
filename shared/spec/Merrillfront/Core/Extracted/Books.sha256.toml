@@ -1,3 +1,3 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
-"src/lib.rs" = "0769ee246be00cf828da53aef78e1de29ab613503d83de598796229a655b79f2"
-"../Merrillfront/Core/Extracted/Books.lean" = "de0e782528bc1e9d1b5d7529c1765e2549de5f132877bf654aca0a88f14379a5"
+"src/lib.rs" = "49febf7b0f9fab0b46e548e1fb334eb513dad9ce33013ce631528866e0ff4033"
+"../Merrillfront/Core/Extracted/Books.lean" = "092db4ee667d587ebb81d699fc577f32d4b93f72bd07a4bd617998d225bfae7a"

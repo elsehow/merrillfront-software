@@ -167,7 +167,7 @@ theorem set_spec (v : alloc.vec.Vec books.Entry) (k : books.Key) (slot : Option 
     (same : slot.map entry = s.map fun l => (key k, l.shares, l.basis))
     (room : (r.get (key k)).isSome ∨ r.entries.length < Usize.max) :
     books.set v k slot ⦃ w => ListRep w (r.set (key k) s) ⦄ := by
-  unfold books.set
+  unfold books.set alloc.vec.Vec.with_capacity
   have kept_spec : books.set_loop v k (alloc.vec.Vec.new books.Entry) 0#usize
       ⦃ kept => kept.val.map entry = (r.entries.filter (·.1 ≠ key k)).map specEntry ⦄ := by
     unfold books.set_loop
