@@ -294,8 +294,22 @@ fn stages(root: &Path, python: &Path, env: &mut Environment) -> GateResult<Vec<S
     let shared_python = shared.join(".venv/bin/python");
     let broker_python = broker.join(".venv/bin/python");
     let tools = root.join("tools");
+    let checker = tools.join("workspace-check");
     let mut steps = vec![
         Stage::new(root, [python, tools.join("publish_boundary.py").as_path()]),
+        Stage::new(
+            &shared,
+            [
+                OsStr::new("cargo"),
+                OsStr::new("test"),
+                OsStr::new("--locked"),
+                OsStr::new("--offline"),
+                OsStr::new("--manifest-path"),
+                checker.join("Cargo.toml").as_os_str(),
+                OsStr::new("--target-dir"),
+                shared.join("target/workspace-check").as_os_str(),
+            ],
+        ),
         Stage::new(
             root,
             [

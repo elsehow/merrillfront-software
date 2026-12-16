@@ -58,13 +58,14 @@ MERRILLFRONT_MODE=demo CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
   --bin finplan --bin finplan-tax --bin finplan-tpaw-preview
 ```
 
-From an approved clean export, run all development checks:
+From the repository root of an approved clean export, run both components'
+development checks:
 
 ```sh
-uv run --locked python tools/development_gate.py
+python3 tools/check.py
 ```
 
-The gate runs formatting, clippy, Rust tests, and Python contract tests. It
+The native gate runs formatting, clippy, Rust tests, and Python contract tests. It
 supplies explicit application resources, limits build/test concurrency, and
 rejects a checkout containing `config/household.yaml`. Export review is separate.
 
