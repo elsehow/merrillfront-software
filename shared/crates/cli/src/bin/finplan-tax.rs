@@ -11,6 +11,8 @@
 //! `us_elected_year` accepts itemization and foreign-earned income
 //! election evidence in nominal US cents.
 //! `us_regular_credit_limit` checks the regular-tax limit on vetted groups.
+//! `canadian_acb` projects already-valued acquisitions and dispositions
+//! supplied by the broker adapter, using the shared Canadian cost pool.
 //! Every other operation compiles
 //! `tax::bridge`'s piecewise-linear graph, which an optimizer searches over
 //! and never reports (`tax::bridge`).
@@ -19,6 +21,8 @@ use std::io::{self, Read};
 use tax::ca::annual_evidence as canada;
 use tax::engine::trial;
 
+#[path = "finplan_tax/acb.rs"]
+mod acb;
 #[path = "finplan_tax/native_year.rs"]
 mod native_year;
 
@@ -67,6 +71,7 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
             Ok(output)
         }
         "native_year" => assessment(name, native_year::evaluate(value)?),
+        "canadian_acb" => assessment(name, acb::evaluate(from_value(value)?)?),
         "canada_estate_year" => assessment(name, canada::assess_estate(&from_value(value)?)?),
         "canada_self_employed_year" => {
             assessment(name, canada::assess_self_employed(&from_value(value)?)?)

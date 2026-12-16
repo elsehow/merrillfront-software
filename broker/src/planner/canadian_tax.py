@@ -14,10 +14,12 @@ Key rules:
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal
+import json
+import subprocess
 
 from .acb_reset import AcbReset
 from .constants import DEFAULT_USD_CAD_RATE
-from .merrillfront_tax import canadian_bank
+from .merrillfront_tax import TaxEngineUnavailable, binary_path, canadian_bank
 from .types import Portfolio, RealizedTrade, TaxLot
 
 
@@ -139,7 +141,7 @@ def _get_fx_rate(fx_rates: dict[date, Decimal], target_date: date) -> Decimal:
 
 @dataclass
 class _AcbPool:
-    """Mutable ACB tracking for one symbol."""
+    """Total units and cost for a display pool or historical diagnostic."""
 
     total_shares: Decimal = Decimal("0")
     total_cad_cost: Decimal = Decimal("0")
@@ -165,6 +167,81 @@ class _AcbPool:
         self.total_shares -= actual_shares
         self.total_cad_cost -= cad_cost
         return cad_cost
+
+
+def _native_acb(events):
+    """Use shared nominal Decimal unit costs for an ordered broker book."""
+    if not events:
+        return {}, []
+
+    def wire(value):
+        text = format(Decimal(value), "f")
+        return text.rstrip("0").rstrip(".") if "." in text else text
+
+    wire_events = [dict(kind=kind, symbol=symbol, shares=wire(shares),
+                        **{"cost" if kind == "acquire" else "proceeds": wire(amount)})
+                   for kind, symbol, shares, amount in events]
+    symbols = dict.fromkeys(event[1] for event in events)
+    sales = sum(event[0] == "dispose" for event in events)
+    request = json.dumps({"operation": "canadian_acb", "events": wire_events}, allow_nan=False)
+
+    def decimal(value):
+        if not isinstance(value, str):
+            raise ValueError("Invalid ACB amount")
+        d = Decimal(value)
+        if not d.is_finite():
+            raise ValueError("Invalid ACB amount")
+        return d
+
+    try:
+        output = subprocess.run([binary_path()], input=request, text=True,
+                                capture_output=True, timeout=15, check=True)
+        response = json.loads(output.stdout)
+        if (response["schema_version"] != 1 or response["engine"] != "merrillfront-tax"
+                or response["scope"] != "canadian_acb"):
+            raise ValueError("Unsupported Canadian ACB protocol")
+        result = response["result"]
+        pools = result["pools"]
+        details = result["dispositions"]
+        if (not isinstance(pools, dict) or set(pools) != set(symbols)
+                or not isinstance(details, list) or len(details) != sales):
+            raise ValueError("Incomplete Canadian ACB result")
+        pools = {symbol: _AcbPool(decimal(pools[symbol]["shares"]), decimal(pools[symbol]["cost"]))
+                 for symbol in symbols}
+        details = [(decimal(row["basis"]), decimal(row["gain"])) for row in details]
+    except (OSError, ValueError, KeyError, TypeError, ArithmeticError,
+            subprocess.SubprocessError) as error:
+        raise TaxEngineUnavailable("Merrillfront Canadian ACB evaluation failed; rebuild finplan-tax.") from error
+    return pools, details
+
+
+def _replay_acb(events):
+    # The legacy readers can carry invalid acquisitions or signed broker
+    # quantities/proceeds. Keep those symbols' diagnostics separate from the
+    # native pool; unrelated symbols, including repeating unit costs, still
+    # use the shared convention. Native failures propagate to the caller.
+    legacy_symbols = {
+        symbol for kind, symbol, shares, amount in events
+        if not isinstance(symbol, str) or not symbol.strip() or shares < 0
+        or (kind == "acquire" and shares == 0) or amount < 0
+    }
+    if not legacy_symbols:
+        return _native_acb(events)
+    pools, native = _native_acb([event for event in events if event[1] not in legacy_symbols])
+    native = iter(native)
+    dispositions = []
+    for kind, symbol, shares, cad in events:
+        if symbol not in legacy_symbols:
+            if kind == "dispose":
+                dispositions.append(next(native))
+            continue
+        pool = pools.setdefault(symbol, _AcbPool())
+        if kind == "acquire":
+            pool.add_shares(shares, cad)
+        else:
+            basis = pool.remove_shares(shares)
+            dispositions.append((basis, cad - basis))
+    return {symbol: pools[symbol] for _, symbol, _, _ in events}, dispositions
 
 
 def _reconstruct_purchases(
@@ -279,37 +356,26 @@ def _replay_events(
         events.append((sdate, "sell", sym, shares, usd_proceeds, usd_cost_fifo))
 
     events.sort(key=lambda e: (e[0], 0 if e[1] == "buy" else 1))
+    valued = [
+        (when, kind, symbol, shares,
+         amount * _get_fx_rate(fx_rates, when) if kind == "buy" or record_details else Decimal(0),
+         amount, fifo)
+        for when, kind, symbol, shares, amount, fifo in events
+    ]
 
-    pools: dict[str, _AcbPool] = {}
-    details: list[CanadianTradeDetail] = []
+    pools, dispositions = _replay_acb([
+        ("acquire" if kind == "buy" else "dispose", symbol, shares, cad)
+        for _, kind, symbol, shares, cad, _, _ in valued
+    ])
 
-    for evt_date, evt_type, symbol, shares, usd_amount, usd_cost_fifo in events:
-        if symbol not in pools:
-            pools[symbol] = _AcbPool()
-        pool = pools[symbol]
-
-        if evt_type == "buy":
-            fx_rate = _get_fx_rate(fx_rates, evt_date)
-            pool.add_shares(shares, usd_amount * fx_rate)
-        elif evt_type == "sell" and record_details:
-            fx_rate = _get_fx_rate(fx_rates, evt_date)
-            cad_proceeds = usd_amount * fx_rate
-            cad_acb_cost = pool.remove_shares(shares)
-            cad_gain = cad_proceeds - cad_acb_cost
-            details.append(CanadianTradeDetail(
-                symbol=symbol,
-                trade_date=evt_date,
-                quantity=shares,
-                usd_proceeds=usd_amount,
-                usd_cost_fifo=usd_cost_fifo,
-                cad_proceeds=cad_proceeds,
-                cad_acb_cost=cad_acb_cost,
-                cad_gain=cad_gain,
-            ))
-        elif evt_type == "sell":
-            pool.remove_shares(shares)
-
-    return pools, details
+    if not record_details:
+        return pools, []
+    sale_events = (event for event in valued if event[1] == "sell")
+    return pools, [
+        CanadianTradeDetail(symbol, when, shares, usd, fifo, cad, basis, gain)
+        for (when, _, symbol, shares, cad, usd, fifo), (basis, gain)
+        in zip(sale_events, dispositions, strict=True)
+    ]
 
 
 def build_acb_pools(
@@ -355,7 +421,10 @@ def project_canadian_gains(
     acb_pools: dict[str, _AcbPool],
     current_fx_rate: Decimal,
 ) -> tuple[tuple[ProjectedCanadianGain, ...], Decimal]:
-    """Project Canadian gains on proposed sells using current ACB pools.
+    """Project Canadian gains with the shared Decimal cost per held unit.
+
+    Sell proposals with more shares than a pool has use only its covered
+    basis. The legacy report still includes the full proposed proceeds.
 
     Args:
         proposed_sells: List of (symbol, quantity, usd_market_value) to sell.
@@ -365,33 +434,18 @@ def project_canadian_gains(
     Returns:
         (details, net_cad_gain) tuple.
     """
-    # Copy pools so we don't mutate the originals
-    pools = {sym: _AcbPool(p.total_shares, p.total_cad_cost) for sym, p in acb_pools.items()}
-
-    details: list[ProjectedCanadianGain] = []
-    total = Decimal("0")
-
-    for symbol, quantity, usd_value in proposed_sells:
-        pool = pools.get(symbol)
-        if pool is None:
-            pool = _AcbPool()
-            pools[symbol] = pool
-
-        cad_proceeds = usd_value * current_fx_rate
-        cad_acb_cost = pool.remove_shares(quantity)
-        cad_gain = cad_proceeds - cad_acb_cost
-        total += cad_gain
-
-        details.append(ProjectedCanadianGain(
-            symbol=symbol,
-            quantity=quantity,
-            usd_proceeds=usd_value,
-            cad_proceeds=cad_proceeds,
-            cad_acb_cost=cad_acb_cost,
-            cad_gain=cad_gain,
-        ))
-
-    return tuple(details), total
+    valued = [(symbol, shares, usd, usd * current_fx_rate)
+              for symbol, shares, usd in proposed_sells]
+    relevant = {symbol: acb_pools[symbol] for symbol, _, _, _ in valued if symbol in acb_pools}
+    events = [("acquire", symbol, pool.total_shares, pool.total_cad_cost)
+              for symbol, pool in relevant.items() if pool.total_shares != 0]
+    events.extend(("dispose", symbol, shares, cad) for symbol, shares, _, cad in valued)
+    _, dispositions = _replay_acb(events)
+    details = tuple(
+        ProjectedCanadianGain(symbol, shares, usd, cad, basis, gain)
+        for (symbol, shares, usd, cad), (basis, gain) in zip(valued, dispositions, strict=True)
+    )
+    return details, sum((row.cad_gain for row in details), Decimal(0))
 
 
 def compute_canadian_gains(
@@ -569,12 +623,11 @@ def build_acb_pools_exact(
        see corporate_actions.py).
     4. Buys: dated post-reset acquisition legs of later sales, plus
        surviving lots opened after the reset, at cost x open-date FX.
-       Pre-reset acquisition legs are already in the seed; a pre-reset
-       leg missing from the snapshot raises AcbResetGapError. A VARIOUS
-       (aggregated) leg is covered by the seed when the symbol is in the
-       snapshot; otherwise it must be a post-reset buy and is
-       synthesized at the sale date (contemporaneous FX — documented
-       approximation for aggregated rows).
+       The seed and sourced corporate actions supply known pre-reset legs.
+       Uncovered dated legs retain a reported-cost estimate and an unseeded
+       acquisition entry for review. VARIOUS (aggregated) legs use available
+       seed and corporate action shares before the uncovered portion is
+       synthesized at its sale-date FX, a historical approximation.
     5. Splits: pool share counts restate on the split date, cost
        unchanged, so trades recorded in contemporaneous units keep
        matching the pool's units.

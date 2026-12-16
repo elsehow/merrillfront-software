@@ -157,6 +157,20 @@ class TestComputeCanadianGainsLotLevel:
 class TestComputeCanadianGainsACB:
     """Tests for true ACB computation (with portfolio)."""
 
+    def test_reconciled_lots_use_the_shared_pool_during_replay(self, monkeypatch):
+        def unexpected_legacy_operation(*_):
+            raise AssertionError("representable replay should use the shared pool")
+
+        monkeypatch.setattr(_AcbPool, "add_shares", unexpected_legacy_operation)
+        monkeypatch.setattr(_AcbPool, "remove_shares", unexpected_legacy_operation)
+        sold = _trade(symbol="ABC", quantity=Decimal("2.50"), cost_basis=Decimal("25"),
+                      realized_pnl=Decimal("5"), open_date=date(2025, 6, 1),
+                      trade_date=date(2026, 3, 15))
+        book = _portfolio(realized_trades=[sold])
+        report = compute_canadian_gains((sold,), FLAT_FX, portfolio=book)
+        assert report.trades[0].cad_acb_cost == Decimal("33.75")
+        assert report.net_cad_gain == Decimal("6.75")
+
     def test_single_lot_single_sale_flat_fx(self):
         """One purchase, one sale, flat FX — ACB matches lot-level."""
         lot = _lot(symbol="X", quantity=Decimal("10"), cost_basis=Decimal("1000"),
@@ -503,6 +517,44 @@ class TestProjectCanadianGains:
         assert details[0].cad_acb_cost == Decimal("0")
         assert details[0].cad_gain == Decimal("1350")
         assert total == Decimal("1350")
+
+    def test_fractional_sales_use_the_shared_pool_in_sequence(self, monkeypatch):
+        def unexpected_legacy_sale(*_):
+            raise AssertionError("representable sale should use the shared pool")
+
+        monkeypatch.setattr(_AcbPool, "remove_shares", unexpected_legacy_sale)
+        pools = {"ABC": _AcbPool(Decimal("2.50"), Decimal("12.50"))}
+        details, total = project_canadian_gains([
+            ("ABC", Decimal("0.25"), Decimal("2.10")),
+            ("ABC", Decimal("1.125"), Decimal("11.25")),
+        ], pools, Decimal("1.4"))
+        assert [d.cad_acb_cost for d in details] == [Decimal("1.25"), Decimal("5.625")]
+        assert total == Decimal("11.815")
+        assert pools["ABC"].total_cad_cost == Decimal("12.50")
+
+    def test_projected_sales_still_cap_basis_at_shares_held(self, monkeypatch):
+        def unexpected_legacy_sale(*_):
+            raise AssertionError("excess sale quantities use the shared pool's covered basis")
+
+        monkeypatch.setattr(_AcbPool, "remove_shares", unexpected_legacy_sale)
+        details, total = project_canadian_gains(
+            [("ABC", Decimal("3"), Decimal("60")), ("ABC", Decimal("1"), Decimal("10"))],
+            {"ABC": _AcbPool(Decimal("2"), Decimal("30"))}, Decimal("1"),
+        )
+        assert [d.cad_acb_cost for d in details] == [Decimal("30"), Decimal(0)]
+        assert total == Decimal("40")
+
+    def test_repeating_native_unit_basis_stays_constant_after_each_sale(self, monkeypatch):
+        def unexpected_legacy_sale(*_):
+            raise AssertionError("a repeating unit basis still uses the shared pool")
+
+        monkeypatch.setattr(_AcbPool, "remove_shares", unexpected_legacy_sale)
+        details, _ = project_canadian_gains(
+            [("ABC", Decimal("1"), Decimal("50"))] * 3,
+            {"ABC": _AcbPool(Decimal("3"), Decimal("100"))}, Decimal("1"),
+        )
+        assert [d.cad_acb_cost for d in details] == [Decimal("33.333333333333333333333333333")] * 3
+        assert [d.cad_gain for d in details] == [Decimal("16.666666666666666666666666667")] * 3
 
 
 class TestApplyInclusionRate:

@@ -8,17 +8,6 @@ plan and liquidation breakdown. Assessed years are not debited again.
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-import logging
-
-logger = logging.getLogger(__name__)
-
-# US long-term threshold, matching the optimizer's ST/LT classification.
-
-# Warn while the plan is still CA-free but its gains alone consume a
-# meaningful fraction of the remaining bank — plans have reached the
-# scale where the objective's "CA leg is free" assumption needs a
-# fresh look.
-_PLAN_SCALE_WARN_FRACTION = Decimal("0.5")
 
 
 @dataclass(frozen=True)
@@ -60,6 +49,31 @@ class UnrealizedPosition:
     ca_net_cad: Decimal  # net CAD ACB gain if everything sold today
 
 
+def _marked_canadian_gains(market_values, quantities, pools, fx, *, require_pool):
+    """Value held positions, retaining the legacy diagnostic for pool gaps."""
+    from .canadian_tax import project_canadian_gains
+
+    covered = []
+    gains = {}
+    for symbol, market_value in market_values.items():
+        pool = pools.get(symbol)
+        if pool is None or pool.total_shares <= 0:
+            if require_pool:
+                raise ValueError(f"Canadian ACB pool unavailable for held symbol {symbol}")
+            continue
+        quantity = quantities[symbol]
+        if quantity > pool.total_shares:
+            # A historical pool may not reconcile to today's positions.
+            # This diagnostic marks the full holding at its observed unit
+            # basis, without asserting custody or disposing unsupported shares.
+            gains[symbol] = market_value * fx - quantity * pool.per_share
+        else:
+            covered.append((symbol, quantity, market_value))
+    details, _ = project_canadian_gains(covered, pools, fx)
+    gains.update((detail.symbol, detail.cad_gain) for detail in details)
+    return (gains[symbol] for symbol in market_values if symbol in gains)
+
+
 def unrealized_position(
     current_lots,
     replay,          # canadian_tax.ExactReplayResult
@@ -77,7 +91,6 @@ def unrealized_position(
     us_st = us_lt = Decimal("0")
     mv_by_canon: dict[str, Decimal] = {}
     qty_by_canon: dict[str, Decimal] = {}
-    basis_by_canon: dict[str, Decimal] = {}
     for lot in current_lots:
         pnl = lot.quantity * lot.market_price - lot.cost_basis
         if lot.is_long_term(as_of):
@@ -88,16 +101,10 @@ def unrealized_position(
         mv_by_canon[c] = mv_by_canon.get(c, Decimal("0")) + (
             lot.quantity * lot.market_price)
         qty_by_canon[c] = qty_by_canon.get(c, Decimal("0")) + lot.quantity
-        basis_by_canon[c] = basis_by_canon.get(c, Decimal("0")) + lot.cost_basis
 
-    ca_net = Decimal("0")
-    for c, mv in mv_by_canon.items():
-        pool = replay.pools.get(c)
-        if pool is not None and pool.total_shares > 0:
-            cost_cad = pool.per_share * qty_by_canon[c]
-        else:
-            raise ValueError(f"Canadian ACB pool unavailable for held symbol {c}")
-        ca_net += mv * fx_today - cost_cad
+    ca_net = sum(_marked_canadian_gains(
+        mv_by_canon, qty_by_canon, replay.pools, fx_today, require_pool=True,
+    ), Decimal(0))
 
     return UnrealizedPosition(us_st_usd=us_st, us_lt_usd=us_lt,
                               ca_net_cad=ca_net)
@@ -130,9 +137,7 @@ def assess_canadian_ledger(
     net losses add a projected carryforward, subject to household review.
     """
     from .acb_reset import _canon
-    from .canadian_tax import (
-        project_canadian_gains, taxable_capital_gain, unsheltered_gross_gain,
-    )
+    from .canadian_tax import project_canadian_gains, unsheltered_gross_gain
 
     sells = [(_canon(sym), qty, mv) for sym, qty, mv in proposed_sells]
     details, plan_gain = project_canadian_gains(sells, replay.pools, fx_today)
@@ -160,13 +165,9 @@ def assess_canadian_ledger(
         mv_by_canon[c] = mv_by_canon.get(c, Decimal("0")) + (
             lot.quantity * lot.market_price)
         qty_by_canon[c] = qty_by_canon.get(c, Decimal("0")) + lot.quantity
-    worst_case = Decimal("0")
-    for c, mv in mv_by_canon.items():
-        pool = replay.pools.get(c)
-        if pool is None or pool.total_shares <= 0:
-            continue
-        cost = pool.per_share * qty_by_canon[c]
-        worst_case += max(Decimal("0"), mv * fx_today - cost)
+    worst_case = sum((max(Decimal(0), gain) for gain in _marked_canadian_gains(
+        mv_by_canon, qty_by_canon, replay.pools, fx_today, require_pool=False,
+    )), Decimal(0))
 
     warnings = []
     if taxable > 0:

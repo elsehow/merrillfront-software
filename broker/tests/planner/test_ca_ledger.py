@@ -157,6 +157,58 @@ def test_unrealized_position_missing_pool_is_unavailable():
         unrealized_position(lots, _replay([]), FX_TODAY, date(2026, 8, 5))
 
 
+def test_unrealized_position_keeps_legacy_mark_for_an_unreconciled_pool():
+    from dataclasses import replace
+    from src.planner.ca_ledger import unrealized_position
+    from src.planner.canadian_tax import _AcbPool
+
+    lots = [_lot("AAPL", "100", "150")]
+    replay = replace(_replay(lots), pools={"AAPL": _AcbPool(Decimal(50), Decimal(6250))})
+    unrl = unrealized_position(lots, replay, FX_TODAY, date(2026, 8, 5))
+    assert unrl.ca_net_cad == Decimal("15000") * FX_TODAY - Decimal("12500")
+
+
+def test_native_projection_preserves_invented_opening_basis_ranges(tmp_path):
+    import hashlib
+    import json
+    from types import SimpleNamespace
+
+    from src.planner.canadian_tax import project_canadian_gains
+    from src.planner.shared_basis import load_shared_basis
+
+    positions = tmp_path / "lots.csv"
+    positions.write_text("Symbol,AssetClass,PositionValue,Quantity\nEXAMPLE,STK,100,1\nEXAMPLE,STK,200,2\n")
+    ratios = {"low": "0.8", "value": "1", "high": "1.2", "provenance": "invented range"}
+    sidecar = {
+        "as_of": "2026-03-01", "provenance": "invented opening marks",
+        "lots_sha256": hashlib.sha256(positions.read_bytes()).hexdigest(),
+        "lots": [{"row": index, "symbol": "EXAMPLE", "cad_per_usd": ratios}
+                 for index in range(2)],
+    }
+    (tmp_path / "basis.yaml").write_text(json.dumps(sidecar))
+    plan = tmp_path / "plan.yaml"
+    plan.write_text(json.dumps({
+        "evaluation_date": "2026-03-01",
+        "accounts": [{"name": "example", "opening_basis_file": "basis.yaml"}],
+        "opening_tax_year": {"as_of": "2026-03-01", "income": [{
+            "member": "example-owner", "tax_character": "stcg",
+            "cad": {"low": "-35", "value": "-25", "high": "-10", "provenance": "invented YTD"},
+        }]},
+    }))
+    facts = SimpleNamespace(plan_path=plan, account="example", owner="example-owner")
+    basis = load_shared_basis(facts, positions, [
+        _lot("EXAMPLE", "1", "150"), _lot("EXAMPLE", "2", "150"),
+    ])
+    assert basis.provisional
+    assert (basis.ytd_low, basis.net_for_year(2026), basis.ytd_high) == (
+        Decimal("-35"), Decimal("-25"), Decimal("-10"),
+    )
+    proposed = [("EXAMPLE", Decimal("1"), Decimal("150"))]
+    gains = [project_canadian_gains(proposed, pools, Decimal("1.25"))[1]
+             for pools in (basis.low_pools, basis.pools, basis.high_pools)]
+    assert gains == [Decimal("107.5"), Decimal("87.5"), Decimal("67.5")]
+
+
 def test_bank_debited_by_replayed_positive_years():
     """bank_remaining reflects every replayed year's positive net."""
     from src.planner.trade_history import HistoricalSale
