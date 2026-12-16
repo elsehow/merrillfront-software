@@ -67,6 +67,23 @@ theorem split_conserves (first second cut : ℕ) :
     (split first second cut).1 + (split first second cut).2 = first + second - cut := by
   exact Nat.add_sub_of_le (share_le _ _ _)
 
+/-- Allowable losses first reduce ordinary gains in their own category.
+The domestic limitation applies only to the excess of gains over foreign
+losses. The last two amounts are losses still to apply to other income. -/
+def capitalWeights (ordinary treaty foreignLoss domesticLoss : ℕ) : ℕ × ℕ × ℕ × ℕ :=
+  let cut := reduction (ordinary + treaty) foreignLoss domesticLoss
+  let gains := split (ordinary - foreignLoss) treaty cut
+  (gains.1, gains.2, foreignLoss - ordinary, domesticLoss - cut)
+
+/-- A cent of loss either reduces a capital weight or remains to apply.
+In particular an excess foreign loss cannot also reduce the treaty gain. -/
+theorem capital_accounted (ordinary treaty foreignLoss domesticLoss : ℕ) :
+    let w := capitalWeights ordinary treaty foreignLoss domesticLoss
+    w.1 + w.2.1 + foreignLoss + domesticLoss =
+      ordinary + treaty + w.2.2.1 + w.2.2.2 := by
+  simp only [capitalWeights, split_conserves, reduction]
+  omega
+
 -- §1.904(b)-1(a)(4), Examples 1–3. These test just the capital limitation.
 -- Example 1 keeps 4,000 in passive and a separate 3,000 general loss.
 example : 6000 - reduction 6000 3000 2000 = 4000 := by decide

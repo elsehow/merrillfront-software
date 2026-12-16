@@ -45,6 +45,47 @@ pub struct Sources {
     pub estimated: usize,
 }
 
+/// The payment test is applied to a gain before netting. An observed
+/// payment replaces the estimate, including a reported zero.
+pub fn gain_source(
+    abroad: bool,
+    gain: u128,
+    paid: Option<u128>,
+    pool: u128,
+    weight: u128,
+    positive: u128,
+    quote: Option<crate::currency::Quote>,
+) -> Source {
+    let payment = match paid {
+        Some(amount) => amount,
+        None => credit_amount(share(pool, weight, positive), quote),
+    };
+    treaty::source(abroad, gain, treaty::Item::Gains(payment))
+}
+
+/// Positive capital weights and unused losses in each category after
+/// the capital gain limitation. Losses supplied here are allowable now.
+/// The residual cent goes to the treaty category (StockSales.split).
+pub fn capital_weights(
+    canada: u128,
+    treaty: u128,
+    foreign_loss: u128,
+    domestic_loss: u128,
+) -> (u128, u128, u128, u128) {
+    let same = min(foreign_loss, canada);
+    let ordinary = canada - same;
+    let positive = ordinary + treaty;
+    let cut = stock_reduction(canada + treaty, foreign_loss, domestic_loss);
+    let admitted = positive - cut;
+    let first = canadian_part(admitted, ordinary, positive);
+    (
+        first,
+        admitted - first,
+        foreign_loss - same,
+        domestic_loss - cut,
+    )
+}
+
 /// The Canadian inclusion and tax pool are already net of Canadian losses.
 /// For forecasts apportion that tax by positive Canadian gain. A supplied
 /// payment controls the source test alone, never the size of the credit.
@@ -72,11 +113,9 @@ fn classify(
             continue;
         }
         let gain = sale.us as u128;
-        let paid = sale.paid_us.unwrap_or_else(|| {
-            result.estimated += 1;
-            credit_amount(share(pool, weight, positive), quote)
-        });
-        if treaty::source(abroad, gain, treaty::Item::Gains(paid)) == Source::Canada {
+        result.estimated += usize::from(sale.paid_us.is_none());
+        if gain_source(abroad, gain, sale.paid_us, pool, weight, positive, quote) == Source::Canada
+        {
             result.canadian_gain += gain;
             canadian_weight += weight;
         } else {
@@ -130,12 +169,8 @@ fn allocate(members: &[usize], filing: Filing, rows: &[Sources], basis: &mut [Ba
     }
     // §1.904(b)-1(a). A loss in the ordinary foreign category is
     // applied there first. It cannot itself cap the treaty category.
-    let same = min(used_foreign, canada);
-    let positive = canada - same + treaty_gain;
-    let reduction = stock_reduction(gains, used_foreign, used_domestic);
-    let admitted = positive - reduction;
-    let mut left_ca = canadian_part(admitted, canada - same, positive);
-    let mut left_treaty = admitted - left_ca;
+    let (mut left_ca, mut left_treaty, foreign_rest, domestic_rest) =
+        capital_weights(canada, treaty_gain, used_foreign, used_domestic);
     for &p in members {
         let r = rows[p];
         let c = share(left_ca, r.canadian_gain, canada);
@@ -164,9 +199,9 @@ fn allocate(members: &[usize], filing: Filing, rows: &[Sources], basis: &mut [Ba
             domestic.extend([&mut b.passive.us, &mut b.general.us]);
         }
     }
-    let rest = reduce(used_foreign - same, &mut local);
+    let rest = reduce(foreign_rest, &mut local);
     let excess = reduce(rest, &mut other);
-    reduce(excess + used_domestic - reduction, &mut domestic);
+    reduce(excess + domestic_rest, &mut domestic);
 }
 
 fn prepare(

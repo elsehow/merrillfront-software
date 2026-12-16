@@ -1477,6 +1477,156 @@ def list_sum
   else ok 0#u128
 partial_fixpoint
 
+/-- [taxes::us::sale_at_home]:
+    Source: 'src/us.rs', lines 189:0-191:1
+    Visibility: public -/
+def us.sale_at_home
+  (us_person : Bool) (home_abroad : Bool) (gain : Std.U128) (paid : Std.U128) :
+  Result Bool
+  := do
+  if home_abroad
+  then if us_person
+       then let i ← 10#u128 * paid
+            ok (i < gain)
+       else ok false
+  else ok true
+
+/-- [taxes::treaty::Benefit]
+    Source: 'src/treaty.rs', lines 12:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive treaty.Benefit where
+| Us : treaty.Benefit
+| Canadian : treaty.Benefit
+
+/-- [taxes::treaty::Item]
+    Source: 'src/treaty.rs', lines 19:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive treaty.Item where
+| Wages : Bool → Bool → treaty.Item
+| Interest : Bool → treaty.Item
+| Dividends : Bool → treaty.Item
+| Gains : Std.U128 → treaty.Item
+| Pensions : Bool → Bool → treaty.Item
+| Benefits : treaty.Benefit → treaty.Item
+
+/-- [taxes::treaty::at_home]:
+    Source: 'src/treaty.rs', lines 98:0-110:1
+    Visibility: public -/
+def treaty.at_home
+  (home_abroad : Bool) (gross : Std.U128) (i : treaty.Item) : Result Bool := do
+  match i with
+  | treaty.Item.Wages in_us _ => ok in_us
+  | treaty.Item.Interest us_payer => ok us_payer
+  | treaty.Item.Dividends us_payer => ok us_payer
+  | treaty.Item.Gains canada_tax =>
+    us.sale_at_home true home_abroad gross canada_tax
+  | treaty.Item.Pensions us_plan _ => ok us_plan
+  | treaty.Item.Benefits b =>
+    match b with
+    | treaty.Benefit.Us => ok true
+    | treaty.Benefit.Canadian => ok false
+
+/-- [taxes::treaty::us_may_tax]:
+    Source: 'src/treaty.rs', lines 86:0-95:1
+    Visibility: public -/
+def treaty.us_may_tax (gross : Std.U128) (i : treaty.Item) : Result Bool := do
+  match i with
+  | treaty.Item.Wages in_us brief =>
+    if in_us
+    then
+      let brief1 ← if gross <= 1000000#u128
+                     then ok true
+                     else ok brief
+      ok (¬ brief1)
+    else ok false
+  | treaty.Item.Interest _ => ok false
+  | treaty.Item.Dividends us_payer => ok us_payer
+  | treaty.Item.Gains _ => ok false
+  | treaty.Item.Pensions us_plan _ => ok us_plan
+  | treaty.Item.Benefits _ => ok false
+
+/-- [taxes::treaty::source]:
+    Source: 'src/treaty.rs', lines 113:0-121:1
+    Visibility: public -/
+def treaty.source
+  (home_abroad : Bool) (gross : Std.U128) (i : treaty.Item) :
+  Result Source
+  := do
+  let b ← treaty.us_may_tax gross i
+  if b
+  then ok Source.Us
+  else
+    let b1 ← treaty.at_home home_abroad gross i
+    if b1
+    then ok Source.Resourced
+    else ok Source.Canada
+
+/-- [taxes::returns::credit_amount]:
+    Source: 'src/returns.rs', lines 1173:0-1178:1 -/
+def returns.credit_amount
+  (amount : Std.U128) (quote : Option currency.Quote) : Result Std.U128 := do
+  match quote with
+  | none => ok amount
+  | some q => currency.convert_positive amount q.numerator q.denominator
+
+/-- [taxes::returns::sales::gain_source]:
+    Source: 'src/returns/sales.rs', lines 50:0-64:1
+    Visibility: public -/
+def returns.sales.gain_source
+  (abroad : Bool) (gain : Std.U128) (paid : Option Std.U128) (pool : Std.U128)
+  (weight : Std.U128) (positive : Std.U128) (quote : Option currency.Quote) :
+  Result Source
+  := do
+  let payment ←
+    match paid with
+    | none =>
+      do
+      let i ← schedule.share pool weight positive
+      returns.credit_amount i quote
+    | some amount => ok amount
+  treaty.source abroad gain (treaty.Item.Gains payment)
+
+/-- [taxes::returns::stock_reduction]:
+    Source: 'src/returns.rs', lines 1678:0-1680:1
+    Visibility: public -/
+def returns.stock_reduction
+  (gains : Std.U128) (foreign_loss : Std.U128) (domestic_loss : Std.U128) :
+  Result Std.U128
+  := do
+  let i ← sub gains foreign_loss
+  min i domestic_loss
+
+/-- [taxes::returns::canadian_part]:
+    Source: 'src/returns.rs', lines 1667:0-1669:1
+    Visibility: public -/
+def returns.canadian_part
+  (admitted : Std.U128) (canada : Std.U128) (total : Std.U128) :
+  Result Std.U128
+  := do
+  schedule.share admitted canada total
+
+/-- [taxes::returns::sales::capital_weights]:
+    Source: 'src/returns/sales.rs', lines 69:0-87:1
+    Visibility: public -/
+def returns.sales.capital_weights
+  (canada : Std.U128) (treaty : Std.U128) (foreign_loss : Std.U128)
+  (domestic_loss : Std.U128) :
+  Result (Std.U128 × Std.U128 × Std.U128 × Std.U128)
+  := do
+  let same ← min foreign_loss canada
+  let ordinary ← canada - same
+  let positive ← ordinary + treaty
+  let i ← canada + treaty
+  let cut ← returns.stock_reduction i foreign_loss domestic_loss
+  let admitted ← positive - cut
+  let first ← returns.canadian_part admitted ordinary positive
+  let i1 ← admitted - first
+  let i2 ← foreign_loss - same
+  let i3 ← domestic_loss - cut
+  ok (first, i1, i2, i3)
+
 /-- [taxes::us::Carried]
     Source: 'src/us.rs', lines 1052:0-1055:1
     Visibility: public -/
@@ -1808,26 +1958,6 @@ def returns.canadian_payment
       }
   | Flow.Contributed => ok { payment with amount := ca.amount }
   | Flow.Given _ => ok { payment with amount := ca.amount }
-
-/-- [taxes::treaty::Benefit]
-    Source: 'src/treaty.rs', lines 12:0-15:1
-    Visibility: public -/
-@[discriminant isize]
-inductive treaty.Benefit where
-| Us : treaty.Benefit
-| Canadian : treaty.Benefit
-
-/-- [taxes::treaty::Item]
-    Source: 'src/treaty.rs', lines 19:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive treaty.Item where
-| Wages : Bool → Bool → treaty.Item
-| Interest : Bool → treaty.Item
-| Dividends : Bool → treaty.Item
-| Gains : Std.U128 → treaty.Item
-| Pensions : Bool → Bool → treaty.Item
-| Benefits : treaty.Benefit → treaty.Item
 
 /-- [taxes::returns::item_treaty]:
     Source: 'src/returns.rs', lines 194:0-204:1
@@ -2240,72 +2370,6 @@ def returns.gross_from
     here + i5
   else ok 0#u128
 partial_fixpoint
-
-/-- [taxes::us::sale_at_home]:
-    Source: 'src/us.rs', lines 189:0-191:1
-    Visibility: public -/
-def us.sale_at_home
-  (us_person : Bool) (home_abroad : Bool) (gain : Std.U128) (paid : Std.U128) :
-  Result Bool
-  := do
-  if home_abroad
-  then if us_person
-       then let i ← 10#u128 * paid
-            ok (i < gain)
-       else ok false
-  else ok true
-
-/-- [taxes::treaty::at_home]:
-    Source: 'src/treaty.rs', lines 98:0-110:1
-    Visibility: public -/
-def treaty.at_home
-  (home_abroad : Bool) (gross : Std.U128) (i : treaty.Item) : Result Bool := do
-  match i with
-  | treaty.Item.Wages in_us _ => ok in_us
-  | treaty.Item.Interest us_payer => ok us_payer
-  | treaty.Item.Dividends us_payer => ok us_payer
-  | treaty.Item.Gains canada_tax =>
-    us.sale_at_home true home_abroad gross canada_tax
-  | treaty.Item.Pensions us_plan _ => ok us_plan
-  | treaty.Item.Benefits b =>
-    match b with
-    | treaty.Benefit.Us => ok true
-    | treaty.Benefit.Canadian => ok false
-
-/-- [taxes::treaty::us_may_tax]:
-    Source: 'src/treaty.rs', lines 86:0-95:1
-    Visibility: public -/
-def treaty.us_may_tax (gross : Std.U128) (i : treaty.Item) : Result Bool := do
-  match i with
-  | treaty.Item.Wages in_us brief =>
-    if in_us
-    then
-      let brief1 ← if gross <= 1000000#u128
-                     then ok true
-                     else ok brief
-      ok (¬ brief1)
-    else ok false
-  | treaty.Item.Interest _ => ok false
-  | treaty.Item.Dividends us_payer => ok us_payer
-  | treaty.Item.Gains _ => ok false
-  | treaty.Item.Pensions us_plan _ => ok us_plan
-  | treaty.Item.Benefits _ => ok false
-
-/-- [taxes::treaty::source]:
-    Source: 'src/treaty.rs', lines 113:0-121:1
-    Visibility: public -/
-def treaty.source
-  (home_abroad : Bool) (gross : Std.U128) (i : treaty.Item) :
-  Result Source
-  := do
-  let b ← treaty.us_may_tax gross i
-  if b
-  then ok Source.Us
-  else
-    let b1 ← treaty.at_home home_abroad gross i
-    if b1
-    then ok Source.Resourced
-    else ok Source.Canada
 
 /-- [taxes::returns::source]:
     Source: 'src/returns.rs', lines 389:0-396:1
@@ -3859,14 +3923,6 @@ structure returns.Year1 where
   gain_at : alloc.vec.Vec Source
   treaty : alloc.vec.Vec returns.FromUs
   canada_paid : alloc.vec.Vec (us.PerCategory (PerSource Std.U128))
-
-/-- [taxes::returns::credit_amount]:
-    Source: 'src/returns.rs', lines 1173:0-1178:1 -/
-def returns.credit_amount
-  (amount : Std.U128) (quote : Option currency.Quote) : Result Std.U128 := do
-  match quote with
-  | none => ok amount
-  | some q => currency.convert_positive amount q.numerator q.denominator
 
 /-- [taxes::us::foreign_in]:
     Source: 'src/us.rs', lines 143:0-154:1
@@ -6001,15 +6057,6 @@ def returns.losses_on
       alloc.vec.Vec.push v (i3, b)
     else ok (alloc.vec.Vec.new (Std.Usize × us.Losses))
 
-/-- [taxes::returns::canadian_part]:
-    Source: 'src/returns.rs', lines 1667:0-1669:1
-    Visibility: public -/
-def returns.canadian_part
-  (admitted : Std.U128) (canada : Std.U128) (total : Std.U128) :
-  Result Std.U128
-  := do
-  schedule.share admitted canada total
-
 /-- [taxes::returns::foreign_stock_loss]:
     Source: 'src/returns.rs', lines 1672:0-1674:1
     Visibility: public -/
@@ -6020,16 +6067,6 @@ def returns.foreign_stock_loss
        then ok (highest >= 100000#u32)
        else ok false
   else ok false
-
-/-- [taxes::returns::stock_reduction]:
-    Source: 'src/returns.rs', lines 1678:0-1680:1
-    Visibility: public -/
-def returns.stock_reduction
-  (gains : Std.U128) (foreign_loss : Std.U128) (domestic_loss : Std.U128) :
-  Result Std.U128
-  := do
-  let i ← sub gains foreign_loss
-  min i domestic_loss
 
 /-- [taxes::returns::assign_basis]: loop body 0:
     Source: 'src/returns.rs', lines 1688:4-1692:5 -/

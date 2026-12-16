@@ -5,6 +5,7 @@ public import Merrillfront.Law.Engine.Proof.CanadaClaims
 public import Merrillfront.Law.Engine.Proof.USElections
 public import Merrillfront.Law.Engine.Proof.Year
 public import Merrillfront.Law.Engine.Proof.Basis
+public import Merrillfront.Law.Engine.Proof.Sales
 
 /-!
 # The Rust tax engine meets the specification

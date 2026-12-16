@@ -25,6 +25,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
 (cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
+    --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
     --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
