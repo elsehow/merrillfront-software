@@ -200,9 +200,10 @@ def test_expatriation_response_requires_its_scenario_allocation(monkeypatch):
         tax.assess_year(scenario)
 
 
-@pytest.mark.parametrize('salary,change', [(3500, '-0.35'), (50000, '88'), (85000, '104.15')])
+@pytest.mark.parametrize('salary,change', [(3500, '-0.35'), (50000, '88'), (85000, '67.40'), (87400, '-28.60')])
 def test_requested_year_reaches_the_canadian_payroll_schedule(salary, change):
-    # CPP savings of $0, $93 and $142.20 are offset by the higher EI premium.
+    # At $85,000, CPP falls from $4,230.45 + $416 to $4,209 + $332.
+    # At $87,400, the new CPP2 ceiling adds $96, reversing the saving.
     # EI rises from 1.63% of up to $68,900 to 1.64% of up to $70,800.
     # At both ceilings the increase is $1,161.12 - $1,123.07 = $38.05.
     income = [['EmploymentSalary', D(salary)]]
