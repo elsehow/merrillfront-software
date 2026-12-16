@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use wait_timeout::ChildExt;
 
+mod archive;
 mod export;
 mod package;
 mod release;
@@ -40,6 +41,9 @@ enum Action {
         review: export::Review,
         output: PathBuf,
     },
+    /// Capture, verify or restore a local private migration archive.
+    #[command(subcommand)]
+    Archive(archive::Action),
     /// Build and seal reviewed exports, without selecting or starting them.
     Build(Box<package::Build>),
     /// Seal a completed installation once, at its final path.
@@ -81,6 +85,7 @@ fn main() -> Result<()> {
             destination,
         } => println!("{}", review.run(destination.as_deref(), false)?),
         Action::Bundle { review, output } => println!("{}", review.run(Some(&output), true)?),
+        Action::Archive(action) => println!("{}", action.run()?),
         Action::Build(build) => {
             let hash = build.run()?;
             println!(
@@ -117,8 +122,12 @@ fn mkdir(path: &Path) -> Result<()> {
 }
 
 fn sha(path: &Path) -> Result<String> {
+    sha_reader(&mut File::open(path)?)
+}
+
+fn sha_reader(reader: &mut impl io::Read) -> Result<String> {
     let mut hash = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut hash)?;
+    io::copy(reader, &mut hash)?;
     Ok(format!("{:x}", hash.finalize()))
 }
 
