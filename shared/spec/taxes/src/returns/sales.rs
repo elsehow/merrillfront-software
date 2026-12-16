@@ -40,6 +40,7 @@ impl Sale {
 pub struct Sources {
     pub canadian_gain: u128,
     pub treaty_gain: u128,
+    pub domestic_gain: u128,
     pub foreign_loss: u128,
     pub domestic_loss: u128,
     pub estimated: usize,
@@ -56,6 +57,10 @@ pub fn gain_source(
     positive: u128,
     quote: Option<crate::currency::Quote>,
 ) -> Source {
+    // Article XXIV does not re-source the domestic stock of a US resident.
+    if !abroad {
+        return Source::Us;
+    }
     let payment = match paid {
         Some(amount) => amount,
         None => credit_amount(share(pool, weight, positive), quote),
@@ -113,13 +118,14 @@ fn classify(
             continue;
         }
         let gain = sale.us as u128;
-        result.estimated += usize::from(sale.paid_us.is_none());
-        if gain_source(abroad, gain, sale.paid_us, pool, weight, positive, quote) == Source::Canada
-        {
-            result.canadian_gain += gain;
-            canadian_weight += weight;
-        } else {
-            result.treaty_gain += gain;
+        result.estimated += usize::from(abroad && sale.paid_us.is_none());
+        match gain_source(abroad, gain, sale.paid_us, pool, weight, positive, quote) {
+            Source::Canada => {
+                result.canadian_gain += gain;
+                canadian_weight += weight;
+            }
+            Source::Resourced => result.treaty_gain += gain,
+            Source::Us => result.domestic_gain += gain,
         }
     }
     (result, canadian_weight, positive)
@@ -143,11 +149,13 @@ fn allocate(members: &[usize], filing: Filing, rows: &[Sources], basis: &mut [Ba
     let mut foreign_loss = 0;
     let mut domestic_loss = 0;
     let mut gains = 0;
+    let mut domestic_gain = 0;
     for &p in members {
         let r = rows[p];
         foreign_loss += r.foreign_loss;
         domestic_loss += r.domestic_loss;
-        gains += r.canadian_gain + r.treaty_gain;
+        gains += r.canadian_gain + r.treaty_gain + r.domestic_gain;
+        domestic_gain += r.domestic_gain;
     }
     if foreign_loss + domestic_loss == 0 {
         return;
@@ -162,6 +170,7 @@ fn allocate(members: &[usize], filing: Filing, rows: &[Sources], basis: &mut [Ba
     let mut treaty_gain = 0;
     for &p in members {
         let r = rows[p];
+        basis[p].passive.us -= r.domestic_gain;
         basis[p].passive.canada -= r.canadian_gain;
         basis[p].passive.resourced -= r.treaty_gain;
         canada += r.canadian_gain;
@@ -169,10 +178,17 @@ fn allocate(members: &[usize], filing: Filing, rows: &[Sources], basis: &mut [Ba
     }
     // §1.904(b)-1(a). A loss in the ordinary foreign category is
     // applied there first. It cannot itself cap the treaty category.
+    // A domestic loss reduces domestic gains before it limits foreign gain.
+    let mut left_us = sub(domestic_gain, used_domestic);
+    let net_domestic_loss = sub(used_domestic, domestic_gain);
     let (mut left_ca, mut left_treaty, foreign_rest, domestic_rest) =
-        capital_weights(canada, treaty_gain, used_foreign, used_domestic);
+        capital_weights(canada, treaty_gain, used_foreign, net_domestic_loss);
     for &p in members {
         let r = rows[p];
+        let u = share(left_us, r.domestic_gain, domestic_gain);
+        basis[p].passive.us += u;
+        left_us -= u;
+        domestic_gain -= r.domestic_gain;
         let c = share(left_ca, r.canadian_gain, canada);
         let t = share(left_treaty, r.treaty_gain, treaty_gain);
         basis[p].passive.canada += c;
@@ -218,7 +234,18 @@ fn prepare(
         let quote = quotes.map(|v| v[p].cad_to_usd);
         let mut x = y.filed[p];
         let net = sub(canada::capital(&x.income), canada::loss_deduction(&x));
-        let mut base = if net == 0 {
+        // The preliminary treaty stage computes both views for every person.
+        // A person outside the Canadian tax view owes no modeled Canadian
+        // tax and cannot generate a credit from that hypothetical calculation.
+        if !member.canada_view.taxes {
+            y.canada_paid[p] = us::zero().foreign;
+            y.treaty[p] = FromUs {
+                wages: 0,
+                dividends: 0,
+                pensions: 0,
+            };
+        }
+        let mut base = if net == 0 || !member.canada_view.taxes {
             None
         } else {
             let xs = items(&input.wrappers, &input.canada_shelters, paid, &y.paid[p]);
@@ -262,6 +289,9 @@ fn prepare(
                 quote,
             );
         }
+        if !abroad {
+            y.gain_at[p] = Source::Us;
+        }
         let received = received_of(input, y, p);
         let mut amounts = us::member_totals(&input.us_figures.limits, &received).foreign;
         let old = to_nat(y.us_gain[p]) + member.us_short_gain as u128;
@@ -270,6 +300,7 @@ fn prepare(
             Source::Resourced => amounts.passive.resourced -= old,
             Source::Us => amounts.passive.us -= old,
         }
+        amounts.passive.us += row.domestic_gain;
         amounts.passive.canada += row.canadian_gain;
         amounts.passive.resourced += row.treaty_gain;
         basis.push(amounts);

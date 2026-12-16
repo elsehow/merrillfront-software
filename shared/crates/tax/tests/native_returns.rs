@@ -415,3 +415,52 @@ fn linked_stock_loss_has_its_own_test_and_needs_no_tax_payment() {
     assert!(check(true, 100_000, "s3").is_err());
     assert!(check(true, 100_000, "missing").is_err());
 }
+
+#[test]
+fn domestic_stock_does_not_unlock_a_treaty_carry() {
+    let member = MemberId::new();
+    let mut household = Household::born_on(&[member], date(1990, 3, 2));
+    household.people[0].resident_in_canada = false;
+    let mut carry = Carried::none(1);
+    carry.0[0].foreign.passive.resourced.left[0] = 100_000;
+    let at = date(2026, 8, 31);
+    let rate = Decimal::new(75, 2);
+    let mut wages = observation(
+        member,
+        TaxFacet::EmploymentSalary,
+        CurrencyFacet::Usd,
+        100_000,
+        at,
+        rate,
+    );
+    if let CashflowEvent::IncomeObserved { facets, .. } = &mut wages.event {
+        facets.social_insurance = SocialInsuranceFacet::UsFica;
+    }
+    let observations = [
+        wages,
+        observation(
+            member,
+            TaxFacet::RealizedLTCGUS,
+            CurrencyFacet::Usd,
+            40_000,
+            at,
+            rate,
+        ),
+    ];
+    let year = Year {
+        year: 2026,
+        joint: false,
+        joint_before: false,
+        indices: TableIndices::BASE,
+        observations: &observations,
+        tax: rate,
+    };
+    let run = |before| tax::engine::native::assess_modeled(&household, &year, before).unwrap();
+    let no_credit = Carried::none(1);
+    let empty = run(&no_credit);
+    let seeded = run(&carry);
+    assert!(seeded.assessed.year.canada.is_empty());
+    assert_eq!(seeded.us_due, empty.us_due);
+    assert_eq!(seeded.sources[0].treaty_gain, 0);
+    assert_eq!(seeded.sources[0].canadian_gain, 0);
+}

@@ -1579,21 +1579,24 @@ def returns.credit_amount
   | some q => currency.convert_positive amount q.numerator q.denominator
 
 /-- [taxes::returns::sales::gain_source]:
-    Source: 'src/returns/sales.rs', lines 50:0-64:1
+    Source: 'src/returns/sales.rs', lines 51:0-69:1
     Visibility: public -/
 def returns.sales.gain_source
   (abroad : Bool) (gain : Std.U128) (paid : Option Std.U128) (pool : Std.U128)
   (weight : Std.U128) (positive : Std.U128) (quote : Option currency.Quote) :
   Result Source
   := do
-  let payment ←
-    match paid with
-    | none =>
-      do
-      let i ← schedule.share pool weight positive
-      returns.credit_amount i quote
-    | some amount => ok amount
-  treaty.source abroad gain (treaty.Item.Gains payment)
+  if abroad
+  then
+    let payment ←
+      match paid with
+      | none =>
+        do
+        let i ← schedule.share pool weight positive
+        returns.credit_amount i quote
+      | some amount => ok amount
+    treaty.source abroad gain (treaty.Item.Gains payment)
+  else ok Source.Us
 
 /-- [taxes::returns::stock_reduction]:
     Source: 'src/returns.rs', lines 1678:0-1680:1
@@ -1615,7 +1618,7 @@ def returns.canadian_part
   schedule.share admitted canada total
 
 /-- [taxes::returns::sales::capital_weights]:
-    Source: 'src/returns/sales.rs', lines 69:0-87:1
+    Source: 'src/returns/sales.rs', lines 74:0-92:1
     Visibility: public -/
 def returns.sales.capital_weights
   (canada : Std.U128) (treaty : Std.U128) (foreign_loss : Std.U128)

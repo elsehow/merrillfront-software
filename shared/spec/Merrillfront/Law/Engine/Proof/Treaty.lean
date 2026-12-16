@@ -98,7 +98,7 @@ theorem treaty_source_spec (homeAbroad : Bool) (gross : U128) (i : taxes.treaty.
 
 theorem stock_gain_spec (abroad : Bool) (gain paid : U128) (fits : paid.val ≤ big) :
     taxes.treaty.source abroad gain (.Gains paid)
-      ⦃ r => source r = StockSales.gainSource abroad gain.val paid.val ⦄ :=
+      ⦃ r => source r = CanadaUS.source abroad gain.val (.gains paid.val) ⦄ :=
   treaty_source_spec abroad gain (.Gains paid) (by simpa [treatyItem] using fits)
 
 @[step]

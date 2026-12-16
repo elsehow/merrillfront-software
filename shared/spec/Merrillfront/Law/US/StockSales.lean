@@ -22,13 +22,17 @@ the tax actually paid on a particular gain.
 namespace Merrillfront.Law.StockSales
 
 /-- A gain qualifying under US domestic law goes to the ordinary Canadian
-basket. Otherwise Article XXIV re-sources this portfolio gain. -/
+basket. For a Canadian resident Article XXIV re-sources the other gains.
+The domestic stock gain of a US resident stays in the US. -/
 def gainSource (abroad : Bool) (gain paid : ℕ) : Source :=
-  CanadaUS.source abroad gain (.gains paid)
+  if abroad then CanadaUS.source true gain (.gains paid) else .us
 
 theorem ordinary_iff (abroad : Bool) (gain paid : ℕ) :
     gainSource abroad gain paid = .canada ↔ abroad ∧ gain ≤ 10 * paid :=
-  CanadaUS.source_gains abroad gain paid
+  by
+    cases abroad
+    · simp [gainSource]
+    · exact CanadaUS.source_gains true gain paid
 
 /-- The loss test takes no payment amount. -/
 def foreignLoss (abroad taxable : Bool) (highest : ℕ) : Bool :=

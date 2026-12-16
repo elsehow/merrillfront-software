@@ -20,7 +20,10 @@ theorem reported_gain_source (abroad : Bool) (gain paid pool weight total : U128
     (quote : Option taxes.currency.Quote) (small : paid.val ≤ big) :
     taxes.returns.sales.gain_source abroad gain (some paid) pool weight total quote
       ⦃ r => source r = StockSales.gainSource abroad gain.val paid.val ⦄ :=
-  by simpa only [taxes.returns.sales.gain_source, bind_ok] using stock_gain_spec abroad gain paid small
+  by
+    cases abroad
+    · simp [taxes.returns.sales.gain_source, source, StockSales.gainSource]
+    · simpa [taxes.returns.sales.gain_source, StockSales.gainSource] using stock_gain_spec true gain paid small
 
 theorem estimated_gain_source (abroad : Bool) (gain pool weight total : U128)
     (quote : Option taxes.currency.Quote) (payment : ℕ)
@@ -30,12 +33,14 @@ theorem estimated_gain_source (abroad : Bool) (gain pool weight total : U128)
     (small : payment ≤ big) :
     taxes.returns.sales.gain_source abroad gain none pool weight total quote
       ⦃ r => source r = StockSales.gainSource abroad gain.val payment ⦄ := by
+  cases abroad
+  · simp [taxes.returns.sales.gain_source, source, StockSales.gainSource]
   unfold taxes.returns.sales.gain_source
-  simp only
+  simp
   step as ⟨a, ha⟩
   step with convert a ha as ⟨p, hp⟩
   rw [← hp]
-  exact stock_gain_spec abroad gain p (hp ▸ small)
+  exact stock_gain_spec true gain p (hp ▸ small)
 
 /-- Common-unit projections use the allocated cents directly. -/
 theorem projection_gain_source (abroad : Bool) (gain pool weight total : U128)
