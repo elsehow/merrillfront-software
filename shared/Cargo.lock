@@ -1292,6 +1292,8 @@ version = "0.0.0-dev"
 dependencies = [
  "anyhow",
  "clap",
+ "rustix",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",

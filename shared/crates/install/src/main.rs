@@ -12,6 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use wait_timeout::ChildExt;
 
+mod export;
 mod package;
 mod release;
 
@@ -26,6 +27,19 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Action {
+    /// Check a complete review, optionally copying the exact allowlist.
+    Export {
+        #[command(flatten)]
+        review: export::Review,
+        #[arg(long)]
+        destination: Option<PathBuf>,
+    },
+    /// Archive an explicit reviewed export for offline benchmarking.
+    Bundle {
+        #[command(flatten)]
+        review: export::Review,
+        output: PathBuf,
+    },
     /// Build and seal reviewed exports, without selecting or starting them.
     Build(Box<package::Build>),
     /// Seal a completed installation once, at its final path.
@@ -62,6 +76,11 @@ impl Profile {
 
 fn main() -> Result<()> {
     match Cli::parse().action {
+        Action::Export {
+            review,
+            destination,
+        } => println!("{}", review.run(destination.as_deref(), false)?),
+        Action::Bundle { review, output } => println!("{}", review.run(Some(&output), true)?),
         Action::Build(build) => {
             let hash = build.run()?;
             println!(
