@@ -1,7 +1,7 @@
 # A Lean specification of Merrillfront. See README.md.
 name = "merrillfront-spec"
 version = "0.1.0"
-defaultTargets = ["Merrillfront"]
+defaultTargets = ["Merrillfront", "Coverage"]
 
 # Mathlib supplies finite sums. Its tag must match `lean-toolchain`.
 [[require]]
@@ -19,3 +19,6 @@ rev = "0a8562fa5bf989a4ecfd7d89af51f6b70509142b"
 
 [[lean_lib]]
 name = "Merrillfront"
+
+[[lean_lib]]
+name = "Coverage"

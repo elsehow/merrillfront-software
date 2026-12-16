@@ -77,6 +77,28 @@ assembles a return. Agreement on examples leaves other inputs unchecked.
 The proofs establish consequences of the definitions. They do not establish
 the legal interpretation, model validity or investment suitability.
 
+### Which production calls are covered?
+
+[Coverage.lean](Coverage.lean) is a small index of translated Rust operations
+and their proofs. The default Lean build checks that each named theorem
+actually mentions the specified operation in its **statement**. Read that
+statement for the conditions and the exact result. The index is deliberately
+partial. Its row count is not a percentage of application behavior proved.
+
+| Operation | Production route | Boundary |
+|---|---|---|
+| Lot acquisition and sale | [Portfolio](../crates/portfolio/src/projection.rs), [rebalance verification](../crates/rebalance/src/verify/ledger.rs) and [portfolio simulation](../crates/sim/src/portfolio_state/proved.rs) use [Rust books](rust/src/lib.rs). | The proofs require represented books and bounds. Selection, rounding and synchronization are separate. The [scheduled account ledger](../crates/sim/src/account_ledger.rs) maintains its own floating-point book. |
+| Annual returns | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). | The common-unit theorem starts at `returns::assess`. It does not cover the full sales adjustment. The gain-source and capital-weight proofs cover individual operations. |
+| Refund, instalment bases and carry | The common-unit assessment, annual sales assessment and [native assessment](../crates/tax/src/engine/native.rs) all call [returns::settle](taxes/src/returns.rs). | [settle_spec](Merrillfront/Law/Engine/Proof/Year.lean) takes already assembled returns satisfying the representation and size conditions. It leaves the construction of those returns to the caller. Scheduled accounts need only net tax and losses and read them directly. |
+
+The [workspace client check](../crates/sim/tests/spec_routes.rs) reports changes
+to direct Cargo dependencies on either translated crate, including test-only
+uses. It cannot detect a second calculation written without those dependencies
+or certify the control flow inside a client. When extending coverage, identify
+the caller first. Prefer moving a duplicated operation behind the proved
+entry point to proving a second implementation. Retain independent worked
+examples for mistakes shared by the model and the implementation.
+
 ## Roadmap
 
 The numbers are stable references for the layer notes. Each entry describes
