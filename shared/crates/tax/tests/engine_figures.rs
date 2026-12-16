@@ -277,14 +277,16 @@ fn senior_deduction_expires_after_2028_without_changing_other_figures() {
 }
 
 /// Canada Pension Plan, Schedule 1 as amended by 2026 c. 22, ss. 42–43.
-/// At constant thresholds, only the base employee rate changes.
+/// At a fixed index, later projections retain the 2027 EI ceiling and rate.
 #[test]
-fn cpp_rate_follows_the_enacted_year() {
+fn cpp_and_ei_follow_the_enacted_year() {
     let mut expected = canada2026().payroll;
     for year in [2026, 2027, 2030] {
         let (_, rates) = figures::figures(year, TableIndices::BASE, Decimal::ONE).unwrap();
         if year >= 2027 {
             expected.base = 47_500;
+            expected.insurable = 7_080_000;
+            expected.ei = 16_400;
         }
         assert_eq!(rates.payroll, expected);
     }
