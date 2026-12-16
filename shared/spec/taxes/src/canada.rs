@@ -279,17 +279,28 @@ pub fn adjusted(r: &Rates, x: &Return) -> u128 {
     )
 }
 
-/// The OAS recovery tax (`Return.recovery`).
-pub fn recovery(r: &Rates, x: &Return) -> u128 {
+fn recovery_from_adjusted(r: &Rates, x: &Return, adjusted: u128) -> u128 {
     min(
         x.income.oas,
-        rate_of(FIFTEEN, sub(adjusted(r, x), r.oas_threshold)),
+        rate_of(FIFTEEN, sub(adjusted, r.oas_threshold)),
     )
+}
+
+/// The OAS recovery tax (`Return.recovery`).
+pub fn recovery(r: &Rates, x: &Return) -> u128 {
+    if x.income.oas == 0 {
+        return 0;
+    }
+    recovery_from_adjusted(r, x, adjusted(r, x))
 }
 
 /// Net income (`Return.net`).
 pub fn net(r: &Rates, x: &Return) -> u128 {
-    sub(adjusted(r, x), recovery(r, x))
+    let a = adjusted(r, x);
+    if x.income.oas == 0 {
+        return a;
+    }
+    sub(a, recovery_from_adjusted(r, x, a))
 }
 
 /// `Return.exempt`: the treaty's 15% of US social security.
@@ -363,6 +374,9 @@ pub fn total_gifts(r: &Rates, x: &Return) -> u128 {
 /// s. 118.1(3); BC ITA s. 4.4(2): a part's gift credit, in millionths of a
 /// cent (`Return.giftCredit`).
 pub fn gift_credit(r: &Rates, x: &Return, p: &Part) -> u128 {
+    if x.gifts == 0 {
+        return 0;
+    }
     let g = total_gifts(r, x);
     let top = min(sub(g, p.gift_first), sub(taxable(r, x), top_from(p)));
     lowest(p) * min(p.gift_first, g)
@@ -372,6 +386,12 @@ pub fn gift_credit(r: &Rates, x: &Return, p: &Part) -> u128 {
 
 /// `Return.foreignCredit`.
 pub fn foreign_credit(r: &Rates, x: &Return, p: &Part, paid: u128) -> u128 {
+    if paid == 0 {
+        return 0;
+    }
+    if x.foreign == 0 {
+        return 0;
+    }
     credit(otherwise(r, x, p), taxable(r, x), x.foreign, paid)
 }
 

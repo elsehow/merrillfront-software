@@ -2147,28 +2147,35 @@ theorem us_owed_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.
 
 /-- **Each part of a return's tax is at most a few times `big`**, when what
 its members' years add up to is at most `big`. -/
+theorem us_owed_on_within (y : US.Rates) (f : US.Filing) (t : US.Totals) (paid : US.Category → Source → ℕ)
+    (treaty : ℕ) (small : usTotalsWithin big t) (amount : (y.exemption f).amount ≤ big) :
+    (US.owedOn y f t paid treaty).regular ≤ 4 * big ∧ (US.owedOn y f t paid treaty).credit ≤ 4 * big ∧
+      (US.owedOn y f t paid treaty).minimum ≤ 5 * big ∧ (US.owedOn y f t paid treaty).niit ≤ big ∧
+      (US.owedOn y f t paid treaty).additional ≤ big := by
+  have := US.creditOn_le_regular y f t paid treaty
+  have := us_amti_le_big y f _ small amount
+  have := us_taxableIncome_le y f t
+  have := us_agi_le f small
+  have := us_regularTax_le y f t
+  have := us_tentativeTax_le y f t
+  have := us_taxableExcess_le y f t
+  have := small.investment
+  have := small.early
+  simp only [US.owedOn] at *
+  refine ⟨by omega, by omega, by omega, ?_, ?_⟩
+  · simp only [US.niitOn, US.niit, Rate.of_eq, US.niitRate]
+    have := Nat.min_le_left (t.investment - t.capital.absorbed -
+      t.capital.allowed f) (US.agi f t - US.threshold f)
+    omega
+  · simp only [US.additional, Rate.of_eq, US.earlyRate, US.pct]
+    omega
+
 theorem us_owed_within (y : US.Rates) (f : US.Filing) (members : List US.Received) (paid : US.Category → Source → ℕ)
     (treaty : ℕ) (small : usTotalsWithin big (US.totals y.limits members)) (amount : (y.exemption f).amount ≤ big) :
     (US.owed y f members paid treaty).regular ≤ 4 * big ∧ (US.owed y f members paid treaty).credit ≤ 4 * big ∧
       (US.owed y f members paid treaty).minimum ≤ 5 * big ∧ (US.owed y f members paid treaty).niit ≤ big ∧
-      (US.owed y f members paid treaty).additional ≤ big := by
-  have := US.credit_le_regular y f members paid treaty
-  have := us_amti_le_big y f _ small amount
-  have := us_taxableIncome_le y f (US.totals y.limits members)
-  have := us_agi_le f small
-  have := us_regularTax_le y f (US.totals y.limits members)
-  have := us_tentativeTax_le y f (US.totals y.limits members)
-  have := us_taxableExcess_le y f (US.totals y.limits members)
-  have := small.investment
-  have := small.early
-  simp only [US.owed, US.owedOn] at *
-  refine ⟨by omega, by omega, by omega, ?_, ?_⟩
-  · simp only [US.niitOn, US.niit, Rate.of_eq, US.niitRate]
-    have := Nat.min_le_left ((US.totals y.limits members).investment - (US.totals y.limits members).capital.absorbed -
-      (US.totals y.limits members).capital.allowed f) (US.agi f (US.totals y.limits members) - US.threshold f)
-    omega
-  · simp only [US.additional, Rate.of_eq, US.earlyRate, US.pct]
-    omega
+      (US.owed y f members paid treaty).additional ≤ big :=
+  us_owed_on_within y f (US.totals y.limits members) paid treaty small amount
 
 @[step]
 theorem owed_total_spec (o : taxes.us.Owed) (regular : o.regular.val ≤ 16 * big) (minimum : o.minimum.val ≤ 16 * big)

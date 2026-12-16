@@ -1,10 +1,15 @@
 import Lean
 import Merrillfront.Core.Books.Proof.Trades
+import Merrillfront.Core.Books.Proof.Rules
 import Merrillfront.Core.Books.Proof.Accounts
 import Merrillfront.Core.Cash.Proof
+import Merrillfront.Simulator.Run.MonthlyProof
+import Merrillfront.Household.BrokerCashProof
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
+import Merrillfront.Law.Engine.Proof.SalesAnnual
+import Merrillfront.Law.Engine.Proof.SalesAllocation
 
 /-!
 # Rust operations with a direct proof
@@ -27,6 +32,24 @@ private def covers (operation proof : Name) : CommandElabM Unit := do
 run_cmd do
   -- Operations on a represented book, with the amount and index bounds
   -- in each contract. Selecting lots and converting quantities are separate.
+  covers ``books.Books.new ``RustBooks.new_spec
+  covers ``books.Books.open_account ``RustBooks.openAccount_spec
+  covers ``books.Books.countries ``RustBooks.countries_spec
+  covers ``books.Books.impl.accounts ``RustBooks.accounts_spec
+  covers ``books.Books.pooled ``RustBooks.pooled_spec
+  covers ``books.Books.cash ``RustBooks.cash_spec
+  covers ``books.Books.deposit ``RustBooks.deposit_spec
+  covers ``books.Books.owner_shares ``RustBooks.owner_shares_spec
+  covers ``books.Books.split ``RustBooks.split_spec
+  covers ``books.Books.defer ``RustBooks.defer_spec
+  covers ``books.divide ``RustBooks.divide_spec
+  covers ``books.amount_of ``RustBooks.amount_of_spec
+  covers ``books.Books.slots ``RustBooks.slots_spec
+  covers ``books.Books.shares ``RustBooks.shares_spec
+  covers ``books.Books.entry ``RustBooks.entry_spec
+  covers ``books.Books.withdraw ``RustBooks.withdraw_spec
+  covers ``books.Books.retitle ``RustBooks.retitle_spec
+  covers ``books.Books.rebase ``RustBooks.rebase_spec
   covers ``books.Books.acquire ``RustBooks.acquire_spec
   covers ``books.Books.sell ``RustBooks.sell_spec
   covers ``books.Books.transfer ``RustBooks.transfer_spec
@@ -42,7 +65,39 @@ run_cmd do
   -- The dated assembly takes aligned amounts and exchange-rate evidence.
   covers ``taxes.returns.assemble_native ``RustTaxes.assemble_native_dated
 
+  -- Filing and carry after the caller establishes the preparation contract.
+  covers ``taxes.returns.sales.project ``RustTaxes.sales_project_prepared_spec
+  covers ``taxes.returns.sales.native ``RustTaxes.sales_native_prepared_spec
+
   -- Parts of sale projection. These do not prove sales::project itself.
   covers ``taxes.returns.sales.gain_source ``RustTaxes.reported_gain_source
   covers ``taxes.returns.sales.gain_source ``RustTaxes.estimated_gain_source
   covers ``taxes.returns.sales.capital_weights ``RustTaxes.capital_weights_spec
+  covers ``taxes.returns.sales.Sale.projection ``RustTaxes.residual_disposition_spec
+  covers ``taxes.returns.sales.classify_sale ``RustTaxes.classify_sale_spec
+  covers ``taxes.returns.sales.classify ``RustTaxes.classify_sales_spec
+  covers ``taxes.returns.sales.reduce ``RustTaxes.reduce_balance_spec
+  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_lossless_spec
+  covers ``taxes.returns.sales.without_aggregate ``RustTaxes.without_aggregate_spec
+
+  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
+  covers ``taxes.returns.sales.prepare_loop0_loop0 ``RustTaxes.linked_gain_totals_spec
+  covers ``taxes.returns.sales.allocate_loop0 ``RustTaxes.allocation_totals_spec
+  covers ``taxes.returns.sales.allocate_loop1 ``RustTaxes.remove_capital_basis_spec
+  covers ``taxes.returns.sales.allocate_loop3 ``RustTaxes.reduction_totals_spec
+  covers ``taxes.returns.sales.allocate_loop4 ``RustTaxes.reduce_local_excess_spec
+
+  -- Rejection conditions only. These say nothing about a successful return.
+  covers ``taxes.returns.sales.native ``RustTaxes.native_sales_rejects_misaligned
+  covers ``taxes.returns.sales.native ``RustTaxes.native_sales_rejects_zero_quote
+
+  -- The runner passes state through the supplied callbacks in order.
+  -- Each callback's own accounting still needs its own contract.
+  covers ``monthly.step_turn_in_place ``Merrillfront.Monthly.step_turn_in_place
+  covers ``monthly.step_turn ``Merrillfront.Monthly.step_turn
+  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
+  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
+  covers ``monthly.advance ``Merrillfront.Monthly.advance
+
+  -- Cash reconciliation after sale, purchase and fee rounding.
+  covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec

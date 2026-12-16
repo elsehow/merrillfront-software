@@ -42,6 +42,111 @@ theorem foreignLoss_iff (abroad taxable : Bool) (highest : ℕ) :
     foreignLoss abroad taxable highest ↔ abroad ∧ taxable ∧ 100000 ≤ highest := by
   simp [foreignLoss, and_assoc]
 
+/-- A recognized disposition. Each gain uses the units of its own book.
+An observed payment is in US cents. -/
+structure Disposition where
+  us : ℤ
+  canada : ℤ
+  paidUS : Option ℕ
+  taxableAbroad : Bool
+  highestRate : ℕ
+
+/-- Gains and allowable-loss candidates before annual netting, with the
+positive Canadian gain supporting the ordinary passive basket and the
+number of gains whose source uses an estimated payment. -/
+structure Classification where
+  canadianGain : ℕ := 0
+  treatyGain : ℕ := 0
+  domesticGain : ℕ := 0
+  foreignLoss : ℕ := 0
+  domesticLoss : ℕ := 0
+  canadianWeight : ℕ := 0
+  estimated : ℕ := 0
+
+def Classification.add (a b : Classification) : Classification where
+  canadianGain := a.canadianGain + b.canadianGain
+  treatyGain := a.treatyGain + b.treatyGain
+  domesticGain := a.domesticGain + b.domesticGain
+  foreignLoss := a.foreignLoss + b.foreignLoss
+  domesticLoss := a.domesticLoss + b.domesticLoss
+  canadianWeight := a.canadianWeight + b.canadianWeight
+  estimated := a.estimated + b.estimated
+
+def Classification.usTotal (a : Classification) : ℕ :=
+  a.canadianGain + a.treatyGain + a.domesticGain + a.foreignLoss + a.domesticLoss
+
+theorem Classification.usTotal_add (a b : Classification) :
+    (a.add b).usTotal = a.usTotal + b.usTotal := by
+  simp only [Classification.usTotal, Classification.add]
+  omega
+
+/-- Decide a single disposition's source. Gains in the CAD book weight the
+estimated payment, which is converted after apportioning the pool. -/
+def classify (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+    (sale : Disposition) : Classification :=
+  let weight := sale.canada.toNat
+  if sale.us ≤ 0 then
+    let lost := (-sale.us).toNat
+    if foreignLoss abroad sale.taxableAbroad sale.highestRate then
+      { foreignLoss := lost, canadianWeight := weight }
+    else
+      { domesticLoss := lost, canadianWeight := weight }
+  else
+    let gain := sale.us.toNat
+    let paid := sale.paidUS.getD (convert (share pool weight positive))
+    let estimated := if abroad && sale.paidUS.isNone then 1 else 0
+    match gainSource abroad gain paid with
+    | .canada => { canadianGain := gain, canadianWeight := weight, estimated }
+    | .resourced => { treatyGain := gain, estimated }
+    | .us => { domesticGain := gain, estimated }
+
+theorem classify_bounds (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+    (sale : Disposition) :
+    let c := classify abroad pool positive convert sale
+    c.usTotal = sale.us.natAbs ∧ c.canadianWeight ≤ sale.canada.toNat ∧ c.estimated ≤ 1 := by
+  simp only [classify]
+  split
+  · split <;> simp [Classification.usTotal] <;> omega
+  · split <;> simp [Classification.usTotal] <;>
+      constructor
+      <;> first | omega | split <;> omega
+
+def classifyAll (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+    (sales : List Disposition) (start : Classification := {}) : Classification :=
+  sales.foldl (fun c sale => c.add (classify abroad pool positive convert sale)) start
+
+theorem classifyAll_bounds (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+    (sales : List Disposition) (start : Classification) :
+    let c := classifyAll abroad pool positive convert sales start
+    c.usTotal = start.usTotal + (sales.map (·.us.natAbs)).sum ∧
+    c.canadianWeight ≤ start.canadianWeight + (sales.map (·.canada.toNat)).sum ∧
+    c.estimated ≤ start.estimated + sales.length := by
+  induction sales generalizing start with
+  | nil => simp [classifyAll]
+  | cons sale sales ih =>
+    let c := classify abroad pool positive convert sale
+    obtain ⟨singleUS, singleCA, singleCount⟩ := classify_bounds abroad pool positive convert sale
+    obtain ⟨restUS, restCA, restCount⟩ := ih (start.add c)
+    rw [Classification.usTotal_add] at restUS
+    change (classifyAll abroad pool positive convert sales (start.add c)).canadianWeight ≤
+      start.canadianWeight + c.canadianWeight + (sales.map (·.canada.toNat)).sum at restCA
+    change (classifyAll abroad pool positive convert sales (start.add c)).estimated ≤
+      start.estimated + c.estimated + sales.length at restCount
+    simp only [classifyAll, List.foldl_cons, List.map_cons, List.sum_cons, List.length_cons]
+    change (classifyAll abroad pool positive convert sales (start.add c)).usTotal = _ ∧
+      (classifyAll abroad pool positive convert sales (start.add c)).canadianWeight ≤ _ ∧
+      (classifyAll abroad pool positive convert sales (start.add c)).estimated ≤ _
+    change c.usTotal = _ at singleUS
+    change c.canadianWeight ≤ _ at singleCA
+    change c.estimated ≤ _ at singleCount
+    exact ⟨by omega, by omega, by omega⟩
+
+/-- Allocate one balance's share of a reduction. The next balance sees
+the remaining reduction and the total of the balances still to visit. -/
+def reduceBalance (cell left total : ℕ) : ℕ × ℕ × ℕ :=
+  let take := share (min left total) cell total
+  (cell - take, left - take, total - cell)
+
 /-- Estimated payments cannot spend the same cent twice. -/
 theorem estimated_payments_le (pool : ℕ) (gains : List ℕ) :
     (gains.map fun g => share pool g gains.sum).sum ≤ pool := by

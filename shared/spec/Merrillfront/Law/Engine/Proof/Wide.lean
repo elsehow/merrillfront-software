@@ -81,14 +81,13 @@ theorem credit_on_wide_spec (tax whole : U128) (foreign paid : taxes.us.PerCateg
 
 /-- **The Rust return's tax is the specification's** (`us_owed_spec`), for
 foreign tax paid up to `wide` in each basket. -/
-theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
+theorem us_owed_on_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
     (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
-    (hy : y'.toFigures = figures y) (members : List US.Received) (hm : US.totals (figures y).limits members = totals t)
+    (hy : y'.toFigures = figures y)
     (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t))
     (paidSmall : usBasketsWithin wide paid) :
-    taxes.us.owed y f t paid treaty ⦃ r => owed r = US.owed y' (filing f) members (baskets paid) treaty.val ⦄ := by
+    taxes.us.owed y f t paid treaty ⦃ r => owed r = US.owedOn y' (filing f) (totals t) (baskets paid) treaty.val ⦄ := by
   have hbig := us_big_eq
-  have hm' : US.totals y'.limits members = totals t := by rw [hy]; exact hm
   have hamount : (y'.exemption (filing f)).amount ≤ big := by rw [hy, us_figures_exemption]; exact fs.amount _
   have ha := us_amti_le_big y' (filing f) (totals t) small hamount
   have hti := us_taxableIncome_le y' (filing f) (totals t)
@@ -117,11 +116,20 @@ theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxe
   step as ⟨i4, i4_eq⟩
   step with niit_on_spec f t small as ⟨i5, i5_eq⟩
   step with us_additional_spec t small as ⟨i6, i6_eq⟩
-  simp only [owed, US.owed, US.owedOn, hm', US.Owed.mk.injEq]
+  simp only [owed, US.owedOn, US.Owed.mk.injEq]
   refine ⟨regular_eq, ?_, ?_, i5_eq, i6_eq⟩
   · rw [credit_eq, i1_eq, i_eq, foreign_eq, pc_eq, regular_eq, taxable_eq]
   · rw [i4_eq, i2_eq, i3_eq, amt_eq, pc1_eq, tentative_eq, a_eq, credit_eq, i1_eq, i_eq, foreign_eq, pc_eq,
       regular_eq, taxable_eq]
+
+theorem us_owed_wide_spec (y : taxes.us.Figures) (f : taxes.us.Filing) (t : taxes.us.Totals)
+    (paid : taxes.us.PerCategory (taxes.PerSource U128)) (treaty : U128) (y' : US.Rates)
+    (hy : y'.toFigures = figures y) (members : List US.Received) (hm : US.totals (figures y).limits members = totals t)
+    (ok : figuresOk y) (fs : usFiguresSmall y) (small : usTotalsWithin big (totals t))
+    (paidSmall : usBasketsWithin wide paid) :
+    taxes.us.owed y f t paid treaty ⦃ r => owed r = US.owed y' (filing f) members (baskets paid) treaty.val ⦄ := by
+  have hm' : US.totals y'.limits members = totals t := by rw [hy]; exact hm
+  simpa only [US.owed, hm'] using us_owed_on_wide_spec y f t paid treaty y' hy ok fs small paidSmall
 
 /-! ## The foreign tax paid on a member's basket -/
 

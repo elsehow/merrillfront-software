@@ -6,6 +6,8 @@ public import Merrillfront.Law.Engine.Proof.USElections
 public import Merrillfront.Law.Engine.Proof.Year
 public import Merrillfront.Law.Engine.Proof.Basis
 public import Merrillfront.Law.Engine.Proof.Sales
+public import Merrillfront.Law.Engine.Proof.SalesAnnual
+public import Merrillfront.Law.Engine.Proof.SalesAllocation
 
 /-!
 # The Rust tax engine meets the specification

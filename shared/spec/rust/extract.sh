@@ -2,7 +2,7 @@
 # Regenerate the translations the proofs are about:
 # ../Merrillfront/Core/Extracted/Books.lean from src/lib.rs (the books), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
-# from its entry point `taxes::returns::assess`).
+# from its assessment and sales projection entry points).
 #
 # Needs `charon` and `aeneas` built from the Aeneas commit pinned in
 # ../lake-manifest.json. Prebuilt bundles: https://github.com/AeneasVerif/aeneas/releases
@@ -16,7 +16,11 @@
 set -eu
 cd "$(dirname "$0")"
 tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
-"$tools/charon" cargo --preset=aeneas --dest-file=target/books.llbc
+# Extract all inherent book operations and currency entry points. Derived
+# Debug and Clone implementations for branching paths are outside the model.
+"$tools/charon" cargo --preset=aeneas --start-from 'books::Books::*' \
+    --start-from books::divide --start-from books::amount_of --start-from books::exchange_currency \
+    --start-from books::exchange_proceeds --start-from books::foreign_debit --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean target/books.llbc -dest ../Merrillfront/Core/Extracted
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
@@ -27,8 +31,12 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 (cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
-    --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at --dest-file=target/taxes.llbc)
+    --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at \
+    --start-from taxes::returns::sales::project --start-from taxes::returns::sales::native --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
+tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
+sed 's/[[:blank:]]*$//' "$tax_translation" > "$tax_translation.tmp"
+mv "$tax_translation.tmp" "$tax_translation"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \

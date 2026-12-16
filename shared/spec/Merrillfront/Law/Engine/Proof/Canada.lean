@@ -637,13 +637,14 @@ theorem canada_adjusted_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) 
   rw [n_eq, k_eq, g_eq, e_eq, c_eq, a_eq, b_eq, d_eq, f_eq, m_eq]
   rfl
 
-@[step]
-theorem canada_recovery_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :
-    taxes.canada.recovery r x ⦃ a => a.val = Canada.Return.recovery (canadaRates r) (canadaReturn x) ⦄ := by
-  unfold taxes.canada.recovery
+private theorem canada_recovery_from_adjusted_spec (r : taxes.canada.Rates) (x : taxes.canada.Return)
+    (a : U128) (h : ReturnSmall r x)
+    (a_eq : a.val = Canada.Return.adjusted (canadaRates r) (canadaReturn x)) :
+    taxes.canada.recovery_from_adjusted r x a
+      ⦃ due => due.val = Canada.Return.recovery (canadaRates r) (canadaReturn x) ⦄ := by
+  unfold taxes.canada.recovery_from_adjusted
   have := big_eq
   have := adjusted_small h
-  step with canada_adjusted_spec r x h as ⟨a, a_eq⟩
   step as ⟨b, b_eq⟩
   have : taxes.canada.FIFTEEN.val * b.val ≤ U128.max := by rw [fifteen_val]; scalar_tac
   step as ⟨c, c_eq⟩
@@ -651,12 +652,30 @@ theorem canada_recovery_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) 
   rw [d_eq, c_eq, fifteen_val, b_eq, a_eq]
   rfl
 
+private theorem canada_recovery_without_oas (r : taxes.canada.Rates) (x : taxes.canada.Return)
+    (zero : x.income.oas.val = 0) : Canada.Return.recovery (canadaRates r) (canadaReturn x) = 0 := by
+  simp [Canada.Return.recovery, canadaReturn, canadaIncome, zero]
+
+@[step]
+theorem canada_recovery_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :
+    taxes.canada.recovery r x ⦃ a => a.val = Canada.Return.recovery (canadaRates r) (canadaReturn x) ⦄ := by
+  unfold taxes.canada.recovery
+  split
+  · have zero : x.income.oas.val = 0 := by scalar_tac
+    simp [canada_recovery_without_oas r x zero]
+  step with canada_adjusted_spec r x h as ⟨a, a_eq⟩
+  step with canada_recovery_from_adjusted_spec r x a h a_eq as ⟨due, due_eq⟩
+  exact due_eq
+
 @[step]
 theorem canada_net_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :
     taxes.canada.net r x ⦃ a => a.val = Canada.Return.net (canadaRates r) (canadaReturn x) ⦄ := by
   unfold taxes.canada.net
   step with canada_adjusted_spec r x h as ⟨a, a_eq⟩
-  step with canada_recovery_spec r x h as ⟨b, b_eq⟩
+  split
+  · have zero : x.income.oas.val = 0 := by scalar_tac
+    simp [Canada.Return.net, a_eq, canada_recovery_without_oas r x zero]
+  step with canada_recovery_from_adjusted_spec r x a h a_eq as ⟨b, b_eq⟩
   step as ⟨c, c_eq⟩
   rw [c_eq, a_eq, b_eq]
   rfl
@@ -860,6 +879,9 @@ theorem canada_gift_credit_spec (r : taxes.canada.Rates) (x : taxes.canada.Retur
     taxes.canada.gift_credit r x p ⦃ a =>
       a.val = Canada.Return.giftCredit (canadaRates r) (canadaReturn x) (part p) ∧ a.val ≤ 1000000 * big ⦄ := by
   unfold taxes.canada.gift_credit
+  split
+  · have zero : x.gifts.val = 0 := by scalar_tac
+    simp [Canada.Return.giftCredit, Canada.Return.totalGifts, canadaReturn, zero]
   have := big_eq
   have hg := totalGifts_small h
   have hle := Canada.Return.giftCredit_le (canadaRates r) (canadaReturn x) (part p)
@@ -941,6 +963,12 @@ theorem canada_foreign_credit_spec (r : taxes.canada.Rates) (x : taxes.canada.Re
     taxes.canada.foreign_credit r x p paid ⦃ a =>
       a.val = Canada.Return.foreignCredit (canadaRates r) (canadaReturn x) (part p) paid.val ⦄ := by
   unfold taxes.canada.foreign_credit
+  split
+  · have zero : paid.val = 0 := by scalar_tac
+    simp [Canada.Return.foreignCredit, credit, zero]
+  split
+  · have zero : x.foreign.val = 0 := by scalar_tac
+    simp [Canada.Return.foreignCredit, credit, share, canadaReturn, zero]
   have := taxable_small h
   have := otherwise_le (canadaRates r) (canadaReturn x) (part p)
   step with canada_otherwise_spec r x p h hp as ⟨o, o_eq⟩

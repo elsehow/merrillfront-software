@@ -105,6 +105,24 @@ def received (p : Fin n) := usReceived g (year := year) p (xsUS g us view.us p) 
   (gainAt g us ca view usGain caGain carried p) (carried p).investment (contributedTo g.wrapper (view.us p) .ira)
   (carried p).sponsorWages (carried p).usLosses (givenOf (view.us p) true)
 
+/-- A group's return given the member rows and the baskets supplied to the
+credit calculations. The regular and minimum calculations share the same
+group totals. -/
+def usReturnPrepared (receipts : Fin n → US.Received) (memberTotals : Fin n → US.Totals)
+    (paid : Fin n → US.Category → Source → ℕ) (credit : Fin n → Kind → ℕ)
+    (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
+  let t := (grp.1.map memberTotals).foldr US.Totals.add US.Totals.zero
+  let taxable := US.taxableIncome us.rates grp.2 t
+  let limit := fun c s => if s = .us then 0 else
+    share (US.regularTax us.rates grp.2 t) (US.bears grp.2 t taxable c s) taxable
+  let paidOn := fun m c s => if s = .us then 0 else paid m c s + if s = .canada then paid m c .us else 0
+  let moved := carriedOn carried grp.1 (g.joint ⟨year.year - 1⟩) limit
+    (fun m => (memberTotals m).foreign) paidOn
+  let foreignPaid := fun c s => total grp.1 (paid · c s) + total moved fun e => (e.2 c s).2.absorbed
+  ⟨grp.1, grp.2, grp.1.map fun m => (m, receipts m),
+    US.owedOn us.rates grp.2 t foreignPaid (total grp.1 fun m => total fromUS (credit m)),
+    US.agi grp.2 t, moved, lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => (memberTotals m).capital⟩
+
 /-- One group's US return. -/
 def usReturn (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
   let received := received g us ca view usGain caGain carried
@@ -123,6 +141,13 @@ def usReturn (grp : List (Fin n) × US.Filing) : USReturn (Fin n) :=
     US.agi grp.2 t, moved,
     lossesOn grp.1 (US.lossesOut us.rates grp.2 t) fun m => ((received m).totals us.rates.limits).capital⟩
 
+theorem usReturnPrepared_unassigned (grp : List (Fin n) × US.Filing) :
+    usReturnPrepared g us carried (received g us ca view usGain caGain carried)
+      (fun p => (received g us ca view usGain caGain carried p).totals us.rates.limits)
+      (canadaPaid g us ca view usGain caGain carried) (treaty g us ca view usGain caGain carried) grp =
+    usReturn g us ca view usGain caGain carried grp := by
+  simp [usReturnPrepared, usReturn, US.totals, US.owed, List.map_map, Function.comp_def]
+
 /-- One person's Canadian return. -/
 def caReturn (p : Fin n) : CanadaReturn (Fin n) :=
   let f := filed g us ca view usGain caGain carried p
@@ -137,8 +162,7 @@ def usReturns := (groups g us view.us usGain).map (usReturn g us ca view usGain 
 def caReturns := (filers g ca view.canada caGain).map (caReturn g us ca view usGain caGain carried)
 
 /-- What each person carries out of the year. -/
-def carriedOut (p : Fin n) : Carry ℕ :=
-  let usReturns := usReturns g us ca view usGain caGain carried
+def carriedOutWith (usReturns : List (USReturn (Fin n))) (p : Fin n) : Carry ℕ :=
   let caReturns := caReturns g us ca view usGain caGain carried
   ⟨((usReturns.flatMap (·.carried)).find? (·.1 = p)).elim (carried p).foreign fun x c s => (x.2 c s).1,
     (distributionsOf g p (carried p).investment (xsUS g us view.us p)).2,
@@ -149,6 +173,9 @@ def carriedOut (p : Fin n) : Carry ℕ :=
     ((usReturns.flatMap (·.losses)).find? (·.1 = p)).elim (carried p).usLosses (·.2),
     ((caReturns.find? (·.person = p)).map (·.filed.lossesOut)).getD (carried p).canadaLosses,
     ((caReturns.find? (·.person = p)).map (·.gifts.1)).getD (carried p).gifts⟩
+
+def carriedOut (p : Fin n) : Carry ℕ :=
+  carriedOutWith g us ca view usGain caGain carried (usReturns g us ca view usGain caGain carried) p
 
 theorem assemble_eq :
     assembleAt g us ca view.us view.canada usGain caGain carried view.toUS view.toCA =

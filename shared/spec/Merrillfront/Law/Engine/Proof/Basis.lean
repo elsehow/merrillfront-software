@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Law.Engine.Proof.Year
+public import Merrillfront.Law.Engine.Proof.Wide
 
 /-!
 # Substituting source weights
@@ -16,6 +16,16 @@ losses. The choice of the weights is separate from this operation.
 open Aeneas Aeneas.Std
 
 namespace Merrillfront.Law.RustTaxes
+
+theorem getElem?_vec_set {α : Type} (v : alloc.vec.Vec α) (i : Usize) (a : α) (q : ℕ) (lt : i.val < v.length) :
+    (v.set i a).val[q]? = if i.val = q then some a else v.val[q]? := by
+  rw [alloc.vec.Vec.set_val_eq]
+  split
+  · rename_i h; subst h; exact List.getElem?_set_self (by simpa using lt)
+  · rename_i h; exact List.getElem?_set_ne h
+
+theorem length_vec_set {α : Type} (v : alloc.vec.Vec α) (i : Usize) (a : α) : (v.set i a).length = v.length := by
+  simp [alloc.vec.Vec.length, alloc.vec.Vec.set_val_eq]
 
 abbrev Weights := taxes.us.PerCategory (taxes.PerSource U128)
 

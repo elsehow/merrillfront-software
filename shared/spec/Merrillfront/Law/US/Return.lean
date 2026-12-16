@@ -505,14 +505,18 @@ theorem bears_fits (whole : ℕ) :
 end
 
 /-- **No credit exceeds the regular tax**, the treaty's with §904's. -/
+theorem creditOn_le_regular (y : Rates) (filing : Filing) (t : Totals)
+    (paid : Category → Source → ℕ) (treaty : ℕ) :
+    (owedOn y filing t paid treaty).credit ≤ (owedOn y filing t paid treaty).regular := by
+  have := (creditOn_le (regularTax y filing t) (taxableIncome y filing t) _ paid
+    (bears_fits filing t (taxableIncome y filing t))).2
+  simp only [owedOn]
+  omega
+
 theorem credit_le_regular (y : Rates) (filing : Filing) (members : List Received)
     (paid : Category → Source → ℕ) (treaty : ℕ) :
-    (owed y filing members paid treaty).credit ≤ (owed y filing members paid treaty).regular := by
-  have := (creditOn_le (regularTax y filing (totals y.limits members))
-    (taxableIncome y filing (totals y.limits members)) _ paid
-    (bears_fits filing (totals y.limits members) (taxableIncome y filing (totals y.limits members)))).2
-  simp only [owed, owedOn]
-  omega
+    (owed y filing members paid treaty).credit ≤ (owed y filing members paid treaty).regular :=
+  creditOn_le_regular y filing (totals y.limits members) paid treaty
 
 /-- **The minimum tax's credit never exceeds the tentative minimum tax.** -/
 theorem amtCredit_le_tentative (y : Rates) (filing : Filing) (t : Totals)

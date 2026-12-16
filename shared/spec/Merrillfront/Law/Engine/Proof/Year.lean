@@ -1,5 +1,6 @@
 module
 
+public import Merrillfront.Law.Engine.Proof.Basis
 public import Merrillfront.Law.Engine.Proof.Tables
 public import Merrillfront.Law.Engine.Proof.Wide
 
@@ -15,10 +16,10 @@ input that means something (`InputValid`), is small enough
 (`Engine.Input.Small`) and describes the household and law it is read with
 (`Engine.Input.Describes`).
 
-These theorems use the annual source estimates (`assigned = none`).
-The stock-sale adapter substitutes source weights for the credit. Its
-individual rules are proved in `Treaty.lean`. The construction and
-substitution of the weights are outside the assembly theorem.
+The original assessment uses the annual source estimates. The prepared
+assembly theorem also accepts assigned foreign tax credit weights and
+prepared receipt and treaty rows. `SalesAnnual.lean` connects it to the
+sales projection entry points under their preparation contract.
 
 **Bounds.** A member's year is at most 2⁵⁰ in each amount, so a return of
 one or two reads at most `big`; Canada's tax on a person's category's income
@@ -170,24 +171,42 @@ theorem small_foreign_sum (hs : (input x).Small) (p : Fin x.people.length) (k : 
   simp only at this
   omega
 
+/-- The sales adjustments leave the payment selection, realized gains and
+filed Canadian returns in the preliminary tables. -/
+structure FilingTablesUnchanged (base y : taxes.returns.Year1) : Prop where
+  paid : y.paid = base.paid
+  xsUS : y.xs_us = base.xs_us
+  usGain : y.us_gain = base.us_gain
+  caGain : y.ca_gain = base.ca_gain
+  filed : y.filed = base.filed
+
 /-! ## A member's year on their return -/
 
-/-- **A member's year on their US return is the specification's**
-(`Stages.received`), at most 2⁵⁰ in each amount. -/
-theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (p : Usize) (lt : p.val < x.people.length) :
+/-- A member's receipts with the capital gain read in the selected source. -/
+def receiveWithGain (p : Fin x.people.length) (gain : Source) : US.Received :=
+  Returns.usReceived g (year := (input x).year) p (Stages.xsUS g us (paidS x) p) (usGainS x g us p) gain
+    ((input x).carried p).investment (Returns.contributedTo g.wrapper (paidS x p) .ira)
+    ((input x).carried p).sponsorWages ((input x).carried p).usLosses (Returns.givenOf (paidS x p) true)
+
+theorem received_of_with_gain_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {base y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
+    (same : FilingTablesUnchanged base y) (p : Usize) (lt : p.val < x.people.length)
+    (gainLength : y.gain_at.length = x.people.length) :
     taxes.returns.received_of x y p ⦃ r =>
       receivedValid r ∧ usReceivedWithin big r ∧ usReceivedWithin (2 ^ 50) r ∧
-      received r = Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-        ⟨p.val, lt⟩ ⦄ := by
+      received r = receiveWithGain (g := g) (us := us) ⟨p.val, lt⟩
+        (source (y.gain_at.val[p.val]'(by change p.val < y.gain_at.length; rw [gainLength]; exact lt))) ⦄ := by
   have hb : (2 : ℕ) ^ 50 ≤ big := by simp [big]
   have gw : g.wrapper = wrappers x.wrappers := hd.wrapper
   let P : Fin x.people.length := ⟨p.val, lt⟩
-  obtain ⟨a, u, c, ug, cg, f, ga, t, cp, ha, hu, hug, -, -, hga, -, -, rep, rep1⟩ := ht.row P
+  obtain ⟨a, u, c, ug, cg, f, ga, t, cp, ha, hu, hug, -, -, -, -, -, rep, -⟩ := ht.row P
+  rw [← same.paid] at ha
+  rw [← same.xsUS] at hu
+  rw [← same.usGain] at hug
   obtain ⟨alt, ha⟩ := List.getElem?_eq_some_iff.mp ha
   obtain ⟨ult, hu⟩ := List.getElem?_eq_some_iff.mp hu
   obtain ⟨glt, hug⟩ := List.getElem?_eq_some_iff.mp hug
-  obtain ⟨galt, hga⟩ := List.getElem?_eq_some_iff.mp hga
+  have galt : p.val < y.gain_at.length := by rw [gainLength]; exact lt
   unfold taxes.returns.received_of
   step with alloc.vec.Vec.index_usize_spec y.paid p alt as ⟨a', a'_eq⟩
   rw [ha] at a'_eq
@@ -207,7 +226,6 @@ theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input
   rw [hug] at ug'_eq
   subst ug'_eq
   step with alloc.vec.Vec.index_usize_spec y.gain_at p galt as ⟨ga', ga'_eq⟩
-  rw [hga] at ga'_eq
   subst ga'_eq
   have plt : P.val < x.people.val.length := by simp
   have mem : x.people.val[P.val]'plt ∈ x.people.val := List.getElem_mem _
@@ -232,7 +250,8 @@ theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input
     (hd.shortGain P) (hd.shortLoss P) ⟨by omega, by omega⟩
     (by show (g.facts P).status.residentInCanada = _; rw [hd.facts]; rfl)
     gw (by rw [hd.born]; rfl) (hv.born _ mem) small inv u' rep.usPlaced (by omega)
-    (small_paymentOk hv hs) ug' ga' contributed gmin (by omega) (by omega) ⟨by omega, by omega⟩ cash (by omega)
+    (small_paymentOk hv hs) ug' (y.gain_at.val[p.val]'galt) contributed gmin (by omega) (by omega)
+    ⟨by omega, by omega⟩ cash (by omega)
     as ⟨r, valid, within, r_eq⟩
   refine ⟨valid, within, ?_, ?_⟩
   · refine received_within g P r _ _ _ _ _ _ _ _ within r_eq ?_ gle cle ⟨lle.1, lle.2.1⟩ cashle
@@ -241,10 +260,23 @@ theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input
     show total (itemsAs (personOr x.people.length P) x.paid u') (fun e => e.1.amount) ≤ _
     rw [itemsAs, total_itemsOf (personOr x.people.length P) x.paid u'.val (·.1)]
     exact fits
-  · rw [r_eq, rep.xsUS, rep.usGain, contributed_eq', rep1.gainAt, cash_eq']
-    unfold Stages.At.received
-    rw [ctx.usd]
+  · rw [r_eq, rep.xsUS, rep.usGain, contributed_eq', cash_eq']
     rfl
+
+theorem received_of_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (p : Usize) (lt : p.val < x.people.length) :
+    taxes.returns.received_of x y p ⦃ r =>
+      receivedValid r ∧ usReceivedWithin big r ∧ usReceivedWithin (2 ^ 50) r ∧
+      received r = Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
+        ⟨p.val, lt⟩ ⦄ := by
+  apply WP.spec_mono (received_of_with_gain_spec hv hs hd ht ⟨rfl, rfl, rfl, rfl, rfl⟩ p lt ht.gain_at_len)
+  rintro r ⟨valid, within, small, eq⟩
+  refine ⟨valid, within, small, ?_⟩
+  let person : Fin x.people.length := ⟨p.val, lt⟩
+  have fromTable := (ht.second person).gainAt
+  rw [eq, fromTable]
+  simp only [receiveWithGain, Stages.At.received, ctx.usd]
+  rfl
 
 /-! ## One group's US return -/
 
@@ -275,20 +307,13 @@ theorem us_return_loop0_spec (n : Usize) :
       exact ⟨by omega, zero⟩
   · simp
 
-theorem getElem?_vec_set {α : Type} (v : alloc.vec.Vec α) (i : Usize) (a : α) (q : ℕ) (lt : i.val < v.length) :
-    (v.set i a).val[q]? = if i.val = q then some a else v.val[q]? := by
-  rw [alloc.vec.Vec.set_val_eq]
-  split
-  · rename_i h; subst h; exact List.getElem?_set_self (by simpa using lt)
-  · rename_i h; exact List.getElem?_set_ne h
-
-theorem length_vec_set {α : Type} (v : alloc.vec.Vec α) (i : Usize) (a : α) : (v.set i a).length = v.length := by
-  simp [alloc.vec.Vec.length, alloc.vec.Vec.set_val_eq]
-
 /-- **Each member's year, and what it adds to the return**, in the table of
 every person's totals, which is nothing for one not on the return. -/
-theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize)
+theorem us_return_loop1_with_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1}
+    (receipt : Fin x.people.length → US.Received)
+    (ready : ∀ p : Usize, ∀ h : p.val < x.people.length, taxes.returns.received_of x y p ⦃ r =>
+      receivedValid r ∧ usReceivedWithin big r ∧ usReceivedWithin (2 ^ 50) r ∧ received r = receipt ⟨p.val, h⟩ ⦄) (members : alloc.vec.Vec Usize)
     (hm : ∀ m ∈ members.val, m.val < x.people.length) (each : alloc.vec.Vec taxes.us.Totals)
     (elen : each.length = x.people.length) (ezero : ∀ t ∈ each.val, totals t = US.Totals.zero) :
     taxes.returns.us_return_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters
@@ -296,10 +321,10 @@ theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (i
       r.1 = x.us_figures ∧ r.2.2.length = x.people.length ∧
       (∀ q : Fin x.people.length, ∃ t, r.2.2.val[q.val]? = some t ∧ usTotalsWithin memberBound (totals t) ∧
         (∀ m ∈ members.val, m.val = q.val → totals t = US.Received.totals us.rates.limits
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q))) ∧
+          (receipt q))) ∧
       r.2.1.val.filterMap (fun m => (person x.people.length m.1).map (·, received m.2)) =
         (members.val.filterMap (person x.people.length)).map
-          (fun m => (m, Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ∧
+          (fun m => (m, receipt m)) ∧
       (∀ m ∈ r.2.1.val, m.1.val < x.people.length ∧ receivedValid m.2) ⦄ := by
   unfold taxes.returns.us_return_loop1
   apply loop.spec_decr_nat (measure := fun (_, _, i) => members.length - i.val)
@@ -307,10 +332,10 @@ theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (i
       each1.length = x.people.length ∧
       (∀ q : Fin x.people.length, ∃ t, each1.val[q.val]? = some t ∧ usTotalsWithin memberBound (totals t) ∧
         (∀ m ∈ members.val.take i.val, m.val = q.val → totals t = US.Received.totals us.rates.limits
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q))) ∧
+          (receipt q))) ∧
       years.val.filterMap (fun m => (person x.people.length m.1).map (·, received m.2)) =
         ((members.val.take i.val).filterMap (person x.people.length)).map
-          (fun m => (m, Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ∧
+          (fun m => (m, receipt m)) ∧
       (∀ m ∈ years.val, m.1.val < x.people.length ∧ receivedValid m.2))
   · rintro ⟨years, each1, i⟩ ⟨le, ylen, elen1, rows, yeq, yok⟩
     simp only
@@ -322,7 +347,7 @@ theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (i
       step with alloc.vec.Vec.index_usize_spec members i lt as ⟨m, m_eq⟩
       have mmem : m ∈ members.val := by rw [m_eq]; exact List.getElem_mem _
       have mlt := hm m mmem
-      step with received_of_spec hv hs hd ht m mlt as ⟨r1, valid, within, within50, r1_eq⟩
+      step with ready m mlt as ⟨r1, valid, within, within50, r1_eq⟩
       step with member_totals_spec x.us_figures.limits r1 valid (small_usFigures hs).limits within as ⟨t, t_eq⟩
       have mlt' : m.val < each1.length := by rw [elen1]; exact mlt
       step with alloc.vec.Vec.index_mut_usize_spec each1 m mlt' as ⟨c0, back, c0_eq, back_eq⟩
@@ -333,7 +358,7 @@ theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (i
       have take_eq : members.val.take i1.val = members.val.take i.val ++ [m] := by
         rw [i1_eq, List.take_succ_eq_append_getElem lt', ← m_eq]
       have tot : totals t = US.Received.totals us.rates.limits
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried ⟨m.val, mlt⟩) := by
+          (receipt ⟨m.val, mlt⟩) := by
         rw [t_eq, limits_eq hd, r1_eq]
       have tw : usTotalsWithin memberBound (totals t) := by
         rw [t_eq]; exact us_received_totals_within _ r1 valid within50
@@ -372,26 +397,47 @@ theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (i
     rw [ezero _ (List.getElem_mem qlt)]
     exact usTotalsWithin_zero.mono (Nat.zero_le _)
 
+theorem us_return_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize)
+    (hm : ∀ m ∈ members.val, m.val < x.people.length) (each : alloc.vec.Vec taxes.us.Totals)
+    (elen : each.length = x.people.length) (ezero : ∀ t ∈ each.val, totals t = US.Totals.zero) :
+    taxes.returns.us_return_loop1 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters
+      x.canada_shelters x.us_figures x.canada_rates x.paid y members (alloc.vec.Vec.new _) each 0#usize ⦃ r =>
+      r.1 = x.us_figures ∧ r.2.2.length = x.people.length ∧
+      (∀ q : Fin x.people.length, ∃ t, r.2.2.val[q.val]? = some t ∧ usTotalsWithin memberBound (totals t) ∧
+        (∀ m ∈ members.val, m.val = q.val → totals t = US.Received.totals us.rates.limits
+          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q))) ∧
+      r.2.1.val.filterMap (fun m => (person x.people.length m.1).map (·, received m.2)) =
+        (members.val.filterMap (person x.people.length)).map
+          (fun m => (m, Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ∧
+      (∀ m ∈ r.2.1.val, m.1.val < x.people.length ∧ receivedValid m.2) ⦄ :=
+  us_return_loop1_with_spec hs hd _ (received_of_spec hv hs hd ht) members hm each elen ezero
+
 /-- **The treaty's credits of a return's members**, added up. -/
-theorem us_return_loop2_spec {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize)
+theorem us_return_loop2_with_spec {y : taxes.returns.Year1}
+    (creditOf : Fin x.people.length → Kind → ℕ)
+    (treatyLen : y.treaty.length = x.people.length)
+    (creditRead : ∀ p : Fin x.people.length, let row := y.treaty.val[p.val]'(by change p.val < y.treaty.length; rw [treatyLen]; exact p.isLt)
+      row.wages.val = creditOf p .wages ∧ row.dividends.val = creditOf p .dividends ∧ row.pensions.val = creditOf p .pensions)
+    (creditSmall : ∀ p, creditOf p .wages ≤ 4 * big ∧
+      creditOf p .dividends ≤ 4 * big ∧ creditOf p .pensions ≤ 4 * big)
+    (members : alloc.vec.Vec Usize)
     (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
     taxes.returns.us_return_loop2 y members 0#u128 0#usize ⦃ credit =>
       credit.val = total (members.val.filterMap (person x.people.length))
-        (fun m => total Returns.fromUS (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ⦄ := by
+        (fun m => total Returns.fromUS (creditOf m)) ⦄ := by
   have hbig := us_big_eq
   rw [returns_total_members]
   generalize hG : (fun m : Usize => (person x.people.length m).elim 0 (fun q => total Returns.fromUS
-    (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q))) = G
+    (creditOf q))) = G
   have Gv : ∀ m (mlt : m.val < x.people.length), G m = total Returns.fromUS
-      (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried ⟨m.val, mlt⟩) := by
+      (creditOf ⟨m.val, mlt⟩) := by
     intro m mlt; rw [← hG]; simp [person, mlt]
   have Gle : ∀ m ∈ members.val, G m ≤ 12 * big := by
     intro m mem
     have mlt := hm m mem
-    have rep1 := ht.second ⟨m.val, mlt⟩
     rw [Gv m mlt]
-    have := rep1.treatyLe
-    rw [rep1.wages, rep1.dividends, rep1.pensions] at this
+    have ⟨_, _, _⟩ := creditSmall ⟨m.val, mlt⟩
     simp only [total, Returns.fromUS, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
     omega
   have sumle : (members.val.map G).sum ≤ 24 * big := by
@@ -410,17 +456,12 @@ theorem us_return_loop2_spec {y : taxes.returns.Year1} (ht : TablesRepAt x g us 
       step with alloc.vec.Vec.index_usize_spec _ _ lt as ⟨m, m_eq⟩
       have mem : m ∈ members.val := by rw [m_eq]; exact List.getElem_mem _
       have mlt := hm m mem
-      have tlt : m.val < y.treaty.length := by simp only [alloc.vec.Vec.length]; rw [ht.treaty_len]; exact mlt
+      have tlt : m.val < y.treaty.length := by rw [treatyLen]; exact mlt
       step with alloc.vec.Vec.index_usize_spec _ _ tlt as ⟨fu, fu_eq⟩
-      have rep1 := ht.second ⟨m.val, mlt⟩
-      have fw : fu.wages.val = Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          ⟨m.val, mlt⟩ .wages := by rw [fu_eq]; exact rep1.wages
-      have fd : fu.dividends.val = Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain
-          (input x).carried ⟨m.val, mlt⟩ .dividends := by rw [fu_eq]; exact rep1.dividends
-      have fp : fu.pensions.val = Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain
-          (input x).carried ⟨m.val, mlt⟩ .pensions := by rw [fu_eq]; exact rep1.pensions
-      have fle : fu.wages.val ≤ 4 * big ∧ fu.dividends.val ≤ 4 * big ∧ fu.pensions.val ≤ 4 * big := by
-        rw [fu_eq]; exact rep1.treatyLe
+      obtain ⟨fw, fd, fp⟩ := creditRead ⟨m.val, mlt⟩
+      rw [← fu_eq] at fw fd fp
+      have fle := creditSmall ⟨m.val, mlt⟩
+      rw [← fw, ← fd, ← fp] at fle
       step with from_us_total_spec fu (by scalar_tac) as ⟨i3, i3_eq⟩
       have hGm : i3.val = G m := by
         rw [i3_eq, Gv m mlt, fw, fd, fp]
@@ -437,6 +478,21 @@ theorem us_return_loop2_spec {y : taxes.returns.Year1} (ht : TablesRepAt x g us 
       rw [acc_eq, all]
       simp
   · simp
+
+theorem us_return_loop2_spec {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize)
+    (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
+    taxes.returns.us_return_loop2 y members 0#u128 0#usize ⦃ credit =>
+      credit.val = total (members.val.filterMap (person x.people.length))
+        (fun m => total Returns.fromUS (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m)) ⦄ := by
+  refine us_return_loop2_with_spec _ ht.treaty_len (fun p => ?_) (fun p => ?_) members hm hlen
+  · have row := ht.second p
+    exact ⟨row.wages, row.dividends, row.pensions⟩
+  · have row := ht.second p
+    obtain ⟨w, d, p'⟩ := row.treatyLe
+    rw [row.wages] at w
+    rw [row.dividends] at d
+    rw [row.pensions] at p'
+    exact ⟨w, d, p'⟩
 
 theorem totalsAt_members {n : ℕ} (each : alloc.vec.Vec taxes.us.Totals) (F : Fin n → US.Totals) :
     ∀ l : List Usize, (hl : ∀ m ∈ l, m.val < n) →
@@ -468,30 +524,122 @@ structure UsReturnOk (n : ℕ) (u : taxes.returns.UsReturn) : Prop where
   owed : u.owed.regular.val ≤ 16 * big ∧ u.owed.minimum.val ≤ 16 * big ∧ u.owed.niit.val ≤ 16 * big ∧
     u.owed.additional.val ≤ 16 * big
 
-/-- **One group's US return is the specification's** (`Stages.usReturn`),
-for a group of at most two of the people. -/
-theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize) (fl : taxes.us.Filing)
-    (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
-    taxes.returns.us_return x y members fl none ⦃ u =>
-      usReturn x.people.length u = Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain
-        (input x).carried (groupAs x.people.length (members, fl)) ∧ UsReturnOk x.people.length u ⦄ := by
+/-! ## US returns with prepared sales weights -/
+
+/-- The US-facing rows the annual preparation supplies. The receipts and
+credit amounts may differ from the preliminary annual estimate. -/
+structure USRows (x : taxes.returns.Input) (y : taxes.returns.Year1)
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ)
+    (treaty : Fin x.people.length → Kind → ℕ) : Prop where
+  received : ∀ p : Usize, ∀ h : p.val < x.people.length, taxes.returns.received_of x y p ⦃ r =>
+    receivedValid r ∧ usReceivedWithin big r ∧ usReceivedWithin (2 ^ 50) r ∧ received r = receipt ⟨p.val, h⟩ ⦄
+  paidLength : y.canada_paid.length = x.people.length
+  paidRead : ∀ p : Fin x.people.length, baskets (y.canada_paid.val[p.val]'(by change p.val < y.canada_paid.length; rw [paidLength]; exact p.isLt)) = paid p
+  paidBound : ∀ p c s, paid p c s ≤ 2 ^ 76
+  treatyLength : y.treaty.length = x.people.length
+  treatyRead : ∀ p : Fin x.people.length, let row := y.treaty.val[p.val]'(by change p.val < y.treaty.length; rw [treatyLength]; exact p.isLt)
+    row.wages.val = treaty p .wages ∧ row.dividends.val = treaty p .dividends ∧ row.pensions.val = treaty p .pensions
+  treatyBound : ∀ p, treaty p .wages ≤ 4 * big ∧ treaty p .dividends ≤ 4 * big ∧ treaty p .pensions ≤ 4 * big
+
+/-- The source weights supplied to the assembler. Only the foreign
+credit basis changes when an assignment is supplied. -/
+def memberTotalsWith {n : ℕ} (receipt : Fin n → US.Received) (limits : US.Limits)
+    (weights : Option (Fin n → US.Category → Source → ℕ)) (p : Fin n) : US.Totals :=
+  let t := (receipt p).totals limits
+  match weights with
+  | none => t
+  | some w => { t with foreign := w p }
+
+structure WeightsRep (n : ℕ) (rust : Option (alloc.vec.Vec Weights))
+    (weights : Option (Fin n → US.Category → Source → ℕ)) : Prop where
+  read : match rust, weights with
+    | none, none => True
+    | some v, some w => ∃ len : v.length = n,
+        ∀ p : Fin n, baskets (v.val[p.val]'(by change p.val < v.length; rw [len]; exact p.isLt)) = w p
+    | _, _ => False
+  bound : ∀ w, weights = some w → ∀ p c s, w p c s ≤ memberBound
+
+/-- Rewrite just the credit bases for the members of the filing group.
+Rows outside the group retain the smallness bound used by the carry code. -/
+private theorem assigned_totals_spec {receipt : Fin x.people.length → US.Received}
+    (members : alloc.vec.Vec Usize) (hm : ∀ m ∈ members.val, m.val < x.people.length)
+    (each : alloc.vec.Vec taxes.us.Totals) (len : each.length = x.people.length)
+    (rows : ∀ q : Fin x.people.length, ∃ t, each.val[q.val]? = some t ∧ usTotalsWithin memberBound (totals t) ∧
+      (∀ m ∈ members.val, m.val = q.val → totals t = (receipt q).totals us.rates.limits))
+    (assigned : Option (alloc.vec.Vec Weights)) (weights : Option (Fin x.people.length → US.Category → Source → ℕ))
+    (rep : WeightsRep x.people.length assigned weights) :
+    (match assigned with
+      | none => .ok each
+      | some v => taxes.returns.assign_basis each members v) ⦃ r =>
+      r.length = x.people.length ∧
+      ∀ q : Fin x.people.length, ∃ t, r.val[q.val]? = some t ∧ usTotalsWithin memberBound (totals t) ∧
+        (∀ m ∈ members.val, m.val = q.val → totals t = memberTotalsWith receipt us.rates.limits weights q) ⦄ := by
+  cases assigned <;> cases weights
+  · simpa only [WP.spec_ok, memberTotalsWith] using And.intro len rows
+  · exact rep.read.elim
+  · exact rep.read.elim
+  rename_i v w
+  obtain ⟨wlen, wread⟩ := rep.read
+  simp only
+  step with assign_basis_spec each members v (len.trans wlen.symm) (by rwa [len]) as ⟨result, rlen, rread⟩
+  refine ⟨rlen.trans len, fun q => ?_⟩
+  obtain ⟨t, ht, tSmall, tRead⟩ := rows q
+  have qlt : q.val < each.length := by rw [len]; exact q.isLt
+  have wlt : q.val < v.length := by rw [wlen]; exact q.isLt
+  have index := rread q.val qlt wlt
+  have tAt : each.val[q.val] = t := by simpa [List.getElem?_eq_getElem qlt] using ht
+  rw [tAt] at index
+  by_cases used : q.val ∈ members.val.map (·.val)
+  · simp only [updated, used, ↓reduceIte] at index
+    refine ⟨_, index, ?_, ?_⟩
+    · have bounded : ∀ c s, baskets v.val[q.val] c s ≤ memberBound := by
+        intro c s
+        rw [wread]
+        exact rep.bound w rfl q c s
+      exact ⟨tSmall.wages, tSmall.ordinary, tSmall.preferred, tSmall.benefits, tSmall.exempt,
+        tSmall.contributions, tSmall.investment, tSmall.early, tSmall.aged, bounded, tSmall.short,
+        tSmall.long, tSmall.cash, tSmall.currencyLoss⟩
+    · intro m mem h
+      have old := tRead m mem h
+      change { (totals t) with foreign := baskets v.val[q.val] } = _
+      rw [old, wread]
+      rfl
+  · simp only [updated, used, ↓reduceIte] at index
+    exact ⟨t, index, tSmall, fun m mem h => (used (by rw [← h]; exact List.mem_map_of_mem mem)).elim⟩
+
+/-- Starting from prepared receipts, treaty amounts and source weights,
+file the adjusted US return and carry the applicable credits and losses. -/
+theorem us_return_prepared_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (members : alloc.vec.Vec Usize) (fl : taxes.us.Filing)
+    (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2)
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ) (treaty : Fin x.people.length → Kind → ℕ)
+    (rowsRead : USRows x y receipt paid treaty)
+    (assigned : Option (alloc.vec.Vec Weights)) (weights : Option (Fin x.people.length → US.Category → Source → ℕ))
+    (weightsRep : WeightsRep x.people.length assigned weights) :
+    taxes.returns.us_return x y members fl assigned ⦃ u =>
+      usReturn x.people.length u = Stages.At.usReturnPrepared g us (input x).carried receipt
+        (memberTotalsWith receipt us.rates.limits weights) paid treaty (groupAs x.people.length (members, fl)) ∧
+        UsReturnOk x.people.length u ⦄ := by
   have hbig := us_big_eq
   have hw := wide_eq
   unfold taxes.returns.us_return
   step with us_return_loop0_spec (alloc.vec.Vec.len x.people) as ⟨each, elen, ezero⟩
-  step with us_return_loop1_spec hv hs hd ht members hm each elen ezero
-    as ⟨f, years, each1, f_eq, e1len, rows, yeq, yok⟩
+  step with us_return_loop1_with_spec hs hd receipt rowsRead.received members hm each elen ezero
+    as ⟨f, years, baseRows, f_eq, baseLen, baseRead, yeq, yok⟩
   subst f_eq
+  refine WP.spec_bind (assigned_totals_spec (us := us) members hm baseRows baseLen baseRead
+    assigned weights weightsRep) ?_
+  rintro each1 ⟨e1len, rows⟩
+  let memberTotals := memberTotalsWith receipt us.rates.limits weights
   have e1len' : each1.val.length = x.people.length := e1len
   have F : ∀ m (mem : m ∈ members.val), ∃ t, each1.val[m.val]? = some t ∧ totals t =
-      US.Received.totals us.rates.limits
-        (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried ⟨m.val, hm m mem⟩) := by
+      memberTotals ⟨m.val, hm m mem⟩ := by
     intro m mem
     obtain ⟨t, h1, -, h3⟩ := rows ⟨m.val, hm m mem⟩
     exact ⟨t, h1, h3 m mem rfl⟩
-  have hT := totalsAt_members each1 (fun q => US.Received.totals us.rates.limits
-    (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)) members.val hm F
+  have hT := totalsAt_members each1 memberTotals members.val hm F
   have within : usTotalsWithin big ((totalsAt each1 members.val).foldr US.Totals.add US.Totals.zero) := by
     rw [hT]
     refine groupTotals_within _ ?_ fun t tmem => ?_
@@ -501,14 +649,13 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
       obtain ⟨t', h1, h2, h3⟩ := rows q
       obtain ⟨m, mem, hmq⟩ : ∃ m ∈ members.val, m.val = q.val :=
         (mem_filterMap_person members.val q.val q.isLt).mp qmem
+      show usTotalsWithin memberBound (memberTotalsWith receipt us.rates.limits weights q)
       rw [← h3 m mem hmq]; exact h2
   step with totals_of_spec each1 members (fun m mem => by rw [e1len]; exact hm m mem) within 0#usize as ⟨t, t_eq⟩
   rw [List.drop_zero] at t_eq
   have small : usTotalsWithin big (totals t) := by rw [t_eq]; exact within
-  have hT' : US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-      (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)) = totals t := by
+  have hT' : ((members.val.filterMap (person x.people.length)).map memberTotals).foldr US.Totals.add US.Totals.zero = totals t := by
     rw [t_eq, hT]
-    simp [US.totals, List.map_map, Function.comp_def]
   step with regular_tax_spec x.us_figures fl t us.rates hd.usFigures hv.figures (small_usFigures hs) small
     as ⟨regular, regular_eq⟩
   step with taxable_income_spec x.us_figures fl t us.rates hd.usFigures (small_usFigures hs) small
@@ -526,16 +673,12 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
     have := w0.foreign k s
     simp only [memberBound, totals] at this
     omega
-  have hcp : ∀ (p : Fin x.people.length) k s,
-      Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried p k s ≤ 2 ^ 76 := by
-    intro p k s
-    have r1 := ht.second p
-    rw [← r1.canadaPaid]; exact r1.canadaPaidLe k s
+  have hcp := rowsRead.paidBound
   step with carried_on_wide_spec x y members each1 regular taxable fl t (n := x.people.length) (input x).carried
     (fun p => baskets (each1.val[p.val]'(by rw [e1len']; exact p.isLt)).foreign)
-    (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
-    le_rfl (by rw [e1len]) (by simp only [alloc.vec.Vec.length]; rw [ht.canada_paid_len]) hm (fun p => rfl)
-    (fun p k s => (hv.carried _ (List.getElem_mem _)).1 k s) (fun p => rfl) (fun p => (ht.second p).canadaPaid)
+    (paid)
+    le_rfl (by rw [e1len]) rowsRead.paidLength.symm.le hm (fun p => rfl)
+    (fun p k s => (hv.carried _ (List.getElem_mem _)).1 k s) (fun p => rfl) rowsRead.paidRead
     (fun p k s => le_trans (small_foreign_sum hs p k s) (by simp [big]))
     hinc (fun p k s => le_trans (hcp p k s) (by simp [wide])) small (by omega) (by omega)
     as ⟨carried, c_eq, c_ok⟩
@@ -547,7 +690,7 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
       (fun m c s => le_trans (small_foreign_sum hs m c s) (by norm_num))
       (fun m c s => le_trans (paidOf_le _ (hcp m) c s) (by norm_num))
   have fitsPaid : ∀ c s, total (members.val.filterMap (person x.people.length))
-      (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried · c s) ≤ 2 ^ 77 := by
+      (paid · c s) ≤ 2 ^ 77 := by
     intro c s
     refine le_trans (total_le_length_mul _ _ (2 ^ 76) fun p _ => hcp p c s) ?_
     have := le_trans (List.length_filterMap_le (person x.people.length) members.val) (by simpa using hlen)
@@ -560,16 +703,16 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
     have : (carriedList x.people.length carried).length * 2 ^ 78 ≤ 2 * 2 ^ 78 := Nat.mul_le_mul_right _ bounds.1
     omega
   step with paid_sources_wide_spec y members carried .Passive
-    (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
-    (by simp only [alloc.vec.Vec.length]; rw [ht.canada_paid_len]) hm (fun m mem => (c_ok m mem).1)
-    (fun p => (ht.second p).canadaPaid) (fun s => le_trans (fitsPaid _ s) (by simp [wide]))
+    (paid)
+    rowsRead.paidLength.symm.le hm (fun m mem => (c_ok m mem).1)
+    rowsRead.paidRead (fun s => le_trans (fitsPaid _ s) (by simp [wide]))
     (fun s => le_trans (fitsAbsorbed _ s) (by simp [wide])) as ⟨ps, ps_eq⟩
   step with paid_sources_wide_spec y members carried .General
-    (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
-    (by simp only [alloc.vec.Vec.length]; rw [ht.canada_paid_len]) hm (fun m mem => (c_ok m mem).1)
-    (fun p => (ht.second p).canadaPaid) (fun s => le_trans (fitsPaid _ s) (by simp [wide]))
+    (paid)
+    rowsRead.paidLength.symm.le hm (fun m mem => (c_ok m mem).1)
+    rowsRead.paidRead (fun s => le_trans (fitsPaid _ s) (by simp [wide]))
     (fun s => le_trans (fitsAbsorbed _ s) (by simp [wide])) as ⟨ps1, ps1_eq⟩
-  step with us_return_loop2_spec ht members hm hlen as ⟨credit, credit_eq⟩
+  step with us_return_loop2_with_spec treaty rowsRead.treatyLength rowsRead.treatyRead rowsRead.treatyBound members hm hlen as ⟨credit, credit_eq⟩
   step with copy_members_spec members as ⟨v, v_eq⟩
   have paidSmall : usBasketsWithin wide { passive := ps, general := ps1 } := by
     have h1 := fun s => ps_eq s
@@ -586,83 +729,56 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
     · have := h2 .us; have := b2 .us; have := b4 .us; simp only [amounts, perSource] at *; omega
     · have := h2 .canada; have := b2 .canada; have := b4 .canada; simp only [amounts, perSource] at *; omega
     · have := h2 .resourced; have := b2 .resourced; have := b4 .resourced; simp only [amounts, perSource] at *; omega
-  have hmt : US.totals (figures x.us_figures).limits ((members.val.filterMap (person x.people.length)).map
-      (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)) = totals t := by
-    rw [show (figures x.us_figures).limits = us.rates.limits from (limits_eq hd).symm]; exact hT'
-  step with us_owed_wide_spec x.us_figures fl t { passive := ps, general := ps1 } credit us.rates hd.usFigures
-    _ hmt hv.figures (small_usFigures hs) small paidSmall as ⟨o, o_eq⟩
+  step with us_owed_on_wide_spec x.us_figures fl t { passive := ps, general := ps1 } credit us.rates hd.usFigures
+    hv.figures (small_usFigures hs) small paidSmall as ⟨o, o_eq⟩
   step with us_agi_spec fl t small as ⟨i, i_eq⟩
   step with losses_out_spec x.us_figures fl t us.rates hd.usFigures (small_usFigures hs) small as ⟨l, l_eq, ls, ll⟩
   have hF : ∀ m ∈ members.val, ∀ h : m.val < x.people.length,
-      capital (each1.val[m.val]'(Nat.lt_of_lt_of_le h (by simp only [alloc.vec.Vec.length] at e1len; omega))).capital =
-        ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          ⟨m.val, h⟩).totals us.rates.limits).capital := by
+      capital (each1.val[m.val]'(by rw [e1len']; exact h)).capital = (memberTotals ⟨m.val, h⟩).capital := by
     intro m mem h
     obtain ⟨t0, h0, -, h3⟩ := rows ⟨m.val, h⟩
     obtain ⟨_, h0⟩ := List.getElem?_eq_some_iff.mp h0
     rw [h0]
     exact congrArg US.Totals.capital (h3 m mem rfl)
   have hFb : ∀ m ∈ members.val, ∀ h : m.val < x.people.length,
-      ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          ⟨m.val, h⟩).totals us.rates.limits).capital.short ≤ big ∧
-      ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          ⟨m.val, h⟩).totals us.rates.limits).capital.long ≤ big := by
+      (memberTotals ⟨m.val, h⟩).capital.short ≤ big ∧ (memberTotals ⟨m.val, h⟩).capital.long ≤ big := by
     intro m mem h
     obtain ⟨t0, -, w0, h3⟩ := rows ⟨m.val, h⟩
-    rw [← h3 m mem rfl]
+    rw [show memberTotals ⟨m.val, h⟩ = totals t0 from (h3 m mem rfl).symm]
     have := w0.short; have := w0.long
     simp only [memberBound, big] at *
     omega
-  step with losses_on_spec members l each1
-    (fun q => ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-      q).totals us.rates.limits).capital) (by simp only [alloc.vec.Vec.length] at e1len ⊢; omega) hm hF hFb ⟨ls, ll⟩
-    as ⟨v1, v1_eq, v1_ok⟩
-  -- What the year does with the members' carried tax, as the specification writes it.
+  step with losses_on_spec members l each1 (fun q => (memberTotals q).capital)
+    (by simp only [alloc.vec.Vec.length] at e1len ⊢; omega) hm hF hFb ⟨ls, ll⟩ as ⟨v1, v1_eq, v1_ok⟩
+  let placed := members.val.filterMap (person x.people.length)
+  let modeled := (placed.map memberTotals).foldr US.Totals.add US.Totals.zero
   have hjb : x.joint_before = g.joint ⟨(input x).year.year - 1⟩ := hd.jointBefore.symm
   have hlim : limitOf regular.val taxable.val (filing fl) (totals t) = fun c s =>
-      if s = .us then 0 else
-        share (US.regularTax us.rates (filing fl) (US.totals us.rates.limits
-            ((members.val.filterMap (person x.people.length)).map
-              (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried))))
-          (US.bears (filing fl) (US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-              (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)))
-            (US.taxableIncome us.rates (filing fl) (US.totals us.rates.limits
-              ((members.val.filterMap (person x.people.length)).map
-                (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)))) c s)
-          (US.taxableIncome us.rates (filing fl) (US.totals us.rates.limits
-            ((members.val.filterMap (person x.people.length)).map
-              (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)))) := by
+    if s = .us then 0 else share (US.regularTax us.rates (filing fl) modeled)
+      (US.bears (filing fl) modeled (US.taxableIncome us.rates (filing fl) modeled) c s)
+      (US.taxableIncome us.rates (filing fl) modeled) := by
+    change modeled = totals t at hT'
     rw [hT', ← regular_eq, ← taxable_eq]; rfl
-  have hincome : ∀ m ∈ members.val.filterMap (person x.people.length),
-      baskets (each1.val[m.val]'(by rw [e1len']; exact m.isLt)).foreign =
-        fun c s => ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          m).totals us.rates.limits).foreign c s := by
+  have hincome : ∀ m ∈ placed,
+      baskets (each1.val[m.val]'(by rw [e1len']; exact m.isLt)).foreign = (memberTotals m).foreign := by
     intro q qmem
     obtain ⟨m, mem, hmq⟩ := (mem_filterMap_person members.val q.val q.isLt).mp qmem
     obtain ⟨t0, h0, -, h3⟩ := rows q
     obtain ⟨_, h0⟩ := List.getElem?_eq_some_iff.mp h0
     rw [h0]
-    have := h3 m mem hmq
-    funext c s
-    show (totals t0).foreign c s = _
-    rw [this]
-  have hmoved : carriedList x.people.length carried = Returns.carriedOn (input x).carried
-      (members.val.filterMap (person x.people.length)) (g.joint ⟨(input x).year.year - 1⟩)
-      (fun c s => if s = .us then 0 else
-        share (US.regularTax us.rates (filing fl) (US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried))))
-          (US.bears (filing fl) (US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried))) (US.taxableIncome us.rates (filing fl) (US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)))) c s)
-          (US.taxableIncome us.rates (filing fl) (US.totals us.rates.limits ((members.val.filterMap (person x.people.length)).map
-          (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)))))
-      (fun m c s => ((Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-        m).totals us.rates.limits).foreign c s)
-      (fun m c s => if s = .us then 0 else Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m c s + if s = .canada then Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried m c .us else 0) := by
+    exact congrArg US.Totals.foreign (h3 m mem hmq)
+  let modelMoved := Returns.carriedOn (input x).carried placed (g.joint ⟨(input x).year.year - 1⟩)
+      (fun c s => if s = .us then 0 else share (US.regularTax us.rates (filing fl) modeled)
+        (US.bears (filing fl) modeled (US.taxableIncome us.rates (filing fl) modeled) c s)
+        (US.taxableIncome us.rates (filing fl) modeled))
+      (fun m => (memberTotals m).foreign)
+      (fun m c s => if s = .us then 0 else paid m c s + if s = .canada then paid m c .us else 0)
+  have hmoved : carriedList x.people.length carried = modelMoved := by
+    unfold modelMoved
     rw [c_eq, hjb, hlim]
     exact carriedOn_congr_income _ _ _ _ _ _ _ hincome
   have hpaid : baskets { passive := ps, general := ps1 } = fun c s =>
-      total (members.val.filterMap (person x.people.length)) (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried · c s) +
+      total (members.val.filterMap (person x.people.length)) (paid · c s) +
         total (carriedList x.people.length carried) fun e => (e.2 c s).2.absorbed := by
     funext c s
     cases c
@@ -670,11 +786,11 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
     · have := ps1_eq s; simp only [category] at this; exact this
   rw [hmoved] at hpaid
   refine ⟨?_, ?_⟩
-  · simp only [usReturn, Stages.At.usReturn, groupAs]
+  · simp only [usReturn, Stages.At.usReturnPrepared, groupAs]
     rw [USReturn.mk.injEq]
     refine ⟨by rw [v_eq], rfl, yeq, ?_, by rw [i_eq, hT'], hmoved, ?_⟩
-    · rw [o_eq]
-      congr 1
+    · rw [o_eq, ← hT', credit_eq, hpaid]
+      rfl
     · rw [v1_eq, l_eq, ← hT']
   · have backs : ∀ m ∈ carried.val, backsOf m ≤ 2 ^ 80 := by
       intro m mem
@@ -690,9 +806,8 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
         rw [show us.rates.exemption = us.rates.toFigures.exemption from rfl, hd.usFigures]; rfl
       rw [e, us_figures_exemption]
       exact (small_usFigures hs).amount _
-    have ow := us_owed_within us.rates (filing fl) ((members.val.filterMap (person x.people.length)).map
-      (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried))
-      (baskets { passive := ps, general := ps1 }) credit.val (by rw [hT']; exact small) hamount
+    have ow := us_owed_on_within us.rates (filing fl) (totals t)
+      (baskets { passive := ps, general := ps1 }) credit.val small hamount
     rw [← o_eq] at ow
     obtain ⟨r1, -, r3, r4, r5⟩ := ow
     have q1 : o.regular.val ≤ 4 * big := r1
@@ -707,6 +822,48 @@ theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x
     have o4 : o.niit.val ≤ 16 * big := by omega
     have o5 : o.additional.val ≤ 16 * big := by omega
     exact ⟨fun m mem => hm m (by rw [← v_eq]; exact mem), yok, c_ok, h2, backs, v1_ok, o1, o3, o4, o5⟩
+
+/-- The preliminary annual estimate supplies the same return rows when
+there is no transaction-level assignment. -/
+theorem usRows_ofTables (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) :
+    USRows x y (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+      (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+      (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried) := by
+  refine ⟨received_of_spec hv hs hd ht, ht.canada_paid_len, ?_, ?_, ht.treaty_len, ?_, ?_⟩
+  · intro p
+    exact (ht.second p).canadaPaid
+  · intro p c s
+    have row := ht.second p
+    rw [← row.canadaPaid]
+    exact row.canadaPaidLe c s
+  · intro p
+    have row := ht.second p
+    exact ⟨row.wages, row.dividends, row.pensions⟩
+  · intro p
+    have row := ht.second p
+    obtain ⟨w, d, p'⟩ := row.treatyLe
+    rw [row.wages] at w
+    rw [row.dividends] at d
+    rw [row.pensions] at p'
+    exact ⟨w, d, p'⟩
+
+private theorem noAssignedWeights (n : ℕ) : WeightsRep n none none :=
+  ⟨trivial, fun _ h => by cases h⟩
+
+/-- **One group's US return is the specification's** (`Stages.usReturn`),
+for a group of at most two of the people. -/
+theorem us_return_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (members : alloc.vec.Vec Usize) (fl : taxes.us.Filing)
+    (hm : ∀ m ∈ members.val, m.val < x.people.length) (hlen : members.length ≤ 2) :
+    taxes.returns.us_return x y members fl none ⦃ u =>
+      usReturn x.people.length u = Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain
+        (input x).carried (groupAs x.people.length (members, fl)) ∧ UsReturnOk x.people.length u ⦄ := by
+  apply WP.spec_mono (us_return_prepared_spec hv hs hd members fl hm hlen _ _ _
+    (usRows_ofTables hv hs hd ht) none none (noAssignedWeights x.people.length))
+  rintro r ⟨eq, ok⟩
+  exact ⟨eq.trans (Stages.At.usReturnPrepared_unassigned g us ca ctx.views (usGainS x g us) ctx.caGain
+    (input x).carried _), ok⟩
 
 /-! ## Whom each country files for -/
 
@@ -771,24 +928,28 @@ theorem filesAt_ca (hv : InputValid x) (hd : (input x).Describes g us ca) {y : t
 
 /-! ## The US returns -/
 
-/-- **Every group's US return is the specification's.** -/
-theorem assemble_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
+theorem assemble_loop0_prepared_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1}
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ) (treaty : Fin x.people.length → Kind → ℕ)
+    (rows : USRows x y receipt paid treaty)
+    (assigned : Option (alloc.vec.Vec Weights)) (weights : Option (Fin x.people.length → US.Category → Source → ℕ))
+    (weightsRep : WeightsRep x.people.length assigned weights)
     (groups : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing))
     (hm : ∀ grp ∈ groups.val, (∀ m ∈ grp.1.val, m.val < x.people.length) ∧ grp.1.length ≤ 2) :
     taxes.returns.assemble_from_loop0 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
       x.us_figures x.canada_rates x.paid y.xs_us y.paid y.us_gain y.ca_gain y.filed y.gain_at y.treaty y.canada_paid
-      none groups (alloc.vec.Vec.new _) 0#usize ⦃ out =>
+      assigned groups (alloc.vec.Vec.new _) 0#usize ⦃ out =>
       out.val.map (usReturn x.people.length) = groups.val.map (fun grp =>
-        Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          (groupAs x.people.length grp)) ∧
+        Stages.At.usReturnPrepared g us (input x).carried receipt
+          (memberTotalsWith receipt us.rates.limits weights) paid treaty (groupAs x.people.length grp)) ∧
       out.length = groups.length ∧ ∀ u ∈ out.val, UsReturnOk x.people.length u ⦄ := by
   unfold taxes.returns.assemble_from_loop0
   apply loop.spec_decr_nat (measure := fun (_, i) => groups.length - i.val)
     (inv := fun (out, i) => i.val ≤ groups.length ∧ out.length = i.val ∧
       out.val.map (usReturn x.people.length) = (groups.val.take i.val).map (fun grp =>
-        Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
-          (groupAs x.people.length grp)) ∧
+        Stages.At.usReturnPrepared g us (input x).carried receipt
+          (memberTotalsWith receipt us.rates.limits weights) paid treaty (groupAs x.people.length grp)) ∧
       ∀ u ∈ out.val, UsReturnOk x.people.length u)
   · rintro ⟨out, i⟩ ⟨le, olen, oeq, ook⟩
     simp only
@@ -800,7 +961,7 @@ theorem assemble_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with alloc.vec.Vec.index_usize_spec groups i lt as ⟨v, fl, v_eq⟩
       have vmem : (v, fl) ∈ groups.val := by rw [v_eq]; exact List.getElem_mem _
       obtain ⟨vrange, vlen⟩ := hm _ vmem
-      step with us_return_spec hv hs hd ht v fl vrange vlen as ⟨u, u_eq, u_ok⟩
+      step with us_return_prepared_spec hv hs hd v fl vrange vlen receipt paid treaty rows assigned weights weightsRep as ⟨u, u_eq, u_ok⟩
       have room : out.length < Usize.max := by have := groups.property; scalar_tac
       step with alloc.vec.Vec.push_spec out u room as ⟨out1, out1_eq⟩
       step as ⟨i1, i1_eq⟩
@@ -820,6 +981,25 @@ theorem assemble_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       rw [tk] at oeq
       exact ⟨oeq, by rw [olen, all], ook⟩
   · simp
+
+/-- **Every group's US return is the specification's.** -/
+theorem assemble_loop0_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
+    (groups : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing))
+    (hm : ∀ grp ∈ groups.val, (∀ m ∈ grp.1.val, m.val < x.people.length) ∧ grp.1.length ≤ 2) :
+    taxes.returns.assemble_from_loop0 x.year x.people x.wrappers x.joint x.joint_before x.us_shelters x.canada_shelters
+      x.us_figures x.canada_rates x.paid y.xs_us y.paid y.us_gain y.ca_gain y.filed y.gain_at y.treaty y.canada_paid
+      none groups (alloc.vec.Vec.new _) 0#usize ⦃ out =>
+      out.val.map (usReturn x.people.length) = groups.val.map (fun grp =>
+        Stages.At.usReturn g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
+          (groupAs x.people.length grp)) ∧
+      out.length = groups.length ∧ ∀ u ∈ out.val, UsReturnOk x.people.length u ⦄ := by
+  apply WP.spec_mono (assemble_loop0_prepared_spec hv hs hd _ _ _ (usRows_ofTables hv hs hd ht)
+    none none (noAssignedWeights x.people.length) groups hm)
+  rintro r ⟨eq, ok⟩
+  refine ⟨eq.trans (List.map_congr_left ?_), ok⟩
+  intro grp _
+  exact Stages.At.usReturnPrepared_unassigned g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried _
 
 /-! ## Canada's returns -/
 
@@ -1053,6 +1233,26 @@ theorem assemble_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
 /-! ## What each person carries out -/
 
 /-- What a person carries out of the year, as `Stages.carriedOut` writes it. -/
+theorem carriedOutWith_eq (usOutput : List (USReturn (Fin x.people.length))) (P : Fin x.people.length) :
+    Stages.At.carriedOutWith g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried usOutput P =
+      ⟨((usOutput.flatMap
+            (·.carried)).find? (·.1 = P)).elim ((input x).carried P).foreign fun e c s => (e.2 c s).1,
+        (Returns.distributionsOf g P ((input x).carried P).investment (Stages.xsUS g us (paidS x) P)).2,
+        (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
+            (·.person = P)).map (·.carried.1)).getD ((input x).carried P).minimum,
+        (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
+            (·.person = P)).map fun r => ((input x).carried P).rrspRoom - r.filed.rrspDeduction +
+              Canada.newRoom ca.rates.rrspLimit r.filed.income.employment 0).getD ((input x).carried P).rrspRoom,
+        Returns.sponsoredWages g (paidS x P), 0,
+        ((usOutput.flatMap
+            (·.losses)).find? (·.1 = P)).elim ((input x).carried P).usLosses (·.2),
+        (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
+            (·.person = P)).map (·.filed.lossesOut)).getD ((input x).carried P).canadaLosses,
+        (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
+            (·.person = P)).map (·.gifts.1)).getD ((input x).carried P).gifts⟩ := by
+  unfold Stages.At.carriedOutWith
+  rw [ctx.usd]
+
 theorem carriedOut_eq (P : Fin x.people.length) :
     Stages.At.carriedOut g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried P =
       ⟨(((Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).flatMap
@@ -1069,16 +1269,15 @@ theorem carriedOut_eq (P : Fin x.people.length) :
         (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
             (·.person = P)).map (·.filed.lossesOut)).getD ((input x).carried P).canadaLosses,
         (((Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).find?
-            (·.person = P)).map (·.gifts.1)).getD ((input x).carried P).gifts⟩ := by
-  unfold Stages.At.carriedOut
-  rw [ctx.usd]
+            (·.person = P)).map (·.gifts.1)).getD ((input x).carried P).gifts⟩ :=
+  carriedOutWith_eq _ P
 
 /-- **What each person carries out of the year is the specification's.** -/
-theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+theorem assemble_loop2_with_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (usr : alloc.vec.Vec taxes.returns.UsReturn)
     (car : alloc.vec.Vec taxes.returns.CanadaReturn)
-    (husr : usr.val.map (usReturn x.people.length) =
-      Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+    (usOutput : List (USReturn (Fin x.people.length)))
+    (husr : usr.val.map (usReturn x.people.length) = usOutput)
     (huok : ∀ u ∈ usr.val, UsReturnOk x.people.length u)
     (hcar : car.val.filterMap (canadaReturnOf x.people.length) =
       Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
@@ -1087,7 +1286,7 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       (alloc.vec.Vec.new _) 0#usize ⦃ out =>
       out.length = x.people.length ∧
       (∀ q : Fin x.people.length, ∃ c, out.val[q.val]? = some c ∧
-        carry c = Stages.At.carriedOut g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q) ∧
+        carry c = Stages.At.carriedOutWith g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried usOutput q) ∧
       ∀ c ∈ out.val, carryValid c ⦄ := by
   have hbig := big_eq
   have hb : (2 : ℕ) ^ 50 ≤ big := by simp [big]
@@ -1095,7 +1294,7 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
   apply loop.spec_decr_nat (measure := fun (_, i) => x.people.length - i.val)
     (inv := fun (out, i) => i.val ≤ x.people.length ∧ out.length = i.val ∧
       (∀ q : Fin x.people.length, q.val < i.val → ∃ c, out.val[q.val]? = some c ∧
-        carry c = Stages.At.carriedOut g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q) ∧
+        carry c = Stages.At.carriedOutWith g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried usOutput q) ∧
       ∀ c ∈ out.val, carryValid c)
   · rintro ⟨out, i⟩ ⟨le, olen, rows, ook⟩
     simp only
@@ -1127,7 +1326,7 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have hres : (g.facts P).status.residentInCanada = (x.people.val[i.val]'lt').facts.status.resident_in_canada := by
         rw [hd.facts]; rfl
       have e1 : perCategory (perSource carried) pc =
-          (((Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).flatMap
+          ((usOutput.flatMap
             (·.carried)).find? (·.1 = P)).elim ((input x).carried P).foreign fun e c s => (e.2 c s).1 := by
         rw [pc_eq, husr]; rfl
       have e2 : (fun a => (nums v6).getD a 0) =
@@ -1161,7 +1360,7 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
           · have : q = P := Fin.ext (by simp only [P]; omega)
             subst this
             refine ⟨_, getElem?_push_new out1_eq (by simp only [alloc.vec.Vec.length] at olen; omega), ?_⟩
-            rw [carriedOut_eq]
+            rw [carriedOutWith_eq]
             simp only [carry, Carry.mk.injEq]
             refine ⟨e1, e2, ?_, ?_, ?_, by simp, ?_, ?_, ?_⟩
             · rw [hfind]
@@ -1228,7 +1427,7 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
           · have : q = P := Fin.ext (by simp only [P]; omega)
             subst this
             refine ⟨_, getElem?_push_new out1_eq (by simp only [alloc.vec.Vec.length] at olen; omega), ?_⟩
-            rw [carriedOut_eq]
+            rw [carriedOutWith_eq]
             simp only [carry, Carry.mk.injEq]
             refine ⟨e1, e2, ?_, ?_, ?_, by simp, ?_, ?_, ?_⟩
             · rw [hfind]
@@ -1261,6 +1460,23 @@ theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       exact ⟨by rw [olen, all], fun q => rows q (by omega), ook⟩
   · refine ⟨by simp, by simp, fun q hq => by simp at hq, by simp⟩
 
+theorem assemble_loop2_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y) (usr : alloc.vec.Vec taxes.returns.UsReturn)
+    (car : alloc.vec.Vec taxes.returns.CanadaReturn)
+    (husr : usr.val.map (usReturn x.people.length) =
+      Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+    (huok : ∀ u ∈ usr.val, UsReturnOk x.people.length u)
+    (hcar : car.val.filterMap (canadaReturnOf x.people.length) =
+      Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+    (hcok : ∀ c ∈ car.val, CaReturnOk x c) :
+    taxes.returns.assemble_from_loop2 x.people x.wrappers x.canada_rates x.paid y.xs_us y.paid usr car
+      (alloc.vec.Vec.new _) 0#usize ⦃ out =>
+      out.length = x.people.length ∧
+      (∀ q : Fin x.people.length, ∃ c, out.val[q.val]? = some c ∧
+        carry c = Stages.At.carriedOut g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q) ∧
+      ∀ c ∈ out.val, carryValid c ⦄ :=
+  assemble_loop2_with_spec hv hs hd ht usr car _ husr huok hcar hcok
+
 /-! ## A year's returns -/
 
 /-- What the Rust's year's returns satisfy beyond what they mean: every
@@ -1286,22 +1502,47 @@ theorem filers_length {people : alloc.vec.Vec taxes.returns.Person} {views : all
   simp only [alloc.vec.Vec.length] at *
   omega
 
-/-- Filing uses the already computed treaty and gain-source stages. Here both
-countries share the common-unit payment view. -/
-theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
-    (hp : PaidRepAt x ctx.cad ctx.views.canada y.paid) :
-    taxes.returns.assemble_from x ctx.cad y none ⦃ r => returns x.people.length r =
-      Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
-        ctx.views.toUS ctx.views.toCA ∧ ReturnsOk x r ⦄ := by
+/-- The annual output from prepared US credit inputs and the preliminary
+Canadian return stage. -/
+def preparedAnnualReturnsFor (view : Stages.Views x.people.length) (caGain : Fin x.people.length → ℤ)
+    (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ) (treaty : Fin x.people.length → Kind → ℕ)
+    (weights : Option (Fin x.people.length → US.Category → Source → ℕ)) : Returns (Fin x.people.length) ℕ :=
+  let usOutput := (Stages.groups g us (paidS x) (usGainS x g us)).map
+    (Stages.At.usReturnPrepared g us (input x).carried receipt
+      (memberTotalsWith receipt us.rates.limits weights) paid treaty)
+  ⟨usOutput, Stages.At.caReturns g us ca view (usGainS x g us) caGain (input x).carried,
+    Stages.At.carriedOutWith g us ca view (usGainS x g us) caGain (input x).carried usOutput⟩
+
+def preparedAnnualReturns (ctx : AssemblyView x g ca)
+    (us : TaxTreatment (input x).year (Fin x.people.length) Wrapper Status US.Rates)
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ) (treaty : Fin x.people.length → Kind → ℕ)
+    (weights : Option (Fin x.people.length → US.Category → Source → ℕ)) : Returns (Fin x.people.length) ℕ :=
+  preparedAnnualReturnsFor (g := g) (ca := ca) ctx.views ctx.caGain us receipt paid treaty weights
+
+/-- File the year's returns and carry their results out with the supplied
+US source weights. The original annual tables still determine filing and
+Canadian tax. -/
+theorem assemble_from_prepared_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {base y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
+    (hp : PaidRepAt x ctx.cad ctx.views.canada base.paid) (same : FilingTablesUnchanged base y)
+    (receipt : Fin x.people.length → US.Received)
+    (paid : Fin x.people.length → US.Category → Source → ℕ) (treaty : Fin x.people.length → Kind → ℕ)
+    (rows : USRows x y receipt paid treaty)
+    (assigned : Option (alloc.vec.Vec Weights)) (weights : Option (Fin x.people.length → US.Category → Source → ℕ))
+    (weightsRep : WeightsRep x.people.length assigned weights) :
+    taxes.returns.assemble_from x ctx.cad y assigned ⦃ r => returns x.people.length r =
+      preparedAnnualReturns ctx us receipt paid treaty weights ∧ ReturnsOk x r ⦄ := by
   unfold taxes.returns.assemble_from
   step with views_spec x.people true as ⟨vs, vs_eq⟩
   step with views_spec x.people false as ⟨cvs, cvs_eq⟩
   have vlen : vs.length = x.people.length := by simp [alloc.vec.Vec.length, vs_eq]
   have cvlen : cvs.length = x.people.length := by simp [alloc.vec.Vec.length, cvs_eq]
-  have plen : x.people.length ≤ y.paid.length := by simp only [alloc.vec.Vec.length]; rw [ht.paid_len]
-  have glen : x.people.length ≤ y.us_gain.length := by simp only [alloc.vec.Vec.length]; rw [ht.us_gain_len]
-  have cglen : x.people.length ≤ y.ca_gain.length := by simp only [alloc.vec.Vec.length]; rw [ht.ca_gain_len]
+  have plen : x.people.length ≤ y.paid.length := by simp only [alloc.vec.Vec.length]; rw [same.paid, ht.paid_len]
+  have glen : x.people.length ≤ y.us_gain.length := by simp only [alloc.vec.Vec.length]; rw [same.usGain, ht.us_gain_len]
+  have cglen : x.people.length ≤ y.ca_gain.length := by simp only [alloc.vec.Vec.length]; rw [same.caGain, ht.ca_gain_len]
   step with filers_spec x.people vs y.paid y.us_gain true (by omega) plen glen as ⟨fl, fl_eq⟩
   have fin : ∀ q ∈ fl.val, q.val < x.people.length := by
     intro q m
@@ -1309,7 +1550,7 @@ theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (
       rw [← fl_eq]; exact List.mem_map_of_mem m
     simpa using (List.mem_filter.mp this).1
   have hfl : fl.val.filterMap (person x.people.length) = Returns.filers g us (paidS x) (usGainS x g us) true :=
-    filers_read g us (paidS x) (usGainS x g us) true _ (filesAt_us hv hd ht vs vs_eq) fl.val fl_eq
+    filers_read g us (paidS x) (usGainS x g us) true _ (fun p => by simpa only [same.paid, same.usGain] using filesAt_us hv hd ht vs vs_eq p) fl.val fl_eq
   have spouse : ∀ q : Fin x.people.length, (us.view (g.facts q)).spouse =
       (vs.val[q.val]?).bind fun v => v.spouse.bind (person x.people.length) := by
     intro q
@@ -1332,7 +1573,7 @@ theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (
     have h4 := filers_length fl_eq
     simp only [alloc.vec.Vec.length] at *
     omega
-  step with assemble_loop0_spec hv hs hd ht groups hm' as ⟨usr, husr, usrlen, usrok⟩
+  step with assemble_loop0_prepared_spec hv hs hd receipt paid treaty rows assigned weights weightsRep groups hm'  as ⟨usr, husr, usrlen, usrok⟩
   step with filers_spec x.people cvs y.paid y.ca_gain false (by omega) plen cglen as ⟨cfl, cfl_eq⟩
   have cfin : ∀ q ∈ cfl.val, q.val < x.people.length := by
     intro q m
@@ -1340,24 +1581,23 @@ theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (
       rw [← cfl_eq]; exact List.mem_map_of_mem m
     simpa using (List.mem_filter.mp this).1
   have hcfl : cfl.val.filterMap (person x.people.length) = Returns.filers g ca ctx.views.canada ctx.caGain :=
-    filers_read g ca ctx.views.canada ctx.caGain false _ (filesAt_ca hv hd ht cvs cvs_eq) cfl.val cfl_eq
+    filers_read g ca ctx.views.canada ctx.caGain false _ (fun p => by simpa only [same.paid, same.caGain] using filesAt_ca hv hd ht cvs cvs_eq p) cfl.val cfl_eq
+  simp only [same.paid, same.filed, same.xsUS]
   step with assemble_loop1_spec hv hs hd ht hp cfl cfin as ⟨rates, car, rates_eq, hcar, carlen, carok⟩
   subst rates_eq
-  have husr' : usr.val.map (usReturn x.people.length) =
-      Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried := by
-    rw [husr]; unfold Stages.At.usReturns; rw [ctx.usd, ← hg', List.map_map]; rfl
+  let usOutput := ((Stages.groups g us (paidS x) (usGainS x g us))).map
+    (Stages.At.usReturnPrepared g us (input x).carried receipt
+      (memberTotalsWith receipt us.rates.limits weights) paid treaty)
+  have husr' : usr.val.map (usReturn x.people.length) = usOutput := by
+    unfold usOutput
+    rw [husr, ← hg', List.map_map]
+    rfl
   have hcar' : car.val.filterMap (canadaReturnOf x.people.length) =
       Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried := by
     rw [hcar, hcfl]; rfl
-  step with assemble_loop2_spec hv hs hd ht usr car husr' usrok hcar' carok as ⟨out, outlen, outrows, outok⟩
-  have hof : Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
-        ctx.views.toUS ctx.views.toCA =
-      ⟨Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried,
-        Stages.At.caReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried,
-        Stages.At.carriedOut g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried⟩ :=
-    Stages.At.assemble_eq g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried
+  step with assemble_loop2_with_spec hv hs hd ht usr car usOutput husr' usrok hcar' carok as ⟨out, outlen, outrows, outok⟩
   refine ⟨?_, ?_⟩
-  · rw [hof]
+  · unfold preparedAnnualReturns preparedAnnualReturnsFor
     simp only [returns, Returns.mk.injEq]
     refine ⟨husr', hcar', funext fun q => ?_⟩
     obtain ⟨c, h1, h2⟩ := outrows q
@@ -1367,6 +1607,44 @@ theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (
     simp only [alloc.vec.Vec.length] at carlen cfll usrlen glen'
     exact ⟨usrok, by simp only [alloc.vec.Vec.length]; omega, carok, by simp only [alloc.vec.Vec.length]; omega,
       outlen, outok⟩
+
+private theorem preparedAnnualReturns_unassigned (ctx : AssemblyView x g ca) :
+    preparedAnnualReturns ctx us (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+      (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+      (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried) none =
+    Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
+      ctx.views.toUS ctx.views.toCA := by
+  have groups : Stages.groups g us (paidS x) (usGainS x g us) =
+      Stages.groups g us ctx.views.us (usGainS x g us) := by rw [ctx.usd]
+  refine Eq.trans ?_ (Stages.At.assemble_eq g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried).symm
+  unfold preparedAnnualReturns preparedAnnualReturnsFor
+  have usEq : (Stages.groups g us (paidS x) (usGainS x g us)).map
+      (Stages.At.usReturnPrepared g us (input x).carried (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+        (memberTotalsWith (Stages.At.received g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried) us.rates.limits none)
+        (Stages.At.canadaPaid g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)
+        (Stages.At.treaty g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried)) =
+      Stages.At.usReturns g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried := by
+    rw [groups]
+    unfold Stages.At.usReturns
+    apply List.map_congr_left
+    intro grp _
+    exact Stages.At.usReturnPrepared_unassigned g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried grp
+  dsimp only
+  rw [usEq]
+  rfl
+
+/-- Filing uses the already computed treaty and gain-source stages. Here both
+countries share the common-unit payment view. -/
+theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
+    {y : taxes.returns.Year1} (ht : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
+    (hp : PaidRepAt x ctx.cad ctx.views.canada y.paid) :
+    taxes.returns.assemble_from x ctx.cad y none ⦃ r => returns x.people.length r =
+      Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
+        ctx.views.toUS ctx.views.toCA ∧ ReturnsOk x r ⦄ := by
+  apply WP.spec_mono (assemble_from_prepared_spec hv hs hd ht hp ⟨rfl, rfl, rfl, rfl, rfl⟩
+    _ _ _ (usRows_ofTables hv hs hd ht) none none (noAssignedWeights x.people.length))
+  rintro r ⟨eq, ok⟩
+  exact ⟨eq.trans (preparedAnnualReturns_unassigned ctx), ok⟩
 
 /-- The arithmetic and aligned-payment assumptions for the native tables.
 The quotes implement the views' conversions on the annual engine's bounded

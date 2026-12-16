@@ -34,3 +34,36 @@ fn the_proof_is_about_these_books() {
         ["src/lib.rs", "../Merrillfront/Core/Extracted/Books.lean"]
     );
 }
+
+/// Inventory the explicit public functions of the single-file book crate.
+/// Lean checks the theorem references. This test catches an omitted operation
+/// when that interface changes, including a public method added to Books.
+#[test]
+fn public_book_operations_have_proof_links() {
+    let source = include_str!("../../../spec/rust/src/lib.rs");
+    let index = include_str!("../../../spec/Coverage.lean");
+    let mut operations = source
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("pub fn "))
+        .map(|name| name.split_once('(').unwrap().0)
+        .collect::<Vec<_>>();
+    let mut links = index
+        .lines()
+        .filter_map(|line| line.trim_start().strip_prefix("covers ``books."))
+        .map(|row| {
+            row.split_whitespace()
+                .next()
+                .unwrap()
+                .rsplit('.')
+                .next()
+                .unwrap()
+        })
+        .collect::<Vec<_>>();
+    operations.sort_unstable();
+    links.sort_unstable();
+    assert!(!operations.is_empty());
+    assert_eq!(
+        operations, links,
+        "Review the book contract in Coverage.lean"
+    );
+}
