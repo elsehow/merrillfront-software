@@ -11,25 +11,26 @@ import pytest
 from src.planner.activity_source import load_activity
 from src.planner.cli import main
 from src.planner.loader import load_portfolio
-from src.planner.merrillfront_facts import script_path
+from src.planner.merrillfront_facts import importer_path, read_native
 
 
 @pytest.fixture
 def bundle(tmp_path, monkeypatch):
-    # Use the owner's synthetic fixture; never depend on private broker reports.
-    original = script_path().resolve()
-    assert original.exists(), 'Merrillfront single-report importer is required'
-    installed = tmp_path/'read only installation'/'tools'/'facts'
+    original = Path(os.environ['MERRILLFRONT_APP_ROOT'])/'tools/facts/flex_fixture.py'
+    native = importer_path()
+    software = tmp_path/'read only installation'
+    installed = software/'tools/facts'
     installed.mkdir(parents=True)
-    for name in ('flex.py','activity.py','flex_fixture.py'):
-        (installed/name).write_bytes((original.parent/name).read_bytes())
-    monkeypatch.setenv('MERRILLFRONT_APP_ROOT',str(installed.parent.parent))
+    (installed/original.name).write_bytes(original.read_bytes())
+    binaries = software/'bin'; binaries.mkdir()
+    (binaries/native.name).symlink_to(native)
+    monkeypatch.setenv('MERRILLFRONT_APP_ROOT', str(software))
+    monkeypatch.setenv('MERRILLFRONT_BIN_DIR', str(binaries))
     monkeypatch.setenv('PYTHONDONTWRITEBYTECODE','1')
     config = tmp_path/'private inputs';config.mkdir()
     (config/'config.yaml').write_text('{}')
     monkeypatch.setenv('IBKR_TRANSITION_CONFIG',str(config/'config.yaml'))
     monkeypatch.chdir(tmp_path)
-    script = script_path()
     installed.chmod(0o500)
     subprocess.run([sys.executable, '-c', '''
 import sys
@@ -37,14 +38,13 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 sys.path.insert(0, sys.argv[1])
 from flex_fixture import fixture
-from flex import write_bundle
 root=Path(sys.argv[2]); source=root/'source.xml'
 ET.ElementTree(fixture()).write(source, encoding='utf-8')
-write_bundle(source, root/'bundle')
-''', str(script.parent), str(tmp_path)], check=True, capture_output=True)
+''', str(installed), str(tmp_path)], check=True, capture_output=True)
+    read_native('flex', 'write', tmp_path/'source.xml', tmp_path/'bundle')
     try:
         yield tmp_path/'bundle'
-        assert sorted(p.name for p in installed.iterdir()) == ['activity.py','flex.py','flex_fixture.py']
+        assert sorted(p.name for p in installed.iterdir()) == ['flex_fixture.py']
     finally:
         installed.chmod(0o700)
 
@@ -65,7 +65,7 @@ def test_one_xml_loads_cash_lots_and_broker_character_without_extra_evidence(bun
     assert json.loads(result.output)['source_evidence_ready']
 
 
-def test_preserved_mtime_edit_invalidates_cached_verification(bundle):
+def test_preserved_mtime_edit_invalidates_verification(bundle):
     realized = bundle/'2026-10-02.realized_ytd.csv'
     load_activity(realized)
     source = bundle/'Household_Snapshot.xml'

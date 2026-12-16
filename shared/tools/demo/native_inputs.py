@@ -63,7 +63,7 @@ def create(inputs, plan, manifest, binary, lifecycle, *, world_base=510000):
                      treatment='section988_investment'))},
         currency_treatment='individual_capital_usd', usd_currency_cost_cad={'example_adult':'43000'},
         minimum_cash_usd='50',cash_reserve=dict(broker_account='Demo brokerage',target_from_plan=True),
-        acquisition_history={'Demo brokerage':extract(manifest)},
+        acquisition_history={'Demo brokerage':extract(manifest, directory=binary.parent)},
         acquisition_declarations=[dict(claim='no_acquisitions',account='Demo Roth',
             properties=[v['identity'] for v in (properties | modeled).values()],
             **{'from':'2026-09-01','through':as_of},source=dict(kind='household_statement',

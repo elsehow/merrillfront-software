@@ -105,27 +105,20 @@ def direct_rows_from_report(positions, held, registered):
 
 def direct_generate(ctx, write):
     """Write the direct-securities file from the verified Flex bundle's metadata."""
-    from ..runtime import executable, resources
+    from ..merrillfront_facts import read_native
     positions, _ = ctx.export_pair
     manifest = positions.with_name(positions.name.replace('.positions.csv', '.activity.json'))
     if not manifest.is_file():
         raise ValueError('The selected report has no verified Flex bundle; import the Flex XML first')
-    script = ('import json, sys; from pathlib import Path; sys.path.insert(0, sys.argv[1]); '
-              'from flex import security_positions; print(json.dumps(security_positions(Path(sys.argv[2]))[1]))')
     try:
-        done = subprocess.run([str(executable('MERRILLFRONT_PYTHON')), '-c', script,
-                               str(resources() / 'tools/facts'), str(manifest)],
-                              text=True, capture_output=True, timeout=60)
-    except (OSError, subprocess.SubprocessError) as error:
+        metadata = read_native('flex', 'security', manifest)['positions']
+    except (KeyError, ValueError) as error:
         raise ValueError(f'The report metadata could not be read: {error}') from error
-    if done.returncode:
-        raise ValueError('The report lacks security metadata (conid, description, subCategory, listingExchange '
-                         'and identifiers); add them to the Flex query: ' + done.stderr.strip().splitlines()[-1])
     try:
         registered = set(ctx.store.catalog['sources'])
     except (ValueError, OSError, KeyError):
         registered = set()
-    rows = direct_rows_from_report(json.loads(done.stdout), set(ctx.held_symbols), registered)
+    rows = direct_rows_from_report(metadata, set(ctx.held_symbols), registered)
     without = [r['ticker'] for r in rows if not r.get('cusip')]
     path = ctx.workspace.location('direct_securities') or ctx.workspace.root / 'direct-securities.json'
     if write:

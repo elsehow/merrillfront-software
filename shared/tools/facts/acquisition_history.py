@@ -9,18 +9,38 @@ Original reports and existing normalized derivatives are never rewritten.
 from __future__ import annotations
 
 import argparse
+from datetime import datetime
+from decimal import Decimal
 import hashlib
 import json
 from pathlib import Path
 import subprocess
 import xml.etree.ElementTree as ET
 
-from flex import amount, day, need, verify_bundle
+from flex import verify_bundle
 
 
 def optional(row, field):
     value = row.get(field)
     return value if value and value.strip() else None
+
+
+def need(row, field):
+    value = optional(row, field)
+    if value is None:
+        raise ValueError(f'{row.tag}: missing {field}')
+    return value
+
+
+def amount(row, field):
+    value = Decimal(need(row, field))
+    if not value.is_finite():
+        raise ValueError(f'{row.tag}: non-finite {field}')
+    return value
+
+
+def day(value):
+    return datetime.strptime(value.split(';')[0], '%Y%m%d').date()
 
 
 def security(row):
@@ -30,8 +50,8 @@ def security(row):
             for field in ('symbol', 'conid', 'isin', 'cusip', 'assetCategory', 'currency')}
 
 
-def extract(manifest: Path):
-    audit = verify_bundle(manifest)
+def extract(manifest: Path, *, directory=None):
+    audit = verify_bundle(manifest, directory=directory)
     raw = (manifest.parent / audit['files']['statement']['path']).read_bytes()
     if hashlib.sha256(raw).hexdigest() != audit['files']['statement']['sha256']:
         raise ValueError('Flex source changed after verification')

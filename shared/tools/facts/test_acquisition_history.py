@@ -78,8 +78,8 @@ class AcquisitionHistoryTest(unittest.TestCase):
 
     def test_consumed_xml_is_rechecked_after_bundle_verification(self):
         manifest = self.bundle()
-        def change_after_verify(path):
-            audit = verify_bundle(path)
+        def change_after_verify(path, **options):
+            audit = verify_bundle(path, **options)
             (path.parent / audit['files']['statement']['path']).write_text('<changed/>')
             return audit
         with patch('acquisition_history.verify_bundle', side_effect=change_after_verify):

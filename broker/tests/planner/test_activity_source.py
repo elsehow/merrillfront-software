@@ -85,6 +85,8 @@ def test_missing_manifest_or_changed_evidence_blocks_loading(tmp_path):
     raw.write_text('changed statement')
     with pytest.raises(ParseError, match='evidence has changed'):
         load_portfolio(pos, rea)
+    with pytest.raises(ValueError, match='evidence has changed'):
+        load_activity(rea)
     manifest.unlink()
     with pytest.raises(ParseError, match='require.*manifest'):
         load_portfolio(pos, rea)
@@ -110,4 +112,25 @@ def test_changed_reported_totals_cannot_disagree_with_activity_bridge(tmp_path):
     doc = json.loads(manifest.read_text()); doc['reported_short_term'] = '-800'
     manifest.write_text(json.dumps(doc))
     with pytest.raises(ParseError, match='reconciliation disagree'):
+        load_portfolio(pos, rea)
+    with pytest.raises(ValueError, match='reconciliation disagree'):
+        load_activity(rea)
+
+
+def test_legacy_manifest_symlink_cannot_move_evidence_to_another_config(tmp_path):
+    config = tmp_path / 'config'
+    pos, rea, manifest, raw = bundle(config / 'reports' / 'invented')
+    external = tmp_path / 'external'
+    external.mkdir()
+    external_statement = external / raw.name
+    raw.rename(external_statement)
+    raw.symlink_to(external_statement)
+    for path in (pos, rea, manifest.parent / 'prior.csv'):
+        (external / path.name).symlink_to(path)
+    external_manifest = external / manifest.name
+    manifest.rename(external_manifest)
+    manifest.symlink_to(external_manifest)
+    with pytest.raises(ValueError, match='inside the shared config directory'):
+        load_activity(rea)
+    with pytest.raises(ParseError, match='inside the shared config directory'):
         load_portfolio(pos, rea)

@@ -900,15 +900,22 @@ pub fn verify_bundle(manifest: &Path) -> Result<Value> {
 
 pub(crate) fn read_portfolio_bundle(
     manifest: &Path,
-    positions: &Path,
+    positions: Option<&Path>,
     realized: &Path,
 ) -> Result<NormalizedReport> {
     let bundle = verified_bundle(manifest)?;
-    ensure!(
-        bundle.paths["positions"] == positions.canonicalize()?
-            && bundle.paths["realized"] == realized.canonicalize()?,
-        "activity positions and realized sources must be the same report bundle"
-    );
+    let matching_realized = bundle.paths["realized"] == realized.canonicalize()?;
+    if let Some(positions) = positions {
+        ensure!(
+            matching_realized && bundle.paths["positions"] == positions.canonicalize()?,
+            "activity positions and realized sources must be the same report bundle"
+        );
+    } else {
+        ensure!(
+            matching_realized,
+            "Shared report does not refer to these realized trades"
+        );
+    }
     Ok(NormalizedReport {
         positions: bundle.positions,
         realized: bundle.realized,

@@ -92,6 +92,14 @@ class FlexTest(unittest.TestCase):
         self.assertEqual(set(report['files']),{'statement','positions','realized'})
         self.assertEqual(activate(self.source,plan,'test',True)['status'],'already_active')
 
+        # A previous installation wrote the same manifest with a different JSON format.
+        manifest = bundle/'2026-10-02.activity.json'
+        retained = json.dumps(report, separators=(',', ':')).encode()
+        manifest.write_bytes(retained)
+        plan.write_bytes(original)
+        self.assertEqual(activate(self.source, plan, 'test', True)['status'], 'ready')
+        self.assertEqual(manifest.read_bytes(), retained)
+
     def test_failed_basis_reconciliation_leaves_selection_unchanged(self):
         plan=self.plan();original=plan.read_bytes()
         r=self.root.find('.//OpenPosition');r.set('position','11');r.set('positionValue','990');self.save()

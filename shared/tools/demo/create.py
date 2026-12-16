@@ -90,7 +90,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     position.set('costBasisMoney', '100000'); position.set('fifoPnlUnrealized', '-10000')
     raw = inputs/'invented-report.xml'
     ET.ElementTree(report).write(raw, encoding='utf-8')
-    manifest = write_bundle(raw, inputs/'report')
+    manifest = write_bundle(raw, inputs/'report', directory=binaries.resolve())
     positions = manifest.with_name(as_of+'.positions.csv')
     basis = dict(as_of=as_of, provenance='Invented native acquisition costs',
         lots_sha256=hashlib.sha256(positions.read_bytes()).hexdigest(),

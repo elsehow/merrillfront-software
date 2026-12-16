@@ -9,7 +9,7 @@ import pytest
 from src.planner.allocation import compute_allocation_view
 from src.planner.config import FutureCashNeed, SymbolMapping
 from src.planner.dashboard_data import compute_dividend_view
-from src.planner.loader import ParseError, _load_positions, _load_realized_and_dividends, load_portfolio
+from src.planner.loader import ParseError, load_portfolio
 from src.planner.optimizer.stages import compute_tax_position
 from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax, tax_on_income
 from src.planner.types import Cash, DividendPayment, Portfolio, TaxLot
@@ -100,7 +100,9 @@ def test_allocation_includes_cash_on_the_same_basis_as_target_dollars():
 def test_realized_holding_period_survives_ingestion(tmp_path):
     path = tmp_path / 'realized.csv'
     path.write_text('Symbol,TradeDate,Quantity,FifoPnlRealized,CostBasis,OpenDateTime,HoldingPeriodDateTime\nVTI,20260903,-100,10000,10000,20260601,20240101\n')
-    trades, _, _ = _load_realized_and_dividends(path)
+    positions = tmp_path / 'positions.csv'
+    positions.write_text('CurrencyPrimary,EndingCash\nUSD,0\n')
+    trades = load_portfolio(positions, path).realized_trades
     assert trades[0].open_date == date(2026, 6, 1)
     assert trades[0].is_long_term()
 
@@ -108,8 +110,10 @@ def test_realized_holding_period_survives_ingestion(tmp_path):
 def test_foreign_security_is_rejected_instead_of_misvalued(tmp_path):
     path = tmp_path / 'positions.csv'
     path.write_text('CurrencyPrimary,EndingCash\nUSD,0\nSymbol,Quantity,MarkPrice,CostBasisMoney,OpenDateTime,HoldingPeriodDateTime,CurrencyPrimary,FXRateToBase\nXIC,100,100,8000,20240101,20240101,CAD,.75\n')
+    realized = tmp_path / 'realized.csv'
+    realized.write_text('Symbol,TradeDate,Quantity,FifoPnlRealized,CostBasis,OpenDateTime\n')
     with pytest.raises(ParseError, match='CAD'):
-        _load_positions(path)
+        load_portfolio(path, realized)
 
 
 def test_unknown_distributions_are_not_automatically_qualified():

@@ -115,6 +115,7 @@ class Context:
     def software(self):
         from importlib.metadata import version
         import platform
+        from ..merrillfront_facts import importer_path
         from ..merrillfront_tax import engine_revision
         from ..runtime import resources
         from ..optimizer.native import binaries
@@ -128,6 +129,7 @@ class Context:
                            if 'tests' not in p.relative_to(root).parts and not p.name.startswith('test_')})
 
         receipt = dict(finplan=self.engine_id, finplan_tax=engine_revision(),
+                       broker_import=file_digest(importer_path()),
                        optimizer={p.name: file_digest(p) for p in binaries()},
                        broker_planner=source_hash(broker / 'src/planner'),
                        shared_tools=source_hash(shared / 'tools'),

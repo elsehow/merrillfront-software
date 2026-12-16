@@ -97,11 +97,15 @@ pub struct Portfolio {
     pub broker_interest_ytd: Decimal,
 }
 
-fn csv(bytes: &[u8]) -> Result<Vec<csv::StringRecord>> {
-    Ok(csv::ReaderBuilder::new()
+fn csv_reader(bytes: &[u8]) -> csv::Reader<&[u8]> {
+    csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
         .from_reader(bytes)
+}
+
+fn csv(bytes: &[u8]) -> Result<Vec<csv::StringRecord>> {
+    Ok(csv_reader(bytes)
         .records()
         .collect::<std::result::Result<_, _>>()?)
 }
@@ -528,7 +532,7 @@ fn audit_amount(audit: &Value, key: &str) -> Result<Decimal> {
 fn legacy_activity(
     manifest: &Path,
     audit: &Value,
-    positions: &Path,
+    positions: Option<&Path>,
     realized: &Path,
     realized_bytes: &[u8],
 ) -> Result<Vec<u8>> {
@@ -548,14 +552,17 @@ fn legacy_activity(
         audit["base_currency"] == "USD" && files.len() == 4,
         "activity evidence must identify USD base and all four source files"
     );
-    let manifest = manifest.canonicalize()?;
     let bundle = manifest
         .parent()
         .context("activity bundle has no directory")?;
-    let config = bundle
-        .parent()
-        .and_then(Path::parent)
-        .unwrap_or(Path::new("/"));
+    let enclosing = bundle.parent().unwrap_or(bundle);
+    let config = enclosing.parent().unwrap_or(enclosing);
+    let config = if config.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        config
+    }
+    .canonicalize()?;
     let mut positions_bytes = None;
     for role in ["statement", "holding_dates", "positions", "realized"] {
         let entry = files
@@ -569,7 +576,7 @@ fn legacy_activity(
             )
             .canonicalize()?;
         ensure!(
-            path.starts_with(config),
+            path.starts_with(&config),
             "activity evidence must stay inside the shared config directory"
         );
         let bytes = if role == "realized" {
@@ -588,13 +595,17 @@ fn legacy_activity(
         );
         if role == "positions" {
             ensure!(
-                path == positions.canonicalize()?
-                    && path
-                        == realized
-                            .with_file_name(format!("{day}.positions.csv"))
-                            .canonicalize()?,
+                path == realized
+                    .with_file_name(format!("{day}.positions.csv"))
+                    .canonicalize()?,
                 "activity manifest does not refer to the paired positions"
             );
+            if let Some(positions) = positions {
+                ensure!(
+                    path == positions.canonicalize()?,
+                    "activity manifest does not refer to the paired positions"
+                );
+            }
             positions_bytes = Some(bytes);
         }
     }
@@ -638,51 +649,85 @@ fn legacy_activity(
     positions_bytes.context("missing verified positions")
 }
 
-/// Load legacy export pairs or activity bundles with verified source evidence.
-pub fn load(positions_path: &Path, realized_path: &Path) -> Result<Portfolio> {
-    let manifest = activity_manifest(realized_path);
-    let realized_bytes =
-        fs::read(realized_path).with_context(|| format!("reading {}", realized_path.display()))?;
-    let mut realized_rows = csv(&realized_bytes)?;
-    let (positions_bytes, audit) = match fs::read(&manifest) {
-        Ok(bytes) => {
-            let audit: Value = serde_json::from_slice(&bytes)?;
-            if audit["schema_version"] == 2 {
-                let bundle = flex::read_portfolio_bundle(&manifest, positions_path, realized_path)?;
-                realized_rows = csv(&bundle.realized)?;
-                (bundle.positions, Some(bundle.audit))
-            } else {
-                (
-                    legacy_activity(
-                        &manifest,
-                        &audit,
-                        positions_path,
-                        realized_path,
-                        &realized_bytes,
-                    )?,
-                    Some(audit),
-                )
-            }
-        }
+struct ActivitySources {
+    positions: Option<Vec<u8>>,
+    realized: Vec<u8>,
+    audit: Option<Value>,
+}
+
+fn activity_sources(
+    manifest: &Path,
+    positions: Option<&Path>,
+    realized: &Path,
+) -> Result<ActivitySources> {
+    let read_realized =
+        || fs::read(realized).with_context(|| format!("reading {}", realized.display()));
+    let audit: Value = match fs::read(manifest) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let derived = realized_rows
-                .first()
+            let realized_bytes = read_realized()?;
+            let derived = csv_reader(&realized_bytes)
+                .records()
+                .next()
+                .transpose()?
                 .is_some_and(|row| row.iter().any(|field| field == "ActivitySchemaVersion"));
             ensure!(
                 !derived
-                    && !realized_path
+                    && !realized
                         .components()
                         .any(|part| part.as_os_str() == "broker_reports"),
                 "Derived statement exports require their activity evidence manifest"
             );
-            (
-                fs::read(positions_path)
-                    .with_context(|| format!("reading {}", positions_path.display()))?,
-                None,
-            )
+            return Ok(ActivitySources {
+                positions: None,
+                realized: realized_bytes,
+                audit: None,
+            });
         }
         Err(error) => return Err(error).with_context(|| format!("reading {}", manifest.display())),
     };
+    if audit["schema_version"] == 2 {
+        let bundle = flex::read_portfolio_bundle(manifest, positions, realized)?;
+        return Ok(ActivitySources {
+            positions: Some(bundle.positions),
+            realized: bundle.realized,
+            audit: Some(bundle.audit),
+        });
+    }
+    let realized_bytes = read_realized()?;
+    let positions_bytes = legacy_activity(manifest, &audit, positions, realized, &realized_bytes)?;
+    Ok(ActivitySources {
+        positions: Some(positions_bytes),
+        realized: realized_bytes,
+        audit: Some(audit),
+    })
+}
+
+#[derive(Serialize)]
+pub struct ActivityEvidence {
+    pub manifest: PathBuf,
+    pub audit: Value,
+}
+
+/// Resolve and verify the evidence used by a realized-export reader.
+pub fn verify_activity(realized: &Path) -> Result<Option<ActivityEvidence>> {
+    let manifest = activity_manifest(realized);
+    let sources = activity_sources(&manifest, None, realized)?;
+    Ok(sources
+        .audit
+        .map(|audit| ActivityEvidence { manifest, audit }))
+}
+
+/// Load legacy export pairs or activity bundles with verified source evidence.
+pub fn load(positions_path: &Path, realized_path: &Path) -> Result<Portfolio> {
+    let manifest = activity_manifest(realized_path);
+    let sources = activity_sources(&manifest, Some(positions_path), realized_path)?;
+    let positions_bytes = match sources.positions {
+        Some(bytes) => bytes,
+        None => fs::read(positions_path)
+            .with_context(|| format!("reading {}", positions_path.display()))?,
+    };
+    let realized_rows = csv(&sources.realized)?;
     let position_rows = csv(&positions_bytes)?;
     let (cash, lots) = positions(&position_rows)?;
     let (realized_trades, dividends, wash_adjustments) = realized(&realized_rows)?;
@@ -694,7 +739,7 @@ pub fn load(positions_path: &Path, realized_path: &Path) -> Result<Portfolio> {
     {
         data_warnings.push("Positions and realized-trade report dates do not match.".to_owned());
     }
-    let (reported_stock_ytd, broker_interest_ytd) = if let Some(audit) = audit {
+    let (reported_stock_ytd, broker_interest_ytd) = if let Some(audit) = sources.audit {
         (
             Some([
                 audit_amount(&audit, "reported_short_term")?,

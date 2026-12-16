@@ -41,7 +41,7 @@ def test_native_replay_preserves_v1_receipt_and_source_hashes(tmp_path):
     primary.write_bytes(json.dumps(a).encode())
     supplement.write_bytes(json.dumps(b).encode())
     assert native_readers.read('reference', 'vanguard-bridge', primary, supplement,
-        receipt['primary_sha256'], receipt['supplement_sha256'], required=True) == receipt
+        receipt['primary_sha256'], receipt['supplement_sha256']) == receipt
 
 
 @pytest.mark.parametrize('field,value,status', [

@@ -5,8 +5,8 @@ from pathlib import Path
 from subprocess import SubprocessError, run
 
 
-def binary(*, required=False):
-    location = os.environ.get('MERRILLFRONT_BIN_DIR')
+def binary(*, directory=None):
+    location = directory if directory is not None else os.environ.get('MERRILLFRONT_BIN_DIR')
     if location:
         directory = Path(location)
         if not directory.is_absolute():
@@ -14,20 +14,17 @@ def binary(*, required=False):
         executable = directory / 'mf-broker-import'
         if executable.is_file():
             return executable
-    elif required:
+    else:
         root = Path(__file__).resolve().parents[2]
         for directory in (root.parent / 'bin', root / 'target' / 'debug', root / 'target' / 'release'):
             executable = directory / 'mf-broker-import'
             if executable.is_file():
                 return executable
-    if required:
-        raise ValueError('Set MERRILLFRONT_BIN_DIR to the directory containing mf-broker-import')
+    raise ValueError('Set MERRILLFRONT_BIN_DIR to the directory containing mf-broker-import')
 
 
-def read(*arguments, input_bytes=None, required=False):
-    executable = binary(required=required)
-    if executable is None:
-        return None
+def read(*arguments, input_bytes=None, directory=None):
+    executable = binary(directory=directory)
     try:
         response = run([executable, *arguments], input=input_bytes,
                        capture_output=True, timeout=30, check=True)
@@ -46,10 +43,10 @@ def _original_bytes(raw):
 
 def read_reference(command, raw, *arguments):
     return read('reference', command, '-', *arguments,
-                input_bytes=_original_bytes(raw), required=True)
+                input_bytes=_original_bytes(raw))
 
 
 def read_reference_pair(command, first, second, *arguments):
     first, second = _original_bytes(first), _original_bytes(second)
     packet = len(first).to_bytes(4, 'big') + first + second
-    return read('reference', command, '-', *arguments, input_bytes=packet, required=True)
+    return read('reference', command, '-', *arguments, input_bytes=packet)

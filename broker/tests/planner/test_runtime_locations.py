@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 from src.planner.runtime import location, state_dir, config_dir
 from src.planner.merrillfront_tax import binary_path
-from src.planner.merrillfront_facts import script_path
+from src.planner.merrillfront_facts import importer_path, read_native
 
 
 def test_explicit_installed_dependencies_from_unrelated_cwd(tmp_path, monkeypatch):
@@ -13,7 +13,9 @@ def test_explicit_installed_dependencies_from_unrelated_cwd(tmp_path, monkeypatc
     monkeypatch.setenv('MERRILLFRONT_BIN_DIR', str(install/'bin'))
     monkeypatch.delenv('MERRILLFRONT_TAX_BIN', raising=False)
     assert binary_path() == install/'bin/finplan-tax'
-    assert script_path() == install/'tools/facts/flex.py'
+    assert importer_path() == install/'bin/mf-broker-import'
+    with pytest.raises(ValueError, match='must contain mf-broker-import'):
+        read_native('flex', 'check', tmp_path/'source.xml')
     inputs = tmp_path/'inputs'; inputs.mkdir()
     (inputs/'config.yaml').write_text('')
     monkeypatch.setenv('IBKR_TRANSITION_CONFIG',str(inputs/'config.yaml'))
@@ -23,7 +25,7 @@ def test_explicit_installed_dependencies_from_unrelated_cwd(tmp_path, monkeypatc
 def test_no_default_inputs_or_sibling_installation(monkeypatch):
     for key in ('IBKR_TRANSITION_CONFIG','MERRILLFRONT_APP_ROOT','MERRILLFRONT_BIN_DIR','MERRILLFRONT_TAX_BIN'):
         monkeypatch.delenv(key,raising=False)
-    for read in (config_dir,script_path,binary_path):
+    for read in (config_dir, importer_path, binary_path):
         with pytest.raises(ValueError,match='absolute path'): read()
 
 

@@ -10,12 +10,11 @@ import os
 import re
 from pathlib import Path
 import tempfile
-import xml.etree.ElementTree as ET
 
 import yaml
 
 from activity import sha
-from flex import normalize, write_bundle, verify_bundle
+from flex import write_bundle, verify_bundle
 from refresh_basis import reconcile
 
 
@@ -33,33 +32,30 @@ def activate(source: Path, plan_path: Path, account_name: str, write=False):
     for path in (previous, basis_path):
         if not path.is_relative_to(config):
             raise ValueError('Plan sources must stay in the plan directory')
-    _, _, report = normalize(source)
-    day = report['report_date']
-    source_hash = sha(source)
     slug = re.sub(r'[^a-z0-9]+', '_', account_name.lower()).strip('_')
-    target = config / 'broker_reports' / slug / f'{day}-{source_hash[:16]}'
-    if previous.name[:10] > day:
-        raise ValueError('Refusing to replace current holdings with an older report')
-    old_manifest = previous.with_name(previous.name.replace('.positions.csv', '.activity.json'))
-    if old_manifest.exists():
-        old_report = json.loads(old_manifest.read_text())
-        if old_report.get('schema_version') == 2:
-            verify_bundle(old_manifest)
-            if old_report['account_id'] != report['account_id']:
-                raise ValueError('Report account differs from the active broker account')
-            if old_report['files']['statement']['sha256'] == source_hash:
-                return {'status': 'already_active', 'report_date': day, 'manifest': str(old_manifest)}
-    rules_path = config / 'opening_basis' / 'corporate_actions.yaml'
-    rules_doc = yaml.safe_load(rules_path.read_text()) if rules_path.exists() else {}
-    rules = rules_doc.get('actions', []) if isinstance(rules_doc, dict) else rules_doc
     # Staging is always private and removed on failure. A rejected import never
     # changes the active plan or any original broker/basis document.
     with tempfile.TemporaryDirectory(prefix='ibkr-report-') as tmp:
         bundle = Path(tmp) / 'bundle'
         manifest = write_bundle(source, bundle)
-        if sha(bundle / 'Household_Snapshot.xml') != source_hash:
+        report = verify_bundle(manifest)
+        day = report['report_date']
+        source_hash = report['files']['statement']['sha256']
+        if sha(source) != source_hash:
             raise ValueError('Source report changed during import')
-        verify_bundle(manifest)
+        target = config / 'broker_reports' / slug / f'{day}-{source_hash[:16]}'
+        if previous.name[:10] > day:
+            raise ValueError('Refusing to replace current holdings with an older report')
+        old_manifest = previous.with_name(previous.name.replace('.positions.csv', '.activity.json'))
+        if old_manifest.exists() and json.loads(old_manifest.read_text()).get('schema_version') == 2:
+            old_report = verify_bundle(old_manifest)
+            if old_report['account_id'] != report['account_id']:
+                raise ValueError('Report account differs from the active broker account')
+            if old_report['files']['statement']['sha256'] == source_hash:
+                return {'status': 'already_active', 'report_date': day, 'manifest': str(old_manifest)}
+        rules_path = config / 'opening_basis' / 'corporate_actions.yaml'
+        rules_doc = yaml.safe_load(rules_path.read_text()) if rules_path.exists() else {}
+        rules = rules_doc.get('actions', []) if isinstance(rules_doc, dict) else rules_doc
         positions = bundle / f'{day}.positions.csv'
         basis, audit = reconcile(yaml.safe_load(basis_path.read_text()), previous, positions,
                                  rules, previous.name[:10], day)
@@ -87,8 +83,9 @@ def activate(source: Path, plan_path: Path, account_name: str, write=False):
         # point. Both applications follow that pointer, never a directory glob.
         target.parent.mkdir(parents=True, exist_ok=True)
         if target.exists():
-            verify_bundle(target / manifest.name)
-            if any((target / p.name).read_bytes() != p.read_bytes() for p in bundle.iterdir()):
+            if (verify_bundle(target / manifest.name) != report
+                    or any((target / p.name).read_bytes() != p.read_bytes()
+                           for p in bundle.iterdir() if p != manifest)):
                 raise ValueError('Existing immutable bundle differs; refusing overwrite')
         else:
             import shutil
@@ -122,5 +119,5 @@ def main():
 if __name__ == '__main__':
     try:
         main()
-    except (ValueError, KeyError, OSError, ArithmeticError, ET.ParseError) as error:
+    except (ValueError, KeyError, OSError, ArithmeticError) as error:
         raise SystemExit(f'Report import stopped: {error}')
