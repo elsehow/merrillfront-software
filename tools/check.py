@@ -1,4 +1,4 @@
-"""Check both locked components using only synthetic development inputs."""
+"""Bootstrap the native checker with this checkout's pinned toolchain."""
 import os
 from pathlib import Path
 import shutil
@@ -18,11 +18,19 @@ def tool_path(record, ambient):
     return ambient
 
 
+def bootstrap_environment(path):
+    env = {key: os.environ[key] for key in ('HOME', 'TMPDIR', 'LANG', 'LC_ALL',
+                                          'CARGO_HOME', 'RUSTUP_HOME', 'ELAN_HOME')
+           if key in os.environ}
+    env['PATH'] = path
+    return env
+
+
 def version(command, path, cwd):
     executable = shutil.which(command[0], path=path)
     if executable is None:
         return None
-    result = subprocess.run([executable, *command[1:]], cwd=cwd, env={**os.environ, 'PATH': path},
+    result = subprocess.run([executable, *command[1:]], cwd=cwd, env=bootstrap_environment(path),
                             capture_output=True, text=True)
     return result.stdout.strip() if result.returncode == 0 else ''
 
@@ -51,37 +59,21 @@ def missing_prerequisites(root, path, record=TOOL_PATH_RECORD):
     return missing
 
 
-def solver_stages(shared, env):
-    """Use an explicit prebuilt solver or build the locked standalone crate."""
-    solver = shared/'solvers'
-    if not (solver/'Cargo.toml').is_file():
-        return []
-    stages = [(solver, ['cargo', 'fmt', '--check'])]
-    configured = env.get('MERRILLFRONT_SOLVER_BIN')
-    target = solver/'target'
-    options = ['--locked', '--release', '--target-dir', str(target)]
-    if configured:
-        binary = Path(configured)
-        if not binary.is_absolute() or not binary.is_file() or not os.access(binary, os.X_OK):
-            raise ValueError('Set MERRILLFRONT_SOLVER_BIN to an absolute executable path')
-    else:
-        binary = target/'release/mf-milp'
-        stages.extend((solver, ['cargo', action, *options]) for action in ('test', 'build'))
-    if env.get('SCIPOPTDIR'):
-        stages.append((solver, ['cargo', 'test', *options, '--features', 'scip-validation']))
-    env['MERRILLFRONT_SOLVER_BIN'] = str(binary)
-    return stages
-
-
-def stage_environment(command, env):
-    if 'scip-validation' not in command:
-        return env
-    libraries = os.pathsep.join(filter(None, (
-        str(Path(env['SCIPOPTDIR'])/'lib'), env.get('LD_LIBRARY_PATH'))))
-    return {**env, 'LD_LIBRARY_PATH': libraries}
+def build_runner(root, path):
+    """Compile the dependency-free runner with the checkout's pinned Cargo."""
+    shared = root/'shared'
+    manifest = root/'tools/workspace-check/Cargo.toml'
+    target = shared/'target/workspace-check'
+    subprocess.run(['cargo', 'build', '--locked', '--offline', '--quiet',
+                    '--manifest-path', str(manifest), '--target-dir', str(target)],
+                   cwd=shared, env=bootstrap_environment(path), check=True)
+    return target/'debug/mf-workspace-check'
 
 
 def main():
+    if os.environ.get('IBKR_PRIVATE_VALIDATION') == '1':
+        print('Development gate cannot run private validation', file=sys.stderr)
+        return BLOCKED
     path = tool_path(TOOL_PATH_RECORD, os.environ.get('PATH', os.defpath))
     missing = missing_prerequisites(ROOT, path)
     if missing:
@@ -89,28 +81,12 @@ def main():
         for what, fix in missing:
             print(f'  missing: {what}\n      fix: {fix}', file=sys.stderr)
         return BLOCKED
-    env = {**os.environ, 'PATH': path}
-    shared, broker = ROOT/'shared', ROOT/'broker'
     try:
-        native_stages = solver_stages(shared, env)
-    except ValueError as error:
-        print(error, file=sys.stderr)
+        runner = build_runner(ROOT, path)
+        os.execv(runner, [runner, '--root', ROOT, '--python', sys.executable])
+    except (OSError, subprocess.SubprocessError) as error:
+        print(f'The development gate cannot start, so nothing was checked: {error}', file=sys.stderr)
         return BLOCKED
-    steps = [
-        (ROOT, [sys.executable, str(ROOT/'tools/publish_boundary.py')]),
-        (ROOT, [str(shared/'.venv/bin/python'), '-m', 'pytest', '--import-mode=importlib', '-q', str(ROOT/'tools')]),
-        (shared/'spec', ['lake', '--wfail', 'build']),
-        *native_stages,
-        (ROOT, [str(shared/'.venv/bin/python'), str(shared/'tools/development_gate.py')]),
-        (ROOT, [str(broker/'.venv/bin/python'), str(broker/'tools/development_gate.py'),
-                '--shared-root', str(shared), '--binaries', str(shared/'target/debug'),
-                '--shared-python', str(shared/'.venv/bin/python')]),
-    ]
-    failed = [' '.join(command) for cwd, command in steps
-              if subprocess.run(command, cwd=cwd, env=stage_environment(command, env)).returncode]
-    for step in failed:
-        print('FAILED:', step, file=sys.stderr, flush=True)
-    return 1 if failed else 0
 
 
 if __name__ == '__main__':

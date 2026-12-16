@@ -41,6 +41,16 @@ uv sync --locked --project broker
 python3 tools/check.py
 ```
 
+The check command builds a dependency-free Rust runner with pinned Cargo. The
+runner uses locked, offline Cargo builds with the local dependency cache. It
+reports failures from both components in one run. You can also launch it directly
+from the repository root after building it:
+
+```sh
+(cd shared && cargo build --locked --offline --manifest-path ../tools/workspace-check/Cargo.toml --target-dir target/workspace-check)
+shared/target/workspace-check/debug/mf-workspace-check --root "$PWD"
+```
+
 Work on a feature branch. Commit reviewed changes, then run `tools/land` to
 rebase on the latest main, run both components’ gates, and fast-forward push.
 Landing software does not select or activate a private release.
