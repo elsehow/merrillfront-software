@@ -18,6 +18,15 @@ Canada's are in `../Law/Facts.lean`.
 | `Spec.lean` | `Household`: each person's facts and heirs, the books, and the register. |
 | `Register.lean` | What each country keeps beside the books for matching and taxing: each taxpayer's acquisitions and losses still to be matched, and each member's gains realized (`Books.Register`); and whose acquisitions count, said of taxpayers and their spouses (`Matching.ofSpouses`). |
 | `Examples.lean` | An invented household, described once, with books kept by the US and by Canada under their 2026 law. |
+| `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
+
+The broker cash proof starts with an accepted book history and whole-cent
+opening cash, proceeds, purchases, commissions and spreads. It proves that
+the production check accepts exactly the cash left by those postings in the
+selected account. The adapter checks both the marks and the limits views at
+runtime. Decimal rounding, settlement, tax funding and allocation constraints
+remain outside this proof. Regenerate the checker translation and hashes with
+`sh spec/Merrillfront/Household/extract-broker-cash.sh` from the shared root.
 
 ## The household
 

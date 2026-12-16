@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use tax::replacement_window::Window;
 use tax_optimize::composition_optimizer as composition;
 
+mod cash;
 mod ledger;
 mod reprice;
 #[cfg(test)]

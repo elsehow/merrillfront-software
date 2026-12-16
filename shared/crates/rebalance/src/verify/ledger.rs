@@ -1,4 +1,4 @@
-use super::{BTreeMap, CENT, Datelike, Decimal, Request, Serialize};
+use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
 use books::{Books, Key, Part};
 use portfolio::units::{from_cents, round_cents, spread_cents, to_cents};
 use rust_decimal::prelude::ToPrimitive;
@@ -305,15 +305,27 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
     }
     debit(&mut books, account, spread_allowance)?;
     debit(&mut books, limit_account, spread_allowance)?;
-    debug_assert!(
-        (from_cents(books.cash(account))
-            - (from_cents(opening) + gross_proceeds
-                - bought_at_marks
-                - commissions
-                - spread_allowance))
-            .abs()
-            < CENT
-    );
+    let closing_at_marks = books.cash(account);
+    let closing_at_limits = books.cash(limit_account);
+    let exact_cents = |amount| to_cents(amount).ok_or("Cash reconciliation requires whole cents");
+    let gross_cents = exact_cents(gross_proceeds)?;
+    let commission_cents = exact_cents(commissions)?;
+    let spread_cents = exact_cents(spread_allowance)?;
+    for (view, bought, closing) in [
+        ("marks", bought_at_marks, closing_at_marks),
+        ("limits", bought_at_limits, closing_at_limits),
+    ] {
+        if !super::cash::reconciles(
+            opening,
+            gross_cents,
+            exact_cents(bought)?,
+            commission_cents,
+            spread_cents,
+            closing,
+        ) {
+            return Err(format!("Rounded basket cash does not reconcile at {view}"));
+        }
+    }
     let closing_cad_pools = native.map(|_| {
         security_keys
             .into_iter()
@@ -337,8 +349,8 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             commissions_usd: commissions,
             spread_allowance_usd: spread_allowance,
             transaction_cost,
-            closing_usd_at_marks: from_cents(books.cash(account)),
-            closing_usd_at_limits: from_cents(books.cash(limit_account)),
+            closing_usd_at_marks: from_cents(closing_at_marks),
+            closing_usd_at_limits: from_cents(closing_at_limits),
             closing_cad_pools,
         },
         sells,

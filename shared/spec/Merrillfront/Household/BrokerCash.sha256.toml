@@ -1,0 +1,3 @@
+# SHA-256 of the broker cash check and its Aeneas translation.
+"crates/rebalance/src/verify/cash.rs" = "e9eb519243b19c6527444d7795ce47bb7cd472acacfddd4f39dad5395e8a570a"
+"spec/Merrillfront/Household/BrokerCash.lean" = "3864801dd52a745116be47be062101f889455899154b8ab37a97b4a08ca3b987"

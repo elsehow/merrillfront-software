@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 fn example() -> Value {
     json!({
@@ -42,6 +43,50 @@ fn check(value: Value) -> Receipt {
 
 fn violation(r: &Receipt, kind: &str) -> bool {
     r.violations.iter().any(|v| v.kind == kind)
+}
+
+#[test]
+fn cash_proof_is_about_the_verifier_code() {
+    let hashes = include_str!("../../../../spec/Merrillfront/Household/BrokerCash.sha256.toml");
+    let source = include_bytes!("cash.rs");
+    let translation = include_bytes!("../../../../spec/Merrillfront/Household/BrokerCash.lean");
+    for (path, contents) in [
+        ("crates/rebalance/src/verify/cash.rs", source.as_slice()),
+        (
+            "spec/Merrillfront/Household/BrokerCash.lean",
+            translation.as_slice(),
+        ),
+    ] {
+        let expected = format!("\"{path}\" = \"{:x}\"", Sha256::digest(contents));
+        assert!(
+            hashes.lines().any(|line| line == expected),
+            "Run spec/Merrillfront/Household/extract-broker-cash.sh after changes to {path}"
+        );
+    }
+}
+
+#[test]
+fn both_cash_views_count_booked_cents_when_a_sale_fee_exceeds_proceeds() {
+    let mut v = example();
+    v["cash_usd"] = json!("300");
+    v["fees"]["min_commission"] = json!("101");
+    v["buys"][0]["value"] = json!("90.005");
+    v["orders"][0]["mark"] = json!("90.005");
+    v["orders"][0]["limit"] = json!("90.91");
+    v["orders"][0]["limit_value"] = json!("90.91");
+    v["reported"]["transaction_cost"] = json!("203.90005");
+    v["reported"]["allocation"] = json!({"US": "190.005", "Cash": "306.09495"});
+
+    let result = check(v);
+    assert!(result.violations.is_empty(), "{:?}", result.violations);
+    assert!(result.tax.is_some());
+    let booking = result.booking.unwrap();
+    assert_eq!(booking.gross_proceeds_usd, Decimal::from(100));
+    assert_eq!(booking.commissions_usd, Decimal::from(202));
+    assert_eq!(booking.bought_at_marks_usd, Decimal::from(90));
+    assert_eq!(booking.bought_at_limits_usd, Decimal::new(9091, 2));
+    assert_eq!(booking.closing_usd_at_marks, Decimal::new(10610, 2));
+    assert_eq!(booking.closing_usd_at_limits, Decimal::new(10519, 2));
 }
 
 #[test]
