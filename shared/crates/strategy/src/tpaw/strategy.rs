@@ -21,7 +21,7 @@ use super::precompute::{
 };
 use super::single_month::{
     FundingRule, TpawExpectedRunData, TpawExpectedRunOutput, TpawRunParams,
-    compute_tpaw_expected_run_data_with_savings_allocation,
+    compute_tpaw_expected_run_data_with_savings_allocation, single_month_with_spending,
 };
 use cashflow::{CashflowView, MfnWindow};
 use domain::currency::{Currency, USD};
@@ -609,8 +609,6 @@ impl Strategy for TpawStrategy {
         t: Timestamp,
         _seed: u64,
     ) -> Vec<Action> {
-        use super::single_month::single_month_with_savings_allocation;
-
         let m = self.month_offset(t);
 
         let portfolio = view.portfolio();
@@ -651,29 +649,23 @@ impl Strategy for TpawStrategy {
         // of the per-priority dial). The Ref guard lives across the call.
         let shadow_ref = state.shadow_realized.as_ref().map(|c| c.borrow());
         let shadow_slice = shadow_ref.as_deref().map(|v| v.as_slice());
-        let outcome = super::spending_policy::spending_decision(
-            self.planned_spending,
-            live_flexible,
+        let outcome = single_month_with_spending(
+            m,
+            balance,
             &self.params,
-            |params| {
-                single_month_with_savings_allocation(
-                    m,
-                    balance,
-                    params,
-                    live_income,
-                    live_essential,
-                    live_flexible,
-                    returns_stocks,
-                    returns_bonds,
-                    &entry,
-                    false,
-                    Some(&state.expected_run[m]),
-                    state.flex_priority.as_ref().map(|f| f[m].as_slice()),
-                    state.fw_by_tranche.as_ref().map(|f| f[m].as_slice()),
-                    shadow_slice,
-                    self.pinned_stock_allocation,
-                )
-            },
+            live_income,
+            live_essential,
+            live_flexible,
+            returns_stocks,
+            returns_bonds,
+            &entry,
+            false,
+            Some(&state.expected_run[m]),
+            state.flex_priority.as_ref().map(|f| f[m].as_slice()),
+            state.fw_by_tranche.as_ref().map(|f| f[m].as_slice()),
+            shadow_slice,
+            self.pinned_stock_allocation,
+            self.planned_spending,
         );
         drop(shadow_ref);
         let mr = outcome.month_result;
@@ -746,7 +738,7 @@ impl Strategy for TpawStrategy {
         // because f32-in-AllocationDecision is native (no Decimal
         // roundtrip), so it's lossless.
         //
-        // Performance: this runs `single_month_with_savings_allocation` a
+        // Performance: this runs `single_month_with_spending` a
         // second time per turn (`act`, above, already called it once).
         // If that 2x cost ever matters in a profile, the architecturally
         // clean fix is to reshape `Strategy::act` to return both
@@ -794,29 +786,23 @@ impl Strategy for TpawStrategy {
         // for THIS month's decision, then advance them for next month below.
         let shadow_ref = state.shadow_realized.as_ref().map(|c| c.borrow());
         let shadow_slice = shadow_ref.as_deref().map(|v| v.as_slice());
-        let mut outcome = super::spending_policy::spending_decision(
-            self.planned_spending,
-            decided_flexible,
+        let mut outcome = single_month_with_spending(
+            m,
+            prior.total_balance(),
             &self.params,
-            |params| {
-                single_month_with_savings_allocation(
-                    m,
-                    prior.total_balance(),
-                    params,
-                    decided_income,
-                    decided_essential,
-                    decided_flexible,
-                    returns_stocks,
-                    returns_bonds,
-                    &entry,
-                    false,
-                    Some(&state.expected_run[m]),
-                    state.flex_priority.as_ref().map(|f| f[m].as_slice()),
-                    state.fw_by_tranche.as_ref().map(|f| f[m].as_slice()),
-                    shadow_slice,
-                    self.pinned_stock_allocation,
-                )
-            },
+            decided_income,
+            decided_essential,
+            decided_flexible,
+            returns_stocks,
+            returns_bonds,
+            &entry,
+            false,
+            Some(&state.expected_run[m]),
+            state.flex_priority.as_ref().map(|f| f[m].as_slice()),
+            state.fw_by_tranche.as_ref().map(|f| f[m].as_slice()),
+            shadow_slice,
+            self.pinned_stock_allocation,
+            self.planned_spending,
         );
         drop(shadow_ref);
         if decided_income != live_income {

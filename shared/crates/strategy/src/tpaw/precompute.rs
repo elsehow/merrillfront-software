@@ -188,11 +188,17 @@ pub fn precompute_tpaw_for_run_with_horizon_pinned(
     let mut npv_essential_with: f64 = 0.0;
     let mut npv_flexible_with: f64 = 0.0;
     let mut cumulative_g_over_r: f32 = 0.0;
+    let mut previous_gamma = shared.bequest_gamma.to_bits();
+    let mut merton = legacy_merton;
 
     for m in (0..num_months).rev() {
         let p = params_by_mfn[m];
 
-        let merton: MertonsResult = effective_mertons_formula(closure, p.consumption_gamma);
+        let gamma = p.consumption_gamma.to_bits();
+        if gamma != previous_gamma {
+            merton = effective_mertons_formula(closure, p.consumption_gamma);
+            previous_gamma = gamma;
+        }
         let stock_allocation = pinned_stock_allocation.unwrap_or(merton.stock_allocation);
         let one_plus_r_portfolio =
             1.0_f32 + monthly_equity_premium * stock_allocation + run_inputs.expected_monthly_bonds;

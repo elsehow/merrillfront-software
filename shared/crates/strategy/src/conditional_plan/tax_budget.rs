@@ -23,22 +23,24 @@ pub fn apply(
     {
         return Err(PolicyError("invalid tax budget projection"));
     }
-    let year_at = |m| start.year() + ((start.month() as usize - 1 + m) / 12) as i32;
-    let current = year_at(month);
+    let opening_offset = i64::from(start.month() - 1);
+    let opening_year = i64::from(start.year());
+    let current = opening_year + (opening_offset + month as i64) / 12;
     let mut reserve = 0.0;
     for row in years {
         // A forecast refund is not cash until the native settlement credits it.
         let due = row.net_due().to_f64_lossy().max(0.0);
-        if row.year <= current {
+        let year = i64::from(row.year);
+        if year <= current {
             reserve += due;
         } else {
-            let months: Vec<_> = (month..income.len())
-                .filter(|&m| year_at(m) == row.year)
-                .collect();
-            if months.is_empty() {
+            let first = (year - opening_year) * 12 - opening_offset;
+            let first = usize::try_from(first).unwrap_or(usize::MAX);
+            if first >= income.len() {
                 continue;
             }
-            let gross = months.iter().map(|&m| income[m]).sum::<f64>();
+            let months = first..first.saturating_add(12).min(income.len());
+            let gross = income[months.clone()].iter().copied().sum::<f64>();
             let fraction = if gross > 0.0 {
                 (1.0 - due / gross).clamp(0.0, 1.0)
             } else {
@@ -104,5 +106,28 @@ mod tests {
         );
         assert_eq!(income, vec![0.; 2]);
         assert_eq!(essential, vec![0.; 2]);
+    }
+
+    #[test]
+    fn future_years_follow_the_calendar_and_stop_at_the_horizon() {
+        let mut income = [100.; 18];
+        let mut essential = [10.; 18];
+        let reserve = apply(
+            YearMonth::new(2026, 10).unwrap(),
+            1,
+            &[
+                row(2026, 50., 0., 0.),
+                row(2028, 450., 0., 0.),
+                row(i32::MAX, 300., 0., 0.),
+            ],
+            &mut income,
+            &mut essential,
+        )
+        .unwrap();
+        assert_eq!(reserve, 50.);
+        assert_eq!(&income[..15], &[100.; 15]);
+        assert_eq!(&income[15..], &[0.; 3]);
+        assert_eq!(&essential[..15], &[10.; 15]);
+        assert_eq!(&essential[15..], &[60.; 3]);
     }
 }

@@ -17,14 +17,23 @@ pub fn spending_decision(
     if !planned {
         return allowance;
     }
-    let top_up = (flexible_budget - allowance.month_result.withdrawals_flexible).max(0.0);
-    let ceiling = params
-        .discretionary_spending_ceiling
-        .map_or(top_up, |v| v.min(top_up));
     run(&TpawRunParams {
         withdrawal_start_month: params.withdrawal_start_month,
-        discretionary_spending_ceiling: Some(ceiling),
+        discretionary_spending_ceiling: Some(planned_ceiling(
+            flexible_budget,
+            allowance.month_result.withdrawals_flexible,
+            params.discretionary_spending_ceiling,
+        )),
         discretionary_spending_floor: params.discretionary_spending_floor,
         funding_rule: params.funding_rule,
     })
+}
+
+pub(super) fn planned_ceiling(
+    flexible_budget: f64,
+    flexible_withdrawal: f64,
+    ceiling: Option<f64>,
+) -> f64 {
+    let top_up = (flexible_budget - flexible_withdrawal).max(0.0);
+    ceiling.map_or(top_up, |v| v.min(top_up))
 }

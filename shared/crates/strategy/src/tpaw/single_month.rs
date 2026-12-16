@@ -496,7 +496,8 @@ fn single_month(
     fw_expected_by_tranche: Option<&[f64]>,
     shadow_realized_by_tranche: Option<&[f64]>,
     savings_stock_allocation: Option<f32>,
-) -> SingleMonthOutcome {
+    planned: bool,
+) -> (SingleMonthOutcome, Option<f64>) {
     let withdrawal_started = month_index >= params.withdrawal_start_month;
 
     let pre = precomputation_at_start(
@@ -532,16 +533,27 @@ fn single_month(
         shadow_realized_by_tranche,
     );
 
-    let target = apply_withdrawal_ceiling_and_floor(
-        target_pre,
-        // NOT the scaled flexible — see run_tpaw.cu line 769.
-        current_month_flexible_expense,
-        params.discretionary_spending_ceiling,
-        params.discretionary_spending_floor,
-        withdrawal_started,
-    );
-
-    let acw = apply_contributions_and_withdrawals(balance_starting, current_month_income, target);
+    let settle = |ceiling| {
+        let target = apply_withdrawal_ceiling_and_floor(
+            target_pre,
+            current_month_flexible_expense,
+            ceiling,
+            params.discretionary_spending_floor,
+            withdrawal_started,
+        );
+        apply_contributions_and_withdrawals(balance_starting, current_month_income, target)
+    };
+    let ceiling = if planned {
+        let allowance = settle(params.discretionary_spending_ceiling);
+        Some(super::spending_policy::planned_ceiling(
+            current_month_flexible_expense,
+            allowance.withdrawals.flexible,
+            params.discretionary_spending_ceiling,
+        ))
+    } else {
+        params.discretionary_spending_ceiling
+    };
+    let acw = settle(ceiling);
 
     let stock_allocation = savings_stock_allocation.unwrap_or_else(|| {
         get_stock_allocation(
@@ -561,7 +573,7 @@ fn single_month(
         precompute.npv_approx.income_without_current_month,
     );
 
-    SingleMonthOutcome {
+    let outcome = SingleMonthOutcome {
         balance_ending: alloc.balance,
         month_result: MonthResult {
             balance_start: record_balance_start,
@@ -579,7 +591,8 @@ fn single_month(
             spending_tilt: precompute.spending_tilt,
         },
         insufficient_funds: acw.insufficient_funds,
-    }
+    };
+    (outcome, ceiling)
 }
 
 /// Wraps `single_month` to recover from non-finite from_savings_portfolio_rate
@@ -656,7 +669,49 @@ pub fn single_month_with_savings_allocation(
     shadow_realized_by_tranche: Option<&[f64]>,
     savings_stock_allocation: Option<f32>,
 ) -> SingleMonthOutcomePublic {
-    let outer = single_month(
+    single_month_with_spending(
+        month_index,
+        balance_starting,
+        params,
+        current_month_income,
+        current_month_essential_expense,
+        current_month_flexible_expense,
+        returns_stocks,
+        returns_bonds,
+        precompute,
+        is_expected_run,
+        expected_run_data,
+        flex_priority,
+        fw_expected_by_tranche,
+        shadow_realized_by_tranche,
+        savings_stock_allocation,
+        false,
+    )
+}
+
+/// Decide spending and allocation together. Planned spending uses the first
+/// settlement to set a ceiling for the final settlement.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn single_month_with_spending(
+    month_index: usize,
+    balance_starting: f64,
+    params: &TpawRunParams,
+    current_month_income: f64,
+    current_month_essential_expense: f64,
+    current_month_flexible_expense: f64,
+    returns_stocks: f32,
+    returns_bonds: f32,
+    precompute: &TpawPerMonthEntry,
+    is_expected_run: bool,
+    expected_run_data: Option<&TpawExpectedRunData>,
+    flex_priority: Option<&[(f64, f64)]>,
+    fw_expected_by_tranche: Option<&[f64]>,
+    shadow_realized_by_tranche: Option<&[f64]>,
+    savings_stock_allocation: Option<f32>,
+    planned: bool,
+) -> SingleMonthOutcomePublic {
+    let (outer, ceiling) = single_month(
         month_index,
         balance_starting,
         params,
@@ -673,14 +728,22 @@ pub fn single_month_with_savings_allocation(
         fw_expected_by_tranche,
         shadow_realized_by_tranche,
         savings_stock_allocation,
+        planned,
     );
     let final_outcome = if outer.month_result.from_savings_portfolio_rate.is_finite() {
         outer
     } else {
-        let inner = single_month(
+        // Rate recovery keeps the ceiling decided from the actual balance.
+        let recovery_params = TpawRunParams {
+            withdrawal_start_month: params.withdrawal_start_month,
+            discretionary_spending_ceiling: ceiling,
+            discretionary_spending_floor: params.discretionary_spending_floor,
+            funding_rule: params.funding_rule,
+        };
+        let (inner, _) = single_month(
             month_index,
             0.000001,
-            params,
+            &recovery_params,
             current_month_income,
             current_month_essential_expense,
             current_month_flexible_expense,
@@ -694,6 +757,7 @@ pub fn single_month_with_savings_allocation(
             fw_expected_by_tranche,
             shadow_realized_by_tranche,
             savings_stock_allocation,
+            false,
         );
         SingleMonthOutcome {
             balance_ending: outer.balance_ending,
@@ -1097,6 +1161,70 @@ mod tests {
             .collect();
         let zero = vec![0.0_f64; num_months];
         (params, shared, ri, pp, zero.clone(), zero.clone(), zero)
+    }
+
+    #[test]
+    fn planned_month_matches_the_two_pass_decision_bit_for_bit() {
+        fn bits(outcome: SingleMonthOutcomePublic) -> [u64; 12] {
+            let m = outcome.month_result;
+            [
+                outcome.balance_ending.to_bits(),
+                u64::from(outcome.insufficient_funds),
+                m.balance_start.to_bits(),
+                m.withdrawals_essential.to_bits(),
+                m.withdrawals_flexible.to_bits(),
+                m.withdrawals_discretionary.to_bits(),
+                m.prescribed_discretionary.to_bits(),
+                m.withdrawals_total.to_bits(),
+                u64::from(m.from_savings_portfolio_rate.to_bits()),
+                u64::from(m.after_withdrawals_allocation_savings_portfolio.to_bits()),
+                u64::from(m.after_withdrawals_allocation_total_portfolio.to_bits()),
+                u64::from(m.spending_tilt.to_bits()),
+            ]
+        }
+
+        let (_, shared, ri, pp, _, _, _) = make_inputs(24, 3.);
+        let pre = precompute_tpaw_for_run(&shared, &ri, &pp)[2];
+        for rule in [FundingRule::Dial, FundingRule::Goals] {
+            let expected = expected_month_data(20_000., 125., 300., 200., &pre, rule);
+            for balance in [0., 325., 20_000., 100_000.] {
+                for (start, ceiling, floor) in [(0, None, None), (6, Some(50.), Some(30.))] {
+                    let params = TpawRunParams {
+                        withdrawal_start_month: start,
+                        discretionary_spending_ceiling: ceiling,
+                        discretionary_spending_floor: floor,
+                        funding_rule: rule,
+                    };
+                    let run = |params: &TpawRunParams, planned| {
+                        single_month_with_spending(
+                            2,
+                            balance,
+                            params,
+                            125.,
+                            300.,
+                            200.,
+                            -0.02,
+                            0.01,
+                            &pre,
+                            false,
+                            Some(&expected),
+                            None,
+                            None,
+                            None,
+                            None,
+                            planned,
+                        )
+                    };
+                    let previous = super::super::spending_policy::spending_decision(
+                        true,
+                        200.,
+                        &params,
+                        |params| run(params, false),
+                    );
+                    assert_eq!(bits(run(&params, true)), bits(previous));
+                }
+            }
+        }
     }
 
     #[test]

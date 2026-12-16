@@ -8,11 +8,11 @@ use crate::tpaw::{
     },
     single_month::{
         FundingRule, TpawExpectedRunData, TpawRunParams, compute_tpaw_expected_run_data,
-        expected_month_data, single_month_with_savings_allocation,
+        expected_month_data, single_month_with_spending,
     },
-    spending_policy::spending_decision,
 };
 use crate::withdrawal::result::SingleMonthOutcomePublic;
+use std::sync::Arc;
 
 pub mod detailed;
 pub mod housing;
@@ -79,7 +79,7 @@ impl CurrentBudget {
 pub struct ForecastPolicy {
     forecast: Forecast,
     pre: Vec<TpawPerMonthEntry>,
-    expected: Vec<TpawExpectedRunData>,
+    expected: Arc<[TpawExpectedRunData]>,
     assumptions: Assumptions,
 }
 
@@ -117,7 +117,7 @@ impl ForecastPolicy {
         forecast: Forecast,
         wealth: f64,
         a: Assumptions,
-        anchor: Option<&[TpawExpectedRunData]>,
+        anchor: Option<&Arc<[TpawExpectedRunData]>>,
     ) -> Result<Self, PolicyError> {
         let n = forecast.income.len();
         if n == 0
@@ -179,8 +179,9 @@ impl ForecastPolicy {
                     None,
                 )
                 .expected_data
+                .into()
             },
-            |expected| expected.to_vec(),
+            Arc::clone,
         );
         Ok(Self {
             forecast,
@@ -259,25 +260,24 @@ impl ForecastPolicy {
         held: Option<f32>,
         reference: &TpawExpectedRunData,
     ) -> SingleMonthOutcomePublic {
-        spending_decision(planned, budget.flexible, &params(), |params| {
-            single_month_with_savings_allocation(
-                m,
-                balance,
-                params,
-                budget.income,
-                budget.essential,
-                budget.flexible,
-                stock,
-                bond,
-                &self.pre[m],
-                false,
-                Some(reference),
-                None,
-                None,
-                None,
-                held,
-            )
-        })
+        single_month_with_spending(
+            m,
+            balance,
+            &params(),
+            budget.income,
+            budget.essential,
+            budget.flexible,
+            stock,
+            bond,
+            &self.pre[m],
+            false,
+            Some(reference),
+            None,
+            None,
+            None,
+            held,
+            planned,
+        )
     }
     pub(super) fn opening_wealth(&self) -> f64 {
         self.expected[0].financial_wealth_starting
@@ -319,25 +319,24 @@ impl ForecastPolicy {
                 flexible: f.flexible[m],
             },
         );
-        let outcome = spending_decision(planned, f.flexible[m], &params(), |params| {
-            single_month_with_savings_allocation(
-                m,
-                balance,
-                params,
-                f.income[m],
-                f.essential[m],
-                f.flexible[m],
-                self.assumptions.stock_monthly as f32,
-                self.assumptions.bond_monthly as f32,
-                &self.pre[m],
-                true,
-                None,
-                None,
-                None,
-                None,
-                held,
-            )
-        });
+        let outcome = single_month_with_spending(
+            m,
+            balance,
+            &params(),
+            f.income[m],
+            f.essential[m],
+            f.flexible[m],
+            self.assumptions.stock_monthly as f32,
+            self.assumptions.bond_monthly as f32,
+            &self.pre[m],
+            true,
+            None,
+            None,
+            None,
+            None,
+            held,
+            planned,
+        );
         (reference, outcome)
     }
 }
