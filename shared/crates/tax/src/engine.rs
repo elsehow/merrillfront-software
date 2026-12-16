@@ -951,7 +951,26 @@ pub fn one_name_with_sales(
     x: &OneName,
     sales: &[Vec<Sale>],
 ) -> Result<(OneNameYear, Decimal), EngineError> {
+    one_name_sales(one_name_input(x)?, sales)
+}
+
+/// Hypothetical disposition on the final death. Both assessments here are
+/// final returns, so neither includes Canadian alternative minimum tax.
+pub fn one_name_at_death(
+    x: &OneName,
+    sales: &[Vec<Sale>],
+) -> Result<(OneNameYear, Decimal), EngineError> {
     let mut input = one_name_input(x)?;
+    for person in &mut input.people {
+        person.facts.member = false;
+    }
+    one_name_sales(input, sales)
+}
+
+fn one_name_sales(
+    mut input: Input,
+    sales: &[Vec<Sale>],
+) -> Result<(OneNameYear, Decimal), EngineError> {
     validate_sales(sales, input.people.len())?;
     let (r, _) = taxes::returns::sales::project(&input, sales);
     let with_gains = read_one_name(&r, taxes::returns::refund(&r), &r.carried);

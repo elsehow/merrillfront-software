@@ -217,7 +217,7 @@ def canadaIncome (i : taxes.canada.Income) : Canada.Income :=
 /-- A Canadian return, never of a year of departure. -/
 def canadaReturn (x : taxes.canada.Return) : Canada.Return :=
   ⟨canadaIncome x.income, x.aged, x.rrsp_deduction.val, x.foreign.val, x.foreign_tax.val, x.carried.val,
-    x.net_capital_losses.val, x.gifts.val, x.donated.val, none⟩
+    x.net_capital_losses.val, x.gifts.val, x.donated.val, none, x.death_year⟩
 
 /-- Amounts carried forward `n` years. -/
 def forward (n : ℕ) (l : alloc.vec.Vec U128) : Forward n := ⟨years n (nums l), length_years _ _⟩

@@ -346,6 +346,9 @@ structure Return where
   Canada, employment income for duties performed in Canada, or while
   resident, paid after it (s. 115(1)(a)(i)). -/
   departed : Option Date := none
+  /-- ITA 127.55(c) exempts this person's year of death from section 127.5.
+  The section 127.51 amount still enters the section 120.2 carry-in limit. -/
+  deathYear : Bool := false
 
 /-- 20.5%: s. 127.51, A, and s. 127.54(2)(b)(ii). -/
 def minimumRate : Rate := ⟨205000, by decide⟩
@@ -516,7 +519,11 @@ of the foreign income. -/
 def specialCredit : ℕ := max (federalCredit r x) (min (2 * x.foreignTax / 3) (minimumRate.of x.foreign))
 
 /-- s. 127.5(a): the minimum amount less the special foreign tax credit. -/
-def minimumTax : ℕ := minimumAmount r x - specialCredit r x
+def minimumTax : ℕ := if x.deathYear then 0 else minimumAmount r x - specialCredit r x
+
+theorem minimumTax_le : minimumTax r x ≤ minimumAmount r x := by
+  unfold minimumTax
+  split <;> omega
 
 /-- The federal regular tax, with its foreign tax credit. -/
 def federalRegular : ℕ := regular r x r.federal x.foreignTax
@@ -538,7 +545,7 @@ taxes of s. 127.54(1), two-thirds of the non-business-income tax, are of that
 tax ((iii), (iv)): two-thirds of it, rounded down to a cent. Read as written:
 it is not limited to a year in which the minimum tax applies. -/
 def additionalTax : ℕ :=
-  minimumAmount r x - beforeForeign r x r.federal - 2 * (specialCredit r x - federalCredit r x) / 3
+  if x.deathYear then 0 else minimumAmount r x - beforeForeign r x r.federal - 2 * (specialCredit r x - federalCredit r x) / 3
 
 /-- **s. 127.5**: the federal tax: the minimum tax where the regular tax is
 less, less the federal part's tax reduction, which is nil, and the minimum
@@ -630,13 +637,13 @@ what the tax before the foreign tax credit exceeds the minimum amount by. -/
 theorem minimum_le_federal : minimumTax r x ≤ max (federalRegular r x) (minimumTax r x) - carryover r x := by
   have := Nat.le_max_left (federalCredit r x) (min (2 * x.foreignTax / 3) (minimumRate.of x.foreign))
   simp only [minimumTax, specialCredit, federalRegular, regular, carryover, carryRoom, federalCredit] at *
-  omega
+  split <;> omega
 
 /-- **A year adds to the minimum tax carried, or has room to deduct it, not
 both.** -/
 theorem additional_or_room : additionalTax r x = 0 ∨ carryRoom r x = 0 := by
   simp only [additionalTax, carryRoom]
-  omega
+  split <;> omega
 
 /-- **A part-year return credits no more than a whole year's** (s. 118.91,
 "shall not exceed the amount that would have been deductible ... had the

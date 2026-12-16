@@ -1444,6 +1444,8 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
             net_capital_losses: person.carried.canada_losses,
             gifts: claimed_gifts(&input.people, paid_ca, &paid, p),
             donated: donated(paid_ca, &paid[p], false, 0),
+            // A filer is alive during the year. Member records survival at year end.
+            death_year: !person.facts.member,
         };
         let mut untaxed = x;
         untaxed.foreign_tax = 0;

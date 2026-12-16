@@ -833,7 +833,7 @@ theorem canada_parts_le {r : taxes.canada.Rates} {c : taxes.canada.Return} (h : 
     unfold Canada.Return.federalRegular Canada.Return.regular
     exact le_trans (Nat.sub_le _ _) (le_trans (beforeForeign_le _ _ _) (taxable_small h))
   have hmt : Canada.Return.minimumTax (canadaRates r) (canadaReturn c) ≤ 13 * big :=
-    le_trans (Nat.sub_le _ _) (minimumAmount_small h)
+    le_trans (Canada.Return.minimumTax_le _ _) (minimumAmount_small h)
   have hfed : Canada.Return.federal (canadaRates r) (canadaReturn c) ≤ 14 * big := by
     simp only [Canada.Return.federal]
     omega

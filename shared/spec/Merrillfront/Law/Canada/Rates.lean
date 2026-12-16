@@ -190,7 +190,9 @@ theorem minimum_without_gains (x : Return) (noGains : x.income.gains = 0) (noEli
     have part : rates2026.federal = federal2026 := rfl
     rw [rate, lowest, exemption, part]
     exact federal2026_minimum _ _ _ close amounts
-  simp only [Return.minimumTax, Return.federalRegular, Return.regular, Return.beforeForeign_giftless _ _ _ noGifts,
+  by_cases death : x.deathYear = true
+  · simp [Return.minimumTax, death]
+  simp only [Return.minimumTax, ite_eq_right death, Return.federalRegular, Return.regular, Return.beforeForeign_giftless _ _ _ noGifts,
     Return.federalCredit] at *
   have : federal2026.lowest.millionths = 140000 := rfl
   have part : rates2026.federal = federal2026 := rfl

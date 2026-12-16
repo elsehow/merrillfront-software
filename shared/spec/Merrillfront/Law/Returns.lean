@@ -799,7 +799,7 @@ def assembleAt (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : Tax
   let deducted := fun p => total fromUS fun k => (canadaCredit p k).1
   let creditable := fun p k => (canadaCredit p k).2
   let filed := fun p : Person =>
-    ({ income := caIncome (xsCA p) (caGain p) (deducted p), aged := 65 ≤ g.age p year,
+    ({ income := caIncome (xsCA p) (caGain p) (deducted p), aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member,
        carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
        gifts := claimedGifts g ca carried paidCA p, donated := donated (paidCA p) false,
        rrspDeduction := Canada.deduction (contributedTo g.wrapper (paidCA p) .rrsp)
@@ -1007,7 +1007,7 @@ theorem losses_conserve :
     exact ⟨(US.losses_conserve us.rates _ _).1, (US.losses_conserve us.rates _ _).2.2⟩
   · simp only [of, assemble, assembleAt, List.mem_map] at mem
     obtain ⟨p, -, rfl⟩ := mem
-    exact ⟨(Canada.Return.losses_conserve (Canada.Return.mk _ _ _ _ _ _ (carried p).canadaLosses _ _ none)).1,
+    exact ⟨(Canada.Return.losses_conserve (Canada.Return.mk _ _ _ _ _ _ (carried p).canadaLosses _ _ none _)).1,
       (Canada.Return.losses_conserve _).2.2⟩
 
 omit [DecidableEq Account] [FinEnum Person] in

@@ -464,3 +464,39 @@ fn domestic_stock_does_not_unlock_a_treaty_carry() {
     assert_eq!(seeded.sources[0].treaty_gain, 0);
     assert_eq!(seeded.sources[0].canadian_gain, 0);
 }
+
+#[test]
+fn canadian_minimum_tax_excludes_the_decedent_only_in_the_death_year() {
+    let member = MemberId::new();
+    let mut household = Household::born_on(&[member], date(1990, 3, 2));
+    let carry = Carried::none(1);
+    let at = date(2026, 8, 31);
+    let rate = Decimal::new(75, 2);
+    let observations = [observation(
+        member,
+        TaxFacet::RealizedGainCA,
+        CurrencyFacet::Cad,
+        1_000_000,
+        at,
+        rate,
+    )];
+    let year = Year {
+        year: 2026,
+        joint: false,
+        joint_before: false,
+        indices: TableIndices::BASE,
+        observations: &observations,
+        tax: rate,
+    };
+    let mut due = Vec::new();
+    for death in [None, Some(date(2027, 1, 1)), Some(date(2026, 12, 31))] {
+        household.people[0].died = death;
+        let r = tax::engine::native::assess_modeled(&household, &year, &carry).unwrap();
+        let final_year = death.is_some_and(|d| d.year() == 2026);
+        assert_eq!(r.assessed.year.canada[0].filed.death_year, final_year);
+        assert_eq!(r.carried.0[0].minimum.iter().sum::<u128>() == 0, final_year);
+        due.push(r.canada_due.amount());
+    }
+    assert_eq!(due[0], due[1]);
+    assert!(due[2] > Decimal::ZERO && due[2] < due[0]);
+}

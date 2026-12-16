@@ -167,6 +167,7 @@ fn domestic_return(income: Income, aged: bool) -> Return {
         net_capital_losses: 0,
         gifts: 0,
         donated: 0,
+        death_year: false,
     }
 }
 

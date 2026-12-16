@@ -36,6 +36,11 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
 
+enum Assessment {
+    Current(usize),
+    Estate(usize),
+}
+
 struct TaxBill {
     gains: f64,
     total: f64,
@@ -870,17 +875,22 @@ impl Ledger {
     /// the credits between them, and the losses carried forward.
     fn assess(
         &self,
-        month: usize,
+        assessment: Assessment,
         gains: TaxAmounts,
         sales: &Sales,
         payouts: Payouts,
         banks: TaxAmounts,
         usd_per_cad: f64,
     ) -> TaxBill {
+        let (month, terminal) = match assessment {
+            Assessment::Current(t) => (t, None),
+            Assessment::Estate(t) => (t, Some(self.date(t))),
+        };
         let working = self.working_year(month);
         let wage = if working { self.wage_usd } else { 0. };
         if let Some(owners) = &self.owners {
             return owners.assess(owners::Income {
+                terminal,
                 year: self.date(month).year(),
                 born: [self.born, self.spouse_born.unwrap()],
                 working,
@@ -898,7 +908,12 @@ impl Ledger {
         use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
         let level = self.price_level;
         let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
-        let (with, base_tax) = tax::engine::one_name_with_sales(
+        let assess = if terminal.is_some() {
+            tax::engine::one_name_at_death
+        } else {
+            tax::engine::one_name_with_sales
+        };
+        let (with, base_tax) = assess(
             &tax::engine::OneName {
                 // `tax_year`'s law, at the filers' ages in the calendar year.
                 year: self.date(month).year(),
@@ -941,7 +956,7 @@ impl Ledger {
     /// Tax on the gains realized so far this year, as if the year closed now.
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
         self.assess(
-            self.tax_month,
+            Assessment::Current(self.tax_month),
             self.gains,
             &self.sales,
             self.payouts,
@@ -1003,7 +1018,7 @@ impl Ledger {
         let mut sales = Sales::default();
         let bill = self
             .assess(
-                month,
+                Assessment::Current(month),
                 self.unrealized_sales(usd_per_cad, Some((&mut sales, years)))
                     .map(|gains| gains.map(|g| g / years)),
                 &sales,
@@ -1027,7 +1042,7 @@ impl Ledger {
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
         let assessed = self.assess(
-            month,
+            Assessment::Current(month),
             self.gains,
             &self.sales,
             self.payouts,
@@ -1063,7 +1078,7 @@ impl Ledger {
             // The death return replaces the living return for the estate
             // quote. Both use the same reported income and prepayments.
             let death = liability(&self.assess(
-                month,
+                Assessment::Estate(month),
                 gains,
                 &self.sales,
                 self.payouts,

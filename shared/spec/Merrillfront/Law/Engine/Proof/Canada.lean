@@ -527,7 +527,7 @@ theorem additionalTax_small (h : ReturnSmall r x) :
     Canada.Return.additionalTax (canadaRates r) (canadaReturn x) ≤ 13 * big := by
   have := minimumAmount_small h
   simp only [Canada.Return.additionalTax] at *
-  omega
+  split <;> omega
 
 end Small
 
@@ -1091,11 +1091,16 @@ theorem canada_special_credit_spec (r : taxes.canada.Rates) (x : taxes.canada.Re
 theorem canada_minimum_tax_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :
     taxes.canada.minimum_tax r x ⦃ a => a.val = Canada.Return.minimumTax (canadaRates r) (canadaReturn x) ⦄ := by
   unfold taxes.canada.minimum_tax
+  split
+  · rename_i terminal
+    simp [Canada.Return.minimumTax, canadaReturn, terminal]
+  rename_i alive
+  simp only [Canada.Return.minimumTax, show (canadaReturn x).deathYear = false from
+    Bool.eq_false_iff.mpr alive, Bool.false_eq_true, ↓reduceIte]
   step with canada_minimum_amount_spec r x h as ⟨a, a_eq⟩
   step with canada_special_credit_spec r x h as ⟨b, b_eq⟩
   step as ⟨c, c_eq⟩
   rw [c_eq, a_eq, b_eq]
-  rfl
 
 @[step]
 theorem canada_federal_regular_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :
@@ -1130,6 +1135,12 @@ theorem canada_additional_tax_spec (r : taxes.canada.Rates) (x : taxes.canada.Re
     taxes.canada.additional_tax r x ⦃ a =>
       a.val = Canada.Return.additionalTax (canadaRates r) (canadaReturn x) ⦄ := by
   unfold taxes.canada.additional_tax
+  split
+  · rename_i terminal
+    simp [Canada.Return.additionalTax, canadaReturn, terminal]
+  rename_i alive
+  simp only [Canada.Return.additionalTax, show (canadaReturn x).deathYear = false from
+    Bool.eq_false_iff.mpr alive, Bool.false_eq_true, ↓reduceIte]
   have := big_eq
   have := h.foreignTax
   have : Canada.Return.specialCredit (canadaRates r) (canadaReturn x) ≤ x.foreign_tax.val :=
@@ -1259,7 +1270,7 @@ theorem canada_return_tax_spec (r : taxes.canada.Rates) (x : taxes.canada.Return
     unfold Canada.Return.federalRegular Canada.Return.regular
     exact le_trans (Nat.sub_le _ _) (le_trans (beforeForeign_le _ _ _) (taxable_small h))
   have hmt : Canada.Return.minimumTax (canadaRates r) (canadaReturn x) ≤ 13 * big :=
-    le_trans (Nat.sub_le _ _) (minimumAmount_small h)
+    le_trans (Canada.Return.minimumTax_le _ _) (minimumAmount_small h)
   have : Canada.Return.federal (canadaRates r) (canadaReturn x) ≤ 14 * big := by
     simp only [Canada.Return.federal]
     omega

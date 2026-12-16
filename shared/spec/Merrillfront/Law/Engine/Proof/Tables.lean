@@ -392,9 +392,12 @@ theorem canadaTax_le_income :
     exact le_trans (Nat.sub_le _ _) (beforeForeign_le _ _ _)
   have am := minimumAmount_le R X
   have at_ := adjustedTaxable_le R X
-  have mt : Canada.Return.minimumTax R X ≤ Canada.Return.minimumAmount R X := Nat.sub_le _ _
+  have mt : Canada.Return.minimumTax R X ≤ Canada.Return.minimumAmount R X := Canada.Return.minimumTax_le _ _
   have ad : Canada.Return.additionalTax R X ≤ Canada.Return.minimumAmount R X := by
-    unfold Canada.Return.additionalTax; exact le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)
+    unfold Canada.Return.additionalTax
+    split
+    · exact Nat.zero_le _
+    exact le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)
   have fed : Canada.Return.federal R X ≤ max (Canada.Return.federalRegular R X) (Canada.Return.minimumTax R X) := by
     unfold Canada.Return.federal; exact le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)
   have pr : Canada.Return.regular R X R.province (X.foreignTax - Canada.Return.federalCredit R X) ≤
@@ -1790,14 +1793,14 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have small0 : ReturnSmall x.canada_rates
           { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := 0#u128,
             carried := i19, net_capital_losses := person.carried.canada_losses,
-            gifts := gs, donated := dn } :=
+            gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } :=
         ⟨rs, incS, by show i15.val ≤ big; omega, by show i17.val ≤ big; omega, by show (0#u128).val ≤ big; simp,
           by show i19.val ≤ big; omega, by show person.carried.canada_losses.val ≤ big; simp only [big]; omega,
           by show gs.val ≤ big; omega, by show dn.val ≤ big; omega⟩
       have small1 : ReturnSmall x.canada_rates
           { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := i18,
             carried := i19, net_capital_losses := person.carried.canada_losses,
-            gifts := gs, donated := dn } :=
+            gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } :=
         ⟨rs, incS, by show i15.val ≤ big; omega, by show i17.val ≤ big; omega, by show i18.val ≤ big; omega,
           by show i19.val ≤ big; omega, by show person.carried.canada_losses.val ≤ big; simp only [big]; omega,
           by show gs.val ≤ big; omega, by show dn.val ≤ big; omega⟩
@@ -1921,10 +1924,10 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
           canadaReturn
             { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := i18,
               carried := i19, net_capital_losses := person.carried.canada_losses,
-              gifts := gs, donated := dn } := by
+              gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } := by
         unfold Stages.At.filed canadaReturn
         simp only [Canada.Return.mk.injEq]
-        refine ⟨?_, i14S, ?_, ?_, ?_, ?_, by rw [person_eq]; rfl, ?_, ?_, trivial⟩
+        refine ⟨?_, i14S, ?_, ?_, ?_, ?_, by rw [person_eq]; rfl, ?_, ?_, trivial, by rw [person_eq, hd.facts]; rfl⟩
         · rw [← rep.xsCA, ← nativeGain, dedS]; exact i13_eq.symm
         · rw [i15_eq, rrspS, person_eq]; rfl
         · rw [i17_eq, i16_eq, dedS]
@@ -2033,7 +2036,7 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       have rep1 : Rep1At x g us ca view caGain P
           { income := i13, aged := (65#u128 <= i14), rrsp_deduction := i15, foreign := i17, foreign_tax := i18,
             carried := i19, net_capital_losses := person.carried.canada_losses,
-            gifts := gs, donated := dn } at1 { wages := i33, dividends := i34, pensions := i35 }
+            gifts := gs, donated := dn, death_year := decide (¬person.facts.member = true) } at1 { wages := i33, dividends := i34, pensions := i35 }
           { passive := ps, general := ps1 } := by
         refine ⟨filedS.symm, small1, by rw [beforeS]; exact b2le, gainAtS.symm,
           treatyS .wages i33 t.wages st.wages i26 i30 tw.symm asw onw cdw i33_eq,

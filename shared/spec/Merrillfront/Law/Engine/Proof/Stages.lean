@@ -73,7 +73,7 @@ def deducted (p : Fin n) := total fromUS fun k => Canada.overFifteen k (caFromUS
 def creditable (p : Fin n) (k : Kind) := min (Canada.nonBusinessIncomeTax k (caFromUS g ca view p k)
   (view.toCA p (usTax g us view.us usGain carried p k)) 0) (view.toCA p (atSource g us view.us p k))
 def filed (p : Fin n) : Canada.Return :=
-  { income := caIncome (xsCA g ca view.canada p) (caGain p) (deducted g us ca view usGain carried p), aged := 65 ≤ g.age p year,
+  { income := caIncome (xsCA g ca view.canada p) (caGain p) (deducted g us ca view usGain carried p), aged := 65 ≤ g.age p year, deathYear := !(g.facts p).member,
     carried := (carried p).minimum.left.sum, netCapitalLosses := (carried p).canadaLosses,
     gifts := claimedGifts g ca carried view.canada p, donated := donated (view.canada p) false,
     rrspDeduction := Canada.deduction (contributedTo g.wrapper (view.canada p) .rrsp)

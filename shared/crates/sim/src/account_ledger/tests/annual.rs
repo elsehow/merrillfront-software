@@ -393,3 +393,27 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
     }
     near(b.pending, full.pending);
 }
+
+#[test]
+fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
+    let o = opening(vec![lot(Asset::Stock, 1_000_000., 1_000_000., 0.)]);
+    let living = due([
+        Filer {
+            canada_gain: 1_000_000.into(),
+            ..Filer::default()
+        },
+        Filer::default(),
+    ]);
+    for mut ledger in [
+        Ledger::open(&o, &rules()).unwrap(),
+        book(&o, &rules(), &owner_opening(&[Some(0)])),
+    ] {
+        let estate = ledger.close_tax_year(11, 1., true);
+        let final_tax = 1_000_000. - estate;
+        assert!(
+            final_tax > 0. && final_tax < living,
+            "{final_tax} vs {living}"
+        );
+        assert_eq!(ledger.pending, 0.);
+    }
+}

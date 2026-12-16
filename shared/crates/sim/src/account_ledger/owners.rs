@@ -217,6 +217,7 @@ impl Ledger {
 }
 
 pub(super) struct Income<'a> {
+    pub terminal: Option<Date>,
     pub sales: &'a super::Sales,
     pub year: i32,
     pub born: [Date; 2],
@@ -330,7 +331,14 @@ impl Filers {
                 (died.is_none_or(|d| d.year() >= x.year)).then_some((id, born, died))
             })
             .collect();
-        let household = Household::citizens_in_canada(&people);
+        // Keep the original death dates for payroll and for prior-year exclusions.
+        // Only the estate quote marks all survivors as dying this year.
+        let mut household = Household::citizens_in_canada(&people);
+        if let Some(date) = x.terminal {
+            for person in &mut household.people {
+                person.died.get_or_insert(date);
+            }
+        }
         let joint = people.len() == 2;
         let fx = decimal(x.usd_per_cad);
         let mut filers = [account::Filer::default(); 2];

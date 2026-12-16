@@ -762,6 +762,7 @@ fn canada_return(income: canada::Income, aged: bool) -> Return {
         net_capital_losses: 0,
         gifts: 0,
         donated: 0,
+        death_year: false,
     }
 }
 

@@ -238,6 +238,7 @@ pub struct Return {
     pub net_capital_losses: u128,
     pub gifts: u128,
     pub donated: u128,
+    pub death_year: bool,
 }
 
 /// 15% (`Canada.fifteen`).
@@ -442,6 +443,11 @@ pub fn special_credit(r: &Rates, x: &Return) -> u128 {
 
 /// `Return.minimumTax`.
 pub fn minimum_tax(r: &Rates, x: &Return) -> u128 {
+    // ITA 127.55(c). No new minimum tax in the year of death.
+    // Leave the 127.51 amount intact for the 120.2 carry-in limit.
+    if x.death_year {
+        return 0;
+    }
     sub(minimum_amount(r, x), special_credit(r, x))
 }
 
@@ -462,6 +468,11 @@ pub fn carryover(r: &Rates, x: &Return) -> u128 {
 
 /// `Return.additionalTax`.
 pub fn additional_tax(r: &Rates, x: &Return) -> u128 {
+    // ITA 127.55(c). No new minimum tax in the year of death.
+    // Leave the 127.51 amount intact for the 120.2 carry-in limit.
+    if x.death_year {
+        return 0;
+    }
     sub(
         sub(minimum_amount(r, x), before_foreign(r, x, &r.federal)),
         2 * sub(special_credit(r, x), federal_credit(r, x)) / 3,
