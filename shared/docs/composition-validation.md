@@ -61,9 +61,12 @@ and conflicting identifiers fail closed; reported identifiers are still provider
 claims, not verified issuer relationships. Raw hashes bind both sides. Reports
 are separate files and cannot overwrite existing receipts.
 
-Run from `shared`, with reviewed public files outside Git:
+Run from `shared` with reviewed public files outside Git. Set `MERRILLFRONT_BIN_DIR`
+to the directory containing the current `mf-broker-import`. The example uses a
+default development build. Packaged installs can find their adjacent `bin`.
 
 ```sh
+export MERRILLFRONT_BIN_DIR="$PWD/target/debug"
 PYTHONPATH=. .venv/bin/python -m tools.facts.ishares_evidence inventory \
   --source /path/to/public-holdings.xls --evaluated-on YYYY-MM-DD \
   --destination /path/to/new-inventory.json

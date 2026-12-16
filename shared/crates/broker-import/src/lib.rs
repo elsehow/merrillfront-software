@@ -1,6 +1,7 @@
 //! Offline readers for brokerage reports and public security reference files.
 
 pub mod flex;
+pub mod ishares_evidence;
 pub mod portfolio;
 pub mod reference;
 mod xml;

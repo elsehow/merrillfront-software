@@ -3,10 +3,10 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use mf_broker_import::{flex, portfolio, reference};
+use mf_broker_import::{flex, ishares_evidence, portfolio, reference};
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED\n       mf-broker-import reference ishares|schwab|vanguard INPUT\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -48,6 +48,13 @@ fn run() -> Result<()> {
         }
         ["reference", "vanguard", source] => {
             serde_json::to_value(reference::vanguard(&input(source)?)?)?
+        }
+        ["reference", "ishares-observations", source] => ishares_evidence::read(&input(source)?)?,
+        ["reference", "ishares-bridge", original, enriched] => {
+            ishares_evidence::bridge(&input(original)?, &input(enriched)?)?
+        }
+        ["reference", "ishares-bridge", "-"] => {
+            ishares_evidence::bridge_stream(io::stdin().lock())?
         }
         ["--help" | "-h"] => {
             println!("{USAGE}");

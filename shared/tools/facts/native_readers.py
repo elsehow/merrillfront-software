@@ -5,19 +5,27 @@ from pathlib import Path
 from subprocess import SubprocessError, run
 
 
-def binary():
+def binary(*, required=False):
     location = os.environ.get('MERRILLFRONT_BIN_DIR')
-    if not location:
-        return None
-    directory = Path(location)
-    if not directory.is_absolute():
-        raise ValueError('Configure MERRILLFRONT_BIN_DIR with an absolute path')
-    executable = directory / 'mf-broker-import'
-    return executable if executable.is_file() else None
+    if location:
+        directory = Path(location)
+        if not directory.is_absolute():
+            raise ValueError('Configure MERRILLFRONT_BIN_DIR with an absolute path')
+        executable = directory / 'mf-broker-import'
+        if executable.is_file():
+            return executable
+    elif required:
+        root = Path(__file__).resolve().parents[2]
+        for directory in (root.parent / 'bin', root / 'target' / 'debug', root / 'target' / 'release'):
+            executable = directory / 'mf-broker-import'
+            if executable.is_file():
+                return executable
+    if required:
+        raise ValueError('Set MERRILLFRONT_BIN_DIR to the directory containing mf-broker-import')
 
 
-def read(*arguments, input_bytes=None):
-    executable = binary()
+def read(*arguments, input_bytes=None, required=False):
+    executable = binary(required=required)
     if executable is None:
         return None
     try:

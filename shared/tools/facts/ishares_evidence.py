@@ -4,96 +4,35 @@ An enriched official export may supply identifiers only for a unique, identical
 observation on the same date. A ticker, name or newer snapshot alone never does.
 Original exports are immutable; this produces a separate content-bound report.
 """
-from collections import Counter, defaultdict
+from collections import Counter
 from datetime import date
-from decimal import Decimal, InvalidOperation
-import hashlib
 from pathlib import Path
 
 from tools.comparison.contract import seal
-from tools.facts import provider_tables
+from tools.facts import native_readers
 
 
 TEXT = ('Ticker', 'Name', 'Asset Class', 'Location', 'Exchange', 'Currency')
-NUMERIC = ('Market Value', 'Notional Value', 'Quantity', 'Price', 'FX Rate')
-IDENTIFIERS = ('CUSIP', 'ISIN', 'SEDOL')
 
 
-def _number(value):
-    try:
-        result = Decimal(str(value).replace(',', ''))
-    except InvalidOperation as error:
-        raise ValueError('Missing or invalid provider number') from error
-    if not result.is_finite() or abs(result) > Decimal('1e16'):
-        raise ValueError('Nonfinite or oversized provider number')
-    text = format(result, 'f')
-    return text.rstrip('0').rstrip('.') if '.' in text else text
+def _original_bytes(raw):
+    if not isinstance(raw, bytes) or len(raw) > 32 * 1024 * 1024:
+        raise ValueError('Bounded original provider bytes required')
+    return raw
 
 
 def read(raw):
-    if not isinstance(raw, bytes) or len(raw) > 32 * 1024 * 1024:
-        raise ValueError('Bounded original provider bytes required')
-    stamp, records, fund_name = provider_tables.ishares_source(raw)
-    if fund_name is None:
-        raise ValueError('Explicit unique provider fund name required')
-    if not 0 < len(records) <= 50_000:
-        raise ValueError('Invalid provider row count')
-    normalized = []
-    for index, record in enumerate(records):
-        if not set((*TEXT, *NUMERIC)).issubset(record):
-            raise ValueError('Complete observation columns required')
-        text = {key: str(record[key]).strip() for key in TEXT}
-        if any(not value for value in text.values()):
-            raise ValueError('Empty provider observation field')
-        numbers = {key: _number(record[key]) for key in NUMERIC}
-        ids = {key: str(record[key]).strip() for key in IDENTIFIERS
-               if key in record and str(record[key]).strip() not in ('', '-', '--')}
-        normalized.append(dict(index=index, fields={**text, **numbers}, identifiers=ids))
-    return seal(dict(kind='ishares_source_observations', as_of=stamp, fund_name=fund_name,
-        source_sha256=hashlib.sha256(raw).hexdigest(), rows=normalized))
-
-
-def _signature(row):
-    return tuple(row['fields'][key] for key in (*TEXT, *NUMERIC))
+    return seal(native_readers.read('reference', 'ishares-observations', '-',
+        input_bytes=_original_bytes(raw), required=True))
 
 
 def bridge(original_raw, enriched_raw):
-    """Corroborate raw identifier observations, never create issuer assertions.
-
-    Identifier syntax/authority admission belongs to the security master. Even
-    matching identifiers here are provider claims rather than verified issuers.
-    """
-    original, enriched = read(original_raw), read(enriched_raw)
-    if original['as_of'] != enriched['as_of']:
-        raise ValueError('Same-date evidence required; never backdate a newer export')
-    if original['fund_name'] != enriched['fund_name']:
-        raise ValueError('Same fund required')
-    sources = Counter(_signature(row) for row in original['rows'])
-    candidates = defaultdict(list)
-    for row in enriched['rows']:
-        candidates[_signature(row)].append(row)
-    results = []
-    for row in original['rows']:
-        signature = _signature(row)
-        matches = candidates[signature]
-        status, identifiers = 'no_exact_observation', {}
-        if sources[signature] > 1 or len(matches) > 1:
-            status = 'ambiguous_observation'
-        elif len(matches) == 1:
-            identifiers = matches[0]['identifiers']
-            conflict = any(key in identifiers and value != identifiers[key]
-                           for key, value in row['identifiers'].items())
-            status = ('identifier_conflict' if conflict else
-                      'corroborated_provider_identifiers' if identifiers else 'identifiers_absent')
-            if conflict:
-                identifiers = {}
-        results.append(dict(source_row=row['index'], status=status, identifiers=identifiers,
-            evidence_rows=[match['index'] for match in matches]))
-    return seal(dict(kind='ishares_same_date_bridge', as_of=original['as_of'],
-        original_sha256=original['source_sha256'], enriched_sha256=enriched['source_sha256'],
-        implementation_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        rows=results, statuses=dict(Counter(row['status'] for row in results)),
-        verified_issuer_relationships=False, recommendation_eligible=False))
+    """Corroborate exact same-date provider observations and seal the audit."""
+    original = _original_bytes(original_raw)
+    enriched = _original_bytes(enriched_raw)
+    packet = len(original).to_bytes(4, 'big') + original + enriched
+    return seal(native_readers.read('reference', 'ishares-bridge', '-',
+        input_bytes=packet, required=True))
 
 
 def inventory(raw, *, evaluated_on):

@@ -48,3 +48,14 @@ def test_all_supported_provider_layouts_match_legacy(monkeypatch, native_binary)
             legacy.delenv('MERRILLFRONT_BIN_DIR')
             expected = reader(raw)
         assert reader(raw) == expected
+
+
+def test_required_reader_resolves_the_packaged_binary_without_override(tmp_path, monkeypatch, native_binary):
+    monkeypatch.delenv('MERRILLFRONT_BIN_DIR', raising=False)
+    monkeypatch.setattr(native_readers, '__file__', str(tmp_path / 'shared/tools/facts/native_readers.py'))
+    executable = tmp_path / 'bin/mf-broker-import'
+    executable.parent.mkdir()
+    executable.symlink_to(native_binary)
+    source = native_readers.read('reference', 'ishares-observations', '-',
+        input_bytes=ISHARES_LAYOUTS['csv'], required=True)
+    assert source['fund_name'] == 'iShares Invented Fund'

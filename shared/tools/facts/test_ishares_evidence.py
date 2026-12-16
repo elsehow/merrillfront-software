@@ -60,6 +60,19 @@ def test_zero_value_future_is_retained_and_nonfinite_numbers_rejected():
     with pytest.raises(ValueError):inventory(export(),evaluated_on='2026-10-01')
 
 
+def test_bridge_compares_exact_values_across_display_formats():
+    original = ROW.copy()
+    original[6:11] = ['+1,000.00', '1.000e3', '.1', '-0.000', '0.12345678901234567890123456789012345']
+    enriched = ROW.copy()
+    enriched[6:11] = ['1000', '1000.000', '1e-1', '-0E+4', '0.123456789012345678901234567890123450']
+    result = bridge(export([original]), export([enriched + ['123456101', '', '']], ids=True))
+    assert result['rows'][0]['identifiers'] == {'CUSIP': '123456101'}
+    assert read(export([original]))['rows'][0]['fields']['FX Rate'] == original[10]
+    enriched[10] = '0.12345678901234567890123456789012346'
+    result = bridge(export([original]), export([enriched + ['123456101', '', '']], ids=True))
+    assert result['rows'][0]['status'] == 'no_exact_observation'
+
+
 def test_regional_column_aliases_and_dates_preserve_original_hash():
     import hashlib
     raw = export(ids=True).replace(b'Ticker,Name', b'Issuer Ticker,Name').replace(
