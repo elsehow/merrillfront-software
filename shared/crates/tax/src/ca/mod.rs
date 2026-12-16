@@ -15,6 +15,7 @@ pub mod currency;
 pub mod dividends;
 pub mod federal;
 pub mod loss_carryforward;
+pub mod payroll;
 pub mod superficial_loss;
 
 pub use loss_carryforward::CaLossCarryforward;

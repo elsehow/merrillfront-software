@@ -116,7 +116,7 @@ mult_55_plus_basis         = "Older-worker scar set at +40% over mid-career (not
 
 
 [ei_by_class]
-detail_ssot = "params.toml [ei_statutory] -- replacement_rate 0.55, max_insurable_earnings 68900 (2026), max_weekly_benefit 729 (2026), duration 14-45wk by regional U, 1wk waiting period (modeled permanent), benefits taxable. Refresh there each January. This file only sets WHO is eligible."
+detail_ssot = "Claim-year EI amounts come from data/tax/ca/cpp_ei_2026.yaml. Duration and waiting period are in params.toml. This file sets eligibility."
 
 [ei_by_class.research_tech]
 regular_ei_eligible = false
@@ -126,6 +126,6 @@ source_url          = "https://www.canada.ca/en/services/benefits/ei/ei-self-emp
 
 [ei_by_class.transportation_planner]
 regular_ei_eligible = true
-basis               = "Public-sector employee proxy. On qualifying job loss this class draws REGULAR EI per params.[ei_statutory]: 55% of average weekly insurable earnings, capped at the 2026 max ($729/wk on MIE $68,900), for 14-45 weeks depending on the regional unemployment rate at filing (the built-in recession-coupling channel), after the 1-week waiting period. Benefits are taxable."
-source              = "Government of Canada, EI Regular Benefits (eligibility for insured employees); amounts in params.[ei_statutory]."
+basis               = "Public-sector employee proxy. On qualifying job loss this class draws REGULAR EI per params.[ei_statutory]: the standard weekly rate capped for the claim year, for 14-45 weeks depending on the regional unemployment rate at filing (the built-in recession-coupling channel), after the 1-week waiting period. Benefits are taxable."
+source              = "Government of Canada, EI Regular Benefits (eligibility for insured employees); amounts in the shared payroll schedule."
 source_url          = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"

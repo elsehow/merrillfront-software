@@ -1,0 +1,40 @@
+//! Cross-check the data used by the executable, the Decimal API and Lean.
+#[path = "../examples/support/payroll.rs"]
+mod payroll;
+use domain::currency::Currency;
+use rust_decimal::Decimal;
+use tax::ca::{cpp_ei, payroll::projected};
+
+#[test]
+fn the_lean_inputs_match_the_employee_schedule() {
+    let source = include_str!("../../../spec/Merrillfront/Law/Canada/Payroll.lean");
+    let expected = payroll::lean();
+    assert!(
+        source.contains(&expected),
+        "Review the dated examples and regenerate the marked block with payroll_schedule --lean:\n{expected}"
+    );
+}
+
+#[test]
+fn standard_ei_claims_round_at_half_dollars() {
+    // EI Act ss. 6(2), 14. $10 per week × 55% is exactly $5.50.
+    let p = projected(2026);
+    assert_eq!(p.standard_weekly(51_999), 5);
+    assert_eq!(p.standard_weekly(52_000), 6);
+    assert_eq!(p.standard_weekly(u64::MAX), 729);
+    assert_eq!(projected(2027).standard_weekly(u64::MAX), 749);
+}
+
+#[test]
+fn employee_premiums_at_and_above_the_insurable_limit() {
+    // CEIC announced non-Quebec rates. 68,900 × 1.63% and 70,800 × 1.64%.
+    for (year, limit, cents) in [(2026, 68_900, 112_307), (2027, 70_800, 116_112)] {
+        for wage in [limit, limit + 1] {
+            let paid = cpp_ei::ei_employee(Currency::new(Decimal::from(wage)), year).unwrap();
+            assert_eq!(paid.contribution.amount(), Decimal::new(cents, 2));
+        }
+    }
+    // Projections explicitly continue the last row. Exact-year lookups do not.
+    assert_eq!(projected(2030).year, 2027);
+    assert!(cpp_ei::ei_employee(Currency::new(Decimal::ONE), 2030).is_err());
+}

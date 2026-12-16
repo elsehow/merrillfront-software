@@ -148,7 +148,7 @@ pub struct UnemploymentParams {
     /// Permanent multiplicative wage-drop band for a RECESSION-timed
     /// separation (`[scarring].recession_scar`, 0.20–0.25).
     pub recession_scar: [f64; 2],
-    /// EI statutory parameters (Canada, as-of 2026).
+    /// Regular EI duration and waiting period. The claim year selects the dollar amounts.
     pub ei: EiStatutory,
 }
 
@@ -156,12 +156,6 @@ pub struct UnemploymentParams {
 /// members; self-employed get no regular EI.
 #[derive(Debug, Clone, Copy)]
 pub struct EiStatutory {
-    /// Replacement rate on insurable earnings (0.55).
-    pub replacement_rate: f64,
-    /// Maximum insurable earnings, CAD/yr (68_900 in 2026).
-    pub max_insurable_earnings: f64,
-    /// Maximum weekly benefit, CAD/wk (729 in 2026).
-    pub max_weekly_benefit: f64,
     /// Regular-benefit duration band in weeks `[min, max]` (14–45), a function
     /// of the regional unemployment rate (recession-coupling channel).
     pub duration_weeks: [u32; 2],
@@ -197,9 +191,6 @@ struct ScarringDoc {
 }
 #[derive(Debug, Deserialize)]
 struct EiStatutoryDoc {
-    replacement_rate: f64,
-    max_insurable_earnings: f64,
-    max_weekly_benefit: f64,
     duration_weeks_min: u32,
     duration_weeks_max: u32,
     waiting_period_weeks: u32,
@@ -215,9 +206,6 @@ impl UnemploymentParams {
             base_scar_expansion: doc.scarring.base_scar_expansion,
             recession_scar: doc.scarring.recession_scar,
             ei: EiStatutory {
-                replacement_rate: doc.ei_statutory.replacement_rate,
-                max_insurable_earnings: doc.ei_statutory.max_insurable_earnings,
-                max_weekly_benefit: doc.ei_statutory.max_weekly_benefit,
                 duration_weeks: [
                     doc.ei_statutory.duration_weeks_min,
                     doc.ei_statutory.duration_weeks_max,
@@ -259,21 +247,9 @@ impl UnemploymentParams {
             }
         }
         let ei = &self.ei;
-        if !(ei.replacement_rate.is_finite() && (0.0..=1.0).contains(&ei.replacement_rate)) {
-            return Err(UnemploymentError::InvalidData(
-                "ei.replacement_rate must be in [0, 1]".into(),
-            ));
-        }
         if ei.duration_weeks[0] == 0 || ei.duration_weeks[1] < ei.duration_weeks[0] {
             return Err(UnemploymentError::InvalidData(
                 "ei.duration_weeks must be a non-empty [min, max] with min >= 1".into(),
-            ));
-        }
-        let mie_ok = ei.max_insurable_earnings.is_finite() && ei.max_insurable_earnings > 0.0;
-        let mwb_ok = ei.max_weekly_benefit.is_finite() && ei.max_weekly_benefit > 0.0;
-        if !(mie_ok && mwb_ok) {
-            return Err(UnemploymentError::InvalidData(
-                "ei MIE + max weekly benefit must be finite and positive".into(),
             ));
         }
         Ok(())
@@ -692,14 +668,13 @@ fn draw_scar_retained(
     1.0 - drop
 }
 
-/// EI weekly benefit for an insurable annual wage: `min(replacement_rate ·
-/// wage/52, max_weekly_benefit)` and also capped via the MIE. Returns CAD/wk.
-fn ei_weekly_benefit(annual_insurable_wage: f64, ei: &EiStatutory) -> f64 {
-    let insurable = annual_insurable_wage
-        .min(ei.max_insurable_earnings)
-        .max(0.0);
-    let weekly = ei.replacement_rate * insurable / 52.0;
-    weekly.min(ei.max_weekly_benefit)
+/// The simulator starts claims on monthly boundaries. The resulting
+/// weekly rate stays fixed through the spell, including across New Year.
+fn ei_weekly_benefit(annual_insurable_wage: f64, claim_year: i32) -> f64 {
+    let cents = (annual_insurable_wage.max(0.0) * 100.0).round() as u64;
+    tax::ca::payroll::projected(claim_year)
+        .standard_weekly(cents)
+        .into()
 }
 
 /// EI regular-benefit duration in WEEKS as a function of the contemporaneous
@@ -1099,7 +1074,8 @@ impl Sampler for UnemploymentSampler {
                             // being paid — the disability-reduced wage when a
                             // cut is in force (prv4), not the unimpaired one.
                             let annual_insurable = currency_to_f64(current_wage) * 12.0;
-                            let weekly = ei_weekly_benefit(annual_insurable, ei);
+                            let claim_year = month_offset_to_date(start_date, m_target).year();
+                            let weekly = ei_weekly_benefit(annual_insurable, claim_year);
                             let monthly_ei = weekly * (52.0 / 12.0);
                             let ei_weeks = ei_duration_weeks(drawdown, ei);
                             // Waiting period delays the start; cap the EI run at
@@ -1308,9 +1284,6 @@ mod tests {
         assert_eq!(d.params.base_scar_expansion, [0.10, 0.15]);
         assert_eq!(d.params.recession_scar, [0.20, 0.25]);
         // EI statutory (as-of 2026).
-        assert!((d.params.ei.replacement_rate - 0.55).abs() < 1e-12);
-        assert!((d.params.ei.max_insurable_earnings - 68_900.0).abs() < 1e-9);
-        assert!((d.params.ei.max_weekly_benefit - 729.0).abs() < 1e-9);
         assert_eq!(d.params.ei.duration_weeks, [14, 45]);
         assert_eq!(d.params.ei.waiting_period_weeks, 1);
         // class_age.toml overlay key figures.
@@ -1645,31 +1618,13 @@ mod tests {
     // ----- EI: contractor no-EI vs employee EI; statutory params -----
 
     #[test]
-    fn ei_weekly_benefit_caps_at_max_and_replacement() {
-        let d = load_data();
-        let ei = &d.params.ei;
-        // Below the MIE: 55% of weekly insurable.
-        let low = ei_weekly_benefit(40_000.0, ei);
-        assert!((low - 0.55 * 40_000.0 / 52.0).abs() < 1e-9);
-        // Above the MIE: the MIE cap binds FIRST (55% × 68900/52 = $728.94/wk),
-        // which is already ≤ the $729/wk statutory max — so a high earner gets
-        // the MIE-capped benefit, just under the weekly max (params.toml notes
-        // this exact consistency). The benefit never exceeds the $729 max.
-        let high = ei_weekly_benefit(200_000.0, ei);
-        let mie_capped = ei.replacement_rate * ei.max_insurable_earnings / 52.0;
-        assert!((high - mie_capped).abs() < 1e-9, "MIE cap binds: {high}");
-        assert!(
-            high <= ei.max_weekly_benefit + 1e-9,
-            "never exceeds $729/wk"
-        );
-        // 0.55 × 68900/52 = $728.75/wk — just under the $729 statutory max.
-        assert!(
-            (high - 728.75).abs() < 0.01,
-            "≈ $728.75/wk at/above the MIE"
-        );
-        // The MIE itself yields the same MIE-capped weekly benefit.
-        let at_mie = ei_weekly_benefit(68_900.0, ei);
-        assert!((at_mie - mie_capped).abs() < 1e-9);
+    fn ei_uses_the_claim_year_and_rounds_to_dollars() {
+        // EI Act ss. 6(2), 14. $40,000 × 55% / 52 rounds to $423.
+        assert_eq!(ei_weekly_benefit(40_000., 2026), 423.);
+        assert_eq!(ei_weekly_benefit(68_900., 2026), 729.);
+        assert_eq!(ei_weekly_benefit(200_000., 2026), 729.);
+        assert_eq!(ei_weekly_benefit(200_000., 2027), 749.);
+        assert_eq!(ei_weekly_benefit(200_000., 2030), 749.);
     }
 
     #[test]

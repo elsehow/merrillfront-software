@@ -1,4 +1,4 @@
-//! CPP / CPP2 contribution + EI premium computation (tax year 2026), driven
+//! CPP / CPP2 contribution + EI premium computation, driven
 //! by `data/tax/ca/cpp_ei_2026.yaml`.
 //!
 //! CPP ss. 8 and 10 and Schedules 1 and 2 give the employee and
@@ -14,21 +14,8 @@
 
 use domain::currency::{CAD, Currency};
 use rust_decimal::Decimal;
-use rust_decimal::prelude::FromPrimitive;
-use std::sync::LazyLock;
 
 use super::CaTaxError;
-
-/// First-additional ("enhanced") CPP contribution rate, employee side.
-/// CPP § 8(1.1) fixes the enhancement at 1%. Schedule 1 sets the
-/// original base at 4.95% in 2026 and 4.75% from 2027.
-/// Used to split the base contribution into its creditable (original) and
-/// deductible (enhanced) portions for the income-tax treatment.
-const ENHANCED_RATE_EMPLOYEE: (i64, u32) = (10, 3); // 0.010
-
-/// First-additional ("enhanced") CPP contribution rate, self-employed side.
-/// CPP § 10(1.1). Fixed at 2.00% (twice the employee rate).
-const ENHANCED_RATE_SELF_EMPLOYED: (i64, u32) = (20, 3); // 0.020
 
 /// The CRA income-tax treatment of a CPP/EI contribution: the total
 /// `contribution` (added to the member's liability), split into a
@@ -49,6 +36,7 @@ struct CppEiParams {
     ympe: Decimal,
     yampe: Decimal,
     cpp_rate_employee: Decimal,
+    enhanced_rate: Decimal,
     cpp_rate_self_employed: Decimal,
     cpp2_rate_employee: Decimal,
     cpp2_rate_self_employed: Decimal,
@@ -56,59 +44,25 @@ struct CppEiParams {
     ei_rate_employee: Decimal,
 }
 
-/// Parsed `data/tax/ca/cpp_ei_2026.yaml`, embedded at compile time via
-/// `include_str!` and parsed exactly once. Keeps `crates/tax` pure (no
-/// runtime filesystem reads) and deployable outside its build tree
-/// (merrillfront-9zk.72). Panics on first access if the YAML is malformed.
-fn params_doc_2026() -> &'static serde_yaml::Value {
-    static DOC: LazyLock<serde_yaml::Value> = LazyLock::new(|| {
-        const RAW: &str = include_str!("../../../../data/tax/ca/cpp_ei_2026.yaml");
-        serde_yaml::from_str(RAW).expect("vendored data/tax/ca/cpp_ei_2026.yaml is malformed")
-    });
-    &DOC
-}
-
-/// The vendored CPP and EI tables, for the proved engine's figures
-/// (`crate::engine::figures`).
-pub(crate) fn doc_2026() -> (&'static serde_yaml::Value, &'static serde_yaml::Value) {
-    let y = params_doc_2026();
-    (&y["cpp"], &y["ei"])
-}
-
-/// The enhanced (first additional) employee rate, 1%.
-pub(crate) fn enhanced_rate_employee() -> Decimal {
-    Decimal::new(ENHANCED_RATE_EMPLOYEE.0, ENHANCED_RATE_EMPLOYEE.1)
-}
-
-fn dec_from_f64(v: &serde_yaml::Value) -> Result<Decimal, CaTaxError> {
-    v.as_f64()
-        .and_then(Decimal::from_f64)
-        .ok_or_else(|| CaTaxError::Malformed("CPP/EI rate not representable as Decimal".into()))
-}
-
-fn dec_from_i64(v: &serde_yaml::Value) -> Result<Decimal, CaTaxError> {
-    v.as_i64().and_then(Decimal::from_i64).ok_or_else(|| {
-        CaTaxError::Malformed("CPP/EI threshold not representable as Decimal".into())
-    })
-}
-
+/// An exact-year request requires a dated entry. Only the return
+/// projection continues the last known row into future years.
 fn load_params(year: i32) -> Result<CppEiParams, CaTaxError> {
-    if year != 2026 {
+    let p = super::payroll::projected(year);
+    if p.year != year {
         return Err(CaTaxError::NoBracketData(year));
     }
-    let y = params_doc_2026();
-    let cpp = &y["cpp"];
-    let ei = &y["ei"];
+    let rate = |ppm: u32| Decimal::new(i64::from(ppm), 6);
     Ok(CppEiParams {
-        basic_exemption: dec_from_i64(&cpp["basic_exemption"])?,
-        ympe: dec_from_i64(&cpp["ympe"])?,
-        yampe: dec_from_i64(&cpp["yampe"])?,
-        cpp_rate_employee: dec_from_f64(&cpp["rate_employee"])?,
-        cpp_rate_self_employed: dec_from_f64(&cpp["rate_self_employed"])?,
-        cpp2_rate_employee: dec_from_f64(&cpp["cpp2_rate_employee"])?,
-        cpp2_rate_self_employed: dec_from_f64(&cpp["cpp2_rate_self_employed"])?,
-        ei_mie: dec_from_i64(&ei["maximum_insurable_earnings"])?,
-        ei_rate_employee: dec_from_f64(&ei["rate_employee"])?,
+        basic_exemption: p.exemption.into(),
+        ympe: p.ympe.into(),
+        yampe: p.yampe.into(),
+        cpp_rate_employee: rate(p.cpp_ppm),
+        enhanced_rate: rate(p.first_ppm),
+        cpp_rate_self_employed: rate(p.cpp_ppm) * Decimal::TWO,
+        cpp2_rate_employee: rate(p.cpp2_ppm),
+        cpp2_rate_self_employed: rate(p.cpp2_ppm) * Decimal::TWO,
+        ei_mie: p.insurable.into(),
+        ei_rate_employee: rate(p.ei_ppm),
     })
 }
 
@@ -148,7 +102,7 @@ pub fn cpp_self_employed_at_index(
     let e = earnings.amount();
     let base = base_contribution(e, p.cpp_rate_self_employed, &p);
     let cpp2 = cpp2_contribution(e, p.cpp2_rate_self_employed, &p);
-    let enhanced_rate = Decimal::new(ENHANCED_RATE_SELF_EMPLOYED.0, ENHANCED_RATE_SELF_EMPLOYED.1);
+    let enhanced_rate = p.enhanced_rate * Decimal::TWO;
     let original = base_contribution(e, p.cpp_rate_self_employed - enhanced_rate, &p);
     let credit_base = original / Decimal::TWO;
     Ok(CppEiResult {
@@ -183,7 +137,7 @@ pub fn cpp_employee_at_index(
     let e = earnings.amount();
     let base = base_contribution(e, p.cpp_rate_employee, &p);
     let cpp2 = cpp2_contribution(e, p.cpp2_rate_employee, &p);
-    let enhanced_rate = Decimal::new(ENHANCED_RATE_EMPLOYEE.0, ENHANCED_RATE_EMPLOYEE.1);
+    let enhanced_rate = p.enhanced_rate;
     let enhanced = base * (enhanced_rate / p.cpp_rate_employee);
     let credit_base = base - enhanced;
     Ok(CppEiResult {

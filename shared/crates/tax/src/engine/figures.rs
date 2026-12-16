@@ -144,12 +144,6 @@ fn scaled(cents_2026: u128, scale: Decimal) -> u128 {
     cents(dollars(cents_2026) * scale)
 }
 
-fn yaml_i64(v: &serde_yaml::Value, what: &str) -> Result<Decimal, EngineError> {
-    v.as_i64()
-        .map(Decimal::from)
-        .ok_or_else(|| EngineError::Data(what.into()))
-}
-
 fn yaml_f64(v: &serde_yaml::Value, what: &str) -> Result<Decimal, EngineError> {
     v.as_f64()
         .and_then(|f| Decimal::try_from(f).ok())
@@ -297,6 +291,14 @@ pub fn canada_rates(
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<canada::Rates, EngineError> {
+    canada_rates_for(YEAR, indices, usd_per_cad)
+}
+
+fn canada_rates_for(
+    year: i32,
+    indices: TableIndices,
+    usd_per_cad: Decimal,
+) -> Result<canada::Rates, EngineError> {
     let fed = indices.ca.value() * usd_per_cad;
     let prov = indices.bc_index().value() * usd_per_cad;
     static POLICY: OnceLock<crate::income::CaPolicy> = OnceLock::new();
@@ -362,25 +364,19 @@ pub fn canada_rates(
         // BC ITA s. 4.4(2), B: $200, not indexed.
         gift_first: scaled(20_000, usd_per_cad),
     };
-    let (cpp, ei) = crate::ca::cpp_ei::doc_2026();
-    let exemption = yaml_i64(&cpp["basic_exemption"], "CPP basic exemption")?;
-    let ympe = yaml_i64(&cpp["ympe"], "YMPE")?;
-    let yampe = yaml_i64(&cpp["yampe"], "YAMPE")?;
-    let employee = yaml_f64(&cpp["rate_employee"], "CPP rate")?;
-    let enhanced = crate::ca::cpp_ei::enhanced_rate_employee();
+    let p = crate::ca::payroll::projected(year);
+    // CPP s. 19. The exemption is nominal, the ceilings are indexed.
+    let exemption = c(p.exemption.into(), usd_per_cad);
+    let first_ceiling = c(p.ympe.into(), fed);
     let payroll = Payroll {
-        // s. 19 CPP: the basic exemption is fixed at $3,500.
-        exemption: c(exemption, usd_per_cad),
-        contributory: c(ympe, fed) - c(exemption, usd_per_cad),
-        additional: c(yampe, fed) - c(ympe, fed),
-        insurable: c(
-            yaml_i64(&ei["maximum_insurable_earnings"], "EI maximum")?,
-            fed,
-        ),
-        base: millionths(employee - enhanced)?,
-        first: millionths(enhanced)?,
-        second: millionths(yaml_f64(&cpp["cpp2_rate_employee"], "CPP2 rate")?)?,
-        ei: millionths(yaml_f64(&ei["rate_employee"], "EI rate")?)?,
+        exemption,
+        contributory: first_ceiling - exemption,
+        additional: c(p.yampe.into(), fed) - first_ceiling,
+        insurable: c(p.insurable.into(), fed),
+        base: (p.cpp_ppm - p.first_ppm).into(),
+        first: p.first_ppm.into(),
+        second: p.cpp2_ppm.into(),
+        ei: p.ei_ppm.into(),
     };
     Ok(canada::Rates {
         rrsp_limit: scaled(3_381_000, fed),
@@ -402,16 +398,7 @@ pub fn figures(
     usd_per_cad: Decimal,
 ) -> Result<(Figures, canada::Rates), EngineError> {
     let us = us_figures(year, indices.us.value())?;
-    let mut ca = canada_rates(indices, usd_per_cad)?;
-    // Canada Pension Plan, Schedule 1 (2026, c. 22, ss. 42–43).
-    // Canada Employment Insurance Commission, September 2026, 2027 rate
-    // announcement (outside Quebec). Continue those rates thereafter,
-    // indexing the ceiling with the Canadian tables (Canada.Rates.inForce).
-    if year >= 2027 {
-        ca.payroll.base = 47_500;
-        ca.payroll.ei = 16_400;
-        ca.payroll.insurable = scaled(7_080_000, indices.ca.value() * usd_per_cad);
-    }
+    let ca = canada_rates_for(year, indices, usd_per_cad)?;
     Ok((us, ca))
 }
 

@@ -113,23 +113,8 @@ data                       = "Statistics Canada Longitudinal Worker File (LWF); 
 
 
 [ei_statutory]
-refresh = "AS-OF 2026. Refresh max_insurable_earnings + max_weekly_benefit each January when CEIC/CRA publish new figures. replacement_rate, waiting period, and the regular-benefit duration band are statutory and slow-moving but should be re-checked annually."
-as_of   = "2026"
-
-replacement_rate         = 0.55  # 55% of average weekly insurable earnings
-replacement_rate_source  = "Government of Canada, EI Regular Benefits - benefit amount (canada.ca): 'you multiply the result by 55% to obtain the amount of your weekly benefits'"
-replacement_rate_url     = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"
-
-max_insurable_earnings        = 68900   # CAD/yr, 2026 (was 65700 in 2025)
-max_insurable_earnings_source = "Government of Canada / CEIC: 2026 maximum insurable earnings (MIE) is $68,900 (up from $65,700 in 2025), effective Jan 1 2026"
-max_insurable_earnings_url    = "https://www.ifebp.org/resources---news/news-and-regulatory-updates/regulatory-updates/2025/09/15/ceic-announces-ei-maximum-insurable-earnings-increases-to--68-900-in-2026"
-max_insurable_earnings_asof   = "2026"
-
-max_weekly_benefit        = 729   # CAD/week, 2026
-max_weekly_benefit_source = "Government of Canada, EI Regular Benefits - benefit amount (canada.ca): 'you can receive a maximum amount of $729 per week' (2026). Consistent with 55% x ($68,900/52) = $728.94/wk."
-max_weekly_benefit_url    = "https://www.canada.ca/en/services/benefits/ei/ei-regular-benefit/benefit-amount.html"
-max_weekly_benefit_asof   = "2026"
-
+# Claim-year insurable earnings and the weekly rate come from the shared
+# payroll schedule in data/tax/ca/cpp_ei_2026.yaml (EI Act ss. 6, 14).
 duration_weeks_min        = 14
 duration_weeks_max        = 45
 duration_weeks_source     = "Government of Canada, EI Regular Benefits: 14 to 45 weeks depending on the regional unemployment rate at time of filing and insurable hours (420-700 hrs) in the qualifying period; regional rate = 3-month avg SA rate over 62 economic regions, updated every 4 weeks"

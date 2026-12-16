@@ -34,12 +34,7 @@ any separate indexation assumption.
 [EI](https://www.canada.ca/en/employment-social-development/news/2026/09/canada-employment-insurance-commission-confirms-2027-employment-insurance-premium-rate.html)
 [CPP](https://laws-lois.justice.gc.ca/eng/acts/C-8/FullText.html). -/
 def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
-  if 2027 ≤ year.year then
-    { r with payroll := { r.payroll with
-        base := ⟨47_500, by decide⟩
-        ei := ⟨16_400, by decide⟩
-        insurable := 7_080_000 } }
-  else r
+  { r with payroll := r.payroll.inForce year.year }
 
 /-- Canada for 2026, with the enacted change to the base contribution
 for years assumed from it. -/
@@ -59,7 +54,7 @@ def y2026 {Person : Type} [DecidableEq Person] : TaxTreatment 2026 Person Wrappe
 theorem assumed_base (year : TaxYear) (after : 2027 ≤ year.year) :
     (((y2026 (Person := Unit)).assume year "continue enacted rates").rates.payroll.base).millionths =
       47_500 := by
-  simp [TaxTreatment.assume, y2026, Rates.inForce, after]
+  simp [TaxTreatment.assume, y2026, Rates.inForce, Payroll.inForce, after]
 
 example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
 

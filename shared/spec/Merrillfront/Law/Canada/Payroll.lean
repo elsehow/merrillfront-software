@@ -150,10 +150,12 @@ theorem sub_enhanced_mono (p : Payroll) {wages more : ℕ} (rises : wages ≤ mo
 
 end Payroll
 
-/-! ## 2026 -/
+/-! ## Employee schedules
 
-/-- **2026**, from the CRA's pages: CPP on $3,500 to $74,600 at 5.95%, 4.95%
-of it base; CPP2 on $74,600 to $85,000 at 4%; EI on up to $68,900 at 1.63%. -/
+The public payroll table supplies the figures below. Compare them with
+the independently worked examples whenever the law changes. -/
+
+-- Begin payroll figures from data/tax/ca/cpp_ei_2026.yaml
 def payroll2026 : Payroll where
   exemption := 350000
   contributory := 7460000 - 350000
@@ -163,6 +165,13 @@ def payroll2026 : Payroll where
   first := ⟨10000, by decide⟩
   second := ⟨40000, by decide⟩
   ei := ⟨16300, by decide⟩
+
+def Payroll.inForce (year : ℕ) (p : Payroll) : Payroll :=
+  let p := if 2027 ≤ year then
+    { p with insurable := 7080000, base := ⟨47500, by decide⟩, ei := ⟨16400, by decide⟩ }
+  else p
+  p
+-- End payroll figures
 
 /-- The CRA's maxima for 2026: the CPP contribution, $4,230.45, base and first
 additional together, of which the base is $3,519.45 (the BC government's page

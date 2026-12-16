@@ -87,3 +87,28 @@ in the adapter saved one allocation request and 192 requested bytes per call.
 Three pinned before-and-after cases showed about 2–4% lower process CPU time.
 The experiment was reverted because the measured gain was small and the
 allocation hotspot was in the shared tax assembly.
+
+## Canadian payroll schedule
+
+Edit `data/tax/ca/cpp_ei_2026.yaml` for newly verified rates and effective years.
+The base row is the 2026 table. Later rows carry each unchanged parameter
+forward. The projection applies exchange rates and table indices separately.
+Annual contribution limits and the standard weekly benefit use the same
+insurable earnings. Regular EI claims use the year of their monthly start.
+Within-week and daily start rules are outside this monthly model.
+
+From the shared workspace, generate the employee schedule and the marked
+input block in `spec/Merrillfront/Law/Canada/Payroll.lean` with these commands.
+
+```sh
+cargo build --locked --workspace --features market/synthetic-data,home-cost/synthetic-data --example payroll_schedule
+target/debug/examples/payroll_schedule
+target/debug/examples/payroll_schedule --lean
+```
+
+Amounts in JSON are whole Canadian dollars and rates are parts per million.
+The Lean block uses cents. Check the worked cases independently, including
+the years on each side of the change, at and above the ceiling, with the
+published rates and the rounding rule in EI Act s. 6(2). The gate compares
+the marked block with the Rust export. It also checks independent payroll,
+annual settlement and broker examples. Keep earlier years reproducible.

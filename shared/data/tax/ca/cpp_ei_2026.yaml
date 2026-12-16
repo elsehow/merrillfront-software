@@ -83,3 +83,20 @@ ei:
 
   # Derived statutory maximum (cross-check): 0.0163 * 68900 = 1123.07.
   max_premium_employee: 1123.07
+
+# Employee rates and thresholds outside Quebec. Units are CAD and fractions
+# of earnings. Each row overrides only changed parameters. For projections,
+# carry the last applicable row forward before indexing the ceilings.
+# CPP ss. 8, 10 and Schedules 1 and 2. First additional rate is included
+# in rate_employee. Employment Insurance Act ss. 6(2), 14 (standard rate).
+first_additional: 0.01
+standard_replacement: 0.55
+changes:
+  # CPP Schedule 1 (2026 c. 22 ss. 42–43) and CEIC 2027 announcement.
+  # https://laws-lois.justice.gc.ca/eng/acts/C-8/FullText.html
+  # https://www.canada.ca/en/employment-social-development/news/2026/09/canada-employment-insurance-commission-confirms-2027-employment-insurance-premium-rate.html
+  # CPP ceilings remain indexed projections pending published table review.
+  - year: 2027
+    cpp_employee: 0.0575
+    ei_employee: 0.0164
+    insurable: 70800
