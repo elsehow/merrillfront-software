@@ -202,15 +202,17 @@ theorem canada_credited_spec (p : taxes.canada.Payroll) (wages : U128) (ok : pay
   split
   · have zero : wages.val = 0 := by scalar_tac
     simp [Canada.Payroll.credited, zero, Schedule.tax_zero]
-  step with canada_base_cpp_spec p ok.1 as ⟨s, s_eq, s_ok⟩
-  step as ⟨a, a_eq⟩
-  step with canada_premium_spec p ok.2.2.2 as ⟨t, t_eq, t_ok⟩
-  step as ⟨b, b_eq⟩
-  have := tax_le (schedule s) wages.val
-  have := tax_le (schedule t) wages.val
-  step as ⟨r, r_eq⟩
-  rw [r_eq, a_eq, b_eq, s_eq, t_eq]
-  rfl
+  step as ⟨above, h⟩
+  step as ⟨cpp, hc⟩
+  have base := Nat.mul_le_mul ok.1 (show cpp.val ≤ wages.val by omega)
+  step as ⟨a, ha⟩
+  step as ⟨ei, hi⟩
+  have premium := Nat.mul_le_mul ok.2.2.2 (show ei.val ≤ wages.val by omega)
+  step as ⟨b, hb⟩
+  step as ⟨total, ht⟩
+  simp [ht, ha, hb, hi, hc, h, Canada.Payroll.credited, Canada.Payroll.baseCpp,
+    Canada.Payroll.premium, Canada.contribution, Schedule.tax, Schedule.owed,
+    Canada.nil, payroll, rate, min_eq_left ok.1, min_eq_left ok.2.2.2]
 
 /-- **What a person pays on wages**: CPP, CPP2 and EI. -/
 @[step]
@@ -590,12 +592,20 @@ theorem canada_enhanced_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) 
   split
   · have zero : x.income.employment.val = 0 := by scalar_tac
     simp [Canada.Return.enhanced, canadaReturn, canadaIncome, zero, Schedule.tax_zero]
-  step with canada_enhanced_schedule_spec r.payroll ok.2.1 ok.2.2.1 as ⟨s, s_eq, s_ok⟩
-  have := big_eq
-  have : 1000000 * x.income.employment.val ≤ U128.max := by scalar_tac
-  step as ⟨t, t_eq⟩
-  rw [t_eq, s_eq]
-  rfl
+  step as ⟨above, ha⟩
+  step as ⟨first, hf⟩
+  step as ⟨rest, hr⟩
+  step as ⟨second, hs⟩
+  have f := Nat.mul_le_mul ok.2.1 (show first.val ≤ big by omega)
+  have s := Nat.mul_le_mul ok.2.2.1 (show second.val ≤ big by omega)
+  rw [big_eq] at f s
+  step as ⟨a, he⟩
+  step as ⟨b, hb⟩
+  step as ⟨sum, hsum⟩
+  step as ⟨deduction, hd⟩
+  simp [hd, hsum, he, hb, hs, hr, hf, ha, Canada.Return.enhanced, canadaRates, canadaReturn,
+    canadaIncome, Canada.Payroll.enhanced, Schedule.tax, Schedule.owed, Canada.nil,
+    payroll, rate, min_eq_left ok.2.1, min_eq_left ok.2.2.1]
 
 @[step]
 theorem canada_adjusted_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (h : ReturnSmall r x) :

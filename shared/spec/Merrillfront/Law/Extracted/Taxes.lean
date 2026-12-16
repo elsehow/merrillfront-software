@@ -242,6 +242,21 @@ def canada.enhanced_schedule
       schedule.Band)
   ok { bands := bands2, top := 0#u128 }
 
+/-- [taxes::canada::credited]:
+    Source: 'src/canada.rs', lines 144:0-150:1
+    Visibility: public -/
+def canada.credited
+  (p : canada.Payroll) (wages : Std.U128) : Result Std.U128 := do
+  if wages = 0#u128
+  then ok 0#u128
+  else
+    let i ← sub wages p.exemption
+    let cpp ← min i p.contributory
+    let i1 ← schedule.rate_of p.base cpp
+    let i2 ← min wages p.insurable
+    let i3 ← schedule.rate_of p.ei i2
+    i1 + i3
+
 /-- [taxes::schedule::owed]:
     Source: 'src/schedule.rs', lines 25:0-32:1
     Visibility: public -/
@@ -280,22 +295,8 @@ def schedule.tax
   let i ← schedule.owed_all s income
   i / 1000000#u128
 
-/-- [taxes::canada::credited]:
-    Source: 'src/canada.rs', lines 144:0-149:1
-    Visibility: public -/
-def canada.credited
-  (p : canada.Payroll) (wages : Std.U128) : Result Std.U128 := do
-  if wages = 0#u128
-  then ok 0#u128
-  else
-    let s ← canada.base_cpp p
-    let i ← schedule.tax s wages
-    let s1 ← canada.premium p
-    let i1 ← schedule.tax s1 wages
-    i + i1
-
 /-- [taxes::canada::contributions]:
-    Source: 'src/canada.rs', lines 152:0-157:1
+    Source: 'src/canada.rs', lines 153:0-158:1
     Visibility: public -/
 def canada.contributions
   (p : canada.Payroll) (wages : Std.U128) : Result Std.U128 := do
@@ -312,7 +313,7 @@ def canada.contributions
     i2 + i3
 
 /-- [taxes::canada::Rates]
-    Source: 'src/canada.rs', lines 161:0-169:1
+    Source: 'src/canada.rs', lines 162:0-170:1
     Visibility: public -/
 structure canada.Rates where
   rrsp_limit : Std.U128
@@ -324,7 +325,7 @@ structure canada.Rates where
   instalment_threshold : Std.U128
 
 /-- [taxes::canada::Income]
-    Source: 'src/canada.rs', lines 173:0-187:1
+    Source: 'src/canada.rs', lines 174:0-188:1
     Visibility: public -/
 structure canada.Income where
   employment : Std.U128
@@ -342,7 +343,7 @@ structure canada.Income where
   losses : Std.U128
 
 /-- [taxes::canada::received]:
-    Source: 'src/canada.rs', lines 190:0-202:1
+    Source: 'src/canada.rs', lines 191:0-203:1
     Visibility: public -/
 def canada.received (i : canada.Income) : Result Std.U128 := do
   let i1 ← i.employment + i.pension
@@ -357,25 +358,25 @@ def canada.received (i : canada.Income) : Result Std.U128 := do
   i9 + i.other
 
 /-- [taxes::canada::other_up]:
-    Source: 'src/canada.rs', lines 205:0-207:1
+    Source: 'src/canada.rs', lines 206:0-208:1
     Visibility: public -/
 def canada.other_up (i : canada.Income) : Result Std.U128 := do
   schedule.rate_of 150000#u128 i.other
 
 /-- [taxes::canada::eligible_up]:
-    Source: 'src/canada.rs', lines 210:0-212:1
+    Source: 'src/canada.rs', lines 211:0-213:1
     Visibility: public -/
 def canada.eligible_up (i : canada.Income) : Result Std.U128 := do
   schedule.rate_of 380000#u128 i.eligible
 
 /-- [taxes::canada::taxable_capital_gain]:
-    Source: 'src/canada.rs', lines 215:0-217:1
+    Source: 'src/canada.rs', lines 216:0-218:1
     Visibility: public -/
 def canada.taxable_capital_gain (gain : Std.U128) : Result Std.U128 := do
   gain / 2#u128
 
 /-- [taxes::canada::capital]:
-    Source: 'src/canada.rs', lines 220:0-225:1
+    Source: 'src/canada.rs', lines 221:0-226:1
     Visibility: public -/
 def canada.capital (i : canada.Income) : Result Std.U128 := do
   let i1 ← canada.taxable_capital_gain i.gains
@@ -383,7 +384,7 @@ def canada.capital (i : canada.Income) : Result Std.U128 := do
   sub i1 i2
 
 /-- [taxes::canada::Return]
-    Source: 'src/canada.rs', lines 230:0-240:1
+    Source: 'src/canada.rs', lines 231:0-241:1
     Visibility: public -/
 structure canada.Return where
   income : canada.Income
@@ -397,28 +398,34 @@ structure canada.Return where
   donated : Std.U128
 
 /-- [taxes::canada::FIFTEEN]
-    Source: 'src/canada.rs', lines 243:0-243:33
+    Source: 'src/canada.rs', lines 244:0-244:33
     Visibility: public -/
 @[global_simps, irreducible] def canada.FIFTEEN : Std.U128 := 150000#u128
 
 /-- [taxes::canada::MINIMUM_RATE]
-    Source: 'src/canada.rs', lines 246:0-246:38
+    Source: 'src/canada.rs', lines 247:0-247:38
     Visibility: public -/
 @[global_simps, irreducible] def canada.MINIMUM_RATE : Std.U128 := 205000#u128
 
 /-- [taxes::canada::enhanced]:
-    Source: 'src/canada.rs', lines 249:0-254:1
+    Source: 'src/canada.rs', lines 250:0-261:1
     Visibility: public -/
 def canada.enhanced
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
   if x.income.employment = 0#u128
   then ok 0#u128
   else
-    let s ← canada.enhanced_schedule r.payroll
-    schedule.tax s x.income.employment
+    let above ← sub x.income.employment r.payroll.exemption
+    let first ← min above r.payroll.contributory
+    let i ← sub above r.payroll.contributory
+    let second ← min i r.payroll.additional
+    let i1 ← r.payroll.first * first
+    let i2 ← r.payroll.second * second
+    let i3 ← i1 + i2
+    i3 / 1000000#u128
 
 /-- [taxes::canada::adjusted]:
-    Source: 'src/canada.rs', lines 257:0-265:1
+    Source: 'src/canada.rs', lines 264:0-272:1
     Visibility: public -/
 def canada.adjusted
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -434,7 +441,7 @@ def canada.adjusted
   sub i7 i8
 
 /-- [taxes::canada::recovery]:
-    Source: 'src/canada.rs', lines 268:0-273:1
+    Source: 'src/canada.rs', lines 275:0-280:1
     Visibility: public -/
 def canada.recovery
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -444,7 +451,7 @@ def canada.recovery
   min x.income.oas i2
 
 /-- [taxes::canada::net]:
-    Source: 'src/canada.rs', lines 276:0-278:1
+    Source: 'src/canada.rs', lines 283:0-285:1
     Visibility: public -/
 def canada.net (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
   let i ← canada.adjusted r x
@@ -452,20 +459,20 @@ def canada.net (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
   sub i i1
 
 /-- [taxes::canada::exempt]:
-    Source: 'src/canada.rs', lines 281:0-283:1
+    Source: 'src/canada.rs', lines 288:0-290:1
     Visibility: public -/
 def canada.exempt (x : canada.Return) : Result Std.U128 := do
   schedule.rate_of canada.FIFTEEN x.income.social_security
 
 /-- [taxes::canada::loss_deduction]:
-    Source: 'src/canada.rs', lines 286:0-288:1
+    Source: 'src/canada.rs', lines 293:0-295:1
     Visibility: public -/
 def canada.loss_deduction (x : canada.Return) : Result Std.U128 := do
   let i ← canada.capital x.income
   min x.net_capital_losses i
 
 /-- [taxes::canada::net_capital_loss]:
-    Source: 'src/canada.rs', lines 291:0-296:1
+    Source: 'src/canada.rs', lines 298:0-303:1
     Visibility: public -/
 def canada.net_capital_loss (x : canada.Return) : Result Std.U128 := do
   let i ← canada.taxable_capital_gain x.income.losses
@@ -473,7 +480,7 @@ def canada.net_capital_loss (x : canada.Return) : Result Std.U128 := do
   sub i i1
 
 /-- [taxes::canada::losses_out]:
-    Source: 'src/canada.rs', lines 299:0-301:1
+    Source: 'src/canada.rs', lines 306:0-308:1
     Visibility: public -/
 def canada.losses_out (x : canada.Return) : Result Std.U128 := do
   let i ← canada.loss_deduction x
@@ -482,7 +489,7 @@ def canada.losses_out (x : canada.Return) : Result Std.U128 := do
   i1 + i2
 
 /-- [taxes::canada::taxable]:
-    Source: 'src/canada.rs', lines 304:0-306:1
+    Source: 'src/canada.rs', lines 311:0-313:1
     Visibility: public -/
 def canada.taxable
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -493,7 +500,7 @@ def canada.taxable
   sub i2 i3
 
 /-- [taxes::canada::pension_income]:
-    Source: 'src/canada.rs', lines 309:0-315:1
+    Source: 'src/canada.rs', lines 316:0-322:1
     Visibility: public -/
 def canada.pension_income (x : canada.Return) : Result Std.U128 := do
   if x.aged
@@ -501,7 +508,7 @@ def canada.pension_income (x : canada.Return) : Result Std.U128 := do
   else ok x.income.pension
 
 /-- [taxes::canada::amounts]:
-    Source: 'src/canada.rs', lines 318:0-325:1
+    Source: 'src/canada.rs', lines 325:0-332:1
     Visibility: public -/
 def canada.amounts
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) :
@@ -525,7 +532,7 @@ def canada.amounts
   i7 + i8
 
 /-- [taxes::canada::reduction]:
-    Source: 'src/canada.rs', lines 328:0-330:1
+    Source: 'src/canada.rs', lines 335:0-337:1
     Visibility: public -/
 def canada.reduction
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) :
@@ -535,7 +542,7 @@ def canada.reduction
   canada.amount_at p.reduction i
 
 /-- [taxes::canada::total_gifts]:
-    Source: 'src/canada.rs', lines 344:0-346:1
+    Source: 'src/canada.rs', lines 351:0-353:1
     Visibility: public -/
 def canada.total_gifts
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -544,7 +551,7 @@ def canada.total_gifts
   min x.gifts i1
 
 /-- [taxes::canada::gift_credit]:
-    Source: 'src/canada.rs', lines 350:0-356:1
+    Source: 'src/canada.rs', lines 357:0-363:1
     Visibility: public -/
 def canada.gift_credit
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) :
@@ -566,7 +573,7 @@ def canada.gift_credit
   i8 + i10
 
 /-- [taxes::canada::otherwise]:
-    Source: 'src/canada.rs', lines 333:0-341:1
+    Source: 'src/canada.rs', lines 340:0-348:1
     Visibility: public -/
 def canada.otherwise
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) :
@@ -604,7 +611,7 @@ def schedule.credit
   min paid i
 
 /-- [taxes::canada::foreign_credit]:
-    Source: 'src/canada.rs', lines 359:0-361:1
+    Source: 'src/canada.rs', lines 366:0-368:1
     Visibility: public -/
 def canada.foreign_credit
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) (paid : Std.U128) :
@@ -615,7 +622,7 @@ def canada.foreign_credit
   schedule.credit i i1 x.foreign paid
 
 /-- [taxes::canada::regular_tax]:
-    Source: 'src/canada.rs', lines 375:0-378:1
+    Source: 'src/canada.rs', lines 382:0-385:1
     Visibility: public -/
 def canada.regular_tax
   (p : canada.Part) (taxable : Std.U128) (amounts : Std.U128)
@@ -631,7 +638,7 @@ def canada.regular_tax
   i4 / 1000000#u128
 
 /-- [taxes::canada::before_foreign]:
-    Source: 'src/canada.rs', lines 364:0-372:1
+    Source: 'src/canada.rs', lines 371:0-379:1
     Visibility: public -/
 def canada.before_foreign
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) :
@@ -646,7 +653,7 @@ def canada.before_foreign
   canada.regular_tax p i i1 i2 i5
 
 /-- [taxes::canada::regular]:
-    Source: 'src/canada.rs', lines 381:0-383:1
+    Source: 'src/canada.rs', lines 388:0-390:1
     Visibility: public -/
 def canada.regular
   (r : canada.Rates) (x : canada.Return) (p : canada.Part) (paid : Std.U128) :
@@ -657,14 +664,14 @@ def canada.regular
   sub i i1
 
 /-- [taxes::canada::federal_credit]:
-    Source: 'src/canada.rs', lines 386:0-388:1
+    Source: 'src/canada.rs', lines 393:0-395:1
     Visibility: public -/
 def canada.federal_credit
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
   canada.foreign_credit r x r.federal x.foreign_tax
 
 /-- [taxes::canada::adjusted_taxable]:
-    Source: 'src/canada.rs', lines 396:0-415:1
+    Source: 'src/canada.rs', lines 403:0-422:1
     Visibility: public -/
 def canada.adjusted_taxable
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -685,7 +692,7 @@ def canada.adjusted_taxable
   sub i12 i13
 
 /-- [taxes::canada::minimum_amount]:
-    Source: 'src/canada.rs', lines 418:0-426:1
+    Source: 'src/canada.rs', lines 425:0-433:1
     Visibility: public -/
 def canada.minimum_amount
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -712,7 +719,7 @@ def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok a
 
 /-- [taxes::canada::special_credit]:
-    Source: 'src/canada.rs', lines 429:0-434:1
+    Source: 'src/canada.rs', lines 436:0-441:1
     Visibility: public -/
 def canada.special_credit
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -724,7 +731,7 @@ def canada.special_credit
   max i i4
 
 /-- [taxes::canada::minimum_tax]:
-    Source: 'src/canada.rs', lines 437:0-439:1
+    Source: 'src/canada.rs', lines 444:0-446:1
     Visibility: public -/
 def canada.minimum_tax
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -733,14 +740,14 @@ def canada.minimum_tax
   sub i i1
 
 /-- [taxes::canada::federal_regular]:
-    Source: 'src/canada.rs', lines 442:0-444:1
+    Source: 'src/canada.rs', lines 449:0-451:1
     Visibility: public -/
 def canada.federal_regular
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
   canada.regular r x r.federal x.foreign_tax
 
 /-- [taxes::canada::carry_room]:
-    Source: 'src/canada.rs', lines 447:0-449:1
+    Source: 'src/canada.rs', lines 454:0-456:1
     Visibility: public -/
 def canada.carry_room
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -749,7 +756,7 @@ def canada.carry_room
   sub i i1
 
 /-- [taxes::canada::carryover]:
-    Source: 'src/canada.rs', lines 452:0-454:1
+    Source: 'src/canada.rs', lines 459:0-461:1
     Visibility: public -/
 def canada.carryover
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -757,7 +764,7 @@ def canada.carryover
   min x.carried i
 
 /-- [taxes::canada::additional_tax]:
-    Source: 'src/canada.rs', lines 457:0-462:1
+    Source: 'src/canada.rs', lines 464:0-469:1
     Visibility: public -/
 def canada.additional_tax
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -772,7 +779,7 @@ def canada.additional_tax
   sub i2 i7
 
 /-- [taxes::canada::federal]:
-    Source: 'src/canada.rs', lines 465:0-473:1
+    Source: 'src/canada.rs', lines 472:0-480:1
     Visibility: public -/
 def canada.federal
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -785,7 +792,7 @@ def canada.federal
   sub i4 i5
 
 /-- [taxes::canada::provincial_share]:
-    Source: 'src/canada.rs', lines 476:0-481:1
+    Source: 'src/canada.rs', lines 483:0-488:1
     Visibility: public -/
 def canada.provincial_share (r : canada.Rates) : Result Std.U128 := do
   let i ← canada.lowest r.province
@@ -796,7 +803,7 @@ def canada.provincial_share (r : canada.Rates) : Result Std.U128 := do
   div i3 i4
 
 /-- [taxes::canada::provincial_minimum]:
-    Source: 'src/canada.rs', lines 484:0-490:1
+    Source: 'src/canada.rs', lines 491:0-497:1
     Visibility: public -/
 def canada.provincial_minimum
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -811,7 +818,7 @@ def canada.provincial_minimum
   else ok 0#u128
 
 /-- [taxes::canada::provincial_carryover]:
-    Source: 'src/canada.rs', lines 493:0-495:1
+    Source: 'src/canada.rs', lines 500:0-502:1
     Visibility: public -/
 def canada.provincial_carryover
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -821,7 +828,7 @@ def canada.provincial_carryover
   i2 / 1000#u128
 
 /-- [taxes::canada::provincial]:
-    Source: 'src/canada.rs', lines 498:0-507:1
+    Source: 'src/canada.rs', lines 505:0-514:1
     Visibility: public -/
 def canada.provincial
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -836,7 +843,7 @@ def canada.provincial
   sub i6 i7
 
 /-- [taxes::canada::return_tax]:
-    Source: 'src/canada.rs', lines 510:0-512:1
+    Source: 'src/canada.rs', lines 517:0-519:1
     Visibility: public -/
 def canada.return_tax
   (r : canada.Rates) (x : canada.Return) : Result Std.U128 := do
@@ -859,7 +866,7 @@ inductive Kind where
 | Benefits : Kind
 
 /-- [taxes::canada::from_property]:
-    Source: 'src/canada.rs', lines 517:0-523:1
+    Source: 'src/canada.rs', lines 524:0-530:1
     Visibility: public -/
 def canada.from_property (k : Kind) : Result Bool := do
   match k with
@@ -871,7 +878,7 @@ def canada.from_property (k : Kind) : Result Bool := do
   | Kind.Benefits => ok false
 
 /-- [taxes::canada::over_fifteen]:
-    Source: 'src/canada.rs', lines 526:0-532:1
+    Source: 'src/canada.rs', lines 533:0-539:1
     Visibility: public -/
 def canada.over_fifteen
   (k : Kind) (income : Std.U128) (paid : Std.U128) : Result Std.U128 := do
@@ -882,7 +889,7 @@ def canada.over_fifteen
   else ok 0#u128
 
 /-- [taxes::canada::deducts]:
-    Source: 'src/canada.rs', lines 535:0-537:1
+    Source: 'src/canada.rs', lines 542:0-544:1
     Visibility: public -/
 def canada.deducts
   (k : Kind) (income : Std.U128) (paid : Std.U128) (claim : Std.U128) :
@@ -893,7 +900,7 @@ def canada.deducts
   min claim i1
 
 /-- [taxes::canada::non_business_income_tax]:
-    Source: 'src/canada.rs', lines 540:0-545:1
+    Source: 'src/canada.rs', lines 547:0-552:1
     Visibility: public -/
 def canada.non_business_income_tax
   (k : Kind) (income : Std.U128) (paid : Std.U128) (claim : Std.U128) :
@@ -905,7 +912,7 @@ def canada.non_business_income_tax
   sub i1 i2
 
 /-- [taxes::canada::new_room]:
-    Source: 'src/canada.rs', lines 550:0-552:1
+    Source: 'src/canada.rs', lines 557:0-559:1
     Visibility: public -/
 def canada.new_room
   (dollar_limit : Std.U128) (earned : Std.U128) (adjustment : Std.U128) :
@@ -916,7 +923,7 @@ def canada.new_room
   sub i1 adjustment
 
 /-- [taxes::canada::deduction]:
-    Source: 'src/canada.rs', lines 555:0-557:1
+    Source: 'src/canada.rs', lines 562:0-564:1
     Visibility: public -/
 def canada.deduction
   (claim : Std.U128) (premiums : Std.U128) (limit : Std.U128) :

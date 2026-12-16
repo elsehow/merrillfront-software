@@ -145,7 +145,8 @@ pub fn credited(p: &Payroll, wages: u128) -> u128 {
     if wages == 0 {
         return 0;
     }
-    tax(&base_cpp(p), wages) + tax(&premium(p), wages)
+    let cpp = min(sub(wages, p.exemption), p.contributory);
+    rate_of(p.base, cpp) + rate_of(p.ei, min(wages, p.insurable))
 }
 
 /// What the person pays on wages: CPP, CPP2 and EI.
@@ -250,7 +251,13 @@ pub fn enhanced(r: &Rates, x: &Return) -> u128 {
     if x.income.employment == 0 {
         return 0;
     }
-    tax(&enhanced_schedule(&r.payroll), x.income.employment)
+    // Evaluate the three fixed bands without allocating a schedule.
+    // The two products share a single rounding at the end.
+    let p = &r.payroll;
+    let above = sub(x.income.employment, p.exemption);
+    let first = min(above, p.contributory);
+    let second = min(sub(above, p.contributory), p.additional);
+    (p.first * first + p.second * second) / 1000000
 }
 
 /// `Return.adjusted`.
