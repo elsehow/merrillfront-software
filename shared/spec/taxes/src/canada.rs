@@ -141,20 +141,22 @@ pub fn enhanced_schedule(p: &Payroll) -> Schedule {
 }
 
 /// `Payroll.credited`.
-pub fn credited(p: &Payroll, wages: u128) -> u128 {
+pub fn credited(p: &Payroll, wages: u128, top_up: u128) -> u128 {
     if wages == 0 {
         return 0;
     }
     let cpp = min(sub(wages, p.exemption), p.contributory);
-    rate_of(p.base, cpp) + rate_of(p.ei, min(wages, p.insurable))
+    rate_of(p.base, cpp) + rate_of(p.ei, min(sub(wages, top_up), p.insurable))
 }
 
 /// What the person pays on wages: CPP, CPP2 and EI.
-pub fn contributions(p: &Payroll, wages: u128) -> u128 {
+pub fn contributions(p: &Payroll, wages: u128, top_up: u128) -> u128 {
     if wages == 0 {
         return 0;
     }
-    tax(&base_cpp(p), wages) + tax(&enhanced_schedule(p), wages) + tax(&premium(p), wages)
+    tax(&base_cpp(p), wages)
+        + tax(&enhanced_schedule(p), wages)
+        + tax(&premium(p), sub(wages, top_up))
 }
 
 /// Canada's and BC's figures for a year (`Canada.Rates`).
@@ -185,6 +187,10 @@ pub struct Income {
     pub other: u128,
     pub gains: u128,
     pub losses: u128,
+    /// EI maternity and parental benefits (ITA 56(1)(a)(iv)).
+    pub parental_ei: u128,
+    /// Part of employment exempt from EI premiums, still pensionable.
+    pub top_up: u128,
 }
 
 /// `Income.received`.
@@ -200,6 +206,7 @@ pub fn received(i: &Income) -> u128 {
         + i.interest
         + i.eligible
         + i.other
+        + i.parental_ei
 }
 
 /// `Income.otherUp`: s. 82(1)(b)(i)'s gross-up.
@@ -329,7 +336,7 @@ pub fn amounts(r: &Rates, x: &Return, p: &Part) -> u128 {
         + (if x.aged { amount_at(&p.age, n) } else { 0 })
         + min(p.pension, pension_income(x))
         + min(p.employment, x.income.employment)
-        + credited(&r.payroll, x.income.employment)
+        + credited(&r.payroll, x.income.employment, x.income.top_up)
 }
 
 /// `Return.reduction`.

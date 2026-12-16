@@ -194,6 +194,9 @@ fn canadian_payment(payment: &Payment, ca: &CanadaAmounts) -> Payment {
 pub fn item_treaty(i: Item) -> treaty::Item {
     match i {
         Item::Wages(in_us, brief) => treaty::Item::Wages(in_us, brief),
+        // For the credit projection only, assume Canadian-source general
+        // income. Neither FEIE nor US workdays are modeled on leave.
+        Item::ParentalEi | Item::QualifyingTopUp => treaty::Item::Wages(false, false),
         Item::Interest(us_payer) => treaty::Item::Interest(us_payer),
         Item::Dividends(us_payer, _, _) => treaty::Item::Dividends(us_payer),
         Item::Benefits(program) => match program {
@@ -825,6 +828,8 @@ pub fn canada_amount(x: &Payment) -> u128 {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {
     Employment,
+    ParentalEi,
+    TopUp,
     Arrangement,
     Rrsp,
     Cpp,
@@ -838,7 +843,12 @@ pub enum Pick {
 /// Whether `pick` counts an item.
 pub fn picks(pick: Pick, x: &Payment, item: treaty::Item) -> bool {
     match pick {
-        Pick::Employment => same_kind(treaty::kind(item), Kind::Wages),
+        Pick::Employment => match item_of(x) {
+            Some(Item::ParentalEi) => false,
+            _ => same_kind(treaty::kind(item), Kind::Wages),
+        },
+        Pick::ParentalEi => matches!(item_of(x), Some(Item::ParentalEi)),
+        Pick::TopUp => matches!(item_of(x), Some(Item::QualifyingTopUp)),
         Pick::Arrangement => treaty::same_item(item, treaty::Item::Pensions(true, false)),
         Pick::Rrsp => treaty::same_item(item, treaty::Item::Pensions(false, false)),
         Pick::Cpp => match item_of(x) {
@@ -906,6 +916,8 @@ pub fn ca_income(
         other: picked_from(paid, xs, Pick::Other, 0),
         gains: to_nat(gain),
         losses: crate::loss(gain),
+        parental_ei: picked_from(paid, xs, Pick::ParentalEi, 0),
+        top_up: picked_from(paid, xs, Pick::TopUp, 0),
     }
 }
 
@@ -2344,7 +2356,11 @@ fn assemble_from(
             federal: canada::federal(&input.canada_rates, x),
             provincial: canada::provincial(&input.canada_rates, x),
             recovery: canada::recovery(&input.canada_rates, x),
-            contributions: canada::contributions(&input.canada_rates.payroll, x.income.employment),
+            contributions: canada::contributions(
+                &input.canada_rates.payroll,
+                x.income.employment,
+                x.income.top_up,
+            ),
             carried: left,
             moved,
             gifts,

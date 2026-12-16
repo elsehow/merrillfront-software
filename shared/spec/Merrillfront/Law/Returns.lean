@@ -135,6 +135,9 @@ Social Security Act is a US one, and one under the Canada Pension Plan or the
 Old Age Security Act a Canadian one (Art. XVIII(5)). -/
 def Item.treaty : Item → CanadaUS.Item
   | .wages inUS brief => .wages inUS brief
+  -- Assume Canadian-source general income for the US credit projection.
+  -- EI is other income under Art. XXII, outside Art. XVIII(5).
+  | .parentalEi | .qualifyingTopUp => .wages false false
   | .interest usPayer => .interest usPayer
   | .dividends usPayer _ _ => .dividends usPayer
   | .benefits program => .benefits (if program = .socialSecurity then .us else .canadian)
@@ -650,7 +653,9 @@ dividends, not grossed up, less the US tax deducted under s. 20(11)
 (`deducted`); a Canadian company's dividends, eligible or not; and the year's
 net gain or loss in the accounts Canada does not shelter. -/
 def caIncome (xs : List (Payment Person Account Item × CanadaUS.Item)) (gain : ℤ) (deducted : ℕ) : Canada.Income where
-  employment := amount xs fun e => e.2.kind = .wages
+  employment := amount xs fun e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
+  parentalEi := amount xs fun e => e.1.item? = some .parentalEi
+  topUp := amount xs fun e => e.1.item? = some .qualifyingTopUp
   arrangement := amount xs fun e => e.2 = .pensions true false
   rrsp := amount xs fun e => e.2 = .pensions false false
   cpp := amount xs fun e => e.1.item? = some (.benefits .cpp)
@@ -841,7 +846,7 @@ def assembleAt (us : TaxTreatment year Person Wrapper Status US.Rates) (ca : Tax
       ⟨p, filed p, Canada.Return.federal ca.rates (filed p), Canada.Return.provincial ca.rates (filed p),
         Canada.Return.recovery ca.rates (filed p),
         let w := (filed p).income.employment
-        ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax w,
+        ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax (w - (filed p).income.topUp),
         (carried p).minimum.year ((filed p).carryRoom ca.rates) ((filed p).additionalTax ca.rates),
         giftsOut g ca carried paidCA (fun c => (filed c).totalGifts ca.rates) p⟩
   ⟨usReturns, caReturns,

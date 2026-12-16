@@ -170,7 +170,7 @@ end Lists
 theorem item_treaty_spec (i : taxes.Item) :
     taxes.returns.item_treaty i ⦃ r => treatyItem r = (item i).treaty ⦄ := by
   unfold taxes.returns.item_treaty
-  rcases i with _ | _ | _ | (_ | _ | _) <;> simp [treatyItem, item, program, Item.treaty, benefit]
+  rcases i with _ | _ | _ | (_ | _ | _) | _ | _ <;> simp [treatyItem, item, program, Item.treaty, benefit]
 
 @[step]
 theorem pension_spec (w : taxes.Wrapper) : taxes.returns.pension w ⦃ r => r = (wrapper w).pension ⦄ := by
@@ -1377,7 +1377,7 @@ theorem us_qualified_from_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : 
     subst x_eq
     step with item_of_spec _ as ⟨o, o_eq⟩
     apply WP.spec_bind (Pₘ := fun q => q = (o.map item).any qualifiedOf)
-    · rcases o with _ | (_ | _ | _ | _) <;> simp [item, qualifiedOf]
+    · rcases o with _ | (_ | _ | _ | _ | _ | _) <;> simp [item, qualifiedOf]
     intro q q_eq
     apply WP.spec_bind (Pₘ := fun here => here.val = if decide ((((paymentAs who paid.val[j.val]).item?.any qualifiedOf) ∧
         (treatyItem t).kind = .dividends ∧ Returns.source g p (itemsAs who paid xs) (treatyItem t) = source s)) then
@@ -1537,7 +1537,9 @@ def otherOf : Item → Bool
 
 /-- Which items each part of Canada's income counts (`Returns.caIncome`). -/
 def pickOf {P : Type} : taxes.returns.Pick → Payment P ℕ Item × CanadaUS.Item → Bool
-  | .Employment, e => e.2.kind = .wages
+  | .Employment, e => e.1.item? ≠ some .parentalEi ∧ e.2.kind = .wages
+  | .ParentalEi, e => e.1.item? = some .parentalEi
+  | .TopUp, e => e.1.item? = some .qualifyingTopUp
   | .Arrangement, e => e.2 = .pensions true false
   | .Rrsp, e => e.2 = .pensions false false
   | .Cpp, e => e.1.item? = some (.benefits .cpp)
@@ -1556,9 +1558,20 @@ theorem picks_spec (k : taxes.returns.Pick) (x : taxes.Payment) (t : taxes.treat
     taxes.returns.picks k x t ⦃ b => b = pickOf k (paymentAs anyone x, treatyItem t) ⦄ := by
   unfold taxes.returns.picks
   cases k
-  · step as ⟨k1, k1_eq⟩
-    step as ⟨b, b_eq⟩
-    simp_all [pickOf]
+  · step with item_of_spec x as ⟨o, o_eq⟩
+    simp only [pickOf]
+    rw [← o_eq]
+    rcases o with _ | (_ | _ | _ | _ | _ | _)
+    all_goals try (simp [item]; done)
+    all_goals
+      step as ⟨k1, k1_eq⟩
+      step as ⟨b, b_eq⟩
+      simp [item, b_eq, k1_eq]
+  case ParentalEi | TopUp =>
+    step with item_of_spec x as ⟨o, o_eq⟩
+    simp only [pickOf]
+    rw [← o_eq]
+    rcases o with _ | (_ | _ | _ | _ | _ | _) <;> simp [item]
   · step as ⟨b, b_eq⟩
     simp_all [pickOf]
     rfl
@@ -1569,7 +1582,7 @@ theorem picks_spec (k : taxes.returns.Pick) (x : taxes.Payment) (t : taxes.treat
     step with item_of_spec x as ⟨o, o_eq⟩
     simp only [pickOf]
     rw [← o_eq]
-    rcases o with _ | (_ | _ | ⟨u, el, q⟩ | (_ | _ | _)) <;> (try cases u) <;> (try cases el) <;>
+    rcases o with _ | (_ | _ | ⟨u, el, q⟩ | (_ | _ | _) | _ | _) <;> (try cases u) <;> (try cases el) <;>
       simp [item, program, eligibleOf, otherOf])
   step as ⟨k1, k1_eq⟩
   step as ⟨b, b_eq⟩
@@ -1602,7 +1615,7 @@ theorem canada_amount_spec (x : taxes.Payment) (small : x.amount.val ≤ big) :
   unfold canadaValue Returns.canadaAmount
   simp only
   rw [← o_eq]
-  rcases o with _ | (_ | _ | ⟨u, el, q⟩ | (_ | _ | _))
+  rcases o with _ | (_ | _ | ⟨u, el, q⟩ | (_ | _ | _) | _ | _)
   · simp [paymentAs]
   · simp [item, paymentAs]
   · simp [item, paymentAs]
@@ -1626,6 +1639,8 @@ theorem canada_amount_spec (x : taxes.Payment) (small : x.amount.val ≤ big) :
     simp [r_eq, g_eq, fifteen_val, paymentAs, Rate.of_eq, Canada.fifteen]
   · simp [item, program, paymentAs]
   · simp [item, program, paymentAs]
+
+  all_goals simp [item, paymentAs]
 
 theorem total_two {α : Type} (l : List α) (f : α → ℕ) : total l (fun e => 2 * f e) = 2 * total l f := by
   induction l with
@@ -1905,7 +1920,9 @@ theorem ca_income_spec (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain :
   step with picked_from_spec who paid xs .Other ok fits 0#usize as ⟨k, k_eq⟩
   step as ⟨l, l_eq⟩
   step as ⟨m, m_eq⟩
-  simp only [canadaIncome, a_eq, b_eq, c_eq, d_eq, e_eq, f_eq, i_eq, h_eq, j_eq, k_eq, l_eq, m_eq]
+  step with picked_from_spec who paid xs .ParentalEi ok fits 0#usize as ⟨n, n_eq⟩
+  step with picked_from_spec who paid xs .TopUp ok fits 0#usize as ⟨o, o_eq⟩
+  simp only [canadaIncome, n_eq, o_eq, a_eq, b_eq, c_eq, d_eq, e_eq, f_eq, i_eq, h_eq, j_eq, k_eq, l_eq, m_eq]
   rfl
 
 /-- **The wages the employer sponsoring a person's 401(k) or 403(b) paid them,
@@ -1947,7 +1964,7 @@ theorem sponsored_wages_spec (g : Given P ℕ) (w : alloc.vec.Vec taxes.Wrapper)
     rw [drop, cons]
     apply WP.spec_bind (Pₘ := fun here => here.val = Returns.sponsoredWages g [paymentAs who x])
     · rcases x with ⟨xp, xd, xa, xm, xf⟩
-      rcases xf with ⟨(_ | _ | _ | _), _ | d⟩ | _ | _ | _
+      rcases xf with ⟨(_ | _ | _ | _ | _ | _), _ | d⟩ | _ | _ | _
       all_goals try (simp [Returns.sponsoredWages, total, paymentAs, flow, item]; done)
       simp only
       step as ⟨v, v_eq⟩

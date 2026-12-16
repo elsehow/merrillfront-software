@@ -285,6 +285,12 @@ structure Income where
   /-- The year's capital gains and capital losses, each in full. -/
   gains : ℕ := 0
   losses : ℕ := 0
+  /-- ITA 56(1)(a)(iv). Special benefits are outside the EI Act 145(1)(a)
+  repayment base and are neither pensionable nor insurable earnings. -/
+  parentalEi : ℕ := 0
+  /-- The part of employment paid as a qualifying maternity or parental
+  supplement. Qualification is an input, including both EI Regs 38 tests. -/
+  topUp : ℕ := 0
 
 namespace Income
 
@@ -297,7 +303,7 @@ def grossUpEligible : Rate := ⟨380000, by decide⟩
 /-- **s. 3(a)** without the gross-up: every kind of income received. -/
 def received (i : Income) : ℕ :=
   i.employment + i.pension + i.arrangement + i.cpp + i.oas + i.socialSecurity + i.rrsp + i.rrif + i.interest +
-    i.eligible + i.other
+    i.eligible + i.other + i.parentalEi
 
 /-- The gross-up of other dividends, s. 82(1)(b)(i). -/
 def otherUp (i : Income) : ℕ := grossUpOther.of i.other
@@ -431,7 +437,7 @@ period resident, on the income while resident (s. 118.91(b)(i); BC ITA s.
 4.76(1)(b)(i)); each at the part's figures. -/
 def amounts (p : Part) : ℕ :=
   applicable x (p.basicAmount (net r x)) + applicable x (if x.aged then p.age.amountAt (net r x) else 0) +
-    min p.pension (pensionIncome x) + min p.employment x.income.employment + r.payroll.credited x.income.employment
+    min p.pension (pensionIncome x) + min p.employment x.income.employment + r.payroll.credited x.income.employment x.income.topUp
 
 /-- A part's tax reduction (BC ITA s. 4.301), the part applicable to the days
 resident in a year of departure (s. 4.76(1)(b)(ii)). -/
@@ -675,6 +681,8 @@ structure Below (x y : Return) : Prop where
   aged : x.aged = y.aged
   deduction : x.rrspDeduction = y.rrspDeduction
   employment : x.income.employment = y.income.employment
+  topUp : x.income.topUp = y.income.topUp
+  parentalEi : x.income.parentalEi ≤ y.income.parentalEi
   pension : x.income.pension = y.income.pension
   eligible : x.income.eligible = y.income.eligible
   other : x.income.other = y.income.other
@@ -699,7 +707,7 @@ variable {x} {y : Return}
 
 theorem adjusted_le (below : Below x y) :
     adjusted r x ≤ adjusted r y ∧ (adjusted r x = 0 ∨ adjusted r x + y.income.oas ≤ adjusted r y + x.income.oas) := by
-  obtain ⟨-, deduction, employment, pension, eligible, other, socialSecurity, -, arrangement, cpp, oas, rrsp, rrif, -,
+  obtain ⟨-, deduction, employment, -, parentalEi, pension, eligible, other, socialSecurity, -, arrangement, cpp, oas, rrsp, rrif, -,
     interest, gains, losses, -, -, -⟩ := below
   simp only [adjusted, enhanced, Income.received, Income.otherUp, Income.eligibleUp, Income.capital,
     taxableCapitalGain]
@@ -744,7 +752,7 @@ theorem amounts_anti (p : Part) (below : Below x y) : amounts r y p ≤ amounts 
     cases aged : x.aged
     · rfl
     · rw [below.rrifAged aged]
-  simp only [amounts, pension, applicable_same below, ← below.employment]
+  simp only [amounts, pension, applicable_same below, ← below.employment, ← below.topUp]
   omega
 
 /-- What a part credits never exceeds its amounts in full and the most the
@@ -753,7 +761,7 @@ theorem amounts_le (p : Part) :
     amounts r x p ≤ p.basic + p.age.amount + p.pension + p.employment +
       (r.payroll.baseCpp.tax (r.payroll.exemption + r.payroll.contributory) +
         r.payroll.premium.tax (0 + r.payroll.insurable)) := by
-  have := r.payroll.credited_le x.income.employment
+  have := r.payroll.credited_le x.income.employment x.income.topUp
   have := Nat.min_le_left p.pension (pensionIncome x)
   have := Nat.min_le_left p.employment x.income.employment
   have : p.basicAmount (net r x) ≤ p.basic := Nat.sub_le _ _

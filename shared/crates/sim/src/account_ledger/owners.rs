@@ -351,7 +351,14 @@ impl Filers {
                 let usd = decimal(a);
                 (usd, usd / fx)
             });
+            let [parental_ei, qualifying_top_up] = self
+                .income
+                .as_ref()
+                .map(|year| year.leave[i].map(decimal))
+                .unwrap_or_default();
             filers[p] = account::Filer {
+                parental_ei,
+                qualifying_top_up,
                 retirement: self
                     .income
                     .as_ref()

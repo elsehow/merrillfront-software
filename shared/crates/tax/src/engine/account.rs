@@ -35,6 +35,12 @@ pub struct Retirement {
 pub struct Filer {
     /// US and Canadian dollar amounts used by the respective return.
     pub wages: (Decimal, Decimal),
+    /// Gross Canadian maternity and parental EI in common USD. Assumed
+    /// Canadian-source general income for the US credit projection.
+    pub parental_ei: Decimal,
+    /// Gross supplement eligible for the EI exemption, excluded from wages
+    /// above. It is pensionable employment income.
+    pub qualifying_top_up: Decimal,
     pub retirement: Retirement,
     pub dividends: (Decimal, Decimal),
     pub interest: (Decimal, Decimal),
@@ -157,6 +163,19 @@ fn input(household: &Household, year: &Year<'_>) -> Result<Input, EngineError> {
             push_income(&mut paid, p, end, item, us, ca * fx);
         }
         use taxes::{Flow, Program};
+        for (item, amount) in [
+            (Item::ParentalEi, filer.parental_ei),
+            (Item::QualifyingTopUp, filer.qualifying_top_up),
+        ] {
+            super::push_payment(
+                &mut paid,
+                p,
+                end,
+                Kind::Ordinary,
+                cents(amount),
+                Flow::Income(item, None),
+            );
+        }
         let r = filer.retirement;
         for (program, amount) in [
             (Program::SocialSecurity, r.social_security),
@@ -299,6 +318,8 @@ mod tests {
         let d = Decimal::from;
         [
             Filer {
+                parental_ei: Decimal::ZERO,
+                qualifying_top_up: Decimal::ZERO,
                 retirement: Retirement::default(),
                 wages: (d(81_300), d(91_350)),
                 dividends: (d(7_230), d(9_988)),
@@ -313,6 +334,8 @@ mod tests {
                 },
             },
             Filer {
+                parental_ei: Decimal::ZERO,
+                qualifying_top_up: Decimal::ZERO,
                 retirement: Retirement::default(),
                 wages: (d(29_450), d(75_410)),
                 dividends: (d(14_880), d(20_510)),

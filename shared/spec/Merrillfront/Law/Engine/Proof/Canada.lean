@@ -195,9 +195,9 @@ def payrollOk (p : taxes.canada.Payroll) : Prop :=
   p.base.val ≤ 1000000 ∧ p.first.val ≤ 1000000 ∧ p.second.val ≤ 1000000 ∧ p.ei.val ≤ 1000000
 
 @[step]
-theorem canada_credited_spec (p : taxes.canada.Payroll) (wages : U128) (ok : payrollOk p)
+theorem canada_credited_spec (p : taxes.canada.Payroll) (wages topUp : U128) (ok : payrollOk p)
     (fits : 1000000 * wages.val ≤ U128.max) :
-    taxes.canada.credited p wages ⦃ r => r.val = (payroll p).credited wages.val ⦄ := by
+    taxes.canada.credited p wages topUp ⦃ r => r.val = (payroll p).credited wages.val topUp.val ⦄ := by
   unfold taxes.canada.credited
   split
   · have zero : wages.val = 0 := by scalar_tac
@@ -206,21 +206,22 @@ theorem canada_credited_spec (p : taxes.canada.Payroll) (wages : U128) (ok : pay
   step as ⟨cpp, hc⟩
   have base := Nat.mul_le_mul ok.1 (show cpp.val ≤ wages.val by omega)
   step as ⟨a, ha⟩
+  step as ⟨insured, insured_eq⟩
   step as ⟨ei, hi⟩
   have premium := Nat.mul_le_mul ok.2.2.2 (show ei.val ≤ wages.val by omega)
   step as ⟨b, hb⟩
   step as ⟨total, ht⟩
-  simp [ht, ha, hb, hi, hc, h, Canada.Payroll.credited, Canada.Payroll.baseCpp,
+  simp [ht, ha, hb, hi, insured_eq, hc, h, Canada.Payroll.credited, Canada.Payroll.baseCpp,
     Canada.Payroll.premium, Canada.contribution, Schedule.tax, Schedule.owed,
     Canada.nil, payroll, rate, min_eq_left ok.1, min_eq_left ok.2.2.2]
 
 /-- **What a person pays on wages**: CPP, CPP2 and EI. -/
 @[step]
-theorem canada_contributions_spec (p : taxes.canada.Payroll) (wages : U128) (ok : payrollOk p)
+theorem canada_contributions_spec (p : taxes.canada.Payroll) (wages topUp : U128) (ok : payrollOk p)
     (fits : 1000000 * wages.val ≤ U128.max) :
-    taxes.canada.contributions p wages ⦃ r =>
+    taxes.canada.contributions p wages topUp ⦃ r =>
       r.val = (payroll p).baseCpp.tax wages.val + (payroll p).enhanced.tax wages.val +
-        (payroll p).premium.tax wages.val ⦄ := by
+        (payroll p).premium.tax (wages.val - topUp.val) ⦄ := by
   unfold taxes.canada.contributions
   split
   · have zero : wages.val = 0 := by scalar_tac
@@ -233,10 +234,12 @@ theorem canada_contributions_spec (p : taxes.canada.Payroll) (wages : U128) (ok 
   have := tax_le (schedule e) wages.val
   step as ⟨c, c_eq⟩
   step with canada_premium_spec p ok.2.2.2 as ⟨t, t_eq, t_ok⟩
+  step as ⟨insured, insured_eq⟩
+  have : 1000000 * insured.val ≤ U128.max := by omega
   step as ⟨d, d_eq⟩
-  have := tax_le (schedule t) wages.val
+  have := tax_le (schedule t) insured.val
   step as ⟨r, r_eq⟩
-  rw [r_eq, c_eq, a_eq, b_eq, d_eq, s_eq, e_eq, t_eq]
+  rw [r_eq, c_eq, a_eq, b_eq, d_eq, s_eq, e_eq, t_eq, insured_eq]
 
 /-! ## The foreign tax credit's pieces, registered plans -/
 
@@ -373,6 +376,7 @@ structure IncomeSmall (i : taxes.canada.Income) : Prop where
   other : i.other.val ≤ big
   gains : i.gains.val ≤ big
   losses : i.losses.val ≤ big
+  pay : i.employment.val + i.parental_ei.val ≤ big
 
 /-- **A return and its year's figures that keep the Rust's integers in
 range**: the figures small (`RatesSmall`), and every amount of the return at
@@ -422,7 +426,7 @@ theorem amounts_le_parts (p : Canada.Part) :
   have := Nat.min_le_left p.pension (Canada.Return.pensionIncome X)
   have := Nat.min_le_left p.employment X.income.employment
   have := tax_le R.payroll.baseCpp X.income.employment
-  have := tax_le R.payroll.premium X.income.employment
+  have := tax_le R.payroll.premium (X.income.employment - X.income.topUp)
   simp only [Canada.Return.amounts, Canada.Payroll.credited]
   omega
 
@@ -483,7 +487,7 @@ variable {r : taxes.canada.Rates} {x : taxes.canada.Return}
 theorem received_small {i : taxes.canada.Income} (h : IncomeSmall i) : (canadaIncome i).received ≤ 11 * big := by
   have := h.employment; have := h.pension; have := h.arrangement; have := h.cpp; have := h.oas
   have := h.socialSecurity; have := h.rrsp; have := h.rrif; have := h.interest; have := h.eligible
-  have := h.other
+  have := h.other; have := h.pay
   simp only [Canada.Income.received, canadaIncome]
   omega
 
@@ -540,7 +544,7 @@ theorem canada_received_spec (i : taxes.canada.Income) (h : IncomeSmall i) :
   have := big_eq
   have := h.employment; have := h.pension; have := h.arrangement; have := h.cpp; have := h.oas
   have := h.socialSecurity; have := h.rrsp; have := h.rrif; have := h.interest; have := h.eligible
-  have := h.other
+  have := h.other; have := h.pay
   step as ⟨a1, e1⟩
   step as ⟨a2, e2⟩
   step as ⟨a3, e3⟩
@@ -551,7 +555,8 @@ theorem canada_received_spec (i : taxes.canada.Income) (h : IncomeSmall i) :
   step as ⟨a8, e8⟩
   step as ⟨a9, e9⟩
   step as ⟨a10, e10⟩
-  rw [e10, e9, e8, e7, e6, e5, e4, e3, e2, e1]
+  step as ⟨a11, e11⟩
+  rw [e11, e10, e9, e8, e7, e6, e5, e4, e3, e2, e1]
   rfl
 
 @[step]
@@ -771,10 +776,10 @@ theorem canada_amounts_spec (r : taxes.canada.Rates) (x : taxes.canada.Return) (
   step as ⟨i7, i7_eq⟩
   have := h.income.employment
   have : 1000000 * x.income.employment.val ≤ U128.max := by scalar_tac
-  step with canada_credited_spec r.payroll x.income.employment h.rates.payrollOk this as ⟨i8, i8_eq⟩
-  have : (payroll r.payroll).credited x.income.employment.val ≤ 2 * big := by
+  step with canada_credited_spec r.payroll x.income.employment x.income.top_up h.rates.payrollOk this as ⟨i8, i8_eq⟩
+  have : (payroll r.payroll).credited x.income.employment.val x.income.top_up.val ≤ 2 * big := by
     have := tax_le (payroll r.payroll).baseCpp x.income.employment.val
-    have := tax_le (payroll r.payroll).premium x.income.employment.val
+    have := tax_le (payroll r.payroll).premium (x.income.employment.val - x.income.top_up.val)
     simp only [Canada.Payroll.credited]
     omega
   step as ⟨a, a_eq⟩

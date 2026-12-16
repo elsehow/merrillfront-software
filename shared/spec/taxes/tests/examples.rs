@@ -768,6 +768,8 @@ fn canada_return(income: canada::Income, aged: bool) -> Return {
 
 fn no_canadian_income() -> canada::Income {
     canada::Income {
+        parental_ei: 0,
+        top_up: 0,
         employment: 0,
         pension: 0,
         arrangement: 0,
@@ -1614,4 +1616,28 @@ fn sale_source_uses_the_remaining_inclusion_and_the_payment_quote() {
     x.people[ADA].us_gains[0].gain = 1;
     x.people[ADA].carried.canada_losses = 1_000_000;
     assert_eq!(source(&x), Source::Resourced);
+}
+
+#[test]
+fn parental_benefit_and_qualifying_employer_supplement() {
+    let r = canada2026();
+    let x = canada_return(
+        canada::Income {
+            employment: 2_000_000,
+            top_up: 1_000_000,
+            parental_ei: 3_000_000,
+            ..no_canadian_income()
+        },
+        false,
+    );
+    assert_eq!(canada::received(&x.income), 5_000_000);
+    assert_eq!(
+        canada::credited(&r.payroll, 2_000_000, 1_000_000),
+        81_675 + 16_300
+    );
+    assert_eq!(
+        canada::contributions(&r.payroll, 2_000_000, 1_000_000),
+        81_675 + 16_500 + 16_300
+    );
+    assert_eq!(canada::taxable(&r, &x), 5_000_000 - 16_500);
 }

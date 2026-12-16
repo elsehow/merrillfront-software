@@ -212,7 +212,7 @@ def canadaRates (r : taxes.canada.Rates) : Canada.Rates :=
 
 def canadaIncome (i : taxes.canada.Income) : Canada.Income :=
   ⟨i.employment.val, i.pension.val, i.arrangement.val, i.cpp.val, i.oas.val, i.social_security.val, i.rrsp.val,
-    i.rrif.val, i.interest.val, i.eligible.val, i.other.val, i.gains.val, i.losses.val⟩
+    i.rrif.val, i.interest.val, i.eligible.val, i.other.val, i.gains.val, i.losses.val, i.parental_ei.val, i.top_up.val⟩
 
 /-- A Canadian return, never of a year of departure. -/
 def canadaReturn (x : taxes.canada.Return) : Canada.Return :=
@@ -280,6 +280,8 @@ def item : taxes.Item → Item
   | .Interest usPayer => .interest usPayer
   | .Dividends usPayer eligible qualified => .dividends usPayer eligible qualified
   | .Benefits p => .benefits (program p)
+  | .ParentalEi => .parentalEi
+  | .QualifyingTopUp => .qualifyingTopUp
 
 def deferral (d : taxes.Deferral) : Deferral ℕ := ⟨d.plan.val, d.amount.val⟩
 

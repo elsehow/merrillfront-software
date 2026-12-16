@@ -13,6 +13,12 @@ pub struct IncomeTax {
     /// Canadian payroll contributions and tax already taken from gross
     /// wages or benefits. Excludes private deductions and workplace savings.
     pub withheld: Wages,
+    /// Gross Canadian maternity or parental EI. Already included net in cash.
+    #[serde(default)]
+    pub parental_ei_cad: f64,
+    /// EI-exempt employer supplement. Exclude these dollars from regular wages.
+    #[serde(default)]
+    pub qualifying_top_up_cad: f64,
     pub cpp_cad: f64,
     pub oas_cad: f64,
     pub social_security_usd: f64,
@@ -24,6 +30,8 @@ impl IncomeTax {
     pub fn valid(&self) -> bool {
         self.withheld.valid()
             && [
+                self.parental_ei_cad,
+                self.qualifying_top_up_cad,
                 self.cpp_cad,
                 self.oas_cad,
                 self.social_security_usd,
@@ -49,6 +57,7 @@ pub struct PriorIncome {
 pub(super) struct Year {
     plans: Vec<Option<usize>>,
     benefits: [[f64; 4]; 2],
+    pub(super) leave: [[f64; 2]; 2],
     pub(super) withheld: f64,
 }
 
@@ -65,6 +74,7 @@ impl Year {
 
     pub(super) fn reset(&mut self) {
         self.benefits = [[0.; 4]; 2];
+        self.leave = [[0.; 2]; 2];
         self.withheld = 0.;
     }
 }
@@ -133,6 +143,7 @@ impl Ledger {
                 .map(|id| id.map(|id| f.index(id)))
                 .collect(),
             benefits: [[0.; 4]; 2],
+            leave: [[0.; 2]; 2],
             withheld: 0.,
         });
         for m in history {
@@ -162,6 +173,8 @@ impl Ledger {
             let credit = p.withheld.usd + p.withheld.cad * fx;
             self.income_withheld += credit;
             year.withheld += credit;
+            year.leave[i][0] += p.parental_ei_cad * fx;
+            year.leave[i][1] += p.qualifying_top_up_cad * fx;
             for (total, amount) in year.benefits[i].iter_mut().zip([
                 p.cpp_cad * fx,
                 p.oas_cad * fx,

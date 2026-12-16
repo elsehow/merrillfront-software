@@ -119,11 +119,19 @@ def enhanced (p : Payroll) : Schedule :=
 
 /-- **s. 118.7**: what is credited of a year's wages: the base CPP
 contribution and the EI premium, each up to its maximum. -/
-def credited (p : Payroll) (wages : ℕ) : ℕ := p.baseCpp.tax wages + p.premium.tax wages
+def credited (p : Payroll) (wages : ℕ) (topUp : ℕ := 0) : ℕ :=
+  p.baseCpp.tax wages + p.premium.tax (wages - topUp)
+
+/-- A qualifying supplement increases pensionable pay and leaves the
+EI premium on the original wages unchanged. -/
+theorem qualified_supplement (p : Payroll) (wages supplement : ℕ) :
+    p.credited (wages + supplement) supplement =
+      p.baseCpp.tax (wages + supplement) + p.premium.tax wages := by
+  simp [credited]
 
 /-- What is credited is at most what it is at both ceilings. -/
-theorem credited_le (p : Payroll) (wages : ℕ) :
-    p.credited wages ≤ p.baseCpp.tax (p.exemption + p.contributory) + p.premium.tax (0 + p.insurable) :=
+theorem credited_le (p : Payroll) (wages topUp : ℕ) :
+    p.credited wages topUp ≤ p.baseCpp.tax (p.exemption + p.contributory) + p.premium.tax (0 + p.insurable) :=
   Nat.add_le_add (contribution_le _ _ _ _) (contribution_le _ _ _ _)
 
 /-- The enhancement is at most what it is at the CPP2 ceiling. -/

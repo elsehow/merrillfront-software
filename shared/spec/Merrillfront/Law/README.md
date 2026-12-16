@@ -1157,7 +1157,25 @@ resident (s. 118.91(b)(i)). Contributions on wages are reported apart: CPP,
 CPP2 and EI (`Canada/Payroll.lean`). CPP Schedule 1 reduces the base
 employee rate from 4.95% through 2026 to 4.75% from 2027. Both the assumed
 law and the projected engine figures apply the change. Schedule 2 leaves
-the additional rates alone.
+the additional rates alone. The projected employee EI premium outside
+Quebec uses the published 2027 rate of 1.64% and ceiling of $70,800, held
+at those values in later table years before applying the table index.
+
+The ledger reports Canadian maternity and parental EI separately from
+qualifying employer supplements. Both enter taxable income. Only the
+supplement enters CPP earnings. Neither enters insurable earnings. The
+qualification input assumes the combined weekly payment fits normal pay
+and consumes no accumulated credits (EI Regulations s. 38 and Insurable
+Earnings and Collection of Premiums Regulations s. 2). Special benefits
+are excluded from the EI Act s. 145 repayment base. The US projection
+assumes Canadian-source general income for the credit and uses the same
+source and category mapping as Canadian wages. This mapping makes no
+claim about eligibility for an earned income exclusion. Treaty Article
+XVIII(5) excludes unemployment benefits from its social security rule.
+
+A decedent's Canadian final return is exempt from minimum tax under
+ITA s. 127.55(c). The ordinary assessment and the final estate quote
+use different survival facts. The quote leaves the living bill alone.
 
 For a full year of self-employment with no wages,
 `Canada/SelfEmployed.lean` applies CPP s. 10. Under ITA s. 60(e) the
@@ -1809,9 +1827,12 @@ with every figure checked by hand.
   applied by the annual assembler.
 * The translated Rust proofs in [Treaty](Engine/Proof/Treaty.lean) cover
   both source tests, the domestic-loss reduction and the proportional share.
-  The annual assembly proof still concerns its aggregate inputs. The sale
-  adapter that builds and substitutes the credit weights, including its
-  evidence matching and rounding, is tested separately. The annual gain tag
+  [Sales](Engine/Proof/Sales.lean) connects the reported and estimated
+  per-sale payment decisions and the capital weight split to
+  [StockSales](US/StockSales.lean). A domestic US sale receives no
+  treaty weight. The annual assembly theorem takes aggregate inputs.
+  Evidence matching, owner attribution and distribution of the residual
+  cents across owners are tested separately. The annual gain tag
   on a member's income record is provisional. Use the per-owner source
   report for a mixed year.
 * The US's unused tax carried back to the year before (`US.Moved.back`) is

@@ -404,9 +404,29 @@ pub fn figures(
     let us = us_figures(year, indices.us.value())?;
     let mut ca = canada_rates(indices, usd_per_cad)?;
     // Canada Pension Plan, Schedule 1 (2026, c. 22, ss. 42–43).
-    // Only the base rate changes. See Canada.Rates.inForce.
+    // Canada Employment Insurance Commission, September 2026, 2027 rate
+    // announcement (outside Quebec). Continue those rates thereafter,
+    // indexing the ceiling with the Canadian tables (Canada.Rates.inForce).
     if year >= 2027 {
         ca.payroll.base = 47_500;
+        ca.payroll.ei = 16_400;
+        ca.payroll.insurable = scaled(7_080_000, indices.ca.value() * usd_per_cad);
     }
     Ok((us, ca))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn published_ei_maximum_changes_at_the_turn_of_the_year() {
+        for (year, premium) in [(2026, 112_307), (2027, 116_112), (2028, 116_112)] {
+            let (_, ca) = figures(year, TableIndices::BASE, Decimal::ONE).unwrap();
+            let p = &ca.payroll;
+            assert_eq!(p.insurable * p.ei / 1_000_000, premium);
+            let (_, usd) = figures(year, TableIndices::BASE, Decimal::new(75, 2)).unwrap();
+            assert_eq!(usd.payroll.insurable, p.insurable * 3 / 4);
+        }
+    }
 }

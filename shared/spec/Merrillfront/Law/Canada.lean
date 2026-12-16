@@ -27,12 +27,18 @@ namespace Merrillfront.Law.Canada
 
 /-- Canada Pension Plan, Schedule 1 (2026, c. 22, ss. 42–43).
 The employee base rate is 4.95% through 2026 and 4.75% from 2027.
-Schedule 2 leaves the additional rates at 1% and 4%. Indexation of
-dollar thresholds is a separate assumption.
+Schedule 2 leaves the additional rates at 1% and 4%. The Employment
+Insurance Commission announced a 1.64% premium outside Quebec on up to
+$70,800 in 2027. Continue these parameters in later years before applying
+any separate indexation assumption.
+[EI](https://www.canada.ca/en/employment-social-development/news/2026/09/canada-employment-insurance-commission-confirms-2027-employment-insurance-premium-rate.html)
 [CPP](https://laws-lois.justice.gc.ca/eng/acts/C-8/FullText.html). -/
 def Rates.inForce (year : TaxYear) (r : Rates) : Rates :=
   if 2027 ≤ year.year then
-    { r with payroll := { r.payroll with base := ⟨47_500, by decide⟩ } }
+    { r with payroll := { r.payroll with
+        base := ⟨47_500, by decide⟩
+        ei := ⟨16_400, by decide⟩
+        insurable := 7_080_000 } }
   else r
 
 /-- Canada for 2026, with the enacted change to the base contribution
@@ -54,5 +60,7 @@ theorem assumed_base (year : TaxYear) (after : 2027 ≤ year.year) :
     (((y2026 (Person := Unit)).assume year "continue enacted rates").rates.payroll.base).millionths =
       47_500 := by
   simp [TaxTreatment.assume, y2026, Rates.inForce, after]
+
+example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
 
 end Merrillfront.Law.Canada

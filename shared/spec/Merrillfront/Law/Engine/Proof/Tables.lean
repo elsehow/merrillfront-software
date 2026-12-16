@@ -427,7 +427,7 @@ end CanadaTax
 theorem canadaTax_le (R : Canada.Rates) (i : taxes.canada.Income) (X : Canada.Return) (hX : X.income = canadaIncome i)
     (h : i.employment.val ≤ 2 ^ 50 ∧ i.pension.val ≤ 2 ^ 50 ∧ i.arrangement.val ≤ 2 ^ 50 ∧ i.cpp.val ≤ 2 ^ 50 ∧
       i.oas.val ≤ 2 ^ 50 ∧ i.social_security.val ≤ 2 ^ 50 ∧ i.rrsp.val ≤ 2 ^ 50 ∧ i.rrif.val ≤ 2 ^ 50 ∧
-      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50)
+      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.parental_ei.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50)
     (hdon : X.donated ≤ 2 ^ 50) :
     Canada.Return.tax R X ≤ 2 ^ 75 := by
   have := canadaTax_le_income R X
@@ -1408,7 +1408,7 @@ theorem caIncome_small {P : Type} (i : taxes.canada.Income) (xs : List (Payment 
     (hg : gain.natAbs ≤ 2 ^ 50) :
     i.employment.val ≤ 2 ^ 50 ∧ i.pension.val ≤ 2 ^ 50 ∧ i.arrangement.val ≤ 2 ^ 50 ∧ i.cpp.val ≤ 2 ^ 50 ∧
       i.oas.val ≤ 2 ^ 50 ∧ i.social_security.val ≤ 2 ^ 50 ∧ i.rrsp.val ≤ 2 ^ 50 ∧ i.rrif.val ≤ 2 ^ 50 ∧
-      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50 ∧
+      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.parental_ei.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50 ∧
       i.losses.val ≤ 2 ^ 50 := by
   have am : ∀ pick, Returns.amount xs pick ≤ 2 ^ 50 := fun pick => le_trans (amount_le_total xs pick) hx
   have e1 : i.employment.val = _ := congrArg Canada.Income.employment h
@@ -1423,22 +1423,23 @@ theorem caIncome_small {P : Type} (i : taxes.canada.Income) (xs : List (Payment 
   have e10 : i.eligible.val = _ := congrArg Canada.Income.eligible h
   have e11 : i.other.val = _ := congrArg Canada.Income.other h
   have e12 : i.gains.val = _ := congrArg Canada.Income.gains h
+  have ei : i.parental_ei.val = _ := congrArg Canada.Income.parentalEi h
   have e13 : i.losses.val = _ := congrArg Canada.Income.losses h
-  simp only [Returns.caIncome] at e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13
+  simp only [Returns.caIncome] at e1 e2 e3 e4 e5 e6 e7 e8 e9 e10 e11 e12 e13 ei
   refine ⟨by rw [e1]; exact am _, by rw [e2]; omega, by rw [e3]; exact am _, by rw [e4]; exact am _,
     by rw [e5]; exact am _, by rw [e6]; exact am _, by rw [e7]; exact am _, by rw [e8]; omega,
     by rw [e9]; exact le_trans (Nat.sub_le _ _) (am _), by rw [e10]; exact am _, by rw [e11]; exact am _,
-    by rw [e12]; omega, by rw [e13]; omega⟩
+    by rw [ei]; exact am _, by rw [e12]; omega, by rw [e13]; omega⟩
 
 theorem incomeSmall_of {i : taxes.canada.Income}
     (h : i.employment.val ≤ 2 ^ 50 ∧ i.pension.val ≤ 2 ^ 50 ∧ i.arrangement.val ≤ 2 ^ 50 ∧ i.cpp.val ≤ 2 ^ 50 ∧
       i.oas.val ≤ 2 ^ 50 ∧ i.social_security.val ≤ 2 ^ 50 ∧ i.rrsp.val ≤ 2 ^ 50 ∧ i.rrif.val ≤ 2 ^ 50 ∧
-      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50 ∧
+      i.interest.val ≤ 2 ^ 50 ∧ i.eligible.val ≤ 2 ^ 50 ∧ i.other.val ≤ 2 ^ 50 ∧ i.parental_ei.val ≤ 2 ^ 50 ∧ i.gains.val ≤ 2 ^ 50 ∧
       i.losses.val ≤ 2 ^ 50) : IncomeSmall i := by
   have b : (2 : ℕ) ^ 50 ≤ big := by simp [big]
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13⟩ := h
+  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, ei, h12, h13⟩ := h
   exact ⟨le_trans h1 b, le_trans h2 b, le_trans h3 b, le_trans h4 b, le_trans h5 b, le_trans h6 b, le_trans h7 b,
-    le_trans h8 b, le_trans h9 b, le_trans h10 b, le_trans h11 b, le_trans h12 b, le_trans h13 b⟩
+    le_trans h8 b, le_trans h9 b, le_trans h10 b, le_trans h11 b, le_trans h12 b, le_trans h13 b, by simp only [big]; omega⟩
 
 theorem placesOf_length {P : Type} (who : Usize → P) (paid : alloc.vec.Vec taxes.Payment) :
     ∀ l : List Usize, (∀ i ∈ l, i.val < paid.length) → (placesOf who paid l).length = l.length
@@ -1808,8 +1809,8 @@ theorem year1_loop1_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with canada_return_tax_spec x.canada_rates _ small1 as ⟨af, af_eq⟩
       have b2le : b2.val ≤ 2 ^ 75 := by
         rw [b2_eq]
-        obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, -⟩ := inc
-        exact canadaTax_le _ i13 _ rfl ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12⟩ dnle
+        obtain ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, ei, e12, -⟩ := inc
+        exact canadaTax_le _ i13 _ rfl ⟨e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, ei, e12⟩ dnle
       -- The taxable gain is the inclusion left after carried losses.
       step with canada_capital_spec i13 as ⟨included, included_eq⟩
       step with canada_loss_deduction_spec _ as ⟨loss, loss_eq⟩

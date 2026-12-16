@@ -129,7 +129,7 @@ def caReturn (p : Fin n) : CanadaReturn (Fin n) :=
   ⟨p, f, Canada.Return.federal ca.rates f, Canada.Return.provincial ca.rates f,
     Canada.Return.recovery ca.rates f,
     let w := f.income.employment
-    ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax w,
+    ca.rates.payroll.baseCpp.tax w + ca.rates.payroll.enhanced.tax w + ca.rates.payroll.premium.tax (w - f.income.topUp),
     (carried p).minimum.year (f.carryRoom ca.rates) (f.additionalTax ca.rates),
     giftsOut g ca carried view.canada (fun c => (filed g us ca view usGain caGain carried c).totalGifts ca.rates) p⟩
 

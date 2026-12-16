@@ -140,6 +140,8 @@ pub fn assess_estate(year: &EstateYear) -> Result<AssessedEstate, EvidenceError>
 
 fn empty_income() -> Income {
     Income {
+        parental_ei: 0,
+        top_up: 0,
         employment: 0,
         pension: 0,
         arrangement: 0,

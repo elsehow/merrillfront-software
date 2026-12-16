@@ -1012,7 +1012,7 @@ theorem assemble_loop1_spec (hv : InputValid x) (hs : (input x).Small) (hd : (in
       step with canada_provincial_spec x.canada_rates f' small as ⟨i5, i5_eq⟩
       step with canada_recovery_spec x.canada_rates f' small as ⟨i6, i6_eq⟩
       have emp := small.income.employment
-      step with canada_contributions_spec x.canada_rates.payroll f'.income.employment rs.payrollOk
+      step with canada_contributions_spec x.canada_rates.payroll f'.income.employment f'.income.top_up rs.payrollOk
         (by scalar_tac) as ⟨i7, i7_eq⟩
       have room : out.length < Usize.max := by have := cfl.property; scalar_tac
       step with alloc.vec.Vec.push_spec out _ room as ⟨out1, out1_eq⟩

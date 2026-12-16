@@ -417,3 +417,61 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
         assert_eq!(ledger.pending, 0.);
     }
 }
+
+#[test]
+fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
+    let o = opening(vec![lot(Asset::Bond, 100_000., 100_000., 100_000.)]);
+    let mut b = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    let leave = Filer {
+        wages: dollars(10_000),
+        parental_ei: 30_000.into(),
+        qualifying_top_up: 10_000.into(),
+        ..Filer::default()
+    };
+    let annual = |f| due([Filer::default(), f]);
+    let tax = annual(leave);
+    assert!(
+        tax > annual(Filer {
+            parental_ei: Decimal::ZERO,
+            ..leave
+        })
+    );
+    assert!(
+        tax < annual(Filer {
+            wages: dollars(20_000),
+            qualifying_top_up: Decimal::ZERO,
+            ..leave
+        })
+    );
+    b.record_wages(
+        0,
+        1.,
+        Some([
+            Wages::default(),
+            Wages {
+                cad: 10_000.,
+                usd: 0.,
+            },
+        ]),
+    );
+    b.record_income(
+        1.,
+        Some([
+            IncomeTax::default(),
+            IncomeTax {
+                parental_ei_cad: 30_000.,
+                qualifying_top_up_cad: 10_000.,
+                withheld: Wages {
+                    cad: 8_000.,
+                    usd: 0.,
+                },
+                ..IncomeTax::default()
+            },
+        ]),
+    );
+    near(b.available(), 100_000.);
+    b.close_tax_year(11, 1., false);
+    near(b.pending, tax - 8_000.);
+    b.close_tax_year(23, 1., false);
+    near(b.pending, tax - 8_000.);
+}

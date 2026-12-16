@@ -97,6 +97,10 @@ inductive Item where
   | interest (usPayer : Bool)
   | dividends (usPayer eligible qualified : Bool)
   | benefits (program : Program)
+  /-- Maternity or parental Employment Insurance. -/
+  | parentalEi
+  /-- A pensionable employer supplement exempt from EI premiums. -/
+  | qualifyingTopUp
 deriving DecidableEq, Repr
 
 /-! ## Invented facts, for the examples -/

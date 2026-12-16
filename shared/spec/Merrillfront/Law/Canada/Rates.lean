@@ -267,4 +267,11 @@ example :
       ({ income := { employment := 30000000, interest := 1000000 } } : Return).tax rates2026 = 11213072 := by
   decide
 
+/-- A $10,000 wage, a $10,000 qualifying supplement and $30,000 in
+maternity and parental EI. CPP applies to both employer payments. -/
+example :
+    let x : Return := { income := { employment := 2000000, topUp := 1000000, parentalEi := 3000000 } }
+    x.income.received = 5000000 ∧ payroll2026.credited 2000000 1000000 = 81675 + 16300 ∧
+      x.taxable rates2026 = 5000000 - 16500 := by decide
+
 end Merrillfront.Law.Canada

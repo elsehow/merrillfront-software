@@ -310,6 +310,10 @@ pub enum Item {
     Interest(bool),
     Dividends(bool, bool, bool),
     Benefits(Program),
+    /// Canadian maternity or parental EI, not a social security payment.
+    ParentalEi,
+    /// Employer supplement satisfying both qualifying conditions.
+    QualifyingTopUp,
 }
 
 /// What a payment defers into an employer's plan (`Deferral`).
