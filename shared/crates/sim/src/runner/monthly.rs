@@ -21,6 +21,10 @@ pub trait Turn {
 
 /// Execute the phases in order, stopping immediately on an error.
 pub fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Error> {
+    step_turn_in_place(&mut turn)
+}
+
+fn step_turn_in_place<T: Turn>(turn: &mut T) -> Result<ControlFlow<()>, T::Error> {
     let decision = turn.decide()?;
     turn.trade(&decision)?;
     let draw = turn.draw(&decision)?;
@@ -33,12 +37,20 @@ pub fn advance<E>(
     months: Range<usize>,
     mut step: impl FnMut(usize) -> Result<ControlFlow<()>, E>,
 ) -> Result<usize, E> {
+    advance_in_place(months, &mut step)
+}
+
+fn advance_in_place<E>(
+    months: Range<usize>,
+    step: &mut impl FnMut(usize) -> Result<ControlFlow<()>, E>,
+) -> Result<usize, E> {
     let mut completed = 0;
     for month in months {
         let stop = step(month)?;
         completed += 1;
-        if stop.is_break() {
-            break;
+        match stop {
+            ControlFlow::Break(()) => break,
+            ControlFlow::Continue(()) => {}
         }
     }
     Ok(completed)
@@ -47,6 +59,30 @@ pub fn advance<E>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sha2::{Digest, Sha256};
+
+    #[test]
+    fn monthly_proof_is_about_this_driver() {
+        let shared = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let files = [
+            "crates/sim/src/runner/monthly.rs",
+            "spec/Merrillfront/Simulator/Run/Monthly.lean",
+        ];
+        let manifest = std::fs::read_to_string(
+            shared.join("spec/Merrillfront/Simulator/Run/Monthly.sha256.toml"),
+        )
+        .unwrap();
+        let hashes: std::collections::BTreeMap<String, String> = toml::from_str(&manifest).unwrap();
+        assert_eq!(hashes.len(), files.len());
+        for file in files {
+            let bytes = std::fs::read(shared.join(file)).unwrap();
+            assert_eq!(
+                hashes[file],
+                format!("{:x}", Sha256::digest(&bytes)),
+                "{file} changed. Run sh shared/spec/Merrillfront/Simulator/Run/extract.sh",
+            );
+        }
+    }
 
     struct RecordedTurn<'a> {
         phases: &'a mut Vec<&'static str>,

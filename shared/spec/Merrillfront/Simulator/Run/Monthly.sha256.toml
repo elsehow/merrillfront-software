@@ -1,0 +1,3 @@
+# SHA-256 of the production monthly driver and its Aeneas translation.
+"crates/sim/src/runner/monthly.rs" = "0024cc8766955d6118d63a1a6ba7c2636126dfdb094c933eef4f3fda98bdf0bf"
+"spec/Merrillfront/Simulator/Run/Monthly.lean" = "6dd662285be7e6d67ce377e3700860f7d88e1ad1ab83465b854c1608f74658c9"

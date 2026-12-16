@@ -56,14 +56,14 @@ pub enum Key {
 
 /// The shares a record holds under a key, and their cost in cents. Never
 /// with no shares.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Held {
     shares: u64,
     cost: u64,
 }
 
 /// An entry under a pool key.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Entry {
     key: Key,
     shares: u64,
@@ -73,6 +73,7 @@ struct Entry {
 /// A taxpayer's record in one country: what it holds under each lot, by the
 /// lot's account and then its slot, nothing past the end; and its entries
 /// under pool keys, each key once.
+#[derive(Clone, Debug)]
 struct Record {
     lots: Vec<Vec<Option<Held>>>,
     pools: Vec<Entry>,
@@ -80,6 +81,7 @@ struct Record {
 
 /// Some shares of one security acquired together on one day, and each
 /// owner's part of them.
+#[derive(Clone, Debug)]
 struct Block {
     security: usize,
     /// The day it was acquired, counted from 1 January of year 0.
@@ -89,6 +91,7 @@ struct Block {
 
 /// An account: whether each country pools identical properties in it, its
 /// owners and their weights, its cash and its slots.
+#[derive(Clone, Debug)]
 struct Account {
     pooled: Vec<bool>,
     owners: Vec<Part>,
@@ -96,6 +99,7 @@ struct Account {
     lots: Vec<Option<Block>>,
 }
 
+#[derive(Clone, Debug)]
 pub struct Books {
     accounts: Vec<Account>,
     /// For each country, each person's record, by person; a person past the
@@ -817,7 +821,7 @@ pub fn foreign_debit(units: u64, basis: u64, spend: u64) -> Option<(u64, u64, u6
 
 /// One cash purse and its owner's foreign-currency record. In a pooled
 /// record, the units and basis can also cover other accounts of that owner.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub struct CurrencyPosition {
     pub balance: u64,
     pub units: u64,

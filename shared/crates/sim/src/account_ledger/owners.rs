@@ -159,8 +159,7 @@ impl Ledger {
         };
         let date = self.date(month);
         let filers = self.owners.as_mut().unwrap();
-        filers.divide_uniform(&mut self.gains);
-        filers.divide_uniform(&mut self.payouts);
+        filers.divide_payouts(&mut self.payouts);
         let decedent = filers.index(event.died);
         let survivor = 1 - decedent;
         let citizen = Facts {
@@ -187,30 +186,11 @@ impl Ledger {
         let deemed = death.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale;
         let usd_per_cad = self.usd_per_cad * level;
         for (book, quote) in self.books.iter_mut().zip(self.price) {
-            for lot in &mut book.lots {
-                if let Some(inheritance) = &inheritances[lot.holding] {
-                    inheritance.apply(&mut lot.us, &mut lot.date, quote);
-                }
-            }
-            book.lots.sort_by(|a, b| a.us.total_cmp(&b.us));
-            for pool in &mut book.pools {
-                let [units, cost] = std::mem::take(&mut pool[decedent]);
-                let cost = if deemed {
-                    let market = units * quote / usd_per_cad;
-                    self.gains[decedent][2] += market - cost;
-                    market
-                } else {
-                    cost
-                };
-                pool[survivor][0] += units;
-                pool[survivor][1] += cost;
-            }
-            book.owned_units = [0.; 2];
-            book.owned_units[survivor] = book.units;
+            self.gains[decedent][2] +=
+                book.pass(decedent, &inheritances, deemed, quote, usd_per_cad);
         }
         let mut shares = [0.; 2];
         shares[survivor] = 1.;
-        filers.shares.fill(shares);
         filers.cash_shares = shares;
         filers.died = Some((event.died, date));
     }
@@ -218,7 +198,7 @@ impl Ledger {
 
 pub(super) struct Income<'a> {
     pub terminal: Option<Date>,
-    pub sales: &'a super::Sales,
+    pub sales: &'a super::SaleRows,
     pub year: i32,
     pub born: [Date; 2],
     pub working: bool,
@@ -291,10 +271,11 @@ impl Filers {
         usize::from(id == self.ids[1])
     }
 
-    /// One attribution covers the entire account in a uniform opening.
+    /// Cash payouts accumulate fractional cents. Only those need dividing
+    /// at settlement. Each sale already has a cent allocation from Books.
     /// Divide its annual totals once, carrying fractional cents to the last
     /// owner. A transfer ends the period of common ownership.
-    fn divide_uniform<const N: usize>(&self, values: &mut [[f64; N]; 2]) {
+    fn divide_payouts(&self, values: &mut Payouts) {
         if self.individual_positions || self.died.is_some() {
             return;
         }
@@ -317,8 +298,7 @@ impl Filers {
     }
 
     pub(super) fn assess(&self, mut x: Income<'_>) -> super::TaxBill {
-        self.divide_uniform(&mut x.gains);
-        self.divide_uniform(&mut x.payouts);
+        self.divide_payouts(&mut x.payouts);
         let people: Vec<_> = self
             .ids
             .into_iter()
@@ -377,10 +357,9 @@ impl Filers {
                 },
             };
         }
-        let sales: Vec<_> = people
-            .iter()
-            .map(|&(id, _, _)| super::sale_cents(&x.sales[self.index(id)], x.level, x.usd_per_cad))
-            .collect();
+        // Joint filers are in household order. After the death year only
+        // the survivor's row is present in the annual input.
+        let first = self.index(people[0].0);
         let assessed = account::assess_sales(
             &household,
             &account::Year {
@@ -390,7 +369,7 @@ impl Filers {
                 usd_per_cad: fx,
                 filers: &filers[..people.len()],
             },
-            &sales,
+            &x.sales[first..first + people.len()],
         )
         .expect("validated account return");
         let mut banks = [[0.; 3]; 2];

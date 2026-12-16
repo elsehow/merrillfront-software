@@ -40,7 +40,7 @@ fn shared_workspace_clients_of_the_translated_crates() {
             ("books", "cli", "dev"),          // independent opening-trade comparison
             ("books", "portfolio", "normal"), // represented holdings
             ("books", "rebalance", "normal"), // verification of proposed trades
-            ("books", "sim", "normal"),       // portfolio_state, not the scheduled Book
+            ("books", "sim", "normal"),       // scheduled and event-driven holdings
             ("books", "tax", "normal"),       // currency and proportional basis
             ("books", "tax-optimize", "dev"), // independent lot comparison
             ("taxes", "tax", "normal"),       // annual engine and evidence adapters

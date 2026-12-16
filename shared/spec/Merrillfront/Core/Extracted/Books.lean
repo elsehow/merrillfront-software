@@ -27,82 +27,6 @@ structure Part where
   person : Std.Usize
   shares : Std.U64
 
-/-- [books::{impl core::clone::Clone for books::Part}::clone]:
-    Source: 'src/lib.rs', lines 43:9-43:14
-    Visibility: public -/
-def Part.Insts.CoreCloneClone.clone (self : Part) : Result Part := do
-  ok self
-
-/-- Trait implementation: [books::{impl core::clone::Clone for books::Part}]
-    Source: 'src/lib.rs', lines 43:9-43:14 -/
-@[reducible]
-def Part.Insts.CoreCloneClone : core.clone.Clone Part := {
-  clone := Part.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [books::{impl core::marker::Copy for books::Part}]
-    Source: 'src/lib.rs', lines 43:16-43:20 -/
-@[reducible]
-def Part.Insts.CoreMarkerCopy : core.marker.Copy Part := {
-  cloneInst := Part.Insts.CoreCloneClone
-}
-
-/-- [books::{impl core::fmt::Debug for books::Part}::fmt]:
-    Source: 'src/lib.rs', lines 43:22-43:27
-    Visibility: public -/
-def Part.Insts.CoreFmtDebug.fmt
-  (self : Part) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  let dyn := Dyn.mk _ core.fmt.DebugUsize self.person
-  let dyn1 := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.shares
-  core.fmt.Formatter.debug_struct_field2_finish f (toStr "Part person shares")
-    dyn dyn1
-
-/-- Trait implementation: [books::{impl core::fmt::Debug for books::Part}]
-    Source: 'src/lib.rs', lines 43:22-43:27 -/
-@[reducible]
-def Part.Insts.CoreFmtDebug : core.fmt.Debug Part := {
-  fmt := Part.Insts.CoreFmtDebug.fmt
-}
-
-/-- [books::{impl core::cmp::PartialEq<books::Part> for books::Part}::eq]:
-    Source: 'src/lib.rs', lines 43:29-43:38
-    Visibility: public -/
-def Part.Insts.CoreCmpPartialEqPart.eq
-  (self : Part) (other : Part) : Result Bool := do
-  if self.shares = other.shares
-  then ok (self.person = other.person)
-  else ok false
-
-/-- Trait implementation: [books::{impl core::cmp::PartialEq<books::Part> for books::Part}]
-    Source: 'src/lib.rs', lines 43:29-43:38 -/
-@[reducible]
-def Part.Insts.CoreCmpPartialEqPart : core.cmp.PartialEq Part Part := {
-  eq := Part.Insts.CoreCmpPartialEqPart.eq
-}
-
-/-- Trait implementation: [books::{impl core::marker::StructuralPartialEq for books::Part}]
-    Source: 'src/lib.rs', lines 43:29-43:38 -/
-@[reducible]
-def Part.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
-  Part := {
-}
-
-/-- [books::{impl core::cmp::Eq for books::Part}::assert_fields_are_eq]:
-    Source: 'src/lib.rs', lines 43:40-43:42
-    Visibility: public -/
-def Part.Insts.CoreCmpEq.assert_fields_are_eq (self : Part) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [books::{impl core::cmp::Eq for books::Part}]
-    Source: 'src/lib.rs', lines 43:40-43:42 -/
-@[reducible]
-def Part.Insts.CoreCmpEq : core.cmp.Eq Part := {
-  partialEqInst := Part.Insts.CoreCmpPartialEqPart
-  assert_fields_are_eq := Part.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
 /-- [books::Key]
     Source: 'src/lib.rs', lines 52:0-55:1
     Visibility: public -/
@@ -111,130 +35,11 @@ inductive Key where
 | Lot : Std.Usize → Std.Usize → Key
 | Pool : Std.Usize → Key
 
-/-- [books::{impl core::clone::Clone for books::Key}::clone]:
-    Source: 'src/lib.rs', lines 51:9-51:14
-    Visibility: public -/
-def Key.Insts.CoreCloneClone.clone (self : Key) : Result Key := do
-  ok self
-
-/-- Trait implementation: [books::{impl core::clone::Clone for books::Key}]
-    Source: 'src/lib.rs', lines 51:9-51:14 -/
-@[reducible]
-def Key.Insts.CoreCloneClone : core.clone.Clone Key := {
-  clone := Key.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [books::{impl core::marker::Copy for books::Key}]
-    Source: 'src/lib.rs', lines 51:16-51:20 -/
-@[reducible]
-def Key.Insts.CoreMarkerCopy : core.marker.Copy Key := {
-  cloneInst := Key.Insts.CoreCloneClone
-}
-
-/-- [books::{impl core::fmt::Debug for books::Key}::fmt]:
-    Source: 'src/lib.rs', lines 51:22-51:27
-    Visibility: public -/
-def Key.Insts.CoreFmtDebug.fmt
-  (self : Key) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  match self with
-  | Key.Lot __self_0 __self_1 =>
-    let __self_01 := Dyn.mk _ core.fmt.DebugUsize __self_0
-    let __self_11 :=
-      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_1
-    core.fmt.Formatter.debug_struct_field2_finish f (toStr "Lot") __self_01
-      __self_11
-  | Key.Pool __self_0 =>
-    let __self_01 :=
-      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugUsize) __self_0
-    core.fmt.Formatter.debug_struct_field1_finish f (toStr "Pool") __self_01
-
-/-- Trait implementation: [books::{impl core::fmt::Debug for books::Key}]
-    Source: 'src/lib.rs', lines 51:22-51:27 -/
-@[reducible]
-def Key.Insts.CoreFmtDebug : core.fmt.Debug Key := {
-  fmt := Key.Insts.CoreFmtDebug.fmt
-}
-
-/-- [books::{impl core::cmp::PartialEq<books::Key> for books::Key}::eq]:
-    Source: 'src/lib.rs', lines 51:29-51:38
-    Visibility: public -/
-def Key.Insts.CoreCmpPartialEqKey.eq
-  (self : Key) (other : Key) : Result Bool := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  if self1 = other1
-  then
-    match self with
-    | Key.Lot __self_0 __self_1 =>
-      match other with
-      | Key.Lot __arg1_0 __arg1_1 =>
-        let b ← lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
-        if b
-        then lift (core.cmp.impls.PartialEqUsize.eq __self_1 __arg1_1)
-        else ok false
-      | Key.Pool _ => fail panic
-    | Key.Pool __self_0 =>
-      match other with
-      | Key.Lot _ _ => fail panic
-      | Key.Pool __arg1_0 =>
-        lift (core.cmp.impls.PartialEqUsize.eq __self_0 __arg1_0)
-  else ok false
-
-/-- Trait implementation: [books::{impl core::cmp::PartialEq<books::Key> for books::Key}]
-    Source: 'src/lib.rs', lines 51:29-51:38 -/
-@[reducible]
-def Key.Insts.CoreCmpPartialEqKey : core.cmp.PartialEq Key Key := {
-  eq := Key.Insts.CoreCmpPartialEqKey.eq
-}
-
-/-- Trait implementation: [books::{impl core::marker::StructuralPartialEq for books::Key}]
-    Source: 'src/lib.rs', lines 51:29-51:38 -/
-@[reducible]
-def Key.Insts.CoreMarkerStructuralPartialEq : core.marker.StructuralPartialEq
-  Key := {
-}
-
-/-- [books::{impl core::cmp::Eq for books::Key}::assert_fields_are_eq]:
-    Source: 'src/lib.rs', lines 51:40-51:42
-    Visibility: public -/
-def Key.Insts.CoreCmpEq.assert_fields_are_eq (self : Key) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [books::{impl core::cmp::Eq for books::Key}]
-    Source: 'src/lib.rs', lines 51:40-51:42 -/
-@[reducible]
-def Key.Insts.CoreCmpEq : core.cmp.Eq Key := {
-  partialEqInst := Key.Insts.CoreCmpPartialEqKey
-  assert_fields_are_eq := Key.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
 /-- [books::Held]
     Source: 'src/lib.rs', lines 60:0-63:1 -/
 structure Held where
   shares : Std.U64
   cost : Std.U64
-
-/-- [books::{impl core::clone::Clone for books::Held}::clone]:
-    Source: 'src/lib.rs', lines 59:9-59:14
-    Visibility: public -/
-def Held.Insts.CoreCloneClone.clone (self : Held) : Result Held := do
-  ok self
-
-/-- Trait implementation: [books::{impl core::clone::Clone for books::Held}]
-    Source: 'src/lib.rs', lines 59:9-59:14 -/
-@[reducible]
-def Held.Insts.CoreCloneClone : core.clone.Clone Held := {
-  clone := Held.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [books::{impl core::marker::Copy for books::Held}]
-    Source: 'src/lib.rs', lines 59:16-59:20 -/
-@[reducible]
-def Held.Insts.CoreMarkerCopy : core.marker.Copy Held := {
-  cloneInst := Held.Insts.CoreCloneClone
-}
 
 /-- [books::Entry]
     Source: 'src/lib.rs', lines 67:0-71:1 -/
@@ -243,41 +48,21 @@ structure Entry where
   shares : Std.U64
   cost : Std.U64
 
-/-- [books::{impl core::clone::Clone for books::Entry}::clone]:
-    Source: 'src/lib.rs', lines 66:9-66:14
-    Visibility: public -/
-def Entry.Insts.CoreCloneClone.clone (self : Entry) : Result Entry := do
-  ok self
-
-/-- Trait implementation: [books::{impl core::clone::Clone for books::Entry}]
-    Source: 'src/lib.rs', lines 66:9-66:14 -/
-@[reducible]
-def Entry.Insts.CoreCloneClone : core.clone.Clone Entry := {
-  clone := Entry.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [books::{impl core::marker::Copy for books::Entry}]
-    Source: 'src/lib.rs', lines 66:16-66:20 -/
-@[reducible]
-def Entry.Insts.CoreMarkerCopy : core.marker.Copy Entry := {
-  cloneInst := Entry.Insts.CoreCloneClone
-}
-
 /-- [books::Record]
-    Source: 'src/lib.rs', lines 76:0-79:1 -/
+    Source: 'src/lib.rs', lines 77:0-80:1 -/
 structure Record where
   lots : alloc.vec.Vec (alloc.vec.Vec (Option Held))
   pools : alloc.vec.Vec Entry
 
 /-- [books::Block]
-    Source: 'src/lib.rs', lines 83:0-88:1 -/
+    Source: 'src/lib.rs', lines 85:0-90:1 -/
 structure Block where
   security : Std.Usize
   acquired : Std.U64
   owners : alloc.vec.Vec Part
 
 /-- [books::Account]
-    Source: 'src/lib.rs', lines 92:0-97:1 -/
+    Source: 'src/lib.rs', lines 95:0-100:1 -/
 structure Account where
   pooled : alloc.vec.Vec Bool
   owners : alloc.vec.Vec Part
@@ -285,21 +70,21 @@ structure Account where
   lots : alloc.vec.Vec (Option Block)
 
 /-- [books::Books]
-    Source: 'src/lib.rs', lines 99:0-104:1
+    Source: 'src/lib.rs', lines 103:0-108:1
     Visibility: public -/
 structure Books where
   accounts : alloc.vec.Vec Account
   records : alloc.vec.Vec (alloc.vec.Vec Record)
 
 /-- [books::Sale]
-    Source: 'src/lib.rs', lines 108:0-111:1
+    Source: 'src/lib.rs', lines 112:0-115:1
     Visibility: public -/
 structure Sale where
   proceeds : alloc.vec.Vec Part
   costs : alloc.vec.Vec (alloc.vec.Vec Part)
 
 /-- [books::total]: loop body 0:
-    Source: 'src/lib.rs', lines 117:4-120:5 -/
+    Source: 'src/lib.rs', lines 121:4-124:5 -/
 @[rust_loop_body]
 def total_loop.body
   (owners : alloc.vec.Vec Part) (sum : Std.U64) (i : Std.Usize) :
@@ -316,7 +101,7 @@ def total_loop.body
   else ok (done sum)
 
 /-- [books::total]: loop 0:
-    Source: 'src/lib.rs', lines 117:4-120:5 -/
+    Source: 'src/lib.rs', lines 121:4-124:5 -/
 @[rust_loop]
 def total_loop
   (owners : alloc.vec.Vec Part) (sum : Std.U64) (i : Std.Usize) :
@@ -327,13 +112,13 @@ def total_loop
     (sum, i)
 
 /-- [books::total]:
-    Source: 'src/lib.rs', lines 114:0-122:1 -/
+    Source: 'src/lib.rs', lines 118:0-126:1 -/
 @[reducible]
 def total (owners : alloc.vec.Vec Part) : Result Std.U64 := do
   total_loop owners 0#u64 0#usize
 
 /-- [books::amount_of]: loop body 0:
-    Source: 'src/lib.rs', lines 128:4-133:5
+    Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
 @[rust_loop_body]
 def amount_of_loop.body
@@ -354,7 +139,7 @@ def amount_of_loop.body
   else ok (done sum)
 
 /-- [books::amount_of]: loop 0:
-    Source: 'src/lib.rs', lines 128:4-133:5
+    Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
 @[rust_loop]
 def amount_of_loop
@@ -367,7 +152,7 @@ def amount_of_loop
     (sum, i)
 
 /-- [books::amount_of]:
-    Source: 'src/lib.rs', lines 125:0-135:1
+    Source: 'src/lib.rs', lines 129:0-139:1
     Visibility: public -/
 @[reducible]
 def amount_of
@@ -375,7 +160,7 @@ def amount_of
   amount_of_loop person owners 0#u64 0#usize
 
 /-- [books::portion]:
-    Source: 'src/lib.rs', lines 139:0-141:1 -/
+    Source: 'src/lib.rs', lines 143:0-145:1 -/
 def portion
   (amount : Std.U64) (upto : Std.U64) (total1 : Std.U64) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U128 amount)
@@ -386,7 +171,7 @@ def portion
   ok (UScalar.cast .U64 i4)
 
 /-- [books::carry]:
-    Source: 'src/lib.rs', lines 147:0-153:1 -/
+    Source: 'src/lib.rs', lines 151:0-157:1 -/
 def carry
   (cost : Std.U64) (shares : Std.U64) (reached : Std.U64) (value : Std.U64) :
   Result Std.U64
@@ -401,7 +186,7 @@ def carry
   else ok cost
 
 /-- [books::divide]: loop body 0:
-    Source: 'src/lib.rs', lines 164:4-173:5
+    Source: 'src/lib.rs', lines 168:4-177:5
     Visibility: public -/
 @[rust_loop_body]
 def divide_loop.body
@@ -425,7 +210,7 @@ def divide_loop.body
   else ok (done parts)
 
 /-- [books::divide]: loop 0:
-    Source: 'src/lib.rs', lines 164:4-173:5
+    Source: 'src/lib.rs', lines 168:4-177:5
     Visibility: public -/
 @[rust_loop]
 def divide_loop
@@ -439,7 +224,7 @@ def divide_loop
     (parts, before, i)
 
 /-- [books::divide]:
-    Source: 'src/lib.rs', lines 159:0-175:1
+    Source: 'src/lib.rs', lines 163:0-179:1
     Visibility: public -/
 def divide
   (owners : alloc.vec.Vec Part) (amount : Std.U64) :
@@ -449,7 +234,7 @@ def divide
   divide_loop owners amount all (alloc.vec.Vec.new Part) 0#u64 0#usize
 
 /-- [books::less]: loop body 0:
-    Source: 'src/lib.rs', lines 184:8-190:9 -/
+    Source: 'src/lib.rs', lines 188:8-194:9 -/
 @[rust_loop_body]
 def less_loop.body
   (owners : alloc.vec.Vec Part) (parts : alloc.vec.Vec Part)
@@ -470,7 +255,7 @@ def less_loop.body
   else ok (done left)
 
 /-- [books::less]: loop 0:
-    Source: 'src/lib.rs', lines 184:8-190:9 -/
+    Source: 'src/lib.rs', lines 188:8-194:9 -/
 @[rust_loop]
 def less_loop
   (owners : alloc.vec.Vec Part) (parts : alloc.vec.Vec Part)
@@ -482,7 +267,7 @@ def less_loop
     (left, i)
 
 /-- [books::less]:
-    Source: 'src/lib.rs', lines 179:0-195:1 -/
+    Source: 'src/lib.rs', lines 183:0-199:1 -/
 def less
   (owners : alloc.vec.Vec Part) (amount : Std.U64) :
   Result (Option (alloc.vec.Vec Part))
@@ -496,7 +281,7 @@ def less
   else ok none
 
 /-- [books::add_to]: loop body 0:
-    Source: 'src/lib.rs', lines 201:4-213:1 -/
+    Source: 'src/lib.rs', lines 205:4-217:1 -/
 @[rust_loop_body]
 def add_to_loop.body
   (entries : alloc.vec.Vec Part) (person : Std.Usize) (amount : Std.U64)
@@ -525,7 +310,7 @@ def add_to_loop.body
     ok (done entries1)
 
 /-- [books::add_to]: loop 0:
-    Source: 'src/lib.rs', lines 201:4-213:1 -/
+    Source: 'src/lib.rs', lines 205:4-217:1 -/
 @[rust_loop]
 def add_to_loop
   (entries : alloc.vec.Vec Part) (person : Std.Usize) (amount : Std.U64)
@@ -537,7 +322,7 @@ def add_to_loop
     i
 
 /-- [books::add_to]:
-    Source: 'src/lib.rs', lines 199:0-213:1 -/
+    Source: 'src/lib.rs', lines 203:0-217:1 -/
 @[reducible]
 def add_to
   (entries : alloc.vec.Vec Part) (person : Std.Usize) (amount : Std.U64) :
@@ -546,7 +331,7 @@ def add_to
   add_to_loop entries person amount 0#usize
 
 /-- [books::pass_shares]: loop body 0:
-    Source: 'src/lib.rs', lines 221:4-226:5 -/
+    Source: 'src/lib.rs', lines 225:4-230:5 -/
 @[rust_loop_body]
 def pass_shares_loop0.body
   (owners : alloc.vec.Vec Part) (died : Std.Usize) (kept : alloc.vec.Vec Part)
@@ -567,7 +352,7 @@ def pass_shares_loop0.body
   else ok (done kept)
 
 /-- [books::pass_shares]: loop 0:
-    Source: 'src/lib.rs', lines 221:4-226:5 -/
+    Source: 'src/lib.rs', lines 225:4-230:5 -/
 @[rust_loop]
 def pass_shares_loop0
   (owners : alloc.vec.Vec Part) (died : Std.Usize) (kept : alloc.vec.Vec Part)
@@ -579,7 +364,7 @@ def pass_shares_loop0
     (kept, i)
 
 /-- [books::pass_shares]: loop body 1:
-    Source: 'src/lib.rs', lines 228:4-231:5 -/
+    Source: 'src/lib.rs', lines 232:4-235:5 -/
 @[rust_loop_body]
 def pass_shares_loop1.body
   (parts : alloc.vec.Vec Part) (kept : alloc.vec.Vec Part) (k : Std.Usize) :
@@ -596,7 +381,7 @@ def pass_shares_loop1.body
   else ok (done kept)
 
 /-- [books::pass_shares]: loop 1:
-    Source: 'src/lib.rs', lines 228:4-231:5 -/
+    Source: 'src/lib.rs', lines 232:4-235:5 -/
 @[rust_loop]
 def pass_shares_loop1
   (parts : alloc.vec.Vec Part) (kept : alloc.vec.Vec Part) (k : Std.Usize) :
@@ -607,7 +392,7 @@ def pass_shares_loop1
     (kept, k)
 
 /-- [books::pass_shares]:
-    Source: 'src/lib.rs', lines 217:0-233:1 -/
+    Source: 'src/lib.rs', lines 221:0-237:1 -/
 def pass_shares
   (owners : alloc.vec.Vec Part) (died : Std.Usize)
   (successors : alloc.vec.Vec Part) :
@@ -619,7 +404,7 @@ def pass_shares
   pass_shares_loop1 parts kept 0#usize
 
 /-- [books::same_key]:
-    Source: 'src/lib.rs', lines 235:0-246:1 -/
+    Source: 'src/lib.rs', lines 239:0-250:1 -/
 def same_key (a : Key) (b : Key) : Result Bool := do
   match a with
   | Key.Lot account slot =>
@@ -635,7 +420,7 @@ def same_key (a : Key) (b : Key) : Result Bool := do
     | Key.Pool security2 => ok (security = security2)
 
 /-- [books::find]: loop body 0:
-    Source: 'src/lib.rs', lines 252:4-259:1 -/
+    Source: 'src/lib.rs', lines 256:4-263:1 -/
 @[rust_loop_body]
 def find_loop.body
   (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
@@ -655,7 +440,7 @@ def find_loop.body
   else ok (done none)
 
 /-- [books::find]: loop 0:
-    Source: 'src/lib.rs', lines 252:4-259:1 -/
+    Source: 'src/lib.rs', lines 256:4-263:1 -/
 @[rust_loop]
 def find_loop
   (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
@@ -666,14 +451,14 @@ def find_loop
     i
 
 /-- [books::find]:
-    Source: 'src/lib.rs', lines 250:0-259:1 -/
+    Source: 'src/lib.rs', lines 254:0-263:1 -/
 @[reducible]
 def find
   (entries : alloc.vec.Vec Entry) (key : Key) : Result (Option Entry) := do
   find_loop entries key 0#usize
 
 /-- [books::set]: loop body 0:
-    Source: 'src/lib.rs', lines 266:4-271:5 -/
+    Source: 'src/lib.rs', lines 270:4-275:5 -/
 @[rust_loop_body]
 def set_loop.body
   (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
@@ -696,7 +481,7 @@ def set_loop.body
   else ok (done kept)
 
 /-- [books::set]: loop 0:
-    Source: 'src/lib.rs', lines 266:4-271:5 -/
+    Source: 'src/lib.rs', lines 270:4-275:5 -/
 @[rust_loop]
 def set_loop
   (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
@@ -708,7 +493,7 @@ def set_loop
     (kept, i)
 
 /-- [books::set]:
-    Source: 'src/lib.rs', lines 263:0-277:1 -/
+    Source: 'src/lib.rs', lines 267:0-281:1 -/
 def set
   (entries : alloc.vec.Vec Entry) (key : Key) (slot : Option Entry) :
   Result (alloc.vec.Vec Entry)
@@ -719,7 +504,7 @@ def set
   | some entry => alloc.vec.Vec.push kept entry
 
 /-- [books::empty]:
-    Source: 'src/lib.rs', lines 280:0-285:1 -/
+    Source: 'src/lib.rs', lines 284:0-289:1 -/
 def empty : Result Record := do
   ok
     {
@@ -728,7 +513,7 @@ def empty : Result Record := do
     }
 
 /-- [books::get]:
-    Source: 'src/lib.rs', lines 288:0-309:1 -/
+    Source: 'src/lib.rs', lines 292:0-313:1 -/
 def get (record : Record) (key : Key) : Result (Option Held) := do
   match key with
   | Key.Lot account slot =>
@@ -752,7 +537,7 @@ def get (record : Record) (key : Key) : Result (Option Held) := do
     | some entry => ok (some { shares := entry.shares, cost := entry.cost })
 
 /-- [books::replace]: loop body 0:
-    Source: 'src/lib.rs', lines 315:12-317:13 -/
+    Source: 'src/lib.rs', lines 319:12-321:13 -/
 @[rust_loop_body]
 def replace_loop0.body
   (account : Std.Usize) (record : Record) :
@@ -767,7 +552,7 @@ def replace_loop0.body
   else ok (done (record.lots, record.pools))
 
 /-- [books::replace]: loop 0:
-    Source: 'src/lib.rs', lines 315:12-317:13 -/
+    Source: 'src/lib.rs', lines 319:12-321:13 -/
 @[rust_loop]
 def replace_loop0
   (record : Record) (account : Std.Usize) :
@@ -779,7 +564,7 @@ def replace_loop0
     record
 
 /-- [books::replace]: loop body 1:
-    Source: 'src/lib.rs', lines 318:12-320:13 -/
+    Source: 'src/lib.rs', lines 322:12-324:13 -/
 @[rust_loop_body]
 def replace_loop1.body
   (account : Std.Usize) (s : Std.Usize)
@@ -802,7 +587,7 @@ def replace_loop1.body
   else ok (done v)
 
 /-- [books::replace]: loop 1:
-    Source: 'src/lib.rs', lines 318:12-320:13 -/
+    Source: 'src/lib.rs', lines 322:12-324:13 -/
 @[rust_loop]
 def replace_loop1
   (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) (account : Std.Usize)
@@ -814,7 +599,7 @@ def replace_loop1
     v
 
 /-- [books::replace]:
-    Source: 'src/lib.rs', lines 312:0-335:1 -/
+    Source: 'src/lib.rs', lines 316:0-339:1 -/
 def replace
   (record : Record) (key : Key) (slot : Option Held) : Result Record := do
   match key with
@@ -840,7 +625,7 @@ def replace
     ok { record with pools := v }
 
 /-- [books::take]:
-    Source: 'src/lib.rs', lines 341:0-362:1 -/
+    Source: 'src/lib.rs', lines 345:0-366:1 -/
 def take
   (record : Record) (key : Key) (shares : Std.U64) :
   Result ((Option Std.U64) × Record)
@@ -868,7 +653,7 @@ def take
     else ok (none, record)
 
 /-- [books::put]:
-    Source: 'src/lib.rs', lines 366:0-375:1 -/
+    Source: 'src/lib.rs', lines 370:0-379:1 -/
 def put
   (record : Record) (key : Key) (shares : Std.U64) (cost : Std.U64) :
   Result Record
@@ -885,7 +670,7 @@ def put
   replace record key (some { shares := i, cost := i1 })
 
 /-- [books::{books::Books}::new]: loop body 0:
-    Source: 'src/lib.rs', lines 382:8-385:9
+    Source: 'src/lib.rs', lines 386:8-389:9
     Visibility: public -/
 @[rust_loop_body]
 def Books.new_loop.body
@@ -902,7 +687,7 @@ def Books.new_loop.body
   else ok (done records)
 
 /-- [books::{books::Books}::new]: loop 0:
-    Source: 'src/lib.rs', lines 382:8-385:9
+    Source: 'src/lib.rs', lines 386:8-389:9
     Visibility: public -/
 @[rust_loop]
 def Books.new_loop
@@ -916,7 +701,7 @@ def Books.new_loop
     (records, country)
 
 /-- [books::{books::Books}::new]:
-    Source: 'src/lib.rs', lines 379:4-390:5
+    Source: 'src/lib.rs', lines 383:4-394:5
     Visibility: public -/
 def Books.new (countries : Std.Usize) : Result Books := do
   let records ←
@@ -924,7 +709,7 @@ def Books.new (countries : Std.Usize) : Result Books := do
   ok { accounts := (alloc.vec.Vec.new Account), records }
 
 /-- [books::{books::Books}::open_account]:
-    Source: 'src/lib.rs', lines 395:4-404:5
+    Source: 'src/lib.rs', lines 399:4-408:5
     Visibility: public -/
 def Books.open_account
   (self : Books) (pooled : alloc.vec.Vec Bool) (owners : alloc.vec.Vec Part) :
@@ -942,7 +727,7 @@ def Books.open_account
   ok (account, { self with accounts := v })
 
 /-- [books::{books::Books}::retitle]:
-    Source: 'src/lib.rs', lines 409:4-411:5
+    Source: 'src/lib.rs', lines 413:4-415:5
     Visibility: public -/
 def Books.retitle
   (self : Books) (account : Std.Usize) (owners : alloc.vec.Vec Part) :
@@ -955,19 +740,19 @@ def Books.retitle
   ok { self with accounts := v }
 
 /-- [books::{books::Books}::countries]:
-    Source: 'src/lib.rs', lines 414:4-416:5
+    Source: 'src/lib.rs', lines 418:4-420:5
     Visibility: public -/
 def Books.countries (self : Books) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.records)
 
 /-- [books::{books::Books}::accounts]:
-    Source: 'src/lib.rs', lines 419:4-421:5
+    Source: 'src/lib.rs', lines 423:4-425:5
     Visibility: public -/
 def Books.impl.accounts (self : Books) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.accounts)
 
 /-- [books::{books::Books}::pooled]:
-    Source: 'src/lib.rs', lines 424:4-426:5
+    Source: 'src/lib.rs', lines 428:4-430:5
     Visibility: public -/
 def Books.pooled
   (self : Books) (country : Std.Usize) (account : Std.Usize) :
@@ -980,7 +765,7 @@ def Books.pooled
     country
 
 /-- [books::{books::Books}::cash]:
-    Source: 'src/lib.rs', lines 429:4-431:5
+    Source: 'src/lib.rs', lines 433:4-435:5
     Visibility: public -/
 def Books.cash (self : Books) (account : Std.Usize) : Result Std.U64 := do
   let a ←
@@ -989,7 +774,7 @@ def Books.cash (self : Books) (account : Std.Usize) : Result Std.U64 := do
   ok a.cash
 
 /-- [books::{books::Books}::slots]:
-    Source: 'src/lib.rs', lines 434:4-436:5
+    Source: 'src/lib.rs', lines 438:4-440:5
     Visibility: public -/
 def Books.slots (self : Books) (account : Std.Usize) : Result Std.Usize := do
   let a ←
@@ -998,7 +783,7 @@ def Books.slots (self : Books) (account : Std.Usize) : Result Std.Usize := do
   ok (alloc.vec.Vec.len a.lots)
 
 /-- [books::{books::Books}::held]:
-    Source: 'src/lib.rs', lines 439:4-449:5 -/
+    Source: 'src/lib.rs', lines 443:4-453:5 -/
 def Books.held
   (self : Books) (account : Std.Usize) (slot : Std.Usize) :
   Result (Option Block)
@@ -1018,7 +803,7 @@ def Books.held
   else ok none
 
 /-- [books::{books::Books}::shares]:
-    Source: 'src/lib.rs', lines 453:4-458:5
+    Source: 'src/lib.rs', lines 457:4-462:5
     Visibility: public -/
 def Books.shares
   (self : Books) (account : Std.Usize) (slot : Std.Usize) :
@@ -1030,7 +815,7 @@ def Books.shares
   | some block => total block.owners
 
 /-- [books::{books::Books}::owner_shares]:
-    Source: 'src/lib.rs', lines 461:4-466:5
+    Source: 'src/lib.rs', lines 465:4-470:5
     Visibility: public -/
 def Books.owner_shares
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (person : Std.Usize)
@@ -1043,7 +828,7 @@ def Books.owner_shares
   | some block => amount_of person block.owners
 
 /-- [books::{books::Books}::entry]:
-    Source: 'src/lib.rs', lines 470:4-479:5
+    Source: 'src/lib.rs', lines 474:4-483:5
     Visibility: public -/
 def Books.entry
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key) :
@@ -1065,7 +850,7 @@ def Books.entry
   else ok (0#u64, 0#u64)
 
 /-- [books::{books::Books}::key_of]:
-    Source: 'src/lib.rs', lines 483:4-489:5 -/
+    Source: 'src/lib.rs', lines 487:4-493:5 -/
 def Books.key_of
   (self : Books) (country : Std.Usize) (account : Std.Usize) (slot : Std.Usize)
   (security : Std.Usize) :
@@ -1082,7 +867,7 @@ def Books.key_of
   else ok (Key.Lot account slot)
 
 /-- [books::{books::Books}::deposit]:
-    Source: 'src/lib.rs', lines 492:4-494:5
+    Source: 'src/lib.rs', lines 496:4-498:5
     Visibility: public -/
 def Books.deposit
   (self : Books) (account : Std.Usize) (amount : Std.U64) : Result Books := do
@@ -1094,7 +879,7 @@ def Books.deposit
   ok { self with accounts := v }
 
 /-- [books::{books::Books}::withdraw]:
-    Source: 'src/lib.rs', lines 498:4-505:5
+    Source: 'src/lib.rs', lines 502:4-509:5
     Visibility: public -/
 def Books.withdraw
   (self : Books) (account : Std.Usize) (amount : Std.U64) :
@@ -1114,7 +899,7 @@ def Books.withdraw
   else ok (false, self)
 
 /-- [books::{books::Books}::transfer]:
-    Source: 'src/lib.rs', lines 509:4-516:5
+    Source: 'src/lib.rs', lines 513:4-520:5
     Visibility: public -/
 def Books.transfer
   (self : Books) (source : Std.Usize) (target : Std.Usize) (amount : Std.U64) :
@@ -1127,7 +912,7 @@ def Books.transfer
   else ok (false, self1)
 
 /-- [books::{books::Books}::leave]:
-    Source: 'src/lib.rs', lines 521:4-530:5 -/
+    Source: 'src/lib.rs', lines 525:4-534:5 -/
 def Books.leave
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
   (shares : Std.U64) :
@@ -1158,7 +943,7 @@ def Books.leave
   else ok (0#u64, self)
 
 /-- [books::{books::Books}::enter]: loop body 0:
-    Source: 'src/lib.rs', lines 536:12-538:13 -/
+    Source: 'src/lib.rs', lines 540:12-542:13 -/
 @[rust_loop_body]
 def Books.enter_loop.body
   (country : Std.Usize) (person : Std.Usize) (self : Books) :
@@ -1181,7 +966,7 @@ def Books.enter_loop.body
   else ok (done (self.accounts, self.records))
 
 /-- [books::{books::Books}::enter]: loop 0:
-    Source: 'src/lib.rs', lines 536:12-538:13 -/
+    Source: 'src/lib.rs', lines 540:12-542:13 -/
 @[rust_loop]
 def Books.enter_loop
   (self : Books) (country : Std.Usize) (person : Std.Usize) :
@@ -1192,7 +977,7 @@ def Books.enter_loop
     self
 
 /-- [books::{books::Books}::enter]:
-    Source: 'src/lib.rs', lines 534:4-541:5 -/
+    Source: 'src/lib.rs', lines 538:4-545:5 -/
 def Books.enter
   (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
   (shares : Std.U64) (cost : Std.U64) :
@@ -1214,7 +999,7 @@ def Books.enter
   else ok self
 
 /-- [books::{books::Books}::enter_all]: loop body 0:
-    Source: 'src/lib.rs', lines 547:8-556:9 -/
+    Source: 'src/lib.rs', lines 551:8-560:9 -/
 @[rust_loop_body]
 def Books.enter_all_loop.body
   (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
@@ -1234,7 +1019,7 @@ def Books.enter_all_loop.body
   else ok (done self)
 
 /-- [books::{books::Books}::enter_all]: loop 0:
-    Source: 'src/lib.rs', lines 547:8-556:9 -/
+    Source: 'src/lib.rs', lines 551:8-560:9 -/
 @[rust_loop]
 def Books.enter_all_loop
   (self : Books) (country : Std.Usize) (key : Key)
@@ -1247,7 +1032,7 @@ def Books.enter_all_loop
     (self, i)
 
 /-- [books::{books::Books}::enter_all]:
-    Source: 'src/lib.rs', lines 545:4-557:5 -/
+    Source: 'src/lib.rs', lines 549:4-561:5 -/
 @[reducible]
 def Books.enter_all
   (self : Books) (country : Std.Usize) (key : Key)
@@ -1257,7 +1042,7 @@ def Books.enter_all
   Books.enter_all_loop self country key owners costs 0#usize
 
 /-- [books::{books::Books}::leave_all]: loop body 0:
-    Source: 'src/lib.rs', lines 564:8-571:9 -/
+    Source: 'src/lib.rs', lines 568:8-575:9 -/
 @[rust_loop_body]
 def Books.leave_all_loop.body
   (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
@@ -1277,7 +1062,7 @@ def Books.leave_all_loop.body
   else ok (done (costs, self))
 
 /-- [books::{books::Books}::leave_all]: loop 0:
-    Source: 'src/lib.rs', lines 564:8-571:9 -/
+    Source: 'src/lib.rs', lines 568:8-575:9 -/
 @[rust_loop]
 def Books.leave_all_loop
   (self : Books) (country : Std.Usize) (key : Key)
@@ -1290,7 +1075,7 @@ def Books.leave_all_loop
     (self, costs, i)
 
 /-- [books::{books::Books}::leave_all]:
-    Source: 'src/lib.rs', lines 561:4-573:5 -/
+    Source: 'src/lib.rs', lines 565:4-577:5 -/
 @[reducible]
 def Books.leave_all
   (self : Books) (country : Std.Usize) (key : Key)
@@ -1300,7 +1085,7 @@ def Books.leave_all
   Books.leave_all_loop self country key owners (alloc.vec.Vec.new Part) 0#usize
 
 /-- [books::{books::Books}::move_all]: loop body 0:
-    Source: 'src/lib.rs', lines 579:8-585:9 -/
+    Source: 'src/lib.rs', lines 583:8-589:9 -/
 @[rust_loop_body]
 def Books.move_all_loop.body
   (country : Std.Usize) («from» : Key) («to» : Key)
@@ -1319,7 +1104,7 @@ def Books.move_all_loop.body
   else ok (done self)
 
 /-- [books::{books::Books}::move_all]: loop 0:
-    Source: 'src/lib.rs', lines 579:8-585:9 -/
+    Source: 'src/lib.rs', lines 583:8-589:9 -/
 @[rust_loop]
 def Books.move_all_loop
   (self : Books) (country : Std.Usize) («from» : Key) («to» : Key)
@@ -1332,7 +1117,7 @@ def Books.move_all_loop
     (self, i)
 
 /-- [books::{books::Books}::move_all]:
-    Source: 'src/lib.rs', lines 577:4-586:5 -/
+    Source: 'src/lib.rs', lines 581:4-590:5 -/
 @[reducible]
 def Books.move_all
   (self : Books) (country : Std.Usize) («from» : Key) («to» : Key)
@@ -1342,7 +1127,7 @@ def Books.move_all
   Books.move_all_loop self country «from» «to» owners 0#usize
 
 /-- [books::{books::Books}::acquire]: loop body 0:
-    Source: 'src/lib.rs', lines 608:12-613:13
+    Source: 'src/lib.rs', lines 612:12-617:13
     Visibility: public -/
 @[rust_loop_body]
 def Books.acquire_loop.body
@@ -1366,7 +1151,7 @@ def Books.acquire_loop.body
   else ok (done (self.accounts, self.records))
 
 /-- [books::{books::Books}::acquire]: loop 0:
-    Source: 'src/lib.rs', lines 608:12-613:13
+    Source: 'src/lib.rs', lines 612:12-617:13
     Visibility: public -/
 @[rust_loop]
 def Books.acquire_loop
@@ -1381,7 +1166,7 @@ def Books.acquire_loop
     (self, country)
 
 /-- [books::{books::Books}::acquire]:
-    Source: 'src/lib.rs', lines 594:4-623:5
+    Source: 'src/lib.rs', lines 598:4-627:5
     Visibility: public -/
 def Books.acquire
   (self : Books) (account : Std.Usize) (security : Std.Usize)
@@ -1421,7 +1206,7 @@ def Books.acquire
   else ok (false, self)
 
 /-- [books::{books::Books}::take_out]:
-    Source: 'src/lib.rs', lines 629:4-656:5 -/
+    Source: 'src/lib.rs', lines 633:4-660:5 -/
 def Books.take_out
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64) :
   Result ((Option Block) × Books)
@@ -1454,7 +1239,7 @@ def Books.take_out
     else ok (none, self)
 
 /-- [books::{books::Books}::sell]: loop body 0:
-    Source: 'src/lib.rs', lines 676:16-681:17
+    Source: 'src/lib.rs', lines 680:16-685:17
     Visibility: public -/
 @[rust_loop_body]
 def Books.sell_loop.body
@@ -1475,7 +1260,7 @@ def Books.sell_loop.body
   else ok (done (self.accounts, self.records, taken, costs))
 
 /-- [books::{books::Books}::sell]: loop 0:
-    Source: 'src/lib.rs', lines 676:16-681:17
+    Source: 'src/lib.rs', lines 680:16-685:17
     Visibility: public -/
 @[rust_loop]
 def Books.sell_loop
@@ -1490,7 +1275,7 @@ def Books.sell_loop
     (self, costs, country)
 
 /-- [books::{books::Books}::sell]:
-    Source: 'src/lib.rs', lines 664:4-689:5
+    Source: 'src/lib.rs', lines 668:4-693:5
     Visibility: public -/
 def Books.sell
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64)
@@ -1513,7 +1298,7 @@ def Books.sell
     ok (some { proceeds := v3, costs }, { accounts := v1, records := v2 })
 
 /-- [books::{books::Books}::split]: loop body 0:
-    Source: 'src/lib.rs', lines 700:16-705:17
+    Source: 'src/lib.rs', lines 704:16-709:17
     Visibility: public -/
 @[rust_loop_body]
 def Books.split_loop.body
@@ -1533,7 +1318,7 @@ def Books.split_loop.body
   else ok (done (self.accounts, self.records, taken))
 
 /-- [books::{books::Books}::split]: loop 0:
-    Source: 'src/lib.rs', lines 700:16-705:17
+    Source: 'src/lib.rs', lines 704:16-709:17
     Visibility: public -/
 @[rust_loop]
 def Books.split_loop
@@ -1548,7 +1333,7 @@ def Books.split_loop
     (self, country)
 
 /-- [books::{books::Books}::split]:
-    Source: 'src/lib.rs', lines 695:4-711:5
+    Source: 'src/lib.rs', lines 699:4-715:5
     Visibility: public -/
 def Books.split
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64) :
@@ -1572,7 +1357,7 @@ def Books.split
     ok (true, { accounts := v3, records := v1 })
 
 /-- [books::{books::Books}::pass]: loop body 0:
-    Source: 'src/lib.rs', lines 743:20-750:21
+    Source: 'src/lib.rs', lines 747:20-754:21
     Visibility: public -/
 @[rust_loop_body]
 def Books.pass_loop.body
@@ -1602,7 +1387,7 @@ def Books.pass_loop.body
   else ok (done (self.accounts, self.records))
 
 /-- [books::{books::Books}::pass]: loop 0:
-    Source: 'src/lib.rs', lines 743:20-750:21
+    Source: 'src/lib.rs', lines 747:20-754:21
     Visibility: public -/
 @[rust_loop]
 def Books.pass_loop
@@ -1618,7 +1403,7 @@ def Books.pass_loop
     (self, country)
 
 /-- [books::{books::Books}::pass]:
-    Source: 'src/lib.rs', lines 720:4-755:5
+    Source: 'src/lib.rs', lines 724:4-759:5
     Visibility: public -/
 def Books.pass
   (self : Books) (account : Std.Usize) (slot : Std.Usize) (died : Std.Usize)
@@ -1653,7 +1438,7 @@ def Books.pass
       ok { self with accounts := v1 }
 
 /-- [books::{books::Books}::defer]:
-    Source: 'src/lib.rs', lines 760:4-776:5
+    Source: 'src/lib.rs', lines 764:4-780:5
     Visibility: public -/
 def Books.defer
   (self : Books) (country : Std.Usize) (acquirer : Std.Usize) (key : Key)
@@ -1687,7 +1472,7 @@ def Books.defer
   else ok (false, self)
 
 /-- [books::{books::Books}::rebase]:
-    Source: 'src/lib.rs', lines 782:4-801:5
+    Source: 'src/lib.rs', lines 786:4-805:5
     Visibility: public -/
 def Books.rebase
   (self : Books) (country : Std.Usize) (member : Std.Usize) (key : Key)
@@ -1731,7 +1516,7 @@ def Books.rebase
   else ok (none, self)
 
 /-- [books::foreign_debit]:
-    Source: 'src/lib.rs', lines 809:0-816:1
+    Source: 'src/lib.rs', lines 813:0-820:1
     Visibility: public -/
 def foreign_debit
   (units : Std.U64) (basis : Std.U64) (spend : Std.U64) :
@@ -1749,38 +1534,15 @@ def foreign_debit
   else ok none
 
 /-- [books::CurrencyPosition]
-    Source: 'src/lib.rs', lines 821:0-825:1
+    Source: 'src/lib.rs', lines 825:0-829:1
     Visibility: public -/
 structure CurrencyPosition where
   balance : Std.U64
   units : Std.U64
   basis : Std.U64
 
-/-- [books::{impl core::clone::Clone for books::CurrencyPosition}::clone]:
-    Source: 'src/lib.rs', lines 820:9-820:14
-    Visibility: public -/
-def CurrencyPosition.Insts.CoreCloneClone.clone
-  (self : CurrencyPosition) : Result CurrencyPosition := do
-  ok self
-
-/-- Trait implementation: [books::{impl core::clone::Clone for books::CurrencyPosition}]
-    Source: 'src/lib.rs', lines 820:9-820:14 -/
-@[reducible]
-def CurrencyPosition.Insts.CoreCloneClone : core.clone.Clone CurrencyPosition
-  := {
-  clone := CurrencyPosition.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [books::{impl core::marker::Copy for books::CurrencyPosition}]
-    Source: 'src/lib.rs', lines 820:16-820:20 -/
-@[reducible]
-def CurrencyPosition.Insts.CoreMarkerCopy : core.marker.Copy CurrencyPosition
-  := {
-  cloneInst := CurrencyPosition.Insts.CoreCloneClone
-}
-
 /-- [books::CurrencyExchange]
-    Source: 'src/lib.rs', lines 828:0-833:1
+    Source: 'src/lib.rs', lines 832:0-837:1
     Visibility: public -/
 structure CurrencyExchange where
   source : CurrencyPosition
@@ -1789,7 +1551,7 @@ structure CurrencyExchange where
   gain : Std.I128
 
 /-- [books::exchange_proceeds]:
-    Source: 'src/lib.rs', lines 836:0-845:1
+    Source: 'src/lib.rs', lines 840:0-849:1
     Visibility: public -/
 def exchange_proceeds
   (sold : Std.U64) (numerator : Std.U64) (denominator : Std.U64) :
@@ -1813,7 +1575,7 @@ def exchange_proceeds
            ok (some i5)
 
 /-- [books::exchange_currency]:
-    Source: 'src/lib.rs', lines 851:0-891:1
+    Source: 'src/lib.rs', lines 855:0-895:1
     Visibility: public -/
 def exchange_currency
   (source : CurrencyPosition) (target : CurrencyPosition) (same_owner : Bool)

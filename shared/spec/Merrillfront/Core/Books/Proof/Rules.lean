@@ -316,6 +316,9 @@ theorem entry_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J
       rwa [List.getElem?_eq_none (by simpa using past)] at this
     simp [Record.get, empty, Record.find, sharesIn, basisIn]
 
+theorem countries_spec (r : books.Books) : books.Books.countries r ⦃ n => n.val = r.records.length ⦄ := by
+  simp [books.Books.countries]
+
 theorem accounts_spec (r : books.Books) : books.Books.impl.accounts r ⦃ n => n.val = r.accounts.length ⦄ := by
   simp [books.Books.impl.accounts]
 

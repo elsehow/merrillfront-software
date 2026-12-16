@@ -17,11 +17,43 @@ summaries are outside the spec.
 | `Funding/Proportional.lean` | Paying a need in proportion to the listed cash balances, with exact residual cents and a proved withdrawal history. |
 | `Funding/Sales.lean` | Selling priced lots from eligible accounts until their cash can pay the need, booking the dated realizations and funding from the resulting cash. |
 | `Run/Spec.lean`, `Run/Examples.lean` | A run: a policy choosing each month's actions from what is known, and the step under the law of the month's tax year; paired runs of several policies. |
+| `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and its proof of phase order, state threading, refusal and early stopping. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
 | `Tax/Spec.lean`, `Tax/Examples.lean` | The tax engine the step pays by, for a household the US and Canada both tax: the year's returns read from what the household keeps (`Household.assess`), and from the year's reports alone. A worked year, every figure checked by hand. |
 | `Tax/Wages.lean` | Each person’s gross wages in a year from dated payments. A branch keeps earlier earnings and adds only its own subsequent pay. |
+
+## The production monthly driver
+
+The [shared Rust driver](../../../crates/sim/src/runner/monthly.rs) passes
+state through decision, trade, draw, settlement and close in that order.
+[`MonthlyProof.lean`](Run/MonthlyProof.lean) proves this sequence against the
+Aeneas translation. If a phase returns a refusal, the driver keeps the
+state left by that phase and returns without calling another phase.
+The horizon loop visits the half-open range of absolute month indices,
+starts each callback from the previous callback's state and counts a
+completed month once even when its observer stops the run.
+
+The [scheduled account adapter](../../../crates/sim/src/runner/accounts.rs)
+uses the shared driver to review the opening allocation, budget against the
+reviewed book, draw returns, pay spending, apply growth and close the month.
+The proof takes the phase operations as parameters. Proving the scheduled
+adapter's phase implementations against the books and cash and tax specifications
+remains separate work.
+
+From the repository root, regenerate the translation with the Charon and
+Aeneas bundle pinned in the Lean manifest. Set `AENEAS_HOME` if the bundle
+is installed outside `~/.local/aeneas`.
+
+```sh
+sh shared/spec/Merrillfront/Simulator/Run/extract.sh
+cd shared/spec
+LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.MonthlyProof
+```
+
+The Rust test `monthly_proof_is_about_this_driver` checks the recorded source
+and translation hashes.
 
 ## The household
 

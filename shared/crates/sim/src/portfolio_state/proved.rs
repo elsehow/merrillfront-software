@@ -117,11 +117,11 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 /// Hundred-millionths of a share in one share, as `portfolio::units` counts.
-const SHARE_UNITS: f64 = 1e8;
+pub(crate) const SHARE_UNITS: f64 = 1e8;
 /// Each country's books, the US first.
 const COUNTRIES: usize = 2;
-const US: usize = 0;
-const CANADA: usize = 1;
+pub(crate) const US: usize = 0;
+pub(crate) const CANADA: usize = 1;
 /// Quantities this close are the same lot, unchanged: a tax payment keeps a
 /// fraction of each lot, which floating point does not subtract back exactly.
 const SAME_QUANTITY: f64 = 1e-9;
@@ -418,14 +418,14 @@ pub(crate) struct ProvedBooks {
 }
 
 /// A date as the proved books count it: days from 1 January of year 0.
-fn day(date: Date) -> u64 {
+pub(crate) fn day(date: Date) -> u64 {
     let first = Date::from_ymd(1, 1, 1).expect("1 January of year 1");
     // Year 0 is a leap year: 1 January of year 1 is its day 366.
     u64::try_from(first.days_until(&date) + 366).unwrap_or(0)
 }
 
 /// Whole hundred-millionths of a share, rounded to the nearest.
-fn to_units(quantity: f64) -> u64 {
+pub(crate) fn to_units(quantity: f64) -> u64 {
     if quantity.is_finite() && quantity > 0. {
         (quantity * SHARE_UNITS).round() as u64
     } else {
@@ -434,7 +434,7 @@ fn to_units(quantity: f64) -> u64 {
 }
 
 /// Whole cents, rounded to the nearest; nothing below zero.
-fn to_cents(dollars: f64) -> u64 {
+pub(crate) fn to_cents(dollars: f64) -> u64 {
     if dollars.is_finite() && dollars > 0. {
         (dollars * 100.).round() as u64
     } else {

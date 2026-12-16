@@ -32,10 +32,11 @@ fn compare_holdings(scheduled: &Ledger, native: &AccountHoldings) {
         .collect();
     let book = &scheduled.books[STOCK];
     assert_eq!(book.lots.len(), active.len());
-    for (lot, native) in book.lots.iter().zip(&active) {
+    for (i, (lot, native)) in book.lots.iter().zip(&active).enumerate() {
+        let (units, basis) = book.lot(i);
         assert_eq!(lot.date, native.acquired_at);
-        near(lot.units, native.quantity.amount().to_f64().unwrap());
-        near(lot.us * lot.units, native.us_basis.to_f64_lossy());
+        near(units, native.quantity.amount().to_f64().unwrap());
+        near(basis, native.us_basis.to_f64_lossy());
     }
     near(
         book.canadian_cost(0),
@@ -314,7 +315,16 @@ fn native_lot_sales_agree_through_two_year_closes_and_the_scheduled_settlement()
     near(scheduled.realized_gain_tax, bill);
     assert_eq!(scheduled.pending, 0.);
     near(scheduled.total(), 1_000_000. - bill - 100.);
-    near(scheduled.books[STOCK].units, 500_000. - (bill + 100.) / 2.);
+    near(
+        scheduled.books[STOCK].units(),
+        500_000. - (bill + 100.) / 2.,
+    );
     // Funding the prior year's tax realizes a gain in the new tax year.
-    near(scheduled.gains[0][1], (bill + 100.) / 2. * 1.8);
+    // Ten percent of the proceeds is basis. A partial sale removes only
+    // whole cents of that cost, carrying the fraction with the remaining lot.
+    let proceeds = bill + 100.;
+    near(
+        scheduled.gains[0][1],
+        proceeds - (proceeds * 10.).floor() / 100.,
+    );
 }

@@ -47,11 +47,22 @@ pub struct Receipt {
     pub estate: Option<f64>,
 }
 
+/// A failed path has no receipt. Discard its state, including any
+/// postings made before the failing phase.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum RunError<E> {
+    #[error("accounting: {0}")]
+    Accounting(String),
+    #[error("{0}")]
+    Policy(E),
+}
+
 /// Review a target without advancing time, including on an opening-only quote.
-pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) {
+pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
     if book.reviews(month) {
-        book.rebalance(target, level, month);
+        book.rebalance(target, level, month)?;
     }
+    Ok(())
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -69,7 +80,7 @@ pub fn run<S, D, R, E>(
     mut budget: impl FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
     mut market: impl FnMut(&mut S, usize) -> Market,
     mut observe: impl FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
-) -> Result<usize, E> {
+) -> Result<usize, RunError<E>> {
     let end = months.end;
     monthly::advance(months, |month| {
         monthly::step_turn(AccountTurn {
@@ -106,35 +117,41 @@ where
     type Decision = Allocation<D>;
     type Draw = (Spending, R, Market);
     type Settlement = (Receipt, R, f64);
-    type Error = E;
+    type Error = RunError<E>;
 
-    fn decide(&mut self) -> Result<Self::Decision, E> {
-        (self.decide)(self.state, self.book, self.month)
+    fn decide(&mut self) -> Result<Self::Decision, Self::Error> {
+        (self.decide)(self.state, self.book, self.month).map_err(RunError::Policy)
     }
 
-    fn trade(&mut self, d: &Self::Decision) -> Result<(), E> {
-        review(self.book, self.month, d.level, d.target);
-        Ok(())
+    fn trade(&mut self, d: &Self::Decision) -> Result<(), Self::Error> {
+        review(self.book, self.month, d.level, d.target).map_err(RunError::Accounting)
     }
 
-    fn draw(&mut self, d: &Self::Decision) -> Result<Self::Draw, E> {
+    fn draw(&mut self, d: &Self::Decision) -> Result<Self::Draw, Self::Error> {
         let (spending, record) = (self.budget)(self.state, self.book, self.month, &d.decision);
         let market = (self.market)(self.state, self.month);
         Ok((spending, record, market))
     }
 
-    fn settle(&mut self, d: Self::Decision, draw: Self::Draw) -> Result<Self::Settlement, E> {
+    fn settle(
+        &mut self,
+        d: Self::Decision,
+        draw: Self::Draw,
+    ) -> Result<Self::Settlement, Self::Error> {
         let (spending, record, market) = draw;
         self.book.record_wages(self.month, d.level, spending.wages);
         self.book.record_income(d.level, spending.income_tax);
-        let paid = self.book.pay(
-            self.month,
-            d.level,
-            spending.income,
-            spending.essential,
-            spending.flexible,
-            spending.extra,
-        );
+        let paid = self
+            .book
+            .pay(
+                self.month,
+                d.level,
+                spending.income,
+                spending.essential,
+                spending.flexible,
+                spending.extra,
+            )
+            .map_err(RunError::Accounting)?;
         self.book.grow(market.returns, spending.payout_rate);
         let receipt = Receipt {
             paid,
@@ -145,7 +162,7 @@ where
         Ok((receipt, record, market.closing_level))
     }
 
-    fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, E> {
+    fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
         let (mut receipt, record, level) = settlement;
         self.book.pass_at_death(self.month, level);
         if self.last || self.book.closes_tax_year(self.month) {
@@ -155,6 +172,6 @@ where
             receipt.paid.unfunded += self.book.terminal_shortfall();
             receipt.resources = self.book.resources();
         }
-        (self.observe)(self.state, self.month, receipt, record)
+        (self.observe)(self.state, self.month, receipt, record).map_err(RunError::Policy)
     }
 }

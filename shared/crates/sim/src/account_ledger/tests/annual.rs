@@ -103,7 +103,7 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
                 },
             ]),
         );
-        path.pay(0, 1., gross - held, 0., 0., 0.);
+        path.pay(0, 1., gross - held, 0., 0., 0.).unwrap();
         path.grow([0.005, 0.04 / 12.], rate);
         let before_bill = path.total();
         let estate = path.close_tax_year(0, 1., true);
@@ -113,9 +113,9 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
         near(path.resources(), 1_800_000. + gross + 8000. - taxes);
         near(estate, path.resources());
         let levy = path.pending;
-        path.pay(1, 1., 0., 0., 0., 0.);
+        path.pay(1, 1., 0., 0., 0., 0.).unwrap();
         near(path.total(), before_bill - levy);
-        path.pay(2, 1., 0., 0., 0., 0.);
+        path.pay(2, 1., 0., 0., 0., 0.).unwrap();
         near(path.total(), before_bill - levy);
         path.close_tax_year(11, 1., false);
         near(path.pending, 0.);
@@ -150,7 +150,7 @@ fn a_sale_changes_the_full_return_exactly_once() {
             IncomeTax::default(),
         ]),
     );
-    b.pay(0, 1., 72_000., 172_000., 0., 0.);
+    b.pay(0, 1., 72_000., 172_000., 0., 0.).unwrap();
     let salary = Filer {
         wages: dollars(100000),
         ..Filer::default()
@@ -198,14 +198,14 @@ fn gross_plan_draws_are_taxable_even_if_withholding_is_zero() {
             &owner_opening(&[None]),
         );
         let take = 100_000. * (1. - rate);
-        near(b.pay(0, 1., 0., take, 0., 0.).essential, take);
+        near(b.pay(0, 1., 0., take, 0., 0.).unwrap().essential, take);
         b.close_tax_year(0, 1., false);
         near(b.total(), 0.);
         near(b.pretax_withdrawal_tax, 100_000. * rate);
         near(take - b.pending, 100_000. - taxes);
-        let missed = b.pay(1, 1., 0., 0., 0., 0.).unfunded;
+        let missed = b.pay(1, 1., 0., 0., 0., 0.).unwrap().unfunded;
         near(missed, (taxes - 100_000. * rate).max(0.));
-        near(b.pay(2, 1., 0., 0., 0., 0.).unfunded, 0.);
+        near(b.pay(2, 1., 0., 0., 0., 0.).unwrap().unfunded, 0.);
     }
 }
 
@@ -236,7 +236,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
     .unwrap();
     fork.pass_at_death(0, 0.5);
     for (mut branch, who) in [(fork, 1), (b, 0)] {
-        branch.pay(1, 1., 0., 30_000., 0., 0.);
+        branch.pay(1, 1., 0., 30_000., 0., 0.).unwrap();
         let y = branch.owners.as_ref().unwrap().income.as_ref().unwrap();
         assert_eq!(y.retirement(0).cpp, 3000.into());
         assert_eq!(y.retirement(who).governmental, 40000.into());

@@ -32,7 +32,7 @@
 //! runner preserves that quantity in the trade ledger instead of converting
 //! the displayed f64 quantity again.
 
-use crate::portfolio_state::{PricingUnits, Sleeve};
+use crate::portfolio_state::Sleeve;
 use cashflow::TaxFacet;
 use domain::id::LotId;
 use domain::time::Date;
@@ -68,12 +68,18 @@ impl Inheritance {
         }
     }
 
-    pub(crate) fn apply(&self, basis: &mut f64, acquired: &mut Date, value: f64) {
+    pub(crate) fn adjusted(&self, basis: f64, value: f64) -> f64 {
         if self.share >= 1. {
-            *basis = value;
-            *acquired = (*acquired).min(self.inherited_start);
+            value
         } else {
-            *basis += self.share * (value - *basis);
+            basis + self.share * (value - basis)
+        }
+    }
+
+    pub(crate) fn apply(&self, basis: &mut f64, acquired: &mut Date, value: f64) {
+        *basis = self.adjusted(*basis, value);
+        if self.share >= 1. {
+            *acquired = (*acquired).min(self.inherited_start);
         }
     }
 }
@@ -887,91 +893,6 @@ fn lot_gains(
     )
 }
 
-/// One lot of a book that carries nothing but units, its two costs per unit
-/// and the day it was acquired.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PlainLot {
-    pub quantity: f64,
-    pub us_per_unit: f64,
-    pub ca_per_unit: f64,
-    pub acquired_at: Date,
-}
-
-/// Sell every lot in `lots`, together worth `value`, and add what is realized
-/// to `gains`: US short-term, US long-term and Canadian, lot by lot in order.
-///
-/// This is [`realize_taxable_withdrawal_at_fx`] for a sleeve that holds
-/// exactly these lots at price weight one with no fund history, withdrawn in
-/// full, with the receipt left out. The common price, the holding-period
-/// classifier, the per-lot arithmetic and the order of every addition are the
-/// same, so the totals agree to the last bit; the test
-/// `plain_lots_realize_what_the_receipt_does` holds the two together. A Monte
-/// Carlo ledger that only totals its gains calls this once per sale instead
-/// of minting a lot identity and a sale line for every lot. Anything that
-/// needs the sale lines must build the receipt.
-pub fn realize_plain_lots_at_fx(
-    lots: &[PlainLot],
-    value: f64,
-    sale_date: Date,
-    cad_to_usd: f64,
-    gains: &mut [f64; 3],
-) {
-    realize_with_sales(lots, value, sale_date, cad_to_usd, gains, |_, _| {});
-}
-
-/// Keep each pair of recognized gains on the same arithmetic path as the
-/// annual totals. The observer receives nominal USD and CAD respectively.
-pub(crate) fn realize_with_sales(
-    lots: &[PlainLot],
-    value: f64,
-    sale_date: Date,
-    cad_to_usd: f64,
-    gains: &mut [f64; 3],
-    mut observe: impl FnMut(f64, f64),
-) {
-    // The whole sleeve is withdrawn: the amount is its value.
-    let fraction = withdrawn_fraction(value, value);
-    assert!(
-        cad_to_usd.is_finite() && cad_to_usd > 0.0,
-        "invalid realization FX"
-    );
-    if value <= 0.0 || lots.is_empty() {
-        return;
-    }
-    let units = lots
-        .iter()
-        .fold(PricingUnits::default(), |sum, lot| sum.adding(lot.quantity))
-        .total();
-    if units <= 0.0 {
-        return;
-    }
-    let price = value / units;
-    for lot in lots {
-        let shares_sold = fraction * lot.quantity;
-        if shares_sold <= 0.0 {
-            continue;
-        }
-        let (us_gain, ca_gain) = lot_gains(
-            shares_sold,
-            price,
-            cad_to_usd,
-            lot.us_per_unit,
-            lot.ca_per_unit,
-        );
-        assert!(us_gain.is_finite(), "invalid US realization character");
-        // As `SoldLotTax::us_income` with no short-term loss recharacterized.
-        let long = if is_long_term(lot.acquired_at, sale_date) {
-            us_gain
-        } else {
-            -0.0
-        };
-        observe(us_gain, ca_gain);
-        gains[0] += us_gain - long;
-        gains[1] += long;
-        gains[2] += ca_gain;
-    }
-}
-
 /// Gift `fmv` USD of the most-appreciated lots from `sleeve` **in kind** — a
 /// charitable transfer of appreciated securities, NOT a sale: no proceeds, no
 /// realized gain (IRC §170 no-gain on a gift of capital-gain property; ITA
@@ -1149,86 +1070,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The receipt-free path must total exactly what the receipt does, for
-    /// every mix of gains, losses and holding periods and from any running
-    /// totals. Invented lots from a fixed generator.
-    #[test]
-    fn plain_lots_realize_what_the_receipt_does() {
-        let mut state = 0x2026_1204_u64;
-        let mut next = move || {
-            state = state
-                .wrapping_mul(6364136223846793005)
-                .wrapping_add(1442695040888963407);
-            (state >> 11) as f64 / (1u64 << 53) as f64
-        };
-        let sale_date = ymd(2031, 3, 1);
-        let mut short_term_lots = 0;
-        for case in 0..4000 {
-            let quote = 0.2 + 5. * next();
-            let cad_to_usd = 0.55 + 0.4 * next();
-            let count = 1 + (next() * 6.) as usize;
-            let lots: Vec<PlainLot> = (0..count)
-                .map(|_| PlainLot {
-                    quantity: if case % 7 == 0 {
-                        1e-7 * next()
-                    } else {
-                        20_000. * next()
-                    },
-                    us_per_unit: quote * (0.3 + 1.2 * next()),
-                    ca_per_unit: quote / cad_to_usd * (0.3 + 1.2 * next()),
-                    acquired_at: ymd(
-                        2027 + (next() * 5.) as i32,
-                        1 + (next() * 12.) as u32,
-                        1 + (next() * 28.) as u32,
-                    ),
-                })
-                .filter(|lot| lot.acquired_at <= sale_date)
-                .collect();
-            let value: f64 = lots.iter().fold(0., |sum, lot| sum + lot.quantity * quote);
-            let receipt = Sleeve::new(
-                value,
-                lots.iter()
-                    .map(|lot| RuntimeLot {
-                        fund_history: None,
-                        id: LotId::new(),
-                        symbol: Symbol::new("SALE"),
-                        quantity: lot.quantity,
-                        price_weight: 1.,
-                        basis: portfolio::state::LotBasis {
-                            us_per_unit: lot.us_per_unit,
-                            ca_per_unit: lot.ca_per_unit,
-                        },
-                        acquired_at: lot.acquired_at,
-                        purchased_at: None,
-                        asset_class: AssetClass::Equity,
-                    })
-                    .collect(),
-            );
-            let start = [1e4 * (next() - 0.5), 1e6 * (next() - 0.5), 0.];
-            let mut expected = start;
-            for sale in
-                realize_taxable_withdrawal_at_fx(&receipt, value, sale_date, cad_to_usd).sells
-            {
-                let [long, short] = sale.tax.us_income();
-                expected[0] += short.amount;
-                expected[1] += long.amount;
-                expected[2] += sale.tax.ca_gain;
-                short_term_lots += usize::from(sale.tax.us_facet == TaxFacet::RealizedSTCGUS);
-            }
-            let mut got = start;
-            realize_plain_lots_at_fx(&lots, value, sale_date, cad_to_usd, &mut got);
-            assert_eq!(
-                got.map(f64::to_bits),
-                expected.map(f64::to_bits),
-                "case {case}: {got:?} against {expected:?}"
-            );
-        }
-        assert!(
-            short_term_lots > 500,
-            "the cases must include short-term lots"
-        );
     }
 
     fn lot(qty: f64, basis: f64, acquired: Date) -> RuntimeLot {
