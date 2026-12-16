@@ -200,10 +200,11 @@ def test_expatriation_response_requires_its_scenario_allocation(monkeypatch):
         tax.assess_year(scenario)
 
 
-@pytest.mark.parametrize('salary,change', [(3500, '0'), (50000, '93'), (85000, '142.20')])
+@pytest.mark.parametrize('salary,change', [(3500, '-0.35'), (50000, '88'), (85000, '104.15')])
 def test_requested_year_reaches_the_canadian_payroll_schedule(salary, change):
-    # Hold the income and dollar thresholds fixed. CPP Schedule 1 cuts the
-    # employee base rate by 0.2 percentage points in 2027, up to the ceiling.
+    # CPP savings of $0, $93 and $142.20 are offset by the higher EI premium.
+    # EI rises from 1.63% of up to $68,900 to 1.64% of up to $70,800.
+    # At both ceilings the increase is $1,161.12 - $1,123.07 = $38.05.
     income = [['EmploymentSalary', D(salary)]]
     person = dict(born='1980-01-01', us=income, canada=income)
 
