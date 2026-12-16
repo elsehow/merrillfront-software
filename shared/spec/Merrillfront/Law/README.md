@@ -1825,6 +1825,13 @@ with every figure checked by hand.
   recapture accounts, high-tax reclassification and preferential rate
   adjustments to these weights. The separate `US.counted` rule is not
   applied by the annual assembler.
+* [Loss accounts](US/LossAccounts.lean) treats the subsequent ordering in
+  isolation. For one current foreign loss category and three foreign
+  baskets, it allocates current losses before recapturing overall foreign,
+  separate limitation and overall domestic losses in order. The examples
+  include offsetting accounts. The proofs cover conservation and both
+  ordinary recapture caps. A filing calculation would still need the
+  opening accounts, adjusted income by category and any elections.
 * The translated Rust proofs in [Treaty](Engine/Proof/Treaty.lean) cover
   both source tests, the domestic-loss reduction and the proportional share.
   [Sales](Engine/Proof/Sales.lean) connects the reported and estimated

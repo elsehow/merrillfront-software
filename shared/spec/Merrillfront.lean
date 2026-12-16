@@ -56,6 +56,7 @@ public import Merrillfront.Law.US.Retirement
 public import Merrillfront.Law.US.MinimumTax
 public import Merrillfront.Law.US.Return
 public import Merrillfront.Law.US.CreditLimit
+public import Merrillfront.Law.US.LossAccounts
 public import Merrillfront.Law.US.Elections
 public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.Canada.ForeignTaxCredit
