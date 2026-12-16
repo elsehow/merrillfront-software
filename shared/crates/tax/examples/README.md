@@ -112,3 +112,25 @@ the years on each side of the change, at and above the ceiling, with the
 published rates and the rounding rule in EI Act s. 6(2). The gate compares
 the marked block with the Rust export. It also checks independent payroll,
 annual settlement and broker examples. Keep earlier years reproducible.
+
+## Canadian and US income tax schedules
+
+The bracket tables under `data/tax` contain nominal dollars and fractional
+rates. They supply the annual assessment with its base figures and the dated
+blocks in `spec/Merrillfront/Law/Canada/Rates.lean` and
+`spec/Merrillfront/Law/US/Rates.lean`. The legal reasoning and worked
+examples live alongside those blocks. `data/tax/PROVENANCE.toml` records the
+sources and statutory references.
+
+From `shared`, build the exporter and print the revised blocks.
+
+```sh
+cargo build --locked --offline -p tax --features market/synthetic-data --example tax_schedules
+target/debug/examples/tax_schedules canada
+target/debug/examples/tax_schedules us
+```
+
+Replace the marked blocks and review the independent worked examples and
+Rust assessment tests against the cited sources. The gate checks both
+blocks against the exporter. Projected indices, exchange rates and the
+US senior deduction's enacted end are applied by the assessment adapter.

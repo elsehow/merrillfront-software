@@ -26,6 +26,13 @@ filing_status: single
 # (OBBBA-permanent) and inflation-adjusted under § 1(f) / § 63(c)(4) for 2026.
 standard_deduction: 16100
 
+# Rev. Proc. 2025-32 §§ 4.14 and 4.10.
+aged_deduction: 2050
+minimum_tax:
+  exemption: 90100
+  phaseout_start: 500000
+  breakpoint: 244500
+
 # Ordinary income brackets. § 1(j)(2)(C). Seven rates (10/12/22/24/32/35/37%).
 # Per OBBBA § 70101, the 2017-vintage seven-bracket structure is now permanent.
 brackets:

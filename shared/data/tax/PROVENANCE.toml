@@ -1,9 +1,9 @@
-# Provenance for statutory tax-bracket vendor data.
+# Provenance for statutory tax schedules and related annual amounts.
 #
 # Each entry records:
 #   - source: canonical document name + identifier
 #   - source_url: URL fetched
-#   - fetched_at: ISO date the data was retrieved
+#   - fetched_at: ISO date the data was retrieved, when recorded
 #   - authority: statutory citation(s) for the figures encoded
 #   - notes: any caveats, deviations, or cross-checks
 #
@@ -32,6 +32,20 @@ year 2026 per § 63(c)(4). The two sources are internally consistent.
 NIIT (§ 1411, 3.8% on investment income above $250k MFJ threshold) is not
 encoded in this file; it lives in the surtax module since its threshold is
 statutory and unindexed.
+"""
+
+[us.annual_assessment]
+source = "IRS Rev. Proc. 2025-32; IRS Notice 2025-67; Pub. L. 119-21 § 70103(a)"
+source_url = "https://www.irs.gov/pub/irs-drop/rp-25-32.pdf"
+retirement_source_url = "https://www.irs.gov/pub/irs-drop/n-25-67.pdf"
+authority = "Rev. Proc. §§ 4.01 Tables 1, 3, 4; 4.03; 4.10; 4.14; IRC §§ 55, 63(f), 151(d)(5)(C), 219(b)(5), 402(g), 414(v), 457(e)(15)"
+notes = """
+The joint, separate and single data supply the 2026 annual assessment. The
+aged additional deduction and alternative minimum tax amounts come from
+Rev. Proc. 2025-32. The senior deduction is a nominal $6,000 through tax year
+2028 under the Act. Notice 2025-67 sets the 2026 retirement amounts, including
+the wage threshold applied to the preceding calendar year's wages.
+The annual-amount entries were transferred from the cited Lean treatment.
 """
 
 [ca.federal]
@@ -63,6 +77,24 @@ under ITA § 38(a) is in force for 2026.
 
 Eligible dividend mechanics (gross-up 38%, federal DTC 15.0198% of grossed-up
 amount = 6/11 of the gross-up) are unchanged for 2026.
+"""
+
+[ca.annual_assessment]
+source = "CRA 2024 to 2027 indexation table, modified 2026-11-26; CRA T4040 Chart 3, line 32; BC personal income tax credits for 2026"
+source_url = "https://www.canada.ca/en/revenue-agency/services/tax/individuals/frequently-asked-questions-individuals/adjustment-personal-income-tax-benefit-amounts.html"
+rrsp_source_url = "https://www.canada.ca/en/revenue-agency/services/forms-publications/publications/t4040/rrsps-other-registered-plans-retirement.html"
+bc_source_url = "https://www2.gov.bc.ca/gov/content/taxes/income-taxes/personal/credits/basic"
+authority = "ITA §§ 118(1.1), (2), (3), (10), 118.1, 121, 127.51, 146(1), 156.1(1); BC ITA §§ 4.31, 4.32, 4.301, 4.4, 4.69"
+notes = """
+The annual-amount entries were transferred from the cited Lean treatment:
+both age and pension amounts, federal employment amount, OAS recovery
+threshold, RRSP dollar limit, federal individual minimum-tax exemption
+and instalment threshold, and the BC tax reduction. The Canadian minimum
+tax exemption and the start of the federal basic personal amount phaseout
+both use the first threshold of the 29% bracket. The annual assessment
+uses the statutory dividend credit fractions on the gross-up. The Decimal
+dividend APIs continue to use their published rounded rates applied to
+the grossed-up total.
 """
 
 [ca.social_insurance]

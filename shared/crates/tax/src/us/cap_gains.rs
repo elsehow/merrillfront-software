@@ -160,19 +160,15 @@ pub fn ltcg_brackets_for(
     if year != 2026 {
         return Err(UsTaxError::NoBracketData(year));
     }
-    let doc = super::federal::brackets_doc_for(filing)?;
-    let table = crate::brackets::parse_bracket_sequence::<USD>(
-        &serde_yaml::Value::Mapping(
-            [(
-                serde_yaml::Value::String("brackets".into()),
-                doc["ltcg_brackets"].clone(),
-            )]
-            .into_iter()
-            .collect(),
-        ),
-        year,
-    )
-    .map_err(|e| UsTaxError::Malformed(e.0))?;
+    ltcg_brackets_from_doc(super::federal::brackets_doc_for(filing)?, year)
+}
+
+pub(crate) fn ltcg_brackets_from_doc(
+    doc: &serde_yaml::Value,
+    year: i32,
+) -> Result<Vec<(Decimal, Decimal)>, UsTaxError> {
+    let table = crate::brackets::parse_brackets_at::<USD>(doc, "ltcg_brackets", year)
+        .map_err(|e| UsTaxError::Malformed(e.0))?;
     Ok(table
         .brackets()
         .iter()

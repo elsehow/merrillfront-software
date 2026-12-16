@@ -151,62 +151,75 @@ structure Rates extends Figures where
 /-- A rate of `percent` percent. -/
 def pct (percent : ℕ) (atMost : percent ≤ 100 := by decide) : Rate := ⟨percent * 10000, by omega⟩
 
-/-- **§1(j)(2)(A) for 2026**, married filing jointly and surviving spouses (Rev.
-Proc. 2025-32, §4.01, Table 1). Each band is the width between two of the
-table's thresholds, in cents. -/
-def joint2026 : Schedule :=
-  ⟨[⟨2480000, pct 10⟩, ⟨10080000 - 2480000, pct 12⟩, ⟨21140000 - 10080000, pct 22⟩,
-    ⟨40355000 - 21140000, pct 24⟩, ⟨51245000 - 40355000, pct 32⟩, ⟨76870000 - 51245000, pct 35⟩], pct 37⟩
-
-/-- The bands an unmarried individual and a married individual filing
-separately share in 2026, up to $256,225 (Tables 3 and 4). -/
-def lower2026 : List Band :=
-  [⟨1240000, pct 10⟩, ⟨5040000 - 1240000, pct 12⟩, ⟨10570000 - 5040000, pct 22⟩,
-    ⟨20177500 - 10570000, pct 24⟩, ⟨25622500 - 20177500, pct 32⟩]
-
-/-- **§1(j)(2)(C) for 2026**, unmarried individuals (Table 3). -/
-def single2026 : Schedule := ⟨lower2026 ++ [⟨64060000 - 25622500, pct 35⟩], pct 37⟩
-
-/-- **§1(j)(2)(D) for 2026**, married individuals filing separate returns
-(Table 4). -/
-def separate2026 : Schedule := ⟨lower2026 ++ [⟨38435000 - 25622500, pct 35⟩], pct 37⟩
-
 /-- **§55(b)(1)(A)'s rates**: 26 percent of the taxable excess up to
 `breakpoint`, and 28 percent above it. -/
 def minimumRates (breakpoint : ℕ) : Schedule := ⟨[⟨breakpoint, pct 26⟩], pct 28⟩
 
-/-- **The US's rates for 2026**: §1(j)(2)'s tables as Rev. Proc. 2025-32,
-§4.01, prescribes them, and §1(h)'s breakpoints, the maximum zero rate and
-15-percent rate amounts of §1(j)(5)(B), as §4.03 adjusts them; the standard
-deduction of §4.14, §151(d)(5)(C)'s $6,000, the minimum tax's amounts of
-§4.10, phasing out at 50% (§55(d)(4)(A)(ii)(IV)), and Notice 2025-67's
-limits. -/
+/-! Rev. Proc. 2025-32 §4.01 Tables 1, 3 and 4 give the schedules for joint,
+ unmarried and separate filers. The bands are differences between thresholds
+ in cents. Section 4.03 gives the capital gain thresholds. Section 4.10 gives
+ the minimum tax figures, and §4.14 gives the standard deductions. Notice
+ 2025-67 gives the retirement limits. IRC §151(d)(5)(C)(i) grants the senior
+ deduction for tax years beginning before January 1, 2029. -/
+
+-- Begin figures from data/tax/us/brackets*_2026.yaml
+def joint2026 : Schedule :=
+  ⟨[⟨2480000, pct 10⟩,
+    ⟨10080000 - 2480000, pct 12⟩,
+    ⟨21140000 - 10080000, pct 22⟩,
+    ⟨40355000 - 21140000, pct 24⟩,
+    ⟨51245000 - 40355000, pct 32⟩,
+    ⟨76870000 - 51245000, pct 35⟩], pct 37⟩
+
+def separate2026 : Schedule :=
+  ⟨[⟨1240000, pct 10⟩,
+    ⟨5040000 - 1240000, pct 12⟩,
+    ⟨10570000 - 5040000, pct 22⟩,
+    ⟨20177500 - 10570000, pct 24⟩,
+    ⟨25622500 - 20177500, pct 32⟩,
+    ⟨38435000 - 25622500, pct 35⟩], pct 37⟩
+
+def single2026 : Schedule :=
+  ⟨[⟨1240000, pct 10⟩,
+    ⟨5040000 - 1240000, pct 12⟩,
+    ⟨10570000 - 5040000, pct 22⟩,
+    ⟨20177500 - 10570000, pct 24⟩,
+    ⟨25622500 - 20177500, pct 32⟩,
+    ⟨64060000 - 25622500, pct 35⟩], pct 37⟩
+
+def lower2026 : List Band := single2026.bands.take 5
+
 def rates2026 : Rates where
-  ordinary
-    | .joint => joint2026
-    | .separate => separate2026
-    | .other => single2026
+  ordinary | .joint => joint2026 | .separate => separate2026 | .other => single2026
   capitalGains
     | .joint => capitalGainRates 9890000 (61370000 - 9890000)
     | .separate => capitalGainRates 4945000 (30685000 - 4945000)
     | .other => capitalGainRates 4945000 (54550000 - 4945000)
   rising f := by cases f <;> exact capitalGainRates_rising _ _
-  basicDeduction | .joint => 3220000 | .separate => 1610000 | .other => 1610000
-  agedDeduction | .other => 205000 | _ => 165000
+  basicDeduction
+    | .joint => 3220000
+    | .separate => 1610000
+    | .other => 1610000
+  agedDeduction
+    | .joint => 165000
+    | .separate => 165000
+    | .other => 205000
   senior := 600000
-  exemption | .joint => ⟨14020000, 100000000⟩ | .separate => ⟨7010000, 50000000⟩ | .other => ⟨9010000, 50000000⟩
+  exemption
+    | .joint => ⟨14020000, 100000000⟩
+    | .separate => ⟨7010000, 50000000⟩
+    | .other => ⟨9010000, 50000000⟩
   phaseOut := pct 50
-  minimum | .separate => minimumRates 12225000 | _ => minimumRates 24450000
+  minimum
+    | .joint => minimumRates 24450000
+    | .separate => minimumRates 12225000
+    | .other => minimumRates 24450000
   limits := ⟨2450000, 800000, 1125000, 15000000, 750000, 110000⟩
 
-/-! ## Provisions enacted for a span of years -/
-
-/-- **The last tax year the deduction for seniors applies to**: §151(d)(5)(C)(i),
-"In the case of a taxable year beginning before January 1, 2029, there shall
-be allowed a deduction in an amount equal to $6,000 for each qualified
-individual" (Pub. L. 119-21, §70103(a)). A tax year is a calendar year
-(`Date.taxYear`), so the last to begin before 2029 is 2028. -/
 def seniorThrough : ℕ := 2028
+-- End US figures
+
+/-! ## Provisions enacted for a span of years -/
 
 /-- **What of a year's rates a later year keeps**, when its law is assumed from
 that year's (`TaxTreatment.lapse`): a provision enacted only through a year

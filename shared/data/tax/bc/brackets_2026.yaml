@@ -44,6 +44,17 @@ brackets:
 # per Budget 2026 amendment).
 basic_personal_amount: 13216
 
+# BC ITA §§ 4.31, 4.32 and 4.301, 2026 BC personal income tax credits.
+age_amount:
+  amount: 5927
+  phaseout_start: 44119
+  phaseout_rate: 0.15
+pension_amount: 1000
+tax_reduction:
+  amount: 690
+  phaseout_start: 25570
+  phaseout_rate: 0.0356
+
 # BC charitable donation tax credit (BC ITA § 4.4): first $200 at the lowest
 # provincial rate; 20.5% on the lesser of the excess gift and taxable income
 # above the top provincial threshold; 16.8% on the remaining excess gift.
@@ -62,3 +73,9 @@ charitable_credit_mid_rate: 0.168
 # year-aware callers keep working if BC revisits them in a future budget.
 bc_dividend_tax_credit_eligible: 0.12
 bc_dividend_tax_credit_non_eligible: 0.0196
+
+# BC ITA § 4.69 fractions used by the annual assessment on the gross-up itself.
+# The Decimal dividend-credit API above takes the grossed-up total.
+dividend_credit_on_gross_up:
+  eligible: { numerator: 828, denominator: 1900 }
+  non_eligible: { numerator: 15, denominator: 100 }

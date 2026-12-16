@@ -1,8 +1,6 @@
 //! A year's figures for the proved engine (`us::Figures`, `canada::Rates`),
-//! in whole cents and millionths, from production's vendored 2026 data, with
-//! what the data does not carry taken from the specification's 2026 treatment
-//! (`Law/US/Rates.lean`, `Law/Canada/Rates.lean`; transcribed in
-//! `spec/taxes/tests/examples.rs`).
+//! in whole cents and millionths, from the vendored tables in `data/tax`.
+//! The specification's dated inputs are exported from these same figures.
 //!
 //! The engine has one unit of account. Production's runs settle in US
 //! dollars, so every Canadian dollar figure is converted at the year's
@@ -20,6 +18,8 @@ use std::sync::OnceLock;
 use taxes::canada::{self, Fraction, Part, Payroll, Tapered};
 use taxes::schedule::{Band, Schedule};
 use taxes::us::{Exemption, Figures, Limits, PerFiling};
+
+mod inputs;
 
 /// The only tax year production vendors data for. Its figures are projected
 /// to the simulated year subject to enacted end dates (US.Rates.inForce).
@@ -118,37 +118,13 @@ fn schedule(brackets: &[(Decimal, Decimal)], scale: Decimal) -> Result<Schedule,
     Ok(Schedule { bands, top })
 }
 
-fn pct(percent: u128) -> u128 {
-    percent * 10_000
-}
-
-/// A schedule given in the specification's own cents.
-fn spec_schedule(widths: &[(u128, u128)], top: u128, scale: Decimal) -> Schedule {
-    let mut bands = Vec::new();
-    let mut at = 0u128;
-    for &(width, rate) in widths {
-        bands.push(Band {
-            width: scaled(at + width, scale) - scaled(at, scale),
-            rate,
-        });
-        at += width;
-    }
-    Schedule { bands, top }
-}
-
-/// The specification's cents, scaled and rounded to a cent.
-fn scaled(cents_2026: u128, scale: Decimal) -> u128 {
+/// Scale a nominal dollar amount and round to a cent.
+fn scaled(amount: u64, scale: Decimal) -> u128 {
+    let nominal_cents = u128::from(amount) * 100;
     if scale == Decimal::ONE {
-        return cents_2026;
+        return nominal_cents;
     }
-    cents(dollars(cents_2026) * scale)
-}
-
-fn yaml_f64(v: &serde_yaml::Value, what: &str) -> Result<Decimal, EngineError> {
-    v.as_f64()
-        .and_then(|f| Decimal::try_from(f).ok())
-        .map(|d| d.normalize())
-        .ok_or_else(|| EngineError::Data(what.into()))
+    cents(dollars(nominal_cents) * scale)
 }
 
 // Keep only the published tables, never household inputs or outcomes.
@@ -164,17 +140,22 @@ fn published<T>(
     Ok(cell.get_or_init(|| value))
 }
 
+/// The last tax year with the senior deduction under IRC §151(d)(5)(C)(i).
+pub fn senior_deduction_through() -> Result<i32, EngineError> {
+    Ok(inputs::us_common()?.senior_deduction.through_year)
+}
+
 /// The US's figures for the frozen year, with indexed amounts multiplied by
-/// `index`. From the data: the joint and single schedules, their §1(h)
-/// schedules and standard deductions. From the specification (Rev. Proc.
-/// 2025-32): a married person's separate return, the additional deduction of
-/// the aged, the senior deduction, the minimum tax's exemption, phase-out and
-/// schedule, and the plan limits.
+/// `index`. The senior deduction is a nominal amount with an enacted end.
 pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
-    // §151(d)(5)(C)(i): $6,000 through 2028, not indexed.
-    let senior = if year <= 2028 { 600_000 } else { 0 };
+    let common = inputs::us_common()?;
+    let senior = if year <= common.senior_deduction.through_year {
+        u128::from(common.senior_deduction.amount) * 100
+    } else {
+        0
+    };
     if index != Decimal::ONE {
-        return indexed_us(index, senior);
+        return indexed_us(index, senior, common);
     }
     static WITH_SENIOR: OnceLock<Figures> = OnceLock::new();
     static WITHOUT_SENIOR: OnceLock<Figures> = OnceLock::new();
@@ -183,14 +164,19 @@ pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
     } else {
         &WITH_SENIOR
     };
-    published(cell, || indexed_us(index, senior)).cloned()
+    published(cell, || indexed_us(index, senior, common)).cloned()
 }
 
-fn indexed_us(index: Decimal, senior: u128) -> Result<Figures, EngineError> {
+fn indexed_us(
+    index: Decimal,
+    senior: u128,
+    common: &inputs::UsCommon,
+) -> Result<Figures, EngineError> {
     use crate::us::{cap_gains, federal};
-    use federal::FilingStatus::{MarriedJoint, Single};
-    let ordinary = |filing| -> Result<Schedule, EngineError> {
-        let table = federal::load_brackets(filing, YEAR)?;
+    let docs = inputs::us_documents();
+    let supplemental = inputs::us_filing()?;
+    let ordinary = |doc| -> Result<Schedule, EngineError> {
+        let table = federal::parse_ordinary_brackets(doc, YEAR)?;
         let brackets: Vec<_> = table
             .brackets()
             .iter()
@@ -198,95 +184,93 @@ fn indexed_us(index: Decimal, senior: u128) -> Result<Figures, EngineError> {
             .collect();
         schedule(&brackets, index)
     };
-    let gains = |filing| -> Result<Schedule, EngineError> {
-        schedule(&cap_gains::ltcg_brackets_for(filing, YEAR)?, index)
+    let gains = |doc| -> Result<Schedule, EngineError> {
+        schedule(&cap_gains::ltcg_brackets_from_doc(doc, YEAR)?, index)
     };
-    let deduction = |filing| -> Result<u128, EngineError> {
+    let deduction = |doc| -> Result<u128, EngineError> {
         Ok(cents(
-            federal::standard_deduction(filing, YEAR)?.amount() * index,
+            federal::standard_deduction_from_doc(doc)?.amount() * index,
         ))
     };
-    let lower = [
-        (1_240_000, pct(10)),
-        (5_040_000 - 1_240_000, pct(12)),
-        (10_570_000 - 5_040_000, pct(22)),
-        (20_177_500 - 10_570_000, pct(24)),
-        (25_622_500 - 20_177_500, pct(32)),
-        (38_435_000 - 25_622_500, pct(35)),
-    ];
-    let minimum = |breakpoint| spec_schedule(&[(breakpoint, pct(26))], pct(28), index);
     let s = |c| scaled(c, index);
+    let exemption = |amt: &inputs::UsMinimum| Exemption {
+        amount: s(amt.exemption),
+        phase_out_from: s(amt.phaseout_start),
+    };
+    // IRC §55(b)(1)(A). The rate changes at an indexed breakpoint.
+    let minimum = |amt: &inputs::UsMinimum| Schedule {
+        bands: vec![Band {
+            width: s(amt.breakpoint),
+            rate: 260_000,
+        }],
+        top: 280_000,
+    };
+    let limits = &common.retirement_limits;
     Ok(Figures {
         ordinary: PerFiling {
-            joint: ordinary(MarriedJoint)?,
-            separate: spec_schedule(&lower, pct(37), index),
-            other: ordinary(Single)?,
+            joint: ordinary(docs.joint)?,
+            separate: ordinary(docs.separate)?,
+            other: ordinary(docs.other)?,
         },
         capital_gains: PerFiling {
-            joint: gains(MarriedJoint)?,
-            separate: spec_schedule(
-                &[(4_945_000, 0), (30_685_000 - 4_945_000, pct(15))],
-                pct(20),
-                index,
-            ),
-            other: gains(Single)?,
+            joint: gains(docs.joint)?,
+            separate: gains(docs.separate)?,
+            other: gains(docs.other)?,
         },
         basic_deduction: PerFiling {
-            joint: deduction(MarriedJoint)?,
-            separate: s(1_610_000),
-            other: deduction(Single)?,
+            joint: deduction(docs.joint)?,
+            separate: deduction(docs.separate)?,
+            other: deduction(docs.other)?,
         },
         aged_deduction: PerFiling {
-            joint: s(165_000),
-            separate: s(165_000),
-            other: s(205_000),
+            joint: s(supplemental.joint.aged_deduction),
+            separate: s(supplemental.separate.aged_deduction),
+            other: s(supplemental.other.aged_deduction),
         },
         senior,
         exemption: PerFiling {
-            joint: Exemption {
-                amount: s(14_020_000),
-                phase_out_from: s(100_000_000),
-            },
-            separate: Exemption {
-                amount: s(7_010_000),
-                phase_out_from: s(50_000_000),
-            },
-            other: Exemption {
-                amount: s(9_010_000),
-                phase_out_from: s(50_000_000),
-            },
+            joint: exemption(&supplemental.joint.minimum_tax),
+            separate: exemption(&supplemental.separate.minimum_tax),
+            other: exemption(&supplemental.other.minimum_tax),
         },
-        phase_out: pct(50),
+        phase_out: millionths(common.minimum_tax_phaseout_rate)?,
         minimum: PerFiling {
-            joint: minimum(24_450_000),
-            separate: minimum(12_225_000),
-            other: minimum(24_450_000),
+            joint: minimum(&supplemental.joint.minimum_tax),
+            separate: minimum(&supplemental.separate.minimum_tax),
+            other: minimum(&supplemental.other.minimum_tax),
         },
         limits: Limits {
-            deferral: s(2_450_000),
-            catch_up: s(800_000),
-            catch_up_at60: s(1_125_000),
-            roth_catch_up: s(15_000_000),
-            ira: s(750_000),
-            ira_catch_up: s(110_000),
+            deferral: s(limits.deferral),
+            catch_up: s(limits.catch_up),
+            catch_up_at60: s(limits.catch_up_at_60),
+            roth_catch_up: s(limits.roth_catch_up),
+            ira: s(limits.ira),
+            ira_catch_up: s(limits.ira_catch_up),
         },
     })
 }
 
-fn bp(n: u128) -> u128 {
-    n * 100
+fn tapered(input: &inputs::TaperedAmount, scale: Decimal) -> Result<Tapered, EngineError> {
+    Ok(Tapered {
+        amount: scaled(input.amount, scale),
+        start: scaled(input.phaseout_start, scale),
+        rate: millionths(input.phaseout_rate)?,
+    })
+}
+
+fn fraction(input: &inputs::Ratio) -> Result<Fraction, EngineError> {
+    if input.denominator == 0 || input.numerator > input.denominator {
+        return Err(EngineError::Data("invalid dividend credit fraction".into()));
+    }
+    Ok(Fraction {
+        num: input.numerator.into(),
+        den: input.denominator.into(),
+    })
 }
 
 /// Canada's and BC's figures for the frozen year, in US cents at
 /// `usd_per_cad`, the federal amounts indexed by `indices.ca` and BC's by
-/// `indices.bc_index()`. From the data: both schedules, both basic personal
-/// amounts and the federal one's phase-out, the donation credit's rates, and
-/// CPP, CPP2 and EI. From the specification (`Canada.rates2026`): the age,
-/// pension and employment amounts, BC's tax reduction, the dividend credits
-/// as the statute's fractions of the gross-up (s. 121; BC ITA s. 4.69), the
-/// RRSP dollar limit, the OAS recovery threshold, the minimum tax's
-/// exemption, the first $200 of gifts each part credits at its lowest rate and
-/// the instalment threshold.
+/// `indices.bc_index()`. The statutes' nominal amounts are only converted.
 pub fn canada_rates(
     indices: TableIndices,
     usd_per_cad: Decimal,
@@ -303,8 +287,9 @@ fn canada_rates_for(
     let prov = indices.bc_index().value() * usd_per_cad;
     static POLICY: OnceLock<crate::income::CaPolicy> = OnceLock::new();
     let policy = published(&POLICY, || Ok(crate::income::CaPolicy::load(YEAR)?))?;
-    let ca_doc = crate::ca::brackets_doc_2026();
-    let bc_doc = crate::ca::bc::brackets_doc_2026();
+    let (ca, bc) = inputs::canada()?;
+    let ca_part = &ca.part;
+    let bc_part = &bc.part;
     let c = |dollars: Decimal, scale: Decimal| cents(dollars * scale);
     let federal = Part {
         schedule: schedule(&policy.federal, fed)?,
@@ -312,27 +297,20 @@ fn canada_rates_for(
         basic_cut: c(policy.bpa_max, fed) - c(policy.bpa_min, fed),
         basic_from: c(policy.bpa_start, fed),
         basic_width: c(policy.bpa_end, fed) - c(policy.bpa_start, fed),
-        age: Tapered {
-            amount: scaled(920_800, fed),
-            start: scaled(4_643_200, fed),
-            rate: 150_000,
-        },
+        age: tapered(&ca_part.age_amount, fed)?,
         // s. 118(3): $2,000, not indexed.
-        pension: scaled(200_000, usd_per_cad),
-        employment: scaled(150_100, fed),
+        pension: scaled(ca_part.pension_amount, usd_per_cad),
+        employment: scaled(ca.employment_amount, fed),
         reduction: Tapered {
             amount: 0,
             start: 0,
             rate: 0,
         },
-        other_credit: Fraction { num: 9, den: 13 },
-        eligible_credit: Fraction { num: 6, den: 11 },
-        gift_rate: millionths(yaml_f64(
-            &ca_doc["charitable_credit_mid_rate"],
-            "federal donation credit rate",
-        )?)?,
+        other_credit: fraction(&ca_part.dividend_credit_on_gross_up.non_eligible)?,
+        eligible_credit: fraction(&ca_part.dividend_credit_on_gross_up.eligible)?,
+        gift_rate: millionths(ca_part.charitable_credit_mid_rate)?,
         // s. 118.1(3), B: $200, not indexed.
-        gift_first: scaled(20_000, usd_per_cad),
+        gift_first: scaled(ca_part.charitable_credit_first_tier_threshold, usd_per_cad),
     };
     let province = Part {
         schedule: schedule(&policy.bc, prov)?,
@@ -340,29 +318,15 @@ fn canada_rates_for(
         basic_cut: 0,
         basic_from: 0,
         basic_width: 0,
-        age: Tapered {
-            amount: scaled(592_700, prov),
-            start: scaled(4_411_900, prov),
-            rate: 150_000,
-        },
-        pension: scaled(100_000, usd_per_cad),
+        age: tapered(&bc_part.age_amount, prov)?,
+        pension: scaled(bc_part.pension_amount, usd_per_cad),
         employment: 0,
-        reduction: Tapered {
-            amount: scaled(69_000, prov),
-            start: scaled(2_557_000, prov),
-            rate: bp(356),
-        },
-        gift_rate: millionths(yaml_f64(
-            &bc_doc["charitable_credit_mid_rate"],
-            "BC donation credit rate",
-        )?)?,
-        other_credit: Fraction { num: 15, den: 100 },
-        eligible_credit: Fraction {
-            num: 828,
-            den: 1900,
-        },
+        reduction: tapered(&bc.tax_reduction, prov)?,
+        gift_rate: millionths(bc_part.charitable_credit_mid_rate)?,
+        other_credit: fraction(&bc_part.dividend_credit_on_gross_up.non_eligible)?,
+        eligible_credit: fraction(&bc_part.dividend_credit_on_gross_up.eligible)?,
         // BC ITA s. 4.4(2), B: $200, not indexed.
-        gift_first: scaled(20_000, usd_per_cad),
+        gift_first: scaled(bc_part.charitable_credit_first_tier_threshold, usd_per_cad),
     };
     let p = crate::ca::payroll::projected(year);
     // CPP s. 19. The exemption is nominal, the ceilings are indexed.
@@ -379,14 +343,14 @@ fn canada_rates_for(
         ei: p.ei_ppm.into(),
     };
     Ok(canada::Rates {
-        rrsp_limit: scaled(3_381_000, fed),
+        rrsp_limit: scaled(ca.rrsp_dollar_limit, fed),
         federal,
         province,
         payroll,
-        oas_threshold: scaled(9_532_300, fed),
-        minimum_exemption: scaled(18_144_000, fed),
+        oas_threshold: scaled(ca.oas_recovery_threshold, fed),
+        minimum_exemption: scaled(ca.minimum_tax_exemption, fed),
         // s. 156.1(1), "instalment threshold", (b): $3,000, not indexed.
-        instalment_threshold: scaled(300_000, usd_per_cad),
+        instalment_threshold: scaled(ca.instalment_threshold, usd_per_cad),
     })
 }
 

@@ -32,9 +32,9 @@ brackets:
     marginal_rate: 0.205
   - threshold: 117045
     marginal_rate: 0.260
-  - threshold: 181440
+  - threshold: &fourth_bracket 181440
     marginal_rate: 0.290
-  - threshold: 258482
+  - threshold: &top_bracket 258482
     marginal_rate: 0.330
 
 # Basic Personal Amount (§ 118(1.1)). Two-tier:
@@ -45,8 +45,22 @@ brackets:
 basic_personal_amount:
   max: 16452
   min: 14829
-  phaseout_start: 181440  # full BPA applies up to this income
-  phaseout_end: 258482    # minimum BPA applies above this income
+  phaseout_start: *fourth_bracket  # full BPA applies up to this income
+  phaseout_end: *top_bracket       # minimum BPA applies above this income
+
+# CRA indexation table, ITA §§ 118(2), (3), (10), and OAS recovery threshold.
+age_amount:
+  amount: 9208
+  phaseout_start: 46432
+  phaseout_rate: 0.15
+pension_amount: 2000
+employment_amount: 1501
+oas_recovery_threshold: 95323
+
+# CRA T4040 Chart 3, line 32; ITA §§ 127.51, 156.1(1).
+rrsp_dollar_limit: 33810
+minimum_tax_exemption: *fourth_bracket
+instalment_threshold: 3000
 
 # Capital gains inclusion rate. § 38(a). 50% for 2026.
 # The June 2024 proposal to raise this to 66.67% above $250k of annual gains
@@ -70,6 +84,12 @@ non_eligible_dividend_gross_up: 0.15
 # Federal dividend tax credit for non-eligible dividends. § 121(1), set by
 # regulation at 9.0301% of the grossed-up dividend for 2026.
 federal_dividend_tax_credit_non_eligible: 0.090301
+
+# ITA § 121 fractions used by the annual assessment on the gross-up itself.
+# The Decimal dividend-credit API above takes the grossed-up total.
+dividend_credit_on_gross_up:
+  eligible: { numerator: 6, denominator: 11 }
+  non_eligible: { numerator: 9, denominator: 13 }
 
 # Charitable donation tax credit (ITA § 118.1). Federal non-refundable credit:
 #   - first $200 at the "appropriate percentage" = lowest marginal rate

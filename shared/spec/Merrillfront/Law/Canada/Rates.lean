@@ -39,57 +39,51 @@ namespace Merrillfront.Law.Canada
 /-- A rate of `n` ten-thousandths: 20.5% is `pct 2050`. -/
 def pct (n : ℕ) (atMost : n ≤ 10000 := by decide) : Rate := ⟨n * 100, by omega⟩
 
-/-- The start of the federal 29% band in 2026, $181,440: the first dollar
-amount in s. 117(2)(d), which s. 118(1.1) and s. 127.51 read. -/
-def federal29From : ℕ := 18144000
+/-! The federal basic personal amount phases out from the 29% threshold to
+ the 33% threshold (ITA s. 118(1.1)). The minimum tax exemption starts at the
+ 29% threshold (s. 127.51). The RRSP dollar limit is from T4040, Chart 3, line
+ 32. The instalment threshold is fixed by s. 156.1(1)(b). -/
 
-/-- The start of the federal 33% band in 2026, $258,482: s. 117(2)(e). -/
+-- Begin figures from data/tax/{ca,bc}/brackets_2026.yaml
+def federal29From : ℕ := 18144000
 def federal33From : ℕ := 25848200
 
-/-- **s. 117(2) for 2026**: 14% up to $58,523, 20.5% to $117,045, 26% to
-$181,440, 29% to $258,482 and 33% above. -/
 def federal2026Schedule : Schedule :=
-  ⟨[⟨5852300, pct 1400⟩, ⟨11704500 - 5852300, pct 2050⟩, ⟨federal29From - 11704500, pct 2600⟩,
+  ⟨[⟨5852300, pct 1400⟩,
+    ⟨11704500 - 5852300, pct 2050⟩,
+    ⟨federal29From - 11704500, pct 2600⟩,
     ⟨federal33From - federal29From, pct 2900⟩], pct 3300⟩
 
-/-- **The federal part for 2026**: a basic personal amount of $16,452, of which
-$1,623 tapers away between $181,440 and $258,482 (s. 118(1.1)); an age
-amount of $9,208 less 15% of income over $46,432; a pension amount of up to
-$2,000; an employment amount of up to $1,501; no tax reduction. -/
 def federal2026 : Part where
   schedule := federal2026Schedule
   basic := 1645200
   basicCut := 162300
   basicFrom := federal29From
   basicWidth := federal33From - federal29From
-  age := ⟨920800, 4643200, fifteen⟩
+  age := ⟨920800, 4643200, pct 1500⟩
   pension := 200000
   employment := 150100
-  reduction := ⟨0, 0, nil⟩
+  reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13, by decide⟩
   eligibleCredit := ⟨6, 11, by decide⟩
   giftRate := pct 2900
   giftFirst := 20000
 
-/-- **BC ITA s. 4.1(1) for 2026**: 5.6% up to $50,363, 7.7% to $100,728,
-10.5% to $115,648, 12.29% to $140,430, 14.7% to $190,405, 16.8% to $265,545
-and 20.5% above. -/
 def bc2026Schedule : Schedule :=
-  ⟨[⟨5036300, pct 560⟩, ⟨10072800 - 5036300, pct 770⟩, ⟨11564800 - 10072800, pct 1050⟩,
-    ⟨14043000 - 11564800, pct 1229⟩, ⟨19040500 - 14043000, pct 1470⟩, ⟨26554500 - 19040500, pct 1680⟩],
-    pct 2050⟩
+  ⟨[⟨5036300, pct 560⟩,
+    ⟨10072800 - 5036300, pct 770⟩,
+    ⟨11564800 - 10072800, pct 1050⟩,
+    ⟨14043000 - 11564800, pct 1229⟩,
+    ⟨19040500 - 14043000, pct 1470⟩,
+    ⟨26554500 - 19040500, pct 1680⟩], pct 2050⟩
 
-/-- **BC's part for 2026**: a basic personal amount of $13,216; an age amount
-of $5,927 less 15% of income over $44,119; a pension amount of up to $1,000;
-no employment amount; a tax reduction of $690 less 3.56% of income over
-$25,570. -/
 def bc2026 : Part where
   schedule := bc2026Schedule
   basic := 1321600
   basicCut := 0
   basicFrom := 0
   basicWidth := 0
-  age := ⟨592700, 4411900, fifteen⟩
+  age := ⟨592700, 4411900, pct 1500⟩
   pension := 100000
   employment := 0
   reduction := ⟨69000, 2557000, pct 356⟩
@@ -98,9 +92,6 @@ def bc2026 : Part where
   giftRate := pct 1680
   giftFirst := 20000
 
-/-- **Canada and BC for 2026.** The OAS recovery threshold is $95,323, the
-RRSP dollar limit $33,810 (T4040, Chart 3, line 32), and the instalment
-threshold $3,000 (s. 156.1(1), (b)). -/
 def rates2026 : Rates where
   rrspLimit := 3381000
   federal := federal2026
@@ -109,6 +100,7 @@ def rates2026 : Rates where
   oasThreshold := 9532300
   minimumExemption := federal29From
   instalmentThreshold := 300000
+-- End Canadian figures
 
 /-! ## Examples, from official figures -/
 

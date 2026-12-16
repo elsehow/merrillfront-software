@@ -103,14 +103,20 @@ pub fn standard_deduction(filing: FilingStatus, year: i32) -> Result<Currency<US
     if year != 2026 {
         return Err(UsTaxError::NoBracketData(year));
     }
-    brackets_doc_for(filing)?["standard_deduction"]
+    standard_deduction_from_doc(brackets_doc_for(filing)?)
+}
+
+pub(crate) fn standard_deduction_from_doc(
+    doc: &serde_yaml::Value,
+) -> Result<Currency<USD>, UsTaxError> {
+    doc["standard_deduction"]
         .as_i64()
         .and_then(Decimal::from_i64)
         .map(Currency::new)
         .ok_or_else(|| UsTaxError::Malformed("`standard_deduction` missing or not i64".into()))
 }
 
-fn parse_ordinary_brackets(
+pub(crate) fn parse_ordinary_brackets(
     doc: &serde_yaml::Value,
     year: i32,
 ) -> Result<BracketTable<USD>, UsTaxError> {

@@ -158,9 +158,17 @@ pub fn parse_bracket_sequence<C: CurrencyTag>(
     doc: &serde_yaml::Value,
     base_year: i32,
 ) -> Result<BracketTable<C>, BracketParseError> {
-    let seq = doc["brackets"]
+    parse_brackets_at(doc, "brackets", base_year)
+}
+
+pub(crate) fn parse_brackets_at<C: CurrencyTag>(
+    doc: &serde_yaml::Value,
+    key: &str,
+    base_year: i32,
+) -> Result<BracketTable<C>, BracketParseError> {
+    let seq = doc[key]
         .as_sequence()
-        .ok_or_else(|| BracketParseError("`brackets` is not a sequence".into()))?;
+        .ok_or_else(|| BracketParseError(format!("`{key}` is not a sequence")))?;
     let mut brackets = Vec::with_capacity(seq.len());
     for b in seq {
         let threshold_i64 = b["threshold"]
