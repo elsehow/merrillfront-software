@@ -161,11 +161,23 @@ def _parse(provider, raw):
                                 rows=len(records), unweighted_rows=len(records) - len(values))
 
     if provider == 'vanguard':
-        data = json.loads(raw, parse_float=Decimal)
-        if 'holdingDetails' in data:
-            details = data['holdingDetails']
-            stamp = datetime.strptime(details['asOfDate'], '%m/%d/%Y').date().isoformat()
-            for r in details['equityHoldings']:
+        native = provider_tables.vanguard_source(raw)
+        data = json.loads(raw, parse_float=Decimal) if native is None else None
+        layout = native['layout'] if native is not None else (
+            'holdingDetails' if 'holdingDetails' in data else
+            'stockPage' if isinstance(data.get('fund'), dict) and 'entity' in data['fund'] else
+            'effectiveDate')
+        if layout == 'holdingDetails':
+            if native is not None:
+                stamp, equity, categories_in = native['as_of'], native['equity'], native['categories']
+            else:
+                details = data['holdingDetails']
+                stamp = datetime.strptime(details['asOfDate'], '%m/%d/%Y').date().isoformat()
+                equity = details['equityHoldings']
+                categories_in = {name: details[source] for source, name in
+                                 [('shortTermReservesHoldings', 'short_term_reserves'),
+                                  ('derivativeHoldings', 'derivatives')] if source in details}
+            for r in equity:
                 value, display = r.get('marketValue'), None
                 if r.get('marketValueBaseCurrency') not in ('', None):
                     text = r['marketValueBaseCurrency']
@@ -182,39 +194,46 @@ def _parse(provider, raw):
                     ticker=r.get('ticker', ''), cusip=r.get('cusip', ''),
                     sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), value, display)
-            for source, name in [('shortTermReservesHoldings', 'short_term_reserves'),
-                                 ('derivativeHoldings', 'derivatives')]:
-                if source in details:
-                    category(name, details[source], 'marketValuePercentage')
-        elif isinstance(data.get('fund'), dict) and 'entity' in data['fund']:
+            for name, records in categories_in.items():
+                category(name, records, 'marketValuePercentage')
+        elif layout == 'stockPage':
             # Vanguard's portfolio-holding/stock API page. The page reports its
             # total size; a truncated or multi-date page is not a holdings file.
-            entities = data['fund']['entity']
-            if not isinstance(entities, list) or data.get('size') != len(entities):
-                raise ValueError('Vanguard holdings page is incomplete')
-            dates = {data.get('asOfDate')} | {r.get('asOfDate') for r in entities}
-            if len(dates) != 1 or not isinstance(data.get('asOfDate'), str):
-                raise ValueError('Vanguard holdings page must have exactly one source date')
-            stamp = date.fromisoformat(data['asOfDate'][:10]).isoformat()
+            if native is not None:
+                stamp, entities = native['as_of'], native['equity']
+            else:
+                entities = data['fund']['entity']
+                if not isinstance(entities, list) or data.get('size') != len(entities):
+                    raise ValueError('Vanguard holdings page is incomplete')
+                dates = {data.get('asOfDate')} | {r.get('asOfDate') for r in entities}
+                if len(dates) != 1 or not isinstance(data.get('asOfDate'), str):
+                    raise ValueError('Vanguard holdings page must have exactly one source date')
+                stamp = date.fromisoformat(data['asOfDate'][:10]).isoformat()
             for r in entities:
-                if r.get('type') != 'portfolioHolding':
+                if native is None and r.get('type') != 'portfolioHolding':
                     raise ValueError('Unsupported Vanguard holdings entity')
                 add(r.get('percentWeight'), dict(name=r['longName'], ticker=r.get('ticker', ''),
                     cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('isin',)})), r.get('marketValue'))
         else:
-            stamp = data['latestEffectiveDate']
-            holdings = data[stamp]
-            for r in holdings['equity']:
+            if native is not None:
+                stamp, equity, categories_in = native['as_of'], native['equity'], native['categories']
+            else:
+                stamp = data['latestEffectiveDate']
+                holdings = data[stamp]
+                equity = holdings['equity']
+                categories_in = {name: holdings[source] for source, name in
+                                 [('fixedIncome', 'fixed_income'),
+                                  ('shortTermReserves', 'short_term_reserves'),
+                                  ('derivatives', 'derivatives')] if source in holdings}
+            for r in equity:
                 add(r.get('percentOfFunds'), dict(name=r['holdingName'], ticker=r.get('ticker', ''),
                     cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
                     **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), r.get('marketValue'))
-            for source, name in [('fixedIncome', 'fixed_income'),
-                                 ('shortTermReserves', 'short_term_reserves'), ('derivatives', 'derivatives')]:
-                if source in holdings:
-                    category(name, holdings[source], 'percentOfFunds')
+            for name, records in categories_in.items():
+                category(name, records, 'percentOfFunds')
     elif provider == 'ishares':
-        stamp, records = provider_tables.ishares_records(provider_tables.ishares_table(raw))
+        stamp, records, _ = provider_tables.ishares_source(raw)
         other = defaultdict(list)
         for r in records:
             if r.get('Asset Class') != 'Equity':

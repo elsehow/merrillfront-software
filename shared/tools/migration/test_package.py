@@ -89,7 +89,8 @@ def test_build_refuses_cargo_credentials_before_copying(tmp_path):
 
 
 @pytest.mark.parametrize('with_solver', [False, True])
-def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypatch, with_solver):
+@pytest.mark.parametrize('with_broker_import', [False, True])
+def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypatch, with_solver, with_broker_import):
     """Exercise the packaging commands with invented sources and build outputs."""
     shared, broker = [export(tmp_path/name) for name in ('shared', 'broker')]
     for source in (shared, broker):
@@ -100,6 +101,14 @@ def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypa
         data['files'][pin.name] = {'sha256': release.file_digest(pin)}
         receipt.write_text(json.dumps(data))
     solver_args = {}
+    if with_broker_import:
+        marker = shared/'crates/broker-import/Cargo.toml'
+        marker.parent.mkdir(parents=True)
+        marker.write_text('[package]\nname = "mf-broker-import"\n')
+        receipt = shared/'export-receipt.json'
+        data = json.loads(receipt.read_text())
+        data['files']['crates/broker-import/Cargo.toml'] = {'sha256': release.file_digest(marker)}
+        receipt.write_text(json.dumps(data))
     if with_solver:
         marker = shared/'solvers/Cargo.toml'
         marker.parent.mkdir()
@@ -121,6 +130,10 @@ def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypa
     python.chmod(0o755)
     out, work = tmp_path/'out', tmp_path/'work'
     native = {'finplan', 'finplan-tax', 'finplan-tpaw-preview'}
+    packages_expected = {'cli'}
+    if with_broker_import:
+        native.add('mf-broker-import')
+        packages_expected.add('mf-broker-import')
 
     def build_step(command, *, cwd, env, check):
         assert check and '--locked' in command and '--offline' in command
@@ -135,7 +148,7 @@ def test_demo_package_uses_locked_builds_and_explicit_runtime(tmp_path, monkeypa
         if 'rebalance' in packages:
             assert (packages, bins) == ({'rebalance', 'market'}, {'finplan-rebalance'})
         else:
-            assert (packages, bins) == ({'cli'}, native)
+            assert (packages, bins) == (packages_expected, native)
         target = Path(env['CARGO_TARGET_DIR'])/'debug'
         target.mkdir(parents=True, exist_ok=True)
         for name in bins:

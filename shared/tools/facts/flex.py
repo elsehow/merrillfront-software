@@ -23,6 +23,16 @@ TOL = D('.0001')
 VERSION = 2
 
 
+def _native(*arguments):
+    if __package__:
+        from .native_readers import read
+    elif Path(__file__).with_name('native_readers.py').is_file():
+        from native_readers import read
+    else:
+        return None  # Older standalone installations bundle only this script.
+    return read('flex', *arguments)
+
+
 def need(row, field):
     value = row.get(field)
     if value is None or not value.strip():
@@ -49,6 +59,9 @@ def tax_character(row):
 
 
 def normalize(source: Path):
+    native = _native('derive', source)
+    if native is not None:
+        return native['positions'].encode(), native['realized'].encode(), native['audit']
     raw = source.read_bytes()
     if b'<!DOCTYPE' in raw or b'<!ENTITY' in raw:
         raise ValueError('XML document types and entities are unsupported')
@@ -293,6 +306,9 @@ def write_bundle(source: Path, output: Path):
 
 
 def verify_bundle(manifest: Path):
+    native = _native('verify', manifest)
+    if native is not None:
+        return native
     audit = json.loads(manifest.read_text())
     if audit.get('schema_version') != VERSION or set(audit['files']) != {'statement', 'positions', 'realized'}:
         raise ValueError('Unsupported Flex bundle schema/files')
@@ -316,6 +332,11 @@ def verify_bundle(manifest: Path):
 
 def security_positions(manifest: Path):
     """Security metadata from the same verified Flex source, never a second feed."""
+    native = _native('security', manifest)
+    if native is not None:
+        for row in native['positions']:
+            row['value_usd'] = float(row['value_usd'])
+        return native['audit'], native['positions']
     audit = verify_bundle(manifest)
     root = ET.fromstring((manifest.parent / audit['files']['statement']['path']).read_bytes())
     positions = {}

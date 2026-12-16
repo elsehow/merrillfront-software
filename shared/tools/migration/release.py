@@ -21,6 +21,10 @@ NATIVE_BINARIES = ('finplan', 'finplan-tax', 'finplan-tpaw-preview')
 FORBIDDEN = {'.git', '.env', '.aws', '.ssh', '.codex', '.agents', '.tk', '.beads'}
 
 
+def has_native_broker_import(shared):
+    return (shared/'crates/broker-import/Cargo.toml').is_file()
+
+
 def digest(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -97,6 +101,8 @@ def seal(root, profile):
     # No inferred dependency paths: interpreters must be packaged inside the root.
     required = [*(f'bin/{name}' for name in NATIVE_BINARIES),
                 'shared/.venv/bin/python', 'broker/.venv/bin/python']
+    if has_native_broker_import(root/'shared'):
+        required.append('bin/mf-broker-import')
     if (root/'shared/solvers/Cargo.toml').is_file():
         required.extend(['bin/finplan-rebalance', 'bin/mf-milp'])
     for name in required:

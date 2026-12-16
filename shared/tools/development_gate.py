@@ -20,6 +20,8 @@ def commands(python):
         (ROOT, ['cargo','test','--locked','--workspace',*feature,'--','--test-threads=2']),
         (ROOT, ['cargo','build','--locked','-p','rebalance','--bin','finplan-rebalance',
                 '-p','market','--features','market/synthetic-data']),
+        (ROOT, ['cargo','build','--locked','-p','mf-broker-import','--bin','mf-broker-import',
+                '-p','market','--features','market/synthetic-data']),
         *[(ROOT, ['cargo', 'test', '--locked', '--manifest-path', f'spec/{crate}/Cargo.toml'])
           for crate in ('rust', 'taxes')],
         *[(ROOT, [str(python),'-m','pytest','--import-mode=importlib','-q',directory]) for directory in TEST_DIRECTORIES],
@@ -31,6 +33,7 @@ def environment(python, inherited):
     env={k:v for k,v in inherited.items() if not k.startswith(('MERRILLFRONT_','IBKR_','LM_'))}
     env['PATH']=str(Path(python).absolute().parent)+os.pathsep+env.get('PATH',os.defpath)
     env.update(MERRILLFRONT_MODE='demo',MERRILLFRONT_APP_ROOT=str(ROOT),CARGO_BUILD_JOBS='2',CARGO_INCREMENTAL='0',
+               MERRILLFRONT_BIN_DIR=str(ROOT/'target/debug'),
                RAYON_NUM_THREADS='2',RUST_TEST_THREADS='2',PYTHONDONTWRITEBYTECODE='1')
     # Exercise assertions while avoiding prohibitively slow unoptimized native
     # path evaluation. These settings also bound build memory and artifact size.

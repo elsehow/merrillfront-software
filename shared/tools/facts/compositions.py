@@ -23,8 +23,12 @@ SCHEMA = 1
 
 def implementation_id():
     """Parser/identity changes invalidate derived inputs even if files don't."""
+    native = Path(__file__).resolve().parents[2] / 'crates/broker-import/src'
     return digest({p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in (Path(__file__), Path(exposures.__file__))})
+                   for p in (Path(__file__), Path(exposures.__file__),
+                             Path(exposures.provider_tables.__file__),
+                             native/'reference.rs', native/'xml.rs')
+                   if p.is_file()})
 
 
 def validate_catalog(catalog):

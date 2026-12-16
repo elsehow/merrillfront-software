@@ -13,6 +13,8 @@ import io
 import re
 import xml.etree.ElementTree as ET
 
+from tools.facts import native_readers
+
 ISHARES_DATE_FORMATS = ('%b %d, %Y', '%d-%b-%Y')
 ISHARES_COLUMN_ALIASES = {'Nominal': 'Quantity'}
 
@@ -133,7 +135,47 @@ def ishares_records(rows):
     return stamp, records
 
 
+def _native_records(provider, raw):
+    source = native_readers.read('reference', provider, '-', input_bytes=raw)
+    if source is not None:
+        _decimal_cells(source['records'])
+    return source
+
+
+def _decimal_cells(records):
+    for record in records:
+        for name, value in record.items():
+            if isinstance(value, dict):
+                record[name] = Decimal(value['decimal'])
+
+
+def vanguard_source(raw):
+    try:
+        source = native_readers.read('reference', 'vanguard', '-', input_bytes=raw)
+    except ValueError as error:
+        raise ValueError(f'Malformed composition payload: {error}') from error
+    if source is not None:
+        _decimal_cells(source['equity'])
+        for records in source['categories'].values():
+            _decimal_cells(records)
+    return source
+
+
+def ishares_source(raw):
+    native = _native_records('ishares', raw)
+    if native is not None:
+        return native['as_of'], native['records'], native['fund_name']
+    table = ishares_table(raw)
+    names = [row[0] for row in table[:8] if len(row) == 1 and
+             isinstance(row[0], str) and row[0].startswith('iShares ')]
+    stamp, records = ishares_records(table)
+    return stamp, records, names[0] if len(names) == 1 else None
+
+
 def schwab_records(raw):
+    native = _native_records('schwab', raw)
+    if native is not None:
+        return native['as_of'], native['records']
     rows = iter(csv.reader(io.StringIO(decode(raw))))
     header = next(rows, [])
     required = {'As-Of-Date', 'Symbol', 'Name', 'Percent of Assets', 'Country', 'Sector'}

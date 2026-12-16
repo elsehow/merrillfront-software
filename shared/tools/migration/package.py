@@ -119,6 +119,7 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
     shared, broker = map(release.absolute_root, (shared, broker))
     reviewed_tree(shared); reviewed_tree(broker)
     native_rebalance = (shared/'solvers/Cargo.toml').is_file()
+    native_import = release.has_native_broker_import(shared)
     if native_rebalance and solver_binary is None:
         raise ValueError('This reviewed export requires the built mf-milp executable')
     if not native_rebalance and (solver_binary is not None or solver_libraries):
@@ -188,11 +189,13 @@ def build(shared, broker, python_runtime, destination, work, *, profile,
     source_build = work/'shared'
     shutil.copytree(shared, source_build)
     reviewed_tree(source_build)
+    native_binaries = (*release.NATIVE_BINARIES, 'mf-broker-import') if native_import else release.NATIVE_BINARIES
     run(['cargo', 'build', '--locked', *(['--offline'] if offline else []), '-p', 'cli',
+         *(['-p', 'mf-broker-import'] if native_import else []),
          *(['--features', 'market/synthetic-data,home-cost/synthetic-data'] if profile == 'demo' else []),
-         *(arg for name in release.NATIVE_BINARIES for arg in ('--bin', name))], source_build)
+         *(arg for name in native_binaries for arg in ('--bin', name))], source_build)
     (destination/'bin').mkdir()
-    for name in release.NATIVE_BINARIES:
+    for name in native_binaries:
         shutil.copy2(work/'target/debug'/name, destination/'bin'/name)
     if native_rebalance:
         run(['cargo', 'build', '--locked', *(['--offline'] if offline else []), '-p', 'rebalance',

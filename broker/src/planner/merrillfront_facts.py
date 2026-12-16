@@ -1,18 +1,42 @@
-"""Thin transport to Merrillfront's sole Flex XML validator; no broker arithmetic."""
+"""Transport to the installed Merrillfront broker readers."""
 from functools import lru_cache
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
-from .runtime import resources, executable
+from .runtime import resources, executable, location
 
 
 def script_path():
     return resources() / 'tools/facts/flex.py'
 
 
+def importer_path():
+    if not os.environ.get('MERRILLFRONT_BIN_DIR'):
+        return None
+    binary = location('MERRILLFRONT_BIN_DIR') / 'mf-broker-import'
+    return binary if binary.is_file() else None
+
+
+def read_native(*arguments):
+    binary = importer_path()
+    if binary is None:
+        return None
+    try:
+        response = subprocess.run([binary, *arguments], text=True, capture_output=True,
+                                  timeout=30, check=True)
+        return json.loads(response.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as error:
+        detail = getattr(error, 'stderr', None) or str(error)
+        raise ValueError(f'Merrillfront report verification failed: {detail.strip()}') from error
+
+
 def verify_report(manifest):
     manifest = Path(manifest).resolve()
+    native = read_native('flex', 'verify', manifest)
+    if native is not None:
+        return native
     script = script_path().resolve()
     audit = json.loads(manifest.read_text())
     paths = [manifest, script, script.with_name('activity.py')]
@@ -36,7 +60,9 @@ def _verified(script, manifest, revision):
 
 def check_report(source):
     """Validate a downloaded XML without publishing or switching the plan."""
-    return json.loads(_run(str(script_path()), 'check', str(Path(source).resolve())))
+    source = Path(source).resolve()
+    native = read_native('flex', 'check', source)
+    return native if native is not None else json.loads(_run(str(script_path()), 'check', str(source)))
 
 
 def _run(script, command, source):

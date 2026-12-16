@@ -8,6 +8,7 @@ import subprocess
 
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent))
 from tools.runtime import Locations, absolute
+from tools.migration.release import NATIVE_BINARIES, has_native_broker_import
 
 
 ALLOWED = {
@@ -41,7 +42,8 @@ def configure(path, overrides=None, inherited=None):
     env={k:v for k,v in inherited.items() if k not in ALLOWED and k not in selected_binaries}
     env.update(config['environment']);env.update(overrides or {})
     locations=Locations.read(env)
-    for name in ('finplan', 'finplan-tax', 'finplan-tpaw-preview'):
+    binaries = (*NATIVE_BINARIES, 'mf-broker-import') if has_native_broker_import(locations.app_root) else NATIVE_BINARIES
+    for name in binaries:
         binary = locations.binaries / name
         if not binary.is_file() or not os.access(binary, os.X_OK):
             raise ValueError(f'Missing or non-executable installed binary: {name}')

@@ -33,12 +33,9 @@ def _number(value):
 def read(raw):
     if not isinstance(raw, bytes) or len(raw) > 32 * 1024 * 1024:
         raise ValueError('Bounded original provider bytes required')
-    table = provider_tables.ishares_table(raw)
-    names = [row[0] for row in table[:8] if len(row) == 1 and
-             isinstance(row[0], str) and row[0].startswith('iShares ')]
-    if len(names) != 1:
+    stamp, records, fund_name = provider_tables.ishares_source(raw)
+    if fund_name is None:
         raise ValueError('Explicit unique provider fund name required')
-    stamp, records = provider_tables.ishares_records(table)
     if not 0 < len(records) <= 50_000:
         raise ValueError('Invalid provider row count')
     normalized = []
@@ -52,7 +49,7 @@ def read(raw):
         ids = {key: str(record[key]).strip() for key in IDENTIFIERS
                if key in record and str(record[key]).strip() not in ('', '-', '--')}
         normalized.append(dict(index=index, fields={**text, **numbers}, identifiers=ids))
-    return seal(dict(kind='ishares_source_observations', as_of=stamp, fund_name=names[0],
+    return seal(dict(kind='ishares_source_observations', as_of=stamp, fund_name=fund_name,
         source_sha256=hashlib.sha256(raw).hexdigest(), rows=normalized))
 
 
