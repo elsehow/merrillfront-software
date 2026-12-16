@@ -31,6 +31,13 @@ expects, no member's year clamped) as the year the specification assesses
 refund of the year before's US tax, the bases of the next year's
 instalments, and what each person carries out (`RustTaxes.assess_spec`).
 
+The sale-aware common-unit and native projections also have annual filing
+theorems. They read the disposition summaries, source assignments, treaty
+credits, and Canadian payments from the prepared rows, and prove that the
+group allocator applies the modeled weights before filing. Their preparation
+contract assumes a successful per-person pass and specifies the payment
+model and bounds needed by allocation and filing.
+
 **What it relies on**: the Aeneas model of Rust's integers, vectors and loops
 (`Aeneas.Std`), and the translation being faithful to the Rust; Lean's
 standard axioms (`propext`, `Classical.choice`, `Quot.sound`); nothing else.

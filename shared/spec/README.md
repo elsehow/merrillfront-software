@@ -88,9 +88,9 @@ partial. Its row count is not a percentage of application behavior proved.
 | Operation | Production route | Boundary |
 |---|---|---|
 | Lot acquisition and sale | [Portfolio](../crates/portfolio/src/projection.rs), [rebalance verification](../crates/rebalance/src/verify/ledger.rs), [portfolio simulation](../crates/sim/src/portfolio_state/proved.rs) and [scheduled holdings](../crates/sim/src/account_ledger/holdings.rs) use [Rust books](rust/src/lib.rs). | The proofs require represented books and bounds. Selection, rounding and synchronization are separate. Scheduled accounts retain real-valued market quotes and cash budgets. They use the book for lot and pool costs, record each sale in cents, and read changed Canadian pools back into an index. The index, planning marks and inheritance inputs need separate checks. |
-| Annual returns with sales | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). [Dated assessment](../crates/tax/src/engine/native.rs) uses sales::native. | [Filing the prepared rows](Merrillfront/Law/Engine/Proof/SalesAnnual.lean) requires the preparer to produce the specified US rows, source weights and sale summary. Separate proofs cover classification, unchanged filing tables, loss-free allocation and parts of group netting. The complete preparation contract remains open. |
-| Monthly path | [Scheduled accounts](../crates/sim/src/runner/accounts.rs) and portfolio simulation use [the same driver](../crates/sim/src/runner/monthly.rs). | [The driver proof](Merrillfront/Simulator/Run/MonthlyProof.lean) checks phase order, early refusal, completed months and state passed between callbacks. It assumes their contracts for the resulting balances. |
-| Rounded rebalance | The [verifier](../crates/rebalance/src/verify/ledger.rs) posts the trades to the shared books and checks closing cash at marks and limits. It sends sale receipts to [annual pricing](../crates/rebalance/src/verify/reprice.rs). | [Cash reconciliation](Merrillfront/Household/BrokerCashProof.lean) starts at rounded inputs. Price conversion, tax evidence, other constraints and solver optimality require separate checks. The budget does not reserve projected annual tax. |
+| Annual returns with sales | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). [Dated assessment](../crates/tax/src/engine/native.rs) uses sales::native. | The [annual proof](Merrillfront/Law/Engine/Proof/SalesAnnual.lean) connects the sales calculation to regular and minimum tax, the Canadian return and carry. See the input contract below. |
+| Monthly path | [Scheduled accounts](../crates/sim/src/runner/accounts.rs) and portfolio simulation use [the same driver](../crates/sim/src/runner/monthly.rs). | [The driver proof](Merrillfront/Simulator/Run/MonthlyProof.lean) checks phase order, early refusal, completed months and state passed between callbacks. Under the phase contracts the returned book replays the journal and reconciles cash plus basis, including on refusal. Concrete journal correspondence is open. |
+| Rounded rebalance | The [verifier](../crates/rebalance/src/verify/ledger.rs) posts the trades to the shared books and checks closing cash at marks and limits. It sends sale receipts to [annual pricing](../crates/rebalance/src/verify/reprice.rs). | [Cash reconciliation](Merrillfront/Household/BrokerCashProof.lean) derives the closing book from a successful sequence of translated book operations with valid bounds and rounded inputs. The adapter must supply that sequence and matching totals. Price conversion, tax evidence, other constraints and solver optimality require separate checks. The budget does not reserve projected annual tax. |
 | Refund, instalment bases and carry | The common-unit assessment, annual sales assessment and [native assessment](../crates/tax/src/engine/native.rs) all call [returns::settle](taxes/src/returns.rs). | [settle_spec](Merrillfront/Law/Engine/Proof/Year.lean) takes already assembled returns satisfying the representation and size conditions. It leaves the construction of those returns to the caller. Scheduled accounts need only net tax and losses and read them directly. |
 
 The [book interface test](../crates/portfolio/tests/spec_books_agreement.rs)
@@ -100,12 +100,31 @@ account and a represented book with room for the proceeds. The theorem
 does not choose the lot. The [scheduled receipt tests](../crates/sim/src/account_ledger/tests/receipts.rs)
 check what the caller does with the sale.
 
-Forecast and broker projections check sale amounts and rates in
-`validate_sales` and reject rows claiming payment evidence. Only dated
-inputs can supply evidence for tax actually paid on a specific disposition.
-The [sales rules](Merrillfront/Law/US/StockSales.lean) distinguish those
-payments from the planning estimate. Validation of the input shape and
-size alone does not establish the preparation contract.
+### What must be true for a return with sales?
+
+Start with the [gain and loss rules](Merrillfront/Law/US/StockSales.lean).
+A gain uses tax paid on that sale. A loss uses whether a gain would have
+been taxable abroad and the applicable highest rate. A forecast only
+estimates tax on a sale. The [common-unit input check](../crates/tax/src/engine.rs)
+bounds amounts and rates and rejects claims of actual tax paid. The
+[dated route](../crates/tax/src/engine/native.rs) can take payment evidence.
+
+The proof follows the calculation in order.
+
+1. For each person, [classify the linked sales and residual](Merrillfront/Law/Engine/Proof/SalesPreparationRows.lean).
+   The [Canadian pool](Merrillfront/Law/Engine/Proof/SalesPreparationPool.lean)
+   comes from the preliminary return. An unmatched residual has no payment evidence.
+2. Within each filing group, [allocate the allowed losses](Merrillfront/Law/Engine/Proof/SalesAllocator.lean).
+   Remove gross gains, restore the remaining gains proportionally, then
+   reduce the remaining source balances in order. The proof checks where
+   the final cent goes.
+3. [File the adjusted returns](Merrillfront/Law/Engine/Proof/SalesAnnual.lean).
+   The entry theorems use `SalesFiling.Preparation`. In particular, the
+   translated first pass must finish, the payment and quote inputs must
+   describe the modeled values, and group membership and numeric bounds
+   must hold. The proof derives the rows and compares the weights to the
+   mathematical allocation. It does not show that every caller satisfies
+   these conditions or that an estimate establishes tax actually paid.
 
 The [workspace client check](../crates/sim/tests/spec_routes.rs) reports changes
 to direct Cargo dependencies on either translated crate, including test-only

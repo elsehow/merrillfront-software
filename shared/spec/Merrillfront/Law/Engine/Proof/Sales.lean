@@ -82,6 +82,20 @@ theorem capital_weights_spec (a b f d : U128) (bound : a.val + b.val ≤ big) :
   simp only [StockSales.capitalWeights, StockSales.reduction, StockSales.split,
     hr, hp, ef, hd, ha, hc, hpos, ht, eq]
 
+structure SaleSummary where
+  canadianGain : ℕ
+  treatyGain : ℕ
+  domesticGain : ℕ
+  foreignLoss : ℕ
+  domesticLoss : ℕ
+  estimated : ℕ
+
+/-- Read the gain and loss categories emitted by the annual preparation,
+including carried losses and the count of estimated source decisions. -/
+def saleSummary (r : taxes.returns.sales.Sources) : SaleSummary :=
+  ⟨r.canadian_gain.val, r.treaty_gain.val, r.domestic_gain.val,
+    r.foreign_loss.val, r.domestic_loss.val, r.estimated.val⟩
+
 def disposition (s : taxes.returns.sales.Sale) : StockSales.Disposition where
   us := s.us.val
   canada := s.canada.val

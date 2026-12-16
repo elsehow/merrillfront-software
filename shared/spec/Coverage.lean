@@ -65,27 +65,39 @@ run_cmd do
   -- The dated assembly takes aligned amounts and exchange-rate evidence.
   covers ``taxes.returns.assemble_native ``RustTaxes.assemble_native_dated
 
-  -- Filing and carry after the caller establishes the preparation contract.
+  -- File the adjusted return and carry using the prepared sales rows.
   covers ``taxes.returns.sales.project ``RustTaxes.sales_project_prepared_spec
   covers ``taxes.returns.sales.native ``RustTaxes.sales_native_prepared_spec
+  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_filing_spec
+  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
+  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_shape
 
-  -- Parts of sale projection. These do not prove sales::project itself.
+  -- Classify sales within each person's annual return.
   covers ``taxes.returns.sales.gain_source ``RustTaxes.reported_gain_source
   covers ``taxes.returns.sales.gain_source ``RustTaxes.estimated_gain_source
-  covers ``taxes.returns.sales.capital_weights ``RustTaxes.capital_weights_spec
   covers ``taxes.returns.sales.Sale.projection ``RustTaxes.residual_disposition_spec
   covers ``taxes.returns.sales.classify_sale ``RustTaxes.classify_sale_spec
   covers ``taxes.returns.sales.classify ``RustTaxes.classify_sales_spec
-  covers ``taxes.returns.sales.reduce ``RustTaxes.reduce_balance_spec
-  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_lossless_spec
   covers ``taxes.returns.sales.without_aggregate ``RustTaxes.without_aggregate_spec
-
-  covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
   covers ``taxes.returns.sales.prepare_loop0_loop0 ``RustTaxes.linked_gain_totals_spec
+  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_summaries
+  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_credit_rows
+  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_paid_rows
+  covers ``taxes.returns.sales.prepare_loop0 ``RustTaxes.prepare_first_pass_basis
+
+  -- Allocate allowed losses across each filing group.
+  covers ``taxes.returns.sales.prepare_loop1 ``RustTaxes.allocate_filing_groups_spec
+  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_spec
+  covers ``taxes.returns.sales.allocate ``RustTaxes.allocate_lossless_spec
+  covers ``taxes.returns.sales.reduce ``RustTaxes.reduce_balance_spec
+  covers ``taxes.returns.sales.capital_weights ``RustTaxes.capital_weights_spec
   covers ``taxes.returns.sales.allocate_loop0 ``RustTaxes.allocation_totals_spec
   covers ``taxes.returns.sales.allocate_loop1 ``RustTaxes.remove_capital_basis_spec
+  covers ``taxes.returns.sales.allocate_loop2 ``RustTaxes.restore_capital_basis_spec
   covers ``taxes.returns.sales.allocate_loop3 ``RustTaxes.reduction_totals_spec
-  covers ``taxes.returns.sales.allocate_loop4 ``RustTaxes.reduce_local_excess_spec
+  covers ``taxes.returns.sales.allocate_loop4 ``RustTaxes.reduce_ordinary_spec
+  covers ``taxes.returns.sales.allocate_loop5 ``RustTaxes.reduce_other_spec
+  covers ``taxes.returns.sales.allocate_loop6 ``RustTaxes.reduce_domestic_spec
 
   -- Rejection conditions only. These say nothing about a successful return.
   covers ``taxes.returns.sales.native ``RustTaxes.native_sales_rejects_misaligned
@@ -97,7 +109,9 @@ run_cmd do
   covers ``monthly.step_turn ``Merrillfront.Monthly.step_turn
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
+  covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_books_balance
   covers ``monthly.advance ``Merrillfront.Monthly.advance
 
   -- Cash reconciliation after sale, purchase and fee rounding.
   covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec
+  covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.read_and_reconcile
