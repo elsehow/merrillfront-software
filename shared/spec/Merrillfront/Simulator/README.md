@@ -38,9 +38,14 @@ completed month once even when its observer stops the run.
 The [scheduled account adapter](../../../crates/sim/src/runner/accounts.rs)
 uses the shared driver to review the opening allocation, budget against the
 reviewed book, draw returns, pay spending, apply growth and close the month.
-The proof takes the phase operations as parameters. Proving the scheduled
-adapter's phase implementations against the books and cash and tax specifications
-remains separate work.
+`Monthly.advance_books_balance` connects the translated loop to the Lean books
+under phase contracts. Decision and draw preserve the books and journal.
+Trade, settlement and close append the operations they applied. At a stop or
+refusal the returned books replay the accepted entries and reconcile cash and
+basis in each country. `Monthly.BookJournal.funds` supplies the exact cash
+change for a funding phase that applies the Lean withdrawals for a spending
+or tax bill. The scheduled adapter's concrete phases still need proofs that
+they meet these contracts, including their rounding and tax calculation.
 
 From the repository root, regenerate the translation with the Charon and
 Aeneas bundle pinned in the Lean manifest. Set `AENEAS_HOME` if the bundle

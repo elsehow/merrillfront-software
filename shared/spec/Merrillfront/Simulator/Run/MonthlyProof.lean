@@ -1,6 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Run.Monthly
+public import Merrillfront.Simulator.Funding.Spec
 
 /-! The shared Rust monthly driver's order and its treatment of refusal.
 
@@ -179,5 +180,178 @@ theorem advance {S E : Type}
         (range.end.val - range.start.val) range.start 0#usize opening
       .ok result) := by
   rw [monthly.advance, advance_in_place]
+
+/-! ## Carrying the books through a run -/
+
+/-- Every returned state bears the relation to the opening state. The outer
+Aeneas result models execution. A Rust refusal is in the returned value and
+therefore has the same state obligation as a Rust success. -/
+def Preserves {S A : Type} (rel : S → S → Prop) (opening : S)
+    (execution : Result (A × S)) : Prop :=
+  ∀ value closing, execution = .ok (value, closing) → rel opening closing
+
+private theorem bind_returned {A B : Type} {action : Result A} {next : A → Result B}
+    {value : B} (returned : (do let a ← action; next a) = .ok value) :
+    ∃ a, action = .ok a ∧ next a = .ok value := by
+  cases action with
+  | ret a => exact ⟨a, rfl, by simpa [bind_tc_eq] using returned⟩
+  | vis _ _ | div => simp [bind_tc_eq] at returned
+
+private theorem thenPhase_preserves {S A B E : Type} {rel : S → S → Prop}
+    (trans : ∀ {a b c}, rel a b → rel b c → rel a c) {opening : S}
+    {phase : Result (core.result.Result A E × S)}
+    {next : A → S → Result (core.result.Result B E × S)}
+    (first : Preserves rel opening phase)
+    (later : ∀ a state, Preserves rel state (next a state)) :
+    Preserves rel opening (thenPhase phase next) := by
+  intro value closing returned
+  unfold thenPhase at returned
+  obtain ⟨⟨result, state⟩, took, ended⟩ := bind_returned returned
+  have moved := first result state took
+  cases result with
+  | Ok a => exact trans moved (later a state value closing ended)
+  | Err _ =>
+    have same : state = closing := (Prod.mk.inj (Result.ok_injective ended)).2
+    simpa only [same] using moved
+
+private theorem months_preserves {S E : Type} {rel : S → S → Prop}
+    (refl : ∀ s, rel s s) (trans : ∀ {a b c}, rel a b → rel b c → rel a c)
+    {step : S → Usize → Result (TurnResult E × S)}
+    (each : ∀ state month, Preserves rel state (step state month))
+    (n : ℕ) (month completed : Usize) (opening : S) :
+    Preserves rel opening (months step n month completed opening) := by
+  induction n generalizing opening month completed with
+  | zero =>
+    intro _ closing returned
+    have same : opening = closing := (Prod.mk.inj (Result.ok_injective returned)).2
+    simpa only [← same] using refl opening
+  | succ n ih =>
+    intro result closing returned
+    simp only [months] at returned
+    obtain ⟨⟨response, updated⟩, ran, ended⟩ := bind_returned returned
+    have moved := each opening month response updated ran
+    cases response with
+    | Err _ =>
+      have same : updated = closing := (Prod.mk.inj (Result.ok_injective ended)).2
+      simpa only [same] using moved
+    | Ok flow =>
+      cases flow with
+      | Break _ =>
+        obtain ⟨_, _, closed⟩ := bind_returned ended
+        have same : updated = closing := (Prod.mk.inj (Result.ok_injective closed)).2
+        simpa only [same] using moved
+      | Continue _ =>
+        obtain ⟨count, _, continued⟩ := bind_returned ended
+        obtain ⟨next, _, closed⟩ := bind_returned continued
+        exact trans moved (ih next count updated result closing closed)
+
+section Books
+
+variable {S Jurisdiction Person Account Security Wrapper : Type}
+  [DecidableEq Jurisdiction] [DecidableEq Person] [DecidableEq Account] [DecidableEq Security]
+  [Fintype Account]
+
+/-- The accounting evidence read from the adapter's state. The operations
+are recorded in execution order. They may also be carried as proof evidence
+alongside the production state. -/
+structure BookJournal (S Jurisdiction Person Account Security Wrapper : Type)
+    [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] where
+  books : S → Books Jurisdiction Person Account Security Wrapper
+  entries : S → List (Books.Op Jurisdiction Person Account Security)
+
+variable (journal : BookJournal S Jurisdiction Person Account Security Wrapper)
+
+/-- A read-only phase can still update policy or sampler state. -/
+def BookJournal.unchanged (before after : S) : Prop :=
+  journal.books after = journal.books before ∧ journal.entries after = journal.entries before
+
+/-- A state change executes exactly the added journal entries on the Lean
+books. A refused phase may leave an accepted prefix in the journal. -/
+def BookJournal.appends (before after : S) : Prop :=
+  ∃ added changes, journal.entries after = journal.entries before ++ added ∧
+    (journal.books before).run added = some (journal.books after, changes)
+
+private theorem BookJournal.appends_of_unchanged {before after : S}
+    (same : journal.unchanged before after) : journal.appends before after := by
+  exact ⟨[], 0, by simpa using same.2, by simp [Books.run, same.1]⟩
+
+private theorem BookJournal.appends_trans {opening mid closing : S}
+    (first : journal.appends opening mid) (later : journal.appends mid closing) :
+    journal.appends opening closing := by
+  obtain ⟨a, ac, alog, arun⟩ := first
+  obtain ⟨b, bc, blog, brun⟩ := later
+  exact ⟨a ++ b, ac + bc, by rw [blog, alog, List.append_assoc],
+    by simp [Books.run_append, arun, brun]⟩
+
+/-- Phase obligations for a turn. Decision and draw read the books. Trade,
+settlement and close certify the entries their respective operations applied. -/
+structure BookPhases {Decision Draw Settlement E : Type}
+    (ops : monthly.Turn S Decision Draw Settlement E) : Prop where
+  decide : ∀ s, Preserves journal.unchanged s (ops.decide s)
+  trade : ∀ s d, Preserves journal.appends s (ops.trade s d)
+  draw : ∀ s d, Preserves journal.unchanged s (ops.draw s d)
+  settle : ∀ s d w, Preserves journal.appends s (ops.settle s d w)
+  close : ∀ s t, Preserves journal.appends s (ops.close s t)
+
+private theorem turn_appends {Decision Draw Settlement E : Type}
+    {ops : monthly.Turn S Decision Draw Settlement E} (phases : BookPhases journal ops)
+    (opening : S) : Preserves journal.appends opening (turn ops opening) := by
+  unfold turn
+  apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (fun result after h =>
+    journal.appends_of_unchanged (phases.decide opening result after h))
+  intro decision decided
+  apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (phases.trade decided decision)
+  intro _ traded
+  apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (fun result after h =>
+    journal.appends_of_unchanged (phases.draw traded decision result after h))
+  intro draw observed
+  exact thenPhase_preserves (rel := journal.appends) journal.appends_trans
+    (phases.settle observed decision draw) (fun settlement settled => phases.close settled settlement)
+
+/-- A funding phase that records the Lean withdrawal operations for a
+spending or tax bill certifies those entries. Its exact cash reduction is the
+amount paid, including when part of the bill remains unpaid. -/
+theorem BookJournal.funds (before after : S) (order : FundingOrder Account) (due : ℕ)
+    (entries : journal.entries after =
+      journal.entries before ++ ((journal.books before).fund order.accounts due).1)
+    (ran : (journal.books before).run ((journal.books before).fund order.accounts due).1 =
+      some (journal.books after, 0)) :
+    journal.appends before after ∧
+      (journal.books after).holdings.totalCash + due =
+        (journal.books before).holdings.totalCash + ((journal.books before).fund order.accounts due).2 := by
+  obtain ⟨funded, ran', consumed, _⟩ := (journal.books before).fund_consumed order due
+  have same : journal.books after = funded := (Prod.mk.inj (Option.some.inj (ran.symm.trans ran'))).1
+  exact ⟨⟨_, 0, entries, ran⟩, by simpa only [← same] using consumed⟩
+
+/-- Every completed or refused run carries its opening books through the
+accepted operation history. The resulting cash plus basis in each country
+reconciles to the deposits, withdrawals, basis received and realized changes
+of that history. An observer stop includes its closing phase. A refusal
+includes the operations already applied and excludes subsequent phases. -/
+theorem advance_books_balance [Fintype Person] {Decision Draw Settlement E : Type}
+    (step : core.ops.function.FnMut S Usize (TurnResult E))
+    (ops : Usize → monthly.Turn S Decision Draw Settlement E)
+    (runsTurn : ∀ state month, step.call_mut state month =
+      monthly.step_turn_in_place (ops month) state)
+    (phases : ∀ month, BookPhases journal (ops month))
+    (range : core.ops.range.Range Usize) (opening closing : S) (result : core.result.Result Usize E)
+    (returned : monthly.advance_in_place step range opening = .ok (result, closing)) :
+    ∃ added changes, journal.entries closing = journal.entries opening ++ added ∧
+      (journal.books opening).run added = some (journal.books closing, changes) ∧
+      ∀ j, ((journal.books closing).holdings.totalCash : ℤ)
+            + ∑ member, (((journal.books closing).records j member).basis : ℤ)
+        = (journal.books opening).holdings.totalCash
+            + ∑ member, (((journal.books opening).records j member).basis : ℤ)
+          + (added.map fun op => (op.deposited : ℤ)).sum
+          - (added.map fun op => (op.withdrawn : ℤ)).sum
+          + (added.map (Books.Op.received j)).sum + Books.realized changes j := by
+  rw [advance_with_turns step ops runsTurn] at returned
+  have refl : ∀ s, journal.appends s s := fun _ => journal.appends_of_unchanged ⟨rfl, rfl⟩
+  obtain ⟨added, changes, entries, ran⟩ :=
+    months_preserves refl journal.appends_trans (fun state month => turn_appends journal (phases month) state)
+      _ _ _ opening result closing returned
+  exact ⟨added, changes, entries, ran, Books.run_balances _ _ added changes ran⟩
+
+end Books
 
 end Merrillfront.Monthly

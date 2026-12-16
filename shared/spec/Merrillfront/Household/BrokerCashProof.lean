@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Core.Books.Proof.Accounts
+public import Merrillfront.Core.Books.Proof.Trades
 public import Merrillfront.Household.BrokerCash
 
 /-!
@@ -8,9 +8,10 @@ public import Merrillfront.Household.BrokerCash
 
 Both views use whole cents. The marks view executes sales and acquisitions.
 The limits view credits the same sale proceeds and debits purchase limits and
-fees. The proof starts with the rounded inputs and an accepted book history.
-Prices, fee estimates, settlement, tax funding and optimizer constraints require
-separate evidence.
+fees. A successful sequence of translated book calls gives an accepted history
+from the represented opening under the primitive bounds. The cash proof then
+relates both reported views to that history. The broker adapter's rounding,
+choice of calls and construction of the totals require separate evidence.
 -/
 
 @[expose] public section
@@ -184,5 +185,251 @@ theorem read_and_reconcile {J : ℕ} {W : Type} (before after : RustSpecBooks J 
       opening proceeds purchases commissions spread closing accepted opened postings)
   intro ok correct
   exact correct.mpr closes
+
+/-- The arguments to the shared Rust books after the broker has prepared
+whole share units and cents. An acquisition also carries the interpretation
+of the native date and cost vector. -/
+inductive BookCall (J : ℕ) where
+  | deposit (account : Usize) (amount : U64)
+  | withdraw (account : Usize) (amount : U64)
+  | acquire (account security : Usize) (day shares paid : U64) (costs : alloc.vec.Vec U64)
+      (date : Date) (basis : Fin J → ℕ)
+  | sell (account slot : Usize) (shares proceeds : U64)
+
+namespace BookCall
+
+variable {J : ℕ} {W : Type}
+
+def posting : BookCall J → Posting (Fin J) Acct ℕ
+  | .deposit a amount => .deposit (Acct.of a) amount.val
+  | .withdraw a amount => .withdraw (Acct.of a) amount.val
+  | .acquire a security _ shares paid _ date basis =>
+    .acquire (Acct.of a) security.val date shares.val paid.val basis
+  | .sell a slot shares proceeds => .sell (Acct.of a) slot.val shares.val proceeds.val
+
+/-- Only the bounds and input meanings from the primitive contracts.
+For example, withdrawing beyond the balance is a modeled refusal, so
+sufficient cash is deliberately absent from the preconditions. -/
+def WithinBounds (b : RustSpecBooks J W) (opened : ℕ) : BookCall J → Prop
+  | .deposit a amount => a.val < opened ∧ b.holdings.cash (Acct.of a) + amount.val ≤ U64.max
+  | .withdraw a _ => a.val < opened
+  | .acquire a security day shares _ costs date basis =>
+    a.val < opened ∧ (b.holdings.lots (Acct.of a)).length < Usize.max ∧
+    day.val = date.days ∧ costs.val.map (·.val) = List.ofFn basis ∧
+    ∀ j member, (b.records j member).Room
+      (b.keyOf (Acct.of a) (b.holdings.lots (Acct.of a)).length security.val j) shares.val (basis j)
+  | .sell a _ _ proceeds => a.val < opened ∧ b.holdings.cash (Acct.of a) + proceeds.val ≤ U64.max
+
+/-- Compose the translated Rust calls, stopping at a primitive's refusal.
+Only the resulting book is read here. The broker's use of the sale report
+for tax is a separate adapter. -/
+def execute (r : books.Books) : BookCall J → Result (Option books.Books)
+  | .deposit a amount => do
+    let out ← books.Books.deposit r a amount
+    .ok (some out)
+  | .withdraw a amount => do
+    let (ok, out) ← books.Books.withdraw r a amount
+    .ok (if ok then some out else none)
+  | .acquire a security day shares paid costs _ _ => do
+    let (ok, out) ← books.Books.acquire r a security day shares paid costs
+    .ok (if ok then some out else none)
+  | .sell a slot shares proceeds => do
+    let (sale, out) ← books.Books.sell r a slot shares proceeds
+    .ok (sale.map fun _ => out)
+
+/-- A success represents the abstract closing book; a refusal occurs on
+both sides. Neither the specification gain records nor the cash measure
+are replaced by values provided by the caller. -/
+private def Agrees (opened : ℕ)
+    (modeled : Option (RustSpecBooks J W × (Fin J → ℕ → Change))) (actual : Option books.Books) : Prop :=
+  match modeled, actual with
+  | none, none => True
+  | some (b, _), some r => r.accounts.length = opened ∧ RustBooks.Represents J r b
+  | _, _ => False
+
+private theorem execute_spec (call : BookCall J) (r : books.Books) (b : RustSpecBooks J W)
+    (represented : RustBooks.Represents J r b)
+    (bounded : call.WithinBounds b r.accounts.length) :
+    call.execute r ⦃ actual => Agrees r.accounts.length (b.step call.posting.operation) actual ⦄ := by
+  cases call <;> simp only [execute]
+  case deposit a amount =>
+    obtain ⟨opened, room⟩ := bounded
+    step with RustBooks.deposit_spec represented a opened amount room as ⟨out, accounts, rep⟩
+    exact ⟨accounts, rep⟩
+  case withdraw a amount =>
+    step with RustBooks.withdraw_spec represented a bounded amount as ⟨ok, out, accounts, result⟩
+    cases drew : b.withdraw (Acct.of a) amount.val with
+    | none =>
+      simp only [drew, InPlace] at result
+      simp [posting, Posting.operation, Books.step, drew, result.1, Agrees]
+    | some after =>
+      simp only [drew, InPlace] at result
+      simp [posting, Posting.operation, Books.step, drew, result.1, Agrees, accounts, result.2]
+  case acquire a security day shares paid costs date basis =>
+    obtain ⟨opened, slots, date_eq, basis_eq, room⟩ := bounded
+    step with RustBooks.acquire_spec represented a opened security date day shares paid
+      costs basis slots date_eq basis_eq room as ⟨ok, out, accounts, result⟩
+    cases acquired : b.acquire (Acct.of a) security.val date shares.val paid.val basis with
+    | none =>
+      simp only [acquired, Option.map_none, InPlace] at result
+      simp [posting, Posting.operation, Books.step, acquired, result.1, Agrees]
+    | some after =>
+      simp only [acquired, Option.map_some, InPlace] at result
+      simp [posting, Posting.operation, Books.step, acquired, result.1, Agrees, accounts, result.2]
+  case sell a slot shares proceeds =>
+    obtain ⟨opened, room⟩ := bounded
+    step with RustBooks.sell_spec represented a slot opened shares proceeds room as ⟨report, out, accounts, result⟩
+    cases sold : b.sell (Acct.of a) slot.val shares.val proceeds.val with
+    | none =>
+      simp only [sold, InPlaceReporting] at result
+      simp [posting, Posting.operation, Books.step, sold, result.1, Agrees]
+    | some after =>
+      obtain ⟨next, changes⟩ := after
+      simp only [sold, InPlaceReporting] at result
+      obtain ⟨⟨sale, reported, _⟩, rep⟩ := result
+      simp [posting, Posting.operation, Books.step, sold, reported, Agrees, accounts, rep]
+
+/-- The sequence can interleave the marks and limits books, since each
+translated call takes the account index carried by the posting. -/
+def executeAll (r : books.Books) : List (BookCall J) → Result (Option books.Books)
+  | [] => .ok (some r)
+  | first :: rest => do
+    let result ← first.execute r
+    match result with
+    | none => .ok none
+    | some next => executeAll next rest
+
+/-- Check the bounds at each prefix that could succeed. This does not
+assume that any prefix succeeds or that the basket is executable. -/
+def PrefixBounds (opened : ℕ) (b : RustSpecBooks J W) : List (BookCall J) → Prop
+  | [] => True
+  | first :: rest =>
+    first.WithinBounds b opened ∧
+      ∀ next changes, b.step first.posting.operation = some (next, changes) →
+        PrefixBounds opened next rest
+
+private theorem executeAll_spec (r : books.Books) (b : RustSpecBooks J W) (calls : List (BookCall J))
+    (represented : RustBooks.Represents J r b)
+    (bounded : PrefixBounds r.accounts.length b calls) :
+    executeAll r calls ⦃ actual =>
+      Agrees r.accounts.length (b.run (calls.map (Posting.operation ∘ posting))) actual ⦄ := by
+  induction calls generalizing r b with
+  | nil => simp [executeAll, Books.run, Agrees, represented]
+  | cons first rest ih =>
+    obtain ⟨firstBounded, restBounded⟩ := bounded
+    simp only [executeAll, List.map_cons, Function.comp_apply, Books.run]
+    apply WP.spec_bind (execute_spec first r b represented firstBounded)
+    intro result reflects
+    cases stepped : b.step first.posting.operation with
+    | none =>
+      cases result with
+      | none => simp [Agrees]
+      | some wrong => simp [stepped, Agrees] at reflects
+    | some stepResult =>
+      obtain ⟨next, changes⟩ := stepResult
+      cases result with
+      | none => simp [stepped, Agrees] at reflects
+      | some nativeNext =>
+        have ⟨accounts, rep⟩ : nativeNext.accounts.length = r.accounts.length ∧
+            RustBooks.Represents J nativeNext next := by simpa [stepped, Agrees] using reflects
+        have restFits : PrefixBounds nativeNext.accounts.length next rest := by
+          rw [accounts]
+          exact restBounded next changes stepped
+        apply WP.spec_mono (ih nativeNext next rep restFits)
+        intro final finalAgrees
+        cases later : next.run (rest.map (Posting.operation ∘ posting)) with
+        | none => simpa [stepped, later, Agrees, accounts] using finalAgrees
+        | some tail =>
+          obtain ⟨after, laterChanges⟩ := tail
+          cases final with
+          | none => simp [later, Agrees] at finalAgrees
+          | some nativeAfter => simpa [stepped, later, Agrees, accounts] using finalAgrees
+
+/-- A successful sequence of translated Rust operations supplies the
+accepted history and the representation of the closing book. -/
+theorem history_of_success (r closing : books.Books) (b : RustSpecBooks J W) (calls : List (BookCall J))
+    (represented : RustBooks.Represents J r b) (bounded : PrefixBounds r.accounts.length b calls)
+    (success : executeAll r calls = .ok (some closing)) :
+    ∃ next changes, b.run (calls.map (Posting.operation ∘ posting)) = some (next, changes) ∧
+      RustBooks.Represents J closing next ∧ closing.accounts.length = r.accounts.length := by
+  have agrees := executeAll_spec r b calls represented bounded
+  rw [success, WP.spec_ok] at agrees
+  cases ran : b.run (calls.map (Posting.operation ∘ posting)) with
+  | none => simp [ran, Agrees] at agrees
+  | some result =>
+    obtain ⟨next, changes⟩ := result
+    have ⟨accounts, rep⟩ : closing.accounts.length = r.accounts.length ∧
+        RustBooks.Represents J closing next := by simpa [ran, Agrees] using agrees
+    exact ⟨next, changes, rfl, rep, accounts⟩
+
+/-- Within the bounds, a refused native call prevents acceptance of the
+whole modeled history. -/
+theorem history_of_refusal (r : books.Books) (b : RustSpecBooks J W) (calls : List (BookCall J))
+    (represented : RustBooks.Represents J r b) (bounded : PrefixBounds r.accounts.length b calls)
+    (refused : executeAll r calls = .ok none) :
+    b.run (calls.map (Posting.operation ∘ posting)) = none := by
+  have agrees := executeAll_spec r b calls represented bounded
+  rw [refused, WP.spec_ok] at agrees
+  cases ran : b.run (calls.map (Posting.operation ∘ posting)) with
+  | none => rfl
+  | some result =>
+    obtain ⟨next, changes⟩ := result
+    simp [ran, Agrees] at agrees
+
+end BookCall
+
+/-- The rounded cash totals sent to the same verifier check at marks and
+at purchase limits. Each view reads its own account in the closing book. -/
+structure CashView where
+  account : Usize
+  opening : U64
+  proceeds : U64
+  purchases : U64
+  commissions : U64
+  spread : U64
+
+namespace CashView
+
+def Matches {J : ℕ} {W : Type} (view : CashView) (b : RustSpecBooks J W)
+    (history : List (Posting (Fin J) Acct ℕ)) : Prop :=
+  view.opening.val = b.holdings.cash (Acct.of view.account) ∧
+    (history.map (Posting.cashChange (Acct.of view.account))).sum =
+      (view.proceeds.val : ℤ) - view.purchases.val - view.commissions.val - view.spread.val
+
+def check (view : CashView) (r : books.Books) : Result Bool := do
+  let closing ← books.Books.cash r view.account
+  broker_cash.reconciles view.opening view.proceeds view.purchases view.commissions view.spread closing
+
+/-- In both views the exact-cent checker agrees with the cash read from
+the same successful sequence of translated Rust operations. The proof
+derives the abstract history before applying the cash checker theorems. -/
+theorem both_checks_after_success {J : ℕ} {W : Type} (marks limits : CashView)
+    (r closing : books.Books) (opening : RustSpecBooks J W) (calls : List (BookCall J))
+    (represented : RustBooks.Represents J r opening)
+    (bounded : BookCall.PrefixBounds r.accounts.length opening calls)
+    (success : BookCall.executeAll r calls = .ok (some closing))
+    (marksOpen : marks.account.val < r.accounts.length)
+    (limitsOpen : limits.account.val < r.accounts.length)
+    (marksMatch : marks.Matches opening (calls.map BookCall.posting))
+    (limitsMatch : limits.Matches opening (calls.map BookCall.posting)) :
+    (do
+      let atMarks ← marks.check closing
+      let atLimits ← limits.check closing
+      .ok (atMarks, atLimits)) ⦃ ok => ok = (true, true) ⦄ := by
+  obtain ⟨after, changes, ran, rep, accounts⟩ :=
+    BookCall.history_of_success r closing opening calls represented bounded success
+  have accepted : opening.run ((calls.map BookCall.posting).map Posting.operation) =
+      some (after, changes) := by simpa only [List.map_map] using ran
+  have checkView (view : CashView) (opened : view.account.val < r.accounts.length)
+      (matching : view.Matches opening (calls.map BookCall.posting)) :
+      view.check closing ⦃ ok => ok = true ⦄ :=
+    read_and_reconcile opening after closing view.account (calls.map BookCall.posting) changes
+      view.opening view.proceeds view.purchases view.commissions view.spread rep
+      (by rw [accounts]; exact opened) accepted matching.1 matching.2
+  step with checkView marks marksOpen marksMatch as ⟨atMarks, marksOk⟩
+  step with checkView limits limitsOpen limitsMatch as ⟨atLimits, limitsOk⟩
+  simp [marksOk, limitsOk]
+
+end CashView
 
 end Merrillfront.BrokerCash

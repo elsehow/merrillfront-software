@@ -20,12 +20,18 @@ Canada's are in `../Law/Facts.lean`.
 | `Examples.lean` | An invented household, described once, with books kept by the US and by Canada under their 2026 law. |
 | `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
 
-The broker cash proof starts with an accepted book history and whole-cent
-opening cash, proceeds, purchases, commissions and spreads. It proves that
-the production check accepts exactly the cash left by those postings in the
-selected account. The adapter checks both the marks and the limits views at
-runtime. Decimal rounding, settlement, tax funding and allocation constraints
-remain outside this proof. Regenerate the checker translation and hashes with
+The broker cash proof starts with represented opening books and the rounded
+arguments to deposits, withdrawals, acquisitions and sales. It derives an
+accepted book history when the translated calls succeed under the account,
+date and capacity conditions of their individual proofs. Both cash views
+read the same closing book. If their reported opening cash, proceeds,
+purchases, commissions and spreads describe the postings, the production
+checks accept the closing balances at marks and limits.
+
+The proof uses a Lean composition of the translated book calls. The Rust
+adapter's choice and order of calls, Decimal rounding, construction of the
+reported totals, settlement, tax funding and allocation constraints remain
+outside it. Regenerate the checker translation and hashes with
 `sh spec/Merrillfront/Household/extract-broker-cash.sh` from the shared root.
 
 ## The household
