@@ -5,23 +5,35 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 const BOOTSTRAP: &str = include_str!("../../bootstrap_linux.sh");
 const UV_CHECKSUM: &str = "0a1ab27383c28ef1c041f85cbbc609d8e3752dfb4b238d2ad97b208a52232baf";
 const RUSTUP_CHECKSUM: &str = "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c";
 
-struct Fixture(PathBuf);
+// A concurrent fork can inherit another test's writable script descriptor
+// until exec, making Linux reject that script with ETXTBSY. Keep the three
+// short write-and-execute fixtures disjoint for their entire lifetimes.
+struct Fixture {
+    root: PathBuf,
+    _scripts: MutexGuard<'static, ()>,
+}
 
 impl Fixture {
     fn new() -> Self {
+        static SCRIPTS: Mutex<()> = Mutex::new(());
+        let guard = SCRIPTS.lock().unwrap_or_else(|e| e.into_inner());
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let fixture = Self(std::env::temp_dir().join(format!(
-            "mf-bootstrap-test-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::Relaxed)
-        )));
+        let fixture = Self {
+            root: std::env::temp_dir().join(format!(
+                "mf-bootstrap-test-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            )),
+            _scripts: guard,
+        };
         for directory in ["bin", "home", "shared", "broker", "tools"] {
-            fs::create_dir_all(fixture.0.join(directory)).unwrap();
+            fs::create_dir_all(fixture.root.join(directory)).unwrap();
         }
         fixture.executable("bin/id", "#!/bin/sh\necho 1000\n");
         fixture.executable(
@@ -46,14 +58,14 @@ esac
     }
 
     fn executable(&self, relative: &str, source: &str) {
-        let path = self.0.join(relative);
+        let path = self.root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, source).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
     }
 
     fn archive(&self, malicious: bool) {
-        let base = self.0.join("archive");
+        let base = self.root.join("archive");
         self.executable(
             "archive/uv-x86_64-unknown-linux-gnu/uv",
             r#"#!/bin/sh
@@ -72,7 +84,7 @@ if [ "$1 $2" = "python find" ]; then echo "/invented/python"; fi
             Command::new("tar")
                 .current_dir(base)
                 .arg("-czf")
-                .arg(self.0.join("home/uv.tar.gz"))
+                .arg(self.root.join("home/uv.tar.gz"))
                 .arg("uv-x86_64-unknown-linux-gnu")
                 .status()
                 .unwrap()
@@ -87,16 +99,16 @@ if [ "$1 $2" = "python find" ]; then echo "/invented/python"; fi
     fn run(&self, source: &str) -> Output {
         self.executable("tools/bootstrap_linux.sh", source);
         let path = std::env::join_paths([
-            self.0.join("bin"),
+            self.root.join("bin"),
             PathBuf::from("/usr/bin"),
             PathBuf::from("/bin"),
         ])
         .unwrap();
-        Command::new(self.0.join("tools/bootstrap_linux.sh"))
+        Command::new(self.root.join("tools/bootstrap_linux.sh"))
             .env_clear()
             .env("PATH", path)
-            .env("HOME", self.0.join("home"))
-            .env("TMPDIR", &self.0)
+            .env("HOME", self.root.join("home"))
+            .env("TMPDIR", &self.root)
             .output()
             .unwrap()
     }
@@ -104,7 +116,7 @@ if [ "$1 $2" = "python find" ]; then echo "/invented/python"; fi
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
+        let _ = fs::remove_dir_all(&self.root);
     }
 }
 
@@ -125,8 +137,8 @@ fn root_stops_before_writing_files_or_downloading() {
     let output = fixture.run(BOOTSTRAP);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unprivileged"));
-    assert!(!fixture.0.join("home/.local").exists());
-    assert!(!fixture.0.join("home/download.log").exists());
+    assert!(!fixture.root.join("home/.local").exists());
+    assert!(!fixture.root.join("home/download.log").exists());
 }
 
 #[test]
@@ -134,7 +146,7 @@ fn checksum_and_member_type_are_validated_before_installing_tools() {
     for authenticated in [false, true] {
         let fixture = Fixture::new();
         fixture.archive(true);
-        let archive = fixture.0.join("home/uv.tar.gz");
+        let archive = fixture.root.join("home/uv.tar.gz");
         let source = if authenticated {
             BOOTSTRAP.replace(UV_CHECKSUM, &digest(&archive))
         } else {
@@ -149,11 +161,11 @@ fn checksum_and_member_type_are_validated_before_installing_tools() {
             "checksum differs"
         };
         assert!(error.contains(expected), "{error}");
-        assert!(!fixture.0.join("home/uv.log").exists());
-        assert!(!fixture.0.join("home/rustup.log").exists());
+        assert!(!fixture.root.join("home/uv.log").exists());
+        assert!(!fixture.root.join("home/rustup.log").exists());
         assert!(
             !fixture
-                .0
+                .root
                 .join("home/.local/merrillfront-tools/path.txt")
                 .exists()
         );
@@ -165,10 +177,10 @@ fn authentic_tools_install_pinned_dependencies_and_record_the_path() {
     let fixture = Fixture::new();
     fixture.archive(false);
     let source = BOOTSTRAP
-        .replace(UV_CHECKSUM, &digest(&fixture.0.join("home/uv.tar.gz")))
+        .replace(UV_CHECKSUM, &digest(&fixture.root.join("home/uv.tar.gz")))
         .replace(
             RUSTUP_CHECKSUM,
-            &digest(&fixture.0.join("home/rustup-init")),
+            &digest(&fixture.root.join("home/rustup-init")),
         );
     let output = fixture.run(&source);
     assert!(
@@ -176,24 +188,24 @@ fn authentic_tools_install_pinned_dependencies_and_record_the_path() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let uv = fs::read_to_string(fixture.0.join("home/uv.log")).unwrap();
+    let uv = fs::read_to_string(fixture.root.join("home/uv.log")).unwrap();
     assert_eq!(uv.lines().count(), 4);
     assert!(uv.contains("|python install 3.12.12\n"));
     assert!(uv.contains("|python find 3.12.12\n"));
     for component in ["shared", "broker"] {
         assert!(uv.contains(&format!(
             "{}|sync --locked --python /invented/python\n",
-            fixture.0.join(component).display()
+            fixture.root.join(component).display()
         )));
     }
-    let rustup = fs::read_to_string(fixture.0.join("home/rustup.log")).unwrap();
+    let rustup = fs::read_to_string(fixture.root.join("home/rustup.log")).unwrap();
     assert!(rustup.contains("--default-toolchain 1.95 --component rustfmt,clippy"));
     let record =
-        fs::read_to_string(fixture.0.join("home/.local/merrillfront-tools/path.txt")).unwrap();
+        fs::read_to_string(fixture.root.join("home/.local/merrillfront-tools/path.txt")).unwrap();
     assert!(record.starts_with(&format!(
             "{}:",
             fixture
-                .0
+                .root
                 .join("home/.local/merrillfront-tools/uv-x86_64-unknown-linux-gnu")
                 .display()
         )));
