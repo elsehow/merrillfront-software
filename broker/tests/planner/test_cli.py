@@ -215,7 +215,13 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
     orders = [BuyOrder('NEW', 'US', 2, D(21 if outcome == 'changed' else 20), D(22), D(44), when)]
     model = Record(fx=1.2, ca_gain_per_lot=[-24.])
     monkeypatch.delenv('IBKR_REBALANCE_WORKSPACE', raising=False)
-    monkeypatch.setattr(cli, 'load_portfolio', lambda *_: portfolio)
+
+    def load_export(positions, realized, *, evidence_path):
+        assert (positions, realized) == (POSITIONS, REALIZED)
+        assert evidence_path is None
+        return portfolio
+
+    monkeypatch.setattr(cli, 'load_portfolio', load_export)
     monkeypatch.setattr(cli, 'load_config', lambda _: cfg)
     monkeypatch.setattr(cli, 'load_symbol_mapping', lambda _: {})
     monkeypatch.setattr(cli, 'load_equivalents', lambda _: None)

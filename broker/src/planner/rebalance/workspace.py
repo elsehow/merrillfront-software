@@ -24,8 +24,6 @@ import os
 from pathlib import Path
 import tempfile
 
-from ..merrillfront_facts import read_native
-
 MANIFEST = 'rebalance.json'
 KINDS = ('mandate', 'policy', 'tax', 'bundle', 'quotes', 'proposal')
 COMPOSITION_KEYS = ('catalog', 'store', 'security_master', 'direct_securities')
@@ -126,6 +124,7 @@ class Workspace:
         if not isinstance(holdings, list):
             raise ValueError('additional_holdings entries need exactly symbol, asset_class and value_usd')
         if holdings:
+            from ..merrillfront_facts import read_native
             read_native('valuation', 'outside-holdings', '-', body=plain(holdings))
         self.manifest = manifest
 
