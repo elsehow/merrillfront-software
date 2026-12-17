@@ -22,16 +22,27 @@ def sha(path):
     return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
 
-def sources(extra_files=()):
-    root=Path(__file__).resolve().parents[2]
-    paths=[*root.joinpath('src/planner').rglob('*.py'),*extra_files]
+def _software_paths():
+    # Both source checkouts and installed releases import this package.
+    paths = list(Path(__file__).resolve().parent.rglob('*.py'))
     from .merrillfront_tax import binary_path
     tax_binary=binary_path()
     from .optimizer.native import binaries
     for binary in (tax_binary, *binaries()):
         if binary.is_file():
             paths.append(binary)
-    return {str(Path(p).resolve()):sha(p) for p in paths}
+    return paths
+
+
+def sources(extra_files=()):
+    return {str(Path(p).resolve()): sha(p) for p in (*_software_paths(), *extra_files)}
+
+
+def _sources_match(expected):
+    # Old installations can still exist and pass their own hashes after a switch.
+    return (bool(expected)
+            and all(str(p.resolve()) in expected for p in _software_paths())
+            and all(sha(p) == digest for p, digest in expected.items()))
 
 
 def decimal_json(value):
@@ -108,7 +119,7 @@ def retain(plan_path, envelope, plans, orders, inputs, revision, source_files):
             raise ValueError('Immutable broker artifact changed')
         if index.exists() and json.loads(index.read_text())!=pointer:
             raise ValueError('A proposal cannot replace its retained executable orders')
-        if not source_files or any(sha(p)!=expected for p,expected in source_files.items()):
+        if not _sources_match(source_files):
             raise ValueError('Broker sources changed during retention')
         if not path.exists(): shared.atomic(path,encoded)
         if not index.exists(): shared.atomic(index,pointer)
@@ -136,10 +147,9 @@ def _load(plan_path, proposal_id, revision):
             or encoded.get('kind')!='retained_joint_broker_proposals'
             or envelope['proposal_id']!=proposal_id or encoded['revision']!=list(revision)
             or shared.digest({k: v for k, v in envelope.items() if k != 'proposal_id'})!=proposal_id
-            or not encoded['source_files']
             or set(encoded['plans'])!=set(encoded['orders'])
             or set(encoded['plans'])!={c['id'] for c in envelope['opening_request']['candidates']}
-            or any(sha(p)!=expected for p,expected in encoded['source_files'].items())):
+            or not _sources_match(encoded['source_files'])):
         raise ValueError('Broker inputs or retained objects changed')
     value=json.loads(raw,object_hook=restore_decimal)
     plans={k:construct(TradePlan,v) for k,v in value['plans'].items()}

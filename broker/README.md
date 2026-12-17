@@ -98,6 +98,11 @@ broker/.venv/bin/python broker/tools/offline_broker.py \
   --pretrade-accounting ACCOUNTING.json < REVIEW.json
 ```
 
+Restore checks that the active planner modules and binaries are covered by
+the saved file hashes. If the software changes, prepare the proposal again.
+The Rust verifier replays the saved orders against current inputs and the
+household constraints without rerunning the solver.
+
 The tool checks the retained candidate again, invokes `finplan pretrade` on
 that exact request, and adds a `native_pretrade` receipt to the review.
 The accounting file must supply all required evidence. Source-admission

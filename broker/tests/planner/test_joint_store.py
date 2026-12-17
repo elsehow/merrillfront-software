@@ -42,7 +42,7 @@ def prepared(tmp_path,monkeypatch):
                            mandate=dict(blocked_buy_symbols=[],restricted_loss_lots=[]))})
     envelope['proposal_id']=shared.digest(envelope)
     source=tmp_path/'broker.py';source.write_text('fixture source')
-    revision=['today','inputs'];files={str(source):store.sha(source)}
+    revision=['today','inputs'];files=store.sources([source])
     def forbidden(*a,**k): raise AssertionError('Retained baskets must never be solved again')
     monkeypatch.setattr(household_search,'build_candidates',forbidden)
     artifact=store.retain('plan',envelope,{'baseline':plan},{'baseline':orders},{'60':inputs},revision,files)
@@ -82,7 +82,7 @@ def test_changed_quantities_prices_limits_and_tax_facts_cannot_be_substituted(tm
                   replace(orders[0],limit_price=D('50.11')),replace(orders[0],shares=True),
                   replace(orders[0],limit_price=D(200),dollars=D(8000))]:
         with pytest.raises(ValueError):
-            store.retain('plan',env,{'baseline':plan},{'baseline':[order]},{'60':inputs},rev,{str(source):store.sha(source)})
+            store.retain('plan',env,{'baseline':plan},{'baseline':[order]},{'60':inputs},rev,store.sources([source]))
     inputs.joint_tax=replace(inputs.joint_tax,ca_gain_per_lot={0:1})
     with pytest.raises(ValueError,match='tax facts'):
         store.review('plan',env['proposal_id'],'baseline',inputs,
@@ -115,7 +115,7 @@ def test_one_proposal_cannot_replace_its_retained_objects(tmp_path,monkeypatch):
     env,plan,orders,inputs,rev,artifact,source=prepared(tmp_path,monkeypatch)
     changed=replace(plan,verification='a different execution review')
     with pytest.raises(ValueError,match='cannot replace'):
-        store.retain('plan',env,{'baseline':changed},{'baseline':orders},{'60':inputs},rev,{str(source):store.sha(source)})
+        store.retain('plan',env,{'baseline':changed},{'baseline':orders},{'60':inputs},rev,store.sources([source]))
     assert store.load('plan',env['proposal_id'],rev)[1]['baseline']==plan
     assert store.load('plan',env['proposal_id'],rev)[3]==artifact
 
@@ -157,3 +157,19 @@ def test_retained_replay_rejects_changed_cost_policy_or_forged_receipt(tmp_path,
     inputs.config = replace(inputs.config, estimated_spread_pct=D('.01'))
     with pytest.raises(ValueError, match='Current inputs differ'):
         store.validate_orders(plan, orders, inputs, mandate)
+
+
+def test_installed_planner_and_new_modules_are_bound(tmp_path, monkeypatch):
+    package = tmp_path / 'installed' / 'planner'
+    package.mkdir(parents=True)
+    module = package / 'joint_store.py'
+    module.write_text('# invented installed planner')
+    monkeypatch.setattr(store, '__file__', str(module))
+    env, _, _, _, revision, _, _ = prepared(tmp_path, monkeypatch)
+    saved, *_ = store.load('plan', env['proposal_id'], revision)
+    assert saved['source_files'][str(module.resolve())] == store.sha(module)
+
+    # Every old path still has the expected hash. The active package changed.
+    (package / 'orders.py').write_text('# newly installed module')
+    with pytest.raises(ValueError, match='inputs or retained'):
+        store.load('plan', env['proposal_id'], revision)
