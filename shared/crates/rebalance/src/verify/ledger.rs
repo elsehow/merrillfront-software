@@ -1,3 +1,4 @@
+use super::cash::{self, Posting};
 use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
 use books::{Books, Key, Part};
 use portfolio::units::{from_cents, round_cents, spread_cents, to_cents};
@@ -85,12 +86,10 @@ fn from_share_units(units: u64) -> Decimal {
     Decimal::from_i128_with_scale(i128::from(units), 9).normalize()
 }
 
-fn debit(book: &mut Books, account: usize, amount: Decimal) -> Result<(), String> {
-    if !book.withdraw(account, cents(amount)?) {
-        Err("Rounded order debits exceed available USD cash at marks or limits".into())
-    } else {
-        Ok(())
-    }
+fn acquisition_day(date: chrono::NaiveDate) -> u64 {
+    let date = domain::time::Date::from_ymd(date.year(), date.month(), date.day())
+        .expect("validated Gregorian date");
+    portfolio::units::book_day(date)
 }
 
 fn check_pool_capacity(
@@ -160,7 +159,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         if !books.acquire(
             account,
             security,
-            lot.acquired.num_days_from_ce() as u64,
+            acquisition_day(lot.acquired),
             quantity,
             0,
             &costs,
@@ -200,56 +199,17 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             sale_commissions[idx] = amount;
         }
     }
-    let mut commissions = Decimal::ZERO;
-    let mut gross_proceeds = Decimal::ZERO;
-    let mut deferred_sale_debits = Decimal::ZERO;
-    let mut sells = Vec::new();
+    let mut sale_rows = Vec::with_capacity(r.sells.len());
     for (s, commission) in r.sells.iter().zip(sale_commissions) {
-        let lot = &r.lots[s.lot];
-        let gross = round_cents(s.quantity * lot.price_usd);
-        let net = gross - commission;
-        gross_proceeds += gross;
-        commissions += commission;
-        let net_credit = cents(net.max(Decimal::ZERO))?;
-        deferred_sale_debits += (-net).max(Decimal::ZERO);
-        let sale = books
-            .sell(account, s.lot, shares(s.quantity)?, net_credit)
-            .ok_or_else(|| format!("Books refused sale from source lot {}", s.lot))?;
-        books.deposit(limit_account, net_credit);
-        let released = from_cents(books::amount_of(owner, &sale.costs[0]));
-        let released_basis_cad = native.map(|_| {
-            std::array::from_fn(|i| from_cents(books::amount_of(owner, &sale.costs[i + 1])))
-        });
-        let ca_gain_cad = native.zip(released_basis_cad).map(|(t, basis)| {
-            let cad_proceeds = round_cents(net / t.reference.usd_per_cad);
-            basis.map(|cost| cad_proceeds - cost)
-        });
-        let (remaining, basis) = books.entry(0, owner, Key::Lot(account, s.lot));
-        sells.push(SoldLot {
-            source_index: s.lot,
-            source_lot_id: lot.lot_id.clone(),
-            symbol: s.symbol.clone(),
-            quantity: s.quantity,
-            remaining_quantity: from_share_units(remaining),
-            gross_proceeds_usd: gross,
-            commission_usd: commission,
-            released_basis_usd: released,
-            remaining_basis_usd: from_cents(basis),
-            tax_gain_usd: net - released,
-            long_term: classify_holding_period(lot.holding_started, r.as_of)
-                == GainCharacter::LongTerm,
-            owner_index: legal_owner,
-            ca_gain_cad,
-            released_basis_cad,
-            canadian_pool: native.map(|t| t.native_basis[&s.lot].pool.clone()),
+        sale_rows.push(cash::Sale {
+            slot: s.lot,
+            shares: shares(s.quantity)?,
+            gross: cents(s.quantity * r.lots[s.lot].price_usd)?,
+            commission: cents(commission)?,
         });
     }
-    debit(&mut books, account, deferred_sale_debits)?;
-    debit(&mut books, limit_account, deferred_sale_debits)?;
-
-    let mut bought_at_limits = Decimal::ZERO;
-    let mut bought_at_marks = Decimal::ZERO;
-    let mut purchases = Vec::new();
+    let mut buy_rows = Vec::with_capacity(r.orders.len());
+    let mut purchases = Vec::with_capacity(r.orders.len());
     for o in &r.orders {
         let quantity = Decimal::from(o.shares);
         let at_marks = o.mark * quantity;
@@ -261,37 +221,22 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         transaction_cost += commission + spread;
         spread_allowance += round_cents(spread);
         let commission = round_cents(commission);
-        commissions += commission;
         let gross = round_cents(at_marks);
         let basis = gross + commission;
-        let mut costs = vec![cents(basis)?];
         let basis_cad = native.map(|t| round_cents(basis / t.reference.usd_per_cad));
-        if let Some(cost) = basis_cad {
-            costs.extend([cents(cost)?; 3]);
-        }
         let pool = native
             .and_then(|t| t.buy_pools.get(&o.symbol))
             .unwrap_or(&o.symbol);
         let next = security_keys.len();
         let security = *security_keys.entry(pool).or_insert(next);
-        let acquired_units = shares(quantity)?;
-        check_pool_capacity(&books, account, owner, security, acquired_units, &costs)?;
-        if !books.acquire(
-            account,
+        buy_rows.push(cash::Purchase {
             security,
-            r.as_of.num_days_from_ce() as u64,
-            acquired_units,
-            cents(basis)?,
-            &costs,
-        ) {
-            return Err(format!(
-                "Rounded purchase of {} exceeds available USD cash at marks",
-                o.symbol
-            ));
-        }
-        debit(&mut books, limit_account, o.limit_value + commission)?;
-        bought_at_limits += o.limit_value;
-        bought_at_marks += gross;
+            shares: shares(quantity)?,
+            marked: cents(gross)?,
+            limit: cents(o.limit_value)?,
+            commission: cents(commission)?,
+            cad_basis: basis_cad.map(cents).transpose()?,
+        });
         purchases.push(BoughtOrder {
             symbol: o.symbol.clone(),
             quantity: o.shares,
@@ -304,23 +249,89 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             owner_index: legal_owner,
         });
     }
-    debit(&mut books, account, spread_allowance)?;
-    debit(&mut books, limit_account, spread_allowance)?;
+    let spread_cents = cents(spread_allowance)?;
+    let plan = cash::plan(
+        account,
+        limit_account,
+        acquisition_day(r.as_of),
+        &sale_rows,
+        &buy_rows,
+        spread_cents,
+    )
+    .ok_or("Rounded basket exceeds the cent book")?;
+    let mut sells = Vec::with_capacity(r.sells.len());
+    let mut buy_index = 0;
+    for call in plan.calls {
+        match call {
+            Posting::Sell(account, slot, quantity, credit) => {
+                let s = &r.sells[sells.len()];
+                let row = &sale_rows[sells.len()];
+                let gross = from_cents(row.gross);
+                let commission = from_cents(row.commission);
+                let net = gross - commission;
+                let lot = &r.lots[slot];
+                let sale = books
+                    .sell(account, slot, quantity, credit)
+                    .ok_or_else(|| format!("Books refused sale from source lot {slot}"))?;
+                let released = from_cents(books::amount_of(owner, &sale.costs[0]));
+                let released_basis_cad = native.map(|_| {
+                    std::array::from_fn(|i| from_cents(books::amount_of(owner, &sale.costs[i + 1])))
+                });
+                let ca_gain_cad = native.zip(released_basis_cad).map(|(t, basis)| {
+                    let cad_proceeds = round_cents(net / t.reference.usd_per_cad);
+                    basis.map(|cost| cad_proceeds - cost)
+                });
+                let (remaining, basis) = books.entry(0, owner, Key::Lot(account, s.lot));
+                sells.push(SoldLot {
+                    source_index: s.lot,
+                    source_lot_id: lot.lot_id.clone(),
+                    symbol: s.symbol.clone(),
+                    quantity: s.quantity,
+                    remaining_quantity: from_share_units(remaining),
+                    gross_proceeds_usd: gross,
+                    commission_usd: commission,
+                    released_basis_usd: released,
+                    remaining_basis_usd: from_cents(basis),
+                    tax_gain_usd: net - released,
+                    long_term: classify_holding_period(lot.holding_started, r.as_of)
+                        == GainCharacter::LongTerm,
+                    owner_index: legal_owner,
+                    ca_gain_cad,
+                    released_basis_cad,
+                    canadian_pool: native.map(|t| t.native_basis[&s.lot].pool.clone()),
+                });
+            }
+            Posting::Deposit(account, credit) => books.deposit(account, credit),
+            Posting::Withdraw(account, charge) => {
+                if !books.withdraw(account, charge) {
+                    return Err(
+                        "Rounded order debits exceed available USD cash at marks or limits".into(),
+                    );
+                }
+            }
+            Posting::Acquire(account, security, day, quantity, paid, costs) => {
+                check_pool_capacity(&books, account, owner, security, quantity, &costs)?;
+                if !books.acquire(account, security, day, quantity, paid, &costs) {
+                    return Err(format!(
+                        "Rounded purchase of {} exceeds available USD cash at marks",
+                        purchases[buy_index].symbol
+                    ));
+                }
+                buy_index += 1;
+            }
+        }
+    }
     let closing_at_marks = books.cash(account);
     let closing_at_limits = books.cash(limit_account);
-    let exact_cents = |amount| to_cents(amount).ok_or("Cash reconciliation requires whole cents");
-    let gross_cents = exact_cents(gross_proceeds)?;
-    let commission_cents = exact_cents(commissions)?;
-    let spread_cents = exact_cents(spread_allowance)?;
     for (view, bought, closing) in [
-        ("marks", bought_at_marks, closing_at_marks),
-        ("limits", bought_at_limits, closing_at_limits),
+        ("marks", plan.marked, closing_at_marks),
+        ("limits", plan.limits, closing_at_limits),
     ] {
-        if !super::cash::reconciles(
+        if !cash::reconciles(
             opening,
-            gross_cents,
-            exact_cents(bought)?,
-            commission_cents,
+            plan.gross,
+            bought,
+            plan.commissions,
             spread_cents,
             closing,
         ) {
@@ -342,9 +353,10 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
     // Compare the actual limit account with the original decimal thresholds.
     // Rounding either threshold to nearest could excuse a fractional shortfall.
     let ceiling = |v: Decimal| {
-        exact_cents(v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity))
+        to_cents(v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity))
+            .ok_or("Cash threshold exceeds the cent book")
     };
-    let keeps_reserve = super::cash::keeps_reserve(
+    let keeps_reserve = cash::keeps_reserve(
         ceiling(r.cash_usd)?,
         ceiling(r.min_cash_reserve)?,
         closing_at_limits,
@@ -355,10 +367,10 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             opening_usd: from_cents(opening),
             reported_settled_usd: r.settled_cash_usd,
             usable_cash_reserve_usd: r.min_cash_reserve.min(r.cash_usd),
-            gross_proceeds_usd: gross_proceeds,
-            bought_at_marks_usd: bought_at_marks,
-            bought_at_limits_usd: bought_at_limits,
-            commissions_usd: commissions,
+            gross_proceeds_usd: from_cents(plan.gross),
+            bought_at_marks_usd: from_cents(plan.marked),
+            bought_at_limits_usd: from_cents(plan.limits),
+            commissions_usd: from_cents(plan.commissions),
             spread_allowance_usd: spread_allowance,
             transaction_cost,
             closing_usd_at_marks: from_cents(closing_at_marks),
@@ -368,4 +380,10 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         sells,
         purchases,
     })
+}
+
+#[test]
+fn broker_lots_use_the_shared_book_epoch() {
+    let date = chrono::NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+    assert_eq!(acquisition_day(date), 719_528);
 }

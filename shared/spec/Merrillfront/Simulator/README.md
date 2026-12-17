@@ -18,6 +18,7 @@ summaries are outside the spec.
 | `Funding/Sales.lean` | Selling priced lots from eligible accounts until their cash can pay the need, booking the dated realizations and funding from the resulting cash. |
 | `Run/Spec.lean`, `Run/Examples.lean` | A run: a policy choosing each month's actions from what is known, and the step under the law of the month's tax year; paired runs of several policies. |
 | `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and its proof of phase order, state threading, refusal and early stopping. |
+| `Run/Settlement.lean`, `Run/Scheduled.lean` | The translated scheduled account review, settlement and close, and their composition into a journal-replaying monthly run. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
@@ -38,14 +39,22 @@ completed month once even when its observer stops the run.
 The [scheduled account adapter](../../../crates/sim/src/runner/accounts.rs)
 uses the shared driver to review the opening allocation, budget against the
 reviewed book, draw returns, pay spending, apply growth and close the month.
-`Monthly.advance_books_balance` connects the translated loop to the Lean books
-under phase contracts. Decision and draw preserve the books and journal.
-Trade, settlement and close append the operations they applied. At a stop or
-refusal the returned books replay the accepted entries and reconcile cash and
-basis in each country. `Monthly.BookJournal.funds` supplies the exact cash
-change for a funding phase that applies the Lean withdrawals for a spending
-or tax bill. The scheduled adapter's concrete phases still need proofs that
-they meet these contracts, including their rounding and tax calculation.
+Its [review, settlement and close](../../../crates/sim/src/runner/accounts/settlement.rs)
+are translated by Aeneas. `Monthly.Scheduled.bookPhases` derives the shared
+driver's phase contracts from the individual ledger operations. Settlement
+records wages and income before payment, and grows and marks the book only
+after a successful payment. Close applies death postings before any assessment
+and updates the terminal mark after assessment. `Monthly.Scheduled.advance_books_balance`
+shows that on completion, observer stop or refusal, the ledger replays the
+accepted entries and reconciles cash and basis in each country. This theorem
+uses a Lean model of the policy callbacks and requires journal correspondence
+for the ledger methods, including partial postings on refusal. The concrete
+ledger's floating-point balances and rounding remain outside the proof.
+
+The scheduled Rust tests check the adapter's actual ledger and receipts
+against invented balances and lots. They cover carrying lots into the next
+month, partial spending, reporting an unpaid assessment once as it carries
+forward, and the ledger left by review and observer refusals.
 
 From the repository root, regenerate the translation with the Charon and
 Aeneas bundle pinned in the Lean manifest. Set `AENEAS_HOME` if the bundle
@@ -54,11 +63,11 @@ is installed outside `~/.local/aeneas`.
 ```sh
 sh shared/spec/Merrillfront/Simulator/Run/extract.sh
 cd shared/spec
-LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.MonthlyProof
+LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled
 ```
 
-The Rust test `monthly_proof_is_about_this_driver` checks the recorded source
-and translation hashes.
+Rust tests check the recorded hashes of the driver, the scheduled account
+phases, the adapter wiring and their translations.
 
 ## The household
 

@@ -7,23 +7,35 @@ from types import SimpleNamespace
 import pytest
 
 from src.planner import joint_store as store, household_scoring, household_search
+from src.planner.config import SymbolMapping
+from src.planner.optimizer.composition import _digest, _source
 from src.planner.optimizer.trade_plan import BuyAction
 from src.planner.optimizer.types import BuyOrder
+from src.planner.optimizer.verify import _request_id, build_request
+from src.planner.views import finalize_buy_orders
 from tests.planner.test_plan_review import fixture
 from tests.planner.test_household_scoring import fixture as tax_fixture
+from tests.planner.test_optimizer import _config
 
 
 def prepared(tmp_path,monkeypatch):
     plan,book=fixture();_,model=tax_fixture()
     book=replace(book,cash=replace(book.cash,balances=(('USD',D(3500)),('CAD',D(2250)))))
     plan=replace(plan,household_recommendation_id='',post_trade_allocation={'US':9000.,'Bonds':2000.,'Cash':3999.},
+        sells=(replace(plan.sells[0], action='rebal_sell', lot_id=book.lots[0].lot_id),),
         buys=(BuyAction('VGSH','Bonds',2000.,(('Bonds',D(1)),),quantity=40),),
         tax_scenarios={'provenance':'fixture','precise':D('1.01234567890123456789')})
     orders=[BuyOrder('VGSH','Bonds',40,D(50),D('50.10'),D(2004),date.today().isoformat())]
-    inputs=SimpleNamespace(portfolio=book,joint_tax=model,config=SimpleNamespace(min_cash_reserve=D(2000)),
+    config = _config(min_cash_reserve=D(2000), buy_limit_buffer=D('.002'), min_commission=D('.5'),
+                     commission_per_share=D(0), estimated_spread_pct=D(0))
+    mapping = SymbolMapping({'VTI': {'US': D(1)}, 'VGSH': {'Bonds': D(1)}}, {}, True)
+    inputs=SimpleNamespace(portfolio=book,joint_tax=model,config=config,mapping=mapping,
                            target_allocation={'US':D('.6'),'Bonds':D('.13333333333333333')})
+    plan = finalize_buy_orders(plan, book, orders, config, mapping, inputs.target_allocation,
+                               frozen_marks={'VGSH': D(50)})
     shared=store.module('allocation');monkeypatch.setattr(shared,'root',lambda _:tmp_path)
-    opening=household_scoring.make_request(book,model,{'baseline':plan},'broker',date.today().isoformat(),'a'*64)
+    opening=household_scoring.make_request(book,model,{'baseline':plan},'broker',date.today().isoformat(),'a'*64,
+                                           orders_by_plan={'baseline':orders})
     envelope=dict(schema_version=1,kind='joint_broker_proposals',context_id='a'*64,selection_id='selected',
         broker_book_sha256='book',opening_request=opening,arm_roots={'baseline':'60'},
         families={'60':dict(target_weights={k:float(v) for k,v in inputs.target_allocation.items()},
@@ -86,6 +98,19 @@ def test_corrupt_file_and_path_traversal_cannot_restore(tmp_path,monkeypatch):
     with pytest.raises(ValueError,match='inputs or retained'):store.load('plan',env['proposal_id'],rev)
 
 
+def test_rehashed_artifact_cannot_replace_the_proposal_envelope(tmp_path, monkeypatch):
+    env, _, _, _, revision, artifact, _ = prepared(tmp_path, monkeypatch)
+    from pathlib import Path
+    original = Path(artifact['path'])
+    changed = json.loads(original.read_text())
+    changed['envelope']['opening_request']['candidates'][0]['buys'][0]['value_usd'] = 1
+    identity = store.module('allocation').digest(changed)
+    (original.parent / (identity + '.json')).write_text(json.dumps(changed))
+    (original.parent / (env['proposal_id'] + '.index.json')).write_text(json.dumps({'artifact': identity}))
+    with pytest.raises(ValueError, match='inputs or retained'):
+        store.load('plan', env['proposal_id'], revision)
+
+
 def test_one_proposal_cannot_replace_its_retained_objects(tmp_path,monkeypatch):
     env,plan,orders,inputs,rev,artifact,source=prepared(tmp_path,monkeypatch)
     changed=replace(plan,verification='a different execution review')
@@ -101,6 +126,34 @@ def test_retained_order_limits_must_be_funded_in_usd(tmp_path, monkeypatch):
     # additional $4 limit-price buffer cannot be funded by the CAD balance.
     book = replace(inputs.portfolio, cash=replace(inputs.portfolio.cash,
         balances=(('USD', D(3001)), ('CAD', D(2998)))))
-    with pytest.raises(ValueError, match='Order limits breach'):
-        store.validate_orders(plan, orders, book, inputs.config,
-                              dict(blocked_buy_symbols=[], restricted_loss_lots=[]))
+    inputs.portfolio = book
+    mandate = dict(blocked_buy_symbols=[], restricted_loss_lots=[])
+    with pytest.raises(ValueError, match='stale or invalid'):
+        store.validate_orders(plan, orders, inputs, mandate)
+
+    # Even recalculating the public bindings cannot turn the old receipt into
+    # evidence that this changed source book can fund the same executable orders.
+    receipt = {k: v for k, v in plan.verification_receipt.items() if k != 'receipt_sha256'}
+    request = build_request(plan, book, inputs.config, inputs.mapping, orders=orders,
+                            frozen_marks=plan.verification_context['frozen_marks'])
+    receipt.update(source_sha256=_source(book), request_sha256=_request_id(request))
+    with pytest.raises(ValueError, match='breach available USD cash or reserve'):
+        store.validate_orders(replace(plan, verification_receipt={**receipt, 'receipt_sha256': _digest(receipt)}),
+                              orders, inputs, mandate)
+
+
+def test_retained_replay_rejects_changed_cost_policy_or_forged_receipt(tmp_path, monkeypatch):
+    _, plan, orders, inputs, _, _, _ = prepared(tmp_path, monkeypatch)
+    mandate = dict(blocked_buy_symbols=[], restricted_loss_lots=[])
+    with pytest.raises(ValueError, match='requires a rounded verification receipt'):
+        store.validate_orders(replace(plan, verification_receipt={}), orders, inputs, mandate)
+
+    forged = {k: v for k, v in plan.verification_receipt.items() if k != 'receipt_sha256'}
+    forged['purchases'] = [{**forged['purchases'][0], 'commission_usd': '999.00'}]
+    with pytest.raises(ValueError, match='differs from current native rounded verification'):
+        store.validate_orders(replace(plan, verification_receipt={**forged, 'receipt_sha256': _digest(forged)}),
+                              orders, inputs, mandate)
+
+    inputs.config = replace(inputs.config, estimated_spread_pct=D('.01'))
+    with pytest.raises(ValueError, match='Current inputs differ'):
+        store.validate_orders(plan, orders, inputs, mandate)

@@ -1,0 +1,211 @@
+use super::*;
+use crate::runner::accounts::{Allocation, Market, RunError, Spending, run};
+use std::ops::ControlFlow;
+
+fn choose(target: f64) -> Result<Allocation<()>, &'static str> {
+    Ok(Allocation {
+        level: 1.,
+        target,
+        decision: (),
+    })
+}
+
+fn spend(income: f64, essential: f64, flexible: f64, extra: f64) -> Spending {
+    Spending {
+        income_tax: None,
+        wages: None,
+        income,
+        essential,
+        flexible,
+        extra,
+        payout_rate: 0.,
+    }
+}
+
+fn market(stock_return: f64) -> Market {
+    Market {
+        returns: [stock_return, 0.],
+        closing_level: 1.,
+    }
+}
+
+#[test]
+fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
+    let mut b = ledger(vec![
+        held(0, Asset::Cash, 10.),
+        lot(Asset::Stock, 40., 24., 16.),
+    ]);
+    let mut observed = Vec::new();
+    // The January review sweeps $10 cash into bonds. Spending sells those
+    // bonds and 16 stock shares at $1. February can spend only the $30 that
+    // the 24 remaining shares grew to in January.
+    let months = run(
+        &mut b,
+        &mut observed,
+        0..3,
+        |rows, book, month| {
+            assert_eq!(rows.len(), month);
+            match month {
+                0 => {
+                    assert_eq!(book.balances[0], [40., 0., 10.]);
+                    assert_eq!(book.books[STOCK].lot(0), (40., 24.));
+                }
+                1 => {
+                    assert_eq!(book.balances[0], [30., 0., 0.]);
+                    assert_eq!(book.books[STOCK].lot(0), (24., 14.40));
+                    assert_eq!(book.books[STOCK].canadian_cost(0), 9.60);
+                }
+                _ => panic!("the observer stopped after February"),
+            }
+            choose(0.8)
+        },
+        |_, book, month, _| {
+            let spending = if month == 0 {
+                assert_eq!(book.balances[0], [40., 10., 0.]);
+                assert_eq!(book.books[BOND].lot(0), (10., 10.));
+                spend(0., 20., 4., 2.)
+            } else {
+                spend(0., 45., 7., 3.)
+            };
+            (spending, month)
+        },
+        |_, month| market(if month == 0 { 0.25 } else { -0.5 }),
+        |rows, month, receipt, record| {
+            assert_eq!(record, month);
+            assert_eq!(receipt.estate, None);
+            rows.push((receipt.paid, receipt.resources));
+            Ok(if month == 1 {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            })
+        },
+    );
+    assert_eq!(months, Ok(2));
+    assert_eq!(
+        observed,
+        [
+            (
+                Paid {
+                    essential: 20.,
+                    flexible: 4.,
+                    extra: 2.,
+                    unfunded: 0.
+                },
+                30.
+            ),
+            (
+                Paid {
+                    essential: 30.,
+                    flexible: 0.,
+                    extra: 0.,
+                    unfunded: 0.
+                },
+                0.
+            ),
+        ]
+    );
+    assert_eq!(b.balances[0], [0.; 3]);
+    assert_eq!(b.books[STOCK].units(), 0.);
+    assert_eq!(b.books[STOCK].canadian_cost(0), 0.);
+}
+
+#[test]
+fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
+    let mut b = ledger(vec![held(0, Asset::Cash, 6.)]);
+    // Start from an already assessed bill so this exercises funding only.
+    b.pending = 18.;
+    let mut observed = Vec::new();
+    assert_eq!(
+        run(
+            &mut b,
+            &mut observed,
+            1..4,
+            |_, book, month| {
+                assert_eq!(book.pending, [18., 12., 5.][month - 1]);
+                choose(0.)
+            },
+            |_, _, month, _| (spend([0., 7., 11.][month - 1], 4., 0., 0.), ()),
+            |_, _| market(0.),
+            |rows, _, receipt, _| {
+                rows.push((
+                    receipt.paid.essential,
+                    receipt.paid.unfunded,
+                    receipt.resources,
+                    receipt.estate,
+                ));
+                Ok(ControlFlow::Continue(()))
+            },
+        ),
+        Ok(3)
+    );
+    assert_eq!(
+        observed,
+        [
+            (0., 12., 0., None),
+            (0., 0., 0., None),
+            (4., 0., 2., Some(2.))
+        ]
+    );
+    assert_eq!(b.pending, 0.);
+    assert_eq!(b.arrears_nominal, 0.);
+    assert_eq!(b.balances[0], [0., 0., 2.]);
+}
+
+#[test]
+fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
+    let mut b = Ledger::open(
+        &opening(vec![
+            held(0, Asset::Cash, 100_000.),
+            lot(Asset::Stock, 100., 80., 60.),
+        ]),
+        &Rules {
+            band: 0.,
+            band_inside: 0.,
+            ..rules()
+        },
+    )
+    .unwrap();
+    b.price[BOND] = 0.0000005;
+    let refused = run(
+        &mut b,
+        &mut (),
+        0..2,
+        |_, _, month| {
+            assert_eq!(month, 0);
+            choose(0.)
+        },
+        |_, _, _, _| -> (Spending, ()) { panic!("budget followed a refused review") },
+        |_, _| panic!("market followed a refused review"),
+        |_, _, _, _| panic!("observer followed a refused review"),
+    );
+    assert!(matches!(refused, Err(RunError::Accounting(error)) if error.contains("quantity")));
+    assert!(b.books[STOCK].lots.is_empty());
+    assert!(b.books[BOND].lots.is_empty());
+    assert_eq!(b.gains[0], [0., 20., 40.]);
+}
+
+#[test]
+fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
+    let mut b = ledger(vec![held(0, Asset::Cash, 10.)]);
+    let result = run(
+        &mut b,
+        &mut (),
+        11..13,
+        |_, _, month| {
+            assert_eq!(month, 11);
+            choose(0.)
+        },
+        |_, _, _, _| (spend(0., 4., 0., 0.), ()),
+        |_, _| market(0.),
+        |_, _, receipt, _| {
+            assert_eq!(receipt.paid.essential, 4.);
+            assert_eq!(receipt.resources, 6.);
+            assert_eq!(receipt.estate, Some(0.));
+            Err("observer refusal")
+        },
+    );
+    assert_eq!(result, Err(RunError::Policy("observer refusal")));
+    assert_eq!(b.tax_month, 12);
+    assert_eq!(b.balances[0], [0., 0., 6.]);
+}

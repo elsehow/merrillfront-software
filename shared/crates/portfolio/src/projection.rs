@@ -15,7 +15,7 @@ use crate::codec;
 use crate::error::ProjectionError;
 use crate::events::{AccountEvent, TaxCountry, TradeEvent};
 use crate::state::{Account, AccountHoldings, Holdings, Lot};
-use crate::units;
+use crate::units::{self, book_day as day};
 use books::{Key, Part};
 use domain::account_type::AccountType;
 use domain::currency::{CAD, Currency, USD};
@@ -259,14 +259,6 @@ fn country_index(country: TaxCountry) -> usize {
         TaxCountry::Us => US,
         TaxCountry::Canada => CANADA,
     }
-}
-
-/// A date as the proved books count it: days from 1 January of year 0
-/// (`Date.days`), so 1 January 1970 is day 719,528.
-fn day(date: Date) -> u64 {
-    let first = Date::from_ymd(1, 1, 1).expect("1 January of year 1");
-    // Year 0 is a leap year: 1 January of year 1 is its day 366.
-    u64::try_from(first.days_until(&date) + 366).unwrap_or(0)
 }
 
 /// Cents, which a total of several records' costs may take past a `u64`, as

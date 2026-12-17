@@ -9,7 +9,8 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
 "$tools/charon" rustc --preset=aeneas --sysroot default \
-    --start-from broker_cash::reconciles --start-from broker_cash::keeps_reserve --dest-file "$tmp/broker_cash.llbc" \
+    --start-from broker_cash::reconciles --start-from broker_cash::keeps_reserve \
+    --start-from broker_cash::plan --dest-file "$tmp/broker_cash.llbc" \
     -- --crate-name broker_cash --crate-type lib --edition 2024 "$source"
 "$tools/aeneas" -backend lean -abort-on-error "$tmp/broker_cash.llbc" -dest "$tmp"
 mv "$tmp/BrokerCash.lean" "$dest/BrokerCash.lean"

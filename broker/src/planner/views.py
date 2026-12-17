@@ -854,7 +854,7 @@ def compute_holdings(portfolio) -> dict[str, float]:
     return holdings
 
 
-def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, frozen_marks=None):
+def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, frozen_marks=None, household=None):
     """Recompute allocation and benefit for the actual whole-share orders.
 
     Marks estimate fill value; limit prices separately reserve worst-case
@@ -877,11 +877,16 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
                              tuple(mapping.get_exposure(o.symbol).items()), o.shares) for o in orders)
     context = dict(plan.verification_context)
     closing_model = context.pop('closing_search', None)
+    context.pop('has_equivalents', None)
+    retained_marks = context.pop('frozen_marks', None)
+    if frozen_marks is None:
+        frozen_marks = retained_marks
     result = finalize_plan(replace(plan, buys=bought), portfolio, config, mapping, orders=orders,
-                           target=target, frozen_marks=frozen_marks, **context)
+                           target=target, frozen_marks=frozen_marks, household=household, **context)
     receipt = result.verification_receipt
     post = result.post_trade_allocation
-    allocation = {c: row.actual_dollars for c, row in compute_allocation_view(portfolio, mapping, target).items() if c != 'Cash'}
+    opening = receipt['opening_allocation']
+    allocation = {c: Decimal(opening.get(c, '0')) for c in sorted((set(opening) | set(target)) - {'Cash'})}
     data = ProblemData.build([], [], {}, allocation, target, config, portfolio.cash.usd_balance, 0, [])
     rates = _Rates(0, 0, 0, 0, 0, 0, float(portfolio.total_value))
     def penalty(alloc):
@@ -890,18 +895,13 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
     cost_change = plan.transaction_cost - result.transaction_cost
     result = replace(result,
                      allocation_before={c: float(v) for c, v in allocation.items()} if plan.allocation_anchor else {},
-                     allocation_tolerance={c: max((float(o.price) * float(dict(b.exposure or ((b.asset_class, Decimal(1)),)).get(c, 0))
-                                                   for o, b in zip(orders, bought)), default=0)
-                                           for c in plan.allocation_anchor},
                      tax_alpha=plan.tax_alpha + cost_change,
                      net_benefit=plan.net_benefit + cost_change + penalty(plan.post_trade_allocation) - penalty(post),
                      tracking_error_post=config.cma.active_risk({c: (post.get(c, 0) / rates.V - float(w)) for c, w in target.items()}) if config.cma and rates.V > 0 else None)
     # A lot substitution must be checked against the baseline mandate.
     # Retain only serializable policy data, never callable runtime objects.
-    retained = {}
-    if plan.verification_context.get('evidence') is not None:
-        retained = dict(evidence=plan.verification_context['evidence'],
-                        blocked_buys=sorted(plan.verification_context.get('blocked_buys', ())))
+    retained = dict(evidence=context.get('evidence'), blocked_buys=sorted(context.get('blocked_buys', ())),
+                    has_equivalents=context.get('equivalents') is not None, frozen_marks=frozen_marks)
     result = replace(result, verification_context=retained)
     if receipt['tax'] is not None and (joint_tax := plan.verification_context.get('joint_tax')) is not None:
         from .optimizer.joint_tax import assess_joint_plan

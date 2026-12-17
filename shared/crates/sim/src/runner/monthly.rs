@@ -63,18 +63,36 @@ mod tests {
 
     #[test]
     fn monthly_proof_is_about_this_driver() {
+        check_translation(
+            "Monthly",
+            &[
+                "crates/sim/src/runner/monthly.rs",
+                "spec/Merrillfront/Simulator/Run/Monthly.lean",
+            ],
+        );
+    }
+
+    #[test]
+    fn scheduled_proof_is_about_these_account_phases() {
+        check_translation(
+            "Settlement",
+            &[
+                "crates/sim/src/runner/accounts.rs",
+                "crates/sim/src/runner/accounts/settlement.rs",
+                "spec/Merrillfront/Simulator/Run/Settlement.lean",
+            ],
+        );
+    }
+
+    fn check_translation(module: &str, files: &[&str]) {
         let shared = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let files = [
-            "crates/sim/src/runner/monthly.rs",
-            "spec/Merrillfront/Simulator/Run/Monthly.lean",
-        ];
-        let manifest = std::fs::read_to_string(
-            shared.join("spec/Merrillfront/Simulator/Run/Monthly.sha256.toml"),
-        )
-        .unwrap();
-        let hashes: std::collections::BTreeMap<String, String> = toml::from_str(&manifest).unwrap();
+        let manifest = shared.join(format!(
+            "spec/Merrillfront/Simulator/Run/{module}.sha256.toml"
+        ));
+        let hashes: std::collections::BTreeMap<String, String> =
+            toml::from_str(&std::fs::read_to_string(manifest).unwrap()).unwrap();
         assert_eq!(hashes.len(), files.len());
-        for file in files {
+        for &file in files {
             let bytes = std::fs::read(shared.join(file)).unwrap();
             assert_eq!(
                 hashes[file],

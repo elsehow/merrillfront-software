@@ -190,7 +190,8 @@ def Preserves {S A : Type} (rel : S → S → Prop) (opening : S)
     (execution : Result (A × S)) : Prop :=
   ∀ value closing, execution = .ok (value, closing) → rel opening closing
 
-private theorem bind_returned {A B : Type} {action : Result A} {next : A → Result B}
+/-- A returned computation has an intermediate value returned by its first action. -/
+theorem bind_returned {A B : Type} {action : Result A} {next : A → Result B}
     {value : B} (returned : (do let a ← action; next a) = .ok value) :
     ∃ a, action = .ok a ∧ next a = .ok value := by
   cases action with
@@ -271,11 +272,13 @@ def BookJournal.appends (before after : S) : Prop :=
   ∃ added changes, journal.entries after = journal.entries before ++ added ∧
     (journal.books before).run added = some (journal.books after, changes)
 
-private theorem BookJournal.appends_of_unchanged {before after : S}
+/-- An unchanged pair of books and entries replays the empty history. -/
+theorem BookJournal.appends_of_unchanged {before after : S}
     (same : journal.unchanged before after) : journal.appends before after := by
   exact ⟨[], 0, by simpa using same.2, by simp [Books.run, same.1]⟩
 
-private theorem BookJournal.appends_trans {opening mid closing : S}
+/-- A subsequent journal suffix replays after the preceding suffix. -/
+theorem BookJournal.appends_trans {opening mid closing : S}
     (first : journal.appends opening mid) (later : journal.appends mid closing) :
     journal.appends opening closing := by
   obtain ⟨a, ac, alog, arun⟩ := first

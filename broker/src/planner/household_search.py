@@ -8,6 +8,7 @@ from .optimizer.errors import OptimizerError
 from .optimizer.joint_tax import assess_joint_plan
 from .optimizer.stages import classify, composition_funds
 from .optimizer.types import search_passed
+from .optimizer.verify import check_receipt_binding, household_requirements, verify_retained_plan
 from .views import compute_buy_orders, finalize_buy_orders
 
 
@@ -18,13 +19,6 @@ def turnover(plan):
 def _allocation_anchor(inputs, plan):
     return {cls: value for cls, value in (inputs.allocation_anchor or plan.post_trade_allocation).items()
             if cls != 'Cash'}
-
-
-def _check_anchor(plan, anchor):
-    for cls, value in anchor.items():
-        actual = plan.post_trade_allocation.get(cls, 0)
-        if not math.isfinite(actual) or abs(actual - value) > plan.allocation_tolerance.get(cls, 0) + .02:
-            raise ValueError('Executed allocation differs from the reference')
 
 
 def _basket(plan):
@@ -48,7 +42,8 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
         closing_model = plan.verification_context.get('closing_search')
         buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
         plan = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
-                                   inputs.mapping, inputs.target_allocation)
+                                   inputs.mapping, inputs.target_allocation,
+                                   household=household_requirements(candidate_inputs.allocation_anchor))
         if closing_model is not None:
             plan = replace(plan, verification_context=dict(plan.verification_context,
                                                            closing_search=closing_model))
@@ -57,20 +52,15 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
                 inputs.joint_tax, plan, inputs.portfolio, inputs.config))
         return plan, buys
 
-    def check_cash(plan):
-        cash = plan.post_trade_allocation.get('Cash', 0)
-        if cash + .01 < min(float(inputs.config.min_cash_reserve), float(inputs.portfolio.cash.amount)):
-            raise ValueError('Candidate breaches cash minimum')
-
     if baseline is None:
         reference, reference_orders = finalize(inputs)
     else:
         reference, reference_orders = baseline
         if not search_passed(reference.solver_status, getattr(reference, "diagnostics", None)):
             raise ValueError('The tax-aware baseline requires a verified search bound')
-    check_cash(reference)
+        verify_retained_plan(reference, reference_orders, inputs,
+                             household=household_requirements(inputs.allocation_anchor))
     anchor = _allocation_anchor(inputs, reference)
-    _check_anchor(reference, anchor)
     plans, orders, excluded = {'baseline': reference}, {'baseline': reference_orders}, []
     groups = []
     if not baseline_only:
@@ -92,8 +82,6 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
         try:
             plan, buys = finalize(replace(inputs,
                 allocation_only=allocation_only, required_exits=required_exits, allocation_anchor=anchor))
-            check_cash(plan)
-            _check_anchor(plan, anchor)
             basket = _basket(plan)
             if basket in baskets:
                 raise ValueError(f'Finalized trades duplicate {baskets[basket]}')
@@ -140,7 +128,6 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
         request, source_id, mandate['restricted_loss_lots'], refine=refine, limit=limit)
     added = False
     source = plans[source_id]
-    from .optimizer.verify import check_receipt_binding
     check_receipt_binding(source, inputs.portfolio, orders[source_id])
     context = dict(source.verification_context, joint_tax=inputs.joint_tax, equivalents=inputs.equivalents)
     source_sales = {sale.lot_idx: sale for sale in source.sells}
@@ -169,8 +156,8 @@ def add_lot_neighbors(inputs, plans, orders, proposals, request, source_id='base
                 diagnostics=dict(source_search=source.diagnostics, source_status=source.solver_status),
                 solver_status='substitution')
             plan = finalize_buy_orders(plan, inputs.portfolio, orders[source_id], inputs.config,
-                                       inputs.mapping, inputs.target_allocation)
-            _check_anchor(plan, mandate['allocation_anchor'])
+                                       inputs.mapping, inputs.target_allocation,
+                                       household=household_requirements(mandate['allocation_anchor'], mandate))
             if inputs.joint_tax is not None:
                 plan = replace(plan, tax_scenarios=assess_joint_plan(
                     inputs.joint_tax, plan, inputs.portfolio, inputs.config))

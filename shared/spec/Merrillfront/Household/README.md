@@ -20,6 +20,7 @@ Canada's are in `../Law/Facts.lean`.
 | `Examples.lean` | An invented household, described once, with books kept by the US and by Canada under their 2026 law. |
 | `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
 | [BrokerOrders.lean](BrokerOrders.lean) | Derives the cash effects of rounded sales and purchases for both price views. |
+| [BrokerPostingProof.lean](BrokerPostingProof.lean) | Proves the translated Rust loops emit the specified book calls and totals for every successful plan. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders
 and a successful sequence of translated book calls. The calls must post the
@@ -32,10 +33,12 @@ after all sales. A second sale with proceeds of 150 cents and a commission
 of 100 cents leaves 30 cents in total from the two sales. This ordering
 allows the second sale to fund the shortfall in the first.
 
-The proof uses a Lean composition of the translated book calls. The Rust
-adapter's choice and order of calls, Decimal rounding, construction of the
-reported totals, settlement, tax funding and allocation constraints remain
-outside it. Regenerate the checker translation and hashes with
+`Native.plan_spec` proves the call order, accounts, amounts, purchase
+basis vectors and totals from the rounded rows. Overflow can return no
+plan. For a returned plan, `Native.plan_cash` composes that result with
+successful book calls under the book bounds and opening cash assumptions.
+Decimal rounding, commission splitting, the Rust interpreter for the calls,
+settlement, tax funding and allocation constraints remain outside the proof. Regenerate the checker translation and hashes with
 `sh spec/Merrillfront/Household/extract-broker-cash.sh` from the shared root.
 
 ## The household

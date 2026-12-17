@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, replace
 from decimal import Decimal
+import json
 
 from .. import clock
 from ..instruments import NON_TRADABLE
@@ -168,33 +169,51 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
     })
 
 
-def finalize_plan(plan, portfolio, config, mapping, **facts):
+def household_requirements(anchor=None, mandate=None):
+    mandate = mandate or {}
+    return _wire(dict(allocation_anchor=anchor or {}, bond_floor=mandate.get('bond_floor_usd'),
+                      restricted_loss_lots=mandate.get('restricted_loss_lots', []),
+                      blocked_buys=mandate.get('blocked_buy_symbols', [])))
+
+
+def _request_id(request):
+    from .composition import _digest
+
+    # Stored JSON object keys are strings, including source lot indices.
+    return _digest(json.loads(json.dumps(request)))
+
+
+def finalize_plan(plan, portfolio, config, mapping, *, household=None, **facts):
     """Use the verifier's marked allocation and fee estimate for the rounded plan."""
     from .composition import _digest, _plan_id, _source
     from .native import invoke
 
     request = build_request(plan, portfolio, config, mapping, **facts)
-    receipt = invoke('finalize', request)
-    if (receipt.get('schema_version') != 1
-            or receipt.get('status') not in ('verified', 'limited', 'rejected')
-            or not isinstance(receipt.get('violations'), list)
-            or (receipt['status'] == 'rejected') != bool(receipt['violations'])):
-        raise ValueError('Unexpected native rounded-basket verification receipt')
+    receipt = invoke('finalize', dict(request, household=household))
+    _check_receipt_status(receipt)
     if receipt['violations']:
         from .errors import PostconditionViolation
         from .validate import Violation
         raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
 
-    # Bind the receipt to the emitted plan, including the native fee estimate.
     plan = replace(plan, transaction_cost=float(receipt['booking']['transaction_cost']),
-                   post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()})
-    receipt['request_sha256'] = _digest(request)
+                   post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()},
+                   allocation_tolerance={k: float(v) for k, v in receipt['allocation_tolerance'].items()})
+    receipt['request_sha256'] = _request_id(request)
     receipt['tax_context_sha256'] = _digest(request['tax']) if request['tax'] else None
     receipt['source_sha256'] = _source(portfolio)
     receipt['plan_sha256'] = _plan_id(plan)
     receipt['orders_sha256'] = _digest([asdict(order) for order in facts.get('orders', ())])
     receipt['receipt_sha256'] = _digest(receipt)
     return replace(plan, verification_receipt=receipt)
+
+
+def _check_receipt_status(receipt):
+    if (receipt.get('schema_version') != 1
+            or receipt.get('status') not in ('verified', 'limited', 'rejected')
+            or not isinstance(receipt.get('violations'), list)
+            or (receipt['status'] == 'rejected') != bool(receipt['violations'])):
+        raise ValueError('Unexpected native rounded-basket verification receipt')
 
 
 def check_receipt_binding(plan, portfolio, orders):
@@ -204,12 +223,55 @@ def check_receipt_binding(plan, portfolio, orders):
     receipt = plan.verification_receipt
     if not receipt:
         return
-    if (receipt.get('status') not in ('verified', 'limited') or receipt.get('violations')
+    if (receipt.get('schema_version') != 1 or receipt.get('as_of') != clock.today().isoformat()
+            or receipt.get('status') not in ('verified', 'limited') or receipt.get('violations')
             or not isinstance(receipt.get('allocation'), dict)
+            or not isinstance(receipt.get('allocation_tolerance'), dict)
+            or not isinstance(receipt.get('booking'), dict)
             or plan.post_trade_allocation != {k: float(v) for k, v in receipt['allocation'].items()}
+            or plan.allocation_tolerance != {k: float(v) for k, v in receipt['allocation_tolerance'].items()}
+            or plan.transaction_cost != float(receipt['booking'].get('transaction_cost', 'nan'))
             or receipt.get('source_sha256') != _source(portfolio)
             or receipt.get('plan_sha256') != _plan_id(plan)
             or receipt.get('orders_sha256') != _digest([asdict(order) for order in orders])
             or receipt.get('receipt_sha256') != _digest({k: v for k, v in receipt.items()
                                                          if k != 'receipt_sha256'})):
         raise ValueError('Rounded basket verification is stale or invalid')
+
+
+def verify_retained_plan(plan, orders, inputs, *, household):
+    """Replay native verification against current inputs and the exact saved basket."""
+    from .composition import _digest
+    from .native import invoke
+
+    receipt = plan.verification_receipt
+    if not receipt:
+        raise ValueError('A retained basket requires a rounded verification receipt')
+    check_receipt_binding(plan, inputs.portfolio, orders)
+    if any(not isinstance(value, Decimal) for order in orders
+           for value in (order.price, order.limit_price, order.dollars)):
+        raise ValueError('Retained order prices and limit amounts must be Decimal values')
+    context = plan.verification_context
+    request = build_request(plan, inputs.portfolio, inputs.config, inputs.mapping, orders=orders,
+                            evidence=context.get('evidence'), target=inputs.target_allocation,
+                            blocked_buys=context.get('blocked_buys', ()),
+                            equivalents=inputs.equivalents if context.get('has_equivalents') else None,
+                            frozen_marks=context.get('frozen_marks'),
+                            joint_tax=inputs.joint_tax if receipt.get('tax_context_sha256') else None)
+    tax_id = _digest(request['tax']) if request['tax'] is not None else None
+    if tax_id != receipt.get('tax_context_sha256'):
+        raise ValueError('Current native tax facts differ from rounded verification inputs')
+    if _request_id(request) != receipt.get('request_sha256'):
+        raise ValueError('Current inputs differ from rounded verification inputs')
+
+    request['reported'].update(_wire(dict(transaction_cost=plan.transaction_cost,
+                                         allocation=plan.post_trade_allocation)))
+    reviewed = invoke('verify', dict(request, household=household))
+    _check_receipt_status(reviewed)
+    if reviewed['violations']:
+        messages = '; '.join(v['message'] for v in reviewed['violations'])
+        raise ValueError('Retained plan is infeasible. ' + messages)
+    bound_fields = {'request_sha256', 'tax_context_sha256', 'source_sha256', 'plan_sha256',
+                    'orders_sha256', 'receipt_sha256'}
+    if reviewed != {k: v for k, v in receipt.items() if k not in bound_fields}:
+        raise ValueError('Retained receipt differs from current native rounded verification')

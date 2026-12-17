@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace broker_cash
 
 /-- [broker_cash::reconciles]:
-    Source: 'crates/rebalance/src/verify/cash.rs', lines 3:0-14:1 -/
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 5:0-16:1 -/
 def reconciles
   (opening : Std.U64) (proceeds : Std.U64) (purchases : Std.U64)
   (commissions : Std.U64) (spread : Std.U64) (closing : Std.U64) :
@@ -40,7 +40,7 @@ def reconciles
   ok (i2 = i9)
 
 /-- [broker_cash::keeps_reserve]:
-    Source: 'crates/rebalance/src/verify/cash.rs', lines 18:0-20:1 -/
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 20:0-22:1 -/
 def keeps_reserve
   (opening_ceiling : Std.U64) (requested_ceiling : Std.U64) (closing : Std.U64)
   :
@@ -49,5 +49,197 @@ def keeps_reserve
   if closing >= opening_ceiling
   then ok true
   else ok (closing >= requested_ceiling)
+
+/-- [broker_cash::Sale]
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 26:0-31:1 -/
+structure Sale where
+  slot : Std.Usize
+  shares : Std.U64
+  gross : Std.U64
+  commission : Std.U64
+
+/-- [broker_cash::Purchase]
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 34:0-41:1 -/
+structure Purchase where
+  security : Std.Usize
+  shares : Std.U64
+  marked : Std.U64
+  limit : Std.U64
+  commission : Std.U64
+  cad_basis : Option Std.U64
+
+/-- [broker_cash::Posting]
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 43:0-48:1 -/
+@[discriminant isize]
+inductive Posting where
+| Sell : Std.Usize → Std.Usize → Std.U64 → Std.U64 → Posting
+| Deposit : Std.Usize → Std.U64 → Posting
+| Acquire :
+  Std.Usize →
+  Std.Usize →
+  Std.U64 →
+  Std.U64 →
+  Std.U64 →
+  alloc.vec.Vec Std.U64 →
+  Posting
+| Withdraw : Std.Usize → Std.U64 → Posting
+
+/-- [broker_cash::Plan]
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 50:0-56:1 -/
+structure Plan where
+  calls : alloc.vec.Vec Posting
+  gross : Std.U64
+  marked : Std.U64
+  limits : Std.U64
+  commissions : Std.U64
+
+/-- [broker_cash::sales_at]: loop body 0:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 1:0-87:1 -/
+@[rust_loop_body]
+def sales_at_loop.body
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice Sale)
+  (calls : alloc.vec.Vec Posting) (gross : Std.U64) (commissions : Std.U64)
+  (deferred : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Posting) × Std.U64 × Std.U64 × Std.U64
+    × Std.Usize) (Option ((alloc.vec.Vec Posting) × Std.U64 × Std.U64)))
+  := do
+  let i1 := Slice.len sales
+  if i < i1
+  then
+    let s ← Slice.index_usize sales i
+    let credit ← lift (core.num.U64.saturating_sub s.gross s.commission)
+    let calls1 ←
+      alloc.vec.Vec.push calls (Posting.Sell marks s.slot s.shares credit)
+    let calls2 ← alloc.vec.Vec.push calls1 (Posting.Deposit limits credit)
+    let o ← lift (U64.checked_add gross s.gross)
+    match o with
+    | none => ok (done none)
+    | some next =>
+      let o1 ← lift (U64.checked_add commissions s.commission)
+      match o1 with
+      | none => ok (done none)
+      | some next1 =>
+        let i2 ← lift (core.num.U64.saturating_sub s.commission s.gross)
+        let o2 ← lift (U64.checked_add deferred i2)
+        match o2 with
+        | none => ok (done none)
+        | some next2 =>
+          let i3 ← i + 1#usize
+          ok (cont (calls2, next, next1, next2, i3))
+  else
+    let calls1 ← alloc.vec.Vec.push calls (Posting.Withdraw marks deferred)
+    let calls2 ← alloc.vec.Vec.push calls1 (Posting.Withdraw limits deferred)
+    ok (done (some (calls2, gross, commissions)))
+
+/-- [broker_cash::sales_at]: loop 0:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 1:0-87:1 -/
+@[rust_loop]
+def sales_at_loop
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice Sale)
+  (calls : alloc.vec.Vec Posting) (gross : Std.U64) (commissions : Std.U64)
+  (deferred : Std.U64) (i : Std.Usize) :
+  Result (Option ((alloc.vec.Vec Posting) × Std.U64 × Std.U64))
+  := do
+  loop
+    (fun (calls1, gross1, commissions1, deferred1, i1) => sales_at_loop.body
+      marks limits sales calls1 gross1 commissions1 deferred1 i1)
+    (calls, gross, commissions, deferred, i)
+
+/-- [broker_cash::sales_at]:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 58:0-87:1 -/
+@[reducible]
+def sales_at
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice Sale) :
+  Result (Option ((alloc.vec.Vec Posting) × Std.U64 × Std.U64))
+  := do
+  sales_at_loop marks limits sales (alloc.vec.Vec.new Posting) 0#u64 0#u64
+    0#u64 0#usize
+
+/-- [broker_cash::plan]: loop body 0:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 1:0-147:1 -/
+@[rust_loop_body]
+def plan_loop.body
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
+  (buys : Slice Purchase) (spread : Std.U64) (gross : Std.U64)
+  (calls : alloc.vec.Vec Posting) (commissions : Std.U64) (marked : Std.U64)
+  (reserved : Std.U64) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Posting) × Std.U64 × Std.U64 × Std.U64
+    × Std.Usize) (Option Plan))
+  := do
+  let i := Slice.len buys
+  if j < i
+  then
+    let p ← Slice.index_usize buys j
+    let o ← lift (U64.checked_add p.marked p.commission)
+    match o with
+    | none => ok (done none)
+    | some paid =>
+      let o1 ← lift (U64.checked_add p.limit p.commission)
+      match o1 with
+      | none => ok (done none)
+      | some at_limit =>
+        let costs ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) paid
+        let costs1 ←
+          match p.cad_basis with
+          | none => ok costs
+          | some cad =>
+            do
+            let costs2 ← alloc.vec.Vec.push costs cad
+            let costs3 ← alloc.vec.Vec.push costs2 cad
+            alloc.vec.Vec.push costs3 cad
+        let calls1 ←
+          alloc.vec.Vec.push calls (Posting.Acquire marks p.security day
+            p.shares paid costs1)
+        let calls2 ←
+          alloc.vec.Vec.push calls1 (Posting.Withdraw limits at_limit)
+        let o2 ← lift (U64.checked_add marked p.marked)
+        match o2 with
+        | none => ok (done none)
+        | some next =>
+          let o3 ← lift (U64.checked_add reserved p.limit)
+          match o3 with
+          | none => ok (done none)
+          | some next1 =>
+            let o4 ← lift (U64.checked_add commissions p.commission)
+            match o4 with
+            | none => ok (done none)
+            | some next2 =>
+              let j1 ← j + 1#usize
+              ok (cont (calls2, next2, next, next1, j1))
+  else
+    let calls1 ← alloc.vec.Vec.push calls (Posting.Withdraw marks spread)
+    let calls2 ← alloc.vec.Vec.push calls1 (Posting.Withdraw limits spread)
+    ok (done (some
+      { calls := calls2, gross, marked, limits := reserved, commissions }))
+
+/-- [broker_cash::plan]: loop 0:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 1:0-147:1 -/
+@[rust_loop]
+def plan_loop
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
+  (buys : Slice Purchase) (spread : Std.U64) (calls : alloc.vec.Vec Posting)
+  (gross : Std.U64) (commissions : Std.U64) (marked : Std.U64)
+  (reserved : Std.U64) (j : Std.Usize) :
+  Result (Option Plan)
+  := do
+  loop
+    (fun (calls1, commissions1, marked1, reserved1, j1) => plan_loop.body marks
+      limits day buys spread gross calls1 commissions1 marked1 reserved1 j1)
+    (calls, commissions, marked, reserved, j)
+
+/-- [broker_cash::plan]:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 91:0-147:1 -/
+def plan
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64) (sales : Slice Sale)
+  (buys : Slice Purchase) (spread : Std.U64) :
+  Result (Option Plan)
+  := do
+  let o ← sales_at marks limits sales
+  match o with
+  | none => ok none
+  | some t =>
+    let (calls, gross, commissions) := t
+    plan_loop marks limits day buys spread calls gross commissions 0#u64 0#u64
+      0#usize
 
 end broker_cash

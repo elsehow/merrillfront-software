@@ -15,7 +15,6 @@ from . import household_scoring
 from .merrillfront_trades import module
 from .optimizer.trade_plan import TradePlan, SellAction, BuyAction
 from .optimizer.types import BuyOrder
-from .optimizer.validate import validate_plan
 from .plan_review import review_plan
 
 
@@ -63,36 +62,17 @@ def construct(kind, value):
     return kind(**value)
 
 
-def validate_orders(plan, orders, portfolio, config, mandate):
+def validate_orders(plan, orders, inputs, mandate):
     """Use existing execution constraints and require the exact retained orders."""
     from .optimizer.composition import configured_policy, validate_review
-    validate_review(plan, portfolio, orders, policy=configured_policy(config))
-    from .optimizer.verify import check_receipt_binding
-    check_receipt_binding(plan, portfolio, orders)
-    if plan.solver_status == 'substitution' and not plan.verification_receipt:
-        raise ValueError('A lot substitution requires a fresh rounded review')
-    violations=validate_plan(plan,blocked_buys=frozenset(mandate['blocked_buy_symbols']),
-                             portfolio=portfolio,config=config)
-    if violations: raise ValueError('Retained plan is infeasible: '+'; '.join(v.message for v in violations))
     from .optimizer.types import search_passed
+    from .optimizer.verify import household_requirements, verify_retained_plan
+
+    validate_review(plan, inputs.portfolio, orders, policy=configured_policy(inputs.config))
     if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)) or plan.household_recommendation_id:
         raise ValueError('Retain an optimal proposal without publication authority')
-    if any(s.lot_idx in mandate['restricted_loss_lots'] and s.pnl<0 for s in plan.sells):
-        raise ValueError('Retained proposal sells a restricted loss lot')
-    if len(plan.buys)!=len(orders): raise ValueError('Buy orders differ from evaluated basket')
-    for buy,order in zip(plan.buys,orders,strict=True):
-        if (type(order.shares) is not int or order.shares<=0
-                or type(buy.quantity) is not int or buy.quantity != order.shares
-                or any(not isinstance(x,Decimal) or not x.is_finite() or x<=0
-                       for x in (order.price,order.limit_price,order.dollars))
-                or (order.symbol,order.asset_class)!=(buy.symbol,buy.asset_class)
-                or abs(float(order.price*order.shares)-buy.dollars)>.000001
-                or order.dollars!=order.limit_price*order.shares):
-            raise ValueError('Buy orders differ from evaluated basket')
-    cash=float(portfolio.cash.usd_balance)+sum(s.market_value for s in plan.sells)
-    cash-=sum(float(o.dollars) for o in orders)+plan.transaction_cost
-    if cash<min(float(config.min_cash_reserve),float(portfolio.cash.usd_balance))-.02:
-        raise ValueError('Order limits breach the configured cash reserve')
+    verify_retained_plan(plan, orders, inputs,
+                         household=household_requirements(mandate.get('allocation_anchor'), mandate))
 
 
 def retain(plan_path, envelope, plans, orders, inputs, revision, source_files):
@@ -104,7 +84,7 @@ def retain(plan_path, envelope, plans, orders, inputs, revision, source_files):
     for label,plan in plans.items():
         root=envelope['arm_roots'][label]
         value=inputs[root]
-        validate_orders(plan,orders[label],value.portfolio,value.config,envelope['families'][root]['mandate'])
+        validate_orders(plan,orders[label],value,envelope['families'][root]['mandate'])
         request=household_scoring.make_request(value.portfolio,value.joint_tax,{label:plan},
             envelope['opening_request']['account'],envelope['opening_request']['as_of'],envelope['context_id'],
             orders_by_plan=orders)
@@ -151,9 +131,14 @@ def _load(plan_path, proposal_id, revision):
     if not isinstance(identity,str) or len(identity)!=64 or any(c not in '0123456789abcdef' for c in identity):
         raise ValueError('Invalid broker artifact identity')
     path=directory/(identity+'.json');raw=path.read_text();encoded=json.loads(raw)
+    envelope = encoded['envelope']
     if (shared.digest(encoded)!=identity or encoded.get('schema_version')!=1
             or encoded.get('kind')!='retained_joint_broker_proposals'
-            or encoded['envelope']['proposal_id']!=proposal_id or encoded['revision']!=list(revision)
+            or envelope['proposal_id']!=proposal_id or encoded['revision']!=list(revision)
+            or shared.digest({k: v for k, v in envelope.items() if k != 'proposal_id'})!=proposal_id
+            or not encoded['source_files']
+            or set(encoded['plans'])!=set(encoded['orders'])
+            or set(encoded['plans'])!={c['id'] for c in envelope['opening_request']['candidates']}
             or any(sha(p)!=expected for p,expected in encoded['source_files'].items())):
         raise ValueError('Broker inputs or retained objects changed')
     value=json.loads(raw,object_hook=restore_decimal)
@@ -172,7 +157,7 @@ def review(plan_path, proposal_id, candidate_id, inputs, snapshot, selection_id,
     if {k:float(v) for k,v in inputs.target_allocation.items()}!=family['target_weights']:
         raise ValueError('Chosen allocation differs from retained broker target')
     plan=plans[candidate_id];buys=orders[candidate_id]
-    validate_orders(plan,buys,inputs.portfolio,inputs.config,family['mandate'])
+    validate_orders(plan,buys,inputs,family['mandate'])
     request=household_scoring.make_request(inputs.portfolio,inputs.joint_tax,{candidate_id:plan},
         envelope['opening_request']['account'],snapshot['as_of'],envelope['context_id'],
         orders_by_plan={candidate_id:buys})

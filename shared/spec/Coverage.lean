@@ -3,8 +3,8 @@ import Merrillfront.Core.Books.Proof.Trades
 import Merrillfront.Core.Books.Proof.Rules
 import Merrillfront.Core.Books.Proof.Accounts
 import Merrillfront.Core.Cash.Proof
-import Merrillfront.Simulator.Run.MonthlyProof
-import Merrillfront.Household.BrokerCashProof
+import Merrillfront.Simulator.Run.Scheduled
+import Merrillfront.Household.BrokerPostingProof
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -110,6 +110,10 @@ run_cmd do
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_in_place
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_with_turns
   covers ``monthly.advance_in_place ``Merrillfront.Monthly.advance_books_balance
+  covers ``settlement.review ``Merrillfront.Monthly.Scheduled.review_appends
+  covers ``settlement.settle ``Merrillfront.Monthly.Scheduled.settle_appends
+  covers ``settlement.close ``Merrillfront.Monthly.Scheduled.close_appends
+  covers ``monthly.advance_in_place ``Merrillfront.Monthly.Scheduled.advance_books_balance
   covers ``monthly.advance ``Merrillfront.Monthly.advance
 
   -- Cash reconciliation after sale, purchase and fee rounding.
@@ -117,3 +121,5 @@ run_cmd do
   covers ``broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
   covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec
   covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.read_and_reconcile
+  covers ``broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_spec
+  covers ``broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_cash

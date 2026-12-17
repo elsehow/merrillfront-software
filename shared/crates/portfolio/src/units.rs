@@ -8,8 +8,15 @@
 //! [`round_cents`] and [`round_shares`].
 
 use domain::currency::{CAD, Currency, REFERENCE_CAD_USD, USD};
+use domain::time::Date;
 use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::{Decimal, RoundingStrategy};
+
+/// Lean `Date.days` counts from 1 January of year zero, a leap year.
+pub fn book_day(date: Date) -> u64 {
+    let epoch = Date::from_ymd(0, 1, 1).expect("valid book epoch");
+    u64::try_from(epoch.days_until(&date)).unwrap_or(0)
+}
 
 /// Hundred-millionths of a share in one share.
 pub const SHARE_UNITS: u64 = 100_000_000;
@@ -121,6 +128,21 @@ mod tests {
 
     fn d(value: &str) -> Decimal {
         Decimal::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn acquisition_days_use_the_proved_epoch() {
+        for (year, month, day, expected) in [
+            (0, 1, 1, 0),
+            (1, 1, 1, 366),
+            (1970, 1, 1, 719528),
+            (2000, 2, 29, 730544),
+        ] {
+            assert_eq!(
+                book_day(Date::from_ymd(year, month, day).unwrap()),
+                expected
+            );
+        }
     }
 
     #[test]

@@ -349,3 +349,62 @@ fn a_missing_reported_cash_balance_cannot_hide_a_difference() {
         .remove("Cash");
     assert!(violation(&check(v), "allocation_accounting"));
 }
+
+#[test]
+fn rounded_postings_defer_excess_fees_and_keep_both_cash_views() {
+    use cash::{Posting::*, Purchase, Sale};
+    let sales = [
+        Sale {
+            slot: 2,
+            shares: 11,
+            gross: 80,
+            commission: 100,
+        },
+        Sale {
+            slot: 3,
+            shares: 12,
+            gross: 150,
+            commission: 100,
+        },
+    ];
+    let buys = [Purchase {
+        security: 9,
+        shares: 20,
+        marked: 20,
+        limit: 22,
+        commission: 2,
+        cad_basis: Some(31),
+    }];
+    let plan = cash::plan(0, 1, 42, &sales, &buys, 1).unwrap();
+    assert_eq!(
+        (plan.gross, plan.marked, plan.limits, plan.commissions),
+        (230, 20, 22, 202)
+    );
+    assert!(matches!(plan.calls.as_slice(), [
+        Sell(0, 2, 11, 0), Deposit(1, 0),
+        Sell(0, 3, 12, 50), Deposit(1, 50),
+        Withdraw(0, 20), Withdraw(1, 20),
+        Acquire(0, 9, 42, 20, 22, costs), Withdraw(1, 24),
+        Withdraw(0, 1), Withdraw(1, 1),
+    ] if costs == &[22, 31, 31, 31]));
+}
+
+#[test]
+fn an_overflowing_basket_emits_no_plan() {
+    let sale = cash::Sale {
+        slot: 0,
+        shares: 1,
+        gross: u64::MAX,
+        commission: 0,
+    };
+    let buy = cash::Purchase {
+        security: 1,
+        shares: 1,
+        marked: 1,
+        limit: u64::MAX,
+        commission: 1,
+        cad_basis: None,
+    };
+    assert!(cash::plan(0, 1, 42, &[sale, sale], &[], 0).is_none());
+    assert!(cash::plan(0, 1, 42, &[], &[buy], 0).is_none());
+}

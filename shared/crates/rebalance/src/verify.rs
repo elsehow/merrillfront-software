@@ -41,6 +41,7 @@ pub struct Request {
     evidence: Option<Evidence>,
     composition: Option<composition::OptimizerRequest>,
     tax: Option<reprice::TaxContext>,
+    household: Option<HouseholdRequirements>,
 }
 
 #[derive(Deserialize)]
@@ -131,6 +132,15 @@ struct Evidence {
     allocation_anchor: Option<Weights>,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct HouseholdRequirements {
+    allocation_anchor: Weights,
+    bond_floor: Option<Decimal>,
+    restricted_loss_lots: BTreeSet<usize>,
+    blocked_buys: BTreeSet<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct Violation {
     pub kind: &'static str,
@@ -147,7 +157,9 @@ pub struct Receipt {
     pub booking: Option<ledger::Booking>,
     pub sells: Vec<ledger::SoldLot>,
     pub purchases: Vec<ledger::BoughtOrder>,
+    pub opening_allocation: Weights,
     pub allocation: Weights,
+    pub allocation_tolerance: Weights,
     pub composition: Option<composition::CompanyReview>,
     pub tax: Option<reprice::TaxReceipt>,
 }
@@ -269,6 +281,14 @@ fn check_domain(r: &Request) -> Result<(), String> {
             return Err("invalid frozen allocation constraint".into());
         }
     }
+    if let Some(h) = &r.household {
+        if h.allocation_anchor.values().any(|v| !money(*v))
+            || h.bond_floor.is_some_and(|v| !nonnegative(v))
+            || h.restricted_loss_lots.iter().any(|i| *i >= r.lots.len())
+        {
+            return Err("invalid household execution requirements".into());
+        }
+    }
     Ok(())
 }
 
@@ -298,7 +318,9 @@ fn review(r: Request) -> Result<Receipt, String> {
         booking: None,
         sells: Vec::new(),
         purchases: Vec::new(),
+        opening_allocation: Weights::new(),
         allocation: Weights::new(),
+        allocation_tolerance: Weights::new(),
         composition: None,
         tax: None,
     };
@@ -496,6 +518,15 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
         if pnl < Decimal::ZERO {
             check_loss(r, s.lot, false, out)?;
+            if r.household
+                .as_ref()
+                .is_some_and(|h| h.restricted_loss_lots.contains(&s.lot))
+            {
+                out.reject(
+                    "wash_sale",
+                    format!("{} sale uses a restricted loss lot", s.symbol),
+                );
+            }
         }
         gain += pnl.max(Decimal::ZERO);
         loss += (-pnl).max(Decimal::ZERO);
@@ -597,6 +628,11 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
     }
     let mut buys = BTreeSet::new();
+    let buy_value_tolerance = if r.household.is_some() {
+        Decimal::new(1, 6)
+    } else {
+        CENT
+    };
     for b in &r.buys {
         if !buys.insert(&b.symbol) {
             out.reject(
@@ -627,7 +663,12 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                         .contains_delta(day.signed_duration_since(r.as_of).num_days())
             })
         });
-        if r.blocked_buys.contains(&b.symbol) || prior {
+        if r.blocked_buys.contains(&b.symbol)
+            || prior
+            || r.household
+                .as_ref()
+                .is_some_and(|h| h.blocked_buys.contains(&b.symbol))
+        {
             out.reject(
                 "wash_sale",
                 format!("Recent loss sale restricts buying {}", b.symbol),
@@ -643,7 +684,8 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         if b.quantity != o.shares
             || b.asset_class != o.asset_class
             || b.exposure != o.exposure
-            || !close(b.value, o.mark * Decimal::from(o.shares))
+            || b.value <= Decimal::ZERO
+            || (b.value - o.mark * Decimal::from(o.shares)).abs() > buy_value_tolerance
         {
             out.reject(
                 "order_match",
@@ -678,6 +720,17 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         out.reject(
             "order_match",
             "Rounded orders contain a buy missing from the plan",
+        );
+    }
+    if r.household.is_some()
+        && r.buys
+            .iter()
+            .map(|b| &b.symbol)
+            .ne(r.orders.iter().map(|o| &o.symbol))
+    {
+        out.reject(
+            "order_match",
+            "Household buys differ from the ordered basket",
         );
     }
     Ok(())
@@ -756,6 +809,19 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
             "Reported allocation anchor differs from the frozen constraint",
         );
     }
+    let one_share = |class| {
+        r.orders
+            .iter()
+            .map(|o| o.mark * value(&o.exposure, class))
+            .max()
+            .unwrap_or_default()
+    };
+    out.allocation_tolerance = r
+        .reported
+        .allocation_anchor
+        .keys()
+        .map(|class| (class.clone(), one_share(class)))
+        .collect();
     if let Some(anchor) = anchor {
         let classes: BTreeSet<_> = anchor
             .keys()
@@ -763,18 +829,35 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
             .collect();
         for class in classes {
             let anchor_value = value(anchor, class);
-            let lot_size = r
-                .orders
-                .iter()
-                .map(|o| o.mark * value(&o.exposure, class))
-                .max()
-                .unwrap_or_default();
+            let lot_size = one_share(class);
             if (value(&after, class) - anchor_value).abs() > lot_size + CENT {
                 out.reject(
                     "allocation_match",
                     format!("Rounded {class} holdings miss the fixed allocation anchor"),
                 );
             }
+        }
+    }
+    if let Some(h) = &r.household {
+        if marked_cash + CENT < r.min_cash_reserve.min(r.valued_cash_usd) {
+            out.reject("budget", "Candidate breaches cash minimum");
+        }
+        if h.bond_floor
+            .is_some_and(|floor| value(&after, "Bonds") < floor - CENT)
+        {
+            out.reject(
+                "bond_floor",
+                "Rounded bond holdings are below the household reserve floor",
+            );
+        }
+        if h.allocation_anchor.iter().any(|(class, target)| {
+            (value(&after, class) - target).abs()
+                > value(&out.allocation_tolerance, class) + CENT * Decimal::TWO
+        }) {
+            out.reject(
+                "allocation_match",
+                "Executed allocation differs from the reference",
+            );
         }
     }
     if let Some(e) = &r.evidence {
@@ -807,6 +890,8 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
             }
         }
     }
+    opening.insert("Cash".into(), r.valued_cash_usd);
+    out.opening_allocation = opening;
     out.allocation = after;
 }
 

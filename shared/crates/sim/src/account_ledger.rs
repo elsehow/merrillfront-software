@@ -972,6 +972,7 @@ mod tests {
     mod ownership;
     mod receipts;
     mod reconciliation;
+    mod scheduled;
 
     fn rules() -> Rules {
         Rules {

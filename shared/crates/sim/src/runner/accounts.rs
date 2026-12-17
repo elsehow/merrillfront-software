@@ -10,6 +10,8 @@ use super::monthly;
 use crate::account_ledger::{Ledger, Paid, Wages};
 use std::ops::{ControlFlow, Range};
 
+mod settlement;
+
 /// An opening target and the policy's own record of its decision.
 pub struct Allocation<D> {
     pub target: f64,
@@ -59,10 +61,7 @@ pub enum RunError<E> {
 
 /// Review a target without advancing time, including on an opening-only quote.
 pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
-    if book.reviews(month) {
-        book.rebalance(target, level, month)?;
-    }
-    Ok(())
+    settlement::review(book, month, &level, &target)
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -139,39 +138,80 @@ where
         draw: Self::Draw,
     ) -> Result<Self::Settlement, Self::Error> {
         let (spending, record, market) = draw;
-        self.book.record_wages(self.month, d.level, spending.wages);
-        self.book.record_income(d.level, spending.income_tax);
-        let paid = self
-            .book
-            .pay(
-                self.month,
-                d.level,
-                spending.income,
-                spending.essential,
-                spending.flexible,
-                spending.extra,
-            )
+        let receipt = settlement::settle(self.book, self.month, &d.level, &spending, &market)
             .map_err(RunError::Accounting)?;
-        self.book.grow(market.returns, spending.payout_rate);
-        let receipt = Receipt {
-            paid,
-            stock: self.book.stock_share(),
-            resources: self.book.resources(),
-            estate: None,
-        };
         Ok((receipt, record, market.closing_level))
     }
 
     fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
-        let (mut receipt, record, level) = settlement;
-        self.book.pass_at_death(self.month, level);
-        if self.last || self.book.closes_tax_year(self.month) {
-            receipt.estate = Some(self.book.close_tax_year(self.month, level, self.last));
-        }
-        if self.last {
-            receipt.paid.unfunded += self.book.terminal_shortfall();
-            receipt.resources = self.book.resources();
-        }
+        let (receipt, record, level) = settlement;
+        let receipt = settlement::close(self.book, self.month, &level, self.last, receipt);
         (self.observe)(self.state, self.month, receipt, record).map_err(RunError::Policy)
+    }
+}
+
+impl settlement::Book for Ledger {
+    type Level = f64;
+    type Spending = Spending;
+    type Market = Market;
+    type Paid = Paid;
+    type Receipt = Receipt;
+    type Error = String;
+
+    fn reviews(&self, month: usize) -> bool {
+        self.reviews(month)
+    }
+
+    fn rebalance(&mut self, month: usize, level: &f64, target: &f64) -> Result<(), String> {
+        self.rebalance(*target, *level, month)
+    }
+
+    fn record_wages(&mut self, month: usize, level: &f64, spending: &Spending) {
+        self.record_wages(month, *level, spending.wages);
+    }
+
+    fn record_income(&mut self, level: &f64, spending: &Spending) {
+        self.record_income(*level, spending.income_tax);
+    }
+
+    fn pay(&mut self, month: usize, level: &f64, spending: &Spending) -> Result<Paid, String> {
+        self.pay(
+            month,
+            *level,
+            spending.income,
+            spending.essential,
+            spending.flexible,
+            spending.extra,
+        )
+    }
+
+    fn grow(&mut self, spending: &Spending, market: &Market) {
+        self.grow(market.returns, spending.payout_rate);
+    }
+
+    fn mark(&self, paid: Paid) -> Receipt {
+        Receipt {
+            paid,
+            stock: self.stock_share(),
+            resources: self.resources(),
+            estate: None,
+        }
+    }
+
+    fn pass_at_death(&mut self, month: usize, level: &f64) {
+        self.pass_at_death(month, *level);
+    }
+
+    fn closes_tax_year(&self, month: usize) -> bool {
+        self.closes_tax_year(month)
+    }
+
+    fn assess(&mut self, month: usize, level: &f64, last: bool, receipt: &mut Receipt) {
+        receipt.estate = Some(self.close_tax_year(month, *level, last));
+    }
+
+    fn mark_terminal(&self, receipt: &mut Receipt) {
+        receipt.paid.unfunded += self.terminal_shortfall();
+        receipt.resources = self.resources();
     }
 }

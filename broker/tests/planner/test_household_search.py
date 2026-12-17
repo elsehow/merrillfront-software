@@ -21,10 +21,13 @@ def baseline_inputs():
 @pytest.mark.parametrize('status', ['optimal', 'infeasible'])
 def test_supplied_baseline_is_kept_or_rejected_without_solving(monkeypatch, baseline_inputs, status):
     from src.planner import household_search as search
+    from src.planner.views import compute_buy_orders, finalize_buy_orders
 
     plan, inputs = baseline_inputs
     plan = replace(plan, solver_status=status)
-    buys = [object()]
+    buys = compute_buy_orders(plan, inputs.portfolio, inputs.config)
+    plan = finalize_buy_orders(plan, inputs.portfolio, buys, inputs.config,
+                               inputs.mapping, inputs.target_allocation)
     monkeypatch.setattr(search, 'compute_optimal_actions', lambda _: pytest.fail('must reuse the supplied basket'))
     if status == 'infeasible':
         with pytest.raises(ValueError, match='tax-aware baseline'):
@@ -57,7 +60,14 @@ def test_solve_once_for_baseline_and_keep_distinct_anchored_challengers(monkeypa
 
     monkeypatch.setattr(search, 'compute_optimal_actions', solve)
     monkeypatch.setattr(search, 'compute_buy_orders', lambda *a: [])
-    monkeypatch.setattr(search, 'finalize_buy_orders', lambda plan, *a: plan)
+    def finalize(plan, *args, household):
+        assert household['allocation_anchor'] == ({} if len(calls) == 1 else
+                                                    {k: str(v) for k, v in anchor.items()})
+        if plan is different_allocation:
+            raise ValueError('Executed allocation differs from the reference')
+        return plan
+
+    monkeypatch.setattr(search, 'finalize_buy_orders', finalize)
     plans, orders, proposals = search.build_candidates(inputs)
     assert calls == [
         inputs,
@@ -71,6 +81,18 @@ def test_solve_once_for_baseline_and_keep_distinct_anchored_challengers(monkeypa
         {'id': 'allocation_only', 'reason': 'Finalized trades duplicate baseline'},
         {'id': 'bad_anchor', 'reason': 'Executed allocation differs from the reference'},
     ]
+
+
+def test_native_household_check_enforces_an_independent_anchor(baseline_inputs):
+    from src.planner.optimizer.errors import PostconditionViolation
+    from src.planner.optimizer.verify import household_requirements
+    from src.planner.views import compute_buy_orders, finalize_buy_orders
+
+    plan, inputs = baseline_inputs
+    orders = compute_buy_orders(plan, inputs.portfolio, inputs.config)
+    with pytest.raises(PostconditionViolation, match='Executed allocation differs from the reference'):
+        finalize_buy_orders(plan, inputs.portfolio, orders, inputs.config, inputs.mapping, inputs.target_allocation,
+                            household=household_requirements({'US': 11000}))
 
 
 @pytest.mark.parametrize('joint', [False, True])

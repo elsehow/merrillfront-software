@@ -110,6 +110,7 @@ use domain::id::{AccountId, LotId, MemberId};
 use domain::symbol::Symbol;
 use domain::tax_attribution::TaxAttribution;
 use domain::time::Date;
+pub(crate) use portfolio::units::book_day as day;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use std::borrow::Cow;
@@ -415,13 +416,6 @@ pub(crate) struct ProvedBooks {
     /// cost is its pool's and a deemed sale's cost is theirs; otherwise the
     /// books only watch, and measure what they would have changed.
     pub(crate) realize: bool,
-}
-
-/// A date as the proved books count it: days from 1 January of year 0.
-pub(crate) fn day(date: Date) -> u64 {
-    let first = Date::from_ymd(1, 1, 1).expect("1 January of year 1");
-    // Year 0 is a leap year: 1 January of year 1 is its day 366.
-    u64::try_from(first.days_until(&date) + 366).unwrap_or(0)
 }
 
 /// Whole hundred-millionths of a share, rounded to the nearest.

@@ -120,6 +120,17 @@ relates that test to the sum of purchases, fees and protected cash after
 the ledger reconciles. The adapter supplies the thresholds rounded up to
 whole cents.
 
+The [posting proof](../../spec/Merrillfront/Household/BrokerPostingProof.lean)
+checks the translated loops that construct book calls and totals from
+rounded rows. Fee allocation, unit conversion and execution of those calls
+in Rust still need separate checks.
+
+The broker replays retained orders against current inputs and the frozen
+constraints. The native receipt supplies opening and closing allocations
+and one-share tolerances. The household review also checks restricted
+lots, blocked buys, the marked reserve, bond floor and allocation targets.
+Changes to the bound software or inputs require fresh preparation.
+
 The shared integral books use cents and, for this isolated
 broker ledger, billionths of a share. A broker order or transaction
 can originate several adjusted lots. A partial sale needs an unambiguous
