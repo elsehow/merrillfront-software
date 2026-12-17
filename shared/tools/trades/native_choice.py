@@ -27,55 +27,29 @@ def load_run(directory):
     return root, binding, inputs, outcomes
 
 
-def at_least_as_good(a, b):
-    """Every path of a is at least as good as the same path of b, on every measure.
-
-    Both are reported as differences from the same reference on the same paths.
-    The tolerances are the comparator's: a cent, or a billionth of a budget.
-    """
-    for x, y in zip(a['comparison']['differences'], b['comparison']['differences'], strict=True):
-        if (x['essential_shortfall_usd'] > y['essential_shortfall_usd'] + .01
-                or x['flexible_paid_fraction'] < y['flexible_paid_fraction'] - 1e-9
-                or x['terminal_wealth_usd'] < y['terminal_wealth_usd'] - .01):
-            return False
-    return True
-
-
-def common_choice(comparisons, reference):
-    """Choose only what needs no weighing: never a weighted or minimax life utility.
-
-    A candidate is eligible when the native comparator calls it a supported
-    improvement in every selected life. Among several, one is chosen only if it
-    is at least as good as each of the others on every path of every life;
-    otherwise the choice is a person's.
-    """
-    if not comparisons:
-        raise ValueError('Each selected life must be evaluated')
-    sets = [{label for label, row in values.items()
-             if row['comparison']['supported_improvement']
-             and row['claim_eligibility']['matched_exposure_claim']}
-            for values in comparisons.values()]
-    eligible = set.intersection(*sets)
-    if not eligible:
-        return reference, 'no_supported_challenger'
-    best = {label for label in eligible
-            if all(at_least_as_good(values[label], values[other])
-                   for values in comparisons.values() for other in eligible)}
-    if not best:
-        return reference, 'supported_candidates_need_a_person_to_weigh'
-    # Candidates equal on every path are a numerical tie, not a claim of
-    # indifference. Determinism is not extra value.
-    return min(best), 'supported_improvement_at_least_as_good_on_every_path'
+def choose(binding, comparisons, reference, *, residual_risk=False):
+    """Send the path comparisons to the executable bound at preflight."""
+    executable = binding['engine']
+    args = [executable, 'trade-choose', f'--reference={reference}']
+    if residual_risk:
+        args.append('--residual-risk')
+    process = subprocess.run(args, input=json.dumps(comparisons, allow_nan=False),
+                             capture_output=True, text=True, timeout=120)
+    if process.returncode:
+        raise ValueError('Native provisional choice failed: ' + process.stderr[-1600:])
+    if sha(executable) != binding['sources'][executable]:
+        raise ValueError('Native engine changed during provisional choice')
+    return json.loads(process.stdout)
 
 
 def refinement_screen(directory):
     root, binding, inputs, outcomes, comparisons = compare_run(directory)
     if binding['phase'] != 'exploration':
         raise ValueError('Only exploratory worlds may choose a refinement center')
-    center, reason = common_choice(comparisons, inputs['reference'])
+    decision = choose(binding, comparisons, inputs['reference'])
     result = seal(dict(schema_version=1, kind='selected_life_native_refinement_screen',
         binding_sha256=binding['content_sha256'], outcomes_sha256=outcomes['content_sha256'],
-        inputs_id=inputs['inputs_id'], comparisons=comparisons, center_id=center, reason=reason,
+        inputs_id=inputs['inputs_id'], comparisons=comparisons, center_id=decision['provisional_id'], reason=decision['reason'],
         recommendation_eligible=False, execution_authority=False))
     write(root/'refinement-screen.json', result)
     return result
@@ -143,11 +117,12 @@ def screen(directory):
     root, binding, inputs, outcomes, comparisons = compare_run(directory)
     if binding['phase'] not in ('exploration', 'synthetic'):
         raise ValueError('Confirmation worlds cannot choose or refine a candidate')
-    selected, reason = common_choice(comparisons, inputs['reference'])
+    decision = choose(binding, comparisons, inputs['reference'])
+    selected = decision['provisional_id']
     result = seal(dict(schema_version=1, kind='selected_life_native_screen',
         binding_sha256=binding['content_sha256'], outcomes_sha256=outcomes['content_sha256'],
         inputs_id=inputs['inputs_id'], comparisons=comparisons, provisional_id=selected,
-        reason=reason, phase=binding['phase'], confirmation_required=selected != inputs['reference'],
+        reason=decision['reason'], phase=binding['phase'], confirmation_required=selected != inputs['reference'],
         personal_life_probabilities=None, recommendation_eligible=False, execution_authority=False))
     write(root/'screen.json', result)
     return result

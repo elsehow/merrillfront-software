@@ -1,6 +1,7 @@
 //! Before proposing trades, apply the household band and account limits.
 //! The caller identifies the accounts eligible to exchange, in priority order.
 //! These are internal transfers, never spendable cash in the brokerage account.
+mod check_in;
 use super::verify::AMOUNT_LIMIT;
 use portfolio::{band::Band, units::round_cents};
 use rust_decimal::Decimal;
@@ -11,6 +12,7 @@ use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Review {
+    CheckIn(Box<check_in::Observation>),
     Cashflow(super::review_schedule::Schedule),
     Sales(super::review_orders::Sales),
     Income(super::review_orders::Income),
@@ -44,6 +46,17 @@ pub(crate) enum Review {
         managed: Decimal,
         mix: BTreeMap<String, Decimal>,
     },
+}
+
+// The report uses 28 significant digits, half-even. Do not pad exact amounts.
+pub(super) fn report_precision(value: Decimal) -> Result<Decimal, String> {
+    if value.mantissa().abs() >= 10_i128.pow(28) {
+        value
+            .round_sf(28)
+            .ok_or_else(|| "Report exceeds decimal limits".into())
+    } else {
+        Ok(value)
+    }
 }
 
 fn amount(v: Decimal) -> bool {
@@ -86,6 +99,7 @@ fn draw(mut remaining: Decimal, balances: Vec<Decimal>) -> (Vec<Decimal>, Decima
 impl Review {
     pub(crate) fn run(self) -> Result<Value, String> {
         match self {
+            Self::CheckIn(day) => day.report(),
             Self::Cashflow(schedule) => schedule.fund(),
             Self::Sales(sales) => sales.aggregate(),
             Self::Income(income) => income.project(),

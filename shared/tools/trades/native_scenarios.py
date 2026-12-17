@@ -169,10 +169,10 @@ def run(directory):
         _, binding, actual, outcomes, comparisons = native_choice.compare_run(record['directory'])
         if actual != inputs[name] or binding['content_sha256'] != record['binding_sha256']:
             raise ValueError('Completed scenario differs from its preflight')
-        choice, reason = native_choice.common_choice(comparisons, actual['reference'])
+        choice = native_choice.choose(binding, comparisons, actual['reference'])
         reports[name] = dict(binding_sha256=binding['content_sha256'],
             outcomes_sha256=outcomes['content_sha256'], comparisons=comparisons,
-            provisional_id=choice, reason=reason)
+            provisional_id=choice['provisional_id'], reason=choice['reason'])
     check(root)
     choices = {r['provisional_id'] for r in reports.values()}
     result = seal(dict(schema_version=1, kind='native_currency_cost_sensitivity',

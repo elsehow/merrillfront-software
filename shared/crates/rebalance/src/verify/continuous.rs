@@ -1,6 +1,7 @@
 //! Mark and check the solver's proposal before prices and shares are fitted.
 
 pub(crate) mod fund;
+pub(crate) mod proposal;
 
 use super::{
     AMOUNT_LIMIT, BTreeSet, CENT, Decimal, Deserialize, GrossRealized, SHARE_LIMIT, Violation,

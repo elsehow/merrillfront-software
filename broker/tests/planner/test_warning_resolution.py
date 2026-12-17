@@ -5,20 +5,6 @@ import pytest
 
 from src.planner.loader import ParseError
 from src.planner.realized_reconciliation import reconcile_realized
-from src.planner.optimizer.helpers import _extract_fractional_actions
-from src.planner.optimizer.types import OptLot
-
-
-def optlot(idx=0, qty='10.5', symbol='ETF'):
-    return OptLot(idx, symbol, D(qty), D(qty)*100, D(qty)*10, True,
-                  'US', True, None, False, None)
-
-
-def test_solver_tolerance_does_not_create_fractional_order():
-    lot = optlot(qty='100')
-    actions = _extract_fractional_actions([0.0399999999], [lot], 'sell')
-    assert actions[0].quantity == 4
-    assert actions[0].market_value == 400
 
 
 def test_nontradable_right_needs_no_quote_and_cannot_be_sold(monkeypatch):

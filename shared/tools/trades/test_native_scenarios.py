@@ -139,6 +139,12 @@ def test_report_uses_native_choices_and_never_confirms_or_publishes(tmp_path, mo
         return path, binding, inputs, seal(dict(case=path.name)), values
     monkeypatch.setattr(native_jobs, 'run', run)
     monkeypatch.setattr(native_scenarios.native_choice, 'compare_run', compare)
+    choices = iter(['baseline', 'alternate', 'alternate'])
+    def choose(binding, comparisons, reference):
+        assert binding['engine'] == str(root/'finplan') and reference == 'baseline'
+        assert set(comparisons) == set(variants['nominal']['selected'])
+        return dict(provisional_id=next(choices), reason='invented selection rationale')
+    monkeypatch.setattr(native_scenarios.native_choice, 'choose', choose)
     report = native_scenarios.run(root)
     assert run_order == ['lower', 'nominal', 'upper']
     assert report['cases']['lower']['provisional_id'] == 'baseline'

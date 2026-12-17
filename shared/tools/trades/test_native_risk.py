@@ -11,23 +11,6 @@ from tools.comparison.native_audit import sha
 from tools.comparison.study import read_sealed, write
 
 
-def test_all_cases_support_improvement_but_only_nominal_case_ranks_it():
-    values = {scale: dict(a=dict(x=result(100), y=result(50)), b=dict(x=result(80), y=result(40)))
-              for scale in native_risk.SCALES}
-    values[.5]['a']['y'] = result(1000)
-    values[2.]['b']['y'] = result(1000)
-    assert native_risk.reduce(values, 'baseline') == ('x', 'supported_improvement_at_least_as_good_on_every_path', ['x','y'])
-    values[2.]['b']['x'] = result(80, supported=False)
-    assert native_risk.reduce(values, 'baseline')[0] == 'y'
-    values[.5]['a']['y'] = result(1000, eligible=False)
-    assert native_risk.reduce(values, 'baseline') == ('baseline', 'no_supported_challenger', [])
-    with pytest.raises(ValueError): native_risk.reduce({1.: values[1.]}, 'baseline')
-    bad = deepcopy(values); bad[2.].pop('b')
-    with pytest.raises(ValueError, match='every selected life'): native_risk.reduce(bad, 'baseline')
-    bad = deepcopy(values); bad[2.]['a'].pop('x')
-    with pytest.raises(ValueError, match='omit'): native_risk.reduce(bad, 'baseline')
-
-
 def test_legacy_sampler_cannot_enter_a_new_shared_bootstrap_search(tmp_path):
     path = tmp_path/'risk.json'
     path.write_text(json.dumps(dict(method='empirical-relative-gross-v1',
@@ -86,6 +69,13 @@ def risk_fixture(tmp_path, monkeypatch):
         values[folder] = {life: dict(alternate=result(100)) for life in inputs['selected']}
     monkeypatch.setattr(native_choice, 'load_run', lambda path: loaded[Path(path)])
     monkeypatch.setattr(native_choice, 'compare_run', lambda path: (*loaded[Path(path)], values[Path(path)]))
+    def choose(binding, comparisons, reference, *, residual_risk):
+        assert binding == loaded[directories[1.]][1]
+        assert reference == inputs['reference'] and residual_risk
+        assert comparisons == {str(scale): values[folder] for scale, folder in directories.items()}
+        return dict(provisional_id='alternate', robust_candidates=['alternate'],
+                    reason='supported_improvement_at_least_as_good_on_every_path')
+    monkeypatch.setattr(native_choice, 'choose', choose)
     def preflight(confirmed, engine, settings, worlds, destination, **kwargs):
         parent = next(p for p in loaded.values() if p[1]['settings'] == settings and p[1]['phase']=='exploration')
         destination.mkdir()

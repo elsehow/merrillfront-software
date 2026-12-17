@@ -4,12 +4,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use mf_broker_import::{
-    composition_source, flex, fund_history, ishares_evidence, market, portfolio, position_evidence,
-    reference, valuation, vanguard_evidence,
+    activity_statement, composition_source, flex, fund_history, ishares_evidence, market,
+    portfolio, position_evidence, reference, valuation, vanguard_evidence,
 };
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import position-evidence POSITIONS EVIDENCE -\n       mf-broker-import market freeze|obsolete-marks|select-marks -\n       mf-broker-import market historical-values|cached-fx|fx-quotes|split-factors|split-events -\n       mf-broker-import valuation exposure|percentages|marked-holdings|outside-holdings|compare-mandate -\n       mf-broker-import activity REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference composition INPUT PROVIDER\n       mf-broker-import reference ishares-history INPUT FUND_NAME START END\n       mf-broker-import fund-history msci|monthly|provider-daily|issuer-daily|etf-daily -\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import position-evidence POSITIONS EVIDENCE -\n       mf-broker-import market freeze|obsolete-marks|select-marks -\n       mf-broker-import market historical-values|cached-fx|fx-quotes|split-factors|split-events -\n       mf-broker-import valuation exposure|percentages|marked-holdings|outside-holdings|compare-mandate -\n       mf-broker-import activity REALIZED\n       mf-broker-import activity-statement write INPUT PREVIOUS_POSITIONS OUTPUT_DIRECTORY\n       mf-broker-import activity-statement verify MANIFEST\n       mf-broker-import activity-statement prior-lots POSITIONS\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference composition INPUT PROVIDER\n       mf-broker-import reference ishares-history INPUT FUND_NAME START END\n       mf-broker-import fund-history msci|monthly|provider-daily|issuer-daily|etf-daily -\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -77,6 +77,18 @@ fn run() -> Result<()> {
         }
         ["market", operation, "-"] => market::read(operation, io::stdin().lock())?,
         ["valuation", operation, "-"] => valuation::read(operation, io::stdin().lock())?,
+        ["activity-statement", "write", source, previous, output] => {
+            json!({"manifest": activity_statement::write_bundle(
+                Path::new(source), Path::new(previous), Path::new(output),
+            )?})
+        }
+        ["activity-statement", "verify", manifest] => {
+            activity_statement::verify_bundle(Path::new(manifest))?
+        }
+        ["activity-statement", "prior-lots", positions] => {
+            let bytes = fs::read(positions).with_context(|| format!("reading {positions}"))?;
+            serde_json::to_value(activity_statement::previous_lots(&bytes)?)?
+        }
         ["activity", realized] => {
             serde_json::to_value(portfolio::verify_activity(Path::new(realized))?)?
         }

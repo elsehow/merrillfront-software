@@ -103,7 +103,7 @@ impl Rows {
         Ok(())
     }
 
-    fn with_meta(&mut self, row: &[&str], meta: &[&str], tail: &[&str]) -> Result<()> {
+    pub(crate) fn with_meta(&mut self, row: &[&str], meta: &[&str], tail: &[&str]) -> Result<()> {
         self.record(row.iter().chain(meta).chain(tail))
     }
 
@@ -132,7 +132,7 @@ pub(crate) fn sub(left: Decimal, right: Decimal) -> Result<Decimal> {
     add(left, -right)
 }
 
-fn money(amount: Decimal) -> String {
+pub(crate) fn money(amount: Decimal) -> String {
     let coefficient = amount.mantissa().unsigned_abs().to_string();
     let exponent = -i64::from(amount.scale()) + coefficient.len() as i64 - 1;
     if exponent >= -6 {
@@ -162,7 +162,7 @@ fn amount(row: &Element, field: &str) -> Result<Decimal> {
 
 // The retained CSVs preserve the sign and scale of source zeros. Decimal
 // parsing can discard the sign, changing receipt bytes despite equal values.
-fn source_amount(text: &str) -> Result<Decimal> {
+pub(crate) fn source_amount(text: &str) -> Result<Decimal> {
     let mut value = decimal(text)?;
     if value.is_zero() {
         value.set_sign_negative(text.trim_start().starts_with('-'));

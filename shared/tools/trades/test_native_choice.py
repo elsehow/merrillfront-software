@@ -2,7 +2,7 @@ from copy import deepcopy
 import json
 
 import pytest
-from . import native_choice, native_jobs, native_risk, joint
+from . import native_choice, native_jobs, joint
 from .test_joint import fixture
 from .identity import digest
 from tools.comparison.native_audit import sha
@@ -15,19 +15,6 @@ def result(value, supported=True, eligible=True):
                    for w in wealth]
     return dict(comparison=dict(supported_improvement=supported, differences=differences),
                 claim_eligibility=dict(matched_exposure_claim=eligible))
-
-
-def test_native_choice_does_not_pool_selected_lives_or_weigh_conflicting_candidates():
-    chosen = ('x', 'supported_improvement_at_least_as_good_on_every_path')
-    cases = dict(a=dict(x=result(100), y=result(50)), b=dict(x=result(70), y=result(20)))
-    assert native_choice.common_choice(cases, 'baseline') == chosen
-    cases['b']['y'] = result(80)
-    assert native_choice.common_choice(cases, 'baseline') == ('baseline', 'supported_candidates_need_a_person_to_weigh')
-    cases['b']['y'] = result(80, eligible=False)
-    assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
-    cases['b']['x'] = result(70, supported=False)
-    assert native_choice.common_choice(cases, 'baseline') == ('baseline', 'no_supported_challenger')
-    with pytest.raises(ValueError): native_choice.common_choice({}, 'baseline')
 
 
 def test_single_executable_baseline_yields_no_comparison_or_superiority_claim(tmp_path, monkeypatch):
@@ -47,34 +34,28 @@ def test_single_executable_baseline_yields_no_comparison_or_superiority_claim(tm
     folder.mkdir()
     path = folder / 'validation.jsonl'
     path.write_text(''.join(json.dumps(row) + '\n' for row in validation))
-    binding = dict(phase='synthetic', content_sha256='binding', jobs=[
+    engine = tmp_path / 'invented-finplan'
+    engine.write_bytes(b'Invented executable')
+    binding = dict(phase='synthetic', content_sha256='binding', engine=str(engine),
+                   sources={str(engine): sha(engine)}, jobs=[
         dict(life='a', folder=folder.name, validation_sha256=sha(path), designs=designs)])
     inputs = dict(inputs_id='inputs', request=request, reference='baseline', jobs=[dict(life='a')])
     outcomes = dict(content_sha256='outcomes', outcomes=dict(a={}))
     monkeypatch.setattr(native_choice, 'load_run', lambda _: (tmp_path, binding, inputs, outcomes))
+    def run(args, *, input, **options):
+        from subprocess import CompletedProcess
+        assert args == [str(engine), 'trade-choose', '--reference=baseline']
+        assert json.loads(input) == {'a': {}}
+        assert options['timeout'] == 120
+        return CompletedProcess(args, 0, stdout=json.dumps(dict(
+            provisional_id='baseline', reason='no_supported_challenger')))
+    monkeypatch.setattr(native_choice.subprocess, 'run', run)
 
     decision = native_choice.screen(tmp_path)
     assert decision['comparisons'] == {'a': {}}
     assert decision['provisional_id'] == 'baseline'
     assert decision['reason'] == 'no_supported_challenger'
     assert decision['confirmation_required'] is False
-    risk_cases = {scale: decision['comparisons'] for scale in native_risk.SCALES}
-    assert native_risk.reduce(risk_cases, 'baseline') == ('baseline', 'no_supported_challenger', [])
-
-
-def test_a_candidate_is_chosen_over_another_only_path_by_path():
-    # The same median, but x is no worse on any path and better on one.
-    cases = dict(a=dict(x=result([10, 10]), y=result([10, 5])))
-    assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
-    # Each is better on a different path: that trade is a person's to weigh.
-    cases = dict(a=dict(x=result([10, 0]), y=result([0, 10])))
-    assert native_choice.common_choice(cases, 'baseline')[0] == 'baseline'
-    # An essential shortfall a cent larger on one path is worse.
-    y = result([10, 10]); y['comparison']['differences'][0]['essential_shortfall_usd'] = .02
-    cases = dict(a=dict(x=result([10, 10]), y=y))
-    assert native_choice.common_choice(cases, 'baseline')[0] == 'x'
-    # Unsupported candidates never compete.
-    assert native_choice.common_choice(dict(a=dict(x=result(10, supported=False))), 'baseline')[0] == 'baseline'
 
 
 def test_confirmation_subset_preserves_exact_basket_and_every_selected_life_policy():

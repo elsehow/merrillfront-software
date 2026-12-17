@@ -1,6 +1,6 @@
 """Robust screening over the declared residual-risk sensitivities.
 
-Every case must support improvement. Native CE at scale 1 ranks those robust
+Every case must support improvement. Paired paths at scale 1 rank those robust
 candidates separately for each selected life. No averaging of lives or cases.
 """
 import json
@@ -55,30 +55,6 @@ def cases(directories, *, confirmation=False):
     return loaded, inputs, frame
 
 
-def reduce(comparisons, reference):
-    if set(comparisons) != set(SCALES):
-        raise ValueError('All declared risk cases are required')
-    lives = set(comparisons[1.])
-    if not lives or any(set(values) != lives for values in comparisons.values()):
-        raise ValueError('Every risk case must cover every selected life')
-    labels = None
-    eligible = None
-    for values in comparisons.values():
-        for rows in values.values():
-            if labels is None:
-                labels = set(rows)
-            if set(rows) != labels:
-                raise ValueError('Risk cases cannot omit an executable challenger')
-            supported = {label for label, row in rows.items()
-                if row['comparison']['supported_improvement']
-                and row['claim_eligibility']['matched_exposure_claim']}
-            eligible = supported if eligible is None else eligible & supported
-    nominal = {life: {label: row for label,row in rows.items() if label in eligible}
-               for life,rows in comparisons[1.].items()}
-    selected, reason = native_choice.common_choice(nominal, reference)
-    return selected, reason, sorted(eligible)
-
-
 def screen(directories, destination):
     loaded, inputs, frame = cases(directories)
     root = Path(destination).resolve()
@@ -90,15 +66,16 @@ def screen(directories, destination):
         # These must be the exact complete runs validated together above.
         if (binding != loaded[scale][1] or outcomes != loaded[scale][3]):
             raise ValueError('Risk evidence changed while screening')
-        comparisons[scale] = values
+        comparisons[str(scale)] = values
         records[str(scale)] = dict(directory=str(folder), binding_sha256=binding['content_sha256'],
                                    outcomes_sha256=outcomes['content_sha256'])
-    selected, reason, eligible = reduce(comparisons, inputs['reference'])
+    choice = native_choice.choose(loaded[1.][1], comparisons, inputs['reference'], residual_risk=True)
+    selected = choice['provisional_id']
     cases(directories)
     result = seal(dict(schema_version=1, kind='selected_life_native_risk_screen',
         inputs_id=inputs['inputs_id'], risk_frame=frame, cases=records,
-        comparisons={str(scale):values for scale,values in comparisons.items()},
-        provisional_id=selected, reason=reason, robust_candidates=eligible,
+        comparisons=comparisons, provisional_id=selected, reason=choice['reason'],
+        robust_candidates=choice['robust_candidates'],
         confirmation_required=selected != inputs['reference'],
         nominal_scale=1., personal_life_probabilities=None,
         selection_source_sha256=sha(__file__), recommendation_eligible=False, execution_authority=False))
@@ -124,10 +101,11 @@ def load_screen(path):
                 or set(values) != set(inputs['selected'])
                 or any(set(rows) != labels for rows in values.values())):
             raise ValueError('Frozen risk choice differs from its complete exploratory evidence')
-    selected, reason, eligible = reduce({scale: decision['comparisons'][str(scale)] for scale in SCALES}, inputs['reference'])
+    choice = native_choice.choose(loaded[1.][1], decision['comparisons'], inputs['reference'], residual_risk=True)
+    selected = choice['provisional_id']
     if (decision['inputs_id'] != inputs['inputs_id'] or decision['risk_frame'] != frame
-            or decision['provisional_id'] != selected or decision['reason'] != reason
-            or decision['robust_candidates'] != eligible
+            or decision['provisional_id'] != selected or decision['reason'] != choice['reason']
+            or decision['robust_candidates'] != choice['robust_candidates']
             or decision['confirmation_required'] != (selected != inputs['reference'])):
         raise ValueError('Frozen risk choice differs from the shared selection rule')
     return decision, loaded, inputs

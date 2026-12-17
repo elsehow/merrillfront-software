@@ -8,31 +8,31 @@ use serde::Serialize;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Request {
     // Marked proceeds and gain from each emitted sale.
-    sells: Vec<(Decimal, Decimal)>,
-    consolidation_gains: Vec<(Decimal, Decimal)>,
+    pub(super) sells: Vec<(Decimal, Decimal)>,
+    pub(super) consolidation_gains: Vec<(Decimal, Decimal)>,
     // Class totals in solver menu order, for deterministic ties.
-    buys: Vec<(String, Decimal)>,
-    symbol_buys: Vec<SymbolBuy>,
-    cash: Decimal,
-    min_reserve: Decimal,
-    fees: Decimal,
+    pub(super) buys: Vec<(String, Decimal)>,
+    pub(super) symbol_buys: Vec<SymbolBuy>,
+    pub(super) cash: Decimal,
+    pub(super) min_reserve: Decimal,
+    pub(super) fees: Decimal,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct SymbolBuy {
-    symbol: String,
-    class: String,
-    amount: Decimal,
+pub(super) struct SymbolBuy {
+    pub(super) symbol: String,
+    pub(super) class: String,
+    pub(super) amount: Decimal,
 }
 
 #[derive(Serialize)]
 pub(crate) struct Proposal {
-    gains: Decimal,
-    losses: Decimal,
-    fees: Decimal,
-    buys: Weights,
-    symbol_buys: Weights,
+    pub(super) gains: Decimal,
+    pub(super) losses: Decimal,
+    pub(super) fees: Decimal,
+    pub(super) buys: Weights,
+    pub(super) symbol_buys: Weights,
 }
 
 pub(crate) fn fund(r: Request) -> Result<Proposal, String> {

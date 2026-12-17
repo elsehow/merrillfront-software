@@ -1,5 +1,4 @@
 """One cash-first review using the household's adopted funding and allocation rules."""
-import calendar
 import csv
 import fcntl
 import hashlib
@@ -61,122 +60,92 @@ def changes(rows, fx):
             raise ValueError('A change ends before its start month.')
         if row['kind'] not in ('income', 'spending') or not row['note'].strip():
             raise ValueError('Give each change a description and select income or spending.')
-        result.append((start, end, row['kind'], dollars(row['amount'], row['currency'], fx, signed=True), once))
+        result.append(dict(start=str(start), end=str(end) if end else None, once=str(once) if once else None,
+                           kind=row['kind'], amount=dollars(row['amount'], row['currency'], fx, signed=True)))
     return result
 
 
-def check_in(snapshot, inputs, policy):
-    """Summarize observed cash flows, forecast funding, then assess the opening allocation."""
+def _report(snapshot, inputs, cpi, floor, dated):
+    # Source checkout and installed release use different package roots.
+    if __package__ == 'tools.household_review':
+        from src.planner.optimizer.native import invoke
+    else:
+        from planner.optimizer.native import invoke
+
     day = snapshot['as_of']
     fx = snapshot['fx']
-    adjustments = changes(inputs.get('changes', []), fx)
+    closed = last_closed(day)
+    def observed(label):
+        row = inputs.get(label, {})
+        return [None if row.get(k) in (None, '') else dollars(row[k], row[k + '_currency'], fx)
+                for k in ('income', 'spending')]
+
+    # Ask the dated budget provider only for months in the two windows.
+    first = month(closed, -11)
+    count = 24 if closed == month(day) else 25
+    periods = [month(first, i) for i in range(count)]
+    study = snapshot.get('lifetime')
+    return invoke('review', dict(
+        kind='check_in', day=str(day), floor=floor, cpi=cpi, fx=fx,
+        cash=snapshot['cash'], total=snapshot['total'], equity=snapshot['equity'],
+        budgets={str(period): snapshot['budget'](period) for period in periods},
+        changes=changes(inputs.get('changes', []), fx),
+        ytd=observed('YTD') if closed.year == day.year else [None, None], ttm=observed('TTM'),
+        material_fraction=snapshot['material_fraction'], payout=snapshot['payout_per_month'],
+        receipts=[(str(when), number(amount)) for when, amount in snapshot.get('dated_receipts', ())],
+        tax_due=str(snapshot['tax_due']), tax_cad=number(inputs.get('tax_estimate') or snapshot['tax_cad']),
+        prepaid=number(inputs.get('instalments') or snapshot.get('tax_prepaid') or 0),
+        high_cad=None if inputs.get('tax_estimate') else snapshot.get('tax_high_cad'),
+        review_months=snapshot['review_months'], policy_start=str(snapshot['policy_start']),
+        last_reviewed=inputs.get('last_reviewed') or None, band=snapshot.get('equity_band'),
+        target=snapshot.get('equity_target'), stale=snapshot['stale'], early=bool(inputs.get('early')),
+        explained=bool(inputs.get('explained')), life_change=bool(inputs.get('life_change')),
+        dated_preview=dated, lifetime=None if study is None else dict(
+            as_of=study['as_of'], reference=study.get('balance_reference_real'),
+            alert_fraction=study.get('balance_alert_fraction'))))
+
+
+def _amounts(row, fields):
+    return {k: D(row[k]) if row[k] is not None else None for k in fields.split() if k in row}
+
+
+def check_in(snapshot, inputs, policy):
+    """Apply policy callbacks to a single native forecast, keeping report field order."""
+    day = snapshot['as_of']
     cpi = number(inputs.get('cpi') or 1)
     if cpi <= 0:
         raise ValueError('The CPI ratio must be positive.')
-    def budget(period, fraction=D(1), after=None):
-        income, spending = snapshot['budget'](period)
-        amounts = {'income': income * cpi * fraction, 'spending': spending * cpi * fraction}
-        for start, end, kind, delta, once in adjustments:
-            if start <= period and (end is None or period <= end):
-                if once is None:
-                    amounts[kind] += delta * fraction
-                elif after is None or once > after:
-                    amounts[kind] += delta
-        if min(amounts.values()) < 0:
-            raise ValueError(f'Adjustments make the {month_key(period)} budget negative.')
-        return amounts
-
-    closed = last_closed(day)
-    comparisons = []
-    for label, count in [('YTD', closed.month if closed.year == day.year else 0), ('TTM', 12)]:
-        periods = [month(closed, -i) for i in reversed(range(count))]
-        if not periods:
-            continue
-        amounts = [budget(p) for p in periods]
-        observed = inputs.get(label, {})
-        for kind in ('income', 'spending'):
-            raw = observed.get(kind)
-            actual = None if raw in (None, '') else dollars(raw, observed[kind + '_currency'], fx)
-            planned = sum(a[kind] for a in amounts)
-            delta = None if actual is None else actual - planned
-            comparisons.append(dict(period=label, start=month_key(periods[0]), end=month_key(closed),
-                                    kind=kind, plan=planned, actual=actual, delta=delta,
-                                    material=delta is not None and delta != 0 and
-                                    abs(delta) >= planned * snapshot['material_fraction']))
-
     spending = policy['spending']
-    # A dated, unposted payment at this check-in changes both cash and household
-    # wealth. A subsequent bond-to-cash sale is an internal transfer.
-    settling = sum((delta if kind == 'income' else -delta
-                    for _, _, kind, delta, once in adjustments if once == day), ZERO)
-    cash = snapshot['cash'] + settling
-    post_total = snapshot['total'] + settling
-    if post_total <= 0:
-        raise ValueError('Today’s unposted expenses exhaust household assets. Review the funding inputs.')
     bonds = snapshot['funding_bonds']
-    opening = spending(cash, bonds, cpi)
+    opening = spending(snapshot['cash'], bonds, cpi)
     floor = opening['household_cash_floor_usd']
-    forecast = []
-    lowest = cash
-    tax_date = snapshot['tax_due']
-    prepaid = number(inputs.get('instalments') or snapshot.get('tax_prepaid') or 0)
-    tax_estimate = number(inputs.get('tax_estimate') or snapshot['tax_cad'])
-    tax_due = max(ZERO, tax_estimate - prepaid) * fx
-    # A forward cash budget. Pay a dated bill once, even in the partial opening month.
-    # Current-month run rates and monthly changes are spread over calendar days.
-    for i in range(13):
-        period = month(day, i)
-        days = calendar.monthrange(period.year, period.month)[1]
-        fraction = D(days - day.day) / days if i == 0 else D(1)
-        if not fraction:
-            continue
-        amounts = budget(period, fraction, day)
-        inc, exp = amounts['income'], amounts['spending']
-        payouts = snapshot['payout_per_month'] * cpi * fraction
-        tax = tax_due if tax_date > day and month(tax_date) == period else ZERO
-        other_receipts = sum((number(amount) for when, amount in snapshot.get('dated_receipts', ())
-                              if day < when and month(when) == period), ZERO)
-        cash += inc + payouts + other_receipts - exp - tax
-        lowest = min(cash, lowest)
-        forecast.append(dict(month=month_key(period), other_receipts=other_receipts, income=inc, spending=exp, payouts=payouts, tax=tax,
-                             cash=cash, gap=max(ZERO, floor - cash)))
-    sensitivity_gap = None
-    if snapshot.get('tax_high_cad') is not None and not inputs.get('tax_estimate') and tax_date > day:
-        extra_tax = max(ZERO, number(snapshot['tax_high_cad']) - prepaid) * fx - tax_due
-        sensitivity_gap = max([ZERO] + [floor - row['cash'] + extra_tax for row in forecast
-                                       if row['month'] >= month_key(tax_date)])
-    funding = spending(lowest, bonds, cpi)
-    first_gap = next((r['month'] for r in forecast if r['gap']), None)
-    if opening['taxable_bond_sale_usd'] or opening['shortfall_for_taxable_lot_review_usd']:
-        first_gap = month_key(day)
-
-    # Scheduled allocation uses the balance after today's bills. If funding
-    # requires equity sales the precise post-sale allocation is still unknown.
-    ends = [month(day, 1-i) - timedelta(days=1) for i in range(13)]
-    due = next((d for d in ends if snapshot['policy_start'] <= d <= day and
-                d.month in snapshot['review_months']), None)
-    scheduled = due is not None and str(due) > inputs.get('last_reviewed', '')
+    dated = bool(policy.get('dated_allocation_preview'))
+    result = _report(snapshot, inputs, cpi, floor, dated)
+    settling = D(result['settling'])
+    post_cash, post_total = D(result['post_cash']), D(result['post_total'])
+    if settling:
+        opening = spending(post_cash, bonds, cpi)
+    funding = spending(D(result['lowest']), bonds, cpi)
+    first_gap = result['first_gap']
+    sensitivity_gap = result['sensitivity_gap']
+    if sensitivity_gap is not None:
+        sensitivity_gap = D(sensitivity_gap)
+    forecast = [dict(month=r['month'], **_amounts(r, 'other_receipts income spending payouts tax cash gap'))
+                for r in result['forecast']]
+    comparisons = [dict(period=r['period'], start=r['start'], end=r['end'], kind=r['kind'],
+                        **_amounts(r, 'plan actual delta'), material=r['material']) for r in result['comparisons']]
+    due = date.fromisoformat(result['due']) if result['due'] else None
+    scheduled, early, stale = result['scheduled'], bool(inputs.get('early')), snapshot['stale']
+    timing = result['allocation_timing']
+    if timing is not None:
+        timing = dict(**_amounts(timing, 'weight lower upper'), outside_band=timing['outside_band'],
+                      **_amounts(timing, 'target drift_percentage_points'))
     allocation = {'action': 'no_scheduled_review'}
-    early = bool(inputs.get('early'))
-    stale = snapshot['stale']
-    timing = None
-    breach = False
-    if 'equity_band' in snapshot and day >= snapshot['policy_start']:
-        lower, upper = map(number, snapshot['equity_band'])
-        weight = snapshot['equity'] / post_total
-        breach = weight < lower or weight > upper
-        timing = dict(weight=weight, lower=lower, upper=upper, outside_band=breach)
-        if 'equity_target' in snapshot:
-            timing.update(target=number(snapshot['equity_target']),
-                          drift_percentage_points=100 * (weight - number(snapshot['equity_target'])))
-    # Some adapters can show a dated comparison while explicitly blocking selection.
-    drift_review = breach and not stale
-    if (scheduled or early or drift_review) and (not stale or policy.get('dated_allocation_preview')):
-        if (opening['shortfall_for_taxable_lot_review_usd'] or
-                policy.get('dated_allocation_preview') and opening['taxable_bond_sale_usd']):
+    if result['review']:
+        if opening['shortfall_for_taxable_lot_review_usd'] or (dated and opening['taxable_bond_sale_usd']):
             allocation = {'action': 'reconcile_funding_first'}
         else:
-            allocation = policy['allocation'](day, snapshot['equity'], post_total, early or scheduled or drift_review)
+            allocation = policy['allocation'](day, snapshot['equity'], post_total, True)
     if timing is not None:
         if stale:
             timing['message'] = 'Refresh balances to assess whether a rebalance is due.'
@@ -189,8 +158,7 @@ def check_in(snapshot, inputs, policy):
             timing['message'] = allocation.get('verdict') or 'Review the allocation now.'
     observed_kinds = {row['kind'] for row in comparisons if row['actual'] is not None}
     missing = observed_kinds != {'income', 'spending'}
-    material = any(r['material'] for r in comparisons)
-    unresolved = material and not inputs.get('explained')
+    unresolved = result['unresolved']
     withdrawal = policy['withdrawal'](day, inputs)
     if stale:
         verdict = 'Update the account balances'
@@ -221,26 +189,11 @@ def check_in(snapshot, inputs, policy):
     lifetime = None
     if 'lifetime' in snapshot:
         lifetime = dict(snapshot['lifetime'])
-        study_month = month(date.fromisoformat(lifetime['as_of']))
-        next_review = month(study_month, 12)
-        recurring = any(once is None and delta and (end is None or end >= month(day))
-                        for start, end, kind, delta, once in adjustments)
-        reference = lifetime.get('balance_reference_real')
-        balance_alert = (reference is not None and not stale and
-                         post_total < reference * cpi * (1 - lifetime['balance_alert_fraction']))
-        if balance_alert:
-            status = 'Update the lifetime study because portfolio assets fell materially below the cash-flow-adjusted baseline.'
-        elif month(day) >= next_review or recurring or inputs.get('life_change'):
-            status = 'Update the lifetime study using current balances and assumptions.'
-        elif unresolved or first_gap:
-            status = 'Check whether the spending or cash difference changes the lifetime budget.'
-        else:
-            status = 'Use the dated study as the planning baseline.'
-        lifetime.update(status=status, next_review=month_key(next_review))
+        lifetime.update(status=result['lifetime']['status'], next_review=result['lifetime']['next_review'])
     return dict(verdict=verdict, lifetime=lifetime, sensitivity_gap=sensitivity_gap, comparisons=comparisons, missing=missing, unresolved=unresolved,
                 opening=opening, funding=funding, first_gap=first_gap, forecast=forecast,
-                equity_weight=snapshot['equity'] / snapshot['total'], floor=floor, settling=settling,
-                post_cash=snapshot['cash'] + settling, post_total=post_total,
+                equity_weight=D(result['equity_weight']), floor=floor, settling=settling,
+                post_cash=post_cash, post_total=post_total,
                 allocation=allocation, allocation_timing=timing, withdrawal=withdrawal, scheduled=scheduled, due=due, early=early)
 
 

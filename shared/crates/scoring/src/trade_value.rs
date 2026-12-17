@@ -247,6 +247,15 @@ pub struct PathDifference {
     pub terminal_wealth_usd: f64,
 }
 
+impl PathDifference {
+    /// Compare differences from the same reference on the same path.
+    pub fn at_least_as_good_as(&self, other: &Self) -> bool {
+        self.essential_shortfall_usd <= other.essential_shortfall_usd + CENT
+            && self.flexible_paid_fraction >= other.flexible_paid_fraction - FRACTION
+            && self.terminal_wealth_usd >= other.terminal_wealth_usd - CENT
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {

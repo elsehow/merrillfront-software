@@ -98,11 +98,14 @@ confidence intervals alone cannot supply either global bound.
 
 ## From search to orders
 
-The broker passes batches of lots to `estimate_fees`. When the solver
-returns fractional targets, `fund_continuous` limits proposed purchases
-to the proceeds from emitted sales and available cash, using the larger
-of estimated fees and fees rounded to cents. It rounds the spending
-ceiling down. `mark_continuous` computes preliminary class balances.
+The broker passes batches of lots to `estimate_fees`. It passes solver
+decisions and the original lot marks to `propose_continuous`, which
+selects sales and exits, rounds sell quantities, and preserves separate
+orders for symbols bought within the same class. The proposal uses
+`fund_continuous` to limit purchases to emitted sale proceeds and available
+cash after the reserve and the larger of estimated fees and fees rounded to
+cents. It rounds the spending ceiling down. `mark_continuous` computes
+preliminary class balances.
 `validate_continuous` checks the proposal against the supplied source lots,
 restrictions, reserve and allocation constraints. These preliminary checks
 allow for later whole-share adjustments. The final orders still need a
@@ -208,3 +211,13 @@ For `operation: "review"`, the request's `kind` selects a calculation.
 
 These are planning decisions. Internal exchanges and proposed sales do
 not increase settled cash available to stage purchases.
+
+## Monthly check-in
+
+The `check_in` review compares observed income and spending through the last
+closed month. A nonzero difference at the materiality threshold counts.
+The forecast includes opening cash after today's settlements, the rest of
+the current month and twelve full months. Only balances strictly below the
+floor count as shortfalls. Both ends of the allocation band are in bounds.
+Stale data can support a dated preview only. The caller supplies the budget,
+cash floor and review schedule and handles storage and presentation.

@@ -14,8 +14,7 @@ from ..merrillfront_tax import _wire
 from ..tax_engine import TaxEngine
 from ..tax_math import compute_carryforward_rates
 
-from .costs import estimate_costs, unitemized_order
-from .helpers import _extract_actions, _extract_fractional_actions
+from .costs import unitemized_order
 from .objective import _drift_penalty_value, _effective_gain_rate
 from .types import (
     LotAction,
@@ -163,74 +162,33 @@ def filter_rebal_lots(
 # ---------------------------------------------------------------------------
 
 
-def _read_decisions(
-    v: Decisions,
-    d: ProblemData,
-    tol: float = 0.5,
-) -> tuple[list[LotAction], list[LotAction], list[LotAction], list[str],
-           dict[str, Decimal], dict[str, str], list[LotAction]]:
-    """Read binary decisions from solved MIP variables.
+def _propose_continuous(v: Decisions, d: ProblemData) -> dict:
+    def lot_request(lot: OptLot) -> dict:
+        return dict(lot_idx=lot.idx, symbol=lot.symbol, market_value=lot.market_value,
+                    pnl=lot.pnl, quantity=lot.quantity)
 
-    Returns (etf_sells, stock_harvests, consolidations, buys,
-             buy_symbols_result, rebal_sells).
+    def lot_decisions(lots, decisions):
+        return [dict(lot=lot_request(lot), selected=selected)
+                for lot, selected in zip(lots, decisions, strict=True)]
 
-    buys is {asset_class: dollars} aggregated from symbol-level buy vars.
-    buy_symbols_result is {asset_class: symbol} — which fund to buy per class.
-    """
-    etf_sells = _extract_actions(v.sell, d.etf_loss_lots, "sell", tol)
-    stock_harvests = _extract_actions(v.harvest, d.stk_loss_lots, "harvest", tol)
-
-    consolidations: list[str] = [
-        s for s in d.symbols_list
-        if v.consol[d.sym_idx[s]] > tol
-    ]
-
-    buys: dict[str, Decimal] = {}
-    buy_symbols_result: dict[str, str] = {}
-    if v.buy is not None:
-        # One order per class: the symbol taking the most dollars. C15/C16
-        # make a same-class split uneconomic, so this is a tiebreak, not a
-        # merge — but if it ever merges, say so.
-        largest: dict[str, float] = {}
-        for i, (sym, cls) in enumerate(d.buy_symbols_list):
-            val = v.buy[i]
-            if val > 1.0:
-                buys[cls] = buys.get(cls, Decimal("0")) + Decimal(str(round(val, 2)))
-                if cls in buy_symbols_result:
-                    logger.warning(
-                        "buy split within %s: %s and %s; preserving separate symbol orders",
-                        cls, buy_symbols_result[cls], sym)
-                if val > largest.get(cls, 0.0):
-                    largest[cls] = val
-                    buy_symbols_result[cls] = sym
-
-    rebal_sells = _extract_fractional_actions(v.rebal, d.etf_rebal_lots, "rebal_sell")
-
-    return etf_sells, stock_harvests, consolidations, buys, buy_symbols_result, rebal_sells
-
-
-def _compute_realized_txn_cost(
-    v: Decisions,
-    d: ProblemData,
-    consolidations: list[str],
-) -> float:
-    """Price selected search variables when their fee component is unavailable."""
-    summaries = [d.symbol_infos[s] for s in consolidations]
-    lots = [
-        (lot.market_value, lot.quantity, 1)
-        for selected, candidates in ((v.sell, d.etf_loss_lots), (v.harvest, d.stk_loss_lots))
-        for i, lot in enumerate(candidates)
-        if selected[i] > 0.5
-    ]
-    lots.extend((lot.market_value, lot.quantity, 1)
-                for info in summaries for lot in info.gaining_lots)
-    if v.rebal:
-        lots.extend((lot.market_value, lot.quantity, min(v.rebal[i], 1.0))
-                    for i, lot in enumerate(d.etf_rebal_lots) if v.rebal[i] > 0.005)
-    return float(estimate_costs(
-        d.config, lots=lots, unitemized=map(unitemized_order, summaries),
-        buys=v.buy if v.buy is not None else (),
-    )['total'])
+    return invoke('propose_continuous', _wire(dict(
+        etf=lot_decisions(d.etf_loss_lots, v.sell),
+        stock=lot_decisions(d.stk_loss_lots, v.harvest),
+        trims=lot_decisions(d.etf_rebal_lots, v.rebal) if v.rebal is not None else [],
+        consolidations=[dict(symbol=symbol, selected=v.consol[d.sym_idx[symbol]],
+                             gains=[lot_request(lot) for lot in d.symbol_infos[symbol].gaining_lots],
+                             unitemized=unitemized_order(d.symbol_infos[symbol]))
+                        for symbol in d.symbols_list],
+        buys=[{'symbol': symbol, 'class': cls, 'amount': amount}
+              for (symbol, cls), amount in zip(d.buy_symbols_list, v.buy, strict=True)]
+        if v.buy is not None else [],
+        opens=v.opens or [],
+        cash=d.cash_available,
+        min_reserve=d.config.min_cash_reserve,
+        fees=v.diagnostics.get('components_usd', {}).get('fees'),
+        schedule=dict(minimum=d.config.min_commission, per_share=d.config.commission_per_share,
+                      spread_rate=d.config.estimated_spread_pct),
+    )))
 
 
 def _extract_results(
@@ -240,35 +198,28 @@ def _extract_results(
     verification: str = "",
 ) -> OptimizerResult:
     """Extract structured results from the solved problem."""
-    etf_sells, stock_harvests, consolidations, buys, buy_symbols, rebal_sells = (
-        _read_decisions(v, d)
-    )
+    proposal = _propose_continuous(v, d)
 
-    txn_cost = v.diagnostics.get('components_usd', {}).get('fees')
-    if txn_cost is None:
-        txn_cost = _compute_realized_txn_cost(v, d, consolidations)
-    raw_buys = [{'symbol': symbol, 'class': cls, 'amount': v.buy[i]}
-                for i, (symbol, cls) in enumerate(d.buy_symbols_list)
-                if v.buy is not None and v.buy[i] > 1.0]
-    funding = invoke('fund_continuous', _wire(dict(
-        sells=[(s.market_value, s.pnl) for s in (*etf_sells, *stock_harvests, *rebal_sells)],
-        consolidation_gains=[(lot.market_value, lot.pnl) for symbol in consolidations
-                             for lot in d.symbol_infos[symbol].gaining_lots],
-        buys=list(buys.items()), symbol_buys=raw_buys, cash=d.cash_available,
-        min_reserve=d.config.min_cash_reserve, fees=txn_cost,
-    )))
-    funded = funding['buys']
-    buys = {cls: Decimal(funded[cls]) for cls in buys if cls in funded}
-    # Keep every selected symbol in solver order through downstream fitting.
-    by_symbol = funding['symbol_buys']
-    symbol_buys = {item['symbol']: Decimal(by_symbol[item['symbol']])
-                   for item in raw_buys if item['symbol'] in by_symbol}
+    def actions(field, action):
+        return tuple(LotAction(
+            lot_idx=lot['lot_idx'], symbol=lot['symbol'], action=action,
+            market_value=Decimal(lot['market_value']), pnl=Decimal(lot['pnl']),
+            quantity=Decimal(lot['quantity']),
+        ) for lot in proposal[field])
 
-    # Tickers the plan opens (C16) net against the ones it closes: the
-    # simplification line reports the change in symbol count, priced.
-    n_opened = 0
-    if v.opens:
-        n_opened = int(np.sum(np.asarray(v.opens) > 0.5))
+    etf_sells = actions('etf_sells', 'sell')
+    stock_harvests = actions('stock_harvests', 'harvest')
+    rebal_sells = actions('etf_rebal_sells', 'rebal_sell')
+    consolidations = tuple(proposal['consolidations'])
+    buys = {cls: Decimal(dollars) for cls, dollars in proposal['buys']}
+    buy_symbols = dict(proposal['buy_symbols'])
+    symbol_buys = {symbol: Decimal(dollars) for symbol, dollars in proposal['symbol_buys']}
+    for cls, first, second in proposal['buy_splits']:
+        logger.warning(
+            "buy split within %s: %s and %s; preserving separate symbol orders",
+            cls, first, second)
+    txn_cost = float(proposal['unrounded_fees'])
+    n_opened = proposal['opened']
 
     # Report the native components separately. Tracking risk and the
     # position preference are never changes in the tax bill.
@@ -326,25 +277,25 @@ def _extract_results(
 
     return OptimizerResult(
         symbol_buys=symbol_buys,
-        etf_sells=tuple(etf_sells),
-        stock_harvests=tuple(stock_harvests),
-        consolidations=tuple(consolidations),
+        etf_sells=etf_sells,
+        stock_harvests=stock_harvests,
+        consolidations=consolidations,
         deferred_for_lt=(),
         buys=buys,
         buy_symbols=buy_symbols,
         # Emitted-order totals, NOT v.total_losses/v.total_gains: the
         # solver's C5/C6 values price exact rebal fractions, while the
         # orders are share-rounded — the plan reports what it executes.
-        total_losses_harvested=Decimal(funding['losses']),
-        total_gains_realized=Decimal(funding['gains']),
+        total_losses_harvested=Decimal(proposal['losses']),
+        total_gains_realized=Decimal(proposal['gains']),
         net_tax_change=Decimal(str(round(tax_cost, 2))),
-        transaction_cost=Decimal(funding['fees']),
+        transaction_cost=Decimal(proposal['fees']),
         simplification_value=Decimal(str(
             d.simplification_value * (len(consolidations) - n_opened))),
         net_benefit=Decimal(str(round(raw_benefit, 2))),
         tax_alpha=Decimal(str(round(tax_alpha, 2))),
         solver_status=v.status,
-        etf_rebal_sells=tuple(rebal_sells),
+        etf_rebal_sells=rebal_sells,
         verification=verification, diagnostics=v.diagnostics,
     )
 

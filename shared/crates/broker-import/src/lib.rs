@@ -1,5 +1,6 @@
 //! Offline readers for brokerage reports and public security reference files.
 
+pub mod activity_statement;
 pub mod composition_source;
 pub mod flex;
 pub mod fund_history;

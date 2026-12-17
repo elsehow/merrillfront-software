@@ -25,6 +25,7 @@ enum Request {
     ExportOrderTerms(Box<fit::ExportOrderTerms>),
     EstimateFees(Box<costs::Request>),
     FundContinuous(Box<verify::continuous::fund::Request>),
+    ProposeContinuous(Box<verify::continuous::proposal::Request>),
     MarkContinuous(Box<verify::continuous::MarkRequest>),
     ValidateContinuous(Box<verify::continuous::Request>),
     Finalize(Box<verify::Request>),
@@ -42,6 +43,10 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
         }
         Request::FundContinuous(r) => {
             serde_json::to_value(verify::continuous::fund::fund(*r)?).map_err(|e| e.to_string())
+        }
+        Request::ProposeContinuous(r) => {
+            serde_json::to_value(verify::continuous::proposal::propose(*r)?)
+                .map_err(|e| e.to_string())
         }
         Request::MarkContinuous(r) => {
             serde_json::to_value(verify::continuous::mark(*r)?).map_err(|e| e.to_string())

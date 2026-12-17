@@ -305,7 +305,7 @@ def check_pin(plan: dict, pairs: dict[str, dict]) -> str | None:
 
 
 def check_basis_snapshot(account: dict, positions: Path) -> None:
-    """Check the basis-to-lot binding even on data-only lands, without Rust."""
+    """Check the basis-to-lot binding for the selected positions export."""
     import json
     from activity import previous_lots, sha
     basis_path = PLAN.parent / account['opening_basis_file']

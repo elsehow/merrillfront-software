@@ -1,4 +1,5 @@
 //! Summaries for the order fitter, export and annual income estimate.
+use super::review::report_precision;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -127,15 +128,6 @@ struct Dividends {
     qualified: Decimal,
     capital: Decimal,
     unknown: Decimal,
-}
-
-// The report uses 28 significant digits, half-even. Do not pad exact amounts.
-fn report_precision(value: Decimal) -> Result<Decimal, String> {
-    if value.mantissa().abs() >= 10_i128.pow(28) {
-        value.round_sf(28).ok_or_else(|| LIMIT.into())
-    } else {
-        Ok(value)
-    }
 }
 
 fn prorate(amount: Decimal, part: Decimal, whole: Decimal) -> Result<Decimal, String> {
