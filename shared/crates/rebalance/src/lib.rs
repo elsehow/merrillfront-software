@@ -1,4 +1,5 @@
 mod company;
+mod costs;
 mod fit;
 mod model;
 mod search;
@@ -17,6 +18,11 @@ use serde_json::Value;
 enum Request {
     Search(Box<search::Search>),
     Fit(Box<fit::Fit>),
+    ExportOrderTerms(Box<fit::ExportOrderTerms>),
+    EstimateFees(Box<costs::Request>),
+    FundContinuous(Box<verify::continuous::fund::Request>),
+    MarkContinuous(Box<verify::continuous::MarkRequest>),
+    ValidateContinuous(Box<verify::continuous::Request>),
     Finalize(Box<verify::Request>),
     Verify(Box<verify::Request>),
 }
@@ -25,6 +31,19 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
     match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
         Request::Search(s) => s.run(),
         Request::Fit(f) => f.run(),
+        Request::ExportOrderTerms(r) => r.run(),
+        Request::EstimateFees(r) => {
+            serde_json::to_value(costs::estimate(*r)?).map_err(|e| e.to_string())
+        }
+        Request::FundContinuous(r) => {
+            serde_json::to_value(verify::continuous::fund::fund(*r)?).map_err(|e| e.to_string())
+        }
+        Request::MarkContinuous(r) => {
+            serde_json::to_value(verify::continuous::mark(*r)?).map_err(|e| e.to_string())
+        }
+        Request::ValidateContinuous(r) => {
+            serde_json::to_value(verify::continuous::validate(*r)).map_err(|e| e.to_string())
+        }
         Request::Finalize(r) => {
             serde_json::to_value(verify::finalize(*r)?).map_err(|e| e.to_string())
         }

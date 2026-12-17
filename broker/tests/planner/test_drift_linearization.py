@@ -102,14 +102,15 @@ def test_enumerated_whole_lot_optimum_is_inside_the_certificate():
 def test_integer_fit_respects_the_reinvestment_floor_when_nearest_rounds_down():
     from src.planner.optimizer.native import invoke
     request = dict(
-        buys=[dict(symbol="FUND", mark=10., limit=10., desired=21., exposure={"US": 1.})],
-        base={"US": 0.}, sales={}, anchor={"US": 21.}, limits={"US": [21., 40.]},
-        available=35., floor=0., minimum=0., commission=0., spread=0., company=None, seconds=5.)
+        buys=[dict(symbol="FUND", mark=10, desired=21, exposure={"US": 1})],
+        post_trade={"US": 21}, sales={}, anchor={"US": 21}, limits={"US": [21, 40]},
+        opening_cash=35, reserve=0, floor=0, company=None, seconds=5,
+        fees=dict(minimum=0, commission=0, spread=0, limit_buffer=0))
     fit = invoke('fit', request)
-    assert fit['shares'] == [3]
+    assert fit['orders'] == [dict(symbol='FUND', shares=3, limit='10.00', dollars='30.00')]
     assert fit['checks'] == ['verified']
     with pytest.raises(ValueError, match='infeasible'):
-        invoke('fit', dict(request, available=29.))
+        invoke('fit', dict(request, opening_cash=29))
 
 
 def test_equity_range_and_sale_block_preserve_the_economic_objective():
@@ -133,10 +134,12 @@ def test_equity_range_and_sale_block_preserve_the_economic_objective():
 def test_fitter_charges_only_active_orders_and_enforces_total_equity():
     from src.planner.optimizer.native import invoke
     request = dict(
-        buys=[dict(symbol=s, mark=10., limit=10., desired=v, exposure={s: 1.})
-              for s, v in [('US', 9.), ('Intl', 1.)]],
-        base={'US': 0., 'Intl': 0.}, sales={}, anchor={'US': 9., 'Intl': 1.},
-        available=11., floor=0., minimum=1., commission=0., spread=0., company=None, seconds=5.)
-    assert invoke('fit', dict(request, equity_range=[10., 10.]))['shares'] == [1, 0]
+        buys=[dict(symbol=s, mark=10, desired=v, exposure={s: 1})
+              for s, v in [('US', 9), ('Intl', 1)]],
+        post_trade={'US': 9, 'Intl': 1}, sales={}, anchor={'US': 9, 'Intl': 1},
+        opening_cash=11, reserve=0, floor=0, company=None, seconds=5,
+        fees=dict(minimum=1, commission=0, spread=0, limit_buffer=0))
+    result = invoke('fit', dict(request, equity_range=[10, 10]))
+    assert [(row['symbol'], row['shares']) for row in result['orders']] == [('US', 1)]
     with pytest.raises(ValueError, match='infeasible'):
         invoke('fit', dict(request, equity_range=[11., 20.]))

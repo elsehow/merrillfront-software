@@ -1,0 +1,188 @@
+module
+
+public import Merrillfront.Core.Books.Proof.Owners
+
+/-!
+# Rounding marks and assigning commissions
+
+A price in fractional cents goes to the nearer cent, and a tie goes to
+the even cent. A symbol's commission is split once, in source order,
+using the same cumulative shares rule as a distribution to owners.
+-/
+
+@[expose] public section
+
+open Aeneas Aeneas.Std
+
+namespace Merrillfront.Rounding
+
+def nearest (n d : ℕ) : ℕ :=
+  let q := n / d
+  let r := n % d
+  if 2 * r > d ∨ (2 * r = d ∧ q % 2 = 1) then q + 1 else q
+
+private theorem inc (q : U128) (fits : q.val < U128.max) :
+    ∃ z, q.checked_add 1#u128 = some z ∧ z.val = q.val + 1 := by
+  have h := U128.checked_add_bv_spec q 1#u128
+  cases eq : q.checked_add 1#u128 with
+  | none => rw [eq] at h; simp at h; omega
+  | some z => rw [eq] at h; exact ⟨z, rfl, by simpa using h.2.1⟩
+
+theorem nearest_spec (n d : U128) (pos : 0 < d.val) :
+    books.rounding.nearest n d ⦃ r => ∃ v, r = some v ∧ v.val = nearest n.val d.val ⦄ := by
+  unfold books.rounding.nearest
+  split
+  · scalar_tac
+  step with U128.div_spec n pos.ne' as ⟨q, hq⟩
+  step with U128.rem_spec n pos.ne' as ⟨r, hr⟩
+  have small : r.val < d.val := hr ▸ Nat.mod_lt _ pos
+  step with U128.sub_spec small.le as ⟨gap, hg, _⟩
+  have room (positive : 0 < r.val) : q.val < U128.max := by
+    have := Nat.mod_add_div n.val d.val
+    have := Nat.mul_le_mul_right (n.val / d.val) pos
+    have : n.val ≤ U128.max := by scalar_tac
+    omega
+  simp only [nearest, ←hq, ←hr]
+  split
+  · have g : gap.val < r.val := by scalar_tac
+    obtain ⟨z, hz, eq⟩ := inc q (room (by omega))
+    simp [hz, eq, show 2 * r.val > d.val by omega]
+  · have g : r.val ≤ gap.val := by scalar_tac
+    split
+    · have eq : r.val = gap.val := by subst gap; rfl
+      step with U128.rem_spec q (y := 2#u128) (by scalar_tac) as ⟨odd, parity⟩
+      change odd.val = q.val % 2 at parity
+      split
+      · obtain ⟨z, hz, next⟩ := inc q (room (by omega))
+        have : odd.val = 1 := by subst odd; rfl
+        simp [hz, next, show 2 * r.val = d.val by omega, ←parity, this]
+      · have : odd.val ≠ 1 := fun h => (by assumption : odd ≠ 1#u128) (UScalar.eq_of_val_eq h)
+        simp [show 2 * r.val = d.val by omega, ←parity, this]
+    · have : r.val ≠ gap.val := by scalar_tac
+      simp [show ¬2 * r.val > d.val by omega, show 2 * r.val ≠ d.val by omega]
+
+private theorem plus {x y z : U128} (h : x.checked_add y = some z) :
+    z.val = x.val + y.val := by
+  have spec := U128.checked_add_bv_spec x y
+  rw [h] at spec
+  exact spec.2.1
+
+private theorem times {x y z : U128} (h : x.checked_mul y = some z) :
+    z.val = x.val * y.val := by
+  have spec := U128.checked_mul_bv_spec x y
+  rw [h] at spec
+  exact spec.2.1
+
+private theorem sum_spec (weights : Slice U128) :
+    books.rounding.sum weights ⦃ r => ∀ total, r = some total →
+      total.val = (weights.val.map (·.val)).sum ⦄ := by
+  unfold books.rounding.sum books.rounding.sum_loop
+  apply loop.spec_decr_nat (measure := fun (_, i) => weights.val.length - i.val)
+    (inv := fun (subtotal, i) => i.val ≤ weights.val.length ∧
+      subtotal.val = ((weights.val.take i.val).map (·.val)).sum)
+  · rintro ⟨subtotal, i⟩ ⟨le, acc⟩
+    simp only
+    simp only [books.rounding.sum_loop.body]
+    split
+    · have lt : i.val < weights.val.length := by scalar_tac
+      step with Slice.index_usize_spec weights i lt as ⟨w, hw⟩
+      simp only [lift, bind_ok]
+      split
+      · simp
+      · rename_i next h
+        step as ⟨j, hj⟩
+        refine ⟨by omega, ?_, by omega⟩
+        simp only [hj, List.take_succ_eq_append_getElem lt, plus h, hw, acc, List.map_append, List.sum_append, List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+    · have : i.val = weights.val.length := by scalar_tac
+      simp [this] at acc
+      simp [acc]
+  · simp
+
+private theorem allocate_spec (amount : U64) (weights : Slice U128) (total : U128)
+    (pos : 0 < total.val) (ht : total.val = (weights.val.map (·.val)).sum) :
+    books.rounding.allocate amount weights total ⦃ r => ∀ parts, r = some parts →
+      parts.val.map (·.val) = Shares.divide amount.val total.val 0 (weights.val.map (·.val)) ⦄ := by
+  let ws := weights.val.map (·.val)
+  unfold books.rounding.allocate books.rounding.allocate_loop
+  apply loop.spec_decr_nat (measure := fun (_, _, _, j) => weights.val.length - j.val)
+    (inv := fun (parts, before, paid, j) =>
+      j.val ≤ weights.val.length ∧ parts.val.length = j.val ∧
+      before.val + (ws.drop j.val).sum = total.val ∧
+      paid.val = amount.val * before.val / total.val ∧
+      parts.val.map (·.val) ++ Shares.divide amount.val total.val before.val (ws.drop j.val) =
+        Shares.divide amount.val total.val 0 ws)
+  · rintro ⟨parts, before, paid, j⟩ ⟨le, len, mass, prior, agree⟩
+    simp only
+    simp only [books.rounding.allocate_loop.body]
+    split
+    · have lt : j.val < weights.val.length := by scalar_tac
+      step with Slice.index_usize_spec weights j lt as ⟨w, hw⟩
+      have tail : ws.drop j.val = w.val :: ws.drop (j.val + 1) := by
+        rw [List.drop_eq_getElem_cons (by simpa [ws] using lt)]
+        simp [ws, hw]
+      rw [tail, List.sum_cons] at mass
+      rw [tail, Shares.divide] at agree
+      simp only [lift, bind_ok]
+      split
+      · simp
+      · rename_i upto added
+        have accumulated := plus added
+        have ha := UScalar.cast_inBounds_spec .U128 amount (by scalar_tac)
+        rw [lift, WP.spec_ok] at ha
+        split
+        · simp
+        · rename_i product mul
+          have hp : product.val = amount.val * upto.val := by rw [times mul, ha]
+          step with U128.div_spec product pos.ne' as ⟨q, hq⟩
+          have small : q.val ≤ amount.val := by
+            rw [hq, hp]
+            apply Nat.div_le_of_le_mul
+            rw [Nat.mul_comm total.val]
+            exact Nat.mul_le_mul_left _ (by omega)
+          have hc := UScalar.cast_inBounds_spec .U64 q (by scalar_tac)
+          rw [lift, WP.spec_ok] at hc
+          let cumulative : U64 := UScalar.cast .U64 q
+          have mono : paid.val ≤ cumulative.val := by
+            rw [prior, hc, hq, hp]
+            exact Nat.div_le_div_right (Nat.mul_le_mul_left _ (by omega))
+          step with U64.sub_spec mono as ⟨delta, hd, _⟩
+          have room : parts.val.length < Usize.max := by scalar_tac
+          step with alloc.vec.Vec.push_spec parts delta room as ⟨next, hn⟩
+          step as ⟨k, hk⟩
+          refine ⟨by omega, by simp [hn, len, hk], by rw [hk]; omega, ?_, ?_, by omega⟩
+          · rw [hc, hq, hp]
+          · rw [hn, hk, List.map_append, List.append_assoc]
+            simpa only [List.map_cons, List.map_nil, List.cons_append, List.nil_append,
+              hd, hc, hq, hp, accumulated, prior] using agree
+    · have he : j.val = weights.val.length := by scalar_tac
+      simp [ws, he, Shares.divide] at agree
+      simp [agree]
+  · simp [ws, ht]
+
+/-- If the intermediate weights or products overflow, Rust may return
+no allocation. Every allocation it returns follows the specified division
+and assigns exactly the original commission. -/
+theorem split_spec (amount : U64) (weights : Slice U128) :
+    books.rounding.split amount weights ⦃ r => ∀ parts, r = some parts →
+      let ws := weights.val.map (·.val)
+      let cents := parts.val.map (·.val)
+      cents = Shares.divide amount.val ws.sum 0 ws ∧ cents.sum = amount.val ⦄ := by
+  unfold books.rounding.split
+  apply WP.spec_bind (sum_spec weights)
+  intro total spec
+  cases total with
+  | none => simp
+  | some t =>
+    have ht := spec t rfl
+    simp only
+    split
+    · simp
+    · have pos : 0 < t.val := by scalar_tac
+      apply WP.spec_mono (allocate_spec amount weights t pos ht)
+      intro result h parts eq
+      have distributed := h parts eq
+      rw [ht] at distributed pos
+      simp only [distributed, Shares.sum_divide, Nat.zero_add, Nat.mul_zero, Nat.zero_div,
+        Nat.sub_zero, Nat.mul_div_cancel _ pos, and_self]
+
+end Merrillfront.Rounding

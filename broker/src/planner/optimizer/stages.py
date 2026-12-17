@@ -410,13 +410,13 @@ def assemble_plan(
                                  else {next(c for c, sym in result.buy_symbols.items() if sym == symbol): Decimal(1)})]]
 
     post_alloc = compute_post_trade_allocation(
-        {cls: float(v) for cls, v in allocation.current.items()},
+        allocation.current,
         sells,
         buys,
+        total_value=total_value,
+        transaction_cost=result.transaction_cost,
     )
 
-    if total_value is not None:
-        post_alloc["Cash"] = float(total_value) - sum(post_alloc.values()) - float(result.transaction_cost)
     te_pre = te_post = None
     if (config is not None and config.cma is not None
             and target_allocation is not None and total_value):

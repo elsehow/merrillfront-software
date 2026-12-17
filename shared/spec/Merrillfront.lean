@@ -100,6 +100,8 @@ public import Merrillfront.Household.Register
 public import Merrillfront.Household.BrokerCashProof
 public import Merrillfront.Household.BrokerOrders
 public import Merrillfront.Household.BrokerPostingProof
+public import Merrillfront.Household.BrokerExecution
+public import Merrillfront.Household.BrokerRounding
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and
@@ -119,6 +121,7 @@ public import Merrillfront.Simulator.Life.Spec
 public import Merrillfront.Simulator.Run.Spec
 public import Merrillfront.Simulator.Run.MonthlyProof
 public import Merrillfront.Simulator.Run.Scheduled
+public import Merrillfront.Simulator.Run.HoldingsJournal
 public import Merrillfront.Simulator.Run.Examples
 public import Merrillfront.Simulator.Step.Parts
 public import Merrillfront.Simulator.Step.Rebalance

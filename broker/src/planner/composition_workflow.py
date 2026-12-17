@@ -13,8 +13,7 @@ from .optimizer import compute_optimal_actions
 from .optimizer.trade_plan import BuyAction, TradePlan
 from .optimizer.types import BuyOrder
 from .optimizer.composition import validate_review
-from .transition import matched_buy_orders
-from .views import finalize_buy_orders
+from .views import finalize_buy_orders, fit_buy_orders
 
 
 @dataclass(frozen=True)
@@ -74,7 +73,7 @@ def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
     # Freeze independently of the orders returned by the numerical fitter.
     marks = {buy.symbol: prices[buy.symbol] for buy in plan.buys}
     stamps = {buy.symbol: quote_dates[buy.symbol] for buy in plan.buys}
-    orders=matched_buy_orders(plan,inputs.portfolio,inputs.config,prices,quote_dates)
+    orders=fit_buy_orders(plan,inputs.portfolio,inputs.config,prices,quote_dates)
     if any(order.quote_as_of != stamps.get(order.symbol) for order in orders):
         raise ValueError('Fitted quote date differs from the frozen source')
     finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation, frozen_marks=marks)

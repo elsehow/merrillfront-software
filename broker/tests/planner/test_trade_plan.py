@@ -1,5 +1,8 @@
 """Tests for TradePlan types and compute_post_trade_allocation."""
 
+from dataclasses import replace
+from decimal import Decimal
+
 import pytest
 
 from src.planner.optimizer.trade_plan import (
@@ -82,6 +85,17 @@ class TestComputePostTradeAllocation:
         alloc = {"us_equity": 5000.0}
         compute_post_trade_allocation(alloc, [_sell(market_value=100.0)], [])
         assert alloc["us_equity"] == 5000.0
+
+    def test_weighted_allocation_and_cash_at_marks(self):
+        buy = replace(_buy(dollars=100.), exposure=(
+            ("us_equity", Decimal(".8")), ("bonds", Decimal(".2")),
+        ))
+        result = compute_post_trade_allocation(
+            {"us_equity": Decimal("500.15"), "bonds": Decimal("200.35")},
+            [_sell(market_value=50.)], [buy],
+            total_value=Decimal("950.50"), transaction_cost=Decimal(".37"),
+        )
+        assert result == {"us_equity": 530.15, "bonds": 220.35, "Cash": 199.63}
 
 
 class TestTradePlanConstruction:

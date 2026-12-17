@@ -11,7 +11,7 @@ import numpy as np
 
 from ..constants import CASH_DRAG_RATE, PROOF_TIMEOUT
 from ..merrillfront_tax import binary_path as tax_binary, policies, _wire
-from .costs import _txn_cost, _buy_cost_rate, _unitemized_fees
+from .costs import estimate_costs, unitemized_order
 from .objective import _drift_sigma, _drift_penalty_coeff, _LEGACY_GAMMA_TILDE
 
 
@@ -32,6 +32,15 @@ def invoke(operation, request):
     if result.returncode:
         raise ValueError(f'Native {operation} failed. {result.stderr.strip()}')
     return json.loads(result.stdout)
+
+
+def export_order_terms(portfolio, **terms):
+    """Use explicit USD evidence for staged order pricing and funding."""
+    return invoke('export_order_terms', dict(
+        reported_usd=dict(portfolio.cash.balances).get('USD'),
+        settled_usd=dict(portfolio.cash.settled_balances).get('USD'),
+        **terms,
+    ))
 
 
 def _unsupported(x):
@@ -70,26 +79,36 @@ def search_request(d, r):
     config, joint = d.config, d.joint_tax
     if not d.required_exits.issubset(d.sym_idx):
         raise ValueError('Required exit is not an eligible consolidation candidate')
+    consolidations = [d.symbol_infos[symbol] for symbol in d.symbols_list]
+    sale_lots = (*d.etf_loss_lots, *d.stk_loss_lots, *d.etf_rebal_lots,
+                 *(lot for info in consolidations for lot in info.gaining_lots))
+    fees = estimate_costs(
+        config, lots=[(lot.market_value, lot.quantity, 1) for lot in sale_lots],
+        unitemized=map(unitemized_order, consolidations),
+    )
+    lot_costs = dict(zip(((lot.market_value, lot.quantity) for lot in sale_lots),
+                         fees['lot_costs'], strict=True))
 
     def lot(l):
         return dict(idx=l.idx, symbol=l.symbol, mv=float(l.market_value), pnl=float(l.pnl),
                     long=l.is_long_term, restricted=l.wash_restricted,
                     exposure=weights(dict(l.exposure or ((l.asset_class, 1),))),
                     ca=float(joint.ca_gain_per_lot[l.idx]) if joint else 0.,
-                    fee=_txn_cost(l.market_value, l.quantity, config))
+                    fee=float(lot_costs[l.market_value, l.quantity]))
 
-    def consolidation(info):
+    def consolidation(info, fee):
         if info.total_gain and not info.gaining_lots and (joint or d.source_quantities):
             raise ValueError('Executable consolidations require individual gain lots')
         return dict(losses=list(info.losing_lot_indices), lots=list(map(lot, info.gaining_lots)),
                     required=info.symbol in d.required_exits, short=float(info.st_gain),
-                    long=float(info.lt_gain), unitemized_fees=_unitemized_fees(info, config))
+                    long=float(info.lt_gain), unitemized_fees=float(fee))
 
     forward = d.target_pct if d.target_forward_pct is None else d.target_forward_pct
     return dict(
         etf=list(map(lot, d.etf_loss_lots)), stock=list(map(lot, d.stk_loss_lots)),
         trims=list(map(lot, d.etf_rebal_lots)),
-        consolidations=[consolidation(d.symbol_infos[s]) for s in d.symbols_list],
+        consolidations=[consolidation(info, fee)
+                        for info, fee in zip(consolidations, fees['unitemized_costs'], strict=True)],
         buys=[dict(symbol=s, exposure=weights(d.buy_exposures.get(s, {c: 1})), new=i in d.new_buy_idx)
               for i, (s, c) in enumerate(d.buy_symbols_list)],
         classes=[dict(name=c, held=float(d.allocation.get(c, 0)), target=float(d.target_pct.get(c, 0)),
@@ -99,7 +118,7 @@ def search_request(d, r):
         wealth=r.V, cash=max(0., float(d.cash_available - config.min_cash_reserve)),
         band=float(d.drift_band), floor=float(d.cashflow_bond_floor),
         simplification=float(d.simplification_value), cash_drag=CASH_DRAG_RATE,
-        minimum_fee=float(config.min_commission), buy_rate=_buy_cost_rate(config),
+        minimum_fee=float(config.min_commission), buy_rate=float(fees['buy_rate']),
         buffer=float(config.buy_limit_buffer),
         realization_range_usd=None if d.realization_range_usd is None else list(map(float, d.realization_range_usd)),
         equity_range=None if d.equity_range is None else list(map(float, d.equity_range)),

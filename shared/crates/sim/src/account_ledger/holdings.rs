@@ -235,8 +235,9 @@ impl Holdings {
             }
             let proceeds = to_cents(units(take) * quote);
             let r = Arc::make_mut(&mut self.records[t.pool / GROUP]);
-            let sold = r.sell(t.holding, t.slot, take, proceeds).expect("held lot");
-            assert!(r.withdraw(t.holding, proceeds));
+            let sold = r
+                .sell_and_sweep(t.holding, t.slot, take, proceeds)
+                .expect("held lot");
             self.refresh(t.pool);
             let term = usize::from(is_long_term(t.date, date));
             for part in sold.proceeds {
@@ -445,6 +446,23 @@ mod tests {
         assert_eq!(fork.totals, [(0, 0); 2]);
         check_marks(&opening);
         assert_eq!(opening.lots.len(), 84);
+    }
+
+    #[test]
+    fn partial_sale_sweeps_only_the_proceeds_credited_to_its_book() {
+        let d = ymd(2026, 1, 1);
+        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES);
+        h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
+        h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
+        Arc::make_mut(&mut h.records[1]).deposit(0, 3);
+        let mut realized = (TaxAmounts::default(), Sales::default());
+        h.sell(4.5, 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
+        assert_eq!(h.records[0].cash(0), 0);
+        assert_eq!(h.records[1].cash(0), 3);
+        assert_eq!(realized.1[0], [[-1.5, -1.5]]);
+        assert_eq!(h.lot(0), (4., 4.));
+        assert_eq!(h.lot(1), (1., 2.));
+        check_marks(&h);
     }
 
     #[test]

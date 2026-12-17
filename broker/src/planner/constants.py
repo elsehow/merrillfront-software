@@ -20,10 +20,6 @@ REBAL_DRIFT_BAND = 0.20
 # when CMA is unavailable.
 EXPECTED_RETURN = 0.06
 
-# Assumed typical buy order size for estimating per-dollar commission.
-# min_commission / ASSUMED_ORDER_SIZE ≈ per-dollar commission cost.
-ASSUMED_ORDER_SIZE = 5000.0
-
 # Solver tiebreaker rewarding deployed cash (per dollar of buys), so the
 # optimizer doesn't leave sell proceeds idle when all classes are within
 # their drift bands. Pure nudge, not economics — _extract_results strips

@@ -5,8 +5,8 @@ use sha2::{Digest, Sha256};
 use std::path::Path;
 
 /// The proof is about `Merrillfront/Core/Extracted/Books.lean`, which Charon
-/// and Aeneas translate from `shared/spec/rust/src/lib.rs`. `extract.sh`
-/// records the SHA-256 of both beside the translation. If either has changed
+/// and Aeneas translate from `shared/spec/rust/src`. `extract.sh`
+/// records the SHA-256 of each file beside the translation. If any has changed
 /// since, the proof may be about other code than this crate's.
 #[test]
 fn the_proof_is_about_these_books() {
@@ -31,11 +31,16 @@ fn the_proof_is_about_these_books() {
     }
     assert_eq!(
         checked,
-        ["src/lib.rs", "../Merrillfront/Core/Extracted/Books.lean"]
+        [
+            "src/lib.rs",
+            "src/broker_cash.rs",
+            "src/rounding.rs",
+            "../Merrillfront/Core/Extracted/Books.lean"
+        ]
     );
 }
 
-/// Inventory the explicit public functions of the single-file book crate.
+/// Inventory the explicit public functions of the base book interface.
 /// Lean checks the theorem references. This test catches an omitted operation
 /// when that interface changes, including a public method added to Books.
 #[test]
@@ -50,6 +55,7 @@ fn public_book_operations_have_proof_links() {
     let mut links = index
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("covers ``books."))
+        .filter(|row| !row.starts_with("broker_cash.") && !row.starts_with("rounding."))
         .map(|row| {
             row.split_whitespace()
                 .next()
@@ -61,9 +67,36 @@ fn public_book_operations_have_proof_links() {
         .collect::<Vec<_>>();
     operations.sort_unstable();
     links.sort_unstable();
+    links.dedup();
     assert!(!operations.is_empty());
     assert_eq!(
         operations, links,
         "Review the book contract in Coverage.lean"
     );
+}
+
+#[test]
+fn public_order_and_rounding_operations_have_proof_links() {
+    let index = include_str!("../../../spec/Coverage.lean");
+    for (module, source) in [
+        (
+            "broker_cash",
+            include_str!("../../../spec/rust/src/broker_cash.rs"),
+        ),
+        (
+            "rounding",
+            include_str!("../../../spec/rust/src/rounding.rs"),
+        ),
+    ] {
+        for name in source
+            .lines()
+            .filter_map(|line| line.trim_start().strip_prefix("pub fn "))
+            .map(|name| name.split_once('(').unwrap().0)
+        {
+            assert!(
+                index.contains(&format!("covers ``books.{module}.{name} ")),
+                "Review proof links for {module}.{name}"
+            );
+        }
+    }
 }

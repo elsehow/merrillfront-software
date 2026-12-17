@@ -134,8 +134,6 @@ def review_plan(plan, portfolio, buy_orders):
 
 
 def available_usd(portfolio):
-    if portfolio.cash.settled_balances:
-        return max(Decimal(0), min(dict(portfolio.cash.settled_balances).get('USD', Decimal(0)),
-                                  dict(portfolio.cash.balances).get('USD', Decimal(0))))
-    # Missing settlement information cannot establish spendable USD.
-    return Decimal(0)
+    from .optimizer.native import export_order_terms
+
+    return Decimal(export_order_terms(portfolio)['available_usd'])

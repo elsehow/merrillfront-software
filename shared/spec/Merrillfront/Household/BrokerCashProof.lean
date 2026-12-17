@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Core.Books.Proof.Trades
-public import Merrillfront.Household.BrokerCash
 
 /-!
 # Rounded cash in a broker basket
@@ -22,10 +21,10 @@ namespace Merrillfront.BrokerCash
 
 /-- The production check sums the rounded amounts in a wide integer. -/
 theorem reconciles_spec (opening proceeds purchases commissions spread closing : U64) :
-    broker_cash.reconciles opening proceeds purchases commissions spread closing ⦃ ok =>
+    books.broker_cash.reconciles opening proceeds purchases commissions spread closing ⦃ ok =>
       ok = true ↔ opening.val + proceeds.val =
         purchases.val + commissions.val + spread.val + closing.val ⦄ := by
-  unfold broker_cash.reconciles
+  unfold books.broker_cash.reconciles
   step with UScalar.cast_inBounds_spec .U128 opening (by scalar_tac) as ⟨opened, opened_eq⟩
   step with UScalar.cast_inBounds_spec .U128 proceeds (by scalar_tac) as ⟨sold, sold_eq⟩
   have availableFits : opened.val + sold.val ≤ U128.max := by scalar_tac
@@ -49,9 +48,9 @@ theorem reconciles_spec (opening proceeds purchases commissions spread closing :
 before trading. A cent balance meets a fractional floor exactly when it
 meets that floor rounded up. The adapter supplies the two ceilings. -/
 theorem keeps_reserve_spec (opening requested closing : U64) :
-    broker_cash.keeps_reserve opening requested closing ⦃ ok =>
+    books.broker_cash.keeps_reserve opening requested closing ⦃ ok =>
       ok = true ↔ min opening.val requested.val ≤ closing.val ⦄ := by
-  unfold broker_cash.keeps_reserve
+  unfold books.broker_cash.keeps_reserve
   split <;> simp [min_le_iff, ge_iff_le, UScalar.le_equiv] at * <;> omega
 
 /-- After reconciliation, passing the reserve check is equivalent to being
@@ -59,9 +58,9 @@ able to pay every rounded debit and still hold the protected cash. Opening
 cash posted to the book may differ from the ceiling of the original quote. -/
 theorem funded_iff (opening proceeds purchases commissions spread closing
     openingCeiling requestedCeiling : U64)
-    (balanced : broker_cash.reconciles opening proceeds purchases commissions spread closing =
+    (balanced : books.broker_cash.reconciles opening proceeds purchases commissions spread closing =
       .ok true) :
-    broker_cash.keeps_reserve openingCeiling requestedCeiling closing ⦃ ok =>
+    books.broker_cash.keeps_reserve openingCeiling requestedCeiling closing ⦃ ok =>
       ok = true ↔ purchases.val + commissions.val + spread.val +
         min openingCeiling.val requestedCeiling.val ≤ opening.val + proceeds.val ⦄ := by
   have check := reconciles_spec opening proceeds purchases commissions spread closing
@@ -180,7 +179,7 @@ theorem reconciles_history (before after : Books J P A S W) (account : A)
     (opened : opening.val = before.holdings.cash account)
     (postings : (history.map (cashChange account)).sum =
       (proceeds.val : ℤ) - purchases.val - commissions.val - spread.val) :
-    broker_cash.reconciles opening proceeds purchases commissions spread closing ⦃ ok =>
+    books.broker_cash.reconciles opening proceeds purchases commissions spread closing ⦃ ok =>
       ok = true ↔ closing.val = after.holdings.cash account ⦄ := by
   apply WP.spec_mono (reconciles_spec opening proceeds purchases commissions spread closing)
   intro ok correct
@@ -202,7 +201,7 @@ theorem read_and_reconcile {J : ℕ} {W : Type} (before after : RustSpecBooks J 
       (proceeds.val : ℤ) - purchases.val - commissions.val - spread.val) :
     (do
       let closing ← books.Books.cash r a
-      broker_cash.reconciles opening proceeds purchases commissions spread closing)
+      books.broker_cash.reconciles opening proceeds purchases commissions spread closing)
       ⦃ ok => ok = true ⦄ := by
   step with RustBooks.cash_spec represented a validAccount as ⟨closing, closes⟩
   apply WP.spec_mono
@@ -423,7 +422,7 @@ def Matches {J : ℕ} {W : Type} (view : CashView) (b : RustSpecBooks J W)
 
 def check (view : CashView) (r : books.Books) : Result Bool := do
   let closing ← books.Books.cash r view.account
-  broker_cash.reconciles view.opening view.proceeds view.purchases view.commissions view.spread closing
+  books.broker_cash.reconciles view.opening view.proceeds view.purchases view.commissions view.spread closing
 
 /-- In both views the exact-cent checker agrees with the cash read from
 the same successful sequence of translated Rust operations. The proof

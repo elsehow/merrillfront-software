@@ -2,8 +2,7 @@
 
 The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
-`operation` and a `request` object. The three operations have distinct
-outputs and guarantees.
+`operation` and a `request` object.
 
 ## Search
 
@@ -97,12 +96,45 @@ error bounds that hold across every alternative. An observed maximum
 over a finite study applies only to its tested comparisons. Paired
 confidence intervals alone cannot supply either global bound.
 
+## From search to orders
+
+The broker passes batches of lots to `estimate_fees`. When the solver
+returns fractional targets, `fund_continuous` limits proposed purchases
+to the proceeds from emitted sales and available cash, using the larger
+of estimated fees and fees rounded to cents. It rounds the spending
+ceiling down. `mark_continuous` computes preliminary class balances.
+`validate_continuous` checks the proposal against the supplied source lots,
+restrictions, reserve and allocation constraints. These preliminary checks
+allow for later whole-share adjustments. The final orders still need a
+fresh rounded review.
+
 ## Order fitting
 
-`fit` uses integer purchases, prices at buy limits, commissions and
-spread allowances. It enforces class and company bands and the bond
-floor. It minimizes absolute class errors, then minimizes deviation
-from the chosen symbol purchases at the best class fit.
+`fit` takes proposed buy amounts, marks and exposures, the marked
+post-trade allocation, grouped sales, opening USD cash, the requested
+reserve and fee policy. Rust computes buffered limits using decimal
+arithmetic and rounds to cents with ties to even. It fits whole shares
+against the limits, commissions and spread allowances, then rechecks
+the fitted spending in decimals. Each returned order includes its
+symbol, shares, limit price and limit notional.
+
+With an allocation anchor, the fitter enforces the class and company
+bands and the bond floor. It minimizes absolute class errors first and
+then minimizes the deviation from the proposed symbol purchases at that
+class fit. A manually assembled proposal without an anchor uses its
+per-symbol whole-share budgets as the preferred quantities. The same
+model may reduce purchases to keep the cash reserve or redirect part
+of that budget to a selected fund with bond exposure to meet the floor.
+The broker adapter supplies quotes and attaches their source dates to
+the returned orders. Update the adapter and `finplan-rebalance` together
+when deploying this request and response format.
+
+`export_order_terms` prices the staged sell CSV from grouped marks and
+computes whether buy limits, commissions and spread allowances fit the
+smaller of reported and settled USD after the requested reserve. Missing USD evidence
+contributes zero. The staging decision uses opening USD only. The native
+pretrade review separately checks the actual sales and purchases before
+the broker writes a bundle.
 
 ## Review
 
@@ -122,8 +154,12 @@ whole cents.
 
 The [posting proof](../../spec/Merrillfront/Household/BrokerPostingProof.lean)
 checks the translated loops that construct book calls and totals from
-rounded rows. Fee allocation, unit conversion and execution of those calls
-in Rust still need separate checks.
+rounded rows. The [execution proof](../../spec/Merrillfront/Household/BrokerExecution.lean)
+connects the interpreter to the same book calls on success. The
+[rounding proof](../../spec/Merrillfront/Household/BrokerRounding.lean)
+covers scaled magnitudes and proportional division of commissions.
+Grouping lots, scaling decimal inputs and reading the sale reports still
+require separate checks.
 
 The broker replays retained orders against current inputs and the frozen
 constraints. The native receipt supplies opening and closing allocations

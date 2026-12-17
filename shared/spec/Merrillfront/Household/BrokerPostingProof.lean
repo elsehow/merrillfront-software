@@ -21,29 +21,29 @@ namespace Merrillfront.BrokerCash.Native
 
 variable {J : ℕ}
 
-def sale (s : broker_cash.Sale) : Sale :=
+def sale (s : books.broker_cash.SaleRow) : Sale :=
   ⟨s.slot.val, s.shares.val, s.gross.val, s.commission.val⟩
 
-def costs (p : broker_cash.Purchase) : List ℕ :=
+def costs (p : books.broker_cash.Purchase) : List ℕ :=
   (p.marked.val + p.commission.val) ::
     match p.cad_basis with
     | none => []
     | some cad => [cad.val, cad.val, cad.val]
 
-def purchase (date : Date) (p : broker_cash.Purchase) : Purchase J :=
+def purchase (date : Date) (p : books.broker_cash.Purchase) : Purchase J :=
   ⟨p.security.val, date, p.shares.val, p.marked.val, p.limit.val, p.commission.val,
     fun j => (costs p).getD j.val 0⟩
 
 /-- Interpret the native arguments. The ordinary book bounds require the
 supplied calendar date and every basis entry to match the encoded values. -/
-def call (date : Date) : broker_cash.Posting → BookCall J
+def call (date : Date) : books.broker_cash.Posting → BookCall J
   | .Sell a slot shares amount => .sell a slot shares amount
   | .Deposit a amount => .deposit a amount
   | .Withdraw a amount => .withdraw a amount
   | .Acquire a security day shares paid basis =>
     .acquire a security day shares paid basis date fun j => (basis.val.map (·.val)).getD j.val 0
 
-abbrev Calls := alloc.vec.Vec broker_cash.Posting
+abbrev Calls := alloc.vec.Vec books.broker_cash.Posting
 
 def history (J : ℕ) (date : Date) (calls : Calls) :=
   calls.val.map (BookCall.posting (J := J) ∘ call date)
@@ -70,9 +70,9 @@ private def afterSales (J : ℕ) (marks limits : Usize) (rows : List Sale) :=
   credits J marks limits rows ++
     [.withdraw (Acct.of marks) deferred, .withdraw (Acct.of limits) deferred]
 
-private theorem sales_spec (J : ℕ) (date : Date) (m l : Usize) (sales : Slice broker_cash.Sale)
+private theorem sales_spec (J : ℕ) (date : Date) (m l : Usize) (sales : Slice books.broker_cash.SaleRow)
     (room : 2 * sales.val.length + 2 ≤ Usize.max) :
-    broker_cash.sales_at m l sales ⦃ result =>
+    books.broker_cash.sales_at m l sales ⦃ result =>
       match result with
       | none => True
       | some (calls, gross, fees) =>
@@ -81,7 +81,7 @@ private theorem sales_spec (J : ℕ) (date : Date) (m l : Usize) (sales : Slice 
         history J date calls = afterSales J m l rows ∧
         gross.val = (rows.map Sale.gross).sum ∧
         fees.val = (rows.map Sale.commission).sum ⦄ := by
-  unfold broker_cash.sales_at broker_cash.sales_at_loop
+  unfold books.broker_cash.sales_at books.broker_cash.sales_at_loop
   apply loop.spec_decr_nat (measure := fun (_, _, _, _, i) => sales.val.length - i.val)
     (inv := fun (calls, gross, fees, deferred, i) =>
       let rows := (sales.val.take i.val).map sale
@@ -92,7 +92,7 @@ private theorem sales_spec (J : ℕ) (date : Date) (m l : Usize) (sales : Slice 
       deferred.val = (rows.map fun s => s.commission - s.gross).sum)
   · rintro ⟨calls, gross, fees, deferred, i⟩ ⟨bound, len, hist, g, f, d⟩
     simp only
-    simp only [broker_cash.sales_at_loop.body]
+    simp only [books.broker_cash.sales_at_loop.body]
     split
     · have lt : i.val < sales.val.length := by scalar_tac
       step with Slice.index_usize_spec sales i lt as ⟨s, eq⟩
@@ -122,7 +122,7 @@ private theorem sales_spec (J : ℕ) (date : Date) (m l : Usize) (sales : Slice 
       simp [history, hb, ha, len, afterSales, hist, g, f, d, call, BookCall.posting]
   · simp [history, credits]
 
-private theorem purchase_costs (p : broker_cash.Purchase) (base : alloc.vec.Vec U64)
+private theorem purchase_costs (p : books.broker_cash.Purchase) (base : alloc.vec.Vec U64)
     (first : base.val.map (·.val) = [p.marked.val + p.commission.val]) :
     (match p.cad_basis with
      | none => Result.ok base
@@ -139,16 +139,16 @@ private theorem purchase_costs (p : broker_cash.Purchase) (base : alloc.vec.Vec 
     step with alloc.vec.Vec.push_spec b cad (by simp [hb, ha, one]; scalar_tac) as ⟨c, hc⟩
     simp [hc, hb, ha, first, costs, h]
 
-def basket (J : ℕ) (date : Date) (sales : Slice broker_cash.Sale)
-    (buys : Slice broker_cash.Purchase) (spread : U64) : Basket J :=
+def basket (J : ℕ) (date : Date) (sales : Slice books.broker_cash.SaleRow)
+    (buys : Slice books.broker_cash.Purchase) (spread : U64) : Basket J :=
   ⟨sales.val.map sale, buys.val.map (purchase date), spread.val⟩
 
 /-- The order builder computes every argument to the cash checks from
 the rounded rows. It returns no plan when a checked addition overflows. -/
 theorem plan_spec (J : ℕ) (date : Date) (m l : Usize) (day : U64)
-    (sales : Slice broker_cash.Sale) (buys : Slice broker_cash.Purchase) (spread : U64)
+    (sales : Slice books.broker_cash.SaleRow) (buys : Slice books.broker_cash.Purchase) (spread : U64)
     (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max) :
-    broker_cash.plan m l day sales buys spread ⦃ result =>
+    books.broker_cash.plan m l day sales buys spread ⦃ result =>
       match result with
       | none => True
       | some plan =>
@@ -159,13 +159,13 @@ theorem plan_spec (J : ℕ) (date : Date) (m l : Usize) (day : U64)
         plan.limits.val = (orders.purchases.map Purchase.limit).sum ∧
         plan.commissions.val = (orders.sales.map Sale.commission).sum +
           (orders.purchases.map Purchase.commission).sum ⦄ := by
-  unfold broker_cash.plan
+  unfold books.broker_cash.plan
   step with sales_spec J date m l sales (by omega) as ⟨result, sold⟩
   rcases result with _ | ⟨start, gross, charges⟩
   · simp
   obtain ⟨n, credited, gross_eq, charges_eq⟩ := sold
   simp only [List.length_map] at n
-  simp only [broker_cash.plan_loop]
+  simp only [books.broker_cash.plan_loop]
   apply loop.spec_decr_nat (measure := fun (_, _, _, _, j) => buys.val.length - j.val)
     (inv := fun (calls, fees, marked, reserved, j) =>
       let rows := (buys.val.take j.val).map (purchase (J := J) date)
@@ -176,7 +176,7 @@ theorem plan_spec (J : ℕ) (date : Date) (m l : Usize) (day : U64)
       marked.val = (rows.map Purchase.marked).sum ∧
       reserved.val = (rows.map Purchase.limit).sum)
   · rintro ⟨calls, fees, marked, reserved, j⟩ ⟨bound, len, hist, f, u, v⟩
-    simp only [broker_cash.plan_loop.body]
+    simp only [books.broker_cash.plan_loop.body]
     split
     · have lt : j.val < buys.val.length := by scalar_tac
       step with Slice.index_usize_spec buys j lt as ⟨p, eq⟩
@@ -218,17 +218,17 @@ theorem plan_spec (J : ℕ) (date : Date) (m l : Usize) (day : U64)
   · simp
 
 
-def view (account : Usize) (opening purchased spread : U64) (plan : broker_cash.Plan) : CashView :=
+def view (account : Usize) (opening purchased spread : U64) (plan : books.broker_cash.Plan) : CashView :=
   ⟨account, opening, plan.gross, purchased, plan.commissions, spread⟩
 
 /-- The caller supplies opening balances, primitive bounds and successful
 execution of the generated calls. The two posting histories and four
 reported totals follow from the Rust builder itself. -/
 theorem plan_cash {W : Type} (date : Date) (m l : Usize) (day : U64)
-    (sales : Slice broker_cash.Sale) (buys : Slice broker_cash.Purchase) (spread cash : U64)
+    (sales : Slice books.broker_cash.SaleRow) (buys : Slice books.broker_cash.Purchase) (spread cash : U64)
     (room : 2 * sales.val.length + 2 * buys.val.length + 4 ≤ Usize.max)
-    (plan : broker_cash.Plan)
-    (built : broker_cash.plan m l day sales buys spread = .ok (some plan))
+    (plan : books.broker_cash.Plan)
+    (built : books.broker_cash.plan m l day sales buys spread = .ok (some plan))
     (r closing : books.Books) (opening : RustSpecBooks J W)
     (represented : RustBooks.Represents J r opening)
     (bounded : BookCall.PrefixBounds r.accounts.length opening (plan.calls.val.map (call date)))

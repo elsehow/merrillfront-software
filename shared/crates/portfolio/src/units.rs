@@ -9,8 +9,8 @@
 
 use domain::currency::{CAD, Currency, REFERENCE_CAD_USD, USD};
 use domain::time::Date;
+use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
-use rust_decimal::{Decimal, RoundingStrategy};
 
 /// Lean `Date.days` counts from 1 January of year zero, a leap year.
 pub fn book_day(date: Date) -> u64 {
@@ -58,17 +58,30 @@ pub fn from_share_units(units: u64) -> Decimal {
 
 /// `amount` rounded to the nearest cent, ties to even.
 pub fn round_cents(amount: Decimal) -> Decimal {
-    amount
-        .round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven)
-        .normalize()
+    round_units(amount, 2)
+}
+
+fn round_units(amount: Decimal, scale: u32) -> Decimal {
+    if amount.scale() <= scale {
+        return amount.normalize();
+    }
+    // Decimal has a 96-bit mantissa and at most 28 fractional digits.
+    // The divisor is positive and the rounded magnitude fits the mantissa.
+    let divisor = 10u128.pow(amount.scale() - scale);
+    let units = books::rounding::nearest(amount.mantissa().unsigned_abs(), divisor)
+        .expect("bounded decimal conversion") as i128;
+    let signed = if amount.is_sign_negative() {
+        -units
+    } else {
+        units
+    };
+    Decimal::from_i128_with_scale(signed, scale).normalize()
 }
 
 /// `quantity` rounded to the nearest hundred-millionth of a share, ties to
 /// even.
 pub fn round_shares(quantity: Decimal) -> Decimal {
-    quantity
-        .round_dp_with_strategy(8, RoundingStrategy::MidpointNearestEven)
-        .normalize()
+    round_units(quantity, 8)
 }
 
 /// What one share of a synthetic sleeve (`SYNTH_STOCKS`, `SYNTH_BONDS`)
@@ -92,7 +105,7 @@ pub fn reference_cad_cost(us: Currency<USD>) -> Currency<CAD> {
 /// add up to exactly `total`. `None` if `total` is not whole cents, a weight
 /// is negative, they are all zero, or the arithmetic does not fit.
 pub fn spread_cents(total: Decimal, weights: &[Decimal]) -> Option<Vec<Decimal>> {
-    let total = u128::from(to_cents(total)?);
+    let total = to_cents(total)?;
     if weights.iter().any(|w| w.is_sign_negative() && !w.is_zero()) {
         return None;
     }
@@ -105,29 +118,49 @@ pub fn spread_cents(total: Decimal, weights: &[Decimal]) -> Option<Vec<Decimal>>
             mantissa.checked_mul(10u128.checked_pow(scale - w.scale())?)
         })
         .collect::<Option<_>>()?;
-    let sum = whole.iter().try_fold(0u128, |a, w| a.checked_add(*w))?;
-    if sum == 0 {
-        return None;
-    }
-    let mut before = 0u128;
-    whole
-        .iter()
-        .map(|weight| {
-            let start = total.checked_mul(before)? / sum;
-            before += weight;
-            let end = total.checked_mul(before)? / sum;
-            Some(from_cents(u64::try_from(end - start).ok()?))
-        })
-        .collect()
+    Some(
+        books::rounding::split(total, &whole)?
+            .into_iter()
+            .map(from_cents)
+            .collect(),
+    )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rust_decimal::RoundingStrategy;
     use std::str::FromStr;
 
     fn d(value: &str) -> Decimal {
         Decimal::from_str(value).unwrap()
+    }
+
+    #[test]
+    fn decimal_scaling_agrees_with_the_reference_at_every_precision() {
+        for scale in 0..=28 {
+            for mantissa in [0, 1, 5, 15, 25, 99, 10505, 10515, (1i128 << 96) - 1] {
+                for sign in [-1, 1] {
+                    let x = Decimal::from_i128_with_scale(sign * mantissa, scale);
+                    for (scale, actual) in [(2, round_cents(x)), (8, round_shares(x))] {
+                        let reference =
+                            x.round_dp_with_strategy(scale, RoundingStrategy::MidpointNearestEven);
+                        assert_eq!(actual.serialize(), reference.normalize().serialize(), "{x}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn split_preserves_wide_weights_and_fails_closed_on_overflow() {
+        let w = 1u128 << 80;
+        assert_eq!(
+            books::rounding::split(7, &[w, 0, 2 * w]),
+            Some(vec![2, 0, 5])
+        );
+        assert_eq!(books::rounding::split(1, &[u128::MAX, 1]), None);
+        assert_eq!(books::rounding::split(2, &[u128::MAX]), None);
     }
 
     #[test]

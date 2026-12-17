@@ -740,110 +740,79 @@ def format_moves(plan: TradePlan, portfolio, buy_orders: list[BuyOrder],
 
 
 def compute_buy_orders(plan: TradePlan, portfolio, config) -> list[BuyOrder]:
-    """Convert a TradePlan's buy actions into executable BuyOrder objects.
-
-    The MIP is the single source of truth for buy allocation (symbol →
-    dollars). This function only converts dollars to shares at current
-    prices.
-    """
+    """Gather quotes and request executable whole-share orders."""
     price_by_symbol = {lot.symbol: lot.market_price for lot in portfolio.lots}
     quote_dates = {lot.symbol: portfolio.price_as_of for lot in portfolio.lots}
 
-    # Fetch live prices for buy symbols not in the portfolio (e.g., BSV
-    # when swapping from BND). Uses yfinance with 15-min cache.
     missing = [b.symbol for b in plan.buys if b.symbol not in price_by_symbol]
     if missing:
-        from .prices import fetch_prices
+        from .prices import _price_cache, fetch_prices
+
         fetched = fetch_prices(missing)
         price_by_symbol.update(fetched)
-        from .prices import _price_cache
         cached, _ = _price_cache.load()
-        quote_dates.update({sym: row[1] if isinstance(row, list) and len(row) > 1 else None
-                            for sym in fetched for row in [cached.get(sym)]})
+        for symbol in fetched:
+            row = cached.get(symbol)
+            quote_dates[symbol] = row[1] if isinstance(row, list) and len(row) > 1 else None
 
-    orders: list[BuyOrder] = []
+    return fit_buy_orders(plan, portfolio, config, price_by_symbol, quote_dates)
 
+
+def fit_buy_orders(plan: TradePlan, portfolio, config, prices, quote_dates) -> list[BuyOrder]:
+    """Send the proposed purchases and supplied quotes to the native fitter."""
+    from .constants import PROOF_TIMEOUT
+    from .optimizer.native import company_request, invoke
+
+    if not plan.buys:
+        return []
+    post_trade = {c: Decimal(str(value)) for c, value in plan.post_trade_allocation.items()}
+    anchor = None
     if plan.diagnostics or plan.allocation_anchor or plan.composition_review:
-        from .transition import matched_buy_orders
-        for buy in plan.buys:
-            price = price_by_symbol.get(buy.symbol)
-            if price is None or not price.is_finite() or price <= 0:
-                raise ValueError(f'Buy quote unavailable for {buy.symbol}; plan cannot be exported')
-        return matched_buy_orders(plan, portfolio, config, price_by_symbol, quote_dates)
+        anchor = {c: Decimal(str(value)) for c, value in plan.allocation_anchor.items()}
+        if not anchor:
+            anchor = {c: value for c, value in post_trade.items() if c != 'Cash'}
 
+    selected = []
+    classes = {}
     for buy in plan.buys:
-        if buy.dollars <= 0:
+        if anchor is None and buy.dollars == 0:
             continue
+        price = prices.get(buy.symbol)
+        if price is None or not price.is_finite() or price <= 0:
+            raise ValueError(f'Buy quote unavailable for {buy.symbol}; plan cannot be exported')
+        classes[buy.symbol] = buy.asset_class
+        selected.append(dict(symbol=buy.symbol, mark=price, desired=Decimal(str(buy.dollars)),
+                             exposure=dict(buy.exposure or ((buy.asset_class, 1),))))
+    if not selected:
+        return []
 
-        price = price_by_symbol.get(buy.symbol)
-        if not price or not price.is_finite() or price <= 0:
-            raise ValueError(f"Buy quote unavailable for {buy.symbol}; plan cannot be exported")
+    company = None
+    if plan.composition_review:
+        from .optimizer.composition import validate_review
 
-        limit = (price * (1 + config.buy_limit_buffer)).quantize(Decimal("0.01"))
-        available = Decimal(str(buy.dollars))
-        shares = int(max(Decimal(0), available - config.min_commission) / (limit + config.commission_per_share))
-        if shares < 1:
-            continue
-
-        orders.append(BuyOrder(
-            symbol=buy.symbol,
-            asset_class=buy.asset_class,
-            shares=shares,
-            price=price,
-            limit_price=limit,
-            dollars=Decimal(str(shares)) * limit,
-            quote_as_of=quote_dates.get(buy.symbol),
-        ))
-
-    return _preserve_bond_floor(plan, orders, config)
-
-
-def _preserve_bond_floor(plan, orders, config):
-    """Keep the hard bond floor through limit-buffer and whole-share sizing.
-
-    Use only already-selected symbols and the solver's funded buy budget.
-    If needed, trim non-bond purchases to fund additional bond shares.
-    """
-    from dataclasses import replace
-    from decimal import ROUND_CEILING
-
-    if plan.cashflow_bond_floor <= 0:
-        return orders
-    weights = {b.symbol: Decimal(str(dict(b.exposure).get('Bonds', 0)))
-               if b.exposure else Decimal(int(b.asset_class == 'Bonds'))
-               for b in plan.buys}
-    base = Decimal(str(plan.post_trade_allocation.get('Bonds', 0))) - sum(
-        (Decimal(str(b.dollars)) * weights[b.symbol] for b in plan.buys), Decimal(0))
-    actual = base + sum((o.price * o.shares * weights[o.symbol] for o in orders), Decimal(0))
-    shortfall = Decimal(str(plan.cashflow_bond_floor)) - actual
-    if shortfall <= 0:
-        return orders
-    result = list(orders)
-    candidates = [i for i, o in enumerate(result) if weights[o.symbol] == 1]
-    if not candidates:
-        raise ValueError('Cannot size bond floor with the selected buy orders')
-    i = candidates[0]
-    bond = result[i]
-    shares = bond.shares + int((shortfall / bond.price).to_integral_value(rounding=ROUND_CEILING))
-    result[i] = replace(bond, shares=shares, dollars=bond.limit_price * shares)
-    budget = sum((Decimal(str(b.dollars)) for b in plan.buys), Decimal(0))
-
-    def cost():
-        return sum((o.limit_price * o.shares + max(config.min_commission,
-                    config.commission_per_share * o.shares) for o in result if o.shares), Decimal(0))
-
-    for j in sorted(range(len(result)), key=lambda j: -result[j].dollars):
-        if cost() <= budget:
-            break
-        order = result[j]
-        if weights[order.symbol] != 0:
-            continue
-        trim = min(order.shares, int(((cost() - budget) / order.limit_price).to_integral_value(rounding=ROUND_CEILING)))
-        shares = order.shares - trim
-        result[j] = replace(order, shares=shares, dollars=order.limit_price * shares)
-    if cost() > budget:
-        raise ValueError('Bond floor cannot be funded within the buy budget and cash reserve')
-    return [o for o in result if o.shares > 0]
+        validate_review(plan, portfolio)
+        company = company_request(plan.composition_review['packet']['model'], config)
+    sales = _aggregate_sells_from_plan(plan, portfolio)
+    equity = (plan.verification_context.get('evidence') or {}).get('equity_range')
+    request = dict(
+        buys=selected,
+        sales={s: dict(value=Decimal(str(sale.market_value)), shares=Decimal(str(sale.quantity)))
+               for s, sale in sales.items()},
+        post_trade=post_trade, anchor=anchor,
+        equity_range=None if equity is None else list(map(float, equity)),
+        opening_cash=portfolio.cash.usd_balance, reserve=config.min_cash_reserve,
+        floor=Decimal(str(plan.cashflow_bond_floor)), company=company, seconds=PROOF_TIMEOUT,
+        limits=(plan.diagnostics or {}).get('class_limits', {}),
+        fees=dict(minimum=config.min_commission, commission=config.commission_per_share,
+                  spread=config.estimated_spread_pct, limit_buffer=config.buy_limit_buffer),
+    )
+    try:
+        fitted = invoke('fit', request)
+    except ValueError as error:
+        raise ValueError(f'Whole-share orders cannot preserve allocation and fund buy limits with the cash reserve. {error}') from error
+    return [BuyOrder(row['symbol'], classes[row['symbol']], row['shares'], prices[row['symbol']],
+                     Decimal(row['limit']), Decimal(row['dollars']), quote_dates.get(row['symbol']))
+            for row in fitted['orders']]
 
 
 def compute_holdings(portfolio) -> dict[str, float]:

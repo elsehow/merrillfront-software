@@ -18,8 +18,7 @@ from .optimizer import CompositionPolicy, OptimizerInputs, compute_optimal_actio
 from .optimizer.composition import validate_review
 from .merrillfront_trades import module
 from .runtime import mode
-from .transition import matched_buy_orders
-from .views import finalize_buy_orders
+from .views import finalize_buy_orders, fit_buy_orders
 from .types import Cash, Portfolio, TaxLot
 
 
@@ -66,7 +65,7 @@ def run(scenario, fixture, *, binary, destination, today, band='.005'):
         data=inputs(scenario,fixture,binary,today,band)
         plan=compute_optimal_actions(data)
         prices={'VT':D(1)};dates={'VT':today.isoformat()}
-        orders=matched_buy_orders(plan,data.portfolio,data.config,prices,dates)
+        orders=fit_buy_orders(plan,data.portfolio,data.config,prices,dates)
         final=finalize_buy_orders(plan,data.portfolio,orders,data.config,data.mapping,data.target_allocation)
         validate_review(final,data.portfolio,orders,policy=data.composition_policy)
         result=final.composition_review['result'];transport=module('composition')

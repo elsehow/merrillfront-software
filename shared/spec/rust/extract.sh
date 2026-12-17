@@ -1,6 +1,6 @@
 #!/bin/sh
 # Regenerate the translations the proofs are about:
-# ../Merrillfront/Core/Extracted/Books.lean from src/lib.rs (the books), and
+# ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders and rounding), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment and sales projection entry points).
 #
@@ -20,11 +20,16 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 # Debug and Clone implementations for branching paths are outside the model.
 "$tools/charon" cargo --preset=aeneas --start-from 'books::Books::*' \
     --start-from books::divide --start-from books::amount_of --start-from books::exchange_currency \
-    --start-from books::exchange_proceeds --start-from books::foreign_debit --dest-file=target/books.llbc
-"$tools/aeneas" -backend lean target/books.llbc -dest ../Merrillfront/Core/Extracted
+    --start-from books::exchange_proceeds --start-from books::foreign_debit \
+    --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
+    --start-from books::broker_cash::reconciles --start-from books::broker_cash::keeps_reserve \
+    --start-from books::rounding::nearest --start-from books::rounding::split \
+    --dest-file=target/books.llbc
+"$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
+sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

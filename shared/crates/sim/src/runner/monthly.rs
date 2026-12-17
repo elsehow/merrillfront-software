@@ -1,6 +1,9 @@
 //! Monthly execution order shared by simulation paths.
 use std::ops::{ControlFlow, Range};
 
+#[path = "accounts/turn.rs"]
+pub(crate) mod scheduled;
+
 /// A month's policy decision, trading, observations, settlement, and reporting.
 pub trait Turn {
     type Decision;
@@ -24,7 +27,7 @@ pub fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Error> {
     step_turn_in_place(&mut turn)
 }
 
-fn step_turn_in_place<T: Turn>(turn: &mut T) -> Result<ControlFlow<()>, T::Error> {
+pub(crate) fn step_turn_in_place<T: Turn>(turn: &mut T) -> Result<ControlFlow<()>, T::Error> {
     let decision = turn.decide()?;
     turn.trade(&decision)?;
     let draw = turn.draw(&decision)?;
@@ -40,13 +43,24 @@ pub fn advance<E>(
     advance_in_place(months, &mut step)
 }
 
-fn advance_in_place<E>(
+/// The month's index and the mutable state carried across months.
+pub(crate) trait MonthStep<E> {
+    fn step(&mut self, month: usize) -> Result<ControlFlow<()>, E>;
+}
+
+impl<E, F: FnMut(usize) -> Result<ControlFlow<()>, E>> MonthStep<E> for F {
+    fn step(&mut self, month: usize) -> Result<ControlFlow<()>, E> {
+        self(month)
+    }
+}
+
+pub(crate) fn advance_in_place<E>(
     months: Range<usize>,
-    step: &mut impl FnMut(usize) -> Result<ControlFlow<()>, E>,
+    step: &mut impl MonthStep<E>,
 ) -> Result<usize, E> {
     let mut completed = 0;
     for month in months {
-        let stop = step(month)?;
+        let stop = step.step(month)?;
         completed += 1;
         match stop {
             ControlFlow::Break(()) => break,
@@ -62,24 +76,16 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     #[test]
-    fn monthly_proof_is_about_this_driver() {
+    fn monthly_proof_is_about_this_driver_and_account_adapter() {
         check_translation(
             "Monthly",
             &[
                 "crates/sim/src/runner/monthly.rs",
-                "spec/Merrillfront/Simulator/Run/Monthly.lean",
-            ],
-        );
-    }
-
-    #[test]
-    fn scheduled_proof_is_about_these_account_phases() {
-        check_translation(
-            "Settlement",
-            &[
                 "crates/sim/src/runner/accounts.rs",
+                "crates/sim/src/runner/accounts/turn.rs",
                 "crates/sim/src/runner/accounts/settlement.rs",
-                "spec/Merrillfront/Simulator/Run/Settlement.lean",
+                "crates/sim/src/account_ledger/holdings.rs",
+                "spec/Merrillfront/Simulator/Run/Monthly.lean",
             ],
         );
     }

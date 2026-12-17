@@ -7,7 +7,8 @@ use serde::{Deserialize, Serialize};
 use tax::replacement_window::Window;
 use tax_optimize::composition_optimizer as composition;
 
-mod cash;
+use books::broker_cash as cash;
+pub(super) mod continuous;
 mod ledger;
 mod reprice;
 #[cfg(test)]
@@ -15,8 +16,8 @@ mod tests;
 
 type Weights = BTreeMap<String, Decimal>;
 const CENT: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
-const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
-const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
+pub(crate) const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
+pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -147,6 +148,15 @@ pub struct Violation {
     pub message: String,
 }
 
+impl Violation {
+    fn new(kind: &'static str, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub struct Receipt {
     pub schema_version: u32,
@@ -166,10 +176,7 @@ pub struct Receipt {
 
 impl Receipt {
     fn reject(&mut self, kind: &'static str, message: impl Into<String>) {
-        self.violations.push(Violation {
-            kind,
-            message: message.into(),
-        });
+        self.violations.push(Violation::new(kind, message));
     }
 
     fn unsupported(&mut self, message: &str) {
@@ -178,7 +185,31 @@ impl Receipt {
 }
 
 fn close(a: Decimal, b: Decimal) -> bool {
-    (a - b).abs() <= CENT
+    a.checked_sub(b).is_some_and(|delta| delta.abs() <= CENT)
+}
+
+#[derive(Default)]
+struct GrossRealized {
+    gains: Decimal,
+    losses: Decimal,
+}
+
+impl GrossRealized {
+    fn record(&mut self, pnl: Decimal) {
+        self.gains += pnl.max(Decimal::ZERO);
+        self.losses += (-pnl).max(Decimal::ZERO);
+    }
+}
+
+fn marked_sale(
+    shares: Decimal,
+    held: Decimal,
+    price: Decimal,
+    basis: Decimal,
+) -> Option<(Decimal, Decimal)> {
+    let value = shares.checked_mul(price)?;
+    let released = basis.checked_mul(shares.checked_div(held)?)?;
+    Some((value, value.checked_sub(released)?))
 }
 
 fn valid_weights(w: &Weights) -> bool {
@@ -463,7 +494,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
     let mut complete = BTreeSet::new();
     let mut exits = BTreeSet::new();
     let mut source_ids = BTreeSet::new();
-    let (mut gain, mut loss) = (Decimal::ZERO, Decimal::ZERO);
+    let mut realized = GrossRealized::default();
     for lot in &r.lots {
         if lot.lot_id.as_ref().is_some_and(|id| {
             id.is_empty() || (!lot.originating_reference && !source_ids.insert((&lot.symbol, id)))
@@ -507,9 +538,13 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 format!("Sale of {} source lot {} is ineligible", s.symbol, s.lot),
             );
         }
-        let scaled_basis = lot.basis_usd * (s.quantity / lot.quantity);
-        let value = s.quantity * lot.price_usd;
-        let pnl = value - scaled_basis;
+        let (value, pnl) = marked_sale(s.quantity, lot.quantity, lot.price_usd, lot.basis_usd)
+            .ok_or_else(|| {
+                format!(
+                    "Sale mark or source basis exceeds the supported range for lot {}",
+                    s.lot
+                )
+            })?;
         if !close(s.value, value) || !close(s.pnl, pnl) {
             out.reject(
                 "lot_basis",
@@ -528,8 +563,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 );
             }
         }
-        gain += pnl.max(Decimal::ZERO);
-        loss += (-pnl).max(Decimal::ZERO);
+        realized.record(pnl);
         if !sold[s.lot].is_zero()
             || s.quantity > lot.quantity
             || (s.action != "rebal_sell" && s.quantity != lot.quantity)
@@ -611,7 +645,9 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             );
         }
     }
-    if !close(gain, r.reported.gross_gains) || !close(loss, r.reported.gross_losses) {
+    if !close(realized.gains, r.reported.gross_gains)
+        || !close(realized.losses, r.reported.gross_losses)
+    {
         out.reject(
             "gain_accounting",
             "Reported gross gains or losses differ from lot marks and released source basis",
@@ -703,8 +739,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
         if o.mark <= Decimal::ZERO
             || o.limit <= Decimal::ZERO
-            || o.limit
-                != portfolio::units::round_cents(o.mark * (Decimal::ONE + r.fees.limit_buffer))
+            || o.limit != crate::fit::order_limit(o.mark, r.fees.limit_buffer)
             || o.limit_value != o.limit * Decimal::from(o.shares)
         {
             out.reject(

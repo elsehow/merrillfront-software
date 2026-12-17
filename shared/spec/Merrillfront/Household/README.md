@@ -21,6 +21,8 @@ Canada's are in `../Law/Facts.lean`.
 | `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
 | [BrokerOrders.lean](BrokerOrders.lean) | Derives the cash effects of rounded sales and purchases for both price views. |
 | [BrokerPostingProof.lean](BrokerPostingProof.lean) | Proves the translated Rust loops emit the specified book calls and totals for every successful plan. |
+| [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
+| [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders
 and a successful sequence of translated book calls. The calls must post the
@@ -37,9 +39,17 @@ allows the second sale to fund the shortfall in the first.
 basis vectors and totals from the rounded rows. Overflow can return no
 plan. For a returned plan, `Native.plan_cash` composes that result with
 successful book calls under the book bounds and opening cash assumptions.
-Decimal rounding, commission splitting, the Rust interpreter for the calls,
-settlement, tax funding and allocation constraints remain outside the proof. Regenerate the checker translation and hashes with
-`sh spec/Merrillfront/Household/extract-broker-cash.sh` from the shared root.
+`Native.executed_cash` discharges the execution assumption using the
+translated Rust interpreter. Its proof starts from a represented opening
+book. It needs the account, quantity and capacity bounds of each primitive.
+
+`Rounding.nearest_spec` uses nonnegative magnitudes and a positive divisor.
+`Rounding.split_spec` checks the cumulative shares rule for the supplied
+integer weights and shows the parts sum to the commission. The adapter
+converts decimal magnitudes, forms symbol groups and assigns each part to
+its source lot. Settlement, tax funding and allocation constraints have
+separate checks. Regenerate the book, rounding and posting translations
+together with `sh spec/rust/extract.sh` from the shared root.
 
 ## The household
 

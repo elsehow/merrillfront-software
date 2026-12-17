@@ -4,8 +4,11 @@ Stage 1 (solver) produces a TradePlan; Stage 2 (validator) proves it safe.
 Ref: Moehle et al. (2020), "A Disciplined Approach to Portfolio Construction".
 """
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
+
+from ..merrillfront_tax import _wire
 
 
 @dataclass(frozen=True)
@@ -91,22 +94,25 @@ class TradePlan:
     diagnostics: dict | None = None
 
 
+def _action_mark(action: SellAction | BuyAction, value: float) -> dict:
+    return dict(value=value, exposure=dict(action.exposure or ((action.asset_class, 1),)))
+
+
 def compute_post_trade_allocation(
-    allocation: dict[str, float],
+    allocation: Mapping[str, float | Decimal],
     sells: list[SellAction],
     buys: list[BuyAction],
+    *,
+    total_value: Decimal | None = None,
+    transaction_cost: Decimal = Decimal(0),
 ) -> dict[str, float]:
-    """Derive post-trade allocation from current allocation and actions.
+    """Mark the proposed allocation and, when supplied with NAV, cash."""
+    from .native import invoke
 
-    Every sell reduces its class by market_value. Every buy increases
-    its class by dollars. Swaps are decomposed into separate sell + buy
-    actions upstream, so no special handling is needed here.
-    """
-    result = dict(allocation)
-    for sell in sells:
-        for cls, weight in sell.exposure or ((sell.asset_class, Decimal(1)),):
-            result[cls] = result.get(cls, 0.0) - sell.market_value * float(weight)
-    for buy in buys:
-        for cls, weight in buy.exposure or ((buy.asset_class, Decimal(1)),):
-            result[cls] = result.get(cls, 0.0) + buy.dollars * float(weight)
-    return result
+    result = invoke('mark_continuous', _wire(dict(
+        opening=dict(allocation),
+        sells=[_action_mark(sell, sell.market_value) for sell in sells],
+        buys=[_action_mark(buy, buy.dollars) for buy in buys],
+        total_value=total_value, transaction_cost=transaction_cost,
+    )))
+    return {asset_class: float(value) for asset_class, value in result.items()}

@@ -88,7 +88,7 @@ def assess_export(portfolio, cfg, model, plan, orders, sells, include_buys, revi
     from dataclasses import replace
     from decimal import Decimal
     from .household_scoring import make_request
-    from .optimizer.costs import _txn_cost
+    from .optimizer.costs import estimate_costs
 
     if accounting is None:
         raise ValueError('Supply --pretrade-accounting with the dated opening evidence.')
@@ -114,12 +114,13 @@ def assess_export(portfolio, cfg, model, plan, orders, sells, include_buys, revi
     # baskets differ from the verifier's original marked basket.
     stages = {}
     if sells:
-        fees = sum(_txn_cost(Decimal(str(s.market_value)), Decimal(str(s.quantity)), cfg)
-                   for s in sells.values())
+        fees = float(estimate_costs(cfg, lots=[
+            (s.market_value, s.quantity, 1) for s in sells.values()
+        ])['total'])
         stages['sales'] = replace(plan, buys=(), transaction_cost=fees, verification_receipt={})
     if include_buys and orders:
         buys = tuple(replace(b, dollars=float(o.dollars)) for b, o in zip(plan.buys, orders))
-        fees = sum(_txn_cost(o.dollars, Decimal(o.shares), cfg) for o in orders)
+        fees = float(estimate_costs(cfg, lots=[(o.dollars, o.shares, 1) for o in orders])['total'])
         stages['purchases'] = replace(plan, sells=(), buys=buys, transaction_cost=fees, verification_receipt={})
         if sells:
             # Retain same-day replacement effects as well as each isolated stage.

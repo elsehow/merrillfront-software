@@ -1,3 +1,7 @@
-# SHA-256 of the production monthly driver and its Aeneas translation.
-"crates/sim/src/runner/monthly.rs" = "299f85acdf14207b5c8fd03b2ab597b69fa519e2bb59da5d75699654aebb686c"
-"spec/Merrillfront/Simulator/Run/Monthly.lean" = "6dd662285be7e6d67ce377e3700860f7d88e1ad1ab83465b854c1608f74658c9"
+# SHA-256 of the monthly driver, account adapter and their Aeneas translation.
+"crates/sim/src/runner/monthly.rs" = "e528a183cc136858950201a3b08a2d7c0df3c35599826d5a79695d900fdbd281"
+"crates/sim/src/runner/accounts.rs" = "8d0849794a391efffe288878a4395fe587801b6e881c4e299b9d511f3f2df2e2"
+"crates/sim/src/runner/accounts/turn.rs" = "82e20be980c744877950efe5f7a3802bea2a3c05d5117a52f9bf182ed98d659c"
+"crates/sim/src/runner/accounts/settlement.rs" = "0eed4ace92e3004234751e397ca4715f8c719b244fec9d79af1bed0c98ae8638"
+"crates/sim/src/account_ledger/holdings.rs" = "b0d5e15524b5bf0580d243e03578dac490d7827e3662008ffd0adac797a99166"
+"spec/Merrillfront/Simulator/Run/Monthly.lean" = "cfa2a9ef72717917c71b85f14d480d76096b2e47b782416a23ba4cf1956db3f7"

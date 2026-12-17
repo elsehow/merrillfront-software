@@ -17,8 +17,9 @@ summaries are outside the spec.
 | `Funding/Proportional.lean` | Paying a need in proportion to the listed cash balances, with exact residual cents and a proved withdrawal history. |
 | `Funding/Sales.lean` | Selling priced lots from eligible accounts until their cash can pay the need, booking the dated realizations and funding from the resulting cash. |
 | `Run/Spec.lean`, `Run/Examples.lean` | A run: a policy choosing each month's actions from what is known, and the step under the law of the month's tax year; paired runs of several policies. |
-| `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and its proof of phase order, state threading, refusal and early stopping. |
-| `Run/Settlement.lean`, `Run/Scheduled.lean` | The translated scheduled account review, settlement and close, and their composition into a journal-replaying monthly run. |
+| `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and scheduled callbacks, with the shared proof of phase order, state threading, refusal and early stopping. |
+| `Run/Scheduled.lean` | The scheduled production callbacks agree with the specified phases. The run replays journal entries under the ledger operation contracts. |
+| `Run/HoldingsJournal.lean` | Journal correspondence for individual integer lot book postings, including the translated sale and sweep. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
@@ -39,17 +40,23 @@ completed month once even when its observer stops the run.
 The [scheduled account adapter](../../../crates/sim/src/runner/accounts.rs)
 uses the shared driver to review the opening allocation, budget against the
 reviewed book, draw returns, pay spending, apply growth and close the month.
-Its [review, settlement and close](../../../crates/sim/src/runner/accounts/settlement.rs)
-are translated by Aeneas. `Monthly.Scheduled.bookPhases` derives the shared
-driver's phase contracts from the individual ledger operations. Settlement
-records wages and income before payment, and grows and marks the book only
-after a successful payment. Close applies death postings before any assessment
-and updates the terminal mark after assessment. `Monthly.Scheduled.advance_books_balance`
-shows that on completion, observer stop or refusal, the ledger replays the
-accepted entries and reconciles cash and basis in each country. This theorem
-uses a Lean model of the policy callbacks and requires journal correspondence
-for the ledger methods, including partial postings on refusal. The concrete
-ledger's floating-point balances and rounding remain outside the proof.
+Aeneas translates the [scheduled callback and its phases](../../../crates/sim/src/runner/accounts/turn.rs)
+along with the shared driver. [`Scheduled.lean`](Run/Scheduled.lean) proves
+that the callback passes the opening and reviewed books to allocation and
+budget respectively, samples the market after budget, and observes the closed
+receipt. Settlement records wages and income before payment and grows the
+book after successful payment. Close applies death postings before assessment
+and updates the terminal mark after assessment.
+
+`Monthly.Scheduled.advance_books_balance` requires journal correspondence
+for each mutable ledger operation. Under those contracts it proves that the
+run, including an observer stop or a refusal, replays the accepted entries
+and reconciles cash plus basis in each country. The [holdings proofs](Run/HoldingsJournal.lean)
+show that an individual represented book accepts the given acquisition, sale
+and sweep, cost rebase, transfer at death and retitling as journal entries
+under their input bounds. Integer lot selection, consistency of the sharded
+books and their index, floating cash budgets, rounding, and the complete
+ledger methods still require their own correspondence proofs.
 
 The scheduled Rust tests check the adapter's actual ledger and receipts
 against invented balances and lots. They cover carrying lots into the next

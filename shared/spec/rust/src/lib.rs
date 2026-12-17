@@ -901,3 +901,25 @@ pub fn exchange_currency(
         gain: bought as i128 - basis_sold as i128,
     })
 }
+
+impl Books {
+    /// Sell a lot and transfer exactly its proceeds to an external cash
+    /// budget. A refused sale leaves every account unchanged.
+    #[inline]
+    pub fn sell_and_sweep(
+        &mut self,
+        account: usize,
+        slot: usize,
+        shares: u64,
+        proceeds: u64,
+    ) -> Option<Sale> {
+        let sale = self.sell(account, slot, shares, proceeds);
+        if sale.is_some() {
+            assert!(self.withdraw(account, proceeds));
+        }
+        sale
+    }
+}
+
+pub mod broker_cash;
+pub mod rounding;

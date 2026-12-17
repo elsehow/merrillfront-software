@@ -104,11 +104,11 @@ private theorem value_of_spec {A : Type} {result : Result A} {P : A → Prop}
   cases result <;> simp_all
 
 private theorem advance_loop {S E : Type}
-    (step : core.ops.function.FnMut S Usize (TurnResult E))
+    (step : monthly.MonthStep S E)
     (range : core.ops.range.Range Usize) (state : S) (completed : Usize)
     (length : Nat) (remaining : range.end.val - range.start.val = length) :
     monthly.advance_in_place_loop step range state completed =
-      months step.call_mut length range.start completed state := by
+      months step.step length range.start completed state := by
   induction length generalizing range state completed with
   | zero =>
     obtain ⟨⟨index, next⟩, iter, h⟩ := value_of_spec
@@ -149,24 +149,24 @@ private theorem advance_loop {S E : Type}
 range unless a callback stops or refuses. It returns the callback state left
 by the final attempted month. -/
 theorem advance_in_place {S E : Type}
-    (step : core.ops.function.FnMut S Usize (TurnResult E))
+    (step : monthly.MonthStep S E)
     (range : core.ops.range.Range Usize) (opening : S) :
     monthly.advance_in_place step range opening =
-      months step.call_mut (range.end.val - range.start.val) range.start 0#usize opening := by
+      months step.step (range.end.val - range.start.val) range.start 0#usize opening := by
   exact advance_loop step range opening 0#usize _ rfl
 
 /-- A callback that runs a turn for the given month composes those turns.
 The adapter supplies the phase operations and the state they share. -/
 theorem advance_with_turns {S Decision Draw Settlement E : Type}
-    (step : core.ops.function.FnMut S Usize (TurnResult E))
+    (step : monthly.MonthStep S E)
     (ops : Usize → monthly.Turn S Decision Draw Settlement E)
-    (runsTurn : ∀ state month, step.call_mut state month =
+    (runsTurn : ∀ state month, step.step state month =
       monthly.step_turn_in_place (ops month) state)
     (range : core.ops.range.Range Usize) (opening : S) :
     monthly.advance_in_place step range opening =
       months (fun state month => turn (ops month) state)
         (range.end.val - range.start.val) range.start 0#usize opening := by
-  have same : step.call_mut = fun state month => turn (ops month) state := by
+  have same : step.step = fun state month => turn (ops month) state := by
     funext state month
     rw [runsTurn, step_turn_in_place]
   rw [advance_in_place, same]
@@ -180,6 +180,7 @@ theorem advance {S E : Type}
         (range.end.val - range.start.val) range.start 0#usize opening
       .ok result) := by
   rw [monthly.advance, advance_in_place]
+  rfl
 
 /-! ## Carrying the books through a run -/
 
@@ -296,7 +297,7 @@ structure BookPhases {Decision Draw Settlement E : Type}
   settle : ∀ s d w, Preserves journal.appends s (ops.settle s d w)
   close : ∀ s t, Preserves journal.appends s (ops.close s t)
 
-private theorem turn_appends {Decision Draw Settlement E : Type}
+theorem turn_appends {Decision Draw Settlement E : Type}
     {ops : monthly.Turn S Decision Draw Settlement E} (phases : BookPhases journal ops)
     (opening : S) : Preserves journal.appends opening (turn ops opening) := by
   unfold turn
@@ -326,20 +327,10 @@ theorem BookJournal.funds (before after : S) (order : FundingOrder Account) (due
   have same : journal.books after = funded := (Prod.mk.inj (Option.some.inj (ran.symm.trans ran'))).1
   exact ⟨⟨_, 0, entries, ran⟩, by simpa only [← same] using consumed⟩
 
-/-- Every completed or refused run carries its opening books through the
-accepted operation history. The resulting cash plus basis in each country
-reconciles to the deposits, withdrawals, basis received and realized changes
-of that history. An observer stop includes its closing phase. A refusal
-includes the operations already applied and excludes subsequent phases. -/
-theorem advance_books_balance [Fintype Person] {Decision Draw Settlement E : Type}
-    (step : core.ops.function.FnMut S Usize (TurnResult E))
-    (ops : Usize → monthly.Turn S Decision Draw Settlement E)
-    (runsTurn : ∀ state month, step.call_mut state month =
-      monthly.step_turn_in_place (ops month) state)
-    (phases : ∀ month, BookPhases journal (ops month))
-    (range : core.ops.range.Range Usize) (opening closing : S) (result : core.result.Result Usize E)
-    (returned : monthly.advance_in_place step range opening = .ok (result, closing)) :
-    ∃ added changes, journal.entries closing = journal.entries opening ++ added ∧
+/-- The accepted operation history replays the book and reconciles cash plus
+basis in each jurisdiction. -/
+def BookJournal.reconciles [Fintype Person] (opening closing : S) : Prop :=
+  ∃ added changes, journal.entries closing = journal.entries opening ++ added ∧
       (journal.books opening).run added = some (journal.books closing, changes) ∧
       ∀ j, ((journal.books closing).holdings.totalCash : ℤ)
             + ∑ member, (((journal.books closing).records j member).basis : ℤ)
@@ -347,13 +338,35 @@ theorem advance_books_balance [Fintype Person] {Decision Draw Settlement E : Typ
             + ∑ member, (((journal.books opening).records j member).basis : ℤ)
           + (added.map fun op => (op.deposited : ℤ)).sum
           - (added.map fun op => (op.withdrawn : ℤ)).sum
-          + (added.map (Books.Op.received j)).sum + Books.realized changes j := by
-  rw [advance_with_turns step ops runsTurn] at returned
+          + (added.map (Books.Op.received j)).sum + Books.realized changes j
+
+/-- The history includes the final attempted step, even when it refuses. -/
+theorem advance_journal_balance [Fintype Person] {E : Type}
+    (step : monthly.MonthStep S E)
+    (posts : ∀ state month, Preserves journal.appends state (step.step state month))
+    (range : core.ops.range.Range Usize) (opening closing : S) (result : core.result.Result Usize E)
+    (returned : monthly.advance_in_place step range opening = .ok (result, closing)) :
+    journal.reconciles opening closing := by
+  rw [advance_in_place] at returned
   have refl : ∀ s, journal.appends s s := fun _ => journal.appends_of_unchanged ⟨rfl, rfl⟩
   obtain ⟨added, changes, entries, ran⟩ :=
-    months_preserves refl journal.appends_trans (fun state month => turn_appends journal (phases month) state)
-      _ _ _ opening result closing returned
+    months_preserves refl journal.appends_trans posts _ _ _ opening result closing returned
   exact ⟨added, changes, entries, ran, Books.run_balances _ _ added changes ran⟩
+
+/-- When a callback is a turn, the phase contracts supply its journal proof. -/
+theorem advance_books_balance [Fintype Person] {Decision Draw Settlement E : Type}
+    (step : monthly.MonthStep S E)
+    (ops : Usize → monthly.Turn S Decision Draw Settlement E)
+    (runsTurn : ∀ state month, step.step state month =
+      monthly.step_turn_in_place (ops month) state)
+    (phases : ∀ month, BookPhases journal (ops month))
+    (range : core.ops.range.Range Usize) (opening closing : S) (result : core.result.Result Usize E)
+    (returned : monthly.advance_in_place step range opening = .ok (result, closing)) :
+    journal.reconciles opening closing := by
+  apply advance_journal_balance journal step _ range opening closing result returned
+  intro state month
+  rw [runsTurn, step_turn_in_place]
+  exact turn_appends journal (phases month) state
 
 end Books
 

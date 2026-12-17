@@ -10,10 +10,11 @@ from ..constants import (
     EXPECTED_RETURN, IRS_LOSS_DEDUCTION_LIMIT_FLOAT,
     REBAL_DRIFT_BAND,
 )
+from ..merrillfront_tax import _wire
 from ..tax_engine import TaxEngine
 from ..tax_math import compute_carryforward_rates
 
-from .costs import _buy_cost_rate, _txn_cost, _unitemized_fees
+from .costs import estimate_costs, unitemized_order
 from .helpers import _extract_actions, _extract_fractional_actions
 from .objective import _drift_penalty_value, _effective_gain_rate
 from .types import (
@@ -170,7 +171,7 @@ def _read_decisions(
            dict[str, Decimal], dict[str, str], list[LotAction]]:
     """Read binary decisions from solved MIP variables.
 
-    Returns (etf_sells, etf_swaps, stock_harvests, consolidations, buys,
+    Returns (etf_sells, stock_harvests, consolidations, buys,
              buy_symbols_result, rebal_sells).
 
     buys is {asset_class: dollars} aggregated from symbol-level buy vars.
@@ -213,96 +214,23 @@ def _compute_realized_txn_cost(
     d: ProblemData,
     consolidations: list[str],
 ) -> float:
-    """Compute total transaction cost from realized decisions.
-
-    Rounded orders subsequently receive their actual grouped commissions.
-    """
-    cost = 0.0
-    for i, lot in enumerate(d.etf_loss_lots):
-        if v.sell[i] > 0.5:
-            cost += _txn_cost(lot.market_value, lot.quantity, d.config)
-    for i, lot in enumerate(d.stk_loss_lots):
-        if v.harvest[i] > 0.5:
-            cost += _txn_cost(lot.market_value, lot.quantity, d.config)
-    for s in consolidations:
-        cost += _unitemized_fees(d.symbol_infos[s], d.config)
-        cost += sum(_txn_cost(lot.market_value, lot.quantity, d.config)
-                    for lot in d.symbol_infos[s].gaining_lots)
-    for i, lot in enumerate(d.etf_rebal_lots):
-        frac = float(v.rebal[i]) if v.rebal else 0.0
-        if frac > 0.005:
-            # Continuous rebal: cost scales with the fraction sold,
-            # mirroring the linear rebal_txn @ v.rebal objective term.
-            cost += min(frac, 1.0) * _txn_cost(lot.market_value, lot.quantity, d.config)
-    if v.buy is not None:
-        cost += _buy_cost_rate(d.config) * float(sum(v.buy))
-    return cost
-
-
-def _emitted_tax_totals(
-    actions: list[LotAction],
-    consolidations: list[str],
-    d: ProblemData,
-) -> tuple[Decimal, Decimal, Decimal]:
-    """Sum gains, losses, and sale proceeds over the EMITTED orders.
-
-    The solver's continuous accounting variables (C5/C6) price the plan at
-    exact rebal fractions, but _extract_fractional_actions rounds those
-    fractions to whole shares (dropping fractions <= eps, snapping >= 1-eps
-    to the whole lot). The plan must report what its orders actually
-    realize, so tax totals and proceeds are recomputed here from the
-    emitted actions — plus the gain lots of every consolidated symbol,
-    which assemble_plan emits whole from SymbolInfo.gaining_lots.
-    """
-    gains = Decimal("0")
-    losses = Decimal("0")
-    proceeds = Decimal("0")
-    for a in actions:
-        proceeds += a.market_value
-        if a.pnl > 0:
-            gains += a.pnl
-        elif a.pnl < 0:
-            losses -= a.pnl
-    for s in consolidations:
-        for lot in d.symbol_infos[s].gaining_lots:
-            proceeds += lot.market_value
-            if lot.pnl > 0:
-                gains += lot.pnl
-    cents = Decimal("0.01")
-    return gains.quantize(cents), losses.quantize(cents), proceeds.quantize(cents)
-
-
-def _clamp_buys_to_budget(
-    buys: dict[str, Decimal],
-    emitted_proceeds: Decimal,
-    d: ProblemData,
-    costs: Decimal = Decimal(0),
-) -> dict[str, Decimal]:
-    """Shrink buys so they never exceed cash - reserve + EMITTED proceeds.
-
-    C10 credits rebal proceeds at the continuous solver fraction; emission
-    share-rounds, so the orders can raise up to ~half a share's value less
-    per fractional rebal lot than the solver budgeted. Trim the (small)
-    shortfall from the buys, non-Bonds classes first so the cashflow bond
-    floor is never eroded.
-    """
-    budget_ub = (
-        max(Decimal("0"), d.cash_available - Decimal(str(d.config.min_cash_reserve)))
-        + emitted_proceeds - costs
-    )
-    total_buys = sum(buys.values(), Decimal("0"))
-    excess = total_buys - budget_ub
-    if excess <= 0:
-        return buys
-    clamped = dict(buys)
-    # Bonds last (protect the cashflow bond floor), then largest first.
-    for cls in sorted(clamped, key=lambda c: (c == "Bonds", -clamped[c])):
-        take = min(excess, clamped[cls])
-        clamped[cls] = (clamped[cls] - take).quantize(Decimal("0.01"))
-        excess -= take
-        if excess <= 0:
-            break
-    return {cls: dollars for cls, dollars in clamped.items() if dollars > 0}
+    """Price selected search variables when their fee component is unavailable."""
+    summaries = [d.symbol_infos[s] for s in consolidations]
+    lots = [
+        (lot.market_value, lot.quantity, 1)
+        for selected, candidates in ((v.sell, d.etf_loss_lots), (v.harvest, d.stk_loss_lots))
+        for i, lot in enumerate(candidates)
+        if selected[i] > 0.5
+    ]
+    lots.extend((lot.market_value, lot.quantity, 1)
+                for info in summaries for lot in info.gaining_lots)
+    if v.rebal:
+        lots.extend((lot.market_value, lot.quantity, min(v.rebal[i], 1.0))
+                    for i, lot in enumerate(d.etf_rebal_lots) if v.rebal[i] > 0.005)
+    return float(estimate_costs(
+        d.config, lots=lots, unitemized=map(unitemized_order, summaries),
+        buys=v.buy if v.buy is not None else (),
+    )['total'])
 
 
 def _extract_results(
@@ -316,13 +244,25 @@ def _extract_results(
         _read_decisions(v, d)
     )
 
-    emitted_gains, emitted_losses, emitted_proceeds = _emitted_tax_totals(
-        etf_sells + stock_harvests + rebal_sells, consolidations, d,
-    )
     txn_cost = v.diagnostics.get('components_usd', {}).get('fees')
     if txn_cost is None:
         txn_cost = _compute_realized_txn_cost(v, d, consolidations)
-    buys = _clamp_buys_to_budget(buys, emitted_proceeds, d, Decimal(str(txn_cost)))
+    raw_buys = [{'symbol': symbol, 'class': cls, 'amount': v.buy[i]}
+                for i, (symbol, cls) in enumerate(d.buy_symbols_list)
+                if v.buy is not None and v.buy[i] > 1.0]
+    funding = invoke('fund_continuous', _wire(dict(
+        sells=[(s.market_value, s.pnl) for s in (*etf_sells, *stock_harvests, *rebal_sells)],
+        consolidation_gains=[(lot.market_value, lot.pnl) for symbol in consolidations
+                             for lot in d.symbol_infos[symbol].gaining_lots],
+        buys=list(buys.items()), symbol_buys=raw_buys, cash=d.cash_available,
+        min_reserve=d.config.min_cash_reserve, fees=txn_cost,
+    )))
+    funded = funding['buys']
+    buys = {cls: Decimal(funded[cls]) for cls in buys if cls in funded}
+    # Keep every selected symbol in solver order through downstream fitting.
+    by_symbol = funding['symbol_buys']
+    symbol_buys = {item['symbol']: Decimal(by_symbol[item['symbol']])
+                   for item in raw_buys if item['symbol'] in by_symbol}
 
     # Tickers the plan opens (C16) net against the ones it closes: the
     # simplification line reports the change in symbol count, priced.
@@ -349,19 +289,6 @@ def _extract_results(
     # This display compares tax, trading costs, position preference and
     # class risk. The search receipt retains the full six-term objective.
     raw_benefit = tax_alpha + position_value + baseline_drift_penalty - drift_penalty_value
-
-    # Preserve every solved symbol; combining same-class purchases can
-    # change exposure and reintroduce a symbol the wash constraints excluded.
-    raw_symbol_buys = {sym: Decimal(str(max(0.0, float(v.buy[j]))))
-                       for j, (sym, _) in enumerate(d.buy_symbols_list)
-                       if v.buy is not None and v.buy[j] > 1.0}
-    class_totals = {cls: sum((raw_symbol_buys.get(sym, Decimal(0))
-                             for sym, c in d.buy_symbols_list if c == cls), Decimal(0))
-                    for cls in buys}
-    symbol_buys = {sym: amount * buys[cls] / class_totals[cls]
-                   for sym, cls in d.buy_symbols_list
-                   for amount in [raw_symbol_buys.get(sym, Decimal(0))]
-                   if amount > 0 and cls in buys and class_totals[cls] > 0}
 
     # Re-evaluate the executed quantities and budgets. The solver's
     # continuous objective is not an estimate of discarded/rounded orders.
@@ -408,10 +335,10 @@ def _extract_results(
         # Emitted-order totals, NOT v.total_losses/v.total_gains: the
         # solver's C5/C6 values price exact rebal fractions, while the
         # orders are share-rounded — the plan reports what it executes.
-        total_losses_harvested=emitted_losses,
-        total_gains_realized=emitted_gains,
+        total_losses_harvested=Decimal(funding['losses']),
+        total_gains_realized=Decimal(funding['gains']),
         net_tax_change=Decimal(str(round(tax_cost, 2))),
-        transaction_cost=Decimal(str(round(txn_cost, 2))),
+        transaction_cost=Decimal(funding['fees']),
         simplification_value=Decimal(str(
             d.simplification_value * (len(consolidations) - n_opened))),
         net_benefit=Decimal(str(round(raw_benefit, 2))),

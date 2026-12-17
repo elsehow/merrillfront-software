@@ -347,6 +347,19 @@ class TestExtractResults:
         assert result.buys["Bonds"] + result.transaction_cost <= D("5000.0")
         assert "US" not in result.buys  # 0.5 < 1.0 threshold
 
+    def test_budget_rounds_down_and_keeps_split_equity_orders(self):
+        v = self._solved_vars(buy_vals=[100.0, 100.0, 100.0])
+        v.diagnostics['components_usd'] = {'fees': 0.004}
+        d = _problem_data(
+            cash_available=D('210'),
+            classes=["Bonds", "US"], cls_idx={"Bonds": 0, "US": 1},
+            buy_symbols_list=[("BND", "Bonds"), ("VTI", "US"), ("ITOT", "US")],
+            buy_sym_idx={"BND": 0, "VTI": 1, "ITOT": 2},
+        )
+        result = _extract_results(v, self._rates(), d)
+        assert result.buys == {"Bonds": D('100'), "US": D('109.99')}
+        assert result.symbol_buys == {"BND": D('100'), "VTI": D('54.995'), "ITOT": D('54.995')}
+
     def test_below_tolerance_not_extracted(self):
         """Values below 0.5 tolerance treated as zero."""
         etf = [_etf_lot("VTI", 10000, -1000, "US", swap_target="ITOT")]

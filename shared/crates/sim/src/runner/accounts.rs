@@ -6,19 +6,11 @@
 //! The account model in [`crate::account_ledger`]
 //! does not infer owners, account transfers at death or missing tax facts.
 
-use super::monthly;
+use super::monthly::scheduled::{self, Policy, settlement};
 use crate::account_ledger::{Ledger, Paid, Wages};
 use std::ops::{ControlFlow, Range};
 
-mod settlement;
-
-/// An opening target and the policy's own record of its decision.
-pub struct Allocation<D> {
-    pub target: f64,
-    /// Real value of local currency relative to the start of the path.
-    pub level: f64,
-    pub decision: D,
-}
+pub use scheduled::Allocation;
 
 pub struct Spending {
     /// Gross benefits and external prepayments if reconciling all income.
@@ -60,8 +52,8 @@ pub enum RunError<E> {
 }
 
 /// Review a target without advancing time, including on an opening-only quote.
-pub fn review(book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
-    settlement::review(book, month, &level, &target)
+pub fn review(mut book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
+    settlement::review(&mut book, month, &level, &target)
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -75,82 +67,75 @@ pub fn run<S, D, R, E>(
     book: &mut Ledger,
     state: &mut S,
     months: Range<usize>,
-    mut decide: impl FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
-    mut budget: impl FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
-    mut market: impl FnMut(&mut S, usize) -> Market,
-    mut observe: impl FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
+    decide: impl FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
+    budget: impl FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
+    market: impl FnMut(&mut S, usize) -> Market,
+    observe: impl FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
 ) -> Result<usize, RunError<E>> {
-    let end = months.end;
-    monthly::advance(months, |month| {
-        monthly::step_turn(AccountTurn {
-            month,
-            last: month + 1 == end,
-            book,
+    scheduled::run(
+        book,
+        Callbacks {
             state,
-            decide: &mut decide,
-            budget: &mut budget,
-            market: &mut market,
-            observe: &mut observe,
-        })
-    })
+            decide,
+            budget,
+            market,
+            observe,
+        },
+        months,
+    )
 }
 
-struct AccountTurn<'a, S, A, B, M, O> {
-    month: usize,
-    last: bool,
-    book: &'a mut Ledger,
+struct Callbacks<'a, S, A, B, M, O> {
     state: &'a mut S,
-    decide: &'a mut A,
-    budget: &'a mut B,
-    market: &'a mut M,
-    observe: &'a mut O,
+    decide: A,
+    budget: B,
+    market: M,
+    observe: O,
 }
 
-impl<S, D, R, E, A, B, M, O> monthly::Turn for AccountTurn<'_, S, A, B, M, O>
+impl<S, D, R, E, A, B, M, O> Policy<&mut Ledger, f64, Spending, Market, Receipt, String>
+    for Callbacks<'_, S, A, B, M, O>
 where
     A: FnMut(&mut S, &Ledger, usize) -> Result<Allocation<D>, E>,
     B: FnMut(&mut S, &Ledger, usize, &D) -> (Spending, R),
     M: FnMut(&mut S, usize) -> Market,
     O: FnMut(&mut S, usize, Receipt, R) -> Result<ControlFlow<()>, E>,
 {
-    type Decision = Allocation<D>;
-    type Draw = (Spending, R, Market);
-    type Settlement = (Receipt, R, f64);
+    type Choice = D;
+    type Record = R;
     type Error = RunError<E>;
 
-    fn decide(&mut self) -> Result<Self::Decision, Self::Error> {
-        (self.decide)(self.state, self.book, self.month).map_err(RunError::Policy)
+    fn accounting(reason: String) -> Self::Error {
+        RunError::Accounting(reason)
     }
 
-    fn trade(&mut self, d: &Self::Decision) -> Result<(), Self::Error> {
-        review(self.book, self.month, d.level, d.target).map_err(RunError::Accounting)
+    fn closing_level(market: &Market) -> f64 {
+        market.closing_level
     }
 
-    fn draw(&mut self, d: &Self::Decision) -> Result<Self::Draw, Self::Error> {
-        let (spending, record) = (self.budget)(self.state, self.book, self.month, &d.decision);
-        let market = (self.market)(self.state, self.month);
-        Ok((spending, record, market))
+    fn decide(&mut self, book: &&mut Ledger, month: usize) -> Result<Allocation<D>, Self::Error> {
+        (self.decide)(self.state, book, month).map_err(RunError::Policy)
     }
 
-    fn settle(
+    fn budget(&mut self, book: &&mut Ledger, month: usize, choice: &D) -> (Spending, R) {
+        (self.budget)(self.state, book, month, choice)
+    }
+
+    fn market(&mut self, month: usize) -> Market {
+        (self.market)(self.state, month)
+    }
+
+    fn observe(
         &mut self,
-        d: Self::Decision,
-        draw: Self::Draw,
-    ) -> Result<Self::Settlement, Self::Error> {
-        let (spending, record, market) = draw;
-        let receipt = settlement::settle(self.book, self.month, &d.level, &spending, &market)
-            .map_err(RunError::Accounting)?;
-        Ok((receipt, record, market.closing_level))
-    }
-
-    fn close(&mut self, settlement: Self::Settlement) -> Result<ControlFlow<()>, Self::Error> {
-        let (receipt, record, level) = settlement;
-        let receipt = settlement::close(self.book, self.month, &level, self.last, receipt);
-        (self.observe)(self.state, self.month, receipt, record).map_err(RunError::Policy)
+        month: usize,
+        receipt: Receipt,
+        record: R,
+    ) -> Result<ControlFlow<()>, Self::Error> {
+        (self.observe)(self.state, month, receipt, record).map_err(RunError::Policy)
     }
 }
 
-impl settlement::Book for Ledger {
+impl settlement::Book for &mut Ledger {
     type Level = f64;
     type Spending = Spending;
     type Market = Market;
@@ -159,23 +144,24 @@ impl settlement::Book for Ledger {
     type Error = String;
 
     fn reviews(&self, month: usize) -> bool {
-        self.reviews(month)
+        Ledger::reviews(self, month)
     }
 
     fn rebalance(&mut self, month: usize, level: &f64, target: &f64) -> Result<(), String> {
-        self.rebalance(*target, *level, month)
+        Ledger::rebalance(self, *target, *level, month)
     }
 
     fn record_wages(&mut self, month: usize, level: &f64, spending: &Spending) {
-        self.record_wages(month, *level, spending.wages);
+        Ledger::record_wages(self, month, *level, spending.wages);
     }
 
     fn record_income(&mut self, level: &f64, spending: &Spending) {
-        self.record_income(*level, spending.income_tax);
+        Ledger::record_income(self, *level, spending.income_tax);
     }
 
     fn pay(&mut self, month: usize, level: &f64, spending: &Spending) -> Result<Paid, String> {
-        self.pay(
+        Ledger::pay(
+            self,
             month,
             *level,
             spending.income,
@@ -186,7 +172,7 @@ impl settlement::Book for Ledger {
     }
 
     fn grow(&mut self, spending: &Spending, market: &Market) {
-        self.grow(market.returns, spending.payout_rate);
+        Ledger::grow(self, market.returns, spending.payout_rate);
     }
 
     fn mark(&self, paid: Paid) -> Receipt {
@@ -199,11 +185,11 @@ impl settlement::Book for Ledger {
     }
 
     fn pass_at_death(&mut self, month: usize, level: &f64) {
-        self.pass_at_death(month, *level);
+        Ledger::pass_at_death(self, month, *level);
     }
 
     fn closes_tax_year(&self, month: usize) -> bool {
-        self.closes_tax_year(month)
+        Ledger::closes_tax_year(self, month)
     }
 
     fn assess(&mut self, month: usize, level: &f64, last: bool, receipt: &mut Receipt) {

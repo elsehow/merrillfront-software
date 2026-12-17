@@ -1,5 +1,10 @@
 """Tests for TradePlan validator."""
 
+from dataclasses import replace
+from decimal import Decimal
+
+import pytest
+
 from src.planner.optimizer.trade_plan import BuyAction, SellAction, TradePlan
 from src.planner.optimizer.validate import validate_plan
 
@@ -55,6 +60,11 @@ def test_wash_sale_detected():
     violations = validate_plan(plan)
     assert len(violations) == 1
     assert violations[0].kind == "wash_sale"
+
+
+def test_loss_smaller_than_decimal_resolution_still_blocks_a_repurchase():
+    plan = _plan(sells=(_sell("BND", pnl=-1e-30),), buys=(_buy("BND"),))
+    assert [violation.kind for violation in validate_plan(plan)] == ["wash_sale"]
 
 
 def test_gain_sell_then_buy_same_is_ok():
@@ -132,7 +142,6 @@ def test_gain_accounting_tolerates_rounding():
 
 
 def test_foreign_currency_cannot_fund_usd_buys_or_usd_reserve():
-    from dataclasses import replace
     from decimal import Decimal as D
     from src.planner.types import Cash, Portfolio
     from tests.planner.test_optimizer import _config
@@ -143,3 +152,29 @@ def test_foreign_currency_cannot_fund_usd_buys_or_usd_reserve():
     assert validate_plan(_plan(), portfolio=book, config=config) == []
     funded = replace(book, cash=Cash('USD', D(2300), balances=(('USD', D(2100)), ('CAD', D(300)))))
     assert validate_plan(buy, portfolio=funded, config=config) == []
+
+
+@pytest.mark.parametrize("changes", [
+    {"transaction_cost": float("nan")},
+    {"total_gains_realized": float("inf")},
+    {"post_trade_allocation": {"Bonds": Decimal("NaN")}},
+    {"buys": (BuyAction("BSV", "Bonds", float("nan")),)},
+    {"sells": (_sell("BND", pnl=float("nan")),)},
+])
+def test_nonfinite_proposals_fail_closed(changes):
+    violations = validate_plan(replace(_plan(), **changes))
+    assert [violation.kind for violation in violations] == ["invalid_input"]
+
+
+def test_native_validator_checks_prorated_source_basis_and_cumulative_quantity():
+    from tests.planner.test_optimizer_stages import _lot, _portfolio
+
+    book = _portfolio([_lot("VTI", 10, cost=750, price=100)])
+    sell = replace(_sell("VTI", pnl=150), quantity=6, market_value=600)
+    assert validate_plan(_plan(sells=(sell,)), portfolio=book) == []
+
+    too_many = validate_plan(_plan(sells=(sell, sell)), portfolio=book)
+    assert [violation.kind for violation in too_many] == ["lot_quantity"]
+
+    wrong_basis = validate_plan(_plan(sells=(replace(sell, pnl=151),)), portfolio=book)
+    assert [violation.kind for violation in wrong_basis] == ["lot_basis"]

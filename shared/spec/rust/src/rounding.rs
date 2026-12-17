@@ -1,0 +1,64 @@
+//! Integral amounts at a decimal boundary. The caller supplies the common
+//! scale for the weights and the divisor for a fractional cent.
+#![allow(clippy::question_mark)]
+
+/// Round a nonnegative ratio to the nearest integer, breaking ties to even.
+pub fn nearest(n: u128, d: u128) -> Option<u128> {
+    if d == 0 {
+        return None;
+    }
+    let q = n / d;
+    let r = n % d;
+    let gap = d - r;
+    if r > gap || (r == gap && q % 2 == 1) {
+        q.checked_add(1)
+    } else {
+        Some(q)
+    }
+}
+
+fn sum(weights: &[u128]) -> Option<u128> {
+    let mut total = 0u128;
+    let mut i = 0;
+    while i < weights.len() {
+        let Some(next) = total.checked_add(weights[i]) else {
+            return None;
+        };
+        total = next;
+        i += 1;
+    }
+    Some(total)
+}
+
+/// Allocate whole cents by differences of successive cumulative floors.
+/// Wide weights preserve exact relative marks even for fractional shares.
+pub fn split(amount: u64, weights: &[u128]) -> Option<Vec<u64>> {
+    let Some(total) = sum(weights) else {
+        return None;
+    };
+    if total == 0 {
+        return None;
+    }
+    allocate(amount, weights, total)
+}
+
+fn allocate(amount: u64, weights: &[u128], total: u128) -> Option<Vec<u64>> {
+    let mut parts = Vec::new();
+    let mut before = 0u128;
+    let mut paid = 0u64;
+    let mut j = 0;
+    while j < weights.len() {
+        let Some(end) = before.checked_add(weights[j]) else {
+            return None;
+        };
+        let Some(product) = (amount as u128).checked_mul(end) else {
+            return None;
+        };
+        let cumulative = (product / total) as u64;
+        parts.push(cumulative - paid);
+        paid = cumulative;
+        before = end;
+        j += 1;
+    }
+    Some(parts)
+}

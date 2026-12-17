@@ -2,7 +2,7 @@
 //! Explicit option matches keep the translated code free of opaque Try methods.
 #![allow(clippy::question_mark)]
 
-pub(crate) fn reconciles(
+pub fn reconciles(
     opening: u64,
     proceeds: u64,
     purchases: u64,
@@ -17,13 +17,13 @@ pub(crate) fn reconciles(
 
 /// Only protect cash that was available before trading. The two thresholds
 /// are rounded up because the closing balance is in whole cents.
-pub(crate) fn keeps_reserve(opening_ceiling: u64, requested_ceiling: u64, closing: u64) -> bool {
+pub fn keeps_reserve(opening_ceiling: u64, requested_ceiling: u64, closing: u64) -> bool {
     closing >= opening_ceiling || closing >= requested_ceiling
 }
 
 /// Inputs to the book after pricing and allocating commissions, in cents.
 #[derive(Clone, Copy)]
-pub(crate) struct Sale {
+pub struct SaleRow {
     pub slot: usize,
     pub shares: u64,
     pub gross: u64,
@@ -31,7 +31,7 @@ pub(crate) struct Sale {
 }
 
 #[derive(Clone, Copy)]
-pub(crate) struct Purchase {
+pub struct Purchase {
     pub security: usize,
     pub shares: u64,
     pub marked: u64,
@@ -40,14 +40,14 @@ pub(crate) struct Purchase {
     pub cad_basis: Option<u64>,
 }
 
-pub(crate) enum Posting {
+pub enum Posting {
     Sell(usize, usize, u64, u64),
     Deposit(usize, u64),
     Acquire(usize, usize, u64, u64, u64, Vec<u64>),
     Withdraw(usize, u64),
 }
 
-pub(crate) struct Plan {
+pub struct Plan {
     pub calls: Vec<Posting>,
     pub gross: u64,
     pub marked: u64,
@@ -55,7 +55,7 @@ pub(crate) struct Plan {
     pub commissions: u64,
 }
 
-fn sales_at(marks: usize, limits: usize, sales: &[Sale]) -> Option<(Vec<Posting>, u64, u64)> {
+fn sales_at(marks: usize, limits: usize, sales: &[SaleRow]) -> Option<(Vec<Posting>, u64, u64)> {
     let mut calls = Vec::new();
     let mut gross = 0u64;
     let mut commissions = 0u64;
@@ -88,11 +88,11 @@ fn sales_at(marks: usize, limits: usize, sales: &[Sale]) -> Option<(Vec<Posting>
 
 /// Preserve order within each side. All sales fund both cash views before
 /// any excess sale commissions, purchases or spreads are debited.
-pub(crate) fn plan(
+pub fn plan(
     marks: usize,
     limits: usize,
     day: u64,
-    sales: &[Sale],
+    sales: &[SaleRow],
     buys: &[Purchase],
     spread: u64,
 ) -> Option<Plan> {
@@ -144,4 +144,93 @@ pub(crate) fn plan(
         limits: reserved,
         commissions,
     })
+}
+
+/// Check additions to existing pools before calling the book. Each broker
+/// account here has a single owner and uses a separate country for each
+/// alternative basis scenario.
+pub fn pool_room(
+    book: &crate::Books,
+    account: usize,
+    owner: usize,
+    security: usize,
+    quantity: u64,
+    costs: &[u64],
+) -> bool {
+    let mut country = 0;
+    while country < costs.len() {
+        if book.pooled(country, account) {
+            let (held, basis) = book.entry(country, owner, crate::Key::Pool(security));
+            if held.checked_add(quantity).is_none() || basis.checked_add(costs[country]).is_none() {
+                return false;
+            }
+        }
+        country += 1;
+    }
+    true
+}
+
+#[derive(Debug)]
+pub enum Refusal {
+    Sale(usize),
+    Pool,
+    Purchase(usize),
+    Cash,
+}
+
+/// A successful step returns the sale report, if any. A failed basket's
+/// temporary book is discarded by the caller.
+fn post(
+    book: &mut crate::Books,
+    owner: usize,
+    posting: &Posting,
+) -> Result<Option<crate::Sale>, Refusal> {
+    match posting {
+        Posting::Sell(account, slot, shares, credit) => {
+            match book.sell(*account, *slot, *shares, *credit) {
+                Some(sale) => Ok(Some(sale)),
+                None => Err(Refusal::Sale(*slot)),
+            }
+        }
+        Posting::Deposit(account, credit) => {
+            book.deposit(*account, *credit);
+            Ok(None)
+        }
+        Posting::Withdraw(account, charge) => {
+            if book.withdraw(*account, *charge) {
+                Ok(None)
+            } else {
+                Err(Refusal::Cash)
+            }
+        }
+        Posting::Acquire(account, security, day, shares, paid, costs) => {
+            if !pool_room(book, *account, owner, *security, *shares, costs) {
+                return Err(Refusal::Pool);
+            }
+            if book.acquire(*account, *security, *day, *shares, *paid, costs) {
+                Ok(None)
+            } else {
+                Err(Refusal::Purchase(*security))
+            }
+        }
+    }
+}
+
+/// Apply a basket in order, preserving sale reports in the same order.
+pub fn execute(
+    book: &mut crate::Books,
+    owner: usize,
+    calls: &[Posting],
+) -> Result<Vec<crate::Sale>, Refusal> {
+    let mut sales = Vec::new();
+    let mut i = 0;
+    while i < calls.len() {
+        match post(book, owner, &calls[i]) {
+            Err(error) => return Err(error),
+            Ok(Some(sale)) => sales.push(sale),
+            Ok(None) => {}
+        }
+        i += 1;
+    }
+    Ok(sales)
 }

@@ -20,12 +20,254 @@ set_option maxRecDepth 2048
 
 namespace books
 
-/-- [books::Part]
-    Source: 'src/lib.rs', lines 44:0-47:1
+/-- [books::broker_cash::reconciles]:
+    Source: 'src/broker_cash.rs', lines 5:0-16:1
     Visibility: public -/
-structure Part where
-  person : Std.Usize
+def broker_cash.reconciles
+  (opening : Std.U64) (proceeds : Std.U64) (purchases : Std.U64)
+  (commissions : Std.U64) (spread : Std.U64) (closing : Std.U64) :
+  Result Bool
+  := do
+  let i ← lift (UScalar.cast .U128 opening)
+  let i1 ← lift (UScalar.cast .U128 proceeds)
+  let i2 ← i + i1
+  let i3 ← lift (UScalar.cast .U128 purchases)
+  let i4 ← lift (UScalar.cast .U128 commissions)
+  let i5 ← i3 + i4
+  let i6 ← lift (UScalar.cast .U128 spread)
+  let i7 ← i5 + i6
+  let i8 ← lift (UScalar.cast .U128 closing)
+  let i9 ← i7 + i8
+  ok (i2 = i9)
+
+/-- [books::broker_cash::keeps_reserve]:
+    Source: 'src/broker_cash.rs', lines 20:0-22:1
+    Visibility: public -/
+def broker_cash.keeps_reserve
+  (opening_ceiling : Std.U64) (requested_ceiling : Std.U64) (closing : Std.U64)
+  :
+  Result Bool
+  := do
+  if closing >= opening_ceiling
+  then ok true
+  else ok (closing >= requested_ceiling)
+
+/-- [books::broker_cash::SaleRow]
+    Source: 'src/broker_cash.rs', lines 26:0-31:1
+    Visibility: public -/
+structure broker_cash.SaleRow where
+  slot : Std.Usize
   shares : Std.U64
+  gross : Std.U64
+  commission : Std.U64
+
+/-- [books::broker_cash::Purchase]
+    Source: 'src/broker_cash.rs', lines 34:0-41:1
+    Visibility: public -/
+structure broker_cash.Purchase where
+  security : Std.Usize
+  shares : Std.U64
+  marked : Std.U64
+  limit : Std.U64
+  commission : Std.U64
+  cad_basis : Option Std.U64
+
+/-- [books::broker_cash::Posting]
+    Source: 'src/broker_cash.rs', lines 43:0-48:1
+    Visibility: public -/
+@[discriminant isize]
+inductive broker_cash.Posting where
+| Sell :
+  Std.Usize →
+  Std.Usize →
+  Std.U64 →
+  Std.U64 →
+  broker_cash.Posting
+| Deposit : Std.Usize → Std.U64 → broker_cash.Posting
+| Acquire :
+  Std.Usize →
+  Std.Usize →
+  Std.U64 →
+  Std.U64 →
+  Std.U64 →
+  alloc.vec.Vec Std.U64 →
+  broker_cash.Posting
+| Withdraw : Std.Usize → Std.U64 → broker_cash.Posting
+
+/-- [books::broker_cash::Plan]
+    Source: 'src/broker_cash.rs', lines 50:0-56:1
+    Visibility: public -/
+structure broker_cash.Plan where
+  calls : alloc.vec.Vec broker_cash.Posting
+  gross : Std.U64
+  marked : Std.U64
+  limits : Std.U64
+  commissions : Std.U64
+
+/-- [books::broker_cash::sales_at]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 64:4-87:1 -/
+@[rust_loop_body]
+def broker_cash.sales_at_loop.body
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
+  (calls : alloc.vec.Vec broker_cash.Posting) (gross : Std.U64)
+  (commissions : Std.U64) (deferred : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec broker_cash.Posting) × Std.U64 ×
+    Std.U64 × Std.U64 × Std.Usize) (Option ((alloc.vec.Vec
+    broker_cash.Posting) × Std.U64 × Std.U64)))
+  := do
+  let i1 := Slice.len sales
+  if i < i1
+  then
+    let s ← Slice.index_usize sales i
+    let credit ← lift (core.num.U64.saturating_sub s.gross s.commission)
+    let calls1 ←
+      alloc.vec.Vec.push calls (broker_cash.Posting.Sell marks s.slot
+        s.shares credit)
+    let calls2 ←
+      alloc.vec.Vec.push calls1 (broker_cash.Posting.Deposit limits credit)
+    let o ← lift (U64.checked_add gross s.gross)
+    match o with
+    | none => ok (done none)
+    | some next =>
+      let o1 ← lift (U64.checked_add commissions s.commission)
+      match o1 with
+      | none => ok (done none)
+      | some next1 =>
+        let i2 ← lift (core.num.U64.saturating_sub s.commission s.gross)
+        let o2 ← lift (U64.checked_add deferred i2)
+        match o2 with
+        | none => ok (done none)
+        | some next2 =>
+          let i3 ← i + 1#usize
+          ok (cont (calls2, next, next1, next2, i3))
+  else
+    let calls1 ←
+      alloc.vec.Vec.push calls (broker_cash.Posting.Withdraw marks deferred)
+    let calls2 ←
+      alloc.vec.Vec.push calls1 (broker_cash.Posting.Withdraw limits deferred)
+    ok (done (some (calls2, gross, commissions)))
+
+/-- [books::broker_cash::sales_at]: loop 0:
+    Source: 'src/broker_cash.rs', lines 64:4-87:1 -/
+@[rust_loop]
+def broker_cash.sales_at_loop
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
+  (calls : alloc.vec.Vec broker_cash.Posting) (gross : Std.U64)
+  (commissions : Std.U64) (deferred : Std.U64) (i : Std.Usize) :
+  Result (Option ((alloc.vec.Vec broker_cash.Posting) × Std.U64 × Std.U64))
+  := do
+  loop
+    (fun (calls1, gross1, commissions1, deferred1, i1) =>
+      broker_cash.sales_at_loop.body marks limits sales calls1 gross1
+      commissions1 deferred1 i1)
+    (calls, gross, commissions, deferred, i)
+
+/-- [books::broker_cash::sales_at]:
+    Source: 'src/broker_cash.rs', lines 58:0-87:1 -/
+@[reducible]
+def broker_cash.sales_at
+  (marks : Std.Usize) (limits : Std.Usize) (sales : Slice broker_cash.SaleRow)
+  :
+  Result (Option ((alloc.vec.Vec broker_cash.Posting) × Std.U64 × Std.U64))
+  := do
+  broker_cash.sales_at_loop marks limits sales (alloc.vec.Vec.new
+    broker_cash.Posting) 0#u64 0#u64 0#u64 0#usize
+
+/-- [books::broker_cash::plan]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 105:4-147:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.plan_loop.body
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
+  (buys : Slice broker_cash.Purchase) (spread : Std.U64) (gross : Std.U64)
+  (calls : alloc.vec.Vec broker_cash.Posting) (commissions : Std.U64)
+  (marked : Std.U64) (reserved : Std.U64) (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec broker_cash.Posting) × Std.U64 ×
+    Std.U64 × Std.U64 × Std.Usize) (Option broker_cash.Plan))
+  := do
+  let i := Slice.len buys
+  if j < i
+  then
+    let p ← Slice.index_usize buys j
+    let o ← lift (U64.checked_add p.marked p.commission)
+    match o with
+    | none => ok (done none)
+    | some paid =>
+      let o1 ← lift (U64.checked_add p.limit p.commission)
+      match o1 with
+      | none => ok (done none)
+      | some at_limit =>
+        let costs ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) paid
+        let costs1 ←
+          match p.cad_basis with
+          | none => ok costs
+          | some cad =>
+            do
+            let costs2 ← alloc.vec.Vec.push costs cad
+            let costs3 ← alloc.vec.Vec.push costs2 cad
+            alloc.vec.Vec.push costs3 cad
+        let calls1 ←
+          alloc.vec.Vec.push calls (broker_cash.Posting.Acquire marks
+            p.security day p.shares paid costs1)
+        let calls2 ←
+          alloc.vec.Vec.push calls1 (broker_cash.Posting.Withdraw limits
+            at_limit)
+        let o2 ← lift (U64.checked_add marked p.marked)
+        match o2 with
+        | none => ok (done none)
+        | some next =>
+          let o3 ← lift (U64.checked_add reserved p.limit)
+          match o3 with
+          | none => ok (done none)
+          | some next1 =>
+            let o4 ← lift (U64.checked_add commissions p.commission)
+            match o4 with
+            | none => ok (done none)
+            | some next2 =>
+              let j1 ← j + 1#usize
+              ok (cont (calls2, next2, next, next1, j1))
+  else
+    let calls1 ←
+      alloc.vec.Vec.push calls (broker_cash.Posting.Withdraw marks spread)
+    let calls2 ←
+      alloc.vec.Vec.push calls1 (broker_cash.Posting.Withdraw limits spread)
+    ok (done (some
+      { calls := calls2, gross, marked, limits := reserved, commissions }))
+
+/-- [books::broker_cash::plan]: loop 0:
+    Source: 'src/broker_cash.rs', lines 105:4-147:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.plan_loop
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
+  (buys : Slice broker_cash.Purchase) (spread : Std.U64)
+  (calls : alloc.vec.Vec broker_cash.Posting) (gross : Std.U64)
+  (commissions : Std.U64) (marked : Std.U64) (reserved : Std.U64)
+  (j : Std.Usize) :
+  Result (Option broker_cash.Plan)
+  := do
+  loop
+    (fun (calls1, commissions1, marked1, reserved1, j1) =>
+      broker_cash.plan_loop.body marks limits day buys spread gross calls1
+      commissions1 marked1 reserved1 j1)
+    (calls, commissions, marked, reserved, j)
+
+/-- [books::broker_cash::plan]:
+    Source: 'src/broker_cash.rs', lines 91:0-147:1
+    Visibility: public -/
+def broker_cash.plan
+  (marks : Std.Usize) (limits : Std.Usize) (day : Std.U64)
+  (sales : Slice broker_cash.SaleRow) (buys : Slice broker_cash.Purchase)
+  (spread : Std.U64) :
+  Result (Option broker_cash.Plan)
+  := do
+  let o ← broker_cash.sales_at marks limits sales
+  match o with
+  | none => ok none
+  | some t =>
+    let (calls, gross, commissions) := t
+    broker_cash.plan_loop marks limits day buys spread calls gross commissions
+      0#u64 0#u64 0#usize
 
 /-- [books::Key]
     Source: 'src/lib.rs', lines 52:0-55:1
@@ -35,11 +277,21 @@ inductive Key where
 | Lot : Std.Usize → Std.Usize → Key
 | Pool : Std.Usize → Key
 
-/-- [books::Held]
-    Source: 'src/lib.rs', lines 60:0-63:1 -/
-structure Held where
-  shares : Std.U64
-  cost : Std.U64
+/-- [books::same_key]:
+    Source: 'src/lib.rs', lines 247:0-258:1 -/
+def same_key (a : Key) (b : Key) : Result Bool := do
+  match a with
+  | Key.Lot account slot =>
+    match b with
+    | Key.Lot account2 slot2 =>
+      if account = account2
+      then ok (slot = slot2)
+      else ok false
+    | Key.Pool _ => ok false
+  | Key.Pool security =>
+    match b with
+    | Key.Lot _ _ => ok false
+    | Key.Pool security2 => ok (security = security2)
 
 /-- [books::Entry]
     Source: 'src/lib.rs', lines 67:0-71:1 -/
@@ -48,11 +300,86 @@ structure Entry where
   shares : Std.U64
   cost : Std.U64
 
+/-- [books::find]: loop body 0:
+    Source: 'src/lib.rs', lines 264:4-271:1 -/
+@[rust_loop_body]
+def find_loop.body
+  (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option Entry))
+  := do
+  let i1 := alloc.vec.Vec.len entries
+  if i < i1
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Entry) entries
+        i
+    let b ← same_key e.key key
+    if b
+    then ok (done (some e))
+    else let i2 ← i + 1#usize
+         ok (cont i2)
+  else ok (done none)
+
+/-- [books::find]: loop 0:
+    Source: 'src/lib.rs', lines 264:4-271:1 -/
+@[rust_loop]
+def find_loop
+  (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
+  Result (Option Entry)
+  := do
+  loop
+    (fun i1 => find_loop.body entries key i1)
+    i
+
+/-- [books::find]:
+    Source: 'src/lib.rs', lines 262:0-271:1 -/
+@[reducible]
+def find
+  (entries : alloc.vec.Vec Entry) (key : Key) : Result (Option Entry) := do
+  find_loop entries key 0#usize
+
+/-- [books::Held]
+    Source: 'src/lib.rs', lines 60:0-63:1 -/
+structure Held where
+  shares : Std.U64
+  cost : Std.U64
+
 /-- [books::Record]
     Source: 'src/lib.rs', lines 77:0-80:1 -/
 structure Record where
   lots : alloc.vec.Vec (alloc.vec.Vec (Option Held))
   pools : alloc.vec.Vec Entry
+
+/-- [books::get]:
+    Source: 'src/lib.rs', lines 300:0-321:1 -/
+def get (record : Record) (key : Key) : Result (Option Held) := do
+  match key with
+  | Key.Lot account slot =>
+    let i := alloc.vec.Vec.len record.lots
+    if account < i
+    then
+      let v ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+          (alloc.vec.Vec (Option Held))) record.lots account
+      let i1 := alloc.vec.Vec.len v
+      if slot < i1
+      then
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+          Held)) v slot
+      else ok none
+    else ok none
+  | Key.Pool _ =>
+    let o ← find record.pools key
+    match o with
+    | none => ok none
+    | some entry => ok (some { shares := entry.shares, cost := entry.cost })
+
+/-- [books::Part]
+    Source: 'src/lib.rs', lines 44:0-47:1
+    Visibility: public -/
+structure Part where
+  person : Std.Usize
+  shares : Std.U64
 
 /-- [books::Block]
     Source: 'src/lib.rs', lines 85:0-90:1 -/
@@ -76,12 +403,155 @@ structure Books where
   accounts : alloc.vec.Vec Account
   records : alloc.vec.Vec (alloc.vec.Vec Record)
 
-/-- [books::Sale]
-    Source: 'src/lib.rs', lines 112:0-115:1
+/-- [books::{books::Books}::entry]:
+    Source: 'src/lib.rs', lines 482:4-491:5
     Visibility: public -/
-structure Sale where
-  proceeds : alloc.vec.Vec Part
-  costs : alloc.vec.Vec (alloc.vec.Vec Part)
+def Books.entry
+  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key) :
+  Result (Std.U64 × Std.U64)
+  := do
+  let v ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Record)) self.records country
+  let i := alloc.vec.Vec.len v
+  if person < i
+  then
+    let r ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Record) v
+        person
+    let o ← get r key
+    match o with
+    | none => ok (0#u64, 0#u64)
+    | some held => ok (held.shares, held.cost)
+  else ok (0#u64, 0#u64)
+
+/-- [books::{books::Books}::pooled]:
+    Source: 'src/lib.rs', lines 436:4-438:5
+    Visibility: public -/
+def Books.pooled
+  (self : Books) (country : Std.Usize) (account : Std.Usize) :
+  Result Bool
+  := do
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
+      self.accounts account
+  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) a.pooled
+    country
+
+/-- [books::broker_cash::pool_room]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 161:4-171:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.pool_room_loop.body
+  (book : Books) (account : Std.Usize) (owner : Std.Usize)
+  (security : Std.Usize) (quantity : Std.U64) (costs : Slice Std.U64)
+  (country : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len costs
+  if country < i
+  then
+    let b ← Books.pooled book country account
+    if b
+    then
+      let (held, basis) ← Books.entry book country owner (Key.Pool security)
+      let o ← lift (U64.checked_add held quantity)
+      let b1 := core.option.Option.is_none o
+      if b1
+      then ok (done false)
+      else
+        let i1 ← Slice.index_usize costs country
+        let o1 ← lift (U64.checked_add basis i1)
+        let b2 := core.option.Option.is_none o1
+        if b2
+        then ok (done false)
+        else let country1 ← country + 1#usize
+             ok (cont country1)
+    else let country1 ← country + 1#usize
+         ok (cont country1)
+  else ok (done true)
+
+/-- [books::broker_cash::pool_room]: loop 0:
+    Source: 'src/broker_cash.rs', lines 161:4-171:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.pool_room_loop
+  (book : Books) (account : Std.Usize) (owner : Std.Usize)
+  (security : Std.Usize) (quantity : Std.U64) (costs : Slice Std.U64)
+  (country : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun country1 => broker_cash.pool_room_loop.body book account owner
+      security quantity costs country1)
+    country
+
+/-- [books::broker_cash::pool_room]:
+    Source: 'src/broker_cash.rs', lines 152:0-171:1
+    Visibility: public -/
+@[reducible]
+def broker_cash.pool_room
+  (book : Books) (account : Std.Usize) (owner : Std.Usize)
+  (security : Std.Usize) (quantity : Std.U64) (costs : Slice Std.U64) :
+  Result Bool
+  := do
+  broker_cash.pool_room_loop book account owner security quantity costs 0#usize
+
+/-- [books::broker_cash::Refusal]
+    Source: 'src/broker_cash.rs', lines 174:0-179:1
+    Visibility: public -/
+@[discriminant isize]
+inductive broker_cash.Refusal where
+| Sale : Std.Usize → broker_cash.Refusal
+| Pool : broker_cash.Refusal
+| Purchase : Std.Usize → broker_cash.Refusal
+| Cash : broker_cash.Refusal
+
+/-- [books::{books::Books}::held]:
+    Source: 'src/lib.rs', lines 451:4-461:5 -/
+def Books.held
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) :
+  Result (Option Block)
+  := do
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
+      self.accounts account
+  let i := alloc.vec.Vec.len a.lots
+  if slot < i
+  then
+    let o ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
+        Block)) a.lots slot
+    match o with
+    | none => ok none
+    | some _ => ok o
+  else ok none
+
+/-- [books::portion]:
+    Source: 'src/lib.rs', lines 143:0-153:1 -/
+def portion
+  (amount : Std.U64) (upto : Std.U64) (total1 : Std.U64) : Result Std.U64 := do
+  if total1 != 0#u64
+  then
+    if upto = total1
+    then ok amount
+    else
+      if upto = 0#u64
+      then ok 0#u64
+      else
+        let i ← lift (UScalar.cast .U128 amount)
+        let i1 ← lift (UScalar.cast .U128 upto)
+        let i2 ← i * i1
+        let i3 ← lift (UScalar.cast .U128 total1)
+        let i4 ← i2 / i3
+        ok (UScalar.cast .U64 i4)
+  else
+    let i ← lift (UScalar.cast .U128 amount)
+    let i1 ← lift (UScalar.cast .U128 upto)
+    let i2 ← i * i1
+    let i3 ← lift (UScalar.cast .U128 total1)
+    let i4 ← i2 / i3
+    ok (UScalar.cast .U64 i4)
 
 /-- [books::total]: loop body 0:
     Source: 'src/lib.rs', lines 121:4-124:5 -/
@@ -116,89 +586,6 @@ def total_loop
 @[reducible]
 def total (owners : alloc.vec.Vec Part) : Result Std.U64 := do
   total_loop owners 0#u64 0#usize
-
-/-- [books::amount_of]: loop body 0:
-    Source: 'src/lib.rs', lines 132:4-137:5
-    Visibility: public -/
-@[rust_loop_body]
-def amount_of_loop.body
-  (person : Std.Usize) (owners : alloc.vec.Vec Part) (sum : Std.U64)
-  (i : Std.Usize) :
-  Result (ControlFlow (Std.U64 × Std.Usize) Std.U64)
-  := do
-  let i1 := alloc.vec.Vec.len owners
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
-    let sum1 ← if p.person = person
-                 then sum + p.shares
-                 else ok sum
-    let i2 ← i + 1#usize
-    ok (cont (sum1, i2))
-  else ok (done sum)
-
-/-- [books::amount_of]: loop 0:
-    Source: 'src/lib.rs', lines 132:4-137:5
-    Visibility: public -/
-@[rust_loop]
-def amount_of_loop
-  (person : Std.Usize) (owners : alloc.vec.Vec Part) (sum : Std.U64)
-  (i : Std.Usize) :
-  Result Std.U64
-  := do
-  loop
-    (fun (sum1, i1) => amount_of_loop.body person owners sum1 i1)
-    (sum, i)
-
-/-- [books::amount_of]:
-    Source: 'src/lib.rs', lines 129:0-139:1
-    Visibility: public -/
-@[reducible]
-def amount_of
-  (person : Std.Usize) (owners : alloc.vec.Vec Part) : Result Std.U64 := do
-  amount_of_loop person owners 0#u64 0#usize
-
-/-- [books::portion]:
-    Source: 'src/lib.rs', lines 143:0-153:1 -/
-def portion
-  (amount : Std.U64) (upto : Std.U64) (total1 : Std.U64) : Result Std.U64 := do
-  if total1 != 0#u64
-  then
-    if upto = total1
-    then ok amount
-    else
-      if upto = 0#u64
-      then ok 0#u64
-      else
-        let i ← lift (UScalar.cast .U128 amount)
-        let i1 ← lift (UScalar.cast .U128 upto)
-        let i2 ← i * i1
-        let i3 ← lift (UScalar.cast .U128 total1)
-        let i4 ← i2 / i3
-        ok (UScalar.cast .U64 i4)
-  else
-    let i ← lift (UScalar.cast .U128 amount)
-    let i1 ← lift (UScalar.cast .U128 upto)
-    let i2 ← i * i1
-    let i3 ← lift (UScalar.cast .U128 total1)
-    let i4 ← i2 / i3
-    ok (UScalar.cast .U64 i4)
-
-/-- [books::carry]:
-    Source: 'src/lib.rs', lines 159:0-165:1 -/
-def carry
-  (cost : Std.U64) (shares : Std.U64) (reached : Std.U64) (value : Std.U64) :
-  Result Std.U64
-  := do
-  if 0#u64 < reached
-  then
-    if reached <= shares
-    then let i ← portion cost reached shares
-         let i1 ← cost - i
-         i1 + value
-    else ok cost
-  else ok cost
 
 /-- [books::divide]: loop body 0:
     Source: 'src/lib.rs', lines 176:4-185:5
@@ -298,6 +685,741 @@ def less
     let left1 ← less_loop owners parts left 0#usize
     ok (some left1)
   else ok none
+
+/-- [books::{books::Books}::take_out]:
+    Source: 'src/lib.rs', lines 641:4-668:5 -/
+def Books.take_out
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64) :
+  Result ((Option Block) × Books)
+  := do
+  let o ← Books.held self account slot
+  match o with
+  | none => ok (none, self)
+  | some held =>
+    if 0#u64 < shares
+    then
+      let i ← total held.owners
+      if shares <= i
+      then
+        let taken ← divide held.owners shares
+        let o1 ← less held.owners shares
+        let left ←
+          match o1 with
+          | none => ok none
+          | some owners => ok (some { held with owners })
+        let (a, index_mut_back) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            Account) self.accounts account
+        let (_, index_mut_back1) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            (Option Block)) a.lots slot
+        let v := index_mut_back1 left
+        let v1 := index_mut_back { a with lots := v }
+        ok (some { held with owners := taken }, { self with accounts := v1 })
+      else ok (none, self)
+    else ok (none, self)
+
+/-- [books::set]: loop body 0:
+    Source: 'src/lib.rs', lines 278:4-283:5 -/
+@[rust_loop_body]
+def set_loop.body
+  (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
+  (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Entry) × Std.Usize) (alloc.vec.Vec
+    Entry))
+  := do
+  let i1 := alloc.vec.Vec.len entries
+  if i < i1
+  then
+    let e ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Entry) entries
+        i
+    let b ← same_key e.key key
+    let kept1 ← if b
+                  then ok kept
+                  else alloc.vec.Vec.push kept e
+    let i2 ← i + 1#usize
+    ok (cont (kept1, i2))
+  else ok (done kept)
+
+/-- [books::set]: loop 0:
+    Source: 'src/lib.rs', lines 278:4-283:5 -/
+@[rust_loop]
+def set_loop
+  (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
+  (i : Std.Usize) :
+  Result (alloc.vec.Vec Entry)
+  := do
+  loop
+    (fun (kept1, i1) => set_loop.body entries key kept1 i1)
+    (kept, i)
+
+/-- [books::set]:
+    Source: 'src/lib.rs', lines 275:0-289:1 -/
+def set
+  (entries : alloc.vec.Vec Entry) (key : Key) (slot : Option Entry) :
+  Result (alloc.vec.Vec Entry)
+  := do
+  let i := alloc.vec.Vec.len entries
+  let kept := alloc.vec.Vec.with_capacity Entry i
+  let kept1 ← set_loop entries key kept 0#usize
+  match slot with
+  | none => ok kept1
+  | some entry => alloc.vec.Vec.push kept1 entry
+
+/-- [books::replace]: loop body 0:
+    Source: 'src/lib.rs', lines 327:12-329:13 -/
+@[rust_loop_body]
+def replace_loop0.body
+  (account : Std.Usize) (record : Record) :
+  Result (ControlFlow Record ((alloc.vec.Vec (alloc.vec.Vec (Option Held))) ×
+    (alloc.vec.Vec Entry)))
+  := do
+  let i := alloc.vec.Vec.len record.lots
+  if i <= account
+  then
+    let v ← alloc.vec.Vec.push record.lots (alloc.vec.Vec.new (Option Held))
+    ok (cont { record with lots := v })
+  else ok (done (record.lots, record.pools))
+
+/-- [books::replace]: loop 0:
+    Source: 'src/lib.rs', lines 327:12-329:13 -/
+@[rust_loop]
+def replace_loop0
+  (record : Record) (account : Std.Usize) :
+  Result ((alloc.vec.Vec (alloc.vec.Vec (Option Held))) × (alloc.vec.Vec
+    Entry))
+  := do
+  loop
+    (fun record1 => replace_loop0.body account record1)
+    record
+
+/-- [books::replace]: loop body 1:
+    Source: 'src/lib.rs', lines 330:12-332:13 -/
+@[rust_loop_body]
+def replace_loop1.body
+  (account : Std.Usize) (s : Std.Usize)
+  (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) :
+  Result (ControlFlow (alloc.vec.Vec (alloc.vec.Vec (Option Held)))
+    (alloc.vec.Vec (alloc.vec.Vec (Option Held))))
+  := do
+  let v1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      (Option Held))) v account
+  let i := alloc.vec.Vec.len v1
+  if i <= s
+  then
+    let (v2, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec (Option Held))) v account
+    let v3 ← alloc.vec.Vec.push v2 none
+    let v4 := index_mut_back v3
+    ok (cont v4)
+  else ok (done v)
+
+/-- [books::replace]: loop 1:
+    Source: 'src/lib.rs', lines 330:12-332:13 -/
+@[rust_loop]
+def replace_loop1
+  (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) (account : Std.Usize)
+  (s : Std.Usize) :
+  Result (alloc.vec.Vec (alloc.vec.Vec (Option Held)))
+  := do
+  loop
+    (fun v1 => replace_loop1.body account s v1)
+    v
+
+/-- [books::replace]:
+    Source: 'src/lib.rs', lines 324:0-347:1 -/
+def replace
+  (record : Record) (key : Key) (slot : Option Held) : Result Record := do
+  match key with
+  | Key.Lot account s =>
+    let (v, v1) ← replace_loop0 record account
+    let v2 ← replace_loop1 v account s
+    let (v3, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec (Option Held))) v2 account
+    let (_, index_mut_back1) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
+        Held)) v3 s
+    let v4 := index_mut_back1 slot
+    let v5 := index_mut_back v4
+    ok { lots := v5, pools := v1 }
+  | Key.Pool _ =>
+    let entry ←
+      match slot with
+      | none => ok none
+      | some held =>
+        ok (some ({ key, shares := held.shares, cost := held.cost } : Entry))
+    let v ← set record.pools key entry
+    ok { record with pools := v }
+
+/-- [books::take]:
+    Source: 'src/lib.rs', lines 353:0-374:1 -/
+def take
+  (record : Record) (key : Key) (shares : Std.U64) :
+  Result ((Option Std.U64) × Record)
+  := do
+  let o ← get record key
+  match o with
+  | none => ok (none, record)
+  | some held =>
+    if 0#u64 < shares
+    then
+      if shares <= held.shares
+      then
+        let cost ← portion held.cost shares held.shares
+        let left ←
+          if shares < held.shares
+          then
+            do
+            let i ← held.shares - shares
+            let i1 ← held.cost - cost
+            ok (some ({ shares := i, cost := i1 } : Held))
+          else ok none
+        let record1 ← replace record key left
+        ok (some cost, record1)
+      else ok (none, record)
+    else ok (none, record)
+
+/-- [books::{books::Books}::leave]:
+    Source: 'src/lib.rs', lines 533:4-542:5 -/
+def Books.leave
+  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
+  (shares : Std.U64) :
+  Result (Std.U64 × Books)
+  := do
+  let v ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Record)) self.records country
+  let i := alloc.vec.Vec.len v
+  if person < i
+  then
+    let (v1, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Record)) self.records country
+    let (r, index_mut_back1) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Record) v1
+        person
+    let (o, r1) ← take r key shares
+    match o with
+    | none =>
+      let v2 := index_mut_back1 r1
+      let v3 := index_mut_back v2
+      ok (0#u64, { self with records := v3 })
+    | some cost =>
+      let v2 := index_mut_back1 r1
+      let v3 := index_mut_back v2
+      ok (cost, { self with records := v3 })
+  else ok (0#u64, self)
+
+/-- [books::{books::Books}::leave_all]: loop body 0:
+    Source: 'src/lib.rs', lines 576:8-583:9 -/
+@[rust_loop_body]
+def Books.leave_all_loop.body
+  (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
+  (self : Books) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
+  Result (ControlFlow (Books × (alloc.vec.Vec Part) × Std.Usize)
+    ((alloc.vec.Vec Part) × Books))
+  := do
+  let i1 := alloc.vec.Vec.len owners
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
+    let (cost, self1) ← Books.leave self country p.person key p.shares
+    let costs1 ← alloc.vec.Vec.push costs { p with shares := cost }
+    let i2 ← i + 1#usize
+    ok (cont (self1, costs1, i2))
+  else ok (done (costs, self))
+
+/-- [books::{books::Books}::leave_all]: loop 0:
+    Source: 'src/lib.rs', lines 576:8-583:9 -/
+@[rust_loop]
+def Books.leave_all_loop
+  (self : Books) (country : Std.Usize) (key : Key)
+  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
+  Result ((alloc.vec.Vec Part) × Books)
+  := do
+  loop
+    (fun (self1, costs1, i1) => Books.leave_all_loop.body country key owners
+      self1 costs1 i1)
+    (self, costs, i)
+
+/-- [books::{books::Books}::leave_all]:
+    Source: 'src/lib.rs', lines 573:4-585:5 -/
+@[reducible]
+def Books.leave_all
+  (self : Books) (country : Std.Usize) (key : Key)
+  (owners : alloc.vec.Vec Part) :
+  Result ((alloc.vec.Vec Part) × Books)
+  := do
+  Books.leave_all_loop self country key owners (alloc.vec.Vec.new Part) 0#usize
+
+/-- [books::{books::Books}::key_of]:
+    Source: 'src/lib.rs', lines 495:4-501:5 -/
+def Books.key_of
+  (self : Books) (country : Std.Usize) (account : Std.Usize) (slot : Std.Usize)
+  (security : Std.Usize) :
+  Result Key
+  := do
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
+      self.accounts account
+  let b ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool)
+      a.pooled country
+  if b
+  then ok (Key.Pool security)
+  else ok (Key.Lot account slot)
+
+/-- [books::Sale]
+    Source: 'src/lib.rs', lines 112:0-115:1
+    Visibility: public -/
+structure Sale where
+  proceeds : alloc.vec.Vec Part
+  costs : alloc.vec.Vec (alloc.vec.Vec Part)
+
+/-- [books::{books::Books}::sell]: loop body 0:
+    Source: 'src/lib.rs', lines 688:16-693:17
+    Visibility: public -/
+@[rust_loop_body]
+def Books.sell_loop.body
+  (account : Std.Usize) (slot : Std.Usize) (taken : Block) (self : Books)
+  (costs : alloc.vec.Vec (alloc.vec.Vec Part)) (country : Std.Usize) :
+  Result (ControlFlow (Books × (alloc.vec.Vec (alloc.vec.Vec Part)) ×
+    Std.Usize) ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec
+    Record)) × Block × (alloc.vec.Vec (alloc.vec.Vec Part))))
+  := do
+  let i := alloc.vec.Vec.len self.records
+  if country < i
+  then
+    let key ← Books.key_of self country account slot taken.security
+    let (given, self1) ← Books.leave_all self country key taken.owners
+    let costs1 ← alloc.vec.Vec.push costs given
+    let country1 ← country + 1#usize
+    ok (cont (self1, costs1, country1))
+  else ok (done (self.accounts, self.records, taken, costs))
+
+/-- [books::{books::Books}::sell]: loop 0:
+    Source: 'src/lib.rs', lines 688:16-693:17
+    Visibility: public -/
+@[rust_loop]
+def Books.sell_loop
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) (taken : Block)
+  (costs : alloc.vec.Vec (alloc.vec.Vec Part)) (country : Std.Usize) :
+  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)) ×
+    Block × (alloc.vec.Vec (alloc.vec.Vec Part)))
+  := do
+  loop
+    (fun (self1, costs1, country1) => Books.sell_loop.body account slot taken
+      self1 costs1 country1)
+    (self, costs, country)
+
+/-- [books::{books::Books}::sell]:
+    Source: 'src/lib.rs', lines 676:4-701:5
+    Visibility: public -/
+def Books.sell
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64)
+  (proceeds : Std.U64) :
+  Result ((Option Sale) × Books)
+  := do
+  let (o, self1) ← Books.take_out self account slot shares
+  match o with
+  | none => ok (none, self1)
+  | some taken =>
+    let (a, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
+        self1.accounts account
+    let i ← a.cash + proceeds
+    let v := index_mut_back { a with cash := i }
+    let (v1, v2, taken1, costs) ←
+      Books.sell_loop { self1 with accounts := v } account slot taken
+        (alloc.vec.Vec.new (alloc.vec.Vec Part)) 0#usize
+    let v3 ← divide taken1.owners proceeds
+    ok (some { proceeds := v3, costs }, { accounts := v1, records := v2 })
+
+/-- [books::put]:
+    Source: 'src/lib.rs', lines 378:0-387:1 -/
+def put
+  (record : Record) (key : Key) (shares : Std.U64) (cost : Std.U64) :
+  Result Record
+  := do
+  let o ← get record key
+  let (i, i1) ←
+    match o with
+    | none => ok (shares, cost)
+    | some held =>
+      do
+      let i2 ← held.shares + shares
+      let i3 ← held.cost + cost
+      ok (i2, i3)
+  replace record key (some { shares := i, cost := i1 })
+
+/-- [books::empty]:
+    Source: 'src/lib.rs', lines 292:0-297:1 -/
+def empty : Result Record := do
+  ok
+    {
+      lots := (alloc.vec.Vec.new (alloc.vec.Vec (Option Held))),
+      pools := (alloc.vec.Vec.new Entry)
+    }
+
+/-- [books::{books::Books}::enter]: loop body 0:
+    Source: 'src/lib.rs', lines 548:12-550:13 -/
+@[rust_loop_body]
+def Books.enter_loop.body
+  (country : Std.Usize) (person : Std.Usize) (self : Books) :
+  Result (ControlFlow Books ((alloc.vec.Vec Account) × (alloc.vec.Vec
+    (alloc.vec.Vec Record))))
+  := do
+  let v ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
+      Record)) self.records country
+  let i := alloc.vec.Vec.len v
+  if i <= person
+  then
+    let (v1, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Record)) self.records country
+    let r ← empty
+    let v2 ← alloc.vec.Vec.push v1 r
+    let v3 := index_mut_back v2
+    ok (cont { self with records := v3 })
+  else ok (done (self.accounts, self.records))
+
+/-- [books::{books::Books}::enter]: loop 0:
+    Source: 'src/lib.rs', lines 548:12-550:13 -/
+@[rust_loop]
+def Books.enter_loop
+  (self : Books) (country : Std.Usize) (person : Std.Usize) :
+  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)))
+  := do
+  loop
+    (fun self1 => Books.enter_loop.body country person self1)
+    self
+
+/-- [books::{books::Books}::enter]:
+    Source: 'src/lib.rs', lines 546:4-553:5 -/
+def Books.enter
+  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
+  (shares : Std.U64) (cost : Std.U64) :
+  Result Books
+  := do
+  if 0#u64 < shares
+  then
+    let (v, v1) ← Books.enter_loop self country person
+    let (v2, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+        (alloc.vec.Vec Record)) v1 country
+    let (r, index_mut_back1) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Record) v2
+        person
+    let r1 ← put r key shares cost
+    let v3 := index_mut_back1 r1
+    let v4 := index_mut_back v3
+    ok { accounts := v, records := v4 }
+  else ok self
+
+/-- [books::{books::Books}::enter_all]: loop body 0:
+    Source: 'src/lib.rs', lines 559:8-568:9 -/
+@[rust_loop_body]
+def Books.enter_all_loop.body
+  (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
+  (costs : alloc.vec.Vec Part) (self : Books) (i : Std.Usize) :
+  Result (ControlFlow (Books × Std.Usize) Books)
+  := do
+  let i1 := alloc.vec.Vec.len owners
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
+    let p1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) costs i
+    let self1 ← Books.enter self country p.person key p.shares p1.shares
+    let i2 ← i + 1#usize
+    ok (cont (self1, i2))
+  else ok (done self)
+
+/-- [books::{books::Books}::enter_all]: loop 0:
+    Source: 'src/lib.rs', lines 559:8-568:9 -/
+@[rust_loop]
+def Books.enter_all_loop
+  (self : Books) (country : Std.Usize) (key : Key)
+  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
+  Result Books
+  := do
+  loop
+    (fun (self1, i1) => Books.enter_all_loop.body country key owners costs
+      self1 i1)
+    (self, i)
+
+/-- [books::{books::Books}::enter_all]:
+    Source: 'src/lib.rs', lines 557:4-569:5 -/
+@[reducible]
+def Books.enter_all
+  (self : Books) (country : Std.Usize) (key : Key)
+  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) :
+  Result Books
+  := do
+  Books.enter_all_loop self country key owners costs 0#usize
+
+/-- [books::{books::Books}::acquire]: loop body 0:
+    Source: 'src/lib.rs', lines 620:12-625:13
+    Visibility: public -/
+@[rust_loop_body]
+def Books.acquire_loop.body
+  (account : Std.Usize) (security : Std.Usize) (costs : alloc.vec.Vec Std.U64)
+  (owners : alloc.vec.Vec Part) (slot : Std.Usize) (self : Books)
+  (country : Std.Usize) :
+  Result (ControlFlow (Books × Std.Usize) ((alloc.vec.Vec Account) ×
+    (alloc.vec.Vec (alloc.vec.Vec Record))))
+  := do
+  let i := alloc.vec.Vec.len self.records
+  if country < i
+  then
+    let key ← Books.key_of self country account slot security
+    let i1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) costs
+        country
+    let parts ← divide owners i1
+    let self1 ← Books.enter_all self country key owners parts
+    let country1 ← country + 1#usize
+    ok (cont (self1, country1))
+  else ok (done (self.accounts, self.records))
+
+/-- [books::{books::Books}::acquire]: loop 0:
+    Source: 'src/lib.rs', lines 620:12-625:13
+    Visibility: public -/
+@[rust_loop]
+def Books.acquire_loop
+  (self : Books) (account : Std.Usize) (security : Std.Usize)
+  (costs : alloc.vec.Vec Std.U64) (owners : alloc.vec.Vec Part)
+  (slot : Std.Usize) (country : Std.Usize) :
+  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)))
+  := do
+  loop
+    (fun (self1, country1) => Books.acquire_loop.body account security costs
+      owners slot self1 country1)
+    (self, country)
+
+/-- [books::{books::Books}::acquire]:
+    Source: 'src/lib.rs', lines 606:4-635:5
+    Visibility: public -/
+def Books.acquire
+  (self : Books) (account : Std.Usize) (security : Std.Usize)
+  (acquired : Std.U64) (shares : Std.U64) (paid : Std.U64)
+  (costs : alloc.vec.Vec Std.U64) :
+  Result (Bool × Books)
+  := do
+  if 0#u64 < shares
+  then
+    let a ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
+        self.accounts account
+    if paid <= a.cash
+    then
+      let (a1, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
+          self.accounts account
+      let i ← a1.cash - paid
+      let v := index_mut_back { a1 with cash := i }
+      let a2 ←
+        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account) v
+          account
+      let owners ← divide a2.owners shares
+      let slot := alloc.vec.Vec.len a2.lots
+      let (v1, v2) ←
+        Books.acquire_loop { self with accounts := v } account security costs
+          owners slot 0#usize
+      let (a3, index_mut_back1) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
+          v1 account
+      let v3 ←
+        alloc.vec.Vec.push a3.lots (some ({ security, acquired, owners } :
+          Block))
+      let v4 := index_mut_back1 { a3 with lots := v3 }
+      ok (true, { accounts := v4, records := v2 })
+    else ok (false, self)
+  else ok (false, self)
+
+/-- [books::{books::Books}::withdraw]:
+    Source: 'src/lib.rs', lines 510:4-517:5
+    Visibility: public -/
+def Books.withdraw
+  (self : Books) (account : Std.Usize) (amount : Std.U64) :
+  Result (Bool × Books)
+  := do
+  let a ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
+      self.accounts account
+  if amount <= a.cash
+  then
+    let (a1, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
+        self.accounts account
+    let i ← a1.cash - amount
+    let v := index_mut_back { a1 with cash := i }
+    ok (true, { self with accounts := v })
+  else ok (false, self)
+
+/-- [books::{books::Books}::deposit]:
+    Source: 'src/lib.rs', lines 504:4-506:5
+    Visibility: public -/
+def Books.deposit
+  (self : Books) (account : Std.Usize) (amount : Std.U64) : Result Books := do
+  let (a, index_mut_back) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
+      self.accounts account
+  let i ← a.cash + amount
+  let v := index_mut_back { a with cash := i }
+  ok { self with accounts := v }
+
+/-- [books::broker_cash::post]:
+    Source: 'src/broker_cash.rs', lines 183:0-217:1 -/
+def broker_cash.post
+  (book : Books) (owner : Std.Usize) (posting : broker_cash.Posting) :
+  Result ((core.result.Result (Option Sale) broker_cash.Refusal) × Books)
+  := do
+  match posting with
+  | broker_cash.Posting.Sell account slot shares credit =>
+    let (o, book1) ← Books.sell book account slot shares credit
+    match o with
+    | none =>
+      ok (core.result.Result.Err (broker_cash.Refusal.Sale slot), book1)
+    | some _ => ok (core.result.Result.Ok o, book1)
+  | broker_cash.Posting.Deposit account credit =>
+    let book1 ← Books.deposit book account credit
+    ok (core.result.Result.Ok none, book1)
+  | broker_cash.Posting.Acquire account security day shares paid costs =>
+    let s := alloc.vec.Vec.deref costs
+    let b ← broker_cash.pool_room book account owner security shares s
+    if b
+    then
+      let (b1, book1) ←
+        Books.acquire book account security day shares paid costs
+      if b1
+      then ok (core.result.Result.Ok none, book1)
+      else
+        ok (core.result.Result.Err (broker_cash.Refusal.Purchase security),
+          book1)
+    else ok (core.result.Result.Err broker_cash.Refusal.Pool, book)
+  | broker_cash.Posting.Withdraw account charge =>
+    let (b, book1) ← Books.withdraw book account charge
+    if b
+    then ok (core.result.Result.Ok none, book1)
+    else ok (core.result.Result.Err broker_cash.Refusal.Cash, book1)
+
+/-- [books::broker_cash::execute]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 227:4-236:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.execute_loop.body
+  (owner : Std.Usize) (calls : Slice broker_cash.Posting) (book : Books)
+  (sales : alloc.vec.Vec Sale) (i : Std.Usize) :
+  Result (ControlFlow (Books × (alloc.vec.Vec Sale) × Std.Usize)
+    ((core.result.Result (alloc.vec.Vec Sale) broker_cash.Refusal) × Books))
+  := do
+  let i1 := Slice.len calls
+  if i < i1
+  then
+    let p ← Slice.index_usize calls i
+    let (r, book1) ← broker_cash.post book owner p
+    match r with
+    | core.result.Result.Ok o =>
+      let sales1 ←
+        match o with
+        | none => ok sales
+        | some sale => alloc.vec.Vec.push sales sale
+      let i2 ← i + 1#usize
+      ok (cont (book1, sales1, i2))
+    | core.result.Result.Err error =>
+      ok (done (core.result.Result.Err error, book1))
+  else ok (done (core.result.Result.Ok sales, book))
+
+/-- [books::broker_cash::execute]: loop 0:
+    Source: 'src/broker_cash.rs', lines 227:4-236:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.execute_loop
+  (book : Books) (owner : Std.Usize) (calls : Slice broker_cash.Posting)
+  (sales : alloc.vec.Vec Sale) (i : Std.Usize) :
+  Result ((core.result.Result (alloc.vec.Vec Sale) broker_cash.Refusal) ×
+    Books)
+  := do
+  loop
+    (fun (book1, sales1, i1) => broker_cash.execute_loop.body owner calls book1
+      sales1 i1)
+    (book, sales, i)
+
+/-- [books::broker_cash::execute]:
+    Source: 'src/broker_cash.rs', lines 220:0-236:1
+    Visibility: public -/
+@[reducible]
+def broker_cash.execute
+  (book : Books) (owner : Std.Usize) (calls : Slice broker_cash.Posting) :
+  Result ((core.result.Result (alloc.vec.Vec Sale) broker_cash.Refusal) ×
+    Books)
+  := do
+  broker_cash.execute_loop book owner calls (alloc.vec.Vec.new Sale) 0#usize
+
+/-- [books::amount_of]: loop body 0:
+    Source: 'src/lib.rs', lines 132:4-137:5
+    Visibility: public -/
+@[rust_loop_body]
+def amount_of_loop.body
+  (person : Std.Usize) (owners : alloc.vec.Vec Part) (sum : Std.U64)
+  (i : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.Usize) Std.U64)
+  := do
+  let i1 := alloc.vec.Vec.len owners
+  if i < i1
+  then
+    let p ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
+    let sum1 ← if p.person = person
+                 then sum + p.shares
+                 else ok sum
+    let i2 ← i + 1#usize
+    ok (cont (sum1, i2))
+  else ok (done sum)
+
+/-- [books::amount_of]: loop 0:
+    Source: 'src/lib.rs', lines 132:4-137:5
+    Visibility: public -/
+@[rust_loop]
+def amount_of_loop
+  (person : Std.Usize) (owners : alloc.vec.Vec Part) (sum : Std.U64)
+  (i : Std.Usize) :
+  Result Std.U64
+  := do
+  loop
+    (fun (sum1, i1) => amount_of_loop.body person owners sum1 i1)
+    (sum, i)
+
+/-- [books::amount_of]:
+    Source: 'src/lib.rs', lines 129:0-139:1
+    Visibility: public -/
+@[reducible]
+def amount_of
+  (person : Std.Usize) (owners : alloc.vec.Vec Part) : Result Std.U64 := do
+  amount_of_loop person owners 0#u64 0#usize
+
+/-- [books::carry]:
+    Source: 'src/lib.rs', lines 159:0-165:1 -/
+def carry
+  (cost : Std.U64) (shares : Std.U64) (reached : Std.U64) (value : Std.U64) :
+  Result Std.U64
+  := do
+  if 0#u64 < reached
+  then
+    if reached <= shares
+    then let i ← portion cost reached shares
+         let i1 ← cost - i
+         i1 + value
+    else ok cost
+  else ok cost
 
 /-- [books::add_to]: loop body 0:
     Source: 'src/lib.rs', lines 213:4-225:1 -/
@@ -422,274 +1544,6 @@ def pass_shares
   let kept ← pass_shares_loop0 owners died (alloc.vec.Vec.new Part) 0#usize
   pass_shares_loop1 parts kept 0#usize
 
-/-- [books::same_key]:
-    Source: 'src/lib.rs', lines 247:0-258:1 -/
-def same_key (a : Key) (b : Key) : Result Bool := do
-  match a with
-  | Key.Lot account slot =>
-    match b with
-    | Key.Lot account2 slot2 =>
-      if account = account2
-      then ok (slot = slot2)
-      else ok false
-    | Key.Pool _ => ok false
-  | Key.Pool security =>
-    match b with
-    | Key.Lot _ _ => ok false
-    | Key.Pool security2 => ok (security = security2)
-
-/-- [books::find]: loop body 0:
-    Source: 'src/lib.rs', lines 264:4-271:1 -/
-@[rust_loop_body]
-def find_loop.body
-  (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
-  Result (ControlFlow Std.Usize (Option Entry))
-  := do
-  let i1 := alloc.vec.Vec.len entries
-  if i < i1
-  then
-    let e ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Entry) entries
-        i
-    let b ← same_key e.key key
-    if b
-    then ok (done (some e))
-    else let i2 ← i + 1#usize
-         ok (cont i2)
-  else ok (done none)
-
-/-- [books::find]: loop 0:
-    Source: 'src/lib.rs', lines 264:4-271:1 -/
-@[rust_loop]
-def find_loop
-  (entries : alloc.vec.Vec Entry) (key : Key) (i : Std.Usize) :
-  Result (Option Entry)
-  := do
-  loop
-    (fun i1 => find_loop.body entries key i1)
-    i
-
-/-- [books::find]:
-    Source: 'src/lib.rs', lines 262:0-271:1 -/
-@[reducible]
-def find
-  (entries : alloc.vec.Vec Entry) (key : Key) : Result (Option Entry) := do
-  find_loop entries key 0#usize
-
-/-- [books::set]: loop body 0:
-    Source: 'src/lib.rs', lines 278:4-283:5 -/
-@[rust_loop_body]
-def set_loop.body
-  (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
-  (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Entry) × Std.Usize) (alloc.vec.Vec
-    Entry))
-  := do
-  let i1 := alloc.vec.Vec.len entries
-  if i < i1
-  then
-    let e ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Entry) entries
-        i
-    let b ← same_key e.key key
-    let kept1 ← if b
-                  then ok kept
-                  else alloc.vec.Vec.push kept e
-    let i2 ← i + 1#usize
-    ok (cont (kept1, i2))
-  else ok (done kept)
-
-/-- [books::set]: loop 0:
-    Source: 'src/lib.rs', lines 278:4-283:5 -/
-@[rust_loop]
-def set_loop
-  (entries : alloc.vec.Vec Entry) (key : Key) (kept : alloc.vec.Vec Entry)
-  (i : Std.Usize) :
-  Result (alloc.vec.Vec Entry)
-  := do
-  loop
-    (fun (kept1, i1) => set_loop.body entries key kept1 i1)
-    (kept, i)
-
-/-- [books::set]:
-    Source: 'src/lib.rs', lines 275:0-289:1 -/
-def set
-  (entries : alloc.vec.Vec Entry) (key : Key) (slot : Option Entry) :
-  Result (alloc.vec.Vec Entry)
-  := do
-  let i := alloc.vec.Vec.len entries
-  let kept := alloc.vec.Vec.with_capacity Entry i
-  let kept1 ← set_loop entries key kept 0#usize
-  match slot with
-  | none => ok kept1
-  | some entry => alloc.vec.Vec.push kept1 entry
-
-/-- [books::empty]:
-    Source: 'src/lib.rs', lines 292:0-297:1 -/
-def empty : Result Record := do
-  ok
-    {
-      lots := (alloc.vec.Vec.new (alloc.vec.Vec (Option Held))),
-      pools := (alloc.vec.Vec.new Entry)
-    }
-
-/-- [books::get]:
-    Source: 'src/lib.rs', lines 300:0-321:1 -/
-def get (record : Record) (key : Key) : Result (Option Held) := do
-  match key with
-  | Key.Lot account slot =>
-    let i := alloc.vec.Vec.len record.lots
-    if account < i
-    then
-      let v ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          (alloc.vec.Vec (Option Held))) record.lots account
-      let i1 := alloc.vec.Vec.len v
-      if slot < i1
-      then
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
-          Held)) v slot
-      else ok none
-    else ok none
-  | Key.Pool _ =>
-    let o ← find record.pools key
-    match o with
-    | none => ok none
-    | some entry => ok (some { shares := entry.shares, cost := entry.cost })
-
-/-- [books::replace]: loop body 0:
-    Source: 'src/lib.rs', lines 327:12-329:13 -/
-@[rust_loop_body]
-def replace_loop0.body
-  (account : Std.Usize) (record : Record) :
-  Result (ControlFlow Record ((alloc.vec.Vec (alloc.vec.Vec (Option Held))) ×
-    (alloc.vec.Vec Entry)))
-  := do
-  let i := alloc.vec.Vec.len record.lots
-  if i <= account
-  then
-    let v ← alloc.vec.Vec.push record.lots (alloc.vec.Vec.new (Option Held))
-    ok (cont { record with lots := v })
-  else ok (done (record.lots, record.pools))
-
-/-- [books::replace]: loop 0:
-    Source: 'src/lib.rs', lines 327:12-329:13 -/
-@[rust_loop]
-def replace_loop0
-  (record : Record) (account : Std.Usize) :
-  Result ((alloc.vec.Vec (alloc.vec.Vec (Option Held))) × (alloc.vec.Vec
-    Entry))
-  := do
-  loop
-    (fun record1 => replace_loop0.body account record1)
-    record
-
-/-- [books::replace]: loop body 1:
-    Source: 'src/lib.rs', lines 330:12-332:13 -/
-@[rust_loop_body]
-def replace_loop1.body
-  (account : Std.Usize) (s : Std.Usize)
-  (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) :
-  Result (ControlFlow (alloc.vec.Vec (alloc.vec.Vec (Option Held)))
-    (alloc.vec.Vec (alloc.vec.Vec (Option Held))))
-  := do
-  let v1 ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      (Option Held))) v account
-  let i := alloc.vec.Vec.len v1
-  if i <= s
-  then
-    let (v2, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec (Option Held))) v account
-    let v3 ← alloc.vec.Vec.push v2 none
-    let v4 := index_mut_back v3
-    ok (cont v4)
-  else ok (done v)
-
-/-- [books::replace]: loop 1:
-    Source: 'src/lib.rs', lines 330:12-332:13 -/
-@[rust_loop]
-def replace_loop1
-  (v : alloc.vec.Vec (alloc.vec.Vec (Option Held))) (account : Std.Usize)
-  (s : Std.Usize) :
-  Result (alloc.vec.Vec (alloc.vec.Vec (Option Held)))
-  := do
-  loop
-    (fun v1 => replace_loop1.body account s v1)
-    v
-
-/-- [books::replace]:
-    Source: 'src/lib.rs', lines 324:0-347:1 -/
-def replace
-  (record : Record) (key : Key) (slot : Option Held) : Result Record := do
-  match key with
-  | Key.Lot account s =>
-    let (v, v1) ← replace_loop0 record account
-    let v2 ← replace_loop1 v account s
-    let (v3, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec (Option Held))) v2 account
-    let (_, index_mut_back1) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Option
-        Held)) v3 s
-    let v4 := index_mut_back1 slot
-    let v5 := index_mut_back v4
-    ok { lots := v5, pools := v1 }
-  | Key.Pool _ =>
-    let entry ←
-      match slot with
-      | none => ok none
-      | some held =>
-        ok (some ({ key, shares := held.shares, cost := held.cost } : Entry))
-    let v ← set record.pools key entry
-    ok { record with pools := v }
-
-/-- [books::take]:
-    Source: 'src/lib.rs', lines 353:0-374:1 -/
-def take
-  (record : Record) (key : Key) (shares : Std.U64) :
-  Result ((Option Std.U64) × Record)
-  := do
-  let o ← get record key
-  match o with
-  | none => ok (none, record)
-  | some held =>
-    if 0#u64 < shares
-    then
-      if shares <= held.shares
-      then
-        let cost ← portion held.cost shares held.shares
-        let left ←
-          if shares < held.shares
-          then
-            do
-            let i ← held.shares - shares
-            let i1 ← held.cost - cost
-            ok (some ({ shares := i, cost := i1 } : Held))
-          else ok none
-        let record1 ← replace record key left
-        ok (some cost, record1)
-      else ok (none, record)
-    else ok (none, record)
-
-/-- [books::put]:
-    Source: 'src/lib.rs', lines 378:0-387:1 -/
-def put
-  (record : Record) (key : Key) (shares : Std.U64) (cost : Std.U64) :
-  Result Record
-  := do
-  let o ← get record key
-  let (i, i1) ←
-    match o with
-    | none => ok (shares, cost)
-    | some held =>
-      do
-      let i2 ← held.shares + shares
-      let i3 ← held.cost + cost
-      ok (i2, i3)
-  replace record key (some { shares := i, cost := i1 })
-
 /-- [books::{books::Books}::new]: loop body 0:
     Source: 'src/lib.rs', lines 394:8-397:9
     Visibility: public -/
@@ -772,19 +1626,6 @@ def Books.countries (self : Books) : Result Std.Usize := do
 def Books.impl.accounts (self : Books) : Result Std.Usize := do
   ok (alloc.vec.Vec.len self.accounts)
 
-/-- [books::{books::Books}::pooled]:
-    Source: 'src/lib.rs', lines 436:4-438:5
-    Visibility: public -/
-def Books.pooled
-  (self : Books) (country : Std.Usize) (account : Std.Usize) :
-  Result Bool
-  := do
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
-      self.accounts account
-  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) a.pooled
-    country
-
 /-- [books::{books::Books}::cash]:
     Source: 'src/lib.rs', lines 441:4-443:5
     Visibility: public -/
@@ -802,26 +1643,6 @@ def Books.slots (self : Books) (account : Std.Usize) : Result Std.Usize := do
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
       self.accounts account
   ok (alloc.vec.Vec.len a.lots)
-
-/-- [books::{books::Books}::held]:
-    Source: 'src/lib.rs', lines 451:4-461:5 -/
-def Books.held
-  (self : Books) (account : Std.Usize) (slot : Std.Usize) :
-  Result (Option Block)
-  := do
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
-      self.accounts account
-  let i := alloc.vec.Vec.len a.lots
-  if slot < i
-  then
-    let o ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Option
-        Block)) a.lots slot
-    match o with
-    | none => ok none
-    | some _ => ok o
-  else ok none
 
 /-- [books::{books::Books}::shares]:
     Source: 'src/lib.rs', lines 465:4-470:5
@@ -848,77 +1669,6 @@ def Books.owner_shares
   | none => ok 0#u64
   | some block => amount_of person block.owners
 
-/-- [books::{books::Books}::entry]:
-    Source: 'src/lib.rs', lines 482:4-491:5
-    Visibility: public -/
-def Books.entry
-  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key) :
-  Result (Std.U64 × Std.U64)
-  := do
-  let v ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Record)) self.records country
-  let i := alloc.vec.Vec.len v
-  if person < i
-  then
-    let r ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Record) v
-        person
-    let o ← get r key
-    match o with
-    | none => ok (0#u64, 0#u64)
-    | some held => ok (held.shares, held.cost)
-  else ok (0#u64, 0#u64)
-
-/-- [books::{books::Books}::key_of]:
-    Source: 'src/lib.rs', lines 495:4-501:5 -/
-def Books.key_of
-  (self : Books) (country : Std.Usize) (account : Std.Usize) (slot : Std.Usize)
-  (security : Std.Usize) :
-  Result Key
-  := do
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
-      self.accounts account
-  let b ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Bool) 
-      a.pooled country
-  if b
-  then ok (Key.Pool security)
-  else ok (Key.Lot account slot)
-
-/-- [books::{books::Books}::deposit]:
-    Source: 'src/lib.rs', lines 504:4-506:5
-    Visibility: public -/
-def Books.deposit
-  (self : Books) (account : Std.Usize) (amount : Std.U64) : Result Books := do
-  let (a, index_mut_back) ←
-    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
-      self.accounts account
-  let i ← a.cash + amount
-  let v := index_mut_back { a with cash := i }
-  ok { self with accounts := v }
-
-/-- [books::{books::Books}::withdraw]:
-    Source: 'src/lib.rs', lines 510:4-517:5
-    Visibility: public -/
-def Books.withdraw
-  (self : Books) (account : Std.Usize) (amount : Std.U64) :
-  Result (Bool × Books)
-  := do
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
-      self.accounts account
-  if amount <= a.cash
-  then
-    let (a1, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
-        self.accounts account
-    let i ← a1.cash - amount
-    let v := index_mut_back { a1 with cash := i }
-    ok (true, { self with accounts := v })
-  else ok (false, self)
-
 /-- [books::{books::Books}::transfer]:
     Source: 'src/lib.rs', lines 521:4-528:5
     Visibility: public -/
@@ -931,179 +1681,6 @@ def Books.transfer
   then let self2 ← Books.deposit self1 target amount
        ok (true, self2)
   else ok (false, self1)
-
-/-- [books::{books::Books}::leave]:
-    Source: 'src/lib.rs', lines 533:4-542:5 -/
-def Books.leave
-  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
-  (shares : Std.U64) :
-  Result (Std.U64 × Books)
-  := do
-  let v ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Record)) self.records country
-  let i := alloc.vec.Vec.len v
-  if person < i
-  then
-    let (v1, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Record)) self.records country
-    let (r, index_mut_back1) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Record) v1
-        person
-    let (o, r1) ← take r key shares
-    match o with
-    | none =>
-      let v2 := index_mut_back1 r1
-      let v3 := index_mut_back v2
-      ok (0#u64, { self with records := v3 })
-    | some cost =>
-      let v2 := index_mut_back1 r1
-      let v3 := index_mut_back v2
-      ok (cost, { self with records := v3 })
-  else ok (0#u64, self)
-
-/-- [books::{books::Books}::enter]: loop body 0:
-    Source: 'src/lib.rs', lines 548:12-550:13 -/
-@[rust_loop_body]
-def Books.enter_loop.body
-  (country : Std.Usize) (person : Std.Usize) (self : Books) :
-  Result (ControlFlow Books ((alloc.vec.Vec Account) × (alloc.vec.Vec
-    (alloc.vec.Vec Record))))
-  := do
-  let v ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (alloc.vec.Vec
-      Record)) self.records country
-  let i := alloc.vec.Vec.len v
-  if i <= person
-  then
-    let (v1, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Record)) self.records country
-    let r ← empty
-    let v2 ← alloc.vec.Vec.push v1 r
-    let v3 := index_mut_back v2
-    ok (cont { self with records := v3 })
-  else ok (done (self.accounts, self.records))
-
-/-- [books::{books::Books}::enter]: loop 0:
-    Source: 'src/lib.rs', lines 548:12-550:13 -/
-@[rust_loop]
-def Books.enter_loop
-  (self : Books) (country : Std.Usize) (person : Std.Usize) :
-  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)))
-  := do
-  loop
-    (fun self1 => Books.enter_loop.body country person self1)
-    self
-
-/-- [books::{books::Books}::enter]:
-    Source: 'src/lib.rs', lines 546:4-553:5 -/
-def Books.enter
-  (self : Books) (country : Std.Usize) (person : Std.Usize) (key : Key)
-  (shares : Std.U64) (cost : Std.U64) :
-  Result Books
-  := do
-  if 0#u64 < shares
-  then
-    let (v, v1) ← Books.enter_loop self country person
-    let (v2, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-        (alloc.vec.Vec Record)) v1 country
-    let (r, index_mut_back1) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Record) v2
-        person
-    let r1 ← put r key shares cost
-    let v3 := index_mut_back1 r1
-    let v4 := index_mut_back v3
-    ok { accounts := v, records := v4 }
-  else ok self
-
-/-- [books::{books::Books}::enter_all]: loop body 0:
-    Source: 'src/lib.rs', lines 559:8-568:9 -/
-@[rust_loop_body]
-def Books.enter_all_loop.body
-  (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
-  (costs : alloc.vec.Vec Part) (self : Books) (i : Std.Usize) :
-  Result (ControlFlow (Books × Std.Usize) Books)
-  := do
-  let i1 := alloc.vec.Vec.len owners
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
-    let p1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) costs i
-    let self1 ← Books.enter self country p.person key p.shares p1.shares
-    let i2 ← i + 1#usize
-    ok (cont (self1, i2))
-  else ok (done self)
-
-/-- [books::{books::Books}::enter_all]: loop 0:
-    Source: 'src/lib.rs', lines 559:8-568:9 -/
-@[rust_loop]
-def Books.enter_all_loop
-  (self : Books) (country : Std.Usize) (key : Key)
-  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
-  Result Books
-  := do
-  loop
-    (fun (self1, i1) => Books.enter_all_loop.body country key owners costs
-      self1 i1)
-    (self, i)
-
-/-- [books::{books::Books}::enter_all]:
-    Source: 'src/lib.rs', lines 557:4-569:5 -/
-@[reducible]
-def Books.enter_all
-  (self : Books) (country : Std.Usize) (key : Key)
-  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) :
-  Result Books
-  := do
-  Books.enter_all_loop self country key owners costs 0#usize
-
-/-- [books::{books::Books}::leave_all]: loop body 0:
-    Source: 'src/lib.rs', lines 576:8-583:9 -/
-@[rust_loop_body]
-def Books.leave_all_loop.body
-  (country : Std.Usize) (key : Key) (owners : alloc.vec.Vec Part)
-  (self : Books) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
-  Result (ControlFlow (Books × (alloc.vec.Vec Part) × Std.Usize)
-    ((alloc.vec.Vec Part) × Books))
-  := do
-  let i1 := alloc.vec.Vec.len owners
-  if i < i1
-  then
-    let p ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Part) owners i
-    let (cost, self1) ← Books.leave self country p.person key p.shares
-    let costs1 ← alloc.vec.Vec.push costs { p with shares := cost }
-    let i2 ← i + 1#usize
-    ok (cont (self1, costs1, i2))
-  else ok (done (costs, self))
-
-/-- [books::{books::Books}::leave_all]: loop 0:
-    Source: 'src/lib.rs', lines 576:8-583:9 -/
-@[rust_loop]
-def Books.leave_all_loop
-  (self : Books) (country : Std.Usize) (key : Key)
-  (owners : alloc.vec.Vec Part) (costs : alloc.vec.Vec Part) (i : Std.Usize) :
-  Result ((alloc.vec.Vec Part) × Books)
-  := do
-  loop
-    (fun (self1, costs1, i1) => Books.leave_all_loop.body country key owners
-      self1 costs1 i1)
-    (self, costs, i)
-
-/-- [books::{books::Books}::leave_all]:
-    Source: 'src/lib.rs', lines 573:4-585:5 -/
-@[reducible]
-def Books.leave_all
-  (self : Books) (country : Std.Usize) (key : Key)
-  (owners : alloc.vec.Vec Part) :
-  Result ((alloc.vec.Vec Part) × Books)
-  := do
-  Books.leave_all_loop self country key owners (alloc.vec.Vec.new Part) 0#usize
 
 /-- [books::{books::Books}::move_all]: loop body 0:
     Source: 'src/lib.rs', lines 591:8-597:9 -/
@@ -1146,177 +1723,6 @@ def Books.move_all
   Result Books
   := do
   Books.move_all_loop self country «from» «to» owners 0#usize
-
-/-- [books::{books::Books}::acquire]: loop body 0:
-    Source: 'src/lib.rs', lines 620:12-625:13
-    Visibility: public -/
-@[rust_loop_body]
-def Books.acquire_loop.body
-  (account : Std.Usize) (security : Std.Usize) (costs : alloc.vec.Vec Std.U64)
-  (owners : alloc.vec.Vec Part) (slot : Std.Usize) (self : Books)
-  (country : Std.Usize) :
-  Result (ControlFlow (Books × Std.Usize) ((alloc.vec.Vec Account) ×
-    (alloc.vec.Vec (alloc.vec.Vec Record))))
-  := do
-  let i := alloc.vec.Vec.len self.records
-  if country < i
-  then
-    let key ← Books.key_of self country account slot security
-    let i1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) costs
-        country
-    let parts ← divide owners i1
-    let self1 ← Books.enter_all self country key owners parts
-    let country1 ← country + 1#usize
-    ok (cont (self1, country1))
-  else ok (done (self.accounts, self.records))
-
-/-- [books::{books::Books}::acquire]: loop 0:
-    Source: 'src/lib.rs', lines 620:12-625:13
-    Visibility: public -/
-@[rust_loop]
-def Books.acquire_loop
-  (self : Books) (account : Std.Usize) (security : Std.Usize)
-  (costs : alloc.vec.Vec Std.U64) (owners : alloc.vec.Vec Part)
-  (slot : Std.Usize) (country : Std.Usize) :
-  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)))
-  := do
-  loop
-    (fun (self1, country1) => Books.acquire_loop.body account security costs
-      owners slot self1 country1)
-    (self, country)
-
-/-- [books::{books::Books}::acquire]:
-    Source: 'src/lib.rs', lines 606:4-635:5
-    Visibility: public -/
-def Books.acquire
-  (self : Books) (account : Std.Usize) (security : Std.Usize)
-  (acquired : Std.U64) (shares : Std.U64) (paid : Std.U64)
-  (costs : alloc.vec.Vec Std.U64) :
-  Result (Bool × Books)
-  := do
-  if 0#u64 < shares
-  then
-    let a ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account)
-        self.accounts account
-    if paid <= a.cash
-    then
-      let (a1, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
-          self.accounts account
-      let i ← a1.cash - paid
-      let v := index_mut_back { a1 with cash := i }
-      let a2 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Account) v
-          account
-      let owners ← divide a2.owners shares
-      let slot := alloc.vec.Vec.len a2.lots
-      let (v1, v2) ←
-        Books.acquire_loop { self with accounts := v } account security costs
-          owners slot 0#usize
-      let (a3, index_mut_back1) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
-          v1 account
-      let v3 ←
-        alloc.vec.Vec.push a3.lots (some ({ security, acquired, owners } :
-          Block))
-      let v4 := index_mut_back1 { a3 with lots := v3 }
-      ok (true, { accounts := v4, records := v2 })
-    else ok (false, self)
-  else ok (false, self)
-
-/-- [books::{books::Books}::take_out]:
-    Source: 'src/lib.rs', lines 641:4-668:5 -/
-def Books.take_out
-  (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64) :
-  Result ((Option Block) × Books)
-  := do
-  let o ← Books.held self account slot
-  match o with
-  | none => ok (none, self)
-  | some held =>
-    if 0#u64 < shares
-    then
-      let i ← total held.owners
-      if shares <= i
-      then
-        let taken ← divide held.owners shares
-        let o1 ← less held.owners shares
-        let left ←
-          match o1 with
-          | none => ok none
-          | some owners => ok (some { held with owners })
-        let (a, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            Account) self.accounts account
-        let (_, index_mut_back1) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            (Option Block)) a.lots slot
-        let v := index_mut_back1 left
-        let v1 := index_mut_back { a with lots := v }
-        ok (some { held with owners := taken }, { self with accounts := v1 })
-      else ok (none, self)
-    else ok (none, self)
-
-/-- [books::{books::Books}::sell]: loop body 0:
-    Source: 'src/lib.rs', lines 688:16-693:17
-    Visibility: public -/
-@[rust_loop_body]
-def Books.sell_loop.body
-  (account : Std.Usize) (slot : Std.Usize) (taken : Block) (self : Books)
-  (costs : alloc.vec.Vec (alloc.vec.Vec Part)) (country : Std.Usize) :
-  Result (ControlFlow (Books × (alloc.vec.Vec (alloc.vec.Vec Part)) ×
-    Std.Usize) ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec
-    Record)) × Block × (alloc.vec.Vec (alloc.vec.Vec Part))))
-  := do
-  let i := alloc.vec.Vec.len self.records
-  if country < i
-  then
-    let key ← Books.key_of self country account slot taken.security
-    let (given, self1) ← Books.leave_all self country key taken.owners
-    let costs1 ← alloc.vec.Vec.push costs given
-    let country1 ← country + 1#usize
-    ok (cont (self1, costs1, country1))
-  else ok (done (self.accounts, self.records, taken, costs))
-
-/-- [books::{books::Books}::sell]: loop 0:
-    Source: 'src/lib.rs', lines 688:16-693:17
-    Visibility: public -/
-@[rust_loop]
-def Books.sell_loop
-  (self : Books) (account : Std.Usize) (slot : Std.Usize) (taken : Block)
-  (costs : alloc.vec.Vec (alloc.vec.Vec Part)) (country : Std.Usize) :
-  Result ((alloc.vec.Vec Account) × (alloc.vec.Vec (alloc.vec.Vec Record)) ×
-    Block × (alloc.vec.Vec (alloc.vec.Vec Part)))
-  := do
-  loop
-    (fun (self1, costs1, country1) => Books.sell_loop.body account slot taken
-      self1 costs1 country1)
-    (self, costs, country)
-
-/-- [books::{books::Books}::sell]:
-    Source: 'src/lib.rs', lines 676:4-701:5
-    Visibility: public -/
-def Books.sell
-  (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64)
-  (proceeds : Std.U64) :
-  Result ((Option Sale) × Books)
-  := do
-  let (o, self1) ← Books.take_out self account slot shares
-  match o with
-  | none => ok (none, self1)
-  | some taken =>
-    let (a, index_mut_back) ←
-      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice Account)
-        self1.accounts account
-    let i ← a.cash + proceeds
-    let v := index_mut_back { a with cash := i }
-    let (v1, v2, taken1, costs) ←
-      Books.sell_loop { self1 with accounts := v } account slot taken
-        (alloc.vec.Vec.new (alloc.vec.Vec Part)) 0#usize
-    let v3 ← divide taken1.owners proceeds
-    ok (some { proceeds := v3, costs }, { accounts := v1, records := v2 })
 
 /-- [books::{books::Books}::split]: loop body 0:
     Source: 'src/lib.rs', lines 712:16-717:17
@@ -1645,5 +2051,149 @@ def exchange_currency
                     gain := i3
                   })
   else ok none
+
+/-- [books::{books::Books}::sell_and_sweep]:
+    Source: 'src/lib.rs', lines 909:4-921:5
+    Visibility: public -/
+def Books.sell_and_sweep
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) (shares : Std.U64)
+  (proceeds : Std.U64) :
+  Result ((Option Sale) × Books)
+  := do
+  let (sale, self1) ← Books.sell self account slot shares proceeds
+  let b := core.option.Option.is_some sale
+  if b
+  then
+    let (b1, self2) ← Books.withdraw self1 account proceeds
+    massert b1
+    ok (sale, self2)
+  else ok (sale, self1)
+
+/-- [books::rounding::nearest]:
+    Source: 'src/rounding.rs', lines 6:0-18:1
+    Visibility: public -/
+def rounding.nearest
+  (n : Std.U128) (d : Std.U128) : Result (Option Std.U128) := do
+  if d = 0#u128
+  then ok none
+  else
+    let q ← n / d
+    let r ← n % d
+    let gap ← d - r
+    if r > gap
+    then ok (U128.checked_add q 1#u128)
+    else
+      if r = gap
+      then
+        let i ← q % 2#u128
+        if i = 1#u128
+        then ok (U128.checked_add q 1#u128)
+        else ok (some q)
+      else ok (some q)
+
+/-- [books::rounding::sum]: loop body 0:
+    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+@[rust_loop_body]
+def rounding.sum_loop.body
+  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) (Option Std.U128))
+  := do
+  let i1 := Slice.len weights
+  if i < i1
+  then
+    let i2 ← Slice.index_usize weights i
+    let o ← lift (U128.checked_add total1 i2)
+    match o with
+    | none => ok (done none)
+    | some next => let i3 ← i + 1#usize
+                   ok (cont (next, i3))
+  else ok (done (some total1))
+
+/-- [books::rounding::sum]: loop 0:
+    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+@[rust_loop]
+def rounding.sum_loop
+  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (total2, i1) => rounding.sum_loop.body weights total2 i1)
+    (total1, i)
+
+/-- [books::rounding::sum]:
+    Source: 'src/rounding.rs', lines 20:0-31:1 -/
+@[reducible]
+def rounding.sum (weights : Slice Std.U128) : Result (Option Std.U128) := do
+  rounding.sum_loop weights 0#u128 0#usize
+
+/-- [books::rounding::allocate]: loop body 0:
+    Source: 'src/rounding.rs', lines 50:4-64:1 -/
+@[rust_loop_body]
+def rounding.allocate_loop.body
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
+  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.U128 × Std.U64 ×
+    Std.Usize) (Option (alloc.vec.Vec Std.U64)))
+  := do
+  let i := Slice.len weights
+  if j < i
+  then
+    let i1 ← Slice.index_usize weights j
+    let o ← lift (U128.checked_add before i1)
+    match o with
+    | none => ok (done none)
+    | some «end» =>
+      let i2 ← lift (UScalar.cast .U128 amount)
+      let o1 ← lift (U128.checked_mul i2 «end»)
+      match o1 with
+      | none => ok (done none)
+      | some product =>
+        let i3 ← product / total1
+        let cumulative ← lift (UScalar.cast .U64 i3)
+        let i4 ← cumulative - paid
+        let parts1 ← alloc.vec.Vec.push parts i4
+        let j1 ← j + 1#usize
+        ok (cont (parts1, «end», cumulative, j1))
+  else ok (done (some parts))
+
+/-- [books::rounding::allocate]: loop 0:
+    Source: 'src/rounding.rs', lines 50:4-64:1 -/
+@[rust_loop]
+def rounding.allocate_loop
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
+  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
+  (j : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  loop
+    (fun (parts1, before1, paid1, j1) => rounding.allocate_loop.body amount
+      weights total1 parts1 before1 paid1 j1)
+    (parts, before, paid, j)
+
+/-- [books::rounding::allocate]:
+    Source: 'src/rounding.rs', lines 45:0-64:1 -/
+@[reducible]
+def rounding.allocate
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  rounding.allocate_loop amount weights total1 (alloc.vec.Vec.new Std.U64)
+    0#u128 0#u64 0#usize
+
+/-- [books::rounding::split]:
+    Source: 'src/rounding.rs', lines 35:0-43:1
+    Visibility: public -/
+def rounding.split
+  (amount : Std.U64) (weights : Slice Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let o ← rounding.sum weights
+  match o with
+  | none => ok none
+  | some total1 =>
+    if total1 = 0#u128
+    then ok none
+    else rounding.allocate amount weights total1
 
 end books

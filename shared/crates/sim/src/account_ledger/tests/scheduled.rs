@@ -209,3 +209,48 @@ fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
     assert_eq!(b.tax_month, 12);
     assert_eq!(b.balances[0], [0., 0., 6.]);
 }
+
+#[test]
+fn scheduled_budget_updates_the_state_before_market_sampling() {
+    let mut b = ledger(vec![held(0, Asset::Cash, 10.)]);
+    let mut calls = Vec::new();
+    assert_eq!(
+        run(
+            &mut b,
+            &mut calls,
+            3..5,
+            |calls, _, month| {
+                assert_eq!(month, 3);
+                assert!(calls.is_empty());
+                calls.push("allocation");
+                Ok::<_, &'static str>(Allocation {
+                    target: 0.,
+                    level: 1.,
+                    decision: Box::new(4.),
+                })
+            },
+            |calls, _, month, payment| {
+                assert_eq!(month, 3);
+                assert_eq!(calls, &["allocation"]);
+                calls.push("budget");
+                (spend(0., **payment, 0., 0.), String::from("essential"))
+            },
+            |calls, month| {
+                assert_eq!(month, 3);
+                assert_eq!(calls, &["allocation", "budget"]);
+                calls.push("market");
+                market(0.)
+            },
+            |calls, month, receipt, record| {
+                assert_eq!(month, 3);
+                assert_eq!(record, "essential");
+                assert_eq!(receipt.paid.essential, 4.);
+                assert_eq!(receipt.estate, None);
+                calls.push("observer");
+                Ok(ControlFlow::Break(()))
+            },
+        ),
+        Ok(1)
+    );
+    assert_eq!(calls, ["allocation", "budget", "market", "observer"]);
+}

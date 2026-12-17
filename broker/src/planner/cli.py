@@ -20,7 +20,7 @@ from .filters import FILTERS, query_lots
 from .loader import ParseError, load_portfolio
 from .source_evidence import apply_position_evidence
 from .views import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
-from .plan_review import review_plan, available_usd
+from .plan_review import review_plan
 
 BASKET_HEADER = [
     "Action", "Quantity", "Symbol", "SecType", "Exchange",
@@ -522,29 +522,39 @@ def export_cmd(
     import zipfile
     bundle_path = output.with_suffix('.zip')
     sells = _aggregate_sells_from_plan(plan, portfolio, equivalents=equivalents)
-    csv_file = io.StringIO()
-    writer = _csv.writer(csv_file)
-    writer.writerow(BASKET_HEADER)
-    for symbol, agg in sorted(sells.items()):
-        limit = (Decimal(str(agg.market_value / agg.quantity)) * (1 - cfg.buy_limit_buffer)).quantize(Decimal('.01'))
-        writer.writerow(['SELL', format(Decimal(str(agg.quantity)), 'f'), symbol, 'STK', 'SMART', 'USD', 'DAY', 'LMT', str(limit)])
-    lots_file = io.StringIO()
-    if review['specific_lots']:
-        lot_writer = _csv.DictWriter(lots_file, fieldnames=list(review['specific_lots'][0]))
-        lot_writer.writeheader()
-        lot_writer.writerows(review['specific_lots'])
-    required = sum((o.dollars + max(cfg.min_commission, o.shares * cfg.commission_per_share) for o in orders), Decimal(0))
-    buy_file = io.StringIO()
-    buy_writer = _csv.writer(buy_file)
-    buy_writer.writerow(BASKET_HEADER)
-    include_buys = required <= max(Decimal(0), available_usd(portfolio) - cfg.min_cash_reserve)
+    from .optimizer.native import export_order_terms
     from .pretrade import assess_export
+
     try:
+        terms = export_order_terms(
+            portfolio,
+            sales={symbol: dict(value=Decimal(str(sale.market_value)), shares=Decimal(str(sale.quantity)))
+                   for symbol, sale in sells.items()},
+            buys=[dict(shares=o.shares, dollars=o.dollars) for o in orders],
+            reserve=cfg.min_cash_reserve, limit_buffer=cfg.buy_limit_buffer,
+            minimum=cfg.min_commission, commission=cfg.commission_per_share,
+            spread=cfg.estimated_spread_pct,
+        )
+        include_buys = terms['include_buys']
         request, receipt = assess_export(
             portfolio, cfg, model, plan, orders, sells, include_buys, review, pretrade_accounting
         )
     except (OSError, ValueError) as error:
         raise click.ClickException(f"Orders blocked by native pretrade review. {error}") from error
+    csv_file = io.StringIO()
+    writer = _csv.writer(csv_file)
+    writer.writerow(BASKET_HEADER)
+    for symbol, agg in sorted(sells.items()):
+        writer.writerow(['SELL', format(Decimal(str(agg.quantity)), 'f'), symbol, 'STK', 'SMART',
+                         'USD', 'DAY', 'LMT', terms['sale_limits'][symbol]])
+    lots_file = io.StringIO()
+    if review['specific_lots']:
+        lot_writer = _csv.DictWriter(lots_file, fieldnames=list(review['specific_lots'][0]))
+        lot_writer.writeheader()
+        lot_writer.writerows(review['specific_lots'])
+    buy_file = io.StringIO()
+    buy_writer = _csv.writer(buy_file)
+    buy_writer.writerow(BASKET_HEADER)
     if include_buys:
         for o in orders:
             buy_writer.writerow(['BUY', o.shares, o.symbol, 'STK', 'SMART', 'USD', 'DAY', 'LMT', str(o.limit_price)])

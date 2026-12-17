@@ -176,7 +176,9 @@ def test_plan_json_has_solver_status():
     assert isinstance(data["buys"], list)
 
 
-@pytest.mark.parametrize('outcome', ['accepted', 'unsettled', 'missing', 'refused', 'changed'])
+@pytest.mark.parametrize('outcome', [
+    'accepted', 'exact', 'short', 'spread-short', 'unsettled', 'missing', 'refused', 'changed',
+])
 def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monkeypatch, outcome):
     from datetime import date
     from decimal import Decimal as D
@@ -193,13 +195,20 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
     lot = Record(symbol='OLD', lot_id='first', open_date=today, holding_period_date=today,
                  quantity=D(10), cost_basis=D(120), market_value=D(100))
     balances = (('USD', D(100)),)
-    cash = Record(usd_balance=D(100), balances=balances,
-                  settled_balances=() if outcome == 'unsettled' else balances)
+    settled = {
+        'unsettled': (),
+        'exact': (('USD', D('50')),),
+        'spread-short': (('USD', D('50')),),
+        'short': (('USD', D('49.99')), ('CAD', D('1000'))),
+    }.get(outcome, balances)
+    funded = outcome not in ('unsettled', 'short', 'spread-short')
+    cash = Record(usd_balance=D(100), balances=balances, settled_balances=settled)
     portfolio = Record(price_as_of=when, export_date=today, cash=cash, lots=[lot], data_warnings=())
     cfg = Record(default_allocation='target', allocations={'target': {}},
                  facts=Record(account='test', plan_path=tmp_path / 'plan.yaml'),
                  min_cash_reserve=D(5), min_commission=D(1), commission_per_share=D('.01'),
-                 estimated_spread_pct=D(0), buy_limit_buffer=D('.01'))
+                 estimated_spread_pct=D('.01') if outcome == 'spread-short' else D(0),
+                 buy_limit_buffer=D('.01'))
     plan = TradePlan((SellAction('OLD', 'US', 50., -10., 0, 'sell', 5.),),
                      (BuyAction('NEW', 'US', 40., quantity=2),), {}, 0, 0, 0, 10, 0, 2, 'optimal',
                      source_revision='a'*64, tax_scenarios={'test': True})
@@ -219,8 +228,9 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
         assert request['account'] == 'test' and request['as_of'] == when
         stages = {row['id']: row for row in request['candidates']}
         assert stages['sales']['sales'] == [{'lot': 0, 'fraction': .5}]
-        assert stages['sales']['buys'] == [] and stages['sales']['fees_usd'] == 1
-        if outcome == 'unsettled':
+        assert stages['sales']['buys'] == []
+        assert stages['sales']['fees_usd'] == (1.5 if outcome == 'spread-short' else 1)
+        if not funded:
             assert list(stages) == ['sales']
         else:
             assert stages['purchases']['sales'] == []
@@ -245,11 +255,21 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
         return
     assert result.exit_code == 0 and len(calls) == 1, (result.exception, result.output)
     with ZipFile(bundle) as archive:
-        assert b'SELL,5.0,OLD' in archive.read('sells.csv')
-        assert (b'BUY,2,NEW' in archive.read('buys-from-current-usd-only.csv')) == (outcome == 'accepted')
+        assert b'SELL,5.0,OLD,STK,SMART,USD,DAY,LMT,9.90' in archive.read('sells.csv')
+        assert (b'BUY,2,NEW' in archive.read('buys-from-current-usd-only.csv')) == funded
         assert json.loads(archive.read('opening-trades.json')) == calls[0]
         assert json.loads(archive.read('pretrade.json'))['execution_authority'] is False
         assert archive.read('review.json') == (tmp_path / 'orders.review.json').read_bytes()
+
+
+def test_staged_order_export_rounds_decimal_sell_marks():
+    from src.planner.optimizer.native import invoke
+
+    terms = invoke('export_order_terms', dict(sales={
+        'DOWN': dict(value='50.025', shares='5'),
+        'UP': dict(value='50.075', shares='5'),
+    }))
+    assert terms['sale_limits'] == {'DOWN': '10.00', 'UP': '10.02'}
 
 
 def test_config_text_output():

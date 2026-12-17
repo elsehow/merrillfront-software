@@ -47,22 +47,16 @@ fn violation(r: &Receipt, kind: &str) -> bool {
 
 #[test]
 fn cash_proof_is_about_the_verifier_code() {
-    let hashes = include_str!("../../../../spec/Merrillfront/Household/BrokerCash.sha256.toml");
-    let source = include_bytes!("cash.rs");
-    let translation = include_bytes!("../../../../spec/Merrillfront/Household/BrokerCash.lean");
-    for (path, contents) in [
-        ("crates/rebalance/src/verify/cash.rs", source.as_slice()),
-        (
-            "spec/Merrillfront/Household/BrokerCash.lean",
-            translation.as_slice(),
-        ),
-    ] {
-        let expected = format!("\"{path}\" = \"{:x}\"", Sha256::digest(contents));
-        assert!(
-            hashes.lines().any(|line| line == expected),
-            "Run spec/Merrillfront/Household/extract-broker-cash.sh after changes to {path}"
-        );
-    }
+    // The translation manifest is checked by portfolio. Pin the caller too.
+    let hashes = include_str!("../../../../spec/Merrillfront/Core/Extracted/Books.sha256.toml");
+    let source = include_bytes!("../../../../spec/rust/src/broker_cash.rs");
+    assert!(hashes.contains(&format!(
+        "\"src/broker_cash.rs\" = \"{:x}\"",
+        Sha256::digest(source)
+    )));
+    let ledger = include_str!("ledger.rs");
+    assert!(ledger.contains("cash::execute(&mut books, owner, &plan.calls)"));
+    assert!(!ledger.contains("books.sell("));
 }
 
 #[test]
@@ -352,7 +346,7 @@ fn a_missing_reported_cash_balance_cannot_hide_a_difference() {
 
 #[test]
 fn rounded_postings_defer_excess_fees_and_keep_both_cash_views() {
-    use cash::{Posting::*, Purchase, Sale};
+    use cash::{Posting::*, Purchase, SaleRow as Sale};
     let sales = [
         Sale {
             slot: 2,
@@ -391,7 +385,7 @@ fn rounded_postings_defer_excess_fees_and_keep_both_cash_views() {
 
 #[test]
 fn an_overflowing_basket_emits_no_plan() {
-    let sale = cash::Sale {
+    let sale = cash::SaleRow {
         slot: 0,
         shares: 1,
         gross: u64::MAX,
