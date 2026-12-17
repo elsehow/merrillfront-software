@@ -19,14 +19,18 @@ Canada's are in `../Law/Facts.lean`.
 | `Register.lean` | What each country keeps beside the books for matching and taxing: each taxpayer's acquisitions and losses still to be matched, and each member's gains realized (`Books.Register`); and whose acquisitions count, said of taxpayers and their spouses (`Matching.ofSpouses`). |
 | `Examples.lean` | An invented household, described once, with books kept by the US and by Canada under their 2026 law. |
 | `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
+| [BrokerOrders.lean](BrokerOrders.lean) | Derives the cash effects of rounded sales and purchases for both price views. |
 
-The broker cash proof starts with represented opening books and the rounded
-arguments to deposits, withdrawals, acquisitions and sales. It derives an
-accepted book history when the translated calls succeed under the account,
-date and capacity conditions of their individual proofs. Both cash views
-read the same closing book. If their reported opening cash, proceeds,
-purchases, commissions and spreads describe the postings, the production
-checks accept the closing balances at marks and limits.
+`Basket.both_checks` begins with the opening books, individual rounded orders
+and a successful sequence of translated book calls. The calls must post the
+specified rows, and each view must report the totals of those rows. The
+theorem derives the changes to cash and shows that both Rust checks accept.
+
+For example, suppose a sale brings in 80 cents and its commission is 100
+cents. The sale credits zero. The verifier collects the other 20 cents
+after all sales. A second sale with proceeds of 150 cents and a commission
+of 100 cents leaves 30 cents in total from the two sales. This ordering
+allows the second sale to fund the shortfall in the first.
 
 The proof uses a Lean composition of the translated book calls. The Rust
 adapter's choice and order of calls, Decimal rounding, construction of the

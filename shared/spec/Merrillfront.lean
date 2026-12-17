@@ -98,6 +98,7 @@ public import Merrillfront.Law.Engine.Proof
 -- The household: its facts, heirs, books and what each country keeps beside them, and an invented one.
 public import Merrillfront.Household.Register
 public import Merrillfront.Household.BrokerCashProof
+public import Merrillfront.Household.BrokerOrders
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and
