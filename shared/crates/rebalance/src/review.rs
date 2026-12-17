@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Review {
+    Cashflow(super::review_schedule::Schedule),
     Band {
         weight: Decimal,
         target: Decimal,
@@ -83,6 +84,7 @@ fn draw(mut remaining: Decimal, balances: Vec<Decimal>) -> (Vec<Decimal>, Decima
 impl Review {
     pub(crate) fn run(self) -> Result<Value, String> {
         match self {
+            Self::Cashflow(schedule) => schedule.fund(),
             Self::Band {
                 weight,
                 target,

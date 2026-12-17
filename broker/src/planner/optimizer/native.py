@@ -7,17 +7,13 @@ import os
 from pathlib import Path
 import subprocess
 
-import numpy as np
-
-from ..constants import CASH_DRAG_RATE, PROOF_TIMEOUT
-from ..merrillfront_tax import binary_path as tax_binary, policies, _wire
-from .costs import estimate_costs, unitemized_order
-from .objective import _drift_sigma, _drift_penalty_coeff, _LEGACY_GAMMA_TILDE
-
 
 def binary_path():
     path = os.environ.get('MERRILLFRONT_REBALANCE_BIN')
-    return Path(path) if path else tax_binary().with_name('finplan-rebalance')
+    if path:
+        return Path(path)
+    from ..merrillfront_tax import binary_path as tax_binary
+    return tax_binary().with_name('finplan-rebalance')
 
 
 def binaries():
@@ -67,6 +63,9 @@ def company_request(model, config):
 
 
 def _factors(d, r):
+    import numpy as np
+    from .objective import _drift_sigma, _drift_penalty_coeff, _LEGACY_GAMMA_TILDE
+
     cov = _drift_sigma(d)
     if cov is None:
         gamma = _LEGACY_GAMMA_TILDE / r.V if r.V > 0 else 1.
@@ -76,6 +75,10 @@ def _factors(d, r):
 
 
 def search_request(d, r):
+    from ..constants import CASH_DRAG_RATE, PROOF_TIMEOUT
+    from ..merrillfront_tax import policies, _wire
+    from .costs import estimate_costs, unitemized_order
+
     config, joint = d.config, d.joint_tax
     if not d.required_exits.issubset(d.sym_idx):
         raise ValueError('Required exit is not an eligible consolidation candidate')

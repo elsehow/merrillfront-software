@@ -49,10 +49,10 @@ pub fn run(args: HousingStalenessArgs) -> Result<()> {
     }
     if any_bad {
         anyhow::bail!(
-            "housing data is stale — refresh the snapshot (tools/housing_snapshot \
-             capture) and/or the whole-house listings sweep (recipe in \
-             crates/home-cost/data/whole_house_rent.toml), land the data commit, \
-             then re-run"
+            "housing data is stale — refresh the external snapshot with \
+             tools/housing_snapshot/capture.sh --live --output /absolute/new-dataset \
+             and/or refresh the whole-house listings sweep. Select the refreshed \
+             external dataset, rebuild, and re-run"
         );
     }
     println!("housing data fresh — gate open");

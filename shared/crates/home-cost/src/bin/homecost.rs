@@ -8,8 +8,8 @@
 //! ```
 //!
 //! Output is CAD. Prices and rents are empirical percentiles of the committed
-//! vendor stratum snapshot (ADR 0116); refresh the snapshot with
-//! `tools/housing_snapshot/capture.py --live` when the staleness banner fires.
+//! vendor stratum snapshot (ADR 0116). Refresh the external snapshot with
+//! `tools/housing_snapshot/capture.sh --live --output /absolute/new-dataset` when the staleness banner fires.
 
 use anyhow::{Context, Result};
 use chrono::Datelike;
@@ -228,7 +228,7 @@ fn print_data_status(table: &AnchorTable) {
         let line = match (s.vintage, s.age_months) {
             (Some(v), Some(age)) if s.stale => format!(
                 "!! STALE {} data: vintage {:04}-{:02} is {} mo old (> {} mo) — \
-                 re-run tools/housing_snapshot/capture.py --live !!",
+                 re-run tools/housing_snapshot/capture.sh --live --output /absolute/new-dataset !!",
                 s.source, v.year, v.month, age, table.meta.max_age_months
             ),
             (Some(v), Some(age)) => format!(

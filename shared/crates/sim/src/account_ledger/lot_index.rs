@@ -31,6 +31,25 @@ pub(crate) trait SaleTicket {
     fn select(&self) -> Selection;
 }
 
+/// A stored lot address with the scheduling metadata its observer needs.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Ticket<M> {
+    pub(crate) holding: usize,
+    pub(crate) slot: usize,
+    pub(crate) pool: usize,
+    pub(crate) metadata: M,
+}
+
+impl<M> SaleTicket for Ticket<M> {
+    fn select(&self) -> Selection {
+        Selection {
+            pool: self.pool,
+            account: self.holding,
+            slot: self.slot,
+        }
+    }
+}
+
 pub(crate) struct Sale<R> {
     pub(crate) left: u64,
     pub(crate) exhausted: bool,

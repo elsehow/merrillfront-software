@@ -7,9 +7,11 @@ import Merrillfront.Simulator.Run.Scheduled
 import Merrillfront.Simulator.Run.HoldingsJournal
 import Merrillfront.Simulator.Run.ShardedHoldings
 import Merrillfront.Simulator.Run.Liquidation
+import Merrillfront.Simulator.Run.IndexedLiquidation
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
+import Merrillfront.Household.CashReserve
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -133,6 +135,8 @@ run_cmd do
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
   covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
+  covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
+  covers ``books.broker_cash.cashflow_reserve ``Merrillfront.BrokerCash.Native.cashflow_reserve_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.keeps_reserve_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
@@ -150,3 +154,5 @@ run_cmd do
   covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
   covers ``lot_index.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
   covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays
+  covers ``lot_index.Ticket.Insts.Lot_indexSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
+  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays

@@ -3,6 +3,7 @@
 import dataclasses
 import json
 import logging
+import math
 import time
 from datetime import date, datetime, timezone, timedelta
 from decimal import Decimal
@@ -147,16 +148,6 @@ def _extract_closes(df: pd.DataFrame, yf_symbols: list[str]) -> dict[str, float]
     }
 
 
-def _nearest_prior(target: date, sorted_dates: list[date]) -> date | None:
-    """Find the nearest date <= target from a sorted list, or the earliest available."""
-    prior = [d for d in sorted_dates if d <= target]
-    if prior:
-        return prior[-1]
-    if sorted_dates:
-        return sorted_dates[0]
-    return None
-
-
 def fetch_prices(symbols: list[str], *, allow_stale: bool = False) -> dict[str, Decimal]:
     """Fetch current market prices for the given symbols.
 
@@ -281,6 +272,17 @@ def fetch_dividend_rates(symbols: list[str]) -> dict[str, Decimal]:
 _hist_cache = _Cache(".hist_cache.json", CACHE_TTL_HISTORICAL)
 
 
+def _observation_day(index) -> str:
+    return (index.date() if hasattr(index, "date") else index).isoformat()
+
+
+def _historical_close(value) -> float | None:
+    if pd.isna(value):
+        return None
+    close = float(value)
+    return close if math.isfinite(close) else None
+
+
 def fetch_historical_values(
     holdings: dict[str, float],
     cash: float,
@@ -315,38 +317,17 @@ def fetch_historical_values(
         if df.empty:
             return {}
 
-        # Normalize single/multi-symbol Close format
-        if len(yf_symbols) == 1:
-            closes = df[["Close"]].rename(columns={"Close": yf_symbols[0]})
-        else:
-            closes = df["Close"]
-
-        today = pd.Timestamp.now().normalize()
-        targets = {
-            "1w": today - pd.DateOffset(weeks=1),
-            "3mo": today - pd.DateOffset(months=3),
-            "6mo": today - pd.DateOffset(months=6),
-            "ytd": pd.Timestamp(today.year, 1, 1),
+        closes = df["Close"]
+        if isinstance(closes, pd.Series):
+            closes = closes.to_frame(name=yf_symbols[0])
+        rows = {
+            _observation_day(index): [_historical_close(price) for price in prices]
+            for index, *prices in closes.reindex(columns=yf_symbols).itertuples(name=None)
         }
-
-        result = {}
-        for label, target_date in targets.items():
-            mask = closes.index <= target_date
-            if not mask.any():
-                continue
-            row = closes.loc[mask].iloc[-1]
-
-            value = cash
-            complete = True
-            for yf_sym in yf_symbols:
-                ibkr_sym = yf_to_ibkr[yf_sym]
-                price = row.get(yf_sym)
-                if price is not None and not pd.isna(price):
-                    value += float(price) * holdings[ibkr_sym]
-                else:
-                    complete = False
-            if complete:
-                result[label] = round(value, 2)
+        result = read_native("market", "historical-values", "-", body=dict(
+            quantities=[float(holdings[yf_to_ibkr[symbol]]) for symbol in yf_symbols],
+            cash=float(cash), as_of=clock.today().isoformat(), closes=rows,
+        ))
 
         _hist_cache.save({**result, "_book": book_key})
         logger.info("Historical values computed for %d periods.", len(result))
@@ -398,36 +379,16 @@ def refresh_portfolio_prices(portfolio: Portfolio, *, allow_stale: bool = False)
 
 _fx_cache = _Cache(".fx_cache.json", CACHE_TTL_FX)
 
-# USD per CAD has stayed inside (0.9, 1.8) for fifty years. Anything outside
-# is a corrupt cache or an inverted quote, never a market — the 2026-08
-# incident cached 0.006 for 971 dates and every CAD figure went with it.
-FX_USD_CAD_BAND = (Decimal("0.9"), Decimal("1.8"))
-
-
 class FxRateOutOfBand(RuntimeError):
-    """A USD/CAD rate outside FX_USD_CAD_BAND. Deliberately not a ValueError:
-    fetch_fx_rates swallows those and degrades, and this must not degrade."""
+    """A USD/CAD observation rejected by the native reader."""
 
 
-def _check_fx_band(rates: dict[date, Decimal], source: str) -> None:
-    lo, hi = FX_USD_CAD_BAND
-    bad = {d: r for d, r in rates.items() if not (lo < r < hi)}
-    if bad:
-        d, r = min(bad.items())
-        raise FxRateOutOfBand(
-            f"USD/CAD {r} on {d} from {source} is outside ({lo}, {hi}) — "
-            f"{len(bad)} such date(s). If the source is the cache, delete "
-            ".fx_cache.json and refetch; if it is yfinance, do not price "
-            "anything in CAD until it is understood.")
-
-
-def _parse_fx_row(row) -> float | None:
-    """Extract a positive Close value from a DataFrame row."""
-    close = row["Close"]
-    if hasattr(close, "item"):
-        close = close.item()
-    close = float(close)
-    return close if close > 0 else None
+def _read_fx(operation, body, days):
+    result = read_native("market", operation, "-", body=body)
+    if "out_of_band" in result:
+        raise FxRateOutOfBand(result["out_of_band"])
+    rates = result["rates"]
+    return {date.fromisoformat(day): Decimal(rates[day]) for day in days if day in rates}
 
 
 def fetch_fx_rates(dates: list[date]) -> dict[date, Decimal]:
@@ -444,10 +405,7 @@ def fetch_fx_rates(dates: list[date]) -> dict[date, Decimal]:
 
     date_keys = [d.isoformat() for d in dates]
     hits, keys_to_fetch, cache_data = _fx_cache.check(date_keys)
-    rates: dict[date, Decimal] = {
-        date.fromisoformat(k): Decimal(v) for k, v in hits.items()
-    }
-    _check_fx_band(rates, ".fx_cache.json")
+    rates = _read_fx("cached-fx", {day: str(rate) for day, rate in hits.items()}, hits) if hits else {}
     dates_to_fetch = [date.fromisoformat(k) for k in keys_to_fetch]
 
     if not dates_to_fetch:
@@ -468,19 +426,14 @@ def fetch_fx_rates(dates: list[date]) -> dict[date, Decimal]:
             logger.warning("No FX data returned from yfinance.")
             return rates
 
-        available: dict[date, Decimal] = {}
-        for idx, row in df.iterrows():
-            d = idx.date() if hasattr(idx, "date") else idx
-            close = _parse_fx_row(row)
-            if close is not None:
-                available[d] = Decimal(str(round(1.0 / close, 6)))
-        _check_fx_band(available, "yfinance CADUSD=X")
-
-        sorted_available = sorted(available.keys())
-        for d in dates_to_fetch:
-            match = _nearest_prior(d, sorted_available) if d not in available else d
-            if match is not None:
-                rates[d] = available[match]
+        closes = df["Close"]
+        if isinstance(closes, pd.DataFrame):
+            if closes.shape[1] != 1:
+                raise ValueError("FX feed returned more than one close series")
+            closes = closes.iloc[:, 0]
+        rates.update(_read_fx("fx-quotes", dict(
+            dates=keys_to_fetch, closes=[(_observation_day(index), str(float(value))) for index, value in closes.items()],
+        ), keys_to_fetch))
 
         _fx_cache.update(cache_data, {d.isoformat(): str(r) for d, r in rates.items()})
 
@@ -496,6 +449,17 @@ def fetch_fx_rates(dates: list[date]) -> dict[date, Decimal]:
 # ---------------------------------------------------------------------------
 
 _split_cache = _Cache(".split_cache.json", CACHE_TTL_HISTORICAL)
+
+
+def _split_observations(symbol, provider_symbol):
+    rows = []
+    try:
+        _live_market()
+        for index, ratio in yf.Ticker(provider_symbol).splits.items():
+            rows.append((_observation_day(index), str(ratio)))
+    except Exception as error:  # Provider failures degrade per symbol.
+        logger.warning("Split fetch failed for %s: %s", symbol, error)
+    return rows
 
 
 def fetch_split_factors(symbols: list[str], since: date) -> dict[str, Decimal]:
@@ -522,25 +486,11 @@ def fetch_split_factors(symbols: list[str], since: date) -> dict[str, Decimal]:
         return factors
 
     logger.info("Fetching split history for %d symbols...", len(to_fetch))
-    fetched: dict[str, Decimal] = {}
-    for sym in to_fetch:
-        factor = Decimal("1")
-        try:
-            _live_market()
-            splits = yf.Ticker(sym).splits  # Series: date -> ratio
-            for idx, ratio in splits.items():
-                d = idx.date() if hasattr(idx, "date") else idx
-                if d > since and float(ratio) > 0:
-                    factor *= Decimal(str(float(ratio)))
-        except Exception as e:  # yfinance raises broadly; degrade per-symbol
-            logger.warning("Split fetch failed for %s: %s", sym, e)
-        fetched[sym] = factor
-        factors[sym] = factor
-
-    _split_cache.update(
-        cache_data,
-        {f"{sym}:{since.isoformat()}": str(f) for sym, f in fetched.items()},
-    )
+    fetched = read_native("market", "split-factors", "-", body=dict(
+        since=since.isoformat(), observations={sym: _split_observations(sym, sym) for sym in to_fetch},
+    ))
+    factors.update({sym: Decimal(fetched[sym]) for sym in to_fetch})
+    _split_cache.update(cache_data, {f"{sym}:{since.isoformat()}": fetched[sym] for sym in to_fetch})
     return factors
 
 
@@ -582,27 +532,17 @@ def fetch_split_events(
 
     logger.info("Fetching split events for %d symbols...", len(to_fetch))
 
-    def one(sym: str) -> tuple[str, list[tuple[date, Decimal]]]:
-        evs: list[tuple[date, Decimal]] = []
-        try:
-            # yfinance wants dash notation for share classes ("BRK-B").
-            _live_market()
-            splits = yf.Ticker(sym.replace(" ", "-").replace(".", "-")).splits
-            for idx, ratio in splits.items():
-                d = idx.date() if hasattr(idx, "date") else idx
-                if d > since and float(ratio) > 0:
-                    evs.append((d, Decimal(str(float(ratio)))))
-        except Exception as e:  # yfinance raises broadly; degrade per-symbol
-            logger.warning("Split-event fetch failed for %s: %s", sym, e)
-        return sym, sorted(evs)
+    def one(sym):
+        return sym, _split_observations(sym, _to_yfinance_symbol(sym).replace(".", "-"))
 
     with ThreadPoolExecutor(max_workers=8) as pool:
-        for sym, evs in pool.map(one, to_fetch):
-            events[sym] = evs
-
+        observations = dict(pool.map(one, to_fetch))
+    fetched = read_native("market", "split-events", "-", body=dict(
+        since=since.isoformat(), observations=observations,
+    ))
+    events.update({sym: [(date.fromisoformat(day), Decimal(ratio)) for day, ratio in fetched[sym]]
+                   for sym in to_fetch})
     _split_events_cache.update(cache_data, {
-        f"{sym}:{since.isoformat()}": json.dumps(
-            [(d.isoformat(), str(r)) for d, r in events[sym]])
-        for sym in to_fetch
+        f"{sym}:{since.isoformat()}": json.dumps(fetched[sym]) for sym in to_fetch
     })
     return events

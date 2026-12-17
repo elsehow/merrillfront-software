@@ -55,6 +55,7 @@ fn cash_proof_is_about_the_verifier_code() {
         Sha256::digest(source)
     )));
     let ledger = include_str!("ledger.rs");
+    assert!(ledger.contains("cash::assemble_sales(&by_position)"));
     assert!(ledger.contains("cash::execute(&mut books, owner, &plan.calls)"));
     assert!(!ledger.contains("books.sell("));
 }
@@ -454,4 +455,33 @@ fn interleaved_symbols_keep_source_slots_and_one_fee_per_order() {
     };
     assert!(cash::price_group(&[invalid], &[1], 1).is_none());
     assert!(cash::price_group(&[], &[1], 1).is_none());
+}
+
+#[test]
+fn assembled_orders_must_match_each_original_offer() {
+    use cash::{Offered, SaleRow, assemble_sales};
+    let offer = Offered {
+        slot: 2,
+        shares: 7,
+        held: 9,
+        gross: 123,
+    };
+    let row = SaleRow {
+        slot: 2,
+        shares: 7,
+        gross: 123,
+        commission: 3,
+    };
+    assert_eq!(
+        assemble_sales(&[(offer, Some(row))]).unwrap()[0].commission,
+        3
+    );
+    for priced in [
+        None,
+        Some(SaleRow { slot: 1, ..row }),
+        Some(SaleRow { shares: 8, ..row }),
+        Some(SaleRow { gross: 124, ..row }),
+    ] {
+        assert!(assemble_sales(&[(offer, priced)]).is_none());
+    }
 }

@@ -17,6 +17,7 @@ sed 's/[[:blank:]]*$//' "$tmp/Monthly.lean" > "$dest/Monthly.lean"
 index=crates/sim/src/account_ledger/lot_index.rs
 "$tools/charon" rustc --preset=aeneas --sysroot default \
     --start-from lot_index::liquidate --start-from lot_index::refresh_pool_entry \
+    --start-from '{lot_index::SaleTicket for _}::select' \
     --dest-file "$tmp/lot_index.llbc" -- --crate-type lib --edition 2024 -A dead_code "$index"
 "$tools/aeneas" -backend lean -abort-on-error "$tmp/lot_index.llbc" -dest "$tmp"
 sed 's/[[:blank:]]*$//' "$tmp/LotIndex.lean" > "$dest/LotIndex.lean"

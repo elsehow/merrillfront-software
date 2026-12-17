@@ -237,6 +237,7 @@ pub fn execute(
 
 /// One offered lot from a single symbol's order. Gross is booked in
 /// cents. Commission weights use a finer common scale, before rounding.
+#[derive(Clone, Copy)]
 pub struct Offered {
     pub slot: usize,
     pub held: u64,
@@ -272,4 +273,47 @@ fn priced_rows(offers: &[Offered], parts: &[u64]) -> Option<Vec<SaleRow>> {
         i += 1;
     }
     Some(rows)
+}
+
+/// Check the result of joining symbol orders back to the original offers.
+/// No missing row, transposed lot, changed quantity or changed mark may post.
+pub fn assemble_sales(sales: &[(Offered, Option<SaleRow>)]) -> Option<Vec<SaleRow>> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < sales.len() {
+        let (offer, priced) = sales[i];
+        let Some(row) = priced else {
+            return None;
+        };
+        if row.slot != offer.slot || row.shares != offer.shares || row.gross != offer.gross {
+            return None;
+        }
+        rows.push(row);
+        i += 1;
+    }
+    Some(rows)
+}
+
+/// Fund only the shortfall at each payment. The sum of the returned amounts
+/// is the least extra opening balance that makes every payment possible.
+/// Events are chronological (is_inflow, amount) in one common integer unit.
+pub fn cashflow_reserve(opening: u128, events: &[(bool, u128)]) -> Option<Vec<u128>> {
+    let mut cash = opening;
+    let mut sales = Vec::new();
+    let mut i = 0;
+    while i < events.len() {
+        let (inflow, amount) = events[i];
+        if inflow {
+            let Some(total) = cash.checked_add(amount) else {
+                return None;
+            };
+            cash = total;
+            sales.push(0);
+        } else {
+            sales.push(amount.saturating_sub(cash));
+            cash = cash.saturating_sub(amount);
+        }
+        i += 1;
+    }
+    Some(sales)
 }

@@ -45,7 +45,8 @@ theorem sell_and_sweep_journal (rep : Represents 2 r b) (a slot : Usize)
     (fits : b.holdings.cash (Acct.of a) + proceeds.val ≤ U64.max)
     (accepted : (b.sell (Acct.of a) slot.val shares.val proceeds.val).isSome) :
     books.Books.sell_and_sweep r a slot shares proceeds ⦃ out =>
-      ∃ closing changes, Represents 2 out.2 closing ∧ closing.holdings.cash = b.holdings.cash ∧
+      ∃ closing changes, Represents 2 out.2 closing ∧ out.2.accounts.length = r.accounts.length ∧
+        closing.holdings.cash = b.holdings.cash ∧
         b.run [.sell (Acct.of a) slot.val shares.val proceeds.val, .withdraw (Acct.of a) proceeds.val] =
           some (closing, changes) ∧
         ∃ receipt, out.1 = some receipt ∧ SaleReports (parts receipt.proceeds) (receipt.costs.val.map parts) changes ⦄ := by
@@ -57,14 +58,56 @@ theorem sell_and_sweep_journal (rep : Represents 2 r b) (a slot : Usize)
   obtain ⟨⟨report, rfl, reported⟩, midRep⟩ := soldRep
   have ltMid : a.val < mid.accounts.length := length ▸ lt
   simp only [Option.isSome_some, ite_true]
-  step with withdraw_spec midRep a ltMid proceeds as ⟨accepted, after, _, withdrew⟩
+  step with withdraw_spec midRep a ltMid proceeds as ⟨accepted, after, afterLength, withdrew⟩
   simp only [sweptEq, InPlace] at withdrew
   obtain ⟨rfl, afterRep⟩ := withdrew
   simp [massert]
-  refine ⟨closing, afterRep, cashEq, changes, ?_, reported⟩
+  refine ⟨closing, afterRep, afterLength.trans length, cashEq, changes, ?_, reported⟩
   simp [Books.run, Books.step, soldEq, sweptEq, Change.zero_add']
   funext j member
   ext <;> simp
+
+/-- The sale and its cash sweep change only the selected account's selected
+slot. The slot is left empty after a complete sale, keeping later indices
+stable. -/
+theorem sale_lot_frame (opening closing : RustSpecBooks 2 W) (account : Acct)
+    (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
+    (ran : opening.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+      some (closing, changes)) :
+    ∃ held, (opening.holdings.lots account)[slot]? = some (some held) ∧ shares ≤ held.shares ∧
+      closing.holdings.lots = Function.update opening.holdings.lots account
+        ((opening.holdings.lots account).set slot (held.less shares)) := by
+  cases sold : opening.sell account slot shares proceeds with
+  | none => simp [Books.run, Books.step, sold] at ran
+  | some sale =>
+    obtain ⟨after, saleChanges⟩ := sale
+    cases swept : after.withdraw account proceeds with
+    | none => simp [Books.run, Books.step, sold, swept] at ran
+    | some final =>
+      simp [Books.run, Books.step, sold, swept] at ran
+      rw [← ran.1, Holdings.lots_withdraw _ _ _ _ (Books.withdraw_accepted _ _ _ _ swept).1]
+      unfold Books.sell at sold
+      split at sold
+      · cases sold
+      · rename_i h taken raw
+        obtain ⟨taking, took, rfl⟩ := Holdings.sell_accepted _ _ _ _ _ _ _ raw
+        obtain ⟨held, _, found, enough, _, next⟩ := Holdings.takeOut_accepted _ _ _ _ _ _ took
+        obtain ⟨rfl, _⟩ := Option.some.inj sold
+        exact ⟨held, found, enough, congrArg Holdings.lots next⟩
+
+/-- An empty slot remains allocated, so a sale keeps every account's slot
+count. -/
+theorem sale_slot_count (opening closing : RustSpecBooks 2 W) (account : Acct)
+    (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
+    (ran : opening.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+      some (closing, changes)) (other : Acct) :
+    (closing.holdings.lots other).length = (opening.holdings.lots other).length := by
+  obtain ⟨held, _, _, frame⟩ := sale_lot_frame opening closing account slot shares proceeds changes ran
+  rw [frame]
+  by_cases same : other = account
+  · subst other
+    simp
+  · rw [Function.update_of_ne same]
 
 /-- A refused sale has no receipt and leaves the entire Rust book unchanged. -/
 theorem sell_and_sweep_refused (rep : Represents 2 r b) (a slot : Usize)

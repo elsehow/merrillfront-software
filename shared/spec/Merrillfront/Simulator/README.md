@@ -22,6 +22,7 @@ summaries are outside the spec.
 | `Run/HoldingsJournal.lean` | Journal correspondence for individual integer lot book postings, including the translated sale and sweep. |
 | `Run/ShardedHoldings.lean` | The translated scheduled sale step clips the requested shares and posts a sale and sweep in the routed book. The translated refresh reads that book's Canadian pool entry and preserves the indexed totals. |
 | `Run/Liquidation.lean` | The translated liquidation loop visits active tickets in order, threads the sale postings and receipt observer, and conserves a limited share request under the operation contracts. |
+| `Run/IndexedLiquidation.lean` | The translated ticket reads its stored lot address. The proof routes each sale and preserves the shard and slot index through the whole liquidation. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
@@ -69,11 +70,13 @@ tickets from the end of the active list, removes exhausted tickets by
 advancing its prefix boundary, and retains the ticket after a partial
 sale. In limited mode the sold shares plus the remaining request equal
 the opening request. In full mode each accepted sale exhausts its ticket
-and leaves the request unchanged. The shared book's sale proof supplies
-each step's journal and receipt evidence when the ticket routes to a
-represented lot and its rounded price fits. The loop proof also requires
-that each exhausted ticket leaves the remaining prefix ready to sell and
-that the receipt observer satisfies its contract.
+and leaves the request unchanged. The [indexed liquidation proof](Run/IndexedLiquidation.lean)
+derives each sale's route and the remaining prefix's readiness from the
+opening index. The index requires represented shards with zero book cash
+and active tickets pointing to allocated slots. A sale and sweep preserve
+the number of accounts and slots, so the closing index holds for later
+sales, including when a partial sale leaves its ticket in place. The
+receipt observer and rounded price callback supply their contracts.
 
 Maintaining the ticket ordering by basis, establishing the whole-ledger
 contracts, and connecting floating-point budgets and rounding to the
@@ -91,7 +94,7 @@ is installed outside `~/.local/aeneas`.
 ```sh
 sh shared/spec/Merrillfront/Simulator/Run/extract.sh
 cd shared/spec
-LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled Merrillfront.Simulator.Run.Liquidation
+LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled Merrillfront.Simulator.Run.IndexedLiquidation
 ```
 
 Rust tests check the recorded hashes of the driver, the scheduled account

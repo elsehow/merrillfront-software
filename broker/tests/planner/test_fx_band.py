@@ -46,3 +46,19 @@ def test_inverted_wire_quote_is_refused(monkeypatch):
     monkeypatch.setattr(prices.yf, "download", lambda *a, **k: df)
     with pytest.raises(FxRateOutOfBand, match="yfinance"):
         fetch_fx_rates([date(2026, 8, 4)])
+
+
+def test_fx_download_inverts_and_selects_dated_observations(monkeypatch):
+    import pandas as pd
+
+    df = pd.DataFrame(
+        {("Close", "CADUSD=X"): [0.8, 0.625]},
+        index=pd.DatetimeIndex(["2026-08-03", "2026-08-06"]),
+    )
+    monkeypatch.setattr(prices.yf, "download", lambda *args, **kwargs: df)
+    rates = fetch_fx_rates([date(2026, 8, 6), date(2026, 8, 1), date(2026, 8, 5)])
+    assert list(rates.items()) == [
+        (date(2026, 8, 6), Decimal("1.6")),
+        (date(2026, 8, 1), Decimal("1.25")),
+        (date(2026, 8, 5), Decimal("1.25")),
+    ]

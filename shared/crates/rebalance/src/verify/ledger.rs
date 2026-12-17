@@ -152,53 +152,41 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
     // The exported basket has one sale order per symbol. Allocate its minimum
     // commission across the included lots in proportion to marked proceeds.
     let mut sale_groups = BTreeMap::<_, Vec<usize>>::new();
+    let mut by_position = Vec::with_capacity(r.sells.len());
+    let mut marks = Vec::with_capacity(r.sells.len());
     for (i, s) in r.sells.iter().enumerate() {
-        sale_groups
-            .entry(&r.lots[s.lot].symbol)
-            .or_default()
-            .push(i);
+        let lot = &r.lots[s.lot];
+        let mark = lot.price_usd * s.quantity;
+        let offer = cash::Offered {
+            slot: s.lot,
+            held: shares(lot.quantity)?,
+            shares: shares(s.quantity)?,
+            gross: cents(mark)?,
+        };
+        sale_groups.entry(&lot.symbol).or_default().push(i);
+        by_position.push((offer, None));
+        marks.push(mark);
     }
-    let mut by_position = vec![None; r.sells.len()];
     let mut spread_allowance = Decimal::ZERO;
     let mut transaction_cost = Decimal::ZERO;
     for indices in sale_groups.values() {
-        let weights: Vec<_> = indices
-            .iter()
-            .map(|&i| {
-                let s = &r.sells[i];
-                r.lots[s.lot].price_usd * s.quantity
-            })
-            .collect();
+        let weights: Vec<_> = indices.iter().map(|&i| marks[i]).collect();
         let quantity: Decimal = indices.iter().map(|&i| r.sells[i].quantity).sum();
         let commission =
             crate::costs::commission(r.fees.min_commission, r.fees.commission_per_share, quantity);
         let spread = crate::costs::spread(r.fees.spread_rate, weights.iter().sum());
         spread_allowance += round_cents(spread);
         transaction_cost += commission + spread;
-        let offers = indices
-            .iter()
-            .zip(&weights)
-            .map(|(&i, &mark)| {
-                let s = &r.sells[i];
-                Ok::<_, &'static str>(cash::Offered {
-                    slot: s.lot,
-                    held: shares(r.lots[s.lot].quantity)?,
-                    shares: shares(s.quantity)?,
-                    gross: cents(mark)?,
-                })
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let offers: Vec<_> = indices.iter().map(|&i| by_position[i].0).collect();
         let weights = common_weights(&weights).ok_or("Sale weights exceed the book's capacity")?;
         let rows = cash::price_group(&offers, &weights, cents(commission)?)
             .ok_or("Sale fee cannot be attributed to source lots")?;
         for (&idx, row) in indices.iter().zip(rows) {
-            by_position[idx] = Some(row);
+            by_position[idx].1 = Some(row);
         }
     }
-    let sale_rows = by_position
-        .into_iter()
-        .collect::<Option<Vec<_>>>()
-        .ok_or("Missing sale row for a source lot")?;
+    let sale_rows = cash::assemble_sales(&by_position)
+        .ok_or("Missing or mismatched sale row for a source lot")?;
     let mut buy_rows = Vec::with_capacity(r.orders.len());
     let mut purchases = Vec::with_capacity(r.orders.len());
     for o in &r.orders {

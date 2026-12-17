@@ -6,8 +6,7 @@
 use super::{
     Date, PURCHASE_HOLDING, Sales, Shares, TaxAmounts,
     lot_index::{
-        GROUP, PoolBook, Proceeds, SaleBook, SaleTicket, Selection, liquidate, refresh_pool_entry,
-        shard,
+        GROUP, PoolBook, Proceeds, SaleBook, Ticket, liquidate, refresh_pool_entry, shard,
     },
 };
 use crate::{
@@ -17,32 +16,17 @@ use crate::{
 use books::{Books, Key, Part};
 use std::sync::{Arc, OnceLock};
 
-/// A lot selector. Quantities, ownership and both costs live only in Books.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Ticket {
-    holding: usize,
-    slot: usize,
-    pool: usize,
+pub(super) struct Scheduling {
     pub(super) date: Date,
-    /// Selection only. Keep the unrounded price that set the priority.
     /// Two lots stepped up at the same quote must remain tied even if
-    /// rounding their *total* costs to cents gave different unit ratios.
+    /// rounding their total costs to cents gave different unit ratios.
     priority: f64,
-}
-
-impl SaleTicket for Ticket {
-    fn select(&self) -> Selection {
-        Selection {
-            pool: self.pool,
-            account: self.holding,
-            slot: self.slot,
-        }
-    }
 }
 
 /// Keep the valid prefix of tickets even if receipt processing unwinds.
 struct ActiveLots<'a> {
-    tickets: &'a mut Vec<Ticket>,
+    tickets: &'a mut Vec<Ticket<Scheduling>>,
     active: usize,
 }
 
@@ -68,7 +52,7 @@ pub(super) struct Holdings {
     /// untouched property until its first trade.
     records: Vec<Arc<Books>>,
     /// Highest US basis per unit last, most recent first on a tie.
-    pub(super) lots: Vec<Ticket>,
+    pub(super) lots: Vec<Ticket<Scheduling>>,
     /// Read index, refreshed only from Books::entry. The proved book
     /// keeps pools as a sparse list. Look up a changed pool once instead
     /// of scanning the list for every lot at every monthly valuation.
@@ -123,7 +107,7 @@ fn weights([first, _]: Shares) -> Vec<Part> {
 }
 
 #[cfg(test)]
-fn us_basis(records: &Books, t: Ticket) -> u64 {
+fn us_basis(records: &Books, t: Ticket<Scheduling>) -> u64 {
     let k = Key::Lot(t.holding, t.slot);
     records.entry(US, 0, k).1 + records.entry(US, 1, k).1
 }
@@ -194,12 +178,11 @@ impl Holdings {
             holding,
             slot,
             pool,
-            date,
-            priority,
+            metadata: Scheduling { date, priority },
         };
         let at = self
             .lots
-            .partition_point(|other| other.priority <= ticket.priority);
+            .partition_point(|other| other.metadata.priority <= ticket.metadata.priority);
         self.lots.insert(at, ticket);
         Ok(())
     }
@@ -300,7 +283,7 @@ impl Holdings {
                 let pool = t.pool;
                 self.marks.take();
                 Self::refresh_totals(records, &mut self.pools[pool], &mut self.totals, pool);
-                let term = usize::from(is_long_term(t.date, date));
+                let term = usize::from(is_long_term(t.metadata.date, date));
                 for part in sold.proceeds {
                     let i = part.person;
                     let us = (part.shares as i128 - books::amount_of(i, &sold.costs[US]) as i128)
@@ -360,15 +343,16 @@ impl Holdings {
                 let key = Key::Lot(t.holding, t.slot);
                 let (q, cost) = r.entry(US, heir, key);
                 let mut basis = dollars(cost);
-                t.priority = step.adjusted(t.priority, price);
-                step.apply(&mut basis, &mut t.date, units(q) * price);
+                t.metadata.priority = step.adjusted(t.metadata.priority, price);
+                step.apply(&mut basis, &mut t.metadata.date, units(q) * price);
                 r.rebase(US, heir, key, q, to_cents(basis))
                     .expect("inherited lot");
             }
         }
         Arc::make_mut(&mut self.records[shard(self.purchase_pool)])
             .retitle(PURCHASE_HOLDING, successors);
-        self.lots.sort_by(|a, b| a.priority.total_cmp(&b.priority));
+        self.lots
+            .sort_by(|a, b| a.metadata.priority.total_cmp(&b.metadata.priority));
         for pool in 0..self.pools.len() {
             self.refresh(pool);
         }
@@ -572,7 +556,7 @@ mod tests {
         let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
         h.buy(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
-        assert_eq!(h.lots.last().unwrap().date, ymd(2028, 1, 1));
-        assert_eq!(h.lots[0].priority, h.lots[1].priority);
+        assert_eq!(h.lots.last().unwrap().metadata.date, ymd(2028, 1, 1));
+        assert_eq!(h.lots[0].metadata.priority, h.lots[1].metadata.priority);
     }
 }

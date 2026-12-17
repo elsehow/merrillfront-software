@@ -273,6 +273,10 @@ fn each_shared_python_test_directory_runs_in_its_own_process() {
         "|test --locked --offline --manifest-path tools/compute/Cargo.toml --target-dir {}/shared/target/synthetic-benchmark|",
         checkout.root.display()
     )));
+    assert!(checkout.cargo_log().contains(&format!(
+        "|test --locked --offline --manifest-path tools/housing_snapshot/Cargo.toml --target-dir {}/shared/target/workspace-check|",
+        checkout.root.display()
+    )));
 }
 
 #[test]

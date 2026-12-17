@@ -13,153 +13,64 @@ Example usage:
     bundle = load_all(config_dir)
 """
 
-from .types import Cash, Portfolio, RealizedTrade, TaxLot, Trade
-
-from .config import (
-    Config,
-    ConfigBundle,
-    Equivalents,
-    SymbolMapping,
-    TaxRates,
-    load_all,
-    load_config,
-    load_equivalents,
-    load_symbol_mapping,
-)
-
-from .loader import ParseError, load_portfolio
-
-from .filters import FILTERS, Filter, query_lots
-
-from .exposure import calculate_exposure, exposure_percentages
-
-from .consolidation import (
-    YtdTaxPosition,
-    bucket_pnl,
-    compute_ytd_tax_position,
-)
-
-from .reserve import ReserveEstimate, compute_loss_reserve
-
-from .canadian_tax import (
-    CanadianGainsView,
-    CanadianTradeDetail,
-    ProjectedCanadianGain,
-    build_acb_pools,
-    compute_canadian_gains,
-    project_canadian_gains,
-)
-
-from .allocation import (
-    AllocationRow,
-    compute_allocation_view,
-)
-
-from .dashboard_data import (
-    DividendView,
-    LotDetail,
-    PnlView,
-    StockPosition,
-    TransitionView,
-    compute_dividend_view,
-    compute_pnl_view,
-    compute_transition_view,
-)
-
-from .tax import estimate_annual_tax, load_tax_profile
-
-from .prices import fetch_dividend_rates, fetch_fx_rates, fetch_historical_values, fetch_prices, refresh_portfolio_prices
-
-from .wash import build_recent_buys, build_recent_sells, is_wash_restricted
-
-from .optimizer.trade_plan import BuyAction, SellAction, TradePlan
-
-from .views import (
-    AllocationRowView,
-    HarvestStats,
-    MovesView,
-    PortfolioView,
-    TaxView,
-)
-
-from .cli import main as cli
+from importlib import import_module
+import sys
+from types import ModuleType
 
 
-__all__ = [
-    # Types
-    "TaxLot",
-    "Trade",
-    "Cash",
-    "Portfolio",
-    "RealizedTrade",
-    # Config
-    "Config",
-    "ConfigBundle",
-    "TaxRates",
-    "SymbolMapping",
-    "Equivalents",
-    "load_all",
-    "load_config",
-    "load_symbol_mapping",
-    "load_equivalents",
-    # Loading
-    "load_portfolio",
-    "ParseError",
-    # Filters
-    "FILTERS",
-    "Filter",
-    "query_lots",
-    # Exposure
-    "calculate_exposure",
-    "exposure_percentages",
-    # Consolidation
-    "YtdTaxPosition",
-    "bucket_pnl",
-    "compute_ytd_tax_position",
-    # Reserve
-    "ReserveEstimate",
-    "compute_loss_reserve",
-    # Canadian Tax
-    "CanadianGainsView",
-    "CanadianTradeDetail",
-    "ProjectedCanadianGain",
-    "build_acb_pools",
-    "compute_canadian_gains",
-    "project_canadian_gains",
-    # Allocation
-    "AllocationRow",
-    "compute_allocation_view",
-    # Portfolio summaries
-    "DividendView",
-    "LotDetail",
-    "PnlView",
-    "StockPosition",
-    "TransitionView",
-    "compute_dividend_view",
-    "compute_pnl_view",
-    "compute_transition_view",
-    # Tax
-    "estimate_annual_tax",
-    "load_tax_profile",
-    # Prices
-    "fetch_dividend_rates",
-    "fetch_fx_rates",
-    "fetch_historical_values",
-    "fetch_prices",
-    "refresh_portfolio_prices",
-    # Wash
-    "build_recent_sells",
-    "is_wash_restricted",
-    # Trade plan types
-    "BuyAction",
-    "SellAction",
-    "TradePlan",
-    # Views
-    "AllocationRowView",
-    "HarvestStats",
-    "MovesView",
-    "PortfolioView",
-    "TaxView",
-    # CLI
-    "cli",
-]
+def _exports(package, groups):
+    """Expose the package API without loading unrelated commands or starting native tools."""
+    modules = {name: module for module, names in groups.items() for name in names}
+
+    def resolve(name):
+        if name not in modules:
+            raise AttributeError(f"module {package!r} has no attribute {name!r}")
+        module = import_module(f"{package}.{modules[name]}")
+        value = getattr(module, "main" if name == "cli" else name)
+        vars(sys.modules[package])[name] = value
+        return value
+
+    return list(modules), resolve
+
+
+class _Planner(ModuleType):
+    # The historical public name planner.cli is the Click command. Importing
+    # planner.cli directly would otherwise replace that alias with the module.
+    def __setattr__(self, name, value):
+        if name == "cli" and isinstance(value, ModuleType):
+            value = value.main
+        super().__setattr__(name, value)
+
+
+sys.modules[__name__].__class__ = _Planner
+__all__, __getattr__ = _exports(__name__, {
+    "types": ("Cash", "Portfolio", "RealizedTrade", "TaxLot", "Trade",),
+    "config": (
+        "Config", "ConfigBundle", "Equivalents", "SymbolMapping", "TaxRates", "load_all",
+        "load_config", "load_equivalents", "load_symbol_mapping",
+    ),
+    "loader": ("ParseError", "load_portfolio",),
+    "filters": ("FILTERS", "Filter", "query_lots",),
+    "exposure": ("calculate_exposure", "exposure_percentages",),
+    "consolidation": ("YtdTaxPosition", "bucket_pnl", "compute_ytd_tax_position",),
+    "reserve": ("ReserveEstimate", "compute_loss_reserve",),
+    "canadian_tax": (
+        "CanadianGainsView", "CanadianTradeDetail", "ProjectedCanadianGain", "build_acb_pools",
+        "compute_canadian_gains", "project_canadian_gains",
+    ),
+    "allocation": ("AllocationRow", "compute_allocation_view",),
+    "dashboard_data": (
+        "DividendView", "LotDetail", "PnlView", "StockPosition", "TransitionView",
+        "compute_dividend_view", "compute_pnl_view", "compute_transition_view",
+    ),
+    "tax": ("estimate_annual_tax", "load_tax_profile",),
+    "prices": (
+        "fetch_dividend_rates", "fetch_fx_rates", "fetch_historical_values", "fetch_prices",
+        "refresh_portfolio_prices",
+    ),
+    "wash": ("build_recent_buys", "build_recent_sells", "is_wash_restricted",),
+    "optimizer.trade_plan": ("BuyAction", "SellAction", "TradePlan",),
+    "views": ("AllocationRowView", "HarvestStats", "MovesView", "PortfolioView", "TaxView",),
+    "cli": ("cli",),
+})
+__all__.remove("build_recent_buys")  # Historically available only by explicit import.

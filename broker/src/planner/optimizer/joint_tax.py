@@ -167,21 +167,16 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
               for i, lot in enumerate(portfolio.lots)} for scenario in range(len(pools))]
     bank = bank_before_year(config.canada_net_capital_loss_cad, shared, clock.today().year, config.canada_loss_bank_as_of_year)
     from ..constants import CAN_INCLUSION_RATE
-    cash = max(Decimal(0), portfolio.cash.usd_balance - config.min_cash_reserve)
+    from .cashflow_reserve import future_sales
+    today = clock.today()
+    _, scheduled = future_sales(portfolio, config, today)
     future_uses = []
     market_value = sum((lot.market_value for lot in portfolio.lots), Decimal(0))
     ca_gain_ratio = max(0.0, sum(gains[0].values()) / float(market_value)) if market_value > 0 else 0.0
-    flows = [(n.target_date, 0, n.amount) for n in config.expected_cash_inflows]
-    flows += [(n.target_date, 1, -n.amount) for n in config.future_cash_needs]
-    for when, _, amount in sorted(flows):
-        if when < clock.today():
-            continue
-        cash += amount
-        if cash < 0:
-            sale = float(-cash)
-            future_uses.append((sale * float(portfolio.gain_ratio), sale * ca_gain_ratio * float(CAN_INCLUSION_RATE),
-                                (when - clock.today()).days / 365.25))
-            cash = Decimal(0)
+    for when, amount in scheduled:
+        sale = float(amount)
+        future_uses.append((sale * float(portfolio.gain_ratio), sale * ca_gain_ratio * float(CAN_INCLUSION_RATE),
+                            (when - today).days / 365.25))
     return JointTaxModel(profile, float(ytd.net_st - config.loss_carryforward_st),
                          float(ytd.net_lt - config.loss_carryforward_lt) + float(capital_gain_distributions), float(dividends), float(qualified),
                          float(shared.net_for_year(clock.today().year)), float(bank), float(fx),

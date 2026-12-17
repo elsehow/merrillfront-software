@@ -1365,7 +1365,7 @@ def broker_cash.execute
   broker_cash.execute_loop book owner calls (alloc.vec.Vec.new Sale) 0#usize
 
 /-- [books::broker_cash::Offered]
-    Source: 'src/broker_cash.rs', lines 240:0-245:1
+    Source: 'src/broker_cash.rs', lines 241:0-246:1
     Visibility: public -/
 structure broker_cash.Offered where
   slot : Std.Usize
@@ -1479,7 +1479,7 @@ def rounding.split
     else rounding.allocate amount weights total1
 
 /-- [books::broker_cash::priced_rows]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 261:4-275:1 -/
+    Source: 'src/broker_cash.rs', lines 262:4-276:1 -/
 @[rust_loop_body]
 def broker_cash.priced_rows_loop.body
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -1511,7 +1511,7 @@ def broker_cash.priced_rows_loop.body
   else ok (done (some rows))
 
 /-- [books::broker_cash::priced_rows]: loop 0:
-    Source: 'src/broker_cash.rs', lines 261:4-275:1 -/
+    Source: 'src/broker_cash.rs', lines 262:4-276:1 -/
 @[rust_loop]
 def broker_cash.priced_rows_loop
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
@@ -1524,7 +1524,7 @@ def broker_cash.priced_rows_loop
     (rows, i)
 
 /-- [books::broker_cash::priced_rows]:
-    Source: 'src/broker_cash.rs', lines 258:0-275:1 -/
+    Source: 'src/broker_cash.rs', lines 259:0-276:1 -/
 @[reducible]
 def broker_cash.priced_rows
   (offers : Slice broker_cash.Offered) (parts : Slice Std.U64) :
@@ -1534,7 +1534,7 @@ def broker_cash.priced_rows
     broker_cash.SaleRow) 0#usize
 
 /-- [books::broker_cash::price_group]:
-    Source: 'src/broker_cash.rs', lines 248:0-256:1
+    Source: 'src/broker_cash.rs', lines 249:0-257:1
     Visibility: public -/
 def broker_cash.price_group
   (offers : Slice broker_cash.Offered) (weights : Slice Std.U128)
@@ -1551,6 +1551,121 @@ def broker_cash.price_group
     then ok none
     else let s := alloc.vec.Vec.deref parts
          broker_cash.priced_rows offers s
+
+/-- [books::broker_cash::assemble_sales]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 283:4-295:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.assemble_sales_loop.body
+  (sales : Slice (broker_cash.Offered × (Option broker_cash.SaleRow)))
+  (rows : alloc.vec.Vec broker_cash.SaleRow) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec broker_cash.SaleRow) × Std.Usize)
+    (Option (alloc.vec.Vec broker_cash.SaleRow)))
+  := do
+  let i1 := Slice.len sales
+  if i < i1
+  then
+    let p ← Slice.index_usize sales i
+    let (offer, _) := p
+    let (_, priced) := p
+    match priced with
+    | none => ok (done none)
+    | some row =>
+      if row.slot != offer.slot
+      then ok (done none)
+      else
+        if row.shares != offer.shares
+        then ok (done none)
+        else
+          if row.gross != offer.gross
+          then ok (done none)
+          else
+            let rows1 ← alloc.vec.Vec.push rows row
+            let i2 ← i + 1#usize
+            ok (cont (rows1, i2))
+  else ok (done (some rows))
+
+/-- [books::broker_cash::assemble_sales]: loop 0:
+    Source: 'src/broker_cash.rs', lines 283:4-295:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.assemble_sales_loop
+  (sales : Slice (broker_cash.Offered × (Option broker_cash.SaleRow)))
+  (rows : alloc.vec.Vec broker_cash.SaleRow) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec broker_cash.SaleRow))
+  := do
+  loop
+    (fun (rows1, i1) => broker_cash.assemble_sales_loop.body sales rows1 i1)
+    (rows, i)
+
+/-- [books::broker_cash::assemble_sales]:
+    Source: 'src/broker_cash.rs', lines 280:0-295:1
+    Visibility: public -/
+@[reducible]
+def broker_cash.assemble_sales
+  (sales : Slice (broker_cash.Offered × (Option broker_cash.SaleRow))) :
+  Result (Option (alloc.vec.Vec broker_cash.SaleRow))
+  := do
+  broker_cash.assemble_sales_loop sales (alloc.vec.Vec.new broker_cash.SaleRow)
+    0#usize
+
+/-- [books::broker_cash::cashflow_reserve]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 304:4-319:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.cashflow_reserve_loop.body
+  (events : Slice (Bool × Std.U128)) (cash : Std.U128)
+  (sales : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × (alloc.vec.Vec Std.U128) × Std.Usize)
+    (Option (alloc.vec.Vec Std.U128)))
+  := do
+  let i1 := Slice.len events
+  if i < i1
+  then
+    let p ← Slice.index_usize events i
+    let (inflow, _) := p
+    let (_, amount) := p
+    if inflow
+    then
+      let o ← lift (U128.checked_add cash amount)
+      match o with
+      | none => ok (done none)
+      | some total1 =>
+        let sales1 ← alloc.vec.Vec.push sales 0#u128
+        let i2 ← i + 1#usize
+        ok (cont (total1, sales1, i2))
+    else
+      let i2 ← lift (core.num.U128.saturating_sub amount cash)
+      let sales1 ← alloc.vec.Vec.push sales i2
+      let cash1 ← lift (core.num.U128.saturating_sub cash amount)
+      let i3 ← i + 1#usize
+      ok (cont (cash1, sales1, i3))
+  else ok (done (some sales))
+
+/-- [books::broker_cash::cashflow_reserve]: loop 0:
+    Source: 'src/broker_cash.rs', lines 304:4-319:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.cashflow_reserve_loop
+  (events : Slice (Bool × Std.U128)) (cash : Std.U128)
+  (sales : alloc.vec.Vec Std.U128) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  loop
+    (fun (cash1, sales1, i1) => broker_cash.cashflow_reserve_loop.body events
+      cash1 sales1 i1)
+    (cash, sales, i)
+
+/-- [books::broker_cash::cashflow_reserve]:
+    Source: 'src/broker_cash.rs', lines 300:0-319:1
+    Visibility: public -/
+@[reducible]
+def broker_cash.cashflow_reserve
+  (opening : Std.U128) (events : Slice (Bool × Std.U128)) :
+  Result (Option (alloc.vec.Vec Std.U128))
+  := do
+  broker_cash.cashflow_reserve_loop events opening (alloc.vec.Vec.new Std.U128)
+    0#usize
 
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5

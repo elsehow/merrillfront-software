@@ -83,6 +83,7 @@ def bookLiquidationPosting (W : Type) (volume : Slice books.Books → T → ℕ)
   ∃ (lot : RoutedLot W records (select ticket) (volume records ticket)) (changed : books.Books)
     (closing : RustSpecBooks 2 W) (proceeds : ℕ) (changes : Fin 2 → ℕ → Change),
     after = records.set lot.index changed ∧ Represents 2 changed closing ∧
+    changed.accounts.length = (records.val[lot.index.val]'lot.bound).accounts.length ∧
     closing.holdings.cash = lot.book.holdings.cash ∧
     lot.book.run [.sell (Acct.of (select ticket).account) (select ticket).slot.val shares proceeds,
       .withdraw (Acct.of (select ticket).account) proceeds] = some (closing, changes) ∧
@@ -122,16 +123,16 @@ theorem book_liquidation_operations {W : Type}
   · simpa only [takeShares, zero, ite_true] using posting
   · simp only [takeShares, zero, ite_false]
     simp only [zero, ite_false] at posting
-    obtain ⟨sale, changed, closing, changes, q, agrees, represented, _, exhausted, remainder, cash, ran, report⟩ := posting
+    obtain ⟨sale, changed, closing, changes, q, agrees, represented, accounts, _, exhausted, remainder, cash, ran, report⟩ := posting
     subst out
-    refine ⟨sale, rfl, ⟨lot, changed, closing, (rounded q).val, changes, rfl, represented, cash, ran, report⟩,
+    refine ⟨sale, rfl, ⟨lot, changed, closing, (rounded q).val, changes, rfl, represented, accounts, cash, ran, report⟩,
       exhausted, remainder, ?_⟩
     intro all
     have eqHeld : (if full then volume records t else min left.val (volume records t)) = volume records t := by
       exact of_decide_eq_true (exhausted.symm.trans all)
     apply preserves found valid
     rw [eqHeld] at ran
-    exact ⟨lot, changed, closing, (rounded q).val, changes, rfl, represented, cash, ran, report⟩
+    exact ⟨lot, changed, closing, (rounded q).val, changes, rfl, represented, accounts, cash, ran, report⟩
 
 /-- The production loop processes the active suffix in descending ticket
 order. It returns the prefix length, unsold request, booked changes and

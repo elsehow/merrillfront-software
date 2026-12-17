@@ -168,6 +168,6 @@ pub fn read(operation: &str, input: impl Read) -> Result<Value> {
             Ok(json!(request.obsolete()))
         }
         "select-marks" => Ok(serde_json::from_reader::<_, Marks>(input)?.select()),
-        _ => bail!("Unknown broker market operation {operation}"),
+        _ => crate::market_history::read(operation, input),
     }
 }

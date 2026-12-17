@@ -58,15 +58,29 @@ structure Selection where
 structure SaleTicket (Self : Type _) where
   select : Self → Result Selection
 
+/-- [lot_index::Ticket]
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 36:0-41:1 -/
+structure Ticket (M : Type _) where
+  holding : Std.Usize
+  slot : Std.Usize
+  pool : Std.Usize
+  metadata : M
+
+/-- [lot_index::{impl lot_index::SaleTicket for lot_index::Ticket<M>}::select]:
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 44:4-50:5 -/
+def Ticket.Insts.Lot_indexSaleTicket.select
+  {M : Type _} (self : Ticket M) : Result Selection := do
+  ok { pool := self.pool, account := self.holding, slot := self.slot }
+
 /-- [lot_index::Sale]
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 34:0-38:1 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 53:0-57:1 -/
 structure Sale (R : Type _) where
   left : Std.U64
   exhausted : Bool
   receipt : R
 
 /-- [lot_index::sell_lot]:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 41:0-61:1 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 60:0-80:1 -/
 def sell_lot
   {B : Type _} {T1 : Type _} {Clause0_Receipt : Type _} (SaleBookInst :
   SaleBook B Clause0_Receipt) (ProceedsInst : Proceeds T1) (records : Slice B)
@@ -96,7 +110,7 @@ def sell_lot
     ok (some { left := i1, exhausted := (take = held), receipt }, records1)
 
 /-- [lot_index::liquidate]: loop body 0:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 1:0-86:5 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 1:0-105:5 -/
 @[rust_loop_body]
 def liquidate_loop.body
   {B : Type _} {T : Type _} {T2 : Type _} {T3 : Type _} {Clause0_Receipt :
@@ -128,7 +142,7 @@ def liquidate_loop.body
   else ok (done (left, records, active, observe))
 
 /-- [lot_index::liquidate]: loop 0:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 1:0-86:5 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 1:0-105:5 -/
 @[rust_loop]
 def liquidate_loop
   {B : Type _} {T : Type _} {T2 : Type _} {T3 : Type _} {Clause0_Receipt :
@@ -148,7 +162,7 @@ def liquidate_loop
     (records, active, left, observe)
 
 /-- [lot_index::liquidate]:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 65:0-88:1 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 84:0-107:1 -/
 @[reducible]
 def liquidate
   {B : Type _} {T : Type _} {T2 : Type _} {T3 : Type _} {Clause0_Receipt :
@@ -165,7 +179,7 @@ def liquidate
     records tickets active left full quote observe
 
 /-- [lot_index::refresh_entry]:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 91:0-95:1 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 110:0-114:1 -/
 def refresh_entry
   (total : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))
   (current : (Std.U64 × Std.U64)) :
@@ -181,7 +195,7 @@ def refresh_entry
   ok ((i7, i9), current)
 
 /-- [lot_index::refresh_pool_entry]:
-    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 97:0-106:1 -/
+    Source: 'crates/sim/src/account_ledger/lot_index.rs', lines 116:0-125:1 -/
 def refresh_pool_entry
   {B : Type _} (PoolBookInst : PoolBook B) (records : Slice B)
   (total : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))

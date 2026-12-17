@@ -3,18 +3,22 @@
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 import pandas as pd
 import pytest
 
 from src.planner.prices import (
+    fetch_historical_values,
     fetch_prices,
+    fetch_split_events,
+    fetch_split_factors,
     refresh_portfolio_prices,
     _Cache,
     _extract_closes,
-    _nearest_prior,
 )
+from src.planner import clock, prices
 from src.planner.types import Cash, Portfolio, TaxLot
 
 
@@ -311,30 +315,6 @@ class TestExtractCloses:
         assert "BAD" not in result
 
 
-# ---------------------------------------------------------------------------
-# _nearest_prior
-# ---------------------------------------------------------------------------
-
-
-class TestNearestPrior:
-    def test_exact_match(self):
-        dates = [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)]
-        assert _nearest_prior(date(2024, 1, 2), dates) == date(2024, 1, 2)
-
-    def test_falls_back_to_prior(self):
-        dates = [date(2024, 1, 1), date(2024, 1, 3)]
-        # Jan 2 is a gap — should get Jan 1
-        assert _nearest_prior(date(2024, 1, 2), dates) == date(2024, 1, 1)
-
-    def test_no_prior_uses_earliest(self):
-        dates = [date(2024, 1, 5), date(2024, 1, 6)]
-        # Target before all dates — falls back to earliest
-        assert _nearest_prior(date(2024, 1, 1), dates) == date(2024, 1, 5)
-
-    def test_empty_returns_none(self):
-        assert _nearest_prior(date(2024, 1, 1), []) is None
-
-
 def test_startup_does_not_apply_quotes_older_than_export(monkeypatch):
     from src.planner.prices import _price_cache
     _price_cache.save({'VTI':['50','2026-09-04']})
@@ -349,3 +329,33 @@ def test_startup_does_not_apply_quotes_older_than_export(monkeypatch):
     result = refresh_portfolio_prices(book,allow_stale=True)
     assert result.lots[0].market_price == Decimal(110)
     assert result.price_as_of == date.today().isoformat()
+
+
+def test_historical_values_omit_target_rows_with_missing_prices(monkeypatch):
+    observations = pd.DataFrame(
+        {("Close", "INVENTED-A"): [10.0, 12.0, 20.0, 100.0],
+         ("Close", "INVENTED_B"): [5.0, None, 10.0, 100.0]},
+        index=pd.DatetimeIndex(["2025-12-30", "2026-01-01", "2026-03-23", "2026-03-25"], tz="America/New_York"),
+    )
+    download = MagicMock(return_value=observations)
+    monkeypatch.setattr(prices.yf, "download", download)
+    with clock.freeze(date(2026, 3, 31)):
+        holdings = {"INVENTED A": 2.0, "INVENTED_B": 1.0}
+        assert fetch_historical_values(holdings, 100.0) == {"1w": 150.0, "3mo": 125.0}
+        assert fetch_historical_values(holdings, 100.0) == {"1w": 150.0, "3mo": 125.0}
+    download.assert_called_once()
+
+
+def test_native_split_selection_feeds_factors_events_and_both_existing_caches(monkeypatch):
+    dates = pd.DatetimeIndex(["2026-04-04", "2026-04-01", "2026-04-02", "2026-04-03"])
+    observations = pd.Series([3.0, 7.0, 0.5, 0.0], index=dates)
+    ticker = MagicMock(return_value=SimpleNamespace(splits=observations))
+    monkeypatch.setattr(prices.yf, "Ticker", ticker)
+    since = date(2026, 4, 1)
+    symbol = "INVENTED.A"
+    expected_events = [(date(2026, 4, 2), Decimal("0.5")), (date(2026, 4, 4), Decimal("3"))]
+    assert fetch_split_factors([symbol], since) == {symbol: Decimal("1.5")}
+    assert fetch_split_events([symbol], since) == {symbol: expected_events}
+    assert fetch_split_factors([symbol], since) == {symbol: Decimal("1.5")}
+    assert fetch_split_events([symbol], since) == {symbol: expected_events}
+    assert [call.args for call in ticker.call_args_list] == [(symbol,), ("INVENTED-A",)]

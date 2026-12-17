@@ -157,7 +157,7 @@ class Config:
     data_paths: dict[str, str] | None = None
     # Cash-flow-aware rebalancing: how many months ahead to look when
     # computing the bond reserve from future cash needs. See
-    # optimizer/cashflow_reserve.py for algorithm and literature refs.
+    # the cashflow review in the Rust rebalance crate.
     cashflow_reserve_horizon_months: int = 12
     cma: CapitalMarketAssumptions | None = None
     # Drift penalty preferences (optimizer/objective.py). The penalty is the

@@ -86,4 +86,48 @@ theorem price_group_spec (offers : Slice Offered) (weights : Slice U128) (commis
       rw [fees]
       simpa [alloc.vec.Vec.deref] using splitFees parts rfl
 
+/-- After symbol orders are joined, every original offer has a priced
+row. The posted rows preserve both the source data in offer order and
+the entire priced rows, including their assigned commissions. -/
+theorem assemble_sales_spec (sales : Slice (Offered × Option SaleRow)) :
+    assemble_sales sales ⦃ r => ∀ rows, r = some rows →
+      rows.val.map bookedLot = sales.val.map (offeredLot ∘ Prod.fst) ∧
+      rows.val.map some = sales.val.map Prod.snd ⦄ := by
+  unfold assemble_sales assemble_sales_loop
+  apply loop.spec_decr_nat (measure := fun (_, i) => sales.val.length - i.val)
+    (inv := fun (rows, i) => i.val ≤ sales.val.length ∧ rows.val.length = i.val ∧
+      rows.val.map bookedLot = (sales.val.take i.val).map (offeredLot ∘ Prod.fst) ∧
+      rows.val.map some = (sales.val.take i.val).map Prod.snd)
+  · rintro ⟨rows, i⟩ ⟨le, size, lots, priced⟩
+    simp only [assemble_sales_loop.body]
+    split
+    · have lt : i.val < sales.val.length := by scalar_tac
+      step with Slice.index_usize_spec sales i lt as ⟨p, hp⟩
+      rcases p with ⟨offer, _ | row⟩
+      · simp
+      simp [bne_iff_ne, -List.map_take]
+      split
+      case isFalse => simp
+      split
+      case isFalse => simp
+      split
+      case isFalse => simp
+      have slot : row.slot = offer.slot := by scalar_tac
+      have shares : row.shares = offer.shares := by scalar_tac
+      have gross : row.gross = offer.gross := by scalar_tac
+      have room : rows.val.length < Usize.max := by scalar_tac
+      step with alloc.vec.Vec.push_spec rows _ room as ⟨next, hn⟩
+      step as ⟨j, hj⟩
+      refine ⟨by omega, by simp [hn, size, hj], ?_, ?_, by omega⟩
+      · rw [hn, hj, List.take_succ_eq_append_getElem lt, ←hp, List.map_append,
+          List.map_append, lots]
+        simp [bookedLot, offeredLot, slot, shares, gross]
+      · rw [hn, hj, List.take_succ_eq_append_getElem lt, ←hp, List.map_append,
+          List.map_append, priced]
+        rfl
+    · have he : i.val = sales.val.length := by scalar_tac
+      simp [he] at lots priced
+      simp [lots, priced]
+  · simp
+
 end Merrillfront.BrokerCash.Native

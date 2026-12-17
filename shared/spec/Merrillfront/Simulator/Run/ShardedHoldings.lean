@@ -67,7 +67,8 @@ theorem sell_lot_journal {W Q : Type} (pricing : lot_index.Proceeds Q) (quote : 
     lot_index.sell_lot saleBook pricing records selected left full quote ⦃ out =>
       if take = 0 then out = (none, records) else
         ∃ sale : lot_index.Sale books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
-          out = (some sale, records.set i after) ∧ Represents 2 after closing ∧ q.val = take ∧
+          out = (some sale, records.set i after) ∧ Represents 2 after closing ∧
+          after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧
           sale.exhausted = decide (take = held) ∧ sale.left.val = (if full then left.val else left.val - take) ∧
           closing.holdings.cash = b.holdings.cash ∧
           b.run [.sell (Acct.of selected.account) selected.slot.val take (rounded q).val,
@@ -110,14 +111,14 @@ theorem sell_lot_journal {W Q : Type} (pricing : lot_index.Proceeds Q) (quote : 
     have fit := fits take (by rwa [← heldEq])
     simp only [zero, ite_false, priced]
     step with sell_and_sweep_journal rep _ _ account take (rounded take) fit accepted
-      as ⟨out, closing, changes, afterRep, cash, ran, receipt, reported, report⟩
+      as ⟨out, closing, changes, afterRep, accounts, cash, ran, receipt, reported, report⟩
     obtain ⟨response, after⟩ := out
     dsimp only at reported
     subst response
     step with left_after full left take enough as ⟨remaining, remainingEq⟩
     have nonzero : take.val ≠ 0 := by omega
     simp only [nonzero, ite_false]
-    refine ⟨_, after, closing, changes, take, rfl, rfl, afterRep, rfl, ?_, remainingEq, cash, ran, report⟩
+    refine ⟨_, after, closing, changes, take, rfl, rfl, afterRep, accounts, rfl, ?_, remainingEq, cash, ran, report⟩
     simp
     constructor
     · rintro rfl; rfl

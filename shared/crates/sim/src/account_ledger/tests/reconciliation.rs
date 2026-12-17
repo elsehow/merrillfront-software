@@ -34,7 +34,7 @@ fn compare_holdings(scheduled: &Ledger, native: &AccountHoldings) {
     assert_eq!(book.lots.len(), active.len());
     for (i, (lot, native)) in book.lots.iter().zip(&active).enumerate() {
         let (units, basis) = book.lot(i);
-        assert_eq!(lot.date, native.acquired_at);
+        assert_eq!(lot.metadata.date, native.acquired_at);
         near(units, native.quantity.amount().to_f64().unwrap());
         near(basis, native.us_basis.to_f64_lossy());
     }

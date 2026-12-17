@@ -24,7 +24,7 @@ from ..consolidation import YtdTaxPosition, portfolio_ytd
 from ..tax_engine import TaxEngine
 from ..types import Portfolio
 from .joint_tax import JointTaxModel
-from .cashflow_reserve import compute_cashflow_bond_reserve
+from .cashflow_reserve import compute_cashflow_bond_reserve, future_sales
 from .classify import classify_lots, partition_symbols_by_lt
 from .direction import BuyDirection, compute_buy_directions
 from .errors import MissingSwapTargetError, PostconditionViolation
@@ -193,19 +193,7 @@ def compute_tax_position(
         - config.loss_carryforward_st
         - config.loss_carryforward_lt
     )
-    # Use existing cash and dated inflows first. Past expenses have already
-    # affected the book and must not reserve the loss bank again.
-    cash = max(Decimal(0), portfolio.cash.usd_balance - config.min_cash_reserve)
-    sales_needed = Decimal(0)
-    flows = [(n.target_date, 0, n.amount) for n in config.expected_cash_inflows]
-    flows += [(n.target_date, 1, -n.amount) for n in config.future_cash_needs]
-    for when, _, amount in sorted(flows):
-        if when < clock.today():
-            continue
-        cash += amount
-        if cash < 0:
-            sales_needed -= cash
-            cash = Decimal(0)
+    sales_needed, _ = future_sales(portfolio, config, clock.today())
     expected_future_gains = sales_needed * portfolio.gain_ratio
     return TaxPosition(
         starting_overall=starting_overall,

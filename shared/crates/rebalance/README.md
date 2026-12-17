@@ -197,6 +197,12 @@ For `operation: "review"`, the request's `kind` selects a calculation.
   to cents. It refuses an uncovered amount.
 * `residual` computes the managed mix after accounting for outside equity
   and rejects an unreachable target.
+* `cashflow` reports dated sales and the least extra cash needed for a
+  schedule. The broker supplies opening cash and a protected minimum.
+  Income precedes bills on the same day. The optional horizon includes
+  its final day and counts 30 days per month. The bond review uses zero
+  opening cash and its configured horizon. The sale projection uses all
+  future events and opening cash above the protected minimum.
 * `funding` indexes the reserve and caps a proposed sale at the available
   balance. It reports any remaining need.
 
