@@ -18,7 +18,7 @@ from .config import load_config, load_equivalents, load_symbol_mapping
 from .exposure import calculate_exposure, exposure_percentages
 from .filters import FILTERS, query_lots
 from .loader import ParseError, load_portfolio
-from .views import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
+from .orders import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
 from .plan_review import review_plan
 
 BASKET_HEADER = [

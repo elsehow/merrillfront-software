@@ -13,7 +13,7 @@ from .optimizer import compute_optimal_actions
 from .optimizer.trade_plan import BuyAction, TradePlan
 from .optimizer.types import BuyOrder
 from .optimizer.composition import validate_review
-from .views import finalize_buy_orders, fit_buy_orders
+from .orders import finalize_buy_orders, fit_buy_orders
 
 
 @dataclass(frozen=True)

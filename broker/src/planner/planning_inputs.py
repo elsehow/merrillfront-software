@@ -12,7 +12,7 @@ from .optimizer import OptimizerInputs
 
 def shared_inputs(portfolio, cfg, mapping, equivalents, target_alloc, config_dir, **overrides):
     """Return (OptimizerInputs, joint tax model, planning warnings)."""
-    from .dashboard_data import compute_dividend_view
+    from .income import compute_dividend_view
     from .optimizer.joint_tax import load_joint_tax
     from .shared_basis import shared_us_ytd
     from .tax import load_tax_profile

@@ -9,12 +9,11 @@ import hashlib
 import json
 import math
 from pathlib import Path
-from statistics import fmean, median, quantiles
 
 from tools.comparison.contract import seal
 from tools.comparison.batches import compatible_receipt
 from tools.comparison.native import reference_declaration
-from tools.runs import native_policy_cache
+from tools.runs import native_policy_cache, study_transport
 from tools.runs.native_policy_cache import observations
 from tools.trades import native_accounting, native_accounting_prepare, native_market
 
@@ -193,82 +192,16 @@ def evaluate(exports, metadata, binary, evaluation, directory, *, context_id, ch
         receipts[mode] = get(mode, True)
     if configured_opening is not None and current_opening(evaluation) != configured_opening:
         raise ValueError('Current holdings changed during evaluation')
-    return compare(receipts, metadata, context_id=context_id, chain=chain)
+    return compare(receipts, metadata, context_id=context_id, chain=chain, binary=binary)
 
 
-def distribution(values):
-    if not values:
-        return None
-    if any(type(x) not in (int, float) or not math.isfinite(x) for x in values):
-        raise ValueError('Nonfinite native observation')
-    deciles = quantiles(values, n=10, method='inclusive') if len(values) > 1 else values * 9
-    return dict(count=len(values), mean=fmean(values), p10=deciles[0], p50=median(values), p90=deciles[8])
-
-
-def annual_essentials(paths):
-    """Calendar-year diagnostic from complete native monthly scoring inputs.
-
-    The one-percent threshold is the existing Plan/Check reporting definition,
-    not a new decision rule. Partial boundary/death years retain exactly their
-    lived months; no missing month is filled or annualized into a full year.
-    """
-    worst = []
-    for path in paths:
-        periods = path.get('details', {}).get('essential_periods')
-        if periods is None:
-            return None
-        calendar = path['flexible_spending_periods']
-        if ([p['month'] for p in periods] != list(range(path['lifespan_months']))
-                or len(calendar) != path['lifespan_months']):
-            raise ValueError('Annual essentials require every lived native month')
-        years = {}
-        for period, month in zip(periods, calendar, strict=True):
-            need, shortfall = period['need_usd'], period['shortfall_usd']
-            if not 0 <= shortfall <= need or not math.isfinite(need):
-                raise ValueError('Invalid native essential period')
-            values = years.setdefault(month['year'], [0.,0.])
-            values[0] += need
-            values[1] += shortfall
-        worst.append(max((shortfall/need if need else 0. for need,shortfall in years.values()), default=0.))
-    return dict(threshold_fraction=.01, paths=len(paths),
-                paths_with_year_above_threshold=sum(x > .01 for x in worst),
-                worst_year_fraction=distribution(worst))
-
-
-def life_case(life):
-    if (life != seal(life) or life.get('kind') != 'conditional_policy_life_observations'
-            or life.get('execution_authority') is not False or not life.get('paths')):
+def life_case(life, *, binary=None):
+    if life != seal(life):
         raise ValueError('Complete native life observations required')
-    paths = life['paths']
-    budgets = [p.get('opening_budget') for p in paths]
-    complete = all(b is not None for b in budgets)
-    funded = sum(b is not None and b['current_targets_funded'] for b in budgets)
-    # A conditional quantile over only funded paths would hide the unfunded mass.
-    extra = distribution([b['extra_after_scheduled_usd'] for b in budgets]) if complete and funded == len(paths) else None
-    months = {}
-    for path in paths:
-        for month in path['flexible_spending_periods']:
-            key = (month['year'], month['month'])
-            months.setdefault(key, []).append(month)
-    flexible = [p['flexible_paid_usd']/p['flexible_planned_usd'] if p['flexible_planned_usd'] > 0 else 1.
-                for p in paths]
-    return dict(life_id=life['life'], paths=len(paths),
-        flexible_paid_fraction=distribution(flexible),
-        terminal_wealth_usd=distribution([p['terminal_wealth_usd'] for p in paths]),
-        opening=dict(observed_paths=sum(b is not None for b in budgets), funded_paths=funded,
-            extra_after_scheduled_usd=extra,
-            essential_target_usd=distribution([b['essential_target_usd'] for b in budgets]) if complete else None,
-            flexible_target_usd=distribution([b['flexible_target_usd'] for b in budgets]) if complete else None),
-        essential_shortfall_paths=sum(p['essential_shortfall_usd'] > 0 for p in paths),
-        annual_essentials=annual_essentials(paths),
-        months=[dict(year=year, month=month, alive_paths=len(rows),
-            planned_flexible_usd=distribution([r['planned_flex'] for r in rows]),
-            realized_flexible_usd=distribution([r['realized_flex_plus_disc'] for r in rows]))
-            for (year, month), rows in sorted(months.items())],
-        binding_sha256=life['binding_sha256'], completion_sha256=life['completion_sha256'])
+    return study_transport.request(['measure', 'life'], life, binary=binary)
 
 
-def compare(receipts, metadata, *, context_id, chain):
+def compare(receipts, metadata, *, context_id, chain, binary=None):
     """Read two declared spending continuations of the same household policy.
 
     The caller provides complete native cache receipts. Native admission/audit
@@ -323,7 +256,7 @@ def compare(receipts, metadata, *, context_id, chain):
                 != [(p['world_id'], p['lifespan_months']) for p in b['paths']]):
             raise ValueError('Check trajectories differ beyond the declared spending rule')
         for mode, life in zip(MODES, (a, b), strict=True):
-            cases[mode].append(life_case(life))
+            cases[mode].append(life_case(life, binary=binary))
     if any([c['life_id'] for c in value] != selected for value in cases.values()):
         raise ValueError('Native Check selection is incomplete')
     return seal(dict(schema_version=1, kind='conditional_check', context_id=context_id, chain=chain,

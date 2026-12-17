@@ -23,7 +23,7 @@ import yaml as _yaml
 from src.planner.config import load_all
 from src.planner.facts import active_export_pair
 from src.planner.consolidation import YtdTaxPosition, compute_ytd_tax_position
-from src.planner.dashboard_data import DividendView, compute_dividend_view
+from src.planner.income import DividendView, compute_dividend_view
 from src.planner.loader import load_portfolio
 from src.planner.optimizer import BuyOrder, OptimizerInputs
 from src.planner.transition import compute_transition_plan
@@ -35,7 +35,7 @@ from src.planner.prices import (
 )
 from src.planner.tax_engine import TaxEngine, load_tax_profile
 from src.planner.types import Portfolio
-from src.planner.views import compute_buy_orders, compute_holdings, finalize_buy_orders
+from src.planner.orders import compute_buy_orders, compute_holdings, finalize_buy_orders
 
 
 # ---------------------------------------------------------------------------

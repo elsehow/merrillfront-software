@@ -18,7 +18,7 @@ from .optimizer import CompositionPolicy, OptimizerInputs, compute_optimal_actio
 from .optimizer.composition import validate_review
 from .merrillfront_trades import module
 from .runtime import mode
-from .views import finalize_buy_orders, fit_buy_orders
+from .orders import finalize_buy_orders, fit_buy_orders
 from .types import Cash, Portfolio, TaxLot
 
 

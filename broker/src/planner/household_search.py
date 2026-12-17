@@ -9,7 +9,7 @@ from .optimizer.joint_tax import assess_joint_plan
 from .optimizer.stages import classify, composition_funds
 from .optimizer.types import search_passed
 from .optimizer.verify import check_receipt_binding, household_requirements, verify_retained_plan
-from .views import compute_buy_orders, finalize_buy_orders
+from .orders import compute_buy_orders, finalize_buy_orders
 
 
 def turnover(plan):

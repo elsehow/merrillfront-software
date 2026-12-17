@@ -71,7 +71,7 @@ def test_import_resolves_character_without_double_counting(tmp_path):
     assert audit['summary_only'][0]['long_term'] == 10
     assert audit['dividend_cash'] == 5
     assert available_usd(book) == 50  # unsettled USD and CAD are not spendable USD
-    from src.planner.dashboard_data import compute_dividend_view
+    from src.planner.income import compute_dividend_view
     view = compute_dividend_view(book)
     assert view.ytd_total == 5  # interest must not inflate dividend yield
     assert view.projected_investment_income == view.projected_eoy + 2

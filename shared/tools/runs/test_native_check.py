@@ -25,25 +25,6 @@ def life(mode='planned_spending'):
             for i,value in enumerate([0, 10, 1000])]))
 
 
-def test_complete_path_quantiles_and_unavailable_opening_budgets():
-    original = life()
-    result = check.life_case(original)
-    assert result['opening']['extra_after_scheduled_usd']['p50'] == 10
-    assert result['months'][0]['realized_flexible_usd']['mean'] == pytest.approx(1010/3)
-    for budget in [None, dict(original['paths'][0]['opening_budget'],
-                            current_targets_funded=False, extra_after_scheduled_usd=None)]:
-        changed = deepcopy(original)
-        changed['paths'][0]['opening_budget'] = budget
-        changed['paths'][0]['essential_shortfall_usd'] = .01
-        changed['paths'][0]['flexible_spending_periods'] = []
-        result = check.life_case(seal(changed))
-        assert result['opening']['extra_after_scheduled_usd'] is None
-        assert result['opening']['funded_paths'] == 2
-        assert result['opening']['observed_paths'] == (2 if budget is None else 3)
-        assert result['essential_shortfall_paths'] == 1
-        assert result['months'][0]['alive_paths'] == 2
-
-
 @pytest.mark.parametrize('supplied', [False, True])
 def test_published_trajectory_requires_exact_basket_policy_and_model(tmp_path, supplied):
     from tools.comparison.native_audit import sha
@@ -87,18 +68,6 @@ def test_published_trajectory_requires_exact_basket_policy_and_model(tmp_path, s
             check.published_opening(record, exports, evaluation, [])
 
 
-def test_each_path_reports_its_flexible_budget_paid_and_end_wealth():
-    result = check.life_case(life())
-    assert result['flexible_paid_fraction']['p50'] == .5
-    assert result['flexible_paid_fraction']['mean'] == pytest.approx(.5)
-    assert result['terminal_wealth_usd']['p50'] == 1000
-    record = life()
-    record['paths'][0]['flexible_planned_usd'] = 0
-    record['paths'][0]['flexible_paid_usd'] = 0
-    # A path that budgeted nothing was short of nothing.
-    assert check.life_case(seal(record))['flexible_paid_fraction']['mean'] == pytest.approx(2.5/3)
-
-
 @pytest.mark.parametrize('setting', ['lifecycle_template', 'security_risk'])
 def test_frozen_model_copy_requires_both_published_content_identities(tmp_path, setting):
     from tools.comparison.native_audit import sha
@@ -121,22 +90,6 @@ def test_frozen_model_copy_requires_both_published_content_identities(tmp_path, 
         changed.write_bytes(before)
     del record['source_files'][str(original)]
     assert not check.published_settings_match(record, settings)
-
-
-def test_annual_essentials_uses_lived_calendar_years_and_requires_complete_detail():
-    assert check.annual_essentials(life()['paths']) is None
-    paths = [dict(lifespan_months=2,
-        details=dict(essential_periods=[dict(month=0,need_usd=100,shortfall_usd=2),
-                                       dict(month=1,need_usd=1000,shortfall_usd=0)]),
-        flexible_spending_periods=[dict(year=2026,month=12),dict(year=2027,month=1)]),
-        dict(lifespan_months=0,details=dict(essential_periods=[]),flexible_spending_periods=[])]
-    result = check.annual_essentials(paths)
-    # Lifetime aggregation would hide the 2% shortfall in December.
-    assert result['paths_with_year_above_threshold'] == 1
-    assert result['worst_year_fraction']['mean'] == .01
-    paths[0]['details']['essential_periods'].pop()
-    with pytest.raises(ValueError,match='every lived'):
-        check.annual_essentials(paths)
 
 
 def compare(monkeypatch, lives=None, metadata=None):

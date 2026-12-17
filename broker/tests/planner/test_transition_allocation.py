@@ -10,7 +10,7 @@ from src.planner.optimizer import ProblemData, build_and_solve
 from src.planner.optimizer.trade_plan import BuyAction, TradePlan
 from src.planner.optimizer.validate import validate_plan
 from src.planner.transition import compute_transition_plan
-from src.planner.views import compute_buy_orders, finalize_buy_orders
+from src.planner.orders import compute_buy_orders, finalize_buy_orders
 from tests.planner.test_optimizer import _config, _stk_lot, _sym_info
 from tests.planner.test_optimizer_stages import _lot, _portfolio, _mapping, _equivalents
 

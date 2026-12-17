@@ -35,6 +35,17 @@ def indexedVolume {M : Type} (records : Slice books.Books) (ticket : lot_index.T
     | .ok q => q.val
     | _ => 0
 
+/-- The indexed read agrees with the represented slot in its routed book. -/
+theorem indexed_volume_at {W M : Type} {records : Slice books.Books} {ticket : lot_index.Ticket M}
+    {raw : books.Books} {b : RustSpecBooks 2 W} (atShard : records.val[ticket.pool.val / 8]? = some raw)
+    (rep : Represents 2 raw b) (atAccount : ticket.holding.val < raw.accounts.length) :
+    indexedVolume records ticket =
+      ((b.holdings.lots (Acct.of ticket.holding)).getD ticket.slot.val none).elim 0 Block.shares := by
+  have read := shares_spec rep ticket.holding ticket.slot atAccount
+  unfold indexedVolume
+  rw [atShard]
+  cases returned : books.Books.shares raw ticket.holding ticket.slot <;> simp_all
+
 /-- The stable index for the active prefix. Each shard represents its book
 with zero cash, and each active ticket addresses an allocated lot slot in
 its pool's shard. A zero-share slot makes liquidation stop. -/
@@ -81,14 +92,8 @@ private theorem routed {W M : Type} {tickets : Slice (lot_index.Ticket M)} {reco
   have getRaw : records.val[index.val] = raw := by
     rw [← indexEq, List.getElem?_eq_getElem bound] at atShard
     exact Option.some.inj atShard
-  have read := shares_spec rep ticket.holding ticket.slot atAccount
-  have quantity :
-      ((b.holdings.lots (Acct.of ticket.holding)).getD ticket.slot.val none).elim 0 Block.shares =
-        indexedVolume records ticket := by
-    unfold indexedVolume
-    rw [atShard]
-    cases returned : books.Books.shares raw ticket.holding ticket.slot <;> simp_all
-  exact ⟨⟨index, indexEq, bound, b, by simpa [getRaw] using rep, by simpa [getRaw, ticketSelection] using atAccount, quantity⟩, cash⟩
+  exact ⟨⟨index, indexEq, bound, b, by simpa [getRaw] using rep, by simpa [getRaw, ticketSelection] using atAccount,
+    (indexed_volume_at atShard rep atAccount).symm⟩, cash⟩
 
 /-- Sale and sweep preserve all shard representations, account bounds and
 the readiness of every ticket in the retained prefix. This also applies
@@ -163,18 +168,19 @@ theorem indexed_liquidation_replays {W M Q O : Type}
     (pricing : lot_index.Proceeds Q) (observer : core.ops.function.FnMut O (Slice books.Books × lot_index.Ticket M × books.Sale) Unit)
     (quote : Q) (full : Bool) (tickets : Slice (lot_index.Ticket M))
     (observed : O → Slice books.Books → lot_index.Ticket M → books.Sale → O → Prop)
+    (observerReady : O → Slice books.Books → ℕ → Prop)
     (rounded : U64 → U64) (price : ∀ q, pricing.cents quote q = .ok (rounded q))
-    (observe : ∀ state records t receipt,
-      observer.call_mut state (records, t, receipt) ⦃ out => observed state records t receipt out.2 ⦄)
+    (observe : SaleObserverContract saleBook pricing observer quote full tickets indexedVolume ticketSelection
+      (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady)
     (records : Slice books.Books) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
-    (ready : IndexedBooksReady W tickets records active.val) :
+    (ready : IndexedBooksReady W tickets records active.val) (openingObserver : observerReady state records active.val) :
     lot_index.liquidate saleBook scheduledTickets pricing observer records tickets active left full quote state ⦃
       out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
         observed tickets.val full records active.val left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
-        IndexedBooksReady W tickets out.2.1 out.2.2.1.val ⦄ := by
+        IndexedBooksReady W tickets out.2.1 out.2.2.1.val ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ⦄ := by
   classical
   have ops := book_liquidation_operations scheduledTickets pricing quote full tickets ticketSelection
-    indexedVolume observer observed (IndexedBooksReady W tickets)
+    indexedVolume observer observed (IndexedBooksReady W tickets) observerReady
     ticket_selection_spec (fun _ _ _ found valid => Classical.choose (routed found valid))
     rounded price (fun _ _ _ found valid _ q _ => by
       have empty := Classical.choose_spec (routed found valid)
@@ -183,9 +189,9 @@ theorem indexed_liquidation_replays {W M Q O : Type}
       (indexed_books_preserved valid posting).prefix (Nat.le_succ _))
     observe
   have replay := liquidate_replays scheduledTickets saleBook pricing observer quote full tickets indexedVolume ticketSelection
-    (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets)
-    ops records active left state bound ready
-  step with replay as ⟨out, sales, history⟩
-  exact ⟨sales, history, indexed_history_preserves history ready⟩
+    (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady
+    ops records active left state bound ready openingObserver
+  step with replay as ⟨out, sales, history, closingObserver⟩
+  exact ⟨sales, history, indexed_history_preserves history ready, closingObserver⟩
 
 end Merrillfront.Monthly.Scheduled

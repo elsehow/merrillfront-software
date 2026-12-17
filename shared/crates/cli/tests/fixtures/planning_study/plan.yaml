@@ -1,0 +1,164 @@
+evaluation_date: '2034-01-01'
+tax: proportional
+members:
+- name: example_adult
+  birth_year: 2001
+  sex: female
+income:
+- name: example_salary
+  amount_per_yr: 48000
+  start_year: 2034
+  end_year: 2070
+  currency: usd
+  real_growth_rate: 0.01
+  member: example_adult
+  tax_character: employment_salary
+expenses:
+  essential:
+  - name: basics
+    amount_per_yr: 12000
+    start_year: 2034
+    end_year: 2070
+    currency: usd
+    real_growth_rate: 0.01
+  flexible:
+  - name: luxe_essentials
+    amount_per_yr: 1200
+    start_year: 2034
+    end_year: 2070
+    currency: usd
+    real_growth_rate: 0.01
+  - name: family_trip_domestic
+    amount_per_yr: 500
+    start_year: 2034
+    end_year: 2070
+    currency: usd
+    real_growth_rate: 0.01
+  - name: family_trip_intl_a
+    amount_per_yr: 900
+    start_year: 2034
+    end_year: 2070
+    currency: usd
+    real_growth_rate: 0.01
+  - name: empty_nest_travel
+    amount_per_yr: 1500
+    start_year: 2059
+    end_year: 2070
+    currency: usd
+    real_growth_rate: 0.01
+children:
+  cohort:
+  - &id001
+    birth_year: 2036
+    sex: female
+  - birth_year: 2038
+    sex: male
+  template: children.yaml
+uncertainty:
+- facet: family_size
+  target:
+    children: cohort
+  alternatives:
+  - - *id001
+goals:
+- id: luxe
+  priority: 1
+  binds:
+  - lines:
+    - luxe_essentials
+- id: travel
+  priority: 2
+  binds:
+  - lines:
+    - family_trip_domestic
+    - family_trip_intl_a
+- id: early_childhood
+  priority: 3
+  binds:
+  - per_child_lines:
+    - care
+- id: schooling
+  priority: 4
+  binds:
+  - per_child_lines:
+    - lessons
+- id: child_gift_base
+  priority: 5
+  binds:
+  - per_child_lines:
+    - gift_base_premium
+- id: child_gift_stretch
+  priority: 6
+  binds:
+  - per_child_lines:
+    - gift_stretch_premium
+- id: empty_nest_travel
+  priority: 7
+  binds:
+  - lines:
+    - empty_nest_travel
+housing_needs:
+- phase: current
+  start_year: 2034
+  end_year: 2038
+  spec:
+    beds: 2
+    type: condo
+    city: example
+    niceness_percentile: 50
+- phase: family
+  start_year: 2039
+  end_year: 2058
+  spec:
+    beds: 2
+    type: condo
+    city: example
+    niceness_percentile: 50
+  flex_tiers:
+  - rent_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    buy_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    priority: 10
+    window_start_year: 2039
+    window_end_year: 2039
+  - rent_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    buy_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    priority: 11
+    window_start_year: 2039
+    window_end_year: 2039
+  - rent_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    buy_spec:
+      beds: 2
+      type: condo
+      city: example
+      niceness_percentile: 50
+    priority: 12
+    window_start_year: 2039
+    window_end_year: 2039
+- phase: empty_nest
+  start_year: 2059
+  end_year: 2070
+  spec:
+    beds: 2
+    type: condo
+    city: example
+    niceness_percentile: 50

@@ -64,7 +64,8 @@ def context(plan, snapshot=None):
     if evaluation:
         config=Path(evaluation).resolve()
         config_hash=one_tool.sha(config)
-        files.extend([config,ROOT/'tools/runs/native_check.py',ROOT/'tools/runs/native_policy_cache.py'])
+        files.extend([config, ROOT/'tools/runs/study_transport.py'])
+        files.extend((ROOT/'tools/runs').glob('native_*.py'))
         files.extend((ROOT/'tools/trades').glob('native_*.py'))
         files.extend((ROOT/'tools/comparison').glob('*.py'))
         settings=json.loads(config.read_text())['settings']

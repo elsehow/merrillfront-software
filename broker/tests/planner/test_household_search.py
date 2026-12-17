@@ -21,7 +21,7 @@ def baseline_inputs():
 @pytest.mark.parametrize('status', ['optimal', 'infeasible'])
 def test_supplied_baseline_is_kept_or_rejected_without_solving(monkeypatch, baseline_inputs, status):
     from src.planner import household_search as search
-    from src.planner.views import compute_buy_orders, finalize_buy_orders
+    from src.planner.orders import compute_buy_orders, finalize_buy_orders
 
     plan, inputs = baseline_inputs
     plan = replace(plan, solver_status=status)
@@ -86,7 +86,7 @@ def test_solve_once_for_baseline_and_keep_distinct_anchored_challengers(monkeypa
 def test_native_household_check_enforces_an_independent_anchor(baseline_inputs):
     from src.planner.optimizer.errors import PostconditionViolation
     from src.planner.optimizer.verify import household_requirements
-    from src.planner.views import compute_buy_orders, finalize_buy_orders
+    from src.planner.orders import compute_buy_orders, finalize_buy_orders
 
     plan, inputs = baseline_inputs
     orders = compute_buy_orders(plan, inputs.portfolio, inputs.config)

@@ -4,10 +4,10 @@ from decimal import Decimal as D
 import pytest
 
 from src.planner.optimizer.trade_plan import BuyAction
-from src.planner.views import compute_buy_orders
+from src.planner.orders import compute_buy_orders
 from tests.planner.test_optimizer import _config
 from tests.planner.test_optimizer_stages import _lot, _portfolio
-from tests.planner.test_views import _make_plan
+from tests.planner.test_orders import _make_plan
 
 
 def fixture():

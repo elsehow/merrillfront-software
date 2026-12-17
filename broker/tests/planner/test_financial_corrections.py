@@ -8,7 +8,7 @@ import pytest
 
 from src.planner.allocation import compute_allocation_view
 from src.planner.config import FutureCashNeed, SymbolMapping
-from src.planner.dashboard_data import compute_dividend_view
+from src.planner.income import compute_dividend_view
 from src.planner.loader import ParseError, load_portfolio
 from src.planner.optimizer.stages import compute_tax_position
 from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax, tax_on_income

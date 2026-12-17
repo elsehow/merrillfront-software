@@ -106,11 +106,3 @@ def test_currency_metadata_and_originating_ids_are_ingested(tmp_path):
     assert book.lots[0].lot_id == 'source-123'
     assert book.lots[0].holding_period_date == date(2025, 1, 1)
     assert not book.data_warnings
-
-
-def test_headline_never_reports_backcast_as_account_performance():
-    from tests.planner.test_plan_review import fixture
-    from src.planner.views import format_portfolio
-    _, book = fixture()
-    result = format_portfolio(book, {'ytd': 1234, '1w': 1000}, 'today')
-    assert result['changes'] == {}

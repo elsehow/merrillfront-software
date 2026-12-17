@@ -213,6 +213,7 @@ opening_tax_year:
     .unwrap();
     let adapter = Command::new("python3")
         .current_dir(p)
+        .env("MERRILLFRONT_PREVIEW_BIN", env!("CARGO_BIN_EXE_finplan"))
         .env(
             "PYTHONPATH",
             Path::new(env!("CARGO_MANIFEST_DIR"))

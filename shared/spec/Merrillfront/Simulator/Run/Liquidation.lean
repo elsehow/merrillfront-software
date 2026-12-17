@@ -47,6 +47,20 @@ variable (posted : Slice B → Slice B → T → ℕ → R → Prop)
 variable (observed : O → Slice B → T → R → O → Prop)
 variable (ready : Slice B → ℕ → Prop)
 
+variable (observerReady : O → Slice B → ℕ → Prop)
+
+/-- The observer is called with the selected ticket, the actual successful
+sale result and its journal posting. Its state invariant describes the
+active prefix before the sale and the retained prefix after observation. -/
+def SaleObserverContract : Prop :=
+  ∀ state records after i t left (sale : lot_index.Sale R),
+    tickets.val[i]? = some t → ready records (i + 1) → observerReady state records (i + 1) →
+    lot_index.sell_lot saleApi pricing records (select t) left full quote = .ok (some sale, after) →
+    posted records after t (takeShares full left.val (volume records t)) sale.receipt →
+    observer.call_mut state (after, t, sale.receipt) ⦃ out =>
+      observed state after t sale.receipt out.2 ∧
+        observerReady out.2 after (if sale.exhausted then i else i + 1) ⦄
+
 /-- The lot step supplies the posting, quantity and exhaustion result. The
 observer can track receipts and update derived state from the changed books. -/
 structure LiquidationOperations : Prop where
@@ -59,8 +73,7 @@ structure LiquidationOperations : Prop where
           sold.exhausted = decide (count = volume records t) ∧
           sold.left.val = (if full then left.val else left.val - count) ∧
           (sold.exhausted = true → ready out.2 i) ⦄
-  observe : ∀ state records t receipt,
-    observer.call_mut state (records, t, receipt) ⦃ out => observed state records t receipt out.2 ⦄
+  observe : SaleObserverContract saleApi pricing observer quote full tickets volume select posted observed ready observerReady
 
 open RustBooks in
 /-- The selected shard and represented lot at a reachable liquidation step. -/
@@ -97,7 +110,7 @@ theorem book_liquidation_operations {W : Type}
     (volume : Slice books.Books → T → ℕ)
     (observer : core.ops.function.FnMut O (Slice books.Books × T × books.Sale) Unit)
     (observed : O → Slice books.Books → T → books.Sale → O → Prop)
-    (ready : Slice books.Books → ℕ → Prop)
+    (ready : Slice books.Books → ℕ → Prop) (observerReady : O → Slice books.Books → ℕ → Prop)
     (selection : ∀ t, ticketApi.select t = .ok (select t))
     (route : ∀ records i t, tickets.val[i]? = some t → ready records (i + 1) →
       RoutedLot W records (select t) (volume records t))
@@ -107,10 +120,10 @@ theorem book_liquidation_operations {W : Type}
       (route records i t found valid).book.holdings.cash (Acct.of (select t).account) + (rounded q).val ≤ U64.max)
     (preserves : ∀ {records after i t receipt}, tickets.val[i]? = some t → ready records (i + 1) →
       bookLiquidationPosting W volume select records after t (volume records t) receipt → ready after i)
-    (observe : ∀ state records t receipt,
-      observer.call_mut state (records, t, receipt) ⦃ out => observed state records t receipt out.2 ⦄) :
+    (observe : SaleObserverContract saleBook pricing observer quote full tickets volume select
+      (bookLiquidationPosting W volume select) observed ready observerReady) :
     LiquidationOperations ticketApi saleBook pricing observer quote full tickets volume select
-      (bookLiquidationPosting W volume select) observed ready := by
+      (bookLiquidationPosting W volume select) observed ready observerReady := by
   refine ⟨selection, ?_, observe⟩
   intro records i t left found valid
   let lot := route records i t found valid
@@ -134,26 +147,31 @@ theorem book_liquidation_operations {W : Type}
     rw [eqHeld] at ran
     exact ⟨lot, changed, closing, (rounded q).val, changes, rfl, represented, accounts, cash, ran, report⟩
 
+private theorem spec_with_result {A : Type} {result : Result A} {P : A → Prop}
+    (h : WP.spec result P) : WP.spec result (fun out => result = .ok out ∧ P out) := by
+  cases result <;> simp_all
+
 /-- The production loop processes the active suffix in descending ticket
 order. It returns the prefix length, unsold request, booked changes and
 observations that the ordered history specifies. -/
 theorem liquidate_replays
-    (ops : LiquidationOperations ticketApi saleApi pricing observer quote full tickets volume select posted observed ready)
+    (ops : LiquidationOperations ticketApi saleApi pricing observer quote full tickets volume select posted observed
+      ready observerReady)
     (records : Slice B) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
-    (represented : ready records active.val) :
+    (represented : ready records active.val) (openingObserver : observerReady state records active.val) :
     lot_index.liquidate saleApi ticketApi pricing observer records tickets active left full quote state ⦃
       out => ∃ sales, LiquidationHistory volume posted observed tickets.val full records active.val left.val state
-        out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ⦄ := by
+        out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ⦄ := by
   change lot_index.liquidate_loop saleApi ticketApi pricing observer records tickets active left full quote state ⦃
     out => ∃ sales, LiquidationHistory volume posted observed tickets.val full records active.val left.val state
-      out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ⦄
-  generalize lengthEq : active.val = n at represented ⊢
+      out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ⦄
+  generalize lengthEq : active.val = n at represented openingObserver ⊢
   induction n generalizing records active left state with
   | zero =>
     rw [lot_index.liquidate_loop, loop.eq_1]
     have stop : ¬ active > 0#usize := by scalar_tac
     simp [lot_index.liquidate_loop.body, stop, lengthEq]
-    exact ⟨[], .empty⟩
+    exact ⟨⟨[], .empty⟩, openingObserver⟩
   | succ n ih =>
     rw [lot_index.liquidate_loop, loop.eq_1]
     have more : active > 0#usize := by scalar_tac
@@ -164,18 +182,19 @@ theorem liquidate_replays
     step with Slice.index_usize_spec tickets last valid as ⟨t, ticketEq⟩
     have top : tickets.val[n]? = some t := by subst t; simp [← lastEq, List.getElem?_eq_getElem valid]
     rw [ops.selection t]
-    step with ops.sale records n t left top represented as ⟨out, sold⟩
+    step with spec_with_result (ops.sale records n t left top represented) as ⟨out, returned, sold⟩
     by_cases zero : takeShares full left.val (volume records t) = 0
     · simp [zero] at sold
       subst out
       simp [lengthEq]
-      exact ⟨[], .unsold top zero⟩
+      exact ⟨⟨[], .unsold top zero⟩, openingObserver⟩
     · simp only [zero, ite_false] at sold
       obtain ⟨sale, response, posting, exhausted, remainder, nextReady⟩ := sold
       obtain ⟨reply, after⟩ := out
       dsimp only at response
       subst reply
-      step with ops.observe state after t sale.receipt as ⟨report, reporting⟩
+      step with ops.observe state records after n t left sale top represented openingObserver returned posting
+        as ⟨report, reporting, nextObserver⟩
       obtain ⟨done, updated⟩ := report
       cases done
       by_cases drained : takeShares full left.val (volume records t) = volume records t
@@ -187,10 +206,13 @@ theorem liquidate_replays
         have advanced : sale.exhausted = true := by simp [exhausted, drained]
         simp [advanced]
         change lot_index.liquidate_loop saleApi ticketApi pricing observer after tickets last sale.left full quote updated ⦃
-          endState => ∃ sales, LiquidationHistory volume posted observed tickets.val full records (n + 1) left.val state
-            endState.2.1 endState.2.2.1.val endState.1.val endState.2.2.2 sales ⦄
-        step with ih after last sale.left updated (by omega) lastEq (nextReady advanced) as ⟨out, sales, history⟩
-        refine ⟨(n, volume records t) :: sales, .exhausted top takePositive fits ?_ reporting ?_⟩
+          endState => (∃ sales, LiquidationHistory volume posted observed tickets.val full records (n + 1) left.val state
+            endState.2.1 endState.2.2.1.val endState.1.val endState.2.2.2 sales) ∧
+            observerReady endState.2.2.2 endState.2.1 endState.2.2.1.val ⦄
+        have continuing : observerReady updated after n := by simpa [advanced] using nextObserver
+        step with ih after last sale.left updated (by omega) lastEq (nextReady advanced) continuing
+          as ⟨out, sales, history, closingObserver⟩
+        refine ⟨⟨(n, volume records t) :: sales, .exhausted top takePositive fits ?_ reporting ?_⟩, closingObserver⟩
         · simpa only [drained] using posting
         · simpa only [lastEq, remainder, drained] using history
       · have limited : full = false := by cases full <;> simp_all [takeShares]
@@ -202,7 +224,7 @@ theorem liquidate_replays
         have stopped : sale.exhausted = false := by simp [exhausted, drained]
         have paid : sale.left.val = 0 := by rw [remainder, quantity, limited]; simp
         simp [stopped, lengthEq, paid, limited]
-        exact ⟨_, .partly rfl top positive partFits (quantity ▸ posting) reporting⟩
+        exact ⟨⟨_, .partly rfl top positive partFits (quantity ▸ posting) reporting⟩, by simpa [stopped] using nextObserver⟩
 
 /-- Limited sales conserve the integer request. Full liquidation leaves the
 request unchanged and has no partial-sale constructor. -/

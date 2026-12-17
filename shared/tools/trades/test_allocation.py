@@ -324,6 +324,8 @@ def test_context_binds_dated_manifest_and_every_native_dependency(tmp_path,monke
     snapshot=dict(source_inputs_sha256='inputs')
     first=a.context(tmp_path/'plan',snapshot)
     assert first['identity']['market_inputs']==receipt
+    for module in ('native_plan', 'native_reference', 'native_check', 'study_transport'):
+        assert f'tools/runs/{module}.py' in first['identity']['engine_inputs']
     assert all(first['identity']['engine_inputs'][p]==h for p,h in native_market.files(receipt).items())
     quote=Path(receipt['sources']['quotes']['path'])
     quote.write_text('updated quotes')

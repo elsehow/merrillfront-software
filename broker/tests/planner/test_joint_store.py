@@ -12,7 +12,7 @@ from src.planner.optimizer.composition import _digest, _source
 from src.planner.optimizer.trade_plan import BuyAction
 from src.planner.optimizer.types import BuyOrder
 from src.planner.optimizer.verify import _request_id, build_request
-from src.planner.views import finalize_buy_orders
+from src.planner.orders import finalize_buy_orders
 from tests.planner.test_plan_review import fixture
 from tests.planner.test_household_scoring import fixture as tax_fixture
 from tests.planner.test_optimizer import _config

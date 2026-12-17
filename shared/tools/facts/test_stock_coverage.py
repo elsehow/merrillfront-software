@@ -87,8 +87,10 @@ def test_invalid_or_overfull_stocks_are_not_repaired(bad):
 
 
 def test_smallest_native_weight_and_company_aggregation_preserve_precision(tmp_path):
-    from tools.facts.exposures import exact_weight_sum, published_fraction
-    assert published_fraction('0.00000000000000000000000001') == Decimal('1e-28')
+    from tools.facts.exposures import exact_weight_sum
+    data = payload()
+    data['2026-10-01']['equity'] = [dict(holdingName='Invented', percentOfFunds='0.00000000000000000000000001')]
+    assert parse('vanguard', json.dumps(data).encode())['rows'][0]['weight_decimal'] == '1E-28'
     assert exact_weight_sum([Decimal('1'), Decimal('1e-28')]) > 1
 
 

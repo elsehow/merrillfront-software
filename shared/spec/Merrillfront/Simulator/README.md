@@ -23,6 +23,7 @@ summaries are outside the spec.
 | `Run/ShardedHoldings.lean` | The translated scheduled sale step clips the requested shares and posts a sale and sweep in the routed book. The translated refresh reads that book's Canadian pool entry and preserves the indexed totals. |
 | `Run/Liquidation.lean` | The translated liquidation loop visits active tickets in order, threads the sale postings and receipt observer, and conserves a limited share request under the operation contracts. |
 | `Run/IndexedLiquidation.lean` | The translated ticket reads its stored lot address. The proof routes each sale and preserves the shard and slot index through the whole liquidation. |
+| `Run/LiveLiquidation.lean` | Each sale changes the share quantity at its selected slot. With live and distinct opening tickets, a full sale exhausts the prefix and a limited sale leaves every retained slot live. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
@@ -75,12 +76,27 @@ derives each sale's route and the remaining prefix's readiness from the
 opening index. The index requires represented shards with zero book cash
 and active tickets pointing to allocated slots. A sale and sweep preserve
 the number of accounts and slots, so the closing index holds for later
-sales, including when a partial sale leaves its ticket in place. The
-receipt observer and rounded price callback supply their contracts.
+sales, including when a partial sale leaves its ticket in place.
+
+The receipt observer contract starts from an invariant on its state and
+the active prefix. It covers calls with the selected ticket, the exact
+receipt and changed books returned by a successful sale, and the matching
+journal posting. The observer restores its state invariant for the
+retained prefix. The concrete cache and receipt processing still need to
+establish that invariant and contract. The rounded price callback supplies
+its integer result under a separate contract.
+
+The [live liquidation proof](Run/LiveLiquidation.lean) adds one opening
+condition. The active tickets must address distinct physical slots, each
+holding positive shares. Full mode then sells each ticket's opening
+quantity in descending ticket order and leaves no active tickets. Limited
+mode ends when the integer share request is filled or the tickets run out. If a partial
+sale leaves a ticket in place, it still holds positive shares.
 
 Maintaining the ticket ordering by basis, establishing the whole-ledger
-contracts, and connecting floating-point budgets and rounding to the
-integer postings remain proof obligations.
+contracts and the opening index after acquisitions and inheritance, and
+connecting floating-point budgets and rounding to the integer postings
+remain proof obligations.
 
 The scheduled Rust tests check the adapter's actual ledger and receipts
 against invented balances and lots. They cover carrying lots into the next
@@ -94,7 +110,7 @@ is installed outside `~/.local/aeneas`.
 ```sh
 sh shared/spec/Merrillfront/Simulator/Run/extract.sh
 cd shared/spec
-LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled Merrillfront.Simulator.Run.IndexedLiquidation
+LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled Merrillfront.Simulator.Run.LiveLiquidation
 ```
 
 Rust tests check the recorded hashes of the driver, the scheduled account

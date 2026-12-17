@@ -18,6 +18,7 @@ mod score;
 mod score_csv;
 mod score_provenance;
 mod spending_review;
+mod studyops;
 mod tax_inputs;
 mod tpaw_preview;
 mod trade_compare;
@@ -67,6 +68,8 @@ enum Commands {
     SpendingReview(spending_review::SpendingReviewArgs),
     /// Joint allocation and recurring spending evidence for the One Tool view.
     Capacity(capacity::CapacityArgs),
+    /// Stage or run an explicitly declared offline capacity study.
+    StudyTools(studyops::StudyArgs),
     /// Reduce one affordability sweep cell or aggregate cells into `grid_afford.json`.
     Afford(afford::AffordArgs),
     /// Score one trial against a plan; emit PolicyScore JSON to stdout.
@@ -111,6 +114,7 @@ fn independent_of_embedded_data(command: &Commands) -> bool {
     matches!(
         command,
         Commands::RuntimeInfo
+            | Commands::StudyTools(_)
             | Commands::ClassifySecurities { .. }
             | Commands::CompositionProject(_)
             | Commands::CompositionScenario(_)
@@ -171,6 +175,7 @@ fn main() -> anyhow::Result<()> {
         Commands::TpawPreview(args) => tpaw_preview::run(args),
         Commands::SpendingReview(args) => spending_review::run(args),
         Commands::Capacity(args) => capacity::run(args),
+        Commands::StudyTools(args) => studyops::execute(args),
         Commands::Afford(args) => afford::run(args),
         Commands::Score(args) => score::run(*args),
         Commands::DescribePlan(args) => describe_plan::run(args),

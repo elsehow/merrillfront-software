@@ -4,40 +4,17 @@ No allocation selection, utility calculation or simulation. The native scorer
 and shared auditor own the outcomes; this module only aggregates their declared
 observations for each personal life, keeping unavailable detail explicit.
 """
-from datetime import date
-import math
 from pathlib import Path
 
 from tools.comparison import batches, native_audit
 from tools.comparison.contract import digest, seal
 from tools.comparison.study import read_sealed
-from tools.runs.native_check import annual_essentials, distribution
-from tools.runs import native_reference
+from tools.runs import native_reference, study_transport
 from tools.trades import native_jobs
 
 
 def summarize(rows, worlds):
-    paths = []
-    for row in rows:
-        origin = date.fromisoformat(row['path_outcomes']['worlds']['evaluation_date'])
-        for path in row['path_outcomes']['paths']:
-            observation = path['observation']
-            months = observation['lifespan_months']
-            calendar = [dict(year=origin.year+(origin.month-1+m)//12,
-                             month=(origin.month-1+m)%12+1) for m in range(months)]
-            paths.append(dict(observation, world_id=path['world_id'], flexible_spending_periods=calendar))
-    if not paths or [p['world_id'] for p in paths] != worlds:
-        raise ValueError('Native Plan observations do not cover the complete bound roster')
-    essentials = annual_essentials(paths)
-    planned = math.fsum(p['flexible_planned_usd'] for p in paths)
-    paid = math.fsum(p['flexible_paid_usd'] for p in paths)
-    return dict(
-        ess=None if essentials is None else 100*essentials['paths_with_year_above_threshold']/len(paths),
-        flex=100*paid/planned if planned > 0 else None,
-        flex_statistic='flexible_paid_over_planned_all_paths',
-        essentials=essentials, paths=len(paths),
-        terminal_wealth_usd=distribution([p['terminal_wealth_usd'] for p in paths]),
-        detail=None, unavailable_details=['gift_per_child', 'housing_choice_probabilities'])
+    return study_transport.request(['measure', 'plan'], dict(rows=rows, worlds=worlds))
 
 
 def from_case(case, candidate, *, require_reference=False):

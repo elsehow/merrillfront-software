@@ -44,11 +44,14 @@ struct Manifest {
     selection_sets: Option<Vec<Vec<String>>>,
 }
 
+pub(super) const MAX_SELECTION_SETS: usize = 1024;
+
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct Life {
     id: String,
     title: String,
+    #[serde(default)]
     note: String,
     salary_end_year: i32,
     home: String,
@@ -59,6 +62,16 @@ struct Life {
     family: Option<Family>,
     #[serde(default)]
     input_limitations: Vec<String>,
+    // Staging carries these display annotations for the planning coordinator.
+    // The capacity reducer does not use or emit them.
+    #[serde(default, rename = "housing_outcomes", skip_serializing)]
+    _housing_outcomes: Option<String>,
+    #[serde(default, rename = "shared_gift_year", skip_serializing)]
+    _shared_gift_year: Option<i32>,
+    #[serde(default, rename = "family_spending_assumptions", skip_serializing)]
+    _family_spending_assumptions: Vec<String>,
+    #[serde(default, rename = "recurring_line_names", skip_serializing)]
+    _recurring_line_names: Vec<String>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -71,6 +84,8 @@ struct Family {
     home_bedrooms: u32,
     move_year: i32,
     empty_nest_year: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leave_age: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -126,7 +141,7 @@ fn validate(m: &Manifest) -> Result<()> {
     );
     if let Some(sets) = &m.selection_sets {
         ensure!(
-            !sets.is_empty() && sets.len() <= 1024,
+            !sets.is_empty() && sets.len() <= MAX_SELECTION_SETS,
             "invalid selection sets"
         );
         let mut seen = BTreeSet::new();
@@ -224,12 +239,44 @@ fn validate(m: &Manifest) -> Result<()> {
                     && f.home_bedrooms >= f.floor_bedrooms,
                 "housing is too small for the family contract"
             );
+            // Archived manifests predate the explicit life model and required age 23.
+            let leave_age = f.leave_age.unwrap_or(23);
+            let youngest = f.birth_years.iter().max().context("missing birth cohort")?;
             ensure!(
-                f.empty_nest_year == f.birth_years.iter().max().unwrap() + 23
+                leave_age > 0
+                    && youngest.checked_add(leave_age) == Some(f.empty_nest_year)
                     && f.move_year < f.empty_nest_year,
                 "housing timing differs from child cohort"
             );
         }
+    }
+    Ok(())
+}
+
+/// Verify the declared capacity contract and each frozen trial before any job starts.
+pub(super) fn validate_execution(root: &Path, manifest: &Value) -> Result<()> {
+    let manifest: Manifest = serde_json::from_value(manifest.clone())?;
+    validate(&manifest)?;
+    for case in &manifest.cases {
+        let expected = match case.phase.as_str() {
+            "search" => &manifest.search_seeds,
+            "validation" => &manifest.validation_seeds,
+            _ => anyhow::bail!("unsupported capacity study phase"),
+        };
+        let trial_path = case.directory.join("trial.json");
+        ensure!(
+            manifest.files.contains_key(&trial_path),
+            "trial is not frozen"
+        );
+        let trial: Value = serde_json::from_slice(&std::fs::read(path(root, &trial_path)?)?)?;
+        let actual: Vec<u64> = serde_json::from_value(trial["seeds"].clone())
+            .context("frozen trial lacks its declared futures")?;
+        ensure!(
+            actual.len() == expected.len()
+                && actual.iter().collect::<BTreeSet<_>>() == expected.iter().collect(),
+            "trial futures differ from its declared {} roster",
+            case.phase
+        );
     }
     Ok(())
 }

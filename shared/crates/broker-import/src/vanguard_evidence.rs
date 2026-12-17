@@ -20,14 +20,14 @@ static DOLLARS: LazyLock<Regex> = LazyLock::new(|| {
 
 type Identifiers = BTreeMap<&'static str, String>;
 
-struct DisplayDecimal {
-    coefficient: BigInt,
-    exponent: i32,
-    negative_zero: bool,
+pub(crate) struct DisplayDecimal {
+    pub(crate) coefficient: BigInt,
+    pub(crate) exponent: i32,
+    pub(crate) negative_zero: bool,
 }
 
 impl DisplayDecimal {
-    fn parse(source: &str) -> Result<Self> {
+    pub(crate) fn parse(source: &str) -> Result<Self> {
         ensure!(source.len() <= 256, "oversized source decimal");
         let source = source.replace('_', "");
         let source = source.trim();
@@ -60,7 +60,7 @@ impl DisplayDecimal {
         })
     }
 
-    fn receipt_text(&self) -> String {
+    pub(crate) fn receipt_text(&self) -> String {
         let digits = self.coefficient.magnitude().to_string();
         let sign = if self.negative_zero || self.coefficient < BigInt::ZERO {
             "-"
@@ -109,13 +109,13 @@ impl DisplayDecimal {
 }
 
 #[derive(Serialize)]
-struct ReportedDollars {
-    value: String,
-    display_quantum: String,
-    source_text: String,
+pub(crate) struct ReportedDollars {
+    pub(crate) value: String,
+    pub(crate) display_quantum: String,
+    pub(crate) source_text: String,
 }
 
-fn displayed_dollars(source: &str) -> Result<(DisplayDecimal, ReportedDollars)> {
+pub(crate) fn displayed_dollars(source: &str) -> Result<(DisplayDecimal, ReportedDollars)> {
     ensure!(
         DOLLARS.is_match(source),
         "unsupported displayed dollar value"

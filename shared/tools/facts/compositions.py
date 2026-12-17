@@ -26,7 +26,7 @@ def implementation_id():
     native = Path(__file__).resolve().parents[2] / 'crates/broker-import/src'
     return digest({p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                    for p in (Path(__file__), Path(exposures.__file__),
-                             Path(exposures.provider_tables.__file__),
+                             native/'composition_source.rs', native/'vanguard_evidence.rs',
                              native/'reference.rs', native/'xml.rs')
                    if p.is_file()})
 

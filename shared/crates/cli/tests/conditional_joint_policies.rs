@@ -244,6 +244,7 @@ opening_tax_year:
     );
     let adapter = Command::new("python3").current_dir(p)
         .env("NATIVE_JOB_BIN", env!("CARGO_BIN_EXE_finplan"))
+        .env("MERRILLFRONT_PREVIEW_BIN", env!("CARGO_BIN_EXE_finplan"))
         .env("PYTHONPATH", python_source)
         .args(["-c", r#"
 import json

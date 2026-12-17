@@ -12,7 +12,7 @@ from src.planner.optimizer.composition import _digest
 from src.planner.optimizer.trade_plan import SellAction, BuyAction, TradePlan
 from src.planner.optimizer.types import BuyOrder
 from src.planner.types import Cash, TaxLot
-from src.planner.views import finalize_buy_orders
+from src.planner.orders import finalize_buy_orders
 from tests.planner.test_joint_tax_model import model
 from tests.planner.test_optimizer import _config
 from tests.planner.test_optimizer_stages import _lot, _portfolio

@@ -12,6 +12,8 @@ use std::collections::BTreeMap;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Review {
     Cashflow(super::review_schedule::Schedule),
+    Sales(super::review_orders::Sales),
+    Income(super::review_orders::Income),
     Band {
         weight: Decimal,
         target: Decimal,
@@ -85,6 +87,8 @@ impl Review {
     pub(crate) fn run(self) -> Result<Value, String> {
         match self {
             Self::Cashflow(schedule) => schedule.fund(),
+            Self::Sales(sales) => sales.aggregate(),
+            Self::Income(income) => income.project(),
             Self::Band {
                 weight,
                 target,

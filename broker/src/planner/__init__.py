@@ -59,10 +59,7 @@ __all__, __getattr__ = _exports(__name__, {
         "compute_canadian_gains", "project_canadian_gains",
     ),
     "allocation": ("AllocationRow", "compute_allocation_view",),
-    "dashboard_data": (
-        "DividendView", "LotDetail", "PnlView", "StockPosition", "TransitionView",
-        "compute_dividend_view", "compute_pnl_view", "compute_transition_view",
-    ),
+    "income": ("DividendView", "compute_dividend_view"),
     "tax": ("estimate_annual_tax", "load_tax_profile",),
     "prices": (
         "fetch_dividend_rates", "fetch_fx_rates", "fetch_historical_values", "fetch_prices",
@@ -70,7 +67,6 @@ __all__, __getattr__ = _exports(__name__, {
     ),
     "wash": ("build_recent_buys", "build_recent_sells", "is_wash_restricted",),
     "optimizer.trade_plan": ("BuyAction", "SellAction", "TradePlan",),
-    "views": ("AllocationRowView", "HarvestStats", "MovesView", "PortfolioView", "TaxView",),
     "cli": ("cli",),
 })
 __all__.remove("build_recent_buys")  # Historically available only by explicit import.

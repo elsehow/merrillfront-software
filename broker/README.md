@@ -37,6 +37,13 @@ goals, commands and workspace, and `operator/REBALANCE_AGENT.md` for the agent's
 instructions. Use `portfolio plan` to review proposed orders and
 `portfolio export --plan-id ID --pretrade-accounting accounting.json` to export the selected order basket.
 
+The CLI uses `planner.orders` for executable order fitting and `planner.income`
+for projected income. Both require the matching `finplan-rebalance` binary.
+Its sale summary checks quantities against source lots before grouping the
+sales for display. A recent loss or an equivalent purchase can trigger an
+advisory warning. The separate pretrade receipt checks still apply to exports.
+The former dashboard formatters and their public view types have been removed.
+
 ## Installed runtime
 
 Configure these locations explicitly:

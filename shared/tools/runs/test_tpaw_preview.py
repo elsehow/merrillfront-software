@@ -7,7 +7,7 @@ from unittest.mock import patch
 import io
 import pytest
 
-import tpaw_preview as preview
+from tools.runs import tpaw_preview as preview
 
 
 

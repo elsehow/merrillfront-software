@@ -15,7 +15,7 @@ def test_demo_export_runs_both_stages_and_the_combined_basket_on_native_books():
     import os
     from src.planner.optimizer.trade_plan import BuyAction, SellAction, TradePlan
     from src.planner.optimizer.types import BuyOrder
-    from src.planner.views import _aggregate_sells_from_plan
+    from src.planner.orders import _aggregate_sells_from_plan
 
     if os.environ.get('MERRILLFRONT_MODE') != 'demo' or not os.environ.get('MERRILLFRONT_NATIVE_EVALUATION'):
         pytest.skip('Requires the synthetic demo installation')

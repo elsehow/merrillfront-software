@@ -10,9 +10,8 @@ from __future__ import annotations
 import argparse
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-import csv
 from datetime import date
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, localcontext
 import hashlib
 import json
 import math
@@ -26,60 +25,12 @@ import urllib.parse
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from tools import runtime
-from tools.facts import provider_tables
+from tools.facts import native_readers
 DEFAULT_CACHE = None
 
 
 def cache_path():
     return runtime.state_dir()/'exposures'
-
-# Provider Location vocabulary; never infer country from a ticker suffix.
-COUNTRIES = dict(pair.split(':', 1) for pair in (
-    'US:United States|CA:Canada|GB:United Kingdom|NL:Netherlands|CH:Switzerland|'
-    'JP:Japan|FR:France|DE:Germany|AU:Australia|KR:Korea (South)|TW:Taiwan|'
-    'CN:China|HK:Hong Kong|IN:India|BR:Brazil|ZA:South Africa|MX:Mexico|'
-    'SA:Saudi Arabia|AE:United Arab Emirates|QA:Qatar|KW:Kuwait|IL:Israel|'
-    'IE:Ireland|SE:Sweden|DK:Denmark|FI:Finland|NO:Norway|IT:Italy|ES:Spain|'
-    'PT:Portugal|BE:Belgium|AT:Austria|NZ:New Zealand|SG:Singapore|MY:Malaysia|'
-    'ID:Indonesia|TH:Thailand|PH:Philippines|TR:Turkey|PL:Poland|CZ:Czech Republic|'
-    'HU:Hungary|GR:Greece|CL:Chile|CO:Colombia|PE:Peru|EG:Egypt|RO:Romania|'
-    'IS:Iceland|BM:Bermuda|RU:Russian Federation|PK:Pakistan|VN:Vietnam'
-).split('|'))
-COUNTRY_CODES = {v: k for k, v in COUNTRIES.items()}
-COUNTRY_CODES['South Korea'] = 'KR'
-
-
-def number(value):
-    n = float(str(value).replace(',', '').replace('%', ''))
-    if not math.isfinite(n):
-        raise ValueError('Non-finite constituent weight')
-    return n
-
-
-def published_fraction(value):
-    """Preserve provider decimal precision; floats are legacy display only."""
-    text = str(value).replace(',', '').replace('%', '')
-    if len(text) > 256:
-        raise ValueError('Unsupported constituent percentage precision')
-    try:
-        value = Decimal(text)
-    except InvalidOperation as error:
-        raise ValueError('Invalid constituent percentage') from error
-    if not value.is_finite():
-        raise ValueError('Non-finite constituent percentage')
-    sign, digits, exponent = value.as_tuple()
-    digits = list(digits)
-    exponent -= 2
-    while len(digits) > 1 and digits[-1] == 0:
-        digits.pop()
-        exponent += 1
-    coefficient = int(''.join(map(str, digits)))
-    if coefficient == 0:
-        return Decimal(0)
-    if exponent < -28 or exponent > 28 or coefficient * 10 ** max(exponent, 0) > (1 << 96) - 1:
-        raise ValueError('Constituent percentage is not exactly representable by the native decimal type')
-    return Decimal((sign, tuple(digits), exponent))
-
 
 def exact_weight_sum(values):
     # Native weights have at most 29 significant digits. Avoid the Python
@@ -89,159 +40,9 @@ def exact_weight_sum(values):
         return sum(values, Decimal(0))
 
 
-SHAPE_ERRORS = (TypeError, AttributeError, LookupError, ArithmeticError, StopIteration,
-                RecursionError, csv.Error)
-
-
 def parse(provider, raw):
-    """Physical stocks only, with exact weights and explicit excluded-source facts.
-
-    Category percentages are provider reports, NOT audited NAV or derivative
-    delta exposures. Never add duplicated underlying-fund/look-through views.
-
-    Raises only ValueError: a payload of the wrong shape is as much a rejected
-    source as one with a wrong value, and every caller records it the same way.
-    """
-    try:
-        return _parse(provider, raw)
-    except SHAPE_ERRORS as error:
-        raise ValueError(f'Malformed composition payload: {type(error).__name__}: {error}') from error
-
-
-def _parse(provider, raw):
-    rows, categories = [], {}
-    stock_values = []
-    missing = zeros = 0
-
-    def identifiers(record, columns):
-        # Keep additional source identifiers/qualifiers without inventing absent
-        # fields. They are observations, not authority to merge securities.
-        return {key: record[column] for key, column in columns.items() if column in record}
-
-    def add(weight, metadata, market_value=None, displayed_value=None):
-        nonlocal missing, zeros
-        # Provider identifiers must remain textual: coercing a numeric CUSIP
-        # would conceal lost leading zeros. Null metadata stays explicitly absent.
-        for key, item in metadata.items():
-            if item is None:
-                metadata[key] = ''
-            elif not isinstance(item, str):
-                raise ValueError('Invalid constituent metadata: ' + key + ' must be text or null')
-        if provider == 'vanguard':
-            # Preserve every source equity row, including blank/zero percentage
-            # rows. Values are provider-reported common fund-value units; no NAV
-            # denominator or missing percentage is inferred here.
-            amount = None
-            if market_value not in ('', None):
-                try:
-                    amount = Decimal(str(market_value))
-                except InvalidOperation as error:
-                    raise ValueError('Invalid reported equity market value') from error
-                if not amount.is_finite() or amount < 0 or amount > Decimal('1e15'):
-                    raise ValueError('Invalid reported equity market value')
-                amount = str(amount)
-            fact = dict(metadata, market_value_decimal=amount)
-            if displayed_value is not None:
-                fact['reported_value_display'] = displayed_value
-            stock_values.append(fact)
-        if weight in ('', None):
-            missing += 1
-            return
-        value = published_fraction(weight)
-        if value < 0:
-            raise ValueError('Missing or negative equity holdings')
-        if value == 0:
-            zeros += 1
-            return
-        rows.append(dict(metadata, weight=float(value), weight_decimal=str(value)))
-
-    def category(name, records, field):
-        values = [published_fraction(r[field]) for r in records if r.get(field) not in ('', None)]
-        categories[name] = dict(reported_weight=str(exact_weight_sum(values)),
-                                rows=len(records), unweighted_rows=len(records) - len(values))
-
-    if provider == 'vanguard':
-        source = provider_tables.vanguard_source(raw)
-        stamp, layout, equity = source['as_of'], source['layout'], source['equity']
-        if layout == 'holdingDetails':
-            for r in equity:
-                value, display = r.get('marketValue'), None
-                if r.get('marketValueBaseCurrency') not in ('', None):
-                    text = r['marketValueBaseCurrency']
-                    if not isinstance(text, str) or not re.fullmatch(
-                            r'\$(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,6})?', text):
-                        raise ValueError('Invalid displayed equity market value')
-                    amount = Decimal(text[1:].replace(',', ''))
-                    if value not in ('', None) and Decimal(str(value)) != amount:
-                        raise ValueError('Conflicting equity market value fields')
-                    value = str(amount)
-                    display = dict(source_field='marketValueBaseCurrency', source_text=text,
-                                   quantum=str(Decimal(1).scaleb(amount.as_tuple().exponent)))
-                add(r.get('marketValuePercentage'), dict(name=r['securityLongDescription'],
-                    ticker=r.get('ticker', ''), cusip=r.get('cusip', ''),
-                    sedol=r.get('sedol', ''), country=r.get('country', ''),
-                    **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), value, display)
-            for name, records in source['categories'].items():
-                category(name, records, 'marketValuePercentage')
-        elif layout == 'stockPage':
-            for r in equity:
-                add(r.get('percentWeight'), dict(name=r['longName'], ticker=r.get('ticker', ''),
-                    cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
-                    **identifiers(r, {key: key for key in ('isin',)})), r.get('marketValue'))
-        else:
-            for r in equity:
-                add(r.get('percentOfFunds'), dict(name=r['holdingName'], ticker=r.get('ticker', ''),
-                    cusip=r.get('cusip', ''), sedol=r.get('sedol', ''), country=r.get('country', ''),
-                    **identifiers(r, {key: key for key in ('figi', 'isin', 'exchange', 'currency')})), r.get('marketValue'))
-            for name, records in source['categories'].items():
-                category(name, records, 'percentOfFunds')
-    elif provider == 'ishares':
-        stamp, records, _ = provider_tables.ishares_source(raw)
-        other = defaultdict(list)
-        for r in records:
-            if r.get('Asset Class') != 'Equity':
-                if r.get('Asset Class'):
-                    other[r['Asset Class']].append(r)
-                continue
-            ticker = '' if r['Ticker'] in ('-', '--') else r['Ticker']
-            add(r['Weight (%)'], dict(name=r['Name'], ticker=ticker,
-                cusip=r.get('CUSIP', ''), sedol=r.get('SEDOL', ''),
-                country=COUNTRY_CODES.get(r['Location'], r['Location']),
-                **identifiers(r, {'figi': 'FIGI', 'isin': 'ISIN', 'exchange': 'Exchange',
-                                   'currency': 'Market Currency'})))
-        for name, records in other.items():
-            category('provider:' + name, records, 'Weight (%)')
-    elif provider == 'schwab':
-        stamp, records = provider_tables.schwab_records(raw)
-        other = []
-        for r in records:
-            if not r.get('Sector') or r['Sector'] in ('Cash and/or Derivatives', 'Cash', 'N/A'):
-                other.append(r)
-                continue
-            # Schwab's official export labels the identifier "BBG FIGI".
-            # Preserve both supported schemas without ignoring conflicting IDs.
-            if r.get('FIGI') and r.get('BBG FIGI') and r['FIGI'] != r['BBG FIGI']:
-                raise ValueError('Conflicting Schwab FIGI columns')
-            observed = identifiers(r, {'isin': 'ISIN', 'exchange': 'Exchange', 'currency': 'Currency'})
-            if 'FIGI' in r or 'BBG FIGI' in r:
-                observed['figi'] = r.get('FIGI') or r.get('BBG FIGI', '')
-            add(r.get('Percent of Assets'), dict(name=r['Name'], ticker=r['Symbol'],
-                country=r['Country'], cusip=r.get('CUSIP', ''), sedol=r.get('SEDOL', ''), **observed))
-        category('provider:Cash and/or Derivatives or unclassified', other, 'Percent of Assets')
-    else:
-        raise ValueError(f'Unsupported constituent provider {provider}')
-    date.fromisoformat(stamp)
-    if not rows:
-        raise ValueError('Missing or negative equity holdings')
-    total = exact_weight_sum(Decimal(r['weight_decimal']) for r in rows)
-    if total > 1:
-        raise ValueError('Published equity weights exceed 100%; signed exposure/financing is unsupported')
-    result = dict(as_of=stamp, rows=rows, published_weight=float(total),
-        coverage=dict(published_equity_weight=str(total), unweighted_equity_rows=missing,
-                      zero_weight_equity_rows=zeros, reported_categories=categories))
-    if provider == 'vanguard':
-        result['reported_stock_values'] = dict(basis='provider_reported_common_market_value_units', rows=stock_values)
-    return result
+    """Read physical equity weights and the provider's excluded-source facts."""
+    return native_readers.read_reference('composition', raw, provider)
 
 
 def atomic_write(path, raw):

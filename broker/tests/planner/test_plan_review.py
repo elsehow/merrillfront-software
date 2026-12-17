@@ -101,7 +101,7 @@ def test_assessed_year_is_not_debited_twice():
 def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
     from src.planner.config import SymbolMapping
     from src.planner.optimizer.trade_plan import BuyAction
-    from src.planner.views import compute_buy_orders, finalize_buy_orders
+    from src.planner.orders import compute_buy_orders, finalize_buy_orders
     from tests.planner.test_optimizer import _config
     plan, book = fixture()
     cfg = replace(_config(), buy_limit_buffer=D('.03'), min_cash_reserve=D(0))

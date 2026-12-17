@@ -1,0 +1,25 @@
+streams:
+- amount_per_yr: 4000
+  currency: usd
+  end_age: 4
+  name: care
+  start_age: 0
+  tier: flexible
+- amount_per_yr: 1000
+  currency: usd
+  end_age: 17
+  name: lessons
+  start_age: 5
+  tier: flexible
+- amount_per_yr: 2000
+  currency: usd
+  end_age: 30
+  name: gift_base_premium
+  start_age: 30
+  tier: flexible
+- amount_per_yr: 3000
+  currency: usd
+  end_age: 30
+  name: gift_stretch_premium
+  start_age: 30
+  tier: flexible

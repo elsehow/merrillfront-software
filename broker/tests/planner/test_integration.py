@@ -226,13 +226,7 @@ class TestPackageExports:
             "compute_allocation_view",
             # Portfolio summaries
             "DividendView",
-            "LotDetail",
-            "PnlView",
-            "StockPosition",
-            "TransitionView",
             "compute_dividend_view",
-            "compute_pnl_view",
-            "compute_transition_view",
             # Tax
             "estimate_annual_tax",
             "load_tax_profile",
@@ -249,12 +243,6 @@ class TestPackageExports:
             "BuyAction",
             "SellAction",
             "TradePlan",
-            # Views
-            "AllocationRowView",
-            "HarvestStats",
-            "MovesView",
-            "PortfolioView",
-            "TaxView",
             # CLI
             "cli",
         }

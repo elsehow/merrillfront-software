@@ -15,9 +15,11 @@ from pathlib import Path
 import subprocess
 import sys
 
-from one_tool import verify
+if __package__ in ('', None):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools import runtime
+from tools.runs.one_tool import verify
 
 
 def policy_space():

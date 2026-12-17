@@ -15,7 +15,7 @@ from src.planner.optimizer.composition import CompositionPolicy, validate_review
 from src.planner.optimizer.errors import PostconditionViolation
 from src.planner.optimizer.types import BuyOrder
 from src.planner.types import Cash, Portfolio, TaxLot
-from src.planner.views import compute_buy_orders, finalize_buy_orders
+from src.planner.orders import compute_buy_orders, finalize_buy_orders
 
 DAY = date(2026, 10, 5)
 

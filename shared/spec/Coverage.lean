@@ -8,6 +8,7 @@ import Merrillfront.Simulator.Run.HoldingsJournal
 import Merrillfront.Simulator.Run.ShardedHoldings
 import Merrillfront.Simulator.Run.Liquidation
 import Merrillfront.Simulator.Run.IndexedLiquidation
+import Merrillfront.Simulator.Run.LiveLiquidation
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
@@ -156,3 +157,4 @@ run_cmd do
   covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays
   covers ``lot_index.Ticket.Insts.Lot_indexSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
   covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
+  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays

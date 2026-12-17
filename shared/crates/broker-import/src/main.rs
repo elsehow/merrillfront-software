@@ -4,12 +4,12 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use mf_broker_import::{
-    flex, ishares_evidence, market, portfolio, position_evidence, reference, valuation,
-    vanguard_evidence,
+    composition_source, flex, fund_history, ishares_evidence, market, portfolio, position_evidence,
+    reference, valuation, vanguard_evidence,
 };
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import position-evidence POSITIONS EVIDENCE -\n       mf-broker-import market freeze|obsolete-marks|select-marks -\n       mf-broker-import market historical-values|cached-fx|fx-quotes|split-factors|split-events -\n       mf-broker-import valuation exposure|percentages|marked-holdings|outside-holdings|compare-mandate -\n       mf-broker-import activity REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import position-evidence POSITIONS EVIDENCE -\n       mf-broker-import market freeze|obsolete-marks|select-marks -\n       mf-broker-import market historical-values|cached-fx|fx-quotes|split-factors|split-events -\n       mf-broker-import valuation exposure|percentages|marked-holdings|outside-holdings|compare-mandate -\n       mf-broker-import activity REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference composition INPUT PROVIDER\n       mf-broker-import reference ishares-history INPUT FUND_NAME START END\n       mf-broker-import fund-history msci|monthly|provider-daily|issuer-daily|etf-daily -\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -79,6 +79,13 @@ fn run() -> Result<()> {
         ["valuation", operation, "-"] => valuation::read(operation, io::stdin().lock())?,
         ["activity", realized] => {
             serde_json::to_value(portfolio::verify_activity(Path::new(realized))?)?
+        }
+        ["fund-history", operation, "-"] => fund_history::read(operation, io::stdin().lock())?,
+        ["reference", "ishares-history", source, name, start, end] => {
+            fund_history::ishares(&reference_input(source)?, name, start, end)?
+        }
+        ["reference", "composition", source, provider] => {
+            composition_source::parse(provider, &reference_input(source)?)?
         }
         ["reference", "ishares", source] => {
             serde_json::to_value(reference::ishares(&reference_input(source)?)?)?

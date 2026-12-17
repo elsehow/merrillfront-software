@@ -127,6 +127,7 @@ public import Merrillfront.Simulator.Run.HoldingsJournal
 public import Merrillfront.Simulator.Run.ShardedHoldings
 public import Merrillfront.Simulator.Run.Liquidation
 public import Merrillfront.Simulator.Run.IndexedLiquidation
+public import Merrillfront.Simulator.Run.LiveLiquidation
 public import Merrillfront.Simulator.Run.Examples
 public import Merrillfront.Simulator.Step.Parts
 public import Merrillfront.Simulator.Step.Rebalance
