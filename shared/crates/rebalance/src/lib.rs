@@ -17,6 +17,7 @@ use serde_json::Value;
 enum Request {
     Search(Box<search::Search>),
     Fit(Box<fit::Fit>),
+    Finalize(Box<verify::Request>),
     Verify(Box<verify::Request>),
 }
 
@@ -24,6 +25,9 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
     match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
         Request::Search(s) => s.run(),
         Request::Fit(f) => f.run(),
+        Request::Finalize(r) => {
+            serde_json::to_value(verify::finalize(*r)?).map_err(|e| e.to_string())
+        }
         Request::Verify(r) => serde_json::to_value(verify::verify(*r)?).map_err(|e| e.to_string()),
     }
 }

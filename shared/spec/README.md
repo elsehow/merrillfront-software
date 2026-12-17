@@ -90,7 +90,7 @@ partial. Its row count is not a percentage of application behavior proved.
 | Lot acquisition and sale | [Portfolio](../crates/portfolio/src/projection.rs), [rebalance verification](../crates/rebalance/src/verify/ledger.rs), [portfolio simulation](../crates/sim/src/portfolio_state/proved.rs) and [scheduled holdings](../crates/sim/src/account_ledger/holdings.rs) use [Rust books](rust/src/lib.rs). | The proofs require represented books and bounds. Selection, rounding and synchronization are separate. Scheduled accounts retain real-valued market quotes and cash budgets. They use the book for lot and pool costs, record each sale in cents, and read changed Canadian pools back into an index. The index, planning marks and inheritance inputs need separate checks. |
 | Annual returns with sales | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). [Dated assessment](../crates/tax/src/engine/native.rs) uses sales::native. | The [annual proof](Merrillfront/Law/Engine/Proof/SalesAnnual.lean) connects the sales calculation to regular and minimum tax, the Canadian return and carry. See the input contract below. |
 | Monthly path | [Scheduled accounts](../crates/sim/src/runner/accounts.rs) and portfolio simulation use [the same driver](../crates/sim/src/runner/monthly.rs). | [The driver proof](Merrillfront/Simulator/Run/MonthlyProof.lean) checks phase order, early refusal, completed months and state passed between callbacks. Under the phase contracts the returned book replays the journal and reconciles cash plus basis, including on refusal. Concrete journal correspondence is open. |
-| Rounded rebalance | The [verifier](../crates/rebalance/src/verify/ledger.rs) posts the trades to the shared books and checks closing cash at marks and limits. It sends sale receipts to [annual pricing](../crates/rebalance/src/verify/reprice.rs). | [Cash reconciliation](Merrillfront/Household/BrokerCashProof.lean) derives the closing book from a successful sequence of translated book operations with valid bounds and rounded inputs. The adapter must supply that sequence and matching totals. Price conversion, tax evidence, other constraints and solver optimality require separate checks. The budget does not reserve projected annual tax. |
+| Rounded rebalance | The [verifier](../crates/rebalance/src/verify/ledger.rs) posts the trades to the shared books and checks closing cash at marks and limits. The broker reads fees and allocation from that receipt. The verifier sends sale receipts to [annual pricing](../crates/rebalance/src/verify/reprice.rs). | [Cash reconciliation](Merrillfront/Household/BrokerCashProof.lean) derives the closing book from a successful sequence of translated book operations with valid bounds and rounded inputs. The reserve theorem relates the closing limit balance to the cost of the basket plus protected cash. The adapter must supply the sequence, matching totals and reserve thresholds. Price conversion, tax evidence, other constraints and solver optimality require separate checks. The budget does not reserve projected annual tax. |
 | Refund, instalment bases and carry | The common-unit assessment, annual sales assessment and [native assessment](../crates/tax/src/engine/native.rs) all call [returns::settle](taxes/src/returns.rs). | [settle_spec](Merrillfront/Law/Engine/Proof/Year.lean) takes already assembled returns satisfying the representation and size conditions. It leaves the construction of those returns to the caller. Scheduled accounts need only net tax and losses and read them directly. |
 
 The [book interface test](../crates/portfolio/tests/spec_books_agreement.rs)
@@ -139,6 +139,18 @@ examples for mistakes shared by the model and the implementation.
 The numbers are stable references for the layer notes. Each entry describes
 the current result and where its coverage ends. The layer READMEs retain
 the underlying statutes, worked examples and production comparisons.
+
+### Next steps
+
+Use the [production coverage table](#which-production-calls-are-covered)
+to choose the next caller to check.
+
+- Connect rounded orders to the posting sequence assumed by the cash
+  proof. Check the treatment of fees, pooled basis and the two price views.
+- Show that scheduled execution supplies the monthly driver with matching
+  opening and closing balances, including refused trades and unpaid bills.
+- Retire duplicate calculations in adapters as their callers move to the
+  shared Rust operations. Keep independent worked examples at the boundary.
 
 ### Accounting and the monthly step
 

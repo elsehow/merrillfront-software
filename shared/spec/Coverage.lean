@@ -113,5 +113,7 @@ run_cmd do
   covers ``monthly.advance ``Merrillfront.Monthly.advance
 
   -- Cash reconciliation after sale, purchase and fee rounding.
+  covers ``broker_cash.keeps_reserve ``Merrillfront.BrokerCash.keeps_reserve_spec
+  covers ``broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
   covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.reconciles_spec
   covers ``broker_cash.reconciles ``Merrillfront.BrokerCash.read_and_reconcile

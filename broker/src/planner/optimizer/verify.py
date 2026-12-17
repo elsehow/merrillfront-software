@@ -154,8 +154,6 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
         'reported': {
             'gross_gains': plan.total_gains_realized,
             'gross_losses': plan.total_losses_harvested,
-            'transaction_cost': plan.transaction_cost,
-            'allocation': plan.post_trade_allocation,
             'bond_floor': plan.cashflow_bond_floor,
             'allocation_anchor': plan.allocation_anchor,
         },
@@ -170,25 +168,33 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
     })
 
 
-def verify_plan(plan, portfolio, config, mapping, **facts):
-    """Return the verifier receipt for the exact rounded broker plan."""
+def finalize_plan(plan, portfolio, config, mapping, **facts):
+    """Use the verifier's marked allocation and fee estimate for the rounded plan."""
     from .composition import _digest, _plan_id, _source
     from .native import invoke
 
     request = build_request(plan, portfolio, config, mapping, **facts)
-    receipt = invoke('verify', request)
+    receipt = invoke('finalize', request)
     if (receipt.get('schema_version') != 1
             or receipt.get('status') not in ('verified', 'limited', 'rejected')
             or not isinstance(receipt.get('violations'), list)
             or (receipt['status'] == 'rejected') != bool(receipt['violations'])):
         raise ValueError('Unexpected native rounded-basket verification receipt')
+    if receipt['violations']:
+        from .errors import PostconditionViolation
+        from .validate import Violation
+        raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
+
+    # Bind the receipt to the emitted plan, including the native fee estimate.
+    plan = replace(plan, transaction_cost=float(receipt['booking']['transaction_cost']),
+                   post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()})
     receipt['request_sha256'] = _digest(request)
     receipt['tax_context_sha256'] = _digest(request['tax']) if request['tax'] else None
     receipt['source_sha256'] = _source(portfolio)
     receipt['plan_sha256'] = _plan_id(plan)
     receipt['orders_sha256'] = _digest([asdict(order) for order in facts.get('orders', ())])
     receipt['receipt_sha256'] = _digest(receipt)
-    return receipt
+    return replace(plan, verification_receipt=receipt)
 
 
 def check_receipt_binding(plan, portfolio, orders):
@@ -199,6 +205,8 @@ def check_receipt_binding(plan, portfolio, orders):
     if not receipt:
         return
     if (receipt.get('status') not in ('verified', 'limited') or receipt.get('violations')
+            or not isinstance(receipt.get('allocation'), dict)
+            or plan.post_trade_allocation != {k: float(v) for k, v in receipt['allocation'].items()}
             or receipt.get('source_sha256') != _source(portfolio)
             or receipt.get('plan_sha256') != _plan_id(plan)
             or receipt.get('orders_sha256') != _digest([asdict(order) for order in orders])

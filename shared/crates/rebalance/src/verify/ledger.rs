@@ -62,6 +62,7 @@ pub struct Booking {
 }
 
 pub(super) struct Execution {
+    pub keeps_reserve: bool,
     pub booking: Booking,
     pub sells: Vec<SoldLot>,
     pub purchases: Vec<BoughtOrder>,
@@ -338,7 +339,18 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             })
             .collect()
     });
+    // Compare the actual limit account with the original decimal thresholds.
+    // Rounding either threshold to nearest could excuse a fractional shortfall.
+    let ceiling = |v: Decimal| {
+        exact_cents(v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity))
+    };
+    let keeps_reserve = super::cash::keeps_reserve(
+        ceiling(r.cash_usd)?,
+        ceiling(r.min_cash_reserve)?,
+        closing_at_limits,
+    );
     Ok(Execution {
+        keeps_reserve,
         booking: Booking {
             opening_usd: from_cents(opening),
             reported_settled_usd: r.settled_cash_usd,

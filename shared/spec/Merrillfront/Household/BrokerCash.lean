@@ -39,4 +39,15 @@ def reconciles
   let i9 ← i7 + i8
   ok (i2 = i9)
 
+/-- [broker_cash::keeps_reserve]:
+    Source: 'crates/rebalance/src/verify/cash.rs', lines 18:0-20:1 -/
+def keeps_reserve
+  (opening_ceiling : Std.U64) (requested_ceiling : Std.U64) (closing : Std.U64)
+  :
+  Result Bool
+  := do
+  if closing >= opening_ceiling
+  then ok true
+  else ok (closing >= requested_ceiling)
+
 end broker_cash

@@ -863,14 +863,11 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
     """
     from dataclasses import replace
     import numpy as np
-    from .optimizer.trade_plan import BuyAction, compute_post_trade_allocation
-    from .optimizer.costs import _txn_cost
+    from .optimizer.trade_plan import BuyAction
     from .optimizer.objective import _drift_penalty_value
     from .optimizer.types import ProblemData, _Rates
-    from .optimizer.validate import Violation
-    from .optimizer.errors import PostconditionViolation
     from .optimizer.native import reprice_closing_objective
-    from .optimizer.verify import verify_plan
+    from .optimizer.verify import finalize_plan
 
     if plan.composition_review:
         from .optimizer.composition import review, validate_review
@@ -878,19 +875,20 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
 
     bought = tuple(BuyAction(o.symbol, o.asset_class, float(o.price * o.shares),
                              tuple(mapping.get_exposure(o.symbol).items()), o.shares) for o in orders)
-    sales = _aggregate_sells_from_plan(plan, portfolio)
-    fees = sum(_txn_cost(Decimal(str(s.market_value)), Decimal(str(s.quantity)), config) for s in sales.values())
-    fees += sum(_txn_cost(o.price * o.shares, Decimal(o.shares), config) for o in orders)
+    context = dict(plan.verification_context)
+    closing_model = context.pop('closing_search', None)
+    result = finalize_plan(replace(plan, buys=bought), portfolio, config, mapping, orders=orders,
+                           target=target, frozen_marks=frozen_marks, **context)
+    receipt = result.verification_receipt
+    post = result.post_trade_allocation
     allocation = {c: row.actual_dollars for c, row in compute_allocation_view(portfolio, mapping, target).items() if c != 'Cash'}
-    post = compute_post_trade_allocation({c: float(v) for c, v in allocation.items()}, list(plan.sells), list(bought))
-    post['Cash'] = float(portfolio.cash.amount) + sum(s.market_value for s in plan.sells) - sum(b.dollars for b in bought) - fees
     data = ProblemData.build([], [], {}, allocation, target, config, portfolio.cash.usd_balance, 0, [])
     rates = _Rates(0, 0, 0, 0, 0, 0, float(portfolio.total_value))
     def penalty(alloc):
         dev = np.array([float(alloc.get(c, 0)) - float(target[c]) * rates.V for c in data.classes])
         return _drift_penalty_value(dev, rates, data)
-    cost_change = plan.transaction_cost - fees
-    result = replace(plan, buys=bought, post_trade_allocation=post, transaction_cost=fees,
+    cost_change = plan.transaction_cost - result.transaction_cost
+    result = replace(result,
                      allocation_before={c: float(v) for c, v in allocation.items()} if plan.allocation_anchor else {},
                      allocation_tolerance={c: max((float(o.price) * float(dict(b.exposure or ((b.asset_class, Decimal(1)),)).get(c, 0))
                                                    for o, b in zip(orders, bought)), default=0)
@@ -898,19 +896,13 @@ def finalize_buy_orders(plan, portfolio, orders, config, mapping, target, *, fro
                      tax_alpha=plan.tax_alpha + cost_change,
                      net_benefit=plan.net_benefit + cost_change + penalty(plan.post_trade_allocation) - penalty(post),
                      tracking_error_post=config.cma.active_risk({c: (post.get(c, 0) / rates.V - float(w)) for c, w in target.items()}) if config.cma and rates.V > 0 else None)
-    context = dict(plan.verification_context)
-    closing_model = context.pop('closing_search', None)
-    receipt = verify_plan(result, portfolio, config, mapping, orders=orders, target=target,
-                          frozen_marks=frozen_marks, **context)
-    if receipt['violations']:
-        raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
     # A lot substitution must be checked against the baseline mandate.
     # Retain only serializable policy data, never callable runtime objects.
     retained = {}
     if plan.verification_context.get('evidence') is not None:
         retained = dict(evidence=plan.verification_context['evidence'],
                         blocked_buys=sorted(plan.verification_context.get('blocked_buys', ())))
-    result = replace(result, verification_receipt=receipt, verification_context=retained)
+    result = replace(result, verification_context=retained)
     if receipt['tax'] is not None and (joint_tax := plan.verification_context.get('joint_tax')) is not None:
         from .optimizer.joint_tax import assess_joint_plan
         tax_scenarios = assess_joint_plan(joint_tax, result, portfolio, config)

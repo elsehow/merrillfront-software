@@ -110,6 +110,14 @@ def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
     mapping = SymbolMapping({'VTI': {'US': D(1)}}, {}, True)
     orders = compute_buy_orders(plan, book, cfg)
     result = finalize_buy_orders(plan, book, orders, cfg, mapping, {'US': D(1)})
+    from src.planner.optimizer.verify import check_receipt_binding
+    receipt = result.verification_receipt
+    assert result.transaction_cost == float(receipt['booking']['transaction_cost'])
+    assert result.post_trade_allocation == {k: float(v) for k, v in receipt['allocation'].items()}
+    check_receipt_binding(result, book, orders)
+    changed = dict(result.post_trade_allocation, Cash=result.post_trade_allocation['Cash'] + .01)
+    with pytest.raises(ValueError, match='stale'):
+        check_receipt_binding(replace(result, post_trade_allocation=changed), book, orders)
     assert [b.quantity for b in result.buys] == [o.shares for o in orders]
     invested = sum(float(o.price * o.shares) for o in orders)
     assert result.post_trade_allocation['US'] == 10000 + invested

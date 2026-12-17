@@ -292,3 +292,60 @@ fn household_limits_are_checked_again_on_the_emitted_orders() {
     v["evidence"]["blocked_sales"] = json!([0]);
     assert!(violation(&check(v), "sale_eligibility"));
 }
+
+#[test]
+fn finalize_derives_the_same_receipt_that_verify_checks() {
+    let run = |operation: &str, request: &Value| {
+        crate::run(
+            &serde_json::to_vec(&json!({"operation": operation, "request": request})).unwrap(),
+        )
+    };
+    let mut v = example();
+    let checked = run("verify", &v).unwrap();
+    assert!(run("finalize", &v).is_err());
+    let reported = v["reported"].as_object_mut().unwrap();
+    reported.remove("transaction_cost");
+    assert!(run("verify", &v).is_err());
+    assert!(run("finalize", &v).is_err());
+    v["reported"].as_object_mut().unwrap().remove("allocation");
+    assert!(run("verify", &v).is_err());
+    let derived = run("finalize", &v).unwrap();
+    assert_eq!(derived, checked);
+    assert_eq!(derived["status"], "limited");
+    v["orders"][0]["limit_value"] = json!("1");
+    assert_eq!(run("finalize", &v).unwrap()["status"], "rejected");
+}
+
+#[test]
+fn reserve_uses_limit_cash_and_never_rounds_a_shortfall_away() {
+    let mut v = example();
+    v["min_cash_reserve"] = json!("100");
+    // The limit account closes at 55.20, above its 50 opening balance.
+    assert!(check(v.clone()).violations.is_empty());
+    v["orders"][0]["mark"] = json!("96");
+    v["orders"][0]["limit"] = json!("96.96");
+    v["orders"][0]["limit_value"] = json!("96.96");
+    v["buys"][0]["value"] = json!("96");
+    v["reported"]["transaction_cost"] = json!("3.96");
+    v["reported"]["allocation"] = json!({"US":"196","Cash":"500.04"});
+    // 50 + 100 - 96.96 - 2 - 1.96 = 49.08 at limits, versus 50.04 at marks.
+    v["min_cash_reserve"] = json!("49.08");
+    let result = check(v.clone());
+    assert!(result.violations.is_empty(), "{:?}", result.violations);
+    assert_eq!(
+        result.booking.unwrap().closing_usd_at_limits,
+        Decimal::new(4908, 2)
+    );
+    v["min_cash_reserve"] = json!("49.081");
+    assert!(violation(&check(v), "budget"));
+}
+
+#[test]
+fn a_missing_reported_cash_balance_cannot_hide_a_difference() {
+    let mut v = example();
+    v["reported"]["allocation"]
+        .as_object_mut()
+        .unwrap()
+        .remove("Cash");
+    assert!(violation(&check(v), "allocation_accounting"));
+}

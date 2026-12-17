@@ -106,9 +106,21 @@ from the chosen symbol purchases at the best class fit.
 
 ## Review
 
-`verify` reconstructs quantities, cash, commissions, allocations,
-issuer limits and tax evidence from the original book and the final
-orders. The shared integral books use cents and, for this isolated
+The broker uses `finalize` to obtain the marked allocation and transaction
+cost for the rounded plan. An independent caller can submit those two
+figures to `verify`, which requires both and checks them against the same
+calculation. Both operations check quantities, available cash, eligibility,
+issuer limits and tax evidence from the original book and final orders.
+
+The marked allocation includes the value of all currencies. Only the USD
+account can fund purchases. At the order limits it must retain at least
+the smaller of opening USD cash and the requested reserve. The
+[reserve proof](../../spec/Merrillfront/Household/BrokerCashProof.lean)
+relates that test to the sum of purchases, fees and protected cash after
+the ledger reconciles. The adapter supplies the thresholds rounded up to
+whole cents.
+
+The shared integral books use cents and, for this isolated
 broker ledger, billionths of a share. A broker order or transaction
 can originate several adjusted lots. A partial sale needs an unambiguous
 reference. An annual assessment uses the shared Rust tax engine on

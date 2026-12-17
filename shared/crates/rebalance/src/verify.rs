@@ -107,8 +107,8 @@ struct Fees {
 struct Reported {
     gross_gains: Decimal,
     gross_losses: Decimal,
-    transaction_cost: Decimal,
-    allocation: Weights,
+    transaction_cost: Option<Decimal>,
+    allocation: Option<Weights>,
     bond_floor: Decimal,
     allocation_anchor: Weights,
 }
@@ -235,14 +235,17 @@ fn check_domain(r: &Request) -> Result<(), String> {
     }) || [
         r.reported.gross_gains,
         r.reported.gross_losses,
-        r.reported.transaction_cost,
         r.reported.bond_floor,
     ]
     .iter()
     .any(|v| !nonnegative(*v))
         || r.reported
+            .transaction_cost
+            .is_some_and(|cost| !nonnegative(cost))
+        || r.reported
             .allocation
-            .values()
+            .iter()
+            .flat_map(Weights::values)
             .chain(r.reported.allocation_anchor.values())
             .any(|v| !money(*v))
     {
@@ -270,6 +273,21 @@ fn check_domain(r: &Request) -> Result<(), String> {
 }
 
 pub fn verify(r: Request) -> Result<Receipt, String> {
+    if r.reported.transaction_cost.is_none() || r.reported.allocation.is_none() {
+        return Err("Verification requires reported cost and allocation".into());
+    }
+    review(r)
+}
+
+/// Produce the cost and allocation from the same rounded book used for verification.
+pub(super) fn finalize(r: Request) -> Result<Receipt, String> {
+    if r.reported.transaction_cost.is_some() || r.reported.allocation.is_some() {
+        return Err("Use verify to check reported cost and allocation".into());
+    }
+    review(r)
+}
+
+fn review(r: Request) -> Result<Receipt, String> {
     check_domain(&r)?;
     let mut out = Receipt {
         schema_version: 1,
@@ -320,13 +338,18 @@ pub fn verify(r: Request) -> Result<Receipt, String> {
     if out.violations.is_empty() {
         match ledger::execute(&r) {
             Ok(book) => {
-                if !close(book.booking.transaction_cost, r.reported.transaction_cost) {
+                if r.reported
+                    .transaction_cost
+                    .is_some_and(|cost| !close(book.booking.transaction_cost, cost))
+                {
                     out.reject(
                         "fees",
                         "Reported cost differs from the fees and spread on emitted symbol orders",
                     );
                 }
-                check_cash(&r, &book.booking, &mut out);
+                if !book.keeps_reserve {
+                    out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
+                }
                 for sale in &book.sells {
                     let canadian_loss = sale
                         .ca_gain_cad
@@ -660,16 +683,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
     Ok(())
 }
 
-fn check_cash(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
-    let reserve = r.min_cash_reserve.min(r.cash_usd);
-    if book.closing_usd_at_limits < reserve {
-        out.reject(
-            "budget",
-            "Rounded buy limits and estimated costs breach available USD cash or reserve",
-        );
-    }
-}
-
 fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
     let mut opening = Weights::new();
     let mut nav = r.valued_cash_usd;
@@ -715,23 +728,6 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
         }
     }
     let marked_cash = r.valued_cash_usd + marked_proceeds - marked_buys - book.transaction_cost;
-    for class in after
-        .keys()
-        .chain(r.reported.allocation.keys())
-        .collect::<BTreeSet<_>>()
-    {
-        let actual = if class.as_str() == "Cash" {
-            marked_cash
-        } else {
-            value(&after, class)
-        };
-        if !close(actual, value(&r.reported.allocation, class)) {
-            out.reject(
-                "allocation_accounting",
-                format!("Reported {class} allocation differs from rounded orders"),
-            );
-        }
-    }
     let bond_floor = r
         .evidence
         .as_ref()
@@ -801,6 +797,16 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
         }
     }
     after.insert("Cash".into(), marked_cash);
+    if let Some(reported) = &r.reported.allocation {
+        for class in after.keys().chain(reported.keys()).collect::<BTreeSet<_>>() {
+            if !close(value(&after, class), value(reported, class)) {
+                out.reject(
+                    "allocation_accounting",
+                    format!("Reported {class} allocation differs from rounded orders"),
+                );
+            }
+        }
+    }
     out.allocation = after;
 }
 
