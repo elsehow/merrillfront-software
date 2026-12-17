@@ -21,6 +21,7 @@ Canada's are in `../Law/Facts.lean`.
 | `BrokerCashProof.lean` | Reconciles rounded broker cash at marks and limits using the shared books and the translated Rust cash check. |
 | [BrokerOrders.lean](BrokerOrders.lean) | Derives the cash effects of rounded sales and purchases for both price views. |
 | [BrokerPostingProof.lean](BrokerPostingProof.lean) | Proves the translated Rust loops emit the specified book calls and totals for every successful plan. |
+| [BrokerSaleRows.lean](BrokerSaleRows.lean) | Checks a symbol order's lot indices, quantities, rounded proceeds and allocated commissions. |
 | [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
@@ -43,12 +44,22 @@ successful book calls under the book bounds and opening cash assumptions.
 translated Rust interpreter. Its proof starts from a represented opening
 book. It needs the account, quantity and capacity bounds of each primitive.
 
-`Rounding.nearest_spec` uses nonnegative magnitudes and a positive divisor.
-`Rounding.split_spec` checks the cumulative shares rule for the supplied
-integer weights and shows the parts sum to the commission. The adapter
-converts decimal magnitudes, forms symbol groups and assigns each part to
-its source lot. Settlement, tax funding and allocation constraints have
-separate checks. Regenerate the book, rounding and posting translations
+`Native.reports_agree` replays each sale in sequence. Exactly one
+receipt must give the proceeds and released basis consistent with that
+sale's gain changes for every member and country. Other operations consume
+no receipt. No receipts remain after the final posting.
+
+`Rounding.units_spec` starts with a decimal magnitude and its scale.
+An exact conversion must preserve the amount. An inexact price may round
+once, with ties to even. For example, 1.005 rounds to 100 cents, but a
+lot requiring exactly hundredths would refuse that quantity.
+`Rounding.split_spec` checks the cumulative shares rule for integer
+weights. `Native.price_group_spec` shows that every returned group keeps
+the offered lot order and gross proceeds, sells positive quantities
+within holdings and distributes the whole commission. The adapter supplies
+the decimal fields, groups by source symbol and restores the original
+ordering across groups. These boundary operations, settlement and the
+portfolio constraints still have separate checks. Regenerate the book, rounding and posting translations
 together with `sh spec/rust/extract.sh` from the shared root.
 
 ## The household

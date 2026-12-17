@@ -8,15 +8,12 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-import sys
 import yaml
 from decimal import Decimal
 
 import basis
 import balances
 from opening import PlanLoader, rebase_references
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from tools.afford.stage_nogift import stage_assets
 
 
 def chart(path, observations):
@@ -113,10 +110,6 @@ class InputsTest(unittest.TestCase):
                 before = root / loaded['accounts'][0][field]
                 after = root / 'stress' / variant['accounts'][0][field]
                 self.assertEqual(before.read_bytes(), after.read_bytes())
-            with contextlib.redirect_stdout(io.StringIO()):
-                stage_assets(str(plan), str(root/'corner'))
-            self.assertEqual((root/'corner/basis.yaml').read_bytes(), (root/'basis.yaml').read_bytes())
-            self.assertEqual((root/'corner/lots.csv').read_bytes(), (root/'lots.csv').read_bytes())
 
 
 if __name__ == '__main__':

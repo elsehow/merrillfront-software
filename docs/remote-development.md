@@ -25,7 +25,7 @@ connected applications, private mounts or private-service tunnels. The operator
 who creates the environment can have private access; that is not the development
 assistant's execution boundary.
 
-Bootstrap with `python3 tools/bootstrap_linux.py` under the restricted account.
+Bootstrap with `tools/bootstrap_linux.sh` under the restricted account.
 The bootstrap records its exact tool PATH without editing shell startup files.
 Run `python3 tools/check.py` for the combined synthetic gates. Build without
 licensed datasets; demo mode is not eligible for financial recommendations.

@@ -10,12 +10,13 @@ def importer_path():
     return location('MERRILLFRONT_BIN_DIR') / 'mf-broker-import'
 
 
-def read_native(*arguments):
+def read_native(*arguments, body=None):
     binary = importer_path()
     if not binary.is_file():
         raise ValueError('MERRILLFRONT_BIN_DIR must contain mf-broker-import')
     try:
         response = subprocess.run([binary, *arguments], text=True, capture_output=True,
+                                  input=json.dumps(body, default=str) if body is not None else None,
                                   timeout=30, check=True)
         return json.loads(response.stdout)
     except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -30,3 +31,7 @@ def check_report(source):
             or report.get('source_format') != 'ibkr-flex-xml'):
         raise ValueError('Unsupported Merrillfront report response')
     return report
+
+
+def lot_mark(lot):
+    return dict(symbol=lot.symbol, quantity=str(lot.quantity), market_price=str(lot.market_price))

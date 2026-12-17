@@ -20,6 +20,8 @@ summaries are outside the spec.
 | `Run/Monthly.lean`, `Run/MonthlyProof.lean` | The translated production monthly driver and scheduled callbacks, with the shared proof of phase order, state threading, refusal and early stopping. |
 | `Run/Scheduled.lean` | The scheduled production callbacks agree with the specified phases. The run replays journal entries under the ledger operation contracts. |
 | `Run/HoldingsJournal.lean` | Journal correspondence for individual integer lot book postings, including the translated sale and sweep. |
+| `Run/ShardedHoldings.lean` | The translated scheduled sale step clips the requested shares and posts a sale and sweep in the routed book. The translated refresh reads that book's Canadian pool entry and preserves the indexed totals. |
+| `Run/Liquidation.lean` | The translated liquidation loop visits active tickets in order, threads the sale postings and receipt observer, and conserves a limited share request under the operation contracts. |
 | `Step/Parts.lean` | The actions and reports of the month, and how each part moves the books. |
 | `Step/Rebalance.lean` | Sell permitted lots, move cash, pay the basket fee and buy permitted securities. A refusal discards the whole basket. |
 | `Step/Spec.lean`, `Step/Examples.lean` | The step: what comes from outside in a month, what a household chooses, what the step reports, and a month of the household, each country's tax paid by instalments and a balance on its law's days; its books balancing, month by month and over a run. |
@@ -54,9 +56,28 @@ run, including an observer stop or a refusal, replays the accepted entries
 and reconciles cash plus basis in each country. The [holdings proofs](Run/HoldingsJournal.lean)
 show that an individual represented book accepts the given acquisition, sale
 and sweep, cost rebase, transfer at death and retitling as journal entries
-under their input bounds. Integer lot selection, consistency of the sharded
-books and their index, floating cash budgets, rounding, and the complete
-ledger methods still require their own correspondence proofs.
+under their input bounds. The [sharded holdings proof](Run/ShardedHoldings.lean)
+uses the production sale step in [the lot index](../../../crates/sim/src/account_ledger/lot_index.rs).
+Given a selected lot, it proves quantity clipping, an unchanged book vector
+for a zero take, and a sale and sweep in exactly the routed shard for a
+positive take. The closing book supplies the replacement Canadian pool
+entry and the refresh preserves the sum of pool shares and basis when the
+opening index agrees with the books and the new totals fit.
+
+The [liquidation proof](Run/Liquidation.lean) checks that the loop visits
+tickets from the end of the active list, removes exhausted tickets by
+advancing its prefix boundary, and retains the ticket after a partial
+sale. In limited mode the sold shares plus the remaining request equal
+the opening request. In full mode each accepted sale exhausts its ticket
+and leaves the request unchanged. The shared book's sale proof supplies
+each step's journal and receipt evidence when the ticket routes to a
+represented lot and its rounded price fits. The loop proof also requires
+that each exhausted ticket leaves the remaining prefix ready to sell and
+that the receipt observer satisfies its contract.
+
+Maintaining the ticket ordering by basis, establishing the whole-ledger
+contracts, and connecting floating-point budgets and rounding to the
+integer postings remain proof obligations.
 
 The scheduled Rust tests check the adapter's actual ledger and receipts
 against invented balances and lots. They cover carrying lots into the next
@@ -70,7 +91,7 @@ is installed outside `~/.local/aeneas`.
 ```sh
 sh shared/spec/Merrillfront/Simulator/Run/extract.sh
 cd shared/spec
-LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled
+LEAN_NUM_THREADS=2 lake build Merrillfront.Simulator.Run.Scheduled Merrillfront.Simulator.Run.Liquidation
 ```
 
 Rust tests check the recorded hashes of the driver, the scheduled account

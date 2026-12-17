@@ -8,6 +8,7 @@ proportionally according to their exposure weights.
 from decimal import Decimal
 
 from .config import SymbolMapping
+from .merrillfront_facts import lot_mark, read_native
 from .types import TaxLot
 
 
@@ -24,15 +25,10 @@ def calculate_exposure(
     Returns:
         Dict mapping asset class to total dollar exposure
     """
-    exposure: dict[str, Decimal] = {}
-
-    for lot in lots:
-        symbol_exposure = mapping.get_exposure(lot.symbol)
-        for asset_class, weight in symbol_exposure.items():
-            value = lot.market_value * weight
-            exposure[asset_class] = exposure.get(asset_class, Decimal("0")) + value
-
-    return exposure
+    weights = {symbol: list(mapping.get_exposure(symbol).items())
+               for symbol in dict.fromkeys(lot.symbol for lot in lots)}
+    response = read_native('valuation', 'exposure', '-', body=dict(lots=[lot_mark(lot) for lot in lots], weights=weights))
+    return {asset: Decimal(value) for asset, value in response}
 
 
 def primary_class(symbol: str, mapping: SymbolMapping) -> str:
@@ -50,7 +46,5 @@ def exposure_percentages(exposure: dict[str, Decimal]) -> dict[str, Decimal]:
     Returns:
         Dict mapping asset class to percentage (0-1)
     """
-    total = sum(exposure.values())
-    if total == 0:
-        return {}
-    return {k: v / total for k, v in exposure.items()}
+    response = read_native('valuation', 'percentages', '-', body=list(exposure.items()))
+    return {asset: Decimal(value) for asset, value in response}

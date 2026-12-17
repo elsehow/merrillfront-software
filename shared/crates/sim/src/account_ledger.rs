@@ -64,6 +64,7 @@ fn sale_cents(us: f64, ca: f64, level: f64, fx: f64) -> tax::engine::Sale {
 
 mod holdings;
 mod income;
+mod lot_index;
 mod owners;
 mod wages;
 pub use income::{IncomeTax, PriorIncome};
@@ -591,13 +592,13 @@ impl Ledger {
             row[BOND] += excess;
         }
         let share = self.stock_share();
-        let desired = if share > target + self.rules.band {
-            target + self.rules.band_inside
-        } else if share < target - self.rules.band {
-            target - self.rules.band_inside
-        } else {
-            share
+        let band = portfolio::band::Band {
+            lower_trigger: target - self.rules.band,
+            lower_destination: target - self.rules.band_inside,
+            upper_destination: target + self.rules.band_inside,
+            upper_trigger: target + self.rules.band,
         };
+        let desired = band.destination(share).unwrap_or(share);
         let mut shift = (desired - share) * self.total();
         let order = if shift > 0. {
             &self.buy_stock_order

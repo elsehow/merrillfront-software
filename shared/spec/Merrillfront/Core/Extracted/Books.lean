@@ -1364,6 +1364,194 @@ def broker_cash.execute
   := do
   broker_cash.execute_loop book owner calls (alloc.vec.Vec.new Sale) 0#usize
 
+/-- [books::broker_cash::Offered]
+    Source: 'src/broker_cash.rs', lines 240:0-245:1
+    Visibility: public -/
+structure broker_cash.Offered where
+  slot : Std.Usize
+  held : Std.U64
+  shares : Std.U64
+  gross : Std.U64
+
+/-- [books::rounding::allocate]: loop body 0:
+    Source: 'src/rounding.rs', lines 50:4-64:1 -/
+@[rust_loop_body]
+def rounding.allocate_loop.body
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
+  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
+  (j : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.U128 × Std.U64 ×
+    Std.Usize) (Option (alloc.vec.Vec Std.U64)))
+  := do
+  let i := Slice.len weights
+  if j < i
+  then
+    let i1 ← Slice.index_usize weights j
+    let o ← lift (U128.checked_add before i1)
+    match o with
+    | none => ok (done none)
+    | some «end» =>
+      let i2 ← lift (UScalar.cast .U128 amount)
+      let o1 ← lift (U128.checked_mul i2 «end»)
+      match o1 with
+      | none => ok (done none)
+      | some product =>
+        let i3 ← product / total1
+        let cumulative ← lift (UScalar.cast .U64 i3)
+        let i4 ← cumulative - paid
+        let parts1 ← alloc.vec.Vec.push parts i4
+        let j1 ← j + 1#usize
+        ok (cont (parts1, «end», cumulative, j1))
+  else ok (done (some parts))
+
+/-- [books::rounding::allocate]: loop 0:
+    Source: 'src/rounding.rs', lines 50:4-64:1 -/
+@[rust_loop]
+def rounding.allocate_loop
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
+  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
+  (j : Std.Usize) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  loop
+    (fun (parts1, before1, paid1, j1) => rounding.allocate_loop.body amount
+      weights total1 parts1 before1 paid1 j1)
+    (parts, before, paid, j)
+
+/-- [books::rounding::allocate]:
+    Source: 'src/rounding.rs', lines 45:0-64:1 -/
+@[reducible]
+def rounding.allocate
+  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  rounding.allocate_loop amount weights total1 (alloc.vec.Vec.new Std.U64)
+    0#u128 0#u64 0#usize
+
+/-- [books::rounding::sum]: loop body 0:
+    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+@[rust_loop_body]
+def rounding.sum_loop.body
+  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
+  Result (ControlFlow (Std.U128 × Std.Usize) (Option Std.U128))
+  := do
+  let i1 := Slice.len weights
+  if i < i1
+  then
+    let i2 ← Slice.index_usize weights i
+    let o ← lift (U128.checked_add total1 i2)
+    match o with
+    | none => ok (done none)
+    | some next => let i3 ← i + 1#usize
+                   ok (cont (next, i3))
+  else ok (done (some total1))
+
+/-- [books::rounding::sum]: loop 0:
+    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+@[rust_loop]
+def rounding.sum_loop
+  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (total2, i1) => rounding.sum_loop.body weights total2 i1)
+    (total1, i)
+
+/-- [books::rounding::sum]:
+    Source: 'src/rounding.rs', lines 20:0-31:1 -/
+@[reducible]
+def rounding.sum (weights : Slice Std.U128) : Result (Option Std.U128) := do
+  rounding.sum_loop weights 0#u128 0#usize
+
+/-- [books::rounding::split]:
+    Source: 'src/rounding.rs', lines 35:0-43:1
+    Visibility: public -/
+def rounding.split
+  (amount : Std.U64) (weights : Slice Std.U128) :
+  Result (Option (alloc.vec.Vec Std.U64))
+  := do
+  let o ← rounding.sum weights
+  match o with
+  | none => ok none
+  | some total1 =>
+    if total1 = 0#u128
+    then ok none
+    else rounding.allocate amount weights total1
+
+/-- [books::broker_cash::priced_rows]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 261:4-275:1 -/
+@[rust_loop_body]
+def broker_cash.priced_rows_loop.body
+  (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
+  (rows : alloc.vec.Vec broker_cash.SaleRow) (i : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec broker_cash.SaleRow) × Std.Usize)
+    (Option (alloc.vec.Vec broker_cash.SaleRow)))
+  := do
+  let i1 := Slice.len offers
+  if i < i1
+  then
+    let source ← Slice.index_usize offers i
+    if source.shares = 0#u64
+    then ok (done none)
+    else
+      if source.shares > source.held
+      then ok (done none)
+      else
+        let i2 ← Slice.index_usize parts i
+        let rows1 ←
+          alloc.vec.Vec.push rows
+            ({
+               slot := source.slot,
+               shares := source.shares,
+               gross := source.gross,
+               commission := i2
+             } : broker_cash.SaleRow)
+        let i3 ← i + 1#usize
+        ok (cont (rows1, i3))
+  else ok (done (some rows))
+
+/-- [books::broker_cash::priced_rows]: loop 0:
+    Source: 'src/broker_cash.rs', lines 261:4-275:1 -/
+@[rust_loop]
+def broker_cash.priced_rows_loop
+  (offers : Slice broker_cash.Offered) (parts : Slice Std.U64)
+  (rows : alloc.vec.Vec broker_cash.SaleRow) (i : Std.Usize) :
+  Result (Option (alloc.vec.Vec broker_cash.SaleRow))
+  := do
+  loop
+    (fun (rows1, i1) => broker_cash.priced_rows_loop.body offers parts rows1
+      i1)
+    (rows, i)
+
+/-- [books::broker_cash::priced_rows]:
+    Source: 'src/broker_cash.rs', lines 258:0-275:1 -/
+@[reducible]
+def broker_cash.priced_rows
+  (offers : Slice broker_cash.Offered) (parts : Slice Std.U64) :
+  Result (Option (alloc.vec.Vec broker_cash.SaleRow))
+  := do
+  broker_cash.priced_rows_loop offers parts (alloc.vec.Vec.new
+    broker_cash.SaleRow) 0#usize
+
+/-- [books::broker_cash::price_group]:
+    Source: 'src/broker_cash.rs', lines 248:0-256:1
+    Visibility: public -/
+def broker_cash.price_group
+  (offers : Slice broker_cash.Offered) (weights : Slice Std.U128)
+  (commission : Std.U64) :
+  Result (Option (alloc.vec.Vec broker_cash.SaleRow))
+  := do
+  let o ← rounding.split commission weights
+  match o with
+  | none => ok none
+  | some parts =>
+    let i := Slice.len offers
+    let i1 := alloc.vec.Vec.len parts
+    if i != i1
+    then ok none
+    else let s := alloc.vec.Vec.deref parts
+         broker_cash.priced_rows offers s
+
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
@@ -2091,109 +2279,66 @@ def rounding.nearest
         else ok (some q)
       else ok (some q)
 
-/-- [books::rounding::sum]: loop body 0:
-    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+/-- [books::rounding::power10]: loop body 0:
+    Source: 'src/rounding.rs', lines 69:4-77:1 -/
 @[rust_loop_body]
-def rounding.sum_loop.body
-  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × Std.Usize) (Option Std.U128))
+def rounding.power10_loop.body
+  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
+  Result (ControlFlow (Std.U128 × Std.U32) (Option Std.U128))
   := do
-  let i1 := Slice.len weights
-  if i < i1
+  if i < exponent
   then
-    let i2 ← Slice.index_usize weights i
-    let o ← lift (U128.checked_add total1 i2)
+    let o ← lift (U128.checked_mul power 10#u128)
     match o with
     | none => ok (done none)
-    | some next => let i3 ← i + 1#usize
-                   ok (cont (next, i3))
-  else ok (done (some total1))
+    | some next => let i1 ← i + 1#u32
+                   ok (cont (next, i1))
+  else ok (done (some power))
 
-/-- [books::rounding::sum]: loop 0:
-    Source: 'src/rounding.rs', lines 23:4-31:1 -/
+/-- [books::rounding::power10]: loop 0:
+    Source: 'src/rounding.rs', lines 69:4-77:1 -/
 @[rust_loop]
-def rounding.sum_loop
-  (weights : Slice Std.U128) (total1 : Std.U128) (i : Std.Usize) :
+def rounding.power10_loop
+  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
   Result (Option Std.U128)
   := do
   loop
-    (fun (total2, i1) => rounding.sum_loop.body weights total2 i1)
-    (total1, i)
+    (fun (power1, i1) => rounding.power10_loop.body exponent power1 i1)
+    (power, i)
 
-/-- [books::rounding::sum]:
-    Source: 'src/rounding.rs', lines 20:0-31:1 -/
+/-- [books::rounding::power10]:
+    Source: 'src/rounding.rs', lines 66:0-77:1 -/
 @[reducible]
-def rounding.sum (weights : Slice Std.U128) : Result (Option Std.U128) := do
-  rounding.sum_loop weights 0#u128 0#usize
+def rounding.power10 (exponent : Std.U32) : Result (Option Std.U128) := do
+  rounding.power10_loop exponent 1#u128 0#u32
 
-/-- [books::rounding::allocate]: loop body 0:
-    Source: 'src/rounding.rs', lines 50:4-64:1 -/
-@[rust_loop_body]
-def rounding.allocate_loop.body
-  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
-  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
-  (j : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec Std.U64) × Std.U128 × Std.U64 ×
-    Std.Usize) (Option (alloc.vec.Vec Std.U64)))
-  := do
-  let i := Slice.len weights
-  if j < i
-  then
-    let i1 ← Slice.index_usize weights j
-    let o ← lift (U128.checked_add before i1)
-    match o with
-    | none => ok (done none)
-    | some «end» =>
-      let i2 ← lift (UScalar.cast .U128 amount)
-      let o1 ← lift (U128.checked_mul i2 «end»)
-      match o1 with
-      | none => ok (done none)
-      | some product =>
-        let i3 ← product / total1
-        let cumulative ← lift (UScalar.cast .U64 i3)
-        let i4 ← cumulative - paid
-        let parts1 ← alloc.vec.Vec.push parts i4
-        let j1 ← j + 1#usize
-        ok (cont (parts1, «end», cumulative, j1))
-  else ok (done (some parts))
-
-/-- [books::rounding::allocate]: loop 0:
-    Source: 'src/rounding.rs', lines 50:4-64:1 -/
-@[rust_loop]
-def rounding.allocate_loop
-  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128)
-  (parts : alloc.vec.Vec Std.U64) (before : Std.U128) (paid : Std.U64)
-  (j : Std.Usize) :
-  Result (Option (alloc.vec.Vec Std.U64))
-  := do
-  loop
-    (fun (parts1, before1, paid1, j1) => rounding.allocate_loop.body amount
-      weights total1 parts1 before1 paid1 j1)
-    (parts, before, paid, j)
-
-/-- [books::rounding::allocate]:
-    Source: 'src/rounding.rs', lines 45:0-64:1 -/
-@[reducible]
-def rounding.allocate
-  (amount : Std.U64) (weights : Slice Std.U128) (total1 : Std.U128) :
-  Result (Option (alloc.vec.Vec Std.U64))
-  := do
-  rounding.allocate_loop amount weights total1 (alloc.vec.Vec.new Std.U64)
-    0#u128 0#u64 0#usize
-
-/-- [books::rounding::split]:
-    Source: 'src/rounding.rs', lines 35:0-43:1
+/-- [books::rounding::units]:
+    Source: 'src/rounding.rs', lines 82:0-100:1
     Visibility: public -/
-def rounding.split
-  (amount : Std.U64) (weights : Slice Std.U128) :
-  Result (Option (alloc.vec.Vec Std.U64))
+def rounding.units
+  (magnitude : Std.U128) (scale : Std.U32) (places : Std.U32) (exact : Bool) :
+  Result (Option Std.U128)
   := do
-  let o ← rounding.sum weights
-  match o with
-  | none => ok none
-  | some total1 =>
-    if total1 = 0#u128
-    then ok none
-    else rounding.allocate amount weights total1
+  if scale <= places
+  then
+    let i ← places - scale
+    let o ← rounding.power10 i
+    match o with
+    | none => ok none
+    | some factor => ok (U128.checked_mul magnitude factor)
+  else
+    let i ← scale - places
+    let o ← rounding.power10 i
+    match o with
+    | none => ok none
+    | some divisor =>
+      if exact
+      then
+        let i1 ← magnitude % divisor
+        if i1 = 0#u128
+        then let i2 ← magnitude / divisor
+             ok (some i2)
+        else ok none
+      else rounding.nearest magnitude divisor
 
 end books

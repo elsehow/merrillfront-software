@@ -14,7 +14,7 @@ use serde_json::Value;
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 use crate::flex::{self, add, sub, sum};
-use crate::{decimal, report_day, sha256};
+use crate::{decimal, position_evidence, report_day, sha256};
 
 static PER_SHARE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)USD\s+([0-9.]+)\s+PER SHARE").unwrap());
@@ -720,6 +720,15 @@ pub fn verify_activity(realized: &Path) -> Result<Option<ActivityEvidence>> {
 
 /// Load legacy export pairs or activity bundles with verified source evidence.
 pub fn load(positions_path: &Path, realized_path: &Path) -> Result<Portfolio> {
+    load_with_evidence(positions_path, realized_path, None)
+}
+
+/// Check optional currency evidence against the same position bytes used to load lots.
+pub fn load_with_evidence(
+    positions_path: &Path,
+    realized_path: &Path,
+    evidence: Option<&Path>,
+) -> Result<Portfolio> {
     let manifest = activity_manifest(realized_path);
     let sources = activity_sources(&manifest, Some(positions_path), realized_path)?;
     let positions_bytes = match sources.positions {
@@ -753,14 +762,26 @@ pub fn load(positions_path: &Path, realized_path: &Path) -> Result<Portfolio> {
     } else {
         (None, Decimal::ZERO)
     };
+    let export_date = positions_date
+        .zip(realized_date)
+        .map(|(left, right)| left.min(right));
+    if let Some(evidence) = evidence {
+        position_evidence::apply(
+            evidence,
+            positions_path,
+            &positions_bytes,
+            export_date,
+            lots.iter()
+                .map(|lot| (lot.symbol.as_str(), lot.quantity, lot.cost_basis)),
+            &mut data_warnings,
+        )?;
+    }
     Ok(Portfolio {
         lots,
         cash,
         realized_trades,
         dividends,
-        export_date: positions_date
-            .zip(realized_date)
-            .map(|(left, right)| left.min(right)),
+        export_date,
         data_warnings,
         price_as_of: positions_date,
         wash_adjustments,

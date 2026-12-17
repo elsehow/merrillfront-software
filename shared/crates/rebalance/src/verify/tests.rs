@@ -402,3 +402,56 @@ fn an_overflowing_basket_emits_no_plan() {
     assert!(cash::plan(0, 1, 42, &[sale, sale], &[], 0).is_none());
     assert!(cash::plan(0, 1, 42, &[], &[buy], 0).is_none());
 }
+
+#[test]
+fn interleaved_symbols_keep_source_slots_and_one_fee_per_order() {
+    let mut v = example();
+    v["tax"] = Value::Null;
+    v["orders"] = json!([]);
+    v["buys"] = json!([]);
+    let mut lots = Vec::new();
+    let mut sells = Vec::new();
+    for (i, (symbol, basis, quantity)) in [("ZZ", 40, 1), ("AA", 60, 1), ("ZZ", 80, 2)]
+        .into_iter()
+        .enumerate()
+    {
+        let mut lot = v["lots"][0].clone();
+        let mut sale = v["sells"][0].clone();
+        lot["symbol"] = json!(symbol);
+        lot["lot_id"] = json!(format!("unit-{i}"));
+        lot["basis_usd"] = json!(basis);
+        sale["symbol"] = lot["symbol"].clone();
+        sale["lot_id"] = lot["lot_id"].clone();
+        sale["lot"] = json!(i);
+        sale["quantity"] = json!(quantity);
+        lots.push(lot);
+        sells.push(sale);
+    }
+    v["lots"] = json!(lots);
+    v["sells"] = json!(sells);
+    let request = serde_json::from_value(v).unwrap();
+    let result = ledger::execute(&request).unwrap();
+    let actual: Vec<_> = result
+        .sells
+        .iter()
+        .map(|s| (s.source_index, s.commission_usd, s.released_basis_usd))
+        .collect();
+    assert_eq!(
+        actual,
+        [
+            (0, Decimal::new(33, 2), Decimal::from(20)),
+            (1, Decimal::ONE, Decimal::from(30)),
+            (2, Decimal::new(67, 2), Decimal::from(80))
+        ]
+    );
+    assert_eq!(result.booking.commissions_usd, Decimal::TWO);
+    assert_eq!(result.booking.closing_usd_at_marks, Decimal::from(444));
+    let invalid = cash::Offered {
+        slot: 0,
+        held: 1,
+        shares: 2,
+        gross: 1,
+    };
+    assert!(cash::price_group(&[invalid], &[1], 1).is_none());
+    assert!(cash::price_group(&[], &[1], 1).is_none());
+}

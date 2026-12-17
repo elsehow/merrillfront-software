@@ -2,9 +2,12 @@
 
 pub mod flex;
 pub mod ishares_evidence;
+pub mod market;
 pub mod portfolio;
+pub mod position_evidence;
 pub mod reference;
 mod sealed_json;
+pub mod valuation;
 pub mod vanguard_evidence;
 mod xml;
 

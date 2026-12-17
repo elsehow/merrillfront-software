@@ -1,0 +1,18 @@
+[workspace]
+
+[package]
+name = "mf-synthetic-benchmark"
+version = "0.0.0-dev"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+anyhow = "=1.0.102"
+clap = { version = "=4.6.1", features = ["derive"] }
+libc = "=0.2.186"
+rustix = { version = "=1.1.4", features = ["process"] }
+serde_json = { version = "=1.0.149", features = ["float_roundtrip"] }
+sha2 = "=0.10.9"
+tempfile = "=3.27.0"

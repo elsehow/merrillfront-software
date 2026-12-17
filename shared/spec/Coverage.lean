@@ -5,8 +5,11 @@ import Merrillfront.Core.Books.Proof.Accounts
 import Merrillfront.Core.Cash.Proof
 import Merrillfront.Simulator.Run.Scheduled
 import Merrillfront.Simulator.Run.HoldingsJournal
+import Merrillfront.Simulator.Run.ShardedHoldings
+import Merrillfront.Simulator.Run.Liquidation
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
+import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -128,6 +131,8 @@ run_cmd do
 
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
+  covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
+  covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.keeps_reserve_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
@@ -139,3 +144,9 @@ run_cmd do
   covers ``books.broker_cash.post ``Merrillfront.BrokerCash.Native.post_agrees
   covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.execute_agrees
   covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.executed_cash
+  covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.reports_agree
+  covers ``lot_index.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
+  covers ``lot_index.shard ``Merrillfront.Monthly.Scheduled.shard_spec
+  covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
+  covers ``lot_index.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
+  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays

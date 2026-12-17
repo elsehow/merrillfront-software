@@ -10,7 +10,6 @@
 use domain::currency::{CAD, Currency, REFERENCE_CAD_USD, USD};
 use domain::time::Date;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 
 /// Lean `Date.days` counts from 1 January of year zero, a leap year.
 pub fn book_day(date: Date) -> u64 {
@@ -21,29 +20,24 @@ pub fn book_day(date: Date) -> u64 {
 /// Hundred-millionths of a share in one share.
 pub const SHARE_UNITS: u64 = 100_000_000;
 
-/// `amount` in whole units of `1 / per`, if it is a whole number of them, not
-/// negative, and fits in a `u64`.
-fn whole(amount: Decimal, per: u64) -> Option<u64> {
-    if amount.is_sign_negative() && !amount.is_zero() {
-        return None;
-    }
-    let scaled = amount.checked_mul(Decimal::from(per))?;
-    if scaled.fract().is_zero() {
-        scaled.to_u64()
-    } else {
-        None
-    }
+/// Nonnegative decimal evidence at a requested precision. A fractional
+/// unit or an out-of-range magnitude is refused, never approximated.
+pub fn exact_units(amount: Decimal, places: u32) -> Option<u64> {
+    let magnitude = u128::try_from(amount.mantissa()).ok()?;
+    books::rounding::units(magnitude, amount.scale(), places, true)?
+        .try_into()
+        .ok()
 }
 
 /// `amount` in cents, if it is a whole number of cents, not negative, and fits.
 pub fn to_cents(amount: Decimal) -> Option<u64> {
-    whole(amount, 100)
+    exact_units(amount, 2)
 }
 
 /// `quantity` in hundred-millionths of a share, if it is a whole number of
 /// them, not negative, and fits.
 pub fn to_share_units(quantity: Decimal) -> Option<u64> {
-    whole(quantity, SHARE_UNITS)
+    exact_units(quantity, 8)
 }
 
 /// Cents as an amount, with no trailing zeros.
@@ -67,9 +61,13 @@ fn round_units(amount: Decimal, scale: u32) -> Decimal {
     }
     // Decimal has a 96-bit mantissa and at most 28 fractional digits.
     // The divisor is positive and the rounded magnitude fits the mantissa.
-    let divisor = 10u128.pow(amount.scale() - scale);
-    let units = books::rounding::nearest(amount.mantissa().unsigned_abs(), divisor)
-        .expect("bounded decimal conversion") as i128;
+    let units = books::rounding::units(
+        amount.mantissa().unsigned_abs(),
+        amount.scale(),
+        scale,
+        false,
+    )
+    .expect("bounded decimal conversion") as i128;
     let signed = if amount.is_sign_negative() {
         -units
     } else {
@@ -106,24 +104,26 @@ pub fn reference_cad_cost(us: Currency<USD>) -> Currency<CAD> {
 /// is negative, they are all zero, or the arithmetic does not fit.
 pub fn spread_cents(total: Decimal, weights: &[Decimal]) -> Option<Vec<Decimal>> {
     let total = to_cents(total)?;
-    if weights.iter().any(|w| w.is_sign_negative() && !w.is_zero()) {
-        return None;
-    }
-    // Every weight as a whole number at one common scale.
-    let scale = weights.iter().map(Decimal::scale).max().unwrap_or(0);
-    let whole: Vec<u128> = weights
-        .iter()
-        .map(|w| {
-            let mantissa = u128::try_from(w.mantissa()).ok()?;
-            mantissa.checked_mul(10u128.checked_pow(scale - w.scale())?)
-        })
-        .collect::<Option<_>>()?;
+    let whole = common_weights(weights)?;
     Some(
         books::rounding::split(total, &whole)?
             .into_iter()
             .map(from_cents)
             .collect(),
     )
+}
+
+/// Express relative marks as integers without rounding a fractional share.
+/// Preserve the finest supplied scale so all weights use the same divisor.
+pub fn common_weights(weights: &[Decimal]) -> Option<Vec<u128>> {
+    let scale = weights.iter().map(Decimal::scale).max().unwrap_or(0);
+    weights
+        .iter()
+        .map(|w| {
+            let magnitude = u128::try_from(w.mantissa()).ok()?;
+            books::rounding::units(magnitude, w.scale(), scale, true)
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -150,6 +150,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn exact_scaling_rejects_subunits_and_out_of_range_evidence() {
+        for places in [2, 8, 9] {
+            let at_limit = Decimal::from_i128_with_scale(i128::from(u64::MAX), places);
+            let unit = Decimal::from_i128_with_scale(1, places);
+            assert_eq!(exact_units(at_limit, places), Some(u64::MAX));
+            assert_eq!(exact_units(at_limit + unit, places), None);
+            assert_eq!(exact_units(-unit, places), None);
+            assert_eq!(exact_units(unit / Decimal::TEN, places), None);
+        }
+        assert_eq!(
+            common_weights(&[d("1.2"), d("0.045"), d("0")]),
+            Some(vec![1200, 45, 0])
+        );
+        assert_eq!(common_weights(&[d("-0.001")]), None);
+        assert_eq!(
+            common_weights(&[Decimal::MAX, Decimal::from_i128_with_scale(1, 28)]),
+            None
+        );
+        assert_eq!(books::rounding::units(1, 0, 39, true), None);
     }
 
     #[test]

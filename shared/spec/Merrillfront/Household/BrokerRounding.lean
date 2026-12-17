@@ -185,4 +185,67 @@ theorem split_spec (amount : U64) (weights : Slice U128) :
       simp only [distributed, Shares.sum_divide, Nat.zero_add, Nat.mul_zero, Nat.zero_div,
         Nat.sub_zero, Nat.mul_div_cancel _ pos, and_self]
 
+private theorem power10_spec (exponent : U32) :
+    books.rounding.power10 exponent ⦃ r => ∀ p, r = some p → p.val = 10 ^ exponent.val ⦄ := by
+  unfold books.rounding.power10 books.rounding.power10_loop
+  apply loop.spec_decr_nat (measure := fun (_, i) => exponent.val - i.val)
+    (inv := fun (power, i) => i.val ≤ exponent.val ∧ power.val = 10 ^ i.val)
+  · rintro ⟨power, i⟩ ⟨le, hp⟩
+    simp only
+    simp only [books.rounding.power10_loop.body]
+    split
+    · have lt : i.val < exponent.val := by scalar_tac
+      simp only [lift, bind_ok]
+      split
+      · simp
+      · rename_i next h
+        step as ⟨j, hj⟩
+        refine ⟨by omega, ?_, by omega⟩
+        rw [times h, hp, hj]
+        exact (pow_succ 10 i.val).symm
+    · have : i.val = exponent.val := by scalar_tac
+      simp [hp, this]
+  · simp
+
+/-- An exact conversion preserves the represented quantity. A rounded
+conversion uses the nearest unit, breaking a half-unit tie to even. -/
+def Scaled (m scale places : ℕ) (strict : Bool) (out : ℕ) : Prop :=
+  if scale ≤ places then out = m * 10 ^ (places - scale)
+  else if strict then out * 10 ^ (scale - places) = m
+  else out = nearest m (10 ^ (scale - places))
+
+theorem units_spec (m : U128) (scale places : U32) (strict : Bool) :
+    books.rounding.units m scale places strict ⦃ r => ∀ u, r = some u →
+      Scaled m.val scale.val places.val strict u.val ⦄ := by
+  unfold books.rounding.units
+  split
+  · have le : scale.val ≤ places.val := by scalar_tac
+    step with U32.sub_spec le as ⟨n, hn, _⟩
+    apply WP.spec_bind (power10_spec n)
+    rintro (_|factor) h
+    · simp
+    · simp only [WP.spec_ok]
+      intro out eq
+      simp only [Scaled, le, ↓reduceIte, times eq, h factor rfl, hn]
+  · have lt : places.val < scale.val := by scalar_tac
+    step with U32.sub_spec lt.le as ⟨n, hn, _⟩
+    apply WP.spec_bind (power10_spec n)
+    rintro (_|divisor) h
+    · simp
+    · have hd := h divisor rfl
+      have pos : 0 < divisor.val := by rw [hd]; exact pow_pos (by decide) _
+      simp only [Scaled, Nat.not_le.mpr lt, ↓reduceIte, ←hn, ←hd]
+      cases strict
+      · simp only [Bool.false_eq_true, ↓reduceIte]
+        apply WP.spec_mono (nearest_spec m divisor pos)
+        rintro _ ⟨v, rfl, value⟩
+        simpa using value
+      · simp only [↓reduceIte]
+        step with U128.rem_spec m pos.ne' as ⟨r, hr⟩
+        split
+        · have hz : r.val = 0 := by subst r; rfl
+          step with U128.div_spec m pos.ne' as ⟨q, hq⟩
+          simp [hq, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero (hr.symm.trans hz))]
+        · simp
+
 end Merrillfront.Rounding

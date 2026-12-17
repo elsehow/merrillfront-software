@@ -3,10 +3,13 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
-use mf_broker_import::{flex, ishares_evidence, portfolio, reference, vanguard_evidence};
+use mf_broker_import::{
+    flex, ishares_evidence, market, portfolio, position_evidence, reference, valuation,
+    vanguard_evidence,
+};
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED\n       mf-broker-import activity REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import position-evidence POSITIONS EVIDENCE -\n       mf-broker-import market freeze|obsolete-marks|select-marks -\n       mf-broker-import valuation exposure|percentages|marked-holdings|outside-holdings|compare-mandate -\n       mf-broker-import activity REALIZED\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -58,6 +61,22 @@ fn run() -> Result<()> {
         ["portfolio", positions, realized] => {
             serde_json::to_value(portfolio::load(Path::new(positions), Path::new(realized))?)?
         }
+        ["portfolio", positions, realized, evidence] => {
+            serde_json::to_value(portfolio::load_with_evidence(
+                Path::new(positions),
+                Path::new(realized),
+                Some(Path::new(evidence)),
+            )?)?
+        }
+        ["position-evidence", positions, evidence, "-"] => {
+            serde_json::to_value(position_evidence::apply_to_request(
+                Path::new(evidence),
+                Path::new(positions),
+                io::stdin().lock(),
+            )?)?
+        }
+        ["market", operation, "-"] => market::read(operation, io::stdin().lock())?,
+        ["valuation", operation, "-"] => valuation::read(operation, io::stdin().lock())?,
         ["activity", realized] => {
             serde_json::to_value(portfolio::verify_activity(Path::new(realized))?)?
         }

@@ -6,22 +6,17 @@ The caller explicitly supplies every account in the intended projection scope.
 from collections.abc import Mapping, Sequence
 from datetime import date
 
+from .merrillfront_facts import lot_mark, read_native
 from .types import Portfolio
 
 
 def marked_holdings(portfolios: Sequence[Portfolio], security_classes: Mapping[str, str]):
     """Use existing marked lot values and USD base cash, without rounding."""
-    holdings = []
-    for portfolio in portfolios:
-        if portfolio.cash.currency != 'USD':
-            raise ValueError('Composition projection requires USD-valued portfolios')
-        for lot in portfolio.lots:
-            asset_class = security_classes.get(lot.symbol)
-            if asset_class not in ('Equity', 'Reit', 'Bond'):
-                raise ValueError('Missing native asset classification for ' + lot.symbol)
-            holdings.append(dict(symbol=lot.symbol, asset_class=asset_class, value_usd=str(lot.market_value)))
-        holdings.append(dict(symbol='USD', asset_class='Cash', value_usd=str(portfolio.cash.amount)))
-    return holdings
+    return read_native('valuation', 'marked-holdings', '-', body=dict(
+        classes=dict(security_classes),
+        portfolios=[dict(currency=portfolio.cash.currency, cash=str(portfolio.cash.amount),
+                         lots=[lot_mark(lot) for lot in portfolio.lots]) for portfolio in portfolios],
+    ))
 
 
 def project(portfolios: Sequence[Portfolio], security_classes: Mapping[str, str], *,

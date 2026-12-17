@@ -11,7 +11,6 @@ use crate::{Environment, GateResult, SOLVER, Stage, StageKind, nonempty};
 
 const TEST_DIRECTORIES: &[&str] = &[
     "tools/migration",
-    "tools/compute",
     "tools/trades",
     "tools/runs",
     "tools/facts",
@@ -31,7 +30,7 @@ const DEV_ENV: &[(&str, &str)] = &[
     ("RUST_TEST_THREADS", "2"),
 ];
 
-pub(crate) struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
     pub(crate) fn new() -> GateResult<Self> {
@@ -160,6 +159,19 @@ pub(crate) fn stages(shared: &Path, base: &Environment) -> Vec<Stage> {
             ["cargo", "test", "--locked", "--manifest-path", manifest],
         ));
     }
+    stages.push(Stage::new(
+        shared,
+        [
+            OsStr::new("cargo"),
+            OsStr::new("test"),
+            OsStr::new("--locked"),
+            OsStr::new("--offline"),
+            OsStr::new("--manifest-path"),
+            OsStr::new("tools/compute/Cargo.toml"),
+            OsStr::new("--target-dir"),
+            shared.join("target/synthetic-benchmark").as_os_str(),
+        ],
+    ));
     for directory in TEST_DIRECTORIES {
         stages.push(Stage::new(
             shared,

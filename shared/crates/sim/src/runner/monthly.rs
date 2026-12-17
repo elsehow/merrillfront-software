@@ -84,8 +84,11 @@ mod tests {
                 "crates/sim/src/runner/accounts.rs",
                 "crates/sim/src/runner/accounts/turn.rs",
                 "crates/sim/src/runner/accounts/settlement.rs",
+                "crates/sim/src/account_ledger.rs",
                 "crates/sim/src/account_ledger/holdings.rs",
+                "crates/sim/src/account_ledger/lot_index.rs",
                 "spec/Merrillfront/Simulator/Run/Monthly.lean",
+                "spec/Merrillfront/Simulator/Run/LotIndex.lean",
             ],
         );
     }

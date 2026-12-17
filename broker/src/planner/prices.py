@@ -15,6 +15,7 @@ import yfinance as yf
 
 from .types import Portfolio
 from .instruments import NON_TRADABLE
+from .merrillfront_facts import read_native
 
 from .runtime import mode, state_dir
 from . import offline, clock
@@ -371,50 +372,28 @@ def refresh_portfolio_prices(portfolio: Portfolio, *, allow_stale: bool = False)
         New Portfolio with updated market prices.
     """
     symbols = list({lot.symbol for lot in portfolio.lots} - NON_TRADABLE)
-    # A new holdings snapshot must never be repriced with an older cache.
-    # Startup may reuse recent quotes, but not an undated/month-old mark.
+    before_refresh = dict(symbols=symbols, today=clock.today().isoformat(),
+                          export_date=portfolio.export_date.isoformat() if portfolio.export_date else None)
     cached, _ = _price_cache.load()
-    minimum = max(portfolio.export_date or date.min, clock.today() - timedelta(days=3))
-    obsolete = []
-    for symbol in symbols:
-        row = cached.get(symbol)
-        try:
-            quoted = date.fromisoformat(str(row[1])[:10]) if isinstance(row, list) else date.min
-        except (ValueError, IndexError):
-            quoted = date.min
-        if quoted < minimum or quoted > clock.today():
-            obsolete.append(symbol)
+    obsolete = read_native('market', 'obsolete-marks', '-', body=dict(before_refresh, cached=cached))
     if obsolete:
         for symbol in obsolete:
             cached.pop(symbol, None)
         _price_cache.save(cached)
     prices = fetch_prices(symbols, allow_stale=allow_stale)
-    # Reject provider/cache dates older than the broker snapshot too.
-    refreshed, _ = _price_cache.load()
-    for symbol in list(prices):
-        row = refreshed.get(symbol)
-        if (portfolio.export_date and isinstance(row, list) and len(row) > 1
-                and str(row[1])[:10] < portfolio.export_date.isoformat()):
-            prices.pop(symbol)
+    cached, _ = _price_cache.load()
+    marks = read_native('market', 'select-marks', '-', body=dict(
+        before_refresh, cached=cached, prices={symbol: str(price) for symbol, price in prices.items()},
+    ))
 
     new_lots = tuple(
-        dataclasses.replace(lot, market_price=prices.get(lot.symbol, lot.market_price))
+        dataclasses.replace(lot, market_price=Decimal(marks['prices'][lot.symbol]))
+        if lot.symbol in marks['prices'] else lot
         for lot in portfolio.lots
     )
-
-    cached, _ = _price_cache.load()
-    dates = []
-    warnings = list(portfolio.data_warnings)
-    for symbol in symbols:
-        row = cached.get(symbol)
-        quoted = row[1] if isinstance(row, list) and len(row) > 1 else None
-        if symbol in prices and quoted:
-            dates.append(str(quoted))
-        else:
-            warnings.append(f"Quote date unavailable for {symbol}; using an undated cache or export mark.")
     return dataclasses.replace(portfolio, lots=new_lots,
-                               price_as_of=min(dates) if len(dates) == len(symbols) and dates else None,
-                               data_warnings=tuple(warnings))
+                               price_as_of=marks['price_as_of'],
+                               data_warnings=portfolio.data_warnings + tuple(marks['warnings']))
 
 
 _fx_cache = _Cache(".fx_cache.json", CACHE_TTL_FX)

@@ -264,14 +264,14 @@ def execute (r : books.Books) : BookCall J → Result (Option books.Books)
 /-- A success represents the abstract closing book; a refusal occurs on
 both sides. Neither the specification gain records nor the cash measure
 are replaced by values provided by the caller. -/
-private def Agrees (opened : ℕ)
+def Agrees (opened : ℕ)
     (modeled : Option (RustSpecBooks J W × (Fin J → ℕ → Change))) (actual : Option books.Books) : Prop :=
   match modeled, actual with
   | none, none => True
   | some (b, _), some r => r.accounts.length = opened ∧ RustBooks.Represents J r b
   | _, _ => False
 
-private theorem execute_spec (call : BookCall J) (r : books.Books) (b : RustSpecBooks J W)
+theorem execute_spec (call : BookCall J) (r : books.Books) (b : RustSpecBooks J W)
     (represented : RustBooks.Represents J r b)
     (bounded : call.WithinBounds b r.accounts.length) :
     call.execute r ⦃ actual => Agrees r.accounts.length (b.step call.posting.operation) actual ⦄ := by

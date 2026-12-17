@@ -184,3 +184,21 @@ household. The generic cost theorem assumes a sound lower bound and
 an explicit allowance for every approximation. The Rust adapter, its
 units, the floating-point solvers and their bounds remain outside that
 proof. The gate exercises them with invented cases.
+
+## Household policy review
+
+For `operation: "review"`, the request's `kind` selects a calculation.
+
+* `band` reports the permitted range. A weight exactly at either trigger
+  stays put, following the same rule as the scheduled simulator.
+* `exchange` applies the destination after a breach, in the supplied
+  account order, and reports any shortfall.
+* `draw` allocates a requested exchange to eligible balances after rounding
+  to cents. It refuses an uncovered amount.
+* `residual` computes the managed mix after accounting for outside equity
+  and rejects an unreachable target.
+* `funding` indexes the reserve and caps a proposed sale at the available
+  balance. It reports any remaining need.
+
+These are planning decisions. Internal exchanges and proposed sales do
+not increase settled cash available to stage purchases.

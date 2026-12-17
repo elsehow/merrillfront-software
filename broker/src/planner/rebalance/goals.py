@@ -19,6 +19,7 @@ import subprocess
 import yaml
 
 from ..loader import ParseError
+from ..merrillfront_facts import read_native
 from . import envelope
 from .context import POLICY_CONFIRM_COMMAND
 from .envelope import GoalResult, action
@@ -307,28 +308,17 @@ def _compare_with_optimizer_target(ctx, r, mandate):
         name, weights = ctx.target
     except EXPECTED_ERRORS:
         return  # the policy goal reports an unusable target
-    invested = sum((v for k, v in weights.items() if k != 'Cash'), Decimal(0))
-    bond = weights.get('Bonds', Decimal(0))
-    implied = dict(bond=bond, cash=1 - invested, equity_and_reit=invested - bond)
-    sleeves = {k: Decimal(v) for k, v in mandate['allocation'].items()}
-    stated = dict(bond=sleeves['bond'], cash=sleeves['cash'], equity_and_reit=sleeves['equity'] + sleeves['reit'])
-    evidence = dict(mandate_sleeves=stated, optimizer_target=implied, allocation_name=name, tolerance=ctx.cfg.tolerance)
-    # The sleeves describe the whole household; the lot optimizer's target
-    # describes only this account. Held-elsewhere balances are fixed, so the
-    # household the optimizer aims for is its target plus those balances.
-    outside = {key: Decimal(0) for key in implied}
-    for holding in ctx.workspace.additional_holdings:
-        key = {'Equity': 'equity_and_reit', 'Reit': 'equity_and_reit', 'Bond': 'bond', 'Cash': 'cash'}[holding['asset_class']]
-        outside[key] += Decimal(str(holding['value_usd']))
-    if any(outside.values()):
-        account = Decimal(ctx.portfolio.total_value)
-        household = account + sum(outside.values(), Decimal(0))
-        if household <= 0:
-            raise ValueError('Household value must be positive')
-        implied = {k: (account * implied[k] + outside[k]) / household for k in implied}
-        evidence.update(account_target=evidence['optimizer_target'], optimizer_target=implied,
-                        account_usd=account, held_elsewhere_usd=outside)
-    apart = {k: stated[k] - implied[k] for k in stated if abs(stated[k] - implied[k]) > ctx.cfg.tolerance}
+    outside = ctx.workspace.additional_holdings
+    evidence = read_native('valuation', 'compare-mandate', '-', body=dict(
+        weights=weights, allocation=mandate['allocation'],
+        account=str(ctx.portfolio.total_value) if outside else '0',
+        outside=outside, tolerance=str(ctx.cfg.tolerance),
+    ))
+    apart = evidence.pop('apart')
+    for key in ('mandate_sleeves', 'optimizer_target', 'account_target', 'held_elsewhere_usd'):
+        if key in evidence:
+            evidence[key] = {sleeve: Decimal(value) for sleeve, value in evidence[key].items()}
+    evidence.update(allocation_name=name, tolerance=ctx.cfg.tolerance)
     if apart:
         r.block('sleeves_differ_from_asset_class_target', 'mandate',
                 f'The confirmed sleeves and the lot optimizer\'s "{name}" target in config.yaml disagree on: '

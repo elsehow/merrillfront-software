@@ -18,7 +18,6 @@ from .config import load_config, load_equivalents, load_symbol_mapping
 from .exposure import calculate_exposure, exposure_percentages
 from .filters import FILTERS, query_lots
 from .loader import ParseError, load_portfolio
-from .source_evidence import apply_position_evidence
 from .views import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
 from .plan_review import review_plan
 
@@ -134,10 +133,7 @@ def check_inputs_cmd(ctx: click.Context, source: Path | None, positions: Path | 
             audit = check_report(source)
             report.update(source=str(source), export_date=audit['report_date'])
         else:
-            portfolio = apply_position_evidence(
-                load_portfolio(positions, realized), positions,
-                config_dir / "source_evidence.yaml",
-            )
+            portfolio = load_portfolio(positions, realized, evidence_path=config_dir / "source_evidence.yaml")
             report["export_date"] = str(portfolio.export_date) if portfolio.export_date else None
             report["issues"] = list(portfolio.data_warnings)
     except (ParseError, ValueError, OSError, KeyError, ArithmeticError) as error:
@@ -346,9 +342,8 @@ def plan_cmd(
     equivalents = load_equivalents(config_dir / "equivalents.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
-    portfolio = load_portfolio(positions, realized)
-    if os.environ.get('IBKR_REBALANCE_WORKSPACE'):
-        portfolio = apply_position_evidence(portfolio, positions, config_dir / 'source_evidence.yaml')
+    evidence = config_dir / 'source_evidence.yaml' if os.environ.get('IBKR_REBALANCE_WORKSPACE') else None
+    portfolio = load_portfolio(positions, realized, evidence_path=evidence)
 
     target_name = target or cfg.default_allocation
     if not target_name or target_name not in cfg.allocations:
@@ -488,9 +483,8 @@ def export_cmd(
     equivalents = load_equivalents(config_dir / "equivalents.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
-    portfolio = load_portfolio(positions, realized)
-    if os.environ.get('IBKR_REBALANCE_WORKSPACE'):
-        portfolio = apply_position_evidence(portfolio, positions, config_dir / 'source_evidence.yaml')
+    evidence = config_dir / 'source_evidence.yaml' if os.environ.get('IBKR_REBALANCE_WORKSPACE') else None
+    portfolio = load_portfolio(positions, realized, evidence_path=evidence)
 
     target_name = target or cfg.default_allocation
     if not target_name or target_name not in cfg.allocations:

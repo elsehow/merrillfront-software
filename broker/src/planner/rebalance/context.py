@@ -18,7 +18,6 @@ import subprocess
 
 from ..config import load_config, load_equivalents, load_symbol_mapping
 from ..loader import load_portfolio
-from ..source_evidence import apply_position_evidence
 from .workspace import Workspace, digest, file_digest, plain
 
 LOOK_THROUGH_CLASSES = ('Equity', 'Reit')
@@ -73,8 +72,7 @@ class Context:
     @cached_property
     def portfolio(self):
         positions, realized = self.export_pair
-        return apply_position_evidence(load_portfolio(positions, realized), positions,
-                                       self.config_dir / 'source_evidence.yaml')
+        return load_portfolio(positions, realized, evidence_path=self.config_dir / 'source_evidence.yaml')
 
     @cached_property
     def held_symbols(self):

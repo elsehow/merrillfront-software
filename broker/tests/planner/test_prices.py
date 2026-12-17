@@ -211,6 +211,24 @@ class TestRefreshPortfolioPrices:
         refreshed = refresh_portfolio_prices(portfolio)
         assert refreshed.lots[0].market_price == Decimal("50")
 
+    def test_rejects_future_dated_provider_mark(self, monkeypatch):
+        from src.planner.prices import _price_cache
+
+        lot = self._make_lot('VTI', Decimal('100'))
+        book = self._make_portfolio([lot])
+
+        def fetch(symbols, **kwargs):
+            assert symbols == ['VTI']
+            tomorrow = (date.today() + timedelta(days=1)).isoformat()
+            _price_cache.update({}, {'VTI': ['110', tomorrow]})
+            return {'VTI': Decimal(110)}
+
+        monkeypatch.setattr('src.planner.prices.fetch_prices', fetch)
+        refreshed = refresh_portfolio_prices(book)
+        assert refreshed.lots == (lot,)
+        assert refreshed.price_as_of is None
+        assert any('Quote date unavailable for VTI' in warning for warning in refreshed.data_warnings)
+
 
 # ---------------------------------------------------------------------------
 # _Cache

@@ -234,3 +234,42 @@ pub fn execute(
     }
     Ok(sales)
 }
+
+/// One offered lot from a single symbol's order. Gross is booked in
+/// cents. Commission weights use a finer common scale, before rounding.
+pub struct Offered {
+    pub slot: usize,
+    pub held: u64,
+    pub shares: u64,
+    pub gross: u64,
+}
+
+/// Preserve source order and assign one symbol's commission exactly once.
+pub fn price_group(offers: &[Offered], weights: &[u128], commission: u64) -> Option<Vec<SaleRow>> {
+    let Some(parts) = crate::rounding::split(commission, weights) else {
+        return None;
+    };
+    if offers.len() != parts.len() {
+        return None;
+    }
+    priced_rows(offers, &parts)
+}
+
+fn priced_rows(offers: &[Offered], parts: &[u64]) -> Option<Vec<SaleRow>> {
+    let mut rows = Vec::new();
+    let mut i = 0;
+    while i < offers.len() {
+        let source = &offers[i];
+        if source.shares == 0 || source.shares > source.held {
+            return None;
+        }
+        rows.push(SaleRow {
+            slot: source.slot,
+            shares: source.shares,
+            gross: source.gross,
+            commission: parts[i],
+        });
+        i += 1;
+    }
+    Some(rows)
+}

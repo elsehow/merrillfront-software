@@ -2,6 +2,7 @@ mod company;
 mod costs;
 mod fit;
 mod model;
+mod review;
 mod search;
 mod tax_graph;
 pub mod verify;
@@ -16,6 +17,7 @@ use serde_json::Value;
     deny_unknown_fields
 )]
 enum Request {
+    Review(Box<review::Review>),
     Search(Box<search::Search>),
     Fit(Box<fit::Fit>),
     ExportOrderTerms(Box<fit::ExportOrderTerms>),
@@ -29,6 +31,7 @@ enum Request {
 
 pub fn run(bytes: &[u8]) -> Result<Value, String> {
     match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
+        Request::Review(r) => r.run(),
         Request::Search(s) => s.run(),
         Request::Fit(f) => f.run(),
         Request::ExportOrderTerms(r) => r.run(),

@@ -1,6 +1,10 @@
 //! The combined workspace development check runner.
 
+mod broker;
+mod publish;
 mod shared;
+#[cfg(test)]
+mod spec_layers;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -14,7 +18,8 @@ const BLOCKED: u8 = 2;
 const SOLVER: &str = "MERRILLFRONT_SOLVER_BIN";
 const SCIP: &str = "SCIPOPTDIR";
 const LIBRARIES: &str = "LD_LIBRARY_PATH";
-const USAGE: &str = "Usage: mf-workspace-check --root CHECKOUT [--python PYTHON]";
+const USAGE: &str =
+    "Usage: mf-workspace-check --root CHECKOUT [--publish-boundary [--checkout] | --markdown-only]";
 
 // Keep runtime credentials and input paths out of every stage. Toolchain and
 // dependency caches can be configured explicitly by the development bootstrap.
@@ -89,6 +94,17 @@ impl Stage {
             }
         }
         command
+    }
+
+    fn run(&self, env: &Environment) -> GateResult<()> {
+        let label = self.label();
+        println!("Checking: {label}");
+        let _ = io::stdout().flush();
+        match self.subprocess(env).status() {
+            Ok(status) if status.success() => Ok(()),
+            Ok(status) => Err(format!("{label} ({status})")),
+            Err(error) => Err(format!("{label} ({error})")),
+        }
     }
 }
 
@@ -172,7 +188,7 @@ fn rust_channel(path: &Path) -> GateResult<String> {
 
 fn on_path(directory: &str, record: &Path) -> String {
     format!(
-        "add {directory} to {} (colon-separated; tools/bootstrap_linux.py writes it on a new VM)",
+        "add {directory} to {} (colon-separated; tools/bootstrap_linux.sh writes it on a new VM)",
         record.display()
     )
 }
@@ -288,15 +304,12 @@ fn solver_stages(shared: &Path, env: &mut Environment) -> GateResult<Vec<Stage>>
     Ok(stages)
 }
 
-fn stages(root: &Path, python: &Path, env: &mut Environment) -> GateResult<Vec<Stage>> {
+fn stages(root: &Path, env: &mut Environment) -> GateResult<Vec<Stage>> {
     let shared = root.join("shared");
-    let broker = root.join("broker");
     let shared_python = shared.join(".venv/bin/python");
-    let broker_python = broker.join(".venv/bin/python");
     let tools = root.join("tools");
     let checker = tools.join("workspace-check");
     let mut steps = vec![
-        Stage::new(root, [python, tools.join("publish_boundary.py").as_path()]),
         Stage::new(
             &shared,
             [
@@ -325,23 +338,10 @@ fn stages(root: &Path, python: &Path, env: &mut Environment) -> GateResult<Vec<S
     ];
     steps.extend(solver_stages(&shared, env)?);
     steps.extend(shared::stages(&shared, env));
-    steps.push(Stage::new(
-        root,
-        [
-            broker_python.as_os_str(),
-            broker.join("tools/development_gate.py").as_os_str(),
-            OsStr::new("--shared-root"),
-            shared.as_os_str(),
-            OsStr::new("--binaries"),
-            shared.join("target/debug").as_os_str(),
-            OsStr::new("--shared-python"),
-            shared_python.as_os_str(),
-        ],
-    ));
     Ok(steps)
 }
 
-fn run(root: &Path, python: &Path, ambient: &Environment) -> GateResult<u8> {
+fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
     let mut env = stage_environment(ambient)?;
     let missing = missing_prerequisites(root, &env)?;
     if !missing.is_empty() {
@@ -357,23 +357,27 @@ fn run(root: &Path, python: &Path, ambient: &Environment) -> GateResult<u8> {
             "Run the development gate from the clean export, without private config/".into(),
         );
     }
-    let stages = stages(root, python, &mut env)?;
+    let stages = stages(root, &mut env)?;
     let scratch = shared::Scratch::new()?;
     let shared_env = shared::environment(&shared, &env, &scratch)?;
     let mut failed = Vec::new();
+    println!("Checking: publish boundary");
+    match check_publish_boundary(root, &env, false) {
+        Ok(true) => {}
+        Ok(false) => failed.push("publish boundary".into()),
+        Err(error) => failed.push(format!("publish boundary ({error})")),
+    }
     for stage in stages {
-        let label = stage.label();
-        println!("Checking: {label}");
-        let _ = io::stdout().flush();
         let stage_env = match stage.kind {
             StageKind::Shared => &shared_env,
             StageKind::Workspace | StageKind::ScipValidation => &env,
         };
-        match stage.subprocess(stage_env).status() {
-            Ok(status) if status.success() => {}
-            Ok(status) => failed.push(format!("{label} ({status})")),
-            Err(error) => failed.push(format!("{label} ({error})")),
+        if let Err(error) = stage.run(stage_env) {
+            failed.push(error);
         }
+    }
+    if let Err(error) = broker::run(root, &env) {
+        failed.push(error);
     }
     for stage in &failed {
         eprintln!("FAILED: {stage}");
@@ -381,17 +385,35 @@ fn run(root: &Path, python: &Path, ambient: &Environment) -> GateResult<u8> {
     Ok(u8::from(!failed.is_empty()))
 }
 
-fn arguments() -> GateResult<Option<(PathBuf, PathBuf)>> {
+fn check_publish_boundary(root: &Path, env: &Environment, checkout: bool) -> GateResult<bool> {
+    let found = publish::boundary(root, env, checkout)?;
+    for item in &found {
+        eprintln!("publish boundary: {item}");
+    }
+    Ok(found.is_empty())
+}
+
+enum Action {
+    Gate,
+    PublishBoundary { checkout: bool },
+    MarkdownOnly,
+}
+
+fn arguments() -> GateResult<Option<(PathBuf, Action)>> {
     let mut args = env::args_os().skip(1);
     let mut root = None;
-    let mut python = None;
+    let mut publish = false;
+    let mut checkout = false;
+    let mut markdown = false;
     while let Some(flag) = args.next() {
         match flag.to_str() {
             Some("--help" | "-h") => return Ok(None),
-            Some("--root") if root.is_none() => root = args.next().map(PathBuf::from),
-            Some("--python") if python.is_none() => {
-                python = Some(PathBuf::from(args.next().ok_or(USAGE)?))
+            Some("--root") if root.is_none() => {
+                root = Some(PathBuf::from(args.next().ok_or(USAGE)?))
             }
+            Some("--publish-boundary") if !publish => publish = true,
+            Some("--checkout") if !checkout => checkout = true,
+            Some("--markdown-only") if !markdown => markdown = true,
             _ => return Err(USAGE.into()),
         }
     }
@@ -399,19 +421,29 @@ fn arguments() -> GateResult<Option<(PathBuf, PathBuf)>> {
         .ok_or(USAGE)?
         .canonicalize()
         .map_err(|error| format!("reading checkout root: {error}"))?;
-    let python = python.unwrap_or_else(|| root.join("shared/.venv/bin/python"));
-    if !python.is_absolute() {
-        return Err("Set --python to an absolute executable path".into());
-    }
-    Ok(Some((root, python)))
+    let action = match (publish, checkout, markdown) {
+        (false, false, false) => Action::Gate,
+        (true, checkout, false) => Action::PublishBoundary { checkout },
+        (false, false, true) => Action::MarkdownOnly,
+        _ => return Err(USAGE.into()),
+    };
+    Ok(Some((root, action)))
 }
 
 fn main() -> ExitCode {
-    let result = arguments().and_then(|options| match options {
-        Some((root, python)) => run(&root, &python, &env::vars_os().collect()),
-        None => {
-            println!("{USAGE}");
-            Ok(0)
+    let result = arguments().and_then(|options| {
+        let ambient = env::vars_os().collect();
+        match options {
+            Some((root, Action::Gate)) => run(&root, &ambient),
+            Some((root, Action::PublishBoundary { checkout })) => {
+                let env = stage_environment(&ambient)?;
+                Ok(u8::from(!check_publish_boundary(&root, &env, checkout)?))
+            }
+            Some((root, Action::MarkdownOnly)) => Ok(u8::from(!publish::markdown_only(&root)?)),
+            None => {
+                println!("{USAGE}");
+                Ok(0)
+            }
         }
     });
     match result {

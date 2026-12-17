@@ -62,3 +62,39 @@ fn allocate(amount: u64, weights: &[u128], total: u128) -> Option<Vec<u64>> {
     }
     Some(parts)
 }
+
+fn power10(exponent: u32) -> Option<u128> {
+    let mut power = 1u128;
+    let mut i = 0;
+    while i < exponent {
+        let Some(next) = power.checked_mul(10) else {
+            return None;
+        };
+        power = next;
+        i += 1;
+    }
+    Some(power)
+}
+
+/// Convert a decimal magnitude to units of 10^-places. Evidence that must
+/// be exact (such as lot quantities) refuses a fractional unit. Prices may
+/// round once, with ties to even.
+pub fn units(magnitude: u128, scale: u32, places: u32, exact: bool) -> Option<u128> {
+    if scale <= places {
+        let Some(factor) = power10(places - scale) else {
+            return None;
+        };
+        magnitude.checked_mul(factor)
+    } else {
+        let Some(divisor) = power10(scale - places) else {
+            return None;
+        };
+        if !exact {
+            nearest(magnitude, divisor)
+        } else if magnitude % divisor == 0 {
+            Some(magnitude / divisor)
+        } else {
+            None
+        }
+    }
+}

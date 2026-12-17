@@ -8,6 +8,7 @@
 //! § Portfolio + Accounts and `docs/plans/2026-05-22-portfolio-multi-account-design.md`.
 
 pub mod acquisition_history;
+pub mod band;
 pub mod broker_cash;
 pub mod builder;
 pub mod codec;

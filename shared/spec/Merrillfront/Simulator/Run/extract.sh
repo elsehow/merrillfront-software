@@ -14,11 +14,18 @@ trap 'rm -rf "$tmp"' EXIT
     --dest-file "$tmp/monthly.llbc" -- --crate-type lib --edition 2024 -A dead_code "$source"
 "$tools/aeneas" -backend lean -abort-on-error "$tmp/monthly.llbc" -dest "$tmp"
 sed 's/[[:blank:]]*$//' "$tmp/Monthly.lean" > "$dest/Monthly.lean"
+index=crates/sim/src/account_ledger/lot_index.rs
+"$tools/charon" rustc --preset=aeneas --sysroot default \
+    --start-from lot_index::liquidate --start-from lot_index::refresh_pool_entry \
+    --dest-file "$tmp/lot_index.llbc" -- --crate-type lib --edition 2024 -A dead_code "$index"
+"$tools/aeneas" -backend lean -abort-on-error "$tmp/lot_index.llbc" -dest "$tmp"
+sed 's/[[:blank:]]*$//' "$tmp/LotIndex.lean" > "$dest/LotIndex.lean"
 {
-    echo '# SHA-256 of the monthly driver, account adapter and their Aeneas translation.'
+    echo '# SHA-256 of the monthly driver, account adapter and their Aeneas translations.'
     for file in "$source" crates/sim/src/runner/accounts.rs \
         crates/sim/src/runner/accounts/turn.rs crates/sim/src/runner/accounts/settlement.rs \
-        crates/sim/src/account_ledger/holdings.rs "$dest/Monthly.lean"; do
+        crates/sim/src/account_ledger.rs crates/sim/src/account_ledger/holdings.rs \
+        "$index" "$dest/Monthly.lean" "$dest/LotIndex.lean"; do
         echo "\"$file\" = \"$(sha256sum "$file" | cut -d ' ' -f 1)\""
     done
 } > "$dest/Monthly.sha256.toml"

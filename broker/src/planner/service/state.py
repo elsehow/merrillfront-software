@@ -152,12 +152,11 @@ def _get_state(*, allow_stale_prices: bool = True) -> PortfolioState:
     if _state is None or _state.csv_mtimes != mtimes:
         _reload_config()
         positions, realized = _csv_paths()
-        portfolio = load_portfolio(positions, realized)
         workspace = os.environ.get('IBKR_REBALANCE_WORKSPACE')
         if workspace:
-            from src.planner.source_evidence import apply_position_evidence
-            portfolio = apply_position_evidence(portfolio, positions, CONFIG_DIR / 'source_evidence.yaml')
+            portfolio = load_portfolio(positions, realized, evidence_path=CONFIG_DIR / 'source_evidence.yaml')
         else:
+            portfolio = load_portfolio(positions, realized)
             portfolio = refresh_portfolio_prices(portfolio, allow_stale=allow_stale_prices)
         ytd = compute_ytd_tax_position(portfolio.realized_trades, portfolio.wash_adjustments)
         if CONFIG.facts is not None:

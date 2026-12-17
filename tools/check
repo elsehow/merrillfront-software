@@ -1,0 +1,74 @@
+#!/bin/sh
+# Bootstrap the native development checker using the checkout's pinned Cargo.
+set -eu
+
+if [ "${IBKR_PRIVATE_VALIDATION:-}" = 1 ]; then
+    echo 'Development gate cannot run private validation' >&2
+    exit 2
+fi
+
+root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+tools_record="${HOME:-}/.local/merrillfront-tools/path.txt"
+path=${PATH:-/usr/bin:/bin}
+if [ -n "${HOME:-}" ] && [ -f "$tools_record" ]; then
+    recorded=$(cat "$tools_record")
+    path="$recorded:$path"
+fi
+
+blocked() {
+    echo 'The development gate cannot start, so nothing was checked:' >&2
+    printf '  %s\n' "$@" >&2
+    exit 2
+}
+
+blocked_without_runner() {
+    echo 'The development gate cannot start, so nothing was checked:' >&2
+    printf '  %s\n' "$@" >&2
+    if [ "$gate" = yes ]; then
+        for component in shared broker; do
+            if [ ! -f "$root/$component/.venv/bin/python" ]; then
+                printf '  missing: %s/.venv\n      fix: uv sync --locked --project %s\n' \
+                    "$component" "$component" >&2
+            fi
+        done
+        pin=$(cat "$root/shared/spec/lean-toolchain")
+        lake=$(cd "$root/shared/spec" && build_env lake --version 2>/dev/null) || lake=
+        case "$lake" in
+            *"(Lean version ${pin##*:v})"*) ;;
+            *) printf '  missing: Lake for %s\n      fix: install elan, run elan toolchain install %s, and add ~/.elan/bin to %s\n' \
+                "$pin" "$pin" "$tools_record" >&2 ;;
+        esac
+    fi
+    exit 2
+}
+
+# Allow only the toolchain environment when building the runner. Its own
+# stage environment independently filters the variables in use by tests.
+build_env() {
+    env -i "PATH=$path" "HOME=${HOME:-}" "TMPDIR=${TMPDIR:-/tmp}" \
+        "LANG=${LANG:-C}" "LC_ALL=${LC_ALL:-}" \
+        ${CARGO_HOME:+"CARGO_HOME=$CARGO_HOME"} \
+        ${RUSTUP_HOME:+"RUSTUP_HOME=$RUSTUP_HOME"} \
+        "$@"
+}
+
+gate=no
+[ "$#" -ne 0 ] || gate=yes
+cd "$root/shared"
+channel=$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml)
+[ -n "$channel" ] || blocked 'missing: [toolchain] channel in shared/rust-toolchain.toml'
+if ! version=$(build_env cargo --version 2>/dev/null); then
+    blocked_without_runner "missing: Cargo for Rust $channel" \
+        "    fix: install rustup, run rustup toolchain install $channel --component rustfmt,clippy, and add ~/.cargo/bin to $tools_record"
+fi
+case "$version" in
+    "cargo $channel."*) ;;
+    *) blocked_without_runner "missing: Rust $channel (found $version)" \
+        "    fix: rustup toolchain install $channel --component rustfmt,clippy" ;;
+esac
+
+target="$root/shared/target/workspace-check"
+build_env cargo build --locked --offline --quiet \
+    --manifest-path "$root/tools/workspace-check/Cargo.toml" --target-dir "$target" \
+    || blocked 'the locked native checker could not be built'
+exec "$target/debug/mf-workspace-check" --root "$root" "$@"

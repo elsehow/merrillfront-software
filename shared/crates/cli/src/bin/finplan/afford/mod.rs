@@ -6,22 +6,15 @@
 //! must cover. The affordable gift per child is
 //! `max(0, W2057 − reserve) / kids`.
 //!
-//! The grid had no generator in this repo — it was built by scratchpad scripts
-//! on a box, so the artifact could be *read* but not *rebuilt*, and it silently
-//! aged past the engine that produced it. These two subcommands put the
-//! reduction in the tree next to the pipeline that feeds it:
-//!
-//! - `afford reduce` folds ONE swept cell (`scores.csv` + `trace.csv`) into that
-//!   cell's block. Pure over the two CSVs — no plan, no sim, no network — so it
-//!   is unit-testable and rerunnable without re-scoring.
-//! - `afford grid` aggregates the reduced cells into `grid_afford.json` with the
-//!   fixed histogram bins and a provenance block.
-//!
-//! `tools/afford/sweep.sh` is the orchestrator that runs the sweep and calls
-//! both. See that script for the run contract.
+//! `stage-nogift` removes both scheduled gifts and their goals from staged
+//! plans before simulation, so the reserve excludes those gifts. `reduce`
+//! reads one scored cell, `grid` assembles the cells and `verify` checks
+//! completeness, numeric ranges and provenance.
 
 mod grid;
 mod reduce;
+mod stage;
+mod verify;
 
 use clap::{Args, Subcommand};
 
@@ -33,6 +26,11 @@ pub struct AffordArgs {
 
 #[derive(Subcommand)]
 enum AffordCommand {
+    /// Stage the corner plans and their relative assets without the scheduled gifts.
+    #[command(name = "stage-nogift")]
+    Stage(stage::StageArgs),
+    /// Check a completed grid, including the minimum number of futures.
+    Verify(verify::VerifyArgs),
     /// Fold one swept cell's `scores.csv` + `trace.csv` into its
     /// `grid_afford.json` cell block.
     Reduce(reduce::ReduceArgs),
@@ -42,6 +40,8 @@ enum AffordCommand {
 
 pub fn run(args: AffordArgs) -> anyhow::Result<()> {
     match args.command {
+        AffordCommand::Stage(a) => stage::run(a),
+        AffordCommand::Verify(a) => verify::run(a),
         AffordCommand::Reduce(a) => reduce::run(a),
         AffordCommand::Grid(a) => grid::run(a),
     }

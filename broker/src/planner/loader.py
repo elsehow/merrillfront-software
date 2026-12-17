@@ -17,10 +17,13 @@ def _parse_date(s: str) -> date:
     return datetime.strptime(s.split(";")[0], "%Y%m%d").date()
 
 
-def load_portfolio(positions_path: Path, realized_path: Path) -> Portfolio:
+def load_portfolio(positions_path: Path, realized_path: Path, *, evidence_path: Path | None = None) -> Portfolio:
     """Load paired positions and realized exports with their source evidence."""
     try:
-        return _native_portfolio(read_native('portfolio', positions_path, realized_path))
+        arguments = (positions_path, realized_path)
+        if evidence_path is not None:
+            arguments += (evidence_path,)
+        return _native_portfolio(read_native('portfolio', *arguments))
     except (ValueError, KeyError, TypeError, OSError, ArithmeticError) as error:
         raise ParseError(str(error)) from error
 

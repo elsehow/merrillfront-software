@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from datetime import date
 
+from ..merrillfront_facts import read_native
 from .context import IDENTITY_BASES, SLEEVES, TARGET_BASES, TAX_AWARE_OBJECTIVE, decimal
+from .workspace import plain
 
 FILING_STATUSES = ('single', 'married_filing_jointly', 'married_filing_separately', 'head_of_household')
 
@@ -73,30 +75,9 @@ def policy_choices(drift_band=None):
 def quotes(rows, *, symbols, as_of: date, max_age_days, source):
     """Explicit dated buy quotes for every purchasable symbol. `rows` maps a symbol
     to {price, as_of} or to the price-cache form [price, date]."""
-    result, problems = {}, []
-    for symbol in sorted(symbols):
-        row = rows.get(symbol)
-        if isinstance(row, (list, tuple)) and len(row) == 2:
-            row = dict(price=row[0], as_of=row[1])
-        if not isinstance(row, dict) or row.get('price') is None or not row.get('as_of'):
-            problems.append(f'{symbol}: no dated quote supplied')
-            continue
-        try:
-            price = decimal(row['price'], symbol + ' price')
-            day = date.fromisoformat(str(row['as_of'])[:10])
-        except ValueError as error:
-            problems.append(f'{symbol}: {error}')
-            continue
-        age = (as_of - day).days
-        if price <= 0:
-            problems.append(f'{symbol}: price must be positive')
-        elif not 0 <= age <= max_age_days:
-            problems.append(f'{symbol}: quote dated {day} is stale or future-dated for {as_of} (limit {max_age_days} days)')
-        else:
-            result[symbol] = dict(price=str(price), as_of=day.isoformat())
-    if problems:
-        raise ValueError('Quotes cannot be frozen: ' + '; '.join(problems))
-    return dict(frozen_on=as_of.isoformat(), max_age_days=max_age_days, source=source, quotes=result)
+    return read_native('market', 'freeze', '-', body=dict(
+        rows=plain(rows), symbols=list(symbols), as_of=as_of.isoformat(), max_age_days=max_age_days, source=source,
+    ))
 
 
 def tax_profile(current, *, filing_status=None, niit_threshold=None, niit_rate=None,
@@ -132,7 +113,7 @@ def tax_profile(current, *, filing_status=None, niit_threshold=None, niit_rate=N
 def trades_identity(plan, orders):
     """A stable identity for the emitted trades, used to prove an exact replay."""
     from dataclasses import asdict
-    from .workspace import digest, plain
+    from .workspace import digest
     return digest(plain(dict(sells=[asdict(s) for s in plan.sells], buys=[asdict(b) for b in plan.buys],
                              orders=[asdict(o) for o in orders], solver_status=plan.solver_status)))
 

@@ -10,8 +10,8 @@ use std::path::PathBuf;
 
 /// Fixed log-spaced bins in millions of dollars make gift and bequest
 /// histograms comparable across cells.
-const GIFT_BINS: (f64, f64, u32) = (0.3, 100.0, 24);
-const BEQ_BINS: (f64, f64, u32) = (1.0, 500.0, 24);
+pub(super) const GIFT_BINS: (f64, f64, u32) = (0.3, 100.0, 24);
+pub(super) const BEQ_BINS: (f64, f64, u32) = (1.0, 500.0, 24);
 
 #[derive(Args)]
 pub struct GridArgs {

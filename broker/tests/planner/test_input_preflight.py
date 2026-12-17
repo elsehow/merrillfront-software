@@ -1,5 +1,6 @@
 """Source intake must reject incomplete evidence before it becomes active."""
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -58,6 +59,33 @@ def test_incomplete_pair_reports_same_warnings_as_planner(tmp_path):
     assert not report['source_evidence_ready']
     assert report['issues'] == list(load_portfolio(POSITIONS, REALIZED).data_warnings)
     assert any('adjusted holding dates' in issue for issue in report['issues'])
+
+
+def test_legacy_positions_attestation_uses_the_export_being_loaded(tmp_path):
+    positions, realized = pair(tmp_path)
+    positions.write_bytes(POSITIONS.read_bytes())
+    lots = load_portfolio(positions, realized).lots
+    statement = tmp_path / 'statement.csv'
+    with statement.open('w', newline='') as handle:
+        rows = csv.writer(handle)
+        rows.writerow(['Account Information', 'Data', 'Base Currency', 'USD'])
+        rows.writerow(['Statement', 'Data', 'Period', 'October 2, 2026'])
+        for lot in lots:
+            rows.writerow(['Open Positions', 'Data', 'Lot', 'Stocks', 'USD', lot.symbol,
+                           '', lot.quantity, '', '', lot.cost_basis, '', '', '', ''])
+    # JSON is a YAML subset. The evidence binds both files independently.
+    (tmp_path / 'source_evidence.yaml').write_text(json.dumps({
+        'positions_sha256': hashlib.sha256(positions.read_bytes()).hexdigest(),
+        'statement': statement.name,
+        'statement_sha256': hashlib.sha256(statement.read_bytes()).hexdigest(),
+    }))
+    result = run_check(tmp_path, positions, realized)
+    assert result.exit_code == 0, result.output
+    positions.write_bytes(positions.read_bytes() + b'\n')
+    revised = run_check(tmp_path, positions, realized)
+    assert revised.exit_code == 1, revised.output
+    assert any('security/payment currency is unverified' in issue
+               for issue in json.loads(revised.output)['issues'])
 
 
 @pytest.mark.parametrize('currency', ['', 'CAD'])

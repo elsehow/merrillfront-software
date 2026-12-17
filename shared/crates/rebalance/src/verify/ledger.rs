@@ -1,8 +1,7 @@
 use super::cash::{self, Refusal};
 use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
 use books::{Books, Key, Part};
-use portfolio::units::{from_cents, round_cents, spread_cents, to_cents};
-use rust_decimal::prelude::ToPrimitive;
+use portfolio::units::{common_weights, exact_units, from_cents, round_cents, to_cents};
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 #[derive(Serialize)]
@@ -76,10 +75,7 @@ fn cents(v: Decimal) -> Result<u64, &'static str> {
 // Source broker corporate actions can leave shares with nine decimal places.
 // The proved book operates in integral share units and is agnostic to this scale.
 pub(super) fn shares(v: Decimal) -> Result<u64, &'static str> {
-    v.checked_mul(Decimal::from(1_000_000_000_u64))
-        .filter(|s| s.fract().is_zero())
-        .and_then(|s| s.to_u64())
-        .ok_or("Share count exceeds the share book or its precision")
+    exact_units(v, 9).ok_or("Share count exceeds the share book or its precision")
 }
 
 fn from_share_units(units: u64) -> Decimal {
@@ -157,9 +153,12 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
     // commission across the included lots in proportion to marked proceeds.
     let mut sale_groups = BTreeMap::<_, Vec<usize>>::new();
     for (i, s) in r.sells.iter().enumerate() {
-        sale_groups.entry(&s.symbol).or_default().push(i);
+        sale_groups
+            .entry(&r.lots[s.lot].symbol)
+            .or_default()
+            .push(i);
     }
-    let mut sale_commissions = vec![Decimal::ZERO; r.sells.len()];
+    let mut by_position = vec![None; r.sells.len()];
     let mut spread_allowance = Decimal::ZERO;
     let mut transaction_cost = Decimal::ZERO;
     for indices in sale_groups.values() {
@@ -176,21 +175,30 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         let spread = crate::costs::spread(r.fees.spread_rate, weights.iter().sum());
         spread_allowance += round_cents(spread);
         transaction_cost += commission + spread;
-        let apportioned = spread_cents(round_cents(commission), &weights)
+        let offers = indices
+            .iter()
+            .zip(&weights)
+            .map(|(&i, &mark)| {
+                let s = &r.sells[i];
+                Ok::<_, &'static str>(cash::Offered {
+                    slot: s.lot,
+                    held: shares(r.lots[s.lot].quantity)?,
+                    shares: shares(s.quantity)?,
+                    gross: cents(mark)?,
+                })
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let weights = common_weights(&weights).ok_or("Sale weights exceed the book's capacity")?;
+        let rows = cash::price_group(&offers, &weights, cents(commission)?)
             .ok_or("Sale fee cannot be attributed to source lots")?;
-        for (&idx, amount) in indices.iter().zip(apportioned) {
-            sale_commissions[idx] = amount;
+        for (&idx, row) in indices.iter().zip(rows) {
+            by_position[idx] = Some(row);
         }
     }
-    let mut sale_rows = Vec::with_capacity(r.sells.len());
-    for (s, commission) in r.sells.iter().zip(sale_commissions) {
-        sale_rows.push(cash::SaleRow {
-            slot: s.lot,
-            shares: shares(s.quantity)?,
-            gross: cents(s.quantity * r.lots[s.lot].price_usd)?,
-            commission: cents(commission)?,
-        });
-    }
+    let sale_rows = by_position
+        .into_iter()
+        .collect::<Option<Vec<_>>>()
+        .ok_or("Missing sale row for a source lot")?;
     let mut buy_rows = Vec::with_capacity(r.orders.len());
     let mut purchases = Vec::with_capacity(r.orders.len());
     for o in &r.orders {

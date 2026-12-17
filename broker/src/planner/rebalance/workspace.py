@@ -24,6 +24,8 @@ import os
 from pathlib import Path
 import tempfile
 
+from ..merrillfront_facts import read_native
+
 MANIFEST = 'rebalance.json'
 KINDS = ('mandate', 'policy', 'tax', 'bundle', 'quotes', 'proposal')
 COMPOSITION_KEYS = ('catalog', 'store', 'security_master', 'direct_securities')
@@ -121,18 +123,10 @@ class Workspace:
                 or set(manifest) - {'schema_version', 'kind', 'composition', 'additional_holdings'}):
             raise ValueError('Unsupported rebalance.json; see the workspace section of the rebalance CLI guide')
         holdings = manifest.get('additional_holdings', [])
-        if not isinstance(holdings, list) or any(
-                not isinstance(h, dict) or set(h) != {'symbol', 'asset_class', 'value_usd'} for h in holdings):
+        if not isinstance(holdings, list):
             raise ValueError('additional_holdings entries need exactly symbol, asset_class and value_usd')
-        for holding in holdings:
-            if holding['asset_class'] not in ('Equity', 'Reit', 'Bond', 'Cash'):
-                raise ValueError('additional_holdings asset_class must be Equity, Reit, Bond or Cash')
-            try:
-                finite = Decimal(str(holding['value_usd'])).is_finite()
-            except ArithmeticError:
-                finite = False
-            if not finite:
-                raise ValueError('additional_holdings value_usd must be a decimal amount in USD')
+        if holdings:
+            read_native('valuation', 'outside-holdings', '-', body=plain(holdings))
         self.manifest = manifest
 
     # -- manifest ---------------------------------------------------------

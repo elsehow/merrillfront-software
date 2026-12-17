@@ -61,7 +61,7 @@ const DEFAULT_W_YEAR: i32 = 2057;
 const DEFAULT_W_MONTH_OF_YEAR: u32 = 1;
 
 /// Buckets in the `d` / `c` spread strips.
-const DECILES: usize = 10;
+pub(super) const DECILES: usize = 10;
 
 /// A future paid its whole flexible budget when the share paid reaches 1.0,
 /// up to floating-point dust.
