@@ -37,7 +37,7 @@ def current_opening(evaluation):
 def published_settings_match(record, configured):
     """A retained copy can move; both copies must match the published bytes.
 
-    Only the two files snapshotted by native_search get this treatment. Scalar
+    Only the two files snapshotted when a published recommendation was prepared get this treatment. Scalar
     options and path-sensitive market manifests still require exact equality.
     """
     retained = record.get('evaluation_settings')

@@ -34,16 +34,16 @@ them to claim later source revisions were already reviewed.
 
 The infrastructure has been provisioned and access-denial probes have passed.
 Full Linux gates and a fresh offline package build pass. The sealed native demo
-published a recommendation and passed explicit Check calculation plus cache
-equivalence, preserving all native cache evidence and installation contents. Separate private upgrade/rollback process
+prepared its planning inputs and a life selection without generating futures,
+preserving the installation contents. Separate private upgrade/rollback process
 replacement passes; production cutover is not part of that rehearsal.
 
 After an offline package build seals a `demo` installation, run its internal
 Python with `tools/rehearse_demo.py --installation /absolute/release
 --destination /absolute/new-demo --world-base FRESH_INTEGER`. The destination
 must be new. The script verifies installation integrity, creates independently
-invented inputs, admits a bounded native search, publishes through the ordinary
-coordinator, and checks explicit computation followed by an equivalent cache hit.
+invented inputs, prepares the native planning inputs and a life selection with
+no futures generated, and checks the installation is unchanged.
 Run this under an operator-provided OS boundary with network access denied,
 credentials hidden, the installation read-only and only the demo destination
 writable. The script does not itself establish that OS boundary.

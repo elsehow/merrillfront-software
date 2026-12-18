@@ -56,7 +56,7 @@ def context(plan, snapshot=None):
     if snapshot.get('source_inputs_sha256') != source:
         raise ValueError('Plan and IBKR use different household inputs. Refresh both before recommending trades.')
     binary=runtime.binary('finplan')
-    files=[runtime.private_file('MERRILLFRONT_POLICY_SPACE'), runtime.private_file('MERRILLFRONT_LIFE_MODEL'), runtime.private_file('MERRILLFRONT_PLANNING_RECIPE'), binary.resolve(), Path(__file__).resolve(), ROOT/'tools/runtime.py', ROOT/'tools/broker.py', ROOT/'tools/trades/joint.py', ROOT/'tools/trades/identity.py', ROOT/'tools/runs/tpaw_preview.py',ROOT/'tools/runs/one_tool.py',
+    files=[runtime.private_file('MERRILLFRONT_POLICY_SPACE'), runtime.private_file('MERRILLFRONT_LIFE_MODEL'), runtime.private_file('MERRILLFRONT_PLANNING_RECIPE'), binary.resolve(), Path(__file__).resolve(), ROOT/'tools/runtime.py', ROOT/'tools/broker.py', ROOT/'tools/trades/identity.py', ROOT/'tools/runs/tpaw_preview.py',ROOT/'tools/runs/one_tool.py',
            ROOT/'tools/facts/opening.py',ROOT/'tools/facts/trade_snapshot.py',runtime.private_file('MERRILLFRONT_DESCENDANT_TEMPLATE')]
     evaluation=os.environ.get('MERRILLFRONT_NATIVE_EVALUATION')
     market = None
@@ -192,56 +192,6 @@ def target_at_share(plan, selected, snapshot, share):
         household_stock_percent=share,weights=weights,selected=sorted(selected),context_id=plan['context_id'])
 
 
-def declared_native_policy(plan, c, policy, *, evaluated=None, market_inputs=None):
-    """Re-export an evaluated schedule without rerunning preview selection."""
-    study = load_policy_inputs(c)
-    policy_schedule(study, policy)
-    return export_policy(plan, c, study, policy, evaluated=evaluated, market_inputs=market_inputs)
-
-
-def export_policy(plan, c, study, policy, *, evaluated=None, market_inputs=None):
-    from tools.trades import native_market
-    native_market.validate(market_inputs, [] if evaluated is None else evaluated.values())
-    native_market.files(market_inputs)
-    market_seen = market_inputs is not None
-    if study.get('relative_risk_aversion')!=tpaw_preview.risk_aversion():
-        raise ValueError('Plan preferences changed. Refresh the study.')
-    if evaluated is not None and set(evaluated) != set(policy['selected']):
-        raise ValueError('Evaluated native policies must cover every selected life')
-    exports=[]
-    for life in policy['selected']:
-        request=dict(native_policy=True,selected=[life],chain=policy['chains'][life])
-        if policy.get('spending','planned_spending') != 'planned_spending':
-            request['spending'] = policy['spending']
-        if market_inputs is not None:
-            request['market_inputs'] = market_inputs['manifest']['path']
-        if evaluated is not None:
-            spending=evaluated[life].get('spending','planned_spending')
-            if spending != policy.get('spending','planned_spending'):
-                raise ValueError('Evaluated spending differs from the declared schedule')
-            request.update(spending=spending,accounted_reference=evaluated[life].get('accounted_reference',False))
-            request['lot_selection'] = evaluated[life].get('accounting', {}).get('lot_selection', 'proportional')
-        exported=run_preview(plan,c,request)
-        if exported.get('recommendation_eligible') is not False or [p.get('life') for p in exported.get('policies',[])]!=[life]:
-            raise ValueError('Native policy export does not match the selected life.')
-        if evaluated is not None:
-            actual_selection = exported['policies'][0]['params'].get('accounting', {}).get('lot_selection', 'proportional')
-            if actual_selection != request['lot_selection']:
-                raise ValueError('Native export differs from the evaluated lot-selection policy')
-        actual_market = native_market.exported(exported)
-        if market_seen and actual_market != market_inputs:
-            raise ValueError('Native export differs from the evaluated market sources')
-        market_inputs, market_seen = copy.deepcopy(actual_market), True
-        native_market.files(market_inputs)
-        if exported.get('bundle_sha256')!=study.get('bundle_sha256') or not exported.get('bundle_sha256'):
-            raise ValueError('Native policy and Plan use different prepared inputs.')
-        exports.append(exported)
-    result=dict(schema_version=1,kind='selected_native_policy_inputs',context_id=c['id'],
-                policy=policy,exports=exports,recommendation_eligible=False)
-    result['handoff_id']=digest(result)
-    return result
-
-
 def policy_schedule(study, policy):
     """Verify a declared chain against household fork inputs, never outcome bands."""
     selected = policy.get('selected', [])
@@ -328,65 +278,6 @@ def policy_from_choices(study, selected, choices, *, template=None):
     return policy
 
 
-def policy_neighbors(study, policy):
-    """All single-fork grid moves; no outcome bands, ranking, or silent pruning.
-
-    This is a proposal neighborhood, not a claim of global optimality. The
-    search design must bind its budget/worlds and evaluate these declarations
-    with the existing native comparator before selecting or publishing one.
-    """
-    schedule = policy_schedule(study,policy)
-    choices = {fork:row['pick'] for fork,row in schedule.items() if row is not None}
-    proposals = {policy['root_label']:copy.deepcopy(policy)}
-    for fork in sorted(choices):
-        for label,share in sorted(study['shares'].items()):
-            if share == schedule[fork]['share']:
-                continue
-            declared = policy_from_choices(study,policy['selected'],{**choices,fork:label},template=policy)
-            proposals[declared['root_label']] = declared
-    return proposals
-
-
-def native_receipt(study, selected, snapshot, policies, root_label, evidence):
-    """Translate evaluated native policies into targets without preview ranking.
-
-    The legacy wire field acceptable_allocations is retained for the broker
-    proposal adapter; these are evaluated candidates, not a claim that each won.
-    Native search/confirmation owns the chosen root and its authority.
-    """
-    candidates=[]
-    for label, policy in sorted(policies.items()):
-        schedule=policy_schedule(study,policy)
-        if policy['selected']!=sorted(selected) or policy['root_label']!=label:
-            raise ValueError('Evaluated policy roots differ from the selected lives')
-        share=schedule['root']['share']
-        item=dict(label=label,household_stock_percent=share,policy=policy)
-        try:
-            item.update(target=target_at_share(study,selected,snapshot,share),feasible=True)
-        except ValueError as error:
-            item.update(feasible=False,reason=str(error))
-        candidates.append(item)
-    chosen=next((c for c in candidates if c['label']==root_label),None)
-    if chosen is None or not chosen['feasible']:
-        raise ValueError('The native choice has no current executable allocation')
-    choices=dict(context_id=study['context_id'],selected=sorted(selected),candidates=candidates,
-                 status='native_evaluated_policy_candidates',selection_rule='native_household_resource_comparison',
-                 evidence=evidence)
-    choices['set_id']=digest(choices)
-    result=dict(chosen['target'],acceptable_allocations=choices,reference_root=root_label)
-    result['allocation_id']=digest(result)
-    return result
-
-
-def policy_projection(study, policy, *, native_outcomes):
-    """Display the shared native schedule and outcomes; never choose a policy."""
-    forks=policy_schedule(study,policy)
-    if set(native_outcomes) != set(policy['selected']):
-        raise ValueError('Native Plan evidence must cover every selected life')
-    return dict(forks=forks,out=native_outcomes,context_id=study['context_id'],
-                selected=policy['selected'],policy_id=policy['policy_id'])
-
-
 def selection_id(saved):
     # Client timestamps order commands; only a changed choice revokes evidence.
     # The generation prevents leaving and returning to a selection from reviving
@@ -426,106 +317,7 @@ def load_selection(plan, c):
     return saved
 
 
-def initial_search_reference(study, snapshot, saved):
-    """Seed native search from holdings, without consulting preview outcomes.
-
-    The current share must be present in the declared grid. Rounding to a
-    different allocation would turn an unevaluated search seed into a mandate.
-    Every declared alternative still enters the native neighborhood; no legacy
-    goal band can exclude it.
-    Future forks initially retain the same share until native search evaluates
-    their alternatives. A published native policy supersedes this seed.
-    """
-    if saved['context_id'] != study['context_id']:
-        raise ValueError('The selected lives use a different household context')
-    selected = saved['selected']
-    current = study['current_stock_percent']
-    shares = study['shares']
-    if (not shares or not math.isfinite(current) or not 0 <= current <= 100
-            or any(not math.isfinite(v) or not 0 <= v <= 100 for v in shares.values())):
-        raise ValueError('The current allocation and declared grid must be finite percentages')
-    # This validation is structural and includes shared-fork nonanticipation.
-    choices = {fork: next(iter(shares)) for fork,spec in study['forks'].items()
-               if set(spec['lives']) & set(selected)}
-    policy_from_choices(study, selected, choices)
-    labels = sorted(label for label,value in shares.items() if abs(value-current) < 1e-9)
-    if not labels:
-        raise ValueError('The native search grid must retain the current allocation exactly')
-    label = labels[0]
-    target = target_at_share(study, selected, snapshot, shares[label])
-    if abs(target['delta']) > .01:
-        raise ValueError('The current allocation does not preserve the marked stock holdings')
-    reference = policy_from_choices(study, selected, {fork:label for fork in choices})
-    result = native_receipt(study, selected, snapshot, {reference['root_label']:reference},
-        reference['root_label'], dict(kind='unevaluated_holdings_seed',
-            current_stock_percent=current, rule='preserve_current_stock_share'))
-    result['acceptable_allocations']['status'] = 'unevaluated_reference'
-    result['acceptable_allocations']['selection_rule'] = 'preserve_current_stock_share'
-    result['acceptable_allocations'].pop('set_id')
-    result['acceptable_allocations']['set_id'] = digest(result['acceptable_allocations'])
-    result.pop('allocation_id')
-    result.update(conditional_policy=reference, selection_id=selection_id(saved))
-    result['allocation_id'] = digest(result)
-    return result
-
-
-def proposal_target(plan, snapshot=None, *, mode='selected'):
-    """Declare a search neighborhood without changing the active recommendation.
-
-    Before native publication, holdings supply an unevaluated grid seed. Later
-    searches start from the actual published continuation. Every single-fork
-    grid move is declared; preview results are never consulted here.
-    """
-    if mode == 'selected':
-        return active_target(plan, snapshot)
-    if mode != 'policy_neighborhood':
-        raise ValueError('Unsupported joint proposal mode')
-    c = context(plan, snapshot)
-    saved = load_selection(plan, c)
-    study = ensure_policy_inputs(plan, c)
-    from tools.trades import recommendation
-    published = recommendation.current(plan, c, saved)
-    active = (dict(published['target'], conditional_policy=published['policy'],
-                   selection_id=selection_id(saved)) if published is not None
-              else initial_search_reference(study, c['snapshot'], saved))
-    return policy_search_receipt(study, c['snapshot'], active)
-
-
-def policy_search_receipt(study, snapshot, active):
-    """Pure declaration from the current complete policy and household inputs."""
-    if active['context_id'] != study['context_id']:
-        raise ValueError('The incumbent policy uses a different household context')
-    reference = active.get('conditional_policy')
-    if reference is None:
-        matches = [row for row in active['acceptable_allocations']['candidates']
-                   if (row['label'] == active['reference_root'] if 'reference_root' in active
-                       else row['household_stock_percent'] == active['household_stock_percent'])]
-        if len(matches) != 1:
-            raise ValueError('The current allocation needs one complete reference policy')
-        reference = matches[0]['policy']
-    policies = policy_neighbors(study, reference)
-    result = native_receipt(study, active['selected'], snapshot, policies,
-        reference['root_label'], dict(reference_allocation_id=active['allocation_id']))
-    choices = result['acceptable_allocations']
-    choices.update(status='unevaluated_policy_neighborhood',
-                   selection_rule='single_fork_grid_moves_then_native_comparison')
-    choices.pop('set_id')
-    choices['set_id'] = digest(choices)
-    result.pop('allocation_id')
-    result.update(proposal_mode='policy_neighborhood', selection_id=active['selection_id'],
-        policy_search=dict(schema_version=1, neighborhood='all_single_fork_grid_moves',
-            reference_root=reference['root_label'],
-            opening_baskets='reference_family_and_challenger_baselines',
-            refinement_rounds=1, refinement_candidates=4, global_optimum_claim=False))
-    result['allocation_id'] = digest(result)
-    return result
-
-
 def execute(plan, request):
-    if request['action']=='native-search-status':
-        from importlib import import_module
-        worker=import_module((__package__ or 'tools.trades')+'.native_worker')
-        return worker.status(plan,request.get('job_id'))
     c=context(plan); action=request['action']
     if action=='identity': return dict(context_id=c['id'])
     if action=='planning-inputs':
@@ -548,24 +340,6 @@ def execute(plan, request):
         return selected_target(plan,c,load_selection(plan,c))
     if request.get('context_id')!=c['id']:
         raise ValueError('The displayed Plan is stale. Refresh Plan before continuing.')
-    if action=='native-search-start':
-        from importlib import import_module
-        worker=import_module((__package__ or 'tools.trades')+'.native_worker')
-        return worker.start(plan,c['id'],request['selection_id'])
-    if action in ('native-search-prepare','native-search-run'):
-        from importlib import import_module
-        coordinator=import_module((__package__ or 'tools.trades')+'.native_coordinator')
-        if action=='native-search-prepare':
-            return coordinator.prepare(plan,c['id'],request['selection_id'])
-        return coordinator.run(plan,request['attempt_id'])
-    if action=='joint-prepare':
-        from importlib import import_module
-        return import_module((__package__ or 'tools.trades')+'.joint').prepare_current(plan,c)
-    if action=='joint-inputs':
-        from importlib import import_module
-        prepare=import_module((__package__ or 'tools.trades')+'.joint').prepare
-        return prepare(plan,c,request['selected'],request['opening_request'],
-                       request['arm_roots'],request['reference'],request['book_sha256'])
     if action=='target':
         directory=root(plan);directory.mkdir(parents=True,exist_ok=True)
         with (directory/'selection.lock').open('a') as lock:

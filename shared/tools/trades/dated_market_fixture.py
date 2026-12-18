@@ -1,5 +1,4 @@
 """Synthetic CLI integration fixture; no household inputs or reserved futures."""
-from copy import deepcopy
 from datetime import date, timedelta
 import json
 from pathlib import Path
@@ -7,8 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import native_choice, native_jobs, native_market
-from .identity import digest
+from . import native_jobs, native_market
 from tools.runs import native_check, native_policy_cache
 
 
@@ -142,31 +140,6 @@ opening_tax_year:
         context_id='synthetic', chain=[])
     assert again['cache_hit'] and again['alternatives'] == checked['alternatives']
     assert all(c['paths_per_case'] == 2 for c in [checked, again])
-    # Identical actions and continuation must have identical paired consequences.
-    context = 'a'*64
-    request = dict(schema_version=2, account='broker', as_of='2026-01-01', source_revision=context,
-        cash_usd=0, cad_per_usd=1/prepared['cad_usd'],
-        lots=[dict(symbol='VTI', quantity=1000, value_usd=1000000, basis_usd=1000000,
-                   basis_cad=1000000/prepared['cad_usd'], acquired='2020-01-02')],
-        candidates=[dict(id='baseline', sales=[], buys=[], fees_usd=0),
-                    dict(id='replica', sales=[], buys=[], fees_usd=0)])
-    job = deepcopy(inputs['jobs'][0])
-    job['conditional_policies'] = dict(schema_version=1, policies=[dict(id=arm,
-        params=deepcopy(policy['params'])) for arm in ('hold','baseline','replica')])
-    joint_inputs = dict(schema_version=1, kind='selected_life_joint_inputs',
-        context_id=context, selected=['synthetic'], bundle_sha256=exported['bundle_sha256'],
-        reference='baseline', request=request, arm_roots=dict(hold='root', baseline='root', replica='root'),
-        jobs=[job], market_inputs=market, personal_life_probabilities=None,
-        recommendation_eligible=False, execution_authority=False)
-    joint_inputs['inputs_id'] = digest(joint_inputs)
-    native_jobs.preflight(joint_inputs, binary, settings, [33217,33218], root/'joint',
-                          phase='synthetic', excluded_worlds=[])
-    native_jobs.run(root/'joint')
-    *_, comparisons = native_choice.compare_run(root/'joint')
-    comparison = comparisons['synthetic']['replica']
-    assert comparison['market_inputs'] == market
-    assert comparison['execution_authority'] is False
-    assert comparison['comparison']['verdict'] == 'no_difference'
     # Even an economically neutral raw-file edit revokes cached evidence.
     Path(equity).write_text(Path(equity).read_text()+'\n')
     try:

@@ -26,7 +26,6 @@ def fixture():
     return plan,snapshot
 
 
-
 def catalogue():
     study, snapshot = fixture()
     for key in ('results', 'tolerance', 'paths_per_case'):
@@ -37,16 +36,6 @@ def catalogue():
     return study, snapshot
 
 
-def declared_policy(study, selected, label):
-    """Synthetic schedule with short labels for transport/publication fixtures."""
-    choices={fork:label for fork,spec in study['forks'].items()
-             if set(spec['lives']) & set(selected)}
-    policy=a.policy_from_choices(study,selected,choices)
-    policy['root_label']=label
-    policy['policy_id']=a.digest({k:v for k,v in policy.items() if k!='policy_id'})
-    return policy
-
-
 def test_shared_target_excludes_retirement_and_tax_reserve_and_keeps_cash():
     p,s=fixture();t=a.target_at_share(p,['a'],s,60)
     assert t['stock']==560 and t['bond']==340 and t['cash']==100
@@ -55,97 +44,6 @@ def test_shared_target_excludes_retirement_and_tax_reserve_and_keeps_cash():
     assert a.target_at_share(p,['a','b'],s,80)['stock']==780
     s['cash_minimum_usd']=20
     assert a.target_at_share(p,['a'],s,60)['bond']==420
-
-
-def test_search_neighborhood_keeps_incumbent_but_does_not_filter_by_preview_bands(tmp_path, monkeypatch):
-    from tools.trades import recommendation
-    study, snapshot = fixture()
-    study['forks']['later'] = dict(parent='root', lives=['a'], source='a', year=2030)
-    reference = a.policy_from_choices(study, ['a'], dict(root='60', later='60'))
-    active = dict(context_id='context', selected=['a'], selection_id='selection',
-        allocation_id='published-allocation', conditional_policy=reference)
-    monkeypatch.setattr(a, 'context', lambda *args: dict(id='context', snapshot=snapshot))
-    monkeypatch.setattr(a, 'ensure_policy_inputs', lambda *args: study)
-    monkeypatch.setattr(a, 'active_target', lambda *args: copy.deepcopy(active))
-    saved = dict(context_id='context', selected=['a'], generation=0)
-    monkeypatch.setattr(a, 'load_selection', lambda *args: copy.deepcopy(saved))
-    monkeypatch.setattr(recommendation, 'current', lambda *args:
-        dict(target=active, policy=reference))
-    for key in ('results', 'tolerance', 'paths_per_case'):
-        study.pop(key)
-    result = a.proposal_target('plan', mode='policy_neighborhood')
-    assert result['reference_root'] == reference['root_label']
-    assert result['policy_search']['global_optimum_claim'] is False
-    assert result['acceptable_allocations']['status'] == 'unevaluated_policy_neighborhood'
-    assert len(result['acceptable_allocations']['candidates']) == 3
-    assert sorted(c['household_stock_percent'] for c in result['acceptable_allocations']['candidates']) == [60,60,80]
-    assert a.proposal_target('plan') == active  # Search cannot replace the published target.
-    saved['generation'] += 1
-    assert a.proposal_target('plan', mode='policy_neighborhood')['allocation_id'] != result['allocation_id']
-    with pytest.raises(ValueError, match='Unsupported'):
-        a.proposal_target('plan', mode='unbounded')
-
-
-def test_first_native_search_uses_holdings_without_preview_scores_or_target(tmp_path, monkeypatch):
-    from tools.trades import recommendation
-    study, snapshot = fixture()
-    current = 100 * 700 / 1100
-    study.update(current_stock_percent=current, shares={'now':current, '80':80.})
-    study['forks']['later'] = dict(parent='root', lives=['a'], source='a', year=2030)
-    for key in ('results', 'tolerance', 'paths_per_case'):
-        study.pop(key)
-    context = dict(id='context', snapshot=snapshot)
-    monkeypatch.setattr(a, 'context', lambda *args: context)
-    monkeypatch.setattr(a, 'root', lambda *args: tmp_path)
-    monkeypatch.setattr(a, 'ensure_policy_inputs', lambda *args: study)
-    monkeypatch.setattr(recommendation, 'current', lambda *args: None)
-    def legacy(*args):
-        raise AssertionError('Native preparation must not resolve a preview target')
-    monkeypatch.setattr(a, 'active_target', legacy)
-    saved = dict(context_id='context', selected=['a'], generation=0)
-    a.atomic(tmp_path/'selection.json', saved)
-    before = (tmp_path/'selection.json').read_bytes()
-    result = a.proposal_target('plan', mode='policy_neighborhood')
-    candidates = result['acceptable_allocations']['candidates']
-    reference = next(c['policy'] for c in candidates if c['label'] == result['reference_root'])
-    assert [segment['held_stock'] for segment in reference['chains']['a']] == [current/100]*2
-    assert sorted(c['household_stock_percent'] for c in candidates) == [current,current,80]
-    assert result['acceptable_allocations']['status'] == 'unevaluated_policy_neighborhood'
-    assert (tmp_path/'selection.json').read_bytes() == before
-    # No outcomes can move the seed or remove a challenger.
-    study['results'] = {'root': {'': {'60': 'invalid', '80': 'invalid'}}}
-    assert a.proposal_target('plan', mode='policy_neighborhood') == result
-    a.atomic(tmp_path/'selection.json', dict(saved, context_id='old'))
-    with pytest.raises(ValueError, match='stale'):
-        a.proposal_target('plan', mode='policy_neighborhood')
-
-
-def test_initial_native_seed_enforces_selection_grid_and_executable_account_limits():
-    study, snapshot = fixture()
-    current = 100 * 700 / 1100
-    study.update(current_stock_percent=current, shares={'now':current, '80':80.})
-    saved = dict(context_id='context', selected=['a'], generation=0)
-    result = a.initial_search_reference(study, snapshot, saved)
-    assert result['household_stock_percent'] == current
-    assert result['delta'] == pytest.approx(0)
-    assert result['acceptable_allocations']['status'] == 'unevaluated_reference'
-    for selected in ([], ['missing'], ['a','a']):
-        with pytest.raises(ValueError, match='Select'):
-            a.initial_search_reference(study, snapshot, dict(saved, selected=selected))
-    for invalid_current in (float('nan'), -1, 101):
-        with pytest.raises(ValueError, match='finite percentages'):
-            a.initial_search_reference(dict(study, current_stock_percent=invalid_current), snapshot, saved)
-    study['current_stock_percent'] = 61.
-    with pytest.raises(ValueError, match='current allocation exactly'):
-        a.initial_search_reference(study, snapshot, saved)
-    study['current_stock_percent'] = current
-    changed = copy.deepcopy(study)
-    changed['current_stock_percent'] = 80.
-    with pytest.raises(ValueError, match='marked stock holdings'):
-        a.initial_search_reference(changed, snapshot, saved)
-    snapshot['cash_minimum_usd'] = 500
-    with pytest.raises(ValueError, match='IBKR alone'):
-        a.initial_search_reference(study, snapshot, saved)
 
 
 def test_native_structure_prepares_without_preview_and_reuses_unchanged_context(tmp_path, monkeypatch):
@@ -324,7 +222,7 @@ def test_context_binds_dated_manifest_and_every_native_dependency(tmp_path,monke
     snapshot=dict(source_inputs_sha256='inputs')
     first=a.context(tmp_path/'plan',snapshot)
     assert first['identity']['market_inputs']==receipt
-    for module in ('native_plan', 'native_reference', 'native_check', 'study_transport'):
+    for module in ('native_reference', 'native_check', 'study_transport'):
         assert f'tools/runs/{module}.py' in first['identity']['engine_inputs']
     assert all(first['identity']['engine_inputs'][p]==h for p,h in native_market.files(receipt).items())
     quote=Path(receipt['sources']['quotes']['path'])
@@ -344,124 +242,7 @@ def test_context_binds_dated_manifest_and_every_native_dependency(tmp_path,monke
         a.context(tmp_path/'plan',snapshot)
 
 
-
-
-
-
-def test_native_handoff_binds_each_life_without_scoring_or_publication(monkeypatch):
-    p,_=fixture()
-    p.update(relative_risk_aversion=a.tpaw_preview.risk_aversion(),bundle_sha256='prepared')
-    c=dict(id='context')
-    monkeypatch.setattr(a,'load_policy_inputs',lambda _:p)
-    requests=[]
-    def export(plan,context,request):
-        requests.append(request)
-        return dict(kind='conditional_native_policy_inputs',recommendation_eligible=False,
-                    bundle_sha256='prepared',policies=[dict(life=request['selected'][0],params={})])
-    monkeypatch.setattr(a,'run_preview',export)
-    result=a.declared_native_policy('plan',c,declared_policy(p,['b','a'],'80'))
-    assert [r['selected'] for r in requests]==[['a'],['b']]
-    assert all(r['native_policy'] is True and 'paths' not in r for r in requests)
-    assert all(r['chain'][0]['held_stock']==.8 for r in requests)
-    assert result['recommendation_eligible'] is False
-    assert result['policy']['selected']==['a','b']
-    assert a.declared_native_policy('plan',c,declared_policy(p,['a'],'60'))['handoff_id']!=result['handoff_id']
-    p['bundle_sha256']='changed'
-    with pytest.raises(ValueError,match='different prepared inputs'):
-        a.declared_native_policy('plan',c,declared_policy(p,['a'],'60'))
-
-
-def test_native_handoff_rejects_changed_preferences_or_wrong_selected_life(monkeypatch):
-    p,_=fixture(); c=dict(id='context')
-    monkeypatch.setattr(a,'load_policy_inputs',lambda _:p)
-    with pytest.raises(ValueError,match='preferences changed'):
-        a.declared_native_policy('plan',c,declared_policy(p,['a'],'60'))
-    p['relative_risk_aversion']=a.tpaw_preview.risk_aversion()
-    monkeypatch.setattr(a,'run_preview',lambda *args:dict(recommendation_eligible=False,policies=[dict(life='b')]))
-    with pytest.raises(ValueError,match='selected life'):
-        a.declared_native_policy('plan',c,declared_policy(p,['a'],'60'))
-
-
-
-
-
-
-
-
-
-
-def test_declared_policy_export_uses_exact_schedule_without_preview_outcomes(monkeypatch):
-    p,_=fixture()
-    p.update(relative_risk_aversion=a.tpaw_preview.risk_aversion(),bundle_sha256='prepared')
-    policy=declared_policy(p,['a'],'80')
-    del p['results']
-    monkeypatch.setattr(a,'load_policy_inputs',lambda _:p)
-    calls=[]
-    def export(plan,context,request):
-        calls.append(request)
-        return dict(kind='conditional_native_policy_inputs',recommendation_eligible=False,
-                    bundle_sha256='prepared',policies=[dict(life='a',params={})])
-    monkeypatch.setattr(a,'run_preview',export)
-    result=a.declared_native_policy('plan',dict(id='context'),policy)
-    assert result['policy']==policy
-    assert calls==[dict(native_policy=True,selected=['a'],chain=policy['chains']['a'])]
-    for mutate in [lambda v:v['chains']['a'][0].update(life='b'),
-                   lambda v:v['chains']['a'][0].update(until_year=2028),
-                   lambda v:v['chains']['a'].append(copy.deepcopy(v['chains']['a'][0])),
-                   lambda v:v.update(root_share_label='60')]:
-        changed=copy.deepcopy(policy);mutate(changed)
-        changed['policy_id']=a.digest({k:v for k,v in changed.items() if k!='policy_id'})
-        with pytest.raises(ValueError):a.declared_native_policy('plan',dict(id='context'),changed)
-    assert len(calls)==1
-
-
-def test_native_target_uses_evaluated_schedule_and_preserves_broker_feasibility():
-    p,s=fixture()
-    policies={root:declared_policy(p,['a'],root) for root in ('60','80')}
-    del p['results']
-    target=a.native_receipt(p,['a'],s,policies,'80',{'inputs_id':'native'})
-    assert target['stock']==780 and target['cash']==100
-    assert target['reference_root']=='80'
-    assert [c['label'] for c in target['acceptable_allocations']['candidates']]==['60','80']
-    s['valuation']['equity_usd']+=1
-    with pytest.raises(ValueError,match='executable allocation'):
-        a.native_receipt(p,['a'],s,policies,'80',{'inputs_id':'native'})
-
-
-def test_declared_export_preserves_evaluated_reference_and_spending(monkeypatch):
-    p,_=fixture()
-    p.update(relative_risk_aversion=a.tpaw_preview.risk_aversion(),bundle_sha256='prepared')
-    policy=declared_policy(p,['a'],'80')
-    monkeypatch.setattr(a,'load_policy_inputs',lambda _:p)
-    calls=[]
-    def export(plan,context,request):
-        calls.append(request)
-        return dict(kind='conditional_native_policy_inputs',recommendation_eligible=False,
-                    bundle_sha256='prepared',policies=[dict(life='a',params={})])
-    monkeypatch.setattr(a,'run_preview',export)
-    a.declared_native_policy('plan',dict(id='context'),policy,evaluated={'a':{'accounted_reference':True}})
-    assert calls[0]['accounted_reference'] is True
-    assert calls[0]['spending']=='planned_spending'
-    with pytest.raises(ValueError,match='spending differs'):
-        a.declared_native_policy('plan',dict(id='context'),policy,evaluated={'a':{'spending':'tpaw'}})
-    with pytest.raises(ValueError,match='every selected life'):
-        a.declared_native_policy('plan',dict(id='context'),policy,evaluated={})
-    assert len(calls)==1
-    assert calls[0]['lot_selection']=='proportional'
-    explicit={'a':{'accounting':{'lot_selection':'us_highest_basis_within_security'}}}
-    # A stale exporter must not quietly fall back to the old liquidation rule.
-    with pytest.raises(ValueError,match='lot-selection policy'):
-        a.declared_native_policy('plan',dict(id='context'),policy,evaluated=explicit)
-    assert calls[-1]['lot_selection']=='us_highest_basis_within_security'
-    def selected_export(plan,context,request):
-        result=export(plan,context,request)
-        result['policies'][0]['params']=explicit['a']
-        return result
-    monkeypatch.setattr(a,'run_preview',selected_export)
-    a.declared_native_policy('plan',dict(id='context'),policy,evaluated=explicit)
-
-
-def test_outcome_free_policy_neighbors_preserve_shared_history_and_unselected_branches():
+def test_outcome_free_policy_choices_preserve_shared_history_and_unselected_branches():
     p,s=fixture()
     p['forks'].update(a_later=dict(parent='root',lives=['a'],source='a',year=2030),
                       b_later=dict(parent='root',lives=['b'],source='b',year=2030))
@@ -469,27 +250,18 @@ def test_outcome_free_policy_neighbors_preserve_shared_history_and_unselected_br
     # candidate construction; all later decisions are explicit fork choices.
     for field in ('results','tolerance','paths_per_case','current_stock_percent'):
         p.pop(field)
-    # Schedule display still needs the observed opening percentage, not for
-    # ranking or pruning. A wildly different value must not change proposals.
     p['current_stock_percent']=99
     baseline=a.policy_from_choices(p,['b','a'],dict(root='60',a_later='60',b_later='80'))
     baseline['spending']='tpaw'
     baseline['policy_id']=a.digest({k:v for k,v in baseline.items() if k!='policy_id'})
-    neighbors=a.policy_neighbors(p,baseline)
-    assert len(neighbors)==4  # incumbent and every one-coordinate grid move
-    assert all(policy['spending']=='tpaw' for policy in neighbors.values())
-    for policy in neighbors.values():
-        assert policy['chains']['a'][0]==policy['chains']['b'][0]
-    same_opening=[x for x in neighbors.values() if x['root_share_label']=='60']
-    assert len(same_opening)==3 and len({x['root_label'] for x in same_opening})==3
-    later=next(x for x in same_opening if x['chains']['a'][1]['held_stock']==.8)
-    assert later['chains']['b']==baseline['chains']['b']
-    target=a.native_receipt(p,['a','b'],s,neighbors,later['root_label'],{'inputs_id':'synthetic_evaluated'})
-    assert target['reference_root']==later['root_label'] and target['household_stock_percent']==60
+    moved=a.policy_from_choices(p,['b','a'],dict(root='60',a_later='80',b_later='80'),template=baseline)
+    assert moved['spending']=='tpaw' and moved['root_label']!=baseline['root_label']
+    assert moved['chains']['a'][0]==moved['chains']['b'][0]
+    assert moved['chains']['b']==baseline['chains']['b']
     p['current_stock_percent']=1
-    assert a.policy_neighbors(p,baseline)==neighbors
+    assert a.policy_from_choices(p,['b','a'],dict(root='60',a_later='80',b_later='80'),template=baseline)==moved
     only_a=a.policy_from_choices(p,['a'],dict(root='60',a_later='80'))
-    assert all(set(x['chains'])=={'a'} for x in a.policy_neighbors(p,only_a).values())
+    assert set(only_a['chains'])=={'a'}
     with pytest.raises(ValueError,match='exactly once'):
         a.policy_from_choices(p,['a'],dict(root='60',a_later='80',b_later='60'))
     with pytest.raises(ValueError,match='declared stock'):
@@ -497,23 +269,6 @@ def test_outcome_free_policy_neighbors_preserve_shared_history_and_unselected_br
     p['forks']['a_later']['parent']='a_later'
     with pytest.raises(ValueError,match='cyclic'):
         a.policy_from_choices(p,['a'],dict(root='60',a_later='80'))
-
-
-def test_declared_candidate_export_does_not_reset_spending_rule(monkeypatch):
-    p,_=fixture()
-    p.update(relative_risk_aversion=a.tpaw_preview.risk_aversion(),bundle_sha256='prepared')
-    policy=a.policy_from_choices(p,['a'],dict(root='80'))
-    policy['spending']='tpaw'
-    policy['policy_id']=a.digest({k:v for k,v in policy.items() if k!='policy_id'})
-    monkeypatch.setattr(a,'load_policy_inputs',lambda _:p)
-    calls=[]
-    def export(plan,context,request):
-        calls.append(request)
-        return dict(kind='conditional_native_policy_inputs',recommendation_eligible=False,
-                    bundle_sha256='prepared',policies=[dict(life='a',params={})])
-    monkeypatch.setattr(a,'run_preview',export)
-    a.declared_native_policy('plan',dict(id='context'),policy)
-    assert calls[0]['spending']=='tpaw'
 
 
 def test_native_catalogue_never_falls_back_to_retained_preview(tmp_path):
@@ -524,26 +279,12 @@ def test_native_catalogue_never_falls_back_to_retained_preview(tmp_path):
     assert json.loads((tmp_path/'forks.json').read_text()) == legacy
 
 
-@pytest.mark.parametrize('action', ['policy', 'native-policy'])
+@pytest.mark.parametrize('action', ['policy', 'native-policy', 'native-search-start', 'joint-inputs'])
 def test_retired_policy_selection_actions_cannot_run_worlds(action, monkeypatch):
     monkeypatch.setattr(a, 'context', lambda *args: dict(id='context'))
     monkeypatch.setattr(a, 'run_preview', lambda *args: pytest.fail('Legacy simulation invoked'))
     with pytest.raises(ValueError, match='Unsupported planning action'):
         a.execute('plan', dict(action=action, context_id='context', selected=['a'], root_label='80'))
-
-
-def test_projection_uses_native_outcomes_and_declared_schedule():
-    study, _ = catalogue()
-    study['forks']['later'] = dict(parent='root', lives=['a'], source='a', year=2030)
-    policy = a.policy_from_choices(study, ['a'], dict(root='80', later='60'))
-    outcomes = {'a':dict(ess=2.,goal=None,detail=None,evidence=dict(candidate_id='chosen'))}
-    displayed = a.policy_projection(study, policy, native_outcomes=outcomes)
-    assert displayed['forks']['root']['share'] == 80
-    assert displayed['forks']['later']['share'] == 60
-    assert displayed['out'] == outcomes
-    assert policy['personal_life_probabilities'] is None
-    with pytest.raises(ValueError, match='every selected life'):
-        a.policy_projection(study, policy, native_outcomes={})
 
 
 @pytest.mark.parametrize('compute', [False,True])

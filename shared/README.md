@@ -20,15 +20,14 @@ path's outcomes: essential spending left unpaid, flexible spending paid against
 its budget, and wealth at the end. Candidates are compared path by path on the
 same futures; summaries across paths are the consumer's.
 
-The Python coordinator prepares and binds inputs, schedules native evaluations,
-checks evidence, and publishes one policy/basket together. It owns no alternative
-tax or welfare formula. Confirmation futures remain separate from exploration.
-Publication is revoked when household facts, choices, market inputs, or engine
-identities change. Publication does not authorize order execution.
+The Python tools prepare and bind inputs, schedule native evaluations of
+selected-life policies, and check the retained evidence. They own no alternative
+tax or welfare formula. A previously published recommendation is revoked when
+household facts, choices, market inputs, or engine identities change; nothing
+here publishes a new one, and no publication authorizes order execution.
 
 The command-line tools include `finplan plan-view` for materialized plans,
-`finplan score` for path scoring, `finplan trade-compare` for comparing opening
-baskets, and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
+`finplan score` for path scoring, and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
 
 Software, source inputs, writable state, and credentials have separate locations.
 The [runtime boundary](docs/runtime-boundary.md)

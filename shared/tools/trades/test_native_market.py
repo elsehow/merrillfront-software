@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from . import joint, native_jobs, native_market
-from .test_joint import fixture as joint_fixture, reseal
+from . import native_jobs, native_market
 from .test_native_jobs import policy_export
 
 
@@ -180,22 +179,6 @@ def test_native_export_and_command_preserve_one_market_source(tmp_path):
         with pytest.raises(ValueError): native_jobs.policy_inputs(changed)
 
 
-def test_joint_handoff_cannot_mix_source_receipts_between_lives_or_roots(tmp_path):
-    market = fixture(tmp_path)
-    handoffs, request, roots = joint_fixture()
-    for handoff in handoffs.values():
-        for exported in handoff['exports']:
-            exported['market_inputs'] = deepcopy(market)
-            exported['policies'][0]['params']['dated_market_forecast'] = {k:market['deck'][k] for k in ('base', 'observations_sha256')}
-        reseal(handoff)
-    inputs = joint.bind(handoffs, request, roots, 'baseline')
-    assert all(job['market_inputs'] == inputs['market_inputs'] == market for job in inputs['jobs'])
-    handoffs['80']['exports'][0]['market_inputs']['sources']['quotes']['sha256'] = 'f'*64
-    reseal(handoffs['80'])
-    with pytest.raises(ValueError, match='one native market receipt'):
-        joint.bind(handoffs, request, roots, 'baseline')
-
-
 def test_source_mutation_revokes_bound_cache_without_a_manifest_edit(tmp_path, monkeypatch):
     market = fixture(tmp_path)
     inputs = native_jobs.policy_inputs(export(market))
@@ -273,60 +256,6 @@ def test_check_refuses_different_market_receipts_before_cache_or_compute(tmp_pat
     with pytest.raises(ValueError, match='differ beyond'):
         native_check.evaluate(exports, {}, 'unused', dict(settings=settings(market), worlds=[991,992],
             phase='synthetic', excluded_worlds=[]), tmp_path/'cache', context_id='c', chain=[])
-
-
-def test_current_publication_requires_every_declared_raw_source(tmp_path, monkeypatch):
-    from . import recommendation
-    from .test_recommendation import prepared
-    context,saved,_,_,_,record = prepared(tmp_path, monkeypatch)
-    market = fixture(tmp_path)
-    record['market_inputs'] = market
-    record['native_policies']['a']['dated_market_forecast'] = {k:market['deck'][k] for k in ('base', 'observations_sha256')}
-    record['accounted_references']['a']['receipt']['inputs']['policy'] = deepcopy(record['native_policies']['a'])
-    def retain(value):
-        value = native_jobs.seal(value)
-        directory = tmp_path/'recommendations'; directory.mkdir(exist_ok=True)
-        (directory/f"{value['content_sha256']}.json").write_text(json.dumps(value))
-        (tmp_path/'recommendation.json').write_text(json.dumps(dict(receipt=f"{value['content_sha256']}.json")))
-    retain(record)
-    assert recommendation.current('plan', context, saved) is None
-    record['source_files'].update(native_market.files(market))
-    retain(record)
-    assert recommendation.current('plan', context, saved) is not None
-    Path(market['sources']['quotes']['path']).write_text('changed source')
-    assert recommendation.current('plan', context, saved) is None
-
-
-def test_dated_identity_does_not_certify_fund_calibration(tmp_path):
-    from . import recommendation
-    market = fixture(tmp_path)
-    folder = tmp_path/'life'; folder.mkdir()
-    row = dict(provenance=dict(binding=dict(market_inputs=market,
-        investment_accounting=dict(tax_reference_validated=True, limitations=[]))))
-    (folder/'validation.jsonl').write_text(json.dumps(row))
-    blockers = recommendation.accounting_blockers({1.: (tmp_path, dict(jobs=[dict(folder='life')]), {}, {})})
-    assert any('fund calibration' in blocker for blocker in blockers)
-
-
-def test_selected_life_export_adopts_one_shared_configured_market_then_pins_it(tmp_path, monkeypatch):
-    from . import allocation
-    from .test_allocation import fixture as allocation_fixture, declared_policy
-    study,_ = allocation_fixture()
-    study.update(relative_risk_aversion=allocation.tpaw_preview.risk_aversion(), bundle_sha256='prepared')
-    monkeypatch.setattr(allocation, 'load_policy_inputs', lambda _:study)
-    market = fixture(tmp_path)
-    calls = []
-    def native_export(plan, context, request):
-        calls.append(request)
-        value = export(market)
-        value['bundle_sha256'] = 'prepared'
-        value['policies'][0]['life'] = request['selected'][0]
-        return value
-    monkeypatch.setattr(allocation, 'run_preview', native_export)
-    handoff = allocation.declared_native_policy('plan', dict(id='context'), declared_policy(study, ['a','b'], '80'))
-    assert 'market_inputs' not in calls[0]  # First native export reads the shared configuration.
-    assert calls[1]['market_inputs'] == market['manifest']['path']
-    assert all(item['market_inputs'] == market for item in handoff['exports'])
 
 
 def test_equity_proxy_keeps_its_source_and_dividend_assumption(tmp_path):

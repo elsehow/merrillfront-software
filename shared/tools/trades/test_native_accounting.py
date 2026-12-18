@@ -139,16 +139,3 @@ def test_configured_sources_select_lives_without_inference(tmp_path):
     assert accounting.from_jobs(inputs['jobs']) is None
 
 
-def test_refinement_and_confirmation_keep_the_same_accounting_sources(tmp_path):
-    from .test_native_refinement import example
-    from . import native_choice, native_refinement
-    _, item, _ = fixture(tmp_path)
-    inputs, broker = example()
-    sources = {life: item for life in inputs['selected']}
-    inputs = accounting.bind(inputs, sources)
-    expanded = native_refinement.extend(inputs, broker, 'alternate')
-    confirmed = native_choice.confirmation_inputs(expanded,
-        dict(provisional_id='refined', content_sha256='synthetic-choice'), tmp_path/'choice.json')
-    assert accounting.from_jobs(expanded['jobs']) == sources
-    assert accounting.from_jobs(confirmed['jobs']) == sources
-    assert {c['id'] for c in confirmed['request']['candidates']} == {'baseline', 'refined'}

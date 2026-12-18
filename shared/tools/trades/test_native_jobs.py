@@ -2,8 +2,6 @@ from copy import deepcopy
 import pytest
 from tools.comparison import batches, native
 from . import native_jobs
-from .test_joint import fixture
-from .joint import bind
 
 
 def test_native_output_supports_standalone_json_and_paired_jsonl(tmp_path):
@@ -116,8 +114,9 @@ def test_policy_and_trade_batches_keep_their_declared_compute_limits():
 
 
 def test_published_basket_is_bound_to_policy_cache_and_native_command(tmp_path):
-    _, request, _ = fixture()
-    request['candidates'] = request['candidates'][:1]
+    request = dict(as_of='2026-10-07', account='broker', source_revision='context',
+        lots=[dict(symbol='TEST', basis_usd=100)],
+        candidates=[dict(id='baseline', sales=[], buys=[], fees_usd=0)])
     opening = dict(recommendation_id='a'*64, candidate_id=request['candidates'][0]['id'], request=request)
     original = native_jobs.policy_inputs(policy_export())
     selected = native_jobs.policy_inputs(policy_export(), opening=opening)
@@ -186,15 +185,14 @@ def test_world_partition_is_bounded_complete_and_never_leaves_a_singleton():
 
 
 def test_reserved_worlds_and_changed_inputs_fail_before_output_or_native_calls(tmp_path, monkeypatch):
-    handoffs, request, roots = fixture()
-    inputs = bind(handoffs, request, roots, 'baseline')
+    inputs = native_jobs.policy_inputs(policy_export())
     def forbidden(*args): raise AssertionError('No native process should start')
     monkeypatch.setattr(native_jobs, 'invoke', forbidden)
     output = tmp_path/'run'
     with pytest.raises(ValueError, match='overlap'):
         native_jobs.preflight(inputs, 'unused', {}, [991,992], output,
                               phase='synthetic', excluded_worlds=[992])
-    inputs['request']['candidates'][0]['fees_usd'] = 99
+    inputs['jobs'][0]['plan_fingerprint'] = 'c'*64
     with pytest.raises(ValueError, match='Changed'):
         native_jobs.preflight(inputs, 'unused', {}, [991,992], output,
                               phase='synthetic', excluded_worlds=[])

@@ -7,36 +7,6 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, path::Path};
 use strategy::conditional_plan::native::{NativeSpec, PreparedNative};
 
-/// Model-claim gate for the shared trade reducer. Reuse typed policy validation;
-/// equal opening securities alone cannot excuse a changed future allocation.
-pub(crate) fn matched_continuation(
-    path: &Path,
-    request: &super::opening_trades::Request,
-    reference: &str,
-    candidate: &str,
-    market: Option<&sim::MarketSpec>,
-) -> Result<bool> {
-    let input: Input = serde_json::from_slice(&std::fs::read(path)?)?;
-    let spec = input
-        .policies
-        .iter()
-        .find(|p| p.id == reference)
-        .context("missing reference continuation")?
-        .params
-        .clone();
-    let bound = BoundPolicies::bind(
-        input,
-        &canonical(spec, market)?,
-        request.candidates.iter().map(|c| c.id.as_str()),
-        market,
-    )?;
-    anyhow::ensure!(
-        request.candidates.iter().any(|c| c.id == candidate),
-        "missing candidate continuation"
-    );
-    Ok(bound.params(reference) == bound.params(candidate))
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Input {
@@ -203,35 +173,6 @@ mod tests {
         };
         assert!(check(alternative.clone(), &inputs.market_spec()).is_ok());
         assert!(check(alternative.clone(), &sim::MarketSpec::V7Historical).is_err());
-        let policy_path = dir.path().join("policies.json");
-        std::fs::write(
-            &policy_path,
-            serde_json::to_vec(&json!({"schema_version":1,"policies":[
-                {"id":"hold","params":base}, {"id":"baseline","params":base},
-                {"id":"alternative","params":alternative}
-            ]}))
-            .unwrap(),
-        )
-        .unwrap();
-        let request = serde_json::from_value(json!({"schema_version":2,"account":"broker",
-        "as_of":"2026-10-05","source_revision":"a".repeat(64),"cash_usd":0.,"cad_per_usd":1.5,
-        "lots":[],"candidates":[
-            {"id":"baseline","sales":[],"buys":[],"fees_usd":0.},
-            {"id":"alternative","sales":[],"buys":[],"fees_usd":0.}
-        ]}))
-        .unwrap();
-        assert!(
-            matched_continuation(&policy_path, &request, "baseline", "alternative", None).is_err()
-        );
-        let matched = matched_continuation(
-            &policy_path,
-            &request,
-            "baseline",
-            "alternative",
-            Some(&inputs.market_spec()),
-        )
-        .unwrap();
-        assert!(!matched); // Same opening securities cannot hide a changed continuation.
         alternative["dated_market_forecast"]["observations_sha256"] = json!("a".repeat(64));
         assert!(check(alternative, &inputs.market_spec()).is_err());
     }

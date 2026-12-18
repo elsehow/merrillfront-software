@@ -21,9 +21,6 @@ mod spending_review;
 mod studyops;
 mod tax_inputs;
 mod tpaw_preview;
-mod trade_choose;
-mod trade_compare;
-mod trade_recommend;
 
 use clap::{Parser, Subcommand};
 
@@ -79,12 +76,6 @@ enum Commands {
     DescribePlan(describe_plan::DescribePlanArgs),
     /// Print the ParameterSpace for a named strategy as JSON.
     ParamSpace(param_space::ParamSpaceArgs),
-    /// Validate executable proposals and reduce native household evidence to one recommendation.
-    TradeRecommend(trade_recommend::Args),
-    /// Compare a candidate basket with the baseline, path by path, on paired outcomes.
-    TradeCompare(trade_compare::Args),
-    /// Reduce paired comparisons across selected lives to a provisional choice.
-    TradeChoose(trade_choose::Args),
     /// ADR 0108 §4 plan identity: print the plan's fingerprint (canonicalized
     /// YAML and referenced input files) as JSON for run receipts.
     PlanFingerprint(plan_fingerprint::PlanFingerprintArgs),
@@ -183,9 +174,6 @@ fn main() -> anyhow::Result<()> {
         Commands::Score(args) => score::run(*args),
         Commands::DescribePlan(args) => describe_plan::run(args),
         Commands::ParamSpace(args) => param_space::run(args),
-        Commands::TradeRecommend(args) => trade_recommend::run(args),
-        Commands::TradeCompare(args) => trade_compare::run(args),
-        Commands::TradeChoose(args) => trade_choose::run(args),
         Commands::PlanFingerprint(args) => plan_fingerprint::run(args),
         Commands::PlanView(args) => plan_view::run(args),
         Commands::ClassifySecurities { symbols } => {

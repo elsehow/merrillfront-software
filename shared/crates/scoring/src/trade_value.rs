@@ -1,24 +1,13 @@
-//! A path's household outcomes, and the comparison of two decisions on the
-//! same paths (same opening, same scenarios).
+//! A path's household outcomes.
 //!
 //! Each path reports what happened on it, in real dollars: the essential
 //! spending left unpaid, the flexible spending paid against its budget, and
-//! the wealth at the end. A comparison reports each path's difference and
-//! the spread of those differences. It adds no utility, weight or goal: a
-//! candidate is a supported improvement only when no path's essential
-//! shortfall rises and no measure is worse at the median; anything else is
-//! left, with its numbers, for a person to weigh.
+//! the wealth at the end. It adds no utility, weight or goal and compares no
+//! decisions: any comparison of two decisions on the same paths is left, with
+//! these numbers, for a person to weigh.
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use sim::view::SimView;
-
-/// The comparison rule's name, carried by every comparison it makes.
-pub const RULE: &str = "paired-path-measures-v1";
-
-/// Cent-level accounting tolerance: smaller dollar differences are equal.
-const CENT: f64 = 0.01;
-/// Numerical tolerance for a fraction of the flexible budget.
-const FRACTION: f64 = 1e-9;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Observation {
@@ -60,18 +49,6 @@ impl Observation {
         } else {
             1.0
         }
-    }
-
-    fn valid(&self) -> bool {
-        [
-            self.essential_shortfall_usd,
-            self.flexible_planned_usd,
-            self.flexible_paid_usd,
-        ]
-        .iter()
-        .all(|v| v.is_finite() && *v >= 0.0)
-            && self.terminal_wealth_usd.is_finite()
-            && self.flexible_paid_usd <= self.flexible_planned_usd + CENT
     }
 }
 
@@ -174,194 +151,6 @@ fn check_housing_receipts(
     Ok(())
 }
 
-/// The spread of one measure's per-path differences, candidate minus
-/// reference.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Measure {
-    /// Whether a smaller value is the better one (essential shortfall).
-    pub lower_is_better: bool,
-    pub paths_better: usize,
-    pub paths_worse: usize,
-    pub paths_equal: usize,
-    pub median: f64,
-    /// The 5th and 95th percentiles of the differences.
-    pub p05: f64,
-    pub p95: f64,
-    /// The single path's difference furthest in the worse direction.
-    pub worst: f64,
-}
-
-impl Measure {
-    fn of(differences: &[f64], tolerance: f64, lower_is_better: bool) -> Self {
-        let sign = if lower_is_better { -1.0 } else { 1.0 };
-        let better = differences.iter().filter(|d| sign * *d > tolerance).count();
-        let worse = differences
-            .iter()
-            .filter(|d| sign * *d < -tolerance)
-            .count();
-        let mut sorted = differences.to_vec();
-        sorted.sort_by(f64::total_cmp);
-        let q = |p: f64| {
-            let x = p * (sorted.len() - 1) as f64;
-            let (lo, hi) = (x.floor() as usize, x.ceil() as usize);
-            sorted[lo] + (sorted[hi] - sorted[lo]) * (x - lo as f64)
-        };
-        Measure {
-            lower_is_better,
-            paths_better: better,
-            paths_worse: worse,
-            paths_equal: differences.len() - better - worse,
-            median: q(0.5),
-            p05: q(0.05),
-            p95: q(0.95),
-            worst: if lower_is_better {
-                sorted[sorted.len() - 1]
-            } else {
-                sorted[0]
-            },
-        }
-    }
-
-    fn median_worse(&self, tolerance: f64) -> bool {
-        if self.lower_is_better {
-            self.median > tolerance
-        } else {
-            self.median < -tolerance
-        }
-    }
-
-    fn median_better(&self, tolerance: f64) -> bool {
-        if self.lower_is_better {
-            self.median < -tolerance
-        } else {
-            self.median > tolerance
-        }
-    }
-}
-
-/// One path's differences, candidate minus reference.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct PathDifference {
-    pub essential_shortfall_usd: f64,
-    pub flexible_paid_fraction: f64,
-    pub terminal_wealth_usd: f64,
-}
-
-impl PathDifference {
-    /// Compare differences from the same reference on the same path.
-    pub fn at_least_as_good_as(&self, other: &Self) -> bool {
-        self.essential_shortfall_usd <= other.essential_shortfall_usd + CENT
-            && self.flexible_paid_fraction >= other.flexible_paid_fraction - FRACTION
-            && self.terminal_wealth_usd >= other.terminal_wealth_usd - CENT
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Verdict {
-    /// No path's essential shortfall rises, no measure is worse at the
-    /// median, and something is better.
-    SupportedImprovement,
-    /// Every path is the same on every measure.
-    NoDifference,
-    /// Anything else: the numbers are for a person to weigh.
-    Unclear,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Comparison {
-    pub rule: String,
-    pub paths: usize,
-    pub essential_shortfall_usd: Measure,
-    pub flexible_paid_fraction: Measure,
-    pub terminal_wealth_usd: Measure,
-    pub verdict: Verdict,
-    pub supported_improvement: bool,
-    /// Why a candidate is not a supported improvement; empty when it is.
-    pub reasons: Vec<String>,
-    /// Each path's differences, in the order the paths were given.
-    pub differences: Vec<PathDifference>,
-}
-
-/// Compare a candidate with the reference on paired paths: the same path in
-/// both arms is the same scenario, from the same opening. This is sampled
-/// evidence on these paths, not a guarantee on unseen ones.
-pub fn compare(reference: &[Observation], candidate: &[Observation]) -> Result<Comparison> {
-    ensure!(
-        reference.len() == candidate.len() && !reference.is_empty(),
-        "path observations must be paired"
-    );
-    ensure!(
-        reference.iter().chain(candidate).all(Observation::valid),
-        "invalid path observation"
-    );
-    ensure!(
-        reference
-            .iter()
-            .zip(candidate)
-            .all(|(a, b)| a.lifespan_months == b.lifespan_months),
-        "paired paths use different lives"
-    );
-    let differences: Vec<PathDifference> = reference
-        .iter()
-        .zip(candidate)
-        .map(|(a, b)| PathDifference {
-            essential_shortfall_usd: b.essential_shortfall_usd - a.essential_shortfall_usd,
-            flexible_paid_fraction: b.flexible_paid_fraction() - a.flexible_paid_fraction(),
-            terminal_wealth_usd: b.terminal_wealth_usd - a.terminal_wealth_usd,
-        })
-        .collect();
-    let column = |f: fn(&PathDifference) -> f64| differences.iter().map(f).collect::<Vec<_>>();
-    let essential = Measure::of(&column(|d| d.essential_shortfall_usd), CENT, true);
-    let flexible = Measure::of(&column(|d| d.flexible_paid_fraction), FRACTION, false);
-    let wealth = Measure::of(&column(|d| d.terminal_wealth_usd), CENT, false);
-    let mut reasons = Vec::new();
-    if essential.paths_worse > 0 {
-        reasons.push("essential_shortfall_rises_on_some_path".to_owned());
-    }
-    if flexible.median_worse(FRACTION) {
-        reasons.push("flexible_spending_paid_lower_at_the_median".to_owned());
-    }
-    if wealth.median_worse(CENT) {
-        reasons.push("end_wealth_lower_at_the_median".to_owned());
-    }
-    let unchanged = [&essential, &flexible, &wealth]
-        .iter()
-        .all(|m| m.paths_equal == differences.len());
-    // Something must be better: a path's essentials, a median, or every path
-    // at least as good with some path better.
-    let better = essential.paths_better > 0
-        || flexible.median_better(FRACTION)
-        || wealth.median_better(CENT)
-        || (flexible.paths_worse == 0
-            && wealth.paths_worse == 0
-            && flexible.paths_better + wealth.paths_better > 0);
-    if reasons.is_empty() && !unchanged && !better {
-        reasons.push("no_measure_better_at_the_median".to_owned());
-    }
-    let verdict = if unchanged {
-        Verdict::NoDifference
-    } else if reasons.is_empty() {
-        Verdict::SupportedImprovement
-    } else {
-        Verdict::Unclear
-    };
-    if unchanged {
-        reasons.push("no_path_differs".to_owned());
-    }
-    Ok(Comparison {
-        rule: RULE.into(),
-        paths: differences.len(),
-        essential_shortfall_usd: essential,
-        flexible_paid_fraction: flexible,
-        terminal_wealth_usd: wealth,
-        supported_improvement: verdict == Verdict::SupportedImprovement,
-        verdict,
-        reasons,
-        differences,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -419,93 +208,6 @@ mod tests {
             details: Details::default(),
             housing_periods: None,
         }
-    }
-
-    #[test]
-    fn more_wealth_on_every_path_is_a_supported_improvement() {
-        let a = vec![obs(0., 1000., 1e6); 32];
-        let b = vec![obs(0., 1000., 1e6 + 100.); 32];
-        let d = compare(&a, &b).unwrap();
-        assert!(d.supported_improvement);
-        assert_eq!(d.verdict, Verdict::SupportedImprovement);
-        assert_eq!(d.terminal_wealth_usd.paths_better, 32);
-        assert!((d.terminal_wealth_usd.median - 100.0).abs() < 1e-6);
-        assert_eq!(d.differences.len(), 32);
-        let same = compare(&a, &a).unwrap();
-        assert_eq!(same.verdict, Verdict::NoDifference);
-        assert!(!same.supported_improvement);
-        let reverse = compare(&b, &a).unwrap();
-        assert_eq!(reverse.verdict, Verdict::Unclear);
-        assert_eq!(reverse.reasons, ["end_wealth_lower_at_the_median"]);
-    }
-
-    #[test]
-    fn one_path_with_more_essential_shortfall_is_unclear() {
-        let a = vec![obs(0., 1000., 1e6); 32];
-        let mut b = vec![obs(0., 1000., 2e6); 32];
-        b[0].essential_shortfall_usd = 1.0;
-        let d = compare(&a, &b).unwrap();
-        assert_eq!(d.verdict, Verdict::Unclear);
-        assert_eq!(d.reasons, ["essential_shortfall_rises_on_some_path"]);
-        assert_eq!(d.essential_shortfall_usd.paths_worse, 1);
-        assert_eq!(d.essential_shortfall_usd.worst, 1.0);
-        // A cent is accounting dust, not a shortfall.
-        b[0].essential_shortfall_usd = 0.005;
-        assert!(compare(&a, &b).unwrap().supported_improvement);
-    }
-
-    #[test]
-    fn less_flexible_spending_at_the_median_is_unclear_even_with_more_wealth() {
-        let a = vec![obs(0., 1000., 1e6); 31];
-        let b = vec![obs(0., 900., 2e6); 31];
-        let d = compare(&a, &b).unwrap();
-        assert_eq!(d.verdict, Verdict::Unclear);
-        assert_eq!(d.reasons, ["flexible_spending_paid_lower_at_the_median"]);
-        assert!((d.flexible_paid_fraction.median + 0.1).abs() < 1e-12);
-    }
-
-    #[test]
-    fn a_tail_loss_with_an_unchanged_median_is_not_an_improvement() {
-        // The median path is unchanged; a few paths gain, a few lose.
-        let a = vec![obs(0., 1000., 1e6); 21];
-        let mut b = a.clone();
-        b[0].terminal_wealth_usd += 500.;
-        b[1].terminal_wealth_usd -= 500.;
-        let d = compare(&a, &b).unwrap();
-        assert_eq!(d.terminal_wealth_usd.median, 0.0);
-        assert_eq!(d.verdict, Verdict::Unclear);
-        assert_eq!(d.reasons, ["no_measure_better_at_the_median"]);
-        // With no path worse, the gain on one path suffices.
-        b[1].terminal_wealth_usd += 500.;
-        assert!(compare(&a, &b).unwrap().supported_improvement);
-        // Less essential shortfall on one path is an improvement too.
-        let mut short = a.clone();
-        short[3].essential_shortfall_usd = 50.;
-        assert!(compare(&short, &a).unwrap().supported_improvement);
-    }
-
-    #[test]
-    fn the_spread_reports_tails() {
-        let a = vec![obs(0., 1000., 0.); 101];
-        let b: Vec<_> = (0..101).map(|i| obs(0., 1000., f64::from(i))).collect();
-        let d = compare(&a, &b).unwrap().terminal_wealth_usd;
-        assert_eq!((d.median, d.p05, d.p95, d.worst), (50., 5., 95., 0.));
-        assert_eq!((d.paths_better, d.paths_equal, d.paths_worse), (100, 1, 0));
-    }
-
-    #[test]
-    fn unpaired_or_invalid_paths_are_refused() {
-        let a = vec![obs(0., 1000., 1e6); 2];
-        assert!(compare(&a, &a[..1]).is_err());
-        let mut b = a.clone();
-        b[0].lifespan_months = 1;
-        assert!(compare(&a, &b).is_err());
-        let mut b = a.clone();
-        b[0].flexible_paid_usd = 2000.;
-        assert!(compare(&a, &b).is_err());
-        let mut b = a.clone();
-        b[0].essential_shortfall_usd = f64::NAN;
-        assert!(compare(&a, &b).is_err());
     }
 
     #[test]

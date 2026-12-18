@@ -12,9 +12,6 @@ from tools import runtime
 
 ROUTES = {
     '/api/optimizer/allocation-snapshot': 'GET',
-    '/api/optimizer/joint-proposals': 'POST',
-    '/api/optimizer/joint-refine': 'POST',
-    '/api/optimizer/joint-review': 'POST',
 }
 
 

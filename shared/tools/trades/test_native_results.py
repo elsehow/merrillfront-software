@@ -6,7 +6,6 @@ from copy import deepcopy
 import pytest
 
 from . import native_jobs, native_results
-from .test_native_tax_evidence import inherited_loss
 
 
 def profile(path, rows):
@@ -93,3 +92,12 @@ def test_life_reader_joins_unequal_batches_without_averaging_or_simulating(tmp_p
     monkeypatch.setattr(native_jobs, 'completed_policy', lambda _: (tmp_path,binding,inputs,missing))
     with pytest.raises(ValueError, match='roster'):
         list(native_results.policy_lives(tmp_path))
+
+
+def inherited_loss():
+    return dict(account='00000000-0000-0000-0000-000000000001',
+        seller='00000000-0000-0000-0000-000000000002',
+        heir='00000000-0000-0000-0000-000000000003',
+        sold_at='2026-06-01', inherited_at='2026-06-02',
+        source=dict(acb_transaction=7, quantity=10), source_valuation={},
+        unmatched_us_shares=10, unmatched_loss_nominal_usd='150')

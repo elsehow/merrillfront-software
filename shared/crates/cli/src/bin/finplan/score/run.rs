@@ -2440,6 +2440,9 @@ fn inert_template() -> plan_loader::DescendantTemplate {
     }
 }
 
+/// The outcome definition of the per-path record `--emit_path_outcomes` reports.
+const OUTCOMES: &str = "native_path_outcomes_v1";
+
 fn outcome_envelope(
     scope: &str,
     seeds: &[u64],
@@ -2447,7 +2450,7 @@ fn outcome_envelope(
     args: &ScoreArgs,
 ) -> serde_json::Value {
     assert_eq!(seeds.len(), observations.len());
-    serde_json::json!({"outcomes":crate::trade_compare::OUTCOMES,
+    serde_json::json!({"outcomes":OUTCOMES,
         "scope":scope,"numeraire":"real_usd",
         "execution_authority":false,
         "path_log":args.score_provenance.as_ref().map(|p| &p["binding"]["path_log"]),

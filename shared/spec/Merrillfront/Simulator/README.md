@@ -2084,13 +2084,9 @@ by goal scores are gone. Each path reports what happened on it, as the spec's
 `Reported` does: essential spending left unpaid, flexible spending paid
 against its budget (each month, what was paid or the month's budget,
 whichever is less), and wealth at the end (`scoring::trade_value::observe`,
-`finplan score --emit_path_outcomes`). `finplan trade-compare` compares a
-candidate basket with the baseline on paired paths (the same opening, the
-same scenarios): each path's difference in those three, and their spread
-(paths better, worse and equal; median, 5th and 95th percentiles, the worst
-path). A candidate is a supported improvement only if no path's essential
-shortfall rises, no measure is worse at the median, and something is better;
-anything else is reported as unclear, with the numbers, for a person to weigh.
+`finplan score --emit_path_outcomes`). Comparing two decisions is a person's
+judgment on those per-path reports; production no longer compares or chooses
+baskets itself.
 `shared/crates/scoring/tests/path_record.rs` tests what a path reports
 against the order the step pays a withdrawal's parts in: what its funding
 leaves unpaid comes off discretionary spending, then flexible, then

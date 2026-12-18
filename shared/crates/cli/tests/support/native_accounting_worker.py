@@ -5,7 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from tools.trades import native_accounting, native_accounting_prepare, native_jobs, native_coordinator, native_scenarios
+from tools.trades import native_accounting_prepare, native_jobs
 from tools.comparison.contract import pair
 from tools.comparison.study import read_sealed
 from tools.runs import native_check, native_policy_cache
@@ -27,7 +27,6 @@ inputs = dict(schema_version=1, kind='selected_life_joint_inputs', selected=['sy
     request=fixture['request'], reference='baseline',
     recommendation_eligible=False, execution_authority=False)
 inputs['inputs_id'] = native_jobs.digest(inputs)
-unbound_inputs = deepcopy(inputs)
 source = Path('accounting.json').resolve()
 original_source = dict(schema_version=1,
     plan=dict(path=str(Path(fixture['plan']).resolve()),sha256=native_jobs.native_audit.sha(fixture['plan'])),
@@ -44,11 +43,6 @@ binding = native_jobs.preflight(inputs, sys.argv[1], settings, [991, 992, 993, 9
     phase='synthetic', excluded_worlds=[], batch_size=2)
 assert binding['batches'] == [[991, 992], [993, 994]]
 assert not list(root.rglob('scores*.csv'))  # Admission generated no worlds.
-# Source admission is not tax validation. Exercise the real coordinator's
-# publication gate against native rows, rather than a mocked capability flag.
-blockers = native_coordinator.blockers(dict(cases={'1.0':dict(directory=str(root.resolve()))}))
-assert 'requires_bound_named_fund_market' in blockers, blockers
-assert 'not_actual_bond_fund_holdings' in blockers, blockers
 assert not (root/'started.json').exists()
 for job in binding['jobs']:
     for row in native_jobs.rows(root/job['folder']/'validation.jsonl'):
@@ -105,33 +99,6 @@ except FileExistsError:
     pass
 else:
     raise AssertionError('completed worker calculation restarted')
-
-# Same executable baskets, conditional policy and futures; only explicitly
-# hypothetical historical currency costs change. The production comparator
-# owns the path comparison and provisional selection in every scenario.
-variants = {}
-for name, cost in [('lower', '1600'), ('nominal', '2000'), ('upper', '2400')]:
-    evidence = json.loads(source.read_text())
-    evidence['usd_currency_cost_cad']['alice'] = cost
-    evidence['provenance'] = f'Synthetic {name} historical currency cost'
-    path = Path(f'scenario-{name}.json').resolve()
-    path.write_text(json.dumps(evidence))
-    variants[name] = native_accounting.bind(unbound_inputs, {
-        'synthetic': dict(path=str(path), sha256=native_jobs.native_audit.sha(path))})
-family_root = Path('currency-scenarios')
-family_design = native_scenarios.prepare(variants, sys.argv[1], settings, [995,996], [1000],
-    family_root, nominal='nominal', path_budget=18, phase='synthetic')
-assert family_design['path_evaluations'] == 18
-assert not list(family_root.rglob('scores*.csv'))
-family_result = native_scenarios.run(family_root)
-assert set(family_result['cases']) == set(variants)
-assert not family_result['independent_confirmation'] and not family_result['recommendation_eligible']
-assert not family_result['execution_authority']
-for case in family_result['cases'].values():
-    comparison = case['comparisons']['synthetic']['trade']
-    assert comparison['kind'] == 'native_path_pair_comparison'
-    assert comparison['reference'] == 'baseline' and comparison['candidate'] == 'trade'
-native_scenarios.check(family_root)
 
 # Exercise the actual Check -> cache -> single-opening native worker -> audit
 # path with both spending rules. All futures remain development-only fixtures.

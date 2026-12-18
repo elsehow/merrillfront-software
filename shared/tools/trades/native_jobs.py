@@ -310,7 +310,7 @@ def preflight(inputs, binary, settings, worlds, destination, *, phase, excluded_
             or not inputs.get('selected') or inputs['selected'] != sorted(set(inputs['selected']))
             or [j['life'] for j in inputs['jobs']] != inputs['selected']):
         raise ValueError('Changed or unsupported selected-life native inputs')
-    if policy_only and ('request' in inputs or 'broker_proposals' in inputs
+    if policy_only and ('request' in inputs
                         or any('conditional_policies' in job for job in inputs['jobs'])):
         raise ValueError('Standalone policies cannot contain brokerage interventions')
     if policy_only:
@@ -339,28 +339,14 @@ def preflight(inputs, binary, settings, worlds, destination, *, phase, excluded_
     root = Path(destination).resolve()
     root.mkdir(parents=True, exist_ok=False)
     write(root/'inputs.json', inputs)
-    executable = None
     engine_sha256 = native_audit.sha(binary)
-    if inputs.get('broker_proposals') is not None:
-        # Use the same native mandate/restriction checks as the old boundary.
-        # No Python recreation of cash, bond, lot or allocation arithmetic.
-        invoke([str(binary), 'trade-recommend', '--input', str(root/'inputs.json'),
-                '--validate-only', '--joint-inputs'], root/'executable.json')
-        report = json.loads((root/'executable.json').read_text())
-        if (report.get('kind') != 'joint_executable_validation' or report.get('valid') is not True
-                or report.get('execution_authority') is not False
-                or report.get('executable_sha256') != engine_sha256
-                or set(report['candidates']) != {c['id'] for c in inputs['request']['candidates']}):
-            raise ValueError('Native executable validation differs from the joint baskets')
-        executable = dict(path='executable.json', sha256=native_audit.sha(root/'executable.json'))
     sources = {str(binary): engine_sha256}
     sources.update(market_sources)
     sources.update(accounting_sources)
     sources.update(reference_sources)
     from tools.comparison import native
     support = [*Path(native.__file__).parent.glob('*.py'),
-               *Path(__file__).parent.glob('native_*.py'), Path(__file__).with_name('identity.py'),
-               Path(__file__).with_name('property_evidence.py')]
+               *Path(__file__).parent.glob('native_*.py'), Path(__file__).with_name('identity.py')]
     for path in support:
         sources[str(path.resolve())] = native_audit.sha(path)
     sources.update({settings[k]: native_audit.sha(settings[k]) for k in ('security_risk', 'lifecycle_template') if settings[k]})
@@ -382,7 +368,6 @@ def preflight(inputs, binary, settings, worlds, destination, *, phase, excluded_
     binding = seal(dict(schema_version=1, kind='selected_life_native_evaluation', inputs_id=inputs['inputs_id'],
         engine=str(binary), settings=settings, sources=sources, phase=phase, world_ids=worlds,
         excluded_worlds=sorted(set(excluded_worlds)), batches=partitions, jobs=jobs,
-        executable_validation=executable,
         recommendation_eligible=False, execution_authority=False))
     write(root/'binding.json', binding)
     return binding
@@ -397,7 +382,6 @@ def bound(destination):
             or inputs.get('inputs_id') != binding['inputs_id']
             or digest({k:v for k,v in inputs.items() if k != 'inputs_id'}) != binding['inputs_id']):
         raise ValueError('Evaluation inputs changed after preflight')
-    check_executable(root, binding, inputs)
     partition(binding['world_ids'], maximum=1000 if is_policy(inputs) else 256)
     if (any(not 2 <= len(batch) <= 8 for batch in binding['batches'])
             or [w for batch in binding['batches'] for w in batch] != binding['world_ids']
@@ -552,13 +536,3 @@ def completed_policy(destination):
                     opening_trade=opening_receipt(actual[0], job)) != json.loads((batch/'audit.json').read_text()):
                 raise ValueError('Retained native policy audit changed')
     return root, binding, inputs, result
-
-
-def check_executable(root, binding, inputs):
-    record = binding.get('executable_validation')
-    if inputs.get('broker_proposals') is not None:
-        if (not record or record['path'] != 'executable.json'
-                or native_audit.sha(Path(root)/record['path']) != record['sha256']):
-            raise ValueError('Joint executable validation changed after preflight')
-    elif record is not None:
-        raise ValueError('Executable validation requires the broker proposal envelope')
