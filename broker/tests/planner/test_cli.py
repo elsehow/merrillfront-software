@@ -17,28 +17,28 @@ def test_exposure_text_output():
     """`portfolio exposure` prints a header row and at least one asset class."""
     runner = CliRunner()
     result = runner.invoke(main, [
-        "exposure", "--target", "target",
+        "exposure",
         "--positions", str(POSITIONS),
         "--realized", str(REALIZED),
     ])
     assert result.exit_code == 0, result.output
     assert "ASSET CLASS" in result.output
     assert "CURRENT" in result.output
-    assert "TARGET" in result.output
+    assert "TARGET" not in result.output
 
 
 def test_exposure_json_output():
-    """`portfolio --json exposure` returns current and target dicts."""
+    """`portfolio --json exposure` returns the current weights."""
     runner = CliRunner()
     result = runner.invoke(main, [
-        "--json", "exposure", "--target", "target",
+        "--json", "exposure",
         "--positions", str(POSITIONS),
         "--realized", str(REALIZED),
     ])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
     assert "current" in data
-    assert "target" in data
+    assert "target" not in data
     assert isinstance(data["current"], dict)
 
 
@@ -83,8 +83,7 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
     funded = outcome not in ('unsettled', 'short', 'spread-short')
     cash = Record(usd_balance=D(100), balances=balances, settled_balances=settled)
     portfolio = Record(price_as_of=when, export_date=today, cash=cash, lots=[lot], data_warnings=())
-    cfg = Record(default_allocation='target', allocations={'target': {}},
-                 facts=Record(account='test', plan_path=tmp_path / 'plan.yaml'),
+    cfg = Record(facts=Record(account='test', plan_path=tmp_path / 'plan.yaml'),
                  min_cash_reserve=D(5), min_commission=D(1), commission_per_share=D('.01'),
                  estimated_spread_pct=D('.01') if outcome == 'spread-short' else D(0),
                  buy_limit_buffer=D('.01'))
@@ -160,11 +159,10 @@ def test_staged_order_export_rounds_decimal_sell_marks():
 
 
 def test_config_text_output():
-    """`portfolio config` prints config dir, allocations and eligible funds."""
+    """`portfolio config` prints config dir and eligible funds."""
     runner = CliRunner()
     result = runner.invoke(main, ["config"])
     assert result.exit_code == 0, result.output
-    assert "Default allocation" in result.output
     assert "Eligible funds" in result.output
 
 
@@ -174,5 +172,5 @@ def test_config_json_output():
     result = runner.invoke(main, ["--json", "config"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
-    for key in ("config_dir", "default_allocation", "allocations", "eligible_funds", "data_paths"):
+    for key in ("config_dir", "eligible_funds", "data_paths"):
         assert key in data

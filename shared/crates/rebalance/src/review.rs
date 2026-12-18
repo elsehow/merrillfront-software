@@ -5,7 +5,6 @@ use super::verify::AMOUNT_LIMIT;
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -24,7 +23,6 @@ pub(crate) enum Review {
         target: Decimal,
         outside_equity: Decimal,
         managed: Decimal,
-        mix: BTreeMap<String, Decimal>,
     },
 }
 
@@ -76,7 +74,6 @@ impl Review {
                 target,
                 outside_equity,
                 managed,
-                mix,
             } => {
                 if !fraction(target)
                     || !amount(total)
@@ -85,23 +82,14 @@ impl Review {
                     || managed.is_zero()
                     || managed > total
                     || outside_equity > total - managed
-                    || mix.contains_key("Bonds")
-                    || !mix.values().copied().all(fraction)
-                    || mix.values().sum::<Decimal>() != Decimal::ONE
                 {
-                    return Err("Invalid outside equity or benchmark weights".into());
+                    return Err("Invalid outside equity".into());
                 }
                 let needed = total * target - outside_equity;
                 if needed < Decimal::ZERO || needed > managed {
                     return Err("Target is unreachable inside the managed account".into());
                 }
-                let weight = needed / managed;
-                let mut allocation = mix;
-                for share in allocation.values_mut() {
-                    *share *= weight;
-                }
-                allocation.insert("Bonds".into(), Decimal::ONE - weight);
-                Ok(json!(allocation))
+                Ok(json!({"equity": needed / managed}))
             }
         }
     }
@@ -115,9 +103,12 @@ mod tests {
     }
     #[test]
     fn residual_weight_and_cash_shortfall_are_separate() {
-        let result=review(json!({"kind":"residual","total":200,"managed":100,"target":"0.6","outside_equity":50,"mix":{"Global":"1"}})).unwrap();
+        let result = review(
+            json!({"kind":"residual","total":200,"managed":100,"target":"0.6","outside_equity":50}),
+        )
+        .unwrap();
         assert_eq!(
-            result["Global"]
+            result["equity"]
                 .as_str()
                 .unwrap()
                 .parse::<Decimal>()

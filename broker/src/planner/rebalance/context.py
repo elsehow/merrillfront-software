@@ -30,14 +30,6 @@ _NOT_POLICY = ('facts', 'data_paths', 'loss_carryforward_st', 'loss_carryforward
                'canada_net_capital_loss_cad', 'canada_loss_bank_as_of_year')
 
 
-def target_allocation(cfg, name=None):
-    """The lot optimizer's asset-class target, resolved as `portfolio plan` does."""
-    name = name or cfg.default_allocation
-    if not name or name not in cfg.allocations:
-        raise ValueError(f'Unknown allocation: {name!r}. Available: {sorted(cfg.allocations)}')
-    return name, cfg.allocations[name]
-
-
 class Context:
     def __init__(self, workspace: Workspace, config_dir: Path, as_of: date):
         self.workspace = workspace
@@ -83,10 +75,6 @@ class Context:
     def tradable_symbols(self):
         """Everything that may be sold or bought."""
         return sorted(set(self.held_symbols) | set(self.buyable_symbols))
-
-    @cached_property
-    def target(self):
-        return target_allocation(self.cfg)
 
     # -- native executable -------------------------------------------------
     @cached_property
@@ -238,10 +226,8 @@ class Context:
     @cached_property
     def effective_policy(self):
         """The trading settings a saved proposal is bound to; changing one makes it stale."""
-        name, weights = self.target
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
         values.update(
-            allocation_name=name, target_allocation=weights,
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},
             # Pairs the wash screen treats as related.
             equivalents={s: sorted(self.equivalents.get_equivalents(s)) for s in self.tradable_symbols
@@ -297,7 +283,7 @@ class Context:
         """(OptimizerInputs, joint tax model, planning warnings) from the production builder."""
         from ..planning_inputs import shared_inputs
         return shared_inputs(self.portfolio, self.cfg, self.mapping, self.equivalents,
-                             self.target[1], self.config_dir)
+                             self.config_dir)
 
     @cached_property
     def composition_policy(self):

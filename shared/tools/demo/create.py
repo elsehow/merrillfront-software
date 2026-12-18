@@ -126,8 +126,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
             for life in recipe['lives'] for n in recipe['child_counts']})
     (inputs/'policy-space.json').write_text(json.dumps(space))
     broker = inputs/'broker'; broker.mkdir()
-    config = dict(default_allocation='merrillfront', allocations=dict(merrillfront={}),
-        eligible_funds=['VTI','VGSH'],
+    config = dict(eligible_funds=['VTI','VGSH'],
         facts=dict(household_plan='../plan.yaml',account='Demo brokerage'),
         min_cash_reserve=50,
         # Invented settings for the rebalancing rule; not an account policy.

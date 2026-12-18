@@ -32,7 +32,7 @@ provider parser changed.
 | 2 | `compositions` | Every held or eligible equity fund and the benchmark has an accepted, fresh composition; every other equity holding is a listed direct company or an explicitly accepted unsourced fund |
 | 3 | `bundle` | A frozen bundle of those funds is pinned, still fresh, and not behind the store |
 | 4 | `identity` | `identifiers_only_v1`: every direct company has a CUSIP or SEDOL (unmatched stock is measured in goal 8). `security_master_v1`: every bundle row and direct company resolves in the registry |
-| 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances; the sleeves agree with `config.yaml`'s asset-class target within `tolerance` |
+| 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances |
 | 6 | `tax` | Tax profile and joint US/Canadian model load; owner confirmed the effective configuration |
 | 7 | `market` | Frozen dated quotes exist for every eligible purchase |
 | 8 | `readiness` | Native readiness accepts the assembled inputs with no blockers |

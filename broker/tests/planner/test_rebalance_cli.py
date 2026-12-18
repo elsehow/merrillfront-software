@@ -114,8 +114,6 @@ def world(tmp_path, monkeypatch):
     config = tmp_path / 'config'
     shutil.copytree(Path(os.environ['IBKR_TRANSITION_CONFIG']).parent, config)
     settings = yaml.safe_load((config / 'config.yaml').read_text())
-    # A named invented target: the demo's Plan-derived allocation needs Optimize.
-    settings.update(default_allocation='target', allocations={'target': {'US': .8, 'Bonds': .2}})
     settings['facts']['household_plan'] = os.environ['MERRILLFRONT_PLAN']
     (config / 'config.yaml').write_text(yaml.safe_dump(settings))
     return World(tmp_path, config, composition_data(tmp_path / 'composition'))
@@ -196,8 +194,7 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
     config = tmp_path / 'config'
     shutil.copytree(Path(os.environ['IBKR_TRANSITION_CONFIG']).parent, config)
     settings = yaml.safe_load((config / 'config.yaml').read_text())
-    settings.update(default_allocation='target', allocations={'target': {'US': .8, 'Bonds': .2}},
-                    eligible_funds=['VTI', 'SCHB', 'VXUS', 'VGSH'])
+    settings.update(eligible_funds=['VTI', 'SCHB', 'VXUS', 'VGSH'])
     settings['facts']['household_plan'] = str(plan)
     (config / 'config.yaml').write_text(yaml.safe_dump(settings))
     (config / 'symbol_mapping.yaml').write_text(yaml.safe_dump(
@@ -385,7 +382,7 @@ def test_saved_rebalance_restores_exact_review_and_refuses_changed_artifact(worl
     world.reach_proposal()
     with clock.freeze(DAY):
         ctx = Context(Workspace(world.workspace), world.config, DAY)
-        plan, orders = selected_orders(world.workspace, world.config, ctx.portfolio, ctx.target[1])
+        plan, orders = selected_orders(world.workspace, world.config, ctx.portfolio)
         assert review_plan(plan, ctx.portfolio, orders)['plan_id'] == ctx.proposal['plan_id']
         monkeypatch.setenv('IBKR_REBALANCE_WORKSPACE', str(world.workspace))
         runner = CliRunner()
@@ -402,7 +399,7 @@ def test_saved_rebalance_restores_exact_review_and_refuses_changed_artifact(worl
         value['orders'][0]['shares'] += 1
         saved.write_text(json.dumps(value))
         with pytest.raises(ValueError, match='evidence changed'):
-            selected_orders(world.workspace, world.config, ctx.portfolio, ctx.target[1])
+            selected_orders(world.workspace, world.config, ctx.portfolio)
 
 
 def test_text_diagram_shows_progress_and_who_acts_next(world):
@@ -562,19 +559,6 @@ def test_records_are_immutable_and_tampering_is_detected(world):
     current.write_text(json.dumps(record))
     checked = world.run('check', 'mandate', code=1)
     assert checked['findings'][0]['code'] == 'check_failed' and 'changed after it was written' in checked['findings'][0]['message']
-
-
-def test_sleeves_must_agree_with_the_lot_optimizers_asset_class_target(world):
-    world.reach_proposal()
-    agreed = world.run('check', 'mandate')
-    assert agreed['findings'][-1]['code'] == 'sleeves_match_asset_class_target'
-    # The owner says 20% cash, but config.yaml's target still says 20% bonds.
-    world.mandate(bond='0', cash='.2')
-    checked = world.run('check', 'mandate', code=1)
-    blocker = checked['findings'][-1]
-    assert blocker['code'] == 'sleeves_differ_from_asset_class_target' and blocker['next_action']['actor'] == 'user'
-    assert 'bond' in blocker['message'] and 'cash' in blocker['message']
-    assert world.run('check', 'readiness', code=1)['status'] == 'waiting'
 
 
 def test_other_account_holdings_are_explicit_inputs_of_a_proposal(world):

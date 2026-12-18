@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::decimal;
-use crate::flex::{add, mul, sub, sum};
+use crate::flex::{add, mul, sum};
 
 #[derive(Deserialize)]
 struct LotMark {
@@ -133,72 +133,6 @@ fn outside_holdings(raw: Value) -> Result<[Decimal; 3]> {
     Ok(totals)
 }
 
-#[derive(Deserialize)]
-struct MandateComparison {
-    weights: BTreeMap<String, Decimal>,
-    allocation: BTreeMap<String, Decimal>,
-    account: Decimal,
-    outside: Value,
-    tolerance: Decimal,
-}
-
-fn compare_mandate(request: MandateComparison) -> Result<Value> {
-    const SLEEVES: [&str; 3] = ["bond", "cash", "equity_and_reit"];
-    let invested = sum(request
-        .weights
-        .iter()
-        .filter(|(k, _)| k.as_str() != "Cash")
-        .map(|(_, v)| *v))?;
-    let bond = request.weights.get("Bonds").copied().unwrap_or_default();
-    let account_target = [bond, sub(Decimal::ONE, invested)?, sub(invested, bond)?];
-    let allocation = |sleeve: &str| {
-        request
-            .allocation
-            .get(sleeve)
-            .copied()
-            .with_context(|| format!("Mandate requires a {sleeve} allocation"))
-    };
-    let stated = [
-        allocation("bond")?,
-        allocation("cash")?,
-        add(allocation("equity")?, allocation("reit")?)?,
-    ];
-    let outside = outside_holdings(request.outside)?;
-    let has_outside = outside.iter().any(|amount| !amount.is_zero());
-    let mut implied = account_target;
-    if has_outside {
-        let household = add(request.account, sum(outside)?)?;
-        ensure!(
-            household > Decimal::ZERO,
-            "Household value must be positive"
-        );
-        for (target, held) in implied.iter_mut().zip(outside) {
-            *target = add(mul(request.account, *target)?, held)?
-                .checked_div(household)
-                .context("household allocation overflow")?;
-        }
-    }
-    let mut apart = Vec::new();
-    for (index, sleeve) in SLEEVES.iter().enumerate() {
-        if sub(stated[index], implied[index])?.abs() > request.tolerance {
-            apart.push(sleeve);
-        }
-    }
-    let named =
-        |amounts: [Decimal; 3]| SLEEVES.into_iter().zip(amounts).collect::<BTreeMap<_, _>>();
-    let mut response = json!({
-        "mandate_sleeves": named(stated),
-        "optimizer_target": named(implied),
-        "apart": apart,
-    });
-    if has_outside {
-        response["account_target"] = json!(named(account_target));
-        response["account_usd"] = json!(request.account);
-        response["held_elsewhere_usd"] = json!(named(outside));
-    }
-    Ok(response)
-}
-
 pub fn read(operation: &str, input: impl Read) -> Result<Value> {
     match operation {
         "exposure" => Ok(json!(exposure(serde_json::from_reader(input)?)?)),
@@ -208,7 +142,6 @@ pub fn read(operation: &str, input: impl Read) -> Result<Value> {
             outside_holdings(serde_json::from_reader(input)?)?;
             Ok(Value::Null)
         }
-        "compare-mandate" => compare_mandate(serde_json::from_reader(input)?),
         _ => bail!("Unknown broker valuation operation {operation}"),
     }
 }

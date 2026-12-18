@@ -58,7 +58,7 @@ tell the owner.
 | Benchmark, bases, sleeves, company band, tolerances (5) | `mandate confirm` |
 | Filing status, NIIT, 877A (6) | `tax set` |
 | Incomes, carryovers, loss bank, basis (6) | the household plan named in `check tax` evidence |
-| Asset-class target (must match the sleeves, 5), eligible funds, reserve, costs, cash needs, report and quote age limit | broker `config.yaml` |
+| Eligible funds, reserve, costs, cash needs, report and quote age limit | broker `config.yaml` |
 | The rebalancing rule's nine settings: stock band, gain and excess limits, trading cost, minimum order, bond fund | the `rule:` block of broker `config.yaml` |
 | Buy quotes (7) | `quotes freeze` |
 

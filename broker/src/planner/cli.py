@@ -84,17 +84,14 @@ def main(ctx: click.Context, config_dir: Path | None, as_json: bool) -> None:
 @main.command("exposure")
 @click.option("--positions", type=click.Path(exists=True, path_type=Path), default=None)
 @click.option("--realized", type=click.Path(exists=True, path_type=Path), default=None)
-@click.option("--target", default=None, help="Named allocation in config.yaml (default: default_allocation).")
 @click.pass_context
 def exposure_cmd(
     ctx: click.Context,
     positions: Path | None,
     realized: Path | None,
-    target: str | None,
 ) -> None:
-    """Show current asset class exposure vs target allocation."""
+    """Show current asset class exposure."""
     config_dir = ctx.obj["config_dir"]
-    cfg = load_config(config_dir / "config.yaml")
     mapping = load_symbol_mapping(config_dir / "symbol_mapping.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
@@ -103,31 +100,14 @@ def exposure_cmd(
     exp = calculate_exposure(list(portfolio.lots), mapping)
     pct = exposure_percentages(exp)
 
-    target_name = target or cfg.default_allocation
-    target_alloc = cfg.allocations.get(target_name) if target_name else None
-
     if ctx.obj["as_json"]:
-        click.echo(_json.dumps({
-            "target_name": target_name,
-            "current": {k: float(v) for k, v in pct.items()},
-            "target": {k: float(v) for k, v in target_alloc.items()} if target_alloc else None,
-        }))
+        click.echo(_json.dumps({"current": {k: float(v) for k, v in pct.items()}}))
         return
 
-    classes = set(pct.keys())
-    if target_alloc:
-        classes |= set(target_alloc.keys())
-
-    click.echo(f"{'ASSET CLASS':<20} {'CURRENT':>10} {'TARGET':>10} {'DRIFT':>10}")
-    click.echo("-" * 52)
-    for ac in sorted(classes):
-        current = pct.get(ac, Decimal("0"))
-        tgt = target_alloc.get(ac, Decimal("0")) if target_alloc else None
-        drift = (current - tgt) if tgt is not None else None
-        cur_s = f"{float(current):.1%}"
-        tgt_s = f"{float(tgt):.1%}" if tgt is not None else "-"
-        drift_s = f"{float(drift):+.1%}" if drift is not None else "-"
-        click.echo(f"{ac:<20} {cur_s:>10} {tgt_s:>10} {drift_s:>10}")
+    click.echo(f"{'ASSET CLASS':<20} {'CURRENT':>10}")
+    click.echo("-" * 31)
+    for ac in sorted(pct):
+        click.echo(f"{ac:<20} {float(pct[ac]):>10.1%}")
 
 
 def _selected_workspace():
@@ -140,11 +120,11 @@ def _selected_workspace():
     return workspace
 
 
-def _selected_plan(workspace, portfolio, target, config_dir):
+def _selected_plan(workspace, portfolio, config_dir):
     """The saved, rechecked proposal of the selected rebalance workspace."""
     from .rebalance.selected import selected_with_model
     try:
-        return selected_with_model(workspace, config_dir, portfolio, target)
+        return selected_with_model(workspace, config_dir, portfolio)
     except ValueError as error:
         raise click.ClickException(str(error)) from error
 
@@ -157,39 +137,28 @@ def _echo_deferred(plan) -> None:
 @main.command("plan")
 @click.option("--positions", type=click.Path(exists=True, path_type=Path), default=None)
 @click.option("--realized", type=click.Path(exists=True, path_type=Path), default=None)
-@click.option("--target", default=None, help="Named allocation in config.yaml (default: default_allocation).")
 @click.pass_context
 def plan_cmd(
     ctx: click.Context,
     positions: Path | None,
     realized: Path | None,
-    target: str | None,
 ) -> None:
     """Print the selected rebalance workspace's reviewed TradePlan."""
     workspace = _selected_workspace()
     config_dir = ctx.obj["config_dir"]
-    cfg = load_config(config_dir / "config.yaml")
     mapping = load_symbol_mapping(config_dir / "symbol_mapping.yaml")
     equivalents = load_equivalents(config_dir / "equivalents.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
     portfolio = load_portfolio(positions, realized, evidence_path=config_dir / 'source_evidence.yaml')
 
-    target_name = target or cfg.default_allocation
-    if not target_name or target_name not in cfg.allocations:
-        raise click.ClickException(
-            f"Unknown allocation: {target_name!r}. Available: {sorted(cfg.allocations)}"
-        )
-    target_alloc = cfg.allocations[target_name]
-
-    plan, orders, _ = _selected_plan(workspace, portfolio, target_alloc, config_dir)
+    plan, orders, _ = _selected_plan(workspace, portfolio, config_dir)
 
     review = review_plan(plan, portfolio, orders)
     if ctx.obj["as_json"]:
         click.echo(_json.dumps({
             "review": review,
             "solver_status": plan.solver_status,
-            "target": target_name,
             "sells": [
                 {
                     "symbol": s.symbol,
@@ -276,7 +245,6 @@ def plan_cmd(
 @main.command("export")
 @click.option("--positions", type=click.Path(exists=True, path_type=Path), default=None)
 @click.option("--realized", type=click.Path(exists=True, path_type=Path), default=None)
-@click.option("--target", default=None, help="Named allocation in config.yaml (default: default_allocation).")
 @click.option(
     "--output",
     type=click.Path(path_type=Path),
@@ -291,7 +259,6 @@ def export_cmd(
     ctx: click.Context,
     positions: Path | None,
     realized: Path | None,
-    target: str | None,
     output: Path,
     plan_id: str | None,
     pretrade_accounting: Path | None,
@@ -306,14 +273,7 @@ def export_cmd(
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
     portfolio = load_portfolio(positions, realized, evidence_path=config_dir / 'source_evidence.yaml')
 
-    target_name = target or cfg.default_allocation
-    if not target_name or target_name not in cfg.allocations:
-        raise click.ClickException(
-            f"Unknown allocation: {target_name!r}. Available: {sorted(cfg.allocations)}"
-        )
-
-    target_alloc = cfg.allocations[target_name]
-    plan, orders, model = _selected_plan(workspace, portfolio, target_alloc, config_dir)
+    plan, orders, model = _selected_plan(workspace, portfolio, config_dir)
     review = review_plan(plan, portfolio, orders)
     if plan_id != review["plan_id"]:
         raise click.ClickException("Supply the current reviewed --plan-id from portfolio plan.")
@@ -388,8 +348,6 @@ def config_cmd(ctx: click.Context) -> None:
     if ctx.obj["as_json"]:
         click.echo(_json.dumps({
             "config_dir": str(config_dir),
-            "default_allocation": cfg.default_allocation,
-            "allocations": sorted(cfg.allocations.keys()),
             "eligible_funds": cfg.eligible_funds,
             "tolerance": float(cfg.tolerance),
             "data_paths": cfg.data_paths,
@@ -397,8 +355,6 @@ def config_cmd(ctx: click.Context) -> None:
         return
 
     click.echo(f"Config directory:    {config_dir}")
-    click.echo(f"Default allocation:  {cfg.default_allocation}")
-    click.echo(f"Allocations:         {', '.join(sorted(cfg.allocations.keys()))}")
     click.echo(f"Eligible funds:      {', '.join(cfg.eligible_funds)}")
     click.echo(f"Tolerance:           {float(cfg.tolerance):.1%}")
     if cfg.data_paths:

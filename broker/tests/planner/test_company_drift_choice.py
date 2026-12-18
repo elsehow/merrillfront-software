@@ -53,8 +53,7 @@ def inputs(tmp_path, monkeypatch):
             TaxLot('STK_B', D(30), D(300), date(2023, 1, 1), D(10), date(2023, 1, 1)))
     portfolio = Portfolio(lots, Cash('USD', D(1200)), (), (), DAY)
     mapping = SymbolMapping(_mappings={**{s: {'US': D(1)} for s in funds}, bond: {'Bonds': D(1)}}, _default={'US': D(1)}, _strict=True)
-    config = Config(allocations={'target': {'US': D('.9')}}, default_allocation='target',
-        eligible_funds=list(STOCKS), tolerance=D('.01'),
+    config = Config(eligible_funds=list(STOCKS), tolerance=D('.01'),
         max_data_staleness_days=2,
         buy_limit_buffer=D('0'), commission_per_share=D('.0035'),
         min_commission=D('.35'), estimated_spread_pct=D('0'), min_cash_reserve=D(100),
@@ -65,7 +64,7 @@ def inputs(tmp_path, monkeypatch):
         allocation=dict(equity='.9', bond='0', reit='0', cash='.1'),
         security_classes={**{s: 'Equity' for s in funds}, bond: 'Bond'},
         binary=binary, today=DAY, max_company_drift_weight='.25', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
-    return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config, {'US': D('.9')},
+    return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config,
         composition_policy=policy)
 
 

@@ -45,7 +45,7 @@ def fixture(destination,binary, *, cedar_weight=100, changed_identifier=False):
         for s,q,b in [('INVENTED_A',80,400),('INVENTED_B',20,100),('VT',1,8),('CEDAR',10,50)])
     portfolio=Portfolio(lots,Cash('USD',D(100)),(),(),DAY)
     mapping=SymbolMapping(_mappings={**{s:{'US':D(1)} for s in (*symbols,'CEDAR')},BOND:{'Bonds':D(1)}},_default={'US':D(1)},_strict=True)
-    config=Config(allocations={'target':{'US':D('.9')}},default_allocation='target',eligible_funds=list(symbols),
+    config=Config(eligible_funds=list(symbols),
         tolerance=D('.01'),
         max_data_staleness_days=2,buy_limit_buffer=D('0'),commission_per_share=D('.0035'),
         min_commission=D('.35'),estimated_spread_pct=D('0'),min_cash_reserve=D(100),loss_carryforward_st=D(0),
@@ -56,7 +56,7 @@ def fixture(destination,binary, *, cedar_weight=100, changed_identifier=False):
         binary=Path(binary),today=DAY,max_company_drift_weight='.05',
         target_basis='published_stock_only_v1',identity_basis='security_master_v1',security_master=registry)
     return OptimizerInputs(portfolio,mapping,Equivalents(_pairs={'INVENTED_A':'INVENTED_B','INVENTED_B':'INVENTED_A'}),
-        config,{'US':D('.9')},composition_policy=policy)
+        config,composition_policy=policy)
 
 
 def run(destination,binary):

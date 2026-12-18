@@ -2,7 +2,7 @@ from __future__ import annotations
 """YAML configuration loading for the IBKR portfolio planner.
 
 This module provides functions to load three configuration files:
-- config.yaml: Target allocations, tax rates, and general settings
+- config.yaml: General settings
 - symbol_mapping.yaml: Symbol to asset class exposure mappings
 - equivalents.yaml: Wash sale equivalent groups
 """
@@ -61,8 +61,6 @@ class Config:
     """Main configuration for the portfolio planner.
 
     Attributes:
-        allocations: Named target allocations, each mapping asset classes to weights.
-        default_allocation: Name of the default allocation to use.
         eligible_funds: List of fund symbols eligible for purchase.
         tolerance: Rebalancing tolerance threshold.
         max_data_staleness_days: Maximum age of portfolio data in days.
@@ -73,8 +71,6 @@ class Config:
             the pair on every poll; CLI runs are one-shot so this is enough.
     """
 
-    allocations: dict[str, dict[str, Decimal]]
-    default_allocation: str | None
     eligible_funds: list[str]
     tolerance: Decimal
     max_data_staleness_days: int
@@ -209,19 +205,6 @@ def load_config(path: Path) -> Config:
     with open(path) as f:
         data = yaml.safe_load(f)
 
-    allocations = {
-        name: _to_decimal_dict(alloc)
-        for name, alloc in (data.get("allocations") or {}).items()
-    }
-
-
-    default_alloc = data.get("default_allocation")
-    if default_alloc and default_alloc not in allocations:
-        raise ValueError(
-            f"default_allocation '{default_alloc}' not found in allocations "
-            f"(available: {list(allocations.keys())})"
-        )
-
     eligible = data.get("eligible_funds", [])
     if not eligible:
         raise ValueError("config.yaml must specify at least one eligible_fund")
@@ -252,8 +235,6 @@ def load_config(path: Path) -> Config:
         data_paths = {"positions": str(positions), "realized": str(realized)}
 
     return Config(
-        allocations=allocations,
-        default_allocation=default_alloc,
         eligible_funds=eligible,
         tolerance=_dec(data.get("tolerance"), 0.01),
         max_data_staleness_days=data.get("max_data_staleness_days", 2),
@@ -326,7 +307,7 @@ class ConfigBundle:
     """All configuration files bundled together.
 
     Attributes:
-        config: Main planner config (allocations, tax rates, thresholds).
+        config: Main planner config (funds, thresholds, facts).
         mapping: Symbol to asset class exposure mappings.
         equivalents: Wash sale equivalent pairs.
         tax_profile: Tax bracket and filing status data.

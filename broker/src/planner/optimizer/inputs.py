@@ -1,7 +1,6 @@
 """The planning inputs the rebalance workflow bundles into one value."""
 
 from dataclasses import dataclass
-from decimal import Decimal
 
 from ..config import Config, Equivalents, SymbolMapping
 from ..consolidation import YtdTaxPosition
@@ -22,7 +21,6 @@ class OptimizerInputs:
     mapping: SymbolMapping
     equivalents: Equivalents
     config: Config
-    target_allocation: dict[str, Decimal]
     ytd: YtdTaxPosition | None = None
     joint_tax: JointTaxModel | None = None
     blocked_sales: frozenset[int] = frozenset()

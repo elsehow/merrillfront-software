@@ -18,7 +18,6 @@ import subprocess
 import yaml
 
 from ..loader import ParseError
-from ..merrillfront_facts import read_native
 from . import envelope
 from .envelope import GoalResult, action
 from .workspace import digest
@@ -256,8 +255,6 @@ def check_identity(ctx, r, detail_limit=20):
 # -- 5 Target / mandate -------------------------------------------------------
 def check_mandate(ctx, r):
     from . import records
-    name, weights = ctx.target  # an unusable asset-class target is reported here
-    r.evidence['optimizer_asset_class_target'] = dict(name=name, weights={k: str(v) for k, v in weights.items()})
     mandate = ctx.mandate
     if mandate is None:
         r.ask('mandate', 'Which benchmark fund, target basis and identity basis, sleeve allocation (equity, bond, '
@@ -284,38 +281,10 @@ def check_mandate(ctx, r):
         'target_fund', 'target_basis', 'identity_basis', 'allocation', 'max_company_drift_weight',
         'max_unidentified_weight', 'max_ignored_fund_weight', 'unsourced_as_unidentified', 'confirmed_by',
         'confirmed_on', 'note')})
-    _compare_with_optimizer_target(ctx, r, mandate)
     tolerances = ''.join(f' · {label} ≤{mandate[key]}' for key, label in (
         ('max_unidentified_weight', 'unmatched'), ('max_ignored_fund_weight', 'ignored')) if mandate.get(key))
     return r.finish(f'{mandate["target_fund"]} · equity {mandate["allocation"]["equity"]} · '
                     f'band {mandate["max_company_drift_weight"]}{tolerances}')
-
-
-def _compare_with_optimizer_target(ctx, r, mandate):
-    """The sleeves set company targets; the lot optimizer follows config.yaml's
-    asset-class target. They are separate inputs and must describe one allocation."""
-    name, weights = ctx.target
-    outside = ctx.workspace.additional_holdings
-    evidence = read_native('valuation', 'compare-mandate', '-', body=dict(
-        weights=weights, allocation=mandate['allocation'],
-        account=str(ctx.portfolio.total_value) if outside else '0',
-        outside=outside, tolerance=str(ctx.cfg.tolerance),
-    ))
-    apart = evidence.pop('apart')
-    for key in ('mandate_sleeves', 'optimizer_target', 'account_target', 'held_elsewhere_usd'):
-        if key in evidence:
-            evidence[key] = {sleeve: Decimal(value) for sleeve, value in evidence[key].items()}
-    evidence.update(allocation_name=name, tolerance=ctx.cfg.tolerance)
-    if apart:
-        r.block('sleeves_differ_from_asset_class_target', 'mandate',
-                f'The confirmed sleeves and the lot optimizer\'s "{name}" target in config.yaml disagree on: '
-                + ', '.join(sorted(apart)) + '.', {k: str(v) for k, v in evidence.items()},
-                action('user', 'Say which allocation is intended. The agent then re-confirms the mandate or changes '
-                               '`allocations` in the broker config.yaml (weight left unallocated there is cash).'))
-    else:
-        r.note('sleeves_match_asset_class_target', 'mandate',
-               f'The sleeves agree with the lot optimizer\'s "{name}" target within the configured tolerance.',
-               {k: str(v) for k, v in evidence.items()})
 
 
 # -- 6 Tax configuration ------------------------------------------------------

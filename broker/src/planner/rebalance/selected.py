@@ -15,19 +15,19 @@ from .records import trades_identity
 from .workspace import Workspace, digest
 
 
-def selected_orders(directory, config_dir, portfolio, target):
-    plan, orders, _ = selected_with_model(directory, config_dir, portfolio, target)
+def selected_orders(directory, config_dir, portfolio):
+    plan, orders, _ = selected_with_model(directory, config_dir, portfolio)
     return plan, orders
 
 
-def selected_with_model(directory, config_dir, portfolio, target):
+def selected_with_model(directory, config_dir, portfolio):
     """Keep the exact model used to recheck the selected trades for pretrade."""
     ctx = Context(Workspace(directory), config_dir, clock.today())
     record = ctx.proposal
     if record is None:
         raise ValueError('Generate a rebalance proposal in the selected workspace first')
-    if ctx.target[1] != target or ctx.portfolio != portfolio:
-        raise ValueError('The displayed account or allocation differs from the saved rebalance')
+    if ctx.portfolio != portfolio:
+        raise ValueError('The displayed account differs from the saved rebalance')
     hashes = record.get('evidence_sha256', {})
     if 'execution' not in hashes:
         raise ValueError('Regenerate this older proposal to retain its exact executable trades')

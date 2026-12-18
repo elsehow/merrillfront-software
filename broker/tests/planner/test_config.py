@@ -22,49 +22,6 @@ from src.planner.config import (
 class TestLoadConfig:
     """Tests for load_config function."""
 
-    def test_loads_allocations(self, tmp_path: Path):
-        """config loads target allocations as dict[str, Decimal]."""
-        config_yaml = tmp_path / "config.yaml"
-        config_yaml.write_text("""
-allocations:
-  aggressive:
-    US: 0.60
-    INTL: 0.30
-    BOND: 0.10
-  conservative:
-    US: 0.40
-    INTL: 0.20
-    BOND: 0.40
-
-eligible_funds: [VTI]
-
-""")
-        config = load_config(config_yaml)
-
-        assert "aggressive" in config.allocations
-        assert "conservative" in config.allocations
-        assert config.allocations["aggressive"]["US"] == Decimal("0.60")
-        assert config.allocations["aggressive"]["INTL"] == Decimal("0.30")
-        assert config.allocations["aggressive"]["BOND"] == Decimal("0.10")
-        assert config.allocations["conservative"]["BOND"] == Decimal("0.40")
-
-    def test_loads_default_allocation(self, tmp_path: Path):
-        """config identifies default allocation name."""
-        config_yaml = tmp_path / "config.yaml"
-        config_yaml.write_text("""
-allocations:
-  balanced:
-    US: 0.50
-    INTL: 0.30
-    BOND: 0.20
-
-default_allocation: balanced
-eligible_funds: [VTI]
-
-""")
-        config = load_config(config_yaml)
-
-        assert config.default_allocation == "balanced"
 
 class TestLoadSymbolMapping:
     """Tests for load_symbol_mapping function."""
@@ -174,10 +131,6 @@ equivalents:
 
 
 MINIMAL_CONFIG = """
-allocations:
-  test:
-    US: 1.0
-default_allocation: test
 eligible_funds: [VTI]
 tolerance: 0.01
 """
@@ -419,7 +372,7 @@ class TestConfigBundle:
         assert isinstance(bundle.config, Config)
         assert isinstance(bundle.mapping, SymbolMapping)
         assert isinstance(bundle.equivalents, Equivalents)
-        assert bundle.config.default_allocation == "test"
+        assert bundle.config.eligible_funds == ["VTI"]
         assert "VTI" in bundle.mapping
         assert bundle.equivalents.are_equivalent("VTI", "ITOT")
         assert bundle.tax_profile.brackets_year == 2026
@@ -466,24 +419,9 @@ class TestConfigBundle:
 class TestConfigValidation:
     """Tests for config validation on load."""
 
-    def test_bad_default_allocation_raises(self, tmp_path: Path):
-        config_file = tmp_path / "config.yaml"
-        config_file.write_text("""
-allocations:
-  balanced:
-    US: 1.0
-default_allocation: nonexistent
-eligible_funds: [VTI]
-""")
-        with pytest.raises(ValueError, match="nonexistent"):
-            load_config(config_file)
-
     def test_empty_eligible_funds_raises(self, tmp_path: Path):
         config_file = tmp_path / "config.yaml"
         config_file.write_text("""
-allocations:
-  test:
-    US: 1.0
 eligible_funds: []
 """)
         with pytest.raises(ValueError, match="eligible_fund"):
@@ -491,11 +429,7 @@ eligible_funds: []
 
     def test_no_eligible_funds_key_raises(self, tmp_path: Path):
         config_file = tmp_path / "config.yaml"
-        config_file.write_text("""
-allocations:
-  test:
-    US: 1.0
-""")
+        config_file.write_text("tolerance: 0.01\n")
         with pytest.raises(ValueError, match="eligible_fund"):
             load_config(config_file)
 

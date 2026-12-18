@@ -2,12 +2,11 @@
 
 These tests read the REAL config files (not tmp_path fixtures): they exist to
 fail loudly when a freshly pasted VT country table no longer matches the
-equity_weights / allocations blocks in config.yaml, or when a new country
+equity_weights block in config.yaml, or when a new country
 shows up unclassified. See the update procedure at the top of
 vt_country_weights.yaml.
 """
 
-from decimal import Decimal
 import os
 from src.planner.runtime import config_dir
 
@@ -85,23 +84,5 @@ def test_equity_weights_match_rollup(vt: dict, config: dict):
         assert got_pp == pytest.approx(want_pp, abs=ROLLUP_TOLERANCE_PP), (
             f"equity_weights.{cls} = {want_pp:.1f}% but the VT table "
             f"(as_of {vt['as_of']}) rolls up to {got_pp:.1f}% — "
-            "update equity_weights AND the allocations blocks in config.yaml"
+            "update equity_weights in config.yaml"
         )
-
-
-def test_allocation_blocks_derive_from_equity_weights(config: dict):
-    """Every allocations block must be (1 - bonds) x equity_weights per class."""
-    equity_weights = {k: Decimal(str(v)) for k, v in config["equity_weights"].items()}
-    for name, block in config["allocations"].items():
-        if name == "merrillfront":
-            assert block == {}, "The live Plan allocation must not have saved numeric weights"
-            continue
-        block = {k: Decimal(str(v)) for k, v in block.items()}
-        assert sum(block.values()) == 1, f"allocations.{name} does not sum to 1"
-        equity_fraction = 1 - block.pop("Bonds")
-        for cls, weight in block.items():
-            expected = equity_fraction * equity_weights[cls]
-            assert abs(weight - expected) <= Decimal("0.00015"), (
-                f"allocations.{name}.{cls} = {weight} but "
-                f"{equity_fraction} equity x {equity_weights[cls]} = {expected:.5f}"
-            )

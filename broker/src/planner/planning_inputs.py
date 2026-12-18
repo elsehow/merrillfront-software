@@ -10,7 +10,7 @@ import hashlib
 from .optimizer import OptimizerInputs
 
 
-def shared_inputs(portfolio, cfg, mapping, equivalents, target_alloc, config_dir, **overrides):
+def shared_inputs(portfolio, cfg, mapping, equivalents, config_dir, **overrides):
     """Return (OptimizerInputs, joint tax model, planning warnings)."""
     from .income import compute_dividend_view
     from .optimizer.joint_tax import load_joint_tax
@@ -23,7 +23,7 @@ def shared_inputs(portfolio, cfg, mapping, equivalents, target_alloc, config_dir
     profile = load_tax_profile(config_dir / 'tax_profile.yaml', cfg.facts)
     model = load_joint_tax(portfolio, cfg, profile, dv.projected_eoy - dv.projected_capital_gains,
                            dv.projected_qualified, ytd, capital_gain_distributions=dv.projected_capital_gains)
-    inputs = OptimizerInputs(portfolio, mapping, equivalents, cfg, target_alloc, ytd=ytd, joint_tax=model, **overrides)
+    inputs = OptimizerInputs(portfolio, mapping, equivalents, cfg, ytd=ytd, joint_tax=model, **overrides)
     return inputs, model, warnings
 
 
