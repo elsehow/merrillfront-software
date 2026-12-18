@@ -234,6 +234,7 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
     """
     from ..composition_workflow import propose
     from ..optimizer.composition import company_risk_coeff, policy_id
+    from ..optimizer.trade_plan import deferred_consolidations
     from ..plan_review import review_plan
     from ..planning_inputs import attach_shared_review
     inputs = replace(ctx.inputs, benchmark_equity_buys_only=benchmark_buys, experiment_stock_trims=stock_trims)
@@ -291,6 +292,8 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
                    total_losses_harvested=plan.total_losses_harvested,
                    total_gains_realized=plan.total_gains_realized, transaction_cost=plan.transaction_cost),
         tax_scenarios=plain(plan.tax_scenarios), planning_warnings=list(plan.planning_warnings),
+        # Stocks left out of consolidation until every gain lot earns the long-term rate.
+        deferred_consolidations=deferred_consolidations(plan),
         readiness_id=result.readiness['content_sha256'], policy_id=policy_id(policy),
         export_blockers=review['export_blockers'],
         structured_warnings=plain(review['structured_warnings']),

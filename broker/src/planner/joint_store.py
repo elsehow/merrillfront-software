@@ -65,6 +65,7 @@ def construct(kind, value):
         raise ValueError('Unsupported broker object schema')
     value=dict(value)
     if kind is TradePlan:
+        value['deferred_for_lt']=tuple(tuple(v) for v in value.get('deferred_for_lt',()))
         value['sells']=tuple(construct(SellAction,v) for v in value['sells'])
         value['buys']=tuple(construct(BuyAction,v) for v in value['buys'])
         value['planning_warnings']=tuple(value['planning_warnings'])

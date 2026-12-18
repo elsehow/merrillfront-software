@@ -3,10 +3,9 @@ from dataclasses import replace
 import math
 
 from .optimizer import compute_optimal_actions
-from .optimizer.classify import partition_symbols_by_lt
 from .optimizer.errors import OptimizerError
 from .optimizer.joint_tax import assess_joint_plan
-from .optimizer.stages import classify, composition_funds
+from .optimizer.stages import classify, composition_funds, eligible_now
 from .optimizer.types import search_passed
 from .optimizer.verify import check_receipt_binding, household_requirements, verify_retained_plan
 from .orders import compute_buy_orders, finalize_buy_orders
@@ -66,7 +65,7 @@ def build_candidates(inputs, *, baseline=None, baseline_only=False):
     if not baseline_only:
         from .merrillfront_trades import module
         classification = classify(inputs.portfolio, inputs.mapping, inputs.equivalents, composition_funds(inputs))
-        eligible, _ = partition_symbols_by_lt(dict(classification.symbol_infos))
+        eligible = eligible_now(classification)
         groups = module('proposals').schedule([
             dict(symbol=s, value_usd=float(info.total_mv)) for s, info in eligible.items()])
     constraints, baskets = set(), {_basket(reference): 'baseline'}

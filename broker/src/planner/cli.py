@@ -19,6 +19,7 @@ from .exposure import calculate_exposure, exposure_percentages
 from .filters import FILTERS, query_lots
 from .loader import ParseError, load_portfolio
 from .orders import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
+from .optimizer.trade_plan import deferred_consolidations
 from .plan_review import review_plan
 
 BASKET_HEADER = [
@@ -324,6 +325,11 @@ def _selected_or_finalized(portfolio, cfg, mapping, equivalents, target, config_
     return attach_shared_review(plan, inputs, model, warnings), orders, model
 
 
+def _echo_deferred(plan) -> None:
+    for symbol, long_term_on in plan.deferred_for_lt:
+        click.echo(f"Held back for the long-term rate: {symbol} until {long_term_on}")
+
+
 @main.command("plan")
 @click.option("--positions", type=click.Path(exists=True, path_type=Path), default=None)
 @click.option("--realized", type=click.Path(exists=True, path_type=Path), default=None)
@@ -389,12 +395,14 @@ def plan_cmd(
                 "total_gains_realized": plan.total_gains_realized,
                 "transaction_cost": plan.transaction_cost,
             },
+            "deferred_consolidations": deferred_consolidations(plan),
         }, default=str))
         return
 
     click.echo(f"Reviewed plan {review['plan_id']}")
     if not plan.sells and not plan.buys:
         click.echo("No trades — portfolio already at target.")
+        _echo_deferred(plan)
         return
 
     if plan.sells:
@@ -451,6 +459,7 @@ def plan_cmd(
     click.echo(f"Losses harvested:        {_fmt_money(plan.total_losses_harvested)}")
     click.echo(f"Gains realized:          {_fmt_money(plan.total_gains_realized)}")
     click.echo(f"Transaction cost:        {_fmt_money(plan.transaction_cost)}")
+    _echo_deferred(plan)
 
 
 @main.command("export")

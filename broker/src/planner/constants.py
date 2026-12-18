@@ -10,10 +10,6 @@ IRS_LOSS_DEDUCTION_LIMIT_FLOAT = float(IRS_LOSS_DEDUCTION_LIMIT)
 NIIT_RATE = _STATUTORY['niit_rate']
 CAN_INCLUSION_RATE = _STATUTORY['inclusion']
 
-# Daryanani (2008) opportunistic rebalancing: a class is overweight when
-# actual allocation exceeds target by more than 20% relative band.
-REBAL_DRIFT_BAND = 0.20
-
 # Expected annual portfolio return — FALLBACK only.
 # When CMA is loaded in config.yaml, the solver computes portfolio_mu
 # from CMA at target weights automatically. This constant is used only

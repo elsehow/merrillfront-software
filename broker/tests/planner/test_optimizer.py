@@ -22,8 +22,6 @@ from src.planner.optimizer import (
     build_and_solve,
     classify_lots,
     filter_rebal_lots,
-    partition_symbols_by_lt,
-    should_defer_for_lt,
 )
 from src.planner.types import Cash, Portfolio, RealizedTrade, TaxLot
 
@@ -530,99 +528,6 @@ class TestWashSafeBuys:
         # (there might not be buys with no sells and small cash)
 
 
-class TestShouldDeferForLT:
-    """Tests for should_defer_for_lt — pure function."""
-
-    def test_already_lt_not_deferred(self):
-        """Symbol where all lots are already LT → no defer."""
-        assert should_defer_for_lt(all_lt_by=None, year_end=date(2026, 12, 31)) is False
-
-    def test_crosses_lt_before_year_end_deferred(self):
-        """Symbol crossing to LT in June 2026 → defer (wait for LT rate)."""
-        assert should_defer_for_lt(
-            all_lt_by=date(2026, 6, 15), year_end=date(2026, 12, 31),
-        ) is True
-
-    def test_crosses_lt_on_year_end_deferred(self):
-        """Symbol crossing to LT on Dec 31 exactly → defer."""
-        assert should_defer_for_lt(
-            all_lt_by=date(2026, 12, 31), year_end=date(2026, 12, 31),
-        ) is True
-
-    def test_crosses_lt_after_year_end_not_deferred(self):
-        """Symbol crossing to LT in Jan 2027 → do NOT defer (consolidate at ST)."""
-        assert should_defer_for_lt(
-            all_lt_by=date(2027, 1, 15), year_end=date(2026, 12, 31),
-        ) is False
-
-    def test_crosses_lt_far_future_not_deferred(self):
-        """Symbol purchased recently, won't be LT for a year → not deferred."""
-        assert should_defer_for_lt(
-            all_lt_by=date(2027, 9, 1), year_end=date(2026, 12, 31),
-        ) is False
-
-
-class TestPartitionSymbolsByLT:
-    """Tests for partition_symbols_by_lt — pure function."""
-
-    def test_all_lt_symbols_eligible(self):
-        """Symbols already LT go to eligible."""
-        infos = {
-            "AAPL": _sym_info("AAPL", 5000, 200, 0, 3, all_lt_by=None),
-        }
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2026, 3, 30))
-        assert "AAPL" in eligible
-        assert len(deferred) == 0
-
-    def test_crossing_before_year_end_deferred(self):
-        """Symbol crossing LT in Sep 2026 → deferred."""
-        infos = {
-            "MSFT": _sym_info("MSFT", 5000, 200, 0, 3, all_lt_by=date(2026, 9, 1)),
-        }
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2026, 3, 30))
-        assert "MSFT" not in eligible
-        assert len(deferred) == 1
-        assert deferred[0] == ("MSFT", date(2026, 9, 1))
-
-    def test_crossing_after_year_end_eligible(self):
-        """Symbol crossing LT in Feb 2027 → eligible now (consolidate at ST)."""
-        infos = {
-            "TSLA": _sym_info("TSLA", 5000, 200, 0, 3, all_lt_by=date(2027, 2, 15)),
-        }
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2026, 3, 30))
-        assert "TSLA" in eligible
-        assert len(deferred) == 0
-
-    def test_mixed_partition(self):
-        """Mix of all three cases partitions correctly."""
-        infos = {
-            "LT_NOW": _sym_info("LT_NOW", 1000, 50, 0, 2, all_lt_by=None),
-            "LT_SOON": _sym_info("LT_SOON", 1000, 50, 0, 2, all_lt_by=date(2026, 8, 1)),
-            "LT_NEXT_YEAR": _sym_info("LT_NEXT_YEAR", 1000, 50, 0, 2, all_lt_by=date(2027, 3, 1)),
-        }
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2026, 3, 30))
-        assert "LT_NOW" in eligible
-        assert "LT_NEXT_YEAR" in eligible
-        assert "LT_SOON" not in eligible
-        assert len(deferred) == 1
-        assert deferred[0][0] == "LT_SOON"
-
-    def test_year_boundary_dynamic(self):
-        """Year-end is computed from as_of, not hardcoded."""
-        infos = {
-            "SYM": _sym_info("SYM", 1000, 50, 0, 2, all_lt_by=date(2028, 6, 1)),
-        }
-        # In 2028, the symbol crosses LT before Dec 31 2028 → defer
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2028, 1, 15))
-        assert "SYM" not in eligible
-        assert len(deferred) == 1
-
-        # In 2027, the symbol won't cross until 2028 → eligible
-        eligible, deferred = partition_symbols_by_lt(infos, as_of=date(2027, 6, 1))
-        assert "SYM" in eligible
-        assert len(deferred) == 0
-
-
 class TestFreeRoom:
     """Tests for the free room / absorbed gains logic."""
 
@@ -1025,6 +930,56 @@ class TestClassifyLots:
         # AAPL has loss (mv=1000, cost=1500) so it goes to stk_loss_lots
         assert len(stk_loss_lots) == 1
         assert stk_loss_lots[0].symbol == "AAPL"
+
+    def test_stock_crossing_before_year_end_is_deferred(self):
+        """A gain lot turning long-term before Dec 31 is held back, with its date."""
+        from src.planner import clock
+        from src.planner.optimizer.classify import classify_with_deferrals
+        lots = [
+            # last short-term day 2026-08-31, so long-term from 2026-09-01
+            TaxLot(symbol="MSFT", quantity=D("10"), cost_basis=D("500"),
+                   open_date=date(2025, 8, 31), market_price=D("100"),
+                   holding_period_date=date(2025, 8, 31)),
+            TaxLot(symbol="TSLA", quantity=D("10"), cost_basis=D("500"),
+                   open_date=date(2026, 2, 15), market_price=D("100"),
+                   holding_period_date=date(2026, 2, 15)),
+            TaxLot(symbol="AAPL", quantity=D("10"), cost_basis=D("500"),
+                   open_date=date(2020, 1, 2), market_price=D("100"),
+                   holding_period_date=date(2020, 1, 2)),
+        ]
+        with clock.freeze(date(2026, 3, 30)):
+            *_, infos, _all, deferred = classify_with_deferrals(
+                self._make_portfolio(lots),
+                self._make_mapping({"MSFT": "US", "TSLA": "US", "AAPL": "US"}),
+                self._make_equivalents({}),
+            )
+        assert deferred == (("MSFT", date(2026, 9, 1)),)
+        assert infos["MSFT"].all_lt_by == date(2026, 9, 1)
+        assert infos["TSLA"].all_lt_by == date(2027, 2, 16)  # next year: not held back
+        assert infos["AAPL"].all_lt_by is None
+        assert list(infos) == ["MSFT", "TSLA", "AAPL"]
+
+    def test_stock_losses_do_not_set_the_long_term_date(self):
+        """A recent loss lot neither defers its symbol nor sets all_lt_by."""
+        from src.planner import clock
+        from src.planner.optimizer.classify import classify_with_deferrals
+        lots = [
+            TaxLot(symbol="MSFT", quantity=D("10"), cost_basis=D("1500"),
+                   open_date=date(2026, 1, 5), market_price=D("100"),
+                   holding_period_date=date(2026, 1, 5)),
+            TaxLot(symbol="MSFT", quantity=D("10"), cost_basis=D("500"),
+                   open_date=date(2020, 1, 5), market_price=D("100"),
+                   holding_period_date=date(2020, 1, 5)),
+        ]
+        with clock.freeze(date(2026, 3, 30)):
+            _e, stk_loss, infos, _all, deferred = classify_with_deferrals(
+                self._make_portfolio(lots), self._make_mapping({"MSFT": "US"}),
+                self._make_equivalents({}),
+            )
+        assert deferred == ()
+        assert infos["MSFT"].all_lt_by is None
+        assert [lot.idx for lot in stk_loss] == [0]
+        assert infos["MSFT"].losing_lot_indices == (0,)
 
 
 # ---------------------------------------------------------------------------

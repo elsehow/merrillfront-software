@@ -378,6 +378,8 @@ def test_full_path_reaches_a_replayable_proposal(world):
     assert [s['symbol'] for s in proposal['sells']] == ['EXAMPLE']
     assert {o['symbol'] for o in proposal['orders']} == {'VTI', 'VGSH'}
     assert all(isinstance(o['shares'], int) for o in proposal['orders'])
+    # No stock in this invented book waits for the long-term rate.
+    assert proposal['deferred_consolidations'] == []
     # Bound to the exact inputs and to this evaluation date only.
     assert goals['proposal']['evidence']['inputs']['as_of'] == DAY.isoformat()
     assert goals['proposal']['expires_on'] == DAY.isoformat()

@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date
 from .. import clock
 from decimal import Decimal
 
@@ -25,7 +26,7 @@ from ..tax_engine import TaxEngine
 from ..types import Portfolio
 from .joint_tax import JointTaxModel
 from .cashflow_reserve import compute_cashflow_bond_reserve, future_sales
-from .classify import classify_lots, partition_symbols_by_lt
+from .classify import classify_with_deferrals
 from .direction import BuyDirection, compute_buy_directions
 from .errors import MissingSwapTargetError, PostconditionViolation
 from .solver import filter_rebal_lots
@@ -101,6 +102,8 @@ class Classification:
     symbol_infos: Mapping[str, SymbolInfo]
     etf_all_lots: tuple[OptLot, ...]
     mapping: SymbolMapping | None = None
+    # (symbol, first long-term day) of stocks held back for the long-term rate.
+    deferred: tuple[tuple[str, date], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -150,7 +153,7 @@ def classify(
     funds: frozenset[str] = frozenset(),
 ) -> Classification:
     """Classify lots into ETF losses, stock losses, and symbol summaries."""
-    etf_loss, stk_loss, symbol_infos, etf_all = classify_lots(
+    etf_loss, stk_loss, symbol_infos, etf_all, deferred = classify_with_deferrals(
         portfolio, mapping, equivalents, funds=funds,
     )
     return Classification(
@@ -159,6 +162,7 @@ def classify(
         symbol_infos=symbol_infos,
         etf_all_lots=tuple(etf_all),
         mapping=mapping,
+        deferred=deferred,
     )
 
 
@@ -253,6 +257,12 @@ def compute_allocation_state(
     )
 
 
+def eligible_now(classification: Classification) -> dict[str, SymbolInfo]:
+    """Stock symbols to optimize now: all but those held back for the long-term rate."""
+    held_back = {symbol for symbol, _ in classification.deferred}
+    return {s: info for s, info in classification.symbol_infos.items() if s not in held_back}
+
+
 def route_buys(
     classification: Classification,
     config: Config,
@@ -263,9 +273,7 @@ def route_buys(
     ``blocked`` holds symbols sold at a loss inside the trailing wash
     window (wash.symbols_with_recent_loss_sales); they cannot be bought.
     """
-    eligible_symbols, _deferred = partition_symbols_by_lt(
-        dict(classification.symbol_infos),
-    )
+    eligible_symbols = eligible_now(classification)
     directions = compute_buy_directions(
         list(classification.etf_loss_lots),
         list(classification.etf_all_lots),
@@ -435,6 +443,7 @@ def assemble_plan(
         verification=result.verification,
         diagnostics=result.diagnostics,
         simplification_value=float(result.simplification_value),
+        deferred_for_lt=result.deferred_for_lt,
         tracking_error_pre=te_pre,
         tracking_error_post=te_post,
     )

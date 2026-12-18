@@ -92,6 +92,15 @@ class TradePlan:
     verification_context: dict = field(default_factory=dict, repr=False, compare=False)
     verification_receipt: dict = field(default_factory=dict)
     diagnostics: dict | None = None
+    # (symbol, first long-term day as ISO text) of stocks whose consolidation
+    # is held back until every gain lot earns the long-term rate this tax year.
+    deferred_for_lt: tuple[tuple[str, str], ...] = ()
+
+
+def deferred_consolidations(plan: TradePlan) -> list[dict]:
+    """The held-back consolidations as JSON objects."""
+    return [dict(symbol=symbol, long_term_on=long_term_on)
+            for symbol, long_term_on in plan.deferred_for_lt]
 
 
 def _action_mark(action: SellAction | BuyAction, value: float) -> dict:

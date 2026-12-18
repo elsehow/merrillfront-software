@@ -10,7 +10,7 @@ __all__, __getattr__ = _exports(__name__, {
     "types": ("BuyOrder", "LotAction", "OptLot", "OptimizerResult", "ProblemData", "SymbolInfo",),
     "trade_plan": ("BuyAction", "SellAction", "TradePlan",),
     "errors": ("MissingSwapTargetError", "OptimizerError", "PostconditionViolation",),
-    "classify": ("classify_lots", "partition_symbols_by_lt", "should_defer_for_lt",),
+    "classify": ("classify_lots",),
     "direction": ("BuyDirection", "compute_buy_directions",),
     "validate": ("Violation", "validate_plan",),
     "orchestrator": ("compute_optimal_actions",),

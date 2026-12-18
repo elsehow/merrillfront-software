@@ -326,3 +326,53 @@ def test_optimizer_values_foreign_cash_without_spending_it_as_usd():
     assert sum(b.dollars for b in usd_plan.buys) > 2900
     assert sum(b.dollars for b in mixed_plan.buys) < .01
     assert mixed_plan.post_trade_allocation['Cash'] == pytest.approx(5000, abs=.01)
+
+
+# ---------------------------------------------------------------------------
+# Consolidations held back for the long-term rate are reported
+# ---------------------------------------------------------------------------
+
+
+def _held_back_portfolio():
+    return _portfolio([
+        _lot("VTI", 100, 15_000, 200),
+        # Short-term today; turns long-term on 2026-09-11, before year end.
+        _lot("ACME", 10, 500, 100, open_date=date(2025, 9, 10)),
+        # Turns long-term on 2027-02-02, so it stays a candidate this year.
+        _lot("LATER", 10, 500, 100, open_date=date(2026, 2, 1)),
+    ])
+
+
+def test_plan_reports_a_stock_held_back_for_the_long_term_rate():
+    from src.planner import clock
+    from src.planner.optimizer.trade_plan import deferred_consolidations
+
+    with clock.freeze(TODAY):
+        plan = _run(_held_back_portfolio(), simplification_value=10_000)
+    assert plan.deferred_for_lt == (("ACME", "2026-09-11"),)
+    assert deferred_consolidations(plan) == [{"symbol": "ACME", "long_term_on": "2026-09-11"}]
+    assert not any(sale.symbol == "ACME" for sale in plan.sells)
+
+
+def test_allocation_only_plan_reports_no_deferrals():
+    from src.planner import clock
+
+    with clock.freeze(TODAY):
+        plan = _run(_held_back_portfolio(), allocation_only=True)
+    assert plan.deferred_for_lt == ()
+
+
+def test_cli_text_names_each_held_back_stock(capsys):
+    from dataclasses import replace
+    from importlib import import_module
+    from src.planner.clock import freeze
+
+    cli = import_module('src.planner.cli')
+
+    with freeze(TODAY):
+        plan = _run(_held_back_portfolio())
+    cli._echo_deferred(replace(plan, deferred_for_lt=(("ACME", "2026-09-11"), ("ZED", "2026-10-01"))))
+    assert capsys.readouterr().out.splitlines() == [
+        "Held back for the long-term rate: ACME until 2026-09-11",
+        "Held back for the long-term rate: ZED until 2026-10-01",
+    ]

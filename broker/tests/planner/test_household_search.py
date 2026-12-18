@@ -49,7 +49,7 @@ def test_solve_once_for_baseline_and_keep_distinct_anchored_challengers(monkeypa
     anchor = {k: v for k, v in baseline.post_trade_allocation.items() if k != 'Cash'}
     distinct = replace(baseline, sells=(SellAction('VTI', 'US', 100, 20, 0, 'rebal_sell', 1),))
     different_allocation = replace(distinct, post_trade_allocation={**anchor, 'US': 2000, 'Cash': 2000})
-    monkeypatch.setattr(search, 'classify', lambda *a: SimpleNamespace(symbol_infos={}))
+    monkeypatch.setattr(search, 'classify', lambda *a: SimpleNamespace(symbol_infos={}, deferred=()))
     groups = [('allocation_only', True, ()), ('exit', False, ('EXIT',)), ('bad_anchor', False, ('OTHER',))]
     monkeypatch.setattr(merrillfront_trades, 'module', lambda _: SimpleNamespace(schedule=lambda _: groups))
     calls = []

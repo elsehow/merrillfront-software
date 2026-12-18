@@ -1,6 +1,7 @@
 mod company;
 mod costs;
 mod fit;
+pub mod menu;
 mod model;
 mod review;
 mod review_orders;
@@ -30,6 +31,9 @@ enum Request {
     ValidateContinuous(Box<verify::continuous::Request>),
     Finalize(Box<verify::Request>),
     Verify(Box<verify::Request>),
+    SaleMenu(Box<menu::SaleMenu>),
+    OverweightLots(Box<menu::OverweightLots>),
+    SaleTrims(Box<menu::SaleTrims>),
 }
 
 pub fn run(bytes: &[u8]) -> Result<Value, String> {
@@ -58,5 +62,14 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
             serde_json::to_value(verify::finalize(*r)?).map_err(|e| e.to_string())
         }
         Request::Verify(r) => serde_json::to_value(verify::verify(*r)?).map_err(|e| e.to_string()),
+        Request::SaleMenu(r) => {
+            serde_json::to_value(menu::sale_menu(*r)?).map_err(|e| e.to_string())
+        }
+        Request::OverweightLots(r) => {
+            serde_json::to_value(menu::overweight_lots(*r)).map_err(|e| e.to_string())
+        }
+        Request::SaleTrims(r) => {
+            serde_json::to_value(menu::sale_trims(*r)?).map_err(|e| e.to_string())
+        }
     }
 }

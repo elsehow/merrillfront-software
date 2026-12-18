@@ -14,6 +14,7 @@ from dataclasses import replace
 
 from .. import clock
 from ..wash import symbols_with_recent_loss_sales
+from .menu import sale_trims
 from .solver import build_and_solve
 from .stages import (
     OptimizerInputs,
@@ -55,7 +56,7 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         # Retain ETF rebalance candidates, but remove voluntary harvesting
         # and individual-stock consolidation opportunities.
         classification = replace(classification, etf_loss_lots=(),
-                                 stk_loss_lots=(), symbol_infos={})
+                                 stk_loss_lots=(), symbol_infos={}, deferred=())
     require_swap_targets(classification, inputs.equivalents)
     tax_position = compute_tax_position(inputs.portfolio, inputs.config, inputs.ytd)
     allocation = compute_allocation_state(
@@ -88,14 +89,14 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         direct = {row['ticker'] for row in policy.direct_rows}
         # Permit partial harvests. The source cap and replacement ban
         # apply even when a whole-lot harvest is also possible.
-        trims = [lot for lot in classification.stk_loss_lots if lot.symbol in direct]
-        for symbol, info in routing.eligible_symbols.items():
-            # Every eligible long-term lot can contribute to a partial sale.
-            if symbol in direct:
-                candidates = [lot for lot in info.gaining_lots if lot.is_long_term and lot.market_value > 0]
-                if inputs.experiment_stock_trims and candidates:
-                    candidates = [min(candidates, key=lambda lot: (lot.pnl / lot.market_value, lot.idx))]
-                trims.extend(candidates)
+        # Every eligible long-term lot can contribute to a partial sale.
+        by_idx = {lot.idx: lot for lot in classification.stk_loss_lots}
+        for info in routing.eligible_symbols.values():
+            by_idx.update((lot.idx, lot) for lot in info.gaining_lots)
+        trims = [by_idx[i] for i in sale_trims(
+            direct, inputs.experiment_stock_trims,
+            [(lot.idx, lot.symbol) for lot in classification.stk_loss_lots],
+            [(symbol, info.gaining_lots) for symbol, info in routing.eligible_symbols.items()])]
         # C17 bounds the sum of the trim and consolidation on each source
         # lot to its actual executable quantity. Consolidation still closes
         # the entire name and is the only path that earns the closing credit.
@@ -141,6 +142,9 @@ def compute_optimal_actions(inputs: OptimizerInputs) -> TradePlan:
         investment_income=investment_income,
         search_context=search_context,
     )
+    # Stocks held back for the long-term rate never reach the solver; say so.
+    result = replace(result, deferred_for_lt=tuple(
+        (symbol, day.isoformat()) for symbol, day in classification.deferred))
     if model := search_context.get('closing_search'):
         model['restrictions'] = dict(
             allocation_only=inputs.allocation_only,

@@ -8,7 +8,6 @@ import numpy as np
 from ..config import Config
 from ..constants import (
     EXPECTED_RETURN, IRS_LOSS_DEDUCTION_LIMIT_FLOAT,
-    REBAL_DRIFT_BAND,
 )
 from ..merrillfront_tax import _wire
 from ..tax_engine import TaxEngine
@@ -27,6 +26,7 @@ from .types import (
     search_passed,
 )
 
+from .menu import overweight_lots
 from .native import invoke, search_request
 
 logger = logging.getLogger(__name__)
@@ -144,17 +144,15 @@ def filter_rebal_lots(
     """Filter ETF lots to rebalancing candidates (overweight classes).
 
     A class is overweight when actual dollars exceed target + 20% relative
-    band (Daryanani 2008).
+    band (Daryanani 2008). Rust decides; this only sends the facts.
     """
-    rebal_lots: list[OptLot] = []
-    for lot in etf_all_lots:
-        for cls, weight in lot.exposure or ((lot.asset_class, Decimal(1)),):
-            actual = float(allocation.get(cls, Decimal("0")))
-            target = float(target_pct.get(cls, Decimal("0"))) * float(total_value)
-            if weight > 0 and actual > target * (1 + REBAL_DRIFT_BAND):
-                rebal_lots.append(lot)
-                break
-    return rebal_lots
+    exposures = [lot.exposure or ((lot.asset_class, Decimal(1)),) for lot in etf_all_lots]
+    names = {cls for exposure in exposures for cls, _ in exposure} | set(allocation) | set(target_pct)
+    classes = {cls: (float(allocation.get(cls, Decimal("0"))), float(target_pct.get(cls, Decimal("0"))))
+               for cls in names}
+    # Positions, not lot.idx, name the lots: fixtures may repeat an idx.
+    kept = set(overweight_lots(list(enumerate(exposures)), classes, float(total_value)))
+    return [lot for i, lot in enumerate(etf_all_lots) if i in kept]
 
 
 # ---------------------------------------------------------------------------
