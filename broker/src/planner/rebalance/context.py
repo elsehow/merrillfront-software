@@ -26,7 +26,7 @@ IDENTITY_BASES = ('identifiers_only_v1', 'security_master_v1')
 SLEEVES = ('equity', 'bond', 'reit', 'cash')
 # Config fields outside the trading settings a proposal is bound to. Tax facts and
 # file locations are fingerprinted by the tax and portfolio goals instead.
-_NOT_POLICY = ('facts', 'data_paths', 'tax_rates', 'composition_policy_path', 'loss_carryforward_st',
+_NOT_POLICY = ('facts', 'data_paths', 'composition_policy_path', 'loss_carryforward_st',
                'loss_carryforward_lt', 'loss_carryforward_as_of_year', 'canada_net_capital_loss_cad',
                'canada_loss_bank_as_of_year')
 
@@ -75,17 +75,14 @@ class Context:
 
     @cached_property
     def buyable_symbols(self):
-        """Everything that may be bought: the benchmark fund and the rule's bond
-        fund, eligible purchases, and the swap partner of any held fund."""
-        swaps = {self.equivalents.get_swap_target(s) for s in self.held_symbols}
-        if self.cfg.allowed_swap_funds is not None:
-            swaps.intersection_update(self.cfg.allowed_swap_funds)
+        """Everything that may be bought: the benchmark fund, the rule's bond
+        fund and the eligible purchases."""
         funds = {(self.mandate or {}).get('target_fund'), getattr(self.cfg.rule, 'bond_fund', None)}
-        return sorted(set(self.cfg.eligible_funds) | (swaps - {None}) | (funds - {None}))
+        return sorted(set(self.cfg.eligible_funds) | (funds - {None}))
 
     @cached_property
     def tradable_symbols(self):
-        """Everything the optimizer may sell or buy."""
+        """Everything that may be sold or bought."""
         return sorted(set(self.held_symbols) | set(self.buyable_symbols))
 
     @cached_property
@@ -247,8 +244,9 @@ class Context:
         values.update(
             allocation_name=name, target_allocation=weights,
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},
-            equivalents={s: self.equivalents.get_swap_target(s) for s in self.tradable_symbols
-                         if self.equivalents.get_swap_target(s)},
+            # Pairs the wash screen treats as related.
+            equivalents={s: sorted(self.equivalents.get_equivalents(s)) for s in self.tradable_symbols
+                         if self.equivalents.get_equivalents(s)},
             security_classes=self.security_classes,
             additional_holdings=list(self.workspace.additional_holdings))
         return plain(values)
@@ -286,8 +284,6 @@ class Context:
                                            as_of_year=facts.us_carryforward_as_of_year),
             canada_net_capital_loss_cad=facts.ca_net_capital_loss_cad,
             canada_loss_bank_as_of_year=facts.ca_loss_bank_as_of_year,
-            optimizer_marginal_rates=dict(short_term=self.cfg.tax_rates.short_term,
-                                          long_term=self.cfg.tax_rates.long_term),
             wash_sale_window_days=self.cfg.wash_sale_window_days,
             step_up_at_death=self.cfg.step_up_at_death,
             household_plan=str(facts.plan_path)))

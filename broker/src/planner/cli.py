@@ -560,10 +560,6 @@ def config_cmd(ctx: click.Context) -> None:
             "allocations": sorted(cfg.allocations.keys()),
             "eligible_funds": cfg.eligible_funds,
             "tolerance": float(cfg.tolerance),
-            "tax_rates": {
-                "short_term": float(cfg.tax_rates.short_term),
-                "long_term": float(cfg.tax_rates.long_term),
-            },
             "data_paths": cfg.data_paths,
         }))
         return
@@ -573,9 +569,6 @@ def config_cmd(ctx: click.Context) -> None:
     click.echo(f"Allocations:         {', '.join(sorted(cfg.allocations.keys()))}")
     click.echo(f"Eligible funds:      {', '.join(cfg.eligible_funds)}")
     click.echo(f"Tolerance:           {float(cfg.tolerance):.1%}")
-    click.echo("Tax rates:")
-    click.echo(f"  Short-term:        {float(cfg.tax_rates.short_term):.0%}")
-    click.echo(f"  Long-term:         {float(cfg.tax_rates.long_term):.0%}")
     if cfg.data_paths:
         click.echo("Data paths:")
         click.echo(f"  Positions:         {cfg.data_paths.get('positions', 'not set')}")

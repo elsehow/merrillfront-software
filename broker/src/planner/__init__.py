@@ -46,7 +46,7 @@ sys.modules[__name__].__class__ = _Planner
 __all__, __getattr__ = _exports(__name__, {
     "types": ("Cash", "Portfolio", "RealizedTrade", "TaxLot", "Trade",),
     "config": (
-        "Config", "ConfigBundle", "Equivalents", "SymbolMapping", "TaxRates", "load_all",
+        "Config", "ConfigBundle", "Equivalents", "SymbolMapping", "load_all",
         "load_config", "load_equivalents", "load_symbol_mapping",
     ),
     "loader": ("ParseError", "load_portfolio",),

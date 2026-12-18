@@ -32,19 +32,6 @@ class FutureCashNeed:
 
 
 @dataclass(frozen=True)
-class TaxRates:
-    """Federal tax rates for capital gains.
-
-    Attributes:
-        short_term: Tax rate for short-term capital gains (held one year or less).
-        long_term: Tax rate for long-term capital gains (held more than one year).
-    """
-
-    short_term: Decimal
-    long_term: Decimal
-
-
-@dataclass(frozen=True)
 class AssetCMA:
     """Capital market assumptions for one asset class."""
     mu: float     # expected annual return (nominal, geometric)
@@ -107,7 +94,6 @@ class Config:
         default_allocation: Name of the default allocation to use.
         eligible_funds: List of fund symbols eligible for purchase.
         tolerance: Rebalancing tolerance threshold.
-        tax_rates: Short-term and long-term tax rates.
         max_data_staleness_days: Maximum age of portfolio data in days.
         wash_sale_window_days: Wash sale window in days (typically 31).
         facts: Where the shared facts were read from (merrillfront's plan),
@@ -121,7 +107,6 @@ class Config:
     default_allocation: str | None
     eligible_funds: list[str]
     tolerance: Decimal
-    tax_rates: TaxRates
     max_data_staleness_days: int
     wash_sale_window_days: int
     buy_limit_buffer: Decimal
@@ -153,8 +138,6 @@ class Config:
     equity_weights: dict[str, float] | None = None
     # Explicit frozen VT policy; absent preserves existing optimizer behavior.
     composition_policy_path: Path | None = None
-    # Optional allowlist for harvest replacements outside eligible_funds.
-    allowed_swap_funds: tuple[str, ...] | None = None
     # The rebalancing rule's settings; absent, no basket can be proposed.
     rule: RebalanceRule | None = None
 
@@ -214,7 +197,7 @@ class Equivalents:
     wash sale purposes. Pairs are bidirectional: if VTI→ITOT then ITOT→VTI.
 
     Attributes:
-        _pairs: Bidirectional dict mapping each symbol to its swap target.
+        _pairs: Bidirectional dict mapping each symbol to its paired symbol.
     """
 
     _pairs: dict[str, str]
@@ -227,7 +210,7 @@ class Equivalents:
             symbol_b: Second symbol.
 
         Returns:
-            True if the symbols are a swap pair.
+            True if the symbols are an equivalent pair.
         """
         return self._pairs.get(symbol_a) == symbol_b
 
@@ -244,17 +227,6 @@ class Equivalents:
         if target is not None:
             return {target}
         return set()
-
-    def get_swap_target(self, symbol: str) -> str | None:
-        """Get the swap target for a symbol.
-
-        Args:
-            symbol: The symbol to find a swap target for.
-
-        Returns:
-            The swap target symbol, or None if no equivalent exists.
-        """
-        return self._pairs.get(symbol)
 
     @property
     def all_symbols(self) -> set[str]:
@@ -291,8 +263,6 @@ def load_config(path: Path) -> Config:
         for name, alloc in (data.get("allocations") or {}).items()
     }
 
-    if "tax_rates" not in data:
-        raise ValueError("config.yaml missing required 'tax_rates' section")
 
     default_alloc = data.get("default_allocation")
     if default_alloc and default_alloc not in allocations and default_alloc != "merton":
@@ -305,11 +275,6 @@ def load_config(path: Path) -> Config:
     if not eligible:
         raise ValueError("config.yaml must specify at least one eligible_fund")
 
-
-    swap_funds = data.get("allowed_swap_funds")
-    if swap_funds is not None and (not isinstance(swap_funds, list) or
-            any(not isinstance(symbol, str) or not symbol.strip() for symbol in swap_funds)):
-        raise ValueError("allowed_swap_funds must be a list of symbols")
 
     ibkr = data.get("ibkr", {})
 
@@ -347,12 +312,7 @@ def load_config(path: Path) -> Config:
         allocations=allocations,
         default_allocation=default_alloc,
         eligible_funds=eligible,
-        allowed_swap_funds=None if swap_funds is None else tuple(swap_funds),
         tolerance=_dec(data.get("tolerance"), 0.01),
-        tax_rates=TaxRates(
-            short_term=_dec(data["tax_rates"]["short_term"]),
-            long_term=_dec(data["tax_rates"]["long_term"]),
-        ),
         max_data_staleness_days=data.get("max_data_staleness_days", 2),
         wash_sale_window_days=data.get("wash_sale_window_days", 31),
         buy_limit_buffer=_dec(ibkr.get("buy_limit_buffer"), 0.03),
@@ -418,7 +378,7 @@ def load_symbol_mapping(path: Path) -> SymbolMapping:
 def load_equivalents(path: Path) -> Equivalents:
     """Load wash sale equivalent pairs from a YAML file.
 
-    The YAML dict maps primary → swap target. This function builds
+    The YAML dict maps each symbol to its paired symbol. This function builds
     bidirectional pairs (A→B and B→A).
 
     Args:

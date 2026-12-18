@@ -127,7 +127,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     (inputs/'policy-space.json').write_text(json.dumps(space))
     broker = inputs/'broker'; broker.mkdir()
     config = dict(default_allocation='merrillfront', allocations=dict(merrillfront={}),
-        eligible_funds=['VTI','VGSH'], tax_rates=dict(short_term=.3,long_term=.15),
+        eligible_funds=['VTI','VGSH'],
         facts=dict(household_plan='../plan.yaml',account='Demo brokerage'),
         min_cash_reserve=50, equity_weights=dict(US=1,Developed_Intl=0,Emerging=0),
         # Invented settings for the rebalancing rule; not an account policy.

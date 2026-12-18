@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from . import clock
-from .config import Config, Equivalents, RebalanceRule, SymbolMapping, TaxRates
+from .config import Config, Equivalents, RebalanceRule, SymbolMapping
 from .composition_workflow import readiness, propose
 from .merrillfront_trades import module
 from .optimizer import CompositionPolicy, OptimizerInputs
@@ -46,7 +46,7 @@ def fixture(destination,binary, *, cedar_weight=100, changed_identifier=False):
     portfolio=Portfolio(lots,Cash('USD',D(100)),(),(),DAY)
     mapping=SymbolMapping(_mappings={**{s:{'US':D(1)} for s in (*symbols,'CEDAR')},BOND:{'Bonds':D(1)}},_default={'US':D(1)},_strict=True)
     config=Config(allocations={'target':{'US':D('.9')}},default_allocation='target',eligible_funds=list(symbols),
-        tolerance=D('.01'),tax_rates=TaxRates(short_term=D('.32'),long_term=D('.24')),
+        tolerance=D('.01'),
         max_data_staleness_days=2,wash_sale_window_days=31,buy_limit_buffer=D('0'),commission_per_share=D('.0035'),
         min_commission=D('.35'),estimated_spread_pct=D('0'),min_cash_reserve=D(100),loss_carryforward_st=D(0),
         loss_carryforward_lt=D(0),future_cash_needs=(),expected_cash_inflows=(),

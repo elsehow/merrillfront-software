@@ -11,7 +11,6 @@ from src.planner.config import (
     ConfigBundle,
     Equivalents,
     SymbolMapping,
-    TaxRates,
     _dec,
     load_all,
     load_config,
@@ -39,9 +38,6 @@ allocations:
 
 eligible_funds: [VTI]
 
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
 """)
         config = load_config(config_yaml)
 
@@ -51,15 +47,6 @@ tax_rates:
         assert config.allocations["aggressive"]["INTL"] == Decimal("0.30")
         assert config.allocations["aggressive"]["BOND"] == Decimal("0.10")
         assert config.allocations["conservative"]["BOND"] == Decimal("0.40")
-
-    @pytest.mark.parametrize("setting, expected", [
-        ("", None), ("allowed_swap_funds: []", ()),
-        ("allowed_swap_funds: [ALT]", ("ALT",)),
-    ])
-    def test_optional_swap_purchase_list(self, tmp_path, setting, expected):
-        path = tmp_path / "config.yaml"
-        path.write_text("eligible_funds: [CORE]\ntax_rates: {short_term: 0.2, long_term: 0.1}\n" + setting)
-        assert load_config(path).allowed_swap_funds == expected
 
     def test_loads_default_allocation(self, tmp_path: Path):
         """config identifies default allocation name."""
@@ -74,34 +61,10 @@ allocations:
 default_allocation: balanced
 eligible_funds: [VTI]
 
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
 """)
         config = load_config(config_yaml)
 
         assert config.default_allocation == "balanced"
-
-    def test_loads_tax_rates(self, tmp_path: Path):
-        """config loads short_term and long_term tax rates."""
-        config_yaml = tmp_path / "config.yaml"
-        config_yaml.write_text("""
-allocations:
-  default:
-    US: 0.60
-
-eligible_funds: [VTI]
-
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
-""")
-        config = load_config(config_yaml)
-
-        assert isinstance(config.tax_rates, TaxRates)
-        assert config.tax_rates.short_term == Decimal("0.37")
-        assert config.tax_rates.long_term == Decimal("0.20")
-
 
 class TestLoadSymbolMapping:
     """Tests for load_symbol_mapping function."""
@@ -217,9 +180,6 @@ allocations:
 default_allocation: test
 eligible_funds: [VTI]
 tolerance: 0.01
-tax_rates:
-  short_term: 0.32
-  long_term: 0.24
 """
 
 # Independently invented mixed-currency schema case: two earners, a retired
@@ -507,17 +467,6 @@ class TestConfigBundle:
 class TestConfigValidation:
     """Tests for config validation on load."""
 
-    def test_missing_tax_rates_raises(self, tmp_path: Path):
-        config_file = tmp_path / "config.yaml"
-        config_file.write_text("""
-allocations:
-  test:
-    US: 1.0
-eligible_funds: [VTI]
-""")
-        with pytest.raises(ValueError, match="tax_rates"):
-            load_config(config_file)
-
     def test_bad_default_allocation_raises(self, tmp_path: Path):
         config_file = tmp_path / "config.yaml"
         config_file.write_text("""
@@ -526,9 +475,6 @@ allocations:
     US: 1.0
 default_allocation: nonexistent
 eligible_funds: [VTI]
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
 """)
         with pytest.raises(ValueError, match="nonexistent"):
             load_config(config_file)
@@ -540,9 +486,6 @@ allocations:
   test:
     US: 1.0
 eligible_funds: []
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
 """)
         with pytest.raises(ValueError, match="eligible_fund"):
             load_config(config_file)
@@ -553,9 +496,6 @@ tax_rates:
 allocations:
   test:
     US: 1.0
-tax_rates:
-  short_term: 0.37
-  long_term: 0.20
 """)
         with pytest.raises(ValueError, match="eligible_fund"):
             load_config(config_file)
@@ -564,7 +504,7 @@ tax_rates:
 def test_only_expected_returns_are_read_from_the_market_assumptions(tmp_path):
     config = tmp_path / 'config.yaml'
     config.write_text("allocations: {test: {US: 1}}\ndefault_allocation: test\neligible_funds: [VTI]\n"
-                      "tax_rates: {short_term: .3, long_term: .15}\n"
+                      ""
                       "capital_market_assumptions: {US: {mu: 0.06, sigma: 0.16}, correlations: {US_Bonds: 0.1}}\n")
     cma = load_config(config).cma
     assert set(cma.assets) == {'US'} and cma.portfolio_mu({'US': 1.0}) == 0.06

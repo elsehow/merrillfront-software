@@ -8,13 +8,6 @@ already owns the rule. Nothing here exports or places orders.
 The agent-facing instructions are in `operator/REBALANCE_AGENT.md`; `init`
 copies them into each workspace as `AGENTS.md`.
 
-The broker configuration accepts an optional `allowed_swap_funds` list.
-Loss harvesting may introduce a replacement outside `eligible_funds` only
-when that replacement appears in the list. An empty list limits purchases to
-`eligible_funds`. Omitting the setting retains the configured equivalent pairs
-as possible replacements. Existing holdings remain eligible for sale under
-the normal lot rules.
-
 ## Starting
 
 Set `IBKR_TRANSITION_CONFIG` and the applicable `MERRILLFRONT_*` locations

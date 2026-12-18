@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from src.planner.config import Config, Equivalents, RebalanceRule, SymbolMapping, TaxRates
+from src.planner.config import Config, Equivalents, RebalanceRule, SymbolMapping
 from src.planner.merrillfront_trades import module
 from src.planner.optimizer import OptimizerInputs
 from src.planner.optimizer.composition import CompositionPolicy
@@ -55,7 +55,7 @@ def inputs(tmp_path, monkeypatch):
     mapping = SymbolMapping(_mappings={**{s: {'US': D(1)} for s in funds}, bond: {'Bonds': D(1)}}, _default={'US': D(1)}, _strict=True)
     config = Config(allocations={'target': {'US': D('.9')}}, default_allocation='target',
         eligible_funds=list(STOCKS), tolerance=D('.01'),
-        tax_rates=TaxRates(short_term=D('.32'), long_term=D('.24')), max_data_staleness_days=2,
+        max_data_staleness_days=2,
         wash_sale_window_days=31, buy_limit_buffer=D('0'), commission_per_share=D('.0035'),
         min_commission=D('.35'), estimated_spread_pct=D('0'), min_cash_reserve=D(100),
         loss_carryforward_st=D(0), loss_carryforward_lt=D(0), future_cash_needs=(), expected_cash_inflows=(),

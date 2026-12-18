@@ -173,7 +173,7 @@ def real_shaped_fund_world(tmp_path, monkeypatch):
 
 def build_fund_world(tmp_path, monkeypatch, **composition):
     """A household holding only funds, so the rule can trim lots:
-    VTI and its swap partner SCHB hold only Cedar, VXUS only Elm, VGSH is bonds."""
+    VTI and its wash-screen partner SCHB hold only Cedar, VXUS only Elm, VGSH is bonds."""
     import socket
     import subprocess
 
@@ -235,13 +235,11 @@ def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_fund
     assert set(bought) == {'VT', 'VGSH'} and all(shares > 0 for shares in bought.values())
     assert aware['tax_scenarios']['ca']  # before-credit Canadian assessment travels with the proposal
     assert any(f['code'] == 'replay_matched' for f in world.run('check', 'proposal', '--replay')['findings'])
-    # A held fund's swap partner can be bought when a loss is harvested, so it needs a quote
-    # (and a composition) even when it is not listed as an eligible purchase.
+    # Only the eligible purchases and the rule's two funds need quotes; a held fund's wash-screen partner does not.
     settings = yaml.safe_load((world.config / 'config.yaml').read_text())
     settings['eligible_funds'].remove('SCHB')
     (world.config / 'config.yaml').write_text(yaml.safe_dump(settings))
-    assert 'SCHB' in world.run('check', 'market')['evidence']['buy_candidates']
-    assert 'SCHB' in world.run('check', 'compositions')['evidence']['required']
+    assert 'SCHB' not in world.run('check', 'market')['evidence']['buy_candidates']
     # A changed trading setting makes the saved proposal stale.
     outdated = world.run('check', 'proposal', code=1)
     assert outdated['findings'][0]['code'] == 'proposal_outdated' and 'policy' in outdated['findings'][0]['message']

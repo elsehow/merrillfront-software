@@ -140,14 +140,12 @@ class TestPackageExports:
             Config,
             Equivalents,
             SymbolMapping,
-            TaxRates,
             load_config,
             load_equivalents,
             load_symbol_mapping,
         )
 
         assert Config is not None
-        assert TaxRates is not None
         assert SymbolMapping is not None
         assert Equivalents is not None
         assert callable(load_config)
@@ -190,7 +188,6 @@ class TestPackageExports:
             # Config
             "Config",
             "ConfigBundle",
-            "TaxRates",
             "SymbolMapping",
             "Equivalents",
             "load_all",

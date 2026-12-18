@@ -261,12 +261,12 @@ def test_staged_order_export_rounds_decimal_sell_marks():
 
 
 def test_config_text_output():
-    """`portfolio config` prints config dir, allocations, tax rates."""
+    """`portfolio config` prints config dir, allocations and eligible funds."""
     runner = CliRunner()
     result = runner.invoke(main, ["config"])
     assert result.exit_code == 0, result.output
     assert "Default allocation" in result.output
-    assert "Tax rates" in result.output
+    assert "Eligible funds" in result.output
 
 
 def test_config_json_output():
@@ -275,5 +275,5 @@ def test_config_json_output():
     result = runner.invoke(main, ["--json", "config"])
     assert result.exit_code == 0, result.output
     data = json.loads(result.output)
-    for key in ("config_dir", "default_allocation", "allocations", "eligible_funds", "tax_rates", "data_paths"):
+    for key in ("config_dir", "default_allocation", "allocations", "eligible_funds", "data_paths"):
         assert key in data
