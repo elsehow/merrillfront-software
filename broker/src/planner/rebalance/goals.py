@@ -5,8 +5,7 @@ readiness inspector that already owns the rule. A check may be run at any time
 and in any order; a goal whose dependencies are not satisfied reports `waiting`
 instead of guessing.
 
-Goal 9 describes an optional household policy study. Goal 12 rechecks the
-reviewed proposal in the broker before an order export.
+Goal 10 rechecks the reviewed proposal in the broker before an order export.
 """
 from __future__ import annotations
 
@@ -21,7 +20,6 @@ import yaml
 from ..loader import ParseError
 from ..merrillfront_facts import read_native
 from . import envelope
-from .context import POLICY_CONFIRM_COMMAND
 from .envelope import GoalResult, action
 from .workspace import digest
 
@@ -263,11 +261,8 @@ def check_identity(ctx, r, detail_limit=20):
 # -- 5 Target / mandate -------------------------------------------------------
 def check_mandate(ctx, r):
     from . import records
-    try:
-        name, weights = ctx.target
-        r.evidence['optimizer_asset_class_target'] = dict(name=name, weights={k: str(v) for k, v in weights.items()})
-    except EXPECTED_ERRORS:
-        pass  # reported by the policy goal, which owns that input
+    name, weights = ctx.target  # an unusable asset-class target is reported here
+    r.evidence['optimizer_asset_class_target'] = dict(name=name, weights={k: str(v) for k, v in weights.items()})
     mandate = ctx.mandate
     if mandate is None:
         r.ask('mandate', 'Which benchmark fund, target basis and identity basis, sleeve allocation (equity, bond, '
@@ -304,10 +299,7 @@ def check_mandate(ctx, r):
 def _compare_with_optimizer_target(ctx, r, mandate):
     """The sleeves set company targets; the lot optimizer follows config.yaml's
     asset-class target. They are separate inputs and must describe one allocation."""
-    try:
-        name, weights = ctx.target
-    except EXPECTED_ERRORS:
-        return  # the policy goal reports an unusable target
+    name, weights = ctx.target
     outside = ctx.workspace.additional_holdings
     evidence = read_native('valuation', 'compare-mandate', '-', body=dict(
         weights=weights, allocation=mandate['allocation'],
@@ -415,35 +407,7 @@ def check_market(ctx, r):
     return r.finish(f'{len(dates)} of {len(needed)} buy quotes{oldest}')
 
 
-# -- 8 Policy -----------------------------------------------------------------
-def check_policy(ctx, r):
-    policy = ctx.effective_policy
-    r.fingerprint = digest(policy)
-    r.evidence['configuration'] = policy
-    record = ctx.policy_record
-    confirm = POLICY_CONFIRM_COMMAND
-    status = 'confirmation required'
-    if record is None:
-        r.ask('policy', 'Confirm the trading policy with the owner (eligible purchases, cash reserve, costs, planned '
-                        'cash needs, restrictions). Ask whether to change the asset-class drift band.',
-              short='confirm the trading policy', command=confirm)
-    elif ctx.policy_objective_error:
-        r.ask('policy_objective_unsupported', ctx.policy_objective_error + ' Review and reconfirm the trading policy.',
-              short='reconfirm the trading policy for the tax-aware objective', command=confirm,
-              objective=record.get('objective'), drift_band=record.get('drift_band'), confirmed_on=record['confirmed_on'])
-    elif record['fingerprint'] != r.fingerprint:
-        r.ask('policy_changed', 'The trading policy changed since it was confirmed. Review it with the owner and '
-                                'confirm again.', short='reconfirm the changed trading policy', command=confirm,
-              confirmed_on=record['confirmed_on'])
-    else:
-        status = record['objective']
-        r.evidence['confirmed'] = dict(by=record['confirmed_by'], on=record['confirmed_on'],
-                                       objective=record['objective'], drift_band=record.get('drift_band'),
-                                       note=record.get('note'))
-    return r.finish(f'{len(ctx.cfg.eligible_funds)} eligible buys · reserve ${ctx.cfg.min_cash_reserve} · {status}')
-
-
-# -- 10 Readiness -------------------------------------------------------------
+# -- 8 Readiness --------------------------------------------------------------
 def check_readiness(ctx, r):
     from ..composition_workflow import readiness
     report = readiness(ctx.inputs, allow_identifier_matching=True)
@@ -481,7 +445,7 @@ def check_readiness(ctx, r):
                     else f'{len(report["blockers"])} unmet requirements')
 
 
-# -- 11 Proposal --------------------------------------------------------------
+# -- 9 Proposal ---------------------------------------------------------------
 def check_proposal(ctx, r, replay=False):
     propose = action('agent', 'Solve, size whole shares and validate the emitted trades.', f'{CMD} propose --write')
     record = ctx.proposal
@@ -538,7 +502,7 @@ def check_proposal(ctx, r, replay=False):
 
 
 INPUTS, GATES, RESULT, BEYOND = 'Inputs', 'Gates', 'Result', 'Beyond this CLI'
-_LEAVES = ('portfolio', 'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market', 'policy')
+_LEAVES = ('portfolio', 'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market')
 GOALS = (
     Goal('portfolio', 1, 'Portfolio', INPUTS, check=check_portfolio),
     Goal('compositions', 2, 'Compositions', INPUTS, check=check_compositions),
@@ -547,17 +511,14 @@ GOALS = (
     Goal('mandate', 5, 'Target / mandate', INPUTS, check=check_mandate),
     Goal('tax', 6, 'Tax configuration', INPUTS, check=check_tax),
     Goal('market', 7, 'Market snapshot', INPUTS, check=check_market),
-    Goal('policy', 8, 'Policy', INPUTS, check=check_policy),
-    Goal('recommendation', 9, 'Household recommendation', BEYOND,
-         external='Optional lifetime policy study.'),
-    Goal('readiness', 10, 'Readiness', GATES, _LEAVES, check_readiness),
-    Goal('proposal', 11, 'Proposal', RESULT, ('readiness',), check_proposal),
-    Goal('review', 12, 'Export review', BEYOND,
+    Goal('readiness', 8, 'Readiness', GATES, _LEAVES, check_readiness),
+    Goal('proposal', 9, 'Proposal', RESULT, ('readiness',), check_proposal),
+    Goal('review', 10, 'Export review', BEYOND,
          external='Broker export rechecks the reviewed trades and available cash.'),
 )
 BY_SLUG = {g.slug: g for g in GOALS}
-_ORDER = ('portfolio', 'compositions', 'mandate', 'tax', 'market', 'policy', 'bundle', 'identity',
-          'readiness', 'proposal', 'recommendation', 'review')
+_ORDER = ('portfolio', 'compositions', 'mandate', 'tax', 'market', 'bundle', 'identity',
+          'readiness', 'proposal', 'review')
 
 
 def _closure(slug):

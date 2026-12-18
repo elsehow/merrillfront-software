@@ -22,12 +22,10 @@ from .workspace import Workspace, digest, file_digest, plain
 
 LOOK_THROUGH_CLASSES = ('Equity', 'Reit')
 TARGET_BASES = ('published_stock_only_v1', 'reported_stock_market_values_v1', 'published_fund')
-TAX_AWARE_OBJECTIVE = 'tax_aware'
-POLICY_CONFIRM_COMMAND = 'portfolio rebalance policy confirm --confirmed-by NAME --write'
 IDENTITY_BASES = ('identifiers_only_v1', 'security_master_v1')
 SLEEVES = ('equity', 'bond', 'reit', 'cash')
-# Config fields that describe trading policy. Tax facts and file locations are
-# fingerprinted by the tax and portfolio goals instead.
+# Config fields outside the trading settings a proposal is bound to. Tax facts and
+# file locations are fingerprinted by the tax and portfolio goals instead.
 _NOT_POLICY = ('facts', 'data_paths', 'tax_rates', 'composition_policy_path', 'loss_carryforward_st',
                'loss_carryforward_lt', 'loss_carryforward_as_of_year', 'canada_net_capital_loss_cad',
                'canada_loss_bank_as_of_year')
@@ -225,24 +223,6 @@ class Context:
         return self.workspace.current('mandate')
 
     @cached_property
-    def policy_record(self):
-        return self.workspace.current('policy')
-
-    @property
-    def policy_objective_error(self):
-        record = self.policy_record
-        if record is None or record.get('objective') == TAX_AWARE_OBJECTIVE:
-            return None
-        if record.get('objective') == 'minimum_turnover':
-            return 'The selected policy uses the retired minimum_turnover objective.'
-        return 'The selected policy has no supported recorded objective.'
-
-    def require_policy_objective(self):
-        message = self.policy_objective_error
-        if message:
-            raise ValueError(f'{message} Reconfirm the trading policy with `{POLICY_CONFIRM_COMMAND}`.')
-
-    @cached_property
     def tax_record(self):
         return self.workspace.current('tax')
 
@@ -261,14 +241,9 @@ class Context:
     # -- effective configurations and their fingerprints -------------------
     @cached_property
     def effective_policy(self):
+        """The trading settings a saved proposal is bound to; changing one makes it stale."""
         name, weights = self.target
-        # Every Config field is part of a confirmed policy's identity, read or not:
-        # adding or removing one asks the owner to confirm the policy again.
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
-        if self.cfg.allowed_swap_funds is None:
-            values.pop("allowed_swap_funds")  # Preserve existing policy receipts.
-        if self.cfg.rule is None:
-            values.pop("rule")  # Likewise.
         values.update(
             allocation_name=name, target_allocation=weights,
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},
@@ -346,7 +321,6 @@ class Context:
     @cached_property
     def inputs(self):
         """Production inputs plus the pinned composition policy."""
-        self.require_policy_objective()
         base, _, _ = self.base_inputs
         return replace(base, composition_policy=self.composition_policy)
 
@@ -365,8 +339,6 @@ class Context:
             mandate=self.mandate['content_sha256'],
             tax=digest(self.effective_tax),
             policy=digest(self.effective_policy),
-            objective=digest(dict(objective=(self.policy_record or {}).get('objective'),
-                                  drift_band=(self.policy_record or {}).get('drift_band'))),
             quotes=self.quotes['content_sha256'],
             engine=self.engine_id, software=digest(self.software))
 

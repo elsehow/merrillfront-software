@@ -7,7 +7,6 @@ This module provides functions to load three configuration files:
 - equivalents.yaml: Wash sale equivalent groups
 """
 
-import math
 from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
@@ -49,52 +48,19 @@ class TaxRates:
 class AssetCMA:
     """Capital market assumptions for one asset class."""
     mu: float     # expected annual return (nominal, geometric)
-    sigma: float  # annualized volatility
-    dist_yield: float = 0.0  # annual distribution yield (dividends/interest)
-    qualified: bool = True  # True = qualified dividends (LTCG rate), False = ordinary income
 
 @dataclass(frozen=True)
 class CapitalMarketAssumptions:
-    """Forward-looking return, volatility, and correlation assumptions.
+    """Forward-looking expected returns.
 
-    Loaded from config.yaml capital_market_assumptions section.
-    The optimizer uses these assumptions for its return-aware drift penalty.
-
-    Ref: Vanguard VCMM (2024), AQR CMA (2024), Dimson-Marsh-Staunton.
-    See config.yaml for per-asset citations.
+    Loaded from config.yaml capital_market_assumptions section. The target
+    allocation's expected return discounts the reported cost of a sale.
     """
     assets: dict[str, AssetCMA]
-    correlations: dict[str, float]  # "US_Emerging": 0.68
 
     def portfolio_mu(self, weights: dict[str, float]) -> float:
         """Weighted average expected return."""
         return sum(weights.get(c, 0) * a.mu for c, a in self.assets.items())
-
-    def active_risk(self, dev_weights: dict[str, float]) -> float:
-        """Annualized tracking error of weight deviations: sqrt(devᵀ Σ dev).
-
-        dev_weights maps asset class to (actual − target) portfolio weight.
-        Classes missing from the CMA contribute nothing. This is the number
-        the tax-aware literature reports for its calibrations: Moehle et al.
-        (2021) run 0.2–0.5% active risk, Goldberg-Hand-Cai (2019) add
-        0.1–0.6% incremental TE from harvesting.
-        """
-        total = 0.0
-        for a, wa in dev_weights.items():
-            a_i = self.assets.get(a)
-            if not a_i:
-                continue
-            for b, wb in dev_weights.items():
-                a_j = self.assets.get(b)
-                if not a_j:
-                    continue
-                if a == b:
-                    rho = 1.0
-                else:
-                    rho = self.correlations.get(
-                        f"{a}_{b}", self.correlations.get(f"{b}_{a}", 0.0))
-                total += wa * wb * rho * a_i.sigma * a_j.sigma
-        return math.sqrt(max(0.0, total))
 
 
 @dataclass(frozen=True)
@@ -141,7 +107,6 @@ class Config:
         default_allocation: Name of the default allocation to use.
         eligible_funds: List of fund symbols eligible for purchase.
         tolerance: Rebalancing tolerance threshold.
-        expense_ratios: Fund expense ratios by symbol.
         tax_rates: Short-term and long-term tax rates.
         max_data_staleness_days: Maximum age of portfolio data in days.
         wash_sale_window_days: Wash sale window in days (typically 31).
@@ -156,7 +121,6 @@ class Config:
     default_allocation: str | None
     eligible_funds: list[str]
     tolerance: Decimal
-    expense_ratios: dict[str, Decimal]
     tax_rates: TaxRates
     max_data_staleness_days: int
     wash_sale_window_days: int
@@ -165,12 +129,6 @@ class Config:
     min_commission: Decimal
     estimated_spread_pct: Decimal
     min_cash_reserve: Decimal = Decimal("0")
-    simplification_value_per_symbol: Decimal = Decimal("0")
-    # Owner-stated one-time dollar value of holding one fewer position (USD).
-    # Unlike the retired uncalibrated bonus, this is the owner's own preference;
-    # the objective credits it per stock symbol fully exited and charges it per
-    # ticker newly opened.
-    position_hassle_usd: Decimal = Decimal("0")
     expected_holding_years: int = 10
     loss_carryforward_st: Decimal = Decimal("0")
     loss_carryforward_lt: Decimal = Decimal("0")
@@ -181,29 +139,9 @@ class Config:
     canada_loss_bank_as_of_year: int | None = None
     future_cash_needs: tuple[FutureCashNeed, ...] = ()
     expected_cash_inflows: tuple[FutureCashNeed, ...] = ()
-    # The bond target binds from below: the sleeve is a standing liquidity
-    # reserve (layoff runway), so the optimizer may trim overweight down to
-    # target but never plan bonds below it. Deviation pricing alone can't
-    # protect it — short-Treasury vol is so low that the drift penalty
-    # charges ~nothing to zero the class.
-    bond_target_is_floor: bool = False
-    comfort_zone: list[str] | None = None
     facts: Facts | None = None
     data_paths: dict[str, str] | None = None
-    # Cash-flow-aware rebalancing: how many months ahead to look when
-    # computing the bond reserve from future cash needs. See
-    # the cashflow review in the Rust rebalance crate.
-    cashflow_reserve_horizon_months: int = 12
     cma: CapitalMarketAssumptions | None = None
-    # Drift penalty preferences (optimizer/objective.py). The penalty is the
-    # certainty-equivalent cost of carrying active risk:
-    #   (risk_aversion / 2) · devᵀ Σ dev / V · drift_duration_years
-    # risk_aversion is relative risk aversion (CRRA γ): Dammon-Spatt-Zhang
-    # (2001) use 3; log utility is 1. drift_duration_years is how long a
-    # deviation persists before flows/harvests correct it — the horizon the
-    # one-shot tax cost is weighed against.
-    risk_aversion: float = 3.0
-    drift_duration_years: float = 3.0
     # Whether embedded gains escape tax at death (US step-up). False for
     # residents of jurisdictions with deemed disposition at death (e.g.
     # Canada): the tax is paid eventually regardless, so realizing a gain
@@ -367,8 +305,6 @@ def load_config(path: Path) -> Config:
     if not eligible:
         raise ValueError("config.yaml must specify at least one eligible_fund")
 
-    if _dec(data.get("simplification_value_per_symbol"), 0) != 0:
-        raise ValueError("simplification_value_per_symbol is retired; remove it or set it to zero")
 
     swap_funds = data.get("allowed_swap_funds")
     if swap_funds is not None and (not isinstance(swap_funds, list) or
@@ -402,18 +338,10 @@ def load_config(path: Path) -> Config:
     cma_raw = data.get("capital_market_assumptions")
     cma = None
     if cma_raw:
-        cma_assets = {}
-        cma_corr = cma_raw.get("correlations", {})
-        for cls, vals in cma_raw.items():
-            if cls == "correlations":
-                continue
-            cma_assets[cls] = AssetCMA(
-                mu=float(vals["mu"]),
-                sigma=float(vals["sigma"]),
-                dist_yield=float(vals.get("dist_yield", 0.0)),
-                qualified=bool(vals.get("qualified", True)),
-            )
-        cma = CapitalMarketAssumptions(assets=cma_assets, correlations=cma_corr)
+        # Only the expected returns are read; other entries are ignored.
+        cma = CapitalMarketAssumptions(assets={
+            cls: AssetCMA(mu=float(vals["mu"])) for cls, vals in cma_raw.items()
+            if isinstance(vals, dict) and "mu" in vals})
 
     return Config(
         allocations=allocations,
@@ -421,7 +349,6 @@ def load_config(path: Path) -> Config:
         eligible_funds=eligible,
         allowed_swap_funds=None if swap_funds is None else tuple(swap_funds),
         tolerance=_dec(data.get("tolerance"), 0.01),
-        expense_ratios=_to_decimal_dict(data.get("expense_ratios", {})),
         tax_rates=TaxRates(
             short_term=_dec(data["tax_rates"]["short_term"]),
             long_term=_dec(data["tax_rates"]["long_term"]),
@@ -433,7 +360,6 @@ def load_config(path: Path) -> Config:
         min_commission=_dec(ibkr.get("min_commission"), 0.35),
         estimated_spread_pct=_dec(ibkr.get("estimated_spread_pct"), 0.0001),
         min_cash_reserve=_dec(data.get("min_cash_reserve"), 0),
-        simplification_value_per_symbol=Decimal("0"),
         loss_carryforward_st=facts.us_carryforward_st if facts else Decimal("0"),
         loss_carryforward_lt=facts.us_carryforward_lt if facts else Decimal("0"),
         loss_carryforward_as_of_year=facts.us_carryforward_as_of_year if facts else None,
@@ -456,17 +382,11 @@ def load_config(path: Path) -> Config:
             )
             for e in data.get("expected_cash_inflows", [])
         ),
-        bond_target_is_floor=bool(data.get("bond_target_is_floor", False)),
-        comfort_zone=data.get("comfort_zone"),
         facts=facts,
         data_paths=data_paths,
-        cashflow_reserve_horizon_months=data.get("cashflow_reserve_horizon_months", 12),
         cma=cma,
-        risk_aversion=float(data.get("risk_aversion", 3.0)),
-        drift_duration_years=float(data.get("drift_duration_years", 3.0)),
         step_up_at_death=bool(data.get("step_up_at_death", True)),
         expected_holding_years=int(data.get("expected_holding_years", 10)),
-        position_hassle_usd=_dec(data.get("position_hassle_usd"), 0),
         equity_weights={k: float(v) for k, v in data["equity_weights"].items()} if data.get("equity_weights") else None,
         composition_policy_path=(path.parent / data['composition_policy']).resolve() if data.get('composition_policy') else None,
         rule=RebalanceRule.read(data.get('rule')),

@@ -19,8 +19,7 @@ from src.planner.cli import main
 
 DAY = date(2026, 10, 2)
 OWNER = 'Invented Owner'
-IN_SCOPE = ('portfolio', 'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market', 'policy',
-            'readiness', 'proposal')
+IN_SCOPE = ('portfolio', 'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market', 'readiness', 'proposal')
 
 
 class World:
@@ -64,7 +63,6 @@ class World:
         self.run('bundle', 'freeze', '--write')
         self.run('quotes', 'freeze', '--write')
         self.run('tax', 'confirm', '--confirmed-by', OWNER, '--write')
-        self.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
         return self.run('propose', '--write')['proposal']
 
 
@@ -174,7 +172,7 @@ def real_shaped_fund_world(tmp_path, monkeypatch):
 
 
 def build_fund_world(tmp_path, monkeypatch, **composition):
-    """A household holding only funds, so the tax-aware objective can trim lots:
+    """A household holding only funds, so the rule can trim lots:
     VTI and its swap partner SCHB hold only Cedar, VXUS only Elm, VGSH is bonds."""
     import socket
     import subprocess
@@ -223,10 +221,9 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
 
 def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_funds(fund_world):
     world = fund_world
-    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     aware = world.run('propose', '--write')['proposal']
     assert world.status()[0]['complete']
-    assert aware['objective'] == 'tax_aware' and aware['solver_status'] == 'rule' and aware['within_band']
+    assert aware['solver_status'] == 'rule' and aware['within_band']
     assert search_passed(aware['solver_status'])
     # Stock is above its band: the lot nearest its cost goes first, here the whole loss lot. That leaves the fund's
     # one company 25,901.07 above its target against a limit of 4,505.35; each dollar moved to the benchmark fund
@@ -238,9 +235,6 @@ def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_fund
     assert set(bought) == {'VT', 'VGSH'} and all(shares > 0 for shares in bought.values())
     assert aware['tax_scenarios']['ca']  # before-credit Canadian assessment travels with the proposal
     assert any(f['code'] == 'replay_matched' for f in world.run('check', 'proposal', '--replay')['findings'])
-    world.run('policy', 'confirm', '--drift-band', '.02', '--confirmed-by', OWNER, '--write')
-    outdated = world.run('check', 'proposal', code=1)
-    assert outdated['findings'][0]['code'] == 'proposal_outdated' and 'objective' in outdated['findings'][0]['message']
     # A held fund's swap partner can be bought when a loss is harvested, so it needs a quote
     # (and a composition) even when it is not listed as an eligible purchase.
     settings = yaml.safe_load((world.config / 'config.yaml').read_text())
@@ -248,44 +242,13 @@ def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_fund
     (world.config / 'config.yaml').write_text(yaml.safe_dump(settings))
     assert 'SCHB' in world.run('check', 'market')['evidence']['buy_candidates']
     assert 'SCHB' in world.run('check', 'compositions')['evidence']['required']
-
-
-def test_archived_turnover_confirmation_requires_reconfirmation(world):
-    from src.planner.rebalance.workspace import Workspace
-
-    world.run('init', '--write')
-    confirmation = world.run('policy', 'confirm', '--confirmed-by', OWNER)['confirmation']
-    workspace = Workspace(world.workspace)
-    assert workspace.current('policy') is None
-    assert confirmation['objective'] == 'tax_aware'
-    workspace.put('policy', confirmation)
-    assert world.run('check', 'policy')['evidence']['confirmed']['objective'] == 'tax_aware'
-    archived = workspace.put('policy', dict(confirmation, objective='minimum_turnover', drift_band='0.02'))
-    path = workspace.record_path('policy', archived['content_sha256'])
-    original = path.read_bytes()
-
-    policy = world.run('check', 'policy', code=1)
-    assert policy['status'] == 'needs_user'
-    question, = policy['questions']
-    assert question['id'] == 'policy_objective_unsupported'
-    assert question['objective'] == 'minimum_turnover'
-    assert question['drift_band'] == '0.02'
-    assert question['command'] == 'portfolio rebalance policy confirm --confirmed-by NAME --write'
-    assert 'No such option: --objective' in world.run('policy', 'confirm', '--objective', 'tax_aware',
-                                                      '--confirmed-by', OWNER, code=2)
-    refusal = json.loads(world.run('propose', '--write', code=2))
-    assert 'retired minimum_turnover objective' in refusal['error'] and question['command'] in refusal['error']
-    assert not refusal['written'] and workspace.current('policy') == archived
-
-    updated = world.run('policy', 'confirm', '--drift-band', '.02', '--confirmed-by', OWNER, '--write')['confirmation']
-    assert updated['objective'] == 'tax_aware' and updated['drift_band'] == archived['drift_band']
-    assert updated['fingerprint'] == archived['fingerprint'] and path.read_bytes() == original
-    assert world.run('check', 'policy')['evidence']['confirmed']['objective'] == 'tax_aware'
+    # A changed trading setting makes the saved proposal stale.
+    outdated = world.run('check', 'proposal', code=1)
+    assert outdated['findings'][0]['code'] == 'proposal_outdated' and 'policy' in outdated['findings'][0]['message']
 
 
 def test_real_shaped_funds_need_an_explicit_limit_and_every_ignored_share_is_logged(real_shaped_fund_world):
     world = real_shaped_fund_world
-    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     # Without a limit the reserves and the weightless benchmark row block, as they do today.
     strict = world.run('check', 'readiness', code=1)
     codes = {f['code'] for f in strict['findings'] if f['severity'] == 'blocker'}
@@ -361,13 +324,12 @@ def test_fresh_start_reports_every_goal_without_guessing(world):
     assert not payload['complete'] and payload['assessed'] == len(IN_SCOPE)
     assert goals['portfolio']['status'] == 'satisfied' and goals['portfolio']['expires_on'] == '2026-10-04'
     assert goals['compositions']['findings'][0]['code'] == 'composition_store_unavailable'
-    assert {goals[g]['status'] for g in ('mandate', 'tax', 'policy')} == {'needs_user'}
+    assert {goals[g]['status'] for g in ('mandate', 'tax')} == {'needs_user'}
     assert goals['market']['findings'][-1]['code'] == 'quotes_not_frozen'
     assert {goals[g]['status'] for g in ('bundle', 'identity', 'readiness', 'proposal')} == {'waiting'}
-    assert set(goals['readiness']['waiting_on']) == {'compositions', 'bundle', 'identity', 'mandate', 'tax',
-                                                     'market', 'policy'}
-    # External goals are listed, never passed.
-    assert {goals[g]['status'] for g in ('recommendation', 'review')} == {'unassessed'}
+    assert set(goals['readiness']['waiting_on']) == {'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market'}
+    # The external goal is listed, never passed.
+    assert goals['review']['status'] == 'unassessed'
     assert {s['actor'] for s in payload['next_actions']} == {'user', 'agent'}
     assert all(g['evaluated_on'] == DAY.isoformat() for g in goals.values())
 
@@ -392,13 +354,13 @@ def test_full_path_reaches_a_replayable_proposal(world):
     replay = world.run('check', 'proposal', '--replay')
     assert any(f['code'] == 'replay_matched' for f in replay['findings'])
     # Goals answer to their diagram number, and --json may follow the command.
-    assert world.run('check', '11')['fingerprint'] == replay['fingerprint']
+    assert world.run('check', '9')['fingerprint'] == replay['fingerprint']
     trailing = CliRunner().invoke(main, ['--config-dir', str(world.config), 'rebalance', '--workspace',
                                          str(world.workspace), '--as-of', DAY.isoformat(), 'check', 'mandate', '--json'])
     assert json.loads(trailing.stdout)['status'] == 'satisfied'
     assert Path(proposal['directory']).name == f'{DAY}-{proposal["run_id"]}'
     configuration = json.loads((Path(proposal['directory']) / 'configuration.json').read_text())
-    assert configuration['policy_confirmation']['objective'] == proposal['objective']
+    assert configuration['tax_confirmation']['subject'] == 'tax' and configuration['policy']['eligible_funds']
     assert proposal['software']['finplan'] == proposal['inputs']['engine']
     assert proposal['software']['broker_planner'] and proposal['software']['finplan_tax']
     assert proposal['stats']['transaction_cost'] >= 0
@@ -458,8 +420,8 @@ def test_text_diagram_shows_progress_and_who_acts_next(world):
                                        str(world.workspace), '--as-of', DAY.isoformat(), 'status'])
     assert result.exit_code == 1
     text = result.output
-    assert 'Rebalance as of 2026-10-02' in text and '1 of 10 met' in text
-    assert '✔  1 Portfolio' in text and '?  5 Target / mandate' in text and '· 10 Readiness' in text
+    assert 'Rebalance as of 2026-10-02' in text and '1 of 9 met' in text
+    assert '✔  1 Portfolio' in text and '?  5 Target / mandate' in text and '·  8 Readiness' in text
     assert 'Next   you:' in text and 'agent: (7) portfolio rebalance quotes freeze --write' in text
     assert all(len(line) <= 100 for line in text.splitlines())
 
@@ -470,7 +432,7 @@ def test_returning_later_keeps_confirmations_and_flags_what_lapsed(world):
     payload, goals = world.status(as_of=later, code=1)
     assert [f['code'] for f in goals['portfolio']['findings']] == ['report_stale']
     assert {f['code'] for f in goals['market']['findings']} == {'quote_stale'}
-    assert {goals[g]['status'] for g in ('compositions', 'bundle', 'identity', 'mandate', 'tax', 'policy')} == {'satisfied'}
+    assert {goals[g]['status'] for g in ('compositions', 'bundle', 'identity', 'mandate', 'tax')} == {'satisfied'}
     assert goals['readiness']['status'] == goals['proposal']['status'] == 'waiting'
     assert [s['actor'] for s in payload['next_actions']][:1] == ['user']
     # Composition evidence lapses on its own clock; nothing is silently carried forward.
@@ -487,15 +449,17 @@ def test_changed_inputs_reopen_exactly_the_goals_they_affect(world):
     _, goals = world.status(code=1)
     assert goals['proposal']['findings'][0]['code'] == 'proposal_outdated'
     assert 'mandate' in goals['proposal']['findings'][0]['message']
-    assert goals['policy']['status'] == goals['tax']['status'] == 'satisfied'
-    # An edited trading policy or tax profile must be reviewed with the owner again.
+    assert goals['tax']['status'] == 'satisfied'
+    # An edited trading setting makes the saved proposal stale.
     settings = yaml.safe_load((world.config / 'config.yaml').read_text())
     settings['min_cash_reserve'] = 75
     (world.config / 'config.yaml').write_text(yaml.safe_dump(settings))
+    _, goals = world.status(code=1)
+    assert 'policy' in goals['proposal']['findings'][0]['message']
+    # An edited tax profile must be reviewed with the owner again.
     changed = world.run('tax', 'set', '--niit-threshold', '250000', '--write')
     assert changed['written'] and changed['changed']['niit_threshold'] == dict(before=None, after=250000)
     _, goals = world.status(code=1)
-    assert goals['policy']['questions'][0]['id'] == 'policy_changed'
     assert goals['tax']['questions'][0]['id'] == 'tax_configuration_changed'
     assert goals['tax']['evidence']['configuration']['niit_threshold'] == '250000'
     assert goals['readiness']['status'] == 'waiting'
@@ -608,14 +572,14 @@ def test_sleeves_must_agree_with_the_lot_optimizers_asset_class_target(world):
     assert world.run('check', 'readiness', code=1)['status'] == 'waiting'
 
 
-def test_other_account_holdings_are_explicit_policy_inputs(world):
+def test_other_account_holdings_are_explicit_inputs_of_a_proposal(world):
     world.reach_proposal()
     manifest = json.loads((world.workspace / 'rebalance.json').read_text())
     manifest['additional_holdings'] = [dict(symbol='VTI', asset_class='Equity', value_usd='1000')]
     (world.workspace / 'rebalance.json').write_text(json.dumps(manifest))
     _, goals = world.status(code=1)
-    assert goals['policy']['questions'][0]['id'] == 'policy_changed'
-    assert goals['policy']['evidence']['configuration']['additional_holdings'] == manifest['additional_holdings']
+    assert goals['proposal']['findings'][0]['code'] == 'proposal_outdated'
+    assert 'policy' in goals['proposal']['findings'][0]['message']
     manifest['additional_holdings'] = [dict(symbol='USD', asset_class='Money', value_usd='8000')]
     (world.workspace / 'rebalance.json').write_text(json.dumps(manifest))
     assert 'Equity, Reit, Bond or Cash' in world.run('status', code=2)

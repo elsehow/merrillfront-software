@@ -38,15 +38,16 @@ provider parser changed.
 | 1 | `portfolio` | Selected report loads, passes source evidence, and is within `max_data_staleness_days` |
 | 2 | `compositions` | Every held or eligible equity fund and the benchmark has an accepted, fresh composition; every other equity holding is a listed direct company or an explicitly accepted unsourced fund |
 | 3 | `bundle` | A frozen bundle of those funds is pinned, still fresh, and not behind the store |
-| 4 | `identity` | `identifiers_only_v1`: every direct company has a CUSIP or SEDOL (unmatched stock is measured in goal 10). `security_master_v1`: every bundle row and direct company resolves in the registry |
+| 4 | `identity` | `identifiers_only_v1`: every direct company has a CUSIP or SEDOL (unmatched stock is measured in goal 8). `security_master_v1`: every bundle row and direct company resolves in the registry |
 | 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances; the sleeves agree with `config.yaml`'s asset-class target within `tolerance` |
 | 6 | `tax` | Tax profile and joint US/Canadian model load; owner confirmed the effective configuration |
 | 7 | `market` | Frozen dated quotes exist for every eligible purchase |
-| 8 | `policy` | Owner confirmed the effective trading policy; the rebalancing rule's settings are part of it |
-| 10 | `readiness` | Native readiness accepts the assembled inputs with no blockers |
-| 11 | `proposal` | A saved in-band, whole-share proposal from the rebalancing rule matches today's inputs exactly |
+| 8 | `readiness` | Native readiness accepts the assembled inputs with no blockers |
+| 9 | `proposal` | A saved in-band, whole-share proposal from the rebalancing rule matches today's inputs exactly |
 
-Goal 9 is an optional lifetime policy study. Goal 12 runs in the broker at export.
+Goal 10 runs in the broker at export. The trading settings in `config.yaml`, the
+rebalancing rule's among them, need no separate confirmation: a proposal records
+them, and changing one makes the saved proposal stale.
 With `IBKR_REBALANCE_WORKSPACE` set, broker review and export restore the selected
 proposal’s exact lots and whole-share orders against current inputs. Older bundles
 without retained execution data require a new proposal. Buy instructions require
@@ -82,17 +83,14 @@ from `$IBKR_TRANSITION_APP_ROOT`.
 | `compositions refresh \| import \| accept` | Maintain the composition store (network refresh: private runtime only) |
 | `direct generate` | Write the direct-securities file from the report's own CUSIP/ISIN fields |
 | `bundle freeze` | Freeze and pin the required funds |
-| `mandate confirm`, `policy confirm`, `tax confirm` | Record an owner decision |
+| `mandate confirm`, `tax confirm` | Record an owner decision |
 | `tax set` | Edit `tax_profile.yaml` after proving the planner loads it |
 | `quotes freeze [--from FILE]` | Pin buy quotes from a file or the planner's price feed |
 | `propose` | Readiness, the rule's basket, whole-share orders, emitted-trade review |
 
 Every mutating command is a dry run without `--write`.
-`policy confirm --confirmed-by NAME --write` records the tax-aware objective
-and any explicit `--drift-band`. Existing `tax_aware` confirmations still apply
-to the configuration they reviewed. If the selected confirmation records the
-retired `minimum_turnover` objective, review and reconfirm the policy, then
-generate a new proposal. Archived confirmations and proposals remain in the workspace.
+Trading-policy confirmations recorded by earlier versions stay in the workspace
+and are no longer read.
 
 Exit codes: `0` satisfied or done, `1` goal not satisfied, `2` could not run
 (with `--json`, `{"error": …}`).
@@ -142,7 +140,7 @@ A directory outside both applications:
 ```
 rebalance.json     manifest (below)
 current.json       which record of each kind is selected
-records/KIND/      immutable mandate, policy, tax, bundle, quotes, proposal records
+records/KIND/      immutable mandate, tax, bundle, quotes, proposal records
 proposals/NAME/    proposal.json, review.json, readiness.json, composition-policy.json, configuration.json
 AGENTS.md          operator instructions
 ```
@@ -192,7 +190,7 @@ purchases before whole-share fitting. `stats` reports the gains realized, losses
 harvested and transaction cost of the final orders.
 
 The stable identity for comparing trades across runs is `trades_id`. `plan_id` is the existing review
-identifier. Restoring a selected proposal preserves that identifier across processes. Goal 11 certifies the
+identifier. Restoring a selected proposal preserves that identifier across processes. Goal 9 certifies the
 company band only; sleeves left off target raise a `sleeves_off_target` caution.
 
 ## The rebalancing rule
@@ -249,7 +247,7 @@ refused with the review's message.
 
 ## Not covered
 
-- Tax-document intake and optional lifetime policy studies.
+- Tax-document intake.
 - Why a basket misses the company band: the review's message is passed through unchanged.
 - Funds whose stock weights sum above 100% (financing) are rejected by the
   parser; hold-and-accept them with `--accept-unsourced`.

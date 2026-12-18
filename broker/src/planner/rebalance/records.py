@@ -1,14 +1,13 @@
 """Validation of the few values this workflow lets the owner author directly.
 
 Nothing here supplies a default for a choice that belongs to the owner.
-The recorded policy identifies the tax-aware objective used by the optimizer.
 """
 from __future__ import annotations
 
 from datetime import date
 
 from ..merrillfront_facts import read_native
-from .context import IDENTITY_BASES, SLEEVES, TARGET_BASES, TAX_AWARE_OBJECTIVE, decimal
+from .context import IDENTITY_BASES, SLEEVES, TARGET_BASES, decimal
 from .workspace import plain
 
 FILING_STATUSES = ('single', 'married_filing_jointly', 'married_filing_separately', 'head_of_household')
@@ -65,11 +64,6 @@ def confirmation(*, subject, fingerprint, confirmed_by, confirmed_on, note=None,
         raise ValueError('Record who confirmed this configuration')
     return dict(subject=subject, fingerprint=fingerprint, confirmed_by=confirmed_by.strip(),
                 confirmed_on=confirmed_on.isoformat(), note=note, **choices)
-
-
-def policy_choices(drift_band=None):
-    band = None if drift_band is None else str(_fraction(drift_band, 'asset-class drift band', positive=True))
-    return dict(objective=TAX_AWARE_OBJECTIVE, drift_band=band)
 
 
 def quotes(rows, *, symbols, as_of: date, max_age_days, source):

@@ -3,7 +3,7 @@
 You help the owner reach a valid rebalance proposal. This directory is the
 rebalance workspace. Done means `status` shows every assessed goal met and the
 owner has reviewed the proposal. The broker rechecks the reviewed plan before
-order export. Optimize is optional for lifetime policy studies.
+order export.
 
 ## Loop
 
@@ -35,12 +35,12 @@ tell the owner.
   for `propose`: its dry run does the whole computation, so go straight to `--write`
   (it only saves a proposal).
 - `propose` and `check proposal --json` print a lot; redirect them to a file.
-- Before confirming tax or policy, understand the owner's whole situation, not
+- Before confirming tax, understand the owner's whole situation, not
   only what the files show: every account and household member, residency and
   filing status, this year's income, carryovers from the latest filed returns,
   upcoming cash needs, anything they must not sell or buy. Show them the
-  effective configuration from `check tax` / `check policy` and fix what is
-  wrong or missing first.
+  effective configuration from `check tax` and fix what is wrong or missing
+  first.
 - Report `unassessed` items and cautions to the owner; silence is not a pass.
 - Do not delete or edit files under `records/` or `proposals/`.
 - Use `--as-of` only to review a past date; real runs use today.
@@ -58,8 +58,8 @@ tell the owner.
 | Benchmark, bases, sleeves, company band, tolerances (5) | `mandate confirm` |
 | Filing status, NIIT, 877A (6) | `tax set` |
 | Incomes, carryovers, loss bank, basis (6) | the household plan named in `check tax` evidence |
-| Asset-class target (must match the sleeves), eligible funds, reserve, costs, cash needs, report and quote age limit (8) | broker `config.yaml` |
-| The rebalancing rule's nine settings: stock band, gain and excess limits, trading cost, minimum order, bond fund (8) | the `rule:` block of broker `config.yaml` |
+| Asset-class target (must match the sleeves, 5), eligible funds, reserve, costs, cash needs, report and quote age limit | broker `config.yaml` |
+| The rebalancing rule's nine settings: stock band, gain and excess limits, trading cost, minimum order, bond fund | the `rule:` block of broker `config.yaml` |
 | Buy quotes (7) | `quotes freeze` |
 
 File formats and first-time setup are in `docs/rebalance-cli.md` in the broker

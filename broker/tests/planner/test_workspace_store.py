@@ -13,7 +13,7 @@ spec = importlib.util.spec_from_file_location('workspace_model', Path(__file__).
 model = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(model)
 
-KINDS = ('mandate', 'policy', 'tax', 'quotes')
+KINDS = ('mandate', 'tax', 'quotes')
 
 
 def test_the_ddf0ef9_order_selects_a_proposal_before_its_evidence_exists():

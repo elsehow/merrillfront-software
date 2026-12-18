@@ -26,7 +26,6 @@ def selected_with_model(directory, config_dir, portfolio, target):
     record = ctx.proposal
     if record is None:
         raise ValueError('Generate a rebalance proposal in the selected workspace first')
-    ctx.require_policy_objective()
     if ctx.target[1] != target or ctx.portfolio != portfolio:
         raise ValueError('The displayed account or allocation differs from the saved rebalance')
     hashes = record.get('evidence_sha256', {})

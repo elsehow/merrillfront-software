@@ -328,41 +328,14 @@ def quotes_freeze_cmd(ctx, source, write):
     _act(ctx, actions.quotes_freeze, _context(ctx), source, write)
 
 
-# -- 8 Policy ---------------------------------------------------------------------
-@rebalance.group('policy')
-def policy_group():
-    """Review the trading policy used by the tax-aware optimizer."""
-
-
-@policy_group.command('confirm')
-@click.option('--drift-band', default=None, help='Asset-class drift band. Omit for the production default.')
-@click.option('--confirmed-by', required=True)
-@click.option('--note', default=None)
-@write_option
-@json_option
-@click.pass_context
-def policy_confirm_cmd(ctx, drift_band, confirmed_by, note, write):
-    """Record the owner's confirmation of the effective trading policy."""
-    _act(ctx, actions.policy_confirm, _context(ctx), drift_band, confirmed_by, note, write)
-
-
-# -- 11 Proposal ------------------------------------------------------------------
-def _proposal_context(ctx):
-    context = _context(ctx)
-    try:
-        context.require_policy_objective()
-    except EXPECTED_ERRORS as error:
-        _fail(ctx, str(error))
-    return context
-
-
+# -- 9 Proposal -------------------------------------------------------------------
 @rebalance.command('propose')
 @write_option
 @json_option
 @click.pass_context
 def propose_cmd(ctx, write):
     """Solve, size whole shares and validate the emitted trades from pinned inputs."""
-    context = _proposal_context(ctx)
+    context = _context(ctx)
     waiting = [r for r in evaluate(context, 'readiness').values() if r.status != 'satisfied']
     if waiting:
         _fail(ctx, 'Not ready to propose; unmet goals: '

@@ -217,8 +217,6 @@ allocations:
 default_allocation: test
 eligible_funds: [VTI]
 tolerance: 0.01
-expense_ratios:
-  VTI: 0.0003
 tax_rates:
   short_term: 0.32
   long_term: 0.24
@@ -563,19 +561,13 @@ tax_rates:
             load_config(config_file)
 
 
-def test_retired_simplification_bonus_cannot_be_reenabled(tmp_path):
+def test_only_expected_returns_are_read_from_the_market_assumptions(tmp_path):
     config = tmp_path / 'config.yaml'
-    config.write_text("allocations: {test: {US: 1}}\ndefault_allocation: test\neligible_funds: [VTI]\ntax_rates: {short_term: .3, long_term: .15}\nsimplification_value_per_symbol: 150\n")
-    with pytest.raises(ValueError, match='simplification_value_per_symbol is retired'):
-        load_config(config)
-    config.write_text(config.read_text().replace('150', '0'))
-    assert load_config(config).simplification_value_per_symbol == 0
-
-
-def test_owner_position_hassle_value_loads(tmp_path):
-    config = tmp_path / 'config.yaml'
-    config.write_text("allocations: {test: {US: 1}}\ndefault_allocation: test\neligible_funds: [VTI]\ntax_rates: {short_term: .3, long_term: .15}\nposition_hassle_usd: 50\n")
-    assert load_config(config).position_hassle_usd == 50
+    config.write_text("allocations: {test: {US: 1}}\ndefault_allocation: test\neligible_funds: [VTI]\n"
+                      "tax_rates: {short_term: .3, long_term: .15}\n"
+                      "capital_market_assumptions: {US: {mu: 0.06, sigma: 0.16}, correlations: {US_Bonds: 0.1}}\n")
+    cma = load_config(config).cma
+    assert set(cma.assets) == {'US'} and cma.portfolio_mu({'US': 1.0}) == 0.06
 
 
 @pytest.fixture(autouse=True)

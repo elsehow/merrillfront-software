@@ -14,7 +14,6 @@ import subprocess
 
 from . import records
 from ..runtime import stated_mode
-from .context import TAX_AWARE_OBJECTIVE
 from .workspace import digest, plain
 
 OPERATOR_FILE = Path(__file__).resolve().parents[3] / 'operator' / 'REBALANCE_AGENT.md'
@@ -215,17 +214,7 @@ def quotes_freeze(ctx, source_file, write):
     return _outcome(write, quotes=record)
 
 
-# -- 8 Policy ---------------------------------------------------------------------
-def policy_confirm(ctx, drift_band, confirmed_by, note, write):
-    record = records.confirmation(subject='policy', fingerprint=digest(ctx.effective_policy),
-                                  confirmed_by=confirmed_by, confirmed_on=ctx.as_of, note=note,
-                                  **records.policy_choices(drift_band))
-    if write:
-        record = ctx.workspace.put('policy', record)
-    return _outcome(write, confirmation=record, configuration=ctx.effective_policy)
-
-
-# -- 11 Proposal ------------------------------------------------------------------
+# -- 9 Proposal -------------------------------------------------------------------
 def build_proposal(ctx):
     """Readiness, the rule's basket, whole-share fit and emitted-trade review.
 
@@ -265,7 +254,6 @@ def build_proposal(ctx):
     return dict(
         as_of=ctx.as_of.isoformat(), inputs=ctx.fingerprints(), plan_id=review['plan_id'],
         trades_id=records.trades_identity(plan, orders), solver_status=plan.solver_status,
-        objective=TAX_AWARE_OBJECTIVE,
         sells=plain([asdict(s) for s in plan.sells]), buys=plain([asdict(b) for b in plan.buys]),
         orders=plain([asdict(o) for o in orders]),
         intended_buys=plain([asdict(b) for b in result.intended_buys]),
@@ -293,7 +281,7 @@ def build_proposal(ctx):
         _files=dict(execution=retained, review=plain(json.loads(json.dumps(review, default=str))),
                     readiness=plain(result.readiness), composition_policy=plain(packet),
                     configuration=dict(policy=ctx.effective_policy, tax=ctx.effective_tax,
-                                       policy_confirmation=ctx.policy_record, tax_confirmation=ctx.tax_record,
+                                       tax_confirmation=ctx.tax_record,
                                        mandate=ctx.mandate, quotes=ctx.quotes)))
 
 

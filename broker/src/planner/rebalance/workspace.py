@@ -25,7 +25,7 @@ from pathlib import Path
 import tempfile
 
 MANIFEST = 'rebalance.json'
-KINDS = ('mandate', 'policy', 'tax', 'bundle', 'quotes', 'proposal')
+KINDS = ('mandate', 'tax', 'bundle', 'quotes', 'proposal')
 COMPOSITION_KEYS = ('catalog', 'store', 'security_master', 'direct_securities')
 
 
