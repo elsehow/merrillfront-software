@@ -12,7 +12,7 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from planner.optimizer.native import invoke
 
-assert invoke('review', dict(kind='draw', requested=2, balances=[1, 4])) == ['1', '1']
+assert invoke('review', dict(kind='funding', floor=3, index=1, projected=1, available=5)) == dict(floor='3', sale='2', remaining='0')
 assert {name for name in sys.modules if name.startswith('planner.')} == {
     'planner.optimizer', 'planner.optimizer.native',
 }

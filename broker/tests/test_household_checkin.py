@@ -160,16 +160,15 @@ def test_unresolved_household_comparison_is_visible_and_cannot_close_review(tmp_
 def test_completed_comparison_retains_selected_trades_and_alternatives(tmp_path):
     snapshot, policy = example()
     policy['allocation'] = lambda *_: dict(
-        action='household_comparison', selected='sheltered_only', verdict='Rebalance in the sheltered accounts.',
-        candidates=dict(sheltered_only=dict(sheltered=[dict(account=dict(name='Example plan'), sell='AAA',
-                                                             buy='BBB', usd=D(25))]),
-                        taxable_only=dict(unavailable='Example alternative')))
+        action='household_comparison', selected='taxable_only', verdict='Rebalance in the taxable account.',
+        candidates=dict(taxable_only=dict(sells=[dict(symbol='AAA', usd=D(25))], buys=[dict(symbol='BBB', usd=D(25))]),
+                        hold=dict(unavailable='Example alternative')))
     values, revision = current_inputs(tmp_path, snapshot)
     report = check_in(snapshot, values, policy)
     allocation = report['allocation']
     selected = allocation['candidates'][allocation['selected']]
-    assert selected['sheltered'][0]['account']['name'] == 'Example plan'
-    assert allocation['candidates']['taxable_only']['unavailable'] == 'Example alternative'
+    assert selected['sells'][0]['symbol'] == 'AAA'
+    assert allocation['candidates']['hold']['unavailable'] == 'Example alternative'
     save_inputs(tmp_path, snapshot, values, revision, complete_with=policy)
     assert current_inputs(tmp_path, snapshot)[0]['last_reviewed'] == str(report['due'])
 

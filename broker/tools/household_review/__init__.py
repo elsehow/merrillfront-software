@@ -168,8 +168,6 @@ def check_in(snapshot, inputs, policy):
         verdict = 'Raise cash from taxable short-term bonds'
     elif allocation.get('verdict'):
         verdict = allocation['verdict']
-    elif allocation.get('internal_exchanges'):
-        verdict = 'Rebalance inside the sheltered account'
     elif withdrawal['action'] != 'skip_distribution':
         verdict = 'Review the conditional retirement withdrawal'
     elif sensitivity_gap and not first_gap:
@@ -182,8 +180,6 @@ def check_in(snapshot, inputs, policy):
         verdict = 'Reconcile the difference from plan'
     elif first_gap:
         verdict = 'Plan for a cash shortfall'
-    elif allocation.get('unfilled_usd'):
-        verdict = 'Carry the remaining allocation drift to review'
     else:
         verdict = 'On track for this cash forecast. No trades.'
     lifetime = None
