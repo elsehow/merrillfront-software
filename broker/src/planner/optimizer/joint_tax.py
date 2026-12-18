@@ -1,11 +1,8 @@
 """Separate US and Canadian ledgers on one set of sale decisions.
 
-The search objective is a before-credit planning scenario over Rust's
-piecewise-linear graph of the year (``accounts``, ``value``): US character
-netting and annual brackets, NIIT and the ordinary loss deduction, and Canada
-on native CAD pools with an allowable-basis bank, each country keeping its
-unused loss assets. The graph is an approximation the MILP needs and is used
-only to search (``tax::bridge`` says where it departs from the engine).
+The model prices a before-credit planning scenario: US character netting and
+annual brackets, NIIT and the ordinary loss deduction, and Canada on native CAD
+pools with an allowable-basis bank, each country keeping its unused loss assets.
 
 Every figure this module reports is the proved engine's dry run of the year
 with the plan's trades (``assess``, ``priced``): each country's tax before
@@ -17,7 +14,6 @@ from decimal import Decimal
 
 
 from ..tax import PortfolioTaxProfile
-from .types import _Rates
 
 
 @dataclass(frozen=True)
@@ -43,23 +39,6 @@ class JointTaxModel:
     broker_interest_usd: Decimal = Decimal(0)
     native_cad_basis: dict[int, tuple[Decimal, Decimal, Decimal]] | None = None
     native_cad_per_usd: Decimal | None = None
-
-    def inputs(self, st, lt, ca_gain):
-        p = self.profile
-        salary = float(p.canada_salary_cad if p.canada_salary_cad is not None else p.canada_salary * Decimal(str(self.fx)))
-        interest = float(self.broker_interest_usd)
-        ca_distributions = self.dividends if self.ca_distributions_usd is None else self.ca_distributions_usd
-        return {
-            'salary': float(p.expected_salary), 'distributions': self.dividends + interest, 'qualified': self.qualified,
-            'st': self.starting_st + st, 'lt': self.starting_lt + lt,
-            'ca_ordinary': salary + (ca_distributions + interest) * self.fx,
-            'ca_gain': self.ca_ytd + ca_gain, 'ca_bank': self.ca_bank,
-        }
-
-    def accounts(self, st, lt, ca_gain):
-        from ..merrillfront_tax import evaluate_bridge, policies
-        values = evaluate_bridge('annual', self.inputs(st, lt, ca_gain), **policies(self.profile))
-        return {key: float(value) for key, value in values.items()}
 
     def year(self, st, lt, ca_gain):
         """The proved engine's request for the year with these sales: the
@@ -104,12 +83,6 @@ class JointTaxModel:
         """The engine's US tax before credits on ``step`` more of long-term
         gain, per dollar."""
         return (self.assess(0.0, step, 0.0)[0]['us_tax'] - self.assess(0.0, 0.0, 0.0)[0]['us_tax']) / step
-
-    def value(self, st, lt, ca_gain, r: _Rates, config):
-        """The search's cost of these sales, over the graph."""
-        after = self.accounts(st, lt, ca_gain)
-        before = self.accounts(0.0, 0.0, 0.0)
-        return self._valued(after, before, st, lt, ca_gain, r.rate_lt, config)
 
     def priced(self, st, lt, ca_gain, config):
         """The reported cost of these sales: the same valuation, of the

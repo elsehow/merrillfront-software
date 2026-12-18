@@ -18,7 +18,7 @@ from .config import load_config, load_equivalents, load_symbol_mapping
 from .exposure import calculate_exposure, exposure_percentages
 from .filters import FILTERS, query_lots
 from .loader import ParseError, load_portfolio
-from .orders import _aggregate_sells_from_plan, compute_buy_orders, finalize_buy_orders
+from .orders import _aggregate_sells_from_plan
 from .optimizer.trade_plan import deferred_consolidations
 from .plan_review import review_plan
 
@@ -305,24 +305,23 @@ def exposure_cmd(
         click.echo(f"{ac:<20} {cur_s:>10} {tgt_s:>10} {drift_s:>10}")
 
 
-def _selected_or_finalized(portfolio, cfg, mapping, equivalents, target, config_dir):
+def _selected_workspace():
+    """Plans and exports come only from a proposal prepared in a selected rebalance workspace."""
     workspace = os.environ.get('IBKR_REBALANCE_WORKSPACE')
-    if workspace:
-        from .rebalance.selected import selected_with_model
-        try:
-            return selected_with_model(workspace, config_dir, portfolio, target)
-        except ValueError as error:
-            raise click.ClickException(str(error)) from error
+    if not workspace:
+        raise click.ClickException(
+            'No rebalance workspace is selected. Prepare a proposal with `portfolio rebalance` first, '
+            'then run this command with IBKR_REBALANCE_WORKSPACE set to that workspace.')
+    return workspace
 
-    from .planning_inputs import attach_shared_review, shared_inputs
-    from .transition import compute_transition_plan
-    if cfg.facts is None:
-        raise click.ClickException('Planning requires shared household facts and native Canadian basis.')
-    inputs, model, warnings = shared_inputs(portfolio, cfg, mapping, equivalents, target, config_dir)
-    plan = compute_transition_plan(inputs)
-    orders = compute_buy_orders(plan, portfolio, cfg)
-    plan = finalize_buy_orders(plan, portfolio, orders, cfg, mapping, target)
-    return attach_shared_review(plan, inputs, model, warnings), orders, model
+
+def _selected_plan(workspace, portfolio, target, config_dir):
+    """The saved, rechecked proposal of the selected rebalance workspace."""
+    from .rebalance.selected import selected_with_model
+    try:
+        return selected_with_model(workspace, config_dir, portfolio, target)
+    except ValueError as error:
+        raise click.ClickException(str(error)) from error
 
 
 def _echo_deferred(plan) -> None:
@@ -341,15 +340,15 @@ def plan_cmd(
     realized: Path | None,
     target: str | None,
 ) -> None:
-    """Run the optimizer and print the proposed TradePlan."""
+    """Print the selected rebalance workspace's reviewed TradePlan."""
+    workspace = _selected_workspace()
     config_dir = ctx.obj["config_dir"]
     cfg = load_config(config_dir / "config.yaml")
     mapping = load_symbol_mapping(config_dir / "symbol_mapping.yaml")
     equivalents = load_equivalents(config_dir / "equivalents.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
-    evidence = config_dir / 'source_evidence.yaml' if os.environ.get('IBKR_REBALANCE_WORKSPACE') else None
-    portfolio = load_portfolio(positions, realized, evidence_path=evidence)
+    portfolio = load_portfolio(positions, realized, evidence_path=config_dir / 'source_evidence.yaml')
 
     target_name = target or cfg.default_allocation
     if not target_name or target_name not in cfg.allocations:
@@ -365,7 +364,7 @@ def plan_cmd(
     else:
         target_alloc = cfg.allocations[target_name]
 
-    plan, orders, _ = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
+    plan, orders, _ = _selected_plan(workspace, portfolio, target_alloc, config_dir)
 
     review = review_plan(plan, portfolio, orders)
     if ctx.obj["as_json"]:
@@ -389,8 +388,6 @@ def plan_cmd(
                 for b in plan.buys
             ],
             "stats": {
-                "net_benefit": plan.net_benefit,
-                "tax_alpha": plan.tax_alpha,
                 "total_losses_harvested": plan.total_losses_harvested,
                 "total_gains_realized": plan.total_gains_realized,
                 "transaction_cost": plan.transaction_cost,
@@ -450,12 +447,8 @@ def plan_cmd(
         click.echo()
 
     click.echo(f"Solver status:           {plan.solver_status}")
-    if plan.verification:
-        click.echo(f"Verification:            {plan.verification}")
-    click.echo(f"Conditional before-credit benefit: {_fmt_money(plan.net_benefit)}")
     for warning in plan.planning_warnings:
         click.echo(warning)
-    click.echo(f"Tax alpha:               {_fmt_money(plan.tax_alpha)}")
     click.echo(f"Losses harvested:        {_fmt_money(plan.total_losses_harvested)}")
     click.echo(f"Gains realized:          {_fmt_money(plan.total_gains_realized)}")
     click.echo(f"Transaction cost:        {_fmt_money(plan.transaction_cost)}")
@@ -472,7 +465,7 @@ def plan_cmd(
     default=Path("data/basket.csv"),
     help="Output stem for .review.json and .zip (default: data/basket).",
 )
-@click.option("--plan-id", help="Identifier displayed by portfolio plan. Required for a selected workspace.")
+@click.option("--plan-id", help="Identifier displayed by portfolio plan. Required.")
 @click.option("--pretrade-accounting", type=click.Path(path_type=Path, dir_okay=False),
               help="Opening accounting evidence required for order export.")
 @click.pass_context
@@ -486,14 +479,14 @@ def export_cmd(
     pretrade_accounting: Path | None,
 ) -> None:
     """Check the reviewed trades on native books before writing the order bundle."""
+    workspace = _selected_workspace()
     config_dir = ctx.obj["config_dir"]
     cfg = load_config(config_dir / "config.yaml")
     mapping = load_symbol_mapping(config_dir / "symbol_mapping.yaml")
     equivalents = load_equivalents(config_dir / "equivalents.yaml")
 
     positions, realized = _resolve_data_paths(positions, realized, config_dir)
-    evidence = config_dir / 'source_evidence.yaml' if os.environ.get('IBKR_REBALANCE_WORKSPACE') else None
-    portfolio = load_portfolio(positions, realized, evidence_path=evidence)
+    portfolio = load_portfolio(positions, realized, evidence_path=config_dir / 'source_evidence.yaml')
 
     target_name = target or cfg.default_allocation
     if not target_name or target_name not in cfg.allocations:
@@ -509,9 +502,9 @@ def export_cmd(
             raise click.ClickException(str(error)) from error
     else:
         target_alloc = cfg.allocations[target_name]
-    plan, orders, model = _selected_or_finalized(portfolio, cfg, mapping, equivalents, target_alloc, config_dir)
+    plan, orders, model = _selected_plan(workspace, portfolio, target_alloc, config_dir)
     review = review_plan(plan, portfolio, orders)
-    if (os.environ.get("IBKR_REBALANCE_WORKSPACE") or plan_id is not None) and plan_id != review["plan_id"]:
+    if plan_id != review["plan_id"]:
         raise click.ClickException("Supply the current reviewed --plan-id from portfolio plan.")
     output.parent.mkdir(parents=True, exist_ok=True)
     review_path = output.with_suffix('.review.json')

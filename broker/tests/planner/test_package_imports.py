@@ -34,3 +34,24 @@ def test_package_exports_and_command_survive_explicit_module_imports():
             assert getattr(package, name) is not None
     assert planner.cli is main
     assert planner.TradePlan is optimizer.TradePlan
+
+
+def test_optimizer_package_exports_only_the_rule_review_names():
+    import pytest
+    from src.planner import optimizer
+
+    assert set(optimizer.__all__) == {
+        'BuyOrder', 'BuyAction', 'SellAction', 'TradePlan', 'OptimizerError', 'PostconditionViolation',
+        'Violation', 'OptimizerInputs', 'CompositionPolicy',
+    }
+    from src.planner.optimizer.inputs import OptimizerInputs
+    assert optimizer.OptimizerInputs is OptimizerInputs
+    for name in ('compute_optimal_actions', 'ProblemData', 'OptLot', 'validate_plan', 'build_and_solve'):
+        with pytest.raises(AttributeError):
+            getattr(optimizer, name)
+
+
+def test_native_binaries_name_only_the_rule_executable():
+    from src.planner.optimizer.native import binaries, binary_path
+
+    assert binaries() == (binary_path(),)

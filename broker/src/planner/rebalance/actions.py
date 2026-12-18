@@ -233,7 +233,7 @@ def build_proposal(ctx):
     underlying gate's message when any of them refuses the inputs.
     """
     from ..composition_workflow import propose
-    from ..optimizer.composition import company_risk_coeff, policy_id
+    from ..optimizer.composition import policy_id
     from ..optimizer.trade_plan import deferred_consolidations
     from ..plan_review import review_plan
     from ..planning_inputs import attach_shared_review
@@ -250,16 +250,13 @@ def build_proposal(ctx):
     policy = inputs.composition_policy
     exposure = plan.composition_review['result']
     drift_after = {k: Decimal(v) for k, v in exposure['fixed_target_drift_usd'].items()}
-    coeff = company_risk_coeff(plan.composition_review['packet']['model'], inputs.config)
-    risk_before = coeff * sum(float(row['drift_usd']) ** 2 for row in exposure['before']['companies'].values())
-    risk_after = coeff * sum(float(amount) ** 2 for amount in drift_after.values())
     largest = sorted(drift_after, key=lambda k: abs(drift_after[k]), reverse=True)[:10]
     uncertainty = dict(exposure.get('uncertainty') or {})
     intervals = uncertainty.pop('company_drift_intervals_usd', None)
     if intervals is not None:
         uncertainty['largest_company_drift_intervals_usd'] = {k: intervals[k] for k in largest if k in intervals}
     packet = {k: v for k, v in asdict(policy).items() if k not in ('binary', 'today', 'analysis_scenario')}
-    # Preserve the exact solver object for review and export across processes.
+    # Preserve the exact reviewed trades for review and export across processes.
     # Its large composition proof already lives in the sealed review artifact.
     from ..joint_store import decimal_json
     retained = json.loads(json.dumps(dict(plan=asdict(replace(plan, composition_review={})),
@@ -272,8 +269,8 @@ def build_proposal(ctx):
         sells=plain([asdict(s) for s in plan.sells]), buys=plain([asdict(b) for b in plan.buys]),
         orders=plain([asdict(o) for o in orders]),
         intended_buys=plain([asdict(b) for b in result.intended_buys]),
-        software=ctx.software, verification=plan.verification, rule=plain(plan.rule),
-        diagnostics=plan.diagnostics, order_review={k: v for k, v in plan.verification_receipt.items() if k != 'composition'},
+        software=ctx.software, rule=plain(plan.rule),
+        order_review={k: v for k, v in plan.verification_receipt.items() if k != 'composition'},
         within_band=bool(exposure['within_band']),
         # A reading aid copied from the native review; review.json holds every company.
         exposure=dict(band_usd=exposure['band_usd'], violations=exposure['violations'],
@@ -284,11 +281,7 @@ def build_proposal(ctx):
                       normalized_funds_after=dict(
                           actual=exposure['after']['actual_coverage'].get('normalized_funds', {}),
                           target=exposure['after']['target_coverage'].get('normalized_funds', {}))),
-        stats=dict(net_benefit=plan.net_benefit, tax_alpha=plan.tax_alpha,
-                   company_risk_cost_before_usd=risk_before, company_risk_cost_after_usd=risk_after,
-                   net_benefit_including_company_risk_usd=plan.net_benefit + risk_before - risk_after,
-                   simplification_value_usd=plan.simplification_value,
-                   total_losses_harvested=plan.total_losses_harvested,
+        stats=dict(total_losses_harvested=plan.total_losses_harvested,
                    total_gains_realized=plan.total_gains_realized, transaction_cost=plan.transaction_cost),
         tax_scenarios=plain(plan.tax_scenarios), planning_warnings=list(plan.planning_warnings),
         # Stocks left out of consolidation until every gain lot earns the long-term rate.

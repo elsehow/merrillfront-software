@@ -73,7 +73,7 @@ def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
             raise ValueError('Frozen quote is stale or future-dated: '+symbol)
         marks[symbol],stamps[symbol]=value,stamp
     plan,orders=rule.propose(inputs,marks,stamps)
-    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation,
+    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,
         frozen_marks={order.symbol:order.price for order in orders})
     validate_review(finalized,inputs.portfolio,orders,policy=policy)
     return CompositionProposal(report, finalized, tuple(orders), tuple(plan.buys))

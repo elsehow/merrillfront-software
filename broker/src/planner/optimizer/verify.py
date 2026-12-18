@@ -9,43 +9,6 @@ from ..instruments import NON_TRADABLE
 from ..merrillfront_tax import _wire
 
 
-def freeze_evidence(problem):
-    """Retain the constraint inputs before solver extraction and share rounding."""
-    actions = {}
-
-    def add(lots, *names):
-        for lot in lots:
-            actions.setdefault(lot.idx, set()).update(names)
-
-    add(problem.etf_loss_lots, 'sell', 'swap')
-    add(problem.stk_loss_lots, 'harvest')
-    add(problem.etf_rebal_lots, 'rebal_sell')
-    consolidate = [
-        lot for info in problem.symbol_infos.values()
-        for lot in (*info.gaining_lots, *(problem.stk_loss_lots[i]
-                                        for i in info.losing_lot_indices))
-    ]
-    add(consolidate, 'consolidate')
-    return {
-        'equity_range': problem.equity_range,
-        'blocked_sales': sorted(problem.blocked_sales),
-        'sale_actions': {idx: sorted(names) for idx, names in actions.items()},
-        'blocked_loss_lots': sorted({lot.idx for lot in (
-            *problem.etf_loss_lots, *problem.stk_loss_lots, *problem.etf_rebal_lots,
-            *consolidate) if lot.wash_restricted}),
-        'buy_classes': dict(problem.buy_symbols_list),
-        'harvest_classes': sorted({name for lot in problem.etf_loss_lots
-                                   for name, weight in (lot.exposure or ((lot.asset_class, 1),))
-                                   if weight > 0}),
-        'required_exits': sorted(problem.required_exits),
-        'target': problem.target_pct,
-        'target_forward': problem.target_forward_pct,
-        'drift_band': problem.drift_band,
-        'bond_floor': problem.cashflow_bond_floor,
-        'allocation_anchor': problem.allocation_anchor,
-    }
-
-
 def _trial(model):
     year = model.year(0, 0, 0)
     year.pop('operation')
@@ -82,20 +45,13 @@ def _tax_context(model, portfolio, buy_symbols):
     }
 
 
-def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
-                  evidence=None, joint_tax=None, target=None, blocked_buys=frozenset(),
-                  as_of=None, composition_model=None, equivalents=None, expected_source_id=None, frozen_marks=None):
+def build_request(plan, portfolio, config, mapping, *, orders=(), joint_tax=None, blocked_buys=frozenset(),
+                  as_of=None, equivalents=None, expected_source_id=None, frozen_marks=None):
     """Use frozen quotes and quantities already supplied to the order adapter."""
     from .composition import _source
 
     if expected_source_id is not None and (expected_source_id != _source(portfolio) or as_of != clock.today()):
         raise ValueError('Frozen verifier portfolio or evaluation date changed')
-    if problem is not None:
-        evidence = freeze_evidence(problem)
-        joint_tax = problem.joint_tax if joint_tax is None else joint_tax
-        composition_model = problem.composition_model if composition_model is None else composition_model
-    if evidence is not None and target is not None and dict(evidence['target']) != dict(target):
-        raise ValueError('Frozen verifier target differs from the rounded proposal target')
 
     symbols = {lot.symbol for lot in portfolio.lots}
     symbols.update(order.symbol for order in orders)
@@ -105,9 +61,7 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
     for trade in portfolio.realized_trades:
         if trade.realized_pnl < 0:
             recent_losses.setdefault(trade.symbol, []).append(trade.trade_date.isoformat())
-    packet = composition_model
-    if packet is None and plan.composition_review:
-        packet = plan.composition_review['packet']
+    packet = plan.composition_review['packet'] if plan.composition_review else None
     if packet is not None and packet['source_id'] != _source(portfolio):
         raise ValueError('Frozen composition evidence differs from the source portfolio')
 
@@ -164,17 +118,10 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), problem=None,
                                for symbol in symbols} if equivalents is not None else {},
         'blocked_buys': sorted(blocked_buys),
         'non_tradable': sorted(NON_TRADABLE),
-        'evidence': evidence,
+        'evidence': None,
         'composition': packet['request'] if packet else None,
         'tax': _tax_context(joint_tax, portfolio, [o.symbol for o in orders]) if joint_tax is not None else None,
     })
-
-
-def household_requirements(anchor=None, mandate=None):
-    mandate = mandate or {}
-    return _wire(dict(allocation_anchor=anchor or {}, bond_floor=mandate.get('bond_floor_usd'),
-                      restricted_loss_lots=mandate.get('restricted_loss_lots', []),
-                      blocked_buys=mandate.get('blocked_buy_symbols', [])))
 
 
 def _request_id(request):
@@ -184,13 +131,13 @@ def _request_id(request):
     return _digest(json.loads(json.dumps(request)))
 
 
-def finalize_plan(plan, portfolio, config, mapping, *, household=None, **facts):
+def finalize_plan(plan, portfolio, config, mapping, **facts):
     """Use the verifier's marked allocation and fee estimate for the rounded plan."""
     from .composition import _digest, _plan_id, _source
     from .native import invoke
 
     request = build_request(plan, portfolio, config, mapping, **facts)
-    receipt = invoke('finalize', dict(request, household=household))
+    receipt = invoke('finalize', request)
     _check_receipt_status(receipt)
     if receipt['violations']:
         from .errors import PostconditionViolation
@@ -238,41 +185,3 @@ def check_receipt_binding(plan, portfolio, orders):
             or receipt.get('receipt_sha256') != _digest({k: v for k, v in receipt.items()
                                                          if k != 'receipt_sha256'})):
         raise ValueError('Rounded basket verification is stale or invalid')
-
-
-def verify_retained_plan(plan, orders, inputs, *, household):
-    """Replay native verification against current inputs and the exact saved basket."""
-    from .composition import _digest
-    from .native import invoke
-
-    receipt = plan.verification_receipt
-    if not receipt:
-        raise ValueError('A retained basket requires a rounded verification receipt')
-    check_receipt_binding(plan, inputs.portfolio, orders)
-    if any(not isinstance(value, Decimal) for order in orders
-           for value in (order.price, order.limit_price, order.dollars)):
-        raise ValueError('Retained order prices and limit amounts must be Decimal values')
-    context = plan.verification_context
-    request = build_request(plan, inputs.portfolio, inputs.config, inputs.mapping, orders=orders,
-                            evidence=context.get('evidence'), target=inputs.target_allocation,
-                            blocked_buys=context.get('blocked_buys', ()),
-                            equivalents=inputs.equivalents if context.get('has_equivalents') else None,
-                            frozen_marks=context.get('frozen_marks'),
-                            joint_tax=inputs.joint_tax if receipt.get('tax_context_sha256') else None)
-    tax_id = _digest(request['tax']) if request['tax'] is not None else None
-    if tax_id != receipt.get('tax_context_sha256'):
-        raise ValueError('Current native tax facts differ from rounded verification inputs')
-    if _request_id(request) != receipt.get('request_sha256'):
-        raise ValueError('Current inputs differ from rounded verification inputs')
-
-    request['reported'].update(_wire(dict(transaction_cost=plan.transaction_cost,
-                                         allocation=plan.post_trade_allocation)))
-    reviewed = invoke('verify', dict(request, household=household))
-    _check_receipt_status(reviewed)
-    if reviewed['violations']:
-        messages = '; '.join(v['message'] for v in reviewed['violations'])
-        raise ValueError('Retained plan is infeasible. ' + messages)
-    bound_fields = {'request_sha256', 'tax_context_sha256', 'source_sha256', 'plan_sha256',
-                    'orders_sha256', 'receipt_sha256'}
-    if reviewed != {k: v for k, v in receipt.items() if k not in bound_fields}:
-        raise ValueError('Retained receipt differs from current native rounded verification')

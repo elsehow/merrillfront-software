@@ -17,7 +17,7 @@ def fixture():
     book = Portfolio((lot,), Cash('USD', D(5000), (('USD', D(1000)), ('CAD', D(6000))), (('USD', D(1000)),)), (), (), day,
                       price_as_of=day.isoformat())
     plan = TradePlan((SellAction('VTI', 'US', 1000, 200, 0, 'sell', 10),), (), {'US': 9000, 'Cash': 6000},
-                      0, 0, 0, 0, 200, 1, 'optimal', source_revision='source-hash', tax_scenarios={'provenance': 'fixture'})
+                      0, 0, 200, 1, 'rule', source_revision='source-hash', tax_scenarios={'provenance': 'fixture'})
     return plan, book
 
 
@@ -31,15 +31,13 @@ def test_review_contains_exact_lots_and_changes_id_with_inputs():
     assert not first['export_blockers']
     assert first['plan_id'] != review_plan(replace(plan, source_revision='new-income'), book, [])['plan_id']
     assert first['plan_id'] != review_plan(plan, replace(book, lots=(replace(book.lots[0], cost_basis=D(9000)),)), [])['plan_id']
-    assert first['plan_id'] != review_plan(replace(plan, household_recommendation_id='b'*64), book, [])['plan_id']
 
 
-def test_solver_plan_can_pass_execution_review_without_a_household_study():
+def test_only_a_rule_basket_can_pass_execution_review():
     plan, book = fixture()
-    review = review_plan(replace(plan, household_recommendation_id=''), book, [])
-    assert review['export_blockers'] == []
-    study = replace(plan, household_recommendation_id='optional-publication')
-    assert any('household study' in message for message in review_plan(study, book, [])['export_blockers'])
+    assert review_plan(plan, book, [])['export_blockers'] == []
+    other = review_plan(replace(plan, solver_status='optimal'), book, [])['export_blockers']
+    assert any('not a rebalancing-rule basket' in message for message in other)
 
 
 def test_fractional_specific_lots_block_orders_even_with_unique_identity():
@@ -99,17 +97,19 @@ def test_assessed_year_is_not_debited_twice():
 
 
 def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
+    from types import SimpleNamespace
     from src.planner.config import SymbolMapping
     from src.planner.optimizer.trade_plan import BuyAction
-    from src.planner.orders import compute_buy_orders, finalize_buy_orders
-    from tests.planner.test_optimizer import _config
+    from src.planner.optimizer.types import BuyOrder
+    from src.planner.orders import finalize_buy_orders
     plan, book = fixture()
-    cfg = replace(_config(), buy_limit_buffer=D('.03'), min_cash_reserve=D(0))
+    cfg = SimpleNamespace(buy_limit_buffer=D('.03'), min_cash_reserve=D(0), min_commission=D('.35'),
+                          commission_per_share=D('.0035'), estimated_spread_pct=D(0))
     plan = replace(plan, sells=(), buys=(BuyAction('VTI', 'US', 1000),),
                    total_gains_realized=0, post_trade_allocation={'US': 11000, 'Cash': 4000})
     mapping = SymbolMapping({'VTI': {'US': D(1)}}, {}, True)
-    orders = compute_buy_orders(plan, book, cfg)
-    result = finalize_buy_orders(plan, book, orders, cfg, mapping, {'US': D(1)})
+    orders = [BuyOrder('VTI', 'US', 9, D(100), D(103), D(927), book.price_as_of)]
+    result = finalize_buy_orders(plan, book, orders, cfg, mapping)
     from src.planner.optimizer.verify import check_receipt_binding
     receipt = result.verification_receipt
     assert result.transaction_cost == float(receipt['booking']['transaction_cost'])
@@ -132,3 +132,21 @@ def test_originating_order_is_not_a_persistent_broker_lot_id():
     assert row['broker_lot_id'] is None
     assert row['originating_reference'] == 'broker-123'
     assert row['matching_reference'] == 'origin_date_quantity_basis'
+
+
+def test_order_limits_must_be_funded_in_usd_cash_above_the_reserve():
+    from types import SimpleNamespace
+    from src.planner.config import SymbolMapping
+    from src.planner.optimizer.errors import PostconditionViolation
+    from src.planner.optimizer.trade_plan import BuyAction
+    from src.planner.optimizer.types import BuyOrder
+    from src.planner.orders import finalize_buy_orders
+    plan, book = fixture()
+    cfg = SimpleNamespace(buy_limit_buffer=D('.03'), min_cash_reserve=D(0), min_commission=D('.35'),
+                          commission_per_share=D('.0035'), estimated_spread_pct=D(0))
+    plan = replace(plan, sells=(), buys=(BuyAction('VTI', 'US', 1000),), total_gains_realized=0)
+    mapping = SymbolMapping({'VTI': {'US': D(1)}}, {}, True)
+    # At marks the book can pay 980 for ten shares, but their limits cost 1009.40 of the 1000 USD held.
+    orders = [BuyOrder('VTI', 'US', 10, D(98), D('100.94'), D('1009.40'), book.price_as_of)]
+    with pytest.raises(PostconditionViolation, match='exceed available USD cash'):
+        finalize_buy_orders(plan, book, orders, cfg, mapping)

@@ -213,8 +213,7 @@ class WashAdjustment:
     holding period) — so the YTD tax position must add it back. Character
     follows the loss sale it reverses.
 
-    Quacks like a RealizedTrade for bucket_pnl: `realized_pnl` and
-    `is_long_term()`.
+    Quacks like a RealizedTrade: `realized_pnl` and `is_long_term()`.
     """
 
     symbol: str

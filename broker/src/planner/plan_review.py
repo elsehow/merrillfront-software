@@ -48,10 +48,8 @@ def review_plan(plan, portfolio, buy_orders):
         except ValueError as error:
             blockers.append(str(error))
     from .optimizer.types import search_passed
-    if not search_passed(plan.solver_status, getattr(plan, "diagnostics", None)):
-        blockers.append(f'Optimizer did not produce an optimal plan: {plan.solver_status}')
-    if plan.household_recommendation_id:
-        blockers.append('Use the reviewed rebalance for order export. This publication is a household study.')
+    if not search_passed(plan.solver_status):
+        blockers.append(f'The plan is not a rebalancing-rule basket: {plan.solver_status}')
     if not plan.source_revision:
         blockers.append('Source revision is unavailable.')
     if portfolio.export_date is None or not 0 <= (date.today() - portfolio.export_date).days <= 3:
@@ -118,7 +116,6 @@ def review_plan(plan, portfolio, buy_orders):
             if warning not in diagnostics['warnings']:
                 diagnostics['warnings'].append(warning)
     payload = {'as_of': clock.today().isoformat(), 'source_revision': plan.source_revision,
-               'household_recommendation_id': plan.household_recommendation_id,
                'positions_as_of': str(portfolio.export_date), 'quotes_as_of': portfolio.price_as_of,
                'specific_lots': lots, 'buys': [asdict(o) for o in buy_orders],
                'tax_scenarios': plan.tax_scenarios, 'review_instructions': instructions,

@@ -25,9 +25,10 @@ configured private runtime locations. Missing private evidence fails that
 validation.
 
 The Merrillfront synthetic demo invokes `tools/offline_broker.py` with invented
-reports and quotes to exercise the broker's proposal and review operations.
-The tool reads one JSON command from standard input and writes its result as
-JSON. It has no order execution operation and uses frozen observations.
+reports and quotes to read the broker's allocation snapshot, its one operation
+(`/api/optimizer/allocation-snapshot`). The tool reads one JSON command from
+standard input and writes its result as JSON. It has no order execution
+operation and uses frozen observations.
 
 ## Guided rebalance
 
@@ -40,10 +41,14 @@ benchmark fund, nearest cost first, and buy only the benchmark fund and a bond
 fund. The owner states its nine settings in a `rule:` block of `config.yaml`
 (`lower_trigger`, `lower_destination`, `upper_destination`, `upper_trigger`,
 `max_gain_per_excess`, `min_excess_share`, `trading_cost`, `min_order_usd`,
-`bond_fund`; none has a default). Use `portfolio plan` to review proposed orders and
-`portfolio export --plan-id ID --pretrade-accounting accounting.json` to export the selected order basket.
+`bond_fund`; none has a default). With `IBKR_REBALANCE_WORKSPACE` set to the
+workspace holding the saved proposal, use `portfolio plan` to review proposed
+orders and `portfolio export --plan-id ID --pretrade-accounting accounting.json`
+to export the selected order basket. Without a selected workspace both commands
+stop and ask for a proposal prepared with `portfolio rebalance`; the broker does
+not solve a plan of its own.
 
-The CLI uses `planner.orders` for executable order fitting and `planner.income`
+The CLI uses `planner.orders` for the sale summary and `planner.income`
 for projected income. Both require the matching `finplan-rebalance` binary.
 Its sale summary checks quantities against source lots before grouping the
 sales for display. A recent loss or an equivalent purchase can trigger an
@@ -76,8 +81,7 @@ published household recommendation is not authorization to place orders.
 ## Tax assessments
 
 The broker uses the `finplan-tax` JSON operation `evaluate_bridge` for
-holding-period and replacement screens, loss-bank calculations, and optimizer
-marginal rates. The installed tax executable must support this operation.
+holding-period and replacement screens and loss-bank calculations. The installed tax executable must support this operation.
 
 The estimated Canadian cost of each imported lot comes from the operation
 `canadian_opening_basis`. It averages identical properties in the shared cost
@@ -105,31 +109,17 @@ fit the engine's existing 2^50-cent bound. The operation does not model
 residence-year apportionment, exemptions or other expatriation assets and
 elections.
 
-## Offline pretrade review
+## Pretrade review
 
-In the synthetic demo runtime, use the JSON command identifier
-`/api/optimizer/joint-review` as the request's `path`. Pass the request on
-standard input and supply an explicit accounting-evidence file for the plan.
-
-```sh
-broker/.venv/bin/python broker/tools/offline_broker.py \
-  --pretrade-accounting ACCOUNTING.json < REVIEW.json
-```
-
-Restore checks that the active planner modules and binaries are covered by
-the saved file hashes. If the software changes, prepare the proposal again.
-The Rust verifier replays the saved orders against current inputs and the
-household constraints without rerunning the solver.
-
-The tool checks the retained candidate again, invokes `finplan pretrade` on
-that exact request, and adds a `native_pretrade` receipt to the review.
-The accounting file must supply all required evidence. Source-admission
-failures remain errors.
+`portfolio export --pretrade-accounting ACCOUNTING.json` checks the selected
+rebalance's sales and purchases on native books before it writes the order
+bundle. It builds the opening request, invokes `finplan pretrade` on that exact
+request, and stores the receipt in `pretrade.json`. The accounting file must
+supply all required evidence. Source-admission failures remain errors.
 
 The native receipt separates `all_execution_feasible` from
 `tax_coverage_status: not_certified`; execution acceptance does not certify
-loss deductibility or authorize orders. Native candidate refusals are retained
-in the JSON output and make the offline tool exit nonzero. The source plan uses
+loss deductibility or authorize orders. A native refusal blocks the bundle. The source plan uses
 its existing default lifecycle-template resolution; use the standalone native
 command when explicit template or housing options are required. See the shared
 [pretrade contract](../shared/docs/pretrade.md).

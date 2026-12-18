@@ -15,11 +15,6 @@ def _schedule(outflows, inflows, as_of, *, horizon=None, cash=0, minimum=0):
     ))
 
 
-def compute_cashflow_bond_reserve(outflows, inflows, as_of, horizon_months=12):
-    """Preserve bond overweight for bills through the inclusive planning horizon."""
-    return Decimal(_schedule(outflows, inflows, as_of, horizon=horizon_months)['total'])
-
-
 def future_sales(portfolio, config, as_of):
     """Use all future bills and the cash available above the account minimum."""
     if not config.future_cash_needs:

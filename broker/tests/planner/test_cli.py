@@ -143,37 +143,17 @@ def test_exposure_json_output():
     assert isinstance(data["current"], dict)
 
 
-@pytest.mark.integration
-def test_plan_runs_optimizer_text():
-    """`portfolio plan` runs the optimizer and prints sells/buys or `No trades`."""
-    runner = CliRunner()
-    result = runner.invoke(main, [
-        "plan",
-        "--target", "target",
+@pytest.mark.parametrize('command', ['plan', 'export'])
+def test_plan_and_export_need_a_prepared_rebalance(command, monkeypatch):
+    """Without a selected rebalance workspace nothing is solved on the fly."""
+    monkeypatch.delenv('IBKR_REBALANCE_WORKSPACE', raising=False)
+    result = CliRunner().invoke(main, [
+        command,
         "--positions", str(POSITIONS),
         "--realized", str(REALIZED),
     ])
-    assert result.exit_code == 0, result.output
-    assert ("SELLS" in result.output) or ("BUYS" in result.output) or ("No trades" in result.output)
-
-
-@pytest.mark.integration
-def test_plan_json_has_solver_status():
-    """`portfolio --json plan` returns solver_status + sells/buys arrays."""
-    runner = CliRunner()
-    result = runner.invoke(main, [
-        "--json", "plan",
-        "--target", "target",
-        "--positions", str(POSITIONS),
-        "--realized", str(REALIZED),
-    ])
-    assert result.exit_code == 0, result.output
-    data = json.loads(result.output)
-    assert "solver_status" in data
-    assert "sells" in data
-    assert "buys" in data
-    assert isinstance(data["sells"], list)
-    assert isinstance(data["buys"], list)
+    assert result.exit_code == 1
+    assert 'Prepare a proposal with `portfolio rebalance` first' in result.output
 
 
 @pytest.mark.parametrize('outcome', [
@@ -210,22 +190,22 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
                  estimated_spread_pct=D('.01') if outcome == 'spread-short' else D(0),
                  buy_limit_buffer=D('.01'))
     plan = TradePlan((SellAction('OLD', 'US', 50., -10., 0, 'sell', 5.),),
-                     (BuyAction('NEW', 'US', 40., quantity=2),), {}, 0, 0, 0, 10, 0, 2, 'optimal',
+                     (BuyAction('NEW', 'US', 40., quantity=2),), {}, 0, 10, 0, 2, 'rule',
                      source_revision='a'*64, tax_scenarios={'test': True})
     orders = [BuyOrder('NEW', 'US', 2, D(21 if outcome == 'changed' else 20), D(22), D(44), when)]
     model = Record(fx=1.2, ca_gain_per_lot=[-24.])
-    monkeypatch.delenv('IBKR_REBALANCE_WORKSPACE', raising=False)
+    monkeypatch.setenv('IBKR_REBALANCE_WORKSPACE', str(tmp_path))
 
     def load_export(positions, realized, *, evidence_path):
         assert (positions, realized) == (POSITIONS, REALIZED)
-        assert evidence_path is None
+        assert evidence_path == tmp_path / 'source_evidence.yaml'
         return portfolio
 
     monkeypatch.setattr(cli, 'load_portfolio', load_export)
     monkeypatch.setattr(cli, 'load_config', lambda _: cfg)
     monkeypatch.setattr(cli, 'load_symbol_mapping', lambda _: {})
     monkeypatch.setattr(cli, 'load_equivalents', lambda _: None)
-    monkeypatch.setattr(cli, '_selected_or_finalized', lambda *_: (plan, orders, model))
+    monkeypatch.setattr(cli, '_selected_plan', lambda *_: (plan, orders, model))
 
     evidence = tmp_path / 'opening.json'
     calls = []
@@ -248,8 +228,10 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
                     if outcome == 'refused' else [])
 
     monkeypatch.setattr(pretrade, '_native', native)
+    from src.planner.plan_review import review_plan
     args = ['--config-dir', str(tmp_path), 'export', '--positions', str(POSITIONS),
-            '--realized', str(REALIZED), '--output', str(tmp_path / 'orders.csv')]
+            '--realized', str(REALIZED), '--output', str(tmp_path / 'orders.csv'),
+            '--plan-id', review_plan(plan, portfolio, orders)['plan_id']]
     if outcome != 'missing':
         args.extend(['--pretrade-accounting', str(evidence)])
     result = CliRunner().invoke(main, args)

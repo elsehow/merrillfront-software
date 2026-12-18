@@ -7,10 +7,8 @@ from src.planner.loader import ParseError
 from src.planner.realized_reconciliation import reconcile_realized
 
 
-def test_nontradable_right_needs_no_quote_and_cannot_be_sold(monkeypatch):
+def test_nontradable_right_needs_no_quote(monkeypatch):
     from src.planner import prices
-    from src.planner.optimizer.classify import classify_lots
-    from src.planner.config import Equivalents, SymbolMapping
     from src.planner.types import Cash, Portfolio, TaxLot
     today = date.today()
     right = TaxLot('HOLX.CVR', D(10), D('.10'), today, D('.01'), today)
@@ -24,9 +22,6 @@ def test_nontradable_right_needs_no_quote_and_cannot_be_sold(monkeypatch):
     assert refreshed.lots[0].market_price == D('.01')
     assert refreshed.price_as_of == today.isoformat()
     assert not refreshed.data_warnings
-    mapping = SymbolMapping({'VTI': {'US': D(1)}, 'HOLX.CVR': {'US': D(1)}}, {}, True)
-    classified = classify_lots(refreshed, mapping, Equivalents({}))
-    assert 'HOLX.CVR' not in classified[2]
 
 
 def write_trades(tmp_path, duplicate=False):

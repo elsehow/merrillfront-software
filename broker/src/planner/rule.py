@@ -121,7 +121,7 @@ def propose(inputs, prices, quote_dates):
     allocation['Cash'] = portfolio.cash.amount - sum(amount for _, amount in moved) - fees
     plan = TradePlan(
         sells=tuple(sells), buys=buys, post_trade_allocation={k: float(v) for k, v in allocation.items()},
-        cashflow_bond_floor=0.0, net_benefit=0.0, tax_alpha=0.0,
+        cashflow_bond_floor=0.0,
         total_losses_harvested=sum(max(-s.pnl, 0.0) for s in sells),
         total_gains_realized=sum(max(s.pnl, 0.0) for s in sells), transaction_cost=float(fees),
         solver_status='rule', rule=dict(measures=basket['measures'], below_minimum=basket['below_minimum'],
@@ -129,6 +129,6 @@ def propose(inputs, prices, quote_dates):
                                         # Why each lot is sold: band, company_limit or excess.
                                         reasons={str(row['lot']): row['reason'] for row in basket['sells']}),
         deferred_for_lt=tuple((row['symbol'], row['long_term_on']) for row in basket['held_back']),
-        verification_context=dict(evidence=None, joint_tax=inputs.joint_tax, blocked_buys=blocked,
+        verification_context=dict(joint_tax=inputs.joint_tax, blocked_buys=blocked,
                                   equivalents=inputs.equivalents, expected_source_id=_source(portfolio), as_of=today))
     return review(plan, portfolio, packet), orders

@@ -1,11 +1,6 @@
 """Tests for tax computation with marginal brackets."""
 
 from decimal import Decimal
-from pathlib import Path
-
-import pytest
-
-from src.planner.runtime import config_dir
 
 from src.planner.tax import (
     EngineMember,
@@ -13,7 +8,6 @@ from src.planner.tax import (
     PortfolioTaxProfile,
     estimate_annual_tax,
     estimate_canadian_tax,
-    load_tax_profile,
     marginal_rate,
     tax_on_income,
 )
@@ -392,41 +386,3 @@ class TestLoadPortfolioTaxProfile:
             assert profile.canada_bc_brackets[0].rate == Decimal("0.056")
             assert profile.canada_basic_personal == Decimal("16452")
             assert profile.canada_basic_personal_min == Decimal("14829")
-
-
-class TestOptimizerRates:
-    """The solver's flat rates are the FTC composite, not US-only."""
-
-    def _engine(self):
-        from src.planner.tax_engine import TaxEngine, load_tax_profile
-        from .conftest import load_live_bundle_or_skip
-        facts = load_live_bundle_or_skip().config.facts
-        return TaxEngine(load_tax_profile(config_dir() / "tax_profile.yaml", facts))
-
-    def test_us_characters_have_distinct_rates(self):
-        """Canada prices gains identically regardless of holding period,
-        and binds via the FTC — the LT-waiting prize is ~zero, not the
-        old 8-point ST/LT spread."""
-        rates = self._engine().optimizer_rates(300_000)
-        assert rates.short_term == pytest.approx(.24 + .038)
-        assert rates.long_term == pytest.approx(.15 + .038)
-
-    def test_niit_stacks_above_threshold(self):
-        engine = self._engine()
-        at_income = engine.optimizer_rates(300_000)
-        # CA top composite 53.5% x 50% inclusion + uncredited 3.8% NIIT.
-        assert at_income.long_term == pytest.approx(0.15 + 0.038)
-        below = engine.optimizer_rates(100_000)
-        assert below.long_term == pytest.approx(0.0)  # standard deduction leaves income in 0% band
-
-    def test_niit_turns_on_magi_not_salary(self):
-        """§1411 is on MAGI. A salary under $250K with $60K of dividends
-        and realized gains expected this year is over it, so the marginal
-        gain bears NIIT — the salary-only test said otherwise."""
-        engine = self._engine()
-        assert engine.optimizer_rates(200_000).long_term == pytest.approx(0.15)
-        assert engine.optimizer_rates(200_000, investment_income=60_000).long_term \
-            == pytest.approx(0.15 + 0.038)
-        # Net realized LOSSES do not lower MAGI below salary here.
-        assert engine.optimizer_rates(300_000, investment_income=0).long_term \
-            == pytest.approx(0.15 + 0.038)

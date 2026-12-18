@@ -1,14 +1,9 @@
 """Hand-checkable company-drift choices, invented inputs only.
 
 VT holds four invented companies at 25% each. Each STK_* "fund" is one company,
-which is how a directly held stock looks to the optimizer. The account holds
+which is how a directly held stock looks to the rule. The account holds
 STK_A (slightly overweight, embedded gain) and STK_B (underweight) plus cash.
 Equity target is 90% of $2,000 = $1,800, i.e. $450 per company.
-
-Before: A $500 (+50), B $300 (-150), C $0 (-450), D $0 (-450). $1,050 of
-cash is deployable after the reserve and costs:
-exactly enough to bring B, C and D to target. A stays +$50 (selling it realizes
-a gain). The right plan buys only B, C and D and overshoots none of them.
 """
 from dataclasses import replace
 from datetime import date
@@ -21,8 +16,7 @@ import pytest
 
 from src.planner.config import Config, Equivalents, RebalanceRule, SymbolMapping, TaxRates
 from src.planner.merrillfront_trades import module
-from src.planner.optimizer import OptimizerInputs, compute_optimal_actions
-from src.planner.optimizer import composition
+from src.planner.optimizer import OptimizerInputs
 from src.planner.optimizer.composition import CompositionPolicy
 from src.planner.types import Cash, Portfolio, TaxLot
 
@@ -72,35 +66,7 @@ def inputs(tmp_path, monkeypatch):
         security_classes={**{s: 'Equity' for s in funds}, bond: 'Bond'},
         binary=binary, today=DAY, max_company_drift_weight='.25', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config, {'US': D('.9')},
-        drift_band=.2, composition_policy=policy, simplification_value=0)
-
-
-def drifts(plan):
-    after = plan.composition_review['result']['after']['companies']
-    return {name: float(row['drift_usd']) for name, row in after.items()}
-
-
-def bought(plan):
-    return {b.symbol: float(b.dollars) for b in plan.buys}
-
-
-def test_cash_goes_to_underweight_companies_without_overshoot(inputs):
-    plan = compute_optimal_actions(inputs)
-    assert plan.solver_status == 'optimal'
-    buys = bought(plan)
-    assert buys.get('STK_A', 0) == pytest.approx(0, abs=1)
-    assert buys == pytest.approx({'STK_B': 150, 'STK_C': 450, 'STK_D': 450}, abs=5)
-    for name, drift in drifts(plan).items():
-        if not name.endswith('111111'):  # every company but A ends on target
-            assert abs(drift) <= 5, (name, drift)  # tangent-cut slack
-
-
-def test_without_penalty_the_choice_is_arbitrary_inside_the_band(inputs, monkeypatch):
-    """Why the penalty exists: with it off the solver parks cash on overweight A."""
-    monkeypatch.setattr(composition, 'COMPANY_IDIOSYNCRATIC_VOL', 0.0)
-    plan = compute_optimal_actions(inputs)
-    assert plan.composition_review['result']['within_band']
-    assert sum(abs(x) for x in drifts(plan).values()) > 500
+        drift_band=.2, composition_policy=policy)
 
 
 def test_whole_share_orders_follow_the_rules_basket(inputs):
@@ -144,30 +110,3 @@ def test_rule_sells_a_direct_stocks_lot_nearest_its_cost(inputs):
     # The lot at its cost (index 1) goes whole before the embedded-gain lot (index 0) is touched, and that one only in part.
     assert sold[1] == 30 and 0 < sold[0] < 30
     assert {o.symbol for o in result.orders} == {'VT'}
-
-
-def test_comparison_can_trim_high_basis_direct_lot_and_buy_only_benchmark(inputs):
-    """The lot optimizer's variants, solved directly."""
-    old, data, policy = direct_lots(inputs)
-    data = replace(data, experiment_stock_trims=True)
-    benchmark = compute_optimal_actions(replace(data, benchmark_equity_buys_only=True,
-                                               composition_policy=replace(policy, max_company_drift_weight='.3')))
-    assert {b.symbol for b in benchmark.buys} == {'VT'}
-
-    # Even below the $800 issuer band both direct lots can supply partial sales.
-    ordinary = compute_optimal_actions(replace(data, experiment_stock_trims=False,
-                                              composition_policy=replace(policy, max_company_drift_weight='.4')))
-    assert ordinary.diagnostics['trim_lots'] == 3  # two direct lots and one fund
-    assert benchmark.diagnostics['trim_lots'] == 2
-
-
-def test_sparse_risk_cuts_price_the_full_tangent_grid(inputs):
-    plan = compute_optimal_actions(inputs)
-    model = plan.composition_review['packet']['model']
-    wealth = float(model['before']['portfolio_usd'])
-    coeff = composition.company_risk_coeff(model, inputs.config)
-    points = [0., *(wealth * 1e-4 * 2**k for k in range(13))]
-    # A direct full-grid evaluation on the emitted cent-rounded purchases.
-    cost = sum(max(2 * p * abs(float(drift)) - p*p for p in points) * coeff
-               for drift in drifts(plan).values())
-    assert plan.diagnostics['company_risk_usd'] == pytest.approx(cost, abs=.01)

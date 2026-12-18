@@ -183,17 +183,13 @@ Paths are absolute or relative to the workspace.
   `asset_class` is `Equity`, `Reit`, `Bond` or `Cash`; funds listed here need a composition too.
 - Quote file for `quotes freeze --from`: `{"VTI": {"price": "100", "as_of": "2026-10-02"}}`.
 
-Point the `composition_policy` setting in `config.yaml` to
-`composition-policy.json` to use the same pinned inputs for broker planning.
-
 New proposal directories use the evaluation date and full `run_id`. The run hash
 covers the proposal and its evidence, including the effective configuration,
 confirmations, frozen buy quotes, and software fingerprints. Older saved
 directories keep their original names. A software change requires a fresh
 proposal for the current-input check. `intended_buys` records the rule's dollar
-purchases before whole-share fitting. `stats` reports the modeled company-risk cost on
-identified exposures before and after the final orders, plus the net benefit
-including that change. The risk cost is a modeled preference in dollars.
+purchases before whole-share fitting. `stats` reports the gains realized, losses
+harvested and transaction cost of the final orders.
 
 The stable identity for comparing trades across runs is `trades_id`. `plan_id` is the existing review
 identifier. Restoring a selected proposal preserves that identifier across processes. Goal 11 certifies the
@@ -265,17 +261,5 @@ refused with the review's message.
   benchmark); native readiness remains the authority on sufficiency.
 - Tests use invented inputs only. Passing them is not model validation.
 
-### Interpreting the two gaps
-
-The search gap covers proposed sales and continuous dollar purchases.
-After the independent order review, `diagnostics.closing_objective` prices
-the fitted quantities on the same six terms at marks. Its gap uses a new
-lower bound over the eligible model. The one-dollar search tolerance
-applies only to the initial proposal. Check the closing status, any menu
-restrictions and the reason if the gap is unavailable. Neither gap includes
-the difference between modeled prices and the final tax assessment.
-
-For finalized household comparisons the verified sale and purchase
-commissions follow the orders into the opening books. The spread allowance
-is a separate cash debit. Hypothetical stages priced at limits and older
-requests without a fee breakdown retain the aggregate fee convention.
+Export prices each stage's fees from the configured commission schedule at
+the supplied sale marks and purchase limits.

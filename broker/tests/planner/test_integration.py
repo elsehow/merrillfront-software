@@ -209,14 +209,6 @@ class TestPackageExports:
             "exposure_percentages",
             # Consolidation
             "YtdTaxPosition",
-            "bucket_pnl",
-            "compute_ytd_tax_position",
-            # Reserve
-            "ReserveEstimate",
-            "compute_loss_reserve",
-            # Allocation
-            "AllocationRow",
-            "compute_allocation_view",
             # Portfolio summaries
             "DividendView",
             "compute_dividend_view",

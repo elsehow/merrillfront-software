@@ -52,9 +52,7 @@ __all__, __getattr__ = _exports(__name__, {
     "loader": ("ParseError", "load_portfolio",),
     "filters": ("FILTERS", "Filter", "query_lots",),
     "exposure": ("calculate_exposure", "exposure_percentages",),
-    "consolidation": ("YtdTaxPosition", "bucket_pnl", "compute_ytd_tax_position",),
-    "reserve": ("ReserveEstimate", "compute_loss_reserve",),
-    "allocation": ("AllocationRow", "compute_allocation_view",),
+    "consolidation": ("YtdTaxPosition",),
     "income": ("DividendView", "compute_dividend_view"),
     "tax": ("estimate_annual_tax", "load_tax_profile",),
     "prices": (

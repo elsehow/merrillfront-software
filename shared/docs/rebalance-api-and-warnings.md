@@ -1,6 +1,6 @@
 # Rebalancer contract, deployment data and warnings
 
-The broker and shared commands use the same optimizer.
+The broker and shared commands use the same rebalancing rule.
 
 ## The benchmark target is an input
 
@@ -70,18 +70,18 @@ finalize(proposal, frozen_buy_quotes, trading_constraints)
 ```
 
 These are explanatory types. The literal Python API is
-`compute_optimal_actions(OptimizerInputs) -> TradePlan`, with invalid/infeasible
-inputs raising exceptions. It returns specific-lot sales and proposed buy amounts,
-allocation and tax/cost metrics, solver verification and composition evidence.
-`matched_buy_orders` / `compute_buy_orders` fit buy quantities; `finalize_buy_orders`
-revalidates emitted trades. `composition_workflow.propose` wraps explicit readiness,
-optimization, frozen quotes, share fitting and validation. `review_plan` adds the
-broker execution checks. A solver proposal is not order authority.
+`composition_workflow.propose(OptimizerInputs, prices=..., quote_dates=...)`, with
+invalid inputs raising exceptions. It wraps explicit readiness, the rule's basket
+(`rule.propose`, which calls `finplan-rebalance propose`), frozen quotes and
+`finalize_buy_orders`, which books the whole-share orders and revalidates the
+emitted trades. The result carries specific-lot sales, whole-share buy orders,
+allocation and cost metrics, the rounded verification receipt and composition
+evidence. `review_plan` adds the broker execution checks. A proposal is not order
+authority.
 
 Tax context is richer than a jurisdiction enum. The joint US/Canadian adapter
 reports country effects before credits and retains assumptions; it is not a
-complete household tax validation. Minimum-turnover mode minimizes dollars
-bought and sold, not ticket count, and does not optimize tax cost.
+complete household tax validation.
 
 ## Unified warning schema
 

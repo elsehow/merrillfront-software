@@ -500,7 +500,7 @@ def check_proposal(ctx, r, replay=False):
                 'Inputs changed since this proposal was generated: ' + ', '.join(changed),
                 {k: f'{record["inputs"].get(k)} -> {current[k]}' for k in changed}, propose)
     from ..optimizer.types import search_passed
-    if not search_passed(record["solver_status"], record.get("diagnostics")):
+    if not search_passed(record["solver_status"]):
         r.block('solver_not_optimal', 'proposal', f'Solver status is {record["solver_status"]}.', next_action=propose)
     if not record['within_band']:
         r.block('company_band_breached', 'proposal',

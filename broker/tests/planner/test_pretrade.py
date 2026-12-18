@@ -102,29 +102,3 @@ def test_source_admission_error_is_preserved_without_a_fallback(case, monkeypatc
         SimpleNamespace(returncode=1, stdout='', stderr='missing supplied Canadian cost evidence'))
     with pytest.raises(ValueError, match='missing supplied Canadian cost evidence'):
         pretrade.assess(request, plan, accounting)
-
-
-def test_offline_joint_review_uses_only_the_retained_reviewed_candidate(case, monkeypatch):
-    import src.planner.service as service
-    from src.planner import joint_store
-    from tools.offline_broker import pretrade_review
-    request, plan, accounting, _ = case
-    candidate = request['candidates'][0]
-    envelope = dict(context_id='invented-context', selection_id='invented-selection',
-                    opening_request={**request, 'candidates':[candidate, {**candidate, 'id':'other'}]})
-    current = SimpleNamespace(csv_mtimes=('invented-revision',))
-    state = SimpleNamespace(CONFIG=SimpleNamespace(facts=SimpleNamespace(plan_path=plan)),
-        _get_state=lambda:current, _csv_mtimes=lambda:current.csv_mtimes)
-    monkeypatch.setattr(service, 'state', state, raising=False)
-    monkeypatch.setattr(joint_store, 'load', lambda *args:({'envelope':envelope}, {}, {}, 'invented-artifact'))
-    called = []
-    monkeypatch.setattr(pretrade, 'assess', lambda request, plan, accounting:
-        called.append((deepcopy(request),plan,accounting)) or {'invented':'native receipt'})
-    command = dict(path='/api/optimizer/joint-review', command=dict(proposal_id='invented-proposal'))
-    review = dict(artifact='invented-artifact', context_id='invented-context',
-                  selection_id='invented-selection', candidate=candidate)
-    assert pretrade_review(command, review, accounting) == {'invented':'native receipt'}
-    assert called == [(request, plan, accounting)]
-    with pytest.raises(ValueError, match='differs from the retained'):
-        pretrade_review(command, {**review, 'artifact':'changed'}, accounting)
-    assert len(called) == 1

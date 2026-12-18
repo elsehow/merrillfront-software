@@ -1,13 +1,13 @@
-# VT composition in the existing lot optimizer
+# VT composition in the rebalancing rule
 
 For current deployment selection, abstract API, UI boundaries and structured
 warning semantics, see [rebalance-api-and-warnings.md](rebalance-api-and-warnings.md).
 The dated verification sections below are historical test records, not current
 readiness certifications.
 
-The broker's existing `compute_optimal_actions` pipeline accepts an optional
-`CompositionPolicy`. The normal CLI and web planner also load this policy when
-the broker configuration explicitly sets `composition_policy: /absolute/policy.json`.
+The broker's rebalancing rule (`rule.propose`, reached through
+`composition_workflow.propose` and `portfolio rebalance`) takes a
+`CompositionPolicy` assembled from the workspace's pinned records.
 No sources, quotes or identifiers are refreshed by this path.
 
 The benchmark is an input: set `target_fund` explicitly to identify it. VT is
@@ -32,18 +32,16 @@ limit per company, measured against the explicitly scoped household's initial
 total value, not a five-percent relative deviation from each company weight.
 It is a test setting, not a recommended tracking tolerance.
 
-## One solver, native company arithmetic
+## Native company arithmetic
 
 `tax_optimize::composition_optimizer` calls the existing Rust projection to
 compile per-symbol company exposures and frozen pre-trade target dollars.
-Rust applies the issuer constraints to the same economic objective
-for every basket. The company risk price guides choices within the hard
-limits. See the [economic search](../crates/rebalance/README.md) for
-eligible trims, cost components and solver guarantees.
+Rust applies the issuer constraints to every basket. See the
+[rebalancing rule](../crates/rebalance/README.md) for how it picks sales and purchases.
 
 The same native module applies emitted marked-dollar trades, subtracts fees,
 reprojects the result, and checks every company against the frozen target. It
-rejects oversales, unknown instruments and negative cash. The lot engine still
+rejects oversales, unknown instruments and negative cash. The order review still
 checks source lots, quantities, gains and account funding. Explicit other-account
 holdings affect the household target but supply no tradable lots or broker cash.
 The after projection also reports targets at the reduced post-fee value; the
@@ -51,12 +49,10 @@ separate `fixed_target_drift_usd` is the constraint check and displayed comparis
 The emitted-trade check discloses a fixed two-cent numerical tolerance, not a
 whole-share relaxation. The optimization constraints use the exact authored band.
 
-The existing whole-share buy fitter also consumes the native company constraints,
-alongside its allocation, limit-price funding, commission and bond-floor checks.
-It can adjust quantities within the solver's selected buy basket. Whole-share
-finalization reruns native review; infeasible or altered orders fail instead of
-silently widening the band. It does not reopen the lot-sale decision when no
-integer buy solution exists. Retained orders, downloads and the
+The rule fits whole-share purchases itself, and the order review then checks the
+native company constraints alongside allocation, limit-price funding, commission
+and bond-floor checks. Whole-share finalization reruns native review;
+infeasible or altered orders fail instead of silently widening the band. Retained orders, downloads and the
 web cache bind the policy, frozen facts, source portfolio, trades, evaluation
 date and executable identity. Plan details show before/after company drift;
 the JSON download retains all rows and evidence.
@@ -337,41 +333,20 @@ October 29, 2026. This analysis path leaves the verified workflow unchanged.
 `composition-scenario` (demo mode only) accepts reviewed stock rows in common
 units within each fund and explicit assumptions. Rust normalizes **all** rows,
 including separately labeled unmatched groups. It emits a conditional model for
-the existing optimizer; the result is not issuer evidence or full fund economics.
+the company model; the result is not issuer evidence or full fund economics.
 
-The offline broker module `src.planner.composition_approximation` consumes that
-scenario and an independently invented marked portfolio. It preserves the marked
-balances and sleeve dollar anchors, uses explicitly invented $1 share units,
-cost basis equal to value and zero costs, then calls the economic
-optimizer and buy share fitter. It retains native emitted-trade review, a separate
-unmatched-stock reassignment review, and native drift-error stress cases. The
-scenario is bound into the policy hash. Application policy configuration cannot
-install it, verified workflow readiness rejects it, and retained analysis reviews
-cannot validate outside demo mode. Order review always blocks export of these
-conditional plans, including in demo mode and independently of other blockers.
+The broker no longer ships an offline tool that turns a scenario into a trade
+proposal: it ran on the lot optimizer, which the rebalancing rule replaced. The
+native `composition-scenario` and `composition-sensitivity` commands remain.
+The scenario is bound into the policy hash. Application policy configuration
+cannot install it, verified workflow readiness rejects it, and retained
+analysis reviews cannot validate outside demo mode. Order review always blocks
+export of these conditional plans, including in demo mode and independently of
+other blockers.
 
-The associated `src.planner.composition_approximation_report` renderer provides
-scenario selection, proposed dollar trades, before/after group drift, unmatched
-bounds, stress assumptions, original balances and source limitations. It performs
-no exposure accounting. The native `composition-sensitivity` command treats its
-error budgets as assumptions about maximum per-group drift error, **not** measured
-errors or confidence intervals. Its interval comparison checks whether the
-worst-case after drift is smaller than the best-case before drift under that
-assumption. Unmatched-only intervals do not cover misidentified groups, date
-changes, omitted fund cash/derivatives or valuation differences.
-
-Example invocation (paths refer to caller-retained invented inputs):
-
-```sh
-MERRILLFRONT_MODE=demo python -m src.planner.composition_approximation \
-  --scenario /reviewed/scenario.json --portfolio /invented/portfolio.json \
-  --binary /installation/finplan --destination /new/report-case \
-  --today 2026-10-30 --band .005
-```
-
-The normal installation environment variables are still required. The example
-band is 0.50 percentage point of original portfolio value, not a real-account
-policy. Minimizing traded dollars does not minimize sale-ticket count; zero costs
-can produce many small sales. Solver disagreements remain in retained results
-and the report. Buy units are whole shares; the general sell path may emit
-fractional quantities. Real tax lots, prices and costs would change the proposal.
+The native `composition-sensitivity` command treats its error budgets as
+assumptions about maximum per-group drift error, **not** measured errors or
+confidence intervals. Its interval comparison checks whether the worst-case
+after drift is smaller than the best-case before drift under that assumption.
+Unmatched-only intervals do not cover misidentified groups, date changes,
+omitted fund cash/derivatives or valuation differences.

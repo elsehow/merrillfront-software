@@ -3,8 +3,6 @@
 from datetime import date
 from decimal import Decimal
 
-from src.planner.config import SymbolMapping
-from src.planner.allocation import compute_allocation_view
 from src.planner.income import compute_dividend_view
 from src.planner.types import Cash, DividendPayment, Portfolio, TaxLot
 
@@ -19,70 +17,6 @@ def _lot(symbol: str, quantity: Decimal, price: Decimal) -> TaxLot:
         market_price=price,
         holding_period_date=date(2025, 1, 1),
     )
-
-
-def _mapping() -> SymbolMapping:
-    """Symbol mapping: VTI->US, VEA->Developed_Intl, VWO->Emerging, BND->Bonds."""
-    return SymbolMapping(
-        _mappings={
-            "VTI": {"US": Decimal("1.0")},
-            "VEA": {"Developed_Intl": Decimal("1.0")},
-            "VWO": {"Emerging": Decimal("1.0")},
-            "BND": {"Bonds": Decimal("1.0")},
-        },
-        _default={"US": Decimal("1.0")},
-        _strict=False,
-    )
-
-
-class TestComputeAllocationView:
-
-    def test_basic_allocation_diff(self):
-        """Portfolio 60% US / 40% Intl vs target 54/27/9/10 -> correct diffs."""
-        portfolio = Portfolio(
-            lots=(
-                _lot("VTI", Decimal("60"), Decimal("100")),   # $6000 = 60%
-                _lot("VEA", Decimal("40"), Decimal("100")),   # $4000 = 40%
-            ),
-            cash=Cash(currency="USD", amount=Decimal("0")),
-            realized_trades=(),
-            dividends=(),
-            export_date=date.today(),
-        )
-        target = {
-            "US": Decimal("0.54"),
-            "Developed_Intl": Decimal("0.27"),
-            "Emerging": Decimal("0.09"),
-            "Bonds": Decimal("0.10"),
-        }
-        result = compute_allocation_view(portfolio, _mapping(), target)
-
-        assert result["US"].actual_pct == Decimal("0.6")
-        assert result["US"].target_pct == Decimal("0.54")
-        assert result["US"].diff_pct == Decimal("0.06")
-        assert result["Developed_Intl"].actual_pct == Decimal("0.4")
-        assert result["Developed_Intl"].diff_pct == Decimal("0.13")
-        # Missing asset classes show 0% actual
-        assert result["Emerging"].actual_pct == Decimal("0")
-        assert result["Bonds"].actual_pct == Decimal("0")
-
-    def test_unmapped_stocks_grouped_as_other(self):
-        """Individual stocks not in symbol_mapping appear as 'Other'."""
-        portfolio = Portfolio(
-            lots=(
-                _lot("VTI", Decimal("50"), Decimal("100")),   # $5000
-                _lot("AAPL", Decimal("50"), Decimal("100")),  # $5000 unmapped -> default US
-            ),
-            cash=Cash(currency="USD", amount=Decimal("0")),
-            realized_trades=(),
-            dividends=(),
-            export_date=date.today(),
-        )
-        target = {"US": Decimal("0.54"), "Developed_Intl": Decimal("0.27"),
-                  "Emerging": Decimal("0.09"), "Bonds": Decimal("0.10")}
-        result = compute_allocation_view(portfolio, _mapping(), target)
-        # Both VTI and AAPL map to US (AAPL via _default)
-        assert result["US"].actual_pct == Decimal("1")
 
 
 class TestComputeDividendView:

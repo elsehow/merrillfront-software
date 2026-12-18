@@ -6,11 +6,9 @@ from decimal import Decimal as D
 
 import pytest
 
-from src.planner.allocation import compute_allocation_view
-from src.planner.config import FutureCashNeed, SymbolMapping
+from src.planner.config import FutureCashNeed
 from src.planner.income import compute_dividend_view
 from src.planner.loader import ParseError, load_portfolio
-from src.planner.optimizer.stages import compute_tax_position
 from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax, tax_on_income
 from src.planner.types import Cash, DividendPayment, Portfolio, TaxLot
 from tests.planner.test_tax import TestEstimateAnnualTax as ProfileFixture
@@ -88,15 +86,6 @@ def test_cash_has_no_embedded_gain():
     assert book().gain_ratio == 0
 
 
-def test_allocation_includes_cash_on_the_same_basis_as_target_dollars():
-    mapping = SymbolMapping({"VTI": {"US": D(1)}, "VGSH": {"Bonds": D(1)}}, {}, True)
-    rows = compute_allocation_view(book(), mapping, {"US": D('.5'), "Bonds": D('.5')})
-    assert rows["US"].actual_pct == rows["Bonds"].actual_pct == D('.25')
-    assert rows["Cash"].actual_pct == D('.5')
-    for row in rows.values():
-        assert row.diff_dollars == row.diff_pct * book().total_value
-
-
 def test_realized_holding_period_survives_ingestion(tmp_path):
     path = tmp_path / 'realized.csv'
     path.write_text('Symbol,TradeDate,Quantity,FifoPnlRealized,CostBasis,OpenDateTime,HoldingPeriodDateTime\nVTI,20260903,-100,10000,10000,20260601,20240101\n')
@@ -128,15 +117,17 @@ def test_unknown_distributions_are_not_automatically_qualified():
 
 def test_future_cash_needs_use_cash_and_dated_inflows_before_sales():
     from datetime import timedelta
-    from .test_optimizer import _config
+    from types import SimpleNamespace
     from src.planner import clock
+    from src.planner.optimizer.cashflow_reserve import future_sales
     day = clock.today()
-    cfg = replace(_config(), min_cash_reserve=D(1000),
-                  future_cash_needs=(FutureCashNeed('already paid', D(100000), day - timedelta(days=1)),
-                                     FutureCashNeed('later', D(6000), day + timedelta(days=3))),
-                  expected_cash_inflows=(FutureCashNeed('income', D(2000), day + timedelta(days=2)),))
+    cfg = SimpleNamespace(min_cash_reserve=D(1000),
+                          future_cash_needs=(FutureCashNeed('already paid', D(100000), day - timedelta(days=1)),
+                                             FutureCashNeed('later', D(6000), day + timedelta(days=3))),
+                          expected_cash_inflows=(FutureCashNeed('income', D(2000), day + timedelta(days=2)),))
     portfolio = replace(book(5000), lots=(replace(book().lots[0], cost_basis=D(25000)),))
     assert portfolio.gain_ratio == D('.5')
-    assert compute_tax_position(portfolio, cfg).expected_future_gains == 0
-    cfg = replace(cfg, expected_cash_inflows=())
-    assert compute_tax_position(portfolio, cfg).expected_future_gains == 1000
+    assert future_sales(portfolio, cfg, day) == (0, ())
+    cfg = SimpleNamespace(**{**vars(cfg), 'expected_cash_inflows': ()})
+    total, sales = future_sales(portfolio, cfg, day)
+    assert total == 2000 and sales == ((day + timedelta(days=3), D(2000)),)

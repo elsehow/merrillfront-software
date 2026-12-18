@@ -156,17 +156,6 @@ def prepare(policy, inputs, problem):
                 binary=str(Path(policy.binary).resolve()), source_id=_source(inputs.portfolio))
 
 
-COMPANY_IDIOSYNCRATIC_VOL = 0.30
-
-
-def company_risk_coeff(model, config):
-    """The search uses a piecewise approximation to company-specific risk."""
-    wealth = float(model['before']['portfolio_usd'])
-    if wealth <= 0:
-        return 0.0
-    return (config.risk_aversion / 2.0) * config.drift_duration_years * COMPANY_IDIOSYNCRATIC_VOL ** 2 / wealth
-
-
 def review(plan, portfolio, packet, *, native_result=None):
     from dataclasses import replace
     if _source(portfolio) != packet['source_id']:

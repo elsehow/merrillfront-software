@@ -8,7 +8,6 @@ import json
 import pytest
 
 from src.planner.activity_source import activity_inputs, load_activity
-from src.planner.consolidation import compute_ytd_tax_position, portfolio_ytd
 from src.planner.loader import ParseError, load_portfolio
 from src.planner.plan_review import available_usd
 from src.planner.realized_reconciliation import reconcile_realized
@@ -61,10 +60,11 @@ def test_import_resolves_character_without_double_counting(tmp_path):
     assert len(book.wash_adjustments) == 1
     assert book.dividends[0].tax_character == 'unknown'
     assert book.dividends[0].per_share == D('.5')
-    detail = compute_ytd_tax_position(book.realized_trades, book.wash_adjustments)
-    assert (detail.net_st, detail.net_lt) == (-80, 50)
-    # All portfolio views must include broker summary-only event gains too.
-    assert (portfolio_ytd(book).net_st, portfolio_ytd(book).net_lt) == (-80, 60)
+    detail = [*book.realized_trades, *book.wash_adjustments]
+    assert (sum(t.realized_pnl for t in detail if not t.is_long_term()),
+            sum(t.realized_pnl for t in detail if t.is_long_term())) == (-80, 50)
+    # The reported stock total includes broker summary-only event gains too.
+    assert book.reported_stock_ytd == (-80, 60)
     audit = reconcile_realized(rea)
     assert audit['tax_character_verified']
     assert audit['reported_short_term'] == -80  # Forex 7 excluded

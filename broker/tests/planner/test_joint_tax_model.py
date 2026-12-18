@@ -27,8 +27,7 @@ def model():
 ])
 def test_joint_ledger_and_reporting_adapters_agree(st, lt, ca):
     m = model()
-    # Compare the optimizer's final assessment with the portfolio report.
-    # The MILP's search graph is checked against its scalar form below.
+    # Compare the final assessment with the portfolio report.
     actual, _ = m.assess(st, lt, ca)
     expected = estimate_annual_tax(m.profile, D(st - 5000), D(lt + 2000), D(50000), D(0),
                     D(100000), D(30000 + ca), D('1.37'), qualified_dividends_amount=D(12000))
@@ -46,8 +45,6 @@ def test_final_assessment_keeps_broker_interest_separate_from_dividends():
 
     m = replace(model(), dividends=12000, ca_distributions_usd=15000,
                 broker_interest_usd=D("2750.25"))
-    graph_before = replace(m, dividends=14750.25, ca_distributions_usd=17750.25,
-                           broker_interest_usd=D(0))
     request = m.year(0, 0, 0)
     owner = request["people"][0]
     assert ["OrdinaryInterest", D("2750.25")] in owner["us"]
@@ -55,7 +52,6 @@ def test_final_assessment_keeps_broker_interest_separate_from_dividends():
     assert all(facet != "OrdinaryDividendUS" for facet, _ in owner["us"])
     assert ["OrdinaryInterest", D("2750.25") * D("1.37")] in owner["canada"]
     assert ["OrdinaryDividendUS", D("15000") * D("1.37")] in owner["canada"]
-    assert m.inputs(0, 0, 0) == graph_before.inputs(0, 0, 0)
 
     annual, receipt = assess_year(request)
     actual, actual_receipt = m.assess(0, 0, 0)
@@ -63,15 +59,6 @@ def test_final_assessment_keeps_broker_interest_separate_from_dividends():
     assert actual_receipt == receipt
     with pytest.raises(ValueError, match="interest expense"):
         replace(m, broker_interest_usd=D("-1")).year(0, 0, 0)
-
-
-def test_canadian_bank_does_not_erase_us_tax():
-    m = replace(model(), starting_st=0, starting_lt=0, ca_bank=1e9)
-    before = m.accounts(0, 0, 0)
-    after = m.accounts(0, 10000, 20000)
-    assert after['us_tax'] - before['us_tax'] == pytest.approx(1880)
-    assert after['ca_tax_cad'] == before['ca_tax_cad']
-    assert after['ca_bank'] == before['ca_bank'] - 10000
 
 
 def test_shared_basis_is_fixed_when_market_quotes_change(live_bundle):
@@ -99,10 +86,15 @@ def test_shared_basis_rejects_altered_or_reordered_export(live_bundle, tmp_path)
 
 
 def test_scheduled_withdrawals_raise_the_cost_of_consuming_retained_losses():
-    from src.planner.optimizer.types import _Rates
-    from tests.planner.test_optimizer import _config
-    config = replace(_config(), expected_holding_years=18, step_up_at_death=False)
-    rates = _Rates(.32, .24, 0, 0, 37000, .24, 1e6)
+    from types import SimpleNamespace
+    config = SimpleNamespace(allocations={}, default_allocation=None, cma=None,
+                             expected_holding_years=18, step_up_at_death=False)
     later = replace(model(), starting_st=-40000, starting_lt=0, ca_ytd=0, ca_bank=0)
     soon = replace(later, future_loss_uses=((100000, 0, 1),))
-    assert soon.value(0, 10000, 0, rates, config) > later.value(0, 10000, 0, rates, config)
+
+    def cost(m):
+        after, _ = m.assess(0, 10000, 0)
+        before, _ = m.assess(0, 0, 0)
+        return m._valued(after, before, 0, 10000, 0, .24, config)
+
+    assert cost(soon) > cost(later)

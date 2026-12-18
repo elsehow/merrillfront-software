@@ -35,16 +35,13 @@ def test_invented_quotes_are_date_bound_and_never_read_or_write_live_cache(obser
     assert not (tmp_path/'missing-real-cache').exists()
 
 
-def test_only_explicit_offline_proposal_operations_are_admitted(observations,monkeypatch):
+def test_only_the_allocation_snapshot_is_admitted(observations,monkeypatch):
     validate(dict(path='/api/optimizer/allocation-snapshot',command=None))
-    validate(dict(path='/api/optimizer/household-recommendation',command=None,
-                  query={'allocation_id':'invented-id','target':'{}'}))
-    validate(dict(path='/api/plan/review',command=None,query={'plan_id':'invented-id'}))
-    for path in ('/api/refresh','/api/basket/buys','/api/orders','http://127.0.0.1/api/optimizer/allocation-snapshot'):
+    for path in ('/api/refresh','/api/basket/buys','/api/orders','http://127.0.0.1/api/optimizer/allocation-snapshot',
+                 '/api/optimizer/joint-proposals','/api/optimizer/household-recommendation','/api/plan/review'):
         with pytest.raises(ValueError):validate(dict(path=path,command=None))
-    with pytest.raises(ValueError):validate(dict(path='/api/optimizer/joint-proposals',command=None))
-    with pytest.raises(ValueError):validate(dict(path='/api/plan/review',command=None,query={'url':'https://example.invalid'}))
-    with pytest.raises(ValueError):validate(dict(path='/api/optimizer/joint-review',command={},query={'target':'{}'}))
+    with pytest.raises(ValueError):validate(dict(path='/api/optimizer/allocation-snapshot',command={}))
+    with pytest.raises(ValueError):validate(dict(path='/api/optimizer/allocation-snapshot',command=None,query={'target':'{}'}))
     monkeypatch.setenv('MERRILLFRONT_BROKER_URL','http://127.0.0.1:5050')
     with pytest.raises(ValueError,match='live broker'):validate(dict(path='/api/optimizer/allocation-snapshot',command=None))
 

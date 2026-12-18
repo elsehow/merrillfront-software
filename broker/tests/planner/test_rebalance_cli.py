@@ -227,7 +227,7 @@ def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_fund
     aware = world.run('propose', '--write')['proposal']
     assert world.status()[0]['complete']
     assert aware['objective'] == 'tax_aware' and aware['solver_status'] == 'rule' and aware['within_band']
-    assert search_passed(aware['solver_status'], aware['diagnostics'])
+    assert search_passed(aware['solver_status'])
     # Stock is above its band: the lot nearest its cost goes first, here the whole loss lot. That leaves the fund's
     # one company 25,901.07 above its target against a limit of 4,505.35; each dollar moved to the benchmark fund
     # removes half a dollar, so 428 shares of the gain lot go whatever their gain.
@@ -304,7 +304,7 @@ def test_real_shaped_funds_need_an_explicit_limit_and_every_ignored_share_is_log
     assert logged['target', 'VT']['unweighted_stock_rows'] == '1'
     assert ready['evidence']['coverage_usd']['actual']['outside_published_stock_basis_usd'] == '0'
     proposal = world.run('propose', '--write')['proposal']
-    assert search_passed(proposal['solver_status'], proposal['diagnostics']) and proposal['within_band']
+    assert search_passed(proposal['solver_status']) and proposal['within_band']
     assert 'VTI' in proposal['exposure']['normalized_funds_after']['actual']
     # With a budget, drift is reported as intervals; only the widest are kept in the record.
     bounds = proposal['exposure']['uncertainty']
@@ -320,7 +320,7 @@ def test_real_shaped_funds_need_an_explicit_limit_and_every_ignored_share_is_log
 def test_identifier_matching_needs_no_registry_and_says_what_it_does_not_establish(world):
     proposal = world.reach_proposal(manifest=dict(security_master=None),
                                     **{'identity-basis': 'identifiers_only_v1'})
-    assert search_passed(proposal['solver_status'], proposal['diagnostics']) and proposal['inputs']['security_master'] is None
+    assert search_passed(proposal['solver_status']) and proposal['inputs']['security_master'] is None
     identity = world.run('check', 'identity')
     assert identity['evidence']['identity_basis'] == 'identifiers_only_v1'
     assert [f['code'] for f in identity['findings']] == ['issuer_relationship_unverified']
@@ -376,7 +376,7 @@ def test_full_path_reaches_a_replayable_proposal(world):
     proposal = world.reach_proposal()
     payload, goals = world.status()
     assert payload['complete'] and payload['met'] == len(IN_SCOPE) and not payload['next_actions']
-    assert search_passed(proposal['solver_status'], proposal['diagnostics']) and proposal['within_band']
+    assert search_passed(proposal['solver_status']) and proposal['within_band']
     assert [s['symbol'] for s in proposal['sells']] == ['EXAMPLE']
     # The rule buys the benchmark fund and the bond fund only, in whole shares.
     assert {o['symbol'] for o in proposal['orders']} == {'VT', 'VGSH'}
@@ -401,7 +401,7 @@ def test_full_path_reaches_a_replayable_proposal(world):
     assert configuration['policy_confirmation']['objective'] == proposal['objective']
     assert proposal['software']['finplan'] == proposal['inputs']['engine']
     assert proposal['software']['broker_planner'] and proposal['software']['finplan_tax']
-    assert proposal['stats']['company_risk_cost_after_usd'] >= 0
+    assert proposal['stats']['transaction_cost'] >= 0
     # A proposal is never order authority: the existing export gates are carried, not waived.
     assert not any('Optimize' in b for b in proposal['export_blockers'])
     assert any('hypothetical' in b for b in proposal['export_blockers'])

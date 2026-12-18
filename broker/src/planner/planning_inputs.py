@@ -16,7 +16,6 @@ def shared_inputs(portfolio, cfg, mapping, equivalents, target_alloc, config_dir
     from .optimizer.joint_tax import load_joint_tax
     from .shared_basis import shared_us_ytd
     from .tax import load_tax_profile
-    from .tax_engine import TaxEngine, load_tax_profile as engine_profile
     if cfg.facts is None:
         raise ValueError('Planning requires shared household facts and native Canadian basis.')
     ytd, warnings = shared_us_ytd(cfg.facts)
@@ -24,9 +23,7 @@ def shared_inputs(portfolio, cfg, mapping, equivalents, target_alloc, config_dir
     profile = load_tax_profile(config_dir / 'tax_profile.yaml', cfg.facts)
     model = load_joint_tax(portfolio, cfg, profile, dv.projected_eoy - dv.projected_capital_gains,
                            dv.projected_qualified, ytd, capital_gain_distributions=dv.projected_capital_gains)
-    engine = TaxEngine(engine_profile(config_dir / 'tax_profile.yaml', cfg.facts))
-    inputs = OptimizerInputs(portfolio, mapping, equivalents, cfg, target_alloc, tax_engine=engine, ytd=ytd,
-                             projected_dividends=float(dv.projected_investment_income), joint_tax=model, **overrides)
+    inputs = OptimizerInputs(portfolio, mapping, equivalents, cfg, target_alloc, ytd=ytd, joint_tax=model, **overrides)
     return inputs, model, warnings
 
 

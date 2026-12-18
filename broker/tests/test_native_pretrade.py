@@ -33,7 +33,7 @@ def test_demo_export_runs_both_stages_and_the_combined_basket_on_native_books():
     cfg = SimpleNamespace(facts=SimpleNamespace(account=opening['account'], plan_path=source['plan']['path']),
                           min_commission=D(0), commission_per_share=D(0), estimated_spread_pct=D(0))
     plan = TradePlan((SellAction(lot.symbol, 'US', 900., -100., 0, 'sell', 10.),),
-                     (BuyAction('VGSH', 'Bonds', 50., quantity=1),), {}, 0, 0, 0, 100, 0, 0, 'optimal')
+                     (BuyAction('VGSH', 'Bonds', 50., quantity=1),), {}, 0, 100, 0, 0, 'rule')
     orders = [BuyOrder('VGSH', 'Bonds', 1, D(50), D(50), D(50), opening['as_of'])]
     sells = _aggregate_sells_from_plan(plan, portfolio)
     args = (portfolio, cfg, model, plan, orders, sells, True, {'plan_id': 'demo'}, source['evidence']['path'])

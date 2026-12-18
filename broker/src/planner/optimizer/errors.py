@@ -1,11 +1,8 @@
-"""Typed exception hierarchy for optimizer pipeline failures.
+"""Typed exception hierarchy for order-review failures.
 
-All optimizer-domain failures inherit from `OptimizerError` so callers
-(routes, CLI, tests) can `except OptimizerError` to handle the whole
-class without enumerating every subtype.
-
-These cover *domain* failures — bad inputs, infeasible plans, postcondition
-violations. Infrastructure errors (network, file IO) keep their stdlib types.
+All domain failures inherit from `OptimizerError` so callers can
+`except OptimizerError` to handle the whole class without enumerating every
+subtype. Infrastructure errors (network, file IO) keep their stdlib types.
 """
 
 from __future__ import annotations
@@ -17,24 +14,8 @@ class OptimizerError(Exception):
     """Base class for all optimizer domain errors."""
 
 
-class MissingSwapTargetError(OptimizerError):
-    """A fund has harvestable losses but no wash-safe swap target configured.
-
-    Without a swap target, harvesting the loss would create a wash sale
-    (sell at a loss, buy back the same fund). Add an equivalent in
-    equivalents.yaml.
-    """
-
-    def __init__(self, symbol: str) -> None:
-        self.symbol = symbol
-        super().__init__(
-            f"{symbol} has harvestable losses but no swap target "
-            f"in equivalents.yaml. Add a wash-safe alternate."
-        )
-
-
 class PostconditionViolation(OptimizerError):
-    """The validator rejected the solver's plan after the fact.
+    """The rounded-basket verifier rejected the plan.
 
     Carries the structured violations so callers can inspect each one
     without parsing the message string.

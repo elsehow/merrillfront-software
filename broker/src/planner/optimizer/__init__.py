@@ -1,20 +1,16 @@
-"""Planner inputs and review for the native lot optimizer.
+"""Planner inputs and order review for the rebalancing rule.
 
-Rust constructs the search model from the shared tax graph, fits whole
-purchases and rebooks the orders for annual assessment.
+Rust decides the basket; this package bundles its inputs, fits whole-share
+orders and rebooks them for the company review and annual tax assessment.
 """
 
 from .. import _exports
 
 __all__, __getattr__ = _exports(__name__, {
-    "types": ("BuyOrder", "LotAction", "OptLot", "OptimizerResult", "ProblemData", "SymbolInfo",),
+    "types": ("BuyOrder",),
     "trade_plan": ("BuyAction", "SellAction", "TradePlan",),
-    "errors": ("MissingSwapTargetError", "OptimizerError", "PostconditionViolation",),
-    "classify": ("classify_lots",),
-    "direction": ("BuyDirection", "compute_buy_directions",),
-    "validate": ("Violation", "validate_plan",),
-    "orchestrator": ("compute_optimal_actions",),
-    "stages": ("OptimizerInputs",),
+    "errors": ("OptimizerError", "PostconditionViolation",),
+    "validate": ("Violation",),
+    "inputs": ("OptimizerInputs",),
     "composition": ("CompositionPolicy",),
-    "solver": ("build_and_solve", "filter_rebal_lots",),
 })
