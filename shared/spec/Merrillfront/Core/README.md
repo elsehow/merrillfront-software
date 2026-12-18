@@ -174,7 +174,7 @@ Some choices in the books are worth knowing:
   step-up and a deemed sale state the value, and a deferral or a denial
   states the amount; the books prove only each rule's arithmetic. Which rule
   applies is a country's tax treatment's (`../Law/Treatment.lean`), applied
-  at a death and to a loss by the simulator, on the books.
+  at a death and to a loss by the simulator's step, on the books.
 * **One holdings for every country.** The holdings are kept once, and each
   country's records of each member agree with them by construction, so no
   theorem keeps two copies in step.
@@ -509,21 +509,12 @@ does not shelter, and `Books::canadian_pools_stated` what they would be from
 the opening's statements alone, each lot at its shares and the Canadian cost
 it was last stated at. An opening-trade request is checked against the
 owner's pools: its lots, with every other lot as stated, must give the books'
-pools (to 0.05 of a dollar, as the per-account check it replaced). So is the
+pools (to 0.05 of a dollar). So is the
 custody evidence, exactly: its declared lots, with every lot it does not
 declare as stated. Converting a broker's cash proxy into cash custody may move
 a cent of Canadian cost between the other lots of the proxy's pool, so it
 checks every other lot's shares, US basis and quote, and that every Canadian
-cost the opening states but the proxy's is unchanged. The simulator keeps
-Canada's pools during a run on the proved books too: a custody opening's
-each lot starts at its part of its owner's pool, its opening sales are made
-on the books (`Books::sell`, each owner's cost rounded down to a cent, the
-proceeds in whole cents), and a pool a sale took from is restated at the
-books' cost after it, lot by lot. The custody record
-(`tax::custody::Custody`) keeps only who owns each account and what
-property each lot is, one property a security. Without the books
-(`--proved_books off`, for comparison) it keeps a Canadian cost per lot,
-starting from each lot's part of its pool.
+cost the opening states but the proxy's is unchanged.
 
 | Event | Proved books |
 | --- | --- |
@@ -579,8 +570,7 @@ sale in that account. A history then starts from an opening, as
 sale names one slot.
 
 `Lot` holds each jurisdiction's total, not a cost per share. A lot all sold
-keeps its slot, with no shares and no cost. The simulator works per share, so
-it divides each total by the lot's shares when it reads them in.
+keeps its slot, with no shares and no cost.
 
 `shared/crates/portfolio/tests/spec_projection_agreement.rs` tests the
 boundary. It drives the books directly with the operations each event is to
@@ -597,151 +587,62 @@ Separate tests cover each refusal. Run it with `cargo test -p portfolio
 --test spec_projection_agreement` from `shared/`. The test is evidence about
 the boundary, not a proof of it.
 
-Moving the projection from two ledgers onto the books changed none of
-production's numbers: every test's holdings, sales and matches are as they
-were, the score goldens did not change, and the boundary test, now against
-the books, passes with the ledger's expectations. A sole owner's records are
-the two ledgers' lots, the same slots and the same rounding. What is new is
-an account with several owners: each block divides its shares, and each
-country's cost, among them, and a lot reports their total, as before. A loss
-deferred into a jointly held lot is divided among its owners by their
-shares of it.
-
-Keying Canada's records by pool changed production's numbers only where an
-owner holds one security in more than one lot in the accounts Canada does not
-shelter: every lot there now has the pool's average cost, to within a cent,
-and a sale's Canadian cost is the pool's proportion rather than its lot's (each
-changed test says why and by how much). The score goldens and every test of
-the US did not change. The opening-trade and custody checks compare pools
-instead of each account's Canadian cost: with the old check, turning pooling
-on made 79 opening-trade and custody tests refuse their invented plans, whose
-owner holds one fund in two taxable accounts.
-
-Earlier comparisons of the projection with the ledger found it accepting a
-purchase the account could not pay for, a purchase or sale of no shares, and
-negative amounts. It was changed to refuse them before it moved onto the
-ledger, and the boundary test keeps a test for each.
-
 The projection has no event for a lot received during a history, nor for a
 split or a death's passing, so `split` and `pass` are not reached from it.
 
 ### The rules that set basis
 
 The projection has no event for any of these rules: `AccountEvent::Retitled`
-changes an account's owners and nothing else. The simulator applies them to
-its own lots, each of which carries a US basis and a Canadian cost per share.
-With a pooled Canadian cost book installed, Canada's cost lives in the book's
-pools instead.
+changes an account's owners and nothing else. The account ledger applies them
+to its own lots, each of which carries a US basis and a Canadian cost, and the
+Canadian cost is kept in a pool shared by an owner's lots of one security.
 
-`shared/crates/sim/tests/spec_basis_rules.rs` runs invented households
-through the simulator, without a pooled book, and reads each jurisdiction's
-ledger as every lot's shares times that jurisdiction's basis per share.
-`shared/crates/tax/tests/spec_pooled_cost.rs` runs the pooled book as the
-Canadian ledger, with a pool as the slot. Run them with `cargo test -p sim
---test spec_basis_rules` and `cargo test -p tax --test spec_pooled_cost`. The
-simulator works in `f64`, so its amounts are compared to a hundredth of a cent.
-
-Where they agree:
+The ledger's tests in
+[`lean_examples.rs`](../../../crates/sim/src/account_ledger/tests/lean_examples.rs)
+run the specification's death examples. Run them with `cargo test -p sim --lib
+lean_examples` from `shared/`. The ledger keeps floating-point dollars and has
+no whole share, so an amount the spec gives in cents is compared in dollars.
 
 * At a death with a surviving spouse, the US basis of each lot becomes its
-  value, one lot up and one down, and Canada's cost carries over. Compared
-  with the same household when nobody dies, the shares and the value are the
-  same and nothing is realized in either jurisdiction.
-* At the last death, Canada's deemed gain is the value less the cost, summed
-  over a lot at a gain and a lot at a loss.
-* At any death no spouse survives, the deemed sale then gives each lot its
-  value as its Canadian cost, and the US steps each basis to the value, as
-  at a spousal death. Canada's books move by exactly the gain reported, and
-  nothing is realized in the US. When a child is alive, the path goes on
-  spending from the dead owner's account, and each share sold afterwards
-  realizes only what its price moved since the death. The pooled book does
-  the same to the owner's pools: each realizes its value less its cost, and
-  the value becomes its cost.
-* Cash an account holds beside its quoted lots at the opening stays cash. It
-  is held in the safe sleeve as a lot of $1 units at a $1 basis, the way broker
-  cash is, so the books hold its amount as basis. With $9,000 of cash and a
-  lot worth its $9,000 basis, the books hold $18,000 of basis, and the
-  deemed sale realizes nothing.
-* A loss sold and bought back inside the window is deferred in full, or in
-  part when fewer shares are bought back. In each jurisdiction the loss
-  realized back is exactly the basis added to the replacement lots, and each
-  jurisdiction's books balance over the run as `run_balances` says. Bought
-  back after the window, nothing is deferred.
-* In the pooled book, a superficial loss added to the pool adds exactly its
-  amount to the pool's cost, and random histories of purchases, sales and
-  deferrals balance.
+  value, one lot up and one down, and Canada's cost carries over into the
+  survivor's pool. Nothing is realized in either country
+  (`a_spousal_death_steps_up_the_us_basis_and_carries_the_canadian_cost_over`,
+  from `Books/Examples.lean`, "A death").
+* At the last death, Canada deems each block sold and realizes its value less
+  its pooled cost, 100 on the index pool and 200 on the bond pool, while the US
+  steps each basis to the value and realizes nothing. The ledger gives the
+  estate that remains after tax
+  (`a_last_death_realizes_value_less_canadian_cost`).
+* Cash an account holds beside its lots at the opening stays cash, with its
+  amount as basis. With $9,000 of cash and a lot worth its $9,000 basis, the
+  ledger holds $18,000, and the deemed sale realizes nothing
+  (`opening_cash_beside_a_lot_stays_cash_with_its_amount_as_basis`).
 
-Production was corrected for the third and fourth after this comparison found
-them. Before, a deemed sale left every lot's cost where it was, with no US
-step-up, so a later sale realized the deemed gain again; and cash beside lots
-became lot value with no basis, so a deemed sale reported it as gain. Their
-tests are `a_deemed_sale_gives_each_lot_its_value_as_its_cost_and_basis`,
-`a_later_sale_realizes_only_what_the_price_moved_after_a_deemed_sale` and
-`opening_cash_beside_a_lot_stays_cash_with_its_amount_as_basis` in `sim`, and
-`a_deemed_sale_realizes_value_less_the_pool_cost_and_makes_the_value_its_cost`
-in `tax`.
-
-Where they do not, each with its own test that pins what production does.
-
-| Production | The spec | Test |
-| --- | --- | --- |
-| The pooled book keeps a cost per share. A sale's cost and the cost left are each rounded on their own at `Decimal` precision, and can miss the pool's total by 10^-25 of a dollar. | Only the sale's share is rounded; the lot keeps the rest, so none is lost. | `a_sale_and_what_it_leaves_are_rounded_separately` |
-
-This is far below a cent.
-
-A loss denied outright used to be a row here: production takes it off the
-books and no rule in the spec did. The spec now has the rule (`Op.denyLoss`).
-Production's existing tests show the behaviour it states: a US replacement
-bought in an IRA is realized back with no basis added anywhere
-(`ira_denial_uses_capacity_without_basis_or_holding_period_transfer` and
-`ira_denial_posts_only_exact_custody_partition_and_preserves_all_costs` in
-`sim`), and Canada's finalization can leave a denied loss uncapitalized
-(`permanent_denial_must_be_explicit_and_changed_finalization_cannot_repost` in
-`tax`). No comparison test yet runs a denial through production and checks
-that its books fall short by exactly the amount denied, as `run_balances`
-says.
-
-Three differences are not compared. A spousal rollover with a pooled book
-merges the decedent's pool into the survivor's: the pool's total carries over
-but each lot's cost changes. The books do the same, member by member: the
-dead owner's shares leave their pool at its cost and enter the survivor's
-(`Books.pass`); production is not compared with them yet. And when
-fewer shares are matched than a replacement lot holds, the simulator splits
-the lot so only the matched shares carry the deferral, where the spec's
-register adds it to the acquirer's whole entry under the replacement's key:
-the books can split a block (`split`), but the register does not use it yet
-(`../Simulator/README.md`, "Matching losses on the books"). The totals agree; a later sale of part of the lot can report a
-different basis. Last, lots held at the opening with no quote are
-still worth the account's cash, with no basis for it. Many tests build an
-embedded gain that way, by buying shares at no cost beside cash; no plan
-the loader compiles does.
+The ledger has no wash sales. The matching of losses runs on the proved books
+(`../Simulator/README.md`, "Wash sales and superficial losses").
 
 ### Dividing income
 
-`shared/crates/sim/tests/spec_attribution.rs` compares dividing income.
-The simulation divides every realized gain, dividend, interest payment,
-distribution, gift of shares and wash-sale reversal of an account among its
-owners with `TaxAttribution::divide`, the specification's division. A sole
-owner takes all of it. An account split by contribution is divided by its
-shares: a $9,000 gain from an account split a quarter and three quarters is
-$2,250 and $6,750, as the specification gives. A jointly held account with
-nothing else stated is divided equally. On whole cents, production's parts
-are the specification's, owner by owner; on any amount, including a loss or
-a fraction of a cent, they add up to exactly the whole and each is within a
-cent of its share. Shares are fractions that must add up to one, give or take
-a millionth, and income is divided by each share over all of them, so three
-shares of 0.333333 divide a million dollars into three parts that add up to
-a million. The shares are well formed by construction: shares that do not add
-up to one, or none, are refused when built or read, and so is a joint account
-with no owner. Each of these has its own test.
+[`shared/crates/domain/tests/spec_attribution.rs`](../../../crates/domain/tests/spec_attribution.rs)
+compares dividing income. Production divides every realized gain, dividend,
+interest payment and distribution of an account among its owners with
+`TaxAttribution::divide`, the specification's division. A sole owner takes all
+of it. An account split by contribution is divided by its shares. A jointly
+held account with nothing else stated is divided equally. On whole cents,
+production's parts are the specification's, owner by owner (`Shares.parts`,
+`Shares/Spec.lean`); on any amount they add up to the whole and each is within
+a cent of its share. Shares are fractions that must add up to one, give or
+take a millionth, and income is divided by each share over all of them, so
+three shares of 0.333333 divide a million dollars into three parts that add
+up to a million. Shares that do not add up to one, or none, are refused when
+built or read. Each of these has its own test.
 
-Accounts with more than one owner are simulated on the account-local path
-only. The pooled cost book, currency cash custody and the opening trade and
-custody adapters refuse them, as they did. A death retitles or deems sold
-only a sole owner's accounts, so an account held with the decedent keeps
-dividing income to them.
+The ledger divides a sale's gain the same way: $9,000 from an account split a
+quarter and three quarters is $2,250 and $6,750, and from a jointly held one
+$4,500 each (`a_split_account_divides_its_gain_by_the_shares` and
+`a_joint_account_divides_its_gain_equally`, in `lean_examples.rs`).
 
-Run it from `shared/` with `cargo test -p sim --test spec_attribution`.
+Run the first from `shared/` with `cargo test -p domain --test spec_attribution`.
 
 ## What is left out, on purpose
 
@@ -776,10 +677,6 @@ Run it from `shared/` with `cargo test -p sim --test spec_attribution`.
   basis for a loss differs from its basis for a gain cannot be recorded.
 * **Closing accounts.** An account can be opened, but the books never lose
   one.
-* **Currency settlement in production.** `TradeBooks` joins cash and
-  shares in Lean. In the Rust simulator, separate currency accounts
-  hold nominal balances. The simulator still supplies the Canadian proceeds
-  of a share sale to the gain calculation.
 * **Which wrappers and countries there are.** The holdings have each
   account's owners and wrapper; which wrappers there are is the law's, and a
   country is its treatment.

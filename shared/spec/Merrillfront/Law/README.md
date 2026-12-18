@@ -545,21 +545,19 @@ only check, or for the shelters our reading:
 `US.classifyHoldingPeriod` implements IRC §1222(1)–(4) for gains and losses
 on securities. The holding period runs from the day after the acquisition
 trade date through the disposition trade date. The acquisition anniversary is short-term.
-The first long-term day is the following day. The production convention
+The first long-term day is the following day. The convention
 uses February 28 as the anniversary of February 29 in a non-leap year.
-The classification and the simulator's year-gap shortcut are proved for
+The classification and its year-gap shortcut are proved for
 all dates in the Core calendar. [26 USC §1222](https://www.govinfo.gov/link/uscode/26/1222?link-type=html).
 [IRS Publication 550, Holding Period](https://www.irs.gov/publications/p550).
 
 For an interest eligible for §1014 basis under §1223(9),
 `US.HoldingPeriod.inherit` keeps the earlier of the original holding start
-and the day before the prior year's anniversary of death, matching
-production's whole-lot step-up. A theorem makes a sale on the date of death
+and the day before the prior year's anniversary of death. A theorem makes a sale on the date of death
 or any later date long-term. A replacement's adjusted start counts back
 from its own purchase by the sold shares' duration under §1223(3).
 `replacementHoldingStart_tacks` proves that this includes both holding
-periods without counting any gap after the loss sale. Production adds the
-sold duration in full for an admitted pre-sale replacement. Eligibility and
+periods without counting any gap after the loss sale. Eligibility and
 the allocation of matched shares come from the matching rules.
 [26 USC §1223](https://www.govinfo.gov/link/uscode/26/1223?link-type=html).
 [26 CFR §1.1223-1(d)](https://www.ecfr.gov/current/title-26/section-1.1223-1).
@@ -639,8 +637,7 @@ supplied:
   basis of shares already sold, which the books cannot. In one tax year the
   total realized is the same either way.
 * Whether shares bought in the same purchase as the shares sold replace them
-  is not in the supplied text. The spec counts the rest of the purchase, as
-  production does.
+  is not in the supplied text. The spec counts the rest of the purchase.
 * Canada's extent and order. 40(2)(g) makes the loss nil "to the extent that
   it is" superficial, and neither s. 54 nor T4037 says how the extent is
   measured when fewer identical shares are acquired, or owned at the end,
@@ -648,22 +645,12 @@ supplied:
   whether one acquisition can make two losses superficial; or whether
   identical shares owned at the end but acquired before the period count. The
   spec matches as the US regulation does, each acquired share once, and
-  counts an acquisition as far as its own shares are owned at the end, and
-  production now does the same. Production used to compute the loss times
-  the least of the shares sold, the identical shares acquired in the period
-  and those owned at its end, over the shares sold, with older shares counted
-  at the end and acquisitions not used up by earlier losses; it cited CRA
-  letters 2004-0073011E5 and 2023-0972451E5, the latter counting identical
-  shares acquired before the period, and the formula is said to come from the
-  archived bulletin IT-387R2. None of the three was collected. Canada pools
-  identical shares (s. 47), so which shares are owned at the end may not be a
-  question there. Production, with a pooled cost book, takes an acquisition's
-  own shares to be those in the lot it made and lots cut from it, so a lot
-  merged with other shares holds none of its own; and a purchase a broker
-  reported before the book opened is bound to its security's opening lot,
-  whose shares at the end go to its reported purchases first, in the order
-  made, before any older shares in it. The reading is to be settled with
-  pooling (roadmap item 14).
+  counts an acquisition as far as its own shares are owned at the end.
+  CRA letters 2004-0073011E5 and 2023-0972451E5 and the archived bulletin
+  IT-387R2 are said to bear on it. None of the three was collected. Canada
+  pools identical shares (s. 47), so which shares are owned at the end may not
+  be a question there. The reading is to be settled with pooling (roadmap item
+  14).
 * A loss in an account with several owners is each owner's, in their share.
   Shares acquired in another account count when every owner of the sold
   account owns it too or is affiliated with an owner of it
@@ -678,9 +665,9 @@ supplied:
   acquisitions are not seen.
 * The holding period carried over is counted in days (`US.heldDays`): the
   replacement's own days plus the sold shares'. The adjusted start counts
-  back from the replacement purchase by the days the sold shares were held,
-  as production does. The supplied texts give the inclusion rule. The
-  adjusted start is the production convention for combining the periods.
+  back from the replacement purchase by the days the sold shares were held.
+  The supplied texts give the inclusion rule. The adjusted start is the
+  convention for combining the periods.
 
 **Not encoded:** a dealer in stock or securities (§1091(a); Treas. Reg.
 §1.1091-1(a)), as a household is not one; contracts and options to acquire
@@ -744,7 +731,7 @@ Readings, and what the text leaves open:
   still owns any identical shares, is **open**. CRA letters 2004-0073011E5
   and 2023-0972451E5 and the archived bulletin IT-387R2 are said to bear on
   it and have not been collected. 53(1)(f)'s addition is read as going to
-  the pool that holds the substituted property, as production does.
+  the pool that holds the substituted property.
 
 ## What a country taxes as it arises
 
@@ -803,10 +790,7 @@ Some choices:
   next: a loss of December 21 replaced on January 4. So what a country taxes
   for a year is final only once every loss of the year is decided, at the
   first settling after January 30 of the next year at the latest: the US's as
-  soon as both trades are past, Canada's once the period has ended. Production
-  dates Canada's at the sale too, and the legacy matcher at the match; its
-  default settlement reads a year once the year's losses are decided
-  (`../Simulator/README.md`).
+  soon as both trades are past, Canada's once the period has ended.
 * **The amount, not its character.** A gain is counted at its amount. Whether
   it is a capital gain, how long it was held and at what rate it is taxed are
   a return's, not stated here.
@@ -836,19 +820,16 @@ Open points, where the text was not supplied:
   fund, and the step never acquires one (`../Simulator/README.md`, "The
   step"). The spec realizes a gain only on a sale, at its basis.
 * Whether a TFSA's gain is a capital gain on the US return, as an ordinary
-  account's is. Production reports it so, on Schedule D by holding period;
-  its `TfsaGrowth` facet (Form 1040, line 8z, other income) is not emitted.
-  The spec counts the amount only.
+  account's is. The spec counts the amount only.
 * How Canada taxes what a 529 plan or an HSA earns for its resident holder:
   as the holder's, as it arises, or under the rules for a non-resident trust
   (s. 94, not supplied). The spec reads it as the holder's, as it arises.
   Read so, the plan's shares are identical properties the holder owns, and
-  production, with a pooled cost book, pools them with the holder's other
-  shares of the property (s. 47), measuring a sale's gain from the pool's
-  average cost; were the plan a trust, its shares would not be the holder's
-  to pool. The spec's books do too: Canada pools a 529 plan and an HSA,
-  which it does not shelter (ACB averaging, above), and so does the
-  simulator's step, which runs on them.
+  the spec's books pool them with the holder's other shares of the property
+  (s. 47), measuring a sale's gain from the pool's average cost; were the plan
+  a trust, its shares would not be the holder's to pool. Canada pools a 529
+  plan and an HSA, which it does not shelter (ACB averaging, above), and so
+  does the simulator's step, which runs on them.
 * Whom each country taxes at all, by citizenship or residence, is not
   encoded: the record is the household's, and the examples' taxpayer is a US
   citizen resident in Canada.
@@ -1225,9 +1206,7 @@ credit besides, so $1,000 of wages on a $24,000 pension lowers the tax from
 $776.72 to $774.43; eligible dividends at low incomes, whose credit exceeds
 the tax the gross-up adds ($103.49 to $89.42 on a $20,000 salary);
 and BC's minimum tax, 40% of the federal minimum less the federal regular
-tax, which falls as the regular tax rises. Production's pin of about $102 on
-the same salary ("How production tax compares") is a two-member household's
-year; the two have not been compared. Not claimed either way: pension
+tax, which falls as the regular tax rises. Not claimed either way: pension
 income (the pension amount grows at the lowest rate) and US social security,
 where rounding each 15% down to a cent can lower taxable income by a cent.
 With foreign tax the regular tax less its credit is expected to rise with
@@ -1653,7 +1632,7 @@ before.
 **Where production computes it today** (`shared/crates`), for the swap:
 
 * Gross income by kind, and a return's assembly: `tax-optimize/src/settle.rs`
-  (`us_tax_owed_at_index`), from Form 1040 lines filled by `tax/src/facet.rs`.
+  from Form 1040 lines filled by `tax/src/facet.rs`.
 * §1 and §1(h): `tax/src/income.rs` (`us_return`, `us_income`), with
   `tax/src/brackets.rs`, `tax/src/us/federal.rs` and `tax/src/us/cap_gains.rs`.
 * The standard deduction: `tax/src/us/federal.rs` (`standard_deduction`),
@@ -2250,32 +2229,6 @@ selecting a member’s rows and reading their sources keep the two views
 aligned. Length alone is insufficient. The conversion bounds cover, for
 example, CAD 4/3 per USD and USD 3/4 per CAD.
 
-Nominal scoring prefers separate USD and CAD assessments. Its forecast
-uses the forecast observations and its realized settlement uses the
-observed ones. For foreign credits it models a single cash payment at
-the payment spot, rounded to nine decimal places for the credit kernel.
-USD funding uses the full spot. The initial paycheck estimate uses the
-opening spot. Withholding is a household set-aside. It supplies no
-evidence of a remittance to a particular country.
-
-The score's `annual_tax_policy` counts paired path-years and common-unit
-path-years by reason. For example, an unsourced interest payment can
-require the common unit. The annual audit identifies the chosen calculation
-and either the native bills or the reason. Malformed inputs still fail.
-Non-nominal scoring retains its common-unit model.
-
-For an assessment based on supplied payment evidence, use
-`TaxSettlementRewriter::with_native_tax_evidence`. Supply a
-`TaxEvidence` for every settled year with each member's payment dates,
-payment-rate election, spot quotes and the annual average when the US
-uses it. The adapter materializes dated nominal cashflow observations,
-rounds them to source cents and translates each receipt at its recorded
-rate. Gains keep their original book currency. The simulator requires
-both bills to be funded on the same recorded day. It values the CAD bill
-in USD at the payment quote. Replay with `nominal_report::replay_native`
-and the same evidence to reconcile the USD and CAD bills against their
-dated cash receipts.
-
 The local `finplan-tax` operation `native_year` accepts the
 [dated annual input](../../../crates/cli/src/bin/finplan_tax/native_year.rs)
 on standard input. It reports both native bills and their USD funding value
@@ -2292,52 +2245,16 @@ A January opening does not require evidence for a year before the horizon. Compl
 ## How production tax compares
 
 Production's settlement of a year is the engine (`tax::engine`,
-`tax_optimize::settle`). `shared/crates/tax-optimize/tests/engine_comparison.rs`
-pins, on five invented households, what production's own settlement gave
-before the switch, what the engine gives, and why they differ: production let
-Canada credit all of the US tax where the treaty has the US credit Canada's
-tax on income arising in Canada (Art. XXIV(4) to (6)); it lacked the aged and
-senior deductions, §72(t)'s additional tax, the Canada employment and age
-amounts, BC's credit for CPP and EI and its tax reduction, and Canada's
-minimum tax, and taxed a Canadian corporation's dividends as ordinary in the
-US. The engine reads the US gain split by holding period. It has no
-self-employment tax, no credit for a third country's tax, no itemized
-deduction and no terminal-return loss rule (s. 111(2)); production's
-records of these are read as the nearest thing the engine has (`tax::engine`
-says which).
+`tax_optimize::settle`). The engine's dry run of a year with a candidate's
+trades is `tax::engine::trial`, and `tax::engine::figures` gives the engine's
+own §1 schedule.
 
-**What prices a trade.** Every tax figure an optimizer, a sequencer or the
-rebalancer reports, stores or acts on is the engine's dry run of the year
-with the candidate's trades (`tax::engine::trial`, `finplan-tax`'s `year`
-operation): what each country reads of the year, person by person and facet
-by facet, tallied on returns as a run tallies them and assessed as a run's
-year is (`tax::engine::assess`). The broker's rebalance planning reprices
-each emitted plan by it (`assess_joint_plan`: each country's increment before
-credits, the losses each carries out, and the household's tax once each
-country has credited the other, which the rebalancer could not report
-before), and the solver's reported tax alpha, net benefit and tax change are
-the same valuation of the engine's figures. The Roth-conversion sequencer
-fills headroom under the engine's own §1 schedule (`tax::engine::figures`).
-Production's floating-point return programs are gone.
-
-One thing keeps production's old kernels (`tax::income`): the
-piecewise-linear graph of a year the broker's mixed-integer optimizer
-searches over (`tax::bridge::compile`), which needs the year's kinks as
-positive parts. It is an approximation used only for search and never for a
-reported figure. `shared/crates/tax/tests/search_graph_against_engine.rs`
-checks it against the engine on invented households: before credits, the US
-tax of wages, dividends and long-term gains and losses, the NIIT and the
-losses carried out, and Canada's tax and net capital loss on interest and
-gains, agree to a dollar. The short-term gain examples agree to a cent
-at ordinary rates. Canadian wages, whose CPP and EI credit, employment amount and
-enhanced CPP deduction the graph leaves out, put its tax about C$1,400 above
-the engine's on C$100,000 and a C$40,000 gain's increment about C$114 above.
 A departure or expatriation request
 (`expatriation_year`) supplies deemed gains to the engine. The proof covers
 the assessment given those gains.
 Eligibility and the §877A exclusion allocation remain outside that proof.
 
-The rest of this section compares those kernels with the specification:
+The rest of this section compares production's schedules with the specification:
 
 `shared/crates/tax/tests/spec_tax_agreement.rs` converts every bracket
 schedule production ships to the specification's form, exactly: US ordinary
@@ -2371,7 +2288,7 @@ gains stay in the same foreign tax credit baskets.
 | --- | --- |
 | The Canadian dividend credit can exceed tax on the grossed-up income. | On a $20,000 salary, $1,000 in eligible dividends lowers modeled Canadian tax by about $53 after BC's low-income tax reduction. |
 | A gift deduction limited by income can grow faster than the tax on additional income. | A qualified dividend at the 0% rate can increase the deduction for appreciated property against ordinary income. |
-| A carried loss leaves six cents of Canadian taxable gain. | A cent more interest raises combined tax from $51,657.75 to $51,657.76. Using the full inclusion before deducting losses had produced a $4,791.07 fall. |
+| A carried loss leaves six cents of Canadian taxable gain. | A cent more interest raises combined tax from $51,657.75 to $51,657.76. |
 | With less loss to deduct, a gain can still cross the 10% sourcing threshold. | A cent more interest increases the credit by $1,761.52. Combined tax falls from $27,111.08 to $25,349.57. |
 
 Both regressions read the actual source on both US returns. The native

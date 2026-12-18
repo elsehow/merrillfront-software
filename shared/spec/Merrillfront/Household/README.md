@@ -122,14 +122,19 @@ household in which a member is their own heir.
 
 ## How production compares
 
-The plan loader is production's household. It records every member as a
-Canadian citizen with no tax residence. A
-plan file names one owner per account (`owner` in the `accounts:` entry),
-compiled to a sole owner. Nothing in a plan file declares joint owners, what
-each furnished, whether an account is held with right of survivorship, heirs,
-a member's US citizenship or residence in Canada, or an election out of the
-rollover. The plan loader registers no children. What that means at a death is
-in `../Simulator/README.md`.
+The plan loader ([`schema.rs`](../../../crates/plan-loader/src/schema.rs)) is
+production's household. Per account it takes `owner:` (one member, holding it
+alone) or `owners:` (one or more members, each with what they contributed) and
+`holding:`, which is `alone`, `in_common` or `joint`. A joint account needs two
+or more owners and `alone` exactly one. Per member it takes `heirs:` in shares,
+and the plan's top-level `heirs:` serve a member who names none. Each member
+carries `us_citizen` (default false), `resident_in_canada` (default true) and
+`elects_out_of_rollover` (default false), which `MemberTaxFacts` documents as
+read only at a death. The household's income tax is worked out as resident in
+Canada. The loader refuses an owner or heir who is not a member or is listed
+twice, contributions or shares below zero or all zero, and a joint account with
+one owner. The account ledger's owners are two US-citizen spouses resident in
+Canada (`account_ledger/owners.rs`).
 
 ## What is left out, on purpose
 

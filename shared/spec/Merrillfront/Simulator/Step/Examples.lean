@@ -210,7 +210,7 @@ example :
     cash .checking = 15_00 ∧ cash .brokerage = 45_00 ∧ cash .rrsp = 100_00 ∧
       next.2.flexible.paid = 40_00 := by decide
 
-/-- The cash cases shared with Rust's `spec_funding`. Each row gives
+/-- Cash cases. Each row gives
 three ordinary balances, the two needs, the closing balances and the
 two amounts paid. Only the opening balances and needs are inputs. -/
 private def spendingRow (x y z essential flexible : ℕ) : List (List ℕ) :=
