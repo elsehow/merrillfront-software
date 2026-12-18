@@ -104,7 +104,7 @@ enforced by the native engine and reported on every readiness check and proposal
 
 | Flag | Effect | Reported as |
 |---|---|---|
-| `--max-ignored-fund-weight W` | A fund whose share outside its published, weighted stocks (reserves, derivatives, weightless rows) is at most `W` is compared on its stocks alone. Above `W`, or with negative (financing) rows, it is not. | `fund_normalized`, one per fund, with the share and dollars ignored |
+| `--max-ignored-fund-weight W` | A fund whose share outside its published, weighted stocks (reserves, derivatives, weightless rows) is at most `W` is compared on its stocks alone. Above `W`, or with negative (financing) rows, it is not; a provider's cash, money-market and collateral rows count as one net amount. | `fund_normalized`, one per fund, with the share and dollars ignored |
 | `--max-unidentified W` | Stock that cannot be matched to a company may total `W` of the portfolio. Each company's drift becomes an interval that must fit the band. | `uncertainty` intervals in the proposal |
 | `--accept-unsourced SYMBOL` | A held fund with no usable holdings file counts wholly as unmatched stock (needs `--max-unidentified`). | `unsourced_accepted` |
 

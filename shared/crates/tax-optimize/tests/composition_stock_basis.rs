@@ -335,6 +335,110 @@ fn a_fund_above_the_limit_or_with_financing_is_never_rescaled() {
     );
 }
 
+/// The held fund of `held_with_limit` with its non-stock rows replaced by
+/// invented provider categories: name, weight, rows, rows without a weight.
+fn with_categories(limit: &str, categories: &[(&str, &str, u64, u64)]) -> ProjectionRequest {
+    let mut r = held_with_limit(Some(limit));
+    let facts = r.book.fund_coverage.get_mut(&Symbol::new("VT")).unwrap();
+    facts.reported_categories = categories
+        .iter()
+        .map(|(name, weight, rows, unweighted)| {
+            let category =
+                json!({"reported_weight":weight, "rows":rows, "unweighted_rows":unweighted});
+            (name.to_string(), serde_json::from_value(category).unwrap())
+        })
+        .collect();
+    r
+}
+
+fn rescaled(r: &ProjectionRequest) -> Option<(Decimal, u64)> {
+    let p = project(r).unwrap();
+    conserved(&p);
+    p.actual_coverage
+        .normalized_funds
+        .get(&Symbol::new("VT"))
+        .map(|fund| (fund.ignored_weight, fund.nonstock_rows))
+}
+
+#[test]
+fn a_cash_payable_covered_by_the_funds_cash_equivalents_is_one_net_category() {
+    // 90% stocks; cash -2%, money market +11%, collateral +1%: net +10%.
+    let covered = [
+        ("provider:Cash", "-0.02", 4, 0),
+        ("provider:Money Market", "0.11", 1, 0),
+        ("provider:Cash Collateral and Margins", "0.01", 1, 0),
+        ("provider:Futures", "0", 1, 0),
+    ];
+    let r = with_categories("0.1", &covered);
+    assert_eq!(rescaled(&r), Some((Decimal::new(1, 1), 7)));
+    let p = project(&r).unwrap();
+    assert!(p.complete_coverage);
+    assert_eq!(p.companies["A"].drift_usd, usd(0));
+    // The net counts when it exceeds the complement of the stock weight.
+    let larger = [
+        ("provider:Cash", "-0.02", 4, 0),
+        ("provider:Money Market", "0.14", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.1", &larger)), None);
+    assert_eq!(
+        rescaled(&with_categories("0.12", &larger)),
+        Some((Decimal::new(12, 2), 5))
+    );
+    // Another category still counts in full beside the net cash.
+    let beside = [
+        ("provider:Cash", "-0.02", 4, 0),
+        ("provider:Money Market", "0.08", 1, 0),
+        ("provider:Futures", "0.06", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.1", &beside)), None);
+    assert_eq!(
+        rescaled(&with_categories("0.12", &beside)),
+        Some((Decimal::new(12, 2), 6))
+    );
+}
+
+#[test]
+fn a_net_cash_payable_or_any_other_negative_category_is_still_financing() {
+    // Cash-like rows negative in total.
+    let net_payable = [
+        ("provider:Cash", "-0.05", 4, 0),
+        ("provider:Money Market", "0.03", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.5", &net_payable)), None);
+    // A negative category outside the cash-like ones is not offset by cash.
+    let short_future = [
+        ("provider:Cash", "0.02", 4, 0),
+        ("provider:Money Market", "0.09", 1, 0),
+        ("provider:Futures", "-0.01", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.5", &short_future)), None);
+    // Categories that can hold derivatives are never netted with cash.
+    let mixed = [
+        (
+            "provider:Cash and/or Derivatives or unclassified",
+            "-0.02",
+            2,
+            0,
+        ),
+        ("provider:Money Market", "0.12", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.5", &mixed)), None);
+    // A payable beside a cash-like row with no weight has no established net.
+    let weightless = [
+        ("provider:Cash", "-0.02", 4, 1),
+        ("provider:Money Market", "0.12", 1, 0),
+    ];
+    assert_eq!(rescaled(&with_categories("0.5", &weightless)), None);
+    let unpaid = [
+        ("provider:Cash", "0.02", 4, 1),
+        ("provider:Money Market", "0.08", 1, 0),
+    ];
+    assert_eq!(
+        rescaled(&with_categories("0.5", &unpaid)),
+        Some((Decimal::new(1, 1), 5))
+    );
+}
+
 #[test]
 fn zero_weight_derivative_rows_pass_only_under_an_explicit_limit_and_are_logged() {
     let mut r = held_with_limit(Some("0"));

@@ -8,6 +8,9 @@
 //! weighted stocks is within that limit is then compared stock-for-stock, and
 //! every such normalization is reported in `Coverage::normalized_funds`.
 //! Nothing is normalized silently, and a fund above the limit never is.
+//! A provider's cash, money-market and collateral rows are read as one net
+//! category there: a cash payable covered by the fund's own cash equivalents
+//! is not financing, while a net payable or any other negative category is.
 
 use crate::asset_location::{AllocationWeight, TargetAllocation};
 use domain::AssetClass;
@@ -106,7 +109,8 @@ pub struct ProjectionRequest {
 pub struct NormalizedFund {
     pub published_stock_weight: Decimal,
     /// The larger of the complement of the published stock weight and the
-    /// gross reported non-stock weight, so offsetting rows cannot hide.
+    /// reported non-stock weight: cash-like categories as one net amount, every
+    /// other category in full, so offsetting exposures cannot hide.
     pub ignored_weight: Decimal,
     /// Marked dollars of a held fund outside its published stock basis (zero
     /// for a stock-only target, which holds no dollars outside that basis).
@@ -382,25 +386,47 @@ impl CompositionBook {
     }
 }
 
+/// Provider categories that hold cash or its equivalents. They carry no
+/// company exposure whatever their sign, and a provider can report a payable
+/// for unsettled trades as negative cash beside the money-market position
+/// that will pay it, so they are read as one net category.
+const CASH_LIKE: [&str; 3] = [
+    "provider:Cash",
+    "provider:Money Market",
+    "provider:Cash Collateral and Margins",
+];
+
 /// The share of a fund that normalizing its published stocks would ignore, and
 /// its reported non-stock row count. None when the source facts cannot support
-/// that (no published stocks, or negative weights that indicate financing or
-/// short exposure). Weightless stock rows lie inside the same complement.
+/// that: no published stocks, stocks above 100%, a negative weight outside the
+/// cash-like categories (financing or short exposure), or cash-like categories
+/// that are negative in total or mix a negative weight with a weightless row.
+/// Every other category counts in full, so offsetting exposures cannot hide.
+/// With the total outside stocks nonnegative, weightless stock rows lie inside
+/// the complement of the published stock weight.
 fn ignorable_share(facts: &FundCoverage) -> Option<(Decimal, u64)> {
     let published = facts.published_equity_weight.value();
     if published <= Decimal::ZERO || published > Decimal::ONE {
         return None;
     }
-    let mut gross = Decimal::ZERO;
-    let mut rows = 0;
-    for category in facts.reported_categories.values() {
-        if category.reported_weight < Decimal::ZERO {
-            return None;
-        }
-        gross += category.reported_weight;
+    let (mut gross, mut cash) = (Decimal::ZERO, Decimal::ZERO);
+    let (mut rows, mut payable, mut weightless_cash) = (0, false, false);
+    for (name, category) in &facts.reported_categories {
         rows += category.rows;
+        if CASH_LIKE.contains(&name.as_str()) {
+            cash += category.reported_weight;
+            payable |= category.reported_weight < Decimal::ZERO;
+            weightless_cash |= category.unweighted_rows > 0;
+        } else if category.reported_weight < Decimal::ZERO {
+            return None;
+        } else {
+            gross += category.reported_weight;
+        }
     }
-    Some(((Decimal::ONE - published).max(gross), rows))
+    if cash < Decimal::ZERO || (payable && weightless_cash) {
+        return None;
+    }
+    Some(((Decimal::ONE - published).max(gross + cash), rows))
 }
 
 impl NormalizedFund {

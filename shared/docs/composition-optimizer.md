@@ -139,7 +139,7 @@ every statement above unchanged; neither is a recommended tolerance.
 
 `max_ignored_fund_weight` is an owner limit on the share of a fund outside its
 published, weighted stocks: the larger of the complement of the published stock
-weight and the gross reported non-stock weight. A held fund within the limit is
+weight and the reported non-stock weight. A held fund within the limit is
 projected on its stocks normalized to 100%, and its weightless stock rows (and
 those of a stock-only target) are tolerated, since their combined weight cannot
 exceed that share. A fund above the limit, or reporting a negative category
@@ -147,6 +147,14 @@ weight (financing), is never normalized. Each normalization is listed in
 `Coverage.normalized_funds` with the share and dollars ignored and raises a
 `fund_normalized` warning. The ignored rows are assumed to follow the fund's
 stocks; that is an approximation, not derivative accounting.
+
+A provider's `Cash`, `Money Market` and `Cash Collateral and Margins` rows are
+read as one net category. They carry no company exposure whatever their sign,
+and a provider can show a payable for unsettled trades as negative cash beside
+the money-market position that will pay it. The fund is still refused when
+those rows are negative in total, when a negative one sits beside a cash-like
+row with no weight, or when any other category is negative. Every other
+category counts in full, so offsetting exposures cannot hide.
 
 `unsourced_as_unidentified` names held instruments the owner accepts without a
 usable source. Their whole value is added to unidentified stock, so they are
