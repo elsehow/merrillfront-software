@@ -8,7 +8,6 @@ import hashlib
 import json
 from pathlib import Path
 
-from .identity import digest
 from .native_market import digest as is_digest
 
 
@@ -86,86 +85,3 @@ def sources(value, selected=None):
     if len(names) != len(set(names)) or not set(names) <= set(value):
         raise ValueError('Accounting evidence is missing a selected life')
     return {life: deepcopy(value[life]) for life in names}
-
-
-def from_jobs(jobs):
-    """Return the actual admitted source map, rejecting partial coverage."""
-    files(jobs)
-    result = {job['life']: deepcopy(source(job)) for job in jobs}
-    if len(result) != len(jobs):
-        raise ValueError('Accounting evidence has duplicate selected lives')
-    return result if any(item is not None for item in result.values()) else None
-
-
-def bind(inputs, sources):
-    """Attach complete, explicitly supplied files without changing plan facts."""
-    if (inputs.get('kind') not in ('selected_life_joint_inputs', 'selected_life_policy_inputs')
-            or inputs.get('schema_version') != 1
-            or digest({k: v for k, v in inputs.items() if k != 'inputs_id'}) != inputs.get('inputs_id')
-            or inputs.get('recommendation_eligible') is not False
-            or inputs.get('execution_authority') is not False
-            or not inputs.get('selected')
-            or inputs['selected'] != sorted(set(inputs['selected']))
-            or [j['life'] for j in inputs['jobs']] != inputs['selected']
-            or set(sources) != set(inputs['selected'])):
-        raise ValueError('Accounting evidence must cover exactly the bound selected lives')
-    result = deepcopy(inputs)
-    for job in result['jobs']:
-        if ('opening_accounting' in job
-                or (result['kind'] == 'selected_life_policy_inputs' and job.get('opening') is None)):
-            raise ValueError('Accounting evidence needs explicit opening holdings and a fresh binding')
-        job['opening_accounting'] = deepcopy(sources[job['life']])
-        if source(job) is None:
-            raise ValueError('Accounting evidence cannot be omitted for a selected life')
-    result['inputs_id'] = digest({k: v for k, v in result.items() if k != 'inputs_id'})
-    return result
-
-
-def files(jobs):
-    declared = [source(job) for job in jobs]
-    if any(value is not None for value in declared) and any(value is None for value in declared):
-        raise ValueError('Accounting evidence cannot be mixed with legacy selected-life inputs')
-    result = {}
-    for value in declared:
-        if value is not None:
-            for path, expected in {value['path']: value['sha256'], **preparation_files(value)}.items():
-                if path in result and result[path] != expected:
-                    raise ValueError('Conflicting accounting preparation source identities')
-                result[path] = expected
-    return result
-
-
-def stage(directory, job):
-    expected = source(job)
-    if expected is None:
-        return
-    data = Path(expected['path']).read_bytes()
-    if hashlib.sha256(data).hexdigest() != expected['sha256']:
-        raise ValueError('Accounting evidence changed while staging')
-    with (directory/'accounting.json').open('xb') as stream:
-        stream.write(data)
-
-
-def check_staged(directory, job):
-    expected = source(job)
-    path = directory/'accounting.json'
-    if expected is None:
-        if path.exists():
-            raise ValueError('Undeclared staged accounting evidence')
-    elif hashlib.sha256(path.read_bytes()).hexdigest() != expected['sha256']:
-        raise ValueError('Staged accounting evidence changed')
-
-
-def validation(rows, job):
-    expected = source(job)
-    for row in rows:
-        receipt = row.get('provenance', {}).get('household', {}).get('opening_accounting')
-        if expected is None:
-            if receipt is not None:
-                raise ValueError('Native admission used undeclared accounting evidence')
-        elif (not isinstance(receipt, dict) or receipt.get('schema_version') != 1
-                or receipt.get('sha256') != expected['sha256']
-                or receipt.get('scope') != 'supplied_tax_cost_and_property_evidence'
-                or receipt.get('currency_treatment') != 'individual_capital_usd'
-                or receipt.get('independently_verified') is not False):
-            raise ValueError('Native admission differs from supplied accounting evidence')

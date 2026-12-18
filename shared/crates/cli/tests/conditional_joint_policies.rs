@@ -1,8 +1,5 @@
 //! Joint allocation/basket transport through the real native scorer. Synthetic
 //! futures only; this is neither a household study nor recommendation authority.
-#[path = "support/worker_python.rs"]
-mod worker_python;
-
 use serde_json::{Value, json};
 use std::{path::Path, process::Command};
 
@@ -223,95 +220,6 @@ opening_tax_year:
     };
     assert_eq!(worlds(0), worlds(2));
     assert_ne!(output[0]["path_outcomes"], output[2]["path_outcomes"]);
-    std::fs::write(
-        p.join("validation.json"),
-        serde_json::to_vec(&validation).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        p.join("score.jsonl"),
-        output.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-    let python_source = p.join("python-code");
-    worker_python::snapshot_worker_python(
-        Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap(),
-        &python_source,
-    );
-    let adapter = Command::new("python3").current_dir(p)
-        .env("NATIVE_JOB_BIN", env!("CARGO_BIN_EXE_finplan"))
-        .env("MERRILLFRONT_PREVIEW_BIN", env!("CARGO_BIN_EXE_finplan"))
-        .env("PYTHONPATH", python_source)
-        .args(["-c", r#"
-import json
-from pathlib import Path
-from tools.comparison import native, joint_native
-from tools.comparison.contract import pair
-validation=json.loads(Path('validation.json').read_text())
-receipt=validation[0]['provenance']
-design=dict(reference='baseline',candidate='alternative',world_ids=[991,992],
-    request=json.loads(Path('trades.json').read_text()),
-    scenario_inputs=dict(conditional_policy_set_sha256=receipt['decision']['joint_intervention']['set_sha256']))
-try: native.template(validation,design)
-except ValueError: pass
-else: raise AssertionError('fixed-policy adapter admitted different policies')
-template=joint_native.template(validation,design)
-packet=joint_native.export(Path('.'),design,template)
-a,b=pair(packet,'baseline','alternative')
-assert len(a)==2 and a!=b
-changed=json.loads(json.dumps(validation))
-changed[2]['provenance']['binding']['account_continuation'][0]['owner']='somebody else'
-try: joint_native.template(changed,design)
-except ValueError: pass
-else: raise AssertionError('changed account rules admitted')
-design['scenario_inputs']['conditional_policy_set_sha256']='0'*64
-try: joint_native.template(validation,design)
-except ValueError: pass
-else: raise AssertionError('undeclared policy set admitted')
-
-# The real coordinator preflights all worlds before two bounded native batches.
-# Use only synthetic worlds; no household or reserved study futures.
-import os
-from tools.trades import native_jobs
-from tools.trades.identity import digest
-trial=json.loads(Path('trial.json').read_text())
-trial.pop('seeds'); trial.pop('tail_alpha')
-inputs=dict(schema_version=1,kind='selected_life_joint_inputs',selected=['fixture'],
-    request=json.loads(Path('trades.json').read_text()),reference='baseline',
-    arm_roots=dict(hold='60',baseline='60',alternative='20'),
-    jobs=[dict(life='fixture',plan=str(Path('plan.yaml').resolve()),trial=trial,
-        conditional_policies=json.loads(Path('policies.json').read_text()))],
-    recommendation_eligible=False,execution_authority=False)
-inputs['inputs_id']=digest(inputs)
-settings=dict(market_deck='global-developed-with-housing',global_safe_asset='nominal-bill',
-    sequencer='proportional',security_risk=None,lifecycle_template=None,tail_alpha=.1)
-binding=native_jobs.preflight(inputs,os.environ['NATIVE_JOB_BIN'],settings,[991,992,993,994],
-    Path('joint-run'),phase='synthetic',excluded_worlds=[1000],batch_size=2)
-assert binding['batches']==[[991,992],[993,994]]
-assert not list(Path('joint-run').rglob('scores.*.csv'))
-result=native_jobs.run(Path('joint-run'))
-artifact=result['outcomes']['fixture']['alternative']
-packet=json.loads((Path('joint-run')/artifact['path']).read_text())
-assert packet['content_sha256']==artifact['content_sha256']
-a,b=pair(packet,'baseline','alternative')
-assert [p['world_id'] for p in a]==[991,992,993,994]
-assert len(b)==4 and packet['sample_status']=='synthetic'
-assert result['personal_life_probabilities'] is None
-assert result['execution_authority'] is False
-try: native_jobs.run(Path('joint-run'))
-except FileExistsError: pass
-else: raise AssertionError('bound evaluation silently reran')
-
-"#]).output().unwrap();
-    assert!(
-        adapter.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adapter.stderr)
-    );
     // Even a valid alternative policy cannot silently change the frozen frame.
     policies["policies"][2]["params"]["assumptions"]["gamma"] = json!(1.2);
     write(&policies);

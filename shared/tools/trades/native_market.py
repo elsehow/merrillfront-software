@@ -1,7 +1,7 @@
 """Transport the native dated-market receipt; no market/tax model lives here.
 
 Rust owns source parsing, date joins, forecasts and account eligibility. These
-checks preserve its declaration through jobs, comparisons and cache reads.
+checks preserve its declaration and the sources it names.
 """
 from pathlib import Path
 import json
@@ -114,16 +114,6 @@ def validate(receipt, policies):
     return receipt
 
 
-def exported(value):
-    return validate(value.get('market_inputs'), (p['params'] for p in value['policies']))
-
-
-def job(value):
-    policies = [value['trial']['params']]
-    policies.extend(p['params'] for p in value.get('conditional_policies', {}).get('policies', []))
-    return validate(value.get('market_inputs'), policies)
-
-
 def files(receipt):
     """Every raw source participates in revocation, even with an unchanged manifest."""
     if receipt is None:
@@ -155,9 +145,3 @@ def inspect(binary, manifest):
         raise ValueError('Native market inspection changed its engine or manifest')
     files(receipt)
     return receipt
-
-
-def validation(rows, declared_job):
-    expected = job(declared_job)
-    if any(row.get('provenance', {}).get('binding', {}).get('market_inputs') != expected for row in rows):
-        raise ValueError('Native admission differs from the declared dated market receipt')

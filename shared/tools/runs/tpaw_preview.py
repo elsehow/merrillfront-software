@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare shared native planning inputs and cache native Check evaluation.
+"""Prepare shared native planning inputs.
 
 Only the separate --out directory is
 written; the full study, its seeds, binary and evidence stay untouched.
@@ -20,6 +20,24 @@ if __package__ in ('', None):
 
 from tools import runtime
 from tools.runs.one_tool import verify
+
+
+def configured_lot_selection(evaluation):
+    """Transport the shared declaration; Rust owns supported policy semantics."""
+    if 'lot_selection' not in evaluation:
+        return None
+    value = evaluation['lot_selection']
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError('Native evaluation lot_selection requires an explicit policy name')
+    return value
+
+
+def bind_lot_selection(payload, evaluation):
+    declared = configured_lot_selection(evaluation)
+    if declared is not None:
+        if 'lot_selection' in payload and payload['lot_selection'] != declared:
+            raise ValueError('Native lot-selection policy differs from the shared evaluation configuration')
+        payload['lot_selection'] = declared
 
 
 def policy_space():
@@ -102,14 +120,6 @@ def fork_tree(specs):
     return forks
 
 
-def fork_ancestors(forks, fork):
-    out = []
-    while forks[fork]['parent']:
-        fork = forks[fork]['parent']
-        out.append(fork)
-    return out[::-1]
-
-
 def fork_structure(inputs, specs):
     """Declare branches from native input descriptions, without scoring futures.
 
@@ -165,24 +175,6 @@ def fork_structure(inputs, specs):
     return result
 
 
-def checked_chain(chain, specs):
-    """A life's shared stretches: who decides spending, until when, at what stock share."""
-    ids = {l['id'] for l in specs}
-    if not isinstance(chain, list) or len(chain) > len({f['year'] for f in policy_space()['forks'].values()}):
-        raise ValueError('invalid chain')
-    for segment in chain:
-        if not isinstance(segment, dict) or set(segment) != {'life', 'until_year', 'held_stock'}:
-            raise ValueError('invalid chain segment')
-        share = segment['held_stock']
-        if segment['life'] not in ids or segment['until_year'] not in {f['year'] for f in policy_space()['forks'].values()}:
-            raise ValueError('invalid chain segment')
-        if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 <= share <= 1:
-            raise ValueError('invalid chain share')
-    if [s['until_year'] for s in chain] != sorted({s['until_year'] for s in chain}):
-        raise ValueError('chain must be in date order')
-    return chain
-
-
 def run(args):
     study, binary, out = args.study.resolve(), args.bin.resolve(), args.out.resolve()
     if out == study or out.is_relative_to(study):
@@ -195,41 +187,15 @@ def run(args):
         raise ValueError('Legacy fork simulation is retired; use the shared native coordinator')
     wants_inputs = (isinstance(request, dict) and request.get('planning_inputs') is True
                     and set(request) <= {'planning_inputs', 'lot_selection'})
-    wants_native = isinstance(request, dict) and request.get('native_policy') is True
-    if getattr(args, 'recommendation', None) is not None and (
-            wants_native or wants_inputs or getattr(args, 'native_evaluation', None) is None):
-        raise ValueError('A published recommendation requires native Check evaluation')
-    allowed = {'selected', 'chain', 'native_policy', 'spending', 'accounted_reference', 'market_inputs', 'lot_selection'} if wants_native else {'selected', 'chain'}
-    if not wants_inputs and (not isinstance(request, dict) or not {'selected'} <= set(request) <= allowed):
-        raise ValueError('request requires selected life ids, or native planning inputs')
-    if not (wants_inputs or wants_native) and getattr(args, 'native_evaluation', None) is None:
-        raise ValueError('Check requires shared native evaluation; legacy simulation is retired')
+    if not wants_inputs:
+        raise ValueError('request requires native planning inputs; Check and legacy simulation are retired')
     # Fresh requests on the shared native route use the reference produced by
-    # its accounting loop. Explicit retained declarations remain reproducible.
-    accounted_reference = request.get('accounted_reference',
-                                      getattr(args, 'native_evaluation', None) is not None)
-    if type(accounted_reference) is not bool:
-        raise ValueError('accounted_reference must be boolean')
-    spending = request.get('spending', 'planned_spending')
-    if wants_native and spending not in ('planned_spending', 'tpaw'):
-        raise ValueError('unknown native spending policy')
-    if 'market_inputs' in request and (not isinstance(request['market_inputs'], str) or not request['market_inputs']):
-        raise ValueError('native market_inputs requires a manifest path')
-    selected = [] if wants_inputs else request['selected']
-    if not wants_inputs and (not isinstance(selected, list) or not selected or any(not isinstance(s, str) for s in selected)):
-        raise ValueError('select one or more life ids')
-    if len(set(selected)) != len(selected):
-        raise ValueError('select distinct lives')
+    # its accounting loop.
+    accounted_reference = getattr(args, 'native_evaluation', None) is not None
     manifest = json.loads((study / 'manifest.json').read_text())
     verify(study, manifest)
     specs = life_specs(study, manifest)
-    if wants_inputs:
-        selected = sorted(s['id'] for s in specs)
-    if not set(selected) <= {l['id'] for l in specs}:
-        raise ValueError('unknown life id')
-    chain = None if 'chain' not in request else checked_chain(request['chain'], specs)
-    if chain is not None and len(selected) != 1:
-        raise ValueError('a chain applies to exactly one life')
+    selected = sorted(s['id'] for s in specs)
     identity = dict(manifest_sha256=sha(study / 'manifest.json'), executable_sha256=sha(binary),
                     bridge_sha256=sha(Path(__file__)),
                     policy_space_sha256=sha(runtime.private_file('MERRILLFRONT_POLICY_SPACE')))
@@ -267,105 +233,41 @@ def run(args):
             raise ValueError('Native evaluation configuration changed during preparation')
         if native_opening.preparation(evaluation) != (opening_payload, opening_identity):
             raise ValueError('Opening valuation changed during preparation')
-    if wants_native or wants_inputs:
-        # Cheap read-only export. Always recheck the staged source fingerprints;
-        # a cached payload must not bypass native admission after a file changes.
-        payload = dict(selected=selected, relative_risk_aversion=risk_aversion(),
-                       chain=chain or [], spending=spending)
-        if accounted_reference:
-            payload['accounted_reference'] = True
-        if 'lot_selection' in request:
-            payload['lot_selection'] = request['lot_selection']
-        if 'market_inputs' in request:
-            payload['market_inputs'] = str(Path(request['market_inputs']).resolve())
-        if evaluation_path is not None:
-            sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-            from tools.runs import native_check
-            native_check.bind_lot_selection(payload, evaluation)
-            configured = evaluation['settings'].get('market_inputs')
-            if configured is not None:
-                if not isinstance(configured, str) or not configured:
-                    raise ValueError('Native evaluation market_inputs requires a manifest path')
-                configured = str(Path(configured).resolve())
-            if 'market_inputs' in payload and payload['market_inputs'] != configured:
-                raise ValueError('Requested native market differs from the shared evaluation configuration')
-            if configured is not None:
-                payload['market_inputs'] = configured
-        result = json.loads(subprocess.check_output(
-            [str(binary), 'tpaw-preview', 'planning-inputs' if wants_inputs else 'native-policy',
-             '--bundle', str(bundle), '--request', '-'],
-            input=json.dumps(payload), text=True, timeout=180))
-        kind = 'conditional_planning_inputs' if wants_inputs else 'conditional_native_policy_inputs'
-        if result.get('recommendation_eligible') is not False or result.get('kind') != kind:
-            raise ValueError('invalid native policy export')
-        if result.get('bundle_sha256') != sha(bundle):
-            raise ValueError('native policy bundle identity changed')
-        if evaluation_path is not None and sha(evaluation_path) != evaluation_hash:
-            raise ValueError('Native evaluation configuration changed during export')
-        if wants_inputs:
-            result = fork_structure(result, specs)
-        result.update(identity)
-        print(json.dumps(result, allow_nan=False))
-        return
-    if getattr(args, 'native_evaluation', None) is not None:
-        # Migration entry point: the server supplies a complete common model
-        # configuration. Never silently reuse the legacy preview's tax drag or
-        # real-TIPS defaults for native household accounting.
-        sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-        from tools.runs import native_check
-        recommendation_path = getattr(args, 'recommendation', None)
-        recommendation = None
-        if recommendation_path is not None:
-            from tools.comparison.study import read_sealed
-            recommendation = read_sealed(recommendation_path)
-        exports = {}
-        for mode in native_check.MODES:
-            payload = dict(selected=selected, relative_risk_aversion=risk_aversion(),
-                           chain=chain or [], spending=mode, accounted_reference=True)
-            if 'market_inputs' in evaluation['settings']:
-                payload['market_inputs'] = evaluation['settings']['market_inputs']
-            if recommendation is not None:
-                references = [recommendation['native_policies'][life].get('accounted_reference', False)
-                              for life in selected]
-                if any(type(value) is not bool for value in references) or len(set(references)) != 1:
-                    raise ValueError('Retained lives require one reference mode; evaluate different modes separately')
-                payload['accounted_reference'] = references[0]
-                selections = [recommendation['native_policies'][life].get('accounting', {}).get(
-                    'lot_selection', 'proportional') for life in selected]
-                if any(not isinstance(value, str) for value in selections) or len(set(selections)) != 1:
-                    raise ValueError('Retained lives require one lot-selection policy; evaluate different policies separately')
-                payload['lot_selection'] = selections[0]
-            native_check.bind_lot_selection(payload, evaluation)
-            exports[mode] = json.loads(subprocess.check_output(
-                [str(binary), 'tpaw-preview', 'native-policy', '--bundle', str(bundle), '--request', '-'],
-                input=json.dumps(payload), text=True, timeout=180))
-            if exports[mode].get('bundle_sha256') != sha(bundle):
-                raise ValueError('Native policy bundle identity changed')
-        prepared = json.loads(bundle.read_text())
-        metadata = dict(as_of=prepared['as_of'], cad_usd=prepared['cad_usd'],
-            lives=[dict(id=l['spec']['id'], title=l['spec']['title'], fingerprint=l['fingerprint'])
-                   for l in prepared['lives']])
-        if recommendation is not None:
-            evaluation = native_check.published_evaluation(recommendation, evaluation)
-        opening = None if recommendation is None else native_check.published_opening(
-            recommendation, exports, evaluation, chain or [])
-        result = native_check.evaluate(exports, metadata, binary, evaluation, out/'native',
-            context_id=None, chain=chain or [], allow_compute=args.compute_native, opening=opening)
-        if recommendation is not None and read_sealed(recommendation_path) != recommendation:
-            raise ValueError('Recommendation changed during calculation')
-        if sha(evaluation_path) != evaluation_hash:
-            raise ValueError('Native evaluation configuration changed during calculation')
-        print(json.dumps(result, allow_nan=False))
-        return
+    # Cheap read-only export. Always recheck the staged source fingerprints;
+    # a cached payload must not bypass native admission after a file changes.
+    payload = dict(selected=selected, relative_risk_aversion=risk_aversion(),
+                   chain=[], spending='planned_spending')
+    if accounted_reference:
+        payload['accounted_reference'] = True
+    if 'lot_selection' in request:
+        payload['lot_selection'] = request['lot_selection']
+    if evaluation_path is not None:
+        bind_lot_selection(payload, evaluation)
+        configured = evaluation['settings'].get('market_inputs')
+        if configured is not None:
+            if not isinstance(configured, str) or not configured:
+                raise ValueError('Native evaluation market_inputs requires a manifest path')
+            payload['market_inputs'] = str(Path(configured).resolve())
+    result = json.loads(subprocess.check_output(
+        [str(binary), 'tpaw-preview', 'planning-inputs', '--bundle', str(bundle), '--request', '-'],
+        input=json.dumps(payload), text=True, timeout=180))
+    if (result.get('recommendation_eligible') is not False
+            or result.get('kind') != 'conditional_planning_inputs'):
+        raise ValueError('invalid native policy export')
+    if result.get('bundle_sha256') != sha(bundle):
+        raise ValueError('native policy bundle identity changed')
+    if evaluation_path is not None and sha(evaluation_path) != evaluation_hash:
+        raise ValueError('Native evaluation configuration changed during export')
+    result = fork_structure(result, specs)
+    result.update(identity)
+    print(json.dumps(result, allow_nan=False))
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--study', type=Path, required=True)
     p.add_argument('--bin', type=Path, required=True)
     p.add_argument('--out', type=Path, required=True)
     p.add_argument('--native-evaluation', type=Path,
-                   help='Explicit shared native settings and world roster; reads completed results by default')
-    p.add_argument('--compute-native', action='store_true',
-                   help='Allow missing native Check trajectories to be calculated')
-    p.add_argument('--recommendation', type=Path,
-                   help='Immutable published recommendation to evaluate with the native engine')
+                   help='Explicit shared native evaluation settings')
     run(p.parse_args())

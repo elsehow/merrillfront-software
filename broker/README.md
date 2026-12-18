@@ -2,7 +2,7 @@
 
 The broker adapter reads an explicitly selected IBKR report bundle and proposes
 account-level trade baskets. Merrillfront owns shared parsing, tax evaluation,
-household simulation, and recommendation publication. This application preserves
+and household simulation. This application preserves
 broker-specific constraints and prepares proposed orders for review.
 
 Development uses reviewed source and invented inputs. Private reports, tax-basis
@@ -74,9 +74,9 @@ The Merrillfront demo additionally supplies this application's root, interpreter
 and immutable invented observations. It never discovers a sibling repository,
 reads Downloads, or substitutes private configuration when inputs are absent.
 
-Reports, tax-basis evidence, credentials, cached prices, recommendations, and
-household configuration remain outside the source repository. A proposal or
-published household recommendation is not authorization to place orders.
+Reports, tax-basis evidence, credentials, cached prices, and household
+configuration remain outside the source repository. A proposal is not
+authorization to place orders.
 
 ## Tax assessments
 

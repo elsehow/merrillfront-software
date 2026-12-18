@@ -1,17 +1,15 @@
-"""One local Plan/Check context and its executable allocation receipt.
+"""One local Plan context and its allocation receipt.
 
 No broker reports are rewritten. Native preview preparation marks only the
 selected account; the same receipt binds selection, household facts and quotes.
 """
 from __future__ import annotations
 import contextlib
-import copy
 import datetime as dt
 import fcntl
 import hashlib
 import io
 import json
-import math
 import os
 from pathlib import Path
 import subprocess
@@ -25,7 +23,6 @@ sys.path.insert(0, str(ROOT/'tools/runs'))
 sys.path.insert(0, str(ROOT/'tools/facts'))
 from tools import runtime, broker
 import one_tool
-import tpaw_preview
 from trade_snapshot import input_revision, prepare as opening_snapshot
 from tools.trades.identity import digest
 
@@ -64,7 +61,7 @@ def context(plan, snapshot=None):
     if evaluation:
         config=Path(evaluation).resolve()
         config_hash=one_tool.sha(config)
-        files.extend([config, ROOT/'tools/runs/study_transport.py'])
+        files.append(config)
         files.extend((ROOT/'tools/runs').glob('native_*.py'))
         files.extend((ROOT/'tools/trades').glob('native_*.py'))
         files.extend((ROOT/'tools/comparison').glob('*.py'))
@@ -138,19 +135,11 @@ def ensure_study(plan, c):
     return study
 
 
-def run_preview(plan, c, request, *, recommendation=None, allow_compute=False):
-    if type(allow_compute) is not bool or (allow_compute and recommendation is None):
-        raise ValueError('Native Check calculation requires an explicit published recommendation')
+def run_preview(plan, c, request):
     study=ensure_study(plan,c)
     args=[sys.executable,str(ROOT/'tools/runs/tpaw_preview.py'),'--study',str(study),'--bin',str(c['binary']),'--out',str(c['directory']/'cache')]
     if os.environ.get('MERRILLFRONT_NATIVE_EVALUATION'):
         args.extend(['--native-evaluation',os.environ['MERRILLFRONT_NATIVE_EVALUATION']])
-    if recommendation is not None:
-        if not os.environ.get('MERRILLFRONT_NATIVE_EVALUATION'):
-            raise ValueError('The published basket requires native Check evaluation')
-        args.extend(['--recommendation',str(root(plan)/'recommendations'/(recommendation['content_sha256']+'.json'))])
-        if allow_compute:
-            args.append('--compute-native')
     proc=subprocess.run(args,
         input=json.dumps(request),capture_output=True,text=True,timeout=1800,
         env={**os.environ,'RAYON_NUM_THREADS':os.environ.get('RAYON_NUM_THREADS',str(min(6,os.cpu_count() or 1))),
@@ -161,127 +150,13 @@ def run_preview(plan, c, request, *, recommendation=None, allow_compute=False):
     if context(plan)['id'] != c['id']:
         raise ValueError('Household inputs or quotes changed during calculation. Refresh Plan.')
     result['context_id']=c['id']
-    if result.get('kind')=='conditional_check':
-        from tools.comparison.contract import seal
-        result=seal(result)
     return result
-
-
-def target_at_share(plan, selected, snapshot, share):
-    """Household-to-account arithmetic only; the caller owns decision evidence."""
-    if (not selected or len(set(selected)) != len(selected)
-            or not set(selected) <= set(plan['forks']['root']['lives'])):
-        raise ValueError('Select at least one supported life path in Plan.')
-    accounts=plan['accounts']; p=plan['portfolio']; mark=snapshot['valuation']
-    account=next(a for a in accounts if a['name']==mark['account'])
-    for key in ('equity_usd','bond_usd','cash_usd'):
-        if abs(account[key]-mark[key])>.01: raise ValueError('Plan and broker valuations differ. Refresh Plan.')
-    if abs(sum(a['balance_usd'] for a in accounts)-p['total_wealth_usd'])>.01 or abs(sum(a['equity_usd'] for a in accounts)-p['current_equity_usd'])>.01:
-        raise ValueError('The Plan account balances do not reconcile.')
-    other=p['current_equity_usd']-p['reserved_equity_usd']-account['equity_usd']
-    stock=share/100*p['liquid_wealth_usd']-other
-    total=account['balance_usd']; reserve=snapshot['cash_minimum_usd']; bond=total-reserve-stock
-    if not all(math.isfinite(x) for x in (share,stock,bond,total,reserve)) or min(stock,bond,reserve)<0 or total<=reserve:
-        raise ValueError('IBKR alone cannot reach Plan’s allocation with other accounts fixed and the cash minimum retained.')
-    equity=snapshot['equity_weights']; weight=sum(equity.values())
-    if weight<=0 or set(equity)!={'US','Developed_Intl','Emerging'} or any(v<0 for v in equity.values()):
-        raise ValueError('The stock-region mix is incomplete.')
-    weights={k:stock/total*v/weight for k,v in equity.items()}; weights['Bonds']=bond/total
-    return dict(stock=stock,bond=bond,cash=reserve,total=total,stockPercent=100*stock/(total-reserve),
-        bondPercent=100*bond/(total-reserve),cashToDeploy=mark['cash_usd']-reserve,delta=stock-mark['equity_usd'],
-        household_stock_percent=share,weights=weights,selected=sorted(selected),context_id=plan['context_id'])
-
-
-def policy_schedule(study, policy):
-    """Verify a declared chain against household fork inputs, never outcome bands."""
-    selected = policy.get('selected', [])
-    if (policy.get('status') != 'complete' or policy.get('missing')
-            or policy.get('context_id') != study['context_id']
-            or policy.get('policy_id') != digest({k:v for k,v in policy.items() if k != 'policy_id'})
-            or not selected or selected != sorted(set(selected))
-            or not set(selected) <= set(study['forks']['root']['lives'])
-            or set(policy.get('chains', {})) != set(selected)):
-        raise ValueError('A complete current conditional policy is required')
-    for life in selected:
-        if len(policy['chains'][life]) != sum(life in f['lives'] for f in study['forks'].values()):
-            raise ValueError('The policy must cover every declared personal-life fork')
-    forks={f:None for f in study['forks']}
-    ordered=sorted(forks,key=lambda f:len(tpaw_preview.fork_ancestors(study['forks'],f)))
-    for fork in ordered:
-        spec=study['forks'][fork]
-        lives=sorted(set(spec['lives']) & set(selected))
-        if not lives: continue
-        ancestors=tpaw_preview.fork_ancestors(study['forks'],fork)
-        segments=[policy['chains'][life][len(ancestors)] for life in lives]
-        segment=segments[0]
-        if (any(s!=segment for s in segments) or segment['life']!=spec['source']
-                or segment['until_year']!=spec['year']):
-            raise ValueError('Selected lives disagree before their shared fork')
-        label=next((k for k,v in study['shares'].items() if abs(v/100-segment['held_stock'])<1e-12),None)
-        if label is None: raise ValueError('The policy uses an undeclared allocation')
-        share=study['shares'][label]
-        previous=forks[ancestors[-1]]['share'] if ancestors else study['current_stock_percent']
-        forks[fork]=dict(pick=label,share=share,previous=previous,
-                         changed=abs(share-previous)>1e-9,forced=False)
-    share_label = policy.get('root_share_label', policy['root_label'])
-    if (share_label not in study['shares']
-            or forks['root']['share'] != study['shares'][share_label]):
-        raise ValueError('The policy root differs from its opening allocation')
-    return forks
-
-
-def policy_from_choices(study, selected, choices, *, template=None):
-    """Declare a complete policy from fork choices, without preview outcomes.
-
-    The key identifies the whole schedule, not just today's percentage. This
-    constructs candidates only; the shared native evaluator owns their value.
-    Personal-life forks still have one common action before they diverge.
-    """
-    selected = sorted(selected)
-    if (not selected or len(set(selected)) != len(selected)
-            or not set(selected) <= set(study['forks']['root']['lives'])):
-        raise ValueError('Select at least one supported life path in Plan.')
-    forks = study['forks']
-    active = {f for f,spec in forks.items() if set(spec['lives']) & set(selected)}
-    if set(choices) != active:
-        raise ValueError('Policy choices must cover every selected fork exactly once')
-    for fork in active:
-        seen = set()
-        current = fork
-        while current is not None:
-            if current not in active or current in seen:
-                raise ValueError('The selected fork graph is disconnected or cyclic')
-            seen.add(current)
-            current = forks[current]['parent']
-    if any(label not in study['shares'] or not math.isfinite(study['shares'][label])
-           or not 0 <= study['shares'][label] <= 100 for label in choices.values()):
-        raise ValueError('Policy choices must use declared stock percentages')
-    ordered = sorted(active, key=lambda f:(len(tpaw_preview.fork_ancestors(forks,f)),f))
-    chains = {life:[dict(life=forks[f]['source'],until_year=forks[f]['year'],
-                        held_stock=study['shares'][choices[f]]/100)
-                   for f in ordered if life in forks[f]['lives']] for life in selected}
-    policy = dict(schema_version=1,context_id=study['context_id'],
-        root_share_label=choices['root'],selected=selected,chains=chains,missing=[],status='complete',
-        spending='planned_spending',family_inputs='staged_plan_lives',housing='adaptive_preview_ladder',
-        allocation_after_chain='native_tpaw',relative_risk_aversion=study.get('relative_risk_aversion'),
-        personal_life_probabilities=None)
-    if template is not None:
-        policy_schedule(study,template)
-        if template['selected'] != selected:
-            raise ValueError('The candidate template selects different personal lives')
-        policy = {**copy.deepcopy(template), 'root_share_label':choices['root'], 'chains':chains}
-        policy.pop('policy_id')
-        policy.pop('root_label')
-    policy['root_label'] = 'policy_' + digest(policy)
-    policy['policy_id'] = digest(policy)
-    policy_schedule(study,policy)
-    return policy
 
 
 def selection_id(saved):
     # Client timestamps order commands; only a changed choice revokes evidence.
     # The generation prevents leaving and returning to a selection from reviving
-    # a recommendation that was already revoked.
+    # a receipt that was already revoked.
     return digest(dict(context_id=saved['context_id'],selected=sorted(saved['selected']),
                        generation=saved.get('generation',0)))
 
@@ -289,12 +164,6 @@ def selection_id(saved):
 def selected_target(plan, c, saved):
     if saved['context_id']!=c['id']:
         raise ValueError('The Plan allocation is stale: household facts, holdings, quotes or engine changed. Refresh Plan and Optimize.')
-    from importlib import import_module
-    published = import_module((__package__ or 'tools.trades')+'.recommendation').current(plan, c, saved)
-    if published is not None:
-        return dict(published['target'], recommendation_id=published['content_sha256'],
-                    selection_id=selection_id(saved), conditional_policy=published['policy'],
-                    policy_projection=published['policy_projection'])
     study=ensure_policy_inputs(plan,c)
     if not set(saved['selected'])<=set(study['lives']):
         raise ValueError('Selected lives are outside the native planning catalogue')
@@ -358,31 +227,6 @@ def execute(plan, request):
                        generation=previous.get('generation',0)+int(changed))
             atomic(path,saved)
             return selected_target(plan,c,saved)
-    if action=='preview':
-        from importlib import import_module
-        recommendations = import_module((__package__ or 'tools.trades')+'.recommendation')
-        saved_path = root(plan)/'selection.json'
-        saved = json.loads(saved_path.read_text()) if saved_path.exists() else {}
-        published = recommendations.current(plan,c,saved)
-        if published is None:
-            raise ValueError('Publish the shared native recommendation before evaluating Check')
-        identity = None if published is None else published['content_sha256']
-        if request.get('recommendation_id') != identity:
-            raise ValueError('The shared recommendation changed. Refresh Plan and Check.')
-        result = run_preview(plan,c,{k:v for k,v in request.items() if k not in ('action','context_id','recommendation_id','compute')},
-                             recommendation=published, allow_compute=request.get('compute',False))
-        # Re-read household identity as well as selection and publication.
-        # The pre-calculation context cannot certify a result after inputs move.
-        current_context = context(plan)
-        if current_context['id'] != c['id']:
-            raise ValueError('Household inputs changed during Check evaluation.')
-        current_saved = json.loads(saved_path.read_text()) if saved_path.exists() else {}
-        current = recommendations.current(plan,current_context,current_saved)
-        if (None if current is None else current['content_sha256']) != identity:
-            raise ValueError('The shared recommendation changed during Check evaluation.')
-        if result.get('recommendation_id') != identity:
-            raise ValueError('Check returned a different opening basket.')
-        return result
     raise ValueError('Unsupported planning action')
 
 

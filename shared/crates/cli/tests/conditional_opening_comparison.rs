@@ -38,7 +38,7 @@ fn rows(output: std::process::Output) -> Vec<Value> {
 }
 
 #[test]
-fn source_bound_native_openings_export_reconciling_paired_outcomes() {
+fn source_bound_native_openings_report_reconciling_path_outcomes() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
     std::fs::write(p.join("lots.csv"),"Symbol,Quantity,PositionValue,CostBasisMoney,OpenDateTime,HoldingPeriodDateTime,AssetClass\nVTI,500,500000,400000,20200102;120000,20200102;120000,STK\nVTI,500,500000,450000,20210102;120000,20210102;120000,STK\n").unwrap();
@@ -180,45 +180,6 @@ opening_tax_year:
             assert!(planned > 0. && (0. ..=planned).contains(&paid));
         }
     }
-    // Exercise the actual Python comparison boundary with these synthetic
-    // native receipts, including source/CSV hashes and monthly reconciliation.
-    std::fs::write(
-        p.join("validation.json"),
-        serde_json::to_vec(&validation).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        p.join("score.jsonl"),
-        output.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-    let adapter = Command::new("python3").current_dir(p)
-        .env("PYTHONPATH",Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
-        .args(["-c",r#"
-import json
-from pathlib import Path
-from tools.comparison.native import template, export
-from tools.comparison.contract import pair
-design=dict(reference='original',candidate='alternative',world_ids=[991,992],request=json.loads(Path('trades.json').read_text()))
-t=template(json.loads(Path('validation.json').read_text()),design)
-packet=export(Path('.'),design,t)
-a,b=pair(packet,'original','alternative')
-assert len(a)==2 and len(b)==2
-assert a!=b
-changed=json.loads(json.dumps(t));changed['arms'][0]['provenance']['engine']='0'*64
-try: export(Path('.'),design,changed)
-except ValueError: pass
-else: raise AssertionError('changed engine accepted')
-design['world_ids']=[993,994]
-try: template(json.loads(Path('validation.json').read_text()),design)
-except ValueError: pass
-else: raise AssertionError('substituted futures accepted')
-"#]).output().unwrap();
-    assert!(
-        adapter.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adapter.stderr)
-    );
     trial["params"]["own_source"]["fingerprint"] = json!("0".repeat(64));
     std::fs::write(p.join("trial.json"), serde_json::to_vec(&trial).unwrap()).unwrap();
     assert!(

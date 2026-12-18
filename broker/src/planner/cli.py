@@ -272,14 +272,7 @@ def exposure_cmd(
     pct = exposure_percentages(exp)
 
     target_name = target or cfg.default_allocation
-    if target_name == 'merrillfront':
-        from .plan_allocation import target as plan_target, weights
-        try:
-            target_alloc = weights(plan_target(portfolio,cfg,mapping))
-        except ValueError as error:
-            raise click.ClickException(str(error)) from error
-    else:
-        target_alloc = cfg.allocations.get(target_name) if target_name else None
+    target_alloc = cfg.allocations.get(target_name) if target_name else None
 
     if ctx.obj["as_json"]:
         click.echo(_json.dumps({
@@ -355,14 +348,7 @@ def plan_cmd(
         raise click.ClickException(
             f"Unknown allocation: {target_name!r}. Available: {sorted(cfg.allocations)}"
         )
-    if target_name == 'merrillfront':
-        from .plan_allocation import target as plan_target, weights
-        try:
-            target_alloc = weights(plan_target(portfolio,cfg,mapping))
-        except ValueError as error:
-            raise click.ClickException(str(error)) from error
-    else:
-        target_alloc = cfg.allocations[target_name]
+    target_alloc = cfg.allocations[target_name]
 
     plan, orders, _ = _selected_plan(workspace, portfolio, target_alloc, config_dir)
 
@@ -494,14 +480,7 @@ def export_cmd(
             f"Unknown allocation: {target_name!r}. Available: {sorted(cfg.allocations)}"
         )
 
-    if target_name == 'merrillfront':
-        from .plan_allocation import target as plan_target, weights
-        try:
-            target_alloc = weights(plan_target(portfolio,cfg,mapping))
-        except ValueError as error:
-            raise click.ClickException(str(error)) from error
-    else:
-        target_alloc = cfg.allocations[target_name]
+    target_alloc = cfg.allocations[target_name]
     plan, orders, model = _selected_plan(workspace, portfolio, target_alloc, config_dir)
     review = review_plan(plan, portfolio, orders)
     if plan_id != review["plan_id"]:

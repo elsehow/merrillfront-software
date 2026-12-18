@@ -4,8 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from . import native_jobs, native_market
-from .test_native_jobs import policy_export
+from . import native_market
 
 
 def fixture(tmp_path):
@@ -87,10 +86,10 @@ def income_prefix_fixture(tmp_path):
     return receipt
 
 
-def test_income_prefix_survives_policy_transport_with_existing_reinvested_prefix(tmp_path):
+def test_income_prefix_keeps_all_source_dependencies_with_existing_reinvested_prefix(tmp_path):
     receipt = income_prefix_fixture(tmp_path)
     original = deepcopy(receipt)
-    assert native_market.exported(export(receipt)) == original
+    assert native_market.validate(receipt, []) == original
     files = native_market.files(receipt)
     assert receipt['sources']['VGSH/prefix/treasury']['path'] in files
     assert receipt == original
@@ -113,19 +112,6 @@ def test_income_prefix_cannot_lose_observed_or_unmodeled_cash_scope(tmp_path, ch
     elif change == 'authority': item['calibration_validated'] = True
     with pytest.raises(ValueError, match='proxy declaration'):
         native_market.validate(receipt, [])
-
-
-def export(receipt):
-    value = policy_export()
-    value['market_inputs'] = deepcopy(receipt)
-    for policy in value['policies']:
-        policy['params']['dated_market_forecast'] = {k:receipt['deck'][k] for k in ('base', 'observations_sha256')}
-    return value
-
-
-def settings(receipt):
-    return dict(market_inputs=receipt['manifest']['path'], sequencer='proportional',
-                lifecycle_template=None, security_risk=None, tail_alpha=.1)
 
 
 def test_context_inspection_uses_native_source_receipt_without_worlds(tmp_path, monkeypatch):
@@ -160,104 +146,6 @@ def test_context_inspection_rejects_engine_or_manifest_replacement(tmp_path, mon
         native_market.inspect(binary, receipt['manifest']['path'])
 
 
-def test_native_export_and_command_preserve_one_market_source(tmp_path):
-    market = fixture(tmp_path)
-    value = export(market)
-    inputs = native_jobs.policy_inputs(value)
-    assert inputs['market_inputs'] == market == inputs['jobs'][0]['market_inputs']
-    command = native_jobs.command('engine', inputs['jobs'][0], tmp_path, settings(market), policy_only=True)
-    assert command[command.index('--market_inputs')+1] == market['manifest']['path']
-    assert '--market_deck' not in command and '--global_safe_asset' not in command
-    with pytest.raises(ValueError, match='complete native market'):
-        native_jobs.command('engine', inputs['jobs'][0], tmp_path,
-                            dict(settings(market), market_deck='v7-historical'), policy_only=True)
-    for mutate in [lambda e:e.pop('market_inputs'),
-                   lambda e:e['market_inputs'].update(calibration_validated=True),
-                   lambda e:e['market_inputs']['deck'].update(observations_sha256='e'*64),
-                   lambda e:e['policies'][0]['params'].update(market_forecast=dict(other=True))]:
-        changed = deepcopy(value); mutate(changed)
-        with pytest.raises(ValueError): native_jobs.policy_inputs(changed)
-
-
-def test_source_mutation_revokes_bound_cache_without_a_manifest_edit(tmp_path, monkeypatch):
-    market = fixture(tmp_path)
-    inputs = native_jobs.policy_inputs(export(market))
-    engine = tmp_path/'engine'; engine.write_text('synthetic engine')
-    called = []
-    def invoke(args, output):
-        assert '--validate_only' in args
-        called.append(args)
-        receipt = dict(engine=dict(executable_sha256=native_market.sha(engine)),
-                       decision=inputs['jobs'][0]['trial'], binding=dict(market_inputs=market))
-        output.write_text(json.dumps(dict(provenance=receipt)))
-    monkeypatch.setattr(native_jobs, 'invoke', invoke)
-    monkeypatch.setattr(native_jobs.native_audit, 'policy_validation', lambda *args, **kwargs: None)
-    directory = tmp_path/'run'
-    bound = native_jobs.preflight(inputs, engine, settings(market), [991,992], directory,
-                                 phase='synthetic', excluded_worlds=[])
-    expected_files = native_market.files(market)
-    assert all(bound['sources'][p] == h for p,h in expected_files.items())
-    native_jobs.bound(directory)
-    source = Path(market['sources']['quotes']['path'])
-    before = source.read_text()
-    source.write_text('changed raw quotes')
-    with pytest.raises(ValueError, match='changed after binding'):
-        native_jobs.bound(directory)
-    with pytest.raises(ValueError, match='source changed'):
-        native_jobs.preflight(inputs, engine, settings(market), [991,992], tmp_path/'later',
-                             phase='synthetic', excluded_worlds=[])
-    assert len(called) == 1 and not (tmp_path/'later').exists()
-    source.write_text(before)
-    # Resealing a binding after dropping the dependency cannot make it reusable.
-    bound['sources'].pop(str(source))
-    (directory/'binding.json').write_text(json.dumps(native_jobs.seal(bound)))
-    with pytest.raises(ValueError, match='omitted a dated market source'):
-        native_jobs.bound(directory)
-
-
-def test_native_validation_must_return_the_entire_declared_receipt(tmp_path):
-    market = fixture(tmp_path)
-    job = native_jobs.policy_inputs(export(market))['jobs'][0]
-    row = dict(provenance=dict(binding=dict(market_inputs=market)))
-    native_market.validation([row], job)
-    for wrong in (None, dict(market, block_size=24), dict(market, accounts={})):
-        with pytest.raises(ValueError, match='Native admission differs'):
-            native_market.validation([dict(provenance=dict(binding=dict(market_inputs=wrong)))], job)
-
-
-def test_strict_bond_coverage_survives_handoff_and_cannot_be_dropped_at_admission(tmp_path):
-    market = dict(fixture(tmp_path), bond_coverage='require_named')
-    inputs = native_jobs.policy_inputs(export(market))
-    job = inputs['jobs'][0]
-    assert inputs['market_inputs']['bond_coverage'] == job['market_inputs']['bond_coverage'] == 'require_named'
-    native_market.validation([dict(provenance=dict(binding=dict(market_inputs=market)))], job)
-    for coverage in (None, 'allow_base_fallback'):
-        changed = deepcopy(market)
-        if coverage is None:
-            changed.pop('bond_coverage')
-        else:
-            changed['bond_coverage'] = coverage
-        with pytest.raises(ValueError, match='Native admission differs'):
-            native_market.validation([dict(provenance=dict(binding=dict(market_inputs=changed)))], job)
-    for invalid in (None, True, 'assume_complete'):
-        with pytest.raises(ValueError, match='Unsupported native dated market receipt'):
-            native_jobs.policy_inputs(export(dict(market, bond_coverage=invalid)))
-
-
-def test_check_refuses_different_market_receipts_before_cache_or_compute(tmp_path, monkeypatch):
-    from tools.runs import native_check
-    market = fixture(tmp_path)
-    exports = {mode:export(market) for mode in native_check.MODES}
-    for mode,value in exports.items():
-        value['policies'][0]['params']['spending'] = mode
-    exports['tpaw']['market_inputs']['block_size'] = 24
-    def forbidden(*args, **kwargs): raise AssertionError('No cache or MC request should happen')
-    monkeypatch.setattr(native_check.native_policy_cache, 'evaluate', forbidden)
-    with pytest.raises(ValueError, match='differ beyond'):
-        native_check.evaluate(exports, {}, 'unused', dict(settings=settings(market), worlds=[991,992],
-            phase='synthetic', excluded_worlds=[]), tmp_path/'cache', context_id='c', chain=[])
-
-
 def test_equity_proxy_keeps_its_source_and_dividend_assumption(tmp_path):
     market = fixture(tmp_path)
     market['sources']['equity_proxy'] = dict(market['sources']['quotes'], label='Synthetic all-world')
@@ -274,3 +162,12 @@ def test_equity_proxy_keeps_its_source_and_dividend_assumption(tmp_path):
         else: wrong['deck']['equity_proxy']['label'] = 'Other benchmark'
         with pytest.raises(ValueError, match='equity'):
             native_market.validate(wrong, [])
+
+
+def test_bond_coverage_accepts_only_declared_modes(tmp_path):
+    market = fixture(tmp_path)
+    for coverage in ('allow_base_fallback', 'require_named'):
+        assert native_market.validate(dict(market, bond_coverage=coverage), [])['bond_coverage'] == coverage
+    for invalid in (None, True, 'assume_complete'):
+        with pytest.raises(ValueError, match='Unsupported native dated market receipt'):
+            native_market.validate(dict(market, bond_coverage=invalid), [])

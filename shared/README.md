@@ -22,9 +22,9 @@ same futures; summaries across paths are the consumer's.
 
 The Python tools prepare and bind inputs, schedule native evaluations of
 selected-life policies, and check the retained evidence. They own no alternative
-tax or welfare formula. A previously published recommendation is revoked when
-household facts, choices, market inputs, or engine identities change; nothing
-here publishes a new one, and no publication authorizes order execution.
+tax or welfare formula. A saved Plan selection is revoked when household facts,
+choices, market inputs, or engine identities change, and no receipt authorizes
+order execution.
 
 The command-line tools include `finplan plan-view` for materialized plans,
 `finplan score` for path scoring, and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.

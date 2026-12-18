@@ -26,7 +26,7 @@ fn bound_nominal_policy_drives_cash_tax_reports_and_paired_outcomes() {
     nominal_policy(false);
 }
 #[test]
-fn accounted_reference_flows_through_shared_plan_check_worker_and_cache() {
+fn accounted_reference_flows_through_the_native_scorer() {
     nominal_policy(true);
 }
 fn nominal_policy(accounted_reference: bool) {
@@ -163,11 +163,6 @@ opening_tax_year:
     assert!(selected[0]["monthly_profile"].is_array());
     assert!(p.join("selected.csv").exists());
     assert!(p.join("selected-monthly.csv").exists());
-    std::fs::write(
-        p.join("selected-output.json"),
-        serde_json::to_vec(&selected[0]).unwrap(),
-    )
-    .unwrap();
     let invalid = selected_validation
         .iter()
         .map(|flag| {
@@ -233,53 +228,6 @@ opening_tax_year:
             assert!(year["cash_paid_nominal_usd"].as_str().is_some());
         }
     }
-    std::fs::write(
-        p.join("validation.json"),
-        serde_json::to_vec(&preflight).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        p.join("score.jsonl"),
-        output.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-    let adapter = Command::new("python3")
-        .current_dir(p)
-        .env(
-            "PYTHONPATH",
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap(),
-        )
-        .args([
-            "-c",
-            r#"
-import json
-from pathlib import Path
-from tools.comparison.native import template, export
-from tools.comparison.native_audit import audit
-from tools.comparison.contract import pair
-receipt = json.loads(Path('scores.original.csv.provenance.json').read_text())
-design = dict(reference='original', candidate='alternative', world_ids=[3217,3218],
-    request=json.loads(Path('trades.json').read_text()))
-validation = json.loads(Path('validation.json').read_text())
-packet = export(Path('.'), design, template(validation, design))
-a,b = pair(packet, 'original', 'alternative')
-assert len(a)==2 and len(b)==2 and a!=b
-assert audit(Path('.'), design, validation)['status']=='pass'
-assert receipt['binding']['investment_accounting']['annual_tax_aggregation']=='source_date_nominal'
-assert receipt['binding']['investment_accounting']['tax_reference_validated'] is False
-"#,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        adapter.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adapter.stderr)
-    );
     // Plan/Check can ask the same evaluator for complete household outcomes
     // without inventing an opening trade. The source book is identical here.
     let plan_preflight = rows(invoke(
@@ -360,167 +308,6 @@ assert receipt['binding']['investment_accounting']['tax_reference_validated'] is
             .unwrap()
             .len(),
         2
-    );
-    for (name, value) in [
-        ("plan-output.json", &planning[0]),
-        ("profile-output.json", &combined[0]),
-        ("plan-validation.json", &plan_preflight[0]),
-    ] {
-        std::fs::write(p.join(name), serde_json::to_vec(value).unwrap()).unwrap();
-    }
-    let planning_adapter = Command::new("python3").current_dir(p)
-        .env("NATIVE_BIN", env!("CARGO_BIN_EXE_finplan"))
-        .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
-        .args(["-c", r#"
-import json, os, shutil, tempfile
-from pathlib import Path
-from tools.comparison.native_audit import audit_policy
-validation = json.loads(Path('plan-validation.json').read_text())
-for output, prefix in [('plan-output.json', 'plan-scores.csv'), ('profile-output.json', 'plan-profile-scores.csv')]:
-    with tempfile.TemporaryDirectory(dir='.') as directory:
-        root = Path(directory)
-        shutil.copyfile(output, root/'score.jsonl')
-        shutil.copyfile(prefix, root/'scores.csv')
-        shutil.copyfile(prefix+'.provenance.json', root/'scores.csv.provenance.json')
-        checked = audit_policy(root, validation, [3217,3218])
-        assert checked['status']=='pass' and checked['recommendation_eligible'] is False
-
-# The same bounded worker used by Optimize also runs standalone Plan/Check
-# policies. It retains the monthly paths and audits cached results on read.
-from tools.trades import native_jobs
-trial = json.loads(Path('trial.json').read_text())
-source = trial['params']['own_source']
-inputs = native_jobs.policy_inputs(dict(schema_version=1, kind='conditional_native_policy_inputs',
-    recommendation_eligible=False, bundle_sha256='a'*64, policies=[dict(life='synthetic',
-    plan=source['path'], plan_fingerprint=source['fingerprint'], strategy=trial['strategy'], params=trial['params'])]))
-settings = dict(market_deck='global-developed-with-housing', global_safe_asset='nominal-bill',
-                sequencer='proportional', lifecycle_template=None, security_risk=None, tail_alpha=.1)
-binding = native_jobs.preflight(inputs, os.environ['NATIVE_BIN'], settings, [3217,3218], 'policy-worker',
-                                phase='synthetic', excluded_worlds=[], batch_size=2)
-assert not Path('policy-worker/outcomes.json').exists()
-result = native_jobs.run('policy-worker')
-root, checked_binding, checked_inputs, checked_result = native_jobs.completed_policy('policy-worker')
-assert binding == checked_binding and inputs == checked_inputs and result == checked_result
-batch = root/result['outcomes']['synthetic'][0]['directory']
-assert not (batch/'trades.json').exists()
-actual = native_jobs.rows(batch/'score.jsonl')[0]
-assert actual['path_outcomes'] == json.loads(Path('plan-output.json').read_text())['path_outcomes']
-from tools.trades.native_results import policy_lives
-life, = policy_lives('policy-worker')
-assert [p['world_id'] for p in life['paths']] == [3217,3218]
-for p, native in zip(life['paths'], actual['path_outcomes']['paths'], strict=True):
-    o = native['observation']
-    assert p['terminal_wealth_usd'] == o['terminal_wealth_usd'] and p['details'] == o['details']
-    assert len(p['flexible_spending_periods']) == p['lifespan_months']
-    assert p['flexible_paid_usd'] == o['flexible_paid_usd'] and p['flexible_planned_usd'] == o['flexible_planned_usd']
-    # The monthly profile and the per-path total are the same flexible spending.
-    paid = sum(m['planned_flex']-m['flex_shortfall_pos'] for m in p['flexible_spending_periods'])
-    assert abs(paid-o['flexible_paid_usd']) < .01
-    essentials = o['details']['essential_periods']
-    assert [e['month'] for e in essentials] == list(range(o['lifespan_months']))
-    assert abs(sum(e['shortfall_usd'] for e in essentials)-o['essential_shortfall_usd']) < .01
-monthly = batch/'monthly.csv'
-saved = monthly.read_text()
-monthly.write_text(saved+'tampered\n')
-try:
-    native_jobs.completed_policy('policy-worker')
-    raise AssertionError('Changed monthly evidence was accepted')
-except ValueError:
-    pass
-finally:
-    monthly.write_text(saved)
-assert native_jobs.completed_policy('policy-worker')[3] == result
-# A different cache directory must preserve the native admission identity.
-# Existing complete evidence is reusable; a cache read generates no futures.
-from tools.runs import native_policy_cache
-cached = Path('native-cache')/binding['content_sha256']
-shutil.copytree(root, cached)
-exported = dict(schema_version=1, kind='conditional_native_policy_inputs',
-    recommendation_eligible=False, bundle_sha256='a'*64, policies=[dict(life='synthetic',
-    plan=source['path'], plan_fingerprint=source['fingerprint'], strategy=trial['strategy'], params=trial['params'])])
-invocations = []
-original_invoke = native_jobs.invoke
-def observe_invoke(args, output):
-    invocations.append(args)
-    return original_invoke(args, output)
-native_jobs.invoke = observe_invoke
-receipt = native_policy_cache.evaluate(exported, os.environ['NATIVE_BIN'], settings, [3217,3218],
-    'native-cache', phase='synthetic', excluded_worlds=[], batch_size=2)
-assert receipt['cache_hit'] and receipt['computed_lives'] == []
-cached_life, = native_policy_cache.observations(receipt)
-assert cached_life == life
-assert len(invocations) == 1 and '--validate_only' in invocations[0]
-native_jobs.invoke = original_invoke
-from copy import deepcopy
-from tools.runs import native_check
-allowance_export = deepcopy(exported)
-allowance_export['policies'][0]['params']['spending'] = 'tpaw'
-display = dict(as_of='2026-10-05',
-    cad_usd=trial['params']['accounting']['currency']['initial_cad_to_usd'],
-    lives=[dict(id='synthetic', title='Synthetic', fingerprint=source['fingerprint'])])
-evaluation = dict(settings=settings, worlds=[3217,3218], phase='synthetic', excluded_worlds=[])
-check = native_check.evaluate(dict(planned_spending=exported, tpaw=allowance_export),
-    display, os.environ['NATIVE_BIN'], evaluation, 'native-cache', context_id='synthetic',
-    chain=[], allow_compute=True)
-assert check['kind'] == 'conditional_check' and check['execution_authority'] is False
-assert check['paths_per_case'] == 2 and not check['cache_hit']
-planned_case, = check['alternatives'][0]['cases']
-allowance_case, = check['alternatives'][1]['cases']
-assert planned_case['opening']['funded_paths'] == allowance_case['opening']['funded_paths'] == 2
-assert allowance_case['opening']['extra_after_scheduled_usd']['mean'] > planned_case['opening']['extra_after_scheduled_usd']['mean']
-assert planned_case['months'][0]['alive_paths'] == 2
-assert planned_case['annual_essentials']['paths'] == 2
-assert planned_case['annual_essentials']['threshold_fraction'] == .01
-invocations.clear()
-native_jobs.invoke = observe_invoke
-again = native_check.evaluate(dict(planned_spending=exported, tpaw=allowance_export),
-    display, os.environ['NATIVE_BIN'], evaluation, 'native-cache', context_id='synthetic', chain=[])
-assert again['cache_hit'] and again['alternatives'] == check['alternatives']
-assert len(invocations) == 2 and all('--validate_only' in args for args in invocations)
-native_jobs.invoke = original_invoke
-try:
-    native_jobs.run('policy-worker')
-    raise AssertionError('Completed worlds were generated again')
-except FileExistsError:
-    pass
-
-# An exact published basket uses the same worker/cache and original worlds.
-# Changing only that basket cannot reuse the untraded policy observations.
-opening_request = json.loads(Path('trades.json').read_text())
-opening_request['candidates'] = [c for c in opening_request['candidates'] if c['id']=='original']
-opening = dict(recommendation_id='b'*64, candidate_id='original', request=opening_request)
-try:
-    native_policy_cache.evaluate(exported, os.environ['NATIVE_BIN'], settings, [3217,3218],
-        'native-cache', phase='synthetic', excluded_worlds=[], batch_size=2, opening=opening)
-    raise AssertionError('Untraded policy cache answered a published basket')
-except native_policy_cache.CalculationRequired:
-    pass
-selected_receipt = native_policy_cache.evaluate(exported, os.environ['NATIVE_BIN'], settings, [3217,3218],
-    'native-cache', phase='synthetic', excluded_worlds=[], batch_size=2, opening=opening, allow_compute=True)
-selected_life, = native_policy_cache.observations(selected_receipt)
-assert selected_life['opening'] == opening
-paired_arm = json.loads(Path('selected-output.json').read_text())
-for p, native in zip(selected_life['paths'], paired_arm['path_outcomes']['paths'], strict=True):
-    assert p['terminal_wealth_usd'] == native['observation']['terminal_wealth_usd']
-    assert p['flexible_paid_usd'] == native['observation']['flexible_paid_usd']
-    assert len(p['flexible_spending_periods']) == p['lifespan_months']
-selected_check = native_check.evaluate(dict(planned_spending=exported, tpaw=allowance_export),
-    display, os.environ['NATIVE_BIN'], evaluation, 'native-cache', context_id='synthetic',
-    chain=[], opening=opening, allow_compute=True)
-assert selected_check['recommendation_id'] == opening['recommendation_id']
-assert selected_check['source_receipts'] != check['source_receipts']
-invocations.clear()
-native_jobs.invoke = observe_invoke
-selected_again = native_check.evaluate(dict(planned_spending=exported, tpaw=allowance_export),
-    display, os.environ['NATIVE_BIN'], evaluation, 'native-cache', context_id='synthetic', chain=[], opening=opening)
-assert selected_again['cache_hit'] and selected_again['alternatives'] == selected_check['alternatives']
-assert len(invocations) == 2 and all('--validate_only' in args for args in invocations)
-native_jobs.invoke = original_invoke
-"#]).output().unwrap();
-    assert!(
-        planning_adapter.status.success(),
-        "{}",
-        String::from_utf8_lossy(&planning_adapter.stderr)
     );
     let missing_receipt = invoke(p, &["--emit_path_outcomes"]);
     assert!(!missing_receipt.status.success());

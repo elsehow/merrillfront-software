@@ -14,8 +14,6 @@ const TEST_DIRECTORIES: &[&str] = &[
     "tools/trades",
     "tools/runs",
     "tools/facts",
-    "tools/comparison",
-    "tools/experiments",
 ];
 const SYNTHETIC_DATA: &str = "market/synthetic-data,home-cost/synthetic-data";
 const DEV_ENV: &[(&str, &str)] = &[

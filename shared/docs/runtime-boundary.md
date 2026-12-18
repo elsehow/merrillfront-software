@@ -9,7 +9,7 @@ evaluation, and trade commands share that policy and accounting machinery.
 
 An installation contains software, native binaries, Python dependencies,
 and reviewed resources. A selected plan and its evidence live outside
-that installation. Writable jobs, caches and recommendations have a separate
+that installation. Writable jobs, caches and saved selections have a separate
 state directory. Connector credentials have a separate, explicitly selected file.
 Neither a missing plan nor a changed working directory selects another checkout.
 

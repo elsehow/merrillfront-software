@@ -21,8 +21,6 @@ def test_arbitrary_declared_tree_not_eighteen_household_lives(tmp_path,monkeypat
     _,value=declare(tmp_path,monkeypatch)
     assert preview.fork_tree([dict(id='career'),dict(id='leisure')])==value['forks']
     assert preview.risk_aversion()==2
-    assert preview.checked_chain([dict(life='career',until_year=2045,held_stock=.5)],
-                                 [dict(id='career')])
 
 
 @pytest.mark.parametrize('mutation',[

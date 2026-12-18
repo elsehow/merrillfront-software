@@ -201,69 +201,6 @@ opening_tax_year:
         output[2]["path_outcomes"], output[3]["path_outcomes"],
         "different lot basis must still reach actual household outcomes"
     );
-    std::fs::write(
-        p.join("validation.json"),
-        serde_json::to_vec(&preflight).unwrap(),
-    )
-    .unwrap();
-    std::fs::write(
-        p.join("score.jsonl"),
-        output.iter().map(|r| format!("{r}\n")).collect::<String>(),
-    )
-    .unwrap();
-    let adapter = Command::new("python3")
-        .current_dir(p)
-        .env("MERRILLFRONT_PREVIEW_BIN", env!("CARGO_BIN_EXE_finplan"))
-        .env(
-            "PYTHONPATH",
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .parent()
-                .unwrap()
-                .parent()
-                .unwrap(),
-        )
-        .args([
-            "-c",
-            r#"
-import json
-from copy import deepcopy
-from pathlib import Path
-from tools.comparison.native import template, export, check_reference_completion
-from tools.comparison.native_audit import audit
-from tools.runs.native_reference import retained
-receipt = json.loads(Path('scores.original.csv.provenance.json').read_text())
-saved_reference = retained(Path('.'), receipt['accounted_reference'], required=True)
-assert saved_reference['observation_sha256'] == receipt['accounted_reference']['observation_sha256']
-design = dict(reference='original', candidate='alternative', world_ids=[3217,3218],
-    request=json.loads(Path('trades.json').read_text()))
-validation = json.loads(Path('validation.json').read_text())
-packet = template(validation, design)
-assert export('.', design, packet)['kind'] == 'paired_plan_outcomes'
-assert audit('.', design, validation)['status'] == 'pass'
-row = next(json.loads(s) for s in Path('score.jsonl').read_text().splitlines()
-           if json.loads(s)['opening_trade']['id'] == 'original')
-for change in ('input_sha256', 'months', 'scoring_futures_used', 'observation_sha256'):
-    bad = deepcopy(receipt)
-    bad['accounted_reference'][change] = None
-    changed_row = dict(row, accounted_reference=bad['accounted_reference'])
-    try: check_reference_completion(changed_row, bad)
-    except ValueError: pass
-    else: raise AssertionError('invalid completed reference accepted: ' + change)
-bad = deepcopy(packet)
-bad['arms'][0]['provenance']['accounting'] = '0'*64
-try: export('.', design, bad)
-except ValueError: pass
-else: raise AssertionError('substituted reference identity accepted')
-"#,
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        adapter.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adapter.stderr)
-    );
-
     // An observed loss changes the actual book, not the adopted forecast.
     // Only marks and their source revision change; no tax/basis/date or plan
     // correction is hidden inside this explicitly bound refresh.
@@ -315,24 +252,6 @@ else: raise AssertionError('substituted reference identity accepted')
     assert_ne!(
         refreshed[0]["path_outcomes"]["paths"],
         output[0]["path_outcomes"]["paths"]
-    );
-    let check_refresh = Command::new("python3").current_dir(p)
-        .env("PYTHONPATH", Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap())
-        .args(["-c", r#"
-import json
-from pathlib import Path
-from tools.comparison.native import reference_completion
-receipt=json.loads(Path('scores.hold.csv.provenance.json').read_text())
-assert reference_completion(receipt)['observation_sha256']==receipt['decision']['reference_refresh']['observation_sha256']
-receipt['decision']['reference_refresh']['current_inputs']['policy']['assumptions']['gamma']=0.5
-try: reference_completion(receipt)
-except ValueError: pass
-else: raise AssertionError('changed refresh policy accepted')
-"#]).output().unwrap();
-    assert!(
-        check_refresh.status.success(),
-        "{}",
-        String::from_utf8_lossy(&check_refresh.stderr)
     );
     // Ordinary construction from the marked book is a different baseline.
     let recaptured = rows(invoke(p, &flags));

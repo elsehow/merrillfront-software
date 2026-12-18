@@ -1,4 +1,4 @@
-"""Broker facts and transport for Merrillfront's current allocation receipt."""
+"""Broker facts for Merrillfront's Plan allocation handoff."""
 from decimal import Decimal
 import hashlib
 from .merrillfront_trades import module
@@ -23,11 +23,3 @@ def snapshot(portfolio, config, mapping):
         valuation=dict(account=config.facts.account,equity_usd=float(equity),bond_usd=float(exposure.get('Bonds',0)),cash_usd=float(portfolio.cash.amount)),
         cash_minimum_usd=float(config.min_cash_reserve),
         equity_weights={k:float(v) for k,v in config.equity_weights.items()})
-
-
-def target(portfolio, config, mapping):
-    return module('allocation').active_target(config.facts.plan_path,snapshot(portfolio,config,mapping))
-
-
-def weights(receipt):
-    return {k:Decimal(str(v)) for k,v in receipt['weights'].items()}

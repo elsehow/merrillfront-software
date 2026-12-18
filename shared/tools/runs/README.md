@@ -17,8 +17,3 @@ refuses to retry partial jobs. Before any job starts, Rust checks for overlap
 between search and validation seeds and verifies each trial's declared roster.
 A bounded smoke run requires a dedicated study
 with at most two search seeds.
-
-The coordinator continues to handle native admission, provenance and cache
-orchestration. The installed `finplan study-tools` command reads already
-validated observations for the Plan and Check statistics and verifies retained
-reference bytes for publication. These operations generate no futures.

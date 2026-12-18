@@ -33,14 +33,11 @@ _NOT_POLICY = ('facts', 'data_paths', 'tax_rates', 'composition_policy_path', 'l
                'canada_loss_bank_as_of_year')
 
 
-def target_allocation(cfg, portfolio, mapping, name=None):
+def target_allocation(cfg, name=None):
     """The lot optimizer's asset-class target, resolved as `portfolio plan` does."""
     name = name or cfg.default_allocation
     if not name or name not in cfg.allocations:
         raise ValueError(f'Unknown allocation: {name!r}. Available: {sorted(cfg.allocations)}')
-    if name == 'merrillfront':
-        from ..plan_allocation import target, weights
-        return name, weights(target(portfolio, cfg, mapping))
     return name, cfg.allocations[name]
 
 
@@ -95,7 +92,7 @@ class Context:
 
     @cached_property
     def target(self):
-        return target_allocation(self.cfg, self.portfolio, self.mapping)
+        return target_allocation(self.cfg)
 
     # -- native executable -------------------------------------------------
     @cached_property

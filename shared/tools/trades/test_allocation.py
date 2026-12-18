@@ -36,16 +36,6 @@ def catalogue():
     return study, snapshot
 
 
-def test_shared_target_excludes_retirement_and_tax_reserve_and_keeps_cash():
-    p,s=fixture();t=a.target_at_share(p,['a'],s,60)
-    assert t['stock']==560 and t['bond']==340 and t['cash']==100
-    assert t['stock']+100==.6*1100
-    assert sum(t['weights'].values())==pytest.approx(.9)  # cash is separate, not counted again as bonds
-    assert a.target_at_share(p,['a','b'],s,80)['stock']==780
-    s['cash_minimum_usd']=20
-    assert a.target_at_share(p,['a'],s,60)['bond']==420
-
-
 def test_native_structure_prepares_without_preview_and_reuses_unchanged_context(tmp_path, monkeypatch):
     study, snapshot = fixture()
     for key in ('results', 'tolerance', 'paths_per_case'):
@@ -135,15 +125,6 @@ def test_native_structure_rejects_invalid_preparation_and_cache(tmp_path, monkey
         a.load_policy_inputs(c)
 
 
-def test_mismatched_marks_empty_selection_and_unreachable_targets_block():
-    p,s=fixture();s['valuation']['equity_usd']=601
-    with pytest.raises(ValueError,match='valuations differ'): a.target_at_share(p,['a'],s,60)
-    p,s=fixture()
-    with pytest.raises(ValueError,match='Select'): a.target_at_share(p,[],s,60)
-    p['portfolio']['liquid_wealth_usd']=99999
-    with pytest.raises(ValueError,match='IBKR alone'): a.target_at_share(p,['a'],s,60)
-
-
 def test_selected_receipt_is_rechecked_not_trusted(tmp_path,monkeypatch):
     p,s=catalogue();c=dict(id='context',snapshot=s,directory=tmp_path)
     monkeypatch.setattr(a,'context',lambda *args:c)
@@ -222,8 +203,7 @@ def test_context_binds_dated_manifest_and_every_native_dependency(tmp_path,monke
     snapshot=dict(source_inputs_sha256='inputs')
     first=a.context(tmp_path/'plan',snapshot)
     assert first['identity']['market_inputs']==receipt
-    for module in ('native_reference', 'native_check', 'study_transport'):
-        assert f'tools/runs/{module}.py' in first['identity']['engine_inputs']
+    assert 'tools/runs/native_opening.py' in first['identity']['engine_inputs']
     assert all(first['identity']['engine_inputs'][p]==h for p,h in native_market.files(receipt).items())
     quote=Path(receipt['sources']['quotes']['path'])
     quote.write_text('updated quotes')
@@ -242,35 +222,6 @@ def test_context_binds_dated_manifest_and_every_native_dependency(tmp_path,monke
         a.context(tmp_path/'plan',snapshot)
 
 
-def test_outcome_free_policy_choices_preserve_shared_history_and_unselected_branches():
-    p,s=fixture()
-    p['forks'].update(a_later=dict(parent='root',lives=['a'],source='a',year=2030),
-                      b_later=dict(parent='root',lives=['b'],source='b',year=2030))
-    # No band, tolerance, Monte Carlo score or current-percentage anchor enters
-    # candidate construction; all later decisions are explicit fork choices.
-    for field in ('results','tolerance','paths_per_case','current_stock_percent'):
-        p.pop(field)
-    p['current_stock_percent']=99
-    baseline=a.policy_from_choices(p,['b','a'],dict(root='60',a_later='60',b_later='80'))
-    baseline['spending']='tpaw'
-    baseline['policy_id']=a.digest({k:v for k,v in baseline.items() if k!='policy_id'})
-    moved=a.policy_from_choices(p,['b','a'],dict(root='60',a_later='80',b_later='80'),template=baseline)
-    assert moved['spending']=='tpaw' and moved['root_label']!=baseline['root_label']
-    assert moved['chains']['a'][0]==moved['chains']['b'][0]
-    assert moved['chains']['b']==baseline['chains']['b']
-    p['current_stock_percent']=1
-    assert a.policy_from_choices(p,['b','a'],dict(root='60',a_later='80',b_later='80'),template=baseline)==moved
-    only_a=a.policy_from_choices(p,['a'],dict(root='60',a_later='80'))
-    assert set(only_a['chains'])=={'a'}
-    with pytest.raises(ValueError,match='exactly once'):
-        a.policy_from_choices(p,['a'],dict(root='60',a_later='80',b_later='60'))
-    with pytest.raises(ValueError,match='declared stock'):
-        a.policy_from_choices(p,['a'],dict(root='65',a_later='80'))
-    p['forks']['a_later']['parent']='a_later'
-    with pytest.raises(ValueError,match='cyclic'):
-        a.policy_from_choices(p,['a'],dict(root='60',a_later='80'))
-
-
 def test_native_catalogue_never_falls_back_to_retained_preview(tmp_path):
     legacy, _ = fixture()
     a.atomic(tmp_path/'forks.json', legacy)
@@ -279,36 +230,13 @@ def test_native_catalogue_never_falls_back_to_retained_preview(tmp_path):
     assert json.loads((tmp_path/'forks.json').read_text()) == legacy
 
 
-@pytest.mark.parametrize('action', ['policy', 'native-policy', 'native-search-start', 'joint-inputs'])
+@pytest.mark.parametrize('action', ['policy', 'native-policy', 'native-search-start', 'joint-inputs', 'preview'])
 def test_retired_policy_selection_actions_cannot_run_worlds(action, monkeypatch):
     monkeypatch.setattr(a, 'context', lambda *args: dict(id='context'))
     monkeypatch.setattr(a, 'run_preview', lambda *args: pytest.fail('Legacy simulation invoked'))
     with pytest.raises(ValueError, match='Unsupported planning action'):
-        a.execute('plan', dict(action=action, context_id='context', selected=['a'], root_label='80'))
-
-
-@pytest.mark.parametrize('compute', [False,True])
-def test_shared_check_launch_only_computes_on_explicit_request(tmp_path,monkeypatch,compute):
-    from types import SimpleNamespace
-    c=dict(id='context',binary=tmp_path/'finplan',directory=tmp_path)
-    monkeypatch.setattr(a,'context',lambda *args:c)
-    monkeypatch.setattr(a,'root',lambda *args:tmp_path)
-    monkeypatch.setattr(a,'ensure_study',lambda *args:tmp_path/'study')
-    monkeypatch.setenv('MERRILLFRONT_NATIVE_EVALUATION',str(tmp_path/'evaluation.json'))
-    commands=[]
-    def run(command,**kwargs):
-        commands.append(command)
-        assert json.loads(kwargs['input']) == dict(selected=['a'])
-        return SimpleNamespace(returncode=0,stdout='{"kind":"conditional_check"}')
-    monkeypatch.setattr(a.subprocess,'run',run)
-    a.run_preview('plan',c,dict(selected=['a']),recommendation=dict(content_sha256='published'),allow_compute=compute)
-    assert ('--compute-native' in commands[0]) is compute
-    assert '--recommendation' in commands[0] and '--native-evaluation' in commands[0]
-    with pytest.raises(ValueError,match='explicit published'):
-        a.run_preview('plan',c,{},allow_compute=True)
-    with pytest.raises(ValueError,match='explicit published'):
-        a.run_preview('plan',c,{},allow_compute='true')
-    assert len(commands)==1
+        a.execute('plan', dict(action=action, context_id='context', selected=['a'], root_label='80',
+                                  recommendation_id='unpublished', compute=True))
 
 
 @pytest.mark.parametrize('selected',[['a'],[]])
@@ -324,8 +252,6 @@ def test_forks_restore_shared_selection_without_mutation_or_worlds(tmp_path,monk
     assert result['saved_selection']==dict(context_id='context',selected=selected)
     assert 'saved_selection' not in study
     assert path.read_bytes()==before
-    from tools.trades import recommendation
-    monkeypatch.setattr(recommendation,'current',lambda *args:None)
     target=a.execute('plan',{'action':'active-target'})
     assert target['selected']==selected and target['selection_id']==a.selection_id(saved)
     assert path.read_bytes()==before
