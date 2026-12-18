@@ -95,8 +95,7 @@ impl WithdrawalSequencer for ProportionalSequencer {
 ///    tax-deferred living asset and so joins this tier (spec §4; tier
 ///    choice is a documented modeling pick — merrillfront-7iky).
 /// 4. **Roth** ([`AccountType::RothIra`]) — preserved last for
-///    continued tax-free growth (unless RMD-forced; RMD enforcement is
-///    a separate middleware, [`crate::rmd_rrif`]).
+///    continued tax-free growth.
 ///
 /// [`AccountType::Plan529`] is **excluded** from the hierarchy: the
 /// tax treatment depends on whether the withdrawal is for qualified

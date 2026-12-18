@@ -18,13 +18,15 @@ fn classification_runs_without_demo_mode() {
 
 #[test]
 fn market_history_commands_still_require_demo_mode_in_synthetic_builds() {
-    let output = finplan(&["export-calibration"]);
+    let output = finplan(&["plan-view", "--plan", "missing-plan.yaml"]);
     if market::SYNTHETIC_DATA || home_cost::SYNTHETIC_DATA {
         assert!(!output.status.success());
         assert!(
             String::from_utf8_lossy(&output.stderr).contains("requires MERRILLFRONT_MODE=demo")
         );
     } else {
-        assert!(output.status.success(), "{:?}", output.stderr);
+        assert!(
+            !String::from_utf8_lossy(&output.stderr).contains("requires MERRILLFRONT_MODE=demo")
+        );
     }
 }

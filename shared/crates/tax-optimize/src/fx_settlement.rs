@@ -1,18 +1,11 @@
-//! The FX-at-settlement convention — the single source of truth both the
-//! in-path DEBIT (`settlement_rewriter.rs`) and the REPORT (`report.rs`) share
-//! for deriving the CAD→USD rate the tax seam settles at (merrillfront-xdrz).
+//! The FX-at-settlement convention — the single source of truth for deriving
+//! the CAD→USD rate the tax seam settles at (merrillfront-xdrz).
 //!
-//! Both orchestrations read the path's `SYNTH_CADUSD` leg and map its level to
-//! a CAD→USD [`ExchangeRate`] via [`tax::fx::cad_to_usd_rate_from_level`], with
-//! the `None → tax::fx::pinned_cad_usd()` fallback for a market sampler without
-//! an FX leg (byte-identical to v2.0.0). Lifting that mapping here is what keeps
-//! the two from diverging again: before, the debit re-derived the rate each
-//! settlement turn from `view.market().latest_return` while the report derived
-//! ONE rate from the latest whole-path level and applied it to every year —
-//! so on a live-FX path the reported tax was wrong on its own terms (year-Y
-//! income converted at the final-year rate). Now both call the SAME convention,
-//! and the report derives a PER-SETTLEMENT-YEAR rate from a market projection
-//! cut off at that year's settlement turn (see `report::path_tax_totals`).
+//! The in-path DEBIT (`settlement_rewriter.rs`) reads the path's `SYNTH_CADUSD`
+//! leg and maps its level to a CAD→USD [`ExchangeRate`] via
+//! [`tax::fx::cad_to_usd_rate_from_level`], with the
+//! `None → tax::fx::pinned_cad_usd()` fallback for a market sampler without an
+//! FX leg (byte-identical to v2.0.0).
 //!
 //! Pure-functional: a level → rate map, no I/O, no clock, no globals.
 

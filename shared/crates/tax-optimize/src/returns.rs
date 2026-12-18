@@ -1,19 +1,13 @@
 //! Per-member tax-return assembly (axis A of the 9zk.71 settlement
 //! unification).
 //!
-//! Both tax orchestrations — the DEBIT (`settlement_rewriter.rs`, drives
-//! scored wealth) and the REPORT (`report::path_tax_totals`, drives JSON
-//! output) — fold a path's `CashflowEvent`s (plus materialized
-//! recurring/planned income, the 9zk.65 fix) into one joint (MFJ) US
-//! [`TaxReturnProjection`] and one per-member CA projection. The REPORT side
-//! built this inline (score.rs:783-877); this lifts that assembly here as the
-//! single source of truth. The DEBIT side adopts it in step 4 (currently it
-//! still uses the aggregate-sentinel shortcut).
+//! The DEBIT (`settlement_rewriter.rs`, drives scored wealth) folds a path's
+//! `CashflowEvent`s (plus materialized recurring/planned income, the 9zk.65
+//! fix) into one joint (MFJ) US [`TaxReturnProjection`] and one per-member CA
+//! projection; this is that assembly, the single source of truth.
 //!
 //! `TaxReturnProjection` buckets observed events by event-year, so folding the
-//! whole log vs `iter_until(now)` yields the same extracted year-Y return: the
-//! report folds the whole path and extracts each December year; the debit (in
-//! step 4) folds its partial log up to `now`. Both call this same helper.
+//! whole log vs `iter_until(now)` yields the same extracted year-Y return.
 //!
 //! Pure-functional: a log fold, no I/O, no clock, no mutation of inputs.
 
@@ -74,8 +68,8 @@ pub fn per_member_returns(
     BTreeMap<MemberId, TaxReturnProjection<CAD>>,
 ) {
     // Default (no path FX threaded): the pinned CAD→USD rate, byte-identical to
-    // the v2.0.0 numbers. The path-rate-aware report (`report::path_tax_totals`,
-    // bead 2i73) calls [`per_member_returns_at_fx`] with the realized rate.
+    // the v2.0.0 numbers. Path-rate-aware callers use
+    // [`per_member_returns_at_fx`] with the realized rate.
     per_member_returns_at_fx(log, horizon_end, bank_members, tax::fx::pinned_cad_usd())
 }
 
@@ -180,8 +174,7 @@ pub fn per_member_returns_for_year(
     BTreeMap<MemberId, TaxReturnProjection<CAD>>,
 ) {
     // Default (no path FX threaded): the pinned CAD→USD rate, byte-identical to
-    // the v2.0.0 numbers. The per-year-FX-aware report
-    // (`report::path_tax_totals`, merrillfront-xdrz) calls
+    // the v2.0.0 numbers. Per-year-FX-aware callers use
     // [`per_member_returns_for_year_at_fx`] with each year's settlement-turn rate.
     per_member_returns_for_year_at_fx(
         log,
@@ -269,9 +262,7 @@ pub fn per_member_returns_for_year_at_fx(
 /// Batch [`per_member_returns_for_year_at_fx`] across many settlement years with
 /// ONE log decode + ONE recurring/planned-income materialization
 /// (merrillfront-nwn7 perf). The per-year function re-decodes the WHOLE log
-/// every year, so the report's per-year settlement loop
-/// ([`crate::report::path_tax_totals`]) ran `O(horizon² · log)` on the
-/// tax-aware scoring hot path. This decodes the path's realized `IncomeObserved`
+/// every year, so a per-year settlement loop ran `O(horizon² · log)`. This decodes the path's realized `IncomeObserved`
 /// once (bucketed by tax year), materializes recurring/planned income once for
 /// the whole horizon (bucketed by tax year), then assembles each year's
 /// `(US joint, per-member CA)` projection from its bucket at that year's

@@ -23,9 +23,7 @@ pub mod log_builders;
 pub mod market_fixtures;
 pub mod mortality;
 pub mod plan_builder;
-pub mod run;
 pub mod samplers;
-pub mod stats;
 pub mod strategies;
 pub mod time;
 pub mod trial;
@@ -40,9 +38,7 @@ pub use log_builders::*;
 pub use market_fixtures::*;
 pub use mortality::*;
 pub use plan_builder::*;
-pub use run::*;
 pub use samplers::*;
-pub use stats::*;
 pub use strategies::*;
 pub use time::*;
 pub use trial::*;
@@ -58,10 +54,9 @@ pub use test_support::{cad, dec, median, quantile, usd};
 
 /// Horizon in months (10 years). Long enough that forced hazards bite and the
 /// large-N medians stabilize; short enough to keep the matrix fast.
-/// `build_tpaw` / `build_spaw` / `build_*_retired`, `run_policy`, and
-/// `horizon_turns` are hard-bound to this constant (and `START`); tests running
-/// a different horizon must use the parameterized `tpaw_with` / `spaw_with`
-/// cores instead.
+/// `build_tpaw` / `build_tpaw_retired` and `horizon_turns` are hard-bound to
+/// this constant (and `START`); tests running a different horizon must use the
+/// parameterized `tpaw_with` core instead.
 pub const HORIZON: usize = 120;
 /// Seed count — `>= 128` per the bead so median bequest / `ess_es` are stable
 /// (NOT mean-over-5; this sidesteps the z4d4 golden fragility).
@@ -78,9 +73,7 @@ pub const STOCK_FRACTION: f64 = 0.6;
 /// income-only seam). Below the salary so income accumulates into wealth.
 pub const ESSENTIAL: f64 = 2_000.0;
 
-// `run_experiment` scoring knob — the same value the scoring integration test
-// uses (so the harness scores paths identically to production callers). The
-// EU-FR / ICU knobs were retired with the objective param cascade (ADR 0082).
+// Tail-fraction scoring knob.
 pub const TAIL_ALPHA: f64 = 0.10;
 
 /// Default base household essential, USD/mo, for the income-dependent (retired)

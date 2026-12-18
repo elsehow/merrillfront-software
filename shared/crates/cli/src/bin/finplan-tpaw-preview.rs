@@ -2,11 +2,6 @@
 //! Keeping this executable separate avoids rebuilding the full scoring CLI to
 //! deploy an interactive planning change.
 use clap::{Parser, Subcommand};
-#[path = "finplan/market_inputs.rs"]
-mod market_inputs;
-#[path = "finplan/score/opening_trades.rs"]
-#[allow(dead_code)] // The preview uses validation/valuation, not trade execution.
-mod opening_trades;
 #[path = "finplan/tpaw_preview.rs"]
 mod tpaw_preview;
 
@@ -18,11 +13,9 @@ struct Args {
 #[derive(Subcommand)]
 enum Command {
     TpawPreview(tpaw_preview::PreviewArgs),
-    MarketInputs(market_inputs::Args),
 }
 fn main() -> anyhow::Result<()> {
     match Args::parse().command {
         Command::TpawPreview(args) => tpaw_preview::run(args),
-        Command::MarketInputs(args) => market_inputs::run(args),
     }
 }

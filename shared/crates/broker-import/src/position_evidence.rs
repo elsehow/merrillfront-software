@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read};
+use std::io;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -20,20 +20,6 @@ struct Evidence {
     positions_sha256: Option<String>,
     statement: Option<String>,
     statement_sha256: Option<String>,
-}
-
-#[derive(Deserialize)]
-struct Position {
-    symbol: String,
-    quantity: Decimal,
-    cost_basis: Decimal,
-}
-
-#[derive(Deserialize)]
-struct Request {
-    export_date: Option<NaiveDate>,
-    lots: Vec<Position>,
-    data_warnings: Vec<String>,
 }
 
 fn record_matches(row: &csv::StringRecord, prefix: [&str; 3]) -> bool {
@@ -153,30 +139,4 @@ pub(crate) fn apply<'a>(
     ];
     warnings.retain(|warning| !currency_warnings.contains(warning));
     Ok(())
-}
-
-/// Check a portfolio assembled by a caller from the named position export.
-pub fn apply_to_request(
-    evidence_path: &Path,
-    positions: &Path,
-    input: impl Read,
-) -> Result<Vec<String>> {
-    let mut request: Request = serde_json::from_reader(input)?;
-    if !evidence_path.try_exists()? {
-        return Ok(request.data_warnings);
-    }
-    let positions_bytes =
-        fs::read(positions).with_context(|| format!("reading {}", positions.display()))?;
-    apply(
-        evidence_path,
-        positions,
-        &positions_bytes,
-        request.export_date,
-        request
-            .lots
-            .iter()
-            .map(|lot| (lot.symbol.as_str(), lot.quantity, lot.cost_basis)),
-        &mut request.data_warnings,
-    )?;
-    Ok(request.data_warnings)
 }

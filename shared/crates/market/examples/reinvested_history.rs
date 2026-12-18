@@ -1,5 +1,5 @@
-//! Total-return index research intake. Uses the same native calendar and
-//! aggregation as market-inputs; generates no futures or tax-income claims.
+//! Total-return index research intake. Generates no futures or tax-income
+//! claims.
 use std::io::Read;
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut input = String::new();

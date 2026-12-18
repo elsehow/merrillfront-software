@@ -1,9 +1,5 @@
 //! Cash-runway sizing (ADR 0087 / ADR 0115) — the ONE canonical months→USD
-//! resolution of the plan's `cash_buffer:` block, shared by `finplan score`
-//! (which installs the buffer in the sim) and the read-model advice layer
-//! (which reconciles the OPTIMIZE tab's cash lane against the same target).
-//! Living here rather than in the score CLI means the tab shows exactly the
-//! target the sim enforces — no parallel approximation to drift.
+//! resolution of the plan's `cash_buffer:` block.
 
 use chrono::Datelike;
 use plan_loader::schema::{CashBuffer, CurrencyYaml, Plan, RecurringCashflow};

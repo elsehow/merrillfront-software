@@ -488,25 +488,10 @@ macro_rules! decided_before_draws {
 
 decided_before_draws! {
     tpaw: strategy::tpaw::TpawStrategy;
-    spawglide: strategy::spaw::SpawStrategy;
-    fixed_e75: strategy::FixedAllocE75;
-    fixed_e90: strategy::FixedAllocE90;
-    fixed_e100: strategy::FixedAllocE100;
-    kaplan_b_t55: strategy::KaplanBudgetT55;
-    kaplan_b_t100: strategy::KaplanBudgetT100;
-    das_dp_with_plan_schedule: strategy::DasDpWithPlanSchedule, {"initial_wealth": 1_000_000.0,
-        "tier_threshold_g1": 100_000.0, "tier_threshold_g2": 300_000.0, "tier_threshold_g3": 600_000.0};
-    tpaw_allocation_with_plan_schedule: strategy::TpawAllocationWithPlanSchedule;
     fixed_plan_h: strategy::fixed_plan::FixedPlanH, {"stock_fraction": 0.6};
     tpaw_with_di: strategy::TpawWithDisabilityInsurance;
-    spaw_with_di: strategy::SpawWithDisabilityInsurance;
-    tpaw_flex_sleeve: strategy::TpawWithFlexDefenseSleeve;
-    tpaw_flex_sleeve_uncond: strategy::TpawWithUnconditionalFlexSleeve;
     tpaw_with_di_diag_null: strategy::tpaw_with_di_diag::TpawWithDiDiagNull;
     tpaw_with_di_diag_premium: strategy::tpaw_with_di_diag::TpawWithDiDiagPremium;
-    fixed_e90_h: strategy::FixedAllocE90H;
-    kaplan_h_t55: strategy::KaplanHousingT55;
-    tpaw_with_housing: strategy::TpawWithHousing;
 }
 
 /// The conditional plan (`strategy::conditional_plan`), on the native

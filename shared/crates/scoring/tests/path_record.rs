@@ -485,29 +485,3 @@ fn the_same_path_always_reports_the_same() {
         second.flexible_paid.to_bits()
     );
 }
-
-// ---------------------------------------------------------------------------
-// 3. Across paths
-// ---------------------------------------------------------------------------
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(512))]
-
-    /// The expected shortfall of the paths' essential shortfalls: a larger
-    /// shortfall on any path never lowers it.
-    #[test]
-    fn a_larger_shortfall_on_any_path_never_lowers_the_expected_shortfall(
-        losses in proptest::collection::vec(0u64..=1_000_000, 1..40),
-        more in proptest::collection::vec(0u64..=500_000, 40),
-        tail in 1u32..=100,
-    ) {
-        let tail_alpha = f64::from(tail) / 100.0;
-        let before: Vec<f64> = losses.iter().map(|&l| dollars(l)).collect();
-        let after: Vec<f64> = losses.iter().zip(&more).map(|(&l, &m)| dollars(l + m)).collect();
-        let (b, a) = (
-            scoring::expected_shortfall(&before, tail_alpha),
-            scoring::expected_shortfall(&after, tail_alpha),
-        );
-        prop_assert!(a >= b - CLOSE, "{} became {}", b, a);
-    }
-}

@@ -1,11 +1,10 @@
-//! Validate price observations and select marks against broker report dates.
+//! Validate price observations against broker report dates.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 
 use anyhow::{Result, bail, ensure};
-use chrono::{Days, NaiveDate};
-use rust_decimal::Decimal;
+use chrono::NaiveDate;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -94,80 +93,9 @@ fn freeze(request: FrozenQuotes) -> Result<Value> {
     }))
 }
 
-#[derive(Deserialize)]
-struct Marks {
-    symbols: BTreeSet<String>,
-    cached: BTreeMap<String, Value>,
-    today: NaiveDate,
-    export_date: Option<NaiveDate>,
-    #[serde(default)]
-    prices: BTreeMap<String, String>,
-}
-
-impl Marks {
-    fn cached_date(&self, symbol: &str) -> Option<&Value> {
-        self.cached.get(symbol)?.as_array()?.get(1)
-    }
-
-    fn obsolete(&self) -> Vec<&str> {
-        let earliest = self
-            .today
-            .checked_sub_days(Days::new(3))
-            .unwrap_or(NaiveDate::MIN);
-        let earliest = self.export_date.map_or(earliest, |day| day.max(earliest));
-        self.symbols
-            .iter()
-            .filter_map(|symbol| {
-                self.cached.get(symbol)?;
-                let valid = self
-                    .cached_date(symbol)
-                    .and_then(date_prefix)
-                    .is_some_and(|day| (earliest..=self.today).contains(&day));
-                (!valid).then_some(symbol.as_str())
-            })
-            .collect()
-    }
-
-    fn select(&self) -> Value {
-        let mut prices = BTreeMap::new();
-        let mut dates = Vec::new();
-        let mut warnings = Vec::new();
-        for symbol in &self.symbols {
-            let dated = self.cached_date(symbol).and_then(date_prefix);
-            let usable = dated.is_none_or(|day| {
-                day <= self.today && self.export_date.is_none_or(|export| day >= export)
-            });
-            let price = self
-                .prices
-                .get(symbol)
-                .and_then(|price| decimal(price).ok());
-            if let Some(price) = price.filter(|price| usable && *price > Decimal::ZERO) {
-                prices.insert(symbol, price);
-                if let Some(date) = dated {
-                    dates.push(date);
-                    continue;
-                }
-            }
-            warnings.push(format!(
-                "Quote date unavailable for {symbol}; using an undated cache or export mark."
-            ));
-        }
-        let price_as_of = warnings
-            .is_empty()
-            .then(|| dates.into_iter().min())
-            .flatten();
-        json!({"prices": prices, "price_as_of": price_as_of, "warnings": warnings})
-    }
-}
-
 pub fn read(operation: &str, input: impl Read) -> Result<Value> {
     match operation {
         "freeze" => freeze(serde_json::from_reader(input)?),
-        "obsolete-marks" => {
-            let request: Marks = serde_json::from_reader(input)?;
-            Ok(json!(request.obsolete()))
-        }
-        "select-marks" => Ok(serde_json::from_reader::<_, Marks>(input)?.select()),
         _ => crate::market_history::read(operation, input),
     }
 }

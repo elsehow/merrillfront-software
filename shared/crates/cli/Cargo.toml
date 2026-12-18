@@ -21,7 +21,6 @@ home-cost    = { path = "../home-cost" }
 market       = { path = "../market" }
 plan-loader  = { path = "../plan-loader" }
 portfolio    = { path = "../portfolio" }
-preference   = { path = "../preference" }
 read-model   = { path = "../read-model" }
 rust_decimal = { workspace = true }
 scoring      = { path = "../scoring" }

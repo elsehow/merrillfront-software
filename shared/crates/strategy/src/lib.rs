@@ -8,8 +8,6 @@
 //!   concrete withdrawal strategy.
 //! - `tpaw/` — `TpawStrategy` (selective port of `bengmathew/tpaw`'s
 //!   withdrawal/allocation math). Phase 1d.5–1d.6.
-//! - `spaw/` — `SpawStrategy` (Static-Plus-Adjustment Withdrawal,
-//!   selective port). Phase 1d.10.
 //!
 //! The split is by **action domain**: future action domains
 //! (`annuity/` in v0.11, `disability/` in v0.12, ...) sit as parallel
@@ -100,55 +98,26 @@ macro_rules! impl_strategy_newtype {
 
 pub(crate) mod actuarial_pv;
 pub mod annuity;
-pub mod das_dp;
-pub mod das_dp_with_plan_schedule;
 pub mod disability_insurance;
 pub mod fixed_plan;
-pub mod flex_sleeve;
 pub(crate) mod funding;
 pub mod housing;
-pub mod kaplan;
 pub mod life;
 pub mod overlay;
-pub mod plan_schedule_withdrawal;
-pub mod spaw;
-pub mod spaw_with_di;
 pub mod tpaw;
-pub mod tpaw_allocation;
-pub mod tpaw_allocation_with_plan_schedule;
-pub mod tpaw_spend_fixed_alloc;
 pub mod tpaw_with_di;
 pub mod tpaw_with_di_diag;
-pub mod tpaw_with_flex_sleeve;
-pub mod tpaw_with_housing;
 pub mod withdrawal;
 
 pub use annuity::{AnnuityPolicy, SpiaProduct, WithAnnuity};
-pub use das_dp_with_plan_schedule::DasDpWithPlanSchedule;
 pub use disability_insurance::{DiTerms, DisabilityInsurancePolicy, WithDisabilityInsurance};
-pub use flex_sleeve::{FlexSleevePolicy, SleeveGate, WithFlexDefenseSleeve};
 pub use housing::{
     HomePurchase, HousingPhase, HousingPolicy, HousingSelection, HousingSelectionEntry, Mortgage,
     MortgageSchedule, RateConvention, WithHousingPlan, housing_policies_from_log,
     plan_has_housing_buy,
 };
-pub use kaplan::{
-    KaplanBudgetStrategy, KaplanBudgetT55, KaplanBudgetT75, KaplanBudgetT100, KaplanHousingT55,
-    KaplanHousingT75, KaplanHousingT100, KaplanParams, KaplanWithHousingParams,
-};
 pub use life::{InsureWhom, LifeInsurancePolicy, LifeProduct, WithLifeInsurance};
 pub use overlay::{OverlayPolicy, WithOverlay};
-pub use spaw_with_di::SpawWithDisabilityInsurance;
-pub use tpaw_allocation::TpawAllocation;
-pub use tpaw_allocation_with_plan_schedule::TpawAllocationWithPlanSchedule;
-pub use tpaw_spend_fixed_alloc::{
-    FixedAllocE75, FixedAllocE75H, FixedAllocE87, FixedAllocE87H, FixedAllocE90, FixedAllocE90H,
-    FixedAllocE100, FixedAllocE100H, FixedAllocWithHousingParams, TpawSpendFixedAlloc,
-};
 pub use tpaw_with_di::TpawWithDisabilityInsurance;
-pub use tpaw_with_flex_sleeve::{
-    TpawFlexSleeveParams, TpawWithFlexDefenseSleeve, TpawWithUnconditionalFlexSleeve,
-};
-pub use tpaw_with_housing::{TpawWithHousing, TpawWithHousingParams};
 
 pub mod conditional_plan;

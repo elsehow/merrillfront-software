@@ -915,10 +915,8 @@ pub struct RecurringCashflow {
     #[serde(default)]
     pub priority: u8,
     /// Recipient tag for gift cashflows: the name of the beneficiary
-    /// this gift is directed at (must match the stem of a child-plan
-    /// YAML file passed via `--beneficiary_plan`). v1.1.4 CLI uses this
-    /// to wire gift schedules into `BeneficiaryTargets` for child-plan
-    /// scoring. Distinct from `member`, which remains the donor/payer.
+    /// this gift is directed at. Distinct from `member`, which remains the
+    /// donor/payer.
     /// Default `None`: cashflow is not a beneficiary gift.
     #[serde(default)]
     pub beneficiary: Option<String>,

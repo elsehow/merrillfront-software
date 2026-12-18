@@ -55,8 +55,7 @@ pub enum HouseholdEvent {
         /// Household total wealth at the moment of death, in real $.
         /// Populated by the runner (Phase 3 MortalitySampler reads
         /// `view.portfolio().balance` at the death turn). Consumed by
-        /// the scoring layer as the per-path `terminal_wealth` value;
-        /// v1.1.3 aggregates it cross-path as `PolicyScore.expected_bequest`.
+        /// the scoring layer as the per-path `terminal_wealth` value.
         wealth_at_death: Currency<USD>,
     },
     /// Who inherits `member`'s share of an account held alone or in common

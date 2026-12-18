@@ -26,15 +26,13 @@
 //!   cargo test --package strategy --test golden \
 //!     <mod>::regenerate_all_goldens -- --ignored --nocapture
 //!
-//! where `<mod>` is `tpaw` or `spaw`.
+//! where `<mod>` is `tpaw`.
 //!
 //! ## File layout
 //!
 //! - `crates/strategy/tests/golden.rs` — the harness (this file)
 //! - `crates/strategy/tests/golden_fixtures/<variant>.json` — TPAW goldens
 //!   (one per `FixtureVariant.name`)
-//! - `crates/strategy/tests/golden_fixtures/spaw_<variant>.json` — SPAW
-//!   goldens
 //!
 //! Each golden captures:
 //! - `fixture_name`, `seed`, `horizon` — replay parameters
@@ -70,7 +68,7 @@ fn profile_golden_path(name: &str) -> std::path::PathBuf {
 /// A prior log whose per-month net income reproduces the fixtures' frozen
 /// `income_by_mfn` ramp `(m as f64) * 100.0` EXACTLY.
 ///
-/// v3.0.0 cashflow→score seam: TPAW/SPAW now read income LIVE via
+/// v3.0.0 cashflow→score seam: TPAW now reads income LIVE via
 /// `CashflowView::net_income_at_mfn` instead of the construction-time frozen
 /// array. The goldens stay byte-identical only if the live read reproduces the
 /// frozen array — which requires the income to actually be in the cashflow log
@@ -462,7 +460,7 @@ mod tpaw {
                         a.stock_fraction.to_bits() as u64,
                     )],
                 },
-                // Goldens cover TPAW/SPAW, which emit AllocationDecision,
+                // Goldens cover TPAW, which emits AllocationDecision,
                 // not AllocationByWeights or Trade. Arms present for
                 // exhaustiveness; not expected to fire on any current golden
                 // fixture.
@@ -601,334 +599,6 @@ mod tpaw {
         }
         eprintln!(
             "All TPAW goldens regenerated. Review diffs with `git diff crates/strategy/tests/golden_fixtures/` \
-             before committing."
-        );
-    }
-}
-
-mod spaw {
-    use super::{Golden, GoldenAction, monthly_turns, ramp_income_prior_log, series};
-    use domain::symbol::Symbol;
-    use domain::time::{Date, Timestamp};
-    use events::{SamplerId, StrategyId};
-    use rust_decimal::prelude::ToPrimitive;
-    use sim::action::{Action, codec as action_codec};
-    use sim::portfolio_state::PortfolioState;
-    use sim::{BlockBootstrapSampler, MCRunner};
-    use std::path::PathBuf;
-    use strategy::spaw::SpawStrategy;
-    use strategy::spaw::precompute::{SpawPrecomputeRunInputs, SpawPrecomputeShared};
-    use strategy::spaw::single_month::SpawRunParams;
-
-    #[derive(Clone, Copy)]
-    struct SpawFixtureVariant {
-        name: &'static str,
-        discretionary_spending_ceiling: Option<f64>,
-        discretionary_spending_floor: Option<f64>,
-        legacy_target: f64,
-        stock_allocation: f32,
-        annual_spending_tilt: f32,
-        withdrawal_start_month: usize,
-    }
-
-    impl SpawFixtureVariant {
-        const fn baseline() -> Self {
-            Self {
-                name: "baseline",
-                discretionary_spending_ceiling: None,
-                discretionary_spending_floor: None,
-                legacy_target: 50_000.0,
-                stock_allocation: 0.6,
-                annual_spending_tilt: 0.0,
-                withdrawal_start_month: 3,
-            }
-        }
-    }
-
-    fn variants() -> Vec<SpawFixtureVariant> {
-        vec![
-            SpawFixtureVariant::baseline(),
-            SpawFixtureVariant {
-                name: "ceiling_binds",
-                // Tight enough to actually clamp the ~$2k monthly realized
-                // discretionary (the prior $20k ceiling was a no-op on these
-                // fixtures). This freezes the ceiling-clamp direction —
-                // prescribed_discretionary > realized (uvzl.11) — in the
-                // *_ceiling_binds goldens, the twin of *_floor_binds'
-                // prescribed < realized.
-                discretionary_spending_ceiling: Some(1_000.0),
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "floor_binds",
-                discretionary_spending_floor: Some(15_000.0),
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "legacy_zero",
-                legacy_target: 0.0,
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "high_allocation",
-                stock_allocation: 0.9,
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "low_allocation",
-                stock_allocation: 0.1,
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "immediate_retirement",
-                withdrawal_start_month: 0,
-                ..SpawFixtureVariant::baseline()
-            },
-            SpawFixtureVariant {
-                name: "late_retirement",
-                withdrawal_start_month: 48,
-                ..SpawFixtureVariant::baseline()
-            },
-        ]
-    }
-
-    fn build_strategy(variant: &SpawFixtureVariant, horizon: usize) -> SpawStrategy {
-        let monthly_tilt = (1.0_f32 + variant.annual_spending_tilt).powf(1.0 / 12.0) - 1.0;
-        SpawStrategy::new(
-            StrategyId(format!("golden-spaw-{}", variant.name).into()),
-            horizon,
-            Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap()),
-            SpawRunParams {
-                withdrawal_start_month: variant.withdrawal_start_month,
-                discretionary_spending_ceiling: variant.discretionary_spending_ceiling,
-                discretionary_spending_floor: variant.discretionary_spending_floor,
-                stock_allocation_by_mfn: vec![variant.stock_allocation; horizon],
-            },
-            SpawPrecomputeShared {
-                legacy_target: variant.legacy_target,
-            },
-            SpawPrecomputeRunInputs {
-                expected_monthly_stocks: 1.05_f32.powf(1.0 / 12.0) - 1.0,
-                expected_monthly_bonds: 1.02_f32.powf(1.0 / 12.0) - 1.0,
-            },
-            (0..horizon).map(|m| (m as f64) * 100.0).collect(),
-            vec![1500.0; horizon],
-            vec![500.0; horizon],
-            vec![monthly_tilt; horizon],
-        )
-    }
-
-    fn capture(variant: &SpawFixtureVariant, seed: u64, horizon: usize) -> Golden {
-        let strategy = build_strategy(variant, horizon);
-        let anchor = Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap());
-        let turns = monthly_turns((2026, 1), horizon);
-        let sampler = BlockBootstrapSampler::new(
-            series(),
-            12,
-            0,
-            Symbol::new("SYNTH_STOCKS"),
-            Symbol::new("SYNTH_BONDS"),
-            Symbol::new("REAL_RATE"),
-            Symbol::new("INFLATION"),
-            Symbol::new("SYNTH_TIPS"),
-            Symbol::new("SYNTH_CADUSD"),
-            anchor,
-            SamplerId("golden-spaw".into()),
-        );
-        let runner = MCRunner::with_strategy_and_portfolio(
-            sampler,
-            strategy,
-            turns,
-            PortfolioState::new(100_000.0, 0.0),
-        );
-        // v3.0.0: drive the fixtures' income through the cashflow LOG (not the
-        // injected frozen array) so the live `net_income_at_mfn` read reproduces
-        // it — keeps the goldens byte-identical under the cashflow→score seam.
-        let result = runner.run_path(&ramp_income_prior_log(horizon), seed);
-
-        let actions: Vec<GoldenAction> = result
-            .log
-            .iter()
-            .filter_map(|e| {
-                if e.variant.starts_with("Action::") {
-                    Some(action_codec::decode(e).expect("decode"))
-                } else {
-                    None
-                }
-            })
-            .map(|a| match a {
-                Action::Withdrawal(w) => GoldenAction {
-                    kind: "Withdrawal".to_string(),
-                    fields: vec![
-                        (
-                            "essential".to_string(),
-                            w.essential.amount().to_f64().unwrap().to_bits(),
-                        ),
-                        (
-                            "flexible".to_string(),
-                            w.flexible.amount().to_f64().unwrap().to_bits(),
-                        ),
-                        (
-                            "discretionary".to_string(),
-                            w.discretionary.amount().to_f64().unwrap().to_bits(),
-                        ),
-                        // Pre-clamp prescribed discretionary (uvzl.11). Both
-                        // clamp directions are frozen: the *_ceiling_binds goldens
-                        // capture prescribed > realized (the ceiling caps realized
-                        // below the NPV-sustainable target — the surplus the cap
-                        // hides), and the *_floor_binds goldens capture prescribed
-                        // < realized (the floor raises realized above it). Freezing
-                        // both guards the surplus-capacity axis against drift.
-                        (
-                            "prescribed_discretionary".to_string(),
-                            w.prescribed_discretionary
-                                .amount()
-                                .to_f64()
-                                .unwrap()
-                                .to_bits(),
-                        ),
-                    ],
-                },
-                Action::Allocation(a) => GoldenAction {
-                    kind: "Allocation".to_string(),
-                    fields: vec![(
-                        "stock_fraction".to_string(),
-                        a.stock_fraction.to_bits() as u64,
-                    )],
-                },
-                // Goldens cover TPAW/SPAW, which emit AllocationDecision,
-                // not AllocationByWeights or Trade. Arms present for
-                // exhaustiveness; not expected to fire on any current golden
-                // fixture.
-                Action::AllocationByWeights(w) => GoldenAction {
-                    kind: "AllocationByWeights".to_string(),
-                    fields: w
-                        .iter()
-                        .map(|(s, frac)| (s.as_str().to_string(), frac.to_bits() as u64))
-                        .collect(),
-                },
-                Action::Trade(t) => GoldenAction {
-                    kind: "Trade".to_string(),
-                    fields: vec![("quantity".to_string(), t.quantity.to_bits())],
-                },
-                // Injected by the tax-settlement rewriter / runner, never
-                // emitted by a strategy — unreachable in these test paths.
-                Action::ExogenousDebit { .. } => {
-                    unreachable!("strategies never emit ExogenousDebit")
-                }
-                // Emitted only by the life component (zrxu); the bare
-                // strategies golden'd here never emit it.
-                Action::ExogenousCredit { .. } => {
-                    unreachable!("bare strategies never emit ExogenousCredit")
-                }
-                // Emitted only by the annuity component (n7b); the bare
-                // strategies golden'd here never emit it.
-                Action::RegisterCashflowStream(_) => {
-                    unreachable!("bare strategies never emit RegisterCashflowStream")
-                }
-                // Emitted only by the DI component's recovery stop (mlmh / ADR
-                // 0095); the bare strategies golden'd here never emit it.
-                Action::StopCashflowStream(_) => {
-                    unreachable!("bare strategies never emit StopCashflowStream")
-                }
-                Action::SetHousingPosition { .. } => {
-                    unreachable!("bare strategies never emit SetHousingPosition")
-                }
-                Action::RealizeHomeSaleGain { .. } => {
-                    unreachable!("bare strategies never emit RealizeHomeSaleGain")
-                }
-                Action::ModifyCashflowStream { .. } => {
-                    unreachable!("bare strategies never emit ModifyCashflowStream")
-                }
-            })
-            .collect();
-
-        Golden {
-            fixture_name: variant.name.to_string(),
-            seed,
-            horizon,
-            actions,
-            final_balance_bits: result.portfolio_state.balance.to_bits(),
-            final_stock_fraction_bits: result.portfolio_state.stock_fraction.to_bits(),
-        }
-    }
-
-    fn golden_path(variant_name: &str) -> PathBuf {
-        super::profile_golden_path(&format!("spaw_{variant_name}.json"))
-    }
-
-    fn assert_matches_golden(variant: &SpawFixtureVariant) {
-        let seed: u64 = 42;
-        let horizon: usize = 60;
-        let actual = capture(variant, seed, horizon);
-        let path = golden_path(variant.name);
-        if std::env::var_os("UPDATE_GOLDENS").is_some() {
-            let json = serde_json::to_string_pretty(&actual).expect("serialize golden");
-            std::fs::create_dir_all(path.parent().unwrap()).expect("mkdir golden_fixtures");
-            std::fs::write(&path, json).expect("write golden");
-            eprintln!("Blessed {}", path.display());
-            return;
-        }
-        let stored: Golden =
-            serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_else(|e| {
-                panic!(
-                    "Failed to read golden at {}: {e}. \
-                     Re-bless with: UPDATE_GOLDENS=1 cargo test -p strategy --test golden",
-                    path.display()
-                )
-            }))
-            .expect("golden JSON deserializes");
-        super::assert_golden_close(&actual, &stored, variant.name);
-    }
-
-    #[test]
-    fn baseline_matches_golden() {
-        assert_matches_golden(&SpawFixtureVariant::baseline());
-    }
-    #[test]
-    fn ceiling_binds_matches_golden() {
-        assert_matches_golden(&variants()[1]);
-    }
-    #[test]
-    fn floor_binds_matches_golden() {
-        assert_matches_golden(&variants()[2]);
-    }
-    #[test]
-    fn legacy_zero_matches_golden() {
-        assert_matches_golden(&variants()[3]);
-    }
-    #[test]
-    fn high_allocation_matches_golden() {
-        assert_matches_golden(&variants()[4]);
-    }
-    #[test]
-    fn low_allocation_matches_golden() {
-        assert_matches_golden(&variants()[5]);
-    }
-    #[test]
-    fn immediate_retirement_matches_golden() {
-        assert_matches_golden(&variants()[6]);
-    }
-    #[test]
-    fn late_retirement_matches_golden() {
-        assert_matches_golden(&variants()[7]);
-    }
-
-    #[test]
-    #[ignore = "regeneration utility; run explicitly with --ignored"]
-    fn regenerate_all_goldens() {
-        let seed: u64 = 42;
-        let horizon: usize = 60;
-        for variant in variants() {
-            let golden = capture(&variant, seed, horizon);
-            let json = serde_json::to_string_pretty(&golden).expect("serialize");
-            let path = golden_path(variant.name);
-            std::fs::create_dir_all(path.parent().unwrap()).expect("mkdir golden_fixtures");
-            std::fs::write(&path, json).expect("write golden");
-            eprintln!("Wrote {}", path.display());
-        }
-        eprintln!(
-            "All SPAW goldens regenerated. Review diffs with `git diff crates/strategy/tests/golden_fixtures/` \
              before committing."
         );
     }

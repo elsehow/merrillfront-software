@@ -51,12 +51,10 @@ use sim::{
 use strategy::annuity::WithAnnuity;
 use strategy::annuity::build::{AnnuityParams, annuity_from_params};
 use strategy::annuity::product::SpiaProduct;
-use strategy::kaplan::{KaplanBudgetT55, KaplanParams};
 use strategy::life::WithLifeInsurance;
 use strategy::life::build::{InsureWhom, LifeParams, life_from_params};
 use strategy::life::product::LifeProduct;
 use strategy::tpaw::{TpawParams, TpawStrategy};
-use strategy::tpaw_allocation_with_plan_schedule::TpawAllocationWithPlanSchedule;
 use strategy::tpaw_with_di::TpawWithDisabilityInsurance;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
 use tax_optimize::sequencing::TaxAwareSequencer;
@@ -95,15 +93,6 @@ fn tpaw_params() -> TpawParams {
 fn tpaw(plan_log: &EventLog) -> TpawStrategy {
     TpawStrategy::from_params(tpaw_params(), plan_log, &PreferenceSnapshot::default())
         .expect("from_params")
-}
-
-fn kaplan_t55(plan_log: &EventLog) -> KaplanBudgetT55 {
-    KaplanBudgetT55::from_params(
-        KaplanParams::default(),
-        plan_log,
-        &PreferenceSnapshot::default(),
-    )
-    .expect("from_params")
 }
 
 fn live_chain(anchor: Timestamp) -> JointMCSamplerChain {
@@ -624,34 +613,6 @@ fn kernel_opening_tax_year_and_refund_match_oracle() {
     }
 }
 
-/// v2a + v2b for the Kaplan budget arm (ADR 0122, tk 7q3vr8): a base
-/// Withdrawal/Allocation emitter like tpaw, so parity runs the same two
-/// configs — forensic identity (per-lot trail through the Kaplan fold) and
-/// the production tax-settlement chain.
-#[test]
-fn kernel_base_kaplan_matches_oracle() {
-    let digests = assert_full_fidelity_parity(
-        "kaplan/identity-forensic",
-        FIXTURE_BASE,
-        true,
-        kaplan_t55,
-        |_| IdentityRewriter,
-    );
-    assert!(count_variant(&digests, "Sell ") > 0, "no Sell realized");
-
-    let digests = assert_full_fidelity_parity(
-        "kaplan/tax-settlement",
-        FIXTURE_BASE,
-        false,
-        kaplan_t55,
-        tax_chain,
-    );
-    assert!(
-        count_variant(&digests, "TaxPaid") > 0,
-        "no settlement debit fired — the Kaplan tax arm is vacuous"
-    );
-}
-
 /// v2d, annuity family: the pre-fold funding `Trade` (step 3b), the eager
 /// full-life nominal segment laydown with the exclusion-ratio split (3d),
 /// the π̄ price-level tail + nwn7 mid-turn re-check, and — on first-death
@@ -715,16 +676,11 @@ fn kernel_overlay_life_matches_oracle() {
         FIXTURE_OVERLAY,
         false,
         |log| {
-            // Repointed off the (deleted) TpawPermLifePartner arm onto the KEPT
-            // WithLifeInsurance combinator — the arm was a thin newtype over this
-            // exact construction (TpawAllocationWithPlanSchedule base + a Permanent
-            // policy on the Partner). Exercises the life premium/proceeds tax legs.
-            let base = TpawAllocationWithPlanSchedule::from_params(
-                tpaw_params(),
-                log,
-                &PreferenceSnapshot::default(),
-            )
-            .expect("tpaw base from_params");
+            // WithLifeInsurance combinator over a TPAW base with a Permanent
+            // policy on the Partner. Exercises the life premium/proceeds tax legs.
+            let base =
+                TpawStrategy::from_params(tpaw_params(), log, &PreferenceSnapshot::default())
+                    .expect("tpaw base from_params");
             let life = life_from_params(
                 LifeProduct::Permanent { cash_value: false },
                 InsureWhom::Partner,

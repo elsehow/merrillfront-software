@@ -1,7 +1,7 @@
 //! Stable, local arithmetic contract for the broker (ADR 0135): law
 //! parameters and dates (`parameters`, `holding_period`, `replacement_window`),
 //! and small tax expressions the broker evaluates one input at a time
-//! (`brackets`, `canadian_bank`, `basic_personal_amount`).
+//! (`brackets`, `canadian_bank`).
 //!
 //! Every tax figure a planner reports, stores or acts on is the proved
 //! engine's dry run of the year with the candidate's trades
@@ -36,12 +36,6 @@ pub enum Request {
     },
     CanadianBank {
         inclusion: Decimal,
-    },
-    BasicPersonalAmount {
-        max: Decimal,
-        min: Decimal,
-        start: Decimal,
-        end: Decimal,
     },
 }
 #[derive(Serialize)]
@@ -129,20 +123,6 @@ pub fn compile(request: Request) -> Result<Response, String> {
             out.insert("gross_exposed".into(), taxable.clone() / inclusion);
             out.insert("taxable".into(), taxable);
             out.insert("bank".into(), bank);
-        }
-        Request::BasicPersonalAmount {
-            max,
-            min,
-            start,
-            end,
-        } => {
-            if min < Decimal::ZERO || max < min || start < Decimal::ZERO || end < start {
-                return Err("invalid BPA policy".into());
-            }
-            out.insert(
-                "bpa".into(),
-                income::bpa(input("income"), max, min, start, end),
-            );
         }
     }
     Ok(Response {

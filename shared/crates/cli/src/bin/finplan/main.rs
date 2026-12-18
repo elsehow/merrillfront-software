@@ -3,13 +3,11 @@
 mod acquisition_history;
 mod composition;
 mod describe_plan;
-mod market_inputs;
 #[path = "score/opening_trades.rs"]
 pub(crate) mod opening_trades;
 mod plan_view;
 mod score;
 mod score_provenance;
-mod tpaw_preview;
 
 use clap::{Parser, Subcommand};
 
@@ -24,8 +22,6 @@ struct Cli {
 enum Commands {
     /// Identify the compiled data profile without reading any household files.
     RuntimeInfo,
-    /// Export the compiled calibration for a reproducible offline study.
-    ExportCalibration,
     /// Project portfolio company drift against a frozen target fund; no scoring or trades.
     CompositionProject(composition::CompositionArgs),
     /// Compile an explicitly conditional physical-stock analysis scenario (demo only).
@@ -42,10 +38,6 @@ enum Commands {
     Pretrade(score::pretrade::Args),
     /// Join reported executions to surviving positions; no tax eligibility claim.
     ReconcileAcquisitions(acquisition_history::Args),
-    /// Validate dated fund inputs and account routes without generating futures.
-    MarketInputs(market_inputs::Args),
-    /// Fast, explicitly approximate TPAW comparisons across life plans.
-    TpawPreview(tpaw_preview::PreviewArgs),
     /// Emit plan-derived aggregates (horizon, essentials, flex) for BO ref-point.
     DescribePlan(describe_plan::DescribePlanArgs),
     /// Emit the materialized priority ladder (ADR 0077)
@@ -107,10 +99,6 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Commands::ExportCalibration => {
-            print!("{}", market::calibration::EMBEDDED_TOML);
-            Ok(())
-        }
         Commands::Pretrade(args) => score::pretrade::run(args),
         Commands::CompositionProject(args) => composition::run(args),
         Commands::CompositionScenario(args) => composition::scenario(args),
@@ -119,8 +107,6 @@ fn main() -> anyhow::Result<()> {
         Commands::CompositionReview(args) => composition::review(args),
         Commands::CompositionPaper(args) => composition::paper(args),
         Commands::ReconcileAcquisitions(args) => acquisition_history::run(args),
-        Commands::MarketInputs(args) => market_inputs::run(args),
-        Commands::TpawPreview(args) => tpaw_preview::run(args),
         Commands::DescribePlan(args) => describe_plan::run(args),
         Commands::PlanView(args) => plan_view::run(args),
         Commands::ClassifySecurities { symbols } => {

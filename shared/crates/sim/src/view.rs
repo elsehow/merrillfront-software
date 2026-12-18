@@ -748,7 +748,7 @@ impl<'a> SimView<'a> {
     /// [`Self::withdrawal_at_month`]'s log-walk style. Turn-0 allocation is
     /// deterministic across MC paths (computed from initial wealth/NPV before
     /// any returns), making `allocation_at_month(0)` a useful per-study
-    /// diagnostic for `PolicyScore::prescribed_equity_pct`.
+    /// diagnostic.
     pub fn allocation_at_month(&self, m: u32) -> Option<f32> {
         let target = self.horizon.start_at;
         for env in self.log.iter() {

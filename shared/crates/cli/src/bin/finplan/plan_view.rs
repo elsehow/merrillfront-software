@@ -19,7 +19,7 @@ pub struct PlanViewArgs {
 }
 
 pub fn run(args: PlanViewArgs) -> anyhow::Result<()> {
-    let pv = read_model::build_plan_view(&args.plan, args.strategy, None, Default::default())
+    let pv = read_model::build_plan_view(&args.plan, args.strategy)
         .with_context(|| format!("building plan-view for {}", args.plan.display()))?;
     println!("{}", serde_json::to_string_pretty(&pv)?);
     Ok(())

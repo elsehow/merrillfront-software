@@ -2,8 +2,7 @@
 //!
 //! Strategy-agnostic. Reads the EventLog via SimView projections.
 //!
-//! Post-ADR 0082 (the ES/CVaR objective vector is retired) it computes only the
-//! scalars the cross-path aggregator (`PolicyScore`) needs:
+//! It computes:
 //! - `essential_shortfall`: Σ_t max(0, plan_essential_t - realized_essential_t)
 //!   in real $ — the essentials feasibility metric (ADR 0072).
 //! - `lifespan_months`: month of last `MemberDeceased` that brings the
@@ -19,20 +18,17 @@ use cashflow::schedule::YearMonth;
 use cashflow::view::MfnWindow;
 use sim::view::SimView;
 
-/// Per-path summary of the scalars the cross-path aggregator (`PolicyScore`)
-/// needs: the essentials feasibility shortfall plus three parameter-free
-/// diagnostics.
+/// Per-path summary: the essentials feasibility shortfall plus three
+/// parameter-free diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PathScore {
     /// Σ_t max(0, plan_essential_t - realized_essential_t), real $. Measured
-    /// against the plan's per-month essential expense (ADR 0013). Per-path basis
-    /// for `PolicyScore.ess_es` — the essentials feasibility metric (ADR 0072).
+    /// against the plan's per-month essential expense (ADR 0013). The
+    /// essentials feasibility metric (ADR 0072).
     pub essential_shortfall: f64,
     /// Realized end-of-life month (or horizon if the household survives).
-    /// Per-path basis for `PolicyScore.{mean,median}_lifespan_months`.
     pub lifespan_months: u32,
-    /// Wealth at end-of-life (or at horizon if survives), real $. Per-path basis
-    /// for `PolicyScore.median_bequest`.
+    /// Wealth at end-of-life (or at horizon if survives), real $.
     pub terminal_wealth: f64,
     /// Turn-0 prescribed savings-portfolio stock fraction (deterministic across
     /// paths — computed from initial wealth/NPV before any returns). Read from
@@ -42,29 +38,12 @@ pub struct PathScore {
     pub prescribed_equity_pct: f64,
 }
 
-#[cfg(test)]
-impl PathScore {
-    /// Test-only all-zero baseline for struct-update literals
-    /// (`PathScore { field_under_test: v, ..PathScore::zeroed() }`). Not a
-    /// production `Default`: a zeroed score is not a meaningful score, only a
-    /// test fixture base.
-    pub(crate) fn zeroed() -> Self {
-        PathScore {
-            essential_shortfall: 0.0,
-            lifespan_months: 0,
-            terminal_wealth: 0.0,
-            prescribed_equity_pct: 0.0,
-        }
-    }
-}
-
 /// Score a completed path.
 ///
 /// Strategy-agnostic and preference-free: essential targets come from `view`'s
 /// cashflow + household projections. Post-ADR 0082 it computes only the
 /// essentials feasibility shortfall + the lifespan / bequest / equity
-/// diagnostics; the retired ES/CVaR objective machinery (flex L2, lifestyle
-/// surplus, ICU, beneficiary EU-FR, the Oct-2040 net-worth checkpoint) is gone.
+/// diagnostics.
 pub fn score_path(view: &SimView<'_>) -> PathScore {
     score_path_observing_essentials(view, |_| {})
 }
@@ -183,11 +162,8 @@ pub fn midlife_window_months(eval_date: chrono::NaiveDate) -> std::ops::Range<u3
 
 /// Per-path monthly telemetry over the path's LIVED horizon (`0..cap`,
 /// `cap = lifespan.min(horizon)`). Built by [`monthly_profile_from_view`] from
-/// the SAME `SimView` accessors + window [`score_path`] uses. Feeds the cohort /
-/// per-path profile diagnostics ([`crate::profile_output`]) — the surviving
-/// human-facing diagnostic that keeps the month axis (the scored objective
-/// collapses the lived horizon to scalars, hiding WHERE in time an intervention
-/// moves surplus / shortfall). All vecs have length `cap`.
+/// the SAME `SimView` accessors + window [`score_path`] uses. All vecs have length
+/// `cap`.
 #[derive(Debug, Clone)]
 pub struct MonthlyProfile {
     /// Lived months = `lifespan.min(horizon)`. Every vec below has this length.
@@ -236,8 +212,7 @@ pub fn lived_months(view: &SimView<'_>) -> u32 {
 
 /// Build a [`MonthlyProfile`] from a completed path's `SimView`, reusing the
 /// exact per-month accessors + window of [`score_path`]. Pure (no I/O, no
-/// clocks). Diagnostic seam for the per-month profile output
-/// ([`crate::profile_output`]); not on the scoring hot path.
+/// clocks). Not on the scoring hot path.
 pub fn monthly_profile_from_view(view: &SimView<'_>) -> MonthlyProfile {
     let (lifespan_months, _terminal_wealth) = compute_lifespan_and_terminal_wealth(view);
     let horizon_months = view.horizon().len_months();

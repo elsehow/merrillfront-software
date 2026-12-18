@@ -238,8 +238,8 @@ fn append_recurring_salary(
 }
 
 /// merrillfront-9zk.65 (regression): the in-path settlement debit must tax
-/// recurring salary/SE income materialized from `RecurringIncomeStarted`,
-/// exactly as score.rs's `path_tax_totals` report does. Before the fix the
+/// recurring salary/SE income materialized from `RecurringIncomeStarted`.
+/// Before the fix the
 /// rewriter folded only the raw log via `year_to_date_returns` — and the log
 /// carries salary as a `RecurringIncomeStarted` descriptor, not a taxable
 /// `IncomeObserved` — so the debit omitted ALL wage/SE income tax, overstating
@@ -264,8 +264,7 @@ fn december_settle_taxes_recurring_salary_stream() {
     let horizon = TimeRange::new(ts(2027, 1), 12);
 
     // Reference settlement: fold the YTD return INCLUDING the materialized
-    // recurring income, exactly as the authoritative `path_tax_totals` report
-    // path does (score.rs:799). The in-path debit must match this.
+    // recurring income. The in-path debit must match this.
     let mut ref_us = TaxReturnProjection::<USD>::new(Jurisdiction::Us);
     let mut ref_ca = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca);
     for env in log.iter_until(dec) {
@@ -792,7 +791,7 @@ fn ca_loss_bank_does_not_leak_across_paths() {
     let seed = || CaLossCarryforward::new(Currency::<CAD>::new(Decimal::new(1_000_000, 0)));
 
     // Factory closure: each call yields a brand-new rewriter from the SAME
-    // seed (mirrors `run_experiment_with_rewriter`'s per-path construction).
+    // seed.
     let mk = || {
         TaxSettlementRewriter::new(
             account_types.clone(),
@@ -1563,17 +1562,6 @@ fn opening_payments_and_future_withholding_reconcile_once_with_signed_cash_settl
         assert_eq!(
             forecast.years[0].net_due().amount(),
             full - past_payments - future_withholding
-        );
-        let (report_us, report_ca, _) = tax_optimize::path_tax_totals(
-            &log,
-            &[2027],
-            &BTreeMap::new(),
-            UsCapitalLossCarryover::zero(),
-        )
-        .unwrap();
-        assert!(
-            (report_us + report_ca - (full - past_payments).to_f64().unwrap()).abs() < 0.01,
-            "report counts future withholding + net settlement, excluding past payments"
         );
         assert!(
             (cash_delta - (past_payments + future_withholding - full)).abs() < Decimal::new(1, 2)

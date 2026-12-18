@@ -2384,11 +2384,10 @@ and a cent above, with independent US and Canadian gains and a payment quote.
 `shared/crates/tax/src/income.rs`; BC in `ca/bc.rs`; the gross-up and
 dividend credits in `ca/dividends.rs`; CPP, CPP2 and EI in `ca/cpp_ei.rs`;
 the minimum tax in `income.rs` (`ca_minimum_tax`); Canada's foreign tax credit
-in `tax/src/treaty/article_xxiv.rs`; a RRIF's minimum in
-`shared/crates/tax-optimize/src/rmd_rrif.rs` (`ca_rrif_minimum`, with factors
-of its own); the deemed disposition at a death in `tax/src/projection.rs`.
-No code was found for the OAS recovery tax, the age, pension and employment
-amounts, BC's tax reduction, the RRSP deduction limit, the treaty's 15% of US
+in `tax/src/treaty/article_xxiv.rs`; the deemed disposition at a death in
+`tax/src/projection.rs`.
+No code was found for the OAS recovery tax, a RRIF's minimum, the age,
+pension and employment amounts, BC's tax reduction, the RRSP deduction limit, the treaty's 15% of US
 social security, or the deemed disposition on leaving Canada.
 
 Run them from `shared/` with `cargo test -p tax --test spec_tax_agreement`

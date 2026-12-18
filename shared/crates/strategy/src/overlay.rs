@@ -1,14 +1,13 @@
 //! `WithOverlay<Base, P>` — THE strategy combinator (ADR 0111): a base
 //! strategy + zero-or-more stacked overlay components of one policy family
 //! (ADR 0051; families: annuity ADR 0057, life ADR 0058, disability insurance
-//! b4su/5h34, housing ADR 0074, flex-defense sleeve kptq3a).
+//! b4su/5h34, housing ADR 0074).
 //!
 //! The single generic shape behind the per-family aliases
 //! [`WithAnnuity`](crate::annuity::WithAnnuity),
 //! [`WithLifeInsurance`](crate::life::WithLifeInsurance),
-//! [`WithDisabilityInsurance`](crate::disability_insurance::WithDisabilityInsurance),
-//! [`WithHousingPlan`](crate::housing::WithHousingPlan), and
-//! [`WithFlexDefenseSleeve`](crate::flex_sleeve::WithFlexDefenseSleeve). The components are
+//! [`WithDisabilityInsurance`](crate::disability_insurance::WithDisabilityInsurance), and
+//! [`WithHousingPlan`](crate::housing::WithHousingPlan). The components are
 //! carried as a `Vec` so the empty case is BYTE-IDENTICAL to the bare base:
 //! `act` returns only the base's actions, no component path-state is read, and
 //! `fold_portfolio` delegates verbatim. No component action is emitted, so
@@ -18,8 +17,7 @@
 //! (components act independently and their actions are concatenated in order).
 //!
 //! Beyond `act`/`post_act`, a policy family may opt into the two seams a
-//! fold-owning sleeve needs (ADR 0111 — formerly the hand-rolled
-//! `WithFlexDefenseSleeve` `Strategy` impl):
+//! fold-owning sleeve needs (ADR 0111):
 //!
 //! - [`OverlayPolicy::base_act_portfolio`] — act-time base-view masking (the
 //!   cad-hedge i7ry pattern): the base sizes from a masked portfolio (e.g. its

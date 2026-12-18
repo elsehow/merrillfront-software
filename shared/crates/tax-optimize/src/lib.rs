@@ -7,10 +7,6 @@
 //!   in low-income years; Roth-last in high-income years).
 //! - `AssetLocator` rewrites allocation trades for tax-efficient
 //!   placement (bonds → tax-deferred; growth → Roth/taxable).
-//! - `RothConversionSequencer` adds Roth-conversion events during
-//!   low-income / bracket-gap years.
-//! - `RmdRrifSequencer` enforces statutory mandatory distributions
-//!   (US §401(a)(9) RMD age 73; CA RRIF age 71).
 //!
 //! See ADR 0038 (forthcoming — beads `merrillfront-9zk.47`) for
 //! design rationale (middleware vs strategy-internal).
@@ -28,11 +24,8 @@ pub mod composition_scenario;
 pub mod fx_settlement;
 pub mod nominal_cache;
 pub mod nominal_report;
-pub mod report;
 pub mod returns;
 pub mod rewriter;
-pub mod rmd_rrif;
-pub mod roth_conversion;
 mod sequencer_cache;
 #[cfg(test)]
 mod sequencer_cache_parity;
@@ -45,11 +38,9 @@ mod settlement_payments;
 pub mod settlement_rewriter;
 pub mod terminal;
 pub mod threader;
-pub mod withholding;
 
 pub use chained_rewriter::ChainedRewriter;
 pub use fx_settlement::{fx_rate_at, fx_rate_from_level};
-pub use report::{path_tax_totals, path_tax_totals_observed, settle_path_years};
 pub use returns::{
     per_member_returns, per_member_returns_at_fx, per_member_returns_by_year_at_fx,
     per_member_returns_for_year, per_member_returns_for_year_at_fx,

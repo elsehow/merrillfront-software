@@ -192,9 +192,7 @@ pub fn load_plan_with_descendants_from(
 }
 
 /// Parse plan YAML into the raw `schema::Plan` (no `EventLog`
-/// compilation). v1.1.4 CLI uses this to extract `beneficiary`-tagged
-/// flex items for `BeneficiaryTargets.gifts_by_donor`, since the
-/// compiled `EventLog` drops the beneficiary tag.
+/// compilation). The compiled `EventLog` drops the `beneficiary` tag.
 pub fn load_plan_schema(path: impl AsRef<Path>) -> Result<schema::Plan, LoaderError> {
     let path = path.as_ref();
     load_plan_schema_from(path, path.parent())

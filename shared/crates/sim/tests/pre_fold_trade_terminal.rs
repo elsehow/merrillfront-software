@@ -4,9 +4,9 @@
 //! steps 4a/4b were suppressed (9zk.70): the terminal settlement ran at 2b,
 //! the step-1 deemed disposition realized every taxable lot at FMV — and then
 //! 3b realized the funding sale AGAIN (Sells + LTCG `IncomeObserved`),
-//! invisible to the debit but folded by `path_tax_totals`: debit < report
-//! whenever an annuity `t*` or an FX-hedge replenishment month coincided with
-//! the last death. zk8k then suppressed the sale's realization on that turn.
+//! invisible to the debit but folded into the log, so the settled tax and the
+//! logged income disagreed whenever an annuity `t*` or an FX-hedge replenishment
+//! month coincided with the last death. zk8k then suppressed the sale's realization on that turn.
 //!
 //! The sale is now part of the month's basket, at its opening, as the step
 //! orders: before the month is drawn, so before its deaths. It is realized

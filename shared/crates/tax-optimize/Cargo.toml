@@ -30,12 +30,7 @@ testkit     = { path = "../testkit" }
 strategy    = { path = "../strategy" }
 proptest    = { workspace = true }
 serde_yaml  = "0.9"
-criterion   = "0.5"
 chrono      = { workspace = true }
 # The books proved against the Lean specification in `shared/spec`. Tests
 # only: `tests/spec_rebalance_review.rs` runs reviewed trades through them.
 books       = { path = "../../spec/rust" }
-
-[[bench]]
-name    = "tax_settlement"
-harness = false

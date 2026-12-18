@@ -40,8 +40,7 @@ use strategy::annuity::product::SpiaProduct;
 use testkit::{
     ForcedDeathSampler, MarketPlusDeath, MonthlyExpense, ViewParts, append_birthed, append_founded,
     append_marriage, append_partner_added, append_recurring_expense, block1_sampler,
-    essential_usd_facets, flat_series, ingest_actor, pricing_mortality_sampler, spaw_with,
-    tpaw_with, ts, ymd,
+    essential_usd_facets, flat_series, ingest_actor, pricing_mortality_sampler, tpaw_with, ts, ymd,
 };
 
 use test_support::monthly_turns;
@@ -302,24 +301,6 @@ fn tpaw_base() -> strategy::tpaw::strategy::TpawStrategy {
         vec![0.0; HORIZON],     // income (annuity payout arrives via the log)
         vec![3_000.0; HORIZON], // essential target
         vec![0.0; HORIZON],     // flexible
-    )
-}
-
-fn spaw_base() -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "probe-spaw",
-        HORIZON,
-        START,
-        SpawRunParams {
-            withdrawal_start_month: 0,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![0.5_f32; HORIZON],
-        },
-        vec![0.0; HORIZON],
-        vec![3_000.0; HORIZON],
-        vec![0.0; HORIZON],
     )
 }
 
@@ -729,11 +710,6 @@ fn tpaw_long_life_annuity_raises_consumption() {
     long_life_consumption_rises(SpiaProduct::Nominal, |a| WithAnnuity::new(tpaw_base(), a));
 }
 
-#[test]
-fn spaw_long_life_annuity_raises_consumption() {
-    long_life_consumption_rises(SpiaProduct::Nominal, |a| WithAnnuity::new(spaw_base(), a));
-}
-
 /// N5: exercise GradedSpia end-to-end (escalator's real drift through
 /// synthesize→fold→consumption), not just in the determinism test.
 #[test]
@@ -886,11 +862,6 @@ where
 #[test]
 fn tpaw_early_death_annuity_lowers_bequest() {
     early_death_lowers_bequest(|a| WithAnnuity::new(tpaw_base(), a));
-}
-
-#[test]
-fn spaw_early_death_annuity_lowers_bequest() {
-    early_death_lowers_bequest(|a| WithAnnuity::new(spaw_base(), a));
 }
 
 // ----------------------------------------------------------------------------

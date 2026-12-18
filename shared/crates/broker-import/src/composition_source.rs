@@ -395,11 +395,3 @@ pub fn parse(provider: &str, raw: &[u8]) -> Result<Value> {
         _ => bail!("Unsupported constituent provider {provider}"),
     }
 }
-
-pub(crate) fn exact_total(values: &[String]) -> Result<String> {
-    let mut total = DisplayDecimal::zero();
-    for value in values {
-        total.exact_add(&DisplayDecimal::parse(value)?);
-    }
-    Ok(total.receipt_text())
-}

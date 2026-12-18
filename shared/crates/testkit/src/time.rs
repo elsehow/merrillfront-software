@@ -10,7 +10,7 @@ use crate::{HORIZON, START};
 
 /// The harness turn schedule — hard-bound to the harness `HORIZON`/`START`;
 /// tests running a different horizon must call [`monthly_turns`] directly
-/// (with strategies built on the parameterized `tpaw_with`/`spaw_with` cores).
+/// (with strategies built on the parameterized `tpaw_with` core).
 pub fn horizon_turns() -> Vec<Timestamp> {
     monthly_turns(START, HORIZON)
 }

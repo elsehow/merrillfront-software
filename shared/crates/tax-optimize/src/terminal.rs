@@ -1,13 +1,9 @@
 //! Terminal-member detection (axis C of the 9zk.71 settlement unification).
 //!
-//! Both tax orchestrations — the DEBIT (`settlement_rewriter.rs`, drives
-//! scored wealth) and the REPORT (`report::path_tax_totals`, drives JSON
-//! output) — need to know the LAST household death: its turn (for the
-//! terminal December/death-turn settlement trigger) and its member (the
-//! `dying_member` passed to `settle_year_terminal`). They previously decoded
-//! it independently — the debit by envelope `variant` string (member-blind),
-//! the report by `plan::codec::household::decode` (score.rs:810-819). This
-//! lifts the single, member-aware decode here as the one source of truth.
+//! The DEBIT (`settlement_rewriter.rs`, drives scored wealth) needs to know the
+//! LAST household death: its turn (for the terminal December/death-turn
+//! settlement trigger) and its member (the `dying_member` passed to
+//! `settle_year_terminal`). This is the single, member-aware decode.
 //!
 //! Pure-functional: a log fold, no I/O, no clock, no mutation.
 

@@ -544,12 +544,4 @@ fn a_refused_settlement_is_returned_to_the_caller() {
             && refused.to_string().contains("no date of birth"),
         "{refused}"
     );
-    let report = tax_optimize::path_tax_totals(
-        &prior,
-        &[2026],
-        &BTreeMap::new(),
-        tax::us::loss_carryover::UsCapitalLossCarryover::zero(),
-    )
-    .expect_err("the report refuses the same year");
-    assert!(report.to_string().contains("no date of birth"), "{report}");
 }

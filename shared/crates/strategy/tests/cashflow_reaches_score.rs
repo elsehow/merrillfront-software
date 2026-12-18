@@ -12,7 +12,7 @@
 //! - **terminal wealth** in the LOSS arm is strictly LOWER than a no-loss
 //!   CONTROL arm — the opposite of today's byte-identical finding. Income now
 //!   reaches the realized-wealth ledger.
-//! - holds under **TPAW AND SPAW** (parameterized).
+//! - holds under **TPAW**.
 //! - holds under a **test-double strategy** (`StaticWithdrawalStrategy`) that
 //!   reads `view.cashflow().net_income_at_mfn(...)` and drives
 //!   `AccountFold.income` with NO strategy-specific income plumbing — proving a
@@ -38,7 +38,7 @@ use sim::strategy::Strategy;
 use testkit::{
     MonthlyExpense, MonthlyIncome, StaticWithdrawalStrategy, append_recurring_expense,
     append_recurring_income, block1_sampler, essential_usd_facets, flat_series,
-    income_by_mfn_from_log, income_facets, monthly_turns, sampler_actor, spaw_with, tpaw_with, ts,
+    income_by_mfn_from_log, income_facets, monthly_turns, sampler_actor, tpaw_with, ts,
 };
 
 // ----------------------------------------------------------------------------
@@ -168,28 +168,6 @@ fn build_tpaw() -> strategy::tpaw::strategy::TpawStrategy {
     )
 }
 
-fn build_spaw() -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "inverse-probe-spaw",
-        HORIZON,
-        START,
-        SpawRunParams {
-            // Accumulation for the whole horizon (mirrors `build_tpaw`): income
-            // accumulates into wealth so terminal wealth moves with cumulative
-            // income. See the TPAW builder note.
-            withdrawal_start_month: HORIZON,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![0.6_f32; HORIZON],
-        },
-        control_income_by_mfn(),
-        // Small FIXED essential, ZERO flexible (see TPAW builder note).
-        vec![EXPENSE; HORIZON],
-        vec![0.0; HORIZON],
-    )
-}
-
 /// A RETIRED TPAW (withdrawal from month 0). Here the discretionary draw is
 /// sized by `wealth + NPV(future income)`, so a mid-path income loss reshapes
 /// the DECISION (lower NPV-of-future-income → lower discretionary withdrawal) —
@@ -302,27 +280,6 @@ fn tpaw_income_loss_lowers_terminal_wealth() {
         loss < control,
         "TPAW: income loss must LOWER terminal wealth (the inverse of the \
          byte-identical seal). control={control}, loss={loss}"
-    );
-}
-
-/// SPAW: same directional result — income reaches the score under SPAW too
-/// (parameterized parity with TPAW; the seam is strategy-agnostic).
-#[test]
-fn spaw_income_loss_lowers_terminal_wealth() {
-    let control_log = salary_prior_log().0;
-    let loss_log = loss_prior_log();
-    let seed = 7;
-
-    let control = run_terminal_wealth(build_spaw(), &control_log, seed);
-    let loss = run_terminal_wealth(build_spaw(), &loss_log, seed);
-
-    println!(
-        "SPAW: control={control}, loss={loss}, delta={}",
-        control - loss
-    );
-    assert!(
-        loss < control,
-        "SPAW: income loss must LOWER terminal wealth. control={control}, loss={loss}"
     );
 }
 
@@ -661,51 +618,6 @@ fn tpaw_essential_withdrawal_funds_a_mid_path_care_expense() {
         "we4w: post-onset essential withdrawal must fund the LIVE care expense \
          ${} (EXPENSE ${EXPENSE} + CARE ${CARE}), got ${post} — the strategy is \
          still reading the FROZEN essential target",
-        EXPENSE + CARE
-    );
-}
-
-/// A RETIRED SPAW (withdrawal from month 0) with frozen essential =
-/// `vec![EXPENSE; HORIZON]`, zero income, zero flexible — the SPAW analogue of
-/// `build_tpaw_retired_essential`.
-fn build_spaw_retired_essential() -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "expenses-live-probe-spaw",
-        HORIZON,
-        START,
-        SpawRunParams {
-            withdrawal_start_month: 0,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![0.6_f32; HORIZON],
-        },
-        vec![0.0; HORIZON],     // zero income (no salary in the prior log)
-        vec![EXPENSE; HORIZON], // frozen essential = baseline (the surprise CARE is NOT here)
-        vec![0.0; HORIZON],     // zero flexible
-    )
-}
-
-#[test]
-fn spaw_essential_withdrawal_funds_a_mid_path_care_expense() {
-    let ess = run_essential_withdrawals(
-        build_spaw_retired_essential(),
-        &care_expense_prior_log(),
-        7,
-        RETIRED_BALANCE,
-    );
-
-    let pre = ess[6];
-    assert!(
-        (pre - EXPENSE).abs() < 1.0,
-        "pre-onset essential withdrawal should be the baseline ${EXPENSE}: got ${pre}"
-    );
-
-    let post = ess[ONSET_MONTH + 6];
-    assert!(
-        (post - (EXPENSE + CARE)).abs() < 1.0,
-        "we4w: SPAW post-onset essential withdrawal must fund the LIVE care \
-         expense ${} (EXPENSE ${EXPENSE} + CARE ${CARE}), got ${post}",
         EXPENSE + CARE
     );
 }

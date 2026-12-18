@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::households::SalariedHousehold;
 use crate::time::ts;
-use crate::{ESSENTIAL, HORIZON, START, STOCK_FRACTION};
+use crate::{ESSENTIAL, HORIZON, START};
 
 /// TPAW under the canonical test precompute (5%/2% expected stock/bond returns,
 /// per-month RRA 3.0, zero tilt/time-preference, legacy 0) — the parameterized
@@ -53,37 +53,6 @@ pub fn tpaw_with(
         essential_by_mfn,
         flexible_by_mfn,
         vec![3.0_f32; horizon],
-    )
-}
-
-/// SPAW twin of [`tpaw_with`] (same canonical precompute; the stock allocation
-/// rides in `run_params`).
-pub fn spaw_with(
-    id: &str,
-    horizon: usize,
-    start: (i32, u32),
-    run_params: strategy::spaw::single_month::SpawRunParams,
-    income_by_mfn: Vec<f64>,
-    essential_by_mfn: Vec<f64>,
-    flexible_by_mfn: Vec<f64>,
-) -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::SpawStrategy;
-    use strategy::spaw::precompute::{SpawPrecomputeRunInputs, SpawPrecomputeShared};
-
-    SpawStrategy::new(
-        StrategyId(id.into()),
-        horizon,
-        ts(start.0, start.1),
-        run_params,
-        SpawPrecomputeShared { legacy_target: 0.0 },
-        SpawPrecomputeRunInputs {
-            expected_monthly_stocks: 1.05_f32.powf(1.0 / 12.0) - 1.0,
-            expected_monthly_bonds: 1.02_f32.powf(1.0 / 12.0) - 1.0,
-        },
-        income_by_mfn,
-        essential_by_mfn,
-        flexible_by_mfn,
-        vec![0.0_f32; horizon],
     )
 }
 
@@ -155,28 +124,6 @@ pub fn build_tpaw(hh: &SalariedHousehold) -> strategy::tpaw::strategy::TpawStrat
     )
 }
 
-/// SPAW in the ACCUMULATION regime (mirrors `build_tpaw`). Strategy-agnostic:
-/// every property runs through both so P0/P1/P3 hold under TPAW AND SPAW
-/// (ADR 0055). Hard-bound to the harness `HORIZON`/`START`; tests running a
-/// different horizon must use the parameterized [`spaw_with`] core instead.
-pub fn build_spaw(hh: &SalariedHousehold) -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "hazard-pipeline-spaw",
-        HORIZON,
-        START,
-        SpawRunParams {
-            withdrawal_start_month: HORIZON,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![STOCK_FRACTION as f32; HORIZON],
-        },
-        control_income_by_mfn(hh),
-        vec![ESSENTIAL; HORIZON],
-        vec![0.0; HORIZON],
-    )
-}
-
 /// RETIRED TPAW (withdrawal from month 0): the strategy funds `essential`/mo
 /// from the portfolio every month, sizing discretionary by `wealth +
 /// NPV(future income)`. In an income-dependent fixture (modest balance, base
@@ -201,28 +148,6 @@ pub fn build_tpaw_retired(
             discretionary_spending_ceiling: None,
             discretionary_spending_floor: None,
             funding_rule: Default::default(),
-        },
-        control_income_by_mfn(hh),
-        vec![essential; HORIZON],
-        vec![0.0; HORIZON],
-    )
-}
-
-/// RETIRED SPAW (mirrors `build_tpaw_retired`) for the strategy-agnostic half of
-/// the disability essential-CVaR property. Hard-bound to the harness
-/// `HORIZON`/`START`; tests running a different horizon must use the
-/// parameterized [`spaw_with`] core instead.
-pub fn build_spaw_retired(hh: &SalariedHousehold, essential: f64) -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "hazard-pipeline-spaw-retired",
-        HORIZON,
-        START,
-        SpawRunParams {
-            withdrawal_start_month: 0,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![STOCK_FRACTION as f32; HORIZON],
         },
         control_income_by_mfn(hh),
         vec![essential; HORIZON],

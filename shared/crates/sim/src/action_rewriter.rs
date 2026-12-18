@@ -83,11 +83,9 @@ pub trait ActionRewriter {
 }
 
 /// Forward through a boxed trait object. Lets callers that select one of
-/// several concrete rewriter types at runtime (e.g. the CLI's
-/// `--sequencer` branch choosing between two distinct `ChainedRewriter`
-/// instantiations) erase the type to `Box<dyn ActionRewriter>` and still
-/// satisfy the `R: ActionRewriter` bound on
-/// `MCRunner::run_path_with_rewriter` / `run_experiment_with_rewriter`.
+/// several concrete rewriter types at runtime erase the type to
+/// `Box<dyn ActionRewriter>` and still satisfy the `R: ActionRewriter` bound on
+/// `MCRunner::run_path_with_rewriter`.
 impl<R: ActionRewriter + ?Sized> ActionRewriter for Box<R> {
     fn needs_cashflow_prices(&self) -> bool {
         (**self).needs_cashflow_prices()

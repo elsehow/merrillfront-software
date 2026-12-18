@@ -1,14 +1,11 @@
 //! Cross-year settlement threading (axis B of the 9zk.71 settlement
 //! unification).
 //!
-//! Both tax orchestrations — the DEBIT (`settlement_rewriter.rs`, drives
-//! scored wealth) and the REPORT (`report::path_tax_totals`, drives JSON
-//! output) — settle one tax year at a time while threading two pieces of
-//! cross-year accumulator state: the per-member CA net-capital-loss banks
-//! (ADR 0044 / ADR 0045 §3) and the single household-level US §1212
-//! capital-loss carryover (nqt). The REPORT threaded these as loop locals in
-//! `settle_path_years`; the DEBIT threaded them as `&mut self` fields. This
-//! struct lifts that threading into one place both callers share.
+//! The DEBIT (`settlement_rewriter.rs`, drives scored wealth) settles one tax
+//! year at a time while threading two pieces of cross-year accumulator state:
+//! the per-member CA net-capital-loss banks (ADR 0044 / ADR 0045 §3) and the
+//! single household-level US §1212 capital-loss carryover (nqt). This struct
+//! holds that threading in one place.
 //!
 //! [`YearThreader`] holds the banks + carryover and settles one year via
 //! [`YearThreader::settle`], driving the unified [`crate::settle::settle_year_at_fx`]: an

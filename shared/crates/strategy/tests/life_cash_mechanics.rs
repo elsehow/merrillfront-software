@@ -40,7 +40,7 @@ use testkit::{
     ForcedDeathSampler, MarketPlusDeath, MonthlyExpense, PERM_LIFE_FACTOR, TERM_LIFE_FACTOR,
     ViewParts, append_birthed, append_founded, append_marriage, append_partner_added,
     append_recurring_expense, block1_sampler, essential_usd_facets, flat_series, ingest_actor,
-    pricing_mortality_sampler, spaw_with, tpaw_with, ts, ymd,
+    pricing_mortality_sampler, tpaw_with, ts, ymd,
 };
 
 const HORIZON: usize = 360; // 30y
@@ -271,24 +271,6 @@ fn tpaw_base() -> strategy::tpaw::strategy::TpawStrategy {
     )
 }
 
-fn spaw_base() -> strategy::spaw::SpawStrategy {
-    use strategy::spaw::single_month::SpawRunParams;
-    spaw_with(
-        "probe-spaw",
-        HORIZON,
-        START,
-        SpawRunParams {
-            withdrawal_start_month: 0,
-            discretionary_spending_ceiling: None,
-            discretionary_spending_floor: None,
-            stock_allocation_by_mfn: vec![0.5_f32; HORIZON],
-        },
-        vec![0.0; HORIZON],
-        vec![3_000.0; HORIZON],
-        vec![0.0; HORIZON],
-    )
-}
-
 // ---- Run helper -------------------------------------------------------------
 
 struct Outcome {
@@ -455,7 +437,7 @@ fn coverage_zero_tpaw_is_byte_identical_to_bare() {
 fn coverage_zero_emits_no_life_actions() {
     let (log, hh, primary, _partner) = household_log();
     let inert = run(
-        WithLifeInsurance::new(spaw_base(), None),
+        WithLifeInsurance::new(tpaw_base(), None),
         &log,
         hh,
         primary,
@@ -564,25 +546,6 @@ fn early_death_raises_bequest_tpaw() {
     early_death_raises_bequest_by_coverage(
         |life| WithLifeInsurance::new(tpaw_base(), life),
         "TPAW",
-    );
-}
-
-#[test]
-fn early_death_raises_bequest_spaw() {
-    early_death_raises_bequest_by_coverage(
-        |life| WithLifeInsurance::new(spaw_base(), life),
-        "SPAW",
-    );
-}
-
-#[test]
-fn early_death_raises_bequest_dasdp() {
-    // The DasDp+life clean-composition claim (the principled asymmetry vs the
-    // annuity): a pure L3 overlay raises the bequest by ~coverage on the DasDp
-    // lattice too.
-    early_death_raises_bequest_by_coverage(
-        |life| WithLifeInsurance::new(das_dp_base(), life),
-        "DasDp",
     );
 }
 
@@ -1311,7 +1274,7 @@ fn perm_cv_composition_accumulates_cash_value_on_experimental_household() {
     use sim::optimizable::OptimizableStrategy;
     use strategy::life::build::{InsureWhom, LifeParams, life_from_params};
     use strategy::tpaw::optimizable::TpawParams;
-    use strategy::tpaw_allocation_with_plan_schedule::TpawAllocationWithPlanSchedule;
+    use strategy::tpaw::strategy::TpawStrategy;
 
     // Load the experimental household into a compiled plan log. `load_plan`
     // synthesizes the per-account opening events (including the empty CV
@@ -1332,8 +1295,8 @@ fn perm_cv_composition_accumulates_cash_value_on_experimental_household() {
         "time_preference": 0.0,
     }))
     .expect("TpawParams deserialize");
-    let base = TpawAllocationWithPlanSchedule::from_params(tpaw_params, &plan_log, &prefs)
-        .expect("tpaw base from_params");
+    let base =
+        TpawStrategy::from_params(tpaw_params, &plan_log, &prefs).expect("tpaw base from_params");
     let life = life_from_params(
         LifeProduct::Permanent { cash_value: true },
         InsureWhom::SelfMember,
@@ -1373,28 +1336,6 @@ fn perm_cv_composition_accumulates_cash_value_on_experimental_household() {
         "perm-cv composition must accumulate a positive CV balance after ~a year \
          on the experimental household; got {cv_balance}"
     );
-}
-
-fn das_dp_base() -> strategy::das_dp_with_plan_schedule::DasDpWithPlanSchedule {
-    // A minimal Das DP base is awkward to hand-construct; reuse the public
-    // `from_params` path against the probe household so the lattice builds from
-    // the same plan the runner uses. Defined here (not at module top) to keep the
-    // TPAW/SPAW probes independent of the heavier DasDp construction.
-    use sim::optimizable::OptimizableStrategy;
-    use strategy::das_dp::DasDpParams;
-    let (log, _hh, _primary, _partner) = household_log();
-    let params = DasDpParams {
-        tier_weight_1: 1.0,
-        tier_weight_2: 1.0,
-        tier_weight_3: 1.0,
-        initial_wealth: INITIAL_BALANCE,
-        tier_threshold_g1: 0.5,
-        tier_threshold_g2: 1.0,
-        tier_threshold_g3: 1.5,
-    };
-    let prefs = preference::PreferenceSnapshot::default();
-    strategy::das_dp_with_plan_schedule::DasDpWithPlanSchedule::from_params(params, &log, &prefs)
-        .expect("das_dp base construction")
 }
 
 // ----------------------------------------------------------------------------

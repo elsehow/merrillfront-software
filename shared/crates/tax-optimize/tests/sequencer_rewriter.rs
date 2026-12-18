@@ -9,10 +9,7 @@
 //! `CashflowEvent`s through `tax::projection::TaxReturnProjection` and hands
 //! the wrapped sequencer a *real* per-jurisdiction [`AnnualReturn`] — not the
 //! v0.1 empty placeholder. A spy sequencer captures the inputs; we assert they
-//! match an independent projection of the same log, and that the captured US
-//! return carries enough ordinary income for a downstream
-//! [`RothConversionSequencer`] to act on (zero headroom when YTD income is
-//! already past the target bracket).
+//! match an independent projection of the same log.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -21,13 +18,11 @@ use cashflow::facet::{CategoryFacet, FacetBag, PathDependenceFacet, TaxFacet};
 use cashflow::{CashflowEvent, CashflowState};
 use domain::currency::{CAD, Currency, USD};
 use domain::id::{EventId, MemberId};
-use domain::rate::TaxRate;
 use domain::time::{TimeRange, Timestamp};
 use events::{Actor, EventLog, SamplerId, SystemActor};
 use market::MarketState;
 use preference::PreferenceSnapshot;
 use rust_decimal::Decimal;
-use rust_decimal::prelude::FromStr;
 use sim::{
     Action, ActionRewriter, HouseholdSnapshot, PortfolioState, SimView, TaxState,
     WithdrawalDecision,
@@ -35,7 +30,6 @@ use sim::{
 use tax::annual::{AnnualReturn, Jurisdiction, TaxYear};
 use tax::projection::TaxReturnProjection;
 use tax_optimize::SequencerRewriter;
-use tax_optimize::roth_conversion::{RothConversionConfig, RothConversionSequencer};
 use tax_optimize::sequencing::{ProportionalSequencer, WithdrawalSequencer};
 
 use test_support::ts;
@@ -206,32 +200,5 @@ fn rewriter_folds_year_to_date_annual_return_from_log() {
     assert_eq!(
         got_us.line_items.get("us_1040_line_2b").copied(),
         Some(Currency::<USD>::new(Decimal::new(30_000, 0))),
-    );
-
-    // Downstream consumption: a RothConversionSequencer fed the YTD ordinary
-    // income ($70K = $50K + $20K) sees real headroom to the 22% bracket ($100,800).
-    let ytd_ordinary = got_us
-        .line_items
-        .get("us_1040_line_1a")
-        .copied()
-        .unwrap_or_else(Currency::<USD>::zero);
-    let roth = RothConversionSequencer::new(RothConversionConfig {
-        annual_budget: Currency::<USD>::new(Decimal::new(200_000, 0)),
-        target_top_rate: TaxRate::new(Decimal::from_str("0.22").unwrap()),
-        filing: tax::us::federal::FilingStatus::MarriedJoint,
-    });
-    // Bracket data is vendored for 2026 only; the propose-year here is
-    // about the downstream consumption check (headroom > 0 given non-empty
-    // YTD income), independent of the 2027 projection year proven above.
-    let conversion = roth
-        .propose(
-            ytd_ordinary,
-            Currency::<USD>::new(Decimal::new(500_000, 0)),
-            2026,
-        )
-        .unwrap();
-    assert!(
-        conversion > Currency::zero(),
-        "non-empty YTD income leaves bracket headroom for a Roth conversion"
     );
 }
