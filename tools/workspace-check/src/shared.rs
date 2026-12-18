@@ -9,12 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{Environment, GateResult, Stage, StageKind, nonempty};
 
-const TEST_DIRECTORIES: &[&str] = &[
-    "tools/migration",
-    "tools/trades",
-    "tools/runs",
-    "tools/facts",
-];
+const TEST_DIRECTORIES: &[&str] = &["tools/migration", "tools/trades", "tools/facts"];
 const SYNTHETIC_DATA: &str = "market/synthetic-data,home-cost/synthetic-data";
 const DEV_ENV: &[(&str, &str)] = &[
     ("MERRILLFRONT_MODE", "demo"),
@@ -157,27 +152,19 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
             ["cargo", "test", "--locked", "--manifest-path", manifest],
         ));
     }
-    for (manifest, target) in [
-        ("tools/compute/Cargo.toml", "target/synthetic-benchmark"),
-        (
-            "tools/housing_snapshot/Cargo.toml",
-            "target/workspace-check",
-        ),
-    ] {
-        stages.push(Stage::new(
-            shared,
-            [
-                OsStr::new("cargo"),
-                OsStr::new("test"),
-                OsStr::new("--locked"),
-                OsStr::new("--offline"),
-                OsStr::new("--manifest-path"),
-                OsStr::new(manifest),
-                OsStr::new("--target-dir"),
-                shared.join(target).as_os_str(),
-            ],
-        ));
-    }
+    stages.push(Stage::new(
+        shared,
+        [
+            OsStr::new("cargo"),
+            OsStr::new("test"),
+            OsStr::new("--locked"),
+            OsStr::new("--offline"),
+            OsStr::new("--manifest-path"),
+            OsStr::new("tools/housing_snapshot/Cargo.toml"),
+            OsStr::new("--target-dir"),
+            shared.join("target/workspace-check").as_os_str(),
+        ],
+    ));
     for directory in TEST_DIRECTORIES {
         stages.push(Stage::new(
             shared,

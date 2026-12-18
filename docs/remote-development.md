@@ -37,20 +37,3 @@ Full Linux gates and a fresh offline package build pass. The sealed native demo
 prepared its planning inputs and a life selection without generating futures,
 preserving the installation contents. Separate private upgrade/rollback process
 replacement passes; production cutover is not part of that rehearsal.
-
-After an offline package build seals a `demo` installation, run its internal
-Python with `tools/rehearse_demo.py --installation /absolute/release
---destination /absolute/new-demo --world-base FRESH_INTEGER`. The destination
-must be new. The script verifies installation integrity, creates independently
-invented inputs, prepares the native planning inputs and a life selection with
-no futures generated, and checks the installation is unchanged.
-Run this under an operator-provided OS boundary with network access denied,
-credentials hidden, the installation read-only and only the demo destination
-writable. The script does not itself establish that OS boundary.
-
-The rehearsal compares modeled results separately from invocation receipts:
-per-mode receipt hashes include `computed_lives` and `cache_hit`, so those hashes
-change on a cache read. The complete native cache file inventory must remain
-unchanged. The initial remote harness needed corrections for that receipt
-contract and the phase-by-phase path budget; the retained run was independently
-verified without repeating its simulations.

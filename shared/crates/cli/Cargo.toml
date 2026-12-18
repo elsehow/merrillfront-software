@@ -19,7 +19,6 @@ domain       = { path = "../domain" }
 events       = { path = "../events" }
 home-cost    = { path = "../home-cost" }
 market       = { path = "../market" }
-plan         = { path = "../plan" }
 plan-loader  = { path = "../plan-loader" }
 portfolio    = { path = "../portfolio" }
 preference   = { path = "../preference" }

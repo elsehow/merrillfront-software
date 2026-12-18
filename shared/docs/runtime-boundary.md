@@ -18,16 +18,10 @@ locations without starting a service. Relative plan references retain their
 plan-relative meaning. Broker consumers receive the same plan, compatible shared
 modules and native tax binary.
 
-Demo mode strips inherited credentials and refuses live broker transport. Its
-broker adapter calls production read/proposal handlers on invented observations.
-It has no order-execution route. Runtime validation requires independently generated
+Demo mode strips inherited credentials and refuses live broker transport.
+Runtime validation requires independently generated
 market, housing and disability-termination data profiles. This process-level
 configuration is supplemented by operating-system file and network restrictions.
-
-The private coordinator in `tools/broker.py` can still call an explicitly
-configured loopback service via `MERRILLFRONT_BROKER_URL`. This package supplies
-no HTTP server. The broker CLI runs directly, and the offline adapter accepts
-only demo requests.
 
 ## Stable evaluations
 

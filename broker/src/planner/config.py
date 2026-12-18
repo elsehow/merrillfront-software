@@ -89,9 +89,6 @@ class Config:
     canada_loss_bank_as_of_year: int | None = None
     facts: Facts | None = None
     data_paths: dict[str, str] | None = None
-    # Global market-cap equity weights (VT). Single source of truth —
-    # used by simulation and asset location.
-    equity_weights: dict[str, float] | None = None
     # The rebalancing rule's settings; absent, no basket can be proposed.
     rule: RebalanceRule | None = None
 
@@ -272,7 +269,6 @@ def load_config(path: Path) -> Config:
             facts.ca_net_capital_loss_cad if facts else Decimal("0")),
         facts=facts,
         data_paths=data_paths,
-        equity_weights={k: float(v) for k, v in data["equity_weights"].items()} if data.get("equity_weights") else None,
         rule=RebalanceRule.read(data.get('rule')),
     )
 

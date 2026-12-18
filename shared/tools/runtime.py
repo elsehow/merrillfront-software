@@ -92,7 +92,7 @@ class Locations:
         value = cls(*(required_path(key, env) for key in (
             'MERRILLFRONT_APP_ROOT','MERRILLFRONT_PLAN','MERRILLFRONT_STATE_DIR',
             'MERRILLFRONT_BIN_DIR')), executable('MERRILLFRONT_PYTHON', env), mode(env))
-        if not (value.app_root/'tools/trades/allocation.py').is_file():
+        if not (value.app_root/'tools/runtime.py').is_file():
             raise ValueError('MERRILLFRONT_APP_ROOT lacks installed coordinator resources')
         if not value.plan.is_file() or not value.python.is_file() or not value.binaries.is_dir():
             raise ValueError('Configured plan, Python, or binary directory is missing')

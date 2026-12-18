@@ -12,7 +12,7 @@ finplan pretrade --plan plan.yaml \
   --opening-accounting accounting.json
 ```
 
-The request is the same schema-2 opening-trades request used by `finplan score`:
+The request is a schema-2 opening-trades request:
 explicit source revision, account, snapshot date, quantities, marks, US bases,
 Canadian costs and finalized candidate sales, purchases and fees. The plan's
 evaluation date and opening tax-year facts must match that snapshot. Accounting

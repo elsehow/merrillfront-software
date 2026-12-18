@@ -5,8 +5,8 @@ from tools.runtime import Locations, required_path, state_dir
 
 
 def environment(tmp_path):
-    app=tmp_path/'read only software'; (app/'tools/trades').mkdir(parents=True)
-    (app/'tools/trades/allocation.py').write_text('')
+    app=tmp_path/'read only software'; (app/'tools').mkdir(parents=True)
+    (app/'tools/runtime.py').write_text('')
     inputs=tmp_path/'private inputs'; inputs.mkdir(); (inputs/'plan.yaml').write_text('invented')
     binaries=app/'bin'; binaries.mkdir()
     for name in ('finplan', 'finplan-tax', 'finplan-tpaw-preview'):
@@ -119,8 +119,7 @@ def test_demo_launch_strips_inherited_credentials_and_rejects_live_endpoints(tmp
     import json
     from types import SimpleNamespace
     env=environment(tmp_path)
-    root=tmp_path/'broker';(root/'tools').mkdir(parents=True)
-    (root/'tools/offline_broker.py').write_text('synthetic transport')
+    root=tmp_path/'broker';root.mkdir(parents=True)
     env.update(MERRILLFRONT_MODE='demo',IBKR_TRANSITION_APP_ROOT=str(root),
         IBKR_TRANSITION_PYTHON=os.sys.executable)
     config=tmp_path/'runtime.json'
@@ -154,8 +153,7 @@ def test_demo_rejects_mixed_or_older_native_data_profiles(tmp_path, monkeypatch,
     import json
     from types import SimpleNamespace
     env = environment(tmp_path)
-    root = tmp_path/'broker'; (root/'tools').mkdir(parents=True)
-    (root/'tools/offline_broker.py').write_text('synthetic transport')
+    root = tmp_path/'broker'; root.mkdir(parents=True)
     env.update(MERRILLFRONT_MODE='demo', IBKR_TRANSITION_APP_ROOT=str(root),
                IBKR_TRANSITION_PYTHON=os.sys.executable)
     config = tmp_path/'runtime.json'
@@ -194,14 +192,6 @@ def test_an_undeclared_mode_is_private_and_a_misspelled_one_is_refused():
             mode({'MERRILLFRONT_MODE': misspelled})
         with pytest.raises(ValueError, match='must be private or demo'):
             stated_mode({'MERRILLFRONT_MODE': misspelled})
-
-
-def test_a_misspelled_mode_is_reported_as_such_before_any_transport_is_chosen(monkeypatch):
-    from tools import broker
-    monkeypatch.setenv('MERRILLFRONT_MODE', 'Demo')
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL', 'http://127.0.0.1:5050')
-    with pytest.raises(ValueError, match='must be private or demo'):
-        broker.request('/api/optimizer/allocation-snapshot')
 
 
 @pytest.mark.parametrize('flags', [[], ['--validate-only']])

@@ -14,9 +14,8 @@
 //!     cargo run --release --example kaplan_balance_sheet -p cli -- \
 //!         <corners>/retirement.yaml PLAN_BASE
 //!
-//! The second arg is the `--base` dir for relative `lots_file:`/template
-//! refs when the plan instance lives outside `config/` (same as
-//! `finplan score --base`).
+//! The second arg is the base dir for relative `lots_file:`/template
+//! refs when the plan instance lives outside `config/`.
 
 use std::path::PathBuf;
 

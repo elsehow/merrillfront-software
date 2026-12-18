@@ -26,8 +26,8 @@ tax or welfare formula. A saved Plan selection is revoked when household facts,
 choices, market inputs, or engine identities change, and no receipt authorizes
 order execution.
 
-The command-line tools include `finplan plan-view` for materialized plans,
-`finplan score` for path scoring, and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
+The command-line tools include `finplan plan-view` for materialized plans
+and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
 
 Software, source inputs, writable state, and credentials have separate locations.
 The [runtime boundary](docs/runtime-boundary.md)
@@ -105,8 +105,7 @@ Input creation and runtime validation prepare the demo for offline commands.
 Use `finplan --help` to list the available native commands. Keep the selected
 inputs and executable stable until publication. Freeze the complete installation,
 including coordinator modules, resources, dependencies and executables, before
-rebuilding in parallel with a study. The demo uses an offline broker adapter and
-invented observations.
+rebuilding in parallel with a study. The demo uses invented observations.
 
 ## Installed private runtime
 

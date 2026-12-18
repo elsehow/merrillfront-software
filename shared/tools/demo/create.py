@@ -129,7 +129,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     config = dict(default_allocation='merrillfront', allocations=dict(merrillfront={}),
         eligible_funds=['VTI','VGSH'],
         facts=dict(household_plan='../plan.yaml',account='Demo brokerage'),
-        min_cash_reserve=50, equity_weights=dict(US=1,Developed_Intl=0,Emerging=0),
+        min_cash_reserve=50,
         # Invented settings for the rebalancing rule; not an account policy.
         rule=dict(lower_trigger='.75',lower_destination='.78',upper_destination='.82',upper_trigger='.85',
                   max_gain_per_excess='.25',min_excess_share='.4',trading_cost='.002',min_order_usd=100,bond_fund='VGSH'))

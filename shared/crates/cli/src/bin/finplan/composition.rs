@@ -61,30 +61,6 @@ pub fn scenario(args: CompositionArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub fn sensitivity(args: CompositionArgs) -> anyhow::Result<()> {
-    let request = serde_json::from_slice(&std::fs::read(args.request)?)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&tax_optimize::composition_scenario::sensitivity(request)?)?
-    );
-    Ok(())
-}
-
-pub fn basket(args: CompositionArgs) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        domain::RuntimeMode::current()? == domain::RuntimeMode::Demo,
-        "Provider basket diagnostics require demo mode"
-    );
-    let request = serde_json::from_slice(&std::fs::read(args.request)?)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&tax_optimize::composition_scenario::basket_diagnostic(
-            request
-        )?)?
-    );
-    Ok(())
-}
-
 pub fn warnings(args: CompositionArgs) -> anyhow::Result<()> {
     let request = serde_json::from_slice(&std::fs::read(args.request)?)?;
     println!(

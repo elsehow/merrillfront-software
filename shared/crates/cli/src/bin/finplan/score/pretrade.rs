@@ -124,7 +124,7 @@ fn inspect(args: &Args) -> Result<Value> {
     let engine = crate::score_provenance::hash_file(&executable)?;
     let dependencies = || -> Result<plan_loader::fingerprint::SourceFiles> {
         let mut files = plan_loader::fingerprint::plan_source_files(&plan)?;
-        files.include(&super::run::source_template_path(
+        files.include(&super::source::source_template_path(
             Some(base),
             args.lifecycle_template.as_deref(),
         ))?;

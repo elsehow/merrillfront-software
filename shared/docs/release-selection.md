@@ -6,7 +6,6 @@ validate financial facts, authorize trades, or deploy from development.
 
 From a reviewed checkout in `shared/`, run `cargo build --locked -p mf-install`.
 Use the resulting `target/debug/mf-install` from outside the destination.
-For a demo rehearsal pass its trusted path to `tools/rehearse_demo.py --installer`.
 The legacy Python packaging commands have been retired. The build options retain
 their existing names. Run `mf-install build --help` for the required paths.
 

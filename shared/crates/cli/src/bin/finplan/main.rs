@@ -1,25 +1,14 @@
-//! `finplan` CLI binary. v1.0 ships one subcommand: `score`.
+//! `finplan` CLI binary.
 
 mod acquisition_history;
-mod afford;
-mod capacity;
 mod composition;
 mod describe_plan;
-mod funded_ratio;
-mod housing_staleness;
 mod market_inputs;
 #[path = "score/opening_trades.rs"]
 pub(crate) mod opening_trades;
-mod param_space;
-mod plan_fingerprint;
 mod plan_view;
-mod registry;
 mod score;
-mod score_csv;
 mod score_provenance;
-mod spending_review;
-mod studyops;
-mod tax_inputs;
 mod tpaw_preview;
 
 use clap::{Parser, Subcommand};
@@ -41,9 +30,6 @@ enum Commands {
     CompositionProject(composition::CompositionArgs),
     /// Compile an explicitly conditional physical-stock analysis scenario (demo only).
     CompositionScenario(composition::CompositionArgs),
-    /// Stress assumed drift error bounds; these are not measured confidence intervals.
-    CompositionSensitivity(composition::CompositionArgs),
-    CompositionBasketDiagnostic(composition::CompositionArgs),
     /// Structured findings; never waives admission or execution gates.
     RebalanceWarnings(composition::CompositionArgs),
     /// Compile company-drift constraints for the existing lot optimizer.
@@ -60,23 +46,8 @@ enum Commands {
     MarketInputs(market_inputs::Args),
     /// Fast, explicitly approximate TPAW comparisons across life plans.
     TpawPreview(tpaw_preview::PreviewArgs),
-    /// Compare planned spending cuts from complete, verified score/trace runs.
-    SpendingReview(spending_review::SpendingReviewArgs),
-    /// Joint allocation and recurring spending evidence for the One Tool view.
-    Capacity(capacity::CapacityArgs),
-    /// Stage or run an explicitly declared offline capacity study.
-    StudyTools(studyops::StudyArgs),
-    /// Reduce one affordability sweep cell or aggregate cells into `grid_afford.json`.
-    Afford(afford::AffordArgs),
-    /// Score one trial against a plan; emit PolicyScore JSON to stdout.
-    Score(Box<score::ScoreArgs>),
     /// Emit plan-derived aggregates (horizon, essentials, flex) for BO ref-point.
     DescribePlan(describe_plan::DescribePlanArgs),
-    /// Print the ParameterSpace for a named strategy as JSON.
-    ParamSpace(param_space::ParamSpaceArgs),
-    /// ADR 0108 §4 plan identity: print the plan's fingerprint (canonicalized
-    /// YAML and referenced input files) as JSON for run receipts.
-    PlanFingerprint(plan_fingerprint::PlanFingerprintArgs),
     /// Emit the materialized priority ladder (ADR 0077)
     /// (essentials floor + flex goals in priority order, housing + children
     /// materialized) + uncertainty facets as JSON.
@@ -86,15 +57,6 @@ enum Commands {
         #[arg(required = true)]
         symbols: Vec<String>,
     },
-    /// Housing data-freshness gate: exit non-zero when the embedded snapshot /
-    /// whole-house listings vintages exceed their declared max age (pipeline
-    /// scripts refuse expensive runs on stale prices; SKIP_STALENESS=1 overrides).
-    HousingStaleness(housing_staleness::HousingStalenessArgs),
-    /// ADR 0125 deterministic funded-ratio SCREEN ahead of the MC essentials
-    /// gate: PV(wealth + net-of-tax income) vs PV(essentials + purchase
-    /// outlays) on the safe real curve; `dead`/`safe` skip the 2000p cell,
-    /// `near` still runs it. Milliseconds per cell.
-    FundedRatio(funded_ratio::FundedRatioArgs),
 }
 
 /// Commands that read no embedded market or housing history: runtime identity,
@@ -106,12 +68,9 @@ fn independent_of_embedded_data(command: &Commands) -> bool {
     matches!(
         command,
         Commands::RuntimeInfo
-            | Commands::StudyTools(_)
             | Commands::ClassifySecurities { .. }
             | Commands::CompositionProject(_)
             | Commands::CompositionScenario(_)
-            | Commands::CompositionSensitivity(_)
-            | Commands::CompositionBasketDiagnostic(_)
             | Commands::RebalanceWarnings(_)
             | Commands::CompositionOptimizer(_)
             | Commands::CompositionReview(_)
@@ -155,8 +114,6 @@ fn main() -> anyhow::Result<()> {
         Commands::Pretrade(args) => score::pretrade::run(args),
         Commands::CompositionProject(args) => composition::run(args),
         Commands::CompositionScenario(args) => composition::scenario(args),
-        Commands::CompositionSensitivity(args) => composition::sensitivity(args),
-        Commands::CompositionBasketDiagnostic(args) => composition::basket(args),
         Commands::RebalanceWarnings(args) => composition::warnings(args),
         Commands::CompositionOptimizer(args) => composition::optimizer(args),
         Commands::CompositionReview(args) => composition::review(args),
@@ -164,14 +121,7 @@ fn main() -> anyhow::Result<()> {
         Commands::ReconcileAcquisitions(args) => acquisition_history::run(args),
         Commands::MarketInputs(args) => market_inputs::run(args),
         Commands::TpawPreview(args) => tpaw_preview::run(args),
-        Commands::SpendingReview(args) => spending_review::run(args),
-        Commands::Capacity(args) => capacity::run(args),
-        Commands::StudyTools(args) => studyops::execute(args),
-        Commands::Afford(args) => afford::run(args),
-        Commands::Score(args) => score::run(*args),
         Commands::DescribePlan(args) => describe_plan::run(args),
-        Commands::ParamSpace(args) => param_space::run(args),
-        Commands::PlanFingerprint(args) => plan_fingerprint::run(args),
         Commands::PlanView(args) => plan_view::run(args),
         Commands::ClassifySecurities { symbols } => {
             let classes: std::collections::BTreeMap<_, _> = symbols
@@ -186,7 +136,5 @@ fn main() -> anyhow::Result<()> {
             println!("{}", serde_json::to_string(&classes)?);
             Ok(())
         }
-        Commands::HousingStaleness(args) => housing_staleness::run(args),
-        Commands::FundedRatio(args) => funded_ratio::run(args),
     }
 }

@@ -24,12 +24,6 @@ tests. Explicit private validation requires `IBKR_PRIVATE_VALIDATION=1` and
 configured private runtime locations. Missing private evidence fails that
 validation.
 
-The Merrillfront synthetic demo invokes `tools/offline_broker.py` with invented
-reports and quotes to read the broker's allocation snapshot, its one operation
-(`/api/optimizer/allocation-snapshot`). The tool reads one JSON command from
-standard input and writes its result as JSON. It has no order execution
-operation and uses frozen observations.
-
 ## Guided rebalance
 
 `portfolio rebalance` walks a set of verifiable goals from collected inputs to a

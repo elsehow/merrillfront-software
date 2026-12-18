@@ -1209,8 +1209,7 @@ cannot replace the full log for a forensic replay.
 ### Earlier measurements
 
 Measured, before committing to item 12. An opt-in prototype
-(`sim::portfolio_state::proved`, `finplan score --proved_books`, hidden, off
-by default) keeps each path's lots on two proved ledgers, US and Canada, in
+(`sim::portfolio_state::proved`, off by default) keeps each path's lots on two proved ledgers, US and Canada, in
 whole cents and hundred-millionths of a share, beside the `f64` book. Each lot
 sold is sold on both ledgers, its proceeds rounded to a cent, and its gain,
 taxed and recorded for wash sales, is the ledgers'. What the ledgers could
@@ -2083,8 +2082,7 @@ units, the funding waterfall and the commands that ranked or priced candidates
 by goal scores are gone. Each path reports what happened on it, as the spec's
 `Reported` does: essential spending left unpaid, flexible spending paid
 against its budget (each month, what was paid or the month's budget,
-whichever is less), and wealth at the end (`scoring::trade_value::observe`,
-`finplan score --emit_path_outcomes`). Comparing two decisions is a person's
+whichever is less), and wealth at the end (`scoring::trade_value::observe`). Comparing two decisions is a person's
 judgment on those per-path reports; production no longer compares or chooses
 baskets itself.
 `shared/crates/scoring/tests/path_record.rs` tests what a path reports

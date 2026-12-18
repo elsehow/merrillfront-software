@@ -20,7 +20,6 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub mod cash_runway;
-pub mod funded_ratio;
 
 /// The full materialized plan read-model. The shared reporting loader returns
 /// the compiled goal ladder and matching materialized schema, including housing

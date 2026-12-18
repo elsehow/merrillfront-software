@@ -63,9 +63,7 @@ def configure(path, overrides=None, inherited=None):
         env['HOME']=str(locations.state/'worker-home')
         env['PYTHONDONTWRITEBYTECODE']='1'
         from tools.runtime import executable
-        broker=absolute(env.get('IBKR_TRANSITION_APP_ROOT'),'IBKR_TRANSITION_APP_ROOT')
-        if not (broker/'tools/offline_broker.py').is_file():
-            raise ValueError('Installed offline broker adapter is missing')
+        absolute(env.get('IBKR_TRANSITION_APP_ROOT'),'IBKR_TRANSITION_APP_ROOT')
         executable('IBKR_TRANSITION_PYTHON',env)
         profile=subprocess.run([str(locations.binaries/'finplan'),'runtime-info'],
             env=env,capture_output=True,text=True,check=True,timeout=10)

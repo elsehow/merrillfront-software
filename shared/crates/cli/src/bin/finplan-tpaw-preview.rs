@@ -7,8 +7,6 @@ mod market_inputs;
 #[path = "finplan/score/opening_trades.rs"]
 #[allow(dead_code)] // The preview uses validation/valuation, not trade execution.
 mod opening_trades;
-#[path = "finplan/tax_inputs.rs"]
-mod tax_inputs;
 #[path = "finplan/tpaw_preview.rs"]
 mod tpaw_preview;
 

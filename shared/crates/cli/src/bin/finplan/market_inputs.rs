@@ -460,13 +460,6 @@ impl Resolved {
         Ok(bound)
     }
 
-    pub(crate) fn market_spec(&self) -> sim::MarketSpec {
-        sim::MarketSpec::Dated {
-            deck: self.deck.clone(),
-            block_size: self.block_size,
-        }
-    }
-
     /// Reuse the loader's named continuation bindings; never match minted IDs
     /// across independent compilations or reimplement account-order matching.
     pub(crate) fn bind(

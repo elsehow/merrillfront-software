@@ -337,16 +337,9 @@ the company model; the result is not issuer evidence or full fund economics.
 
 The broker no longer ships an offline tool that turns a scenario into a trade
 proposal: it ran on the lot optimizer, which the rebalancing rule replaced. The
-native `composition-scenario` and `composition-sensitivity` commands remain.
+native `composition-scenario` command remains.
 The scenario is bound into the policy hash. Application policy configuration
 cannot install it, verified workflow readiness rejects it, and retained
 analysis reviews cannot validate outside demo mode. Order review always blocks
 export of these conditional plans, including in demo mode and independently of
 other blockers.
-
-The native `composition-sensitivity` command treats its error budgets as
-assumptions about maximum per-group drift error, **not** measured errors or
-confidence intervals. Its interval comparison checks whether the worst-case
-after drift is smaller than the best-case before drift under that assumption.
-Unmatched-only intervals do not cover misidentified groups, date changes,
-omitted fund cash/derivatives or valuation differences.
