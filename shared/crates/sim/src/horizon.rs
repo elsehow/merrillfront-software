@@ -1,19 +1,15 @@
 //! Member-derived simulation horizon (merrillfront-p49).
 //!
 //! Anchors at the plan's evaluation epoch and runs until the YOUNGEST
-//! household member would reach the mortality table's forced-death age,
+//! household member would reach the age of 110,
 //! so no path is truncated before its last-adult death. Children are
 //! Birthed but not members, so they don't extend the horizon.
 
 use crate::household_state::HouseholdSnapshot;
-use crate::mortality::MortalitySampler;
-use cashflow::schedule::YearMonth;
-use domain::sex::Sex;
 use domain::time::{Date, TimeRange, Timestamp};
 use events::EventLog;
 
-/// One year past the StatCan table's forced-death age (q_110 = 1.0).
-/// Drift-checked against the loaded table in tests.
+/// One year past the forced-death age of 110.
 pub const MAX_MODELED_AGE_YEARS: u32 = 111;
 
 /// Fallback (months) for logs with no registered members (e.g. Phase-1d
@@ -33,60 +29,6 @@ pub fn horizon_from_log(log: &EventLog) -> TimeRange {
         .unwrap_or_else(Timestamp::now);
     let len_months = member_horizon_months(log, start_at).unwrap_or(FALLBACK_HORIZON_MONTHS);
     TimeRange::new(start_at, len_months)
-}
-
-/// The household's **expected remaining lifespan** in months from the plan
-/// epoch — the spending-planning horizon TPAW amortizes its discretionary
-/// bucket over (ADR 0081 Decision 1), decoupled from the sim's forced-death
-/// horizon ([`MAX_MODELED_AGE_YEARS`]).
-///
-/// Computed as the expected month of last-survivor death:
-///
-///   `E[months] = Σ_{k≥1} P(at least one adult alive at epoch + k)`
-///
-/// where the household's joint survival is `1 − Π_m (1 − S_m(k))` and `S_m` is
-/// each adult's conditional survival from the StatCan table the sim already
-/// loads (same machinery the annuity prices with). Path-independent and
-/// parameter-free: no hand-picked plan-to age, no survival-weighting of the
-/// spending path — just the right fixed horizon. `cap_months` bounds the sum at
-/// the sim horizon. Returns `None` when no members / no dob+sex are available
-/// (callers fall back to the full horizon).
-pub fn expected_lifespan_months(
-    log: &EventLog,
-    sampler: &MortalitySampler,
-    cap_months: u32,
-) -> Option<u32> {
-    let snap = HouseholdSnapshot::from_log(log).ok()?;
-    let start_at = log.iter().next().map(|env| env.occurred_at)?;
-    let start_ym = YearMonth::from_date(start_at.date());
-    let multiplier = sampler.household_select_multiplier();
-    let members: Vec<(Sex, Date)> = snap
-        .sorted_alive_member_ids()
-        .into_iter()
-        .filter_map(|id| Some((snap.sex_of(id)?, snap.dob_of(id)?)))
-        .collect();
-    if members.is_empty() {
-        return None;
-    }
-    // Joint survival is monotone-decreasing, so once it is negligible every
-    // later term is too — stop accumulating (matches the annuity pricing sum's
-    // `< 1e-6` cutoff).
-    let mut expected = 0.0_f64;
-    for k in 1..=cap_months {
-        let target = start_ym.add_months(k as usize);
-        let p_all_dead: f64 = members
-            .iter()
-            .map(|(sex, dob)| {
-                1.0 - sampler.conditional_survival(*sex, *dob, start_at, target, multiplier)
-            })
-            .product();
-        let p_at_least_one_alive = 1.0 - p_all_dead;
-        if p_at_least_one_alive < 1e-6 {
-            break;
-        }
-        expected += p_at_least_one_alive;
-    }
-    Some(expected.round() as u32)
 }
 
 fn member_horizon_months(log: &EventLog, start_at: Timestamp) -> Option<u32> {
@@ -112,35 +54,10 @@ fn member_horizon_months(log: &EventLog, start_at: Timestamp) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mortality::{MortalitySampler, MortalityTable};
     use domain::id::{EventId, HouseholdId, MemberId};
     use domain::sex::Sex;
-    use events::{Actor, EventLog, SamplerId, SystemActor};
+    use events::{Actor, EventLog, SystemActor};
     use plan::{HouseholdEvent, PersonEvent, build_event, build_person_event};
-
-    /// ADR 0081 D1: the household's expected lifespan is positive and well below
-    /// the forced-death (sim) horizon — that gap is precisely the over-reservation
-    /// the spending-horizon decoupling removes.
-    #[test]
-    fn expected_lifespan_below_forced_death_horizon() {
-        let log = two_adult_log();
-        let sampler = MortalitySampler::load_default(SamplerId("test-lifespan".into()))
-            .expect("load default sampler");
-        let forced_death = horizon_from_log(&log).len_months; // youngest dob + 111y
-        let h = expected_lifespan_months(&log, &sampler, forced_death)
-            .expect("expected lifespan for a two-adult household");
-        assert!(h > 0, "expected lifespan must be positive");
-        assert!(
-            h < forced_death,
-            "expected lifespan {h} must be below forced-death horizon {forced_death}"
-        );
-        // Adults born 1990/1992 (~age 34-36 at the 2026 eval): the expected
-        // last-survivor death is decades out but far short of forced death.
-        assert!(
-            (360..forced_death).contains(&h),
-            "expected lifespan {h} outside the plausible band [360, {forced_death})"
-        );
-    }
 
     fn actor() -> Actor {
         Actor::System(SystemActor::InitialPlanIngest)
@@ -202,62 +119,6 @@ mod tests {
         .unwrap();
 
         log
-    }
-
-    /// Drift-guard: the StatCan table must have REAL q_x = 1.0 data at age 110
-    /// (= MAX_MODELED_AGE_YEARS - 1), with genuine (< 1.0) data right up to that
-    /// boundary at age 109. The age-109 check is load-bearing: `monthly_hazard_at`
-    /// returns 1.0 via `unwrap_or(1.0)` for ages NOT in the table, so asserting
-    /// only age-110 == 1.0 would pass even if the table simply had no entry there
-    /// — it would NOT catch a future bump of `MAX_MODELED_AGE_YEARS` past the
-    /// table's support. The `contains_key` assertion below is the most direct
-    /// form of this guard.
-    #[test]
-    fn max_modeled_age_matches_table_forced_death() {
-        let path = MortalitySampler::default_table_path().expect("default table path");
-        let table = MortalityTable::load_from_file(&path).expect("load statcan table");
-        let forced_death_age = MAX_MODELED_AGE_YEARS - 1;
-
-        // The table must have a REAL entry at the forced-death age (not a fallback).
-        assert!(
-            table.q_x_for(Sex::Male).contains_key(&forced_death_age),
-            "male q_x table must have a real entry at age {forced_death_age} \
-             (MAX_MODELED_AGE_YEARS - 1); otherwise the const has been bumped \
-             past the table's support"
-        );
-        assert!(
-            table.q_x_for(Sex::Female).contains_key(&forced_death_age),
-            "female q_x table must have a real entry at age {forced_death_age} \
-             (MAX_MODELED_AGE_YEARS - 1); otherwise the const has been bumped \
-             past the table's support"
-        );
-
-        // monthly_hazard_at for q_annual=1.0 → 1 - (1-1)^(1/12) = 1.0
-        let h_male = table.monthly_hazard_at(Sex::Male, forced_death_age, 2026, 1.0);
-        let h_female = table.monthly_hazard_at(Sex::Female, forced_death_age, 2026, 1.0);
-        assert!(
-            (h_male - 1.0).abs() < 1e-12,
-            "male hazard at age {forced_death_age} should be 1.0 (forced death), got {h_male}"
-        );
-        assert!(
-            (h_female - 1.0).abs() < 1e-12,
-            "female hazard at age {forced_death_age} should be 1.0 (forced death), got {h_female}"
-        );
-
-        // One year below the forced-death age must carry REAL (< 1.0) data — this
-        // proves the table has genuine entries right up to the boundary, so a
-        // future bump of the const without extending the table fails this test.
-        let pre_age = MAX_MODELED_AGE_YEARS - 2;
-        let h_male_pre = table.monthly_hazard_at(Sex::Male, pre_age, 2026, 1.0);
-        let h_female_pre = table.monthly_hazard_at(Sex::Female, pre_age, 2026, 1.0);
-        assert!(
-            h_male_pre < 1.0,
-            "male hazard at age {pre_age} should be < 1.0 (real data, not fallback), got {h_male_pre}"
-        );
-        assert!(
-            h_female_pre < 1.0,
-            "female hazard at age {pre_age} should be < 1.0 (real data, not fallback), got {h_female_pre}"
-        );
     }
 
     /// Horizon runs to youngest member's forced-death year.

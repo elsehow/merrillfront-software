@@ -13,12 +13,7 @@ the location contract and the remaining operational migration checks.
 ## Architecture
 
 The Rust workspace owns typed financial state, events, cashflows, tax settlement,
-market sampling, policy execution, and outcome scoring. Historical market blocks
-are sampled into shared futures; candidate policies act on the state observable
-at each simulated step. Evaluated actions and subsequent accounting produce each
-path's outcomes: essential spending left unpaid, flexible spending paid against
-its budget, and wealth at the end. Candidates are compared path by path on the
-same futures; summaries across paths are the consumer's.
+policy execution and the scheduled account ledger.
 
 The Python tools prepare and bind inputs, schedule native evaluations of
 selected-life policies, and check the retained evidence. They own no alternative
@@ -67,18 +62,6 @@ python3 tools/check.py
 The native gate runs formatting, clippy, Rust tests, and Python contract tests. It
 supplies explicit application resources, limits build/test concurrency, and
 rejects a checkout containing `config/household.yaml`. Export review is separate.
-
-The live and replay scoring comparison uses a bounded two-year fixture with
-accelerated mortality, preserving death, rollover, tax and overlay assertions.
-The original full-lifetime diagnostic remains available explicitly:
-
-```sh
-MERRILLFRONT_LONG_PARITY=1 cargo test --locked --workspace \
-  --features market/synthetic-data,home-cost/synthetic-data --test kernel_tax_parity
-```
-
-Run long diagnostics separately with resource limits. Passing the bounded gate
-does not establish that the full-lifetime diagnostic passed.
 
 ## Invented planning demo
 

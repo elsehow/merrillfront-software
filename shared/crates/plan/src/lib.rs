@@ -13,12 +13,12 @@
 //! Phase 0 acceptance gate — end-to-end composition from typed events through
 //! codecs, projections, and durable replay.
 
-pub mod builder;
+pub(crate) mod builder;
 pub mod codec;
-pub mod error;
-pub mod events;
-pub mod projection;
-pub mod state;
+pub(crate) mod error;
+pub(crate) mod events;
+pub(crate) mod projection;
+pub(crate) mod state;
 
 pub use error::{CodecError, PlanProjectionError};
 pub use events::{HouseholdEvent, PersonEvent};

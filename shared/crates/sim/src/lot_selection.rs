@@ -7,7 +7,6 @@ use crate::{
     portfolio_state::{PricingUnits, Sleeve},
     realization::LotDecrement,
 };
-use domain::id::LotId;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,9 +28,6 @@ impl LotSelection {
 
 pub struct SelectedLots {
     pub sold: Vec<LotDecrement>,
-    /// Retained quantities computed directly, not by subtracting a nearly full
-    /// sale. A tax payment can leave less than one ULP of the original holding.
-    pub retained: BTreeMap<LotId, f64>,
 }
 
 /// Preserve the same fraction of each security's VALUE. Relative quote weights
@@ -42,6 +38,27 @@ pub fn select(
     retained_fraction: f64,
     policy: LotSelection,
 ) -> Result<SelectedLots, &'static str> {
+    let quantities = retained_quantities(sleeve, retained_fraction, policy)?;
+    let mut sold = Vec::new();
+    for (lot, quantity) in sleeve.lots.iter().zip(quantities) {
+        let shares = lot.quantity - quantity;
+        if shares > 0. {
+            sold.push(LotDecrement {
+                lot_id: lot.id,
+                shares,
+            });
+        }
+    }
+    Ok(SelectedLots { sold })
+}
+
+/// Retained quantities computed directly, not by subtracting a nearly full
+/// sale. A tax payment can leave less than one ULP of the original holding.
+fn retained_quantities(
+    sleeve: &Sleeve,
+    retained_fraction: f64,
+    policy: LotSelection,
+) -> Result<Vec<f64>, &'static str> {
     if !retained_fraction.is_finite() || !(0. ..=1.).contains(&retained_fraction) {
         return Err("invalid retained fraction");
     }
@@ -116,25 +133,14 @@ pub fn select(
             }
         }
     }
-    let mut sold = Vec::new();
-    let mut retained = BTreeMap::new();
-    for (lot, quantity) in sleeve.lots.iter().zip(quantities) {
-        let shares = lot.quantity - quantity;
-        if shares > 0. {
-            sold.push(LotDecrement {
-                lot_id: lot.id,
-                shares,
-            });
-        }
-        retained.insert(lot.id, quantity);
-    }
-    Ok(SelectedLots { sold, retained })
+    Ok(quantities)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::portfolio_state::RuntimeLot;
+    use domain::id::LotId;
     use domain::{asset_class::AssetClass, symbol::Symbol, time::Date};
     fn date(day: u32) -> Date {
         Date::from_ymd(2020, 1, day).unwrap()
@@ -166,11 +172,27 @@ mod tests {
             ],
         )
     }
+    struct Picked {
+        retained: BTreeMap<LotId, f64>,
+        sold: Vec<LotDecrement>,
+    }
+    fn pick(sleeve: &Sleeve, fraction: f64, policy: LotSelection) -> Result<Picked, &'static str> {
+        let quantities = retained_quantities(sleeve, fraction, policy)?;
+        Ok(Picked {
+            retained: sleeve
+                .lots
+                .iter()
+                .zip(quantities)
+                .map(|(lot, q)| (lot.id, q))
+                .collect(),
+            sold: select(sleeve, fraction, policy)?.sold,
+        })
+    }
     const HIGHEST: LotSelection = LotSelection::UsHighestBasisWithinSecurity;
     #[test]
     fn preserves_each_security_value_while_selecting_us_basis_per_dollar() {
         let s = book();
-        let p = select(&s, 0.5, HIGHEST).unwrap();
+        let p = pick(&s, 0.5, HIGHEST).unwrap();
         assert_eq!(p.retained[&s.lots[0].id], 10.);
         assert_eq!(p.retained[&s.lots[1].id], 0.);
         // B's 16-dollar basis represents 4 units: it is lower per dollar
@@ -178,7 +200,7 @@ mod tests {
         assert_eq!(p.retained[&s.lots[2].id], 0.);
         assert_eq!(p.retained[&s.lots[3].id], 2.5);
         for fraction in [0., 0.01, 0.25, 0.9, 1.] {
-            let p = select(&s, fraction, HIGHEST).unwrap();
+            let p = pick(&s, fraction, HIGHEST).unwrap();
             for symbol in ["A", "B"] {
                 let rows: Vec<_> = s
                     .lots
@@ -203,7 +225,7 @@ mod tests {
     #[test]
     fn selected_quantities_use_the_existing_dual_basis_realization() {
         let s = book();
-        let p = select(&s, 0.5, HIGHEST).unwrap();
+        let p = pick(&s, 0.5, HIGHEST).unwrap();
         let r = crate::realization::realize_selected_lots_at_fx(&s, &p.sold, date(3), 0.5).unwrap();
         assert!(
             (r.sells
@@ -232,7 +254,7 @@ mod tests {
             lot("A", 1., 1., 2., 2),
             lot("A", 1., 1., 2., 2),
         ];
-        let p = select(&s, 0.5, HIGHEST).unwrap();
+        let p = pick(&s, 0.5, HIGHEST).unwrap();
         assert_eq!(
             s.lots.iter().map(|l| p.retained[&l.id]).collect::<Vec<_>>(),
             vec![0., 0.5, 1.]
@@ -240,7 +262,7 @@ mod tests {
         for l in &mut s.lots {
             l.id = LotId::new();
         }
-        let p = select(&s, 0.5, HIGHEST).unwrap();
+        let p = pick(&s, 0.5, HIGHEST).unwrap();
         assert_eq!(
             s.lots.iter().map(|l| p.retained[&l.id]).collect::<Vec<_>>(),
             vec![0., 0.5, 1.]
@@ -249,7 +271,7 @@ mod tests {
     #[test]
     fn tiny_retained_positions_are_computed_directly() {
         let s = book();
-        let p = select(&s, 1e-30, HIGHEST).unwrap();
+        let p = pick(&s, 1e-30, HIGHEST).unwrap();
         assert!(p.retained[&s.lots[0].id] > 0.);
         assert!(p.retained[&s.lots[3].id] > 0.);
         assert_eq!(1. - 1e-30, 1.); // subtracting a rounded sale would lose these.
@@ -263,7 +285,7 @@ mod tests {
         sleeve.lots = (0..4096).map(|_| lot("A", 0.1, 1., 1., 1)).collect();
         sleeve.set_value(409.6);
         for fraction in [0.01, 0.1, 0.5, 0.9, 0.99] {
-            let selected = select(&sleeve, fraction, HIGHEST).unwrap();
+            let selected = pick(&sleeve, fraction, HIGHEST).unwrap();
             let mut retained = sleeve.clone();
             for lot in &mut retained.lots {
                 lot.quantity = selected.retained[&lot.id];
@@ -281,7 +303,7 @@ mod tests {
     fn malformed_inputs_do_not_produce_partial_selections() {
         let s = book();
         for f in [f64::NAN, f64::INFINITY, -0.1, 1.1] {
-            assert!(select(&s, f, HIGHEST).is_err());
+            assert!(pick(&s, f, HIGHEST).is_err());
         }
         for field in ["quantity", "weight", "basis", "id", "overflow"] {
             let mut bad = s.clone();
@@ -295,7 +317,7 @@ mod tests {
                     bad.lots[0].price_weight = 2.;
                 }
             }
-            assert!(select(&bad, 0.5, HIGHEST).is_err(), "{field}");
+            assert!(pick(&bad, 0.5, HIGHEST).is_err(), "{field}");
         }
         assert_eq!(LotSelection::default(), LotSelection::Proportional);
         assert!(serde_json::from_str::<LotSelection>("\"tax_optimal\"").is_err());

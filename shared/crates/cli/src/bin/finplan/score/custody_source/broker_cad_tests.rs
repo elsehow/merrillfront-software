@@ -86,7 +86,6 @@ fn reported_broker_cad_requires_cost_and_stays_out_of_usd_trade_funding() {
             Some(arm.custody.as_ref().unwrap().executed().clone()),
         )
         .unwrap();
-        strategy::conditional_plan::native::NativePolicy::validate_book(&state).unwrap();
         assert!((state.total_balance() - 22090.).abs() < 1e-8);
         assert_eq!(
             state

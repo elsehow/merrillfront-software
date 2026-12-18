@@ -48,80 +48,6 @@ pub fn first_death(log: &EventLog) -> Option<(Timestamp, MemberId)> {
         })
 }
 
-/// Filing status of the modeled tax household (one recorded marriage or one
-/// single filer). Children and unmarried partners do not establish joint-filing
-/// eligibility. A single filer's death does not create a surviving spouse.
-/// Both debit and report paths use this same year-specific derivation.
-///
-/// The caller supplies QSS eligibility; it cannot be inferred from membership.
-/// Remarriage/multiple filing units require separate returns and are not
-/// supported here. Authority: IRS Publication 501, Married Filing Jointly and
-/// Qualifying Surviving Spouse; https://www.irs.gov/publications/p501.
-pub(crate) struct FilingHistory {
-    marriages: Vec<(i32, MemberId, MemberId)>,
-    deaths: Vec<(Timestamp, MemberId)>,
-}
-impl FilingHistory {
-    /// Decode once per observation, including when forecasting many years.
-    pub(crate) fn from_log(log: &EventLog) -> Self {
-        let marriages = log
-            .iter()
-            .filter(|env| env.variant == "HouseholdEvent::MarriageRecorded")
-            .filter_map(|env| match plan::codec::household::decode(env) {
-                Ok(plan::HouseholdEvent::MarriageRecorded {
-                    members: (a, b), ..
-                }) => Some((env.occurred_at.year(), a.min(b), a.max(b))),
-                _ => None,
-            })
-            .collect();
-        Self {
-            marriages,
-            deaths: all_deaths(log),
-        }
-    }
-
-    pub(crate) fn for_year(
-        &self,
-        tax_year: i32,
-        has_qualifying_dependent: bool,
-    ) -> tax::us::federal::FilingStatus {
-        let marriages: BTreeSet<_> = self
-            .marriages
-            .iter()
-            .filter(|(year, _, _)| *year <= tax_year)
-            .map(|(_, a, b)| (*a, *b))
-            .collect();
-        assert!(
-            marriages.len() <= 1,
-            "multiple marriages require separate filing histories"
-        );
-        let Some(&(a, b)) = marriages.first() else {
-            return tax::us::federal::FilingStatus::Single;
-        };
-        let first_death_year = self
-            .deaths
-            .iter()
-            .filter(|(_, member)| *member == a || *member == b)
-            .map(|(at, _)| at.year())
-            .min();
-        crate::filing_status_for_year(
-            &crate::SurvivorFilingState {
-                // The no-death branch has a recorded married pair.
-                n_alive: 2,
-                first_death_year,
-                has_qualifying_dependent,
-            },
-            tax_year,
-        )
-    }
-}
-
-/// Filing classification for a single modeled year without a declaration
-/// of qualifying surviving-spouse dependents.
-pub fn filing_on_log(log: &EventLog, year: i32) -> tax::us::federal::FilingStatus {
-    FilingHistory::from_log(log).for_year(year, false)
-}
-
 /// Decode EVERY `HouseholdEvent::MemberDeceased` in `log`, in chronological
 /// (turn) order, as `(occurred_at, member)`.
 ///
@@ -230,14 +156,6 @@ mod tests {
     use events::{Actor, EventLog, SystemActor};
     use plan::HouseholdEvent;
 
-    fn household_filing_status(
-        log: &EventLog,
-        year: i32,
-        dependent: bool,
-    ) -> tax::us::federal::FilingStatus {
-        FilingHistory::from_log(log).for_year(year, dependent)
-    }
-
     fn ts(year: i32) -> Timestamp {
         Timestamp::from_date(Date::from_ymd(year, 6, 1).unwrap())
     }
@@ -304,49 +222,5 @@ mod tests {
     fn no_death_has_no_first_death() {
         let log = EventLog::in_memory();
         assert_eq!(first_death(&log), None);
-    }
-
-    #[test]
-    fn filing_uses_recorded_marriage_not_membership_or_unrelated_death() {
-        use tax::us::federal::FilingStatus::{MarriedJoint, QualifyingSurvivingSpouse, Single};
-        let mut log = EventLog::in_memory();
-        let a = MemberId::from_path_local(0, 1);
-        let b = MemberId::from_path_local(0, 2);
-        let child = MemberId::from_path_local(0, 3);
-        member_added(&mut log, a, ts(2030));
-        member_added(&mut log, b, ts(2030));
-        assert_eq!(household_filing_status(&log, 2030, false), Single);
-        let marriage = HouseholdEvent::MarriageRecorded {
-            household: HouseholdId::new(),
-            members: (a, b),
-        };
-        log.append(plan::codec::household::encode(
-            &marriage,
-            EventId::new(),
-            ts(2035),
-            ts(2035),
-            actor(),
-        ))
-        .unwrap();
-        member_deceased(&mut log, child, ts(2036));
-        member_deceased(&mut log, a, ts(2040));
-        member_deceased(&mut log, b, ts(2050));
-        assert_eq!(household_filing_status(&log, 2034, false), Single);
-        for year in [2035, 2036, 2039, 2040] {
-            assert_eq!(household_filing_status(&log, year, false), MarriedJoint);
-        }
-        assert_eq!(household_filing_status(&log, 2041, false), Single);
-        assert_eq!(
-            household_filing_status(&log, 2042, true),
-            QualifyingSurvivingSpouse
-        );
-        assert_eq!(household_filing_status(&log, 2043, true), Single);
-        assert_eq!(household_filing_status(&log, 2050, false), Single);
-
-        let mut single = EventLog::in_memory();
-        member_added(&mut single, a, ts(2030));
-        member_deceased(&mut single, a, ts(2040));
-        assert_eq!(household_filing_status(&single, 2040, false), Single);
-        assert_eq!(household_filing_status(&single, 2041, true), Single);
     }
 }

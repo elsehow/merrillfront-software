@@ -116,25 +116,6 @@ pub(super) fn replacement_parts_with_custody(
     Ok(parts)
 }
 
-#[cfg(test)]
-pub(super) fn split_replacement_lot(
-    original: RuntimeLot,
-    segments: &[MatchedShares],
-    seed: u64,
-    counter: &mut u64,
-) -> Vec<(RuntimeLot, AcquisitionPart)> {
-    let quantity = FloatPoint(original.quantity);
-    split(
-        original,
-        quantity,
-        &floating_segments(segments).unwrap(),
-        &[],
-        seed,
-        counter,
-    )
-    .unwrap()
-}
-
 fn split<C: Coordinate>(
     original: RuntimeLot,
     quantity: C,

@@ -288,8 +288,6 @@ pub fn settle_household(
 /// vendored tax data or the household's facts.
 #[derive(Debug, thiserror::Error)]
 pub enum SettleError {
-    #[error(transparent)]
-    Cache(#[from] crate::nominal_cache::NominalCacheError),
     #[error("invalid nominal tax returns: {0}")]
     InvalidNominalReturns(&'static str),
     #[error("tax engine input: {0}")]

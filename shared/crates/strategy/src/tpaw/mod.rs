@@ -1,4 +1,4 @@
-//! `TpawStrategy` — selective port of `bengmathew/tpaw`'s withdrawal +
+//! Selective port of `bengmathew/tpaw`'s withdrawal +
 //! allocation math.
 //!
 //! ## Vocabulary mapping (load-bearing)
@@ -28,7 +28,6 @@
 //! - `single_month` — per-turn integration into one outcome (consumes
 //!   `crate::withdrawal::common` primitives + emits
 //!   `crate::withdrawal::result::MonthResult`)
-//! - `strategy` — `TpawStrategy` struct + `Strategy::init_path` impl
 //!
 //! Shared (strategy-agnostic) drain primitives + result records live in
 //! `crate::withdrawal`. See [`crate::withdrawal`].
@@ -41,14 +40,7 @@
 //! but our naming conventions. Per-file upstream SHA pinning lives in
 //! `SYNC.md`. Shared-primitive provenance lives in `../withdrawal/SYNC.md`.
 
-pub mod cashflow;
 pub mod mertons;
-pub mod optimizable;
 pub mod precompute;
 pub mod single_month;
 pub mod spending_policy;
-pub mod strategy;
-
-pub use cashflow::TpawCashflowProjection;
-pub use optimizable::TpawParams;
-pub use strategy::{TpawConfig, TpawError, TpawPathState, TpawStrategy};

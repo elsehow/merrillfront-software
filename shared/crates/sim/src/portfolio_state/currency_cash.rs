@@ -5,29 +5,13 @@ use cashflow::accounting::AccountingValuation;
 use domain::{
     AccountType,
     currency::{Currency, CurrencyFacet, USD},
-    id::{AccountId, MemberId},
+    id::AccountId,
 };
 use rust_decimal::{Decimal, prelude::ToPrimitive};
-use std::collections::BTreeMap;
 use tax::ca::currency::usd_cash::Book;
 use tax::quantity::{ExactCurrency, ExactUnits};
 
 impl PortfolioState {
-    /// Bind the existing real-dollar reserve policy to sourced currency
-    /// custody. Unlike the legacy buffer this creates neither money nor an
-    /// account, and it leaves the cash's nominal growth and tax owner intact.
-    pub fn install_bound_cash_buffer(
-        &mut self,
-        account: AccountId,
-        target_real_usd: f64,
-    ) -> Result<(), &'static str> {
-        self.install_bound_cash_reserve(
-            account,
-            target_real_usd,
-            super::CashReserveCoverage::DesignatedAccount,
-        )
-    }
-
     pub fn install_bound_cash_reserve(
         &mut self,
         account: AccountId,
@@ -69,102 +53,8 @@ impl PortfolioState {
         }
     }
 
-    /// Value eligible cash at the current shared FX/inflation state. Counting
-    /// cash here neither converts it nor realizes a currency gain.
-    pub fn cash_buffer_held_usd(&self) -> f64 {
-        self.cash_reserve_accounts()
-            .iter()
-            .filter_map(|id| self.accounts.get(id))
-            .map(|a| a.balance() * self.account_usd_rate(a))
-            .sum()
-    }
-
-    /// Reserve funding cannot silently transfer beneficial ownership. The
-    /// explicit recipient inherits the existing saved-income routing policy;
-    /// asset proceeds/dividends may only come from that same owner's accounts.
-    pub(crate) fn same_buffer_owner(&self, source: AccountId) -> bool {
-        let Some(book) = &self.usd_cash_book else {
-            return true;
-        };
-        let Some(buffer) = self.cash_buffer else {
-            return false;
-        };
-        let Ok(recipient) = book.custody(buffer.account_id) else {
-            return false;
-        };
-        // Else the owner the replacement journal binds the account to.
-        let owner = book.custody(source).map(|held| held.owner).or_else(|_| {
-            match self.replacement_journal.account_owners().get(&source) {
-                Some(domain::tax_attribution::TaxAttribution::SoleOwner(owner)) => Ok(*owner),
-                _ => Err("security account has no sole owner"),
-            }
-        });
-        owner == Ok(recipient.owner)
-    }
-
-    /// The source adapter supplies resolved owners; runtime values must
-    /// already be explicit USD Cash custody, without security proxies or an
-    /// overlay-managed buffer. Capital eligibility/history remain source
-    /// admission requirements.
-    pub fn install_usd_cash_book(
-        &mut self,
-        book: Book,
-        owners: &BTreeMap<AccountId, MemberId>,
-    ) -> Result<(), &'static str> {
-        self.install_currency_cash_books(Some(book), None, owners)
-    }
-
     pub fn usd_cash_book(&self) -> Option<&Book> {
         self.usd_cash_book.as_ref()
-    }
-
-    /// Validate runtime custody and tax ownership before marking an admitted
-    /// terminal owner's USD. A mark produces tax facts but moves no balances.
-    pub(crate) fn terminal_currency_dispositions(
-        &self,
-        owner: MemberId,
-        structure: &BTreeMap<AccountId, portfolio::Account>,
-    ) -> Result<Vec<tax::ca::currency::usd_cash::Disposition>, &'static str> {
-        self.validate_usd_cash()?;
-        // CAD has no Canadian FX gain. Under the same IRC1014 convention as
-        // the terminal securities mark, death does not realize a US FX gain.
-        // These nominal deposits have no accrued interest/IRD. Still validate
-        // their tax owner and source currency before admitting a zero result.
-        if let Some(cash) = &self.cad_cash_book {
-            for (id, held) in cash
-                .book()
-                .accounts()
-                .filter(|(_, held)| held.owner == owner)
-            {
-                let account = structure
-                    .get(&id)
-                    .ok_or("terminal CAD account is missing")?;
-                if account.id != id
-                    || account.tax_attribution
-                        != domain::tax_attribution::TaxAttribution::SoleOwner(held.owner)
-                    || account.account_type != AccountType::Cash
-                    || account.currency != CurrencyFacet::Cad
-                {
-                    return Err("terminal CAD ownership differs from source custody");
-                }
-            }
-        }
-        let Some(book) = &self.usd_cash_book else {
-            return Ok(vec![]);
-        };
-        for (id, held) in book.accounts().filter(|(_, held)| held.owner == owner) {
-            let account = structure
-                .get(&id)
-                .ok_or("terminal currency account is missing")?;
-            if account.tax_attribution
-                != domain::tax_attribution::TaxAttribution::SoleOwner(held.owner)
-                || account.account_type != AccountType::Cash
-                || account.currency != CurrencyFacet::Usd
-            {
-                return Err("terminal currency ownership differs from source custody");
-            }
-        }
-        book.terminal_dispositions(owner, self.accounting_valuation().cad_to_usd())
     }
 
     pub(super) fn validate_usd_cash(&self) -> Result<(), &'static str> {
@@ -186,91 +76,6 @@ impl PortfolioState {
                 .cad_cash_book
                 .as_ref()
                 .is_some_and(|cash| cash.book().custody(id).is_ok())
-    }
-
-    /// Move already-owned USD between deposits without a tax disposition or
-    /// reacquisition. The Book preserves its pooled historical cost exactly.
-    pub(super) fn transfer_currency_cash(
-        &mut self,
-        from: AccountId,
-        to: AccountId,
-        amount: f64,
-    ) -> Result<f64, &'static str> {
-        self.staged_transaction(|state| {
-            if !amount.is_finite() || amount <= 0. {
-                return Err("invalid reserve cash transfer");
-            }
-            let valuation = state.accounting_valuation();
-            let source = state
-                .accounts
-                .get(&from)
-                .ok_or("cash transfer source missing")?;
-            if amount > source.balance() {
-                return Err("cash transfer exceeds source custody");
-            }
-            let book = state
-                .usd_cash_book
-                .as_mut()
-                .ok_or("currency book missing")?;
-            let units = exact_debit_units(
-                Currency::<USD>::from_f64_retain(amount),
-                source.balance(),
-                book.custody(from)?.units.amount(),
-                valuation,
-            )?;
-            book.transfer_exact(from, to, ExactCurrency::new(units.clone()))?;
-            for id in [from, to] {
-                let value = real_exact(&book.custody(id)?.units.amount(), valuation)?;
-                state
-                    .accounts
-                    .get_mut(&id)
-                    .ok_or("cash transfer destination missing")?
-                    .bond
-                    .set_value(value);
-            }
-            state.recompute_aggregate_cache();
-            real_exact(&units, valuation)
-        })
-    }
-
-    /// Tax payments retain the existing exact Decimal payment boundary.
-    pub(super) fn withdraw_currency_cash(
-        &mut self,
-        id: AccountId,
-        amount: Currency<USD>,
-    ) -> Result<crate::realization::AccountWithdrawal, &'static str> {
-        self.staged_transaction(|state| {
-            let valuation = state.accounting_valuation();
-            let account = state
-                .accounts
-                .get_mut(&id)
-                .ok_or("USD cash account is missing")?;
-            let result = if account.currency == CurrencyFacet::Cad {
-                super::cad_cash::withdraw(
-                    id,
-                    account,
-                    Currency::new(amount.amount()),
-                    state
-                        .cad_cash_book
-                        .as_mut()
-                        .ok_or("CAD cash book missing")?,
-                    valuation,
-                )?
-            } else {
-                withdraw(
-                    id,
-                    account,
-                    amount,
-                    state
-                        .usd_cash_book
-                        .as_mut()
-                        .ok_or("USD cash book missing")?,
-                    valuation,
-                )?
-            };
-            state.recompute_aggregate_cache();
-            Ok(result)
-        })
     }
 }
 

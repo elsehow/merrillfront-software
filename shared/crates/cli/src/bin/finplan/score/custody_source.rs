@@ -1336,7 +1336,6 @@ pub(super) mod tests {
                 (state.total_balance() - 21990. - usd.to_string().parse::<f64>().unwrap()).abs()
                     < 1e-8
             );
-            strategy::conditional_plan::native::NativePolicy::validate_book(&state).unwrap();
             assert_eq!(state.account(&id).unwrap().currency, CurrencyFacet::Cad);
             assert!(state.account(&id).unwrap().lots_iter().next().is_none());
             assert_eq!(

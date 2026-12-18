@@ -278,21 +278,13 @@ impl YearThreader {
             }
         };
         self.record_year(household, assessed.carried, filing);
-        Ok(NominalSettlement(
-            YearSettlement {
-                us_tax: assessed.us_before_credits,
-                ca_tax,
-                ftc: assessed.us_before_credits - assessed.us_due + ca_tax - ca_paid,
-                us_paid: assessed.us_due,
-                ca_paid,
-            },
-            Some(NativeTaxes {
-                us_due: assessed.us_due,
-                canada_due: assessed.canada_due,
-                canada_before_credits: assessed.canada_before_credits,
-            }),
-            None,
-        ))
+        Ok(NominalSettlement(YearSettlement {
+            us_tax: assessed.us_before_credits,
+            ca_tax,
+            ftc: assessed.us_before_credits - assessed.us_due + ca_tax - ca_paid,
+            us_paid: assessed.us_due,
+            ca_paid,
+        }))
     }
 }
 
@@ -311,7 +303,7 @@ pub struct NominalYearThreader {
 /// A nominal assessed liability. Explicit conversion is required before a
 /// real-dollar portfolio debit; payment timing may differ from the income year.
 #[derive(Debug)]
-pub struct NominalSettlement(YearSettlement, Option<NativeTaxes>, Option<String>);
+pub struct NominalSettlement(YearSettlement);
 
 /// The two assessed bills before the Canadian bill is valued for USD funding.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -332,12 +324,6 @@ pub(crate) struct NativePayment<'a> {
 impl NominalSettlement {
     pub fn as_nominal(&self) -> &YearSettlement {
         &self.0
-    }
-    pub fn native_taxes(&self) -> Option<&NativeTaxes> {
-        self.1.as_ref()
-    }
-    pub fn compatibility_reason(&self) -> Option<&str> {
-        self.2.as_deref()
     }
     pub fn at_payment_price(&self, level: PriceLevel) -> YearSettlement {
         scale_settlement(&self.0, Decimal::ONE / level.value())
@@ -453,14 +439,12 @@ impl NominalYearThreader {
             .iter()
             .map(|(m, r)| (*m, r.as_nominal().clone()))
             .collect();
-        let mut compatibility = None;
         let native = if let Some(payment) = native_payment {
             match working.try_native(year, terminal_members, filing, fx, indices, payment) {
                 Ok(settled) => Some(settled),
-                Err(tax::engine::EngineError::NativeCompatibility(reason))
+                Err(tax::engine::EngineError::NativeCompatibility(_))
                     if payment.evidence.is_none() =>
                 {
-                    compatibility = Some(reason);
                     None
                 }
                 Err(error) => return Err(error.into()),
@@ -470,18 +454,14 @@ impl NominalYearThreader {
         };
         let result = match native {
             Some(settled) => settled,
-            None => NominalSettlement(
-                working.settle_in_units(
-                    us.as_nominal(),
-                    &ca,
-                    terminal_members,
-                    filing,
-                    fx,
-                    indices,
-                )?,
-                None,
-                compatibility,
-            ),
+            None => NominalSettlement(working.settle_in_units(
+                us.as_nominal(),
+                &ca,
+                terminal_members,
+                filing,
+                fx,
+                indices,
+            )?),
         };
         self.nominal = working;
         self.last_year = Some(year);

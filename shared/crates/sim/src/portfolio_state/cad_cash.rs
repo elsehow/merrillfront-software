@@ -41,16 +41,6 @@ impl InvestmentCash {
         &self.book
     }
 
-    pub(super) fn inherit_owner_at_fmv(
-        &mut self,
-        from: MemberId,
-        to: MemberId,
-        valuation: AccountingValuation,
-    ) -> Result<Vec<AccountId>, &'static str> {
-        self.book
-            .inherit_owner_at_fmv(from, to, valuation.cad_to_usd())
-    }
-
     pub fn named_binding<'a>(
         &'a self,
         names: &'a tax::custody_identity::Names,
@@ -84,52 +74,6 @@ impl Archive {
 pub use tax::currency_exchange::Exchange;
 
 impl PortfolioState {
-    /// Exchange investment cash at this scenario's current market quote.
-    /// The caller records the returned tax observation exactly once. The
-    /// purchased currency takes the actual amount sold as its foreign basis.
-    pub fn exchange_cash(
-        &mut self,
-        from: AccountId,
-        to: AccountId,
-        sale: Exchange,
-        id: &str,
-        at: domain::time::Date,
-    ) -> Result<cashflow::CashflowEvent, &'static str> {
-        let rate = self.cad_to_usd().ok_or("exchange needs a scenario quote")?;
-        if rate.observed_at().date() > at || rate.rate() <= Decimal::ZERO {
-            return Err("exchange needs a positive quote available by the trade date");
-        }
-        let quote = rate.rate();
-        self.staged_transaction(|s| {
-            let valuation = s.accounting_valuation();
-            let (cad, usd) = match sale {
-                Exchange::SellCad(_) => (from, to),
-                Exchange::SellUsd(_) => (to, from),
-            };
-            let cad_book = &mut s.cad_cash_book.as_mut().ok_or("CAD book missing")?.book;
-            let usd_book = s.usd_cash_book.as_mut().ok_or("USD book missing")?;
-            let event = sale
-                .settle(from, to, cad_book, usd_book, quote)?
-                .tax_observation(id.into(), at);
-            let cad_balance =
-                currency_cash::real(cad_book.custody(cad)?.units.amount(), valuation)?;
-            let usd_balance =
-                currency_cash::real_exact(&usd_book.custody(usd)?.units.amount(), valuation)?;
-            s.accounts
-                .get_mut(&cad)
-                .ok_or("CAD account missing")?
-                .bond
-                .set_value(cad_balance);
-            s.accounts
-                .get_mut(&usd)
-                .ok_or("USD account missing")?
-                .bond
-                .set_value(usd_balance);
-            s.recompute_aggregate_cache();
-            Ok(event)
-        })
-    }
-
     /// Admit both currency books atomically: no interval of unbound CAD cash
     /// while a USD-only completeness check has already succeeded. Ownership,
     /// historical costs and tax scope must come from the source adapter.

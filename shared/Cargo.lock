@@ -1306,19 +1306,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "preference"
-version = "0.0.0-dev"
-dependencies = [
- "domain",
- "events",
- "proptest",
- "rust_decimal",
- "serde",
- "serde_json",
- "thiserror 1.0.69",
-]
-
-[[package]]
 name = "prettyplease"
 version = "0.2.37"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1807,26 +1794,7 @@ checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
 name = "scoring"
 version = "0.0.0-dev"
 dependencies = [
- "anyhow",
- "cashflow",
- "chrono",
- "domain",
- "events",
- "market",
- "plan",
- "plan-loader",
- "portfolio",
- "preference",
  "proptest",
- "rust_decimal",
- "serde",
- "serde_json",
- "sim",
- "strategy",
- "tax",
- "tax-optimize",
- "test-support",
- "testkit",
 ]
 
 [[package]]
@@ -1948,7 +1916,6 @@ dependencies = [
  "market",
  "plan",
  "portfolio",
- "preference",
  "proptest",
  "rand 0.8.6",
  "rand_chacha 0.3.1",
@@ -1957,7 +1924,6 @@ dependencies = [
  "serde_json",
  "sha2",
  "tax",
- "tempfile",
  "test-support",
  "thiserror 1.0.69",
  "toml",
@@ -2017,28 +1983,13 @@ name = "strategy"
 version = "0.0.0-dev"
 dependencies = [
  "cashflow",
- "chrono",
  "domain",
- "events",
- "home-cost",
  "market",
  "plan",
- "plan-loader",
- "portfolio",
- "preference",
  "proptest",
- "rust_decimal",
- "scoring",
  "serde",
- "serde_json",
- "serde_yaml",
  "sim",
- "tax",
- "tax-optimize",
- "test-support",
- "testkit",
  "thiserror 1.0.69",
- "toml",
 ]
 
 [[package]]
@@ -2133,26 +2084,18 @@ version = "0.0.0-dev"
 dependencies = [
  "books",
  "cashflow",
- "chrono",
  "domain",
  "events",
  "market",
  "plan",
- "plan-loader",
  "portfolio",
- "preference",
  "proptest",
  "rust_decimal",
- "scoring",
  "serde",
  "serde_json",
- "serde_yaml",
- "sha2",
  "sim",
- "strategy",
  "tax",
  "test-support",
- "testkit",
  "thiserror 1.0.69",
 ]
 
@@ -2179,27 +2122,6 @@ version = "0.0.0-dev"
 dependencies = [
  "domain",
  "rust_decimal",
-]
-
-[[package]]
-name = "testkit"
-version = "0.0.0-dev"
-dependencies = [
- "cashflow",
- "chrono",
- "domain",
- "events",
- "market",
- "plan",
- "plan-loader",
- "preference",
- "rust_decimal",
- "scoring",
- "serde",
- "serde_json",
- "sim",
- "strategy",
- "test-support",
 ]
 
 [[package]]

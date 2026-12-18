@@ -39,7 +39,6 @@ const INPUT_DIRECTORIES: &[&str] = &[
     "fixtures",
     "golden_fixtures",
     "kaplan_fixtures",
-    "score_goldens",
     "tests",
 ];
 

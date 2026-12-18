@@ -1765,7 +1765,7 @@ opening_tax_year:
         let mut f = cash_fixture();
         let original_currency = f.currency.clone();
         let original_securities = f.securities.clone();
-        let mut log = f
+        let log = f
             .req
             .apply_accounted(
                 &f.loaded.compiled.log,
@@ -1882,34 +1882,6 @@ opening_tax_year:
         )
         .unwrap();
         assert!((reference.total_balance() - 22000.).abs() < 1e-8);
-        log.append(market::codec::encode(
-            &market::MarketEvent::ReturnsObserved {
-                symbol: Symbol::new("SYNTH_CADUSD"),
-                return_: domain::rate::ReturnRate::new(receipt.valuation.cad_to_usd()),
-            },
-            EventId::new(),
-            at,
-            at,
-            actor(),
-        ))
-        .unwrap();
-        let result = sim::MCRunner::with_strategy_from_pooled_log(
-            sim::MockSampler::new(vec![]),
-            sim::NoStrategy,
-            vec![
-                at,
-                Timestamp::from_date(Date::from_ymd(2026, 11, 5).unwrap()),
-            ],
-            &log,
-            input,
-        )
-        .unwrap()
-        .run_path(&log, 11);
-        assert_eq!(
-            result.portfolio_state.usd_cash_book(),
-            state.usd_cash_book()
-        );
-        assert!((result.portfolio_state.total_balance() - 21990.).abs() < 1e-8);
     }
 
     #[test]
@@ -2463,55 +2435,6 @@ opening_tax_year:
                 (ca_cost - (21_917.81 + 24_657.53 + sale.line.tax.ca_gain)).abs() < 0.02,
                 "{ca_cost}"
             );
-            let turns = vec![
-                at,
-                Timestamp::from_date(Date::from_ymd(2026, 11, 5).unwrap()),
-            ];
-            // On the proved books the opening is matched as any loss is, at
-            // the end of the period after the sale (ITA s. 54): the ABC bought
-            // at the opening replaces the opening's loss in Canada as well as
-            // in the US, and the books defer it into the owner's pool.
-            {
-                let proved = sim::opening_sales::initial_state_routed(
-                    &log,
-                    Some(at.date()),
-                    Some(input.clone()),
-                    &Default::default(),
-                )
-                .unwrap();
-                let result = sim::MCRunner::with_strategy_and_portfolio(
-                    sim::MockSampler::new(vec![]),
-                    sim::NoStrategy,
-                    turns.clone(),
-                    proved,
-                )
-                .run_path(&log, 19);
-                let reversals: Vec<_> = result
-                    .log
-                    .iter()
-                    .filter_map(|e| match cashflow::codec::decode(e) {
-                        Ok(cashflow::CashflowEvent::IncomeObserved {
-                            id,
-                            amount,
-                            facets,
-                            at,
-                            ..
-                        }) if id.to_string() == "wash_sale_reversal" => {
-                            Some((facets.tax, amount.to_f64_lossy(), at))
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                assert!(result.portfolio_state.proved_books_open());
-                assert_eq!(reversals.len(), 2, "{reversals:?}");
-                assert_eq!(reversals[0].0, cashflow::TaxFacet::RealizedLTCGUS);
-                assert!((reversals[0].1 - 6000. * fraction).abs() < 1e-8);
-                assert_eq!(reversals[1].0, cashflow::TaxFacet::RealizedGainCA);
-                // The whole loss the books reported, matched in full.
-                assert!((reversals[1].1 + sale.line.tax.ca_gain).abs() < 1e-8);
-                assert!(reversals.iter().all(|(_, _, on)| *on == at.date()));
-                assert!((result.portfolio_state.total_balance() - 20000.).abs() < 1e-8);
-            }
             assert_eq!(
                 original.native_position(account, source.id).unwrap().1,
                 Decimal::from(100)

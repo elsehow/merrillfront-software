@@ -66,37 +66,11 @@ pub struct Month {
 }
 
 impl Book {
-    /// Complete accounting boundary and currently owned home identities. Tax
-    /// history restoration must agree with this funded ledger, not a quote.
-    pub fn last_settled_month(&self) -> Option<usize> {
-        self.last_month
-    }
-    pub fn owned_homes(&self) -> impl Iterator<Item = (&str, usize)> {
-        self.positions
-            .iter()
-            .filter_map(|(key, p)| p.ledger.is_owned().then_some((key.as_str(), p.opened)))
-    }
-
     /// Sell the former home before a move, then quote the chosen home and this
     /// month's actual loan payment. A sale deficiency remains in its own entry
     /// when a later home is purchased; changing phases cannot overwrite debt.
     pub fn prepare(&self, month: usize, world: World, chosen: Option<HomeChoice>) -> Month {
         self.prepare_at(month, world, chosen, None)
-    }
-
-    /// Authoring amounts are today's CAD. Originate nominal CAD principal;
-    /// preserve it between renewals. Opening purchases/sales occur BEFORE this
-    /// month's house return; closing prices value the retained home/debt.
-    pub fn prepare_nominal(
-        &self,
-        month: usize,
-        world: World,
-        chosen: Option<HomeChoice>,
-        valuation: HousingValuation,
-    ) -> Month {
-        assert!(valuation.valid(), "invalid housing valuation");
-        assert_eq!(world.cad_to_usd, valuation.opening.cad_to_usd());
-        self.prepare_at(month, world, chosen, Some(valuation))
     }
 
     fn prepare_at(
@@ -266,22 +240,6 @@ impl Book {
 }
 
 impl Month {
-    /// What the month brought, known after its draws: the house's return
-    /// over it and the prices it closed at. A quote is prepared when the month
-    /// is decided, at its opening, with only what was known then; the month
-    /// marks its homes at what it brought. The exchange rate stays the one the
-    /// month opened at.
-    #[must_use]
-    pub fn with_outcome(mut self, house_return: f64, closing: Option<HousingPrices>) -> Self {
-        assert!(house_return.is_finite() && house_return >= -1.0);
-        self.world.house_return = house_return;
-        if let (Some(valuation), Some(closing)) = (&mut self.valuation, closing) {
-            valuation.closing = closing;
-            assert!(valuation.valid(), "a month closes at the rate it opened at");
-        }
-        self
-    }
-
     fn cad_to_real_usd(&self) -> f64 {
         self.world.cad_to_usd / self.valuation.map_or(1., |v| v.opening.usd_price_level())
     }
@@ -299,62 +257,8 @@ impl Month {
     pub fn valuations(&self) -> &BTreeMap<String, f64> {
         &self.valuations
     }
-    pub fn with_sale_tax(mut self, observations: Vec<super::HomeSaleTax>) -> Self {
-        assert!(
-            self.sale_tax.is_empty(),
-            "duplicate home sale tax assessment"
-        );
-        let keys: std::collections::BTreeSet<_> = observations.iter().map(|a| &a.key).collect();
-        assert_eq!(
-            keys.len(),
-            observations.len(),
-            "duplicate home sale tax key"
-        );
-        assert_eq!(
-            keys,
-            self.sales.iter().map(|s| &s.key).collect(),
-            "incomplete home sale tax assessment"
-        );
-        assert!(
-            observations.iter().all(|a| [
-                a.adjusted_basis_usd,
-                a.exclusion_used_usd,
-                a.us_short_term_usd,
-                a.us_long_term_usd
-            ]
-            .iter()
-            .all(|v| v.is_finite() && *v >= 0.)),
-            "invalid home sale tax assessment"
-        );
-        self.sale_tax = observations;
-        self
-    }
     pub fn sales(&self) -> &[super::HomeSale] {
         &self.sales
-    }
-    pub fn with_observation(mut self, observation: super::HousingObservation) -> Self {
-        assert!(observation.valid(), "invalid housing decision observation");
-        let owned_key = self
-            .next
-            .positions
-            .iter()
-            .find_map(|(key, p)| p.ledger.is_owned().then_some(key.as_str()));
-        let reported_key = observation
-            .occupancy
-            .as_ref()
-            .filter(|o| o.owned)
-            .map(|o| format!("{}:r{}", o.phase, o.rung));
-        assert_eq!(
-            owned_key,
-            reported_key.as_deref(),
-            "occupancy differs from actual home"
-        );
-        assert!(
-            observation.essential_demand_usd + 0.01 >= self.cash_due_usd(),
-            "housing costs missing from essential demand"
-        );
-        self.observation = Some(observation);
-        self
     }
     /// Commit this quote only alongside its actually funded account cash. The
     /// same account fold is used by native spending and the tax-funding preview;
@@ -482,15 +386,8 @@ impl Month {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{
-        PortfolioState,
-        action::{AllocationDecision, WithdrawalDecision},
-        mortgage::RateConvention,
-    };
-    use domain::{
-        currency::Currency,
-        time::{Date, Timestamp},
-    };
+    use crate::mortgage::RateConvention;
+    use domain::{currency::Currency, time::Date};
 
     fn world() -> World {
         World {
@@ -516,38 +413,6 @@ mod tests {
                 Date::from_ymd(2026, 1, 1).unwrap(),
             ),
         }
-    }
-
-    #[test]
-    fn quote_does_not_buy_or_debit_and_purchase_funding_is_atomic() {
-        let book = Book::default();
-        let quote = book.prepare(0, world(), Some(choice("family")));
-        assert_eq!(quote.upfront_usd(), 16_500.);
-        assert_eq!(quote.cash_due_usd(), 16_575.);
-        assert!(book.positions.is_empty());
-        let (home, receipt) = quote.settle(16_575.);
-        let w = WithdrawalDecision::single_account_default(
-            Currency::from_f64(16_675.),
-            Currency::zero(),
-            Currency::zero(),
-        );
-        let allocation = AllocationDecision {
-            stock_fraction: 0.6,
-            per_account: BTreeMap::new(),
-        };
-        let accounts = super::super::fold(
-            PortfolioState::new(50_000., 0.6),
-            &w,
-            &allocation,
-            Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap()),
-            0.,
-            receipt,
-        );
-        assert!((accounts.total_balance() - 33_325.).abs() < 1e-6);
-        assert_eq!(home.positions["family"].ledger.debt(), 80_000.);
-        let next = home.prepare(1, world(), Some(choice("family")));
-        assert_eq!(next.upfront_usd(), 0.);
-        assert_eq!(next.cash_due_usd(), 375.); // carrying 100 + loan 400, in USD
     }
 
     #[test]

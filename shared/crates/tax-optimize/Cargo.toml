@@ -19,18 +19,10 @@ rust_decimal = { workspace = true }
 thiserror    = { workspace = true }
 serde        = { workspace = true }
 serde_json   = { workspace = true }
-sha2         = "0.10"
 
 [dev-dependencies]
-preference  = { path = "../preference" }
-plan-loader = { path = "../plan-loader" }
-scoring     = { path = "../scoring" }
 test-support = { path = "../test-support" }
-testkit     = { path = "../testkit" }
-strategy    = { path = "../strategy" }
 proptest    = { workspace = true }
-serde_yaml  = "0.9"
-chrono      = { workspace = true }
 # The books proved against the Lean specification in `shared/spec`. Tests
 # only: `tests/spec_rebalance_review.rs` runs reviewed trades through them.
 books       = { path = "../../spec/rust" }

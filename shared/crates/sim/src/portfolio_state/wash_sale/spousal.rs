@@ -4,9 +4,6 @@ use super::*;
 use domain::household::RelationshipKind;
 use std::collections::BTreeSet;
 
-pub const MATCHING_CONTRACT: &str = "same_owner_and_plan_spouses_v1";
-pub const SPOUSE_IRA_ASSUMPTION: &str = "us_spouse_ira_permanent_denial_assumed";
-
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Marriage {
@@ -139,39 +136,4 @@ pub(super) fn spouses(
                     && marriage.contains(buyer, sold)
             })
         })
-}
-
-#[cfg(test)]
-pub(crate) fn test_household(
-    a: MemberId,
-    b: MemberId,
-    started: Date,
-    ended: Option<Date>,
-) -> plan::Household {
-    plan::Household {
-        id: domain::id::HouseholdId::new(),
-        founded_at: started,
-        members: [a, b]
-            .into_iter()
-            .map(|member| {
-                (
-                    member,
-                    plan::MemberInHousehold {
-                        member,
-                        role: domain::household::HouseholdRole::Partner,
-                        joined_at: started,
-                        exited_at: None,
-                        exit_reason: None,
-                    },
-                )
-            })
-            .collect(),
-        relationships: vec![plan::Relationship {
-            kind: RelationshipKind::SpouseOf,
-            members: [a, b].into(),
-            started_at: started,
-            ended_at: ended,
-        }],
-        heirs: Default::default(),
-    }
 }

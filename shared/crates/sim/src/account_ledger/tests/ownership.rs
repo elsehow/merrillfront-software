@@ -34,7 +34,7 @@ fn joint() -> Ownership {
 // spec's.
 #[test]
 fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
-    // The shares from spec_death_rules. The US steps up half the remaining
+    // The shares of Simulator/Death/Examples.lean. The US steps up half the remaining
     // gain. Canada either rolls the cost or deems one quarter sold at spot.
     for elects_out in [false, true] {
         let mut f = joint();

@@ -76,19 +76,6 @@ pub fn level_payment(balance: f64, monthly_rate: f64, n: u32) -> f64 {
     balance * monthly_rate / (1.0 - (1.0 + monthly_rate).powf(-n))
 }
 
-/// Outstanding principal after `paid` payments at an effective monthly rate.
-/// The closed form matches the constant-rate amortization schedule.
-pub fn remaining_balance(principal: f64, rate: f64, months: u32, paid: u32) -> f64 {
-    if principal <= 0.0 || paid >= months {
-        return 0.0;
-    }
-    if rate.abs() < ZERO_RATE_EPS {
-        return principal * (1.0 - paid as f64 / months as f64);
-    }
-    let growth = (1.0 + rate).powi(paid as i32);
-    (principal * growth - level_payment(principal, rate, months) * (growth - 1.0) / rate).max(0.0)
-}
-
 /// An actual payment receipt. Amounts use one consistent currency and price
 /// basis supplied by the caller. The nominal housing book supplies nominal CAD.
 /// Unpaid interest stays in the debt; there are no modeled late fees or debt
@@ -141,9 +128,6 @@ impl MortgageLedger {
     }
     pub fn balance(&self) -> f64 {
         self.balance
-    }
-    pub fn elapsed_months(&self) -> u32 {
-        self.elapsed
     }
     pub fn renewal_due(&self) -> bool {
         self.elapsed > 0
@@ -205,11 +189,6 @@ pub struct SaleReceipt {
     /// amount separately or preserve it as a liability.
     pub shortfall: f64,
 }
-impl SaleReceipt {
-    pub fn net_equity(&self) -> f64 {
-        self.cash_to_owner - self.shortfall
-    }
-}
 
 pub fn settle_sale(value: f64, selling_fraction: f64, loan_balance: f64) -> SaleReceipt {
     assert!(value.is_finite() && value >= 0.0);
@@ -259,9 +238,6 @@ impl HousingLedger {
     pub fn debt(&self) -> f64 {
         self.mortgage.balance()
     }
-    pub fn equity(&self) -> f64 {
-        self.value - self.debt()
-    }
     pub fn payment_due(&self) -> f64 {
         self.mortgage.payment_due()
     }
@@ -276,9 +252,6 @@ impl HousingLedger {
         if self.owned {
             self.value *= 1.0 + return_fraction;
         }
-    }
-    pub fn pay_month(&mut self, paid: f64) -> PaymentReceipt {
-        self.mortgage.settle(paid)
     }
     /// A transaction at this month's boundary first owes the interest accrued
     /// since the last boundary. Quote the scheduled payment before calling this,
@@ -296,10 +269,6 @@ impl HousingLedger {
         self.value = 0.0;
         self.owned = false;
         receipt
-    }
-    pub fn repay_deficiency(&mut self, cash_available: f64) -> f64 {
-        assert!(!self.owned, "a sale deficiency requires a sold home");
-        self.mortgage.repay_principal(cash_available)
     }
 }
 
@@ -373,31 +342,6 @@ impl Mortgage {
         self.origination
     }
 
-    /// How many per-term rates [`Self::schedule`] consumes — the number of
-    /// renewals the amortization spans, `ceil(amortization / term)`. Term 0 is
-    /// origination; terms `1..term_count` are renewals.
-    pub fn term_count(&self) -> usize {
-        if self.term_months == 0 {
-            return 0;
-        }
-        self.amortization_months.div_ceil(self.term_months) as usize
-    }
-
-    /// The month offsets (from origination) at which the coupon re-strikes — the
-    /// renewal boundaries `term, 2·term, …` strictly inside the amortization.
-    pub fn renewal_month_offsets(&self) -> Vec<u32> {
-        let mut out = Vec::new();
-        if self.term_months == 0 {
-            return out;
-        }
-        let mut m = self.term_months;
-        while m < self.amortization_months {
-            out.push(m);
-            m += self.term_months;
-        }
-        out
-    }
-
     /// Build the realized amortization schedule given the nominal ANNUAL rate for
     /// each term: `term_rates[0]` is the origination rate, `term_rates[k]` the
     /// rate locked at renewal `k`. At each term boundary the outstanding balance
@@ -457,25 +401,6 @@ pub struct MortgageSchedule {
 }
 
 impl MortgageSchedule {
-    /// Outstanding CAD principal at the start of month offset `m` (before that
-    /// month's payment). `m` past amortization end returns `0` (the loan is
-    /// discharged). This is the **net-worth contribution** of the mortgage (a
-    /// liability — the projection negates it).
-    pub fn balance_at(&self, m: u32) -> Currency<CAD> {
-        self.balances
-            .get(m as usize)
-            .copied()
-            .unwrap_or_else(Currency::<CAD>::zero)
-    }
-
-    /// CAD payment due in month offset `m`. `m` past amortization end returns `0`.
-    pub fn payment_at(&self, m: u32) -> Currency<CAD> {
-        self.payments
-            .get(m as usize)
-            .copied()
-            .unwrap_or_else(Currency::<CAD>::zero)
-    }
-
     /// The amortization length in months (number of scheduled payments).
     pub fn len_months(&self) -> u32 {
         self.payments.len() as u32
@@ -488,23 +413,6 @@ fn cad(x: f64) -> Currency<CAD> {
     Currency::<CAD>::new(Decimal::from_f64_retain(x).unwrap_or(Decimal::ZERO))
 }
 
-/// Government-rate observation shared by every mortgage adapter. The global
-/// real-dollar deck supplies a Canadian real rate. Legacy V7 supplies US real
-/// rate plus monthly inflation; with neither complete observation use zero.
-pub fn observed_government_rate(market: &crate::view::MarketView<'_>) -> f64 {
-    use domain::symbol::Symbol;
-    if let Some(rate) = market.latest_return_f64(&Symbol::new("SYNTH_CA_RATE")) {
-        return rate;
-    }
-    match (
-        market.latest_return_f64(&Symbol::new("SYNTH_REAL_RATE")),
-        market.latest_return_f64(&Symbol::new("SYNTH_INFLATION")),
-    ) {
-        (Some(real), Some(inflation)) => real + ((1. + inflation).powi(12) - 1.),
-        _ => 0.,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -515,77 +423,6 @@ mod tests {
 
     fn p(amount: i64) -> Currency<CAD> {
         Currency::<CAD>::new(Decimal::from(amount))
-    }
-
-    #[test]
-    fn sold_underwater_home_retains_debt_and_cannot_earn_house_returns() {
-        let loan = MortgageLedger::new(
-            Mortgage::new(p(80_000), 300, 60, RateConvention::Monthly, d(2026, 1)),
-            0.12,
-        );
-        let mut home = HousingLedger::purchased(100_000., loan, 20_000.);
-        home.mark(-0.5);
-        let before = home.equity();
-        let sale = home.sell(0.05);
-        assert_eq!(sale.cash_to_owner, 0.);
-        assert_eq!(sale.shortfall, 32_500.);
-        assert_eq!(home.debt(), sale.shortfall);
-        assert_eq!(home.equity(), before - sale.selling_cost);
-        home.mark(10.0);
-        assert_eq!(home.value(), 0.);
-        assert!(!home.is_owned());
-        let payment = home.pay_month(500.);
-        assert_eq!(payment.interest, 325.);
-        assert_eq!(home.debt(), 32_325.);
-        assert_eq!(home.repay_deficiency(100_000.), 32_325.);
-        assert_eq!(home.debt(), 0.);
-    }
-
-    #[test]
-    fn solvent_sale_converts_equity_to_cash_less_costs_exactly_once() {
-        let loan = MortgageLedger::new(
-            Mortgage::new(p(80_000), 300, 60, RateConvention::Monthly, d(2026, 1)),
-            0.,
-        );
-        let mut home = HousingLedger::purchased(100_000., loan, 20_000.);
-        let paid = home.pay_month(1000.);
-        assert_eq!(paid.cash_paid, 1000.);
-        home.mark(0.1);
-        let equity = home.equity();
-        let sale = home.sell(0.05);
-        assert!((sale.cash_to_owner - (equity - sale.selling_cost)).abs() < 1e-8);
-        assert_eq!(sale.shortfall, 0.);
-        assert_eq!(home.equity(), 0.);
-    }
-
-    #[test]
-    fn paid_ledger_matches_projection_across_renewals() {
-        let contract = Mortgage::new(
-            p(800_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2026, 1),
-        );
-        let rates = [0.04, 0.08, 0.01, 0.06, 0.03];
-        let schedule = contract.schedule(&rates);
-        let mut ledger = MortgageLedger::new(contract, rates[0]);
-        for m in 0..300u32 {
-            if m % 60 == 0 {
-                ledger.renew(rates[(m / 60) as usize]);
-            }
-            assert!((ledger.payment_due() - schedule.payment_at(m).to_f64_lossy()).abs() < 1e-6);
-            let paid = ledger.settle(ledger.payment_due());
-            assert!(
-                (paid.closing_balance - schedule.balance_at(m + 1).to_f64_lossy()).abs() < 1e-6
-            );
-            assert!(
-                (paid.opening_balance + paid.interest - paid.cash_paid - paid.closing_balance)
-                    .abs()
-                    < 1e-7
-            );
-        }
-        assert!(ledger.balance() < 1e-6);
     }
 
     #[test]
@@ -603,18 +440,6 @@ mod tests {
         assert_eq!(third.closing_balance, 0.0);
         assert!(third.cash_paid < 10_000.0);
         assert_eq!(ledger.payment_due(), 0.0);
-    }
-
-    #[test]
-    fn sale_cash_and_debt_conserve_value_including_underwater_homes() {
-        for value in [0., 50_000., 100_000., 250_000.] {
-            let sale = settle_sale(value, 0.05, 100_000.);
-            assert!(
-                (value - sale.selling_cost - sale.loan_repaid - sale.cash_to_owner).abs() < 1e-8
-            );
-            assert!((100_000. - sale.loan_repaid - sale.shortfall).abs() < 1e-8);
-            assert!((sale.net_equity() - (value * 0.95 - 100_000.)).abs() < 1e-8);
-        }
     }
 
     #[test]
@@ -646,136 +471,5 @@ mod tests {
     fn zero_rate_payment_is_straight_line() {
         // No interest ⇒ payment is principal / n exactly.
         assert!((level_payment(360_000.0, 0.0, 360) - 1000.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn schedule_amortizes_to_zero_at_amortization_end() {
-        // 25-year amortization, 5-year terms, constant 5% — closes at ≈ 0.
-        let mort = Mortgage::new(
-            p(500_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        let sched = mort.schedule(&[0.05]); // last-rate reuse covers all 5 terms
-        assert_eq!(sched.len_months(), 300);
-        assert_eq!(sched.balance_at(0), p(500_000));
-        // Final outstanding balance is clamped to exactly zero.
-        assert_eq!(sched.balance_at(300), Currency::<CAD>::zero());
-        // Past the end is also zero (discharged).
-        assert_eq!(sched.balance_at(999), Currency::<CAD>::zero());
-    }
-
-    #[test]
-    fn balance_is_monotonically_decreasing_under_a_fixed_positive_rate() {
-        let mort = Mortgage::new(
-            p(400_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        let sched = mort.schedule(&[0.045]);
-        let mut prev = sched.balance_at(0).to_f64_lossy();
-        for m in 1..=300 {
-            let b = sched.balance_at(m).to_f64_lossy();
-            assert!(b <= prev + 1e-6, "balance rose at month {m}: {b} > {prev}");
-            prev = b;
-        }
-    }
-
-    #[test]
-    fn renewal_at_a_higher_rate_re_strikes_the_payment_upward() {
-        // Term 0 at 3%, renewal at 7% (month 60). The payment must JUMP at the
-        // renewal boundary — the financing-side sequence risk ADR 0074 prices —
-        // and the loan still closes by the amortization end.
-        let mort = Mortgage::new(
-            p(500_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        let sched = mort.schedule(&[0.03, 0.07]);
-        let pay_term0 = sched.payment_at(59).to_f64_lossy();
-        let pay_term1 = sched.payment_at(60).to_f64_lossy();
-        assert!(
-            pay_term1 > pay_term0,
-            "renewal payment {pay_term1} should exceed pre-renewal {pay_term0}"
-        );
-        // Payment is flat WITHIN a term (the lock that hedges rate risk).
-        assert_eq!(
-            sched.payment_at(0).to_f64_lossy(),
-            sched.payment_at(59).to_f64_lossy()
-        );
-        assert_eq!(
-            sched.payment_at(60).to_f64_lossy(),
-            sched.payment_at(119).to_f64_lossy()
-        );
-        // Still discharges by amortization end.
-        assert_eq!(sched.balance_at(300), Currency::<CAD>::zero());
-    }
-
-    #[test]
-    fn renewal_offsets_and_term_count_match_the_amortization() {
-        let mort = Mortgage::new(
-            p(500_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        // 300 / 60 = 5 terms; renewals strictly inside ⇒ 60,120,180,240.
-        assert_eq!(mort.term_count(), 5);
-        assert_eq!(mort.renewal_month_offsets(), vec![60, 120, 180, 240]);
-        // A non-multiple amortization rounds the term count up.
-        let m2 = Mortgage::new(
-            p(100_000),
-            310,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        assert_eq!(m2.term_count(), 6); // ceil(310/60)
-        assert_eq!(m2.renewal_month_offsets(), vec![60, 120, 180, 240, 300]);
-    }
-
-    #[test]
-    fn zero_principal_is_an_all_zero_schedule() {
-        // A fully-funded (all-cash) purchase: no loan, no payments, no balance.
-        let mort = Mortgage::new(
-            Currency::<CAD>::zero(),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        let sched = mort.schedule(&[0.05]);
-        assert_eq!(sched.balance_at(0), Currency::<CAD>::zero());
-        for m in 0..300 {
-            assert_eq!(sched.payment_at(m), Currency::<CAD>::zero());
-        }
-    }
-
-    #[test]
-    fn short_rate_vector_reuses_the_last_rate_for_remaining_terms() {
-        // Supplying one rate must behave like supplying it for every term.
-        let mort = Mortgage::new(
-            p(500_000),
-            300,
-            60,
-            RateConvention::CanadianFixed,
-            d(2029, 7),
-        );
-        let one = mort.schedule(&[0.05]);
-        let five = mort.schedule(&[0.05, 0.05, 0.05, 0.05, 0.05]);
-        for m in 0..=300 {
-            assert_eq!(
-                one.balance_at(m),
-                five.balance_at(m),
-                "balance differs at {m}"
-            );
-        }
     }
 }

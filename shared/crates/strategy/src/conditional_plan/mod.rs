@@ -7,21 +7,11 @@ use crate::tpaw::{
         precompute_tpaw_for_run,
     },
     single_month::{
-        FundingRule, TpawExpectedRunData, TpawRunParams, compute_tpaw_expected_run_data,
-        expected_month_data, single_month_with_spending,
+        TpawExpectedRunData, compute_tpaw_expected_run_data, single_month_with_spending,
     },
 };
 use crate::withdrawal::result::SingleMonthOutcomePublic;
 use std::sync::Arc;
-
-pub mod detailed;
-pub mod housing;
-pub mod native;
-pub mod native_housing;
-mod native_residence;
-pub mod reference;
-pub mod schedule;
-pub mod tax_budget;
 
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,15 +33,6 @@ pub struct Assumptions {
 #[derive(Debug, thiserror::Error)]
 #[error("invalid conditional Plan policy: {0}")]
 pub struct PolicyError(pub &'static str);
-
-pub fn params() -> TpawRunParams {
-    TpawRunParams {
-        withdrawal_start_month: 0,
-        discretionary_spending_ceiling: None,
-        discretionary_spending_floor: None,
-        funding_rule: FundingRule::Dial,
-    }
-}
 
 /// Current observed cashflow budget, in real USD. This is consumption and
 /// actual cash income, not a forecast tax reserve or a housing capital transfer.
@@ -167,7 +148,6 @@ impl ForecastPolicy {
         let expected = anchor.map_or_else(
             || {
                 compute_tpaw_expected_run_data(
-                    &params(),
                     wealth,
                     &forecast.income,
                     &forecast.essential,
@@ -175,8 +155,6 @@ impl ForecastPolicy {
                     a.stock_monthly as f32,
                     a.bond_monthly as f32,
                     &pre,
-                    None,
-                    None,
                 )
                 .expected_data
                 .into()
@@ -261,9 +239,7 @@ impl ForecastPolicy {
         reference: &TpawExpectedRunData,
     ) -> SingleMonthOutcomePublic {
         single_month_with_spending(
-            m,
             balance,
-            &params(),
             budget.income,
             budget.essential,
             budget.flexible,
@@ -272,72 +248,9 @@ impl ForecastPolicy {
             &self.pre[m],
             false,
             Some(reference),
-            None,
-            None,
-            None,
             held,
             planned,
         )
-    }
-    pub(super) fn opening_wealth(&self) -> f64 {
-        self.expected[0].financial_wealth_starting
-    }
-
-    pub(super) fn reference_data(
-        &self,
-        month: usize,
-        balance: f64,
-        budget: CurrentBudget,
-    ) -> TpawExpectedRunData {
-        expected_month_data(
-            balance,
-            budget.income,
-            budget.essential,
-            budget.flexible,
-            &self.pre[month],
-            params().funding_rule,
-        )
-    }
-
-    /// A deterministic reference step under the declared return assumptions.
-    /// This supplies the spending dial's baseline, not a Monte Carlo estimate
-    /// of expected outcomes or a second accounting engine.
-    pub(super) fn reference_step(
-        &self,
-        m: usize,
-        balance: f64,
-        held: Option<f32>,
-        planned: bool,
-    ) -> (TpawExpectedRunData, SingleMonthOutcomePublic) {
-        let f = &self.forecast;
-        let reference = self.reference_data(
-            m,
-            balance,
-            CurrentBudget {
-                income: f.income[m],
-                essential: f.essential[m],
-                flexible: f.flexible[m],
-            },
-        );
-        let outcome = single_month_with_spending(
-            m,
-            balance,
-            &params(),
-            f.income[m],
-            f.essential[m],
-            f.flexible[m],
-            self.assumptions.stock_monthly as f32,
-            self.assumptions.bond_monthly as f32,
-            &self.pre[m],
-            true,
-            None,
-            None,
-            None,
-            None,
-            held,
-            planned,
-        );
-        (reference, outcome)
     }
 }
 

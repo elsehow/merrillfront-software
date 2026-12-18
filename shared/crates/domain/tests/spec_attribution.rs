@@ -13,159 +13,18 @@
 //! by its shares, and a jointly held account equally. Shares are fractions
 //! that add up to one within a millionth, refused otherwise when built or
 //! read; income is divided by each share over all of them, as the
-//! specification's weights are. The first tests run the simulation; the last
-//! compares `divide` with a transcription of the specification's.
+//! specification's weights are. These tests compare `divide` with a
+//! transcription of the specification's.
 
-use cashflow::{CashflowEvent, TaxFacet};
-use domain::account_type::AccountType;
-use domain::currency::{Currency, CurrencyFacet};
-use domain::id::{AccountId, EventId, LotId, MemberId};
-use domain::quantity::Quantity;
-use domain::symbol::Symbol;
-use domain::time::{Date, Timestamp};
+use domain::id::MemberId;
 use domain::{ContributionShare, ContributionShares, TaxAttribution};
-use events::{Actor, EventLog, StrategyId, SystemActor};
-use portfolio::{AccountEvent, TradeEvent, build_account_event, build_trade_event};
 use proptest::prelude::*;
 use rust_decimal::Decimal;
-use sim::action::{Action, WithdrawalDecision};
-use sim::{MCRunner, MockSampler, MockStrategy};
 use std::collections::{BTreeMap, BTreeSet};
 use std::str::FromStr;
 
 fn share(value: &str) -> ContributionShare {
     ContributionShare::new(Decimal::from_str(value).unwrap()).unwrap()
-}
-
-fn at(year: i32) -> Timestamp {
-    Timestamp::from_date(Date::from_ymd(year, 1, 1).unwrap())
-}
-
-/// Two members, in `MemberId` order.
-fn two_members() -> (MemberId, MemberId) {
-    let one = MemberId::new();
-    let other = MemberId::new();
-    (one.min(other), one.max(other))
-}
-
-/// A taxable account owned by `first` and `second` under `attribution`. It
-/// holds $30,000 of shares bought in 2020 for nothing, so a sale realizes all
-/// it brings in. In 2027 the household withdraws $9,000 from it. Returns the
-/// US long-term gain observed for each member.
-fn gain_of_a_withdrawal(
-    first: MemberId,
-    second: MemberId,
-    attribution: TaxAttribution,
-) -> BTreeMap<MemberId, Decimal> {
-    let account = AccountId::new();
-    let mut log = EventLog::in_memory();
-    let actor = Actor::System(SystemActor::InitialPlanIngest);
-    for event in [
-        AccountEvent::Opened {
-            id: account,
-            legal_owners: BTreeSet::from([first, second]),
-            tax_attribution: attribution,
-            account_type: AccountType::Taxable,
-            brokerage: None,
-            opened_at: Date::from_ymd(2020, 1, 1).unwrap(),
-            currency: CurrencyFacet::Usd,
-        },
-        AccountEvent::Contributed {
-            id: account,
-            amount: Currency::new(Decimal::from(30_000)),
-            source: None,
-        },
-    ] {
-        log.append(build_account_event(
-            &event,
-            EventId::new(),
-            at(2020),
-            actor.clone(),
-        ))
-        .unwrap();
-    }
-    log.append(build_trade_event(
-        &TradeEvent::Buy {
-            account,
-            symbol: Symbol::new("STOCKS"),
-            lot_id: LotId::new(),
-            quantity: Quantity::new(Decimal::from(100)),
-            unit_cost: Currency::new(Decimal::ZERO),
-            ca_cost: Currency::zero(),
-        },
-        EventId::new(),
-        at(2020),
-        actor,
-    ))
-    .unwrap();
-    let withdrawal = WithdrawalDecision::new(
-        Currency::new(Decimal::from(9_000)),
-        Currency::zero(),
-        Currency::zero(),
-        BTreeMap::from([(account, Currency::new(Decimal::from(9_000)))]),
-    );
-    let strategy = MockStrategy::new(StrategyId("wd".into()), Action::Withdrawal(withdrawal));
-    let runner = MCRunner::with_strategy_from_log(
-        MockSampler::new(vec![]),
-        strategy,
-        vec![Timestamp::from_date(Date::from_ymd(2027, 6, 1).unwrap())],
-        &log,
-    )
-    .unwrap();
-    let result = runner.run_path(&log, 0);
-
-    let mut gains: BTreeMap<MemberId, Decimal> = BTreeMap::new();
-    for event in result.log.iter() {
-        if event.variant != "CashflowEvent::IncomeObserved" {
-            continue;
-        }
-        if let CashflowEvent::IncomeObserved {
-            member,
-            amount,
-            facets,
-            ..
-        } = cashflow::codec::decode(event).unwrap()
-        {
-            if facets.tax == TaxFacet::RealizedLTCGUS {
-                *gains.entry(member).or_default() += amount.amount();
-            }
-        }
-    }
-    gains
-}
-
-/// An account split a quarter and three quarters by contribution. The
-/// specification divides the $9,000 gain as $2,250 and $6,750, and so does
-/// production.
-#[test]
-fn a_split_account_divides_its_gain_by_the_shares() {
-    let (first, second) = two_members();
-    let split = TaxAttribution::split_by_contribution(BTreeMap::from([
-        (first, share("0.25")),
-        (second, share("0.75")),
-    ]))
-    .unwrap();
-    assert_eq!(
-        gain_of_a_withdrawal(first, second, split),
-        BTreeMap::from([
-            (first, Decimal::from(2_250)),
-            (second, Decimal::from(6_750)),
-        ])
-    );
-}
-
-/// A jointly held account with nothing else stated divides its gain equally.
-#[test]
-fn a_joint_account_divides_its_gain_equally() {
-    let (first, second) = two_members();
-    let joint = TaxAttribution::joint_and_several(BTreeSet::from([first, second])).unwrap();
-    assert_eq!(
-        gain_of_a_withdrawal(first, second, joint),
-        BTreeMap::from([
-            (first, Decimal::from(4_500)),
-            (second, Decimal::from(4_500)),
-        ])
-    );
 }
 
 /// Shares are fractions that must add up to one, give or take a millionth,

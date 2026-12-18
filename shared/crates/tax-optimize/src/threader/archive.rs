@@ -104,24 +104,8 @@ impl NominalYearThreader {
             .map(|saved| saved.as_ref().clone())
             .ok_or("nominal settlements were not recorded or are forecast-only")
     }
-    pub(crate) fn discard_archive(&mut self) {
-        self.archive = None;
-    }
 }
 impl Archive {
-    pub(crate) fn opening(&self) -> Self {
-        Self {
-            records: vec![],
-            household: None,
-            ..self.clone()
-        }
-    }
-    pub(crate) fn members(&self) -> BTreeSet<MemberId> {
-        self.initial_ca_allowable.iter().map(|(m, _)| *m).collect()
-    }
-    pub(crate) fn years(&self) -> Vec<i32> {
-        self.records.iter().map(|r| r.input.us.year.0).collect()
-    }
     pub(super) fn record(&mut self, input: Inputs, settlement: YearSettlement) {
         self.records.push(Record { input, settlement });
     }
@@ -385,7 +369,5 @@ mod tests {
         );
         assert_eq!(serde_json::to_vec(&t.archive().unwrap()).unwrap(), before);
         roundtrip(&t);
-        t.discard_archive();
-        assert!(t.archive().is_err());
     }
 }

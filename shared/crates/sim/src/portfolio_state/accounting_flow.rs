@@ -2,7 +2,7 @@
 //! including receipts and the replacement journal, on error.
 use super::{RuntimeAccount, wash_sale::ReplacementJournal};
 use cashflow::accounting::AccountingValuation;
-use domain::{AccountType, asset_class::AssetClass, id::AccountId, time::Date};
+use domain::{AccountType, id::AccountId, time::Date};
 use rust_decimal::prelude::ToPrimitive;
 use std::collections::BTreeMap;
 
@@ -58,18 +58,6 @@ impl FlowAccounting<'_> {
     ) -> Result<(), &'static str> {
         self.account_event(accounts, id, |flow, account| {
             flow.credit_account(id, account, amount, source)
-        })
-    }
-
-    pub fn distribution(
-        &mut self,
-        id: AccountId,
-        accounts: &mut BTreeMap<AccountId, RuntimeAccount>,
-        amount: f64,
-        asset: AssetClass,
-    ) -> Result<(), &'static str> {
-        self.account_event(accounts, id, |flow, account| {
-            flow.distribution_account(id, account, amount, asset)
         })
     }
 
@@ -140,28 +128,6 @@ impl FlowAccounting<'_> {
         let acquired = account.credit_investment(amount, self.at, fx, id, source);
         self.journal
             .capture_staged(id, account, acquired, self.at, self.valuation)
-    }
-
-    fn distribution_account(
-        &mut self,
-        id: AccountId,
-        account: &mut RuntimeAccount,
-        amount: f64,
-        asset: AssetClass,
-    ) -> Result<(), &'static str> {
-        let fx = self
-            .valuation
-            .cad_to_usd()
-            .to_f64()
-            .ok_or("invalid distribution FX")?;
-        let acquired = account.reinvest_distribution(amount, self.at, fx, id, asset);
-        self.journal.capture_staged(
-            id,
-            account,
-            acquired.into_iter().map(|lot| (asset, lot)),
-            self.at,
-            self.valuation,
-        )
     }
 
     fn withdraw_account(

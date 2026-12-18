@@ -117,7 +117,7 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{housing_accounting::HousingValuation, mortgage::RateConvention};
+    use crate::mortgage::RateConvention;
     use domain::{currency::Currency, time::Date};
     use serde_json::json;
 
@@ -146,58 +146,6 @@ mod tests {
         assert_eq!(&copy, book);
         assert_eq!(serde_json::to_vec(&copy.archive()).unwrap(), bytes);
         copy
-    }
-
-    #[test]
-    fn archive_retains_renewals_unpaid_bills_sale_deficiency_and_nominal_prices() {
-        for nominal in [false, true] {
-            let mut original = Book::default();
-            let mut resumed = roundtrip(&original);
-            let mut usd = 1.;
-            let mut cad = 1.;
-            for m in 0..80 {
-                let fx = 0.73 + (m % 7) as f64 * 0.01;
-                let prices = HousingValuation {
-                    opening: HousingPrices::new(usd, cad, fx).unwrap(),
-                    closing: HousingPrices::new(usd * 1.003, cad * 1.004, fx).unwrap(),
-                };
-                let world = World {
-                    cad_to_usd: fx,
-                    house_return: if m == 13 { -0.9 } else { 0.002 },
-                    government_annual_rate: 0.03 + (m / 12) as f64 * 0.01,
-                };
-                let selected = match m {
-                    0..=13 => Some(home("first")),
-                    14..=39 => Some(home("second")),
-                    _ => None,
-                };
-                let prepare = |book: &Book| {
-                    if nominal {
-                        book.prepare_nominal(m, world, selected.clone(), prices)
-                    } else {
-                        book.prepare(m, world, selected.clone())
-                    }
-                };
-                let a = prepare(&original);
-                let b = prepare(&resumed);
-                assert_eq!(a.cash_due_usd(), b.cash_due_usd());
-                assert_eq!(a.sale_proceeds_usd(), b.sale_proceeds_usd());
-                assert_eq!(a.sales(), b.sales());
-                let funded = a.upfront_usd() + (a.cash_due_usd() - a.upfront_usd()) * 0.4;
-                let (next, expected) = a.settle(funded);
-                let (copy, actual) = b.settle(funded);
-                assert_eq!(actual, expected);
-                assert_eq!(copy, next);
-                if m == 14 {
-                    assert_eq!(copy.positions.len(), 2);
-                    assert!(actual.unpaid_costs_cad > 0.);
-                }
-                original = next;
-                resumed = roundtrip(&copy);
-                usd = prices.closing.usd_price_level();
-                cad = prices.closing.cad_price_level();
-            }
-        }
     }
 
     #[test]

@@ -14,7 +14,6 @@ events       = { path = "../events" }
 market       = { path = "../market" }
 plan         = { path = "../plan" }
 portfolio    = { path = "../portfolio" }
-preference   = { path = "../preference" }
 tax          = { path = "../tax" }
 rand         = { workspace = true }
 rand_chacha  = { workspace = true }
@@ -30,5 +29,4 @@ books        = { path = "../../spec/rust" }
 
 [dev-dependencies]
 proptest     = { workspace = true }
-tempfile     = { workspace = true }
 test-support = { path = "../test-support" }
