@@ -5,7 +5,7 @@ use std::io::Read;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail, ensure};
-use chrono::NaiveDate;
+use chrono::{Datelike, NaiveDate};
 use regex::Regex;
 use serde::Serialize;
 use serde_json::value::RawValue;
@@ -262,8 +262,8 @@ pub fn ishares(raw: &[u8]) -> Result<HoldingsTable> {
         dates.next().is_none(),
         "expected exactly one iShares source date"
     );
-    let as_of = NaiveDate::parse_from_str(date, "%b %d, %Y")
-        .or_else(|_| NaiveDate::parse_from_str(date, "%d-%b-%Y"))
+    let as_of = source_date(date, "%b %d, %Y")
+        .or_else(|_| source_date(date, "%d-%b-%Y"))
         .with_context(|| format!("unrecognized iShares source date: {date}"))?;
     let names = header(
         &rows[start],
@@ -352,7 +352,7 @@ pub fn schwab(raw: &[u8]) -> Result<HoldingsTable> {
             "malformed Schwab holdings row or footer boundary"
         );
         let record: BTreeMap<_, _> = names.iter().cloned().zip(row).collect();
-        dates.insert(NaiveDate::parse_from_str(
+        dates.insert(source_date(
             record["As-Of-Date"]
                 .text()
                 .context("missing Schwab holdings date")?,
@@ -448,7 +448,7 @@ pub fn vanguard(raw: &[u8]) -> Result<VanguardHoldings> {
     let input: Object<'_> = serde_json::from_str(decode(raw)?)?;
     let (as_of, layout, equity, supplemental) = if let Some(details) = input.get("holdingDetails") {
         let details = serde_json::from_str::<Object<'_>>(details.get())?;
-        let as_of = NaiveDate::parse_from_str(&text(&details, "asOfDate")?, "%m/%d/%Y")?;
+        let as_of = source_date(&text(&details, "asOfDate")?, "%m/%d/%Y")?;
         let equity = objects(&details, "equityHoldings")?;
         (
             as_of,
@@ -482,18 +482,13 @@ pub fn vanguard(raw: &[u8]) -> Result<VanguardHoldings> {
             );
         }
         let prefix = date.get(..10).context("invalid Vanguard asOfDate")?;
-        (
-            NaiveDate::parse_from_str(prefix, "%Y-%m-%d")?,
-            "stockPage",
-            equity,
-            None,
-        )
+        (source_date(prefix, "%Y-%m-%d")?, "stockPage", equity, None)
     } else {
         let date = text(&input, "latestEffectiveDate")?;
         let holdings = serde_json::from_str::<Object<'_>>(field(&input, &date)?.get())?;
         let equity = objects(&holdings, "equity")?;
         (
-            NaiveDate::parse_from_str(&date, "%Y-%m-%d")?,
+            source_date(&date, "%Y-%m-%d")?,
             "effectiveDate",
             equity,
             Some((
@@ -528,4 +523,33 @@ pub fn vanguard(raw: &[u8]) -> Result<VanguardHoldings> {
         equity,
         categories,
     })
+}
+
+/// A source's calendar date. The four-digit years 0001 to 9999 are the ones
+/// its ISO text can carry to every reader.
+fn source_date(text: &str, format: &str) -> Result<NaiveDate> {
+    let date = NaiveDate::parse_from_str(text, format)?;
+    ensure!(
+        (1..=9999).contains(&date.year()),
+        "source date outside years 1 to 9999: {text}"
+    );
+    Ok(date)
+}
+
+#[cfg(test)]
+mod source_date_tests {
+    use super::source_date;
+
+    #[test]
+    fn a_source_date_keeps_a_four_digit_year() {
+        assert_eq!(
+            source_date("Oct 02, 2026", "%b %d, %Y")
+                .unwrap()
+                .to_string(),
+            "2026-10-02"
+        );
+        assert!(source_date("Oct 02,0", "%b %d, %Y").is_err());
+        assert!(source_date("0000-10-02", "%Y-%m-%d").is_err());
+        assert!(source_date("10/02/12026", "%m/%d/%Y").is_err());
+    }
 }
