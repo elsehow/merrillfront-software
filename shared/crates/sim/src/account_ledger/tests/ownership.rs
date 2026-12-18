@@ -27,6 +27,11 @@ fn joint() -> Ownership {
     }
 }
 
+// Lean: Simulator/Death/Examples.lean, "Two US citizens resident in Canada"
+// (the US counts half of a joint block, Canada the dead person's own share
+// and rolls it over) and "A spouse not resident in Canada" (an election out,
+// 70(6.2), deems it sold). It uses its own amounts; `lean_examples` runs the
+// spec's.
 #[test]
 fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
     // The shares from spec_death_rules. The US steps up half the remaining
@@ -223,6 +228,10 @@ fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
     assert!(quote([180_000., 20_000.], 1) > quote([180_000., 20_000.], 0));
 }
 
+// Lean: Core/Books/Examples.lean, "A death" (a sole owner's lot passes to the
+// spouse, who keeps the US basis of their own lot and pools the Canadian cost)
+// and "A pool reached in part" (an election out deems the lot sold at its
+// value, which becomes the survivor's cost). Its amounts are its own.
 #[test]
 fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() {
     let o = opening(vec![
@@ -461,6 +470,9 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
 
 #[path = "annual.rs"]
 mod annual;
+
+#[path = "lean_examples.rs"]
+mod lean_examples;
 
 #[test]
 fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {

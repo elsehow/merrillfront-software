@@ -367,6 +367,41 @@ mod tests {
         }
     }
 
+    /// The table of `Law/US/Shelters.lean` and `Law/Canada/Shelters.lean`
+    /// (the examples of `Simulator/Register/Examples.lean` run it on a sale),
+    /// wrapper by wrapper: an ordinary account is sheltered by neither, a
+    /// TFSA by Canada alone, a 529 plan and an HSA by the US alone, and an
+    /// RRSP, an IRA, a 401(k) and a governmental 457(b) plan by both.
+    #[test]
+    fn the_shelters_are_the_specifications_table() {
+        use AccountType::*;
+        let plan529 = Plan529 {
+            beneficiary: MemberId::new(),
+        };
+        // The specification's wrapper, the account types it stands for, and
+        // whether the US and Canada shelter it.
+        let table: [(&str, Vec<AccountType>, bool, bool); 8] = [
+            ("ordinary", vec![Taxable, CaNonRegistered], false, false),
+            ("tfsa", vec![Tfsa], false, true),
+            ("rrsp", vec![Rrsp], true, true),
+            ("ira", vec![TraditionalIra, RothIra], true, true),
+            ("plan529", vec![plan529], true, false),
+            ("hsa", vec![Hsa], true, false),
+            ("elective", vec![Plan401k], true, true),
+            ("governmental", vec![Plan457b], true, true),
+        ];
+        for (wrapper, accounts, us, canada) in table {
+            for account in accounts {
+                assert_eq!(US.shelters(account), us, "US, {wrapper}: {account:?}");
+                assert_eq!(
+                    CANADA.shelters(account),
+                    canada,
+                    "Canada, {wrapper}: {account:?}"
+                );
+            }
+        }
+    }
+
     /// `Law/Taxed.lean`'s reading: each country taxes, as it arises, what is
     /// realized in the accounts it does not shelter.
     #[test]
