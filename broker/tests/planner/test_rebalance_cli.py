@@ -208,7 +208,7 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
     funds = {'VT': (50, 50), 'VTI': (100, 0), 'SCHB': (100, 0), 'VXUS': (0, 100)}
     data = composition_data(tmp_path / 'composition', funds=funds, **composition)
     (data / 'quotes.json').write_text(json.dumps({s: dict(price=p, as_of=DAY.isoformat()) for s, p in (
-        ('VTI', '100'), ('SCHB', '100'), ('VXUS', '50'), ('VGSH', '50'))}))
+        ('VT', '100'), ('VTI', '100'), ('SCHB', '100'), ('VXUS', '50'), ('VGSH', '50'))}))
     world = World(tmp_path, config, data)
     world.run('init', '--write')
     world.manifest(direct_securities=None)
@@ -221,19 +221,21 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
     return world
 
 
-def test_tax_aware_objective_harvests_the_loss_lot_and_funds_every_sleeve(fund_world):
+def test_rule_sells_the_loss_lot_first_and_buys_only_the_benchmark_and_bond_funds(fund_world):
     world = fund_world
     world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
     aware = world.run('propose', '--write')['proposal']
     assert world.status()[0]['complete']
-    assert aware['objective'] == 'tax_aware' and search_passed(aware['solver_status'], aware['diagnostics']) and aware['within_band']
-    sold = {s['lot_idx']: s for s in aware['sells']}
-    # The whole loss lot goes first; only part of the gain lot is needed to reach the band.
-    assert sold[1]['quantity'] == 400 and sold[1]['pnl'] == -4000
-    assert 0 < sold[0]['quantity'] < 500
-    assert aware['stats']['total_losses_harvested'] == 4000
+    assert aware['objective'] == 'tax_aware' and aware['solver_status'] == 'rule' and aware['within_band']
+    assert search_passed(aware['solver_status'], aware['diagnostics'])
+    # Stock is above its band: the lot nearest its cost goes first, here the whole loss lot. That leaves the fund's
+    # one company 25,901.07 above its target against a limit of 4,505.35; each dollar moved to the benchmark fund
+    # removes half a dollar, so 428 shares of the gain lot go whatever their gain.
+    assert [(s['lot_idx'], s['quantity'], s['pnl']) for s in aware['sells']] == [(1, 400, -4000), (0, 428, 8560)]
+    assert aware['rule']['reasons'] == {'1': 'band', '0': 'company_limit'}
+    assert aware['stats']['total_losses_harvested'] == 4000 and aware['stats']['total_gains_realized'] == 8560
     bought = {o['symbol']: o['shares'] for o in aware['orders']}
-    assert bought.get('VXUS', 0) > 0 and bought.get('VGSH', 0) > 0  # the Elm gap and the bond sleeve
+    assert set(bought) == {'VT', 'VGSH'} and all(shares > 0 for shares in bought.values())
     assert aware['tax_scenarios']['ca']  # before-credit Canadian assessment travels with the proposal
     assert any(f['code'] == 'replay_matched' for f in world.run('check', 'proposal', '--replay')['findings'])
     world.run('policy', 'confirm', '--drift-band', '.02', '--confirmed-by', OWNER, '--write')
@@ -376,7 +378,10 @@ def test_full_path_reaches_a_replayable_proposal(world):
     assert payload['complete'] and payload['met'] == len(IN_SCOPE) and not payload['next_actions']
     assert search_passed(proposal['solver_status'], proposal['diagnostics']) and proposal['within_band']
     assert [s['symbol'] for s in proposal['sells']] == ['EXAMPLE']
-    assert {o['symbol'] for o in proposal['orders']} == {'VTI', 'VGSH'}
+    # The rule buys the benchmark fund and the bond fund only, in whole shares.
+    assert {o['symbol'] for o in proposal['orders']} == {'VT', 'VGSH'}
+    # Five hundred shares remove the excess; the company limit asks for 420 more.
+    assert proposal['solver_status'] == 'rule' and proposal['rule']['measures']['sold_usd'] == '82800'
     assert all(isinstance(o['shares'], int) for o in proposal['orders'])
     # No stock in this invented book waits for the long-term rate.
     assert proposal['deferred_consolidations'] == []
@@ -621,16 +626,3 @@ def test_existing_report_import_is_a_validated_dry_run(world):
     report = Path(os.environ['MERRILLFRONT_PLAN']).parent / 'invented-report.xml'
     result = world.run('portfolio', 'import', report)
     assert not result['written'] and result['report']['status'] == 'already_active'
-
-def test_comparison_keeps_reference_selected(fund_world):
-    world = fund_world
-    world.run('policy', 'confirm', '--confirmed-by', OWNER, '--write')
-    reference = world.run('propose', '--write')['proposal']
-    pointer = (world.workspace / 'current.json').read_bytes()
-    result = world.run('compare', '--variant', 'stock-trims', '--write')
-    assert result['within_band'] and result['turnover_usd'] > 0
-    assert result['change']['turnover_usd'] == pytest.approx(result['turnover_usd'] - result['reference']['turnover_usd'])
-    assert (world.workspace / 'current.json').read_bytes() == pointer
-    saved = json.loads((Path(result['directory']) / 'proposal.json').read_text())
-    assert saved['comparison']['reference_sha256'] == reference['content_sha256']
-    assert saved['construction']['experiment_stock_trims']

@@ -80,12 +80,13 @@ class Context:
 
     @cached_property
     def buyable_symbols(self):
-        """Everything the optimizer may buy: eligible purchases, and the swap
-        partner of any held fund (bought when a loss is harvested)."""
+        """Everything that may be bought: the benchmark fund and the rule's bond
+        fund, eligible purchases, and the swap partner of any held fund."""
         swaps = {self.equivalents.get_swap_target(s) for s in self.held_symbols}
         if self.cfg.allowed_swap_funds is not None:
             swaps.intersection_update(self.cfg.allowed_swap_funds)
-        return sorted(set(self.cfg.eligible_funds) | (swaps - {None}))
+        funds = {(self.mandate or {}).get('target_fund'), getattr(self.cfg.rule, 'bond_fund', None)}
+        return sorted(set(self.cfg.eligible_funds) | (swaps - {None}) | (funds - {None}))
 
     @cached_property
     def tradable_symbols(self):
@@ -267,6 +268,8 @@ class Context:
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
         if self.cfg.allowed_swap_funds is None:
             values.pop("allowed_swap_funds")  # Preserve existing policy receipts.
+        if self.cfg.rule is None:
+            values.pop("rule")  # Likewise.
         values.update(
             allocation_name=name, target_allocation=weights,
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},

@@ -6,6 +6,7 @@ mod model;
 mod review;
 mod review_orders;
 mod review_schedule;
+pub mod rule;
 mod search;
 mod tax_graph;
 pub mod verify;
@@ -34,6 +35,7 @@ enum Request {
     SaleMenu(Box<menu::SaleMenu>),
     OverweightLots(Box<menu::OverweightLots>),
     SaleTrims(Box<menu::SaleTrims>),
+    Propose(Box<rule::Request>),
 }
 
 pub fn run(bytes: &[u8]) -> Result<Value, String> {
@@ -71,5 +73,6 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
         Request::SaleTrims(r) => {
             serde_json::to_value(menu::sale_trims(*r)?).map_err(|e| e.to_string())
         }
+        Request::Propose(r) => serde_json::to_value(rule::propose(*r)?).map_err(|e| e.to_string()),
     }
 }

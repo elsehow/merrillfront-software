@@ -1,19 +1,19 @@
-"""Offline composition workflow around the existing optimizer and share fitter.
+"""Offline composition workflow around the rebalancing rule and the order review.
 
 Inputs include explicit marked lots, policy and frozen buy quotes. No source or
-quote refresh, broker connection, new objective or trade-execution authority.
+quote refresh, broker connection or trade-execution authority.
 """
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 
+from . import rule
 from .composition import marked_holdings
 from .merrillfront_trades import module
-from .optimizer import compute_optimal_actions
 from .optimizer.trade_plan import BuyAction, TradePlan
 from .optimizer.types import BuyOrder
 from .optimizer.composition import validate_review
-from .orders import finalize_buy_orders, fit_buy_orders
+from .orders import finalize_buy_orders
 
 
 @dataclass(frozen=True)
@@ -51,31 +51,29 @@ def readiness(inputs, *, allow_identifier_matching=False):
 
 
 def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
+    """Readiness, the rule's basket and the order review of its whole-share orders."""
     report=readiness(inputs,allow_identifier_matching=allow_identifier_matching)
     if not report['optimizer_inputs_ready']:
         raise ValueError('Composition inputs blocked: '+', '.join(b['code'] for b in report['blockers']))
     policy=inputs.composition_policy
-    # Refuse implicit network fallback. Validate selected quotes before asking
-    # the existing whole-share fitter to consume them.
-    plan=compute_optimal_actions(inputs)
-    for buy in plan.buys:
-        value=prices.get(buy.symbol)
+    # Refuse implicit network fallback: both funds the rule may buy need an
+    # explicit, dated, fresh quote before the rule runs.
+    marks,stamps={},{}
+    for symbol in rule.funds(inputs):
+        value=prices.get(symbol)
         if not isinstance(value,Decimal) or not value.is_finite() or value<=0:
-            raise ValueError('Explicit finite frozen buy quote required: '+buy.symbol)
-        stamp=quote_dates.get(buy.symbol)
+            raise ValueError('Explicit finite frozen buy quote required: '+symbol)
+        stamp=quote_dates.get(symbol)
         try:
             day=date.fromisoformat(stamp) if isinstance(stamp,str) else stamp
             age=(policy.today-day).days
         except (TypeError,ValueError):
-            raise ValueError('Explicit frozen quote date required: '+buy.symbol) from None
+            raise ValueError('Explicit frozen quote date required: '+symbol) from None
         if not 0<=age<=inputs.config.max_data_staleness_days:
-            raise ValueError('Frozen quote is stale or future-dated: '+buy.symbol)
-    # Freeze independently of the orders returned by the numerical fitter.
-    marks = {buy.symbol: prices[buy.symbol] for buy in plan.buys}
-    stamps = {buy.symbol: quote_dates[buy.symbol] for buy in plan.buys}
-    orders=fit_buy_orders(plan,inputs.portfolio,inputs.config,prices,quote_dates)
-    if any(order.quote_as_of != stamps.get(order.symbol) for order in orders):
-        raise ValueError('Fitted quote date differs from the frozen source')
-    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation, frozen_marks=marks)
+            raise ValueError('Frozen quote is stale or future-dated: '+symbol)
+        marks[symbol],stamps[symbol]=value,stamp
+    plan,orders=rule.propose(inputs,marks,stamps)
+    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,inputs.target_allocation,
+        frozen_marks={order.symbol:order.price for order in orders})
     validate_review(finalized,inputs.portfolio,orders,policy=policy)
     return CompositionProposal(report, finalized, tuple(orders), tuple(plan.buys))

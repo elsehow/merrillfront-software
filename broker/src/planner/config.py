@@ -8,7 +8,7 @@ This module provides functions to load three configuration files:
 """
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
@@ -98,6 +98,41 @@ class CapitalMarketAssumptions:
 
 
 @dataclass(frozen=True)
+class RebalanceRule:
+    """The owner's settings for the rebalancing rule (`planner.rule`).
+
+    Stock is a share of the household. Outside the triggers the household
+    trades to the nearer destination. Beyond that, a holding above its company
+    targets is sold only while each dollar of excess it removes carries at most
+    `max_gain_per_excess` of gain or loss, at least `min_excess_share` of each
+    dollar sold is excess, and the symbol's sale reaches `min_order_usd`.
+    `trading_cost` is the allowance per dollar sold for spread and commission.
+    Purchases are the benchmark fund and `bond_fund` only.
+    """
+
+    lower_trigger: Decimal
+    lower_destination: Decimal
+    upper_destination: Decimal
+    upper_trigger: Decimal
+    max_gain_per_excess: Decimal
+    min_excess_share: Decimal
+    trading_cost: Decimal
+    min_order_usd: Decimal
+    bond_fund: str
+
+    @classmethod
+    def read(cls, data):
+        """Every value is the owner's: none has a default."""
+        if data is None:
+            return None
+        names = [f.name for f in fields(cls)]
+        if not isinstance(data, dict) or set(data) != set(names):
+            raise ValueError('config.yaml `rule:` must state exactly: ' + ', '.join(names))
+        return cls(**{name: str(data[name]) if name == 'bond_fund' else Decimal(str(data[name]))
+                      for name in names})
+
+
+@dataclass(frozen=True)
 class Config:
     """Main configuration for the portfolio planner.
 
@@ -182,6 +217,8 @@ class Config:
     composition_policy_path: Path | None = None
     # Optional allowlist for harvest replacements outside eligible_funds.
     allowed_swap_funds: tuple[str, ...] | None = None
+    # The rebalancing rule's settings; absent, no basket can be proposed.
+    rule: RebalanceRule | None = None
 
 
 @dataclass
@@ -432,6 +469,7 @@ def load_config(path: Path) -> Config:
         position_hassle_usd=_dec(data.get("position_hassle_usd"), 0),
         equity_weights={k: float(v) for k, v in data["equity_weights"].items()} if data.get("equity_weights") else None,
         composition_policy_path=(path.parent / data['composition_policy']).resolve() if data.get('composition_policy') else None,
+        rule=RebalanceRule.read(data.get('rule')),
     )
 
 

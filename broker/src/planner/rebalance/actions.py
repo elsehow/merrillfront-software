@@ -226,8 +226,8 @@ def policy_confirm(ctx, drift_band, confirmed_by, note, write):
 
 
 # -- 11 Proposal ------------------------------------------------------------------
-def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
-    """Readiness, existing lot solve, whole-share fit and emitted-trade review.
+def build_proposal(ctx):
+    """Readiness, the rule's basket, whole-share fit and emitted-trade review.
 
     Uses only pinned records and explicit frozen quotes. Raises with the
     underlying gate's message when any of them refuses the inputs.
@@ -237,7 +237,7 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
     from ..optimizer.trade_plan import deferred_consolidations
     from ..plan_review import review_plan
     from ..planning_inputs import attach_shared_review
-    inputs = replace(ctx.inputs, benchmark_equity_buys_only=benchmark_buys, experiment_stock_trims=stock_trims)
+    inputs = ctx.inputs
     _, model, warnings = ctx.base_inputs
     if ctx.quotes is None:
         raise ValueError('Freeze buy quotes before proposing')
@@ -272,9 +272,8 @@ def build_proposal(ctx, *, benchmark_buys=False, stock_trims=False):
         sells=plain([asdict(s) for s in plan.sells]), buys=plain([asdict(b) for b in plan.buys]),
         orders=plain([asdict(o) for o in orders]),
         intended_buys=plain([asdict(b) for b in result.intended_buys]),
-        software=ctx.software, verification=plan.verification,
+        software=ctx.software, verification=plan.verification, rule=plain(plan.rule),
         diagnostics=plan.diagnostics, order_review={k: v for k, v in plan.verification_receipt.items() if k != 'composition'},
-        construction=dict(benchmark_equity_buys_only=benchmark_buys, experiment_stock_trims=stock_trims),
         within_band=bool(exposure['within_band']),
         # A reading aid copied from the native review; review.json holds every company.
         exposure=dict(band_usd=exposure['band_usd'], violations=exposure['violations'],
@@ -313,52 +312,3 @@ def propose(ctx, write):
         return _outcome(False, proposal=dict(built, directory=None))
     record = ctx.workspace.save_proposal(built, files)
     return _outcome(True, proposal=record)
-
-
-def compare(ctx, variant, write):
-    """Solve a comparison against the selected proposal without changing the selection."""
-    from time import monotonic
-    if variant not in ('reference', 'benchmark', 'stock-trims', 'combined'):
-        raise ValueError('Unrecognized comparison variant')
-    reference = ctx.proposal
-    if not reference or reference.get('objective') != TAX_AWARE_OBJECTIVE:
-        raise ValueError('Generate and save a tax-aware reference with `portfolio rebalance propose --write` before comparing')
-    current = ctx.fingerprints()
-    changed = [key for key, value in current.items() if key != 'software'
-               and reference['inputs'].get(key) != value]
-    if changed:
-        raise ValueError('Reference inputs changed: ' + ', '.join(changed))
-    started = monotonic()
-    built = build_proposal(ctx, benchmark_buys=variant in ('benchmark', 'combined'),
-                           stock_trims=variant in ('stock-trims', 'combined'))
-    files = built.pop('_files')
-    built['comparison'] = dict(variant=variant, reference_sha256=reference['content_sha256'])
-    record = ctx.workspace.save_proposal(built, files, select=False) if write else built
-    baseline = _comparison_metrics(ctx, reference)
-    candidate = _comparison_metrics(ctx, record)
-    return _outcome(write, variant=variant, seconds=round(monotonic() - started, 2),
-                    directory=record.get('directory'), trades_id=record['trades_id'],
-                    verification=record['verification'], stats=record['stats'], within_band=record['within_band'],
-                    reference=baseline, change={k: candidate[k] - baseline[k] for k in baseline}, **candidate)
-
-
-def _comparison_metrics(ctx, record):
-    from collections import defaultdict
-    remaining = defaultdict(Decimal)
-    for lot in ctx.portfolio.lots:
-        remaining[lot.symbol] += lot.quantity
-    for sell in record['sells']:
-        remaining[sell['symbol']] -= Decimal(str(sell['quantity']))
-    for order in record['orders']:
-        remaining[order['symbol']] += Decimal(str(order['shares']))
-    bought = {b['symbol']: b['dollars'] for b in record['buys']}
-    company_drift = record['exposure']['largest_company_drift_after_usd']
-    tax = record['tax_scenarios']
-    return dict(buy_orders=len(record['orders']), lot_sales=len(record['sells']),
-                benchmark_bought_usd=bought.get(ctx.mandate['target_fund'], 0),
-                turnover_usd=sum(bought.values()) + sum(s['market_value'] for s in record['sells']),
-                closed_positions=sum(abs(q) < Decimal('0.0000001') for q in remaining.values()),
-                max_identified_company_drift_usd=max((abs(float(v)) for v in company_drift.values()), default=0),
-                us_incremental_tax_usd=tax['us_incremental_tax_usd'],
-                ca_incremental_tax_cad=tax['ca']['reference']['ca_incremental_tax_cad'],
-                transaction_cost_usd=record['stats']['transaction_cost'])

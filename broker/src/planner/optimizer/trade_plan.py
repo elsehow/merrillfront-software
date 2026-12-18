@@ -95,6 +95,9 @@ class TradePlan:
     # (symbol, first long-term day as ISO text) of stocks whose consolidation
     # is held back until every gain lot earns the long-term rate this tax year.
     deferred_for_lt: tuple[tuple[str, str], ...] = ()
+    # The rebalancing rule's own measures of its basket (drift and stock before
+    # and after, what the band asked for, what was left out). Empty otherwise.
+    rule: dict = field(default_factory=dict)
 
 
 def deferred_consolidations(plan: TradePlan) -> list[dict]:

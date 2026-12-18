@@ -4,6 +4,34 @@ The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
 `operation` and a `request` object.
 
+## Rule
+
+`propose` decides one basket by rule, with no search. Every company has one
+target: its weight in the benchmark fund times the household's stock, read
+through the same fund look-through as the company review. Holdings above a
+target are that company's excess. The rule sells in three steps: the stock
+band (above the band it sells stock and buys the bond fund, below it sells
+bonds and buys the benchmark fund), the company limit (a company further from its
+policy target than the limit, above or below, is brought back to it whatever the
+gain, on the company review's own measure) and the excess
+(more is sold, and the benchmark fund bought, only while a sale carries no
+more gain or loss per dollar of excess removed than the stated price). Sales
+are ordered by gain or loss per dollar of excess removed, lowest first. A fund
+is sold lot by lot; a directly held stock as one piece, its cheapest lots up to
+its company's excess, and only when the piece is worth an order. A directly
+held stock waits for the long-term rate. Purchases are the benchmark fund and
+the bond fund only, in whole shares, priced at their limits with every order's
+fees inside the proceeds and the spare cash.
+
+The request carries the projection, the lots the caller offers (it has left out
+lots that may not be sold), the band, the sale prices (`max_gain_per_excess`,
+`min_excess_share`, `trading_cost`, `min_order_usd`), the company limit, the two
+purchase quotes, the fees and the spare cash. The basket lists sales with their
+reason, purchases, stocks held back for the long-term rate, companies still outside
+the limit and symbols below the minimum order, and measures before and after.
+The caller books the basket and prices its tax with the tax engine. The broker's
+`rule:` settings are described in `broker/docs/rebalance-cli.md`.
+
 ## Search
 
 `search` constructs a mixed-integer model in Rust. Each source row has a

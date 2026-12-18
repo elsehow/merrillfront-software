@@ -129,14 +129,17 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     config = dict(default_allocation='merrillfront', allocations=dict(merrillfront={}),
         eligible_funds=['VTI','VGSH'], tax_rates=dict(short_term=.3,long_term=.15),
         facts=dict(household_plan='../plan.yaml',account='Demo brokerage'),
-        min_cash_reserve=50, equity_weights=dict(US=1,Developed_Intl=0,Emerging=0))
+        min_cash_reserve=50, equity_weights=dict(US=1,Developed_Intl=0,Emerging=0),
+        # Invented settings for the rebalancing rule; not an account policy.
+        rule=dict(lower_trigger='.75',lower_destination='.78',upper_destination='.82',upper_trigger='.85',
+                  max_gain_per_excess='.25',min_excess_share='.4',trading_cost='.002',min_order_usd=100,bond_fund='VGSH'))
     for name, value in [('config.yaml',config), ('symbol_mapping.yaml',dict(EXAMPLE=dict(US=1),VTI=dict(US=1),VGSH=dict(Bonds=1))),
                          ('equivalents.yaml',dict(equivalents={})),('tax_profile.yaml',dict(filing_status='married_filing_jointly'))]:
         (broker/name).write_text(yaml.safe_dump(value))
     quotes = inputs/'observations.json'
     quotes.write_text(json.dumps(dict(schema_version=1,invented=True,as_of=as_of,
-        caches={'.price_cache.json':{'EXAMPLE':['90',as_of],'VTI':['100',as_of],'VGSH':['50',as_of]},
-                '.div_rate_cache.json':{'EXAMPLE':'1.0','VTI':'1.2','VGSH':'1.0'}})))
+        caches={'.price_cache.json':{'VT':['100',as_of],'EXAMPLE':['90',as_of],'VTI':['100',as_of],'VGSH':['50',as_of]},
+                '.div_rate_cache.json':{'VT':'1.0','EXAMPLE':'1.0','VTI':'1.2','VGSH':'1.0'}})))
     (inputs/'spending-config.json').write_text(json.dumps(dict(window_start='2026-01-01',manual=[],accounts=[])))
     (inputs/'spending.json').write_text(json.dumps(dict(schema_version=1,invented=True,
         as_of=as_of+'T00:00:00Z',window_start='2026-01-01',window_end='2026-09-30',

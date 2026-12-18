@@ -32,26 +32,19 @@ Source equity classification alone is not a verified legal issuer relationship.
 Set `CompositionPolicy.target_basis` to `reported_stock_market_values_v1` to
 select this basis. The shared transport binds every source value row to the
 frozen bundle, original source date and dated issuer resolver. Native projection,
-optimizer coefficients, existing whole-share constraints and final emitted-trade
-review consume the same target. UI plan details disclose the chosen value basis.
+the rebalancing rule and the final emitted-trade review consume the same target. UI plan details disclose the chosen value basis.
 
 The offline readiness report lists exact observations with missing market values
 before reporting the native rejection. It never treats a blank as zero. After
 this parser change, use `tools.facts.composition_reimport` to create a new bundle
 from retained bytes without changing their provider check dates or old receipts.
 
-Under the isolated demo runtime, the existing lifecycle exercise supports:
-
-```sh
-.venv/bin/python -m src.planner.composition_demo \
-  --binary /path/finplan --destination /path/new-example --stock-value-target
-```
-
-This invented variant omits one target percentage but supplies both market
-values. It deliberately does not hold or buy that incomplete target fund. It
-runs the existing lot optimizer, whole-share fitter, native review, exact replay,
-weight refresh, changed-identifier and expiry checks. It selects no real-account
-policy and supplies no trading authority.
+The rebalancing rule buys only the benchmark fund and the bond fund. A benchmark
+whose own percentage table is incomplete cannot be held or bought, so a proposal
+on this basis is refused until the benchmark fund is itself an eligible
+purchase. Readiness and the look-through report still run on it. The invented
+lifecycle exercise (`src.planner.composition_demo`) therefore uses the published
+percentage basis.
 
 ## What the retained public sources establish
 

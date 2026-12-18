@@ -267,7 +267,9 @@ class ProblemData:
 
 
 def search_passed(status, diagnostics):
-    """Legacy exact optimum or a checked search inside the dollar budget."""
+    """A rule basket, a legacy exact optimum or a checked search inside the dollar budget."""
+    if status == 'rule':
+        return not diagnostics
     if status == 'substitution' and diagnostics:
         status, diagnostics = diagnostics['source_status'], diagnostics['source_search']
     if not diagnostics:

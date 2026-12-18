@@ -368,17 +368,3 @@ def propose_cmd(ctx, write):
         _fail(ctx, 'Not ready to propose; unmet goals: '
                    + ', '.join(f'{r.number} {r.title} ({r.status})' for r in waiting))
     _act(ctx, actions.propose, context, write)
-
-
-@rebalance.command('compare')
-@click.option('--variant', type=click.Choice(['reference', 'benchmark', 'stock-trims', 'combined']), required=True)
-@write_option
-@json_option
-@click.pass_context
-def compare_cmd(ctx, variant, write):
-    """Compare an independently optimized basket on the selected proposal's pinned inputs."""
-    context = _proposal_context(ctx)
-    waiting = [r for r in evaluate(context, 'readiness').values() if r.status != 'satisfied']
-    if waiting:
-        _fail(ctx, 'Comparison inputs are not ready: ' + ', '.join(r.goal for r in waiting))
-    _act(ctx, actions.compare, context, variant, write)

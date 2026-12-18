@@ -42,9 +42,9 @@ provider parser changed.
 | 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances; the sleeves agree with `config.yaml`'s asset-class target within `tolerance` |
 | 6 | `tax` | Tax profile and joint US/Canadian model load; owner confirmed the effective configuration |
 | 7 | `market` | Frozen dated quotes exist for every eligible purchase |
-| 8 | `policy` | Owner confirmed the effective trading policy used by the tax-aware optimizer |
+| 8 | `policy` | Owner confirmed the effective trading policy; the rebalancing rule's settings are part of it |
 | 10 | `readiness` | Native readiness accepts the assembled inputs with no blockers |
-| 11 | `proposal` | A saved optimal, in-band, whole-share proposal matches today's inputs exactly |
+| 11 | `proposal` | A saved in-band, whole-share proposal from the rebalancing rule matches today's inputs exactly |
 
 Goal 9 is an optional lifetime policy study. Goal 12 runs in the broker at export.
 With `IBKR_REBALANCE_WORKSPACE` set, broker review and export restore the selected
@@ -77,7 +77,7 @@ from `$IBKR_TRANSITION_APP_ROOT`.
 |---|---|
 | `init` | Create the workspace |
 | `status` | Check every goal; print the diagram or the full JSON |
-| `check GOAL [--replay]` | One goal, by name or number; `--replay` re-solves a proposal and compares trades |
+| `check GOAL [--replay]` | One goal, by name or number; `--replay` runs the rule again on a proposal's pinned inputs and compares trades |
 | `portfolio import REPORT.xml` | Validate a Flex XML; `--write` activates it via the shared importer |
 | `compositions refresh \| import \| accept` | Maintain the composition store (network refresh: private runtime only) |
 | `direct generate` | Write the direct-securities file from the report's own CUSIP/ISIN fields |
@@ -85,7 +85,7 @@ from `$IBKR_TRANSITION_APP_ROOT`.
 | `mandate confirm`, `policy confirm`, `tax confirm` | Record an owner decision |
 | `tax set` | Edit `tax_profile.yaml` after proving the planner loads it |
 | `quotes freeze [--from FILE]` | Pin buy quotes from a file or the planner's price feed |
-| `propose` | Readiness, existing lot solve, whole-share fit, emitted-trade review |
+| `propose` | Readiness, the rule's basket, whole-share orders, emitted-trade review |
 
 Every mutating command is a dry run without `--write`.
 `policy confirm --confirmed-by NAME --write` records the tax-aware objective
@@ -190,20 +190,71 @@ New proposal directories use the evaluation date and full `run_id`. The run hash
 covers the proposal and its evidence, including the effective configuration,
 confirmations, frozen buy quotes, and software fingerprints. Older saved
 directories keep their original names. A software change requires a fresh
-proposal for the current-input check. `intended_buys` records the dollar solve
-before whole-share fitting. `stats` reports the modeled company-risk cost on
+proposal for the current-input check. `intended_buys` records the rule's dollar
+purchases before whole-share fitting. `stats` reports the modeled company-risk cost on
 identified exposures before and after the final orders, plus the net benefit
 including that change. The risk cost is a modeled preference in dollars.
 
 The stable identity for comparing trades across runs is `trades_id`. `plan_id` is the existing review
-identifier. Restoring a selected proposal preserves that identifier across processes. A solve on a
-real portfolio took two to six minutes in rehearsal. Goal 11 certifies the
+identifier. Restoring a selected proposal preserves that identifier across processes. Goal 11 certifies the
 company band only; sleeves left off target raise a `sleeves_off_target` caution.
+
+## The rebalancing rule
+
+`propose` takes its basket from a rule that Rust decides (`finplan-rebalance
+propose`); the broker only gathers its inputs. Every company has one target: its
+weight in the benchmark fund times the household's stock. The rule sells what is
+held above a target, starting with the lots closest to their cost, and buys
+only the benchmark fund and the bond fund, in whole shares. It runs three steps:
+
+1. Band. When stock is outside its band the household trades to the nearer
+   destination: above the band it sells stock and buys the bond fund, below it
+   sells bonds and buys the benchmark fund.
+2. Company limit. A company further from its policy target than the mandate's
+   company band, above or below, is brought back to the band whatever the gain:
+   a company above is sold, and a company below is raised by selling what holds
+   least of it for the benchmark fund. This is the company review's measure.
+3. Excess. More of a holding above target is sold, and the benchmark fund
+   bought, only while each dollar of excess removed carries a gain or loss of at
+   most `max_gain_per_excess`.
+
+A directly held stock waits for the long-term rate: a gain lot that is not yet
+long-term is not sold, and none is sold while the stock's last gain lot turns
+long-term by December 31. Funds do not wait. Held-back stocks appear in
+`deferred_consolidations`. The rule offers no lot that cannot be sold: a
+non-tradable or unclassified position, a lot of less than one share, a lot at a
+loss in either country whose symbol or an equivalent was bought inside the
+replacement window or is about to be bought, and a lot indistinguishable from an
+identical twin that has no broker lot reference. A loss realized on the
+benchmark or bond fund in the last 30 days stops the proposal.
+
+The owner states the settings in a `rule:` block of `config.yaml`. All nine keys
+are required, there are no defaults, and no other key is accepted:
+
+```yaml
+rule:
+  lower_trigger: 0.75        # stock share of the household below which the band trades
+  lower_destination: 0.78    # ... and the share it trades to
+  upper_destination: 0.82    # share it trades to from above
+  upper_trigger: 0.85        # stock share above which the band trades
+  max_gain_per_excess: 0.05  # most gain or loss per dollar of excess removed
+  min_excess_share: 0.5      # least share of each dollar sold that must be excess
+  trading_cost: 0.002        # allowance per dollar sold for spread and commission
+  min_order_usd: 100         # smallest sale worth an order, per symbol
+  bond_fund: VGSH            # the bond fund the rule may buy
+```
+
+The benchmark fund must be classified as stock and `bond_fund` as bonds. Both
+need a frozen quote and are added to the purchase candidates. The proposal's
+`rule` field records the rule's measures, the companies it could not bring to
+the limit and those below the minimum order. The company review still decides
+whether the whole-share basket is inside the band; a basket outside it is
+refused with the review's message.
 
 ## Not covered
 
 - Tax-document intake and optional lifetime policy studies.
-- Why a solve is infeasible: the solver's message is passed through unchanged.
+- Why a basket misses the company band: the review's message is passed through unchanged.
 - Funds whose stock weights sum above 100% (financing) are rejected by the
   parser; hold-and-accept them with `--accept-unsourced`.
 - Balanced or target-date funds, a separate REIT sleeve, and providers other
@@ -213,25 +264,6 @@ company band only; sleeves left off target raise a `sleeves_off_target` caution.
 - The required-fund set is derived (equity funds held or eligible, plus the
   benchmark); native readiness remains the authority on sufficiency.
 - Tests use invented inputs only. Passing them is not model validation.
-
-### Comparing purchase and sale policies
-
-`rebalance compare --variant reference|benchmark|stock-trims|combined --write`
-solves one tax-aware alternative against the selected proposal's pinned inputs.
-Each successful variant gets its own evidence directory. The selected proposal
-continues to identify the original basket. Use the same evaluation date for
-all variants. The reference variant repeats the ordinary solve with the current
-software. Benchmark restricts equity purchases, including routed swap partners,
-to the confirmed benchmark, retaining eligible bond purchases and all sale
-choices. A wash block on the benchmark still applies.
-
-The ordinary solve can trim direct stock lots at a loss and every eligible
-long-term gain lot, regardless of the position's size. The stock-trims
-variant limits gain trims to one eligible lot
-per directly held symbol, choosing the lowest US gain per dollar sold and
-breaking ties by source lot index. The joint tax objective prices each sale.
-A position-closing credit requires a complete exit. The combined variant
-applies the gain trim restriction and the benchmark purchase restriction.
 
 ### Interpreting the two gaps
 

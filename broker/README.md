@@ -34,7 +34,13 @@ JSON. It has no order execution operation and uses frozen observations.
 `portfolio rebalance` walks a set of verifiable goals from collected inputs to a
 valid proposal, for use by an operator agent. See `docs/rebalance-cli.md` for the
 goals, commands and workspace, and `operator/REBALANCE_AGENT.md` for the agent's
-instructions. Use `portfolio plan` to review proposed orders and
+instructions. A proposal's basket comes from the rebalancing rule in
+`finplan-rebalance`: sell what is held above each company's target in the
+benchmark fund, nearest cost first, and buy only the benchmark fund and a bond
+fund. The owner states its nine settings in a `rule:` block of `config.yaml`
+(`lower_trigger`, `lower_destination`, `upper_destination`, `upper_trigger`,
+`max_gain_per_excess`, `min_excess_share`, `trading_cost`, `min_order_usd`,
+`bond_fund`; none has a default). Use `portfolio plan` to review proposed orders and
 `portfolio export --plan-id ID --pretrade-accounting accounting.json` to export the selected order basket.
 
 The CLI uses `planner.orders` for executable order fitting and `planner.income`

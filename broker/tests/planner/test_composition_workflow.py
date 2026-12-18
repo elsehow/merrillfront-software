@@ -1,4 +1,4 @@
-"""Actual native arithmetic and existing optimizer; all inputs invented."""
+"""Actual native arithmetic and the rebalancing rule; all inputs invented."""
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
@@ -22,7 +22,7 @@ def case(tmp_path,monkeypatch):
         yield inputs
 
 
-def test_shared_direct_and_fund_exposure_reaches_finalized_existing_engine(case):
+def test_shared_direct_and_fund_exposure_reaches_finalized_rule_basket(case):
     prices={s:D(10) for s in case.composition_policy.security_classes}
     dates={s:DAY.isoformat() for s in prices}
     proposal=propose(case,prices=prices,quote_dates=dates)
@@ -32,6 +32,10 @@ def test_shared_direct_and_fund_exposure_reaches_finalized_existing_engine(case)
     assert D(report['before']['companies']['company:cedar']['target_usd'])==D('544.5')
     assert report['within_band'] and proposal.plan.sells and proposal.orders
     assert all(o.shares==int(o.shares) for o in proposal.orders)
+    # Cedar is the only company held above its target: only its holdings are sold, and only the benchmark fund is bought.
+    assert {s.symbol for s in proposal.plan.sells}=={'INVENTED_A'}
+    assert {o.symbol for o in proposal.orders}=={'VT'}
+    assert proposal.plan.solver_status=='rule' and proposal.plan.rule['outside_company_limit']==[]
     assert report['recommendation_eligible'] is False
 
 
@@ -86,15 +90,12 @@ def test_reported_market_values_fill_target_only_and_reach_whole_share_review(ca
     inputs=replace(case,composition_policy=policy,
         portfolio=replace(case.portfolio,lots=tuple(lot for lot in case.portfolio.lots if lot.symbol!='VT')),
         config=replace(case.config,eligible_funds=['INVENTED_A','INVENTED_B']))
-    result=propose(inputs,prices={'INVENTED_A':D(10),'INVENTED_B':D(10)},
-        quote_dates={'INVENTED_A':DAY.isoformat(),'INVENTED_B':DAY.isoformat()})
-    before=result.plan.composition_review['result']['before']
-    assert before['target_basis']=='reported_stock_market_values_v1'
-    assert D(before['target_stock_denominator'])==1000
-    assert D(before['companies']['company:elm']['target_usd'])==540
-    assert not before['target_coverage']['unweighted_stock_symbols']
-    assert result.readiness['target_value_rows']==2
-    assert result.plan.composition_review['result']['within_band']
+    # The values fill the target, but the rule buys the benchmark: one that is not a classified, buyable fund is refused.
+    ready=readiness(inputs)
+    assert ready['optimizer_inputs_ready'] and ready['target_value_rows']==2
+    prices={s:D(10) for s in ('INVENTED_A','INVENTED_B','INVENTED_BOND')}
+    with pytest.raises(ValueError,match='benchmark fund must be classified'):
+        propose(inputs,prices=prices,quote_dates={s:DAY.isoformat() for s in prices})
     # Holding the same incomplete fund is still prohibited.
     rejected=replace(inputs,portfolio=case.portfolio,
         composition_policy=replace(policy,security_classes=case.composition_policy.security_classes))
@@ -122,7 +123,7 @@ def signed_case(case,tmp_path,share_price=D(10)):
     return replace(case,portfolio=replace(case.portfolio,lots=lots),composition_policy=policy,mapping=mapping,config=config)
 
 
-def test_signed_ledger_reaches_existing_solver_whole_shares_and_final_review(case,tmp_path):
+def test_signed_ledger_reaches_rule_whole_shares_and_final_review(case,tmp_path):
     signed=signed_case(case,tmp_path,share_price=D(1))
     prices={s:D(1) for s in signed.composition_policy.security_classes}
     proposal=propose(signed,prices=prices,quote_dates={s:DAY.isoformat() for s in prices})
@@ -149,11 +150,21 @@ def test_changed_economic_bytes_block_normal_workflow(case,tmp_path):
     assert any('Changed retained economic' in str(b['detail']) for b in report['blockers'])
 
 
-def test_signed_ledger_rejects_infeasible_fixed_sales_and_whole_buy_rounding(case,tmp_path):
+def test_signed_ledger_company_limit_holds_both_sides_and_a_coarse_purchase_is_refused(case,tmp_path):
+    # Cedar starts 440.50 above its target and Elm 499.50 below; the limit is 60.50. A dollar moved from the signed
+    # fund to the benchmark fund takes 60 cents off Cedar and adds 70 cents to Elm: 63 shares for Elm, one more for Cedar.
     signed=signed_case(case,tmp_path)
     prices={s:D(10) for s in signed.composition_policy.security_classes}
-    with pytest.raises(ValueError,match='Whole-share orders cannot preserve'):
-        propose(signed,prices=prices,quote_dates={s:DAY.isoformat() for s in prices})
+    dates={s:DAY.isoformat() for s in prices}
+    proposal=propose(signed,prices=prices,quote_dates=dates)
+    assert [(s.symbol,s.quantity) for s in proposal.plan.sells]==[('SIGNED',64)]
+    assert [(o.symbol,o.shares) for o in proposal.orders]==[('VT',63)]
+    result=proposal.plan.composition_review['result']
+    assert result['within_band'] and proposal.plan.rule['reasons']=={'0':'company_limit'}
+    assert {k:D(v) for k,v in result['fixed_target_drift_usd'].items()}=={'company:cedar':D('51.5'),'company:elm':D('-56.5')}
+    # At a hundred dollars a share the same proceeds buy six shares, and Elm stays 71.50 below: the emitted orders are refused.
+    with pytest.raises(ValueError,match='breach company drift band'):
+        propose(signed,prices={**prices,'VT':D(100)},quote_dates=dates)
 
 
 def test_economic_readiness_cli_matches_broker_and_retains_blocked_report(case,tmp_path):
