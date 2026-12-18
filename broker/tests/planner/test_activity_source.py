@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from src.planner.activity_source import activity_inputs, load_activity
+from src.planner.activity_source import load_activity
 from src.planner.loader import ParseError, load_portfolio
 from src.planner.optimizer.native import export_order_terms
 
@@ -74,8 +74,6 @@ def test_import_resolves_character_without_double_counting(tmp_path):
 
 def test_missing_manifest_or_changed_evidence_blocks_loading(tmp_path):
     pos, rea, manifest, raw = bundle(tmp_path)
-    paths = activity_inputs(rea)
-    assert manifest in paths and raw in paths
     raw.write_text('changed statement')
     with pytest.raises(ParseError, match='evidence has changed'):
         load_portfolio(pos, rea)

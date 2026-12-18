@@ -103,30 +103,3 @@ class Locations:
         if value.app_root.is_relative_to(value.state) or value.plan.is_relative_to(value.state):
             raise ValueError('Writable state must be separate from software and source inputs')
         return value
-
-
-def broker_url(path):
-    """Private loopback broker only; demo code cannot enter this transport."""
-    from urllib.parse import urlsplit
-    if mode() != 'private':
-        raise ValueError('Live broker access is disabled outside private mode')
-    value=os.environ.get('MERRILLFRONT_BROKER_URL')
-    if not value:
-        raise ValueError('Configure MERRILLFRONT_BROKER_URL explicitly')
-    url=urlsplit(value)
-    if (url.scheme != 'http' or url.hostname not in ('127.0.0.1','::1')
-            or url.username or url.password or url.path not in ('','/')
-            or url.query or url.fragment or not url.port
-            or not path.startswith('/api/') or '..' in path or '?' in path):
-        raise ValueError('Broker transport requires an explicit loopback HTTP endpoint')
-    return value.rstrip('/')+path
-
-
-def calibration():
-    """Freeze the selected native engine's calibration, never a checkout file."""
-    import subprocess
-    result = subprocess.run([str(binary('finplan')), 'export-calibration'],
-                            capture_output=True, check=True, timeout=15)
-    if not result.stdout.strip():
-        raise ValueError('Selected native engine exported an empty calibration')
-    return result.stdout

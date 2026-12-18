@@ -84,7 +84,6 @@ class TestPackageExports:
             "load_tax_profile",
             # Prices
             "fetch_prices",
-            "refresh_portfolio_prices",
             # Wash
             "is_wash_restricted",
             # Trade plan types

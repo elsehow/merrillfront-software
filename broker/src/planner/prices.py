@@ -1,6 +1,5 @@
 """Live market price fetching via yfinance."""
 
-import dataclasses
 import json
 import logging
 import time
@@ -13,12 +12,9 @@ from .constants import CACHE_TTL_PRICES, YFINANCE_TIMEOUT
 import pandas as pd
 import yfinance as yf
 
-from .types import Portfolio
-from .instruments import NON_TRADABLE
-from .merrillfront_facts import read_native
 
 from .runtime import mode, state_dir
-from . import offline, clock
+from . import offline
 
 logger = logging.getLogger(__name__)
 
@@ -199,41 +195,3 @@ def fetch_prices(symbols: list[str], *, allow_stale: bool = False) -> dict[str, 
 
     return prices
 
-
-def refresh_portfolio_prices(portfolio: Portfolio, *, allow_stale: bool = False) -> Portfolio:
-    """Return a new Portfolio with fresh market prices from yfinance.
-
-    Fetches current prices for all symbols in the portfolio and returns
-    a new Portfolio with updated TaxLot.market_price values. If a symbol
-    can't be fetched, keeps the original CSV price.
-
-    Args:
-        portfolio: Portfolio loaded from CSV with potentially stale prices.
-        allow_stale: If True, use stale cached prices without refetching.
-
-    Returns:
-        New Portfolio with updated market prices.
-    """
-    symbols = list({lot.symbol for lot in portfolio.lots} - NON_TRADABLE)
-    before_refresh = dict(symbols=symbols, today=clock.today().isoformat(),
-                          export_date=portfolio.export_date.isoformat() if portfolio.export_date else None)
-    cached, _ = _price_cache.load()
-    obsolete = read_native('market', 'obsolete-marks', '-', body=dict(before_refresh, cached=cached))
-    if obsolete:
-        for symbol in obsolete:
-            cached.pop(symbol, None)
-        _price_cache.save(cached)
-    prices = fetch_prices(symbols, allow_stale=allow_stale)
-    cached, _ = _price_cache.load()
-    marks = read_native('market', 'select-marks', '-', body=dict(
-        before_refresh, cached=cached, prices={symbol: str(price) for symbol, price in prices.items()},
-    ))
-
-    new_lots = tuple(
-        dataclasses.replace(lot, market_price=Decimal(marks['prices'][lot.symbol]))
-        if lot.symbol in marks['prices'] else lot
-        for lot in portfolio.lots
-    )
-    return dataclasses.replace(portfolio, lots=new_lots,
-                               price_as_of=marks['price_as_of'],
-                               data_warnings=portfolio.data_warnings + tuple(marks['warnings']))

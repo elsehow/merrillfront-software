@@ -41,10 +41,7 @@ htmlcov/
 .ipynb_checkpoints/
 
 # Local studies and editor state
-/tools/bo/studies/
 tensor_run/
-afford_run/
-study_*/
 recommendation*.png
 lm_mapping.json
 .claude/

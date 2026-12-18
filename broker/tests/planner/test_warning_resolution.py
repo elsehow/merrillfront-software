@@ -1,23 +1,4 @@
-from dataclasses import replace
 from datetime import date
-from decimal import Decimal as D
-
-
-def test_nontradable_right_needs_no_quote(monkeypatch):
-    from src.planner import prices
-    from src.planner.types import Cash, Portfolio, TaxLot
-    today = date.today()
-    right = TaxLot('HOLX.CVR', D(10), D('.10'), today, D('.01'), today)
-    stock = replace(right, symbol='VTI', market_price=D(100))
-    book = Portfolio((right, stock), Cash('USD', D(0)), (), (), today)
-    seen = []
-    monkeypatch.setattr(prices, 'fetch_prices', lambda symbols, **kw: (seen.extend(symbols) or {'VTI': D(101)}))
-    monkeypatch.setattr(prices._price_cache, 'load', lambda: ({'VTI': ['101', today.isoformat()]}, 0))
-    refreshed = prices.refresh_portfolio_prices(book)
-    assert seen == ['VTI']
-    assert refreshed.lots[0].market_price == D('.01')
-    assert refreshed.price_as_of == today.isoformat()
-    assert not refreshed.data_warnings
 
 
 def write_trades(tmp_path, duplicate=False):

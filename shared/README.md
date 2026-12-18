@@ -123,7 +123,7 @@ configuration for CLI work. The JSON contains
 | `MERRILLFRONT_MODE` | `private` or explicitly selected `demo` |
 | `MERRILLFRONT_ENV_FILE` | Optional external connector credentials |
 
-Planning recipes, lifecycle templates, policy space, observation mappings, native
+Lifecycle templates, observation mappings, native
 search/evaluation settings, and broker configuration are explicit additional
 inputs. Both consumers must select the same plan and report bundle. Mortality,
 disability, and unemployment resources resolve from the selected installation or
@@ -133,8 +133,7 @@ Private market builds require external `MERRILLFRONT_LICENSED_GFD_DIR`,
 `MERRILLFRONT_MARKET_DATA_DIR`, and `MERRILLFRONT_HOUSING_DATA_DIR`. Licensed data
 and resulting restricted build artifacts stay in the private environment.
 `finplan runtime-info` identifies the compiled data profile. Synthetic binaries
-refuse private mode. Prepared studies freeze `finplan export-calibration` from
-the selected executable rather than consulting a source checkout.
+refuse private mode.
 
 Development also uses independently authored disability termination observations.
 The restricted actuarial termination table stays external; a private installation

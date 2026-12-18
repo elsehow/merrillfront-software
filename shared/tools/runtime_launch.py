@@ -23,12 +23,10 @@ ALLOWED = {
     'MERRILLFRONT_PLAN','MERRILLFRONT_STATE_DIR','MERRILLFRONT_MODE',
     'MERRILLFRONT_ENV_FILE','MERRILLFRONT_STRATEGY',
     'MERRILLFRONT_NATIVE_EVALUATION',
-    'MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_DESCENDANT_TEMPLATE',
-    'MERRILLFRONT_POLICY_SPACE','MERRILLFRONT_LIFE_MODEL','MERRILLFRONT_CAPACITY_RECIPE','IBKR_TRANSITION_STATE_DIR',
+    'MERRILLFRONT_DESCENDANT_TEMPLATE','IBKR_TRANSITION_STATE_DIR',
     'MERRILLFRONT_FUND_SOURCES','MERRILLFRONT_EXPOSURE_POLICY',
     'MERRILLFRONT_PREVIEW_BIN','MERRILLFRONT_TAX_BIN',
     'MERRILLFRONT_MORTALITY_TABLE','MERRILLFRONT_DISABILITY_DIR','MERRILLFRONT_UNEMPLOYMENT_DIR',
-    'MERRILLFRONT_SPENDING_CONFIG','MERRILLFRONT_BROKER_URL',
     'IBKR_TRANSITION_CONFIG','IBKR_TRANSITION_HISTORY','LM_MAPPING_PATH','LM_CAD_USD',
     'RAYON_NUM_THREADS','MERRILLFRONT_WORKERS',
     'IBKR_TRANSITION_APP_ROOT','IBKR_TRANSITION_PYTHON','IBKR_DEMO_OBSERVATIONS',
@@ -54,8 +52,8 @@ def configure(path, overrides=None, inherited=None):
         if not binary.is_file() or not os.access(binary, os.X_OK):
             raise ValueError(f'Missing or non-executable installed binary: {name}')
     if locations.mode=='demo':
-        if any(key in env for key in ('MERRILLFRONT_ENV_FILE','MERRILLFRONT_BROKER_URL')):
-            raise ValueError('Demo cannot load credentials or connect to a live broker')
+        if 'MERRILLFRONT_ENV_FILE' in env:
+            raise ValueError('Demo cannot load credentials')
         # Only deliberate runtime settings and basic process settings survive.
         # This is not the OS confinement boundary, but prevents incidental token
         # inheritance from a shell used for private administration.
@@ -74,8 +72,6 @@ def configure(path, overrides=None, inherited=None):
                 or data_profile.get('disability_termination_profile') != 'invented-development-termination-v1'):
             raise ValueError('Demo requires the invented market and housing native build with independent disability observations')
     private_keys = ('MERRILLFRONT_ENV_FILE','MERRILLFRONT_NATIVE_EVALUATION',
-        'MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_CAPACITY_RECIPE',
-        'MERRILLFRONT_LIFE_MODEL','MERRILLFRONT_POLICY_SPACE','MERRILLFRONT_SPENDING_CONFIG',
         'IBKR_TRANSITION_CONFIG','IBKR_TRANSITION_HISTORY','IBKR_DEMO_OBSERVATIONS','MERRILLFRONT_DEMO_SPENDING')
     for key in private_keys:
         if key in env:

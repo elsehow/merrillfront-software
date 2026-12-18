@@ -4,27 +4,12 @@ Round budgets and arbitrary dates exercise the schema; they are neither a
 household calibration nor financial advice. No source plan is read.
 """
 import copy
-import json
 from pathlib import Path
 import yaml
 
 
 def create(root, monkeypatch):
     root.mkdir(parents=True,exist_ok=True)
-    model=dict(salary_stream='example_salary',salary_end_min=2034,salary_end_max=2090,
-        cost_calendar_end=2070,housing_move_year=2039,rent_location='Example district',
-        purchase_location='Example district',
-        family_spending=dict(adults=2,leave_age=21,
-            scalable_shares=dict(luxe_essentials=.25,family_trip_domestic=.4,family_trip_intl_a=.6),
-            lifestyle_age_weights=[[5,.2],[12,.6],[21,1]],travel_age_weights=[[5,.3],[21,1]],
-            assumptions=['Invented scaling for the test.']),
-        limitations=dict(additional_children='Invented leave assumption.',large_condo='Invented housing limitation.'))
-    recipe=dict(preferences_confirmed=False,max_cut_probability=None,gifts='full',
-        spending_start_year=2035,spending_end_year=2090,child_counts=[1,2],children_per_bedroom=1,
-        stock_percentages=[],extra_monthly_cad=[0],search_seeds=[],validation_seeds=[],
-        gift_timing='youngest_30_equal',family_spending='age_scaled',housing_move_year=2039,
-        housing_outcomes=None,lives=[dict(id='earlier',title='Earlier retirement',salary_end_year=2038,home='rent'),
-                                   dict(id='later',title='Later retirement',salary_end_year=2046,home='condo')])
     cohort=[dict(birth_year=2036,sex='female'),dict(birth_year=2038,sex='male')]
     def expense(name,amount,start=2034,end=2070):
         return dict(name=name,amount_per_yr=amount,start_year=start,end_year=end,
@@ -57,7 +42,5 @@ def create(root, monkeypatch):
     (root/'children.yaml').write_text(yaml.safe_dump(dict(streams=streams)))
     plan=root/'plan.yaml';plan.write_text(yaml.safe_dump(source,sort_keys=False))
     lifecycle=root/'lifecycle.yaml';lifecycle.write_text('career_start_age: 22\ngift_per_donor_per_recipient_real: 0\n')
-    for key,value in [('MERRILLFRONT_LIFE_MODEL',model),('MERRILLFRONT_PLANNING_RECIPE',recipe),('MERRILLFRONT_CAPACITY_RECIPE',recipe)]:
-        path=root/(key+'.json');path.write_text(json.dumps(value));monkeypatch.setenv(key,str(path))
     monkeypatch.setenv('MERRILLFRONT_DESCENDANT_TEMPLATE',str(lifecycle))
-    return plan,source,recipe,model
+    return plan,source

@@ -10,11 +10,9 @@ import pytest
 
 from src.planner.prices import (
     fetch_prices,
-    refresh_portfolio_prices,
     _Cache,
     _extract_closes,
 )
-from src.planner.types import Cash, Portfolio, TaxLot
 
 
 @pytest.fixture(autouse=True)
@@ -135,100 +133,6 @@ class TestFetchPrices:
         assert mock_download.call_count == 2
 
 
-class TestRefreshPortfolioPrices:
-    """Tests for refresh_portfolio_prices function."""
-
-    def _make_lot(self, symbol: str, market_price: Decimal) -> TaxLot:
-        """Helper to create a TaxLot with a specific market price."""
-        return TaxLot(
-            symbol=symbol,
-            quantity=Decimal("10"),
-            cost_basis=Decimal("1000"),
-            open_date=date.today() - timedelta(days=400),
-            market_price=market_price,
-            holding_period_date=date.today() - timedelta(days=400),
-        )
-
-    def _make_portfolio(self, lots: list[TaxLot]) -> Portfolio:
-        return Portfolio(
-            lots=tuple(lots),
-            cash=Cash(currency="USD", amount=Decimal("5000")),
-            realized_trades=(),
-            dividends=(),
-            export_date=date.today(),
-        )
-
-    @patch("src.planner.prices.fetch_prices")
-    def test_updates_lot_market_prices(self, mock_fetch):
-        """Should replace market_price on each lot with fresh price."""
-        lot = self._make_lot("AAPL", Decimal("100"))
-        portfolio = self._make_portfolio([lot])
-        mock_fetch.return_value = {"AAPL": Decimal("155.50")}
-        refreshed = refresh_portfolio_prices(portfolio)
-        assert refreshed.lots[0].market_price == Decimal("155.50")
-        assert refreshed.lots[0].symbol == "AAPL"
-
-    @patch("src.planner.prices.fetch_prices")
-    def test_preserves_other_lot_fields(self, mock_fetch):
-        """Should not change cost_basis, quantity, dates etc."""
-        lot = self._make_lot("AAPL", Decimal("100"))
-        portfolio = self._make_portfolio([lot])
-        mock_fetch.return_value = {"AAPL": Decimal("155.50")}
-        refreshed = refresh_portfolio_prices(portfolio)
-        assert refreshed.lots[0].quantity == lot.quantity
-        assert refreshed.lots[0].cost_basis == lot.cost_basis
-        assert refreshed.lots[0].open_date == lot.open_date
-
-    @patch("src.planner.prices.fetch_prices")
-    def test_preserves_cash_and_metadata(self, mock_fetch):
-        """Should not change cash, realized_trades, or export_date."""
-        lot = self._make_lot("VTI", Decimal("200"))
-        portfolio = self._make_portfolio([lot])
-        mock_fetch.return_value = {"VTI": Decimal("210")}
-        refreshed = refresh_portfolio_prices(portfolio)
-        assert refreshed.cash == portfolio.cash
-        assert refreshed.realized_trades == portfolio.realized_trades
-        assert refreshed.export_date == portfolio.export_date
-
-    @patch("src.planner.prices.fetch_prices")
-    def test_deduplicates_symbols_for_fetch(self, mock_fetch):
-        """Should only fetch each symbol once even if multiple lots exist."""
-        lot1 = self._make_lot("AAPL", Decimal("100"))
-        lot2 = self._make_lot("AAPL", Decimal("100"))
-        portfolio = self._make_portfolio([lot1, lot2])
-        mock_fetch.return_value = {"AAPL": Decimal("155")}
-        refresh_portfolio_prices(portfolio)
-        symbols_arg = mock_fetch.call_args[0][0]
-        assert len(symbols_arg) == 1
-
-    @patch("src.planner.prices.fetch_prices")
-    def test_keeps_csv_price_if_fetch_misses_symbol(self, mock_fetch):
-        """If yfinance can't find a symbol, keep the CSV price."""
-        lot = self._make_lot("OBSCURE", Decimal("50"))
-        portfolio = self._make_portfolio([lot])
-        mock_fetch.return_value = {}
-        refreshed = refresh_portfolio_prices(portfolio)
-        assert refreshed.lots[0].market_price == Decimal("50")
-
-    def test_rejects_future_dated_provider_mark(self, monkeypatch):
-        from src.planner.prices import _price_cache
-
-        lot = self._make_lot('VTI', Decimal('100'))
-        book = self._make_portfolio([lot])
-
-        def fetch(symbols, **kwargs):
-            assert symbols == ['VTI']
-            tomorrow = (date.today() + timedelta(days=1)).isoformat()
-            _price_cache.update({}, {'VTI': ['110', tomorrow]})
-            return {'VTI': Decimal(110)}
-
-        monkeypatch.setattr('src.planner.prices.fetch_prices', fetch)
-        refreshed = refresh_portfolio_prices(book)
-        assert refreshed.lots == (lot,)
-        assert refreshed.price_as_of is None
-        assert any('Quote date unavailable for VTI' in warning for warning in refreshed.data_warnings)
-
-
 # ---------------------------------------------------------------------------
 # _Cache
 # ---------------------------------------------------------------------------
@@ -309,18 +213,3 @@ class TestExtractCloses:
         assert "AAPL" in result
         assert "BAD" not in result
 
-
-def test_startup_does_not_apply_quotes_older_than_export(monkeypatch):
-    from src.planner.prices import _price_cache
-    _price_cache.save({'VTI':['50','2026-09-04']})
-    book = Portfolio(
-        lots=(TaxLot(symbol='VTI',quantity=Decimal(10),cost_basis=Decimal(900),market_price=Decimal(100),open_date=date(2025,1,1),holding_period_date=date(2025,1,1)),),
-        cash=Cash(currency="USD",amount=Decimal(2000)),realized_trades=(),dividends=(),export_date=date(2026,10,2))
-    def fetch(symbols, **kwargs):
-        assert 'VTI' not in _price_cache.load()[0]
-        _price_cache.update({}, {'VTI':['110',date.today().isoformat()]})
-        return {'VTI':Decimal(110)}
-    monkeypatch.setattr('src.planner.prices.fetch_prices',fetch)
-    result = refresh_portfolio_prices(book,allow_stale=True)
-    assert result.lots[0].market_price == Decimal(110)
-    assert result.price_as_of == date.today().isoformat()

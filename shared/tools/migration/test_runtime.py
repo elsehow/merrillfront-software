@@ -48,21 +48,6 @@ def test_state_never_defaults_to_checkout(monkeypatch):
     with pytest.raises(ValueError,match='MERRILLFRONT_STATE_DIR'): state_dir()
 
 
-def test_demo_cannot_access_real_broker(monkeypatch):
-    from tools.runtime import broker_url
-    monkeypatch.setenv('MERRILLFRONT_MODE','demo')
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL','http://127.0.0.1:5050')
-    with pytest.raises(ValueError,match='disabled'): broker_url('/api/optimizer/allocation-snapshot')
-
-
-@pytest.mark.parametrize('url',['https://remote.example','http://localhost:5050','http://127.0.0.1:5050/other','http://user:pass@127.0.0.1:5050'])
-def test_broker_endpoint_rejects_remote_or_ambiguous_targets(monkeypatch,url):
-    from tools.runtime import broker_url
-    monkeypatch.setenv('MERRILLFRONT_MODE','private')
-    monkeypatch.setenv('MERRILLFRONT_BROKER_URL',url)
-    with pytest.raises(ValueError,match='loopback'): broker_url('/api/optimizer/allocation-snapshot')
-
-
 @pytest.mark.parametrize("name", ["finplan", "finplan-tax", "finplan-tpaw-preview"])
 def test_launcher_requires_installed_commands(tmp_path, name):
     from tools.runtime_launch import configure
@@ -114,7 +99,7 @@ def test_virtualenv_interpreter_symlink_is_preserved(tmp_path):
     assert Locations.read(env).python==interpreter
 
 
-def test_demo_launch_strips_inherited_credentials_and_rejects_live_endpoints(tmp_path,monkeypatch):
+def test_demo_launch_strips_inherited_credentials(tmp_path,monkeypatch):
     from tools.runtime_launch import configure
     import json
     from types import SimpleNamespace
@@ -131,9 +116,6 @@ def test_demo_launch_strips_inherited_credentials_and_rejects_live_endpoints(tmp
     _,child=configure(config,inherited=dict(PRIVATE_TOKEN='must-not-leak',SSH_AUTH_SOCK='/private/socket',PATH='/usr/bin'))
     assert 'PRIVATE_TOKEN' not in child and 'SSH_AUTH_SOCK' not in child
     assert child['HOME']==str(tmp_path/'state/worker-home')
-    env['MERRILLFRONT_BROKER_URL']='http://127.0.0.1:5050'
-    config.write_text(json.dumps(dict(schema_version=1,environment=env)))
-    with pytest.raises(ValueError,match='live broker'):configure(config,inherited={})
 
 
 @pytest.mark.parametrize('profile', [
@@ -162,25 +144,6 @@ def test_demo_rejects_mixed_or_older_native_data_profiles(tmp_path, monkeypatch,
                         SimpleNamespace(stdout=json.dumps(profile)))
     with pytest.raises(ValueError, match='market and housing'):
         configure(config, inherited={})
-
-
-def test_calibration_uses_selected_engine_and_never_checkout(tmp_path,monkeypatch):
-    import subprocess
-    from types import SimpleNamespace
-    from tools import runtime
-    monkeypatch.setenv('MERRILLFRONT_BIN_DIR',str(tmp_path/'chosen engine'))
-    calls=[]
-    def run(args,**kwargs):
-        calls.append(args)
-        assert kwargs['check'] and kwargs['timeout']==15
-        return SimpleNamespace(stdout=b'# invented native calibration\n')
-    monkeypatch.setattr(subprocess,'run',run)
-    assert runtime.calibration()==b'# invented native calibration\n'
-    assert calls==[[str(tmp_path/'chosen engine/finplan'),'export-calibration']]
-    def fail(*args,**kwargs):
-        raise subprocess.CalledProcessError(1,args[0])
-    monkeypatch.setattr(subprocess,'run',fail)
-    with pytest.raises(subprocess.CalledProcessError):runtime.calibration()
 
 
 def test_an_undeclared_mode_is_private_and_a_misspelled_one_is_refused():

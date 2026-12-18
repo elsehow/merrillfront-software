@@ -3,7 +3,6 @@ from copy import deepcopy
 from datetime import date, timedelta
 import json
 import hashlib
-import math
 import os
 from pathlib import Path
 import tempfile
@@ -256,39 +255,6 @@ class MaintenanceTest(unittest.TestCase):
                                         ({'A': 100}, {'equity': .6}, risk),
                                         ({'A': 100}, {'equity': .7}, digest('other-risk'))]:
             self.assertNotEqual(baseline, dependencies(bundle, holdings, policy, model))
-
-    def test_existing_residual_calibration_consumes_and_binds_frozen_composition(self):
-        import security_calibration
-        # 32 equal invented weights are exactly representable, avoiding a
-        # synthetic rounding remainder. No observed securities or prices.
-        rows, positions = [], []
-        prices = {}
-        months = [date(2021 + (8 + i) // 12, (8 + i) % 12 + 1, 1).isoformat() for i in range(61)]
-        for j in range(32):
-            symbol, cusip = f'INVENTED{j}', f'{100000 + j}101'
-            rows.append(dict(holdingName=symbol, ticker=symbol, cusip=cusip, country='US', percentOfFunds=3.125))
-            positions.append(dict(description=symbol, symbol=symbol, cusip=cusip, issuerCountryCode='US',
-                                  subCategory='COMMON', listingExchange='INVENTED', value_usd=100))
-            prices[symbol] = {month: 100 * math.exp(.005 * i + .03 * math.sin((j + 1) * i * .2))
-                              for i, month in enumerate(months)}
-        prices['VT'] = {month: 100 * math.exp(.005 * i) for i, month in enumerate(months)}
-        self.store.ingest('VT', json.dumps({'latestEffectiveDate': '2026-10-01',
-            '2026-10-01': {'equity': rows}}).encode(), TODAY)
-        frozen = self.store.freeze(['VT'], TODAY)
-        root = Path(self.temp.name)
-        history, sources, policy = [root / name for name in ('history.json', 'sources.json', 'policy.json')]
-        history.write_text(json.dumps(dict(checked_on=TODAY.isoformat(), prices=prices)))
-        sources.write_text(json.dumps({'VT': catalog()['sources']['VT']}))
-        policy.write_text(json.dumps(catalog()['policy']))
-        paths = {'MERRILLFRONT_FUND_SOURCES': sources, 'MERRILLFRONT_EXPOSURE_POLICY': policy}
-        with patch.object(security_calibration.runtime, 'private_file', side_effect=paths.__getitem__), \
-             patch.object(security_calibration, 'reported_positions', return_value={'invented': positions}), \
-             patch.object(security_calibration, 'cache_path', side_effect=AssertionError('Mutable cache accessed')):
-            model = security_calibration.calibrate(root / 'unused-plan', history, today=TODAY, composition_bundle=frozen)
-        self.assertEqual(model['provenance']['composition_id'], frozen['composition_id'])
-        self.assertEqual(model['provenance']['composition_bundle_id'], frozen['content_sha256'])
-        self.assertEqual(model['securities']['VT'], [1.] * 60)
-        self.assertEqual(model['provenance']['measured_issuer_count'], 32)
 
 
 if __name__ == '__main__':

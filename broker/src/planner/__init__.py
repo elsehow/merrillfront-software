@@ -54,7 +54,7 @@ __all__, __getattr__ = _exports(__name__, {
     "consolidation": ("YtdTaxPosition",),
     "income": ("DividendView", "compute_dividend_view"),
     "tax": ("load_tax_profile",),
-    "prices": ("fetch_prices", "refresh_portfolio_prices",),
+    "prices": ("fetch_prices",),
     "wash": ("build_recent_buys", "is_wash_restricted",),
     "optimizer.trade_plan": ("BuyAction", "SellAction", "TradePlan",),
     "cli": ("cli",),

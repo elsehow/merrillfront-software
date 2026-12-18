@@ -37,7 +37,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     inputs = destination/'inputs'
     inputs.mkdir(parents=True)
     env = Settings()
-    plan, source, recipe, model = household(inputs, env)
+    plan, source = household(inputs, env)
     # Start with the independent schema example, then add a fully replayable
     # invented broker report. No balances or relationships come from a user plan.
     def shift_calendar(node):
@@ -49,14 +49,10 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
                     shift_calendar(value)
         elif isinstance(node,list):
             for value in node: shift_calendar(value)
-    for value in (source,recipe,model): shift_calendar(value)
-    recipe['housing_outcomes'] = 'needs_then_quality'
-    for key in ('MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_CAPACITY_RECIPE'):
-        Path(env.values[key]).write_text(json.dumps(recipe))
+    shift_calendar(source)
     source['evaluation_date'] = as_of = '2026-10-02'
     source['cash_buffer'] = dict(months=1,currency='usd')
     source['members'].append(dict(name='example_partner', birth_year=1990, sex='male'))
-    model['rent_location'] = model['purchase_location'] = 'riley_park'
     def fix_specs(node):
         if isinstance(node, dict):
             if node.pop('city', None) is not None:
@@ -114,17 +110,6 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     source['opening_tax_year']['income'].append(dict(member='example_adult',
         tax_character='employment_salary', usd=amount(36000), cad=amount(36000/.7)))
     plan.write_text(yaml.safe_dump(source, sort_keys=False))
-    (inputs/'MERRILLFRONT_LIFE_MODEL.json').write_text(json.dumps(model))
-    # Four independently invented life outcomes; one root policy decision.
-    lives = [f'{life["id"]}kids{n}' for life in recipe['lives'] for n in recipe['child_counts']]
-    space = dict(schema_version=1, relative_risk_aversion=2, shares=[40,70],
-                 forks=dict(root=dict(year=2031, parent=None, lives=lives)))
-    space['presentation'] = dict(
-        forks=dict(root=dict(label='Future choices',question='Which paths should remain possible?')),
-        lives={f'{life["id"]}kids{n}':dict(label=f'{life["title"]} · {n} child' + ('ren' if n>1 else ''),
-            description=f'Invented {life["home"]} scenario with {n} dependent' + ('s' if n>1 else ''))
-            for life in recipe['lives'] for n in recipe['child_counts']})
-    (inputs/'policy-space.json').write_text(json.dumps(space))
     broker = inputs/'broker'; broker.mkdir()
     config = dict(eligible_funds=['VTI','VGSH'],
         facts=dict(household_plan='../plan.yaml',account='Demo brokerage'),
@@ -139,7 +124,6 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     quotes.write_text(json.dumps(dict(schema_version=1,invented=True,as_of=as_of,
         caches={'.price_cache.json':{'VT':['100',as_of],'EXAMPLE':['90',as_of],'VTI':['100',as_of],'VGSH':['50',as_of]},
                 '.div_rate_cache.json':{'VT':'1.0','EXAMPLE':'1.0','VTI':'1.2','VGSH':'1.0'}})))
-    (inputs/'spending-config.json').write_text(json.dumps(dict(window_start='2026-01-01',manual=[],accounts=[])))
     (inputs/'spending.json').write_text(json.dumps(dict(schema_version=1,invented=True,
         as_of=as_of+'T00:00:00Z',window_start='2026-01-01',window_end='2026-09-30',
         accounts=[dict(label='Invented checking',primary_currency='USD',
@@ -152,8 +136,6 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     env.values.update(MERRILLFRONT_MODE='demo', MERRILLFRONT_APP_ROOT=str(app_root.resolve()),
         MERRILLFRONT_BIN_DIR=str(binaries.resolve()),MERRILLFRONT_PYTHON=str(python.absolute()),
         MERRILLFRONT_PLAN=str(plan),MERRILLFRONT_STATE_DIR=str(destination/'state'),
-        MERRILLFRONT_POLICY_SPACE=str(inputs/'policy-space.json'),
-        MERRILLFRONT_SPENDING_CONFIG=str(inputs/'spending-config.json'),
         MERRILLFRONT_DEMO_SPENDING=str(inputs/'spending.json'),LM_CAD_USD='0.7',
         IBKR_TRANSITION_CONFIG=str(broker/'config.yaml'),IBKR_TRANSITION_APP_ROOT=str(broker_root.resolve()),
         IBKR_TRANSITION_PYTHON=str(broker_python.absolute()),IBKR_TRANSITION_STATE_DIR=str(destination/'broker-state'),
