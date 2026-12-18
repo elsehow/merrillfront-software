@@ -1,7 +1,8 @@
 //! Production's old income-tax and loss-account arithmetic (IRC §§1,1211,
-//! 1212,1411; ITA §§38,111,117,118; BC ITA §§4,4.3), kept for the optimizer's
-//! search graph (`crate::bridge`), an approximation of the year that a
-//! mixed-integer program can search over. No tax figure anything reports
+//! 1212,1411; ITA §§38,111,117,118; BC ITA §§4,4.3). The bridge
+//! (`crate::bridge`) and the bracket and BPA helpers read it; the annual
+//! kernels (`us_account`, `ca_account`) are now exercised only by the
+//! spec-agreement and kernel tests. No tax figure anything reports
 //! comes from here: those are the proved engine's (`crate::engine`, and
 //! `crate::engine::trial` for a planner's dry run of a year).
 use crate::arithmetic::Scalar;

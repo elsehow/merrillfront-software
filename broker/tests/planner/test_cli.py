@@ -190,7 +190,7 @@ def test_order_export_requires_native_checks_of_the_actual_stages(tmp_path, monk
                  estimated_spread_pct=D('.01') if outcome == 'spread-short' else D(0),
                  buy_limit_buffer=D('.01'))
     plan = TradePlan((SellAction('OLD', 'US', 50., -10., 0, 'sell', 5.),),
-                     (BuyAction('NEW', 'US', 40., quantity=2),), {}, 0, 10, 0, 2, 'rule',
+                     (BuyAction('NEW', 'US', 40., quantity=2),), {}, 10, 0, 2, 'rule',
                      source_revision='a'*64, tax_scenarios={'test': True})
     orders = [BuyOrder('NEW', 'US', 2, D(21 if outcome == 'changed' else 20), D(22), D(44), when)]
     model = Record(fx=1.2, ca_gain_per_lot=[-24.])

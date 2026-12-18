@@ -1,8 +1,8 @@
-//! Fee estimates used by the search and by staged broker order previews.
+//! Fee estimates for staged broker order previews and the order review.
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-// The search expresses estimated purchase commissions as a per-dollar rate.
+// Estimated purchase commissions are a per-dollar rate at this order size.
 const ASSUMED_ORDER_SIZE: Decimal = Decimal::from_parts(5000, 0, 0, false, 0);
 
 pub(crate) fn commission(minimum: Decimal, per_share: Decimal, shares: Decimal) -> Decimal {
@@ -19,19 +19,11 @@ pub(crate) struct Request {
     minimum: Decimal,
     per_share: Decimal,
     spread_rate: Decimal,
-    // Marked value, source shares and the fraction selected by the search.
+    // Marked value, source shares and the fraction selected.
     lots: Vec<(Decimal, Decimal, Decimal)>,
     // Rates-only consolidation summaries carry no executable lot details.
     unitemized: Vec<(Decimal, u32)>,
     buys: Vec<Decimal>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Schedule {
-    minimum: Decimal,
-    per_share: Decimal,
-    spread_rate: Decimal,
 }
 
 #[derive(Serialize)]
@@ -39,33 +31,18 @@ pub(crate) struct Estimate {
     lot_costs: Vec<Decimal>,
     unitemized_costs: Vec<Decimal>,
     buy_rate: Decimal,
-    pub(crate) total: Decimal,
+    total: Decimal,
 }
 
 pub(crate) fn estimate(r: Request) -> Result<Estimate, String> {
-    estimate_orders(
-        Schedule {
-            minimum: r.minimum,
-            per_share: r.per_share,
-            spread_rate: r.spread_rate,
-        },
-        &r.lots,
-        &r.unitemized,
-        &r.buys,
-    )
-}
-
-pub(crate) fn estimate_orders(
-    schedule: Schedule,
-    lots: &[(Decimal, Decimal, Decimal)],
-    unitemized: &[(Decimal, u32)],
-    buys: &[Decimal],
-) -> Result<Estimate, String> {
-    let Schedule {
+    let Request {
         minimum,
         per_share,
         spread_rate,
-    } = schedule;
+        lots,
+        unitemized,
+        buys,
+    } = r;
     let valid_amount = |v| (Decimal::ZERO..=crate::verify::AMOUNT_LIMIT).contains(&v);
     if !valid_amount(minimum)
         || !valid_amount(per_share)

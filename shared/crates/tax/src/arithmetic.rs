@@ -1,4 +1,4 @@
-//! Piecewise-linear tax arithmetic, shared by numeric assessment and solver export.
+//! Piecewise-linear tax arithmetic, shared by numeric assessment and the arithmetic bridge.
 //! Scalars here are internal algebra; public jurisdiction adapters retain typed currencies.
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};

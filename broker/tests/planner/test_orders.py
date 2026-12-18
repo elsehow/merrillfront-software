@@ -25,7 +25,6 @@ def _make_plan(sells: list[SellAction], buys: list[BuyAction] | None = None) -> 
         sells=tuple(sells),
         buys=tuple(buys or ()),
         post_trade_allocation={},
-        cashflow_bond_floor=0.0,
         total_losses_harvested=0.0,
         total_gains_realized=0.0,
         transaction_cost=0.0,

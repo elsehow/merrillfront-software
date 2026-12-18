@@ -112,53 +112,6 @@ fn single_uses_single_preferential_brackets() {
     assert_eq!(a.income.lt_tax, d("667.5")); // (70000 − 16100 − 49450) × .15
 }
 #[test]
-fn graph_matches_numeric_kernel_across_signs_and_thresholds() {
-    let (us, ca) = policies();
-    let graph = compile(Request::Annual {
-        us: us.clone(),
-        ca: ca.clone(),
-    })
-    .unwrap()
-    .program;
-    for salary in [0, 32200, 33200, 250000, 700000] {
-        for st in [-500000, -3000, 0, 3000, 500000] {
-            for lt in [-100000, 0, 98900, 613700] {
-                let inputs: BTreeMap<_, _> = [
-                    ("salary", salary),
-                    ("distributions", 15000),
-                    ("qualified", 10000),
-                    ("st", st),
-                    ("lt", lt),
-                    ("ca_ordinary", 120000),
-                    ("ca_gain", st),
-                    ("ca_bank", 40000),
-                ]
-                .into_iter()
-                .map(|(k, v)| (k.into(), D::from(v)))
-                .collect();
-                let r = graph.evaluate(&inputs).unwrap();
-                let u = income::us_account(
-                    D::from(salary),
-                    D::from(15000),
-                    D::from(10000),
-                    D::from(st),
-                    D::from(lt),
-                    &us,
-                );
-                let c = income::ca_account(D::from(120000), D::from(st), D::from(40000), &ca);
-                assert_eq!(
-                    r["us_tax"],
-                    u.income.ordinary_tax + u.income.lt_tax + u.income.niit
-                );
-                assert_eq!(r["ca_tax_cad"], c.income.federal + c.income.bc);
-                assert_eq!(r["carryforward_st"], u.net.carry_st);
-                assert_eq!(r["carryforward_lt"], u.net.carry_lt);
-                assert_eq!(r["ca_bank"], c.bank);
-            }
-        }
-    }
-}
-#[test]
 fn invalid_policies_and_graphs_fail_closed() {
     assert!(
         compile(Request::Brackets {
@@ -166,7 +119,11 @@ fn invalid_policies_and_graphs_fail_closed() {
         })
         .is_err()
     );
-    let graph = compile(Request::Netting).unwrap().program;
+    let graph = compile(Request::Brackets {
+        brackets: vec![(d("0"), d(".1"))],
+    })
+    .unwrap()
+    .program;
     assert!(graph.evaluate(&BTreeMap::new()).is_err());
     let mut graph = graph;
     graph.version = 99;

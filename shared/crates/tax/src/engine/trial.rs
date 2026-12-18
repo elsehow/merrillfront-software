@@ -66,8 +66,7 @@ pub struct Trial {
 }
 
 /// Brokerage-book §877A scenario inputs, pre-aggregated by US character.
-/// The existing exclusion-allocation assumption is shared with the bridge;
-/// it is not a proved treatment of expatriation or its elections and assets.
+/// The exclusion-allocation assumption is not a proved treatment of expatriation or its elections and assets.
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Expatriation {

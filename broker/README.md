@@ -100,8 +100,8 @@ source/category inputs.
 
 The broker builds no departure or expatriation scenario of its own. Its
 transport passes a caller's `expatriation_year` request to the engine. That
-operation shares the existing §877A exclusion
-allocator with the legacy bridge, then assesses the resulting annual return.
+operation allocates the explicit §877A exclusion
+assumption, then assesses the resulting annual return.
 The allocation supplies the scenario's short- and long-term gains. The engine
 uses exact calendar dates to price those gains, nets the return and reports
 its tax and loss balances. Expatriation inputs and merged US gain facets must

@@ -1,8 +1,8 @@
 """Transport the broker's tax requests to Merrillfront's native engine.
 
 Annual assessments and exit scenarios use the proved engine. The arithmetic
-bridge supplies exact calendar screens and evaluates the optimizer's
-piecewise-linear search model independently of annual assessment.
+bridge supplies exact calendar screens, law parameters and small tax
+expressions independently of annual assessment.
 """
 from decimal import Decimal
 from functools import lru_cache
@@ -97,22 +97,6 @@ def _evaluate_bridge(binary, mtime, size, payload, requested_slopes):
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
         raise TaxEngineUnavailable('Merrillfront tax evaluation is unavailable or incompatible; rebuild finplan-tax.') from error
     return values, slopes
-
-
-def policies(profile):
-    """Adapt the existing declarative profile; no formulas are defined here."""
-    statutory = parameters(profile.filing_status, profile.brackets_year or 2026)
-    pairs = lambda rows: [(b.floor, b.rate) for b in rows]
-    return {
-        'us': {'ordinary': pairs(profile.ordinary_brackets), 'long_term': pairs(profile.lt_cap_gains_brackets),
-               'deduction': profile.standard_deduction, 'loss_cap': statutory['loss_cap'],
-               'niit_threshold': profile.niit_threshold, 'niit_rate': profile.niit_rate if profile.niit_threshold > 0 else 0},
-        'ca': {'federal': pairs(profile.canada_federal_brackets), 'bc': pairs(profile.canada_bc_brackets),
-               'inclusion': statutory['inclusion'], 'bpa_max': profile.canada_basic_personal,
-               'bpa_min': profile.canada_basic_personal_min if profile.canada_basic_personal_min is not None else profile.canada_basic_personal,
-               'bpa_start': profile.canada_bpa_phaseout_start or 0, 'bpa_end': profile.canada_bpa_phaseout_end or 0,
-               'bc_bpa': profile.canada_bc_basic_personal},
-    }
 
 
 def parameters(filing='married_filing_jointly', year=2026):

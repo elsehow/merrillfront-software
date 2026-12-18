@@ -19,7 +19,7 @@ gaps; stock-only target normalization includes identified and unidentified rows.
 | Dated exposure map | Frozen source receipts; an explicit dated issuer registry; direct, fund, target and buy-candidate resolution | Source evidence covering the dates and instruments of the intended portfolio |
 | Residual accounting | Native dollar reconciliation; missing sources, missing weights, cash categories and derivatives remain visible; only quantified unknown stocks may use an explicit budget | Classified reserves, derivative contract/notional/delta and underlying evidence; missing stock weights |
 | Matching mandate | Explicit allocation, company band and optional unidentified-stock budget; no implicit default real-account policy | Owner-selected real-account tolerances and scope |
-| Existing optimizer | Existing lot solve, tax/cash/wash/allocation constraints, explicit frozen quotes, whole-share fit, native emitted-trade review | Actual reconciled lots, tax facts and eligible account universe |
+| Rebalancing rule | Rule-decided basket (stock band, company limit, excess), explicit frozen quotes, whole-share orders, native emitted-trade review of cash, fees, wash screens and tax | Actual reconciled lots, tax facts and eligible account universe |
 | Repeatability and private validation | Exact frozen replay; weight changes recalculate using valid issuer facts; changed identifiers and expired evidence block; versioned output | Actual-account validation in the separately authorized private environment |
 
 A passing input check is not a feasible solve. A feasible solve is not a validated
@@ -62,13 +62,13 @@ check dates and retains normal source acceptance/freshness gates. Schwab's
 `broker/src/planner/composition_workflow.py` accepts existing `OptimizerInputs`
 with an explicit `security_master_v1` composition policy. `readiness(inputs)`
 returns the shared report. `propose(inputs, prices=..., quote_dates=...)` checks
-readiness, calls `compute_optimal_actions`, passes explicit dated Decimal quotes
-to the existing `matched_buy_orders`, finalizes through `finalize_buy_orders`,
+readiness, takes the rule's basket, prices its whole-share orders at explicit dated
+Decimal quotes, finalizes through `finalize_buy_orders`,
 and validates the final evidence against the policy and source portfolio.
 
 No quote fetching, source refresh, account connection or second optimizer exists
 in this wrapper. Missing, stale, future-dated or nonfinite buy quotes fail.
-Classification, stale valuations and other existing solver gates still apply.
+Classification, stale valuations and other existing gates still apply.
 The returned `CompositionProposal` holds readiness, plan and fitted orders for
 review. It does not grant recommendation or execution authority.
 
@@ -88,8 +88,8 @@ The exercise combines two invented companies, three invented fund compositions
 (including an invented VT-shaped target), direct Cedar stock, cash, invented lots
 and explicit $10 quotes. The $1,210 portfolio starts with $905 Cedar and $205 Elm;
 a 90% equity allocation implies $544.50 per company. The 5% company band is an
-invented test mandate. It exercises direct/fund aggregation, the existing lot
-solve, whole-share fitting, fees and final native review. It reruns identical
+invented test mandate. It exercises direct/fund aggregation, the rule's basket,
+whole-share orders, fees and final native review. It reruns identical
 inputs, changes fund weights while retaining valid issuer evidence, introduces a
 changed CUSIP and expires sources. All successful/blocked outputs are retained.
 It is distinct from the original 267-position fictional portfolio and from real

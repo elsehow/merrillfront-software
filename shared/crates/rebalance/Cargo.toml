@@ -13,8 +13,10 @@ tax-optimize = { path = "../tax-optimize" }
 rust_decimal.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 chrono.workspace = true
 portfolio = { path = "../portfolio" }
 cashflow = { path = "../cashflow" }
 domain = { path = "../domain" }
+
+[dev-dependencies]
+sha2.workspace = true

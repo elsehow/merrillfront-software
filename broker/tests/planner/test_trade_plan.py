@@ -53,7 +53,6 @@ class TestTradePlanConstruction:
             sells=(sell,),
             buys=(buy,),
             post_trade_allocation={"us_equity": 5000.0},
-            cashflow_bond_floor=1000.0,
             total_losses_harvested=100.0,
             total_gains_realized=50.0,
             transaction_cost=10.0,
@@ -67,7 +66,6 @@ class TestTradePlanConstruction:
         plan = TradePlan(
             sells=(), buys=(),
             post_trade_allocation={},
-            cashflow_bond_floor=0.0,
             total_losses_harvested=0.0, total_gains_realized=0.0,
             transaction_cost=0.0, solver_status="rule",
         )

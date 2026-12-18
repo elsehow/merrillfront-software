@@ -46,7 +46,6 @@ class TradePlan:
     sells: tuple[SellAction, ...]
     buys: tuple[BuyAction, ...]
     post_trade_allocation: dict[str, float]
-    cashflow_bond_floor: float
     total_losses_harvested: float
     total_gains_realized: float
     transaction_cost: float
@@ -54,8 +53,6 @@ class TradePlan:
     source_revision: str = ""
     tax_scenarios: dict = field(default_factory=dict)
     planning_warnings: tuple[str, ...] = ()
-    allocation_anchor: dict[str, float] = field(default_factory=dict)
-    allocation_tolerance: dict[str, float] = field(default_factory=dict)
     composition_review: dict = field(default_factory=dict)
     verification_context: dict = field(default_factory=dict, repr=False, compare=False)
     verification_receipt: dict = field(default_factory=dict)

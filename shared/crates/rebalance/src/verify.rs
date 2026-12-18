@@ -8,7 +8,6 @@ use tax::replacement_window::Window;
 use tax_optimize::composition_optimizer as composition;
 
 use books::broker_cash as cash;
-pub(super) mod continuous;
 mod ledger;
 mod reprice;
 #[cfg(test)]
@@ -39,10 +38,8 @@ pub struct Request {
     replacement_groups: BTreeMap<String, BTreeSet<String>>,
     blocked_buys: BTreeSet<String>,
     non_tradable: BTreeSet<String>,
-    evidence: Option<Evidence>,
     composition: Option<composition::OptimizerRequest>,
     tax: Option<reprice::TaxContext>,
-    household: Option<HouseholdRequirements>,
 }
 
 #[derive(Deserialize)]
@@ -109,37 +106,6 @@ struct Fees {
 struct Reported {
     gross_gains: Decimal,
     gross_losses: Decimal,
-    transaction_cost: Option<Decimal>,
-    allocation: Option<Weights>,
-    bond_floor: Decimal,
-    allocation_anchor: Weights,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Evidence {
-    sale_actions: BTreeMap<usize, BTreeSet<String>>,
-    blocked_loss_lots: BTreeSet<usize>,
-    #[serde(default)]
-    blocked_sales: BTreeSet<usize>,
-    equity_range: Option<[Decimal; 2]>,
-    buy_classes: BTreeMap<String, String>,
-    harvest_classes: BTreeSet<String>,
-    required_exits: BTreeSet<String>,
-    target: Weights,
-    target_forward: Option<Weights>,
-    drift_band: Decimal,
-    bond_floor: Decimal,
-    allocation_anchor: Option<Weights>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct HouseholdRequirements {
-    allocation_anchor: Weights,
-    bond_floor: Option<Decimal>,
-    restricted_loss_lots: BTreeSet<usize>,
-    blocked_buys: BTreeSet<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -169,7 +135,6 @@ pub struct Receipt {
     pub purchases: Vec<ledger::BoughtOrder>,
     pub opening_allocation: Weights,
     pub allocation: Weights,
-    pub allocation_tolerance: Weights,
     pub composition: Option<composition::CompanyReview>,
     pub tax: Option<reprice::TaxReceipt>,
 }
@@ -275,70 +240,17 @@ fn check_domain(r: &Request) -> Result<(), String> {
             || !nonnegative(o.limit_value)
             || !money(o.mark * Decimal::from(o.shares))
             || !valid_weights(&o.exposure)
-    }) || [
-        r.reported.gross_gains,
-        r.reported.gross_losses,
-        r.reported.bond_floor,
-    ]
-    .iter()
-    .any(|v| !nonnegative(*v))
-        || r.reported
-            .transaction_cost
-            .is_some_and(|cost| !nonnegative(cost))
-        || r.reported
-            .allocation
-            .iter()
-            .flat_map(Weights::values)
-            .chain(r.reported.allocation_anchor.values())
-            .any(|v| !money(*v))
+    }) || [r.reported.gross_gains, r.reported.gross_losses]
+        .iter()
+        .any(|v| !nonnegative(*v))
     {
         return Err("invalid amount, share count or exposure in the emitted basket".into());
-    }
-    if let Some(e) = &r.evidence {
-        if e.equity_range
-            .is_some_and(|[lo, hi]| lo > hi || !money(lo) || !money(hi))
-            || e.blocked_sales.iter().any(|i| *i >= r.lots.len())
-            || !rate(e.drift_band)
-            || !nonnegative(e.bond_floor)
-            || e.target
-                .values()
-                .chain(e.target_forward.iter().flat_map(|w| w.values()))
-                .any(|v| !rate(*v))
-            || e.allocation_anchor
-                .iter()
-                .flat_map(|w| w.values())
-                .any(|v| !money(*v))
-        {
-            return Err("invalid frozen allocation constraint".into());
-        }
-    }
-    if let Some(h) = &r.household {
-        if h.allocation_anchor.values().any(|v| !money(*v))
-            || h.bond_floor.is_some_and(|v| !nonnegative(v))
-            || h.restricted_loss_lots.iter().any(|i| *i >= r.lots.len())
-        {
-            return Err("invalid household execution requirements".into());
-        }
     }
     Ok(())
 }
 
-pub fn verify(r: Request) -> Result<Receipt, String> {
-    if r.reported.transaction_cost.is_none() || r.reported.allocation.is_none() {
-        return Err("Verification requires reported cost and allocation".into());
-    }
-    review(r)
-}
-
 /// Produce the cost and allocation from the same rounded book used for verification.
 pub(super) fn finalize(r: Request) -> Result<Receipt, String> {
-    if r.reported.transaction_cost.is_some() || r.reported.allocation.is_some() {
-        return Err("Use verify to check reported cost and allocation".into());
-    }
-    review(r)
-}
-
-fn review(r: Request) -> Result<Receipt, String> {
     check_domain(&r)?;
     let mut out = Receipt {
         schema_version: 1,
@@ -351,7 +263,6 @@ fn review(r: Request) -> Result<Receipt, String> {
         purchases: Vec::new(),
         opening_allocation: Weights::new(),
         allocation: Weights::new(),
-        allocation_tolerance: Weights::new(),
         composition: None,
         tax: None,
     };
@@ -364,9 +275,6 @@ fn review(r: Request) -> Result<Receipt, String> {
     }
     if !r.orders.is_empty() && r.frozen_marks.is_none() {
         out.unsupported("No independent frozen purchase marks were supplied.");
-    }
-    if r.evidence.is_none() {
-        out.unsupported("Frozen sale and buy eligibility, required exits and modeled allocation bands are unavailable.");
     }
     if r.tax.as_ref().is_none_or(|t| !t.owner_evidenced) {
         out.unsupported("Broker data lacks independent evidence of beneficial ownership and legal tax attribution.");
@@ -391,15 +299,6 @@ fn review(r: Request) -> Result<Receipt, String> {
     if out.violations.is_empty() {
         match ledger::execute(&r) {
             Ok(book) => {
-                if r.reported
-                    .transaction_cost
-                    .is_some_and(|cost| !close(book.booking.transaction_cost, cost))
-                {
-                    out.reject(
-                        "fees",
-                        "Reported cost differs from the fees and spread on emitted symbol orders",
-                    );
-                }
                 if !book.keeps_reserve {
                     out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
                 }
@@ -473,11 +372,7 @@ fn check_loss(
                 })
         })
         .any(|(_, l)| window.contains_delta(l.acquired.signed_duration_since(r.as_of).num_days()));
-    if known
-        || r.evidence
-            .as_ref()
-            .is_some_and(|e| e.blocked_loss_lots.contains(&idx))
-    {
+    if known {
         out.reject(
             "wash_sale",
             format!(
@@ -524,13 +419,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 s.action.as_str(),
                 "sell" | "swap" | "harvest" | "rebal_sell" | "consolidate"
             )
-            || r.evidence.as_ref().is_some_and(|e| {
-                e.blocked_sales.contains(&s.lot)
-                    || !e
-                        .sale_actions
-                        .get(&s.lot)
-                        .is_some_and(|v| v.contains(&s.action))
-            })
             || lot.price_usd <= Decimal::ZERO
         {
             out.reject(
@@ -553,15 +441,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
         if pnl < Decimal::ZERO {
             check_loss(r, s.lot, false, out)?;
-            if r.household
-                .as_ref()
-                .is_some_and(|h| h.restricted_loss_lots.contains(&s.lot))
-            {
-                out.reject(
-                    "wash_sale",
-                    format!("{} sale uses a restricted loss lot", s.symbol),
-                );
-            }
         }
         realized.record(pnl);
         if !sold[s.lot].is_zero()
@@ -583,9 +462,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         if s.action == "consolidate" {
             exits.insert(s.symbol.as_str());
         }
-    }
-    if let Some(e) = &r.evidence {
-        exits.extend(e.required_exits.iter().map(String::as_str));
     }
     complete.extend(&exits);
     for symbol in complete {
@@ -664,11 +540,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
     }
     let mut buys = BTreeSet::new();
-    let buy_value_tolerance = if r.household.is_some() {
-        Decimal::new(1, 6)
-    } else {
-        CENT
-    };
     for b in &r.buys {
         if !buys.insert(&b.symbol) {
             out.reject(
@@ -682,11 +553,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 format!("{} cannot be repurchased in a complete exit", b.symbol),
             );
         }
-        if r.non_tradable.contains(&b.symbol)
-            || r.evidence
-                .as_ref()
-                .is_some_and(|e| e.buy_classes.get(&b.symbol) != Some(&b.asset_class))
-        {
+        if r.non_tradable.contains(&b.symbol) {
             out.reject(
                 "buy_eligibility",
                 format!("{} is ineligible for purchase", b.symbol),
@@ -699,12 +566,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                         .contains_delta(day.signed_duration_since(r.as_of).num_days())
             })
         });
-        if r.blocked_buys.contains(&b.symbol)
-            || prior
-            || r.household
-                .as_ref()
-                .is_some_and(|h| h.blocked_buys.contains(&b.symbol))
-        {
+        if r.blocked_buys.contains(&b.symbol) || prior {
             out.reject(
                 "wash_sale",
                 format!("Recent loss sale restricts buying {}", b.symbol),
@@ -721,7 +583,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             || b.asset_class != o.asset_class
             || b.exposure != o.exposure
             || b.value <= Decimal::ZERO
-            || (b.value - o.mark * Decimal::from(o.shares)).abs() > buy_value_tolerance
+            || (b.value - o.mark * Decimal::from(o.shares)).abs() > CENT
         {
             out.reject(
                 "order_match",
@@ -739,7 +601,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
         if o.mark <= Decimal::ZERO
             || o.limit <= Decimal::ZERO
-            || o.limit != crate::fit::order_limit(o.mark, r.fees.limit_buffer)
+            || o.limit != crate::order_terms::order_limit(o.mark, r.fees.limit_buffer)
             || o.limit_value != o.limit * Decimal::from(o.shares)
         {
             out.reject(
@@ -757,27 +619,13 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             "Rounded orders contain a buy missing from the plan",
         );
     }
-    if r.household.is_some()
-        && r.buys
-            .iter()
-            .map(|b| &b.symbol)
-            .ne(r.orders.iter().map(|o| &o.symbol))
-    {
-        out.reject(
-            "order_match",
-            "Household buys differ from the ordered basket",
-        );
-    }
     Ok(())
 }
 
 fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
     let mut opening = Weights::new();
-    let mut nav = r.valued_cash_usd;
     for lot in &r.lots {
-        let value = lot.quantity * lot.price_usd;
-        nav += value;
-        add_exposure(&mut opening, value, &lot.exposure);
+        add_exposure(&mut opening, lot.quantity * lot.price_usd, &lot.exposure);
     }
     let mut after = opening.clone();
     for s in &r.sells {
@@ -790,8 +638,8 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
     for o in &r.orders {
         add_exposure(&mut after, o.mark * Decimal::from(o.shares), &o.exposure);
     }
-    // Reported allocation is marked in USD; the funding receipt rounds each
-    // booked debit and credit in cents and has a separate limit-price view.
+    // Allocation is marked in USD; the funding receipt rounds each booked debit
+    // and credit in cents and has a separate limit-price view.
     let marked_proceeds: Decimal = r
         .sells
         .iter()
@@ -802,136 +650,13 @@ fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {
         .iter()
         .map(|o| o.mark * Decimal::from(o.shares))
         .sum();
-    if let Some([lo, hi]) = r.evidence.as_ref().and_then(|e| e.equity_range) {
-        let equity: Decimal = after
-            .iter()
-            .filter(|(k, _)| !matches!(k.as_str(), "Bonds" | "Cash"))
-            .map(|(_, v)| *v)
-            .sum();
-        if equity < lo || equity > hi {
-            out.reject(
-                "equity_range",
-                "Rounded equity exposure misses the household range",
-            );
-        }
-    }
-    let marked_cash = r.valued_cash_usd + marked_proceeds - marked_buys - book.transaction_cost;
-    let bond_floor = r
-        .evidence
-        .as_ref()
-        .map_or(r.reported.bond_floor, |e| e.bond_floor);
-    if !close(bond_floor, r.reported.bond_floor) {
-        out.reject(
-            "bond_floor",
-            "Reported bond floor differs from the frozen constraint",
-        );
-    }
-    if value(&after, "Bonds") < bond_floor - CENT {
-        out.reject(
-            "bond_floor",
-            "Rounded bond holdings are below the cash-flow reserve floor",
-        );
-    }
-    let anchor = r
-        .evidence
-        .as_ref()
-        .map_or(Some(&r.reported.allocation_anchor), |e| {
-            e.allocation_anchor.as_ref()
-        });
-    if r.evidence.is_some() && anchor.cloned().unwrap_or_default() != r.reported.allocation_anchor {
-        out.reject(
-            "allocation_match",
-            "Reported allocation anchor differs from the frozen constraint",
-        );
-    }
-    let one_share = |class| {
-        r.orders
-            .iter()
-            .map(|o| o.mark * value(&o.exposure, class))
-            .max()
-            .unwrap_or_default()
-    };
-    out.allocation_tolerance = r
-        .reported
-        .allocation_anchor
-        .keys()
-        .map(|class| (class.clone(), one_share(class)))
-        .collect();
-    if let Some(anchor) = anchor {
-        let classes: BTreeSet<_> = anchor
-            .keys()
-            .chain(r.evidence.iter().flat_map(|e| e.target.keys()))
-            .collect();
-        for class in classes {
-            let anchor_value = value(anchor, class);
-            let lot_size = one_share(class);
-            if (value(&after, class) - anchor_value).abs() > lot_size + CENT {
-                out.reject(
-                    "allocation_match",
-                    format!("Rounded {class} holdings miss the fixed allocation anchor"),
-                );
-            }
-        }
-    }
-    if let Some(h) = &r.household {
-        if marked_cash + CENT < r.min_cash_reserve.min(r.valued_cash_usd) {
-            out.reject("budget", "Candidate breaches cash minimum");
-        }
-        if h.bond_floor
-            .is_some_and(|floor| value(&after, "Bonds") < floor - CENT)
-        {
-            out.reject(
-                "bond_floor",
-                "Rounded bond holdings are below the household reserve floor",
-            );
-        }
-        if h.allocation_anchor.iter().any(|(class, target)| {
-            (value(&after, class) - target).abs()
-                > value(&out.allocation_tolerance, class) + CENT * Decimal::TWO
-        }) {
-            out.reject(
-                "allocation_match",
-                "Executed allocation differs from the reference",
-            );
-        }
-    }
-    if let Some(e) = &r.evidence {
-        for (class, target) in &e.target {
-            let start = value(&opening, class);
-            let actual = value(&after, class);
-            let direction = e
-                .target_forward
-                .as_ref()
-                .map_or(Decimal::ZERO, |w| value(w, class) - target);
-            let mut floor = start.min((target - e.drift_band - direction.max(Decimal::ZERO)) * nav);
-            let ceiling =
-                start.max((target + e.drift_band + (-direction).max(Decimal::ZERO)) * nav);
-            if e.harvest_classes.contains(class) {
-                floor = floor.max(start.min(target * nav));
-            }
-            if actual < floor - CENT || actual > ceiling + CENT {
-                out.reject("allocation_band", format!("Rounded {class} holdings breach the modeled allocation band or reinvestment floor"));
-            }
-        }
-    }
-    after.insert("Cash".into(), marked_cash);
-    if let Some(reported) = &r.reported.allocation {
-        for class in after.keys().chain(reported.keys()).collect::<BTreeSet<_>>() {
-            if !close(value(&after, class), value(reported, class)) {
-                out.reject(
-                    "allocation_accounting",
-                    format!("Reported {class} allocation differs from rounded orders"),
-                );
-            }
-        }
-    }
+    after.insert(
+        "Cash".into(),
+        r.valued_cash_usd + marked_proceeds - marked_buys - book.transaction_cost,
+    );
     opening.insert("Cash".into(), r.valued_cash_usd);
     out.opening_allocation = opening;
     out.allocation = after;
-}
-
-fn value(weights: &Weights, class: &str) -> Decimal {
-    weights.get(class).copied().unwrap_or_default()
 }
 
 fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {

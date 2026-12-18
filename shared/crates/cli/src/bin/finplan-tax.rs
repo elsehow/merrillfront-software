@@ -15,9 +15,9 @@
 //! identical property and returns each position's cost under the low,
 //! reference and high estimates.
 //! `canadian_pools` names the pool of each symbol by the same rule.
-//! `evaluate_bridge` evaluates the shared arithmetic bridge and can return
-//! right slopes for optimizer inputs. Other operations compile the bridge's
-//! piecewise-linear graph for optimizer use.
+//! `evaluate_bridge` evaluates the shared arithmetic bridge (law parameters,
+//! dates, small tax expressions and plan valuation) and can return right
+//! slopes of its outputs.
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json, to_value};
@@ -97,14 +97,7 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
             "us_elected_year_before_foreign_credits",
             tax::us::annual_elections::assess(&from_value(value)?)?,
         ),
-        _ => {
-            // The optimizer's compiler owns its operation tag and input schema.
-            if let Some(tag) = operation {
-                object.insert("operation".into(), tag);
-            }
-            let inputs = object.remove("inputs");
-            compile(value, inputs)
-        }
+        _ => anyhow::bail!("unsupported operation"),
     }
 }
 
@@ -148,18 +141,4 @@ fn evaluate_bridge(request: BridgeEvaluation) -> anyhow::Result<BridgeResult> {
         values,
         right_slopes,
     })
-}
-
-fn compile(value: Value, inputs: Option<Value>) -> anyhow::Result<Value> {
-    let response = tax::bridge::compile(from_value(value)?).map_err(anyhow::Error::msg)?;
-    let mut output = to_value(&response)?;
-    if let Some(inputs) = inputs {
-        let inputs = from_value(inputs)?;
-        let result = response
-            .program
-            .evaluate(&inputs)
-            .map_err(anyhow::Error::msg)?;
-        output["result"] = to_value(result)?;
-    }
-    Ok(output)
 }

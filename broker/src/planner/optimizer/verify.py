@@ -110,15 +110,12 @@ def build_request(plan, portfolio, config, mapping, *, orders=(), joint_tax=None
         'reported': {
             'gross_gains': plan.total_gains_realized,
             'gross_losses': plan.total_losses_harvested,
-            'bond_floor': plan.cashflow_bond_floor,
-            'allocation_anchor': plan.allocation_anchor,
         },
         'recent_losses': recent_losses,
         'replacement_groups': {symbol: sorted(equivalents.get_equivalents(symbol))
                                for symbol in symbols} if equivalents is not None else {},
         'blocked_buys': sorted(blocked_buys),
         'non_tradable': sorted(NON_TRADABLE),
-        'evidence': None,
         'composition': packet['request'] if packet else None,
         'tax': _tax_context(joint_tax, portfolio, [o.symbol for o in orders]) if joint_tax is not None else None,
     })
@@ -145,8 +142,7 @@ def finalize_plan(plan, portfolio, config, mapping, **facts):
         raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
 
     plan = replace(plan, transaction_cost=float(receipt['booking']['transaction_cost']),
-                   post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()},
-                   allocation_tolerance={k: float(v) for k, v in receipt['allocation_tolerance'].items()})
+                   post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()})
     receipt['request_sha256'] = _request_id(request)
     receipt['tax_context_sha256'] = _digest(request['tax']) if request['tax'] else None
     receipt['source_sha256'] = _source(portfolio)
@@ -174,10 +170,8 @@ def check_receipt_binding(plan, portfolio, orders):
     if (receipt.get('schema_version') != 1 or receipt.get('as_of') != clock.today().isoformat()
             or receipt.get('status') not in ('verified', 'limited') or receipt.get('violations')
             or not isinstance(receipt.get('allocation'), dict)
-            or not isinstance(receipt.get('allocation_tolerance'), dict)
             or not isinstance(receipt.get('booking'), dict)
             or plan.post_trade_allocation != {k: float(v) for k, v in receipt['allocation'].items()}
-            or plan.allocation_tolerance != {k: float(v) for k, v in receipt['allocation_tolerance'].items()}
             or plan.transaction_cost != float(receipt['booking'].get('transaction_cost', 'nan'))
             or receipt.get('source_sha256') != _source(portfolio)
             or receipt.get('plan_sha256') != _plan_id(plan)

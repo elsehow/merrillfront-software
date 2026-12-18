@@ -32,7 +32,7 @@ pub(crate) fn brackets_doc_2026() -> &'static serde_yaml::Value {
 /// progressive bracket dispatch. BC ITA § 4(2).
 ///
 /// Does **not** apply the basic personal tax credit (§ 4.3) — that lands
-/// in `income::ca_income`, shared by annual settlement and the bridge.
+/// in `income::ca_income`.
 pub fn compute_bc_tax(
     taxable_income: Currency<CAD>,
     tax_year: i32,

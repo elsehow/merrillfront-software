@@ -1,4 +1,4 @@
-# Rebalance search and order review
+# Rebalance rule and order review
 
 The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
@@ -32,148 +32,26 @@ the limit and symbols below the minimum order, and measures before and after.
 The caller books the basket and prices its tax with the tax engine. The broker's
 `rule:` settings are described in `broker/docs/rebalance-cli.md`.
 
-## Search
+## Fees and order terms
 
-`search` constructs a mixed-integer model in Rust. Each source row has a
-single capacity across harvests, trims and consolidation. A fractional
-sale requires exiting every lot of that symbol. Cash, replacement bans,
-class limits and company exposures constrain purchases. The optimizer
-applies a margin to the issuer bands to leave room for rounding.
-
-When supplied with a joint tax request, the model lowers the shared
-`tax::bridge` annual and valuation graphs to affine expressions and exact
-positive parts. It uses the two countries' taxes before credits and a
-declared value for future use of losses. A rates-only planning case uses
-the supplied capital gain and loss prices. Neither price is an annual
-assessment of the resulting trades.
-
-### One economic objective
-
-Every proposal minimizes the same sum in USD. The six terms in
-`diagnostics.components_usd` add up to `economic_cost_usd`.
-
-| Component | Meaning in the search |
-| --- | --- |
-| Tax and deferral | Current modeled tax plus the change in discounted future tax on gains and remaining loss balances |
-| Fees | Estimated commissions and spreads |
-| Company risk | Piecewise linear cost of deviations from issuer weights |
-| Allocation risk | Quadratic cost of class exposures away from the target |
-| Positions | Declared value of opening or closing a position |
-| Idle cash | Cost of leaving more cash uninvested when purchases are available |
-
-Turnover is descriptive. Alternative proposals can constrain the same
-model with an equity range in USD, restricted source lots, a purchase
-menu or an allocation anchor. The fitter and verifier recheck the equity
-range. The verifier checks blocked sales even on a complete liquidation.
-The broker's sale universe includes fund trims, partial direct losses,
-eligible complete exits and every eligible long-term gain trim on a
-direct position. Ordinary sale restrictions still apply. The optional
-`realization_range_usd` constrains the sum of short and long US gains
-before commissions for a trial proposal. Search bounds apply only to the
-admitted trades. A fund's presence in the dated fund inputs does not
-grant a replacement purchase.
-
-Class risk uses lower tangents to a quadratic. The receipt adds the
-difference between these tangents and the quadratic at the incumbent
-to the numerical gap. The company price uses its own fixed grid.
-The search estimates sale fees per lot and buy fees from a nominal
-order size. Final review charges commissions on the grouped orders.
-
-The [Lean specification](../../spec/Merrillfront/Simulator/Step/Review.lean)
-defines the same signed components. Its bound for executable alternatives
-also requires an error bound for every such alternative. No such global
-bound is assumed here. To measure a marginal effect, change one feasible
-lot decision, reprice the entire basket, and compare the resulting books
-on paired lifetime paths. A loss used by one trade may be unavailable to
-another. Adding independently estimated savings can count it twice.
-
-[HiGHS](../../solvers/README.md) solves the sparse model. Rust checks
-the incumbent against the original rows before and after integer rounding,
-recomputes the objective and checks the reported lower bound for consistency.
-The search gate requires an audited incumbent, a numerical bound within
-the requested solve tolerance and a total gap of at most one US dollar
-including the tangent error. A positive numerical gap remains visible as
-`feasible`. SCIP runs only in the optional independent validation suite.
-The claim applies to this search model. It excludes execution rounding,
-differences from annual tax, and long-term policy value.
-
-### Pricing fitted orders
-
-The broker resubmits the same search request with `fixed` quantities.
-First Rust obtains a fresh lower bound before fixing any order. It drops
-the exact allocation anchor and trial realization interval, uses the full
-issuer band, and replaces the proposal's cash cushion with spending at
-limit-to-mark ratios. Unknown purchase ratios use a conservative half
-mark under the positive cent-rounded limit convention. The model allows
-one cent per possible posting for cash rounding and omits the fee reserve.
-Estimated fees remain in the objective. Continuous buys and lower risk
-tangents keep this a relaxation. The comparison retains the source menu,
-equity range, trading restrictions and class constraints at marks.
-
-Rust then pins the sales, exits and purchases and computes the marked
-objective including the quadratic correction. For the same request and
-ratios the broker may reuse the first bound. A missing bound or an order
-outside this model leaves the closing gap unavailable. The comparison
-requires coverage of the modeled alternatives and a sound solver bound.
-The verifier independently determines whether the orders pass review.
-
-The Lean results separate coverage of the relaxation, rounding, model
-error and sampling error. Lifetime comparisons require one valuation
-date and unit, eligibility under the household's protected outcomes and
-error bounds that hold across every alternative. An observed maximum
-over a finite study applies only to its tested comparisons. Paired
-confidence intervals alone cannot supply either global bound.
-
-## From search to orders
-
-The broker passes batches of lots to `estimate_fees`. It passes solver
-decisions and the original lot marks to `propose_continuous`, which
-selects sales and exits, rounds sell quantities, and preserves separate
-orders for symbols bought within the same class. The proposal uses
-`fund_continuous` to limit purchases to emitted sale proceeds and available
-cash after the reserve and the larger of estimated fees and fees rounded to
-cents. It rounds the spending ceiling down. `mark_continuous` computes
-preliminary class balances.
-`validate_continuous` checks the proposal against the supplied source lots,
-restrictions, reserve and allocation constraints. These preliminary checks
-allow for later whole-share adjustments. The final orders still need a
-fresh rounded review.
-
-## Order fitting
-
-`fit` takes proposed buy amounts, marks and exposures, the marked
-post-trade allocation, grouped sales, opening USD cash, the requested
-reserve and fee policy. Rust computes buffered limits using decimal
-arithmetic and rounds to cents with ties to even. It fits whole shares
-against the limits, commissions and spread allowances, then rechecks
-the fitted spending in decimals. Each returned order includes its
-symbol, shares, limit price and limit notional.
-
-With an allocation anchor, the fitter enforces the class and company
-bands and the bond floor. It minimizes absolute class errors first and
-then minimizes the deviation from the proposed symbol purchases at that
-class fit. A manually assembled proposal without an anchor uses its
-per-symbol whole-share budgets as the preferred quantities. The same
-model may reduce purchases to keep the cash reserve or redirect part
-of that budget to a selected fund with bond exposure to meet the floor.
-The broker adapter supplies quotes and attaches their source dates to
-the returned orders. Update the adapter and `finplan-rebalance` together
-when deploying this request and response format.
+`estimate_fees` prices a batch of marked lot orders, rates-only estimates and
+buy amounts with the commission and spread schedule.
 
 `export_order_terms` prices the staged sell CSV from grouped marks and
 computes whether buy limits, commissions and spread allowances fit the
-smaller of reported and settled USD after the requested reserve. Missing USD evidence
-contributes zero. The staging decision uses opening USD only. The native
-pretrade review separately checks the actual sales and purchases before
-the broker writes a bundle.
+smaller of reported and settled USD after the requested reserve. Missing USD
+evidence contributes zero. The staging decision uses opening USD only. Buy
+limits are the mark plus the limit buffer, rounded to cents with ties to even.
+The native pretrade review separately checks the actual sales and purchases
+before the broker writes a bundle.
 
 ## Review
 
 The broker uses `finalize` to obtain the marked allocation and transaction
-cost for the rounded plan. An independent caller can submit those two
-figures to `verify`, which requires both and checks them against the same
-calculation. Both operations check quantities, available cash, eligibility,
-issuer limits and tax evidence from the original book and final orders.
+cost for the rounded plan. A request carries no reported cost or allocation.
+It checks quantities, available cash, fees, order limits, replacement-window
+screens, blocked and non-tradable symbols, issuer limits and tax evidence from
+the original book and final orders.
 
 The marked allocation includes the value of all currencies. Only the USD
 account can fund purchases. At the order limits it must retain at least
@@ -192,11 +70,9 @@ covers scaled magnitudes and proportional division of commissions.
 Grouping lots, scaling decimal inputs and reading the sale reports still
 require separate checks.
 
-The broker replays retained orders against current inputs and the frozen
-constraints. The native receipt supplies opening and closing allocations
-and one-share tolerances. The household review also checks restricted
-lots, blocked buys, the marked reserve, bond floor and allocation targets.
-Changes to the bound software or inputs require fresh preparation.
+The broker replays retained orders against current inputs. The native receipt
+supplies the opening and closing allocations. Changes to the bound software or
+inputs require fresh preparation.
 
 The shared integral books use cents and, for this isolated
 broker ledger, billionths of a share. A broker order or transaction
@@ -206,15 +82,13 @@ the opening and closing facts, including released basis and fees.
 
 `rejected` identifies violations. `limited` means the modeled checks
 passed with explicit missing evidence or assumptions. `verified` means
-all supplied checks passed without those limitations. The result
+all checks passed without those limitations. The result
 never grants trading authority.
 
 [Lean review](../../spec/Merrillfront/Simulator/Step/Review.lean)
 characterizes acceptance after executing the basket on the opening
-household. The generic cost theorem assumes a sound lower bound and
-an explicit allowance for every approximation. The Rust adapter, its
-units, the floating-point solvers and their bounds remain outside that
-proof. The gate exercises them with invented cases.
+household. The Rust adapter and its units remain outside that proof. The
+gate exercises them with invented cases.
 
 ## Household policy review
 

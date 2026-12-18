@@ -121,7 +121,6 @@ def propose(inputs, prices, quote_dates):
     allocation['Cash'] = portfolio.cash.amount - sum(amount for _, amount in moved) - fees
     plan = TradePlan(
         sells=tuple(sells), buys=buys, post_trade_allocation={k: float(v) for k, v in allocation.items()},
-        cashflow_bond_floor=0.0,
         total_losses_harvested=sum(max(-s.pnl, 0.0) for s in sells),
         total_gains_realized=sum(max(s.pnl, 0.0) for s in sells), transaction_cost=float(fees),
         solver_status='rule', rule=dict(measures=basket['measures'], below_minimum=basket['below_minimum'],

@@ -19,9 +19,9 @@
 //! credit that phases out, gains stacked on top of ordinary income, a surtax,
 //! a minimum tax. The specification does not model these. The second half of
 //! this file checks the same three claims, as properties, on the shared return
-//! kernels (`income::us_account`, `income::ca_account`), which only the
-//! optimizer's search graph (`tax::bridge`) uses now, for each kind of income
-//! they take. That is evidence about the search, not a proof.
+//! kernels (`income::us_account`, `income::ca_account`), which no reported figure
+//! uses, for each kind of income they take. That is evidence about the
+//! kernels, not a proof.
 //!
 //! Production's schedule type refuses a schedule the specification cannot
 //! write down, whether it is built or read, and the trade bridge runs the same

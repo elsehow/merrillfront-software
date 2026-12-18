@@ -16,17 +16,11 @@ fn example() -> Value {
         "orders": [{"symbol": "ALT", "asset_class": "US", "shares": 1, "mark": "90", "limit": "90.90",
                     "limit_value": "90.90", "exposure": {"US": "1"}}],
         "fees": {"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.01", "limit_buffer": "0.01"},
-        "reported": {"gross_gains": "0", "gross_losses": "50", "transaction_cost": "3.90",
-                     "allocation": {"US": "190", "Cash": "506.10"}, "bond_floor": "0",
-                     "allocation_anchor": {}},
+        "reported": {"gross_gains": "0", "gross_losses": "50"},
         "recent_losses": {},
         "replacement_groups": {},
         "blocked_buys": [],
         "non_tradable": [],
-        "evidence": {"sale_actions": {"0": ["rebal_sell"]}, "blocked_loss_lots": [],
-                     "buy_classes": {"ALT": "US"}, "required_exits": [], "target": {"US": "0.30"},
-                     "target_forward": null, "drift_band": "0.05", "bond_floor": "0",
-                     "harvest_classes": [], "allocation_anchor": null},
         "composition": null,
         "tax": {"owner_index": 0, "owner_evidenced": true, "low": null, "high": null,
                 "reference": {"year": 2026, "usd_per_cad": "0.8", "joint": false,
@@ -38,7 +32,7 @@ fn example() -> Value {
 }
 
 fn check(value: Value) -> Receipt {
-    verify(serde_json::from_value(value).unwrap()).unwrap()
+    finalize(serde_json::from_value(value).unwrap()).unwrap()
 }
 
 fn violation(r: &Receipt, kind: &str) -> bool {
@@ -69,11 +63,11 @@ fn both_cash_views_count_booked_cents_when_a_sale_fee_exceeds_proceeds() {
     v["orders"][0]["mark"] = json!("90.005");
     v["orders"][0]["limit"] = json!("90.91");
     v["orders"][0]["limit_value"] = json!("90.91");
-    v["reported"]["transaction_cost"] = json!("203.90005");
-    v["reported"]["allocation"] = json!({"US": "190.005", "Cash": "306.09495"});
 
     let result = check(v);
     assert!(result.violations.is_empty(), "{:?}", result.violations);
+    assert_eq!(result.allocation["US"], Decimal::new(190_005, 3));
+    assert_eq!(result.allocation["Cash"], Decimal::new(30_609_495, 5));
     assert!(result.tax.is_some());
     let booking = result.booking.unwrap();
     assert_eq!(booking.gross_proceeds_usd, Decimal::from(100));
@@ -82,6 +76,7 @@ fn both_cash_views_count_booked_cents_when_a_sale_fee_exceeds_proceeds() {
     assert_eq!(booking.bought_at_limits_usd, Decimal::new(9091, 2));
     assert_eq!(booking.closing_usd_at_marks, Decimal::new(10610, 2));
     assert_eq!(booking.closing_usd_at_limits, Decimal::new(10519, 2));
+    assert_eq!(booking.transaction_cost, Decimal::new(20_390_005, 5));
 }
 
 #[test]
@@ -90,7 +85,12 @@ fn rounded_sale_releases_basis_and_prices_annual_tax_and_carries() {
     let result = check(v);
     assert_eq!(result.status, "limited");
     assert!(result.violations.is_empty(), "{:?}", result.violations);
+    assert_eq!(result.allocation["US"], Decimal::from(190));
+    assert_eq!(result.allocation["Cash"], Decimal::new(50_610, 2));
+    assert_eq!(result.opening_allocation["US"], Decimal::from(200));
+    assert_eq!(result.opening_allocation["Cash"], Decimal::from(500));
     let booking = result.booking.unwrap();
+    assert_eq!(booking.transaction_cost, Decimal::new(390, 2));
     assert_eq!(booking.closing_usd_at_limits, Decimal::new(5520, 2));
     assert_eq!(booking.closing_usd_at_marks, Decimal::new(5610, 2));
     assert_eq!(booking.reported_settled_usd, Some(Decimal::from(45)));
@@ -136,9 +136,9 @@ fn rejects_stale_identity_exposure_and_duplicate_cash_claim() {
 #[test]
 fn buys_need_a_matching_eligible_and_funded_order() {
     let mut v = example();
-    v["evidence"]["buy_classes"] = json!({});
+    v["non_tradable"] = json!(["ALT"]);
     assert!(violation(&check(v.clone()), "buy_eligibility"));
-    v["evidence"]["buy_classes"] = example()["evidence"]["buy_classes"].clone();
+    v["non_tradable"] = json!([]);
     v["buys"][0]["quantity"] = json!(2);
     assert!(violation(&check(v), "order_match"));
     let mut v = example();
@@ -162,7 +162,6 @@ fn checks_recent_and_contemporaneous_replacement_risk() {
     let mut v = example();
     v["buys"][0]["symbol"] = json!("OLD");
     v["orders"][0]["symbol"] = json!("OLD");
-    v["evidence"]["buy_classes"] = json!({"OLD": "US"});
     assert!(violation(&check(v), "wash_sale"));
 }
 
@@ -172,20 +171,10 @@ fn fractional_orders_and_consolidations_require_the_entire_position() {
     v["sells"][0]["quantity"] = json!("0.5");
     assert!(violation(&check(v), "required_exit"));
     let mut v = example();
-    v["evidence"]["required_exits"] = json!(["OLD"]);
-    assert!(violation(&check(v), "required_exit"));
-}
-
-#[test]
-fn checks_unreported_fees_bond_floor_and_drift_after_rounding() {
-    let mut v = example();
-    v["reported"]["transaction_cost"] = json!("0");
-    v["evidence"]["bond_floor"] = json!("100");
-    v["evidence"]["target"] = json!({"US": "0.5"});
+    v["sells"][0]["action"] = json!("consolidate");
     let r = check(v);
-    assert!(violation(&r, "fees"));
-    assert!(violation(&r, "bond_floor"));
-    assert!(violation(&r, "allocation_band"));
+    assert!(violation(&r, "required_exit"));
+    assert!(violation(&r, "lot_quantity"));
 }
 
 #[test]
@@ -221,7 +210,7 @@ fn verifies_independent_limit_price_and_exact_share_precision() {
     assert!(violation(&check(v), "order_price"));
     let mut v = example();
     v["lots"][0]["quantity"] = json!("2.0000000001");
-    assert!(verify(serde_json::from_value(v).unwrap()).is_err());
+    assert!(finalize(serde_json::from_value(v).unwrap()).is_err());
 }
 
 #[test]
@@ -242,11 +231,10 @@ fn an_exact_nine_decimal_fraction_can_close_a_position() {
     v["sells"][0]["value"] = json!("100.0028571");
     v["sells"][0]["pnl"] = json!("-199.9971429");
     v["reported"]["gross_losses"] = json!("199.9971429");
-    v["reported"]["transaction_cost"] = json!("3.900028571");
-    v["reported"]["allocation"] = json!({"Cash": "506.102828529", "US": "90"});
-    v["evidence"]["target"] = json!({"US": "0.15"});
     let r = check(v);
     assert!(r.violations.is_empty(), "{:?}", r.violations);
+    assert_eq!(r.allocation["US"], Decimal::from(90));
+    assert_eq!(r.allocation["Cash"], Decimal::new(506_102_828_529, 9));
     assert_eq!(r.sells[0].quantity, Decimal::new(1_000_028_571, 9));
     assert_eq!(r.sells[0].remaining_quantity, Decimal::ZERO);
     assert_eq!(r.sells[0].released_basis_usd, Decimal::from(300));
@@ -277,38 +265,32 @@ fn internally_consistent_order_is_checked_against_the_frozen_quote() {
 }
 
 #[test]
-fn household_limits_are_checked_again_on_the_emitted_orders() {
+fn non_tradable_symbols_and_unknown_actions_make_a_sale_ineligible() {
     let mut v = example();
-    v["evidence"]["equity_range"] = json!(["190", "190"]);
-    assert!(check(v.clone()).violations.is_empty());
-    v["evidence"]["equity_range"] = json!(["180", "189.99"]);
-    assert!(violation(&check(v.clone()), "equity_range"));
-    v["evidence"]["equity_range"] = json!(["190", "190"]);
-    v["evidence"]["blocked_sales"] = json!([0]);
+    v["non_tradable"] = json!(["OLD"]);
+    assert!(violation(&check(v), "sale_eligibility"));
+    let mut v = example();
+    v["sells"][0]["action"] = json!("other");
     assert!(violation(&check(v), "sale_eligibility"));
 }
 
 #[test]
-fn finalize_derives_the_same_receipt_that_verify_checks() {
-    let run = |operation: &str, request: &Value| {
+fn finalize_reports_the_cost_and_allocation_it_derives() {
+    let run = |request: &Value| {
         crate::run(
-            &serde_json::to_vec(&json!({"operation": operation, "request": request})).unwrap(),
+            &serde_json::to_vec(&json!({"operation": "finalize", "request": request})).unwrap(),
         )
     };
     let mut v = example();
-    let checked = run("verify", &v).unwrap();
-    assert!(run("finalize", &v).is_err());
-    let reported = v["reported"].as_object_mut().unwrap();
-    reported.remove("transaction_cost");
-    assert!(run("verify", &v).is_err());
-    assert!(run("finalize", &v).is_err());
-    v["reported"].as_object_mut().unwrap().remove("allocation");
-    assert!(run("verify", &v).is_err());
-    let derived = run("finalize", &v).unwrap();
-    assert_eq!(derived, checked);
+    let derived = run(&v).unwrap();
     assert_eq!(derived["status"], "limited");
+    assert_eq!(derived["booking"]["transaction_cost"], "3.90");
+    assert_eq!(derived["allocation"]["Cash"], "506.10");
+    v["reported"]["transaction_cost"] = json!("3.90");
+    assert!(run(&v).is_err());
+    let mut v = example();
     v["orders"][0]["limit_value"] = json!("1");
-    assert_eq!(run("finalize", &v).unwrap()["status"], "rejected");
+    assert_eq!(run(&v).unwrap()["status"], "rejected");
 }
 
 #[test]
@@ -321,8 +303,6 @@ fn reserve_uses_limit_cash_and_never_rounds_a_shortfall_away() {
     v["orders"][0]["limit"] = json!("96.96");
     v["orders"][0]["limit_value"] = json!("96.96");
     v["buys"][0]["value"] = json!("96");
-    v["reported"]["transaction_cost"] = json!("3.96");
-    v["reported"]["allocation"] = json!({"US":"196","Cash":"500.04"});
     // 50 + 100 - 96.96 - 2 - 1.96 = 49.08 at limits, versus 50.04 at marks.
     v["min_cash_reserve"] = json!("49.08");
     let result = check(v.clone());
@@ -333,16 +313,6 @@ fn reserve_uses_limit_cash_and_never_rounds_a_shortfall_away() {
     );
     v["min_cash_reserve"] = json!("49.081");
     assert!(violation(&check(v), "budget"));
-}
-
-#[test]
-fn a_missing_reported_cash_balance_cannot_hide_a_difference() {
-    let mut v = example();
-    v["reported"]["allocation"]
-        .as_object_mut()
-        .unwrap()
-        .remove("Cash");
-    assert!(violation(&check(v), "allocation_accounting"));
 }
 
 #[test]

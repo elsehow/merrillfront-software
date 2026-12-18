@@ -884,7 +884,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         (&request.bond_buy, Some(stock_sold.min(need)), false),
         (&request.stock_buy, None, true),
     ] {
-        let limit = crate::fit::order_limit(quote.mark, request.fees.limit_buffer);
+        let limit = crate::order_terms::order_limit(quote.mark, request.fees.limit_buffer);
         let unit =
             limit + request.fees.commission_per_share + request.fees.spread_rate * quote.mark;
         let shares = (wanted.unwrap_or(unspent) / quote.mark)

@@ -17,7 +17,7 @@ def fixture():
     book = Portfolio((lot,), Cash('USD', D(5000), (('USD', D(1000)), ('CAD', D(6000))), (('USD', D(1000)),)), (), (), day,
                       price_as_of=day.isoformat())
     plan = TradePlan((SellAction('VTI', 'US', 1000, 200, 0, 'sell', 10),), (), {'US': 9000, 'Cash': 6000},
-                      0, 0, 200, 1, 'rule', source_revision='source-hash', tax_scenarios={'provenance': 'fixture'})
+                      0, 200, 1, 'rule', source_revision='source-hash', tax_scenarios={'provenance': 'fixture'})
     return plan, book
 
 
