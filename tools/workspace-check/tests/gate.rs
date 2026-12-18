@@ -13,7 +13,7 @@ const CARGO: &str = r#"#!/bin/sh
 if [ "$1" = --version ]; then
     echo "cargo 1.95.0"
 else
-    printf '%s|%s|%s|%s\n' "$PWD" "$*" "${MERRILLFRONT_SOLVER_BIN-}" "${LD_LIBRARY_PATH-}" >> "$HOME/cargo.log"
+    printf '%s|%s\n' "$PWD" "$*" >> "$HOME/cargo.log"
 fi
 "#;
 
@@ -112,14 +112,6 @@ impl Checkout {
 
     fn cargo_log(&self) -> String {
         fs::read_to_string(self.home.join("cargo.log")).unwrap()
-    }
-
-    fn solver_commands(&self) -> Vec<String> {
-        let prefix = format!("{}|", self.root.join("shared/solvers").display());
-        self.cargo_log()
-            .lines()
-            .filter_map(|line| line.strip_prefix(&prefix).map(str::to_owned))
-            .collect()
     }
 }
 
@@ -266,15 +258,15 @@ fn each_shared_python_test_directory_runs_in_its_own_process() {
         expected
     );
     assert!(checkout.cargo_log().contains(&format!(
-        "|test --locked --offline --manifest-path {0}/tools/workspace-check/Cargo.toml --target-dir {0}/shared/target/workspace-check|",
+        "|test --locked --offline --manifest-path {0}/tools/workspace-check/Cargo.toml --target-dir {0}/shared/target/workspace-check\n",
         checkout.root.display()
     )));
     assert!(checkout.cargo_log().contains(&format!(
-        "|test --locked --offline --manifest-path tools/compute/Cargo.toml --target-dir {}/shared/target/synthetic-benchmark|",
+        "|test --locked --offline --manifest-path tools/compute/Cargo.toml --target-dir {}/shared/target/synthetic-benchmark\n",
         checkout.root.display()
     )));
     assert!(checkout.cargo_log().contains(&format!(
-        "|test --locked --offline --manifest-path tools/housing_snapshot/Cargo.toml --target-dir {}/shared/target/workspace-check|",
+        "|test --locked --offline --manifest-path tools/housing_snapshot/Cargo.toml --target-dir {}/shared/target/workspace-check\n",
         checkout.root.display()
     )));
 }
@@ -353,52 +345,6 @@ fn missing_prerequisites_are_reported_before_running_any_check() {
         assert!(stderr.contains(&format!("fix: {fix}")), "{stderr}");
     }
     assert!(!checkout.home.join("cargo.log").exists());
-}
-
-#[test]
-fn solver_override_replaces_the_default_build_and_test() {
-    let checkout = Checkout::new();
-    checkout.write("shared/solvers/Cargo.toml", "");
-    let binary = checkout.executable("bin/mf-milp", "#!/bin/sh\nexit 0\n");
-    run(
-        checkout.command().env("MERRILLFRONT_SOLVER_BIN", &binary),
-        0,
-    );
-    assert_eq!(
-        checkout.solver_commands(),
-        [format!("fmt --check|{}|", binary.display())]
-    );
-    assert!(checkout.cargo_log().contains(
-        "|test --locked -p rebalance -p market --features market/synthetic-data --lib native_ -- --ignored|"
-    ));
-}
-
-#[test]
-fn solver_build_uses_the_lock_and_scip_only_affects_its_validation_stage() {
-    let checkout = Checkout::new();
-    checkout.write("shared/solvers/Cargo.toml", "");
-    let target = checkout.root.join("shared/solvers/target");
-    let binary = target.join("release/mf-milp");
-    let binary = binary.display();
-    let scip = checkout.home.join("scip");
-    run(
-        checkout
-            .command()
-            .env("SCIPOPTDIR", &scip)
-            .env("LD_LIBRARY_PATH", "/invented/lib"),
-        0,
-    );
-    let locked = format!("--locked --release --target-dir {}", target.display());
-    let libraries = format!("{}:/invented/lib", scip.join("lib").display());
-    assert_eq!(
-        checkout.solver_commands(),
-        [
-            format!("fmt --check|{binary}|/invented/lib"),
-            format!("test {locked}|{binary}|/invented/lib"),
-            format!("build {locked}|{binary}|/invented/lib"),
-            format!("test {locked} --features scip-validation|{binary}|{libraries}"),
-        ]
-    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::{Environment, GateResult, SOLVER, Stage, StageKind, nonempty};
+use crate::{Environment, GateResult, Stage, StageKind, nonempty};
 
 const TEST_DIRECTORIES: &[&str] = &[
     "tools/migration",
@@ -99,7 +99,7 @@ pub(crate) fn environment(
     Ok(env)
 }
 
-pub(crate) fn stages(shared: &Path, base: &Environment) -> Vec<Stage> {
+pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
     let python = shared.join(".venv/bin/python");
     let mut stages = vec![
         Stage::new(shared, ["cargo", "fmt", "--all", "--check"]),
@@ -190,26 +190,6 @@ pub(crate) fn stages(shared: &Path, base: &Environment) -> Vec<Stage> {
                 OsStr::new("--import-mode=importlib"),
                 OsStr::new("-q"),
                 OsStr::new(directory),
-            ],
-        ));
-    }
-    if nonempty(base, SOLVER).is_some() {
-        stages.push(Stage::new(
-            shared,
-            [
-                "cargo",
-                "test",
-                "--locked",
-                "-p",
-                "rebalance",
-                "-p",
-                "market",
-                "--features",
-                "market/synthetic-data",
-                "--lib",
-                "native_",
-                "--",
-                "--ignored",
             ],
         ));
     }

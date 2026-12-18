@@ -85,8 +85,8 @@ def test_launcher_never_inherits_another_installation(tmp_path):
     env=environment(tmp_path)
     config=tmp_path/'runtime.json';config.write_text(json.dumps(dict(schema_version=1,environment=env)))
     locations,child=configure(config,inherited=dict(MERRILLFRONT_PLAN='/another/household.yaml',PATH='/usr/bin',
-        MERRILLFRONT_REBALANCE_BIN='/other/planner', MERRILLFRONT_SOLVER_BIN='/other/solver'))
-    assert 'MERRILLFRONT_REBALANCE_BIN' not in child and 'MERRILLFRONT_SOLVER_BIN' not in child
+        MERRILLFRONT_REBALANCE_BIN='/other/planner'))
+    assert 'MERRILLFRONT_REBALANCE_BIN' not in child
     assert str(locations.plan)==env['MERRILLFRONT_PLAN']
     assert child['PATH']=='/usr/bin'
     _,child=configure(config,{'MERRILLFRONT_STATE_DIR':str(tmp_path/'other state')},inherited={})

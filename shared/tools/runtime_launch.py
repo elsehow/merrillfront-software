@@ -22,7 +22,7 @@ ALLOWED = {
     'MERRILLFRONT_APP_ROOT','MERRILLFRONT_BIN_DIR','MERRILLFRONT_PYTHON',
     'MERRILLFRONT_PLAN','MERRILLFRONT_STATE_DIR','MERRILLFRONT_MODE',
     'MERRILLFRONT_ENV_FILE','MERRILLFRONT_STRATEGY',
-    'MERRILLFRONT_NATIVE_EVALUATION','MERRILLFRONT_NATIVE_SEARCH',
+    'MERRILLFRONT_NATIVE_EVALUATION',
     'MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_DESCENDANT_TEMPLATE',
     'MERRILLFRONT_POLICY_SPACE','MERRILLFRONT_LIFE_MODEL','MERRILLFRONT_CAPACITY_RECIPE','IBKR_TRANSITION_STATE_DIR',
     'MERRILLFRONT_FUND_SOURCES','MERRILLFRONT_EXPOSURE_POLICY',
@@ -45,7 +45,7 @@ def configure(path, overrides=None, inherited=None):
         raise ValueError('Invalid runtime configuration; put credentials in a separate environment file')
     # Do not let an unrelated shell silently override another installation.
     inherited=os.environ if inherited is None else inherited
-    selected_binaries = {'MERRILLFRONT_SOLVER_BIN', 'MERRILLFRONT_REBALANCE_BIN'}
+    selected_binaries = {'MERRILLFRONT_REBALANCE_BIN'}
     env={k:v for k,v in inherited.items() if k not in ALLOWED and k not in selected_binaries}
     env.update(config['environment']);env.update(overrides or {})
     locations=Locations.read(env)
@@ -76,7 +76,7 @@ def configure(path, overrides=None, inherited=None):
                 or data_profile.get('disability_termination_profile') != 'invented-development-termination-v1'):
             raise ValueError('Demo requires the invented market and housing native build with independent disability observations')
     private_keys = ('MERRILLFRONT_ENV_FILE','MERRILLFRONT_NATIVE_EVALUATION',
-        'MERRILLFRONT_NATIVE_SEARCH','MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_CAPACITY_RECIPE',
+        'MERRILLFRONT_PLANNING_RECIPE','MERRILLFRONT_CAPACITY_RECIPE',
         'MERRILLFRONT_LIFE_MODEL','MERRILLFRONT_POLICY_SPACE','MERRILLFRONT_SPENDING_CONFIG',
         'IBKR_TRANSITION_CONFIG','IBKR_TRANSITION_HISTORY','IBKR_DEMO_OBSERVATIONS','MERRILLFRONT_DEMO_SPENDING')
     for key in private_keys:

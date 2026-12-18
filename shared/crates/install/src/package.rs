@@ -36,10 +36,6 @@ pub struct Build {
     uv_cache: Option<PathBuf>,
     #[arg(long)]
     private_data: Option<PathBuf>,
-    #[arg(long)]
-    solver_bin: Option<PathBuf>,
-    #[arg(long)]
-    solver_library: Vec<PathBuf>,
 }
 
 pub fn binaries(shared: &Path) -> Vec<&'static str> {
@@ -69,68 +65,6 @@ fn copy(src: &Path, dst: &Path, links: bool) -> Result<()> {
             anyhow::bail!("unexpected source entry {}", path.display());
         }
     }
-    Ok(())
-}
-
-fn solver_files(binary: &Path, libraries: &[PathBuf]) -> Result<BTreeMap<String, PathBuf>> {
-    let mut files = BTreeMap::from([("mf-milp".to_owned(), binary.to_owned())]);
-    for path in libraries {
-        let name = path
-            .file_name()
-            .and_then(|v| v.to_str())
-            .context("invalid solver library name")?;
-        ensure!(
-            !name.to_lowercase().starts_with("libscip"),
-            "SCIP is a validation dependency and cannot be packaged"
-        );
-        ensure!(
-            name.starts_with("lib")
-                && (name.contains(".so") || name.ends_with(".dylib"))
-                && files.insert(name.to_owned(), path.clone()).is_none(),
-            "Specify each solver shared library by a unique filename"
-        );
-    }
-    ensure!(
-        files.values().all(|p| p.is_absolute() && p.is_file()) && executable(binary),
-        "Use absolute paths to the built solver executable and its shared libraries"
-    );
-    Ok(files)
-}
-
-fn check_solver(root: &Path, path: &str) -> Result<()> {
-    let mut command = Command::new(root.join("bin/mf-milp"));
-    command.env_clear().env("PATH", path);
-    let inputs = probe(command.arg("--build-inputs"), None)?;
-    let mut expected = json!({});
-    for name in ["Cargo.toml", "Cargo.lock", "src/main.rs", "src/solver.rs"] {
-        expected[name] = json!(fs::read_to_string(root.join("shared/solvers").join(name))?);
-    }
-    ensure!(
-        inputs == expected,
-        "Prebuilt solver differs from the reviewed solver sources or lockfile"
-    );
-    let problem = json!({"variables":[{"lower":0,"upper":1,"integer":true,"objective":3}],"sense":"maximize","time_limit_seconds":2});
-    let claims = probe(
-        Command::new(root.join("bin/mf-milp"))
-            .env_clear()
-            .env("PATH", path),
-        Some(&problem),
-    )?;
-    check_claim(&claims)
-}
-
-fn check_claim(claims: &Value) -> Result<()> {
-    let h = &claims["highs"];
-    ensure!(
-        claims.as_object().is_some_and(|c| c.len() == 1)
-            && h["status"] == "optimal"
-            && h["values"]
-                .as_array()
-                .is_some_and(|v| v.len() == 1 && v[0].as_f64() == Some(1.))
-            && h["objective"].as_f64() == Some(3.)
-            && h["bound"].as_f64() == Some(3.),
-        "Installed solver failed its HiGHS-only check"
-    );
     Ok(())
 }
 
@@ -224,21 +158,6 @@ impl Build {
         for source in sources {
             release::reviewed(source, true)?;
         }
-        let solver = self.shared.join("solvers/Cargo.toml").is_file();
-        let files = if solver {
-            solver_files(
-                self.solver_bin
-                    .as_deref()
-                    .context("This reviewed export requires the built mf-milp executable")?,
-                &self.solver_library,
-            )?
-        } else {
-            ensure!(
-                self.solver_bin.is_none() && self.solver_library.is_empty(),
-                "The reviewed export does not contain the native solver source"
-            );
-            BTreeMap::new()
-        };
         release::inventory(&self.python_runtime)?;
         ensure!(
             executable(&self.python_runtime.join("bin/python3")),
@@ -296,7 +215,6 @@ impl Build {
         release::reviewed(&shared, true)?;
         let bin = out.join("bin");
         mkdir(&bin)?;
-        let mut hashes = BTreeMap::new();
         let build = |package: &str| {
             let mut cargo = self.command(Path::new("cargo"), &data);
             cargo.args(["build", "--locked"]);
@@ -325,7 +243,7 @@ impl Build {
         for name in names {
             fs::copy(native.join(name), bin.join(name))?;
         }
-        if solver {
+        if self.shared.join("crates/rebalance/Cargo.toml").is_file() {
             let mut rebalance = build("rebalance");
             if self.profile == Profile::Demo {
                 rebalance.args(["-p", "market", "--features", "market/synthetic-data"]);
@@ -335,37 +253,14 @@ impl Build {
                 native.join("finplan-rebalance"),
                 bin.join("finplan-rebalance"),
             )?;
-            for (name, src) in files {
-                let dst = bin.join(&name);
-                fs::copy(src, &dst)?;
-                hashes.insert(name, sha(&dst)?);
-            }
-            check_solver(out, &self.tool_path)?;
         }
         let metadata = json!({"schema_version":1,"profile":self.profile.name(),"commands":records,
-            "solver_files":hashes,"python_version":version.trim(),"builder_sha256":sha(&std::env::current_exe()?)?,
+            "python_version":version.trim(),"builder_sha256":sha(&std::env::current_exe()?)?,
             "private_data_embedded":self.profile==Profile::Private});
         fs::write(
             out.join("build.json"),
             serde_json::to_string_pretty(&metadata)? + "\n",
         )?;
         release::seal(out, self.profile)
-    }
-}
-
-#[test]
-fn solver_probe_rejects_other_solvers_and_inconsistent_bounds() {
-    let claim = json!({"status":"optimal","objective":3,"values":[1],"bound":3});
-    assert!(check_claim(&json!({"highs":claim})).is_ok());
-    assert!(check_claim(&json!({"scip":claim})).is_err());
-    assert!(check_claim(&json!({"highs":claim,"scip":claim})).is_err());
-    for (field, wrong) in [
-        ("bound", Value::Null),
-        ("objective", json!(4)),
-        ("values", json!([0])),
-    ] {
-        let mut invalid = json!({"highs":claim});
-        invalid["highs"][field] = wrong;
-        assert!(check_claim(&invalid).is_err());
     }
 }

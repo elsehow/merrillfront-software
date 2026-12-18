@@ -169,18 +169,6 @@ def load_tax_profile(path: Path, facts: Facts) -> PortfolioTaxProfile:
     )
 
 
-def tax_on_income(income: Decimal, brackets: tuple[TaxBracket, ...]) -> Decimal:
-    """Compute total tax on an income amount using progressive brackets."""
-    from .merrillfront_tax import bracket_tax
-    return bracket_tax(income, [(b.floor,b.rate) for b in brackets])
-
-
-def marginal_rate(income: Decimal, brackets: tuple[TaxBracket, ...]) -> Decimal:
-    """Right marginal rate from Merrillfront's tax expression."""
-    from .merrillfront_tax import bracket_rate
-    return bracket_rate(income, [(b.floor,b.rate) for b in brackets])
-
-
 def estimate_annual_tax(
     profile: PortfolioTaxProfile,
     realized_st: Decimal,

@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::{Environment, GateResult, LIBRARIES, SOLVER, Stage, nonempty};
+use crate::{Environment, GateResult, Stage, nonempty};
 
 const INHERITED: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG"];
 const FIXED: &[(&str, &str)] = &[
@@ -24,7 +24,6 @@ const DEMO: &[&str] = &[
     "MERRILLFRONT_STATE_DIR",
     "MERRILLFRONT_MODE",
     "MERRILLFRONT_NATIVE_EVALUATION",
-    "MERRILLFRONT_NATIVE_SEARCH",
     "MERRILLFRONT_PLANNING_RECIPE",
     "MERRILLFRONT_DESCENDANT_TEMPLATE",
     "MERRILLFRONT_POLICY_SPACE",
@@ -50,12 +49,6 @@ fn environment(inherited: &Environment) -> GateResult<Environment> {
     for &key in INHERITED {
         if let Some(value) = inherited.get(OsStr::new(key)) {
             env.insert(key.into(), value.clone());
-        }
-    }
-    if let Some(solver) = nonempty(inherited, SOLVER) {
-        env.insert(SOLVER.into(), solver.to_owned());
-        if let Some(libraries) = nonempty(inherited, LIBRARIES) {
-            env.insert(LIBRARIES.into(), libraries.to_owned());
         }
     }
     env.extend(FIXED.iter().map(|&(key, value)| (key.into(), value.into())));
@@ -148,6 +141,7 @@ pub(crate) fn run(root: &Path, base: &Environment) -> GateResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::LIBRARIES;
 
     #[test]
     fn broker_creation_and_tests_only_inherit_explicit_environment() {
@@ -175,11 +169,6 @@ mod tests {
             .chain(FIXED.iter().map(|&(key, value)| (key.into(), value.into())))
             .collect();
         assert_eq!(environment(&inherited).unwrap(), expected);
-
-        inherited.insert(SOLVER.into(), "/invented/solver".into());
-        let env = environment(&inherited).unwrap();
-        assert_eq!(env[OsStr::new(SOLVER)], "/invented/solver");
-        assert_eq!(env[OsStr::new(LIBRARIES)], "/invented/lib");
 
         inherited.insert("IBKR_PRIVATE_VALIDATION".into(), "1".into());
         assert_eq!(

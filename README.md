@@ -32,8 +32,6 @@ and [composition policy configuration](shared/docs/composition-optimizer.md).
 Use the pinned Rust and Python toolchains in `shared/`. Install both Python
 environments from their locks. Install elan for the pinned Lean toolchain
 and fetch the Mathlib cache once as described in [the spec](shared/spec/README.md).
-Build the rebalancer's native solvers or configure a previously built executable.
-[Native solver setup](shared/solvers/README.md)
 
 ```sh
 uv sync --locked --project shared

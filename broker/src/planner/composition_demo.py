@@ -56,7 +56,7 @@ def fixture(destination,binary, *, cedar_weight=100, changed_identifier=False):
         binary=Path(binary),today=DAY,max_company_drift_weight='.05',
         target_basis='published_stock_only_v1',identity_basis='security_master_v1',security_master=registry)
     return OptimizerInputs(portfolio,mapping,Equivalents(_pairs={'INVENTED_A':'INVENTED_B','INVENTED_B':'INVENTED_A'}),
-        config,{'US':D('.9')},drift_band=.2,composition_policy=policy)
+        config,{'US':D('.9')},composition_policy=policy)
 
 
 def run(destination,binary):

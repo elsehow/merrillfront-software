@@ -9,7 +9,7 @@ import pytest
 from src.planner.config import FutureCashNeed
 from src.planner.income import compute_dividend_view
 from src.planner.loader import ParseError, load_portfolio
-from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax, tax_on_income
+from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax
 from src.planner.types import Cash, DividendPayment, Portfolio, TaxLot
 from tests.planner.test_tax import TestEstimateAnnualTax as ProfileFixture
 

@@ -66,7 +66,7 @@ def inputs(tmp_path, monkeypatch):
         security_classes={**{s: 'Equity' for s in funds}, bond: 'Bond'},
         binary=binary, today=DAY, max_company_drift_weight='.25', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config, {'US': D('.9')},
-        drift_band=.2, composition_policy=policy)
+        composition_policy=policy)
 
 
 def test_whole_share_orders_follow_the_rules_basket(inputs):

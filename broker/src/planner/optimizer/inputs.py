@@ -23,8 +23,6 @@ class OptimizerInputs:
     equivalents: Equivalents
     config: Config
     target_allocation: dict[str, Decimal]
-    # The drift-band confirmation record still carries this; no planner step reads it.
-    drift_band: float = 0.05
     ytd: YtdTaxPosition | None = None
     joint_tax: JointTaxModel | None = None
     blocked_sales: frozenset[int] = frozenset()

@@ -15,8 +15,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 
 const BLOCKED: u8 = 2;
-const SOLVER: &str = "MERRILLFRONT_SOLVER_BIN";
-const SCIP: &str = "SCIPOPTDIR";
 const LIBRARIES: &str = "LD_LIBRARY_PATH";
 const USAGE: &str =
     "Usage: mf-workspace-check --root CHECKOUT [--publish-boundary [--checkout] | --markdown-only]";
@@ -34,9 +32,7 @@ const TOOL_ENV: &[&str] = &[
     "RUSTUP_HOME",
     "ELAN_HOME",
     "XDG_CACHE_HOME",
-    SCIP,
     LIBRARIES,
-    SOLVER,
 ];
 
 type Environment = BTreeMap<OsString, OsString>;
@@ -53,7 +49,6 @@ struct Stage {
 enum StageKind {
     Workspace,
     Shared,
-    ScipValidation,
 }
 
 impl Stage {
@@ -80,19 +75,6 @@ impl Stage {
             .current_dir(&self.cwd)
             .env_clear()
             .envs(env);
-        if self.kind == StageKind::ScipValidation
-            && let Some(scip) = nonempty(env, SCIP)
-        {
-            let mut locations = vec![Path::new(scip).join("lib")];
-            if let Some(inherited) = nonempty(env, LIBRARIES) {
-                locations.extend(env::split_paths(inherited));
-            }
-            // SCIP paths come from the explicit validation configuration; a
-            // nonrepresentable path still fails in that stage's own loader.
-            if let Ok(path) = env::join_paths(locations) {
-                command.env(LIBRARIES, path);
-            }
-        }
         command
     }
 
@@ -244,67 +226,7 @@ fn missing_prerequisites(root: &Path, env: &Environment) -> GateResult<Vec<(Stri
     Ok(missing)
 }
 
-fn executable(path: &Path) -> bool {
-    let Ok(metadata) = path.metadata() else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        metadata.is_file()
-    }
-}
-
-fn solver_stages(shared: &Path, env: &mut Environment) -> GateResult<Vec<Stage>> {
-    let solver = shared.join("solvers");
-    if !solver.join("Cargo.toml").is_file() {
-        return Ok(Vec::new());
-    }
-    let target = solver.join("target");
-    let mut stages = vec![Stage::new(&solver, ["cargo", "fmt", "--check"])];
-    let locked = [
-        OsStr::new("--locked"),
-        OsStr::new("--release"),
-        OsStr::new("--target-dir"),
-        target.as_os_str(),
-    ];
-    let binary = if let Some(configured) = nonempty(env, SOLVER) {
-        let binary = PathBuf::from(configured);
-        if !binary.is_absolute() || !executable(&binary) {
-            return Err(format!("Set {SOLVER} to an absolute executable path"));
-        }
-        binary
-    } else {
-        for action in ["test", "build"] {
-            stages.push(Stage::new(
-                &solver,
-                [OsStr::new("cargo"), OsStr::new(action)]
-                    .into_iter()
-                    .chain(locked),
-            ));
-        }
-        target.join("release/mf-milp")
-    };
-    if nonempty(env, SCIP).is_some() {
-        let mut stage = Stage::new(
-            &solver,
-            [OsStr::new("cargo"), OsStr::new("test")]
-                .into_iter()
-                .chain(locked)
-                .chain([OsStr::new("--features"), OsStr::new("scip-validation")]),
-        );
-        stage.kind = StageKind::ScipValidation;
-        stages.push(stage);
-    }
-    env.insert(SOLVER.into(), binary.into_os_string());
-    Ok(stages)
-}
-
-fn stages(root: &Path, env: &mut Environment) -> GateResult<Vec<Stage>> {
+fn stages(root: &Path) -> Vec<Stage> {
     let shared = root.join("shared");
     let shared_python = shared.join(".venv/bin/python");
     let tools = root.join("tools");
@@ -336,13 +258,12 @@ fn stages(root: &Path, env: &mut Environment) -> GateResult<Vec<Stage>> {
         ),
         Stage::new(&shared.join("spec"), ["lake", "--wfail", "build"]),
     ];
-    steps.extend(solver_stages(&shared, env)?);
-    steps.extend(shared::stages(&shared, env));
-    Ok(steps)
+    steps.extend(shared::stages(&shared));
+    steps
 }
 
 fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
-    let mut env = stage_environment(ambient)?;
+    let env = stage_environment(ambient)?;
     let missing = missing_prerequisites(root, &env)?;
     if !missing.is_empty() {
         eprintln!("The development gate cannot start, so nothing was checked:");
@@ -357,7 +278,7 @@ fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
             "Run the development gate from the clean export, without private config/".into(),
         );
     }
-    let stages = stages(root, &mut env)?;
+    let stages = stages(root);
     let scratch = shared::Scratch::new()?;
     let shared_env = shared::environment(&shared, &env, &scratch)?;
     let mut failed = Vec::new();
@@ -370,7 +291,7 @@ fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
     for stage in stages {
         let stage_env = match stage.kind {
             StageKind::Shared => &shared_env,
-            StageKind::Workspace | StageKind::ScipValidation => &env,
+            StageKind::Workspace => &env,
         };
         if let Err(error) = stage.run(stage_env) {
             failed.push(error);

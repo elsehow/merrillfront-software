@@ -265,6 +265,8 @@ class Context:
     @cached_property
     def effective_policy(self):
         name, weights = self.target
+        # Every Config field is part of a confirmed policy's identity, read or not:
+        # adding or removing one asks the owner to confirm the policy again.
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
         if self.cfg.allowed_swap_funds is None:
             values.pop("allowed_swap_funds")  # Preserve existing policy receipts.
@@ -346,14 +348,10 @@ class Context:
 
     @cached_property
     def inputs(self):
-        """Production inputs plus the pinned composition policy and optional drift band."""
+        """Production inputs plus the pinned composition policy."""
         self.require_policy_objective()
         base, _, _ = self.base_inputs
-        record = self.policy_record or {}
-        changes = dict(composition_policy=self.composition_policy)
-        if record.get('drift_band') is not None:
-            changes['drift_band'] = float(record['drift_band'])
-        return replace(base, **changes)
+        return replace(base, composition_policy=self.composition_policy)
 
     @cached_property
     def portfolio_fingerprint(self):

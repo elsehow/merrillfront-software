@@ -10,10 +10,12 @@ from src.planner import merrillfront_tax as tax
 from tests.planner.test_joint_tax_model import model
 
 
-def test_native_bracket_slope_at_a_threshold():
-    brackets = [(0, D('0.1')), (10_000, D('0.2'))]
-    assert tax.bracket_tax(10_000, brackets) == D('1000')
-    assert tax.bracket_rate(10_000, brackets) == D('0.2')
+def bracket_tax(income, brackets):
+    return tax.evaluate_bridge('brackets', {'income': income}, brackets=brackets)['tax']
+
+
+def test_native_bracket_tax_at_a_threshold():
+    assert bracket_tax(10_000, [(0, D('0.1')), (10_000, D('0.2'))]) == D('1000')
 
 
 @pytest.mark.parametrize('st,lt,ca', [(0,0,0), (-10000,10000,-20000), (0,613700,150000)])
@@ -61,11 +63,10 @@ def _bridge_response(values, slopes):
 
 
 @pytest.mark.parametrize('response', [
-    _bridge_response({'tax': 'NaN'}, {'income': '0.1'}),
-    _bridge_response({'tax': 123}, {'income': '0.1'}),
-    _bridge_response({}, {'income': '0.1'}),
+    _bridge_response({'tax': 'NaN'}, {}),
+    _bridge_response({'tax': 123}, {}),
+    _bridge_response({}, {}),
     _bridge_response({'tax': '123'}, {'income': 'Infinity'}),
-    _bridge_response({'tax': '123'}, {}),
     _bridge_response({'tax': '123'}, {'unrequested': '0.1'}),
     {'schema_version': 1, 'engine': 'merrillfront-tax',
      'scope': 'separate_jurisdictions_before_credits', 'program': {}},
@@ -77,7 +78,7 @@ def test_invalid_or_stale_response_is_refused(response, monkeypatch, tmp_path):
     monkeypatch.setattr(tax.subprocess, 'run',
                         lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(response)))
     with pytest.raises(tax.TaxEngineUnavailable, match='incompatible'):
-        tax.bracket_rate(1230, [(0, D('0.1'))])
+        bracket_tax(1230, [(0, D('0.1'))])
 
 
 def test_decimal_zero_with_large_scale_has_valid_wire_representation():
@@ -117,18 +118,18 @@ def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path
 
     monkeypatch.setattr(tax.subprocess, 'run', run)
     brackets = [(0, D('0.1'))]
-    assert tax.bracket_tax(D(10), brackets) == D(1)
-    assert tax.bracket_tax(D(10), brackets) == D(1)
+    assert bracket_tax(D(10), brackets) == D(1)
+    assert bracket_tax(D(10), brackets) == D(1)
     first = tax.engine_revision()
     assert len(calls) == 1
     assert calls[0]['inputs'] == {'income': '10'}
     assert calls[0]['graph'] == {'operation': 'brackets', 'brackets': [[0, '0.1']]}
 
-    tax.bracket_tax(D(20), brackets)
+    bracket_tax(D(20), brackets)
     assert len(calls) == 2
 
     binary.write_text('revision two is a new build')
-    tax.bracket_tax(D(10), brackets)
+    bracket_tax(D(10), brackets)
     assert len(calls) == 3
     assert first != tax.engine_revision()
 

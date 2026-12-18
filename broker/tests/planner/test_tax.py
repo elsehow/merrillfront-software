@@ -8,50 +8,7 @@ from src.planner.tax import (
     PortfolioTaxProfile,
     estimate_annual_tax,
     estimate_canadian_tax,
-    marginal_rate,
-    tax_on_income,
 )
-
-BRACKETS_SIMPLE = (
-    TaxBracket(Decimal("0"), Decimal("10000"), Decimal("0.10")),
-    TaxBracket(Decimal("10000"), Decimal("50000"), Decimal("0.20")),
-    TaxBracket(Decimal("50000"), None, Decimal("0.30")),
-)
-
-
-class TestTaxOnIncome:
-    def test_zero_income(self):
-        assert tax_on_income(Decimal("0"), BRACKETS_SIMPLE) == Decimal("0")
-
-    def test_negative_income(self):
-        assert tax_on_income(Decimal("-5000"), BRACKETS_SIMPLE) == Decimal("0")
-
-    def test_within_first_bracket(self):
-        # $5000 at 10% = $500
-        assert tax_on_income(Decimal("5000"), BRACKETS_SIMPLE) == Decimal("500")
-
-    def test_spans_two_brackets(self):
-        # $10000 at 10% + $10000 at 20% = $1000 + $2000 = $3000
-        assert tax_on_income(Decimal("20000"), BRACKETS_SIMPLE) == Decimal("3000")
-
-    def test_spans_all_brackets(self):
-        # $10000 at 10% + $40000 at 20% + $10000 at 30% = $1000 + $8000 + $3000
-        assert tax_on_income(Decimal("60000"), BRACKETS_SIMPLE) == Decimal("12000")
-
-
-class TestMarginalRate:
-    def test_in_first_bracket(self):
-        assert marginal_rate(Decimal("5000"), BRACKETS_SIMPLE) == Decimal("0.10")
-
-    def test_in_second_bracket(self):
-        assert marginal_rate(Decimal("25000"), BRACKETS_SIMPLE) == Decimal("0.20")
-
-    def test_in_top_bracket(self):
-        assert marginal_rate(Decimal("100000"), BRACKETS_SIMPLE) == Decimal("0.30")
-
-    def test_at_bracket_boundary(self):
-        # At exactly $10000, you're in the second bracket (income > floor)
-        assert marginal_rate(Decimal("10001"), BRACKETS_SIMPLE) == Decimal("0.20")
 
 
 class TestEstimateAnnualTax:

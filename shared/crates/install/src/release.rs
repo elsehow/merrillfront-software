@@ -136,8 +136,8 @@ pub fn seal(root: &Path, profile: Profile) -> Result<String> {
     let mut files = inventory(root)?;
     let receipts = sources(root)?;
     let mut required = package::binaries(&root.join("shared"));
-    if root.join("shared/solvers/Cargo.toml").is_file() {
-        required.extend(["finplan-rebalance", "mf-milp"]);
+    if root.join("shared/crates/rebalance/Cargo.toml").is_file() {
+        required.push("finplan-rebalance");
     }
     for path in required
         .into_iter()

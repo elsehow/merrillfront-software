@@ -41,17 +41,11 @@ def _wire(value):
 
 def evaluate_bridge(operation, inputs=None, **parameters):
     """Evaluate the native arithmetic bridge and return Decimal outputs."""
-    values, _ = _bridge_result(operation, inputs or {}, {}, parameters)
+    values = _bridge_result(operation, inputs or {}, parameters)
     return dict(values)
 
 
-def bridge_slopes(operation, inputs, outputs, **parameters):
-    """Return right slopes, with `outputs` mapping each input to its output."""
-    _, slopes = _bridge_result(operation, inputs, outputs, parameters)
-    return dict(slopes)
-
-
-def _bridge_result(operation, inputs, outputs, parameters):
+def _bridge_result(operation, inputs, parameters):
     binary = binary_path()
     try:
         stat = binary.stat()
@@ -61,14 +55,14 @@ def _bridge_result(operation, inputs, outputs, parameters):
         'operation': 'evaluate_bridge',
         'graph': {'operation': operation, **parameters},
         'inputs': inputs,
-        'right_slopes': outputs,
+        'right_slopes': {},
     }
     payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
-    return _evaluate_bridge(str(binary), stat.st_mtime_ns, stat.st_size, payload, tuple(sorted(outputs)))
+    return _evaluate_bridge(str(binary), stat.st_mtime_ns, stat.st_size, payload)
 
 
 @lru_cache(maxsize=256)
-def _evaluate_bridge(binary, mtime, size, payload, requested_slopes):
+def _evaluate_bridge(binary, mtime, size, payload):
     def numbers(raw):
         if not isinstance(raw, dict):
             raise ValueError('Invalid native arithmetic outputs')
@@ -91,26 +85,17 @@ def _evaluate_bridge(binary, mtime, size, payload, requested_slopes):
             raise ValueError('Unsupported Merrillfront arithmetic protocol')
         data = response['result']
         values = numbers(data['values'])
-        slopes = numbers(data['right_slopes'])
-        if not values or set(slopes) != set(requested_slopes):
+        if not values or numbers(data['right_slopes']):
             raise ValueError('Incomplete native arithmetic result')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
         raise TaxEngineUnavailable('Merrillfront tax evaluation is unavailable or incompatible; rebuild finplan-tax.') from error
-    return values, slopes
+    return values
 
 
 def parameters(filing='married_filing_jointly', year=2026):
     names = {'married_filing_jointly': 'MarriedJoint', 'married_filing_separately': 'MarriedSeparate',
              'single': 'Single', 'head_of_household': 'HeadOfHousehold', 'qualifying_surviving_spouse': 'QualifyingSurvivingSpouse'}
     return evaluate_bridge('parameters', filing=names[filing], year=year)
-
-
-def bracket_tax(income, brackets):
-    return evaluate_bridge('brackets', {'income': income}, brackets=brackets)['tax']
-
-
-def bracket_rate(income, brackets):
-    return bridge_slopes('brackets', {'income': income}, {'income': 'tax'}, brackets=brackets)['income']
 
 
 def canadian_opening_basis(lots):

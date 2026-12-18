@@ -1,7 +1,7 @@
 """Declared invented evidence for the native demo, never inferred private facts.
 
 Only the demo factory calls this helper. Source compilation, report reconciliation,
-accounting admission, bootstrap, search and publication use production machinery.
+accounting admission, bootstrap and publication use production machinery.
 """
 from datetime import date, timedelta
 import hashlib
@@ -9,8 +9,6 @@ import json
 import os
 from pathlib import Path
 import subprocess
-
-from tools.comparison.contract import seal
 
 
 def create(inputs, plan, manifest, binary, lifecycle, *, world_base=510000):
@@ -84,27 +82,21 @@ def create(inputs, plan, manifest, binary, lifecycle, *, world_base=510000):
         accounts={name:dict(kind='bond_fund',fund='DEMO_BOND',income='ordinary_dividend_us')
                   for name in ('Demo brokerage','Demo Roth')},
         purchase_policies={name:purchases for name in ('Demo brokerage','Demo Roth')}))
-    risks={}
-    for scale in (.5,1.,2.):
-        risks[str(scale)] = write(f'invented-risk-{scale}.json',dict(schema_version=1,
-            method='empirical-relative-gross-core-bootstrap-v2',calibrated_on=as_of,block_months=3,
-            months=[f'{2024+i//12}-{i%12+1:02}' for i in range(24)],
-            securities=dict(VT=[1.]*24,SYNTH_STOCKS=[1.]*24,VTI=[1.]*24,
-                EXAMPLE=[1.+scale*(.02 if i%2 else -.02) for i in range(24)]),
-            provenance=dict(synthetic=True,residual_scale=scale,source='Invented alternating residuals')))
-    # These rosters are local demo fixtures, not any private/frozen study's IDs.
-    reserved = write('invented-reserved-roster.json', seal(dict(world_ids=[world_base+99,world_base+100])))
+    risk = write('invented-risk-1.0.json',dict(schema_version=1,
+        method='empirical-relative-gross-core-bootstrap-v2',calibrated_on=as_of,block_months=3,
+        months=[f'{2024+i//12}-{i%12+1:02}' for i in range(24)],
+        securities=dict(VT=[1.]*24,SYNTH_STOCKS=[1.]*24,VTI=[1.]*24,
+            EXAMPLE=[1.+(.02 if i%2 else -.02) for i in range(24)]),
+        provenance=dict(synthetic=True,residual_scale=1.,source='Invented alternating residuals')))
     opening = write('invented-current-holdings.json',dict(schema_version=2,
         account='Demo brokerage',as_of=as_of,source_revision=sha(manifest),
         cash_usd=100.,cad_per_usd=1/.7,
         lots=[dict(symbol='EXAMPLE',quantity=1000.,value_usd=90000.,basis_usd=100000.,
                    basis_cad=144000.,acquired='2024-01-01')],candidates=[]))
     evaluation=write('native-evaluation.json',dict(settings=dict(market_inputs=market,
-        sequencer='proportional',lifecycle_template=str(lifecycle),security_risk=risks['1.0'],tail_alpha=.1),
+        sequencer='proportional',lifecycle_template=str(lifecycle),security_risk=risk,tail_alpha=.1),
         worlds=[world_base+91,world_base+92],phase='synthetic',excluded_worlds=[world_base+99,world_base+100],
         current_holdings=dict(path=opening,sha256=sha(opening)),
         opening_accounting_source=dict(schema_version=1,
             plan=dict(path=str(plan),sha256=sha(plan)),evidence=dict(path=accounting,sha256=sha(accounting)))))
-    search=write('native-search.json',dict(schema_version=1,risk_models=risks,
-        exploration=[world_base+1,world_base+2],confirmation=[world_base+11,world_base+12],reserved_rosters=[reserved],path_budget=2000))
-    return dict(MERRILLFRONT_NATIVE_EVALUATION=evaluation,MERRILLFRONT_NATIVE_SEARCH=search)
+    return dict(MERRILLFRONT_NATIVE_EVALUATION=evaluation)

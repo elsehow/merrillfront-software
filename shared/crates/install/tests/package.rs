@@ -1,5 +1,5 @@
 //! Exercise the real CLI and file inventory with invented build tools.
-//! These tests neither contact registries nor invoke the actual solver.
+//! These tests neither contact registries nor build the actual rebalancer.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -30,17 +30,12 @@ fn export(path: &Path, names: &[&str]) {
 
 struct Fixture(tempfile::TempDir);
 impl Fixture {
-    fn new(solver: bool, import: bool) -> Self {
+    fn new(rebalance: bool, import: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
         let mut files = vec![".python-version", "app.py"];
-        if solver {
-            files.extend([
-                "solvers/Cargo.toml",
-                "solvers/Cargo.lock",
-                "solvers/src/main.rs",
-                "solvers/src/solver.rs",
-            ]);
+        if rebalance {
+            files.push("crates/rebalance/Cargo.toml");
         }
         if import {
             files.push("crates/broker-import/Cargo.toml");
@@ -77,19 +72,6 @@ while [ "$#" -gt 0 ]; do
   shift
 done"#,
         );
-        if solver {
-            executable(
-                &root.join("solver"),
-                r#"
-if [ "${1:-}" = --build-inputs ];then
-echo '{"Cargo.toml":"invented","Cargo.lock":"invented","src/main.rs":"invented","src/solver.rs":"invented"}'
-else
-/bin/cat >/dev/null
-echo '{"highs":{"status":"optimal","objective":3.0,"values":[1.0],"bound":3.0}}'
-fi"#,
-            );
-            fs::write(root.join("libhighs.so"), "invented").unwrap();
-        }
         Self(dir)
     }
     fn build(&self) -> Command {
@@ -114,12 +96,6 @@ fi"#,
             } else {
                 root.join(path)
             });
-        }
-        if root.join("solver").exists() {
-            cmd.arg("--solver-bin")
-                .arg(root.join("solver"))
-                .arg("--solver-library")
-                .arg(root.join("libhighs.so"));
         }
         cmd
     }
@@ -147,9 +123,9 @@ impl Drop for Fixture {
 
 #[test]
 fn build_locked_demo_and_verify_all_component_combinations() {
-    for solver in [false, true] {
+    for rebalance in [false, true] {
         for import in [false, true] {
-            let fixture = Fixture::new(solver, import);
+            let fixture = Fixture::new(rebalance, import);
             let result = fixture.build().output().unwrap();
             assert!(
                 result.status.success(),
@@ -173,12 +149,12 @@ fn build_locked_demo_and_verify_all_component_combinations() {
                 serde_json::from_slice(&fs::read(out.join("build.json")).unwrap()).unwrap();
             assert_eq!(
                 record["commands"].as_array().unwrap().len(),
-                3 + usize::from(solver)
+                3 + usize::from(rebalance)
             );
             assert_eq!(out.join("bin/mf-broker-import").is_file(), import);
-            for name in ["finplan-rebalance", "mf-milp", "libhighs.so"] {
-                assert_eq!(out.join("bin").join(name).is_file(), solver);
-            }
+            assert_eq!(out.join("bin/finplan-rebalance").is_file(), rebalance);
+            assert!(!out.join("bin/mf-milp").exists());
+            assert!(record.get("solver_files").is_none());
             assert!(
                 record["commands"][2]
                     .as_array()
@@ -217,7 +193,7 @@ fn reject_unreviewed_inputs_before_writing() {
 }
 
 #[test]
-fn private_data_and_validation_libraries_do_not_enter_demo() {
+fn private_data_does_not_enter_demo() {
     let f = Fixture::new(true, false);
     let home = f.0.path();
     let data = home.join("data.json");
@@ -230,16 +206,6 @@ fn private_data_and_validation_libraries_do_not_enter_demo() {
         !f.build()
             .arg("--private-data")
             .arg(&data)
-            .status()
-            .unwrap()
-            .success()
-    );
-    let library = home.join("libscip.so.10.0");
-    fs::write(&library, "invented").unwrap();
-    assert!(
-        !f.build()
-            .arg("--solver-library")
-            .arg(library)
             .status()
             .unwrap()
             .success()
