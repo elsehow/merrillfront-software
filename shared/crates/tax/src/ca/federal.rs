@@ -121,7 +121,7 @@ pub fn top_bracket_threshold(tax_year: i32) -> Result<Currency<CAD>, CaTaxError>
 /// rebuilt the `Vec<Bracket>` (with `Decimal::from_i64`/`from_f64` per entry)
 /// on *every* call — per turn, per member, per jurisdiction. The brackets are
 /// static 2026 constants, so materialize them exactly once here and hand back a
-/// `&'static` reference (merrillfront-j515.6).
+/// `&'static` reference.
 ///
 /// Panics on first access if the vendored YAML is malformed — same failure mode
 /// as [`super::brackets_doc_2026`], which already `.expect()`s on the raw doc.

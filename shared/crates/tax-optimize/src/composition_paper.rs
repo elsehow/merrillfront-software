@@ -33,7 +33,7 @@ pub struct PaperPolicy {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PaperRequest {
-    pub schema_version: u32,
+    pub(crate) schema_version: u32,
     pub projection: ProjectionRequest,
     pub policy: PaperPolicy,
 }
@@ -55,10 +55,10 @@ pub struct PaperTransfer {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PaperResult {
-    pub schema_version: u32,
+    pub(crate) schema_version: u32,
     pub status: PaperStatus,
     pub reasons: Vec<String>,
-    pub model: String,
+    pub(crate) model: String,
     pub recommendation_eligible: bool,
     pub before: Projection,
     pub after: Option<Projection>,

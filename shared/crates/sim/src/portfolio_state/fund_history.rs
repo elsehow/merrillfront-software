@@ -8,7 +8,7 @@ impl PortfolioState {
     /// candidate execution; install before replacement history can partition
     /// source lots. Does not realize income or re-credit historical payouts.
     /// `scale`: the shares of its property each native unit of a lot is.
-    pub fn install_opening_fund_history(
+    pub(crate) fn install_opening_fund_history(
         &mut self,
         source: &FundHistory,
         at: Date,

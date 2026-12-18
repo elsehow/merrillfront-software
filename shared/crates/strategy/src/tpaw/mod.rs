@@ -37,8 +37,7 @@
 //! `~/Projects/tpaw/src/lib/simulate/run/` — `mertons_formula.rs`,
 //! `tpaw_precompute.rs`, `run_tpaw.rs`. The port is file-aligned: each
 //! upstream file maps to one of ours with the same function shapes
-//! but our naming conventions. Per-file upstream SHA pinning lives in
-//! `SYNC.md`. Shared-primitive provenance lives in `../withdrawal/SYNC.md`.
+//! but our naming conventions.
 
 pub mod mertons;
 pub mod precompute;

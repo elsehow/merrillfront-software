@@ -1,4 +1,4 @@
-//! Member-derived simulation horizon (merrillfront-p49).
+//! Member-derived simulation horizon.
 //!
 //! Anchors at the plan's evaluation epoch and runs until the YOUNGEST
 //! household member would reach the age of 110,
@@ -10,7 +10,7 @@ use domain::time::{Date, TimeRange, Timestamp};
 use events::EventLog;
 
 /// One year past the forced-death age of 110.
-pub const MAX_MODELED_AGE_YEARS: u32 = 111;
+pub(crate) const MAX_MODELED_AGE_YEARS: u32 = 111;
 
 /// Fallback (months) for logs with no registered members (e.g. Phase-1d
 /// market-scrape runs with no `Founded`). Preserves prior 720mo behavior.

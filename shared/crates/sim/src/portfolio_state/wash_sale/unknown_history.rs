@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 /// Which accounting a path's Canadian losses are settled by.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CanadianFinalizationMode {
+pub(crate) enum CanadianFinalizationMode {
     /// A path without a custody opening: its losses are matched on its own
     /// purchases, with no history before it.
     LegacyMatcher,
@@ -31,44 +31,44 @@ pub enum CanadianFinalizationMode {
 /// These count sales, not dollars of loss or tax savings.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CanadianFinalizationStatus {
-    pub mode: CanadianFinalizationMode,
-    pub policy_sha256: Option<String>,
-    pub open_sale_windows: usize,
-    pub closed_unresolved_sales: usize,
-    pub unbound_opening_sales: usize,
+    pub(crate) mode: CanadianFinalizationMode,
+    pub(crate) policy_sha256: Option<String>,
+    pub(crate) open_sale_windows: usize,
+    pub(crate) closed_unresolved_sales: usize,
+    pub(crate) unbound_opening_sales: usize,
 }
 
 /// The sale an unresolved loss came from. Its gain is the raw gain in
 /// Canadian dollars, not a denied loss, a tax saving or a welfare bound.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
-pub struct RecordedSale {
-    pub transaction: u64,
-    pub at: Date,
-    pub member: MemberId,
-    pub account: AccountId,
-    pub lot: LotId,
-    pub native_units: Quantity<Share>,
-    pub proceeds: Currency<CAD>,
-    pub gain: Currency<CAD>,
+pub(crate) struct RecordedSale {
+    pub(crate) transaction: u64,
+    pub(crate) at: Date,
+    pub(crate) member: MemberId,
+    pub(crate) account: AccountId,
+    pub(crate) lot: LotId,
+    pub(crate) native_units: Quantity<Share>,
+    pub(crate) proceeds: Currency<CAD>,
+    pub(crate) gain: Currency<CAD>,
 }
 
 /// One property's first unresolved sale.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CanadianFinalizationBlocker {
-    pub transaction: Option<u64>,
-    pub at: Date,
-    pub reason: &'static str,
-    pub source: Option<RecordedSale>,
-    pub property: Option<String>,
+    pub(crate) transaction: Option<u64>,
+    pub(crate) at: Date,
+    pub(crate) reason: &'static str,
+    pub(crate) source: Option<RecordedSale>,
+    pub(crate) property: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub missing_history: Option<HistoryGaps>,
+    pub(crate) missing_history: Option<HistoryGaps>,
 }
 
 /// One property's unresolved sales, the first of them included in the count.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct CanadianPropertyBlocker {
-    pub pending_sales: usize,
-    pub first: CanadianFinalizationBlocker,
+    pub(crate) pending_sales: usize,
+    pub(crate) first: CanadianFinalizationBlocker,
 }
 
 /// A loss whose window the custody opening's history does not cover.

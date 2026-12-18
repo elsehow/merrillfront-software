@@ -1,21 +1,19 @@
-//! `CashflowState` — runner-maintained live state.
+//! `CashflowState` — live cashflow state.
 //!
-//! Per Phase 2a design D6: `MCRunner::init_path` walks the prior log once
-//! and projects into a `CashflowSchedule`. The v3.0.0 hazard samplers
-//! (disability / unemployment / CPP-D / EI) emit IN-PATH cashflow events
-//! mid-run, so `fold` is now REAL: it keeps the live schedule current with
+//! The prior log is walked once and projected into a `CashflowSchedule`.
+//! Cashflow events emitted mid-path reach the state through `fold`, which keeps the live schedule current with
 //! every path-emitted envelope, exactly as `MarketState::fold` /
 //! `HouseholdSnapshot::fold` keep their states current. The schedule a
 //! consumer reads through `CashflowView` therefore reflects sampler-emitted
 //! income changes (a stopped salary, a started EI / CPP-D stream), not just
 //! the construction-time plan.
 //!
-//! **Implementation — incremental advance-style cursor (bec6).** `fold`
+//! **Implementation — incremental advance-style cursor.** `fold`
 //! decodes the envelope ONCE into a [`DecodedScheduleEvent`] and advances a
 //! long-lived [`RecurringStreamState`] cursor — the SAME fold
 //! `schedule_from_decoded` replays from scratch, applied once per event
 //! instead of once per event per rebuild (the O(events²)-per-path cost the
-//! mjyq re-projection form carried). The schedule is then patched with the
+//! re-projection form carried). The schedule is then patched with the
 //! event's delta:
 //!
 //! - **One-shot flows** (`*Observed` / `*Planned`) splice into their month at
@@ -26,7 +24,7 @@
 //!   would have placed them. This is the high-volume in-path case (annuity
 //!   payout-year segments, DI one-month benefit segments).
 //! - **`Modified` / `Stopped` / `MemberDeceased` / a re-`Started`** (which
-//!   REPLACES the prior stream — 1npe) can shrink or rewrite other months, so
+//!   REPLACES the prior stream) can shrink or rewrite other months, so
 //!   the recurring section is re-emitted from the cursor
 //!   ([`RecurringStreamState::emit_windowed`]) and merged under the retained
 //!   one-shot prefixes. No event re-fold, no re-decode — cost is bounded by
@@ -63,7 +61,7 @@ pub struct CashflowState {
     /// it in place from outside the crate — the read cache below is keyed to
     /// it (the batched read `debug_assert`s the alignment).
     pub schedule: CashflowSchedule,
-    /// The long-lived recurring-stream fold cursor (bec6): advanced once per
+    /// The long-lived recurring-stream fold cursor: advanced once per
     /// folded event, exactly the fold `schedule_from_decoded` replays from
     /// scratch (order-preserving, so the chunking can't change the result).
     /// The recurring section of `schedule` is always
@@ -83,8 +81,8 @@ pub struct CashflowState {
     /// MONOTONE: true once any flow carrying
     /// [`PathDependenceFacet::Nominal`](crate::facet::PathDependenceFacet) is
     /// visible — in the constructed schedule (`from_log`) or in a folded
-    /// cashflow event. The runner's gate for the per-turn price-level series
-    /// (nwn7): `Nominal` is the ONLY facet the deflation seam in
+    /// cashflow event. The runner's gate for the per-turn price-level series:
+    /// `Nominal` is the ONLY facet the deflation seam in
     /// `CashflowView::amount_in_usd_f64` reads `P(m)` for, so while this is
     /// false the series is provably unread and its O(horizon) per-turn
     /// construction is dead weight. May be true with no readable Nominal flow
@@ -92,7 +90,7 @@ pub struct CashflowState {
     /// skips a read one.
     has_nominal: bool,
     /// Per-flow classification + conversion cache for the batched triple
-    /// read (mjyq part b) — rebuilt together with `schedule`, parallel to
+    /// read (part b) — rebuilt together with `schedule`, parallel to
     /// `schedule.by_month` (same months, same in-month flow order).
     read_cache: BTreeMap<YearMonth, Vec<ClassifiedFlow>>,
 }
@@ -237,7 +235,7 @@ impl CashflowState {
     /// flow been seen (schedule at construction, or any folded event)?
     /// Monotone — see the field doc. While false, the price-level deflation in
     /// `CashflowView::amount_in_usd_f64` is unreachable, so a consumer may
-    /// skip supplying the per-month price-level series (nwn7).
+    /// skip supplying the per-month price-level series.
     pub fn has_nominal_flows(&self) -> bool {
         self.has_nominal
     }
@@ -557,7 +555,7 @@ mod tests {
         );
     }
 
-    /// The nwn7 gate flag: false on Independent-only schedules, set by a
+    /// The gate flag: false on Independent-only schedules, set by a
     /// Nominal flow at construction, and flipped monotonely by a folded
     /// Nominal event (the annuity payout registration path).
     #[test]
@@ -627,10 +625,8 @@ mod tests {
 
     /// The headline PASS-1 behavior: a path-emitted `RecurringIncomeStopped`,
     /// folded into the LIVE state, drops the member's income to zero in the
-    /// months after the stop — proving `view.cashflow()` now reflects mid-path
-    /// sampler emissions (a stopped salary), not just the construction-time
-    /// plan. Under the old no-op `fold` the post-stop months would STILL show
-    /// the income; after this change they are empty.
+    /// months after the stop — proving the view reflects mid-path emissions
+    /// (a stopped salary), not just the construction-time plan.
     ///
     /// Mirrors the runner's fold pattern: build the schedule from a prior log
     /// (the open-ended salary), then fold the stop envelope the way the runner
@@ -716,7 +712,7 @@ mod tests {
         );
     }
 
-    /// mjyq/bec6 equivalence lock: building from a prefix log and folding the
+    /// equivalence lock: building from a prefix log and folding the
     /// remaining envelopes one-by-one (the runner's pattern, now through the
     /// incremental cursor) yields exactly the schedule, nominal flag, and
     /// read cache that a from-scratch `from_log` over the FULL log yields —
@@ -923,7 +919,7 @@ mod tests {
         }
     }
 
-    // ---- bec6 prefix-split equivalence proptest ----
+    // ---- prefix-split equivalence proptest ----
 
     use proptest::prelude::*;
 
@@ -1199,7 +1195,7 @@ mod tests {
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(64))]
 
-        /// bec6 equivalence lock: for EVERY prefix split of an arbitrary
+        /// equivalence lock: for EVERY prefix split of an arbitrary
         /// event sequence, `from_log(prefix)` + `fold(rest)` equals
         /// `from_log(full)` — schedule, nominal flag, and read cache. This is
         /// the property that makes the incremental cursor a pure perf swap.

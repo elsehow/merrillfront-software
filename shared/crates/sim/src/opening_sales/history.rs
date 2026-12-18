@@ -86,7 +86,7 @@ impl Serialize for AcquisitionHistory {
 
 impl AcquisitionHistory {
     /// This history as the history of a custody opening on `checkpoint`.
-    pub fn of_opening(mut self, custody: tax::custody::Custody, checkpoint: Date) -> Self {
+    pub(crate) fn of_opening(mut self, custody: tax::custody::Custody, checkpoint: Date) -> Self {
         self.2 = Some(Arc::new(missing::Scope {
             custody,
             checkpoint,
@@ -122,7 +122,7 @@ impl AcquisitionHistory {
     }
 
     /// The affiliates' purchases the household declares.
-    pub fn affiliate_purchases(&self) -> &[AffiliatePurchase] {
+    pub(crate) fn affiliate_purchases(&self) -> &[AffiliatePurchase] {
         &self.3
     }
 

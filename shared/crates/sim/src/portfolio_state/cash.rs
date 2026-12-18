@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CashGrowth {
-    /// Existing buffer/overlay contract: constant purchasing power in the
+    /// Cash-buffer contract: constant purchasing power in the
     /// shared USD price-level numeraire. Not a claim about a broker's yield.
     #[default]
     ConstantReal,
@@ -43,9 +43,6 @@ impl PortfolioState {
             if account.equity.lots.iter().any(|lot| lot.quantity > 0.) {
                 return Err("cash return contract cannot contain an equity position");
             }
-            if account.overlay_managed {
-                return Err("an overlay owns its cash return contract");
-            }
         }
         for (id, contract) in contracts {
             let account = self.accounts.get_mut(id).unwrap();
@@ -60,13 +57,6 @@ impl PortfolioState {
         }
         self.recompute_aggregate_cache();
         Ok(())
-    }
-
-    pub fn cash_growth(&self, id: AccountId) -> Option<CashGrowth> {
-        self.accounts
-            .get(&id)
-            .filter(|a| a.account_type == AccountType::Cash)
-            .map(|a| a.cash_growth)
     }
 }
 
@@ -126,43 +116,5 @@ mod tests {
         assert!((state.total_balance() - (2000. + 3000. * 0.8) / 1.1 - 1000.).abs() < 1e-9);
         state.grow_with_nominal_contracts(-0.5, 0.3, -0.05, &BTreeMap::new());
         assert!((state.account(&usd).unwrap().balance() * 1.1 * 0.95 - 2000.).abs() < 1e-9);
-    }
-
-    #[test]
-    fn cash_contract_admission_is_atomic_and_does_not_relabel_investments() {
-        let cash = AccountId::new();
-        let investment = AccountId::new();
-        let mut state = state_with(BTreeMap::from([
-            (cash, (2000., 0., AccountType::Cash)),
-            (investment, (1000., 0., AccountType::Taxable)),
-        ]));
-        let before = state.clone();
-        assert!(
-            state
-                .install_cash_growth(&BTreeMap::from([
-                    (cash, CashGrowth::ConstantNominal),
-                    (investment, CashGrowth::ConstantNominal),
-                ]))
-                .is_err()
-        );
-        assert_eq!(state, before);
-        let overlay = AccountId::new();
-        state.accounts.insert(
-            overlay,
-            RuntimeAccount::hedge_cash(500., CurrencyFacet::Usd),
-        );
-        assert!(
-            state
-                .install_cash_growth(&BTreeMap::from([(overlay, CashGrowth::ConstantNominal)]))
-                .is_err()
-        );
-        assert!(
-            state
-                .install_cash_growth(&BTreeMap::from([(
-                    AccountId::new(),
-                    CashGrowth::ConstantNominal
-                )]))
-                .is_err()
-        );
     }
 }

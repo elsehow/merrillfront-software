@@ -7,7 +7,7 @@
 //! Unused by v1.0.2's `RegressionPrediction_20YearTIPSYield` path
 //! (block_size = None branch); vendored to keep future sensitivity work cheap.
 //!
-//! As of merrillfront-mf8 the entries load from
+//! The entries load from
 //! `data/historical_monthly_returns/v7_empirical_stats_stocks.csv` (see
 //! `crate::empirical_stats_loader` for the parser + round-trip rationale).
 

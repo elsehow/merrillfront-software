@@ -1,4 +1,4 @@
-//! Cross-feature tax-invariant suite — merrillfront-9zk.53 part (a).
+//! Cross-feature tax-invariant suite — part (a).
 //!
 //! The v2.0.0 dual-jurisdiction engine stacks ten features (US ordinary +
 //! LTCG + NIIT + SE/totalization, CA 50%-inclusion + BC + CPP/EI, treaty FTC,
@@ -18,7 +18,7 @@
 //! `crates/tax` unit tests — e.g. CPP/EI statutory caps are pinned in
 //! `crates/tax/src/ca/cpp_ei.rs` (`cpp_self_employed_caps_at_statutory_max`,
 //! `ei_employee_caps_at_mie`); here we only assert how CPP/EI *interacts* with
-//! the treaty FTC (it sits outside the credit base — 9zk.68).
+//! the treaty FTC (it sits outside the credit base).
 //!
 //! Invariants asserted:
 //!   1. Non-negativity + FTC bounds — every settlement field ≥ 0; the treaty

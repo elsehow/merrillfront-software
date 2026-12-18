@@ -33,8 +33,8 @@ pub enum TargetBasis {
 #[serde(deny_unknown_fields)]
 pub struct ReportedCategory {
     pub reported_weight: Decimal,
-    pub rows: u64,
-    pub unweighted_rows: u64,
+    pub(crate) rows: u64,
+    pub(crate) unweighted_rows: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -43,7 +43,7 @@ pub struct FundCoverage {
     /// Includes published stocks with unknown company identity.
     pub published_equity_weight: AllocationWeight,
     pub unweighted_equity_rows: u64,
-    pub zero_weight_equity_rows: u64,
+    pub(crate) zero_weight_equity_rows: u64,
     pub reported_categories: BTreeMap<String, ReportedCategory>,
 }
 
@@ -74,9 +74,9 @@ pub struct MarkedHolding {
 pub struct ProjectionRequest {
     /// Reviewed signed NAV and company exposure ledgers, disjoint from legacy funds.
     #[serde(default)]
-    pub economic_funds: BTreeMap<Symbol, crate::composition_economic::EconomicFund>,
+    pub(crate) economic_funds: BTreeMap<Symbol, crate::composition_economic::EconomicFund>,
     pub schema_version: u32,
-    pub composition_id: String,
+    pub(crate) composition_id: String,
     pub book: CompositionBook,
     pub target_fund: Symbol,
     #[serde(default)]
@@ -86,7 +86,7 @@ pub struct ProjectionRequest {
     /// Optional, complete provider stock-value table for the target ONLY.
     /// Actual fund exposures always use their original published weights.
     #[serde(default)]
-    pub target_stock_values: Option<StockValueTarget>,
+    pub(crate) target_stock_values: Option<StockValueTarget>,
     /// Explicit owner limit on the share of a fund outside its published,
     /// weighted stocks (reserves, derivatives, stock rows with no weight) that
     /// may be ignored. Within it a HELD fund is normalized to 100% stocks and
@@ -99,7 +99,7 @@ pub struct ProjectionRequest {
     /// admitted only under an explicit unidentified-stock budget. Any other
     /// unsourced holding remains a missing source.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub unsourced_as_unidentified: BTreeSet<Symbol>,
+    pub(crate) unsourced_as_unidentified: BTreeSet<Symbol>,
 }
 
 /// One fund compared on its published, weighted stocks alone under the
@@ -123,17 +123,17 @@ pub struct NormalizedFund {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct StockValueTarget {
-    pub source_rows: usize,
-    pub rows: Vec<StockValueRow>,
+pub(crate) struct StockValueTarget {
+    pub(crate) source_rows: usize,
+    pub(crate) rows: Vec<StockValueRow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct StockValueRow {
-    pub row_id: String,
-    pub company: Option<String>,
-    pub market_value: Option<Decimal>,
+pub(crate) struct StockValueRow {
+    pub(crate) row_id: String,
+    pub(crate) company: Option<String>,
+    pub(crate) market_value: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -163,7 +163,7 @@ pub struct Coverage {
     pub legacy_unverified_symbols: BTreeSet<Symbol>,
     /// Finite-decimal allocation residue assigned deterministically to the
     /// largest mapped weight (lexicographically last company on a tie).
-    pub arithmetic_rounding_adjustment_usd: Currency<USD>,
+    pub(crate) arithmetic_rounding_adjustment_usd: Currency<USD>,
     /// Unquantified source gaps survive normalization, even if no dollar gap.
     pub unweighted_stock_symbols: BTreeSet<Symbol>,
     pub estimated_identity_symbols: BTreeSet<Symbol>,
@@ -208,7 +208,7 @@ impl Coverage {
             + self.legacy_unclassified_usd
     }
 
-    pub fn complete_published_stocks(&self) -> bool {
+    pub(crate) fn complete_published_stocks(&self) -> bool {
         self.unidentified_published_stock_usd == Currency::zero()
             && self.missing_source_usd == Currency::zero()
             && self.legacy_unclassified_usd == Currency::zero()
@@ -220,10 +220,10 @@ impl Coverage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Projection {
-    pub schema_version: u32,
-    pub composition_id: String,
-    pub target_fund: Symbol,
-    pub target_basis: TargetBasis,
+    pub(crate) schema_version: u32,
+    pub(crate) composition_id: String,
+    pub(crate) target_fund: Symbol,
+    pub(crate) target_basis: TargetBasis,
     /// Exact source-weight or source-market-value denominator (per target_basis);
     /// actual weights are untouched. None means the original published fund basis.
     pub target_stock_denominator: Option<Decimal>,
@@ -238,7 +238,7 @@ pub struct Projection {
     /// Legacy aliases for total NONCOMPANY dollars, not solely missing stocks.
     pub unresolved_actual_usd: Currency<USD>,
     pub unresolved_target_usd: Currency<USD>,
-    pub unresolved_symbols: BTreeSet<Symbol>,
+    pub(crate) unresolved_symbols: BTreeSet<Symbol>,
     pub complete_published_stock_coverage: bool,
     /// Full company mapping only. Neither completeness flag is model validation.
     pub complete_coverage: bool,
@@ -271,7 +271,7 @@ fn row(actual: Currency<USD>, target: Currency<USD>, total: Currency<USD>) -> Dr
 }
 
 impl CompositionBook {
-    pub fn validate(&self) -> Result<(), CompositionError> {
+    pub(crate) fn validate(&self) -> Result<(), CompositionError> {
         for (symbol, weights) in &self.funds {
             require(!symbol.as_str().is_empty(), "empty fund symbol")?;
             require(

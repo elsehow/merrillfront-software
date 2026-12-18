@@ -355,7 +355,7 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
                     Currency::<C>::new(entry.foreign_source_income.amount() + amount_dec);
             }
 
-            // 9zk.61: route the social-insurance regime to per-member CPP/EI
+            // Route the social-insurance regime to per-member CPP/EI
             // contribution-base line items. Bases are CA-only (CA-resident
             // household); the US side (FICA / SE) is handled off the income
             // line. The base is the same (CAD-converted) income amount; the
@@ -383,8 +383,8 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
     }
 }
 
-/// CA CPP/EI contribution-base line key(s) for a social-insurance regime
-/// (9zk.61). The amount accumulated onto each is the (CAD-converted) income;
+/// CA CPP/EI contribution-base line key(s) for a social-insurance regime.
+/// The amount accumulated onto each is the (CAD-converted) income;
 /// `tax::ca::cpp_ei` (Task 3) applies the basic exemption / YMPE-YAMPE caps /
 /// CPP2 tier when reading these bases in `settle.rs` (Task 4).
 ///
@@ -607,7 +607,7 @@ mod tests {
         assert_eq!(pinned_cad, default_cad);
     }
 
-    /// 9zk.57: the deferred-account distribution facets land on the right
+    /// The deferred-account distribution facets land on the right
     /// form lines. Traditional IRA → US 1040 line 4b (taxable IRA dist) +
     /// CA T1 line 11500 (foreign pension, treaty-mediated). 401(k) → US line
     /// 5b (pensions/annuities) + CA line 11500. HSA qualified distribution →
@@ -696,7 +696,7 @@ mod tests {
         );
     }
 
-    /// 9zk.61: an income event carrying `social_insurance =
+    /// An income event carrying `social_insurance =
     /// CaCppSelfEmployed` accumulates its (CAD-converted) amount onto the
     /// per-member CA projection's `ca_cpp_se_base` contribution-base line,
     /// in addition to the ordinary income line.
@@ -739,7 +739,7 @@ mod tests {
         assert!(!r.line_items.contains_key("ca_ei_base"), "no EI for SE");
     }
 
-    /// 9zk.61: `CaCppEiEmployee` accumulates onto BOTH the
+    /// `CaCppEiEmployee` accumulates onto BOTH the
     /// `ca_cpp_employee_base` and `ca_ei_base` lines.
     #[test]
     fn ca_cpp_ei_employee_lands_on_employee_and_ei_bases() {
@@ -785,7 +785,7 @@ mod tests {
         );
     }
 
-    /// 9zk.61: `UsFica` and `None` regimes contribute no CA social-insurance
+    /// `UsFica` and `None` regimes contribute no CA social-insurance
     /// base (FICA is employer-withheld off the income-tax return; non-payroll
     /// income has no regime).
     #[test]

@@ -146,7 +146,7 @@ pub struct PairedOpening {
 pub struct CustodyIdentity {
     pub adopted_sha256: String,
     pub executed_sha256: String,
-    pub identity_scope: &'static str,
+    pub(crate) identity_scope: &'static str,
 }
 impl PairedOpening {
     pub fn new(adopted: PooledOpening, executed: PooledOpening) -> Result<Self, &'static str> {
@@ -266,7 +266,7 @@ pub fn initial_state(
 /// [`initial_state`] for a plan that routes accounts to their own funds or
 /// credits them: its routes are bound before the opening trades are matched,
 /// so a routed sleeve is its fund's from the first trade.
-pub fn initial_state_routed(
+pub(crate) fn initial_state_routed(
     log: &EventLog,
     start: Option<Date>,
     pooled: Option<PooledOpening>,

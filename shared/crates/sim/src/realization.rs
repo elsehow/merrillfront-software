@@ -1,6 +1,6 @@
 //! Pure realization helper — turns a taxable-account withdrawal into the
 //! `TradeEvent::Sell`s + realized-gain income lines that flow into the tax
-//! engine (merrillfront-meh).
+//! engine.
 //!
 //! ## Synthetic per-sleeve price (PINNED — see ADR 0041, ADR 0043)
 //!
@@ -84,8 +84,6 @@ impl Inheritance {
     }
 }
 
-use rust_decimal::prelude::ToPrimitive;
-
 pub(crate) mod legacy;
 
 /// One `TradeEvent::Sell` to emit. Pricing/tax observations use f64; the runner
@@ -118,7 +116,7 @@ pub struct SellLine {
 impl SellLine {
     /// Quantity for the native trade ledger. Keep exact accounted custody
     /// where available; otherwise preserve the existing f64 emission boundary.
-    pub fn native_quantity(&self) -> domain::quantity::Quantity<domain::quantity::Share> {
+    pub(crate) fn native_quantity(&self) -> domain::quantity::Quantity<domain::quantity::Share> {
         use rust_decimal::{Decimal, prelude::FromPrimitive};
         self.exact_quantity.unwrap_or_else(|| {
             domain::quantity::Quantity::new(
@@ -132,9 +130,9 @@ impl SellLine {
 pub struct SoldLotTax {
     pub symbol: domain::symbol::Symbol,
     /// Adjusted start of the US holding period, distinct from the purchase.
-    pub acquired_at: Date,
+    pub(crate) acquired_at: Date,
     /// Actual acquisition date, when known; never inferred from holding age.
-    pub purchased_at: Option<Date>,
+    pub(crate) purchased_at: Option<Date>,
     /// Ordinary holding-period category. Use `us_income` for tax posting:
     /// a short-held fund loss can contain a long-term portion under §852(b)(4).
     pub us_facet: TaxFacet,
@@ -149,7 +147,7 @@ pub struct SoldLotTax {
 }
 
 impl SoldLotTax {
-    pub fn valid_us_character(&self) -> bool {
+    pub(crate) fn valid_us_character(&self) -> bool {
         self.us_gain.is_finite()
             && matches!(
                 self.us_facet,
@@ -253,7 +251,7 @@ pub struct LotDecrement {
 pub struct Realization {
     pub sells: Vec<SellLine>,
     pub income: Vec<IncomeLine>,
-    pub decrements: Vec<LotDecrement>,
+    pub(crate) decrements: Vec<LotDecrement>,
 }
 
 impl Realization {
@@ -262,223 +260,10 @@ impl Realization {
     }
 }
 
-/// A withdrawal priced before any value/quantity debit. The fold applies the
-/// two sleeve debits and lot decrements together; the runner later emits this
-/// receipt, without repricing or draining again.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct AccountWithdrawal {
-    pub valuation: cashflow::accounting::AccountingValuation,
-    pub account_type: domain::AccountType,
-    pub amount: f64,
-    pub equity_debit: f64,
-    pub bond_debit: f64,
-    pub equity: Realization,
-    pub bond: Realization,
-    pub charitable_fmv: f64,
-    /// Source-priced in-kind transfers, before the cash sale. These quantities
-    /// already appear in equity.decrements; do not drain them a second time.
-    /// They are NOT SellLines and cannot seed a replacement-loss journal.
-    pub gifts: Vec<GiftLine>,
-}
-
-/// Immutable gift facts from the same quote that priced the withdrawal.
-/// The aggregate AccountWithdrawal::charitable_fmv remains authoritative for
-/// dollar accounting (a full transfer may differ by rounding from a share sum).
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub struct GiftLine {
-    pub lot_id: LotId,
-    pub symbol: domain::symbol::Symbol,
-    pub quantity: f64,
-    pub unit_fmv: f64,
-}
-
-/// [`plan_account_withdrawal`], each sale's lots chosen by `chooser`: the
-/// path's proved books, where it keeps them.
-pub(crate) fn plan_account_withdrawal_chosen(
-    account: &crate::portfolio_state::RuntimeAccount,
-    requested: f64,
-    priority: crate::withdrawal_sourcing::SleevePriority,
-    at: Date,
-    valuation: cashflow::accounting::AccountingValuation,
-    charitable_inkind: f64,
-    chooser: &crate::portfolio_state::proved::Chooser<'_>,
-) -> AccountWithdrawal {
-    plan_account_withdrawal_using(
-        account,
-        requested,
-        priority,
-        at,
-        valuation,
-        charitable_inkind,
-        &mut IndependentWithdrawal(chooser),
-    )
-    .expect("independent withdrawal accounting is infallible")
-}
-
-/// One sourcing/gift policy, with the cost ledger supplied by the accounting
-/// convention. Implementations stage their state until the whole withdrawal
-/// succeeds. This keeps pooled accounting from copying the withdrawal policy.
-pub(super) trait WithdrawalAccounting {
-    /// The shares of each lot of `sleeve` a gift in kind worth `fmv` gives,
-    /// and the value given: the lots of the highest gain a dollar first
-    /// ([`transfer_inkind_highest_gain`]).
-    fn gift(&mut self, sleeve: &Sleeve, fmv: f64) -> (Vec<LotDecrement>, f64) {
-        transfer_inkind_highest_gain(sleeve, fmv)
-    }
-    fn after_gifts(
-        &mut self,
-        source: &Sleeve,
-        fmv: f64,
-        decrements: &[LotDecrement],
-        gifts: &[GiftLine],
-    ) -> Result<Sleeve, &'static str>;
-    fn realize(
-        &mut self,
-        account: &crate::portfolio_state::RuntimeAccount,
-        source: &Sleeve,
-        amount: f64,
-        at: Date,
-        valuation: cashflow::accounting::AccountingValuation,
-    ) -> Result<Realization, &'static str>;
-}
-
-struct IndependentWithdrawal<'a, 'b>(&'a crate::portfolio_state::proved::Chooser<'b>);
-impl WithdrawalAccounting for IndependentWithdrawal<'_, '_> {
-    /// As the path's proved books choose the lots, where it keeps them
-    /// ([`crate::portfolio_state::proved::Chooser::gifted`]).
-    fn gift(&mut self, sleeve: &Sleeve, fmv: f64) -> (Vec<LotDecrement>, f64) {
-        self.0
-            .gifted(sleeve, fmv)
-            .unwrap_or_else(|| transfer_inkind_highest_gain(sleeve, fmv))
-    }
-    fn after_gifts(
-        &mut self,
-        source: &Sleeve,
-        fmv: f64,
-        decrements: &[LotDecrement],
-        _: &[GiftLine],
-    ) -> Result<Sleeve, &'static str> {
-        Ok(sleeve_after_inkind(source, fmv, decrements))
-    }
-    fn realize(
-        &mut self,
-        account: &crate::portfolio_state::RuntimeAccount,
-        source: &Sleeve,
-        amount: f64,
-        at: Date,
-        valuation: cashflow::accounting::AccountingValuation,
-    ) -> Result<Realization, &'static str> {
-        Ok(account.realize_withdrawal_at_fx(
-            source,
-            amount,
-            at,
-            valuation.cad_to_usd().to_f64().unwrap(),
-            self.0,
-        ))
-    }
-}
-
-pub(super) fn plan_account_withdrawal_using(
-    account: &crate::portfolio_state::RuntimeAccount,
-    requested: f64,
-    priority: crate::withdrawal_sourcing::SleevePriority,
-    at: Date,
-    valuation: cashflow::accounting::AccountingValuation,
-    charitable_inkind: f64,
-    accounting: &mut impl WithdrawalAccounting,
-) -> Result<AccountWithdrawal, &'static str> {
-    use crate::withdrawal_sourcing::SleevePriority;
-    use domain::AccountType;
-    let amount = requested.max(0.0).min(account.balance().max(0.0));
-    let (mut gift_decrements, charitable_fmv) = if matches!(
-        account.account_type,
-        AccountType::Taxable | AccountType::CaNonRegistered
-    ) {
-        accounting.gift(&account.equity, charitable_inkind.min(amount))
-    } else {
-        (Vec::new(), 0.0)
-    };
-    let gifts = if gift_decrements.is_empty() {
-        Vec::new()
-    } else {
-        let price = account.equity.common_quote();
-        let source: std::collections::BTreeMap<_, _> = account
-            .equity
-            .lots
-            .iter()
-            .map(|lot| (lot.id, lot))
-            .collect();
-        gift_decrements
-            .iter()
-            .map(|gift| {
-                let lot = source[&gift.lot_id];
-                GiftLine {
-                    lot_id: lot.id,
-                    symbol: lot.symbol.clone(),
-                    quantity: gift.shares,
-                    unit_fmv: price * lot.price_weight,
-                }
-            })
-            .collect()
-    };
-    let equity_post_gift =
-        accounting.after_gifts(&account.equity, charitable_fmv, &gift_decrements, &gifts)?;
-    let cash = (amount - charitable_fmv).max(0.0);
-    let balance = equity_post_gift.value() + account.bond.value();
-    let (eq_cash, bd_cash) = if amount > 0.0 && amount == account.balance() {
-        // A full withdrawal sells the exact post-gift holdings. Recomputing
-        // either sleeve through pro-rata arithmetic can leave dollar/share
-        // residue, or overstate a sleeve's proceeds, by one ULP.
-        (equity_post_gift.value(), account.bond.value())
-    } else {
-        let eq_cash = match priority {
-            SleevePriority::ProRata if balance > 0.0 => cash * equity_post_gift.value() / balance,
-            SleevePriority::ProRata => 0.0,
-            SleevePriority::BondFirst => (cash - account.bond.value()).max(0.0),
-            SleevePriority::EquityFirst => cash.min(equity_post_gift.value()),
-        };
-        (eq_cash, (cash - eq_cash).max(0.0))
-    };
-    let mut equity = accounting.realize(account, &equity_post_gift, eq_cash, at, valuation)?;
-    let equity_debit = if eq_cash >= equity_post_gift.value() {
-        // The gift plus sale exhausts equity, even if bonds remain. Debit its
-        // original value and quantities exactly; (value - gift) + gift and
-        // sequential share subtraction need not round back to the originals.
-        equity.decrements = account
-            .equity
-            .lots
-            .iter()
-            .filter(|lot| lot.quantity > 0.0)
-            .map(|lot| LotDecrement {
-                lot_id: lot.id,
-                shares: lot.quantity,
-            })
-            .collect();
-        account.equity.value()
-    } else {
-        // The sale was priced after the gift. Apply its quantity debit in
-        // that same order so a partial holding keeps the planned remainder.
-        gift_decrements.extend(equity.decrements);
-        equity.decrements = gift_decrements;
-        eq_cash + charitable_fmv
-    };
-    let bond = accounting.realize(account, &account.bond, bd_cash, at, valuation)?;
-    Ok(AccountWithdrawal {
-        valuation,
-        account_type: account.account_type,
-        amount,
-        equity_debit,
-        bond_debit: bd_cash,
-        equity,
-        bond,
-        charitable_fmv,
-        gifts,
-    })
-}
-
 /// Realize with independent USD and CAD bases at the sale's CAD→USD rate.
 /// CAD observations are already native amounts and cannot be retranslated by
 /// a later year's settlement rate.
+#[cfg(test)]
 pub fn realize_taxable_withdrawal_at_fx(
     sleeve: &Sleeve,
     amount: f64,
@@ -491,6 +276,7 @@ pub fn realize_taxable_withdrawal_at_fx(
 }
 
 /// The uniform fraction of every lot that an ordinary withdrawal sells.
+#[cfg(test)]
 fn withdrawn_fraction(amount: f64, value: f64) -> f64 {
     if amount > 0.0 && value > 0.0 {
         (amount / value).clamp(0.0, 1.0)
@@ -556,20 +342,6 @@ pub fn realize_selected_lots_at_fx(
         return Err("selected sale arithmetic exceeds supported range");
     }
     Ok(receipt)
-}
-
-/// The sale of the shares `sold` names of each lot of `sleeve`, as a chooser
-/// chose them ([`crate::portfolio_state::proved::Chooser`]).
-pub(crate) fn realize_chosen(
-    sleeve: &Sleeve,
-    sold: &std::collections::BTreeMap<LotId, f64>,
-    sale_date: Date,
-    cad_to_usd: f64,
-) -> Realization {
-    realize_quantities(sleeve, sale_date, cad_to_usd, |lot| {
-        sold.get(&lot.id).copied().unwrap_or(0.)
-    })
-    .expect("supported chosen sale fund history")
 }
 
 fn realize_quantities(
@@ -655,7 +427,7 @@ fn realize_quantities(
         });
         // US specific-ID realization reads the US basis (IRC §1012/§1014):
         // after a §1014 step-up at the first death this is the stepped-up FMV,
-        // so survivor-phase US gains shrink (ADR 0096 / iem9). CA realization /
+        // so survivor-phase US gains shrink (ADR 0096 /). CA realization /
         // deemed disposition reads `ca_per_unit` at its own sites.
         ca_gain += sale.tax.ca_gain;
         let [long, short] = sale.tax.us_income();
@@ -701,128 +473,6 @@ fn lot_gains(
         shares_sold * (price - us_per_unit),
         shares_sold * (price / cad_to_usd - ca_per_unit),
     )
-}
-
-/// Gift `fmv` USD of the most-appreciated lots from `sleeve` **in kind** — a
-/// charitable transfer of appreciated securities, NOT a sale: no proceeds, no
-/// realized gain (IRC §170 no-gain on a gift of capital-gain property; ITA
-/// §38(a.1) 0% inclusion on a gift of listed securities). ADR 0094.
-///
-/// Lots are selected **highest-embedded-gain-per-share first** (the real donor
-/// motive — gift the most-appreciated shares — and the conservative choice for
-/// the avoided-gain-vs-deduction tradeoff). Returns the per-lot decrements to
-/// drain and the actual FMV gifted (capped at the sleeve value, valued at the
-/// same synthetic per-sleeve price `value / Q` the sale path uses, so the
-/// in-kind slice and the cash-sale remainder stay value-consistent).
-///
-/// Emits NO `SellLine` / `IncomeLine` — the gain is never recognized. The
-/// `value`/`amount <= 0` / empty-lots / zero-share guards mirror
-/// [`realize_taxable_withdrawal`].
-pub fn transfer_inkind_highest_gain(sleeve: &Sleeve, fmv: f64) -> (Vec<LotDecrement>, f64) {
-    let value = sleeve.value();
-    if fmv <= 0.0 || value <= 0.0 || sleeve.lots.is_empty() {
-        return (Vec::new(), 0.0);
-    }
-    let total_shares = sleeve.pricing_units();
-    if total_shares <= 0.0 {
-        return (Vec::new(), 0.0);
-    }
-    // A complete in-kind transfer removes the recorded value and every live
-    // share together. Converting value -> shares -> value can round down by
-    // one ULP, leaving a positive sleeve with no ledger for future returns.
-    // Do not apply the partial-transfer share cutoff to a full liquidation:
-    // even tiny synthetic quantities may represent substantial dollar value.
-    if fmv >= value {
-        let decrements = sleeve
-            .lots
-            .iter()
-            .filter(|lot| lot.quantity > 0.0)
-            .map(|lot| LotDecrement {
-                lot_id: lot.id,
-                shares: lot.quantity,
-            })
-            .collect();
-        return (decrements, value);
-    }
-    let price = sleeve.common_quote();
-    // Can't gift more than the whole sleeve.
-    let mut units_to_gift = (fmv.min(value)) / price;
-
-    // Indices sorted by embedded gain per share, descending.
-    let mut order: Vec<usize> = (0..sleeve.lots.len()).collect();
-    order.sort_by(|&a, &b| {
-        // Gift the most-appreciated shares first. The avoided gain on an
-        // in-kind donation of capital-gain property is the US embedded gain
-        // (IRC §170, the donor's primary motive), so rank by `us_per_unit`
-        // (ADR 0096). Equal-init keeps this byte-identical pre-step-up.
-        // Rank avoided gain per dollar of gift. Comparing dollar gains per
-        // physical share would prefer an arbitrary stock-split convention.
-        let ga = price - sleeve.lots[a].basis.us_per_unit / sleeve.lots[a].price_weight;
-        let gb = price - sleeve.lots[b].basis.us_per_unit / sleeve.lots[b].price_weight;
-        gb.partial_cmp(&ga).unwrap_or(std::cmp::Ordering::Equal)
-    });
-
-    let mut decrements = Vec::new();
-    let mut gifted_units = 0.0;
-    let mut fully_transferred_lots = 0;
-    for &i in &order {
-        if units_to_gift <= 1e-12 {
-            break;
-        }
-        let weight = sleeve.lots[i].price_weight;
-        if weight <= 0.0 {
-            continue;
-        }
-        let take = sleeve.lots[i].quantity.min(units_to_gift / weight);
-        if take <= 0.0 {
-            continue;
-        }
-        if take == sleeve.lots[i].quantity {
-            fully_transferred_lots += 1;
-        }
-        decrements.push(LotDecrement {
-            lot_id: sleeve.lots[i].id,
-            shares: take,
-        });
-        gifted_units += take * weight;
-        units_to_gift -= take * weight;
-    }
-    // A partial request can also round to all remaining shares. Reconcile
-    // that representational boundary to the complete sleeve value, rather
-    // than retaining dollar dust that subsequent credits could regrow.
-    let fully_transferred =
-        fully_transferred_lots == sleeve.lots.iter().filter(|lot| lot.quantity > 0.0).count();
-    (
-        decrements,
-        if fully_transferred {
-            value
-        } else {
-            gifted_units * price
-        },
-    )
-}
-
-/// A copy of `sleeve` with `decrements` already drained and `value` reduced by
-/// `removed_fmv` — the basis for realizing the cash-sale remainder *after* an
-/// in-kind gift, so the pro-rata sale prices against the post-gift sleeve and
-/// the combined decrements sum to the full withdrawal's worth (conservation).
-pub fn sleeve_after_inkind(
-    sleeve: &Sleeve,
-    removed_fmv: f64,
-    decrements: &[LotDecrement],
-) -> Sleeve {
-    let quotes = sleeve.disposal_quotes();
-    let mut lots = sleeve.lots.clone();
-    for d in decrements {
-        if let Some(l) = lots.iter_mut().find(|l| l.id == d.lot_id) {
-            l.quantity = (l.quantity - d.shares).max(0.0);
-        }
-    }
-    let mut remaining = Sleeve::new((sleeve.value() - removed_fmv).max(0.0), lots);
-    remaining.unheld_quotes = sleeve.unheld_quotes.clone();
-    remaining.quote_anchor = sleeve.quote_anchor;
-    remaining.retain_exited_quotes(quotes);
-    remaining
 }
 
 /// Realization and lot compaction both use the tax crate's holding-period
@@ -1123,49 +773,6 @@ mod tests {
     }
 
     #[test]
-    fn gift_selection_and_remaining_gain_ignore_share_split_convention() {
-        let mut a = lot(100., 20., ymd(2020, 1, 1));
-        a.price_weight = 100.; // 80% embedded gain; preferred for a gift.
-        let mut b = lot(10., 800., ymd(2020, 1, 1));
-        b.price_weight = 1000.; // Only 20%, despite more gain per share.
-        let original = sleeve(20_000., vec![a, b]);
-        let mut split = original.clone();
-        let a = &mut split.lots[0];
-        a.quantity *= 10.;
-        a.price_weight /= 10.;
-        a.basis.us_per_unit /= 10.;
-        a.basis.ca_per_unit /= 10.;
-        for (s, quantity) in [(&original, 50.), (&split, 500.)] {
-            let (decrements, fmv) = transfer_inkind_highest_gain(s, 5000.);
-            assert_eq!(fmv, 5000.);
-            assert_eq!(decrements.len(), 1);
-            assert_eq!(decrements[0].lot_id, original.lots[0].id);
-            assert_eq!(decrements[0].shares, quantity);
-            let remaining = sleeve_after_inkind(s, fmv, &decrements);
-            let sale = realize_taxable_withdrawal_at_fx(
-                &remaining,
-                remaining.value(),
-                ymd(2026, 6, 1),
-                0.73,
-            );
-            let us = sale
-                .income
-                .iter()
-                .find(|l| l.facet == TaxFacet::RealizedLTCGUS)
-                .unwrap()
-                .amount;
-            assert!((us - 6000.).abs() < 1e-8); // $4k from A, $2k from B.
-            let ca = sale
-                .income
-                .iter()
-                .find(|l| l.facet == TaxFacet::RealizedGainCA)
-                .unwrap()
-                .amount;
-            assert!((ca - 6000. / 0.73).abs() < 1e-8);
-        }
-    }
-
-    #[test]
     fn same_sale_has_us_loss_and_cad_gain_and_later_fx_changes_only_cad_proceeds() {
         let mut holding = lot(100.0, 120.0, ymd(2017, 1, 3));
         holding.basis.ca_per_unit = 130.0;
@@ -1219,42 +826,4 @@ mod tests {
     // --- panic-safety: degenerate withdrawal input (2ox) ---------------------
 
     // --- ADR 0094 in-kind charitable gift -----------------------------------
-
-    #[test]
-    fn inkind_gift_selects_highest_gain_lots_and_realizes_no_income() {
-        // Sleeve value $60k, two 100-sh lots at synthetic price $300/sh:
-        //   lot A basis $100 (gain $200/sh), lot B basis $250 (gain $50/sh).
-        // Gift $9,000 in-kind → 30 sh, all from the higher-gain lot A.
-        let a = lot(100.0, 100.0, ymd(2020, 1, 1));
-        let b = lot(100.0, 250.0, ymd(2020, 1, 1));
-        let a_id = a.id;
-        let s = sleeve(60_000.0, vec![a, b]);
-        let (decs, fmv) = transfer_inkind_highest_gain(&s, 9_000.0);
-        assert!((fmv - 9_000.0).abs() < 1e-6, "fmv={fmv}");
-        assert_eq!(decs.len(), 1, "gift only the highest-gain lot: {decs:?}");
-        assert_eq!(decs[0].lot_id, a_id);
-        assert!((decs[0].shares - 30.0).abs() < 1e-9, "{decs:?}");
-        // The helper emits NO income — a gift recognizes no gain (the return
-        // type carries only decrements, by construction).
-    }
-
-    #[test]
-    fn inkind_gift_capped_at_sleeve_value() {
-        let s = sleeve(60_000.0, vec![lot(100.0, 100.0, ymd(2020, 1, 1))]);
-        let (decs, fmv) = transfer_inkind_highest_gain(&s, 99_999.0);
-        assert!((fmv - 60_000.0).abs() < 1e-6, "fmv capped at value: {fmv}");
-        assert!((decs[0].shares - 100.0).abs() < 1e-9);
-    }
-
-    #[test]
-    fn no_inkind_when_fmv_zero() {
-        let s = sleeve(60_000.0, vec![lot(100.0, 100.0, ymd(2020, 1, 1))]);
-        let (decs, fmv) = transfer_inkind_highest_gain(&s, 0.0);
-        assert!(decs.is_empty());
-        assert_eq!(fmv, 0.0);
-    }
-
-    use proptest::prelude::*;
-
-    proptest! {}
 }

@@ -19,8 +19,7 @@ pub enum Actor {
 /// What kind of system-originated event this is.
 ///
 /// `Recommendation` will eventually carry a `StrategyId`; for Phase 0 it's a
-/// free-form `String` (refined later without an on-disk break — see schema
-/// evolution rules in `crates/events/README.md`).
+/// free-form `String` (refined later without an on-disk break).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SystemActor {
     InitialPlanIngest,

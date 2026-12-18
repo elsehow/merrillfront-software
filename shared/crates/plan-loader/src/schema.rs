@@ -3,8 +3,8 @@
 //! captured-and-discarded — study config lives in
 //! `tools/bo/studies/<x>/config.toml` per Phase 4 design.
 //!
-//! `real_growth_rate` is emitted as a `Modified` event stream
-//! (merrillfront-3yzi): one `PercentIncrease(rate)` per plan year after the
+//! `real_growth_rate` is emitted as a `Modified` event stream:
+//! one `PercentIncrease(rate)` per plan year after the
 //! stream's first. Income rates must be ≥ 0 (negative collides with the
 //! income seam's disability-reduction signature); expense rates must be
 //! finite and > -1.0. See the growth note in `compile.rs`.
@@ -60,13 +60,13 @@ pub struct Plan {
     /// Household-level US capital-loss carryover (Schedule D / Form 8949 carryover
     /// worksheet), split short-term vs long-term. The US files jointly (MFJ), so
     /// this is a SINGLE household balance — contrast the per-member CA field above.
-    /// USD; absent → $0/$0. Seeds the ADR 0044 US loss bank (merrillfront-nqt).
+    /// USD; absent → $0/$0. Seeds the ADR 0044 US loss bank.
     #[serde(default)]
     pub us_capital_loss_carryover: UsLossCarryoverYaml,
-    /// Per-owner disability-insurance product (ADR 0070, merrillfront-izio).
+    /// Per-owner disability-insurance product (ADR 0070).
     /// A CONFIGURED, vendored policy per insured member — keyed by member name,
     /// absent members uninsured. The premium is an EXPLICIT input, not derived:
-    /// a real quote drops in as a `(premium, benefit, terms)` unit (the b4su
+    /// a real quote drops in as a `(premium, benefit, terms)` unit (the
     /// endogenous pricing is retired). The `{tpaw,spaw}-with-di` strategy
     /// variants wear whatever owners are configured here; the bare base and
     /// every non-DI strategy ignore it.
@@ -86,16 +86,12 @@ pub struct Plan {
     /// Household-level hazard switches: whether the v3.0.0 unemployment and
     /// disability samplers and the CAD/USD FX risk leg are live. Absent block
     /// (or an absent field within it) → production-on, so every fixture that
-    /// predates the block keeps the pre-flag behavior. These set the per-run
-    /// DEFAULT; the `finplan score` CLI flags (`--unemployment`,
-    /// `--disability`, `--fx_risk`) override them for what-if experiments.
+    /// predates the block keeps the pre-flag behavior.
     #[serde(default)]
     pub hazards: Hazards,
     /// Household-level tax-engine mode (see [`TaxMode`]). A top-level *layer*
     /// toggle, sibling of `hazards:` — absent key → [`TaxMode::Off`] (pre-tax,
-    /// byte-identical goldens). Sets the per-run DEFAULT; the `finplan score`
-    /// `--sequencer {off|proportional|tax-aware}` flag overrides it for a
-    /// what-if run.
+    /// byte-identical goldens).
     #[serde(default)]
     pub tax: TaxMode,
     /// The plan's goals: each a priority and the **flexible** cashflows it
@@ -112,9 +108,7 @@ pub struct Plan {
     /// Household evaluation preferences (ADR 0093). A top-level *layer* block,
     /// sibling of `cash_buffer:` / `tax:`. Absent block (or an absent field
     /// within it) ⇒ the canonical defaults — notably `discretionary_spending_
-    /// ceiling: 0`, the no-off-scorecard-residual policy. The `finplan score`
-    /// CLI flags override per-run (same YAML-default-then-flag contract as
-    /// `cash_buffer` / `hazards` / `tax`).
+    /// ceiling: 0`, the no-off-scorecard-residual policy.
     #[serde(default)]
     pub preferences: Preferences,
     /// Housing demand schedule (ADR 0074, accepted). Each phase states *what the
@@ -129,9 +123,7 @@ pub struct Plan {
     /// The whole-house rent BRACKET selector (ADR 0117 § 4): which edge of the
     /// committed whole-house listings band every whole-house-priced object —
     /// the `whole_house: true` rent rung AND the owned house-form home's
-    /// imputed-rent dividend — reads at compile. Defaults `mid`; the
-    /// `finplan score --housing_whole_house_rent` flag overrides per-run
-    /// (YAML-default-then-flag, ADR 0093 precedent). The stratum is thin, so
+    /// imputed-rent dividend — reads at compile. Defaults `mid`. The stratum is thin, so
     /// a verdict counts only if invariant across `low`..`high`.
     #[serde(default)]
     pub housing_whole_house_rent_edge: home_cost::BandEdge,
@@ -411,15 +403,11 @@ pub struct HousingSpec {
 /// Household-level cash-buffer sizing (ADR 0087). A runner-owned, currency-tagged
 /// cash sleeve sized at `months` of essential spend that income / consumption /
 /// the annual tax settlement route through (investments are sold only to keep it
-/// in band), removing the avoidable-realization tax artifact (`rtc6sq`). A
+/// in band), removing the avoidable-realization tax artifact. A
 /// top-level *layer*, not a hazard — it lives beside `hazards:` / `tax:`.
 ///
-/// The scorer resolves `months` against the plan's monthly essential spend to a
-/// USD-numéraire target before handing it to `MCRunner::with_cash_buffer`; the
-/// `finplan score --cash_buffer_target <USD>` flag overrides that resolved
-/// magnitude per-run (the same YAML-default-then-flag-override contract the
-/// `hazards:` / `tax:` blocks use). Absent block or `months: 0` ⇒ target 0 ⇒ no
-/// buffer ⇒ byte-identical goldens + Layer-1 parity.
+/// `months` resolves against the plan's monthly essential spend to a
+/// USD-numéraire target. Absent block or `months: 0` ⇒ target 0 ⇒ no buffer.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
 #[serde(default, deny_unknown_fields)]
 pub struct CashBuffer {
@@ -429,7 +417,7 @@ pub struct CashBuffer {
     /// Native currency the buffer is held in. Defaults to `Usd` (the numéraire).
     /// `Cad` is plumbed through the schema but the income-credit USD→native
     /// conversion is not yet wired in the fold — the scorer rejects it pending
-    /// `fy0eem` (ADR 0087 phase 2).
+    /// (ADR 0087 phase 2).
     pub currency: CurrencyYaml,
 }
 
@@ -448,9 +436,7 @@ impl Default for CashBuffer {
 /// carries the household's declared scoring policy, so a config-driven run is
 /// self-sufficient (no per-run preference flags required).
 ///
-/// The `finplan score --discretionary_spending_ceiling <USD>` flag overrides the
-/// YAML value per-run (the same YAML-default-then-flag-override contract the
-/// `cash_buffer` / `hazards` / `tax` blocks use). The library-level
+/// The library-level
 /// `PreferenceSnapshot` keeps `Option`al fields (a `None` ceiling = unlimited)
 /// for unit tests; the config path never produces `None` — the goals-based
 /// design names every pursuit as an explicit flex envelope, so "unlimited
@@ -479,9 +465,7 @@ impl Default for Preferences {
 /// [`Default`] impl, and the container-level `#[serde(default)]` fills any
 /// field the block omits — so an absent block AND a partial block both leave
 /// the unspecified hazards production-on. `deny_unknown_fields` makes a typo'd
-/// key (`disabilty:`) a loud parse error rather than a silent no-op. The
-/// `finplan score` CLI flags override these per-run (ADR 0060 unemployment,
-/// ADR 0059 disability, ADR 0054 FX).
+/// key (`disabilty:`) a loud parse error rather than a silent no-op.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Hazards {
@@ -508,10 +492,7 @@ impl Default for Hazards {
     }
 }
 
-/// CAD/USD FX risk leg mode in the `hazards:` block — the YAML mirror of the
-/// `finplan score` `--fx_risk` enum (which lives in the CLI crate; this crate
-/// can't depend on it, so the CLI maps `FxRiskMode → FxRisk`). Snake-case
-/// variant names match the CLI value-enum spellings. NB serde_yaml 0.9 follows
+/// CAD/USD FX risk leg mode in the `hazards:` block. NB serde_yaml 0.9 follows
 /// the YAML 1.2 core schema, so bare `on` is the string `"on"` (not a boolean)
 /// and deserializes here to [`FxRiskMode::On`].
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
@@ -532,19 +513,13 @@ pub enum FxRiskMode {
 /// Household-level tax-engine mode read from the top-level `tax:` key of a plan
 /// YAML — a *layer*, not a hazard (exogenous debits are a runner layer, not a
 /// strategy primitive), so it lives beside `hazards:` rather than inside it.
-/// The three states are the YAML mirror of the `finplan score --sequencer`
-/// enum: `off` runs the pre-tax scoring path (byte-identical goldens), while
-/// `proportional` / `tax-aware` run the tax-settlement-enabled rewriter chain
-/// with the named withdrawal sequencer. Defaults to [`TaxMode::Off`] when the
-/// key is absent, so every fixture that predates the key keeps its pre-tax
-/// behavior. The `--sequencer` CLI flag overrides this per-run (the same
-/// YAML-default-then-flag-override contract the `hazards:` switches use).
+/// `off` is pre-tax; `proportional` and `tax-aware` run tax settlement with
+/// the named withdrawal ordering. Defaults to [`TaxMode::Off`] when the key is
+/// absent.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "kebab-case")]
 pub enum TaxMode {
-    /// PRE-TAX (default): no tax engine; the pre-tax scoring path runs and its
-    /// goldens stay byte-identical. The override-to-off CLI spelling is
-    /// `--sequencer off`.
+    /// PRE-TAX (default): no tax engine.
     #[default]
     Off,
     /// Tax-on with the no-op proportional sequencer: compute + pay tax via the
@@ -900,7 +875,7 @@ pub struct RecurringCashflow {
     /// expense that dies with that member (`Condition::MemberAlive`).
     /// There is deliberately no silent default-to-primary for expenses any
     /// more; hard validation requiring explicit attribution lands with the
-    /// full FlowCause refactor (merrillfront-yen).
+    /// full FlowCause refactor.
     #[serde(default)]
     pub member: Option<String>,
     pub amount_per_yr: f64,
@@ -935,7 +910,7 @@ pub struct RecurringCashflow {
     /// validates `employer` ⇔ `tax_character` consistency (see
     /// `compile::CompileError::EmployerTaxCharacterMismatch`):
     /// `SelfEmployed` ⇔ `SelfEmploymentNet`; `Canadian`/`Us` ⇔
-    /// `EmploymentSalary`. See merrillfront-9zk.61.
+    /// `EmploymentSalary`.
     #[serde(default)]
     pub employer: Option<EmployerYaml>,
     /// Settlement currency of this cashflow (bead 1th / ADR 0054). The
@@ -1037,7 +1012,7 @@ pub enum CadenceYaml {
 /// YAML-facing employer regime for income streams. Snake-cased variants.
 /// Decomposes the real-world fact (who the employer is); the engine derives
 /// the social-insurance regime from this × the household's CA tax residency
-/// (a constant today). See merrillfront-9zk.61 / ADR 0045.
+/// (a constant today). See ADR 0045.
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EmployerYaml {
@@ -1188,8 +1163,7 @@ pub enum LumpSumCategory {
 
 /// YAML-facing tax-character enum. Snake-cased variants map onto the
 /// canonical [`TaxFacet`] (which keeps Rust-idiomatic acronym casing
-/// for `LTCG`/`STCG`/`ROCDistribution`/`OIDAccrual`). See ADR 0035
-/// (forthcoming — beads merrillfront-9zk.44).
+/// for `LTCG`/`STCG`/`ROCDistribution`/`OIDAccrual`).
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum TaxCharacterYaml {

@@ -1,11 +1,8 @@
 //! `MarketState` — runner-maintained live state for market observations.
 //!
-//! Per Phase 2a design D6: replaces the lazy `OnceCell<MarketProjection>`
-//! formerly held by `SimView`. The runner walks the prior log once at
-//! `init_path` (via `from_log`) and folds sampler-emitted envelopes per
-//! turn (via `fold`), so every `MarketView::latest()` read is O(1)
-//! instead of an O(events) re-projection — eliminating the quadratic
-//! identified in `docs/architecture/notes/2026-05-12-test-perf-marketview-quadratic.md`.
+//! The prior log is walked once (via `from_log`) and later envelopes are
+//! folded per turn (via `fold`), so every `MarketView::latest()` read is O(1)
+//! instead of an O(events) re-projection.
 
 use crate::projection::{MarketProjection, MarketProjector};
 use events::{EventEnvelope, EventLog, Projection};

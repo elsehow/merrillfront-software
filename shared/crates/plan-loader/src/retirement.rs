@@ -1,4 +1,4 @@
-//! Retirement facts, distinct from a withdrawal strategy (tk vererr).
+//! Retirement facts, distinct from a withdrawal strategy.
 //!
 //! A filed Canadian election is not a claim that every US Roth distribution
 //! is qualified. Likewise, separation establishes a fact about employment,

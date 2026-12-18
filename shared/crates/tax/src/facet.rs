@@ -52,13 +52,13 @@ impl TaxFacetResolver for UsResolver {
             // Traditional IRA distributions are 1040 line 4b (taxable IRA
             // dist), distinct from the Roth tax-free line; 401(k)
             // distributions are line 5b (pensions and annuities), like the
-            // 457(b) / pension family. Both are ordinary income. (9zk.57)
+            // 457(b) / pension family. Both are ordinary income.
             TaxFacet::TraditionalIraDistribution => lines::US_1040_LINE_4B.into(),
             TaxFacet::Plan401kDistribution => lines::US_1040_LINE_5B.into(),
             // Non-qualified SPIA payout — the taxable (non-basis) segment. US:
             // the exclusion-ratio taxable portion is ordinary income on 1040
             // line 5b (pensions and annuities), exactly like the 401(k)
-            // distribution it mirrors (n4fo / ADR 0062 §2). The
+            // distribution it mirrors (ADR 0062 §2). The
             // return-of-basis segment is tagged `TaxFree` upstream (line 4b
             // tax-free no-op), so only the non-basis portion reaches here.
             // §1411 NIIT inclusion of the taxable portion is a documented
@@ -66,7 +66,6 @@ impl TaxFacetResolver for UsResolver {
             TaxFacet::NonQualifiedAnnuityPayout => lines::US_1040_LINE_5B.into(),
             // A qualified HSA distribution (the only HSA case modeled) is
             // tax-free (IRC §223(f)(1)); routes to the no-op tax-free line.
-            // (9zk.57)
             TaxFacet::HsaDistribution => lines::US_1040_TAX_FREE.into(),
             // US — preferential rates
             TaxFacet::QualifiedDividendUS => lines::US_1040_LINE_3A.into(),
@@ -151,14 +150,14 @@ impl TaxFacetResolver for CaResolver {
             // US-source Traditional IRA / 401(k) distributions are foreign
             // pension income to a CA resident — T1 line 11500 (other
             // pensions), treaty-mediated (Article XVIII) with an FTC for the
-            // US tax, like the other foreign-pension distributions. (9zk.57)
+            // US tax, like the other foreign-pension distributions.
             TaxFacet::TraditionalIraDistribution => lines::CA_T1_LINE_11500.into(),
             TaxFacet::Plan401kDistribution => lines::CA_T1_LINE_11500.into(),
             // Non-qualified SPIA payout — the taxable (non-basis) segment. CA:
             // a US-source foreign pension/annuity to a CA resident — T1 line
             // 11500 (other pensions), treaty-mediated (Article XVIII) with the
             // Article XXIV FTC for the US tax, reusing the 401(k) routing
-            // verbatim (n4fo / ADR 0062 §2). The taxable base is the single
+            // verbatim (ADR 0062 §2). The taxable base is the single
             // shared CA prescribed/level interest element (ADR 0062 §3); the
             // US-vs-CA base divergence and the non-prescribed/accrual option
             // are documented deferrals.
@@ -166,7 +165,6 @@ impl TaxFacetResolver for CaResolver {
             // A qualified HSA distribution is tax-free; Canada does not
             // recognize the HSA wrapper, but a qualified medical distribution
             // is not income either way. Routes to the no-op tax-free line.
-            // (9zk.57)
             TaxFacet::HsaDistribution => lines::CA_T1_TAX_FREE.into(),
             // CA federal — dividends + cap gains
             TaxFacet::QualifiedDividendUS => lines::CA_T1_LINE_12100_FOREIGN.into(),

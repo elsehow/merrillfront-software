@@ -28,7 +28,7 @@ pub mod cape_regression_coefficients {
     include!(concat!(env!("OUT_DIR"), "/cape_regression_coefficients.rs"));
 }
 
-// The per-block-size empirical-stats tables (merrillfront-mf8) load their f32
+// The per-block-size empirical-stats tables load their f32
 // entries from CSV data files rather than living as literal arrays, so the
 // loader is `src/` code while the data stays under `data/`.
 pub mod empirical_stats_bonds;

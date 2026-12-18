@@ -30,7 +30,7 @@ pub struct Series {
     pub capital: Vec<Payout>,
 }
 impl Series {
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         if self.source_sha256.len() != 64
             || !self.source_sha256.bytes().all(|b| b.is_ascii_hexdigit())
             || self.observed_from > self.observed_through
@@ -105,7 +105,7 @@ impl FundHistory {
     pub fn contains(&self, account: AccountId, symbol: &Symbol) -> bool {
         self.0.get(&account).is_some_and(|s| s.contains_key(symbol))
     }
-    pub fn accounts(&self) -> impl Iterator<Item = AccountId> + '_ {
+    pub(crate) fn accounts(&self) -> impl Iterator<Item = AccountId> + '_ {
         self.0.keys().copied()
     }
     pub fn for_lot(

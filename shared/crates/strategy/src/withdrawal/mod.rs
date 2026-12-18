@@ -1,56 +1,12 @@
 //! Strategy-agnostic withdrawal-domain primitives + result types.
 //!
-//! Shared between concrete withdrawal strategies. Each strategy provides
-//! its own precompute shape and per-turn orchestrator; the leaf math
-//! (drain primitives, ceiling/floor, contributions-and-withdrawals,
-//! allocation) and the recorded result records (`MonthResult`,
-//! `RunResult`) live here.
-//!
-//! ## Why `withdrawal/`, not `common/`?
-//!
-//! The folder is named after its **action domain** so that future
-//! action domains — `annuity/` (v0.11), `disability/` (v0.12),
-//! `insurance/` etc. — sit as parallel siblings rather than being
-//! absorbed into a generic "common" bucket. The naming also makes
-//! the boundary explicit: `withdrawal/` primitives are consumed by
-//! strategies that emit `WithdrawalDecision` / allocation `Action`s;
-//! cross-domain modifiers (e.g. `GuyttonKlingerGuardrails`, which
-//! adjusts withdrawal targets) live alongside concrete withdrawal
-//! strategies, not under another domain folder.
-//!
-//! ## Phase 1d.9 — leaf-hoist only, no trait
-//!
-//! 1d.9 hoists `run_common.rs` + the recorded-output structs out of
-//! `tpaw/` into this folder. It does **not** introduce a
-//! `WithdrawalKernel` trait that abstracts over per-turn orchestrators.
-//! Rationale: with one concrete strategy (TPAW) in tree, the trait
-//! would be designed for a hypothetical second consumer; with two
-//! (post-1d.10), the trait can be designed against concrete
-//! duplication. Defer the decision to 1d.10.
-//!
-//! Direct property tests at the `withdrawal/` layer are also deferred
-//! to 1d.10, when two consumers are visible and the right specification
-//! surface is obvious. The proptest blocks that already live in
-//! `common.rs::tests` (relocated from `tpaw/run_common.rs::tests`)
-//! continue to gate these primitives until then.
-//!
-//! ## Phase 1d.10 — deferral close-out
-//!
-//! The two deferrals captured above are now resolved:
-//!
-//! - **`WithdrawalKernel` trait:** declined. See
-//!   [ADR 0008](../../../../docs/architecture/decisions/0008-no-withdrawal-kernel-trait.md).
-//!   Each strategy keeps its own per-turn function; the shared math
-//!   stays as free functions here.
-//! - **Direct primitive proptests on `withdrawal/common`:** landed in
-//!   1d.10 Task 6. Proptest blocks at the bottom of
-//!   [`common`](common)`::tests` cover
-//!   `apply_contributions_and_withdrawals`, `apply_allocation`,
-//!   `apply_withdrawal_ceiling_and_floor` against randomized inputs.
-//!
-//! ## Upstream provenance
-//!
-//! See [`SYNC.md`](SYNC.md).
+//! The leaf math (drain primitives, ceiling/floor,
+//! contributions-and-withdrawals, allocation) and the recorded result records
+//! (`MonthResult`, `RunResult`) live here, shared by the TPAW arithmetic and
+//! the conditional plan. There is no `WithdrawalKernel` trait: each strategy
+//! keeps its own per-turn function and the shared math stays as free
+//! functions. Property tests of the primitives are at the bottom of
+//! [`common`](common)`::tests`.
 
 pub mod common;
 pub mod pooled;
@@ -60,8 +16,8 @@ use cashflow::{MfnWindow, YearMonth};
 use domain::time::Timestamp;
 
 /// Months elapsed from `start_at` to turn `t`, asserting the turn falls within
-/// `horizon_months`. The shared body of every withdrawal strategy's
-/// `month_offset` (TPAW / SPAW / PlanScheduleWithdrawal).
+/// `horizon_months`. The shared body of a withdrawal strategy's
+/// `month_offset`.
 pub fn month_offset(start_at: Timestamp, t: Timestamp, horizon_months: usize) -> usize {
     let m = t.months_since(start_at) as usize;
     assert!(

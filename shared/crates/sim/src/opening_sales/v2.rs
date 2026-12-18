@@ -3,18 +3,18 @@ use super::*;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Sale {
-    pub account: AccountId,
-    pub owner: MemberId,
-    pub line: Line,
-    pub valuation: AccountingValuation,
+    pub(crate) account: AccountId,
+    pub(crate) owner: MemberId,
+    pub(crate) line: Line,
+    pub(crate) valuation: AccountingValuation,
 }
 #[derive(Serialize, Deserialize)]
 pub(super) struct Line {
-    pub lot_id: LotId,
-    pub quantity: f64,
-    pub exact_quantity: Option<domain::quantity::Quantity<domain::quantity::Share>>,
-    pub unit_proceeds: f64,
-    pub tax: crate::realization::legacy::Tax,
+    pub(crate) lot_id: LotId,
+    pub(crate) quantity: f64,
+    pub(crate) exact_quantity: Option<domain::quantity::Quantity<domain::quantity::Share>>,
+    pub(crate) unit_proceeds: f64,
+    pub(crate) tax: crate::realization::legacy::Tax,
 }
 impl From<&OpeningSale> for Sale {
     fn from(sale: &OpeningSale) -> Self {

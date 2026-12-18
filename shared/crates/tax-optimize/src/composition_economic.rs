@@ -8,26 +8,26 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EconomicFund {
-    pub source_id: String,
-    pub source_rows: usize,
+pub(crate) struct EconomicFund {
+    pub(crate) source_id: String,
+    pub(crate) source_rows: usize,
     /// Complete signed accounting values in a single currency and on one date.
-    pub net_assets: Decimal,
-    pub rows: Vec<EconomicRow>,
+    pub(crate) net_assets: Decimal,
+    pub(crate) rows: Vec<EconomicRow>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EconomicRow {
-    pub row_id: String,
-    pub evidence_id: String,
-    pub nav_value: Decimal,
-    pub exposure: EconomicExposure,
+pub(crate) struct EconomicRow {
+    pub(crate) row_id: String,
+    pub(crate) evidence_id: String,
+    pub(crate) nav_value: Decimal,
+    pub(crate) exposure: EconomicExposure,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum EconomicExposure {
+pub(crate) enum EconomicExposure {
     Stock {
         company: String,
     },
@@ -42,12 +42,10 @@ pub enum EconomicExposure {
 }
 
 #[derive(Debug, Clone)]
-pub struct EconomicWeights {
-    pub companies: BTreeMap<String, Decimal>,
-    pub stock_nav: Decimal,
-    pub noncompany_nav: Decimal,
-    pub derivative_exposure: Decimal,
-    pub total_exposure: Decimal,
+pub(crate) struct EconomicWeights {
+    pub(crate) companies: BTreeMap<String, Decimal>,
+    pub(crate) stock_nav: Decimal,
+    pub(crate) total_exposure: Decimal,
 }
 
 fn require(ok: bool, message: &str) -> Result<(), CompositionError> {
@@ -63,7 +61,7 @@ fn hash(value: &str) -> bool {
 }
 
 impl EconomicFund {
-    pub fn weights(&self) -> Result<EconomicWeights, CompositionError> {
+    pub(crate) fn weights(&self) -> Result<EconomicWeights, CompositionError> {
         let maximum = Decimal::from(1_000_000_000_000_000_i64);
         require(
             hash(&self.source_id),
@@ -82,7 +80,6 @@ impl EconomicFund {
         let mut ids = BTreeSet::new();
         let mut nav = Decimal::ZERO;
         let mut stock_nav = Decimal::ZERO;
-        let mut noncompany_nav = Decimal::ZERO;
         let mut derivatives = Decimal::ZERO;
         let mut gross_exposure = Decimal::ZERO;
         let mut gross_nav = Decimal::ZERO;
@@ -110,7 +107,6 @@ impl EconomicFund {
                     *company_values.entry(company.clone()).or_default() += row.nav_value;
                 }
                 EconomicExposure::Derivative { company_exposure } => {
-                    noncompany_nav += row.nav_value;
                     let values = company_exposure.as_ref().ok_or_else(|| {
                         CompositionError("unquantified derivative company exposure".into())
                     })?;
@@ -128,9 +124,7 @@ impl EconomicFund {
                 }
                 EconomicExposure::Cash
                 | EconomicExposure::Financing
-                | EconomicExposure::Receivable => {
-                    noncompany_nav += row.nav_value;
-                }
+                | EconomicExposure::Receivable => {}
             }
         }
         require(
@@ -161,8 +155,6 @@ impl EconomicFund {
         Ok(EconomicWeights {
             companies,
             stock_nav: fraction(stock_nav)?,
-            noncompany_nav: fraction(noncompany_nav)?,
-            derivative_exposure: fraction(derivatives)?,
             total_exposure: fraction(stock_nav + derivatives)?,
         })
     }

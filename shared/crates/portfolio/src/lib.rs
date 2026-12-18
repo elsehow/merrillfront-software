@@ -3,9 +3,6 @@
 //!
 //! Mirrors `crates/plan/`: events.rs, builder.rs, codec/, projection.rs,
 //! state.rs, tests/worked_example_*.rs.
-//!
-//! See `docs/architecture/2026-05-10-rust-monorepo-design.md`
-//! § Portfolio + Accounts and `docs/plans/2026-05-22-portfolio-multi-account-design.md`.
 
 pub mod acquisition_history;
 pub mod band;

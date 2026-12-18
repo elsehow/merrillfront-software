@@ -16,29 +16,29 @@ use std::collections::BTreeMap;
 pub struct OptimizerRequest {
     pub projection: ProjectionRequest,
     /// Every held or buyable symbol, with explicitly reviewed classification.
-    pub instruments: BTreeMap<Symbol, AssetClass>,
+    pub(crate) instruments: BTreeMap<Symbol, AssetClass>,
     /// Maximum absolute company drift / PRE-trade household value.
-    pub max_company_drift_weight: Decimal,
+    pub(crate) max_company_drift_weight: Decimal,
     /// Explicit opt-in budget for quantified, unidentified published STOCKS.
     /// None preserves strict complete coverage. Never bounds derivatives by NAV.
     /// (Ignoring a small non-stock share is a separate explicit limit on the
     /// projection request and applies equally to every unit exposure below.)
     #[serde(default)]
-    pub max_unidentified_weight: Option<Decimal>,
+    pub(crate) max_unidentified_weight: Option<Decimal>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CompanyModel {
     pub before: Projection,
     pub band_usd: Decimal,
-    pub numerical_tolerance_usd: Decimal,
+    pub(crate) numerical_tolerance_usd: Decimal,
     pub exposures: BTreeMap<Symbol, BTreeMap<String, Decimal>>,
     pub uncertainty: Option<UncertaintyModel>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UncertaintyModel {
-    pub maximum_usd: Decimal,
+    pub(crate) maximum_usd: Decimal,
     pub actual_usd: Decimal,
     pub target_usd: Decimal,
     pub instrument_weights: BTreeMap<Symbol, Decimal>,
@@ -201,10 +201,10 @@ pub struct ReviewRequest {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CompanyReview {
-    pub before: Projection,
+    pub(crate) before: Projection,
     pub after: Projection,
-    pub band_usd: Decimal,
-    pub numerical_tolerance_usd: Decimal,
+    pub(crate) band_usd: Decimal,
+    pub(crate) numerical_tolerance_usd: Decimal,
     pub fixed_target_drift_usd: BTreeMap<String, Decimal>,
     pub violations: Vec<String>,
     pub within_band: bool,
@@ -214,11 +214,11 @@ pub struct CompanyReview {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct UncertaintyReview {
-    pub maximum_usd: Decimal,
+    pub(crate) maximum_usd: Decimal,
     pub actual_before_usd: Decimal,
     pub actual_after_usd: Decimal,
     pub target_usd: Decimal,
-    pub company_drift_intervals_usd: BTreeMap<String, [Decimal; 2]>,
+    pub(crate) company_drift_intervals_usd: BTreeMap<String, [Decimal; 2]>,
     pub before_max_drift_bounds_usd: [Decimal; 2],
     pub after_max_drift_bounds_usd: [Decimal; 2],
     /// True only if AFTER worst case is smaller than BEFORE best-case bound.

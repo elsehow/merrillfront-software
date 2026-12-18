@@ -2,9 +2,7 @@
 //! book: roadmap item 12 (`shared/spec/README.md`), "the simulator's
 //! accounting on the proved books". Every path keeps them by default,
 //! realizing, as its cost book; a path whose opening installs a pooled cost
-//! book keeps none, and a runner may keep none for comparison
-//! ([`crate::MCRunner::without_proved_books`]) or only watch
-//! ([`crate::MCRunner::with_proved_books`]).
+//! book keeps none.
 //!
 //! The books proved against `shared/spec` (`books::Books`), with two
 //! countries, hold every lot of every account in whole cents and
@@ -164,9 +162,9 @@ impl std::fmt::Debug for Beside {
 
 /// The most lots a path held at a turn's end, in one account and in all.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct LotCensus {
-    pub peak_in_account: usize,
-    pub peak_total: usize,
+pub(crate) struct LotCensus {
+    pub(crate) peak_in_account: usize,
+    pub(crate) peak_total: usize,
 }
 
 /// What the proved books did over a path. Money in dollars unless named in
@@ -174,61 +172,61 @@ pub struct LotCensus {
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct ProvedStats {
     /// Lots sold through the books.
-    pub sales: u64,
+    pub(crate) sales: u64,
     /// Sales of less than a hundred-millionth of a share: the books sell
     /// nothing, and the floating-point book sells this much value.
-    pub slivers: u64,
-    pub sliver_value: f64,
+    pub(crate) slivers: u64,
+    pub(crate) sliver_value: f64,
     /// Lots sold before the books had seen them, priced from the sale line.
-    pub unseen_sales: u64,
+    pub(crate) unseen_sales: u64,
     /// Purchases the books took in as they were made, at the day's quote.
     #[serde(default)]
-    pub bought: u64,
+    pub(crate) bought: u64,
     /// Lots taken in at their cost (purchases, parts of split lots, merged
     /// lots, opening lots), and lots of less than a hundred-millionth of a
     /// share, which the books cannot hold.
-    pub acquired: u64,
-    pub sub_unit: u64,
+    pub(crate) acquired: u64,
+    pub(crate) sub_unit: u64,
     /// Lots given away in kind through the books, realizing nothing.
-    pub given: u64,
+    pub(crate) given: u64,
     /// Sales whose lots the books chose.
-    pub chosen: u64,
+    pub(crate) chosen: u64,
     /// Lots a strategy's scalar balance cleared before they were sold,
     /// taken off the books at their cost, realizing nothing.
-    pub cleared: u64,
+    pub(crate) cleared: u64,
     /// Parts of lots a matched loss split off that the books split only
     /// when they synced, not as the match was made.
-    pub split: u64,
+    pub(crate) split: u64,
     /// Parts of lots split on the books as a match was made, and the loss
     /// deferred into the parts then, in cents.
-    pub matched: u64,
-    pub matched_cents: [i64; COUNTRIES],
+    pub(crate) matched: u64,
+    pub(crate) matched_cents: [i64; COUNTRIES],
     /// Changes of basis taken from the floating-point book at a sync:
     /// deferrals, and rebases (any fall in basis).
-    pub deferred: u64,
-    pub deferred_cents: [i64; COUNTRIES],
-    pub rebased: u64,
+    pub(crate) deferred: u64,
+    pub(crate) deferred_cents: [i64; COUNTRIES],
+    pub(crate) rebased: u64,
     /// Step-ups and deemed sales the books made at deaths, and the gains the
     /// deemed sales realized, in cents, each country's.
     #[serde(default)]
-    pub died: u64,
+    pub(crate) died: u64,
     #[serde(default)]
-    pub died_cents: [i64; COUNTRIES],
+    pub(crate) died_cents: [i64; COUNTRIES],
     /// Accounts whose dead owners' shares the books passed at a death, and
     /// accounts retitled.
-    pub passed: u64,
-    pub retitled: u64,
+    pub(crate) passed: u64,
+    pub(crate) retitled: u64,
     /// The books' gain less the floating-point book's, added over every
     /// sale; its absolute value added up; the largest on one lot.
-    pub gain_shift: [f64; COUNTRIES],
-    pub gain_shift_abs: [f64; COUNTRIES],
-    pub gain_shift_max: [f64; COUNTRIES],
+    pub(crate) gain_shift: [f64; COUNTRIES],
+    pub(crate) gain_shift_abs: [f64; COUNTRIES],
+    pub(crate) gain_shift_max: [f64; COUNTRIES],
     /// What the books hold at the path's end: slots ever used, lots held,
     /// acquisitions in the register and entries in each record.
-    pub slots: u64,
-    pub live: u64,
-    pub register: u64,
-    pub record: [u64; COUNTRIES],
+    pub(crate) slots: u64,
+    pub(crate) live: u64,
+    pub(crate) register: u64,
+    pub(crate) record: [u64; COUNTRIES],
 }
 
 /// A lot as the books last saw it in the floating-point book.
@@ -378,12 +376,6 @@ fn priced(units: u64, quote: u64) -> u64 {
 /// in at the cost the floating-point book gives it.
 fn bought(lot: &RuntimeLot, opening: bool) -> bool {
     !opening && lot.purchased_at == Some(lot.acquired_at)
-}
-
-/// The basis `units` of a lot of `held` take out of `basis`, as the books
-/// work it out (`Lot.basisOf`).
-fn basis_of(basis: u64, units: u64, held: u64) -> u64 {
-    (u128::from(basis) * u128::from(units) / u128::from(held)) as u64
 }
 
 /// A member's number in the books, given the next free one if new.
@@ -603,26 +595,6 @@ impl ProvedBooks {
             .collect()
     }
 
-    /// Sell `units` of a lot at its US basis across the slots it stands for,
-    /// each its part by its shares.
-    fn sell_slots_at_basis(&mut self, id: LotId, seen: &Seen, units: u64) {
-        let slots = self.slots_of(id, seen);
-        let parts = self.spread(seen.account as usize, &slots, units);
-        for (&slot, units) in slots.iter().zip(parts) {
-            self.sell_at_basis(seen.account, slot, units);
-        }
-    }
-
-    /// Sell all that is left of a lot, in every slot it stands for, at its
-    /// US basis.
-    fn retire_all(&mut self, id: LotId, seen: &Seen) {
-        let slots = self.slots_of(id, seen);
-        for &slot in slots.iter() {
-            self.sell_at_basis(seen.account, slot, u64::MAX);
-        }
-        self.merged.remove(&id);
-    }
-
     /// A lot's cost per share in each country, in nominal dollars: the
     /// floating-point book's at the price level of this call.
     fn nominal(&self, lot: &RuntimeLot) -> [f64; COUNTRIES] {
@@ -703,22 +675,6 @@ impl ProvedBooks {
             per_unit,
             generation,
         }
-    }
-
-    /// Sell `units` of a lot at its US basis, and the proceeds leave: the US
-    /// realizes nothing. Canada's records give up their cost of the shares.
-    fn sell_at_basis(&mut self, account: u32, slot: u32, units: u64) {
-        let (a, s) = (account as usize, slot as usize);
-        let held = self.books.shares(a, s);
-        let units = units.min(held);
-        if units == 0 {
-            return;
-        }
-        let proceeds = basis_of(self.us_basis(a, s), units, held);
-        self.books
-            .sell(a, s, units, proceeds)
-            .expect("a lot sells shares it holds");
-        assert!(self.books.withdraw(a, proceeds), "the proceeds leave");
     }
 
     /// Note a change of the lot's basis per share in the floating-point book,
@@ -859,10 +815,7 @@ impl ProvedBooks {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let mut changes = BTreeMap::new();
-        for (id, account) in accounts
-            .iter()
-            .filter(|(_, account)| !account.overlay_managed)
-        {
+        for (id, account) in accounts.iter() {
             let a = Self::account(
                 &mut self.accounts,
                 &mut self.people,
@@ -969,7 +922,7 @@ impl ProvedBooks {
         owners: Option<&TaxAttribution>,
         lot: LotId,
     ) {
-        let Some(runtime) = runtime.filter(|account| !account.overlay_managed) else {
+        let Some(runtime) = runtime else {
             return;
         };
         if self.lots.contains_key(&lot) {
@@ -1049,7 +1002,7 @@ impl ProvedBooks {
         runtime: Option<&RuntimeAccount>,
         owners: Option<&TaxAttribution>,
     ) {
-        let Some(runtime) = runtime.filter(|account| !account.overlay_managed) else {
+        let Some(runtime) = runtime else {
             return;
         };
         let a = Self::account(
@@ -1268,302 +1221,6 @@ impl ProvedBooks {
         }
     }
 
-    /// The shares of each lot of `lots`, all of one account, that a sale
-    /// takes under `rule`, as the books choose them: in whole
-    /// hundred-millionths of a share, from what each lot holds on the books
-    /// (at most what the floating-point book still holds of it), security by
-    /// security. A lot the books have not seen is taken in first, as it
-    /// stands. A lot sold in full is named at its whole floating-point
-    /// quantity, so the floating-point book keeps nothing of it; a lot of
-    /// less than a hundred-millionth of a share is sold only when the rule
-    /// sells everything. Lots it takes nothing from are left out.
-    pub(crate) fn choose(
-        &mut self,
-        id: AccountId,
-        kind: domain::AccountType,
-        owners: Option<&TaxAttribution>,
-        lots: &[RuntimeLot],
-        rule: Rule,
-    ) -> BTreeMap<LotId, f64> {
-        let a = Self::account(
-            &mut self.accounts,
-            &mut self.people,
-            &mut self.books,
-            id,
-            kind,
-            owners,
-        );
-        // Each lot, in book order, with its shares and US cost on the books.
-        let mut held: BTreeMap<u32, Vec<Held>> = BTreeMap::new();
-        for (index, lot) in lots.iter().enumerate() {
-            if lot.quantity.is_nan() || lot.quantity <= 0. {
-                continue;
-            }
-            let seen = match self.lots.get(&lot.id) {
-                Some(seen) => *seen,
-                None => {
-                    let seen = Self::acquire(
-                        &mut self.books,
-                        &mut self.securities,
-                        &mut self.register,
-                        &mut self.stats,
-                        a,
-                        lot,
-                        self.generation,
-                        bought(lot, self.opening),
-                        self.level,
-                    );
-                    self.lots.insert(lot.id, seen);
-                    seen
-                }
-            };
-            let slots = if seen.account == a {
-                self.slots_of(lot.id, &seen)
-            } else {
-                Cow::Borrowed(&[][..])
-            };
-            let shares: u64 = slots
-                .iter()
-                .map(|&slot| self.books.shares(a as usize, slot as usize))
-                .sum();
-            let cost: u64 = slots
-                .iter()
-                .map(|&slot| self.us_basis(a as usize, slot as usize))
-                .sum();
-            held.entry(seen.security).or_default().push(Held {
-                index,
-                units: shares.min(to_units(lot.quantity)),
-                shares,
-                cost,
-            });
-        }
-        let everything = match rule {
-            Rule::ProRata { sold } => sold >= 1.,
-            Rule::HighestBasis { retained } => retained <= 0.,
-        };
-        let mut chosen = BTreeMap::new();
-        for (_, mut group) in held {
-            let total: u64 = group.iter().map(|lot| lot.units).sum();
-            let units =
-                |fraction: f64| ((total as f64) * fraction).round().clamp(0., total as f64) as u64;
-            let sold = match rule {
-                _ if everything => total,
-                Rule::ProRata { sold } => units(sold),
-                Rule::HighestBasis { retained } => total - units(retained),
-            };
-            let parts: Vec<u64> = match rule {
-                Rule::ProRata { .. } => {
-                    // Each lot its part by its shares, rounded down and
-                    // carried, so the parts add up to the sale.
-                    let mut before = 0u128;
-                    let mut given = 0u64;
-                    group
-                        .iter()
-                        .map(|lot| {
-                            before += u128::from(lot.units);
-                            let upto = if total == 0 {
-                                0
-                            } else {
-                                (u128::from(sold) * before / u128::from(total)) as u64
-                            };
-                            let part = upto - given;
-                            given = upto;
-                            part
-                        })
-                        .collect()
-                }
-                Rule::HighestBasis { .. } => {
-                    // The highest US cost a share first; then the oldest
-                    // holding, the oldest purchase, the book's order.
-                    // A lot holding nothing on the books comes last.
-                    group.sort_by(|x, y| {
-                        let (cx, cy) = (
-                            u128::from(x.cost) * u128::from(y.shares),
-                            u128::from(y.cost) * u128::from(x.shares),
-                        );
-                        (x.shares == 0)
-                            .cmp(&(y.shares == 0))
-                            .then_with(|| cy.cmp(&cx))
-                            .then_with(|| lots[x.index].acquired_at.cmp(&lots[y.index].acquired_at))
-                            .then_with(|| {
-                                lots[x.index].purchased_at.cmp(&lots[y.index].purchased_at)
-                            })
-                            .then_with(|| x.index.cmp(&y.index))
-                    });
-                    let mut left = sold;
-                    group
-                        .iter()
-                        .map(|lot| {
-                            let part = lot.units.min(left);
-                            left -= part;
-                            part
-                        })
-                        .collect()
-                }
-            };
-            for (lot, part) in group.iter().zip(parts) {
-                let runtime = &lots[lot.index];
-                let shares = if (part == lot.units && part > 0) || (everything && lot.units == 0) {
-                    runtime.quantity
-                } else {
-                    part as f64 / SHARE_UNITS
-                };
-                if shares > 0. {
-                    chosen.insert(runtime.id, shares);
-                }
-            }
-        }
-        self.stats.chosen += 1;
-        chosen
-    }
-
-    /// The shares of each lot of `lots`, all of one account, that a gift in
-    /// kind worth `fmv` gives, as the books choose them, in the order given:
-    /// the lots whose US cost on the books is the least for a dollar of their
-    /// value first, whose gift avoids the most gain (IRC §170(e), ITA
-    /// s. 38(a.1)); then the oldest holding, the oldest purchase, the book's
-    /// order. Each lot is valued at its whole-cent quote, `prices` giving
-    /// each lot's price a share in the floating-point book's dollars; the
-    /// gift takes whole lots while their value is no more than what is left
-    /// of it, and of the next lot the whole hundred-millionths of a share its
-    /// remainder buys. A lot given whole is named at its whole floating-point
-    /// quantity. A lot the books have not seen is taken in first, as it
-    /// stands.
-    pub(crate) fn gift(
-        &mut self,
-        id: AccountId,
-        kind: domain::AccountType,
-        owners: Option<&TaxAttribution>,
-        lots: &[RuntimeLot],
-        prices: &[f64],
-        fmv: f64,
-    ) -> Vec<(usize, f64)> {
-        let a = Self::account(
-            &mut self.accounts,
-            &mut self.people,
-            &mut self.books,
-            id,
-            kind,
-            owners,
-        );
-        // Each lot with what it holds on the books, its US cost and quote.
-        let mut held: Vec<(usize, u64, u64, u64, u64)> = Vec::new();
-        for (index, lot) in lots.iter().enumerate() {
-            if lot.quantity.is_nan() || lot.quantity <= 0. {
-                continue;
-            }
-            let seen = match self.lots.get(&lot.id) {
-                Some(seen) => *seen,
-                None => {
-                    let seen = Self::acquire(
-                        &mut self.books,
-                        &mut self.securities,
-                        &mut self.register,
-                        &mut self.stats,
-                        a,
-                        lot,
-                        self.generation,
-                        bought(lot, self.opening),
-                        self.level,
-                    );
-                    self.lots.insert(lot.id, seen);
-                    seen
-                }
-            };
-            let slots = if seen.account == a {
-                self.slots_of(lot.id, &seen)
-            } else {
-                Cow::Borrowed(&[][..])
-            };
-            let shares: u64 = slots
-                .iter()
-                .map(|&slot| self.books.shares(a as usize, slot as usize))
-                .sum();
-            let cost: u64 = slots
-                .iter()
-                .map(|&slot| self.us_basis(a as usize, slot as usize))
-                .sum();
-            let units = shares.min(to_units(lot.quantity));
-            held.push((
-                index,
-                units,
-                shares,
-                cost,
-                quote(prices[index] * self.level),
-            ));
-        }
-        // The least US cost a dollar of value first: cost over shares times
-        // quote, compared across.
-        held.sort_by(|x, y| {
-            let worth = |shares: u64, quote: u64| u128::from(shares) * u128::from(quote);
-            let (cx, cy) = (
-                u128::from(x.3) * worth(y.2, y.4),
-                u128::from(y.3) * worth(x.2, x.4),
-            );
-            (x.2 == 0 || x.4 == 0)
-                .cmp(&(y.2 == 0 || y.4 == 0))
-                .then_with(|| cx.cmp(&cy))
-                .then_with(|| lots[x.0].acquired_at.cmp(&lots[y.0].acquired_at))
-                .then_with(|| lots[x.0].purchased_at.cmp(&lots[y.0].purchased_at))
-                .then_with(|| x.0.cmp(&y.0))
-        });
-        let mut left = to_cents(fmv * self.level);
-        let mut given = Vec::new();
-        for (index, units, _, _, quote) in held {
-            if left == 0 {
-                break;
-            }
-            if units == 0 || quote == 0 {
-                continue;
-            }
-            let worth = priced(units, quote);
-            if worth <= left {
-                given.push((index, lots[index].quantity));
-                left -= worth;
-                continue;
-            }
-            let part =
-                ((u128::from(left) * SHARE_UNITS as u128 / u128::from(quote)) as u64).min(units);
-            if part > 0 {
-                given.push((index, part as f64 / SHARE_UNITS));
-            }
-            break;
-        }
-        self.stats.chosen += 1;
-        given
-    }
-
-    /// Give the shares of each gift in kind (`lot`, shares) out of an
-    /// account on the books: they leave with their cost in every country and
-    /// no proceeds, so no country records a gain (a gift of listed shares to
-    /// a charity realizes none, IRC §170(e), ITA s. 38(a.1)). A lot the
-    /// books have not seen holds nothing on them.
-    pub(crate) fn give(&mut self, id: AccountId, gifts: &[(LotId, f64)]) {
-        let Some(index) = self.accounts.get(&id).map(|opened| opened.index) else {
-            return;
-        };
-        for &(lot, q) in gifts {
-            if !(q.is_finite() && q > 0.) {
-                continue;
-            }
-            let Some(mut seen) = self.lots.get(&lot).copied() else {
-                continue;
-            };
-            if seen.account != index {
-                continue;
-            }
-            let full = q >= seen.quantity * (1. - SAME_QUANTITY);
-            if full {
-                self.retire_all(lot, &seen);
-            } else {
-                self.sell_slots_at_basis(lot, &seen, to_units(q));
-            }
-            seen.quantity = if full { 0. } else { seen.quantity - q };
-            self.lots.insert(lot, seen);
-            self.stats.given += 1;
-        }
-    }
-
     /// What the books hold at the path's end, and what they did.
     pub(crate) fn stats(&self) -> ProvedStats {
         let mut stats = self.stats;
@@ -1576,112 +1233,6 @@ impl ProvedBooks {
         stats.live = self.lots.len() as u64;
         stats.register = self.register.len() as u64;
         stats
-    }
-}
-
-/// A lot of a sale's choice: its place among the lots offered, the shares
-/// the sale may take of it, and its shares and US cost on the books.
-struct Held {
-    index: usize,
-    units: u64,
-    shares: u64,
-    cost: u64,
-}
-
-/// How a sale takes shares from a sleeve's lots, within each security.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) enum Rule {
-    /// The same part of every lot: `sold` of the security's shares.
-    ProRata { sold: f64 },
-    /// The lots of the highest US cost a share first, keeping `retained` of
-    /// the security's shares.
-    HighestBasis { retained: f64 },
-}
-
-/// Who chooses the lots a sale takes from one account: the path's proved
-/// books, if it keeps them ([`ProvedBooks::choose`]); otherwise the
-/// floating-point book, for comparison.
-pub(crate) struct Chooser<'a> {
-    books: Option<&'a Beside>,
-    id: AccountId,
-    kind: domain::AccountType,
-    owners: Option<&'a TaxAttribution>,
-    level: f64,
-}
-
-impl<'a> Chooser<'a> {
-    /// The books of a path, choosing for account `id` of type `kind`, its
-    /// owners as bound; `level`: the price level its lots' costs are in. An
-    /// account an overlay manages (a hedge's cash bucket) holds cash, not
-    /// shares, and is not on the books.
-    pub(crate) fn of(
-        books: &'a Beside,
-        id: AccountId,
-        account: (domain::AccountType, bool),
-        owners: Option<&'a TaxAttribution>,
-        level: f64,
-    ) -> Self {
-        let (kind, overlay_managed) = account;
-        Chooser {
-            books: (books.is_open() && !overlay_managed).then_some(books),
-            id,
-            kind,
-            owners,
-            level,
-        }
-    }
-
-    /// The shares of each lot of `sleeve` a gift in kind worth `fmv` gives,
-    /// and the value given, if the books choose them
-    /// ([`ProvedBooks::gift`]). A gift of nothing, or of the whole sleeve,
-    /// is the floating-point book's, which chooses nothing.
-    pub(crate) fn gifted(
-        &self,
-        sleeve: &super::Sleeve,
-        fmv: f64,
-    ) -> Option<(Vec<crate::realization::LotDecrement>, f64)> {
-        let value = sleeve.value();
-        if fmv <= 0. || value <= 0. || fmv >= value || sleeve.pricing_units() <= 0. {
-            return None;
-        }
-        let price = sleeve.common_quote();
-        let prices: Vec<f64> = sleeve
-            .lots
-            .iter()
-            .map(|lot| price * lot.price_weight)
-            .collect();
-        let given = self.books?.with(|books| {
-            books.level = self.level;
-            books.gift(self.id, self.kind, self.owners, &sleeve.lots, &prices, fmv)
-        })?;
-        let held = sleeve.lots.iter().filter(|lot| lot.quantity > 0.).count();
-        let mut whole = 0;
-        let mut worth = 0.;
-        let decrements = given
-            .into_iter()
-            .map(|(index, shares)| {
-                let lot = &sleeve.lots[index];
-                if shares >= lot.quantity {
-                    whole += 1;
-                }
-                worth += shares * prices[index];
-                crate::realization::LotDecrement {
-                    lot_id: lot.id,
-                    shares,
-                }
-            })
-            .collect();
-        // Every lot given whole is the whole sleeve's value.
-        Some((decrements, if whole == held { value } else { worth }))
-    }
-
-    /// The shares of each lot of `sleeve` a sale takes under `rule`, if the
-    /// books choose them.
-    pub(crate) fn sold(&self, sleeve: &super::Sleeve, rule: Rule) -> Option<BTreeMap<LotId, f64>> {
-        self.books?.with(|books| {
-            books.level = self.level;
-            books.choose(self.id, self.kind, self.owners, &sleeve.lots, rule)
-        })
     }
 }
 
@@ -1710,278 +1261,7 @@ impl KeyOrder {
     }
 }
 
-/// The proved books of a path as a checkpoint keeps them: what the books
-/// hold, account by account and slot by slot, with each record's entries,
-/// and what is kept beside them. A path restored from it rebuilds the books
-/// through their own operations ([`ProvedBooks::rebuild`]), so it goes on
-/// exactly as one that was never saved.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct Snapshot {
-    realize: bool,
-    opening: bool,
-    generation: u32,
-    census: LotCensus,
-    stats: ProvedStats,
-    accounts: Vec<SavedAccount>,
-    opened: Vec<(AccountId, u32, Option<TaxAttribution>)>,
-    people: Vec<(MemberId, usize)>,
-    lots: Vec<(LotId, Seen)>,
-    merged: Vec<(LotId, Vec<u32>)>,
-    splits: Vec<((u32, u32), u32)>,
-    securities: Vec<(Symbol, u32)>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    routed: Vec<((u32, Symbol), u32)>,
-    register: Vec<Acquired>,
-    record: [Vec<Realized>; COUNTRIES],
-    /// Each entry of each record: its country, person and key, and the
-    /// shares and cost it holds.
-    entries: Vec<(usize, usize, KeyOrder, u64, u64)>,
-}
-
-/// An account as the books hold it: whether each country pools in it, its
-/// owners now, and each slot's block, if it holds one.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct SavedAccount {
-    pooled: Vec<bool>,
-    owners: Vec<(usize, u64)>,
-    slots: Vec<Option<SavedBlock>>,
-}
-
-/// A block: its security, the day it was acquired, and each owner's shares.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-struct SavedBlock {
-    security: u32,
-    acquired: u64,
-    owners: Vec<(usize, u64)>,
-}
-
-fn parts(owners: &[(usize, u64)]) -> Vec<Part> {
-    owners
-        .iter()
-        .map(|&(person, shares)| Part { person, shares })
-        .collect()
-}
-
-fn sorted<K: Ord + Clone, V: Clone>(map: &HashMap<K, V>) -> Vec<(K, V)> {
-    let mut items: Vec<(K, V)> = map.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-    items.sort_by(|a, b| a.0.cmp(&b.0));
-    items
-}
-
-impl ProvedBooks {
-    /// The security and acquisition day of the block a slot was opened for:
-    /// its acquisition's, or, for a split, the slot it was split off.
-    fn block_of(
-        &self,
-        acquired: &HashMap<(u32, u32), (u32, u64)>,
-        account: u32,
-        slot: u32,
-    ) -> (u32, u64) {
-        let mut slot = slot;
-        loop {
-            if let Some(found) = acquired.get(&(account, slot)) {
-                return *found;
-            }
-            match self.splits.get(&(account, slot)) {
-                Some(&parent) => slot = parent,
-                None => return (0, 0),
-            }
-        }
-    }
-
-    /// What the books hold, for a checkpoint.
-    fn snapshot(&self, census: LotCensus) -> Snapshot {
-        let acquired: HashMap<(u32, u32), (u32, u64)> = self
-            .register
-            .iter()
-            .map(|r| ((r.account, r.slot), (r.security, day(r.acquired))))
-            .collect();
-        let mut people = self.people.clone();
-        let mut by_index: Vec<Option<&Opened>> = vec![None; self.books.accounts()];
-        for opened in self.accounts.values() {
-            by_index[opened.index as usize] = Some(opened);
-        }
-        let mut keys = std::collections::BTreeSet::new();
-        let mut accounts = Vec::with_capacity(self.books.accounts());
-        for (a, opened) in by_index.iter().enumerate() {
-            let owners = owner_parts(&mut people, opened.and_then(|o| o.owners.as_ref()))
-                .iter()
-                .map(|part| (part.person, part.shares))
-                .collect();
-            let slots = (0..self.books.slots(a))
-                .map(|s| {
-                    if self.books.shares(a, s) == 0 {
-                        return None;
-                    }
-                    let (security, acquired) = self.block_of(&acquired, a as u32, s as u32);
-                    let owners: Vec<(usize, u64)> = holders(&self.books, a, s, &self.people)
-                        .map(|part| (part.person, part.shares))
-                        .collect();
-                    for country in 0..COUNTRIES {
-                        let key = key(&self.books, country, a, s, security);
-                        for &(person, _) in &owners {
-                            keys.insert((country, person, KeyOrder::of(key)));
-                        }
-                    }
-                    Some(SavedBlock {
-                        security,
-                        acquired,
-                        owners,
-                    })
-                })
-                .collect();
-            accounts.push(SavedAccount {
-                pooled: (0..COUNTRIES).map(|c| self.books.pooled(c, a)).collect(),
-                owners,
-                slots,
-            });
-        }
-        let entries = keys
-            .into_iter()
-            .map(|(country, person, key)| {
-                let (shares, cost) = self.books.entry(country, person, key.key());
-                (country, person, key, shares, cost)
-            })
-            .collect();
-        let mut opened: Vec<(AccountId, u32, Option<TaxAttribution>)> = self
-            .accounts
-            .iter()
-            .map(|(id, o)| (*id, o.index, o.owners.clone()))
-            .collect();
-        opened.sort_by_key(|(_, index, _)| *index);
-        Snapshot {
-            realize: self.realize,
-            opening: self.opening,
-            generation: self.generation,
-            census,
-            stats: self.stats,
-            accounts,
-            opened,
-            people: sorted(&self.people),
-            lots: sorted(&self.lots),
-            merged: sorted(&self.merged),
-            splits: sorted(&self.splits),
-            securities: sorted(&self.securities.shared),
-            routed: sorted(&self.securities.routed),
-            register: self.register.clone(),
-            record: self.record.clone(),
-            entries,
-        }
-    }
-
-    /// The books a snapshot saved, rebuilt through their own operations:
-    /// each account opened, each slot's block acquired by its owners (a slot
-    /// that holds none acquired and sold again, so each later slot keeps its
-    /// place), the account retitled to its owners, and each record entry
-    /// given the cost it held (`rebase`).
-    fn rebuild(saved: &Snapshot) -> Self {
-        let mut books = Books::new(COUNTRIES);
-        let nothing = vec![0; COUNTRIES];
-        for (a, account) in saved.accounts.iter().enumerate() {
-            let owners = parts(&account.owners);
-            books.open_account(account.pooled.clone(), owners.clone());
-            for (s, block) in account.slots.iter().enumerate() {
-                match block {
-                    Some(block) => {
-                        books.retitle(a, parts(&block.owners));
-                        let shares = block.owners.iter().map(|(_, shares)| shares).sum();
-                        assert!(
-                            books.acquire(
-                                a,
-                                block.security as usize,
-                                block.acquired,
-                                shares,
-                                0,
-                                &nothing
-                            ),
-                            "a saved block is acquired again"
-                        );
-                    }
-                    None => {
-                        books.retitle(a, owners.clone());
-                        assert!(
-                            books.acquire(a, 0, 0, 1, 0, &nothing),
-                            "a spent slot is kept"
-                        );
-                        books
-                            .sell(a, s, 1, 0)
-                            .expect("a spent slot is emptied again");
-                    }
-                }
-            }
-            books.retitle(a, owners);
-        }
-        for &(country, person, key, shares, cost) in &saved.entries {
-            let (held, was) = books.entry(country, person, key.key());
-            assert_eq!(held, shares, "a saved entry holds its shares again");
-            if was != cost {
-                books
-                    .rebase(country, person, key.key(), shares, cost)
-                    .expect("a saved entry takes its cost again");
-            }
-        }
-        Self {
-            books,
-            accounts: saved
-                .opened
-                .iter()
-                .map(|(id, index, owners)| {
-                    (
-                        *id,
-                        Opened {
-                            index: *index,
-                            owners: owners.clone(),
-                        },
-                    )
-                })
-                .collect(),
-            people: saved.people.iter().copied().collect(),
-            lots: saved.lots.iter().copied().collect(),
-            merged: saved.merged.iter().cloned().collect(),
-            splits: saved.splits.iter().copied().collect(),
-            securities: Securities {
-                shared: saved.securities.iter().cloned().collect(),
-                routed: saved.routed.iter().cloned().collect(),
-            },
-            register: saved.register.clone(),
-            record: saved.record.clone(),
-            generation: saved.generation,
-            opening: saved.opening,
-            level: 1.,
-            stats: saved.stats,
-            stepped: Vec::new(),
-            realize: saved.realize,
-        }
-    }
-}
-
 impl Beside {
-    /// What a checkpoint keeps of these books, if the path keeps them.
-    pub(crate) fn snapshot(&self) -> Option<Snapshot> {
-        let census = self.census;
-        self.with(|books| books.snapshot(census))
-    }
-
-    /// The books a checkpoint kept, rebuilt for the restored path; none if
-    /// it kept none. `custody`: the properties a custody opening declared,
-    /// as the checkpoint kept them.
-    pub(crate) fn restore(
-        saved: Option<&Snapshot>,
-        custody: Option<Arc<BTreeMap<Symbol, String>>>,
-    ) -> Self {
-        match saved {
-            Some(saved) => Self {
-                books: Some(Arc::new(Mutex::new(ProvedBooks::rebuild(saved)))),
-                census: saved.census,
-                custody,
-            },
-            None => Self {
-                custody,
-                ..Self::default()
-            },
-        }
-    }
-
     /// Fresh books for a path, holding `accounts`' lots as they open, each
     /// account with its `owners`. `realize`: whether each sale is taxed on
     /// the gain they report, or they only watch.
@@ -1997,7 +1277,7 @@ impl Beside {
         books.level = level;
         // Reserve the routed indices before any lots enter, including for
         // sleeves whose first purchase is later in the path.
-        for (id, account) in accounts.iter().filter(|(_, a)| !a.overlay_managed) {
+        for (id, account) in accounts.iter() {
             let index = ProvedBooks::account(
                 &mut books.accounts,
                 &mut books.people,
@@ -2020,41 +1300,6 @@ impl Beside {
         books.sync(accounts, owners, &|_, _| None, Cause::Turn);
         books.opening = false;
         self.books = Some(Arc::new(Mutex::new(books)));
-    }
-
-    pub(crate) fn is_open(&self) -> bool {
-        self.books.is_some()
-    }
-
-    /// Take off the books, if this path keeps them, the shares of `held` an
-    /// account's scalar reconciliation cleared (a strategy's balance that
-    /// spent the account to nothing before its shares were sold): they leave
-    /// with their cost, realizing nothing, and are counted
-    /// ([`ProvedStats::cleared`]).
-    pub(crate) fn clear(&self, id: AccountId, held: &[(LotId, f64)], account: &RuntimeAccount) {
-        if !self.is_open() || held.is_empty() {
-            return;
-        }
-        let now: HashMap<LotId, f64> = account
-            .lots_iter()
-            .map(|lot| (lot.id, lot.quantity))
-            .collect();
-        let gone: Vec<(LotId, f64)> = held
-            .iter()
-            .filter_map(|&(lot, q)| {
-                let left = now.get(&lot).copied().unwrap_or(0.);
-                (left < q).then_some((lot, q - left))
-            })
-            .collect();
-        if gone.is_empty() {
-            return;
-        }
-        self.with(|books| {
-            let given = books.stats.given;
-            books.give(id, &gone);
-            books.stats.cleared += books.stats.given - given;
-            books.stats.given = given;
-        });
     }
 
     pub(crate) fn with<T>(&self, f: impl FnOnce(&mut ProvedBooks) -> T) -> Option<T> {
@@ -2218,47 +1463,6 @@ mod tests {
             .unwrap();
         let stats = beside.with(|books| books.stats()).unwrap();
         assert_eq!((stats.acquired, stats.bought), (2, 1));
-    }
-
-    /// A gift in kind takes the lots of the least US cost a dollar of value
-    /// first, as the books hold them, in whole hundred-millionths of a share:
-    /// of 10 shares at $3 and 10 at $1, worth $2.50 each, $15 gives 6 of the
-    /// $1 lot; $30 gives all 10 of it and 2 of the $3 lot.
-    #[test]
-    fn a_gift_in_kind_takes_the_lots_of_least_cost_first_on_the_books() {
-        let id = AccountId::new();
-        let (dear, cheap) = (lot(10., 3., 3.), lot(10., 1., 1.));
-        let mut accounts = BTreeMap::new();
-        accounts.insert(
-            id,
-            taxable(
-                vec![dear.clone(), cheap.clone()],
-                domain::AccountType::Taxable,
-            ),
-        );
-        let mut beside = Beside::default();
-        beside.open(&mut accounts, &Default::default(), true, 1.);
-        let account = &accounts[&id];
-        let chooser = Chooser::of(
-            &beside,
-            id,
-            (account.account_type, account.overlay_managed),
-            None,
-            1.,
-        );
-        let gift = |fmv: f64| {
-            let (decrements, given) = chooser.gifted(&account.equity, fmv).unwrap();
-            let taken: Vec<(LotId, f64)> = decrements
-                .iter()
-                .map(|decrement| (decrement.lot_id, decrement.shares))
-                .collect();
-            (taken, given)
-        };
-        assert_eq!(gift(15.), (vec![(cheap.id, 6.)], 15.));
-        assert_eq!(gift(30.), (vec![(cheap.id, 10.), (dear.id, 2.)], 30.));
-        // The whole sleeve, or nothing, is the floating-point book's.
-        assert!(chooser.gifted(&account.equity, 50.).is_none());
-        assert!(chooser.gifted(&account.equity, 0.).is_none());
     }
 
     #[test]

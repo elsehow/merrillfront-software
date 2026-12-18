@@ -190,7 +190,7 @@ fn build_v7_observations() -> Result<Vec<MarketObservation>, VendoredDataError> 
         let cad_usd_dec = crate::historical::fx::level_at(date);
 
         // CAD real short rate (annualized real LEVEL) joined onto the same V7
-        // calendar month — the CAD_SHORT_RATE macro leg (bead s71e). Exact
+        // calendar month — the CAD_SHORT_RATE macro leg. Exact
         // Decimal from the vendored series (`cad_short_rate::level_at`);
         // pre-1962 V7 months fall back to the 1962-01 base level per the
         // module's documented calendar-join fallback (same shape as the FX
@@ -290,7 +290,7 @@ mod tests {
     // because `HistoricalReturnQuadruple` is `pub(crate)` post-ADR 0040
     // and the parity check needs to read its fields. Previously hosted
     // at `crates/market/tests/v7_derivation_parity.rs`; moved inward at
-    // task `merrillfront-9zk.52` (HRQ retirement).
+    // task (HRQ retirement).
 
     #[test]
     fn v7_observations_round_trip_stocks_bit_identical() {

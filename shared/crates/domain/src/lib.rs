@@ -1,6 +1,4 @@
 //! Shared types: the type discipline layer.
-//!
-//! See `crates/domain/README.md` for usage and the canonical doc for rationale.
 
 pub mod account_type;
 pub mod asset_class;

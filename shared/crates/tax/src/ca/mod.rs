@@ -3,7 +3,7 @@
 //! capital-gain 50% inclusion, T1 line items.
 //!
 //! Additional sub-modules (`bc`, `acb`, `cap_gains`) land in subsequent
-//! sub-epic C tasks (merrillfront-9zk.22 onward).
+//! sub-epic C tasks (onward).
 
 pub mod acb;
 pub mod annual_evidence;
@@ -36,7 +36,7 @@ pub enum CaTaxError {
 /// `include_str!` and parsed exactly once on first access.
 ///
 /// Keeps `crates/tax` pure (no runtime filesystem reads) and deployable
-/// outside its build tree (merrillfront-9zk.72). Shared by `federal`
+/// outside its build tree. Shared by `federal`
 /// (ordinary brackets + lowest marginal rate), `cap_gains` (inclusion rate),
 /// and `dividends` (gross-up + DTC rates), which all source the same file.
 ///

@@ -26,7 +26,7 @@
 //! - Path-dependent gating beyond mortality (employment/disability) —
 //!   `PathDependenceFacet::Independent` is the only variant today.
 //!
-//! **Mortality termination (v1.1.6+, closes merrillfront-0by):**
+//! **Mortality termination (v1.1.6+):**
 //! `schedule_from_log` consumes `HouseholdEvent::MemberDeceased` events
 //! in the log. When observed, every active stream tagged with the
 //! deceased member is capped at the death timestamp via `stop_stream`.
@@ -153,7 +153,7 @@ impl Occurrence {
     }
 }
 
-/// One schedule-relevant event, decoded once from its envelope (mjyq).
+/// One schedule-relevant event, decoded once from its envelope.
 ///
 /// The schedule projection reads exactly two envelope families — decodable
 /// `CashflowEvent`s and `HouseholdEvent::MemberDeceased` — and decoding is
@@ -166,7 +166,7 @@ impl Occurrence {
 #[derive(Debug, Clone)]
 pub(crate) struct DecodedScheduleEvent {
     /// The envelope's `EventId` — the `source_event` the projection stamps on
-    /// every flow (and the j515.7 deterministic-emission sort key).
+    /// every flow (and the deterministic-emission sort key).
     pub(crate) source_event: EventId,
     pub(crate) kind: ScheduleEventKind,
 }
@@ -276,7 +276,7 @@ impl RecurringStreamState {
 
     /// Fold one pre-decoded schedule event — the per-event arms of
     /// [`Self::advance`], split out so a retained `Vec<DecodedScheduleEvent>`
-    /// (mjyq) drives the same fold without re-decoding envelopes. `advance`
+    /// drives the same fold without re-decoding envelopes. `advance`
     /// is `decode_schedule_event` ∘ this, so the two entry points can never
     /// disagree.
     pub(crate) fn advance_decoded(&mut self, decoded: &DecodedScheduleEvent) {
@@ -408,7 +408,7 @@ impl RecurringStreamState {
         // order, which would otherwise reorder FP additions in `sum_by_mfn`
         // and break run-to-run byte-identity at the ULP level.
         //
-        // INVARIANT (j515.7): this ordering relies on every `source_event` being
+        // INVARIANT: this ordering relies on every `source_event` being
         // a path-local monotonic-counter `EventId` (never a UUID-v7-minted one).
         // Counter ids only shift uniformly upward within a path, so extra mints
         // can never invert this order; a timestamp-minted (UUID-v7) `EventId`
@@ -435,7 +435,7 @@ impl RecurringStreamState {
     /// Drives the incremental fold's fast path
     /// ([`CashflowState::fold`](crate::state::CashflowState)): a FRESH
     /// `Started` only ADDS occurrences, while a re-`Started` REPLACES the
-    /// prior stream (`start_stream` is a map insert — 1npe) and so needs a
+    /// prior stream (`start_stream` is a map insert) and so needs a
     /// recurring rebuild to drop the replaced stream's flows.
     pub(crate) fn has_stream(&self, id: &RecurringId) -> bool {
         self.active.contains_key(id)
@@ -467,7 +467,7 @@ impl RecurringStreamState {
 
     /// Materialize this state's recurring INCOME streams into per-period
     /// `IncomeObserved` events for tax year `year` — the year-scoped slice the
-    /// tax layer's `return_for_year(year)` bucket reads (merrillfront-pjan).
+    /// tax layer's `return_for_year(year)` bucket reads.
     /// Windows the emission to `[year-01, year-12]`, caps unbounded segments at
     /// `horizon_end`, keeps inflows landing in `year`, and converts each to an
     /// `IncomeObserved` (`materialized:{source_event}` id, `recurring_income`
@@ -561,7 +561,7 @@ pub fn schedule_from_log(log: &EventLog, horizon_end: Date) -> CashflowSchedule 
     schedule_from_decoded(&events, horizon_end)
 }
 
-/// Project a schedule from pre-decoded events (mjyq) — the body of
+/// Project a schedule from pre-decoded events — the body of
 /// [`schedule_from_log`], reusable by
 /// [`CashflowState::fold`](crate::state::CashflowState) so a per-fold rebuild
 /// never re-decodes the accumulated path. Same two passes as always: one-shot
@@ -725,8 +725,8 @@ fn planned_income_observed(log: &EventLog, year: Option<i32>, out: &mut Vec<Cash
 }
 
 /// Materialize the log's `RecurringIncomeStarted` + `IncomePlanned`
-/// streams into per-period `IncomeObserved` events for the TAX layer
-/// (merrillfront-9zk.60). Reuses the same stream-expansion as
+/// streams into per-period `IncomeObserved` events for the TAX layer.
+/// Reuses the same stream-expansion as
 /// `schedule_from_log` (start/end/`Period`/growth/proration, plus
 /// `MemberDeceased`/modify/stop handling via `expand_recurring_streams`)
 /// so wealth and tax agree on income.
@@ -771,8 +771,8 @@ pub fn recurring_and_planned_income_observed(
 ///
 /// The tax layer buckets income by `at.year()` and, at each settlement,
 /// consumes a single year's return — so materializing the whole path every
-/// settlement year is wasted work that grows the run quadratically in horizon
-/// (merrillfront-pjan). This emits exactly the slice that year's settlement
+/// settlement year is wasted work that grows the run quadratically in horizon.
+/// This emits exactly the slice that year's settlement
 /// reads. It is byte-identical to filtering
 /// [`recurring_and_planned_income_observed`]`(log, horizon_end)`'s output to
 /// `at.year() == year`: recurring occurrences are windowed at emission
@@ -862,7 +862,7 @@ fn modify_stream(
     let segment = &mut stream.segments[index];
     // The cap the segment carried BEFORE this modification — the declared
     // stream end, a stop truncation, a death truncation, or the next
-    // segment's start. A modification never moves it (la2k: discarding it
+    // segment's start. A modification never moves it (discarding it
     // converted end-dated salaries into perpetual ones).
     let inherited_end = segment.end_inclusive;
     // Modification dated after the stream's cap: the stream is already over
@@ -912,7 +912,7 @@ fn stop_stream(active: &mut HashMap<RecurringId, ActiveStream>, id: RecurringId,
 }
 
 /// Apply a `RecurringChange` to a stream's current monthly amount — THE
-/// amount algebra of the recurring-stream fold. `pub` (prv4) so the
+/// amount algebra of the recurring-stream fold. `pub` so the
 /// income-seam live-salary projection in `sim` applies modifications with
 /// byte-identical semantics to this projection (one algebra, two folds).
 pub fn apply_change(current: Currency<USD>, change: &RecurringChange) -> Currency<USD> {
@@ -1436,7 +1436,7 @@ mod tests {
         );
     }
 
-    /// la2k regression: a `Modified` dated AFTER an end-dated stream's declared
+    /// regression: a `Modified` dated AFTER an end-dated stream's declared
     /// end must not resurrect it. Pre-fix, the Less arm overwrote the declared
     /// cap with `at.prev()` and pushed an open-ended segment — one disability
     /// onset after `end_year` converted a 2047-ending salary into one paying to
@@ -1488,7 +1488,7 @@ mod tests {
         );
     }
 
-    /// la2k regression: a mid-stream `Modified` on an end-dated stream changes
+    /// regression: a mid-stream `Modified` on an end-dated stream changes
     /// the amount from `at` forward but the new segment INHERITS the declared
     /// end cap. Pre-fix the new segment was pushed with `end_inclusive: None`.
     #[test]
@@ -1652,7 +1652,7 @@ mod tests {
         );
     }
 
-    /// la2k regression: a `Modified` arriving after the member's death must not
+    /// regression: a `Modified` arriving after the member's death must not
     /// extend the death-truncated stream — the live sibling of the
     /// start-after-death stop check (a dead member's salary must stay dead).
     #[test]
@@ -1704,7 +1704,7 @@ mod tests {
         );
     }
 
-    /// la2k regression: a `Modified` arriving after a `Stopped` (e.g. a
+    /// regression: a `Modified` arriving after a `Stopped` (e.g. a
     /// disability recovery landing after an unemployment separation) must not
     /// revive the stopped stream — pre-fix it would pay in parallel with the
     /// restarted replacement stream (double income).
@@ -2190,7 +2190,7 @@ mod tests {
         }
     }
 
-    /// 9zk.61: the income materializer copies the source stream's whole
+    /// The income materializer copies the source stream's whole
     /// `FacetBag`, so a `social_insurance` regime set at compile time rides
     /// through to the materialized `IncomeObserved` the tax layer consumes.
     #[test]
@@ -2280,7 +2280,7 @@ mod tests {
         assert!(s.flows_at(YearMonth::new(2030, 7).unwrap()).is_empty());
     }
 
-    // ---- q49a.1 incremental-advance equivalence ----
+    // ---- incremental-advance equivalence ----
 
     /// One generated log event. Members are referenced by a small index into a
     /// shared pool so streams, modifications, stops and deaths can collide on
@@ -2478,7 +2478,7 @@ mod tests {
     }
 
     proptest! {
-        /// q49a.1: incremental `advance` over arbitrary chunk boundaries produces
+        /// Incremental `advance` over arbitrary chunk boundaries produces
         /// the same state (observed via emission) as a one-shot
         /// `advance(log.iter())`. Covers start/modify/stop, mid-stream death,
         /// start-after-death, multi-year, multi-member.
@@ -2509,7 +2509,7 @@ mod tests {
             assert_states_equivalent(&one_shot, &incremental);
         }
 
-        /// la2k cap algebra: across arbitrary start/modify/stop/death
+        /// cap algebra: across arbitrary start/modify/stop/death
         /// interleavings, (a) caps never extend — every emitted occurrence
         /// stays inside its source `Started`'s declared `[start, end]` window —
         /// and (b) death truncates — no occurrence for a member lands in or

@@ -5,19 +5,16 @@
 //! pre-bucket math (stock allocation as a function of RRA + equity premium
 //! + variance + time preference; spending tilt as a derived quantity).
 //!
-//! Uses f32 throughout (matches CUDA EFFICIENT MODE); per
-//! [ADR 0006](../../../../docs/architecture/decisions/0006-decimal-at-edges-f64-in-hot-path.md),
-//! f32 is acceptable for sub-percent-precision quantities in the
-//! simulator hot path.
+//! Uses f32 throughout (matches CUDA EFFICIENT MODE); f32 is acceptable for sub-percent-precision quantities.
 
 #[derive(Clone, Copy, Debug)]
-pub struct MertonsResult {
-    pub stock_allocation: f32,
-    pub spending_tilt: f32,
+pub(crate) struct MertonsResult {
+    pub(crate) stock_allocation: f32,
+    pub(crate) spending_tilt: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct PlainClosure {
+pub(crate) struct PlainClosure {
     annual_equity_premium_by_variance: f32,
     c0: f32,
     c1: f32,
@@ -25,7 +22,7 @@ pub struct PlainClosure {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct EffectiveClosure {
+pub(crate) struct EffectiveClosure {
     plain_closure: PlainClosure,
     gamma_for_all_stocks: f32,
 }
@@ -35,7 +32,7 @@ fn annual_to_monthly(annual: f32) -> f32 {
     (1.0_f32 + annual).powf(1.0 / 12.0) - 1.0
 }
 
-pub fn get_plain_closure(
+pub(crate) fn get_plain_closure(
     annual_r: f32,
     annual_equity_premium: f32,
     annual_variance_stocks: f32,
@@ -52,7 +49,7 @@ pub fn get_plain_closure(
     }
 }
 
-pub fn plain_mertons_formula(closure: PlainClosure, gamma: f32) -> MertonsResult {
+pub(crate) fn plain_mertons_formula(closure: PlainClosure, gamma: f32) -> MertonsResult {
     if gamma == f32::INFINITY {
         return MertonsResult {
             stock_allocation: 0.0,
@@ -70,7 +67,7 @@ pub fn plain_mertons_formula(closure: PlainClosure, gamma: f32) -> MertonsResult
     }
 }
 
-pub fn get_effective_closure(
+pub(crate) fn get_effective_closure(
     annual_r: f32,
     annual_equity_premium: f32,
     annual_variance_stocks: f32,
@@ -90,7 +87,7 @@ pub fn get_effective_closure(
     }
 }
 
-pub fn effective_mertons_formula(closure: EffectiveClosure, gamma: f32) -> MertonsResult {
+pub(crate) fn effective_mertons_formula(closure: EffectiveClosure, gamma: f32) -> MertonsResult {
     let effective_gamma = closure.gamma_for_all_stocks.max(gamma);
     let mut result = plain_mertons_formula(closure.plain_closure, effective_gamma);
     result.stock_allocation = result.stock_allocation.clamp(0.0, 1.0);

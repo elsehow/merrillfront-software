@@ -1,5 +1,5 @@
 //! Canadian REAL short-rate series — the `CAD_SHORT_RATE` bootstrap leg's
-//! data source (bead s71e).
+//! data source.
 //!
 //! Parses the vendored `data/calibration/yields/cad_short_rate_real.csv`
 //! (monthly, 1962-01 → 2025-09) into a `YearMonth → real annualized rate`
@@ -14,8 +14,8 @@
 //!
 //! Like the `real_rate`/`inflation` macro legs (and unlike the equity/bond
 //! return legs), the CAD short rate is carried as a rate-like **level** (an
-//! annualized real rate). Downstream consumers — the FX-hedge CAD-cash
-//! bucket return (bead sa3m) and CAD SPIA pricing (bead 7l0y) — need the
+//! annualized real rate). Downstream consumers — the CAD-cash
+//! return and CAD SPIA pricing — need the
 //! realized real rate at a point in time, not a month-over-month change. The
 //! block-bootstrap samples this level by the SAME `hist_idx` as the
 //! equity/rate quadruple, so it co-moves with equity / FX / `real_rate` for

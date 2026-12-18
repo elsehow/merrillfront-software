@@ -11,7 +11,6 @@
 //! drift risk between payload and envelope. Day-granular *domain* fields
 //! (e.g., `dob` for a person's birthday) remain on payloads where they
 //! carry information distinct from "when this fact got logged."
-//! See [`docs/conventions/time-types.md`](../../../docs/conventions/time-types.md).
 //!
 //! Variants deferred past Phase 0 (per canonical doc):
 //! - HouseholdEvent: MemberRemoved, DivorceRecorded, RoleChanged
@@ -53,9 +52,7 @@ pub enum HouseholdEvent {
         household: HouseholdId,
         member: MemberId,
         /// Household total wealth at the moment of death, in real $.
-        /// Populated by the runner (Phase 3 MortalitySampler reads
-        /// `view.portfolio().balance` at the death turn). Consumed by
-        /// the scoring layer as the per-path `terminal_wealth` value.
+        /// Taken from the portfolio balance at the death turn.
         wealth_at_death: Currency<USD>,
     },
     /// Who inherits `member`'s share of an account held alone or in common
@@ -81,8 +78,8 @@ pub enum PersonEvent {
         /// `occurred_at` (which records when the system learned this fact).
         dob: Date,
         citizenship: Vec<CountryCode>,
-        /// Person's sex. Mandatory at v2 (Phase 3 task 4.5). Used by
-        /// `MortalitySampler` to pick the right q_x column. Extending
+        /// Person's sex. Mandatory at v2 (Phase 3 task 4.5). Selects
+        /// the mortality table column. Extending
         /// the `Sex` enum later (e.g., `Unspecified`) is additive.
         sex: Sex,
     },

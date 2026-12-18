@@ -3,8 +3,7 @@
 //! AnnualReturn line items per jurisdiction; TreatyProjection reconciles
 //! via FTC + treaty articles.
 //!
-//! See arch doc § Tax Engine and ADR 0035 (forthcoming — see beads
-//! merrillfront-9zk.44) for design rationale.
+//! See the design rationale in the module docs.
 //!
 //! Public re-exports land alongside their implementations in later
 //! sub-epic tasks.

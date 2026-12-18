@@ -1,6 +1,5 @@
 //! V7 raw monthly non-log returns series — vendored from upstream
-//! `bengmathew/tpaw` at SHA `61304acda77f14acf3e7c6c2e0fb80ff6b9eb2d5`
-//! (see SYNC.md).
+//! `bengmathew/tpaw` at SHA `61304acda77f14acf3e7c6c2e0fb80ff6b9eb2d5`.
 //!
 //! **Loader-internal as of ADR 0040.** The canonical public series is
 //! [`super::V7_OBSERVATIONS`], which decomposes each row into per-asset
@@ -11,7 +10,7 @@
 //!
 //! Source: `~/Projects/tpaw/src/lib/historical_monthly_returns/data/v7/v7_raw_monthly_non_log_series.rs`
 //! Vendored 2026-05-12 by Phase 1d.7 to break our default-build's
-//! dependency on the upstream path-dep. As of merrillfront-mf8 the ~17.9k
+//! dependency on the upstream path-dep. The ~17.9k
 //! literal rows live as data files (`data/historical_monthly_returns/
 //! v7_series.csv` etc.) loaded via `include_str!` — matching the yields
 //! precedent in `observations.rs` and the arch-doc rule that calibration

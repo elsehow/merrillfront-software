@@ -5,10 +5,7 @@
 //! `Calibration` is loaded from `data/calibration/snapshot.toml` via
 //! `Calibration::snapshot_pinned()` (LazyLock parsing the embedded TOML).
 //!
-//! See:
-//!   - data/calibration/snapshot.toml (raw inputs + provenance)
-//!   - docs/architecture/decisions/0014-tpaw-calibration-pinned-to-snapshot.md
-//!   - docs/plans/2026-05-14-v1.0.2-live-calibration-design.md (rationale)
+//! See data/calibration/snapshot.toml (raw inputs + provenance).
 
 /// The exact calibration compiled into this engine, including its provenance.
 /// Study preparation freezes these bytes instead of reading a source checkout.
@@ -39,22 +36,22 @@ pub struct Calibration {
     /// rides the snapshot single-source-of-truth + `--calibration_toml`
     /// override; sourced from `Outputs::annuity_loading_lambda`.
     pub annuity_loading_lambda: f32,
-    /// TERM life-insurance calibration FACTOR (zrxu / ADR 0058) — a GLOBAL
+    /// TERM life-insurance calibration FACTOR (ADR 0058) — a GLOBAL
     /// swappable BARE multiplier for term-life pricing
     /// (`premium = coverage · (NSP/ä) · factor`). Default `0.4168` (< 1):
     /// population mortality over-prices term, so the factor discounts the net to
-    /// the npq0 quote ($50–65/mo 20-yr, ~$79/mo 30-yr per $1M, healthy ~36yo).
+    /// the quote ($50–65/mo 20-yr, ~$79/mo 30-yr per $1M, healthy ~36yo).
     /// Sourced from `Outputs::term_life_factor`.
     pub term_life_factor: f32,
-    /// PERMANENT (whole-life) calibration FACTOR (zrxu / ADR 0058) — same role as
+    /// PERMANENT (whole-life) calibration FACTOR (ADR 0058) — same role as
     /// `term_life_factor`. Default `1.3871` (> 1), calibrated to the PolicyAdvisor
-    /// participating-whole-life band (npq0: $13–17k/yr per $1M). Also absorbs the
+    /// participating-whole-life band ($13–17k/yr per $1M). Also absorbs the
     /// deferred exempt-policy cash-value pre-funding (the `{premium out, benefit
     /// in}` simplification → conservatively over-prices permanent). Sourced from
     /// `Outputs::permanent_life_factor`.
     pub permanent_life_factor: f32,
     // NB: the IDI premium is no longer a calibration factor — it is a CONFIGURED
-    // per-owner product in `household.yaml` (ADR 0070, merrillfront-izio). The
+    // per-owner product in `household.yaml` (ADR 0070). The
     // former `di_premium_factor` was removed with the endogenous DI pricing.
 }
 
@@ -62,14 +59,11 @@ use std::sync::{LazyLock, OnceLock};
 
 use crate::calibration::snapshot::{Outputs, SnapshotToml};
 
-/// Runtime override for `Calibration::active()`. Set once at process startup
-/// (e.g. by `finplan score --calibration-toml <path>`); thereafter `active()`
-/// returns the override instead of the snapshot-pinned default.
+/// Runtime override for `Calibration::active()`. Set once at process startup;
+/// thereafter `active()` returns the override instead of the snapshot-pinned default.
 ///
-/// **Test-time use.** The intended consumer is the score-binary golden tests,
-/// which pass a V7-historical-reference TOML so goldens stay calibration-
-/// independent (the goldens test math against a fixed reference; live
-/// `snapshot.toml` is for production code).
+/// **Test-time use.** Tests pass a V7-historical-reference TOML so results stay
+/// calibration-independent (live `snapshot.toml` is for production code).
 static OVERRIDE: OnceLock<Calibration> = OnceLock::new();
 
 impl Calibration {

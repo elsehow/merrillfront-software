@@ -1,29 +1,15 @@
-//! `HouseholdSnapshot` — live state composing plan's
-//! `HouseholdProjection` and `PersonProjection`. Owned by `MCRunner`
-//! and exposed via `SimView::household()`.
-//!
-//! Phase 3 task 5.5 added this alongside the existing market / portfolio /
-//! cashflow / preference live states (ADR 0004 D7 amendment from 5-arg
-//! → 7-arg `SimView::new`; bumped to 8-arg in merrillfront-3tw task 14
-//! for the `TaxState` slot).
-//!
-//! Consumers:
-//!   - `MortalitySampler` (Task 6): reads `alive_member_ids()`, `sex_of()`,
-//!     `age_at()`, `id()` at `init_path` to pre-draw deaths per member.
-//!   - `score_path` (Task 8): reads `n_alive_members()` to detect household-end
-//!     in MC paths.
-//!
-//! Per arch §263 + ADR 0003: stochastic state lives in `PathState`, not
-//! here — `HouseholdSnapshot` is plain projected state that updates
+//! `HouseholdSnapshot` — household state composing plan's `HouseholdProjection`
+//! and `PersonProjection`. [`HouseholdSnapshot::from_log`] builds it by replaying
+//! the envelopes of a log; it is plain projected state that updates
 //! deterministically from envelopes.
 
-use domain::id::{HouseholdId, MemberId};
+use domain::id::MemberId;
 use domain::time::Date;
 use events::{EventEnvelope, Projection};
 use plan::{Household, HouseholdProjection, Person, PersonProjection, PlanProjectionError};
 use std::collections::HashMap;
 
-/// Live household state for a single MC path.
+/// Household state at a point in a log.
 ///
 /// Holds the household struct (`None` until `Founded`) and a per-member
 /// `Person` map. `fold` updates both via plan's projections; `from_log`
@@ -38,7 +24,7 @@ impl HouseholdSnapshot {
     /// Empty snapshot — no household founded, no people. Used as the
     /// initial state when the runner starts from an empty prior log
     /// (Phase 1 / 2 fixture pattern).
-    pub fn empty() -> Self {
+    pub(crate) fn empty() -> Self {
         Self::default()
     }
 
@@ -55,22 +41,16 @@ impl HouseholdSnapshot {
     /// envelope through both projections (HouseholdProjection for
     /// member tracking, PersonProjection for Person attributes
     /// including `sex`); each ignores variants outside its family.
-    pub fn fold(&mut self, env: &EventEnvelope) -> Result<(), PlanProjectionError> {
+    pub(crate) fn fold(&mut self, env: &EventEnvelope) -> Result<(), PlanProjectionError> {
         HouseholdProjection.apply(&mut self.household, env)?;
         PersonProjection.apply(&mut self.people, env)?;
         Ok(())
     }
 
-    /// Household id (post-`Founded`). `None` if no `Founded` event has
-    /// been folded yet.
-    pub fn id(&self) -> Option<HouseholdId> {
-        self.household.as_ref().map(|h| h.id)
-    }
-
     /// Currently alive member ids (`exited_at.is_none()`).
     /// For prior-info reads that must be invariant under simulated
     /// mortality, use `all_member_ids()` instead.
-    pub fn alive_member_ids(&self) -> impl Iterator<Item = MemberId> + '_ {
+    pub(crate) fn alive_member_ids(&self) -> impl Iterator<Item = MemberId> + '_ {
         self.household
             .iter()
             .flat_map(|h| h.members.values().filter(|m| m.exited_at.is_none()))
@@ -94,6 +74,3 @@ impl HouseholdSnapshot {
         self.people.get(&member).map(|p| p.dob)
     }
 }
-
-#[cfg(test)]
-mod tests {}

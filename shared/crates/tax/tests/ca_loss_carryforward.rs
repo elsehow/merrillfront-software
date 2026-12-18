@@ -1,7 +1,7 @@
 //! Direct statutory-edge-case tests for the CA net-capital-loss carryforward
 //! bank (ITA §111(8), §38(a), §3(b), §111(2)), pinning the rules that are
 //! otherwise only exercised indirectly through multi-year settlement
-//! integration paths (merrillfront-58g, ADR 0044).
+//! integration paths (ADR 0044).
 //!
 //! Authority:
 //!   - ITA §111(8) — net-capital-loss pool, tracked at the *allowable*

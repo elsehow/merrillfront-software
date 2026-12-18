@@ -18,10 +18,10 @@ fn load_minimal_household_yields_expected_event_counts() {
 
     // Expected events: 1 Founded, 1 Birthed, 1 AccountEvent::Opened +
     // 1 AccountEvent::Contributed (portfolio bootstrap from
-    // `initial_wealth`, merrillfront-3tw task 13), 1 RecurringIncomeStarted,
+    // `initial_wealth`, task 13), 1 RecurringIncomeStarted,
     // 2 RecurringExpenseStarted (essential + flexible), 1 IncomePlanned (bonus),
     // plus 24 RecurringIncomeModified growth steps (alice_salary
-    // real_growth_rate 0.005, one per year 2027..=2050; merrillfront-3yzi —
+    // real_growth_rate 0.005, one per year 2027..=2050 —
     // rent/travel are 0.0 so emit none). Total 32.
     let total = compiled.log.iter().count();
     assert_eq!(total, 32, "expected 32 events, got {}", total);

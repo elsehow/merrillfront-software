@@ -11,12 +11,12 @@
 //! moment-of-record), the cashflow's `start_year` for recurring streams,
 //! and the lump-sum `date` for one-off events.
 //!
-//! **Growth note (merrillfront-3yzi):** `real_growth_rate` on a recurring
+//! **Growth note:** `real_growth_rate` on a recurring
 //! cashflow is encoded as a `Recurring{Income,Expense}Modified` stream — one
 //! `RecurringChange::PercentIncrease(rate)` at Jan 1 of every plan year after
 //! the stream's first, through `end_year`. The projection splits the stream
 //! into per-year segments at each step (`cashflow::projection::modify_stream`)
-//! and the la2k guards apply: steps inherit the declared end cap and no-op on
+//! and the guards apply: steps inherit the declared end cap and no-op on
 //! a stopped stream, so a hazard stop is never resurrected by a growth step.
 //! Multiplicative encoding composes with the hazard samplers' modifications
 //! (`sim::income_seam` applies a positive `PercentIncrease` to both the
@@ -26,7 +26,7 @@
 //! disability-reduction signature, so a loader-emitted one would corrupt
 //! hazard state. Expense growth may be negative (but > -1.0).
 //!
-//! ## Lot seeding (merrillfront-teq)
+//! ## Lot seeding
 //!
 //! When an `AccountSpec` declares `lots_file:`, the CSV is parsed at
 //! compile time and each STK row is seeded as a `TradeEvent::OpeningLot`:
@@ -151,7 +151,7 @@ pub enum CompileError {
     InvalidCashBalance { account: String },
     /// Income stream's `employer` regime contradicts its `tax_character`.
     /// `SelfEmployed` requires `self_employment_net`; `Canadian`/`Us`
-    /// require `employment_salary`. See merrillfront-9zk.61.
+    /// require `employment_salary`.
     #[error(
         "income '{stream}': employer {employer:?} is inconsistent with \
          tax_character {tax_character:?}; self_employed requires \
@@ -250,7 +250,7 @@ fn to_domain_date(d: chrono::NaiveDate) -> Result<Date, CompileError> {
 /// Absent `employer` (non-payroll income) skips validation. When present:
 /// `SelfEmployed` requires `tax_character: SelfEmploymentNet`;
 /// `Canadian`/`Us` require `EmploymentSalary`. Mirrors the decompose-and-
-/// derive design (merrillfront-9zk.61): the YAML can't be self-contradictory.
+/// derive design: the YAML can't be self-contradictory.
 fn validate_employer_consistency(
     inc: &crate::schema::RecurringCashflow,
 ) -> Result<(), CompileError> {
@@ -304,7 +304,7 @@ fn default_equity_fraction(t: AccountType) -> f64 {
     match t {
         Taxable | CaNonRegistered | RothIra | Tfsa | Plan529 { .. } => 1.0,
         // Non-market: cash value has no market sleeve, so seed it all-bond
-        // (no equity) — it is never rebalanced (merrillfront-7iky).
+        // (no equity) — it is never rebalanced.
         Plan457b | Ucrp | Rrsp | TraditionalIra | Plan401k | Hsa | Cash | InsuranceCashValue => 0.0,
     }
 }
@@ -1197,7 +1197,7 @@ fn cashflow_envelope(ev: &CashflowEvent, ts: Timestamp) -> EventEnvelope {
     cashflow::codec::encode(ev, EventId::new(), ts, ts, actor())
 }
 
-/// Validate a stream's `real_growth_rate` (merrillfront-3yzi). Non-finite or
+/// Validate a stream's `real_growth_rate`. Non-finite or
 /// ≤ -1.0 rates are always rejected; negative rates are additionally rejected
 /// on income streams (the `sim::income_seam` disability-signature collision —
 /// see the module header's growth note).
@@ -1217,8 +1217,8 @@ fn validate_growth_rate(name: &str, rate: f64, is_income: bool) -> Result<(), Co
     Ok(())
 }
 
-/// Emit the growth-step `Modified` stream for a recurring cashflow
-/// (merrillfront-3yzi): one `PercentIncrease(rate)` at Jan 1 of every plan
+/// Emit the growth-step `Modified` stream for a recurring cashflow:
+/// one `PercentIncrease(rate)` at Jan 1 of every plan
 /// year after the first, through `end_year`, so the monthly amount in year
 /// `start_year + k` is `base × (1 + rate)^k`. A zero rate emits nothing —
 /// flat plans stay byte-identical to the pre-growth loader output.
@@ -1288,7 +1288,7 @@ fn facets_for(
 
 /// Derive the social-insurance regime from the stream's real-world
 /// `employer` × the household's CA tax residency (a constant today — every
-/// member is a CA resident, ADR 0045). 9zk.61.
+/// member is a CA resident, ADR 0045).
 ///
 /// - `SelfEmployed` → CA CPP both halves (CA-resident self-employed; US SE
 ///   tax is $0 under the totalization agreement).
@@ -1339,7 +1339,7 @@ pub struct CompiledPlan {
     /// `HomeCostError::NoRentAnchor`; ADR 0074 Decision 1). A first-class signal,
     /// NOT a compile error: such a phase has no universal-rent stream (there is no
     /// anchor to derive), and this list threads the buyable-not-rentable fact to
-    /// the buy-vs-rent verdict (inc4 [[f38gmr]]), which decides whether a World-B
+    /// the buy-vs-rent verdict (inc4), which decides whether a World-B
     /// phase under the all-rent plan is INFEASIBLE (the rent strategy fails it) or
     /// carries an imputed SHADOW rent (ADR 0074 Decision 4). Empty for every plan
     /// whose phases all resolve a rent (every canonical plan today).
@@ -1470,7 +1470,7 @@ pub fn compile_with_base(
         return Err(CompileError::NoMembers);
     }
     validate_known_rents(&plan)?;
-    // ADR 0074 tiered-ladder (tk 2z5brx): expand `housing_needs` flex rungs into
+    // ADR 0074 tiered-ladder: expand `housing_needs` flex rungs into
     // synthesized flexible lines + goals (rent premiums DERIVED from home-cost)
     // BEFORE validation, so the rest of the pipeline treats them as ordinary flex.
     desugar_housing_flex_tiers(&mut plan)?;
@@ -1803,7 +1803,7 @@ fn account_ownership(
 /// Household structure: register non-founder ADULTS and marry the couple.
 /// CHILDREN (members named in the household-level `descendants:` block) are
 /// intentionally NOT registered here — child membership is deferred to v4.0.0
-/// dynastic mode (merrillfront-f77). Children's cashflows still flow: keyed by
+/// dynastic mode. Children's cashflows still flow: keyed by
 /// member-STRING, independent of membership.
 ///
 /// Classification: a member is a CHILD iff its name appears in any
@@ -2352,7 +2352,7 @@ fn emit_opening_tax_year(
 }
 
 /// Emit one `CashflowEvent::RecurringIncomeStarted` per declared income
-/// stream (plus its growth-step `Modified` stream — merrillfront-3yzi),
+/// stream (plus its growth-step `Modified` stream),
 /// after validating employer ⇔ tax-character consistency and the growth
 /// rate.
 fn emit_income_streams(
@@ -2765,7 +2765,7 @@ fn rent_rung_rent(
     }
 }
 
-/// Desugar `housing_needs` FLEX rungs (ADR 0074 tiered-ladder, tk 2z5brx) into the
+/// Desugar `housing_needs` FLEX rungs (ADR 0074 tiered-ladder) into the
 /// existing primitives BEFORE the rest of compile runs. Each grade contributes
 /// one marginal rental expense and a cumulative shared funding target (ADR 0132),
 /// derived from home-cost. Its buy side re-specs the purchase catalogue in
@@ -3215,7 +3215,7 @@ fn emit_housing_buy_catalogue(
         // stops paying (net 0 against the debit by construction). A World-B
         // phase has no universal-rent stream ⇒ zero dividend (nothing was
         // being paid). Sizing the dividend to the BOUGHT home minted the
-        // rung-vs-essential spread as phantom investable cash (tk 4acv1e);
+        // rung-vs-essential spread as phantom investable cash;
         // the owned home's niceness is priced by the grade goals (ADR 0119
         // merge scores owned rungs 1.0), never as cash.
         let phase_dividend = match phase_rent(anchors, &ph.spec)? {
@@ -3243,7 +3243,7 @@ fn emit_housing_buy_catalogue(
             // It is deliberately NOT the imputed-rent dividend: the dividend
             // mirrors the universal-rent DEBIT (net 0, ADR 0123) — an
             // owner-occupier stops paying rent, they don't earn their home's
-            // rental value (tk 4acv1e: sizing the dividend to the bought rung
+            // rental value (sizing the dividend to the bought rung
             // minted the rung-vs-essential spread as phantom investable cash).
             let counterfactual = |pct: home_cost::Percentile| {
                 anchors
@@ -3837,7 +3837,7 @@ thin_market = true
         );
     }
 
-    // ---- tiered-ladder flex_tiers desugar (ADR 0074 revision, tk 2z5brx) ----
+    // ---- tiered-ladder flex_tiers desugar (ADR 0074 revision) ----
 
     /// Two condo neighbourhoods for the desugar: `floorville` rents $2,000/mo (an
     /// essential floor), `nicetown` $2,500/mo (a flex rung). Premium at p50 =
@@ -4732,7 +4732,7 @@ high = 5000.0
         // Rung 2 = nicetown detached 4br p50: price $2.0M; dividend = the SAME
         // phase debit ($2,000) — NOT the whole-house band ($4,000) or the spec
         // rent ($2,600). Sizing it to the bought rung minted the spread as
-        // phantom cash (tk 4acv1e).
+        // phantom cash.
         assert_eq!(floor2.2, Decimal::from(2_000_000));
         assert_eq!(floor2.3, Decimal::from(2_000));
         assert!(!floor2.4);

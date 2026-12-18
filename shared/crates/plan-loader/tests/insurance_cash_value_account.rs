@@ -1,4 +1,4 @@
-//! merrillfront-7iky Task 1: the `insurance-cash-value` account type.
+//! The `insurance-cash-value` account type.
 //!
 //! Whole-life-insurance cash value is modeled as a non-market, tax-deferred
 //! account. These tests pin the YAML → domain mapping for the new variant.

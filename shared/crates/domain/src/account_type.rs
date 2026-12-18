@@ -28,13 +28,13 @@ pub enum AccountType {
     Rrsp,
     /// CA Tax-Free Savings Account.
     Tfsa,
-    /// Whole-/permanent-life-insurance cash value (merrillfront-7iky spike).
+    /// Whole-/permanent-life-insurance cash value.
     /// Non-market: the balance is driven solely by the life-insurance overlay
     /// (premiums + the policy's declared accumulation), never by the market
     /// sleeve returns — so it is never rebalanced. Tax-deferred: draws are
     /// tax-free in this spike (like Roth/TFSA/HSA), no taxable event on
     /// withdrawal. Non-market growth, draw-order, and accumulation logic land
-    /// in later 7iky tasks.
+    /// in later tasks.
     InsuranceCashValue,
     /// CA non-registered (taxable) account.
     CaNonRegistered,

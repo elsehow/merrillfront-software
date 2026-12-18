@@ -8,7 +8,7 @@ use domain::{
 use events::{Actor, EventEnvelope};
 use serde::{Deserialize, Serialize};
 
-pub const VARIANT: &str = "OpeningExecution::CashFunding";
+pub(crate) const VARIANT: &str = "OpeningExecution::CashFunding";
 
 /// Cash belongs to the declared physical brokerage account but is represented
 /// as a distinct native currency account. This records funding, not a new cash

@@ -4,7 +4,7 @@
 
 use super::Sleeve;
 use domain::symbol::Symbol;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// The same compensated pricing sum for valuation and custody compaction.
 /// Keeping both coordinates identical preserves all subsequent additions.
@@ -37,7 +37,7 @@ impl PricingUnits {
 /// the security quote. Keep that quote with the exact displayed state it priced.
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "UncheckedQuoteAnchor")]
-pub struct QuoteAnchor {
+pub(crate) struct QuoteAnchor {
     price: f64,
     value: f64,
     units: f64,
@@ -92,8 +92,7 @@ impl super::PortfolioState {
             let mut price: Option<f64> = None;
             let mut missing = vec![];
             for (id, account) in &mut self.accounts {
-                if account.overlay_managed
-                    || super::constant_priced(account.account_type)
+                if super::constant_priced(account.account_type)
                     || self.replacement_journal.security(&symbol, *id).1.is_some()
                 {
                     continue;
@@ -167,14 +166,6 @@ impl Sleeve {
         Ok(())
     }
 
-    /// Commit custody's priced value after a purchase. Bound the correction
-    /// first; this prevents repeated sub-ULP credits accumulating into repricing.
-    pub(crate) fn reconcile_source_quote(&mut self, price: f64) -> Result<(), &'static str> {
-        self.retain_source_quote(price)?;
-        self.set_value(price * self.pricing_units());
-        self.retain_source_quote(price)
-    }
-
     /// Capture before changing quantities OR value. Never snapshot the
     /// intermediate state between a quantity drain and its dollar debit.
     pub(crate) fn disposal_quotes(&self) -> BTreeMap<Symbol, f64> {
@@ -190,30 +181,6 @@ impl Sleeve {
                 .or_insert(scale * lot.price_weight);
         }
         quotes
-    }
-
-    /// Keep only prices whose last units left. No second source of live prices.
-    pub(crate) fn retain_exited_quotes(&mut self, before: BTreeMap<Symbol, f64>) {
-        let live: BTreeSet<_> = self
-            .lots
-            .iter()
-            .filter(|lot| lot.quantity > 0.)
-            .map(|lot| &lot.symbol)
-            .collect();
-        self.unheld_quotes
-            .retain(|symbol, _| !live.contains(symbol));
-        self.unheld_quotes.extend(
-            before
-                .into_iter()
-                .filter(|(symbol, _)| !live.contains(symbol)),
-        );
-    }
-
-    pub(super) fn clear_positions(&mut self) {
-        let before = self.disposal_quotes();
-        self.set_value(0.);
-        self.lots.clear();
-        self.retain_exited_quotes(before);
     }
 
     /// The same leg return/ex-distribution factor as the held sleeve, including
@@ -239,43 +206,14 @@ impl Sleeve {
             .or_else(|| self.unheld_quotes.get(symbol).copied())
             .filter(|price| price.is_finite() && *price > 0.)
     }
-
-    /// Return (unit price, relative price weight) before minting. New synthetic
-    /// properties establish their original coordinate once; an exited property
-    /// reuses its continuously modeled price instead of restarting at inception.
-    pub(super) fn purchase_quote(&self, symbol: &str) -> (f64, f64) {
-        let units = self.pricing_units();
-        let live_scale = (self.value() > 0. && units > 0.).then(|| self.quote_for_units(units));
-        if let Some(scale) = live_scale
-            && let Some(lot) = self
-                .lots
-                .iter()
-                .find(|lot| lot.quantity > 0. && lot.symbol.as_str() == symbol)
-        {
-            return (scale * lot.price_weight, lot.price_weight);
-        }
-        let price = self
-            .unheld_quotes
-            .get(&Symbol::new(symbol))
-            .copied()
-            .unwrap_or(f64::from(portfolio::units::SYNTHETIC_SHARE_PRICE));
-        assert!(
-            price.is_finite() && price > 0.,
-            "invalid acquisition unit quote"
-        );
-        (price, live_scale.map_or(1., |scale| price / scale))
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::portfolio_state::PortfolioState;
-    use domain::{asset_class::AssetClass, id::AccountId, time::Date};
+    use domain::id::AccountId;
 
-    fn at() -> Date {
-        Date::from_ymd(2026, 6, 1).unwrap()
-    }
     fn book(stock: bool) -> (PortfolioState, AccountId) {
         let mut p = PortfolioState::new(10_000., if stock { 1. } else { 0. });
         let id = *p.accounts.keys().next().unwrap();
@@ -288,9 +226,6 @@ mod tests {
         sleeve.lots[0].quantity = 100.;
         sleeve.lots[0].basis.us_per_unit = 80.;
         (p, id)
-    }
-    fn approx(a: f64, b: f64) {
-        assert!((a - b).abs() < 1e-8, "{a} != {b}");
     }
 
     #[test]
@@ -317,72 +252,6 @@ mod tests {
             }))
             .is_err()
         );
-    }
-
-    #[test]
-    fn scalar_depletion_clears_rounding_custody_and_retains_purchase_price() {
-        for (stock, priority) in [false, true].into_iter().flat_map(|stock| {
-            [
-                crate::withdrawal_sourcing::SleevePriority::ProRata,
-                crate::withdrawal_sourcing::SleevePriority::EquityFirst,
-                crate::withdrawal_sourcing::SleevePriority::BondFirst,
-            ]
-            .map(|priority| (stock, priority))
-        }) {
-            let (mut p, id) = book(stock);
-            let account = p.accounts.get_mut(&id).unwrap();
-            let sleeve = if stock {
-                &mut account.equity
-            } else {
-                &mut account.bond
-            };
-            // The priced withdrawal and scalar budget round independently.
-            // A terminal budget of zero may leave a positive sub-cent receipt.
-            sleeve.lots[0].quantity = 1.04638520070921e-14;
-            sleeve.set_value(sleeve.lots[0].quantity * 100.);
-            let symbol = sleeve.lots[0].symbol.clone();
-            account.reconcile_to_sourced(0., priority);
-            assert_eq!(account.balance(), 0.);
-            assert!(account.equity.lots.is_empty() && account.bond.lots.is_empty());
-            account.grow_sleeves(0.01, 0.01);
-            let sleeve = if stock {
-                &mut account.equity
-            } else {
-                &mut account.bond
-            };
-            approx(sleeve.purchase_quote(symbol.as_str()).0, 101.);
-            sleeve.credit_minting_lot(
-                101.,
-                at(),
-                if stock {
-                    AssetClass::Equity
-                } else {
-                    AssetClass::Bond
-                },
-                symbol.as_str(),
-                1.,
-            );
-            approx(sleeve.lots[0].quantity, 1.);
-            approx(sleeve.value(), 101.);
-            let restored: Sleeve =
-                serde_json::from_slice(&serde_json::to_vec(sleeve).unwrap()).unwrap();
-            assert_eq!(restored, *sleeve);
-        }
-    }
-
-    #[test]
-    fn scalar_reconciliation_keeps_sub_ulp_bond_value() {
-        let mut p = PortfolioState::new(1., 1.);
-        let id = *p.accounts.keys().next().unwrap();
-        let account = p.accounts.get_mut(&id).unwrap();
-        account.bond = account.equity.clone();
-        account.bond.lots[0].quantity = 1e-20;
-        account.bond.set_value(1e-20);
-        account.reconcile_to(2.);
-        assert_eq!(account.balance(), 2.);
-        assert_eq!(account.bond.value(), 2e-20);
-        account.grow_sleeves(0.01, 0.01);
-        assert!(account.bond.value() > 0.);
     }
 
     #[test]
@@ -416,21 +285,6 @@ mod tests {
                 assert_eq!(restored, *sleeve);
             }
         }
-    }
-
-    #[test]
-    fn repeated_purchases_preserve_source_prices_and_genuine_embedded_gain() {
-        let (mut p, id) = book(true);
-        let sleeve = &mut p.accounts.get_mut(&id).unwrap().equity;
-        let price = sleeve.common_quote();
-        for _ in 0..100 {
-            sleeve.credit_minting_lot(0.01, at(), AssetClass::Equity, "SYNTH_STOCKS", 1.);
-            assert_eq!(sleeve.common_quote(), price);
-        }
-        let receipt =
-            crate::realization::realize_taxable_withdrawal_at_fx(sleeve, sleeve.value(), at(), 1.);
-        assert_eq!(receipt.sells[0].tax.us_gain, 2000.);
-        assert!(receipt.sells[1..].iter().all(|sale| sale.tax.us_gain == 0.));
     }
 
     #[test]

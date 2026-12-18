@@ -23,7 +23,7 @@ use rust_decimal::prelude::ToPrimitive;
 /// `housing_needs` ladder (ADR 0074), not `expenses`, so its FLOOR (the active
 /// phase's base spec) is added separately; a World-B / anchor-load-failure phase
 /// contributes 0.
-pub fn monthly_lifestyle_usd(plan: &Plan) -> f64 {
+pub(crate) fn monthly_lifestyle_usd(plan: &Plan) -> f64 {
     let cad_per_usd = market::historical::fx::FX_BASE_LEVEL
         .to_f64()
         .unwrap_or(1.0);
@@ -106,7 +106,7 @@ fn housing_floor_monthly_usd(plan: &Plan, eval_year: Option<i32>, cad_per_usd: f
 ///
 /// [`per_member_returns_for_year`]: tax_optimize::per_member_returns_for_year
 /// [`settle_year`]: tax_optimize::settle_year
-pub fn estimated_annual_tax_usd(
+pub(crate) fn estimated_annual_tax_usd(
     plan_log: &events::EventLog,
     tax_year: i32,
     horizon_end: domain::time::Date,
@@ -167,7 +167,7 @@ pub fn monthly_burn_usd(
 /// the currency always comes from the YAML. Errors on a `Cad` buffer: the buffer
 /// holds the USD numéraire by design. A CAD buffer would only matter via a
 /// currency-matched draw (pay CAD essentials CAD→CAD with no draw-month FX) —
-/// i.e. re-creating the FX-hedge mechanism that ADR 0087 / tk fy0eem deprecated,
+/// i.e. re-creating the FX-hedge mechanism that ADR 0087 / deprecated,
 /// to re-confirm a settled null (the fx-hedge-confound research found USD
 /// dominated CAD 8/0; the value was the safe buffer, not the currency). FX on
 /// income and expenses is already modeled as frictionless monthly spot at each
@@ -266,7 +266,7 @@ expenses:
 
     /// A `cad` cash buffer errors loudly: the buffer holds the USD numéraire by
     /// design (liability-currency matching tested + deprecated, ADR 0087 /
-    /// fy0eem) rather than silently holding a buffer whose currency knob is inert.
+    ///) rather than silently holding a buffer whose currency knob is inert.
     #[test]
     fn cad_cash_buffer_errors_intentionally_unsupported() {
         let cb = CashBuffer {

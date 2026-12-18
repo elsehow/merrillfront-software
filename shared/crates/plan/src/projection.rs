@@ -72,8 +72,7 @@ impl Projection for HouseholdProjection {
         }
         let event = codec::household::decode(env)?;
         // Calendar day of the event — single source of truth, recovered from
-        // the envelope rather than duplicated in payloads. See
-        // docs/conventions/time-types.md.
+        // the envelope rather than duplicated in payloads.
         let at = env.occurred_at.date();
         match event {
             HouseholdEvent::Founded {

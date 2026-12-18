@@ -12,8 +12,7 @@
 //!
 //! **Discipline rule for the next bump:** if a future change can't keep
 //! greenfield discipline (real v2 envelopes exist on disk that need
-//! reading after v3 lands), revive the deferred-V1 pattern documented
-//! in `docs/conventions/codec-and-schema-evolution.md` — snapshot v2
+//! reading after v3 lands), revive the deferred-V1 pattern — snapshot v2
 //! as a frozen struct in `codec/household_v2.rs`, add an `upcast_v2`,
 //! and bump `encode()` to write `schema_version: 3`.
 //!
@@ -45,7 +44,7 @@ const SCHEMA_VERSION: u32 = 2;
 /// Serialization is infallible — `HouseholdEvent` is composed entirely of
 /// types whose `Serialize` impls cannot fail (no `Map<K, _>` with non-string
 /// keys, no custom serializers that propagate errors).
-pub fn encode(
+pub(crate) fn encode(
     event: &HouseholdEvent,
     id: EventId,
     occurred_at: Timestamp,

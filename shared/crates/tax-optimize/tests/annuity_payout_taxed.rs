@@ -1,5 +1,5 @@
 //! Post-tax behavioral test for the non-qualified-annuity payout split
-//! (merrillfront-n4fo / ADR 0062 §2/§3).
+//! (ADR 0062 §2/§3).
 //!
 //! Proves the END-TO-END tax path the tax-aware sequencer runs on an annuity:
 //! the runner splits each year's payout into a tax-free return-of-basis segment
@@ -9,7 +9,7 @@
 //! (`projection.rs::materialize_year`); the tax projection routes the taxable
 //! segment to US 1040 line 5b + CA T1 line 11500 (the IRA/401(k) foreign-pension
 //! lines, treaty-mediated); and `settle_year` taxes it with the Article XXIV FTC
-//! — so the after-tax annuity value is strictly BELOW the (pre-n4fo) tax-free
+//! — so the after-tax annuity value is strictly BELOW the (earlier) tax-free
 //! baseline.
 //!
 //! This uses the REAL realization → routing → settlement code, no MC fixture: a
@@ -183,7 +183,7 @@ fn taxable_annuity_segment_routes_to_pension_lines_and_is_taxed() {
 
 #[test]
 fn post_tax_annuity_value_is_below_the_tax_free_baseline() {
-    // Same gross payout two ways: SPLIT (n4fo: part taxable) vs the pre-n4fo
+    // Same gross payout two ways: SPLIT (part taxable) vs the earlier
     // BASELINE (the whole payout tagged TaxFree, untaxed). The split must yield
     // MORE tax — i.e. a LOWER after-tax annuity value — which is the whole point
     // of ADR 0062 (annuitization is no longer over-credited).
@@ -207,7 +207,7 @@ fn post_tax_annuity_value_is_below_the_tax_free_baseline() {
     let (us_s, ca_s, m_s) = project(&split_log, member);
     let tax_split = settle_total_usd(&us_s, &ca_s, m_s);
 
-    // BASELINE log (one full-amount TaxFree segment — the pre-n4fo behavior).
+    // BASELINE log (one full-amount TaxFree segment — the earlier behavior).
     let mut base_log = EventLog::in_memory();
     let mut c2 = 0u64;
     let full_taxfree = annuity_segment(gross_monthly, member, TaxFacet::TaxFree, &mut c2);

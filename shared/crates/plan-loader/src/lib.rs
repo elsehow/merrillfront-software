@@ -391,8 +391,7 @@ mod flex_tiers_tests {
 /// name. Each donor's contribution is a per-month vector; the caller
 /// resolves donor names to `MemberId` and applies mortality-capping at
 /// scoring time. Replaces the v1.1.4 flat-sum extractor so per-donor
-/// mortality termination on `MemberDeceased` is possible (closes
-/// merrillfront-n6w).
+/// mortality termination on `MemberDeceased` is possible.
 ///
 /// Flex cashflow items whose `beneficiary == beneficiary_name` and
 /// whose `member == Some(donor_name)` contribute to `donor_name`'s

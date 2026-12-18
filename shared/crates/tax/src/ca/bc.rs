@@ -18,8 +18,8 @@ use super::CaTaxError;
 
 /// Parsed `data/tax/bc/brackets_2026.yaml`, embedded at compile time via
 /// `include_str!` and parsed exactly once. Keeps `crates/tax` pure (no
-/// runtime filesystem reads) and deployable outside its build tree
-/// (merrillfront-9zk.72). Panics on first access if the YAML is malformed.
+/// runtime filesystem reads) and deployable outside its build tree.
+/// Panics on first access if the YAML is malformed.
 pub(crate) fn brackets_doc_2026() -> &'static serde_yaml::Value {
     static DOC: LazyLock<serde_yaml::Value> = LazyLock::new(|| {
         const RAW: &str = include_str!("../../../../data/tax/bc/brackets_2026.yaml");
@@ -121,7 +121,7 @@ fn load_rate(tax_year: i32, key: &str) -> Result<rust_decimal::Decimal, CaTaxErr
 /// rebuilt the `Vec<Bracket>` (with `Decimal::from_i64`/`from_f64` per entry)
 /// on *every* call — per turn, per member, per jurisdiction. The brackets are
 /// static 2026 constants, so materialize them exactly once here and hand back a
-/// `&'static` reference (merrillfront-j515.6).
+/// `&'static` reference.
 ///
 /// Panics on first access if the vendored YAML is malformed — same failure mode
 /// as [`brackets_doc_2026`], which already `.expect()`s on the raw doc.

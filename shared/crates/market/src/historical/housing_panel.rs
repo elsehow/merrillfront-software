@@ -1,5 +1,5 @@
 //! `HousingPanel` — the global-developed housing return process, loaded from the
-//! Jordà–Schularick–Taylor Macrohistory derived panel (ADR 0074 inc2a, tk m3ptr5).
+//! Jordà–Schularick–Taylor Macrohistory derived panel (ADR 0074 inc2a).
 //!
 //! This module is **data-loading only**, the housing analogue of
 //! [`crate::historical::global_panel`]. It parses the committed, derived CSV

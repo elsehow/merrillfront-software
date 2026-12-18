@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Severity {
+pub(crate) enum Severity {
     Information,
     Caution,
     Blocker,
@@ -93,7 +93,7 @@ codes! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Warning {
     pub code: WarningCode,
-    pub severity: Severity,
+    pub(crate) severity: Severity,
     /// actual, target, before/actual, after/actual, fund:SYMBOL, proposal, etc.
     pub scope: String,
     pub message: String,
@@ -121,43 +121,43 @@ impl Warning {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SourceFacts {
-    pub symbol: String,
-    pub as_of: Option<Date>,
-    pub checked_on: Option<Date>,
-    pub max_holdings_age_days: Option<u32>,
-    pub max_checked_age_days: Option<u32>,
-    pub source_id: String,
+pub(crate) struct SourceFacts {
+    pub(crate) symbol: String,
+    pub(crate) as_of: Option<Date>,
+    pub(crate) checked_on: Option<Date>,
+    pub(crate) max_holdings_age_days: Option<u32>,
+    pub(crate) max_checked_age_days: Option<u32>,
+    pub(crate) source_id: String,
     #[serde(default)]
-    pub zero_weight_rows: u64,
+    pub(crate) zero_weight_rows: u64,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Finding {
-    pub code: WarningCode,
-    pub scope: String,
+pub(crate) struct Finding {
+    pub(crate) code: WarningCode,
+    pub(crate) scope: String,
     #[serde(default)]
-    pub evidence: BTreeMap<String, String>,
+    pub(crate) evidence: BTreeMap<String, String>,
 }
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WarningRequest {
-    pub evaluated_on: Date,
-    pub projection: Option<Projection>,
-    pub review: Option<CompanyReview>,
+    pub(crate) evaluated_on: Date,
+    pub(crate) projection: Option<Projection>,
+    pub(crate) review: Option<CompanyReview>,
     #[serde(default)]
-    pub sources: Vec<SourceFacts>,
+    pub(crate) sources: Vec<SourceFacts>,
     #[serde(default)]
-    pub findings: Vec<Finding>,
-    pub identity_basis: Option<String>,
+    pub(crate) findings: Vec<Finding>,
+    pub(crate) identity_basis: Option<String>,
     #[serde(default)]
-    pub analysis_only: bool,
+    pub(crate) analysis_only: bool,
     #[serde(default)]
-    pub assumptions: Vec<String>,
+    pub(crate) assumptions: Vec<String>,
 }
 #[derive(Debug, Serialize)]
 pub struct WarningReport {
-    pub schema_version: u32,
+    pub(crate) schema_version: u32,
     pub warnings: Vec<Warning>,
     pub unassessed_domains: Vec<&'static str>,
     pub execution_authority: bool,

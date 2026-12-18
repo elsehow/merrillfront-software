@@ -152,7 +152,7 @@ mod finiteness_tests {
         }
     }
 
-    /// merrillfront-mf8 byte-identity guard for the CSV-loaded migration.
+    /// byte-identity guard for the CSV-loaded migration.
     ///
     /// The ~17.9k f32 tables (`v7::SERIES`, `v7_extension::{REAL_RATE,
     /// INFLATION}_SERIES`, the two empirical-stats tables) moved out of Rust

@@ -31,20 +31,20 @@ use crate::withdrawal::result::{MonthResult, SingleMonthOutcomePublic};
 
 #[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TpawExpectedRunData {
-    pub wealth_starting: f64,
+pub(crate) struct TpawExpectedRunData {
+    pub(crate) wealth_starting: f64,
     /// Elasticity of flexible-goal spending (= upstream `extra_withdrawal_goals`)
     /// with respect to total wealth. Drives normal-run scaling.
-    pub elasticity_of_flexible_goals_wrt_wealth: f32,
-    pub elasticity_of_legacy_goals_wrt_wealth: f32,
+    pub(crate) elasticity_of_flexible_goals_wrt_wealth: f32,
+    pub(crate) elasticity_of_legacy_goals_wrt_wealth: f32,
 }
 
 /// Output of [`compute_tpaw_expected_run_data`]: the per-month expected-run
 /// anchor data.
-pub struct TpawExpectedRunOutput {
+pub(crate) struct TpawExpectedRunOutput {
     /// Per-month expected-run data (wealth + elasticities) consumed by every
     /// normal run.
-    pub expected_data: Vec<TpawExpectedRunData>,
+    pub(crate) expected_data: Vec<TpawExpectedRunData>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -311,7 +311,7 @@ fn single_month(
 #[cfg(test)]
 #[inline]
 #[allow(clippy::too_many_arguments)]
-pub fn single_month_with_savings_allocation(
+pub(crate) fn single_month_with_savings_allocation(
     balance_starting: f64,
     current_month_income: f64,
     current_month_essential_expense: f64,
@@ -409,7 +409,7 @@ pub(crate) fn single_month_with_spending(
 /// The opening snapshot of one expected month. Keeping this in the same core
 /// lets conditional continuations change their cashflows/allocation at dated
 /// forks without independently reimplementing TPAW's wealth or elasticity math.
-pub fn expected_month_data(
+pub(crate) fn expected_month_data(
     balance: f64,
     income: f64,
     essential: f64,
@@ -436,7 +436,7 @@ pub fn expected_month_data(
 /// Per-month `TpawExpectedRunData` (elasticity scaling factors) used by every
 /// normal run: a deterministic run at the declared expected returns.
 #[allow(clippy::too_many_arguments)]
-pub fn compute_tpaw_expected_run_data(
+pub(crate) fn compute_tpaw_expected_run_data(
     current_portfolio_balance: f64,
     income_by_mfn: &[f64],
     essential_expenses_by_mfn: &[f64],
@@ -519,7 +519,7 @@ fn single_month_with_rate_recovery(
 /// the caller chooses how to sample them (block bootstrap, etc.).
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn run_tpaw_normal(
+pub(crate) fn run_tpaw_normal(
     current_portfolio_balance: f64,
     income_by_mfn: &[f64],
     essential_expenses_by_mfn: &[f64],
@@ -568,7 +568,7 @@ pub fn run_tpaw_normal(
 
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub fn run_tpaw_expected(
+pub(crate) fn run_tpaw_expected(
     current_portfolio_balance: f64,
     income_by_mfn: &[f64],
     essential_expenses_by_mfn: &[f64],

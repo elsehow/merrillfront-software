@@ -11,8 +11,7 @@
 //!
 //! **Discipline rule for the next bump:** if a future change can't keep
 //! greenfield discipline (real v2 envelopes exist on disk that need
-//! reading after v3 lands), revive the deferred-V1 pattern documented
-//! in `docs/conventions/codec-and-schema-evolution.md` — snapshot v2 as
+//! reading after v3 lands), revive the deferred-V1 pattern — snapshot v2 as
 //! a frozen struct in `codec/person_v2.rs`, add an `upcast_v2`, and
 //! bump `encode()` to write `schema_version: 3`.
 
@@ -34,7 +33,7 @@ const SCHEMA_VERSION: u32 = 2;
 ///
 /// Serialization is infallible — `PersonEvent` is composed entirely of types
 /// whose `Serialize` impls cannot fail.
-pub fn encode(
+pub(crate) fn encode(
     event: &PersonEvent,
     id: EventId,
     occurred_at: Timestamp,

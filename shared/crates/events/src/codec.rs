@@ -52,7 +52,7 @@ pub fn encode_payload<T: Serialize>(
 /// whose `schema_version` differs from `schema_version` as
 /// [`CodecError::UnsupportedSchemaVersion`]. This helper decodes one specified
 /// payload version; a family with persisted versions dispatches before calling
-/// it (see `docs/conventions/codec-and-schema-evolution.md`).
+/// it.
 pub fn decode_payload<T: DeserializeOwned>(
     env: &EventEnvelope,
     variant_prefix: &str,

@@ -1,5 +1,4 @@
-//! Integration tests for `real_growth_rate` → Modified event-stream encoding
-//! (merrillfront-3yzi).
+//! Integration tests for `real_growth_rate` → Modified event-stream encoding.
 //!
 //! The loader emits one `Recurring{Income,Expense}Modified` with
 //! `RecurringChange::PercentIncrease(rate)` at Jan 1 of every plan year after

@@ -2,16 +2,7 @@
 //! tax brackets or cash ledger are implemented here. Every observation must be
 //! from this turn; absence must not fall back to a generic stock/bond return.
 use domain::id::AccountId;
-use serde::Serialize;
 use std::collections::BTreeMap;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, serde::Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum IncomeKind {
-    Interest,
-    OrdinaryDividendUs,
-    CapitalGainDistributionUs,
-}
 
 /// The accounts whose synthetic sleeves stand for their own named fund or
 /// credited contract rather than for the model's, as a plan routes them: a
@@ -20,7 +11,7 @@ pub enum IncomeKind {
 /// from the opening (`PortfolioState::bind_fund_routes`); each month's growth
 /// binds them again.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct FundRoutes(BTreeMap<AccountId, crate::portfolio_state::wash_sale::OwnMarket>);
+pub(crate) struct FundRoutes(BTreeMap<AccountId, crate::portfolio_state::wash_sale::OwnMarket>);
 
 impl FundRoutes {
     /// The accounts `credited`, and those `routed` to a fund, each with
@@ -54,6 +45,3 @@ impl FundRoutes {
         self.0.iter().map(|(id, own)| (*id, *own))
     }
 }
-
-#[cfg(test)]
-mod tests {}

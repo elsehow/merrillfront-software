@@ -1,7 +1,6 @@
 //! Drain primitives, withdrawal ceiling/floor, allocation application.
 //!
-//! Strategy-agnostic. Consumed by every concrete withdrawal strategy
-//! (TPAW today; SPAW in Phase 1d.10).
+//! Strategy-agnostic. Consumed by the TPAW arithmetic.
 //!
 //! Verbatim port from upstream `~/Projects/tpaw/src/lib/simulate/run/run_common.rs`
 //! with our vocabulary mapping applied:
@@ -17,9 +16,6 @@
 //!
 //! The renamed fields propagate through `WithdrawalResult` and the
 //! per-bucket arguments to `apply_withdrawal_ceiling_and_floor`.
-//!
-//! Upstream provenance + SHA pin: see [`SYNC.md`](SYNC.md) (Phase 1d.9
-//! relocated this file from `tpaw/run_common.rs`; SHA inherited).
 
 /// Stateful drain-with-clamp account. Mirrors `AccountForWithdrawal` in
 /// upstream tpaw. Used by the precomputation phase to constrain

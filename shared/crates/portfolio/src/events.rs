@@ -5,7 +5,7 @@
 //! - `TradeEvent` — buy/sell at the lot level (added in next task).
 //!
 //! No payload `at` fields where the calendar day is recoverable from the
-//! envelope's `occurred_at.date()`; per `docs/conventions/time-types.md`.
+//! envelope's `occurred_at.date()`.
 //! Domain-meaningful dates (`opened_at`) stay on payloads.
 
 use domain::account_type::AccountType;

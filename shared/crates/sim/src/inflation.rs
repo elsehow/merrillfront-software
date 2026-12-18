@@ -15,12 +15,6 @@ impl Default for AccountingPriceLevel {
 }
 
 impl AccountingPriceLevel {
-    pub(crate) fn from_checkpoint(value: f64) -> Result<Self, &'static str> {
-        if !value.is_finite() || value <= 0. {
-            return Err("invalid archived accounting price level");
-        }
-        Ok(Self(value))
-    }
     pub(crate) fn value(self) -> f64 {
         self.0
     }

@@ -45,10 +45,10 @@ pub struct MacroIndicators {
     /// realized 12-month trailing Canadian inflation. Like `real_rate`,
     /// this is an annualized real rate-like scalar carried as a LEVEL (NOT
     /// a month-over-month return). The block-bootstrap can emit it as a
-    /// `Sampled` macro leg (`CAD_SHORT_RATE`, bead s71e) read by the SAME
+    /// `Sampled` macro leg (`CAD_SHORT_RATE`) read by the SAME
     /// `hist_idx` as the equity/rate quadruple, so it co-moves with equity
-    /// / FX / `real_rate` by construction (ADR 0029). It feeds the FX-hedge
-    /// CAD-cash bucket return (bead sa3m) and CAD SPIA pricing (bead 7l0y).
+    /// / FX / `real_rate` by construction (ADR 0029). It feeds the
+    /// CAD-cash return and CAD SPIA pricing.
     /// Source: vendored `data/calibration/yields/cad_short_rate_real.csv`
     /// (StatCan v122531, nominal→real), joined onto the V7 calendar in
     /// `observations.rs` via `cad_short_rate::level_at`. Default 0.0 on

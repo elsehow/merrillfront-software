@@ -26,13 +26,9 @@ use domain::id::MemberId;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::annual::AnnualReturn;
 use tax::ca::CaLossCarryforward;
-pub use tax::engine::{Carried, Household};
+pub(crate) use tax::engine::{Carried, Household};
 use tax::us::federal::FilingStatus;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
-
-/// The frozen statutory tax year (ADR 0042). All bracket lookups normalize
-/// to this year regardless of the simulated calendar year.
-pub const FROZEN_TAX_YEAR: i32 = 2026;
 
 /// The minimal survivor facts the US filing-status state machine reads
 /// (ADR 0097). Plain data assembled at the settlement call site — from the
@@ -41,17 +37,17 @@ pub const FROZEN_TAX_YEAR: i32 = 2026;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SurvivorFilingState {
     /// Number of household members still alive at the settled year-end.
-    pub n_alive: usize,
+    pub(crate) n_alive: usize,
     /// Calendar year of the first death in the recorded married pair.
     /// Never supply the death of a single filer or another household member.
     /// `None` while both spouses are alive or when no marriage exists.
-    pub first_death_year: Option<i32>,
+    pub(crate) first_death_year: Option<i32>,
     /// Whether a QSS-qualifying dependent (IRC § 2(a)) exists in the survivor
     /// years. Without one, the QSS window collapses to zero and the survivor
     /// is `Single` from the year after first death.
     /// The branch is kept live (ADR 0097 fork ruling) for a household whose
     /// spouse dies while a child is still a dependent.
-    pub has_qualifying_dependent: bool,
+    pub(crate) has_qualifying_dependent: bool,
 }
 
 /// US filing status for `tax_year`, derived from the household's mortality
@@ -138,7 +134,7 @@ pub struct SettleOutcome {
     pub us_carryover: UsCapitalLossCarryover,
     /// Everything each person carries into the next year, as the engine
     /// returned it.
-    pub carried: Carried,
+    pub(crate) carried: Carried,
 }
 
 /// Settle one tax year's US + per-member CA returns into a [`YearSettlement`],

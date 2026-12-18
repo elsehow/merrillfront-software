@@ -1,7 +1,6 @@
 //! `CashflowView` — typed read facade over `CashflowState`.
 //!
-//! Exposed via `SimView::cashflow()` after Phase 2a Task 6. Per design
-//! D4: the view layer stays general — strategies (TPAW, SPAW, …) define
+//! The view layer stays general — strategies (TPAW, SPAW, …) define
 //! their own `*CashflowProjection` types in their own crates and build
 //! them from `sum_by_mfn` queries here.
 
@@ -52,7 +51,7 @@ pub struct CashflowView<'a> {
     /// (whole-horizon / scoring) view it is the FALLBACK rate for months not
     /// present in `cad_to_usd_by_month`.
     cad_to_usd: Option<ExchangeRate<CAD, USD>>,
-    /// Per-month CAD→USD rates (merrillfront-a9dj fix): when present, a
+    /// Per-month CAD→USD rates (fix): when present, a
     /// `CurrencyFacet::Cad` flow is converted at the rate realized in ITS OWN
     /// month, not the single `cad_to_usd` scalar. This closes the
     /// funding-vs-scoring inconsistency: the strategy funds month-m essentials
@@ -64,7 +63,7 @@ pub struct CashflowView<'a> {
     /// Months absent from the map fall back to `cad_to_usd`.
     cad_to_usd_by_month: Option<std::collections::BTreeMap<YearMonth, ExchangeRate<CAD, USD>>>,
     /// Per-month price level for deflating NOMINAL-tagged flows (the annuity
-    /// payout) to t0-real at read time (merrillfront-ia0j / ADR 0064). This is
+    /// payout) to t0-real at read time (ADR 0064). This is
     /// the inflation-axis analogue of [`Self::cad_to_usd_by_month`]: where the
     /// FX series converts a CAD flow to the USD numéraire at its month's
     /// realized rate, this series converts a NOMINAL flow to real-t0 dollars by
@@ -72,17 +71,17 @@ pub struct CashflowView<'a> {
     /// expected ahead — built by the runner exactly like the FX series).
     ///
     /// `None` ⇒ no deflation (every flow passes at face value), the
-    /// pre-ia0j behavior — so a view built WITHOUT a price-level series sums
+    /// earlier behavior — so a view built WITHOUT a price-level series sums
     /// byte-identically to before. Months absent from the map fall back to
     /// [`Self::price_level_fallback`]. Consumed by [`Self::amount_in_usd_f64`]
     /// (Task 5): a `PathDependenceFacet::Nominal` flow is divided by `P(m)` here.
     ///
-    /// **`Cow` — two provenances (j515.5).** The price-level series reaches a
+    /// **`Cow` — two provenances.** The price-level series reaches a
     /// view from two places with DIFFERENT lifetimes, so it is held as a
     /// `Cow<'a, _>` rather than an owned map (the old shape, which deep-cloned
     /// the caller's map per turn) or a bare `&'a` (which can't express the
     /// owned arm):
-    ///   - `Cow::Borrowed` — the runner-prebuilt `SimView::price_level_series`
+    ///   - `Cow::Borrowed` — a prebuilt price-level series
     ///     (the per-turn HOT PATH): borrowed straight through, zero-copy, so
     ///     the O(turns²) deep clone is gone.
     ///   - `Cow::Owned` — the log-fold series built inside the `cashflow()` /
@@ -101,7 +100,7 @@ pub struct CashflowView<'a> {
     /// does not take a price-level series, so absent ⇒ byte-identical (even a
     /// `Nominal` flow divides by 1.0 → unchanged).
     price_level_fallback: rust_decimal::Decimal,
-    /// Per-year effective earned-income tax rate (ADR 0079; tk `nqm89s`).
+    /// Per-year effective earned-income tax rate (ADR 0079).
     /// `Some(year → rate)` ⇒ the income accessors return earned income NET of
     /// `earned × rate`, so the strategy / NPV / credit / scorer all read
     /// take-home pay (the annual settlement debits only the investment-tax
@@ -167,7 +166,7 @@ impl<'a> CashflowView<'a> {
     }
 
     /// Build a view that converts each `CurrencyFacet::Cad` flow at the rate
-    /// realized in ITS OWN month (merrillfront-a9dj). `levels_by_month` maps a
+    /// realized in ITS OWN month. `levels_by_month` maps a
     /// `YearMonth` to that month's realized `SYNTH_CADUSD` level (USD/CAD); the
     /// stored CAD→USD multiplier is its reciprocal. `fallback_level` covers
     /// months absent from the map (e.g. pre-coverage), mirroring
@@ -217,7 +216,7 @@ impl<'a> CashflowView<'a> {
     }
 
     /// SCORING/STRATEGY constructor that composes per-month FX **and** a
-    /// per-month price level (merrillfront-ia0j / ADR 0064). A scoring view
+    /// per-month price level (ADR 0064). A scoring view
     /// needs BOTH axes: convert each `CurrencyFacet::Cad` flow at its month's
     /// realized FX rate (the `with_fx_per_month` job), and deflate each
     /// NOMINAL-tagged flow (the annuity payout) by its month's price level
@@ -249,7 +248,7 @@ impl<'a> CashflowView<'a> {
     ) -> Self {
         // FX param stays `&` (it is consumed by the reciprocal-derive into the
         // owned `cad_to_usd_by_month`). The price-level series is carried by
-        // `Cow` (j515.5): `Borrowed` for the prebuilt hot path, `Owned` for the
+        // `Cow`: `Borrowed` for the prebuilt hot path, `Owned` for the
         // log-fold — stored directly, no per-turn clone.
         let mut view = Self::with_fx_per_month(state, levels_by_month, fallback_level, observed_at);
         view.price_level_by_month = Some(price_levels_by_month);
@@ -259,7 +258,7 @@ impl<'a> CashflowView<'a> {
 
     /// STRATEGY (per-turn) / general constructor for a price-level series with
     /// **no** FX conversion — the inflation-axis analogue of
-    /// [`with_fx_per_month`](Self::with_fx_per_month) (merrillfront-ia0j / ADR
+    /// [`with_fx_per_month`](Self::with_fx_per_month) (ADR
     /// 0064). Stores `price_levels_by_month` (`YearMonth → P(m)`, `P(0)=1`,
     /// realized behind / expected ahead) plus a `price_level_fallback` for
     /// uncovered months; FX stays at parity (CAD == USD).
@@ -277,7 +276,7 @@ impl<'a> CashflowView<'a> {
         >,
         price_level_fallback: rust_decimal::Decimal,
     ) -> Self {
-        // `Cow` price-level series (j515.5): `Borrowed` for the prebuilt hot
+        // `Cow` price-level series: `Borrowed` for the prebuilt hot
         // path, `Owned` for the log-fold — stored directly, no per-turn clone.
         Self {
             state,
@@ -365,7 +364,7 @@ impl<'a> CashflowView<'a> {
     }
 
     /// The FX step of [`Self::amount_in_usd_f64`]: one flow's amount as USD
-    /// f64 at `ym`'s rate, no deflation. Split out (mjyq) so the batched read
+    /// f64 at `ym`'s rate, no deflation. Split out so the batched read
     /// can skip it for flows whose value the state's read cache pre-computed
     /// (USD-tagged: face value, rate-independent) while CAD-tagged flows keep
     /// this exact per-read Decimal conversion.
@@ -373,7 +372,7 @@ impl<'a> CashflowView<'a> {
         // Per-month rate (scoring view) takes precedence over the flat rate;
         // a month absent from the map falls back to the flat `cad_to_usd`. A
         // flat (per-turn) view has `cad_to_usd_by_month == None`, so this is
-        // byte-identical to the pre-a9dj single-rate path.
+        // byte-identical to the earlier single-rate path.
         let rate = match &self.cad_to_usd_by_month {
             Some(by_month) => by_month.get(&ym).copied().or(self.cad_to_usd),
             None => self.cad_to_usd,
@@ -535,7 +534,7 @@ impl<'a> CashflowView<'a> {
             let (mut inc_sum, mut ess_sum, mut flex_sum, mut earned_sum) =
                 (-0.0f64, -0.0f64, -0.0f64, -0.0f64);
             let flows = self.state.schedule.flows_at(ym);
-            // The state's per-flow read cache (mjyq): classification bits +
+            // The state's per-flow read cache: classification bits +
             // a pre-converted f64 for USD-tagged flows, index-aligned with
             // `flows`. The cached value is the exact pure conversion
             // `amount_in_usd_f64`'s face-value arm performs, so consuming it
@@ -805,7 +804,7 @@ mod tests {
         );
     }
 
-    // ---- per-month FX conversion (merrillfront-a9dj) ----------------------
+    // ---- per-month FX conversion ----------------------
 
     /// CAD $1000 essential in BOTH 2026-01 and 2026-02.
     fn cad_essential_two_months() -> CashflowState {
@@ -830,7 +829,7 @@ mod tests {
     #[test]
     fn with_fx_per_month_converts_each_month_at_its_own_rate() {
         // Jan at level 1.25 → 1000/1.25 = 800; Feb at level 1.00 → 1000.
-        // A single (flat) view would value BOTH months at one rate — the a9dj
+        // A single (flat) view would value BOTH months at one rate — the
         // bug. The per-month view must value each at its OWN realized rate.
         let state = cad_essential_two_months();
         let t = Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap());
@@ -873,7 +872,7 @@ mod tests {
         );
     }
 
-    // ---- price-level series (merrillfront-ia0j / ADR 0064) ----------------
+    // ---- price-level series (ADR 0064) ----------------
 
     /// A USD income of $1000 in BOTH 2026-01 and 2026-02 — exercises
     /// `net_income_at_mfn` / `sum_by_mfn` over a known multi-month income.
@@ -1101,7 +1100,7 @@ mod tests {
         assert!(flex.iter().any(|x| *x != 0.0));
     }
 
-    /// mjyq cache-invalidation lock: a path-emitted envelope folded into the
+    /// cache-invalidation lock: a path-emitted envelope folded into the
     /// LIVE state (the runner's pattern) must leave the batched read both
     /// (a) reflecting the new flow and (b) still bitwise-equal to the three
     /// separate accessors — proving the per-flow read cache is rebuilt with

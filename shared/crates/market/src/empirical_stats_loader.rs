@@ -1,6 +1,6 @@
 //! Shared loader for the vendored V7 per-block-size empirical-stats tables.
 //!
-//! As of merrillfront-mf8 the 1441 `EmpiricalStats32` entries per asset live
+//! The 1441 `EmpiricalStats32` entries per asset live
 //! as two-column data files (`data/historical_monthly_returns/
 //! v7_empirical_stats_{stocks,bonds}.csv`, header `mean,variance`) loaded via
 //! `include_str!`, replacing the prior `[EmpiricalStats32::new(...); 1441]`

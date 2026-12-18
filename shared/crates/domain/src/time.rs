@@ -43,8 +43,8 @@ impl Date {
     }
 
     /// Signed whole-day difference `other − self` (positive when `other` is
-    /// later). Used by the superficial-loss / wash-sale window check
-    /// (merrillfront-gvf): a repurchase within ±30 days of a loss sale denies
+    /// later). Used by the superficial-loss / wash-sale window check:
+    /// a repurchase within ±30 days of a loss sale denies
     /// the loss. Calendar-day count via `chrono`'s `NaiveDate` subtraction (no
     /// clock, pure function of the two dates).
     pub fn days_until(&self, other: &Date) -> i64 {
@@ -155,10 +155,7 @@ impl<'de> Deserialize<'de> for Timestamp {
 
 /// Half-open monthly horizon: `[start_at, start_at + len_months · 1mo)`.
 ///
-/// Exposed by `SimView::horizon()` for samplers and scorers that need to
-/// know how many months forward to walk. Constructed by the runner from
-/// its `turns: Vec<Timestamp>` (Phase 3 task 5.5; see arch doc § 'View
-/// layer' and ADR 0004 D7 amendment).
+/// Constructed from a `turns: Vec<Timestamp>`; says how many months forward to walk.
 ///
 /// Monthly granularity is a Phase 1–3 invariant — the runner's `turns`
 /// vector is one timestamp per month. If a later phase relaxes that,

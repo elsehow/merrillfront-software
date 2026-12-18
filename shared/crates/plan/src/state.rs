@@ -21,21 +21,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 /// Per-person projection state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
-    pub id: MemberId,
+    pub(crate) id: MemberId,
     pub dob: Date,
     pub citizenship: Vec<CountryCode>,
     /// Person's sex. Populated by `PersonProjection` from
-    /// `PersonEvent::Birthed.sex`. Used by Phase 3's
-    /// `MortalitySampler` to pick the right q_x column.
-    pub sex: Sex,
+    /// `PersonEvent::Birthed.sex`. Selects the
+    /// mortality table column.
+    pub(crate) sex: Sex,
     pub tax_jurisdictions: Vec<Jurisdiction>,
     pub died_at: Option<Date>,
     /// Resident in Canada, as last declared (`DeathTaxFactsDeclared`); true
     /// until a declaration says otherwise.
-    pub resident_in_canada: bool,
+    pub(crate) resident_in_canada: bool,
     /// Their legal representative elects under ITA s. 70(6.2) that s. 70(6)
     /// not apply at their death, as last declared; false until declared.
-    pub elects_out_of_rollover: bool,
+    pub(crate) elects_out_of_rollover: bool,
 }
 
 /// Household projection state.
@@ -54,7 +54,7 @@ pub struct Household {
     /// account held alone or in common (a joint account passes to its
     /// surviving joint owners) when no spouse survives them. For a member not
     /// here, the living children inherit equally.
-    pub heirs: BTreeMap<MemberId, domain::contribution_share::ContributionShares>,
+    pub(crate) heirs: BTreeMap<MemberId, domain::contribution_share::ContributionShares>,
 }
 
 /// A member's standing within a specific household.

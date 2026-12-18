@@ -7,7 +7,7 @@ fn finplan_bin() -> PathBuf {
     // Cargo provides CARGO_BIN_EXE_<name> for integration tests in the
     // same crate as the binary; it always points at the binary built
     // for THIS test run (debug under `cargo test`, never stale).
-    // Closes the candidate-order bug from merrillfront-e2s.
+    // Guards the candidate order.
     PathBuf::from(env!("CARGO_BIN_EXE_finplan"))
 }
 

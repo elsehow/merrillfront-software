@@ -84,7 +84,7 @@ pub struct Outputs {
     /// sensitivity.
     #[serde(default = "default_lambda")]
     pub annuity_loading_lambda: f64,
-    /// TERM life-insurance calibration FACTOR (zrxu / ADR 0058). NOT a
+    /// TERM life-insurance calibration FACTOR (ADR 0058). NOT a
     /// market-fetched output — a GLOBAL swappable constant for term-life pricing,
     /// carried here so it rides the `Calibration` SSOT + `--calibration_toml`
     /// override path (mirrors `annuity_loading_lambda`). The model charges the
@@ -97,12 +97,12 @@ pub struct Outputs {
     /// OVER-states medically-**underwritten insured** mortality. At the model's
     /// bootstrap-mean `r̄_nom ≈ 0.0237` the population NET monthly premium for a
     /// healthy 36-yo male's $1M term is **~$137/mo (20-yr)** and **~$191/mo
-    /// (30-yr)** — ~2.4× the npq0 quotes (~$57 / ~$79). A `(1+loading)` form could
+    /// (30-yr)** — ~2.4× the quotes (~$57 / ~$79). A `(1+loading)` form could
     /// never reach the quote; the factor `< 1` DISCOUNTS the population net down
     /// to the underwritten level. It subsumes the **population→select-insured
     /// mortality adjustment + the insurer load** in one calibrated multiplier.
     ///
-    /// **Calibration (cited — `npq0`):** factor **0.4168** charges **$57.1/mo
+    /// **Calibration (cited):** factor **0.4168** charges **$57.1/mo
     /// (20-yr)** and **$79.6/mo (30-yr)** — both inside the PolicyMe /
     /// PolicyAdvisor Canadian bands ($50–65/mo 20-yr, ~$79/mo 30-yr). A SINGLE
     /// factor reproducing BOTH tenors validates it (not a per-tenor fudge).
@@ -113,16 +113,16 @@ pub struct Outputs {
     /// insured death rates), so the factor corrects in the opposite direction.
     #[serde(default = "default_term_life_factor")]
     pub term_life_factor: f64,
-    /// PERMANENT (whole-life) life-insurance calibration FACTOR (zrxu / ADR 0058).
+    /// PERMANENT (whole-life) life-insurance calibration FACTOR (ADR 0058).
     /// Same pricing identity + override path as `term_life_factor`, calibrated to
     /// the permanent quote band. `#[serde(default)]` → `default_permanent_life_factor()`
     /// (1.3871).
     ///
-    /// **Calibration (cited — `npq0`):** the population NET whole-life level
+    /// **Calibration (cited):** the population NET whole-life level
     /// premium for a 36-yo male's $1M is **~$901/mo (~$10.8k/yr)** at the model's
     /// discount rate. Factor **1.3871** charges **$1,250/mo = $15,000/yr**, the
     /// midpoint of the PolicyAdvisor participating-whole-life band ($13–17k/yr per
-    /// $1M; npq0). Note the permanent factor is `> 1` while term is `< 1`:
+    /// $1M). Note the permanent factor is `> 1` while term is `< 1`:
     /// population mortality over-prices the rare near-term death (term) much more
     /// than the eventual-certain death (permanent), and the permanent factor also
     /// ABSORBS the deferred exempt-policy cash-value pre-funding.
@@ -136,7 +136,7 @@ pub struct Outputs {
     /// models the cash-value accumulation explicitly.
     #[serde(default = "default_permanent_life_factor")]
     pub permanent_life_factor: f64,
-    // NB: the IDI premium left calibration entirely (ADR 0070, merrillfront-izio).
+    // NB: the IDI premium left calibration entirely (ADR 0070).
     // It is now a CONFIGURED per-owner product in `household.yaml`
     // (`disability_insurance:`), not a derived `base × di_premium_factor`. The
     // former `di_premium_factor` output was removed; any stale TOML key is ignored
@@ -150,13 +150,13 @@ fn default_lambda() -> f64 {
 }
 
 /// Default term-life calibration factor (0.4168) — see `Outputs::term_life_factor`
-/// for the npq0 calibration (population→select-insured adjustment + load; < 1).
+/// for the calibration (population→select-insured adjustment + load; < 1).
 fn default_term_life_factor() -> f64 {
     0.4168
 }
 
 /// Default permanent-life calibration factor (1.3871) — see
-/// `Outputs::permanent_life_factor` for the npq0 calibration (includes the
+/// `Outputs::permanent_life_factor` for the calibration (includes the
 /// deferred cash-value absorption; > 1).
 fn default_permanent_life_factor() -> f64 {
     1.3871
@@ -244,7 +244,7 @@ annual_empirical_log_variance_stocks = 0.04
         // A pre-n7b snapshot omits `annuity_loading_lambda` → defaults to 0.06
         // (Boyer 2019), so goldens / existing TOMLs don't churn.
         assert_eq!(parsed.outputs.annuity_loading_lambda, 0.06);
-        // A pre-zrxu snapshot omits the life-insurance factors → defaults
+        // An earlier snapshot omits the life-insurance factors → defaults
         // (npq0-calibrated 0.4168 / 1.3871), so existing TOMLs don't churn.
         assert_eq!(parsed.outputs.term_life_factor, 0.4168);
         assert_eq!(parsed.outputs.permanent_life_factor, 1.3871);

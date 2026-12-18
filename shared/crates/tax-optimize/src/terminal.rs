@@ -1,6 +1,6 @@
-//! Terminal-member detection (axis C of the 9zk.71 settlement unification).
+//! Terminal-member detection (axis C of the settlement unification).
 //!
-//! The DEBIT (`settlement_rewriter.rs`, drives scored wealth) needs to know the
+//! Tax settlement needs to know the
 //! LAST household death: its turn (for the terminal December/death-turn
 //! settlement trigger) and its member (the `dying_member` passed to
 //! `settle_year_terminal`). This is the single, member-aware decode.
@@ -10,43 +10,6 @@
 use domain::id::MemberId;
 use domain::time::Timestamp;
 use events::EventLog;
-use std::collections::BTreeSet;
-
-/// Decode the LAST `HouseholdEvent::MemberDeceased` envelope in `log` and
-/// return its `(occurred_at, member)`, or `None` if no death is recorded.
-///
-/// The log appends `MemberDeceased` in chronological turn order, so the last
-/// such envelope is the last (terminal) death. This is the single source of
-/// truth for terminal-member detection across the debit and report paths.
-pub fn last_death(log: &EventLog) -> Option<(Timestamp, MemberId)> {
-    log.iter()
-        .filter(|env| env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT)
-        .filter_map(|env| match plan::codec::household::decode(env) {
-            Ok(plan::HouseholdEvent::MemberDeceased { member, .. }) => {
-                Some((env.occurred_at, member))
-            }
-            _ => None,
-        })
-        .last()
-}
-
-/// Decode the FIRST (earliest) `HouseholdEvent::MemberDeceased` envelope in
-/// `log` and return its `(occurred_at, member)`, or `None` if no death is
-/// recorded. The log appends `MemberDeceased` in chronological turn order, so
-/// the first such envelope is the first death.
-///
-/// This is a mortality observation, not evidence of a spouse's death. Filing
-/// status uses `FilingHistory` and requires a recorded marriage.
-pub fn first_death(log: &EventLog) -> Option<(Timestamp, MemberId)> {
-    log.iter()
-        .filter(|env| env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT)
-        .find_map(|env| match plan::codec::household::decode(env) {
-            Ok(plan::HouseholdEvent::MemberDeceased { member, .. }) => {
-                Some((env.occurred_at, member))
-            }
-            _ => None,
-        })
-}
 
 /// Decode EVERY `HouseholdEvent::MemberDeceased` in `log`, in chronological
 /// (turn) order, as `(occurred_at, member)`.
@@ -54,12 +17,12 @@ pub fn first_death(log: &EventLog) -> Option<(Timestamp, MemberId)> {
 /// The per-settled-year TERMINAL members both tax orchestrations apply rule B
 /// to are derived from this (via [`terminal_members_in_year`]). Every member
 /// who dies DURING a settled year settles their CA return under terminal rule B
-/// (ITA §111(2)) — not only the last death (merrillfront-4zc8). A first
+/// (ITA §111(2)) — not only the last death. A first
 /// decedent's death-year loss bank must offset their death-year ordinary income
 /// and then EXPIRE (no spousal transfer of a net-capital-loss carryforward),
 /// exactly as ADR 0046 §4 specifies; the pre-fix code left a non-last
 /// decedent's bank intact, stranding it and overstating death-year CA tax.
-pub fn all_deaths(log: &EventLog) -> Vec<(Timestamp, MemberId)> {
+pub(crate) fn all_deaths(log: &EventLog) -> Vec<(Timestamp, MemberId)> {
     log.iter()
         .filter(|env| env.variant == plan::codec::household::MEMBER_DECEASED_VARIANT)
         .filter_map(|env| match plan::codec::household::decode(env) {
@@ -69,51 +32,6 @@ pub fn all_deaths(log: &EventLog) -> Vec<(Timestamp, MemberId)> {
             _ => None,
         })
         .collect()
-}
-
-/// The set of members whose death is recorded in calendar `year` — the terminal
-/// members for that year's CA settlement (rule B, ITA §111(2)). The SAME
-/// derivation the debit (`settlement_rewriter`) and report paths share, so they
-/// apply rule B to the identical members for a given `(log, year)` (the 9zk.71
-/// debit==report parity invariant, extended from the last death to every
-/// death). Empty ⇒ no death that year ⇒ every member settles normally.
-pub fn terminal_members_in_year(log: &EventLog, year: i32) -> BTreeSet<MemberId> {
-    members_in_year(&all_deaths(log), year)
-}
-
-/// Reuse a single observation when forecasting many years of the same log.
-pub(crate) fn members_in_year(deaths: &[(Timestamp, MemberId)], year: i32) -> BTreeSet<MemberId> {
-    deaths
-        .iter()
-        .filter(|(at, _)| at.year() == year)
-        .map(|(_, member)| *member)
-        .collect()
-}
-
-/// `true` iff `log` records a death that EMPTIES the household — every member
-/// has exited (`exited_at.is_some()`), so no survivor outlives the horizon.
-///
-/// This is the REPORT-side mirror of the DEBIT rewriter's
-/// `view.household().n_alive_members() == 0` guard (settlement_rewriter.rs):
-/// the in-path rewriter applies terminal rule B (ITA §111(2), deemed
-/// disposition) ONLY when the household is empty post-fold, so the REPORT must
-/// gate its terminal settlement on the SAME condition. Without this, a path
-/// where ONE member dies mid-horizon while the survivor outlives the horizon
-/// would settle the death year terminally in the report but normally in the
-/// debit — `report != debit`.
-///
-/// Folds the log through `plan::HouseholdProjection` (the single source of
-/// truth for membership) and counts members with `exited_at.is_none()`, the
-/// exact predicate `n_alive_members()` uses. A log with no `Founded` event
-/// (never a household) projects to `None` ⇒ treated as empty (no member can
-/// survive), but that path also has no `last_death`, so the gate is moot there.
-///
-/// Pure-functional: a log fold, no I/O, no clock, no mutation.
-pub fn household_empty(log: &EventLog) -> bool {
-    events::project(log, &plan::HouseholdProjection, None)
-        .ok()
-        .flatten()
-        .is_none_or(|hh| hh.members.values().all(|m| m.exited_at.is_some()))
 }
 
 /// The household's facts as the tax engine reads them, from the log: each
@@ -144,83 +62,4 @@ pub fn household_from_log(
     }
     let spouses = (people.len() >= 2).then_some((0, 1));
     Ok(tax::engine::Household { people, spouses })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use domain::currency::{Currency, USD};
-    use domain::household::HouseholdRole;
-    use domain::id::{EventId, HouseholdId, MemberId};
-    use domain::time::Date;
-    use events::{Actor, EventLog, SystemActor};
-    use plan::HouseholdEvent;
-
-    fn ts(year: i32) -> Timestamp {
-        Timestamp::from_date(Date::from_ymd(year, 6, 1).unwrap())
-    }
-
-    fn actor() -> Actor {
-        Actor::System(SystemActor::InitialPlanIngest)
-    }
-
-    fn member_added(log: &mut EventLog, member: MemberId, at: Timestamp) {
-        let ev = HouseholdEvent::MemberAdded {
-            household: HouseholdId::new(),
-            member,
-            role: HouseholdRole::Partner,
-        };
-        let env = plan::codec::household::encode(&ev, EventId::new(), at, at, actor());
-        log.append(env).unwrap();
-    }
-
-    fn member_deceased(log: &mut EventLog, member: MemberId, at: Timestamp) {
-        let ev = HouseholdEvent::MemberDeceased {
-            household: HouseholdId::new(),
-            member,
-            wealth_at_death: Currency::<USD>::new(rust_decimal::Decimal::ZERO),
-        };
-        let env = plan::codec::household::encode(&ev, EventId::new(), at, at, actor());
-        log.append(env).unwrap();
-    }
-
-    #[test]
-    fn empty_log_has_no_death() {
-        let log = EventLog::in_memory();
-        assert_eq!(last_death(&log), None);
-    }
-
-    #[test]
-    fn log_with_no_deaths_has_no_death() {
-        let mut log = EventLog::in_memory();
-        member_added(&mut log, MemberId::from_path_local(0, 1), ts(2030));
-        assert_eq!(last_death(&log), None);
-    }
-
-    #[test]
-    fn two_deaths_returns_the_last() {
-        let mut log = EventLog::in_memory();
-        let first = MemberId::from_path_local(0, 1);
-        let last = MemberId::from_path_local(0, 2);
-        member_deceased(&mut log, first, ts(2040));
-        member_deceased(&mut log, last, ts(2050));
-        assert_eq!(last_death(&log), Some((ts(2050), last)));
-    }
-
-    #[test]
-    fn two_deaths_first_death_returns_the_earliest() {
-        // ADR 0097: the survivor phase starts the year AFTER the FIRST death.
-        let mut log = EventLog::in_memory();
-        let first = MemberId::from_path_local(0, 1);
-        let last = MemberId::from_path_local(0, 2);
-        member_deceased(&mut log, first, ts(2040));
-        member_deceased(&mut log, last, ts(2050));
-        assert_eq!(first_death(&log), Some((ts(2040), first)));
-    }
-
-    #[test]
-    fn no_death_has_no_first_death() {
-        let log = EventLog::in_memory();
-        assert_eq!(first_death(&log), None);
-    }
 }

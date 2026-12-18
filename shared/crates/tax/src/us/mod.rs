@@ -2,7 +2,7 @@
 //! qualified vs ordinary, Form 1040 line items.
 
 // AMT intentionally not modeled — see `us_tax_owed` in tax-optimize/src/settle.rs
-// for the FTC-absorption rationale (merrillfront-8xmn). The former `amt` module
+// for the FTC-absorption rationale. The former `amt` module
 // computed only a tentative figure that was never wired into settlement; per the
 // tax ground-up-or-nothing rule, dead-but-wired-looking code was removed.
 pub mod annual_elections;
@@ -25,7 +25,7 @@ use std::sync::LazyLock;
 /// Keeps `crates/tax` pure (no runtime filesystem reads) and deployable
 /// outside its build tree — the table travels in the binary rather than
 /// being re-read and re-parsed from a `CARGO_MANIFEST_DIR`-relative path on
-/// every bracket lookup (merrillfront-9zk.72). Shared by `federal` (ordinary
+/// every bracket lookup. Shared by `federal` (ordinary
 /// brackets + standard deduction) and `cap_gains` (LTCG breakpoints), which
 /// both source the same file.
 ///

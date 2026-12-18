@@ -3,7 +3,7 @@
 use super::PortfolioState;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub enum FundingPolicy {
+pub(crate) enum FundingPolicy {
     /// Existing strategy contracts retain their historical account access.
     #[default]
     Legacy,
@@ -19,31 +19,12 @@ pub enum FundingPolicy {
 }
 
 impl PortfolioState {
-    /// The allocation mandate and saved-pay destination cover unrestricted
-    /// investment accounts, independently of retirement withdrawal eligibility.
-    pub fn can_rebalance(&self, id: &domain::id::AccountId) -> bool {
-        self.can_fund(id)
-            && self.cash_growth(*id) != Some(super::cash::CashGrowth::ConstantNominal)
-            && !self.independent_market_accounts.contains(id)
-            && (self.funding_policy == FundingPolicy::Legacy
-                || self
-                    .account(id)
-                    .is_some_and(|a| a.account_type.is_unrestricted_funding()))
-    }
-    pub fn can_fund(&self, id: &domain::id::AccountId) -> bool {
+    pub(crate) fn can_fund(&self, id: &domain::id::AccountId) -> bool {
         self.account(id).is_some_and(|a| {
             self.funding_policy == FundingPolicy::Legacy
-                || ((a.account_type.is_unrestricted_funding()
-                    || matches!(&self.funding_policy, FundingPolicy::Continuation {dates, as_of}
-                        if dates.get(id).is_some_and(|date| date <= as_of)))
-                    && (!a.overlay_managed
-                        || self.cash_buffer.is_some_and(|b| b.account_id == *id)))
+                || a.account_type.is_unrestricted_funding()
+                || matches!(&self.funding_policy, FundingPolicy::Continuation {dates, as_of}
+                    if dates.get(id).is_some_and(|date| date <= as_of))
         })
-    }
-    pub fn spendable_balance(&self) -> f64 {
-        self.accounts()
-            .filter(|(id, _)| self.can_fund(id))
-            .map(|(_, a)| a.balance_in_numeraire(self.cad_to_usd()))
-            .sum()
     }
 }

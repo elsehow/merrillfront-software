@@ -44,10 +44,10 @@ pub(super) fn validate(marriages: &[Marriage]) -> Result<(), &'static str> {
 /// This is scope evidence, not legal certification or a deductible-loss claim.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Status {
-    pub mode: &'static str,
-    pub inheritance_policy: &'static str,
-    pub spousal_relationships: usize,
-    pub assumptions_used: BTreeSet<String>,
+    pub(crate) mode: &'static str,
+    pub(crate) inheritance_policy: &'static str,
+    pub(crate) spousal_relationships: usize,
+    pub(crate) assumptions_used: BTreeSet<String>,
 }
 
 /// The plan's marriages, each ending when it ends or one spouse leaves the
@@ -93,7 +93,7 @@ impl PortfolioState {
     /// Without a pooled book, bind the plan's marriages: a spouse's purchase
     /// replaces a loss (Pub. 550; ITA s. 251.1(1)(a)). Binding the same
     /// marriages again changes nothing.
-    pub fn bind_unbound_replacement_household(
+    pub(crate) fn bind_unbound_replacement_household(
         &mut self,
         household: &plan::Household,
     ) -> Result<(), &'static str> {

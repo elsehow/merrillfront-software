@@ -242,7 +242,7 @@ fn rank_accounts_for(asset_class: AssetClass, accounts: &[AccountInput]) -> Vec<
 /// `account_type`. Lower tier = more preferred. Returns `None` for
 /// account types excluded from general placement (`Plan529`, which is
 /// education-only, and `InsuranceCashValue`, which is non-market —
-/// merrillfront-7iky).
+///).
 fn tier_for(asset_class: AssetClass, account_type: &AccountType) -> Option<u8> {
     use AccountType as A;
     use AssetClass as C;
@@ -252,8 +252,8 @@ fn tier_for(asset_class: AssetClass, account_type: &AccountType) -> Option<u8> {
         (_, A::Plan529 { .. }) => return None,
 
         // InsuranceCashValue — non-market: no market asset is ever located in
-        // cash value, so it's excluded from general placement, like Plan529
-        // (merrillfront-7iky). Matched first to short-circuit all classes.
+        // cash value, so it's excluded from general placement, like Plan529.
+        // Matched first to short-circuit all classes.
         (_, A::InsuranceCashValue) => return None,
 
         // Equity: prefer tax-free (Roth/TFSA), then taxable (LTCG-favored),

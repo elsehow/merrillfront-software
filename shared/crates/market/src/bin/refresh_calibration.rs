@@ -124,7 +124,7 @@ async fn main() {
             // the snapshot to run a λ sensitivity.
             annuity_loading_lambda: 0.06,
             // Life-insurance factors are GLOBAL swappable constants, NOT
-            // market-fetched (zrxu / ADR 0058): write the npq0-calibrated
+            // market-fetched (ADR 0058): write the npq0-calibrated
             // defaults (term 0.4168, permanent 1.3871 — bare multipliers, the
             // term < 1 population→select-insured discount). Hand-edit for a
             // sensitivity.

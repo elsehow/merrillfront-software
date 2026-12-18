@@ -16,9 +16,6 @@
 //! shape stable (`"123.45"` string, same as before) while giving bincode
 //! a 20-byte `(i128 mantissa, u32 scale)` tuple that skips string parsing
 //! entirely.
-//!
-//! See ADR 0017 amendment (v1.0.8) and
-//! `docs/plans/2026-05-15-v1.0.8-hotdecimal-design.md`.
 
 use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};

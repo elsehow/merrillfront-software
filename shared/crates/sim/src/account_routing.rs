@@ -1,22 +1,17 @@
-//! Account-routing helpers for strategies that have not yet adopted
-//! tax-aware withdrawal sequencing.
-//!
-//! [`proportional_by_balance`] splits a total withdrawal across the open
-//! accounts in proportion to their current balance. Used by SPAW, Das DP,
-//! and TPAW during the multi-account migration window (v2.0.0 epic
-//! merrillfront-3tw, Tasks 15-17); v2.0.0 tax-optimize replaces this with
-//! asset-location-aware sequencing.
+//! Account routing: how a list of accounts pays one spending need, and
+//! [`proportional_by_balance`], which splits a total withdrawal across the open
+//! accounts in proportion to their current balance.
 
 use crate::portfolio_state::PortfolioState;
 use domain::currency::{Currency, USD};
 use domain::id::AccountId;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// How the listed accounts pay a single spending need.
 #[derive(Clone, Copy, Debug, Default)]
-pub enum FundingMethod {
+pub(crate) enum FundingMethod {
     #[default]
     Ordered,
     Proportional,
@@ -112,32 +107,6 @@ pub fn proportional_by_balance(
     portfolio: &PortfolioState,
     total: Currency<USD>,
 ) -> BTreeMap<AccountId, Currency<USD>> {
-    // No exclusions: split across EVERY positive-balance account — genuine `Cash`
-    // accounts included (their dollar debit still happens in `fold_accounts`; the
-    // step-4a Cash arm correctly emits no taxable realization). This is the shared
-    // behavior every non-hedge caller (TPAW / SPAW / Das DP / the runner step-4a
-    // fallback) depends on; sa3m §3 confines the FX-hedge bucket exclusion to
-    // [`proportional_by_balance_excluding`], called ONLY by the hedge overlay.
-    proportional_by_balance_excluding(portfolio, total, &BTreeSet::new())
-}
-
-/// Like [`proportional_by_balance`] but EXCLUDES every account in `skip` from the
-/// split (sa3m §3). The sole consumer is the FX-hedge overlay, which removes its
-/// own CAD-cash bucket — the bucket's draw is the overlay's CAD→CAD first-draw,
-/// NOT a sequencer withdrawal, so it must not appear in the realization split. A
-/// `Cash` bucket left in would (a) silently absorb a share that emits no step-4a
-/// realization (under-funding the realized withdrawal) and (b) weight the other
-/// accounts by the bucket's NATIVE face (CAD-face ≠ USD-face at non-parity FX),
-/// making the realizing USD account realize a DIFFERENT gain in the CAD arm vs the
-/// USD control arm at IDENTICAL FX — the artifact the FX-symmetry fix removes.
-///
-/// `skip` empty ⇒ identical to [`proportional_by_balance`]. The weighting is by
-/// USD numéraire value. Whole-cent USD splits use the cash rule above.
-pub fn proportional_by_balance_excluding(
-    portfolio: &PortfolioState,
-    total: Currency<USD>,
-    skip: &BTreeSet<AccountId>,
-) -> BTreeMap<AccountId, Currency<USD>> {
     let total_dec = total.amount();
     let total_f64 = total_dec.to_f64().unwrap_or(0.0);
     if total_dec <= Decimal::ZERO {
@@ -147,7 +116,7 @@ pub fn proportional_by_balance_excluding(
     let mut usd_only = true;
     let pos_balance: Vec<(AccountId, f64)> = portfolio
         .accounts()
-        .filter(|(id, _)| !skip.contains(*id) && portfolio.can_fund(id))
+        .filter(|(id, _)| portfolio.can_fund(id))
         .filter_map(|(id, a)| {
             usd_only &= a.currency == domain::currency::CurrencyFacet::Usd;
             let v = a.balance_in_numeraire(rate);
@@ -305,7 +274,7 @@ mod tests {
         }
     }
 
-    // ---- sa3m §3 fix-forward: genuine Cash accounts + the excluding variant ----
+    // ----: genuine Cash accounts + the excluding variant ----
 
     /// Build a two-account portfolio with explicit account types via
     /// `from_holdings_with_accounts` (the only path that threads `AccountType`).
@@ -381,46 +350,5 @@ mod tests {
         );
         let sum: Decimal = out.values().map(|c| c.amount()).sum();
         assert_eq!(sum, Decimal::from(10_000));
-    }
-
-    /// The `_excluding` variant drops ONLY the skipped account (the FX-hedge
-    /// bucket), keeping every other account — including genuine Cash — in the
-    /// split. The dropped account's share redistributes to the rest.
-    #[test]
-    fn excluding_variant_drops_only_the_skipped_account() {
-        use domain::account_type::AccountType;
-        let taxable = AccountId::new();
-        let bucket = AccountId::new(); // the FX-hedge Cash bucket (skipped by id)
-        let p = typed_two_account_state(
-            taxable,
-            AccountType::Taxable,
-            50_000.0,
-            bucket,
-            AccountType::Cash,
-            50_000.0,
-        );
-        let skip: BTreeSet<_> = std::iter::once(bucket).collect();
-        let out =
-            proportional_by_balance_excluding(&p, Currency::new(Decimal::from(10_000)), &skip);
-        assert_eq!(out.len(), 1, "the skipped bucket is dropped");
-        assert!(
-            out.contains_key(&taxable),
-            "the non-skipped account remains"
-        );
-        assert!(!out.contains_key(&bucket), "the skipped bucket is absent");
-        // The taxable account absorbs the WHOLE total (the bucket's share went away).
-        assert_eq!(out[&taxable].amount(), Decimal::from(10_000));
-        // Empty skip ⇒ identical to the plain helper (both accounts back in).
-        let plain = proportional_by_balance(&p, Currency::new(Decimal::from(10_000)));
-        let no_skip = proportional_by_balance_excluding(
-            &p,
-            Currency::new(Decimal::from(10_000)),
-            &BTreeSet::new(),
-        );
-        assert_eq!(
-            plain, no_skip,
-            "empty skip == plain proportional_by_balance"
-        );
-        assert_eq!(no_skip.len(), 2, "empty skip keeps the Cash account in");
     }
 }

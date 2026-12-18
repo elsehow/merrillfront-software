@@ -11,11 +11,11 @@ pub struct Sleeve {
     value: f64,
     pub lots: Vec<RuntimeLot>,
     /// Modeled quotes retained after the last units leave; never phantom lots.
-    pub unheld_quotes: BTreeMap<Symbol, f64>,
+    pub(crate) unheld_quotes: BTreeMap<Symbol, f64>,
     /// A source quote retained across a priced custody change. The coordinate
     /// snapshot prevents reuse after an unrelated direct value/unit mutation.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quote_anchor: Option<quotes::QuoteAnchor>,
+    pub(crate) quote_anchor: Option<quotes::QuoteAnchor>,
 }
 
 impl Sleeve {
@@ -32,7 +32,7 @@ impl Sleeve {
         self.value
     }
 
-    pub fn set_value(&mut self, value: f64) {
+    pub(crate) fn set_value(&mut self, value: f64) {
         debug_assert!(
             value.is_finite() && value >= 0.0,
             "sleeve value must be finite and not negative, got {value}"

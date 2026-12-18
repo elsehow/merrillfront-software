@@ -9,26 +9,26 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Row {
-    pub group: String,
-    pub amount: Decimal,
+pub(crate) struct Row {
+    pub(crate) group: String,
+    pub(crate) amount: Decimal,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScenarioRequest {
-    pub template: OptimizerRequest,
+    pub(crate) template: OptimizerRequest,
     /// Rows in consistent units within each fund (values or published weights).
-    pub stock_rows: BTreeMap<Symbol, Vec<Row>>,
-    pub assumptions: Vec<String>,
+    pub(crate) stock_rows: BTreeMap<Symbol, Vec<Row>>,
+    pub(crate) assumptions: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct Scenario {
-    pub kind: &'static str,
+    pub(crate) kind: &'static str,
     pub model_request: OptimizerRequest,
     pub assumptions: Vec<String>,
-    pub denominators: BTreeMap<Symbol, Decimal>,
+    pub(crate) denominators: BTreeMap<Symbol, Decimal>,
     pub recommendation_eligible: bool,
 }
 

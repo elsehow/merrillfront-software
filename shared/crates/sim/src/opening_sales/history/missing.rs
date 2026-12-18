@@ -20,7 +20,7 @@ use tax::custody::Custody;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "snake_case")]
-pub enum Gap {
+pub(crate) enum Gap {
     MissingReport,
     StartsAfterRequested,
     EndsBeforeCheckpoint,
@@ -35,33 +35,33 @@ pub enum Gap {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ReportCoverage {
-    pub statement_sha256: String,
-    pub positions_sha256: String,
-    pub from: Date,
-    pub through: Date,
+pub(crate) struct ReportCoverage {
+    pub(crate) statement_sha256: String,
+    pub(crate) positions_sha256: String,
+    pub(crate) from: Date,
+    pub(crate) through: Date,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AccountPrefix {
-    pub report: Option<ReportCoverage>,
-    pub gaps: Vec<Gap>,
+pub(crate) struct AccountPrefix {
+    pub(crate) report: Option<ReportCoverage>,
+    pub(crate) gaps: Vec<Gap>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub declarations: Vec<super::declarations::DeclarationReference>,
+    pub(crate) declarations: Vec<super::declarations::DeclarationReference>,
 }
 
 /// What a sale's window asked of the history before the opening, account by
 /// account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HistoryGaps {
-    pub requested_from: Date,
-    pub through: Date,
-    pub checkpoint: Date,
-    pub accounts: BTreeMap<AccountId, AccountPrefix>,
+pub(crate) struct HistoryGaps {
+    pub(crate) requested_from: Date,
+    pub(crate) through: Date,
+    pub(crate) checkpoint: Date,
+    pub(crate) accounts: BTreeMap<AccountId, AccountPrefix>,
 }
 
 impl HistoryGaps {
-    pub fn complete(&self) -> bool {
+    pub(crate) fn complete(&self) -> bool {
         self.accounts.values().all(|p| p.gaps.is_empty())
     }
 }
@@ -69,7 +69,7 @@ impl HistoryGaps {
 impl AcquisitionHistory {
     /// What each of `custody`'s accounts' history says of its purchases of
     /// `property` from `from` to the opening `checkpoint`, both included.
-    pub fn before_opening(
+    pub(crate) fn before_opening(
         &self,
         custody: &Custody,
         property: &str,
@@ -217,9 +217,9 @@ impl AcquisitionHistory {
 /// The custody opening a history is the history of, so a loss sold in the 30
 /// days after it can be checked against what the history says.
 #[derive(Debug)]
-pub struct Scope {
-    pub custody: Custody,
-    pub checkpoint: Date,
+pub(crate) struct Scope {
+    pub(crate) custody: Custody,
+    pub(crate) checkpoint: Date,
 }
 
 /// A loss sold within 30 days after a custody opening that a purchase the
@@ -227,17 +227,17 @@ pub struct Scope {
 /// unknown, so the run is not published. Amounts are Canadian dollars,
 /// diagnostic only: the raw gain, not a denied loss or a tax saving.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct UnknownSale {
-    pub order: u64,
-    pub at: Date,
-    pub member: MemberId,
-    pub account: AccountId,
-    pub lot: LotId,
-    pub native_units: Quantity<Share>,
-    pub proceeds: Currency<CAD>,
-    pub gain: Currency<CAD>,
-    pub property: String,
-    pub gaps: HistoryGaps,
+pub(crate) struct UnknownSale {
+    pub(crate) order: u64,
+    pub(crate) at: Date,
+    pub(crate) member: MemberId,
+    pub(crate) account: AccountId,
+    pub(crate) lot: LotId,
+    pub(crate) native_units: Quantity<Share>,
+    pub(crate) proceeds: Currency<CAD>,
+    pub(crate) gain: Currency<CAD>,
+    pub(crate) property: String,
+    pub(crate) gaps: HistoryGaps,
 }
 
 fn naive(at: Date) -> NaiveDate {
@@ -254,7 +254,7 @@ impl AcquisitionHistory {
     /// the history is not a custody opening's, the sale is no loss, its
     /// window begins after the opening, or the history is complete.
     #[allow(clippy::too_many_arguments)]
-    pub fn unknown_sale(
+    pub(crate) fn unknown_sale(
         &self,
         order: u64,
         member: MemberId,

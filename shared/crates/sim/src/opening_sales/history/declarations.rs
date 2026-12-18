@@ -51,10 +51,10 @@ impl NoAcquisitionDeclaration {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
-pub struct DeclarationReference {
-    pub from: Date,
-    pub through: Date,
-    pub source_sha256: String,
+pub(crate) struct DeclarationReference {
+    pub(crate) from: Date,
+    pub(crate) through: Date,
+    pub(crate) source_sha256: String,
 }
 
 impl AcquisitionHistory {

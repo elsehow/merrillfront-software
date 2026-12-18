@@ -3,13 +3,12 @@
 //! Values passed by account flows are CAD / the shared USD price level; tax
 //! gains are USD / that same price level. Only custody and costs are nominal.
 use super::{PortfolioState, RuntimeAccount, cash::CashGrowth, currency_cash};
-use cashflow::{TaxFacet, accounting::AccountingValuation};
+use cashflow::accounting::AccountingValuation;
 use domain::{
     AccountType,
-    currency::{CAD, Currency, CurrencyFacet},
+    currency::CurrencyFacet,
     id::{AccountId, MemberId},
 };
-use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use tax::us::currency::Book;
@@ -41,43 +40,19 @@ impl InvestmentCash {
         &self.book
     }
 
-    pub fn named_binding<'a>(
+    pub(crate) fn named_binding<'a>(
         &'a self,
         names: &'a tax::custody_identity::Names,
     ) -> Result<impl Serialize + 'a, &'static str> {
         Ok((self.treatment, self.book.named_binding(names)?))
     }
-
-    pub(super) fn archive(&self) -> Archive {
-        Archive {
-            treatment: self.treatment,
-            book: self.book.archive(),
-        }
-    }
 }
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Archive {
-    treatment: Treatment,
-    book: tax::us::currency::Archive,
-}
-impl Archive {
-    pub(super) fn restore(&self) -> Result<InvestmentCash, &'static str> {
-        Ok(InvestmentCash {
-            treatment: self.treatment,
-            book: self.book.restore()?,
-        })
-    }
-}
-
-pub use tax::currency_exchange::Exchange;
 
 impl PortfolioState {
     /// Admit both currency books atomically: no interval of unbound CAD cash
     /// while a USD-only completeness check has already succeeded. Ownership,
     /// historical costs and tax scope must come from the source adapter.
-    pub fn install_currency_cash_books(
+    pub(crate) fn install_currency_cash_books(
         &mut self,
         usd: Option<tax::ca::currency::usd_cash::Book>,
         cad: Option<InvestmentCash>,
@@ -89,8 +64,8 @@ impl PortfolioState {
         if usd.is_none() && cad.is_none() {
             return Err("currency cash books are missing");
         }
-        if self.cash_buffer.is_some() || self.accounts.values().any(|a| a.overlay_managed) {
-            return Err("currency cash cannot share an unbound overlay or buffer");
+        if self.cash_buffer.is_some() {
+            return Err("currency cash cannot share a cash buffer");
         }
         for (id, owner) in usd
             .iter()
@@ -128,10 +103,12 @@ impl PortfolioState {
                     .usd_cash_book
                     .as_ref()
                     .is_none_or(|book| book.custody(b.account_id).is_err())
-        }) || self.accounts.iter().any(|(id, a)| {
-            a.overlay_managed || (a.account_type == AccountType::Cash && !self.has_bound_cash(*id))
-        }) {
-            return Err("runtime cash acquired an unbound account or overlay");
+        }) || self
+            .accounts
+            .iter()
+            .any(|(id, a)| a.account_type == AccountType::Cash && !self.has_bound_cash(*id))
+        {
+            return Err("runtime cash acquired an unbound account");
         }
         if let Some(book) = &self.usd_cash_book {
             for (id, _) in book.accounts() {
@@ -170,7 +147,6 @@ fn validate(
     if account.account_type != AccountType::Cash
         || account.currency != CurrencyFacet::Cad
         || account.cash_growth != CashGrowth::ConstantNominal
-        || account.overlay_managed
         || account.purchase_policy.is_some()
         || account.equity.value() != 0.
         || account.lots_iter().any(|lot| lot.quantity != 0.)
@@ -185,87 +161,3 @@ fn validate(
     }
     Ok(())
 }
-
-pub(super) fn credit(
-    id: AccountId,
-    account: &mut RuntimeAccount,
-    amount: f64,
-    cash: &mut InvestmentCash,
-    valuation: AccountingValuation,
-) -> Result<(), &'static str> {
-    validate(id, account, cash, valuation)?;
-    if !amount.is_finite() || amount < 0. {
-        return Err("invalid CAD cash credit");
-    }
-    if amount == 0. {
-        return Ok(());
-    }
-    let units =
-        currency_cash::flow_units(Currency::<CAD>::from_f64_retain(amount).amount(), valuation)?;
-    let cost = units
-        .checked_mul(valuation.cad_to_usd())
-        .ok_or("CAD cash cost overflow")?;
-    let mut staged = cash.clone();
-    staged
-        .book
-        .acquire(id, Currency::new(units), Currency::new(cost))?;
-    let balance = currency_cash::real(staged.book.custody(id)?.units.amount(), valuation)?;
-    account.bond.set_value(balance);
-    *cash = staged;
-    Ok(())
-}
-
-pub(super) fn withdraw(
-    id: AccountId,
-    account: &mut RuntimeAccount,
-    amount: Currency<CAD>,
-    cash: &mut InvestmentCash,
-    valuation: AccountingValuation,
-) -> Result<crate::realization::AccountWithdrawal, &'static str> {
-    validate(id, account, cash, valuation)?;
-    if amount.amount() < Decimal::ZERO {
-        return Err("negative CAD cash withdrawal");
-    }
-    let units = currency_cash::debit_units(
-        amount,
-        account.balance(),
-        cash.book.custody(id)?.units.amount(),
-        valuation,
-    )?;
-    let native_amount = currency_cash::real(units, valuation)?;
-    let mut receipt = crate::realization::AccountWithdrawal {
-        valuation,
-        account_type: AccountType::Cash,
-        amount: native_amount,
-        equity_debit: 0.,
-        bond_debit: native_amount,
-        equity: Default::default(),
-        bond: Default::default(),
-        charitable_fmv: 0.,
-        gifts: vec![],
-    };
-    if units == Decimal::ZERO {
-        return Ok(receipt);
-    }
-    let proceeds = units
-        .checked_mul(valuation.cad_to_usd())
-        .ok_or("CAD cash proceeds overflow")?;
-    let mut staged = cash.clone();
-    let disposed = staged
-        .book
-        .dispose(id, Currency::new(units), Currency::new(proceeds))?;
-    let gain = currency_cash::real(disposed.gain.amount(), valuation)?;
-    let balance = currency_cash::real(staged.book.custody(id)?.units.amount(), valuation)?;
-    if gain != 0. {
-        receipt.bond.income.push(crate::realization::IncomeLine {
-            facet: TaxFacet::CurrencyInvestmentGainUS,
-            amount: gain,
-        });
-    }
-    account.bond.set_value(balance);
-    *cash = staged;
-    Ok(receipt)
-}
-
-#[cfg(test)]
-mod tests;

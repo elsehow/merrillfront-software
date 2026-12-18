@@ -3,11 +3,8 @@
 //! `plan/` is the first crate to *consume* `events/`. It establishes the
 //! household event model (Household + Person variants), the on-disk codec
 //! pattern (encode + decode, with the per-version upcaster machinery deferred
-//! until the first real schema change — see `codec/mod.rs` and
-//! `docs/conventions/codec-and-schema-evolution.md`), and the projection
-//! pattern (events → state). See `crates/plan/README.md` for the public API
-//! and `docs/architecture/2026-05-10-rust-monorepo-design.md` § Household
-//! model for rationale.
+//! until the first real schema change — see `codec/mod.rs`), and the projection
+//! pattern (events → state).
 //!
 //! The worked-example integration test in `tests/worked_example.rs` is the
 //! Phase 0 acceptance gate — end-to-end composition from typed events through

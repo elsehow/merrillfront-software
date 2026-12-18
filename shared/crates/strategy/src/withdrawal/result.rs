@@ -1,14 +1,12 @@
 //! Per-month and full-run result records.
 //!
-//! Strategy-agnostic: both TPAW (today) and SPAW (Phase 1d.10) emit
-//! these shapes from their `single_month_with_rate_recovery` /
+//! Strategy-agnostic: TPAW emits
+//! these shapes from its `single_month_with_rate_recovery` /
 //! `run_*_expected` / `run_*_normal` functions.
 //!
 //! Selective port from upstream `~/Projects/tpaw/src/lib/simulate/run/run_result.rs`:
 //! `MonthResult` + `RunResult` only. Upstream's `percentile_index` and
-//! `collect_to_result_arrays` are *not* ported — see `SYNC.md`
-//! "Omitted from the port" (consciously divergent aggregation per the
-//! arch doc; canonical Rockafellar–Uryasev ES lands in Phase 2).
+//! `collect_to_result_arrays` are *not* ported.
 //!
 //! `SingleMonthOutcomePublic` is the public-API return of the per-turn
 //! orchestrator; it pairs the recorded `MonthResult` with the ending
@@ -20,12 +18,8 @@
 //! |---------------------------------------|-----------------------------------|
 //! | `withdrawals_discretionary` (bucket)  | `withdrawals_flexible`            |
 //! | `withdrawals_general` (bucket)        | `withdrawals_discretionary`       |
-//!
-//! Upstream provenance + SHA pin: see [`SYNC.md`](SYNC.md).
 
-/// Output of one month's simulation. Public API: `act` translates
-/// these into `Action::Withdrawal` + `Action::Allocation` emissions
-/// for the path log.
+/// Output of one month's simulation.
 #[derive(Clone, Copy, Debug)]
 pub struct MonthResult {
     pub balance_start: f64,
@@ -37,9 +31,7 @@ pub struct MonthResult {
     /// funding shortfall) produced the realized `withdrawals_discretionary` above
     /// (uvzl.11 / Big-Study Design §5.2). A binding ceiling makes this exceed the
     /// realized value (the surplus the cap hides); a binding floor makes it fall
-    /// below (the floor spends above the NPV-sustainable target). The strategy
-    /// `act` lifts this onto `WithdrawalDecision::prescribed_discretionary` for
-    /// the upside surplus-capacity axis.
+    /// below (the floor spends above the NPV-sustainable target).
     pub prescribed_discretionary: f64,
     pub withdrawals_total: f64,
     pub from_savings_portfolio_rate: f32,

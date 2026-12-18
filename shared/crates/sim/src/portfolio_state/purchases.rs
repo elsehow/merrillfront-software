@@ -1,14 +1,7 @@
 //! Explicit future purchase instruments. These declarations supply property
 //! names and opening unit quotes, not a return model or tax eligibility claim.
-use super::{PortfolioState, RuntimeAccount, RuntimeLot, Sleeve};
-use domain::{
-    AccountType,
-    asset_class::AssetClass,
-    currency::CurrencyFacet,
-    id::{AccountId, LotId},
-    symbol::Symbol,
-    time::Date,
-};
+use super::PortfolioState;
+use domain::{AccountType, currency::CurrencyFacet, id::AccountId, symbol::Symbol};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -20,34 +13,7 @@ pub struct PurchaseProperty {
     pub shares_per_native_unit: rust_decimal::Decimal,
 }
 
-pub type PurchaseProperties = BTreeMap<AccountId, BTreeMap<Symbol, PurchaseProperty>>;
-
-pub(super) fn purchase_identity(
-    account: AccountId,
-    at: Date,
-    source: &str,
-    symbol: &Symbol,
-    sleeve: &Sleeve,
-    dollars: f64,
-) -> LotId {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let hash = |half: u8| {
-        let mut h = DefaultHasher::new();
-        (
-            half,
-            account,
-            at,
-            source,
-            symbol.as_str(),
-            sleeve.lots.len(),
-            sleeve.lots.last().map(|l| l.id),
-            dollars.to_bits(),
-        )
-            .hash(&mut h);
-        h.finish()
-    };
-    LotId::from_path_local(hash(0), hash(1))
-}
+pub(crate) type PurchaseProperties = BTreeMap<AccountId, BTreeMap<Symbol, PurchaseProperty>>;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -66,7 +32,7 @@ pub struct PurchasePolicy {
     pub bond: BTreeMap<Symbol, Instrument>,
 }
 impl PurchasePolicy {
-    pub fn validate(&self) -> Result<(), &'static str> {
+    pub(crate) fn validate(&self) -> Result<(), &'static str> {
         for basket in [&self.equity, &self.bond] {
             if basket.is_empty()
                 || basket.iter().any(|(symbol, instrument)| {
@@ -93,19 +59,12 @@ impl PurchasePolicy {
         }
         Ok(())
     }
-    pub(crate) fn basket(&self, asset: AssetClass) -> &BTreeMap<Symbol, Instrument> {
-        match asset {
-            AssetClass::Equity => &self.equity,
-            AssetClass::Bond => &self.bond,
-            _ => panic!("unsupported purchase sleeve"),
-        }
-    }
 }
 
 impl PortfolioState {
     /// Bind once, before path evaluation. Existing holdings/bases are never
     /// relabeled or rescaled. Admission is atomic across all declared accounts.
-    pub fn install_purchase_policies(
+    pub(crate) fn install_purchase_policies(
         &mut self,
         policies: &BTreeMap<AccountId, PurchasePolicy>,
     ) -> Result<(), &'static str> {
@@ -117,7 +76,6 @@ impl PortfolioState {
                 .get(id)
                 .ok_or("purchase policy account is absent")?;
             if account.currency != CurrencyFacet::Usd
-                || account.overlay_managed
                 || matches!(
                     account.account_type,
                     AccountType::Cash | AccountType::Ucrp | AccountType::InsuranceCashValue
@@ -204,101 +162,6 @@ impl PortfolioState {
             }
         }
         Ok(())
-    }
-}
-
-impl RuntimeAccount {
-    /// Use the shared lot-minting/basis code and continuously modeled quotes.
-    /// Callers supply final deterministic identities, before recording history.
-    pub(super) fn purchase_named(
-        &mut self,
-        asset: AssetClass,
-        amount: f64,
-        at: Date,
-        fx: f64,
-        mut identity: impl FnMut(&Symbol, &Sleeve, f64) -> LotId,
-    ) -> Vec<LotId> {
-        self.purchase_named_staged(asset, amount, at, fx, |symbol, sleeve, dollars| {
-            Ok(identity(symbol, sleeve, dollars))
-        })
-        .expect("valid named purchase")
-    }
-
-    /// Shared minting policy for staged transactions. Discard the staged
-    /// account on failure; identity callbacks must likewise be transaction-local.
-    pub(crate) fn purchase_named_staged(
-        &mut self,
-        asset: AssetClass,
-        amount: f64,
-        at: Date,
-        fx: f64,
-        mut identity: impl FnMut(&Symbol, &Sleeve, f64) -> Result<LotId, &'static str>,
-    ) -> Result<Vec<LotId>, &'static str> {
-        if !matches!(asset, AssetClass::Equity | AssetClass::Bond)
-            || !amount.is_finite()
-            || !fx.is_finite()
-            || fx <= 0.
-        {
-            return Err("invalid named purchase coordinates");
-        }
-        let policy = self
-            .purchase_policy
-            .as_ref()
-            .ok_or("named purchase policy is absent")?;
-        let basket = policy.basket(asset);
-        let sleeve = match asset {
-            AssetClass::Equity => &mut self.equity,
-            AssetClass::Bond => &mut self.bond,
-            _ => panic!("unsupported purchase sleeve"),
-        };
-        if amount <= 0. {
-            return Ok(vec![]);
-        }
-        let mut remaining = amount;
-        let mut ids = Vec::with_capacity(basket.len());
-        for (index, (symbol, instrument)) in basket.iter().enumerate() {
-            let dollars = if index + 1 == basket.len() {
-                remaining
-            } else {
-                amount * instrument.fraction
-            };
-            remaining -= dollars;
-            if !dollars.is_finite() || dollars <= 0. {
-                return Err("unrepresentable purchase split");
-            }
-            let held = sleeve
-                .lots
-                .iter()
-                .any(|lot| lot.quantity > 0. && lot.symbol == *symbol);
-            if !held
-                && !sleeve
-                    .unheld_quotes
-                    .get(symbol)
-                    .is_some_and(|price| price.is_finite() && *price > 0.)
-            {
-                return Err("named purchase quote is missing or invalid");
-            }
-            let (price, _) = sleeve.purchase_quote(symbol.as_str());
-            if !price.is_finite()
-                || price <= 0.
-                || !(dollars / price).is_finite()
-                || dollars / price <= 0.
-                || !(price / fx).is_finite()
-                || !(sleeve.value() + dollars).is_finite()
-            {
-                return Err("unrepresentable named purchase");
-            }
-            let id = identity(symbol, sleeve, dollars)?;
-            let before = sleeve.lots.len();
-            sleeve.credit_minting_lot(dollars, at, asset, symbol.as_str(), fx);
-            let lot: &mut RuntimeLot = sleeve
-                .lots
-                .get_mut(before)
-                .ok_or("named purchase requires a minted lot")?;
-            lot.id = id;
-            ids.push(id);
-        }
-        Ok(ids)
     }
 }
 

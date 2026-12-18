@@ -198,11 +198,11 @@ pub enum CashflowEvent {
         reason: StopReason,
     },
     /// A disability-insurance policy held by `member`, as a CONFIGURED
-    /// per-owner product (merrillfront-izio / ADR 0070). Emitted once at
+    /// per-owner product (ADR 0070). Emitted once at
     /// plan-compile time from the `household.yaml` `disability_insurance:`
     /// block; carries the vendored product terms the
     /// `DisabilityInsurancePolicy` strategy component reads at construction
-    /// (the premium is no longer derived — ADR 0070 supersedes the b4su
+    /// (the premium is no longer derived — ADR 0070 supersedes the
     /// pricing).
     ///
     /// **Not a cashflow.** Like [`TaxPaid`](CashflowEvent::TaxPaid), this is an
@@ -328,7 +328,7 @@ pub enum CashflowEvent {
         flex_buy_window: Option<(u32, u32)>,
     },
     /// Tax owed for a tax year, settled against household wealth
-    /// (merrillfront-klt / ADR 0042). Emitted by the `tax-optimize`
+    /// (ADR 0042). Emitted by the `tax-optimize`
     /// tax-settlement step at a tax-year boundary, after the treaty FTC is
     /// applied; `amount` is the post-FTC dollars actually paid to
     /// `jurisdiction` for `year`.

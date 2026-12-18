@@ -20,8 +20,6 @@ use super::{PortfolioState, RuntimeAccount, RuntimeLot};
 use crate::realization::SellLine;
 use portfolio::replacement::Shares;
 use tax::quantity::ExactUnits;
-pub(super) mod archive;
-pub(super) mod inheritance;
 mod lineage;
 pub mod spousal;
 mod unbound;
@@ -31,7 +29,7 @@ pub(crate) use unbound::{BookMatch, BookPart};
 /// Posting destination after the shared matcher establishes a US denial,
 /// as the US treatment says (`tax::treatment::US.replace_loss`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UsReplacementTreatment {
+pub(crate) enum UsReplacementTreatment {
     /// The US does not shelter the replacement's account: the loss is added
     /// to the replacement's basis.
     TaxableBasis,
@@ -53,22 +51,22 @@ impl From<tax::treatment::LossReplacement> for UsReplacementTreatment {
 #[derive(Debug, Clone)]
 /// Half-open coordinates within the original acquisition. Separate US/CA
 /// matches may overlap; splitting at all endpoints preserves both bases.
-pub struct MatchedShares {
+pub(crate) struct MatchedShares {
     /// The country whose loss the shares replace: they have replaced a loss
     /// there, whatever the loss on them, even if it rounds to nothing.
-    pub country: portfolio::TaxCountry,
-    pub us_treatment: UsReplacementTreatment,
+    pub(crate) country: portfolio::TaxCountry,
+    pub(crate) us_treatment: UsReplacementTreatment,
     /// Authoritative native acquisition coordinates, when matched from exact
     /// sale custody. Display endpoints may coincide without an empty interval.
-    pub exact_span: Option<(ExactUnits, ExactUnits)>,
-    pub start: f64,
-    pub end: f64,
+    pub(crate) exact_span: Option<(ExactUnits, ExactUnits)>,
+    pub(crate) start: f64,
+    pub(crate) end: f64,
     /// Already-established US denied loss in current real USD. Its destination
     /// determines whether it also increases the replacement's basis.
-    pub us: f64,
+    pub(crate) us: f64,
     /// Already-established deferred cost in current real CAD.
-    pub ca: f64,
-    pub holding_start: Option<Date>,
+    pub(crate) ca: f64,
+    pub(crate) holding_start: Option<Date>,
 }
 
 impl MatchedShares {
@@ -213,36 +211,6 @@ struct LossSale {
     order: u64,
 }
 
-impl LossSale {
-    /// A journal saved before losses were matched to the cent keeps no whole
-    /// loss in cents: work it out from the sale, as recording it would, in
-    /// the household matcher's property shares where it uses them.
-    fn complete(&mut self) {
-        let level = self.valuation.usd_price_level().to_f64().unwrap_or(1.);
-        let (us_gain, ca_gain) = (self.source.tax.us_gain, self.source.tax.ca_gain);
-        let scale = self.us_property_scale;
-        for (balance, gain, scale) in [
-            (&mut self.us, us_gain, scale),
-            (&mut self.ca, ca_gain, None),
-        ] {
-            if balance.shares <= 0. || balance.cents != 0 {
-                continue;
-            }
-            let whole = LossBalance::from_gain(self.source.quantity, gain, level, level)
-                .with_custody(&self.source);
-            balance.cents = whole.cents.max(1);
-            balance.whole = whole.whole;
-            balance.whole_exact = whole.whole_exact;
-            if let (Some(scale), Some(units)) = (scale, &balance.whole_exact)
-                && let Some(units) = units.multiply_decimal_units(scale)
-            {
-                balance.whole = display_units(&units).unwrap_or(balance.whole);
-                balance.whole_exact = Some(units);
-            }
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct AcquisitionCapacity {
     /// Known simulation execution order within a date, not UUID ordering.
@@ -290,20 +258,20 @@ pub(crate) struct AcquisitionPart {
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct AcquisitionReversal {
-    pub member: MemberId,
+    pub(crate) member: MemberId,
     /// The source sale's owners when its account has more than one; the
     /// reversal is divided among them as the loss was. See `LossSale`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shared: Option<TaxAttribution>,
-    pub facet: TaxFacet,
-    pub amount: f64,
-    pub at: Date,
+    pub(crate) shared: Option<TaxAttribution>,
+    pub(crate) facet: TaxFacet,
+    pub(crate) amount: f64,
+    pub(crate) at: Date,
     /// Tax-effective sale date, distinct from the turn that discovers a match.
     /// Older account-local receipts did not retain this date. Native household
     /// receipts must have it; archive admission rejects missing provenance.
     #[serde(default)]
-    pub source_at: Option<Date>,
-    pub valuation: AccountingValuation,
+    pub(crate) source_at: Option<Date>,
+    pub(crate) valuation: AccountingValuation,
 }
 
 /// The member a loss sale is filed under, and its owners if there are more
@@ -682,15 +650,6 @@ impl PortfolioState {
         );
         self.match_on_proved_books();
         settled
-    }
-
-    /// Match, without a pooled book, every US loss that may now be replaced.
-    pub(crate) fn settle_unbound_us(&mut self, at: Date) {
-        let valuation = self.accounting_valuation();
-        self.replacement_journal
-            .settle_unbound(&mut self.accounts, portfolio::TaxCountry::Us, at, valuation)
-            .expect("supported replacement matching");
-        self.match_on_proved_books();
     }
 
     /// Whether every loss sold in `year` is decided by `now`: none still has

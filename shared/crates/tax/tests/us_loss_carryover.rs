@@ -1,7 +1,7 @@
 //! Direct statutory-edge-case tests for the US capital-loss carryover
 //! (IRC §1211(b), §1212(b), §1222), pinning the rules that are otherwise only
-//! exercised indirectly through multi-year settlement integration paths
-//! (merrillfront-58g). A regression here fails a precise, fast unit assert
+//! exercised indirectly through multi-year settlement integration paths.
+//! A regression here fails a precise, fast unit assert
 //! rather than only a slow integration check.
 //!
 //! Authority:

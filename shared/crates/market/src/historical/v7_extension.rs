@@ -9,7 +9,7 @@
 //! First entry (1871-01): inflation set to 0.0 (no prior month).
 //! First 12 entries: 12-mo trailing inflation proxied by 12×monthly. See ADR 0029.
 //!
-//! As of merrillfront-mf8 the 1857 f32 entries per series live as one-column
+//! The 1857 f32 entries per series live as one-column
 //! data files (`data/historical_monthly_returns/v7_{real_rate,inflation}_series.csv`)
 //! loaded via `include_str!`, parsed once at first use. Each cell is the
 //! shortest round-trippable decimal of the original f32 literal, so

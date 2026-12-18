@@ -41,55 +41,55 @@ use super::mertons::{
 };
 
 #[derive(Clone, Copy, Debug)]
-pub struct TpawNpvApprox {
-    pub income_without_current_month: f64,
-    pub essential_expenses_without_current_month: f64,
-    pub flexible_expenses_without_current_month: f64,
-    pub legacy_exact: f64,
+pub(crate) struct TpawNpvApprox {
+    pub(crate) income_without_current_month: f64,
+    pub(crate) essential_expenses_without_current_month: f64,
+    pub(crate) flexible_expenses_without_current_month: f64,
+    pub(crate) legacy_exact: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct TpawPerMonthEntry {
-    pub npv_approx: TpawNpvApprox,
+pub(crate) struct TpawPerMonthEntry {
+    pub(crate) npv_approx: TpawNpvApprox,
     /// Merton's α for THIS month (savings-portfolio stock fraction at the
     /// total-portfolio level, before the run-loop's constrained reweighting).
-    pub stock_allocation_total_portfolio: f32,
+    pub(crate) stock_allocation_total_portfolio: f32,
     /// Merton's α for the bequest_gamma (constant across months for a given run).
-    pub legacy_stock_allocation: f32,
+    pub(crate) legacy_stock_allocation: f32,
     /// Merton's spending tilt for THIS month.
-    pub spending_tilt: f32,
+    pub(crate) spending_tilt: f32,
     /// Backward sum of `(1 + spending_tilt[j]) / (1 + r_portfolio[j])` from
     /// month_index onward — the PV factor used to convert the constrained
     /// discretionary-spending budget into a per-month withdrawal target.
-    pub cumulative_1_plus_g_over_1_plus_r: f32,
+    pub(crate) cumulative_1_plus_g_over_1_plus_r: f32,
 }
 
 /// Per-month plan-params snapshot consumed by the precompute scan.
 #[derive(Clone, Copy, Debug)]
-pub struct TpawByMfn {
-    pub income: f64,
-    pub essential_expense: f64,
-    pub flexible_expense: f64,
-    pub consumption_gamma: f32,
+pub(crate) struct TpawByMfn {
+    pub(crate) income: f64,
+    pub(crate) essential_expense: f64,
+    pub(crate) flexible_expense: f64,
+    pub(crate) consumption_gamma: f32,
 }
 
 /// Per-run scalar inputs for the TPAW precompute.
 #[derive(Clone, Copy, Debug)]
-pub struct TpawPrecomputeRunInputs {
-    pub expected_monthly_stocks: f32,
-    pub expected_monthly_bonds: f32,
-    pub expected_annual_stocks: f32,
-    pub expected_annual_bonds: f32,
+pub(crate) struct TpawPrecomputeRunInputs {
+    pub(crate) expected_monthly_stocks: f32,
+    pub(crate) expected_monthly_bonds: f32,
+    pub(crate) expected_annual_stocks: f32,
+    pub(crate) expected_annual_bonds: f32,
 }
 
 /// Annualized log-variance of stock returns + global preference inputs.
 #[derive(Clone, Copy, Debug)]
-pub struct TpawPrecomputeShared {
-    pub annual_empirical_log_variance_stocks: f32,
-    pub time_preference: f32,
-    pub annual_additional_spending_tilt: f32,
-    pub bequest_gamma: f32,
-    pub legacy_target: f64,
+pub(crate) struct TpawPrecomputeShared {
+    pub(crate) annual_empirical_log_variance_stocks: f32,
+    pub(crate) time_preference: f32,
+    pub(crate) annual_additional_spending_tilt: f32,
+    pub(crate) bequest_gamma: f32,
+    pub(crate) legacy_target: f64,
 }
 
 /// Compute the precompute table for a single run, num_months entries.
@@ -98,7 +98,7 @@ pub struct TpawPrecomputeShared {
 /// Amortizes the general/discretionary bucket over the full schedule — the
 /// pre-ADR-0081 behavior. Thin wrapper over
 /// [`precompute_tpaw_for_run_with_horizon`] with no spending-planning horizon.
-pub fn precompute_tpaw_for_run(
+pub(crate) fn precompute_tpaw_for_run(
     shared: &TpawPrecomputeShared,
     run_inputs: &TpawPrecomputeRunInputs,
     params_by_mfn: &[TpawByMfn],
@@ -121,7 +121,7 @@ pub fn precompute_tpaw_for_run(
 /// not carried into the `[0, h)` accumulation, so the surplus is planned to be
 /// spent down by `h` rather than by age 111. `None` ⇒ the full schedule
 /// (byte-identical to the pre-0081 behavior).
-pub fn precompute_tpaw_for_run_with_horizon(
+pub(crate) fn precompute_tpaw_for_run_with_horizon(
     shared: &TpawPrecomputeShared,
     run_inputs: &TpawPrecomputeRunInputs,
     params_by_mfn: &[TpawByMfn],
@@ -138,15 +138,14 @@ pub fn precompute_tpaw_for_run_with_horizon(
 
 /// As [`precompute_tpaw_for_run_with_horizon`], but with the per-month Merton
 /// stock allocation PINNED to a fixed weight (the flat-optimum study's fixed-W
-/// arms, docs/studies/2026-07-12-flat-optimum-tpaw-vs-fixed-9010.md, spec
-/// decision D1). The pin replaces the allocation everywhere it prices the
+/// arms). The pin replaces the allocation everywhere it prices the
 /// portfolio — the flexible-NPV discount rate, the amortization factor, the
 /// legacy discount, and the emitted `stock_allocation_total_portfolio` — so
 /// the spending budget is consistent with actually holding W rather than the
 /// Merton share. `spending_tilt` stays γ-derived on purpose: the pin fixes the
 /// allocation dial, not the household's spending-shape preferences. `None` ⇒
 /// byte-identical to the unpinned scan.
-pub fn precompute_tpaw_for_run_with_horizon_pinned(
+pub(crate) fn precompute_tpaw_for_run_with_horizon_pinned(
     shared: &TpawPrecomputeShared,
     run_inputs: &TpawPrecomputeRunInputs,
     params_by_mfn: &[TpawByMfn],
@@ -232,7 +231,7 @@ pub fn precompute_tpaw_for_run_with_horizon_pinned(
         // discounted to the PLAN-END horizon, like every other plan-bound slot —
         // not the SIM horizon. These were one number; D1 already split the
         // amortization slot off the sim horizon, and this splits the legacy slot
-        // the same way (tk 1xn8ak generalizes both). `horizon == num_months` (the
+        // the same way (tk generalizes both). `horizon == num_months` (the
         // default, and every no-D1 / zero-bequest path) ⇒ `horizon - m`
         // identically equals `num_months - m`, so all existing goldens are
         // byte-identical; only the ADR 0083 annuitize-the-floor strategy (plan-end
@@ -433,7 +432,7 @@ mod tests {
         }
     }
 
-    /// ADR 0083 / tk 1xn8ak parameter disconnection: with a plan-end horizon
+    /// ADR 0083 / parameter disconnection: with a plan-end horizon
     /// SHORTER than the sim horizon and a positive `legacy_target`, the bequest
     /// discounts to the plan-end horizon `h` (so it is reserved IN FULL at `h`,
     /// not at its near-zero PV at the sim end), and the exponent clamps at 0 past

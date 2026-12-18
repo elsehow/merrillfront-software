@@ -4,8 +4,7 @@
 //!
 //! - `CategoryFacet` — the four TPAW buckets.
 //! - `PathDependenceFacet::Independent` only; other variants land Phase 3+.
-//! - `TaxFacet` expanded to 17-variant US × CA character matrix per ADR 0035
-//!   (forthcoming — beads merrillfront-9zk.44).
+//! - `TaxFacet` expanded to 17-variant US × CA character matrix.
 //!
 //! Inflation basis and beneficiary attribution land with the consumers
 //! that need them (a `MarketEvent::InflationObserved` stream for the
@@ -27,7 +26,7 @@ pub enum CategoryFacet {
     TaxObservation,
 }
 
-/// Gating under forward-looking state. Phase 2a used `Independent` only; ia0j
+/// Gating under forward-looking state. Phase 2a used `Independent` only;
 /// adds `Nominal` for inflation-path dependence (the annuity payout).
 /// Gated variants (mortality, joint mortality, employment, disability)
 /// will land alongside the samplers that actually drive them in Phase 3+.
@@ -35,7 +34,7 @@ pub enum CategoryFacet {
 pub enum PathDependenceFacet {
     /// The flow's amount is already real-t0 — its value does NOT depend on the
     /// realized inflation path, so the view passes it through unchanged. The
-    /// non-deflated default (every pre-ia0j flow, all expenses, all real income).
+    /// non-deflated default (every earlier flow, all expenses, all real income).
     Independent,
     /// The flow's FACE amount is NOMINAL: its real value depends on the realized
     /// inflation path, so the view deflates it by the `price_level` series at the
@@ -55,8 +54,7 @@ pub enum PathDependenceFacet {
 /// treatment per jurisdiction is resolved in the tax crate via the
 /// AccountType + source_country context.
 ///
-/// See ADR 0035 (forthcoming — beads merrillfront-9zk.44) for the full
-/// taxonomy + per-jurisdiction resolution matrix. New variants land
+/// The taxonomy and per-jurisdiction resolution matrix. New variants land
 /// additively as forcing cases emerge.
 #[allow(clippy::upper_case_acronyms)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -115,14 +113,14 @@ pub enum TaxFacet {
     RrspDistribution,
     /// Traditional IRA distribution. US: fully ordinary income (1040 line 4b).
     /// CA: a US-source foreign pension, taxable on T1 line 11500, treaty-
-    /// mediated (Article XVIII) with an FTC for the US tax. (9zk.57)
+    /// mediated (Article XVIII) with an FTC for the US tax.
     TraditionalIraDistribution,
     /// 401(k) distribution. US: ordinary income (1040 line 5b, pensions and
     /// annuities). CA: US-source foreign pension on T1 line 11500, treaty-
-    /// mediated like `TraditionalIraDistribution`. (9zk.57)
+    /// mediated like `TraditionalIraDistribution`.
     Plan401kDistribution,
     /// Non-qualified SPIA payout — the TAXABLE (non-basis) segment of an
-    /// annuity payment (n4fo / ADR 0062 §2). The runner splits each year's
+    /// annuity payment (ADR 0062 §2). The runner splits each year's
     /// payout into a return-of-basis segment (`TaxFree`) and this taxable
     /// segment, sized `payment × (1 − exclusion_fraction)` under the single
     /// shared CA prescribed/level interest base (ADR 0062 §3). Routed exactly
@@ -139,7 +137,6 @@ pub enum TaxFacet {
     /// no penalty machinery. Non-qualified HSA distributions (ordinary income
     /// plus a 20% pre-65 additional tax, IRC §223(f)(4)) are deferred — they
     /// require a withdrawal-intent signal and the engine's first penalty line.
-    /// (9zk.57; non-qualified path tracked in merrillfront-j20.)
     HsaDistribution,
     /// TFSA growth realized as US-taxable. Savings clause overrides
     /// Article XVIII for US citizens.
@@ -287,7 +284,7 @@ impl InvestmentIncome {
 /// `plan-loader::compile::facets_for`), then routed in the tax projection to
 /// per-member CPP/EI contribution-base line items.
 ///
-/// See merrillfront-9zk.61 / ADR 0045. New variants land additively as
+/// See ADR 0045. New variants land additively as
 /// forcing cases emerge.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum SocialInsuranceFacet {

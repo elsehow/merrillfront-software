@@ -26,34 +26,34 @@ pub mod cash_runway;
 pub struct PlanView {
     /// The strategy label passed by the caller (run context, not plan data).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub strategy: Option<String>,
-    pub cash_buffer: CashBufferView,
+    pub(crate) strategy: Option<String>,
+    pub(crate) cash_buffer: CashBufferView,
     /// Tax mode the plan declares: `off` | `proportional` | `tax-aware`.
-    pub tax: String,
-    pub horizon_months: u32,
+    pub(crate) tax: String,
+    pub(crate) horizon_months: u32,
     /// The household's recurring income streams (what funds the floor + goals) —
     /// each earner's salary, annuities, etc., with the same real-growth
     /// assumption the expenses carry. The retirement `end_year` is the scalar
     /// uncertainty fork.
-    pub income: Vec<IncomeView>,
+    pub(crate) income: Vec<IncomeView>,
     /// The household's children cohort (ADR 0100), driving the by-kid view.
-    pub children: ChildrenView,
-    pub essentials: EssentialsView,
+    pub(crate) children: ChildrenView,
+    pub(crate) essentials: EssentialsView,
     /// The flex goals in priority order (lower priority = funded first),
     /// as a tree: stepped rungs of one pursuit that share a `group` and sit
     /// contiguously in priority collapse into one interior `group` node (college
     /// away+US, the housing rent+buy rungs, child-gift base+stretch); every
     /// other goal is a `goal` leaf. The ordering is still strict priority —
     /// a group node simply occupies its contiguous priority band.
-    pub ladder: Vec<LadderNode>,
+    pub(crate) ladder: Vec<LadderNode>,
     /// The `uncertainty:` facets — the unresolved household decisions (ADR
     /// 0099). Empty if the plan declares none.
-    pub uncertainty: Vec<FacetView>,
+    pub(crate) uncertainty: Vec<FacetView>,
     /// The household's investment/cash accounts — the starting portfolio the sim
     /// ingests (`accounts:` block). Balances are real USD at the evaluation date;
     /// each carries its equity / bond / cash split. Empty when the plan uses a
     /// synthetic `initial_wealth:` instead of a per-account roster.
-    pub accounts: Vec<AccountView>,
+    pub(crate) accounts: Vec<AccountView>,
 }
 
 /// One investment/cash account from the `accounts:` block (ADR 0107). Balances are real USD at the plan's evaluation date
@@ -63,38 +63,38 @@ pub struct PlanView {
 /// cash-type account, the whole balance as cash; broker `EndingCash` on a
 /// lots-backed account is counted as cash. `balance_usd` is their sum.
 #[derive(Serialize)]
-pub struct AccountView {
+pub(crate) struct AccountView {
     /// Display name (e.g. "IBKR Taxable").
-    pub name: String,
+    pub(crate) name: String,
     /// Owner member name as authored (`member_a` | `member_b`).
-    pub owner: String,
+    pub(crate) owner: String,
     /// Human account-type label ("Taxable", "457(b)", "Roth IRA", …).
-    pub account_type: String,
+    pub(crate) account_type: String,
     /// Shared Plan funding boundary; false does not assert permanent inaccessibility.
-    pub unrestricted_funding: bool,
+    pub(crate) unrestricted_funding: bool,
     /// Total market-value balance in real USD (`equity + bond + cash`).
-    pub balance_usd: f64,
+    pub(crate) balance_usd: f64,
     /// Equity market value (risky sleeve) in real USD.
-    pub equity_usd: f64,
+    pub(crate) equity_usd: f64,
     /// Bond / fixed-income market value (safe sleeve) in real USD.
-    pub bond_usd: f64,
+    pub(crate) bond_usd: f64,
     /// Cash market value in real USD — cash-type accounts and broker `EndingCash`.
-    pub cash_usd: f64,
+    pub(crate) cash_usd: f64,
     /// `true` when the composition comes from a lots file (IBKR Taxable) rather
     /// than an explicit or default scalar.
-    pub lot_backed: bool,
+    pub(crate) lot_backed: bool,
     /// Canonical native classification, available only for reported lots.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub security_classes: Option<std::collections::BTreeMap<String, String>>,
+    pub(crate) security_classes: Option<std::collections::BTreeMap<String, String>>,
     /// The account's native currency ("usd" | "cad"). `balance_usd` above is the
     /// numéraire figure the plan math uses; `currency` + `native_balance` are
     /// display-only so the viewer can show the figure on the user's statement.
-    pub currency: String,
+    pub(crate) currency: String,
     /// This account's balance in its native `currency`, when that isn't USD —
     /// the figure on the user's statement (e.g. 12_345.67 CAD). `None` for USD
     /// accounts (use `balance_usd`). Display-only; never read by the sim.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub native_balance: Option<f64>,
+    pub(crate) native_balance: Option<f64>,
 }
 
 /// One node of the priority ladder: either a standalone goal leaf or a group of
@@ -102,7 +102,7 @@ pub struct AccountView {
 /// the [`GoalView`] fields alongside `kind`.
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum LadderNode {
+pub(crate) enum LadderNode {
     // Boxed: a `GoalView` is now much larger than a `GroupNode`, and an unboxed
     // variant blows up the enum size (clippy::large_enum_variant). `Box` is
     // transparent to serde + ts-rs, so the wire format is unchanged.
@@ -114,16 +114,16 @@ pub enum LadderNode {
 /// children stay individual goals (funded in priority order); the node
 /// only names the relationship and the priority band it spans.
 #[derive(Serialize)]
-pub struct GroupNode {
+pub(crate) struct GroupNode {
     /// The shared `group` label (e.g. `college`, `housing_family`, `child_gift`).
-    pub group: String,
+    pub(crate) group: String,
     /// Lowest / highest priority among the rungs — the band this node occupies.
     /// Because the children are adjacent in the priority-sorted ladder, no other
     /// goal falls between them.
-    pub priority_low: u32,
-    pub priority_high: u32,
+    pub(crate) priority_low: u32,
+    pub(crate) priority_high: u32,
     /// The rungs, in priority order, each with its own native unit.
-    pub children: Vec<GoalView>,
+    pub(crate) children: Vec<GoalView>,
 }
 
 /// The household's children cohort (ADR 0100). The plan models a fixed, ordered
@@ -132,52 +132,52 @@ pub struct GroupNode {
 /// number of children is itself a candidate uncertainty fork (`children.cohort`),
 /// surfaced via `count_is_fork`.
 #[derive(Serialize)]
-pub struct ChildrenView {
+pub(crate) struct ChildrenView {
     /// The modeled children, in birth order (1-based `child{i}` naming).
-    pub modeled: Vec<CohortChildView>,
+    pub(crate) modeled: Vec<CohortChildView>,
     /// `true` if an `uncertainty:` facet varies `children.cohort` — i.e. the
     /// count is a declared fork.
     /// `false` ⇒ the cohort is fixed at the modeled count.
-    pub count_is_fork: bool,
+    pub(crate) count_is_fork: bool,
     /// `[min, max]` family size the plan's uncertainty spans — the range over the
     /// base cohort + the `family_size` facet's alternative cohorts. `None` when
     /// the count is fixed (`count_is_fork` false).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub count_range: Option<[u32; 2]>,
+    pub(crate) count_range: Option<[u32; 2]>,
 }
 
 /// One modeled child: the per-child facts the template can't supply.
 #[derive(Serialize)]
-pub struct CohortChildView {
+pub(crate) struct CohortChildView {
     /// The materializer's 1-based name (`child1`, `child2`, …) — the claimant
     /// key the by-kid view joins essentials and flex lines on.
-    pub name: String,
-    pub birth_year: i32,
+    pub(crate) name: String,
+    pub(crate) birth_year: i32,
     /// `male` | `female`.
-    pub sex: String,
+    pub(crate) sex: String,
 }
 
 /// One recurring income stream (an earner's salary, an annuity, …).
 #[derive(Serialize)]
-pub struct IncomeView {
+pub(crate) struct IncomeView {
     /// The stream's config name (`member_a_salary`, `annuity_fidelity`).
-    pub name: String,
+    pub(crate) name: String,
     /// Display label (prettified name).
-    pub label: String,
+    pub(crate) label: String,
     /// The earning member, if attributed (`member_a` / `member_b`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub earner: Option<String>,
+    pub(crate) earner: Option<String>,
     /// Year-1 gross annual amount, native currency (pre-growth).
-    pub amount_per_yr: f64,
+    pub(crate) amount_per_yr: f64,
     /// `usd` | `cad`.
-    pub currency: String,
+    pub(crate) currency: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub start_year: Option<i32>,
+    pub(crate) start_year: Option<i32>,
     /// Last year the stream pays — for a salary, the retirement year (the scalar
     /// `*_retirement` uncertainty fork's target).
-    pub end_year: i32,
+    pub(crate) end_year: i32,
     /// Assumed real (above-inflation) annual growth rate.
-    pub real_growth_rate: f64,
+    pub(crate) real_growth_rate: f64,
 }
 
 /// The modeling assumptions behind one line item — the inputs that live in the
@@ -186,203 +186,203 @@ pub struct IncomeView {
 /// several streams (a flex goal binding multiple lines), `amount_per_yr` is the
 /// sum and `growth_varies` flags a non-uniform real-growth assumption.
 #[derive(Serialize, Clone)]
-pub struct Assumptions {
+pub(crate) struct Assumptions {
     /// Real (above-inflation) annual growth rate.
-    pub real_growth_rate: f64,
+    pub(crate) real_growth_rate: f64,
     /// Base (year-1) annual amount, native currency.
-    pub amount_per_yr: f64,
+    pub(crate) amount_per_yr: f64,
     /// `usd` | `cad`.
-    pub currency: String,
+    pub(crate) currency: String,
     /// True when the rung aggregates streams with different growth rates (the
     /// shown rate is representative; the amount is the sum).
-    pub growth_varies: bool,
+    pub(crate) growth_varies: bool,
 }
 
 /// Cash-buffer sleeve sizing (ADR 0087), as declared on the plan.
 #[derive(Serialize)]
-pub struct CashBufferView {
-    pub months: f64,
+pub(crate) struct CashBufferView {
+    pub(crate) months: f64,
     /// `usd` | `cad`.
-    pub currency: String,
+    pub(crate) currency: String,
 }
 
 /// A plan-time expense aggregate split by NATIVE currency (no FX conversion —
 /// the read-model is a static read with no sampled path, like describe-plan).
 #[derive(Serialize)]
-pub struct CurrencyTotals {
-    pub usd: f64,
-    pub cad: f64,
+pub(crate) struct CurrencyTotals {
+    pub(crate) usd: f64,
+    pub(crate) cad: f64,
 }
 
 #[derive(Serialize)]
-pub struct EssentialsView {
+pub(crate) struct EssentialsView {
     /// Total essential spend over the horizon (the admissibility floor), real,
     /// native currency. The housing-floor rent stream is one of these lines.
-    pub total_real: CurrencyTotals,
+    pub(crate) total_real: CurrencyTotals,
     /// The CURRENT monthly essential run-rate — the sum of essential flows
     /// active in the first horizon month, excluding one-offs and before
     /// opening-day proration. The intuitive "what the floor costs
     /// per month today" headline (people think monthly, not horizon-total).
-    pub monthly_now: CurrencyTotals,
+    pub(crate) monthly_now: CurrencyTotals,
     /// The floor broken down by expense category (housing-floor rent, living,
     /// healthcare, the materialized child-essential streams, …), largest first
     /// by horizon total. The category totals reconcile to `total_real` (any
     /// essential flow whose source stream can't be categorized lands in an
     /// `other` bucket).
-    pub by_category: Vec<EssentialCategory>,
+    pub(crate) by_category: Vec<EssentialCategory>,
 }
 
 /// One essential expense category's floor cost.
 #[derive(Serialize)]
-pub struct EssentialCategory {
+pub(crate) struct EssentialCategory {
     /// The stream category label (e.g. `housing_family`, `living_expenses`,
     /// `child1_healthcare`), read off the source `RecurringExpenseStarted` event.
-    pub category: String,
+    pub(crate) category: String,
     /// Human display name authored on the stream (ADR 0101 self-describing
     /// primitives) — e.g. `"groceries"`. `None` ⇒ the viewer humanizes `category`.
     /// Market housing uses `housing` (the spec); a known lease has its own label.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub(crate) label: Option<String>,
     /// The claimant this category is attributed to, if it is a per-child stream
     /// (`child1`, `child2`, …, from the `child{N}_` prefix the parametric-cohort
     /// materializer stamps). `None` for shared/household categories. Drives the
     /// by-kid view.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub claimant: Option<String>,
+    pub(crate) claimant: Option<String>,
     /// Horizon total, real, native currency.
-    pub total_real: CurrencyTotals,
+    pub(crate) total_real: CurrencyTotals,
     /// Average monthly cost WHILE the category is active (total ÷ active months),
     /// so a phase-limited stream (baby care, college) reports the monthly bite it
     /// actually carries during its window, not diluted across the whole horizon.
-    pub monthly_real: CurrencyTotals,
+    pub(crate) monthly_real: CurrencyTotals,
     /// First / last calendar year this category is active (from the source
     /// streams' dates, open ends capped at the horizon). Drives the life-phase
     /// bundling — items grouped by WHEN they happen, so a flex upgrade sits with
     /// the floor it is concurrent with. `None` if no dated stream resolved.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub start_year: Option<i32>,
+    pub(crate) start_year: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub end_year: Option<i32>,
+    pub(crate) end_year: Option<i32>,
     /// Modeling assumptions (real growth, base amount) for the underlying stream,
     /// for the tooltip. For a per-stream essential it's the stream's growth +
     /// base; for a housing-floor rent it's synthesized (flat real — the rent is
     /// emitted as a constant-real stream, no growth events). `None` only for the
     /// `other` reconciliation bucket.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub assumptions: Option<Assumptions>,
+    pub(crate) assumptions: Option<Assumptions>,
     /// The category's display cadence, authored on the source stream (ADR 0101).
     /// Drives `/mo` vs `/yr`: a lumpy annual reserve (vehicle replacement, the
     /// cross-border accounting bill) reads `/yr`, not as a misleading monthly
     /// run-rate. `None` ⇒ the viewer's monthly default. Scoring never reads it.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cadence: Option<CadenceView>,
+    pub(crate) cadence: Option<CadenceView>,
     /// For a housing-floor category (`housing_<phase>`), the spec of the floor
     /// home — its neighbourhood + type + quality percentile — so the rung can be
     /// named concretely ("Burnaby condo") instead of generically ("family home").
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub housing: Option<HousingSpecView>,
+    pub(crate) housing: Option<HousingSpecView>,
 }
 
 /// The spec of a housing-floor home (the genuinely-acceptable minimum for a
 /// phase), for naming the floor rung concretely.
 #[derive(Serialize)]
-pub struct HousingSpecView {
+pub(crate) struct HousingSpecView {
     /// Neighbourhood key (`burnaby`, `mount_pleasant`, `riley_park`).
-    pub neighbourhood: String,
+    pub(crate) neighbourhood: String,
     /// `detached` | `townhouse` | `condo`.
-    pub property_type: String,
+    pub(crate) property_type: String,
     /// Quality percentile within the neighbourhood×type distribution (1–99).
-    pub niceness_percentile: u16,
+    pub(crate) niceness_percentile: u16,
 }
 
 /// One materialized flex goal row (a leaf, or a child of a group node).
 #[derive(Serialize, Clone)]
-pub struct GoalView {
-    pub id: String,
-    pub priority: u32,
+pub(crate) struct GoalView {
+    pub(crate) id: String,
+    pub(crate) priority: u32,
     /// The materialized flexible cashflow lines this goal funds (per-child
     /// expanded). Empty for the ownership goal, which binds no line.
     /// Rental grades list cumulative prerequisites shared with other grades;
     /// these goal costs are not additive household spending.
-    pub lines: Vec<String>,
+    pub(crate) lines: Vec<String>,
     /// The goal's affinity group label (`GoalSpec.group`), if any. Redundant
     /// with the enclosing group node but kept so a flattened consumer can still
     /// recover the grouping.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub group: Option<String>,
+    pub(crate) group: Option<String>,
     /// First / last calendar year this goal is active: the span of its bound
     /// flexible lines. Drives life-phase bundling (a goal sits in the phase
     /// it's concurrent with). `None` if unresolved or the goal binds no line.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub start_year: Option<i32>,
+    pub(crate) start_year: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub end_year: Option<i32>,
+    pub(crate) end_year: Option<i32>,
     /// Modeling assumptions for this goal's bound stream(s) (real growth, summed
     /// base amount), for the tooltip. `None` for a goal that binds no flexible
     /// line (the ownership goal).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub assumptions: Option<Assumptions>,
+    pub(crate) assumptions: Option<Assumptions>,
     /// The goal's bound lines, itemized: each distinct stream-type (per-child
     /// duplicates collapsed) with its per-instance base amount, currency, and the
     /// number of claimants. Lets the viewer show what a bundled goal actually
     /// funds ("baby premium $25k/yr ×2 + toddler premium $25k/yr ×2") instead of
     /// just an opaque total. Empty for a goal that binds no line.
-    pub components: Vec<GoalComponent>,
+    pub(crate) components: Vec<GoalComponent>,
     /// Human display name authored on the goal (ADR 0101). `None` ⇒ viewer
     /// humanizes `id`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub(crate) label: Option<String>,
     /// Plain-language gloss of what the goal funds — the prose that used to live in
     /// a YAML comment, now self-describing data. `None` ⇒ no tooltip note.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
+    pub(crate) description: Option<String>,
     /// The goal's display cadence, DERIVED from its bound streams (the common
     /// cadence of its components). Drives `/mo` vs `/yr` vs `once`. `None` for a
     /// goal with no stream or a cadence-less mix.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub cadence: Option<CadenceView>,
+    pub(crate) cadence: Option<CadenceView>,
     /// The purchase price (CAD, snapshot mid) behind a per-rung ownership goal
     /// (ADR 0118) — each buy rung is its own goal row, and this is what that
     /// rung's home costs. `None` for every non-ownership goal.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub buy_price_cad: Option<f64>,
+    pub(crate) buy_price_cad: Option<f64>,
     /// The grade's rent side (CAD/month): the full lease cost of the home this
     /// grade names — NOT the premium over the phase floor (the goal's cost
     /// figure carries that). `None` for every non-grade goal.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub rent_month_cad: Option<f64>,
+    pub(crate) rent_month_cad: Option<f64>,
 }
 
 /// One itemized component of a goal — a single flexible stream-type, with the
 /// per-child copies folded into a `count`. `amount_per_yr` is one instance's base
 /// (a kid's $25k nanny premium); the funded total is `amount_per_yr * count`.
 #[derive(Serialize, Clone)]
-pub struct GoalComponent {
+pub(crate) struct GoalComponent {
     /// The stream name with any `child{N}_` prefix stripped (e.g. `baby_premium`,
     /// `family_trip_intl_a`).
-    pub stream: String,
+    pub(crate) stream: String,
     /// Human display name authored on the stream (ADR 0101). `None` ⇒ the viewer
     /// humanizes `stream`.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
+    pub(crate) label: Option<String>,
     /// One instance's annual base amount (NOT multiplied by `count`).
-    pub amount_per_yr: f64,
-    pub currency: String,
+    pub(crate) amount_per_yr: f64,
+    pub(crate) currency: String,
     /// This component's cost cadence (`/mo`, `/yr`, `once`), authored on the stream.
-    pub cadence: CadenceView,
+    pub(crate) cadence: CadenceView,
     /// `true` when these lines carried a `child{N}_` prefix — a per-child cost, so
     /// the viewer reads "· per child" (count-agnostic, honoring the 1–3 fork)
     /// rather than a hard "×2".
-    pub per_child: bool,
+    pub(crate) per_child: bool,
     /// How many bound lines share this stream-type (e.g. 2 for a two-kid cohort).
-    pub count: u32,
+    pub(crate) count: u32,
 }
 
 /// Serialize-able mirror of [`CadenceYaml`] (Deserialize-only). How a cost recurs;
 /// drives the displayed unit. `Monthly` is the absent-cadence default.
 #[derive(Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub enum CadenceView {
+pub(crate) enum CadenceView {
     Monthly,
     Annual,
     OneShot,
@@ -401,23 +401,23 @@ impl From<CadenceYaml> for CadenceView {
 /// One unresolved decision (an `uncertainty:` facet, ADR 0099) rendered as a
 /// fork: the value the plan currently plans for (`base`) vs the alternatives.
 #[derive(Serialize)]
-pub struct FacetView {
-    pub facet: String,
+pub(crate) struct FacetView {
+    pub(crate) facet: String,
     /// What the facet varies, as `income.field` (scalar) or `children.<field>`
     /// (structural), for display.
-    pub target: String,
+    pub(crate) target: String,
     /// The current planned value. For a scalar facet, the target field's value
     /// (e.g. the retirement year). For the structural `family_size` facet, the
     /// planned child COUNT (the base cohort length), so the fork reads as a count.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub base: Option<serde_json::Value>,
+    pub(crate) base: Option<serde_json::Value>,
     /// The non-base values the facet may take — alternative scalars, or (for
     /// `family_size`) the alternative child counts.
-    pub alternatives: Vec<serde_json::Value>,
+    pub(crate) alternatives: Vec<serde_json::Value>,
     /// A display unit for the values (e.g. `children` for `family_size`), or
     /// `None` when the value is self-describing (a year).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub unit: Option<String>,
+    pub(crate) unit: Option<String>,
 }
 
 fn tax_label(t: TaxMode) -> &'static str {

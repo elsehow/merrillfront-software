@@ -99,7 +99,7 @@ pub const CA_T1_TAX_FREE: &str = "ca_t1_tax_free";
 pub const CA_T2209_FOREIGN_TAX_PAID: &str = "ca_t2209_foreign_tax_paid";
 
 // ---------------------------------------------------------------------------
-// CA — CPP/EI contribution bases (9zk.61; routed by the `social_insurance`
+// CA — CPP/EI contribution bases (routed by the `social_insurance`
 // facet in `crate::projection`, read by `tax-optimize::settle::ca_tax_owed`)
 // ---------------------------------------------------------------------------
 

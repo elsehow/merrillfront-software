@@ -1,7 +1,7 @@
-//! Cross-year settlement threading (axis B of the 9zk.71 settlement
+//! Cross-year settlement threading (axis B of the settlement
 //! unification).
 //!
-//! The DEBIT (`settlement_rewriter.rs`, drives scored wealth) settles one tax
+//! Tax settlement settles one tax
 //! year at a time while threading two pieces of cross-year accumulator state:
 //! the per-member CA net-capital-loss banks (ADR 0044 / ADR 0045 §3) and the
 //! single household-level US §1212 capital-loss carryover (nqt). This struct
@@ -49,14 +49,12 @@ pub struct YearThreader {
     undated_us: Option<(Decimal, Decimal)>,
     /// Whether the household elected to file jointly in the US last year.
     joint_before: bool,
-    /// Whether [`Self::with_household`] has given the household's facts.
-    facts_given: bool,
 }
 
 impl YearThreader {
     /// What the canonical settlement carries: each member's Canadian net
     /// capital loss and the household's US capital losses.
-    pub fn loss_state(
+    pub(crate) fn loss_state(
         &self,
     ) -> (
         BTreeMap<MemberId, CaLossCarryforward>,
@@ -95,7 +93,6 @@ impl YearThreader {
                 us_carryover.long_term().amount(),
             )),
             joint_before: true,
-            facts_given: false,
         }
     }
 
@@ -122,13 +119,7 @@ impl YearThreader {
         }
         self.carried = carried;
         self.household = household;
-        self.facts_given = true;
         self
-    }
-
-    /// Whether [`Self::with_household`] has given the household's facts.
-    pub fn knows_household(&self) -> bool {
-        self.facts_given
     }
 
     /// Settle one tax year at the pinned exchange rate. `terminal_members` are
@@ -152,7 +143,7 @@ impl YearThreader {
     }
 
     /// Like [`Self::settle`] at the path's CAD→USD `rate`.
-    pub fn settle_at_fx(
+    pub(crate) fn settle_at_fx(
         &mut self,
         us: &AnnualReturn<USD>,
         ca_per_member: &BTreeMap<MemberId, AnnualReturn<CAD>>,
@@ -305,20 +296,11 @@ pub struct NominalYearThreader {
 #[derive(Debug)]
 pub struct NominalSettlement(YearSettlement);
 
-/// The two assessed bills before the Canadian bill is valued for USD funding.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NativeTaxes {
-    pub us_due: Currency<USD>,
-    pub canada_due: Currency<CAD>,
-    pub canada_before_credits: Currency<CAD>,
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct NativePayment<'a> {
-    pub date: Date,
-    pub observations: &'a [Observation],
-    pub evidence: Option<&'a TaxEvidence>,
+    pub(crate) date: Date,
+    pub(crate) observations: &'a [Observation],
+    pub(crate) evidence: Option<&'a TaxEvidence>,
 }
 
 impl NominalSettlement {
@@ -363,11 +345,6 @@ impl NominalYearThreader {
         }
         self.nominal = self.nominal.with_household(household);
         self
-    }
-
-    /// Whether the household's facts are known ([`YearThreader::knows_household`]).
-    pub fn knows_household(&self) -> bool {
-        self.nominal.knows_household()
     }
 
     /// Nominal native-currency balances; neither inflation nor changing FX

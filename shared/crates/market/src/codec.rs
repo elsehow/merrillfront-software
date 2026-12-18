@@ -1,6 +1,6 @@
 //! Codec for `MarketEvent` ↔ `EventEnvelope`.
 //!
-//! **Deferred-V1 pattern** (see `docs/conventions/codec-and-schema-evolution.md`):
+//! **Deferred-V1 pattern:**
 //! the on-disk shape *is* the live enum. `encode` serializes the enum
 //! directly and stamps `schema_version: 1`; `decode` deserializes the live
 //! enum for that version. Future structural changes snapshot the current
