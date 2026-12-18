@@ -1,7 +1,8 @@
 use super::cash::{self, Refusal};
 use super::{BTreeMap, Datelike, Decimal, Request, Serialize};
+use crate::cash_rows::{self, cents};
 use books::{Books, Key, Part};
-use portfolio::units::{common_weights, exact_units, from_cents, round_cents, to_cents};
+use portfolio::units::{from_cents, round_cents};
 use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 #[derive(Serialize)]
@@ -68,14 +69,10 @@ pub(super) struct Execution {
     pub purchases: Vec<BoughtOrder>,
 }
 
-fn cents(v: Decimal) -> Result<u64, &'static str> {
-    to_cents(round_cents(v)).ok_or("USD/CAD value exceeds the cent book")
-}
-
 // Source broker corporate actions can leave shares with nine decimal places.
 // The proved book operates in integral share units and is agnostic to this scale.
 pub(super) fn shares(v: Decimal) -> Result<u64, &'static str> {
-    exact_units(v, 9).ok_or("Share count exceeds the share book or its precision")
+    cash_rows::shares(v)
 }
 
 fn from_share_units(units: u64) -> Decimal {
@@ -117,7 +114,8 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         owners.clone(),
     );
     let limit_account = books.open_account(vec![false; books.countries()], owners);
-    let opening = cents(r.cash_usd)?;
+    let thresholds = cash_rows::Opening::new(r.cash_usd, r.min_cash_reserve)?;
+    let opening = thresholds.opening;
     books.deposit(account, opening);
     books.deposit(limit_account, opening);
     let mut security_keys = BTreeMap::new();
@@ -151,69 +149,54 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
 
     // The exported basket has one sale order per symbol. Allocate its minimum
     // commission across the included lots in proportion to marked proceeds.
-    let mut sale_groups = BTreeMap::<_, Vec<usize>>::new();
-    let mut by_position = Vec::with_capacity(r.sells.len());
-    let mut marks = Vec::with_capacity(r.sells.len());
-    for (i, s) in r.sells.iter().enumerate() {
-        let lot = &r.lots[s.lot];
-        let mark = lot.price_usd * s.quantity;
-        let offer = cash::Offered {
-            slot: s.lot,
-            held: shares(lot.quantity)?,
-            shares: shares(s.quantity)?,
-            gross: cents(mark)?,
-        };
-        sale_groups.entry(&lot.symbol).or_default().push(i);
-        by_position.push((offer, None));
-        marks.push(mark);
-    }
-    let mut spread_allowance = Decimal::ZERO;
-    let mut transaction_cost = Decimal::ZERO;
-    for indices in sale_groups.values() {
-        let weights: Vec<_> = indices.iter().map(|&i| marks[i]).collect();
-        let quantity: Decimal = indices.iter().map(|&i| r.sells[i].quantity).sum();
-        let commission =
-            crate::costs::commission(r.fees.min_commission, r.fees.commission_per_share, quantity);
-        let spread = crate::costs::spread(r.fees.spread_rate, weights.iter().sum());
-        spread_allowance += round_cents(spread);
-        transaction_cost += commission + spread;
-        let offers: Vec<_> = indices.iter().map(|&i| by_position[i].0).collect();
-        let weights = common_weights(&weights).ok_or("Sale weights exceed the book's capacity")?;
-        let rows = cash::price_group(&offers, &weights, cents(commission)?)
-            .ok_or("Sale fee cannot be attributed to source lots")?;
-        for (&idx, row) in indices.iter().zip(rows) {
-            by_position[idx].1 = Some(row);
-        }
-    }
-    let sale_rows = cash::assemble_sales(&by_position)
-        .ok_or("Missing or mismatched sale row for a source lot")?;
+    let schedule = cash_rows::Schedule {
+        min_commission: r.fees.min_commission,
+        commission_per_share: r.fees.commission_per_share,
+        spread_rate: r.fees.spread_rate,
+    };
+    let sold = r
+        .sells
+        .iter()
+        .map(|s| {
+            let lot = &r.lots[s.lot];
+            cash_rows::Sold {
+                slot: s.lot,
+                symbol: &lot.symbol,
+                held: lot.quantity,
+                quantity: s.quantity,
+                price: lot.price_usd,
+            }
+        })
+        .collect::<Vec<_>>();
+    let sale_book = cash_rows::sale_rows(&sold, &schedule)?;
+    let sale_rows = sale_book.rows;
+    let mut spread_allowance = sale_book.spread;
+    let mut transaction_cost = sale_book.cost;
+    let charges = schedule.charges()?;
     let mut buy_rows = Vec::with_capacity(r.orders.len());
     let mut purchases = Vec::with_capacity(r.orders.len());
     for o in &r.orders {
         let quantity = Decimal::from(o.shares);
-        let at_marks = o.mark * quantity;
         let commission =
             crate::costs::commission(r.fees.min_commission, r.fees.commission_per_share, quantity);
-        let spread = crate::costs::spread(r.fees.spread_rate, at_marks);
-        transaction_cost += commission + spread;
-        spread_allowance += round_cents(spread);
-        let commission = round_cents(commission);
-        let gross = round_cents(at_marks);
-        let basis = gross + commission;
+        transaction_cost +=
+            commission + crate::costs::spread(r.fees.spread_rate, o.mark * quantity);
+        let quote = cash_rows::quote(0, o.mark, cents(o.limit)?, o.shares)?;
+        let (mut row, spread) = cash::price(&quote, &charges, o.shares)
+            .ok_or("Rounded purchase exceeds the cent book")?;
+        spread_allowance += from_cents(spread);
+        let commission = from_cents(row.commission);
+        let basis = from_cents(row.marked) + commission;
         let basis_cad = native.map(|t| round_cents(basis / t.reference.usd_per_cad));
         let pool = native
             .and_then(|t| t.buy_pools.get(&o.symbol))
             .unwrap_or(&o.symbol);
         let next = security_keys.len();
         let security = *security_keys.entry(pool).or_insert(next);
-        buy_rows.push(cash::Purchase {
-            security,
-            shares: shares(quantity)?,
-            marked: cents(gross)?,
-            limit: cents(o.limit_value)?,
-            commission: cents(commission)?,
-            cad_basis: basis_cad.map(cents).transpose()?,
-        });
+        row.security = security;
+        row.limit = cents(o.limit_value)?;
+        row.cad_basis = basis_cad.map(cents).transpose()?;
+        buy_rows.push(row);
         purchases.push(BoughtOrder {
             symbol: o.symbol.clone(),
             quantity: o.shares,
@@ -317,15 +300,11 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             })
             .collect()
     });
-    // Compare the actual limit account with the original decimal thresholds.
-    // Rounding either threshold to nearest could excuse a fractional shortfall.
-    let ceiling = |v: Decimal| {
-        to_cents(v.round_dp_with_strategy(2, rust_decimal::RoundingStrategy::ToPositiveInfinity))
-            .ok_or("Cash threshold exceeds the cent book")
-    };
+    // Compare the actual limit account with the original decimal thresholds,
+    // rounded up: rounding either to nearest could excuse a fractional shortfall.
     let keeps_reserve = cash::keeps_reserve(
-        ceiling(r.cash_usd)?,
-        ceiling(r.min_cash_reserve)?,
+        thresholds.cash_ceiling,
+        thresholds.reserve_ceiling,
         closing_at_limits,
     );
     Ok(Execution {

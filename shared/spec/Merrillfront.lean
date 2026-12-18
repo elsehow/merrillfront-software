@@ -103,6 +103,7 @@ public import Merrillfront.Household.BrokerPostingProof
 public import Merrillfront.Household.BrokerExecution
 public import Merrillfront.Household.BrokerRounding
 public import Merrillfront.Household.BrokerSaleRows
+public import Merrillfront.Household.BrokerPurchases
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples
 -- The simulator: funding, matching a loss to its replacements, a death, a run month by month, and

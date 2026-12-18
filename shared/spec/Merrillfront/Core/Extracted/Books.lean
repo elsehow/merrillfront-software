@@ -1609,6 +1609,388 @@ def broker_cash.assemble_sales
   broker_cash.assemble_sales_loop sales (alloc.vec.Vec.new broker_cash.SaleRow)
     0#usize
 
+/-- [books::broker_cash::Quote]
+    Source: 'src/broker_cash.rs', lines 301:0-307:1
+    Visibility: public -/
+structure broker_cash.Quote where
+  security : Std.Usize
+  mark : Std.U128
+  mark_scale : Std.U32
+  limit : Std.U64
+  most : Std.U64
+
+/-- [books::broker_cash::Charges]
+    Source: 'src/broker_cash.rs', lines 313:0-320:1
+    Visibility: public -/
+structure broker_cash.Charges where
+  minimum : Std.U128
+  per_share : Std.U128
+  fee_scale : Std.U32
+  spread : Std.U128
+  spread_scale : Std.U32
+  unit : Std.U64
+
+/-- [books::broker_cash::Bought]
+    Source: 'src/broker_cash.rs', lines 326:0-330:1
+    Visibility: public -/
+structure broker_cash.Bought where
+  shares : Std.U64
+  row : broker_cash.Purchase
+  spread : Std.U64
+
+/-- [books::broker_cash::narrow]:
+    Source: 'src/broker_cash.rs', lines 332:0-338:1 -/
+def broker_cash.narrow (x : Std.U128) : Result (Option Std.U64) := do
+  if x > 18446744073709551615#u128
+  then ok none
+  else let i ← lift (UScalar.cast .U64 x)
+       ok (some i)
+
+/-- [books::rounding::power10]: loop body 0:
+    Source: 'src/rounding.rs', lines 69:4-77:1 -/
+@[rust_loop_body]
+def rounding.power10_loop.body
+  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
+  Result (ControlFlow (Std.U128 × Std.U32) (Option Std.U128))
+  := do
+  if i < exponent
+  then
+    let o ← lift (U128.checked_mul power 10#u128)
+    match o with
+    | none => ok (done none)
+    | some next => let i1 ← i + 1#u32
+                   ok (cont (next, i1))
+  else ok (done (some power))
+
+/-- [books::rounding::power10]: loop 0:
+    Source: 'src/rounding.rs', lines 69:4-77:1 -/
+@[rust_loop]
+def rounding.power10_loop
+  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
+  Result (Option Std.U128)
+  := do
+  loop
+    (fun (power1, i1) => rounding.power10_loop.body exponent power1 i1)
+    (power, i)
+
+/-- [books::rounding::power10]:
+    Source: 'src/rounding.rs', lines 66:0-77:1 -/
+@[reducible]
+def rounding.power10 (exponent : Std.U32) : Result (Option Std.U128) := do
+  rounding.power10_loop exponent 1#u128 0#u32
+
+/-- [books::rounding::nearest]:
+    Source: 'src/rounding.rs', lines 6:0-18:1
+    Visibility: public -/
+def rounding.nearest
+  (n : Std.U128) (d : Std.U128) : Result (Option Std.U128) := do
+  if d = 0#u128
+  then ok none
+  else
+    let q ← n / d
+    let r ← n % d
+    let gap ← d - r
+    if r > gap
+    then ok (U128.checked_add q 1#u128)
+    else
+      if r = gap
+      then
+        let i ← q % 2#u128
+        if i = 1#u128
+        then ok (U128.checked_add q 1#u128)
+        else ok (some q)
+      else ok (some q)
+
+/-- [books::rounding::units]:
+    Source: 'src/rounding.rs', lines 82:0-100:1
+    Visibility: public -/
+def rounding.units
+  (magnitude : Std.U128) (scale : Std.U32) (places : Std.U32) (exact : Bool) :
+  Result (Option Std.U128)
+  := do
+  if scale <= places
+  then
+    let i ← places - scale
+    let o ← rounding.power10 i
+    match o with
+    | none => ok none
+    | some factor => ok (U128.checked_mul magnitude factor)
+  else
+    let i ← scale - places
+    let o ← rounding.power10 i
+    match o with
+    | none => ok none
+    | some divisor =>
+      if exact
+      then
+        let i1 ← magnitude % divisor
+        if i1 = 0#u128
+        then let i2 ← magnitude / divisor
+             ok (some i2)
+        else ok none
+      else rounding.nearest magnitude divisor
+
+/-- [books::broker_cash::limit_price]:
+    Source: 'src/broker_cash.rs', lines 343:0-357:1
+    Visibility: public -/
+def broker_cash.limit_price
+  (mark : Std.U128) (mark_scale : Std.U32) (factor : Std.U128)
+  (factor_scale : Std.U32) :
+  Result (Option Std.U64)
+  := do
+  let o ← lift (U128.checked_mul mark factor)
+  match o with
+  | none => ok none
+  | some product =>
+    let o1 ← lift (U32.checked_add mark_scale factor_scale)
+    match o1 with
+    | none => ok none
+    | some scale =>
+      let o2 ← rounding.units product scale 2#u32 false
+      match o2 with
+      | none => ok none
+      | some cents =>
+        let o3 ← broker_cash.narrow cents
+        match o3 with
+        | none => ok none
+        | some i => match i with
+                    | 0#uscalar => ok none
+                    | _ => ok o3
+
+/-- [books::broker_cash::price]:
+    Source: 'src/broker_cash.rs', lines 367:0-419:1
+    Visibility: public -/
+def broker_cash.price
+  (quote : broker_cash.Quote) (charges : broker_cash.Charges)
+  (shares : Std.U64) :
+  Result (Option (broker_cash.Purchase × Std.U64))
+  := do
+  let n ← lift (UScalar.cast .U128 shares)
+  let o ← lift (U128.checked_mul quote.mark n)
+  match o with
+  | none => ok none
+  | some value =>
+    let o1 ← rounding.units value quote.mark_scale 2#u32 false
+    match o1 with
+    | none => ok none
+    | some marked =>
+      let o2 ← broker_cash.narrow marked
+      match o2 with
+      | none => ok none
+      | some marked1 =>
+        let o3 ← lift (U64.checked_mul quote.limit shares)
+        match o3 with
+        | none => ok none
+        | some limit =>
+          let o4 ← lift (U128.checked_mul charges.per_share n)
+          match o4 with
+          | none => ok none
+          | some per =>
+            let fee ←
+              if per > charges.minimum
+              then ok per
+              else ok charges.minimum
+            let o5 ← rounding.units fee charges.fee_scale 2#u32 false
+            match o5 with
+            | none => ok none
+            | some commission =>
+              let o6 ← broker_cash.narrow commission
+              match o6 with
+              | none => ok none
+              | some commission1 =>
+                let o7 ← lift (U128.checked_mul charges.spread value)
+                match o7 with
+                | none => ok none
+                | some weighted =>
+                  let o8 ←
+                    lift (U32.checked_add charges.spread_scale
+                      quote.mark_scale)
+                  match o8 with
+                  | none => ok none
+                  | some scale =>
+                    let o9 ← rounding.units weighted scale 2#u32 false
+                    match o9 with
+                    | none => ok none
+                    | some spread =>
+                      let o10 ← broker_cash.narrow spread
+                      match o10 with
+                      | none => ok none
+                      | some spread1 =>
+                        let o11 ← lift (U64.checked_mul shares charges.unit)
+                        match o11 with
+                        | none => ok none
+                        | some book =>
+                          ok (some
+                            ({
+                               security := quote.security,
+                               shares := book,
+                               marked := marked1,
+                               limit,
+                               commission := commission1,
+                               cad_basis := none
+                             }, spread1))
+
+/-- [books::broker_cash::cost]:
+    Source: 'src/broker_cash.rs', lines 423:0-433:1
+    Visibility: public -/
+def broker_cash.cost
+  (row : broker_cash.Purchase) (spread : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let held ← if row.marked > row.limit
+               then ok row.marked
+               else ok row.limit
+  let o ← lift (U64.checked_add held row.commission)
+  match o with
+  | none => ok none
+  | some with_commission => ok (U64.checked_add with_commission spread)
+
+/-- [books::broker_cash::buying_power]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 442:4-460:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.buying_power_loop.body
+  («protected» : Std.U64) (sales : Slice broker_cash.SaleRow)
+  (spread : Std.U64) (income : Std.U64) (outgo : Std.U64) (i : Std.Usize) :
+  Result (ControlFlow (Std.U64 × Std.U64 × Std.Usize) (Option Std.U64))
+  := do
+  let i1 := Slice.len sales
+  if i < i1
+  then
+    let sr ← Slice.index_usize sales i
+    let o ← lift (U64.checked_add income sr.gross)
+    match o with
+    | none => ok (done none)
+    | some next =>
+      let o1 ← lift (U64.checked_add outgo sr.commission)
+      match o1 with
+      | none => ok (done none)
+      | some next1 => let i2 ← i + 1#usize
+                      ok (cont (next, next1, i2))
+  else
+    let o ← lift (U64.checked_add outgo spread)
+    match o with
+    | none => ok (done none)
+    | some outgo1 =>
+      let o1 ← lift (U64.checked_add outgo1 «protected»)
+      match o1 with
+      | none => ok (done none)
+      | some outgo2 =>
+        let o2 ← lift (U64.checked_sub income outgo2)
+        ok (done o2)
+
+/-- [books::broker_cash::buying_power]: loop 0:
+    Source: 'src/broker_cash.rs', lines 442:4-460:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.buying_power_loop
+  («protected» : Std.U64) (sales : Slice broker_cash.SaleRow)
+  (spread : Std.U64) (income : Std.U64) (outgo : Std.U64) (i : Std.Usize) :
+  Result (Option Std.U64)
+  := do
+  loop
+    (fun (income1, outgo1, i1) => broker_cash.buying_power_loop.body
+      «protected» sales spread income1 outgo1 i1)
+    (income, outgo, i)
+
+/-- [books::broker_cash::buying_power]:
+    Source: 'src/broker_cash.rs', lines 438:0-460:1
+    Visibility: public -/
+@[reducible]
+def broker_cash.buying_power
+  (opening : Std.U64) («protected» : Std.U64)
+  (sales : Slice broker_cash.SaleRow) (spread : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  broker_cash.buying_power_loop «protected» sales spread opening 0#u64
+    0#usize
+
+/-- [books::broker_cash::size]: loop body 0:
+    Source: 'src/broker_cash.rs', lines 475:4-504:1
+    Visibility: public -/
+@[rust_loop_body]
+def broker_cash.size_loop.body
+  (power : Std.U64) (i : Std.Usize) (i1 : Std.U128) (i2 : Std.U32)
+  (i3 : Std.U64) (n : Std.U64) (charges : broker_cash.Charges) (n1 : Std.U64) :
+  Result (ControlFlow Std.U64 (Option broker_cash.Bought))
+  := do
+  if n1 > 0#u64
+  then
+    let o ←
+      broker_cash.price
+        { security := i, mark := i1, mark_scale := i2, limit := i3, most := n }
+        charges n1
+    match o with
+    | none => ok (done none)
+    | some p =>
+      let (row, spread) := p
+      let o1 ← broker_cash.cost row spread
+      match o1 with
+      | none => ok (done none)
+      | some total1 =>
+        if total1 <= power
+        then ok (done (some { shares := n1, row, spread }))
+        else let n2 ← n1 - 1#u64
+             ok (cont n2)
+  else
+    ok (done (some
+      {
+        shares := 0#u64,
+        row :=
+          {
+            security := i,
+            shares := 0#u64,
+            marked := 0#u64,
+            limit := 0#u64,
+            commission := 0#u64,
+            cad_basis := none
+          },
+        spread := 0#u64
+      }))
+
+/-- [books::broker_cash::size]: loop 0:
+    Source: 'src/broker_cash.rs', lines 475:4-504:1
+    Visibility: public -/
+@[rust_loop]
+def broker_cash.size_loop
+  (power : Std.U64) (i : Std.Usize) (i1 : Std.U128) (i2 : Std.U32)
+  (i3 : Std.U64) (n : Std.U64) (charges : broker_cash.Charges) (n1 : Std.U64) :
+  Result (Option broker_cash.Bought)
+  := do
+  loop
+    (fun n2 => broker_cash.size_loop.body power i i1 i2 i3 n charges n2)
+    n1
+
+/-- [books::broker_cash::size]:
+    Source: 'src/broker_cash.rs', lines 467:0-504:1
+    Visibility: public -/
+def broker_cash.size
+  (power : Std.U64) (quote : broker_cash.Quote) (charges : broker_cash.Charges)
+  :
+  Result (Option broker_cash.Bought)
+  := do
+  if quote.limit = 0#u64
+  then ok none
+  else
+    let n ← power / quote.limit
+    let n1 ← if n > quote.most
+               then ok quote.most
+               else ok n
+    broker_cash.size_loop power quote.security quote.mark quote.mark_scale
+      quote.limit quote.most charges n1
+
+/-- [books::broker_cash::remaining]:
+    Source: 'src/broker_cash.rs', lines 508:0-513:1
+    Visibility: public -/
+def broker_cash.remaining
+  (power : Std.U64) (bought : broker_cash.Bought) :
+  Result (Option Std.U64)
+  := do
+  let o ← broker_cash.cost bought.row bought.spread
+  match o with
+  | none => ok none
+  | some total1 => ok (U64.checked_sub power total1)
+
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
@@ -2313,89 +2695,5 @@ def Books.sell_and_sweep
     massert b1
     ok (sale, self2)
   else ok (sale, self1)
-
-/-- [books::rounding::nearest]:
-    Source: 'src/rounding.rs', lines 6:0-18:1
-    Visibility: public -/
-def rounding.nearest
-  (n : Std.U128) (d : Std.U128) : Result (Option Std.U128) := do
-  if d = 0#u128
-  then ok none
-  else
-    let q ← n / d
-    let r ← n % d
-    let gap ← d - r
-    if r > gap
-    then ok (U128.checked_add q 1#u128)
-    else
-      if r = gap
-      then
-        let i ← q % 2#u128
-        if i = 1#u128
-        then ok (U128.checked_add q 1#u128)
-        else ok (some q)
-      else ok (some q)
-
-/-- [books::rounding::power10]: loop body 0:
-    Source: 'src/rounding.rs', lines 69:4-77:1 -/
-@[rust_loop_body]
-def rounding.power10_loop.body
-  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
-  Result (ControlFlow (Std.U128 × Std.U32) (Option Std.U128))
-  := do
-  if i < exponent
-  then
-    let o ← lift (U128.checked_mul power 10#u128)
-    match o with
-    | none => ok (done none)
-    | some next => let i1 ← i + 1#u32
-                   ok (cont (next, i1))
-  else ok (done (some power))
-
-/-- [books::rounding::power10]: loop 0:
-    Source: 'src/rounding.rs', lines 69:4-77:1 -/
-@[rust_loop]
-def rounding.power10_loop
-  (exponent : Std.U32) (power : Std.U128) (i : Std.U32) :
-  Result (Option Std.U128)
-  := do
-  loop
-    (fun (power1, i1) => rounding.power10_loop.body exponent power1 i1)
-    (power, i)
-
-/-- [books::rounding::power10]:
-    Source: 'src/rounding.rs', lines 66:0-77:1 -/
-@[reducible]
-def rounding.power10 (exponent : Std.U32) : Result (Option Std.U128) := do
-  rounding.power10_loop exponent 1#u128 0#u32
-
-/-- [books::rounding::units]:
-    Source: 'src/rounding.rs', lines 82:0-100:1
-    Visibility: public -/
-def rounding.units
-  (magnitude : Std.U128) (scale : Std.U32) (places : Std.U32) (exact : Bool) :
-  Result (Option Std.U128)
-  := do
-  if scale <= places
-  then
-    let i ← places - scale
-    let o ← rounding.power10 i
-    match o with
-    | none => ok none
-    | some factor => ok (U128.checked_mul magnitude factor)
-  else
-    let i ← scale - places
-    let o ← rounding.power10 i
-    match o with
-    | none => ok none
-    | some divisor =>
-      if exact
-      then
-        let i1 ← magnitude % divisor
-        if i1 = 0#u128
-        then let i2 ← magnitude / divisor
-             ok (some i2)
-        else ok none
-      else rounding.nearest magnitude divisor
 
 end books

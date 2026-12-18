@@ -1,4 +1,5 @@
 use super::*;
+use books::broker_cash as cash;
 use serde_json::{Value, json};
 
 fn d(text: &str) -> Decimal {
@@ -35,7 +36,8 @@ fn request(holdings: Value, lots: Value) -> Value {
         "stock_buy": {"symbol": "WORLD", "mark": "50"},
         "bond_buy": {"symbol": "BONDS", "mark": "25"},
         "fees": {"commission_per_share": "0", "min_commission": "0", "spread_rate": "0", "limit_buffer": "0.02"},
-        "spare_cash_usd": "1000"
+        "cash_usd": "1000",
+        "min_cash_reserve": "0"
     })
 }
 
@@ -73,6 +75,20 @@ fn a_household_on_target_inside_the_band_trades_nothing() {
 }
 
 #[test]
+fn with_nothing_to_sell_a_fraction_of_a_cent_of_cash_is_no_shortfall() {
+    // 100.004 is booked as 100.00 and protected as 100.01: no trade, no refusal.
+    let mut value = request(
+        holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
+        json!([lot(0, "WORLD", "160", "50", "6000")]),
+    );
+    value["cash_usd"] = json!("100.004");
+    value["min_cash_reserve"] = json!("500");
+    let basket = run(value);
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(basket.measures.estimated_fees_usd, Decimal::ZERO);
+}
+
+#[test]
 fn above_the_band_the_holding_above_target_is_sold_closest_to_cost_first() {
     // Stock is 90% of 10,000; the destination is 8,100, so 900 goes to bonds.
     // Company c is 4,000 above its target, all of it in EAST.
@@ -103,6 +119,8 @@ fn above_the_band_the_holding_above_target_is_sold_closest_to_cost_first() {
             limit: d("25.50"),
             mark_value_usd: d("900"),
             limit_value_usd: d("918.00"),
+            commission_usd: Decimal::ZERO,
+            spread_usd: Decimal::ZERO,
         }
     );
     assert_eq!(
@@ -366,7 +384,7 @@ fn purchases_fit_the_proceeds_at_their_limit_prices() {
         ]),
         json!([lot(0, "EAST", "50", "100", "5000")]),
     );
-    value["spare_cash_usd"] = json!("0");
+    value["min_cash_reserve"] = json!("1000");
     value["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
     let basket = run(value);
     let limit: Decimal = basket.buys.iter().map(|b| b.limit_value_usd).sum();
@@ -404,4 +422,198 @@ fn malformed_requests_are_refused() {
         &|v| v["lots"] = json!([lot(0, "WORLD", "0", "50", "0")])
     ));
     assert!(refuse(&|v| v["unknown"] = json!(1)));
+}
+
+/// A small deterministic generator (SplitMix64), so that the property tests
+/// need no new dependency and replay the same cases every run.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A value in `low..=high`.
+    fn between(&mut self, low: u64, high: u64) -> u64 {
+        low + self.next() % (high - low + 1)
+    }
+
+    /// A decimal below `ceiling` with up to `places` decimal places.
+    fn decimal(&mut self, ceiling: u64, places: u32) -> Decimal {
+        let scale = self.between(0, u64::from(places)) as u32;
+        Decimal::new(self.between(0, ceiling * 10u64.pow(scale)) as i64, scale)
+    }
+}
+
+#[test]
+fn the_integer_prices_equal_the_decimal_formulas() {
+    use crate::cash_rows::{Schedule, cents, limit_cents, quote};
+    use crate::costs::{commission, spread};
+    use crate::order_terms::order_limit;
+    use portfolio::units::{round_cents, to_cents};
+
+    let mut rng = Rng(7);
+    for case in 0..20_000 {
+        let mark = rng.decimal(2_000, 6);
+        let schedule = Schedule {
+            min_commission: rng.decimal(30, 4),
+            commission_per_share: rng.decimal(1, 4),
+            spread_rate: rng.decimal(1, 6) / Decimal::from(10),
+        };
+        let buffer = rng.decimal(1, 6) / Decimal::from(10);
+        let shares = rng.between(0, 10_000_000);
+        let quantity = Decimal::from(shares);
+
+        let limit = limit_cents(mark, buffer);
+        let wanted = to_cents(order_limit(mark, buffer)).unwrap();
+        if wanted == 0 {
+            assert!(limit.is_err(), "case {case}: {mark} {buffer}");
+            continue;
+        }
+        assert_eq!(limit, Ok(wanted), "case {case}: {mark} {buffer}");
+
+        let charges = schedule.charges().unwrap();
+        let (row, spread_cents) =
+            cash::price(&quote(4, mark, wanted, shares).unwrap(), &charges, shares).unwrap();
+        let at_marks = mark * quantity;
+        let cents_of = |v: Decimal| cents(round_cents(v)).unwrap();
+        assert_eq!(row.marked, cents_of(at_marks), "case {case}");
+        assert_eq!(
+            row.commission,
+            cents_of(commission(
+                schedule.min_commission,
+                schedule.commission_per_share,
+                quantity
+            )),
+            "case {case}"
+        );
+        assert_eq!(
+            spread_cents,
+            cents_of(spread(schedule.spread_rate, at_marks)),
+            "case {case}"
+        );
+        assert_eq!(row.limit, wanted * shares, "case {case}");
+        assert_eq!(row.shares, shares * 1_000_000_000, "case {case}");
+        assert_eq!((row.security, row.cad_basis), (4, None), "case {case}");
+    }
+}
+
+/// An invented household that holds too much stock, with fractional-cent
+/// marks and prices, odd fees and cash.
+fn invented(rng: &mut Rng) -> Value {
+    let quantity = rng.between(20, 400);
+    let price = rng.decimal(150, 4).max(d("5"));
+    let value = Decimal::from(quantity) * price;
+    let world = Decimal::from(rng.between(800, 3_000));
+    let bonds = Decimal::from(rng.between(100, 600));
+    let cash = rng.decimal(3_000, 2);
+    let mut request = request(
+        holdings(&[
+            ("WORLD", "Equity", &world.to_string()),
+            ("EAST", "Equity", &value.to_string()),
+            ("BONDS", "Bond", &bonds.to_string()),
+        ]),
+        json!([lot(
+            0,
+            "EAST",
+            &quantity.to_string(),
+            &price.to_string(),
+            &(value * d("0.9")).round_dp(2).to_string()
+        )]),
+    );
+    request["stock_buy"]["mark"] = json!(rng.decimal(120, 4).max(d("1")).to_string());
+    request["bond_buy"]["mark"] = json!(rng.decimal(90, 4).max(d("1")).to_string());
+    request["cash_usd"] = json!(cash.to_string());
+    request["min_cash_reserve"] = json!(rng.decimal(3_500, 2).to_string());
+    request["fees"] = json!({
+        "commission_per_share": rng.decimal(1, 4).to_string(),
+        "min_commission": rng.decimal(12, 4).to_string(),
+        "spread_rate": (rng.decimal(1, 6) / Decimal::from(100)).to_string(),
+        "limit_buffer": (rng.decimal(1, 6) / Decimal::from(20)).to_string(),
+    });
+    request
+}
+
+#[test]
+fn the_purchases_keep_the_reserve_in_both_cash_views() {
+    use crate::cash_rows::{Opening, Schedule, Sold, quote, sale_rows};
+
+    let mut rng = Rng(11);
+    let (mut baskets, mut bought) = (0, 0);
+    for case in 0..600 {
+        let value = invented(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) else {
+            continue;
+        };
+        baskets += 1;
+        let schedule = Schedule {
+            min_commission: request.fees.min_commission,
+            commission_per_share: request.fees.commission_per_share,
+            spread_rate: request.fees.spread_rate,
+        };
+        let sold: Vec<_> = basket
+            .sells
+            .iter()
+            .map(|s| Sold {
+                slot: s.lot,
+                symbol: &request.lots[s.lot].symbol,
+                held: request.lots[s.lot].quantity,
+                quantity: s.shares,
+                price: request.lots[s.lot].price_usd,
+            })
+            .collect();
+        let book = sale_rows(&sold, &schedule).unwrap();
+        let mut spread = portfolio::units::to_cents(book.spread).unwrap();
+        let mut buys = vec![];
+        for buy in &basket.buys {
+            let shares =
+                u64::try_from(buy.shares.mantissa()).unwrap() / 10u64.pow(buy.shares.scale());
+            let limit = portfolio::units::to_cents(buy.limit).unwrap();
+            let (row, extra) = cash::price(
+                &quote(buys.len() + 1, buy.mark, limit, shares).unwrap(),
+                &schedule.charges().unwrap(),
+                shares,
+            )
+            .unwrap();
+            spread += extra;
+            buys.push(row);
+        }
+        bought += buys.len();
+        let opening = Opening::new(request.cash_usd, request.min_cash_reserve).unwrap();
+        let plan = cash::plan(0, 1, 1, &book.rows, &buys, spread).unwrap();
+        let in_cash = opening.opening + plan.gross;
+        let out = plan.commissions + spread + opening.protected();
+        assert!(plan.limits + out <= in_cash, "case {case}: limits {value}");
+        assert!(plan.marked + out <= in_cash, "case {case}: marks {value}");
+    }
+    assert!(
+        baskets > 300 && bought > 300,
+        "{baskets} baskets, {bought} purchases"
+    );
+}
+
+#[test]
+fn a_basket_whose_sales_cannot_pay_their_own_fees_is_refused() {
+    let mut value = request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([lot(0, "EAST", "50", "100", "5000")]),
+    );
+    value["cash_usd"] = json!("2");
+    value["min_cash_reserve"] = json!("100");
+    value["fees"]["min_commission"] = json!("30");
+    // The sales raise 5,000, so a 30 commission is affordable; a 6,000 minimum
+    // exceeds the proceeds and the cash.
+    assert!(propose(serde_json::from_value(value.clone()).unwrap()).is_ok());
+    value["fees"]["min_commission"] = json!("6000");
+    let error = propose(serde_json::from_value(value).unwrap()).unwrap_err();
+    assert!(error.contains("exceed the opening cash"), "{error}");
 }

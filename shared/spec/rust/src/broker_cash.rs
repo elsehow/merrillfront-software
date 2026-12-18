@@ -293,3 +293,221 @@ pub fn assemble_sales(sales: &[(Offered, Option<SaleRow>)]) -> Option<Vec<SaleRo
     }
     Some(rows)
 }
+
+/// One fund's quote. `mark` is the price of one share in units of
+/// 10^-mark_scale dollars; `limit` is the limit price of one share in cents;
+/// `most` is the most whole shares wanted.
+#[derive(Clone, Copy)]
+pub struct Quote {
+    pub security: usize,
+    pub mark: u128,
+    pub mark_scale: u32,
+    pub limit: u64,
+    pub most: u64,
+}
+
+/// The broker's charges. `minimum` and `per_share` are dollars in units of
+/// 10^-fee_scale; `spread` is a rate in units of 10^-spread_scale; `unit` is
+/// the number of book share units in one share.
+#[derive(Clone, Copy)]
+pub struct Charges {
+    pub minimum: u128,
+    pub per_share: u128,
+    pub fee_scale: u32,
+    pub spread: u128,
+    pub spread_scale: u32,
+    pub unit: u64,
+}
+
+/// A whole-share purchase as the books post it (`row`, in book share units
+/// and cents, with no Canadian basis) and its spread allowance in cents.
+/// `shares` counts whole shares; `row.shares` counts book share units.
+#[derive(Clone, Copy)]
+pub struct Bought {
+    pub shares: u64,
+    pub row: Purchase,
+    pub spread: u64,
+}
+
+fn narrow(x: u128) -> Option<u64> {
+    if x > 18_446_744_073_709_551_615u128 {
+        None
+    } else {
+        Some(x as u64)
+    }
+}
+
+/// The limit price of one share in cents: the mark times `factor` (in units
+/// of 10^-factor_scale), to the nearest cent, ties to even. None if it does
+/// not fit or rounds to zero.
+pub fn limit_price(mark: u128, mark_scale: u32, factor: u128, factor_scale: u32) -> Option<u64> {
+    let Some(product) = mark.checked_mul(factor) else {
+        return None;
+    };
+    let Some(scale) = mark_scale.checked_add(factor_scale) else {
+        return None;
+    };
+    let Some(cents) = crate::rounding::units(product, scale, 2, false) else {
+        return None;
+    };
+    match narrow(cents) {
+        Some(0) => None,
+        other => other,
+    }
+}
+
+/// A whole-share purchase as the books post it, and its spread allowance in
+/// cents, each rounded once to the nearest cent, ties to even:
+///   row.shares     = shares * unit
+///   row.marked     = shares * mark
+///   row.limit      = shares * quote.limit
+///   row.commission = max(minimum, per_share * shares)
+///   row.cad_basis  = None (the caller fills it; cash does not depend on it)
+///   spread         = spread_rate * shares * mark
+pub fn price(quote: &Quote, charges: &Charges, shares: u64) -> Option<(Purchase, u64)> {
+    let n = shares as u128;
+    let Some(value) = quote.mark.checked_mul(n) else {
+        return None;
+    };
+    let Some(marked) = crate::rounding::units(value, quote.mark_scale, 2, false) else {
+        return None;
+    };
+    let Some(marked) = narrow(marked) else {
+        return None;
+    };
+    let Some(limit) = quote.limit.checked_mul(shares) else {
+        return None;
+    };
+    let Some(per) = charges.per_share.checked_mul(n) else {
+        return None;
+    };
+    let fee = if per > charges.minimum {
+        per
+    } else {
+        charges.minimum
+    };
+    let Some(commission) = crate::rounding::units(fee, charges.fee_scale, 2, false) else {
+        return None;
+    };
+    let Some(commission) = narrow(commission) else {
+        return None;
+    };
+    let Some(weighted) = charges.spread.checked_mul(value) else {
+        return None;
+    };
+    let Some(scale) = charges.spread_scale.checked_add(quote.mark_scale) else {
+        return None;
+    };
+    let Some(spread) = crate::rounding::units(weighted, scale, 2, false) else {
+        return None;
+    };
+    let Some(spread) = narrow(spread) else {
+        return None;
+    };
+    let Some(book) = shares.checked_mul(charges.unit) else {
+        return None;
+    };
+    let row = Purchase {
+        security: quote.security,
+        shares: book,
+        marked,
+        limit,
+        commission,
+        cad_basis: None,
+    };
+    Some((row, spread))
+}
+
+/// What a purchase takes from either cash view: the larger of its marked and
+/// limit amounts, its commission and its spread.
+pub fn cost(row: &Purchase, spread: u64) -> Option<u64> {
+    let held = if row.marked > row.limit {
+        row.marked
+    } else {
+        row.limit
+    };
+    let Some(with_commission) = held.checked_add(row.commission) else {
+        return None;
+    };
+    with_commission.checked_add(spread)
+}
+
+/// What is left for purchases once the sales are booked and the protected
+/// cash is set aside: opening + sum(gross) - sum(commission) - spread -
+/// protected. None if that is negative or a sum overflows.
+pub fn buying_power(opening: u64, protected: u64, sales: &[SaleRow], spread: u64) -> Option<u64> {
+    let mut income = opening;
+    let mut outgo = 0u64;
+    let mut i = 0;
+    while i < sales.len() {
+        let Some(next) = income.checked_add(sales[i].gross) else {
+            return None;
+        };
+        income = next;
+        let Some(next) = outgo.checked_add(sales[i].commission) else {
+            return None;
+        };
+        outgo = next;
+        i += 1;
+    }
+    let Some(outgo) = outgo.checked_add(spread) else {
+        return None;
+    };
+    let Some(outgo) = outgo.checked_add(protected) else {
+        return None;
+    };
+    income.checked_sub(outgo)
+}
+
+/// The most shares, up to `quote.most`, whose cost is within `power`: start
+/// from min(most, power / limit) and step down while the cost exceeds the
+/// power. Cost never falls as shares rise, so the first fit is the most.
+/// Zero shares (a row of zeros) is a valid answer: the caller skips the fund.
+/// None only if an amount leaves the integer range or the limit is zero.
+pub fn size(power: u64, quote: &Quote, charges: &Charges) -> Option<Bought> {
+    if quote.limit == 0 {
+        return None;
+    }
+    let mut n = power / quote.limit;
+    if n > quote.most {
+        n = quote.most;
+    }
+    while n > 0 {
+        let Some((row, spread)) = price(quote, charges, n) else {
+            return None;
+        };
+        let Some(total) = cost(&row, spread) else {
+            return None;
+        };
+        if total <= power {
+            return Some(Bought {
+                shares: n,
+                row,
+                spread,
+            });
+        }
+        n -= 1;
+    }
+    let row = Purchase {
+        security: quote.security,
+        shares: 0,
+        marked: 0,
+        limit: 0,
+        commission: 0,
+        cad_basis: None,
+    };
+    Some(Bought {
+        shares: 0,
+        row,
+        spread: 0,
+    })
+}
+
+/// What a sized purchase leaves of the power for the next fund. A zero
+/// purchase costs nothing.
+pub fn remaining(power: u64, bought: &Bought) -> Option<u64> {
+    let Some(total) = cost(&bought.row, bought.spread) else {
+        return None;
+    };
+    power.checked_sub(total)
+}

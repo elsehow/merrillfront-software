@@ -82,6 +82,8 @@ def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_r
     # all Cedar, exchanged for the half-Cedar benchmark fund remove the 300 between them.
     assert [(s.symbol, s.lot_idx, s.quantity) for s in plan.sells] == [('INVENTED_A', 0, 60)]
     assert [(o.symbol, o.shares) for o in orders] == [('VT', 59)]
+    # The buy's value is the booked whole-cent amount at the mark.
+    assert [b.dollars for b in plan.buys] == [590.0]
     finalized = finalize_buy_orders(plan, case.portfolio, orders, case.config, case.mapping,
                                     frozen_marks={o.symbol: o.price for o in orders})
     assert finalized.composition_review['result']['within_band']

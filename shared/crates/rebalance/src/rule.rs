@@ -30,11 +30,14 @@
 //!
 //! The rule knows no more about tax than that. The caller books the basket and
 //! prices it with the tax engine.
+use crate::cash_rows::{self, Opening, Schedule, Sold, cents, dollars, limit_cents, sale_rows};
+use books::broker_cash as cash;
 use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
 use domain::symbol::Symbol;
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::cap_gains::long_term_anniversary;
@@ -42,6 +45,8 @@ use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
 #[cfg(test)]
 mod tests;
+
+const RANGE: &str = "a purchase exceeds the cent book";
 
 /// Company weights of one dollar, by company index.
 type Weights = Vec<(usize, Decimal)>;
@@ -67,13 +72,6 @@ pub struct Fees {
     spread_rate: Decimal,
     /// How far above its mark a purchase's limit price is set.
     limit_buffer: Decimal,
-}
-
-impl Fees {
-    fn order(&self, shares: Decimal, value: Decimal) -> Decimal {
-        crate::costs::commission(self.min_commission, self.commission_per_share, shares)
-            + crate::costs::spread(self.spread_rate, value)
-    }
 }
 
 #[derive(Deserialize)]
@@ -125,9 +123,11 @@ pub struct Request {
     stock_buy: Quote,
     bond_buy: Quote,
     fees: Fees,
-    /// Cash beyond the reserve. With the proceeds it pays the fees and covers
+    /// The USD cash in the account, and the least the household keeps. The
+    /// cash beyond the reserve, with the proceeds, pays the fees and covers
     /// limit prices above the marks.
-    spare_cash_usd: Decimal,
+    cash_usd: Decimal,
+    min_cash_reserve: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -154,8 +154,12 @@ pub struct Purchase {
     pub shares: Decimal,
     pub mark: Decimal,
     pub limit: Decimal,
+    /// The booked amounts, in whole cents: the shares at the mark and at the
+    /// limit price, this order's commission and its spread allowance.
     pub mark_value_usd: Decimal,
     pub limit_value_usd: Decimal,
+    pub commission_usd: Decimal,
+    pub spread_usd: Decimal,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -644,7 +648,8 @@ fn validate(request: &Request) -> Result<(), String> {
         request.max_gain_per_excess >= Decimal::ZERO
             && request.trading_cost >= Decimal::ZERO
             && request.min_order_usd >= Decimal::ZERO
-            && request.spare_cash_usd >= Decimal::ZERO
+            && request.cash_usd >= Decimal::ZERO
+            && request.min_cash_reserve >= Decimal::ZERO
             && request.fees.commission_per_share >= Decimal::ZERO
             && request.fees.min_commission >= Decimal::ZERO
             && (Decimal::ZERO..=Decimal::ONE).contains(&request.fees.spread_rate)
@@ -864,39 +869,75 @@ pub fn propose(request: Request) -> Result<Basket, String> {
 
     let stock_sold = run.sold;
     let sells = merged(bond_sales.into_iter().chain(run.sales));
-    // Purchases at their limit prices, with every order's fees, fit the
-    // proceeds and the spare cash. Bonds come first, up to the band's need.
-    let mut orders: BTreeMap<&str, (Decimal, Decimal)> = BTreeMap::new();
-    for sale in &sells {
-        let order = orders.entry(sale.symbol.as_str()).or_default();
-        order.0 += sale.shares;
-        order.1 += sale.value_usd;
+    // Purchases at their limit prices, with every order's fees, are sized by
+    // the proved cent arithmetic on the rows the verifier will book, so that
+    // after every sale and purchase the closing cash stays at or above the
+    // reserve. Bonds come first, up to the band's need.
+    let lots: BTreeMap<usize, &Lot> = request.lots.iter().map(|lot| (lot.lot, lot)).collect();
+    let sold: Vec<Sold> = sells
+        .iter()
+        .map(|sale| Sold {
+            slot: sale.lot,
+            symbol: &sale.symbol,
+            held: lots[&sale.lot].quantity,
+            quantity: sale.shares,
+            price: lots[&sale.lot].price_usd,
+        })
+        .collect();
+    let schedule = Schedule {
+        min_commission: request.fees.min_commission,
+        commission_per_share: request.fees.commission_per_share,
+        spread_rate: request.fees.spread_rate,
+    };
+    let charges = schedule.charges()?;
+    let sale_book = sale_rows(&sold, &schedule)?;
+    let thresholds = Opening::new(request.cash_usd, request.min_cash_reserve)?;
+    let sale_spread = cents(sale_book.spread)?;
+    // With nothing sold nothing is bought, and the opening cash is not spent.
+    let power = if sells.is_empty() {
+        0
+    } else {
+        cash::buying_power(
+            thresholds.opening,
+            thresholds.protected(),
+            &sale_book.rows,
+            sale_spread,
+        )
+        .ok_or(
+            "the sales' fees and the cash to keep exceed the opening cash and the sale proceeds, \
+             or an amount exceeds the cent book",
+        )?
+    };
+    let mut fees_cents = sale_spread;
+    for row in &sale_book.rows {
+        fees_cents += row.commission;
     }
-    let mut fees: Decimal = orders
-        .values()
-        .map(|(shares, value)| request.fees.order(*shares, *value))
-        .sum();
-    let mut budget = stock_sold + bonds_sold + request.spare_cash_usd - fees;
+    let mut power = power;
     let mut unspent = stock_sold + bonds_sold;
     let mut buys = vec![];
     let mut stock_shares = Decimal::ZERO;
-    for (quote, wanted, is_stock) in [
-        (&request.bond_buy, Some(stock_sold.min(need)), false),
-        (&request.stock_buy, None, true),
-    ] {
-        let limit = crate::order_terms::order_limit(quote.mark, request.fees.limit_buffer);
-        let unit =
-            limit + request.fees.commission_per_share + request.fees.spread_rate * quote.mark;
-        let shares = (wanted.unwrap_or(unspent) / quote.mark)
+    for (quote, is_stock) in [(&request.bond_buy, false), (&request.stock_buy, true)] {
+        // The bond fund takes the band's need; the stock fund what the sales
+        // raised at the marks less the bond purchase.
+        let wanted = if is_stock {
+            unspent
+        } else {
+            stock_sold.min(need)
+        };
+        let most = (wanted / quote.mark)
             .floor()
-            .min(((budget - request.fees.min_commission) / unit).floor())
-            .max(Decimal::ZERO);
-        if shares == Decimal::ZERO {
+            .max(Decimal::ZERO)
+            .to_u64()
+            .ok_or("a purchase exceeds the share book")?;
+        let limit = limit_cents(quote.mark, request.fees.limit_buffer)?;
+        let priced = cash_rows::quote(0, quote.mark, limit, most)?;
+        let bought = cash::size(power, &priced, &charges).ok_or(RANGE)?;
+        power = cash::remaining(power, &bought).ok_or(RANGE)?;
+        if bought.shares == 0 {
             continue;
         }
-        let fee = request.fees.order(shares, shares * quote.mark);
-        fees += fee;
-        budget -= shares * limit + fee;
+        let shares = Decimal::from(bought.shares);
+        fees_cents += bought.row.commission + bought.spread;
         unspent -= shares * quote.mark;
         if is_stock {
             stock_shares = shares;
@@ -905,11 +946,14 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             symbol: quote.symbol.clone(),
             shares,
             mark: quote.mark,
-            limit,
-            mark_value_usd: shares * quote.mark,
-            limit_value_usd: shares * limit,
+            limit: dollars(limit),
+            mark_value_usd: dollars(bought.row.marked),
+            limit_value_usd: dollars(bought.row.limit),
+            commission_usd: dollars(bought.row.commission),
+            spread_usd: dollars(bought.spread),
         });
     }
+    let fees = dollars(fees_cents);
     let outside_company_limit = run
         .unreachable
         .iter()

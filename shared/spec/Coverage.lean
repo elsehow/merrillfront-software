@@ -12,6 +12,7 @@ import Merrillfront.Simulator.Run.LiveLiquidation
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
+import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -148,6 +149,16 @@ run_cmd do
   covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.execute_agrees
   covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.executed_cash
   covers ``books.broker_cash.execute ``Merrillfront.BrokerCash.Native.reports_agree
+  covers ``books.broker_cash.limit_price ``Merrillfront.BrokerCash.Native.limit_price_spec
+  covers ``books.broker_cash.price ``Merrillfront.BrokerCash.Native.price_spec
+  covers ``books.broker_cash.cost ``Merrillfront.BrokerCash.Native.cost_spec
+  covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.buying_power_spec
+  covers ``books.broker_cash.size ``Merrillfront.BrokerCash.Native.size_spec
+  covers ``books.broker_cash.remaining ``Merrillfront.BrokerCash.Native.remaining_spec
+  covers ``books.broker_cash.buying_power ``Merrillfront.BrokerCash.Native.purchases_funded
+  covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.purchases_funded
+  covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.Native.reserve_kept
+  covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_returns
   covers ``lot_index.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``lot_index.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec

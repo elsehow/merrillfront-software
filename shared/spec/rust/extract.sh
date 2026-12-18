@@ -24,6 +24,9 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
     --start-from books::broker_cash::reconciles --start-from books::broker_cash::keeps_reserve \
     --start-from books::broker_cash::assemble_sales \
+    --start-from books::broker_cash::limit_price --start-from books::broker_cash::price \
+    --start-from books::broker_cash::cost --start-from books::broker_cash::buying_power \
+    --start-from books::broker_cash::size --start-from books::broker_cash::remaining \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --dest-file=target/books.llbc

@@ -49,7 +49,10 @@ fn cash_proof_is_about_the_verifier_code() {
         Sha256::digest(source)
     )));
     let ledger = include_str!("ledger.rs");
-    assert!(ledger.contains("cash::assemble_sales(&by_position)"));
+    let rows = include_str!("../cash_rows.rs");
+    assert!(rows.contains("cash::assemble_sales(&by_position)"));
+    assert!(ledger.contains("cash_rows::sale_rows("));
+    assert!(ledger.contains("cash::price(&quote, &charges, o.shares)"));
     assert!(ledger.contains("cash::execute(&mut books, owner, &plan.calls)"));
     assert!(!ledger.contains("books.sell("));
 }
@@ -453,5 +456,219 @@ fn assembled_orders_must_match_each_original_offer() {
         Some(SaleRow { gross: 124, ..row }),
     ] {
         assert!(assemble_sales(&[(offer, priced)]).is_none());
+    }
+}
+
+/// The rule's request for an invented household of one directly held stock
+/// sold down to the band, with fractional-cent marks and minimum commissions.
+fn rule_request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &str) -> Value {
+    json!({
+        "schema_version": 1, "as_of": "2026-11-15",
+        "projection": {
+            "schema_version": 1, "composition_id": "a".repeat(64),
+            "book": {"funds": {"WORLD": {"co:a": "0.5", "co:b": "0.5"}},
+                     "direct": {"AAA": "co:a"}},
+            "target_fund": "WORLD",
+            "allocation": {"equity": "0.8", "bond": "0.2", "reit": "0", "cash": "0"},
+            "holdings": [
+                {"symbol": "AAA", "asset_class": "Equity", "value_usd": "9000"},
+                {"symbol": "BONDS", "asset_class": "Bond", "value_usd": "1000"}]
+        },
+        "lots": [
+            {"lot": 0, "symbol": "AAA", "quantity": "45", "price_usd": "100.0049",
+             "basis_usd": "3000", "holding_started": "2020-01-02"},
+            {"lot": 1, "symbol": "AAA", "quantity": "45", "price_usd": "99.9951",
+             "basis_usd": "4000", "holding_started": "2020-01-02"}],
+        "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
+                 "upper_destination": "0.81", "upper_trigger": "0.82"},
+        "max_gain_per_excess": "0.25", "min_excess_share": "0.10",
+        "trading_cost": "0.001", "min_order_usd": "0",
+        "stock_buy": {"symbol": "WORLD", "mark": stock_mark},
+        "bond_buy": {"symbol": "BONDS", "mark": bond_mark},
+        "fees": {"commission_per_share": "0.0035", "min_commission": "0",
+                 "spread_rate": "0.0003", "limit_buffer": "0.0025"},
+        "cash_usd": cash, "min_cash_reserve": reserve
+    })
+}
+
+/// The verifier's request for a rule basket: the same lots, sales and orders.
+fn verifier_request(rule: &Value, basket: &crate::rule::Basket) -> Value {
+    let us = json!({"US": "1"});
+    let lots: Vec<_> = rule["lots"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            json!({"symbol": l["symbol"], "lot_id": format!("invented-{}", l["lot"]),
+                   "quantity": l["quantity"], "basis_usd": l["basis_usd"],
+                   "price_usd": l["price_usd"], "acquired": l["holding_started"],
+                   "holding_started": l["holding_started"], "exposure": us})
+        })
+        .collect();
+    let price = |lot: usize| -> Decimal {
+        rule["lots"][lot]["price_usd"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let basis = |lot: usize| -> Decimal {
+        rule["lots"][lot]["basis_usd"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let held = |lot: usize| -> Decimal {
+        rule["lots"][lot]["quantity"]
+            .as_str()
+            .unwrap()
+            .parse()
+            .unwrap()
+    };
+    let (mut gains, mut losses) = (Decimal::ZERO, Decimal::ZERO);
+    let sells: Vec<_> = basket
+        .sells
+        .iter()
+        .map(|s| {
+            let pnl = s.shares * price(s.lot) - basis(s.lot) * s.shares / held(s.lot);
+            gains += pnl.max(Decimal::ZERO);
+            losses += (-pnl).max(Decimal::ZERO);
+            json!({"lot": s.lot, "lot_id": format!("invented-{}", s.lot), "symbol": s.symbol,
+                   "quantity": s.shares, "value": s.shares * price(s.lot), "pnl": pnl,
+                   "action": "rebal_sell", "exposure": us})
+        })
+        .collect();
+    let buys: Vec<_> = basket
+        .buys
+        .iter()
+        .map(|b| json!({"symbol": b.symbol, "asset_class": "US", "quantity": b.shares.to_string().parse::<u64>().unwrap(),
+                        "value": b.mark_value_usd, "exposure": us}))
+        .collect();
+    let orders: Vec<_> = basket
+        .buys
+        .iter()
+        .map(|b| json!({"symbol": b.symbol, "asset_class": "US", "shares": b.shares.to_string().parse::<u64>().unwrap(),
+                        "mark": b.mark, "limit": b.limit, "limit_value": b.limit_value_usd, "exposure": us}))
+        .collect();
+    let marks: serde_json::Map<String, Value> = basket
+        .buys
+        .iter()
+        .map(|b| (b.symbol.clone(), json!(b.mark)))
+        .collect();
+    json!({
+        "schema_version": 1, "as_of": rule["as_of"],
+        "cash_usd": rule["cash_usd"], "valued_cash_usd": rule["cash_usd"],
+        "settled_cash_usd": null, "min_cash_reserve": rule["min_cash_reserve"],
+        "lots": lots, "sells": sells, "buys": buys, "orders": orders,
+        "frozen_marks": marks,
+        "fees": rule["fees"],
+        "reported": {"gross_gains": gains, "gross_losses": losses},
+        "recent_losses": {}, "replacement_groups": {}, "blocked_buys": [],
+        "non_tradable": [], "composition": null, "tax": null
+    })
+}
+
+/// What the rule sized before: purchases in exact decimals, which the books
+/// then round line by line. Kept here to show the case it got wrong.
+fn decimal_buys(rule: &Value, basket: &crate::rule::Basket) -> Vec<crate::rule::Purchase> {
+    use crate::{
+        costs::{commission, spread},
+        order_terms::order_limit,
+    };
+    let dec = |v: &Value| -> Decimal { v.as_str().unwrap().parse().unwrap() };
+    let fees = &rule["fees"];
+    let (min, per, rate, buffer) = (
+        dec(&fees["min_commission"]),
+        dec(&fees["commission_per_share"]),
+        dec(&fees["spread_rate"]),
+        dec(&fees["limit_buffer"]),
+    );
+    let sold: Decimal = basket.sells.iter().map(|s| s.value_usd).sum();
+    let shares: Decimal = basket.sells.iter().map(|s| s.shares).sum();
+    let (cash, reserve) = (dec(&rule["cash_usd"]), dec(&rule["min_cash_reserve"]));
+    let mut budget =
+        sold + (cash - reserve.min(cash)) - commission(min, per, shares) - spread(rate, sold);
+    let mut unspent = sold;
+    let mut out = vec![];
+    for (quote, wanted) in [
+        (&rule["bond_buy"], sold.min(Decimal::from(900))),
+        (&rule["stock_buy"], Decimal::MAX),
+    ] {
+        let mark = dec(&quote["mark"]);
+        let limit = order_limit(mark, buffer);
+        let unit = limit + per + rate * mark;
+        let n = (wanted.min(unspent) / mark)
+            .floor()
+            .min(((budget - min) / unit).floor())
+            .max(Decimal::ZERO);
+        if n == Decimal::ZERO {
+            continue;
+        }
+        budget -= n * limit + commission(min, per, n) + spread(rate, n * mark);
+        unspent -= n * mark;
+        out.push(crate::rule::Purchase {
+            symbol: quote["symbol"].as_str().unwrap().into(),
+            shares: n,
+            mark,
+            limit,
+            mark_value_usd: n * mark,
+            limit_value_usd: n * limit,
+            commission_usd: Decimal::ZERO,
+            spread_usd: Decimal::ZERO,
+        });
+    }
+    out
+}
+
+#[test]
+fn a_basket_the_decimal_sizing_left_a_few_cents_short_is_sized_to_keep_the_reserve() {
+    // Cash of 100.45 over a reserve of 100, fractional-cent marks, and a
+    // commission of 0.35 cents a share: each order's rounded rows move the
+    // closing cash by a few cents from the exact decimals.
+    let rule = rule_request("100.45", "100", "41.1237", "31.5695");
+    let mut basket = crate::rule::propose(serde_json::from_value(rule.clone()).unwrap()).unwrap();
+    let old = decimal_buys(&rule, &basket);
+    let new = verifier_request(&rule, &basket);
+    let result = check(new);
+    assert!(result.violations.is_empty(), "{:?}", result.violations);
+    let booking = result.booking.unwrap();
+    assert!(booking.closing_usd_at_limits >= Decimal::from(100));
+    assert!(booking.closing_usd_at_marks >= booking.closing_usd_at_limits);
+    // The reported cost is the booked one: sales, spread and the two orders.
+    assert_eq!(
+        booking.commissions_usd + booking.spread_allowance_usd,
+        basket.measures.estimated_fees_usd
+    );
+    for (bought, row) in basket.buys.iter().zip(&result.purchases) {
+        assert_eq!(bought.commission_usd, row.commission_usd);
+    }
+    // The decimal sizing buys the same shares or more, and the books reject it.
+    assert!(
+        old.iter().map(|b| b.shares).sum::<Decimal>() > basket.buys.iter().map(|b| b.shares).sum()
+    );
+    basket.buys = old;
+    let result = check(verifier_request(&rule, &basket));
+    assert!(violation(&result, "budget"));
+}
+
+#[test]
+fn rule_baskets_pass_the_budget_with_minimum_commissions_and_tight_cash() {
+    for (cash, mark) in [
+        ("100", "41.1237"),
+        ("100.01", "47.4999"),
+        ("350.55", "12.3449"),
+        ("5000", "99.9951"),
+    ] {
+        let mut rule = rule_request(cash, "100", mark, "31.5695");
+        rule["fees"]["min_commission"] = json!("1.25");
+        let basket = crate::rule::propose(serde_json::from_value(rule.clone()).unwrap()).unwrap();
+        let result = check(verifier_request(&rule, &basket));
+        assert!(
+            result.violations.is_empty(),
+            "{cash}: {:?}",
+            result.violations
+        );
+        assert!(!basket.buys.is_empty());
     }
 }

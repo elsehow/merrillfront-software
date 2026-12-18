@@ -94,7 +94,7 @@ def propose(inputs, prices, quote_dates):
         stock_buy=dict(symbol=stock, mark=prices[stock]), bond_buy=dict(symbol=bond, mark=prices[bond]),
         fees=dict(commission_per_share=config.commission_per_share, min_commission=config.min_commission,
                   spread_rate=config.estimated_spread_pct, limit_buffer=config.buy_limit_buffer),
-        spare_cash_usd=max(Decimal(0), cash - min(config.min_cash_reserve, cash))))
+        cash_usd=cash, min_cash_reserve=config.min_cash_reserve))
 
     def exposure(symbol):
         return tuple(mapping.get_exposure(symbol).items())
@@ -110,11 +110,12 @@ def propose(inputs, prices, quote_dates):
     orders = [BuyOrder(row['symbol'], primary_class(row['symbol'], mapping), int(Decimal(row['shares'])),
                        prices[row['symbol']], Decimal(row['limit']), Decimal(row['limit_value_usd']),
                        quote_dates.get(row['symbol'])) for row in basket['buys']]
-    buys = tuple(BuyAction(o.symbol, o.asset_class, float(o.price * o.shares), exposure(o.symbol), o.shares)
-                 for o in orders)
+    booked = [Decimal(row['mark_value_usd']) for row in basket['buys']]
+    buys = tuple(BuyAction(o.symbol, o.asset_class, float(value), exposure(o.symbol), o.shares)
+                 for o, value in zip(orders, booked))
     fees = Decimal(basket['measures']['estimated_fees_usd'])
     allocation = {name: Decimal(value) for name, value in calculate_exposure(portfolio.lots, mapping).items()}
-    moved = [(s.symbol, -Decimal(str(s.market_value))) for s in sells] + [(o.symbol, o.price * o.shares) for o in orders]
+    moved = [(s.symbol, -Decimal(str(s.market_value))) for s in sells] + [(o.symbol, value) for o, value in zip(orders, booked)]
     for symbol, amount in moved:
         for name, weight in mapping.get_exposure(symbol).items():
             allocation[name] = allocation.get(name, Decimal(0)) + amount * weight

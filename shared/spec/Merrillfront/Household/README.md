@@ -23,6 +23,7 @@ Canada's are in `../Law/Facts.lean`.
 | [BrokerPostingProof.lean](BrokerPostingProof.lean) | Proves the translated Rust loops emit the specified book calls and totals for every successful plan. |
 | [BrokerSaleRows.lean](BrokerSaleRows.lean) | Checks a symbol order's lot indices, quantities, rounded proceeds and allocated commissions. |
 | [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
+| [BrokerPurchases.lean](BrokerPurchases.lean) | Proves that the rule's purchases, sized in whole shares and cents, leave the protected cash. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders
@@ -62,6 +63,21 @@ offer's slot, quantity and proceeds in their original order, along with
 the assigned commission. The adapter supplies the decimal fields and
 groups by source symbol. Evidence, settlement and the other portfolio
 constraints still have separate checks.
+
+`Native.purchases_funded` takes the funds sized in a chain, each on the
+power the earlier ones left (`Native.size_spec`, `Native.remaining_spec`),
+from the buying power after the sales and the protected cash
+(`Native.buying_power_spec`). It shows that the limit amounts, the marked
+amounts, all commissions, all spreads and the protected cash come to no more
+than the opening cash plus the gross sales; `Native.reserve_kept` then shows
+that the reserve check accepts, and `Native.plan_returns` that no total
+overflows. `Native.limit_price_spec` and `Native.price_spec` give each limit
+price and each priced row as one rounding to the nearest cent, ties to even,
+of the stated product. The caller supplies the conversion of decimal prices
+and fees to integers, the share counts wanted, the Canadian basis, and the
+sizing of the funds in a chain as the theorem supposes. It must post the rows
+that sizing returned, which the theorem takes as given, and a plan's
+slice lengths must leave room for its calls.
 
 Regenerate the book, rounding and posting translations together with
 `sh spec/rust/extract.sh` from the shared root.

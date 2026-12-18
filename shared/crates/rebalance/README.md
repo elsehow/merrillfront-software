@@ -20,13 +20,14 @@ are ordered by gain or loss per dollar of excess removed, lowest first. A fund
 is sold lot by lot; a directly held stock as one piece, its cheapest lots up to
 its company's excess, and only when the piece is worth an order. A directly
 held stock waits for the long-term rate. Purchases are the benchmark fund and
-the bond fund only, in whole shares, priced at their limits with every order's
-fees inside the proceeds and the spare cash.
+the bond fund only, in whole shares. They are sized in whole cents from the rows
+the books post, so that at their limit prices, with every order's fees, the cash
+that closes is no less than the reserve (or the opening cash, if that is lower).
 
 The request carries the projection, the lots the caller offers (it has left out
 lots that may not be sold), the band, the sale prices (`max_gain_per_excess`,
 `min_excess_share`, `trading_cost`, `min_order_usd`), the company limit, the two
-purchase quotes, the fees and the spare cash. The basket lists sales with their
+purchase quotes, the fees, the account's cash and the reserve. The basket lists sales with their
 reason, purchases, stocks held back for the long-term rate, companies still outside
 the limit and symbols below the minimum order, and measures before and after.
 The caller books the basket and prices its tax with the tax engine. The broker's
