@@ -1,8 +1,6 @@
 //! Offline study staging and reading of declared run evidence.
 
 mod family;
-mod metrics;
-mod reference;
 mod run;
 mod study;
 
@@ -35,10 +33,6 @@ enum Action {
     },
     /// Execute a declared capacity study phase using the supplied engine.
     Run(run::RunArgs),
-    /// Measure complete native Plan or Check observations from JSON on stdin.
-    Measure { metric: metrics::Measure },
-    /// Validate, locate, or embed retained native reference observations.
-    Reference { operation: reference::Operation },
 }
 
 pub fn execute(args: StudyArgs) -> Result<()> {
@@ -52,16 +46,6 @@ pub fn execute(args: StudyArgs) -> Result<()> {
             Ok(())
         }
         Action::Run(args) => run::execute(args),
-        Action::Measure { metric } => {
-            let input = serde_json::from_reader(std::io::stdin().lock())?;
-            println!("{}", metrics::evaluate(metric, input)?);
-            Ok(())
-        }
-        Action::Reference { operation } => {
-            let input = serde_json::from_reader(std::io::stdin().lock())?;
-            println!("{}", reference::execute(operation, input)?);
-            Ok(())
-        }
     }
 }
 

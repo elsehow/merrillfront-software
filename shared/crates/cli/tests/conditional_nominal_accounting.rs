@@ -86,148 +86,14 @@ opening_tax_year:
     let trial =
         json!({"strategy":"conditional-plan","params":params,"seeds":[3217,3218],"tail_alpha":0.1});
     std::fs::write(p.join("trial.json"), serde_json::to_vec(&trial).unwrap()).unwrap();
-    let request = json!({"schema_version":2,"account":"broker","as_of":"2026-10-05","source_revision":"a".repeat(64),"cash_usd":0,"cad_per_usd":1.5,
-        "lots":[{"symbol":"VTI","quantity":500,"value_usd":500000,"basis_usd":400000,"basis_cad":400000.0/0.73,"acquired":"2020-01-02"},{"symbol":"VTI","quantity":500,"value_usd":500000,"basis_usd":450000,"basis_cad":450000.0/0.73,"acquired":"2021-01-02"}],
-        "candidates":[{"id":"noop","sales":[],"buys":[],"fees_usd":0},
-            {"id":"original","sales":[{"lot":0,"fraction":0.1}],"buys":[{"symbol":"VTI","quantity":49.999,"value_usd":49999}],"fees_usd":1},
-            {"id":"alternative","sales":[{"lot":1,"fraction":0.1}],"buys":[{"symbol":"VTI","quantity":49.999,"value_usd":49999}],"fees_usd":1}]});
-    std::fs::write(p.join("trades.json"), serde_json::to_vec(&request).unwrap()).unwrap();
-
-    let flags = [
+    let validation = vec![
         "--market_deck",
         "global-developed-with-housing",
-        "--opening_trades",
-        "trades.json",
-        "--offline_conditional_comparison",
-        "--emit_per_path",
         "--per_path_csv",
         "scores.csv",
-        "--opening_audit_dir",
-        "audit",
-    ];
-    let mut validation = flags.to_vec();
-    validation.push("--validate_only");
-    let preflight = rows(invoke(p, &validation));
-    assert_eq!(preflight.len(), 4);
-    for row in &preflight {
-        assert_eq!(row["worlds_generated"], 0);
-        assert_eq!(
-            row["provenance"]["binding"]["path_log"]["simulated_per_lot_sales"],
-            "omitted"
-        );
-        assert_eq!(
-            row["provenance"]["binding"]["household_accounting"],
-            accounting
-        );
-        assert_eq!(
-            row["provenance"]["binding"]["investment_accounting"]["annual_tax_aggregation"],
-            "source_date_nominal"
-        );
-        assert_eq!(
-            row["provenance"]["binding"]["investment_accounting"]["tax_reference_validated"],
-            false
-        );
-    }
-    let output = rows(invoke(p, &flags));
-    assert_eq!(output.len(), 4);
-    // Check's single-basket trajectory is the same native intervention as
-    // Optimize's paired arm, including its pre-trade adopted reference.
-    let selected_flags = [
-        "--market_deck",
-        "global-developed-with-housing",
-        "--opening_trades",
-        "trades.json",
-        "--offline_conditional_comparison",
-        "--opening_arm",
-        "original",
         "--emit_path_outcomes",
-        "--emit_per_path",
-        "--per_path_csv",
-        "selected.csv",
-        "--emit_monthly_profile",
-        "--monthly_profile_per_path_csv",
-        "selected-monthly.csv",
+        "--validate_only",
     ];
-    let mut selected_validation = selected_flags.to_vec();
-    selected_validation.push("--validate_only");
-    let admitted = rows(invoke(p, &selected_validation));
-    assert_eq!(admitted.len(), 1);
-    assert_eq!(admitted[0]["worlds_generated"], 0);
-    assert_eq!(admitted[0]["opening_trade"]["id"], "original");
-    assert!(!p.join("selected.csv").exists());
-    assert!(!p.join("selected-monthly.csv").exists());
-    let selected = rows(invoke(p, &selected_flags));
-    assert_eq!(selected.len(), 1);
-    assert_eq!(selected[0]["per_path"], output[2]["per_path"]);
-    assert_eq!(selected[0]["path_outcomes"], output[2]["path_outcomes"]);
-    assert!(selected[0]["monthly_profile"].is_array());
-    assert!(p.join("selected.csv").exists());
-    assert!(p.join("selected-monthly.csv").exists());
-    let invalid = selected_validation
-        .iter()
-        .map(|flag| {
-            if *flag == "original" {
-                "missing"
-            } else {
-                *flag
-            }
-        })
-        .collect::<Vec<_>>();
-    assert!(!invoke(p, &invalid).status.success());
-    let mut ambiguous = flags.to_vec();
-    ambiguous.extend(["--emit_monthly_profile", "--validate_only"]);
-    assert!(!invoke(p, &ambiguous).status.success());
-    for row in &output {
-        assert_eq!(row["household_accounting"], accounting);
-        assert_eq!(row["annual_tax_policy"]["mode"], "native_preferred");
-        let tax_years = &row["annual_tax_policy"]["path_years"];
-        assert!(tax_years["paired_path_years"].is_u64());
-        assert!(tax_years["compatibility_path_years"].is_object());
-        let outcomes = &row["path_outcomes"];
-        assert_eq!(outcomes["numeraire"], "real_usd");
-        let paths = outcomes["paths"].as_array().unwrap();
-        assert_eq!(paths.len(), 2);
-        for path in paths {
-            assert_eq!(path["world_id"], path["seed"]);
-            let observation = &path["observation"];
-            assert!(observation["terminal_wealth_usd"].is_number());
-            assert!(observation["essential_shortfall_usd"].is_number());
-            assert!(observation["flexible_planned_usd"].as_f64().unwrap() > 0.);
-            assert!(observation["flexible_paid_usd"].is_number());
-            assert_eq!(
-                observation["details"].get("tax_periods"),
-                Some(&Value::Null)
-            );
-        }
-    }
-    assert_eq!(output[0]["per_path"], output[1]["per_path"]);
-    assert_eq!(output[0]["path_outcomes"], output[1]["path_outcomes"]);
-    // Equal proceeds and fees, different exact-lot basis: the live tax engine
-    // must preserve the resulting difference through household outcomes.
-    assert_ne!(output[2]["path_outcomes"], output[3]["path_outcomes"]);
-    let audit: Value =
-        serde_json::from_slice(&std::fs::read(p.join("audit/tax.noop.json")).unwrap()).unwrap();
-    assert_eq!(audit.as_array().unwrap().len(), 2);
-    for path in audit.as_array().unwrap() {
-        assert!(!path["years"].as_array().unwrap().is_empty());
-        for year in path["years"].as_array().unwrap() {
-            assert_eq!(year["accounting"], "source_date_nominal");
-            if year["annual_engine"] == "common_unit_compatibility" {
-                assert!(
-                    year["compatibility_reason"]
-                        .as_str()
-                        .is_some_and(|r| !r.is_empty())
-                );
-            } else {
-                assert_eq!(year["annual_engine"], "paired_usd_cad");
-                assert!(year["native_bills"].is_object());
-            }
-            assert!(year["table_indices"]["us"].as_str().is_some());
-            assert!(year["table_indices"]["ca"].as_str().is_some());
-            assert!(year["assessment_valuation"].is_object());
-            assert!(year["cash_paid_nominal_usd"].as_str().is_some());
-        }
-    }
     // Plan/Check can ask the same evaluator for complete household outcomes
     // without inventing an opening trade. The source book is identical here.
     let plan_preflight = rows(invoke(
@@ -250,6 +116,14 @@ opening_tax_year:
         plan_preflight[0]["provenance"]["binding"]["household_accounting"],
         accounting
     );
+    assert_eq!(
+        plan_preflight[0]["provenance"]["binding"]["investment_accounting"]["annual_tax_aggregation"],
+        "source_date_nominal"
+    );
+    assert_eq!(
+        plan_preflight[0]["provenance"]["binding"]["investment_accounting"]["tax_reference_validated"],
+        false
+    );
     assert!(!p.join("plan-preflight.csv").exists());
     assert!(!invoke(p, &["--validate_only"]).status.success());
     let planning = rows(invoke(
@@ -264,11 +138,29 @@ opening_tax_year:
         ],
     ));
     assert_eq!(planning.len(), 1);
-    assert_eq!(planning[0]["household_accounting"], accounting);
-    assert_eq!(
-        planning[0]["path_outcomes"]["paths"],
-        output[0]["path_outcomes"]["paths"]
-    );
+    for row in &planning {
+        assert_eq!(row["household_accounting"], accounting);
+        assert_eq!(row["annual_tax_policy"]["mode"], "native_preferred");
+        let tax_years = &row["annual_tax_policy"]["path_years"];
+        assert!(tax_years["paired_path_years"].is_u64());
+        assert!(tax_years["compatibility_path_years"].is_object());
+        let outcomes = &row["path_outcomes"];
+        assert_eq!(outcomes["numeraire"], "real_usd");
+        let paths = outcomes["paths"].as_array().unwrap();
+        assert_eq!(paths.len(), 2);
+        for path in paths {
+            assert_eq!(path["world_id"], path["seed"]);
+            let observation = &path["observation"];
+            assert!(observation["terminal_wealth_usd"].is_number());
+            assert!(observation["essential_shortfall_usd"].is_number());
+            assert!(observation["flexible_planned_usd"].as_f64().unwrap() > 0.);
+            assert!(observation["flexible_paid_usd"].is_number());
+            assert_eq!(
+                observation["details"].get("tax_periods"),
+                Some(&Value::Null)
+            );
+        }
+    }
     let planning_receipt: Value =
         serde_json::from_slice(&std::fs::read(p.join("plan-scores.csv.provenance.json")).unwrap())
             .unwrap();

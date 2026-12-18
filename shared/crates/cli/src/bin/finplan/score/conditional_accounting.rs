@@ -185,33 +185,3 @@ pub(super) fn assessed_totals(report: &NominalPathReport) -> (f64, f64, f64) {
             )
         })
 }
-
-pub(super) fn annual_rows(report: &NominalPathReport) -> Vec<serde_json::Value> {
-    report.years.iter().map(|y| {
-        let assessed = y.assessed.as_nominal();
-        let real = y.assessed_real_usd();
-        serde_json::json!({
-            "year":y.year, "accounting":"source_date_nominal",
-            "annual_engine": if y.assessed.native_taxes().is_some() { "paired_usd_cad" } else { "common_unit_compatibility" },
-            "native_bills": y.assessed.native_taxes(),
-            "compatibility_reason": y.assessed.compatibility_reason(),
-            "assessed_at":y.assessed_at, "assessment_valuation":y.assessment_valuation,
-            "table_indices":y.table_index,
-            "settlement_cad_to_usd":y.settlement_cad_to_usd.to_string(),
-            "assessed_us_nominal_usd":assessed.us_paid.amount().to_string(),
-            "assessed_ca_nominal_usd":assessed.ca_paid.amount().to_string(),
-            "ftc_nominal_usd":assessed.ftc.amount().to_string(),
-            "assessed_us_real_usd":real.us_paid.amount().to_string(),
-            "assessed_ca_real_usd":real.ca_paid.amount().to_string(),
-            "ftc_real_usd":real.ftc.amount().to_string(),
-            "opening_prepaid_nominal_usd":y.opening_prepaid_nominal_usd.amount().to_string(),
-            "payroll_withheld_nominal_usd":y.withheld_nominal_usd.amount().to_string(),
-            "cash_paid_nominal_usd":y.cash_paid_nominal_usd.amount().to_string(),
-            "cash_refunded_nominal_usd":y.cash_refunded_nominal_usd.amount().to_string(),
-            "unpaid_nominal_usd":y.unpaid_nominal_usd.amount().to_string(),
-            "us_short_term_carry_nominal_usd":y.us_loss_carryover_nominal.short_term().amount().to_string(),
-            "us_long_term_carry_nominal_usd":y.us_loss_carryover_nominal.long_term().amount().to_string(),
-            "ca_allowable_loss_banks_nominal_cad":y.ca_loss_banks_nominal.iter().map(|(m,b)| (m.to_string(),b.balance().amount().to_string())).collect::<std::collections::BTreeMap<_,_>>(),
-        })
-    }).collect()
-}

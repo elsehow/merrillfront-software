@@ -175,14 +175,6 @@ fn spec(
     Ok(spec)
 }
 
-pub(super) fn run(
-    bundle: &Bundle,
-    request: ExportRequest,
-    bundle_hash: String,
-) -> Result<serde_json::Value> {
-    export(bundle, request, bundle_hash, false)
-}
-
 pub(super) fn planning_inputs(
     bundle: &Bundle,
     request: ExportRequest,
@@ -192,15 +184,6 @@ pub(super) fn planning_inputs(
         request.chain.is_empty(),
         "planning inputs require independent life forecasts"
     );
-    export(bundle, request, bundle_hash, true)
-}
-
-fn export(
-    bundle: &Bundle,
-    request: ExportRequest,
-    bundle_hash: String,
-    planning_inputs: bool,
-) -> Result<serde_json::Value> {
     ensure!(bundle.schema_version == 4, "unsupported preview bundle");
     let market = request
         .market_inputs
@@ -269,13 +252,11 @@ fn export(
             "account_continuation":life.account_continuation,
             "future_home_assumption":life.native_housing.as_ref().and_then(|h|h.ownership_assumption).map(|a|a.label()),
         });
-        if planning_inputs {
-            let prepared = match &market {
-                Some(inputs) => PreparedNative::for_market(params, &inputs.market_spec()),
-                None => PreparedNative::new(params),
-            }?;
-            row["opening_forecast_budget"] = serde_json::to_value(prepared.opening_forecast_budget()?)?;
-        }
+        let prepared = match &market {
+            Some(inputs) => PreparedNative::for_market(params, &inputs.market_spec()),
+            None => PreparedNative::new(params),
+        }?;
+        row["opening_forecast_budget"] = serde_json::to_value(prepared.opening_forecast_budget()?)?;
         Ok(row)
     }).collect::<Result<Vec<_>>>()?;
     let mut exported = serde_json::json!({"schema_version":1,"kind":"conditional_native_policy_inputs",
@@ -289,33 +270,31 @@ fn export(
         exported["market_inputs"] = market.receipt();
         exported["accounting_forecast_basis"] = "unconditional monthly means from the exact declared dated window; current nominal FX held in forward cashflow forecasts; each country tax tables indexed at January opening".into();
     }
-    if planning_inputs {
-        ensure!(
-            bundle.liquid_wealth_usd.is_finite() && bundle.liquid_wealth_usd > 0.,
-            "planning inputs require positive liquid wealth"
-        );
-        let current = 100. * (bundle.current_equity_usd - bundle.reserved_equity_usd)
-            / bundle.liquid_wealth_usd;
-        ensure!(
-            current.is_finite() && (0. ..=100.).contains(&current),
-            "invalid current allocation"
-        );
-        exported["kind"] = "conditional_planning_inputs".into();
-        exported["current_liquid_stock_percent"] = current.into();
-        exported["relative_risk_aversion"] = request.relative_risk_aversion.into();
-        exported["accounts"] = bundle.accounts.clone();
-        exported["portfolio"] = serde_json::json!({
-            "liquid_wealth_usd":bundle.liquid_wealth_usd,
-            "reserved_accounts_usd":bundle.reserved_accounts_usd,
-            "reserved_equity_usd":bundle.reserved_equity_usd,
-            "total_wealth_usd":bundle.total_wealth_usd,
-            "current_equity_usd":bundle.current_equity_usd,
-        });
-        exported["worlds_generated"] = 0.into();
-        exported["forecast_budget_scope"] =
-            "scheduled_policy_inputs_only_not_simulated_outcomes_or_captured_accounting_reference"
-                .into();
-    }
+    ensure!(
+        bundle.liquid_wealth_usd.is_finite() && bundle.liquid_wealth_usd > 0.,
+        "planning inputs require positive liquid wealth"
+    );
+    let current =
+        100. * (bundle.current_equity_usd - bundle.reserved_equity_usd) / bundle.liquid_wealth_usd;
+    ensure!(
+        current.is_finite() && (0. ..=100.).contains(&current),
+        "invalid current allocation"
+    );
+    exported["kind"] = "conditional_planning_inputs".into();
+    exported["current_liquid_stock_percent"] = current.into();
+    exported["relative_risk_aversion"] = request.relative_risk_aversion.into();
+    exported["accounts"] = bundle.accounts.clone();
+    exported["portfolio"] = serde_json::json!({
+        "liquid_wealth_usd":bundle.liquid_wealth_usd,
+        "reserved_accounts_usd":bundle.reserved_accounts_usd,
+        "reserved_equity_usd":bundle.reserved_equity_usd,
+        "total_wealth_usd":bundle.total_wealth_usd,
+        "current_equity_usd":bundle.current_equity_usd,
+    });
+    exported["worlds_generated"] = 0.into();
+    exported["forecast_budget_scope"] =
+        "scheduled_policy_inputs_only_not_simulated_outcomes_or_captured_accounting_reference"
+            .into();
     Ok(exported)
 }
 
@@ -652,14 +631,14 @@ accounts:
             relative_risk_aversion: 0.79,
             chain: vec![],
         };
-        let valid = run(&b, request(), "synthetic".into()).unwrap();
+        let valid = planning_inputs(&b, request(), "synthetic".into()).unwrap();
         assert_eq!(valid["recommendation_eligible"], false);
         let explicit_request = || {
             let mut r = request();
             r.lot_selection = Some(sim::lot_selection::LotSelection::UsHighestBasisWithinSecurity);
             r
         };
-        let selected = run(&b, explicit_request(), "synthetic".into()).unwrap();
+        let selected = planning_inputs(&b, explicit_request(), "synthetic".into()).unwrap();
         assert_eq!(
             selected["policies"][0]["params"]["accounting"]["lot_selection"],
             "us_highest_basis_within_security"
@@ -668,16 +647,7 @@ accounts:
             selected["policies"][0]["policy_sha256"],
             valid["policies"][0]["policy_sha256"]
         );
-        let planning = planning_inputs(&b, explicit_request(), "synthetic".into()).unwrap();
-        assert_eq!(planning["worlds_generated"], 0);
-        assert_eq!(
-            planning["policies"][0]["params"],
-            selected["policies"][0]["params"]
-        );
-        assert_eq!(
-            planning["policies"][0]["policy_sha256"],
-            selected["policies"][0]["policy_sha256"]
-        );
+        assert_eq!(selected["worlds_generated"], 0);
 
         assert_eq!(
             valid["policies"][0]["account_continuation"][0]["name"],
@@ -689,14 +659,14 @@ accounts:
             .unwrap()
             .available_from = None;
         assert!(
-            run(&b, request(), "synthetic".into())
+            planning_inputs(&b, request(), "synthetic".into())
                 .unwrap_err()
                 .to_string()
                 .contains("account continuation")
         );
         b.lives[0].account_continuation = None;
         assert!(
-            run(&b, request(), "synthetic".into())
+            planning_inputs(&b, request(), "synthetic".into())
                 .unwrap_err()
                 .to_string()
                 .contains("account continuation")
@@ -723,6 +693,6 @@ accounts:
         // Fixture paths are deliberately absent: the real command must verify
         // the source files, even when the pure payload itself can be prepared.
         bundle.reserved_accounts_usd = 0.;
-        assert!(run(&bundle, request, "synthetic".into()).is_err());
+        assert!(planning_inputs(&bundle, request, "synthetic".into()).is_err());
     }
 }

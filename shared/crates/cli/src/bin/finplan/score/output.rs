@@ -46,13 +46,6 @@ pub(super) fn score_envelope(
     {
         combined.insert("accounted_reference".into(), reference.clone());
     }
-    if let Some(refresh) = args
-        .score_provenance
-        .as_ref()
-        .and_then(|p| p["decision"].get("reference_refresh"))
-    {
-        combined.insert("reference_refresh".into(), refresh.clone());
-    }
 
     if let Some(receipt) = &args.opening_trade_receipt {
         combined.insert("opening_trade".into(), receipt.clone());

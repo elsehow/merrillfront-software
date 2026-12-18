@@ -63,6 +63,27 @@ fn shared_controller_runs_in_full_native_tax_scorer() {
 }
 
 #[test]
+fn opening_trades_are_refused_for_a_conditional_plan_before_reading_them() {
+    let dir = tempfile::tempdir().unwrap();
+    fixture(dir.path(), "taxable");
+    let out = run(
+        dir.path(),
+        &[
+            "--opening_trades",
+            "absent.json",
+            "--per_path_csv",
+            "scores.csv",
+        ],
+    );
+    assert!(!out.status.success());
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("--opening_trades cannot be combined with a conditional-plan trial"),
+        "{stderr}"
+    );
+    assert!(!dir.path().join("scores.csv").exists());
+}
+#[test]
 fn prepared_rent_life_accepts_optional_ownership_goals_but_buys_require_contracts() {
     let dir = tempfile::tempdir().unwrap();
     let p = dir.path();
@@ -126,7 +147,7 @@ housing_needs:
         .unwrap();
         let export = cli(&[
             "tpaw-preview",
-            "native-policy",
+            "planning-inputs",
             "--bundle",
             "bundle.json",
             "--request",

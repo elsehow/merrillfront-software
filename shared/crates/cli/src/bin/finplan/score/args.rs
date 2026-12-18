@@ -219,49 +219,11 @@ pub struct ScoreArgs {
     /// normal retained-score receipts.
     #[arg(long = "opening_trades", requires = "per_path_csv", conflicts_with_all = ["trial_batch", "trial_serve", "manifest_out", "trace_csv"])]
     pub opening_trades: Option<PathBuf>,
-    /// Explicit source costs/property identities for the offline native book.
-    #[arg(long = "opening_accounting", requires_all = ["opening_trades", "offline_conditional_comparison"])]
-    pub opening_accounting: Option<PathBuf>,
-    #[arg(skip)]
-    pub opening_accounting_receipt: Option<serde_json::Value>,
-
-    /// Evaluate one declared opening basket for Plan/Check. Retains the same
-    /// pre-trade reference and native accounting as the paired comparison.
-    /// Writes the supplied score CSV directly; grants no execution authority.
-    #[arg(long = "opening_arm", requires_all = ["opening_trades", "offline_conditional_comparison", "emit_path_outcomes"])]
-    pub opening_arm: Option<String>,
-    /// Offline conditional-plan accounting comparison; grants no recommendation
-    /// or execution authority. Requires validated, source-bound native inputs.
-    #[arg(long = "offline_conditional_comparison", requires = "opening_trades")]
-    pub offline_conditional_comparison: bool,
-    /// Bind each opening basket to its own declared held-allocation chain.
-    /// All other policy inputs must match the trial; hold retains its policy.
-    /// Offline evidence only, with no recommendation or execution authority.
-    #[arg(
-        long = "conditional_policies",
-        requires = "offline_conditional_comparison"
-    )]
-    pub conditional_policies: Option<PathBuf>,
-    /// Validate a conditional policy or offline trade comparison and emit bound provenance
-    /// without constructing or sampling any future worlds.
+    /// Validate a conditional policy and emit bound provenance without
+    /// constructing or sampling any future worlds.
     #[arg(long = "validate_only")]
     pub validate_only: bool,
 
-    #[arg(skip)]
-    pub silent_validation: bool,
-    /// Internal, invocation-local cache of reconciled native references.
-    #[arg(skip)]
-    pub reference_cache: super::conditional_reference::Cache,
-    /// Continue a captured native reference during a same-date quote refresh.
-    /// Requires unchanged plan, policy, holdings/basis and accounting contracts;
-    /// only marked lot values may differ. Later-date continuation is not yet admitted.
-    #[arg(long = "reference_refresh", requires_all = ["opening_trades", "offline_conditional_comparison", "reference_refresh_sha256"])]
-    pub reference_refresh: Option<PathBuf>,
-    /// Exact hash of the retained native reference artifact being continued.
-    #[arg(long = "reference_refresh_sha256", requires = "reference_refresh")]
-    pub reference_refresh_sha256: Option<String>,
-    #[arg(skip)]
-    pub reference_opening_facts: Option<serde_json::Value>,
     /// Explicit dated fund deck and account routes for offline native evaluation.
     /// Source/model inspection is not calibration or recommendation authority.
     #[arg(long = "market_inputs", conflicts_with_all = ["market_deck", "global_block_size", "global_equity", "global_safe_asset", "block_size", "equity_real_drift", "house_real_drift", "calibration_toml", "trial_batch", "trial_serve"])]
@@ -276,14 +238,6 @@ pub struct ScoreArgs {
     /// The plan's fund routes and credited contracts, bound at the opening.
     #[arg(skip)]
     pub fund_routes: sim::account_market::FundRoutes,
-    /// Invocation-bound native custody. Reference and candidate are explicit;
-    /// source admission owns construction, and no CLI flag invents tax costs.
-    #[arg(skip)]
-    pub pooled_openings: Option<sim::opening_sales::PairedOpening>,
-    /// Diagnostic only: native opening ledger, monthly traces, and annual
-    /// tax/carryforward reports for each exact opening candidate.
-    #[arg(long = "opening_audit_dir", requires = "opening_trades")]
-    pub opening_audit_dir: Option<PathBuf>,
     /// Paired empirical issuer residuals; requires exact opening trades.
     #[arg(long = "security_risk", requires = "opening_trades")]
     pub security_risk: Option<PathBuf>,

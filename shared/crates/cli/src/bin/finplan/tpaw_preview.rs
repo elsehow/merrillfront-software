@@ -61,13 +61,6 @@ enum PreviewCommand {
         #[arg(long)]
         request: PathBuf,
     },
-    /// Export input-bound conditional policies for native accounting; no MC.
-    NativePolicy {
-        #[arg(long)]
-        bundle: PathBuf,
-        #[arg(long)]
-        request: PathBuf,
-    },
     /// Describe independent scheduled forecasts for fork preparation; no MC.
     PlanningInputs {
         #[arg(long)]
@@ -1325,14 +1318,6 @@ pub fn run(args: PreviewArgs) -> Result<()> {
         PreviewCommand::TaxAudit { bundle, request } => {
             let bytes = std::fs::read(bundle)?;
             tax_audit::run(
-                &serde_json::from_slice(&bytes)?,
-                serde_json::from_slice(&read_request(request)?)?,
-                digest(&bytes),
-            )?
-        }
-        PreviewCommand::NativePolicy { bundle, request } => {
-            let bytes = std::fs::read(bundle)?;
-            native_export::run(
                 &serde_json::from_slice(&bytes)?,
                 serde_json::from_slice(&read_request(request)?)?,
                 digest(&bytes),

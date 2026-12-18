@@ -52,8 +52,6 @@ enum Commands {
     CompositionReview(composition::CompositionArgs),
     /// Invented-only bounded equity reallocation exercise; no lots, taxes, costs or execution.
     CompositionPaper(composition::CompositionArgs),
-    /// Bind supplied opening accounting evidence to scenarios with identical custody.
-    PrepareAccounting(score::custody_source::prepare::Args),
     /// Dry-run supplied baskets on native books; no futures, orders or writes.
     Pretrade(score::pretrade::Args),
     /// Join reported executions to surviving positions; no tax eligibility claim.
@@ -154,7 +152,6 @@ fn main() -> anyhow::Result<()> {
             print!("{}", market::calibration::EMBEDDED_TOML);
             Ok(())
         }
-        Commands::PrepareAccounting(args) => score::custody_source::prepare::run(args),
         Commands::Pretrade(args) => score::pretrade::run(args),
         Commands::CompositionProject(args) => composition::run(args),
         Commands::CompositionScenario(args) => composition::scenario(args),

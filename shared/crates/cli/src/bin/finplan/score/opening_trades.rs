@@ -2050,34 +2050,6 @@ opening_tax_year:
         check(f.loaded, f.req, source, f._dir.path().join("plan.yaml"));
     }
 
-    pub(crate) fn with_paired_custody_fixture(
-        check: impl FnOnce(&EventLog, &EventLog, sim::opening_sales::PairedOpening, Timestamp),
-    ) {
-        with_native_source_fixture(|loaded, req, source, _| {
-            let account = req.validate(&loaded).unwrap();
-            let before = source.opening.binding_sha256().unwrap();
-            let prepared =
-                PreparedBatch::new(&req, &loaded.compiled.log, account, Some(&source)).unwrap();
-            let arm = prepared.arm(&req.candidates[0].id).unwrap();
-            let pair = arm.custody.clone().unwrap();
-            assert_ne!(
-                pair.adopted().binding_sha256().unwrap(),
-                pair.executed().binding_sha256().unwrap()
-            );
-            assert_eq!(
-                pair.adopted().binding_sha256().unwrap(),
-                pair.for_reference().executed().binding_sha256().unwrap()
-            );
-            check(
-                &prepared.arm("hold").unwrap().log,
-                &arm.log,
-                pair,
-                Timestamp::from_date(date(req.as_of)),
-            );
-            assert_eq!(source.opening.binding_sha256().unwrap(), before);
-        });
-    }
-
     #[test]
     fn current_holdings_need_no_candidate_and_preserve_native_custody() {
         with_native_source_fixture(|loaded, mut request, source, _| {

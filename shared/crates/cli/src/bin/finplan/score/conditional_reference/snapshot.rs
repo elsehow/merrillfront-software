@@ -15,17 +15,6 @@ pub(super) struct Snapshot {
     events_json: String,
 }
 
-/// Legacy receipts support only the existing same-date route. When present,
-/// archived input bytes are part of the completed receipt and artifact hash.
-/// They are not a semantic cache key: loading identical inputs creates fresh
-/// envelope/member/account UUIDs in the current compiler.
-pub(super) fn validate_receipt(receipt: &serde_json::Value) -> Result<()> {
-    if let Some(value) = receipt.get("opening_snapshot") {
-        serde_json::from_value::<Snapshot>(value.clone())?.restore()?;
-    }
-    Ok(())
-}
-
 impl Snapshot {
     pub(super) fn capture(log: &EventLog) -> Result<Self> {
         let events_json = serde_json::to_string(&log.iter().collect::<Vec<_>>())?;
@@ -71,11 +60,6 @@ impl Snapshot {
         }
         Ok(log)
     }
-}
-
-#[cfg(test)]
-pub(super) fn fixture() -> serde_json::Value {
-    serde_json::to_value(Snapshot::capture(&tests::log()).unwrap()).unwrap()
 }
 
 #[cfg(test)]

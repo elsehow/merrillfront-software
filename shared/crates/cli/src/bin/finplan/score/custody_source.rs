@@ -28,7 +28,6 @@ mod fund_history;
 mod history;
 pub(crate) mod inventory;
 mod observed;
-pub(crate) mod prepare;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -561,8 +560,8 @@ fn load_bytes(
         minimum_cash_usd: evidence.minimum_cash_usd,
     };
     request.validate(&loaded)?;
-    // Construction validates the full candidate set through the same source
-    // path later used for scoring, but is performed only once by run_loaded.
+    // Construction validates the full candidate set through the source path
+    // and is performed only once.
     let receipt = serde_json::json!({
         "schema_version": 1, "sha256": super::output::sha256_hex(bytes),
         "as_of": evidence.as_of, "provenance": evidence.provenance,

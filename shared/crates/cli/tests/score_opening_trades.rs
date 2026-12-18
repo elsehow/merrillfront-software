@@ -98,60 +98,6 @@ opening_tax_year:
     // A 109-year-old may not live a month: the budget can be zero.
     let planned = first["flexible_planned_usd"].as_f64().unwrap();
     assert!(planned >= 0.0 && first["flexible_paid_usd"].as_f64().unwrap() <= planned + 0.01);
-    let audited = Command::new(env!("CARGO_BIN_EXE_finplan"))
-        .current_dir(p)
-        .args([
-            "score",
-            "--plan",
-            "plan.yaml",
-            "--trial",
-            "trial.json",
-            "--opening_trades",
-            "trades.json",
-            "--security_risk",
-            "risk.json",
-            "--emit_per_path",
-            "--per_path_csv",
-            "audit-scores.csv",
-            "--opening_audit_dir",
-            "audit",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        audited.status.success(),
-        "{}",
-        String::from_utf8_lossy(&audited.stderr)
-    );
-    let audit_rows: Vec<Value> = String::from_utf8(audited.stdout)
-        .unwrap()
-        .lines()
-        .map(|s| serde_json::from_str(s).unwrap())
-        .collect();
-    for (ordinary, audited) in rows.iter().zip(&audit_rows) {
-        assert_eq!(ordinary["path_outcomes"], audited["path_outcomes"]);
-        assert_eq!(ordinary["policy_score"], audited["policy_score"]);
-        assert_eq!(ordinary["per_path"], audited["per_path"]);
-    }
-    assert_eq!(
-        std::fs::read(p.join("audit/trace.hold.csv")).unwrap(),
-        std::fs::read(p.join("audit/trace.noop.csv")).unwrap()
-    );
-    let tax: Value =
-        serde_json::from_slice(&std::fs::read(p.join("audit/tax.hold.json")).unwrap()).unwrap();
-    assert_eq!(tax[0]["seed"], 1);
-    assert_eq!(tax[0]["canadian_finalization"]["mode"], "legacy_matcher");
-    assert!(tax[0]["canadian_finalization"]["policy_sha256"].is_null());
-    assert!(!tax[0]["years"].as_array().unwrap().is_empty());
-    assert_eq!(
-        tax,
-        serde_json::from_slice::<Value>(&std::fs::read(p.join("audit/tax.noop.json")).unwrap())
-            .unwrap()
-    );
-    let opening: Value =
-        serde_json::from_slice(&std::fs::read(p.join("audit/opening.hold.json")).unwrap()).unwrap();
-    assert_eq!(opening["realized_income"], json!([]));
-    assert_eq!(opening["lots"][0]["value_usd"], 1000000.0);
     for row in &rows[1..3] {
         assert_eq!(row["per_path"], rows[0]["per_path"]);
         assert_eq!(row["policy_score"], rows[0]["policy_score"]);

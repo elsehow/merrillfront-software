@@ -38,39 +38,10 @@ pub(super) fn uses_compact_trade_log(strategy: &str, args: &ScoreArgs) -> bool {
 pub(crate) fn opening_state(
     log: &EventLog,
     args: &ScoreArgs,
-    accounting: Option<strategy::conditional_plan::native::NativeAccounting>,
     start: Option<domain::time::Date>,
 ) -> anyhow::Result<sim::PortfolioState> {
-    if let Some(openings) = &args.pooled_openings {
-        let policy =
-            accounting.context("pooled custody requires conditional nominal accounting")?;
-        let reserve = openings.executed().cash_reserve;
-        anyhow::ensure!(
-            args.cash_buffer_target.unwrap_or(0.) == reserve.map_or(0., |r| r.target_real_usd)
-                && (reserve.is_none()
-                    || args.cash_buffer_currency == domain::currency::CurrencyFacet::Usd),
-            "pooled cash reserve differs from the bound continuation policy"
-        );
-        use rust_decimal::prelude::ToPrimitive;
-        anyhow::ensure!(
-            openings.executed().valuation.cad_to_usd().to_f64()
-                == Some(policy.currency.initial_cad_to_usd),
-            "pooled opening FX differs from conditional accounting"
-        );
-        anyhow::ensure!(
-            args.purchase_policies.is_empty()
-                || args.purchase_policies == openings.executed().purchase_policies,
-            "runner purchase policy differs from pooled continuation"
-        );
-    }
-    // A custody opening's costs are the proved books'.
-    sim::opening_sales::initial_state_routed(
-        log,
-        start,
-        args.pooled_openings.as_ref().map(|p| p.executed().clone()),
-        &args.fund_routes,
-    )
-    .context("building tax-aware state from opening source")
+    sim::opening_sales::initial_state_routed(log, start, None, &args.fund_routes)
+        .context("building tax-aware state from opening source")
 }
 
 pub(crate) struct Setup<'a> {
@@ -205,12 +176,7 @@ impl<'a> Setup<'a> {
     ) -> anyhow::Result<MCRunner<C, St>> {
         let args = self.args;
         let plan_log = self.plan_log;
-        let initial = opening_state(
-            plan_log,
-            args,
-            self.accounting,
-            turns.first().map(|t| t.date()),
-        )?;
+        let initial = opening_state(plan_log, args, turns.first().map(|t| t.date()))?;
         let mut runner =
             MCRunner::with_strategy_and_portfolio(chain, strategy, turns.to_vec(), initial)
                 .with_rebalance_policy(args.rebalance_band, args.rebalance_cadence_months)
@@ -218,23 +184,19 @@ impl<'a> Setup<'a> {
                 .with_snapshot_months(snapshot_months.iter().copied())
                 .with_withholding_rates(self.withholding.clone())
                 .with_tax_fx_pinned(self.tax_fx_pinned);
-        if args.pooled_openings.is_none() {
-            runner = runner.with_cash_buffer(
-                args.cash_buffer_target.unwrap_or(0.0),
-                args.cash_buffer_currency,
-            );
-        }
+        runner = runner.with_cash_buffer(
+            args.cash_buffer_target.unwrap_or(0.0),
+            args.cash_buffer_currency,
+        );
         if let Some(policy) = self.accounting {
             runner = runner
                 .with_currency_policy(policy.currency)
                 .with_lot_selection(policy.lot_selection)
                 .map_err(anyhow::Error::msg)?;
         }
-        if args.pooled_openings.is_none() {
-            runner = runner
-                .with_purchase_policies(&args.purchase_policies)
-                .map_err(anyhow::Error::msg)?;
-        }
+        runner = runner
+            .with_purchase_policies(&args.purchase_policies)
+            .map_err(anyhow::Error::msg)?;
         if super::run::deck_emits_foreign_dividends(args) {
             runner = runner.with_foreign_dividend_emission();
         }
@@ -736,48 +698,6 @@ expenses:
         assert_eq!(reference.financial_wealth().len(), 24);
         let report = setup.report_policy().unwrap();
         tax_optimize::nominal_report::replay_modeled(&expected, &report).unwrap();
-        // Reuse the complete reconciled reference, not candidate wealth or a
-        // scored future. Cloned score arguments share this invocation's cache.
-        let cached = args
-            .reference_cache
-            .get_or_build(&binding, || {
-                Ok((reference.clone(), json!({"input_sha256":binding})))
-            })
-            .unwrap();
-        let again = args
-            .clone()
-            .reference_cache
-            .get_or_build(&binding, || {
-                anyhow::bail!("an already validated reference must not be reconstructed")
-            })
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(&cached.0).unwrap(),
-            serde_json::to_value(&again.0).unwrap()
-        );
-        // Changed inputs cannot reuse it; failed or mismatched construction
-        // cannot create a cache entry under a different binding.
-        let changed = "e".repeat(64);
-        assert!(
-            args.reference_cache
-                .get_or_build(&changed, || {
-                    anyhow::bail!("changed reference must be constructed")
-                })
-                .is_err()
-        );
-        assert!(
-            args.reference_cache
-                .get_or_build(&changed, || Ok(cached.clone()))
-                .is_err()
-        );
-        let isolated = super::super::conditional_reference::Cache::default();
-        assert!(
-            isolated
-                .get_or_build(&binding, || {
-                    anyhow::bail!("another invocation has no adopted reference")
-                })
-                .is_err()
-        );
         let actions = |result: &sim::runner::PathResult| {
             result
                 .log
@@ -950,314 +870,5 @@ expenses:
         changed_source.push(b'\n');
         std::fs::write(&path, changed_source).unwrap();
         assert!(setup.rewriter_factory_with_recording(true).is_err());
-    }
-    #[test]
-    fn supplied_native_evidence_traverses_cli_zero_world_admission() {
-        crate::opening_trades::tests::with_native_source_fixture(
-            |loaded, req, mut source, path| {
-                let n = sim::horizon::horizon_from_log(&loaded.compiled.log).len_months as usize;
-                let root = path.parent().unwrap();
-                let trial_path = root.join("trial.json");
-                let request_path = root.join("request.json");
-                let scores = root.join("scores.csv");
-                let audit = root.join("audit");
-                let cash = source
-                    .opening
-                    .usd_cash
-                    .as_ref()
-                    .unwrap()
-                    .accounts()
-                    .next()
-                    .unwrap()
-                    .0;
-                source.opening.cash_reserve = Some(sim::opening_sales::BoundCashReserve {
-                    account: cash,
-                    target_real_usd: 3000.,
-                    coverage: Default::default(),
-                });
-                let market = sim::market_forecast::GlobalForecast::household();
-                let moments = market.opening_moments().unwrap();
-                let currency = sim::currency_accounting::CurrencyPolicy::from_shared_calendar(
-                    1. / req.cad_per_usd,
-                    &market.columns(),
-                )
-                .unwrap();
-                let trial = json!({"strategy":"conditional-plan","seeds":[23],"tail_alpha":0.1,
-                "params":{"schema_version":2,"spending":"tpaw","expected_wealth_usd":22000.,"accounted_reference":true,
-                "market_forecast":market,
-                "assumptions":{"gamma":0.79,"stock_monthly":moments.stock_monthly,"bond_monthly":moments.bond_monthly,"stock_annual_log_variance":moments.stock_annual_log_variance},
-                "own_source":{"path":path,"fingerprint":plan_loader::plan_fingerprint(&path).unwrap()},
-                "own":{"income":vec![0.;n],"essential":vec![100.;n],"flexible":vec![50.;n]},"shared":[],
-                "accounting":{"schema_version":1,
-                    "currency":currency,
-                    "tax_tables":{"opening_year":2026,"opening_index":{"us":"1","ca":"1"}}}}});
-                std::fs::write(&trial_path, serde_json::to_vec(&trial).unwrap()).unwrap();
-                std::fs::write(&request_path, serde_json::to_vec(&req).unwrap()).unwrap();
-                let accounting = root.join("accounting.json");
-                let evidence =
-                    super::super::custody_source::tests::evidence(&loaded, &source, root);
-                std::fs::write(&accounting, serde_json::to_vec(&evidence).unwrap()).unwrap();
-                let args = TestArgs::parse_from([
-                    "test",
-                    "--plan",
-                    path.to_str().unwrap(),
-                    "--trial",
-                    trial_path.to_str().unwrap(),
-                    "--opening_trades",
-                    request_path.to_str().unwrap(),
-                    "--opening_accounting",
-                    accounting.to_str().unwrap(),
-                    "--opening_audit_dir",
-                    audit.to_str().unwrap(),
-                    "--offline_conditional_comparison",
-                    "--validate_only",
-                    "--per_path_csv",
-                    scores.to_str().unwrap(),
-                    "--sequencer",
-                    "tax-aware",
-                    "--fx_risk",
-                    "on",
-                    "--market_deck",
-                    "global-developed-with-housing",
-                    "--cash_buffer_target",
-                    "3000",
-                ])
-                .score;
-                let repeat = args.clone();
-                super::super::run::run(args).unwrap();
-                let read = |id: &str| -> serde_json::Value {
-                    serde_json::from_slice(
-                        &std::fs::read(audit.join(format!("validation.{id}.json"))).unwrap(),
-                    )
-                    .unwrap()
-                };
-                let held = read("hold");
-                let traded = read(&req.candidates[0].id);
-                // Fresh compilation must preserve the entire native admission,
-                // including retained-reference and household input identities.
-                super::super::run::run(repeat).unwrap();
-                assert_eq!(read("hold"), held);
-                assert_eq!(read(&req.candidates[0].id), traded);
-                assert_eq!(
-                    held["provenance"]["household"]["inputs_sha256"],
-                    traded["provenance"]["household"]["inputs_sha256"]
-                );
-                let binding = &held["provenance"]["decision"]["opening_custody"]["adopted_sha256"];
-                assert_eq!(binding.as_str().unwrap().len(), 64);
-                for row in [&held, &traded] {
-                    let custody = &row["provenance"]["decision"]["opening_custody"];
-                    assert_eq!(&custody["adopted_sha256"], binding);
-                    assert_eq!(
-                        &row["accounted_reference"]["inputs"]["native_custody_sha256"],
-                        binding
-                    );
-                    assert_eq!(
-                        row["provenance"]["decision"]["opening_cash_minimum_usd"],
-                        "2000"
-                    );
-                    let input = &row["provenance"]["household"]["opening_accounting"];
-                    assert_eq!(input["sha256"].as_str().unwrap().len(), 64);
-                    assert_eq!(input["independently_verified"], false);
-                    assert_eq!(row["worlds_generated"], 0);
-                    assert_eq!(row["accounted_reference"]["reference_worlds_generated"], 0);
-                    assert_eq!(row["execution_authority"], false);
-                }
-                assert_ne!(
-                    held["provenance"]["decision"]["opening_custody"]["executed_sha256"],
-                    traded["provenance"]["decision"]["opening_custody"]["executed_sha256"]
-                );
-
-                assert!(!scores.exists());
-                assert!(!root.join("scores.hold.csv").exists());
-                assert!(
-                    !root
-                        .join(format!("scores.{}.csv", req.candidates[0].id))
-                        .exists()
-                );
-            },
-        );
-    }
-
-    #[test]
-    fn conditional_runner_uses_paired_custody_and_shared_nominal_tax() {
-        paired_custody_run(None);
-    }
-
-    #[test]
-    fn conditional_runner_uses_the_same_bound_cash_reserve_in_both_arms() {
-        paired_custody_run(Some(3000.));
-    }
-
-    fn paired_custody_run(reserve_target: Option<f64>) {
-        use rust_decimal::{Decimal, prelude::FromPrimitive};
-        crate::opening_trades::tests::with_paired_custody_fixture(
-            |adopted_log, executed_log, pair, start| {
-                let pair = if let Some(target_real_usd) = reserve_target {
-                    let mut adopted = pair.adopted().clone();
-                    let mut executed = pair.executed().clone();
-                    let account = adopted
-                        .usd_cash
-                        .as_ref()
-                        .unwrap()
-                        .accounts()
-                        .next()
-                        .unwrap()
-                        .0;
-                    let reserve = sim::opening_sales::BoundCashReserve {
-                        account,
-                        target_real_usd,
-                        coverage: Default::default(),
-                    };
-                    let before = adopted.binding_sha256().unwrap();
-                    adopted.cash_reserve = Some(reserve);
-                    assert_ne!(before, adopted.binding_sha256().unwrap());
-                    assert!(
-                        sim::opening_sales::PairedOpening::new(adopted.clone(), executed.clone())
-                            .is_err()
-                    );
-                    executed.cash_reserve = Some(reserve);
-                    sim::opening_sales::PairedOpening::new(adopted, executed).unwrap()
-                } else {
-                    pair
-                };
-                let mut args = TestArgs::parse_from([
-                    "test",
-                    "--plan",
-                    "unused.yaml",
-                    "--trial",
-                    "unused.json",
-                    "--sequencer",
-                    "tax-aware",
-                    "--fx_risk",
-                    "on",
-                    "--market_deck",
-                    "global-developed-with-housing",
-                    "--cash_buffer_target",
-                    "0",
-                ])
-                .score;
-                let spec: NativeSpec = serde_json::from_value(json!({
-            "schema_version":2,"spending":"tpaw","expected_wealth_usd":22000.,
-            "assumptions":{"gamma":0.79,"stock_monthly":0.004,"bond_monthly":0.001,"stock_annual_log_variance":0.03},
-            "own":{"income":[0.,0.,0.],"essential":[100.,100.,100.],"flexible":[50.,50.,50.]},"shared":[],
-            "accounting":{"schema_version":1,
-                "currency":{"initial_cad_to_usd":1./1.5,"expected_us_inflation_annual":0.,"expected_ca_inflation_annual":0.},
-                "tax_tables":{"opening_year":2026,"opening_index":{"us":"1","ca":"1"}}}
-        })).unwrap();
-                args.pooled_openings = Some(pair.clone());
-                let accounting = spec.accounting;
-                assert!(opening_state(executed_log, &args, None, Some(start.date())).is_err());
-                assert!(opening_state(adopted_log, &args, accounting, Some(start.date())).is_err());
-                args.cash_buffer_target = Some(2000.);
-                assert!(
-                    opening_state(executed_log, &args, accounting, Some(start.date())).is_err()
-                );
-                args.cash_buffer_target = Some(reserve_target.unwrap_or(0.));
-                assert!(opening_state(executed_log, &args, accounting, Some(start.date())).is_ok());
-                let trial = TrialJson {
-                    strategy: "conditional-plan".into(),
-                    params: serde_json::to_value(&spec).unwrap(),
-                    seeds: vec![19],
-                    tail_alpha: 0.1,
-                };
-                let prepared = PreparedNative::new(spec).unwrap();
-                let turns: Vec<_> = [10, 11, 12]
-                    .into_iter()
-                    .map(|month| Timestamp::from_date(Date::from_ymd(2026, month, 5).unwrap()))
-                    .collect();
-                let losses = BTreeMap::new();
-                // On the proved books, by default and as asked
-                // (`--proved_books realize`), which keep the currency books
-                // and the bound reserve.
-                for (books, reference) in [None, Some(crate::score::args::ProvedBooks::Realize)]
-                    .into_iter()
-                    .flat_map(|books| [(books, true), (books, false)])
-                {
-                    args.proved_books = books;
-                    args.pooled_openings = Some(if reference {
-                        pair.for_reference()
-                    } else {
-                        pair.clone()
-                    });
-                    let opening_log = if reference { adopted_log } else { executed_log };
-                    let policy = prepared
-                        .policy(start)
-                        .unwrap()
-                        .with_observed_forecast(true)
-                        .unwrap();
-                    let setup = Setup::new(
-                        &policy,
-                        clap::ValueEnum::from_str("tax-aware", false).unwrap(),
-                        start,
-                        opening_log,
-                        &trial,
-                        &args,
-                        &losses,
-                        Default::default(),
-                    )
-                    .unwrap();
-                    let columns = [
-                        ("SYNTH_STOCKS", 0.),
-                        ("SYNTH_BONDS", 0.),
-                        (sim::inflation::US_CONTRACT, 0.),
-                        (sim::inflation::CA_CONTRACT, 0.),
-                        ("SYNTH_CADUSD", 1.5),
-                        ("SYNTH_BOND_INTEREST", 0.),
-                    ]
-                    .into_iter()
-                    .map(|(name, value)| sim::Column::Sampled {
-                        symbol: Symbol::new(name),
-                        series: vec![
-                            domain::rate::ReturnRate::new(
-                                Decimal::from_f64(value).unwrap()
-                            );
-                            3
-                        ],
-                    })
-                    .collect();
-                    let world = sim::BlockBootstrapSampler::from_columns(
-                        columns,
-                        2,
-                        0,
-                        start,
-                        events::SamplerId("paired-custody-conditional-test".into()),
-                    );
-                    let runner = setup.runner(world, policy, &turns, &[]).unwrap();
-                    let result = runner
-                        .run_path_with_rewriter(opening_log, 19, &mut setup.rewriter_factory()())
-                        .unwrap();
-                    tax_optimize::nominal_report::replay_modeled(
-                        &result,
-                        &setup.report_policy().unwrap(),
-                    )
-                    .unwrap();
-                    let initial = if reference { 22000. } else { 21990. };
-                    assert!(result.portfolio_state.total_balance() < initial - 250.);
-                    assert!(result.portfolio_state.usd_cash_book().is_some());
-                    assert!(result.portfolio_state.proved_books_open());
-                    assert_eq!(
-                        result.portfolio_state.cash_buffer().map(|b| b.target),
-                        reserve_target
-                    );
-                    if let Some(buffer) = result.portfolio_state.cash_buffer() {
-                        assert!(
-                            result
-                                .portfolio_state
-                                .usd_cash_book()
-                                .unwrap()
-                                .custody(buffer.account_id)
-                                .is_ok()
-                        );
-                        assert!(
-                            !result
-                                .portfolio_state
-                                .account(&buffer.account_id)
-                                .unwrap()
-                                .overlay_managed
-                        );
-                    }
-                }
-            },
-        );
     }
 }

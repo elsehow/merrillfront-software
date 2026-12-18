@@ -476,13 +476,12 @@ fn conditional_sources(
     })))
 }
 
-/// Validated native accounting slice. Offline comparisons are distinct from
-/// joint Plan/Check/Optimize recommendation publication (still gated).
+/// Validated native accounting slice.
 fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
     use strategy::conditional_plan::native::{NativePolicy, NativeSpec, PreparedNative};
     anyhow::ensure!(
-        ctx.args.opening_trades.is_none() || ctx.args.offline_conditional_comparison,
-        "conditional opening trades require explicit --offline_conditional_comparison; joint recommendation publication remains unavailable"
+        ctx.args.opening_trades.is_none(),
+        "--opening_trades is not supported with a conditional-plan trial"
     );
     anyhow::ensure!(
         !ctx.args.expected_tax_anchor && !ctx.args.realistic_spending_horizon,
@@ -515,12 +514,9 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
     let mut opening_book = super::score::household_runner::opening_state(
         ctx.plan_log,
         ctx.args,
-        accounting,
         Some(horizon.start_at.date()),
     )?;
-    if ctx.args.pooled_openings.is_none()
-        && let Some(target) = ctx.args.cash_buffer_target.filter(|target| *target > 0.)
-    {
+    if let Some(target) = ctx.args.cash_buffer_target.filter(|target| *target > 0.) {
         opening_book.install_cash_buffer(target, ctx.args.cash_buffer_currency);
     }
     NativePolicy::validate_book(&opening_book)?;
@@ -539,11 +535,6 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
             plan_loader::plan_fingerprint(&source.path)? == source.fingerprint
                 && plan_loader::plan_fingerprint(&ctx.args.plan)? == source.fingerprint,
             "conditional own-source input fingerprint changed or differs from the scored plan"
-        );
-    } else {
-        anyhow::ensure!(
-            ctx.args.opening_trades.is_none(),
-            "offline comparison requires an own-source receipt"
         );
     }
     if let Some(accounting) = accounting {
@@ -636,10 +627,6 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
             .as_mut()
             .expect("bound reference provenance")["decision"]["accounted_reference"] =
             reference.declaration();
-        if let Some(refresh) = reference.refresh_declaration() {
-            args.score_provenance.as_mut().unwrap()["decision"]["reference_refresh"] =
-                refresh.clone();
-        }
     }
     if ctx.args.validate_only {
         let scope = crate::score::resource_policy::scope(&ctx.trial.strategy, &ctx.trial.params)?;
@@ -655,28 +642,14 @@ fn run_conditional_plan(ctx: &RunContext<'_>) -> anyhow::Result<()> {
             bytes.push(b'\n');
             std::fs::write(path, bytes)?;
         }
-        if !ctx.args.silent_validation {
-            let mut receipt = serde_json::json!({"kind":if ctx.args.opening_trades.is_some() { "conditional_comparison_validation" } else { "conditional_policy_validation" },
-                "opening_trade":ctx.args.opening_trade_receipt, "provenance":args.score_provenance,
-                "accounting_scope":scope,
-                "worlds_generated":0,"execution_authority":false});
-            if let Some(reference) = &reference {
-                receipt["accounted_reference"] = reference.declaration();
-            }
-            if let Some(directory) = &args.opening_audit_dir {
-                let id = ctx
-                    .args
-                    .opening_trade_receipt
-                    .as_ref()
-                    .and_then(|trade| trade["id"].as_str())
-                    .context("opening admission audit requires an arm identity")?;
-                std::fs::write(
-                    directory.join(format!("validation.{id}.json")),
-                    serde_json::to_vec_pretty(&receipt)?,
-                )?;
-            }
-            println!("{receipt}");
+        let mut receipt = serde_json::json!({"kind":"conditional_policy_validation",
+            "opening_trade":ctx.args.opening_trade_receipt, "provenance":args.score_provenance,
+            "accounting_scope":scope,
+            "worlds_generated":0,"execution_authority":false});
+        if let Some(reference) = &reference {
+            receipt["accounted_reference"] = reference.declaration();
         }
+        println!("{receipt}");
         return Ok(());
     }
     let strategy = if let Some(reference) = reference {

@@ -100,12 +100,6 @@ pub(crate) fn load_conditional_source_with_base(
     )?)
 }
 
-fn custody_manifest(
-    openings: &sim::opening_sales::PairedOpening,
-) -> anyhow::Result<serde_json::Value> {
-    Ok(serde_json::to_value(openings.comparison_identity()?)?)
-}
-
 /// Resolve an explicit lifecycle template, or the plan's own sibling template.
 /// A template-free plan at depth zero uses the inert default. Never search an
 /// unrelated working directory for a household lifecycle.
@@ -423,19 +417,6 @@ pub(super) fn resolved_run_manifest(
         manifest["futures"]["currency_path"] = currency.clone();
         manifest["compatibility"]["worlds"]["currency_path"] = currency;
     }
-    if let Some(receipt) = &args.opening_accounting_receipt {
-        manifest["household"]["opening_accounting"] = receipt.clone();
-        manifest["household"]["inputs_sha256"] = serde_json::json!(sha256_hex(
-            format!(
-                "{}|{}",
-                manifest["household"]["inputs_sha256"], receipt["sha256"]
-            )
-            .as_bytes()
-        ));
-    }
-    if let Some(openings) = &args.pooled_openings {
-        manifest["decision"]["opening_custody"] = custody_manifest(openings)?;
-    }
     if super::household_runner::uses_compact_trade_log(&trial.strategy, args) {
         manifest["binding"]["path_log"] = serde_json::json!({
             "simulated_per_lot_sales": "omitted",
@@ -653,7 +634,7 @@ fn score_one(session: &ScoreSession, trial: &TrialJson, args: &ScoreArgs) -> any
     })
 }
 
-pub fn run(mut args: ScoreArgs) -> anyhow::Result<()> {
+pub fn run(args: ScoreArgs) -> anyhow::Result<()> {
     if let Some(cal_path) = &args.calibration_toml {
         let text = std::fs::read_to_string(cal_path)
             .with_context(|| format!("reading calibration TOML {}", cal_path.display()))?;
@@ -694,39 +675,13 @@ pub fn run(mut args: ScoreArgs) -> anyhow::Result<()> {
     )
     .with_context(|| format!("loading plan {}", args.plan.display()))?;
 
-    let (loaded, source) = if let Some(path) = &args.opening_accounting {
-        let request: super::opening_trades::Request = serde_json::from_slice(&std::fs::read(
-            args.opening_trades
-                .as_ref()
-                .context("accounting evidence requires opening trades")?,
-        )?)?;
-        let (loaded, source, receipt) =
-            super::custody_source::load(path, base.unwrap_or(Path::new(".")), loaded, &request)?;
-        args.opening_accounting_receipt = Some(receipt);
-        (loaded, Some(source))
-    } else {
-        (loaded, None)
-    };
-    run_loaded(args, loaded, source)
+    run_loaded(args, loaded)
 }
 
-/// Source admission can supply books bound to this exact compilation. Re-loading
-/// the plan would generate different account/lot identities. The ordinary CLI
-/// retains its existing source path until explicit cost/property admission is wired.
 pub(crate) fn run_loaded(
     mut args: ScoreArgs,
     loaded: plan_loader::LoadedPlan,
-    native_source: Option<super::opening_trades::batch::CustodySource>,
 ) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        args.pooled_openings.is_none(),
-        "opening arms must be prepared from original source custody"
-    );
-    anyhow::ensure!(
-        native_source.is_none()
-            || (args.opening_trades.is_some() && args.offline_conditional_comparison),
-        "native opening source requires an offline opening comparison"
-    );
     resolve_run_defaults(&mut args, &loaded.authored, &loaded.compiled.log)?;
     let (initial_ca_loss_banks, initial_us_carryover) =
         seed_loss_carryovers(&loaded.authored, &loaded.compiled.members)?;
@@ -737,23 +692,14 @@ pub(crate) fn run_loaded(
             .iter()
             .any(|trial| trial.strategy == "conditional-plan")
     {
-        anyhow::ensure!(
-            trials.len() == 1,
-            "conditional opening comparisons require one source-bound nominal policy"
-        );
-        let spec: strategy::conditional_plan::native::NativeSpec =
-            serde_json::from_value(trials[0].params.clone())?;
-        anyhow::ensure!(
-            spec.schema_version == 2 && spec.accounting.is_some() && spec.own_source.is_some(),
-            "conditional opening comparisons require schema_version 2 source-bound nominal accounting"
-        );
+        anyhow::bail!("--opening_trades cannot be combined with a conditional-plan trial");
     }
     if let Some(path) = &args.market_inputs {
         anyhow::ensure!(
             trials.len() == 1
                 && trials[0].strategy == "conditional-plan"
-                && (args.emit_path_outcomes || args.offline_conditional_comparison),
-            "dated market inputs require a retained offline conditional household evaluation"
+                && args.emit_path_outcomes,
+            "dated market inputs require a retained conditional path-outcome export"
         );
         let policy: strategy::conditional_plan::native::NativeSpec =
             serde_json::from_value(trials[0].params.clone())?;
@@ -764,8 +710,8 @@ pub(crate) fn run_loaded(
         args.resolved_market_inputs = Some(std::sync::Arc::new(crate::market_inputs::load(path)?));
     }
     anyhow::ensure!(
-        !args.validate_only || args.offline_conditional_comparison || args.emit_path_outcomes,
-        "--validate_only requires a native path-outcome export or offline conditional comparison"
+        !args.validate_only || args.emit_path_outcomes,
+        "--validate_only requires a native path-outcome export"
     );
 
     if args.emit_path_outcomes {
@@ -804,15 +750,10 @@ pub(crate) fn run_loaded(
     if let Some(path) = &args.opening_trades {
         use super::opening_trades::{Candidate, Request};
         anyhow::ensure!(
-            args.opening_arm.is_some()
-                || (!args.emit_monthly_profile
-                    && args.monthly_profile_csv.is_none()
-                    && args.monthly_profile_per_path_csv.is_none()),
-            "opening monthly profiles require --opening_arm to identify one basket"
-        );
-        anyhow::ensure!(
-            !args.offline_conditional_comparison || trials[0].strategy == "conditional-plan",
-            "offline conditional comparison requires conditional-plan"
+            !args.emit_monthly_profile
+                && args.monthly_profile_csv.is_none()
+                && args.monthly_profile_per_path_csv.is_none(),
+            "opening monthly profiles are not supported with --opening_trades"
         );
         anyhow::ensure!(
             args.sequencer.and_then(|t| t.sequencer()).is_some(),
@@ -868,24 +809,6 @@ pub(crate) fn run_loaded(
             None
         };
         let account = request.validate(&loaded)?;
-        if let Some(arm) = &args.opening_arm {
-            anyhow::ensure!(
-                arm == "hold" || request.candidates.iter().any(|c| &c.id == arm),
-                "unknown --opening_arm {arm}"
-            );
-        }
-        let conditional_policies = args
-            .conditional_policies
-            .as_ref()
-            .map(|path| {
-                super::conditional_policies::BoundPolicies::load(
-                    path,
-                    &trials[0].params,
-                    request.candidates.iter().map(|c| c.id.as_str()),
-                    &resolve_market_spec(&args),
-                )
-            })
-            .transpose()?;
         let hold = Candidate {
             id: "hold".into(),
             sales: vec![],
@@ -899,7 +822,7 @@ pub(crate) fn run_loaded(
             &request,
             &loaded.compiled.log,
             account,
-            native_source.as_ref(),
+            None,
             |log, opening| {
                 // Check the marked adopted inventory before a candidate can
                 // remove a lot requiring historical fund distributions.
@@ -926,9 +849,6 @@ pub(crate) fn run_loaded(
             .per_path_csv
             .clone()
             .context("--opening_trades requires --per_path_csv")?;
-        if let Some(dir) = &args.opening_audit_dir {
-            std::fs::create_dir_all(dir)?;
-        }
         let manifest = args
             .score_provenance
             .clone()
@@ -942,132 +862,54 @@ pub(crate) fn run_loaded(
                 "{}|{}",
                 manifest["household"]["inputs_sha256"], starting_facts_hash
             );
-            if let Some(custody) = &prepared.arm("hold")?.custody {
-                // Historical currency costs are not present in the broker
-                // dollar snapshot. A changed adopted tax book is a changed
-                // household input, not merely a different proposed decision.
-                sha256_hex(
-                    format!("{base}|{}", custody.comparison_identity()?.adopted_sha256).as_bytes(),
-                )
-            } else {
-                sha256_hex(base.as_bytes())
+            sha256_hex(base.as_bytes())
+        };
+        for candidate in std::iter::once(&hold).chain(request.candidates.iter()) {
+            let arm = prepared.arm(&candidate.id)?;
+            let output = prefix.with_file_name(format!(
+                "{}.{}.csv",
+                prefix
+                    .file_stem()
+                    .context("invalid score CSV prefix")?
+                    .to_string_lossy(),
+                candidate.id
+            ));
+            args.per_path_csv = Some(output.clone());
+            let mut intervention = serde_json::json!({
+                "sales": candidate.sales, "buys": candidate.buys, "fees_usd": candidate.fees_usd,
+                "cash_topup_usd": candidate.cash_topup_usd,
+            });
+            if let Some(fees) = &candidate.fee_breakdown {
+                intervention["fee_breakdown"] = serde_json::to_value(fees)?;
             }
-        };
-        args.reference_opening_facts = Some(starting_facts);
-        let requested_validation = args.validate_only;
-        let accounted_reference = trials[0]
-            .params
-            .get("accounted_reference")
-            .map(|v| v.as_bool().context("accounted_reference must be boolean"))
-            .transpose()?
-            .unwrap_or(false);
-        let phases = if (accounted_reference || native_source.is_some()) && !requested_validation {
-            vec![true, false]
-        } else {
-            vec![requested_validation]
-        };
-        // Bind and validate every native reference before generating any of
-        // the scored futures. This silent admission pass generates no worlds.
-        for validate in phases {
-            args.validate_only = validate;
-            args.silent_validation = validate && !requested_validation;
-            for candidate in std::iter::once(&hold).chain(request.candidates.iter()) {
-                if args
-                    .opening_arm
-                    .as_ref()
-                    .is_some_and(|id| id != &candidate.id)
-                {
-                    continue;
-                }
-                let arm = prepared.arm(&candidate.id)?;
-                args.pooled_openings = arm.custody.clone();
-                let mut trial = trials[0].clone();
-                if let Some(policies) = &conditional_policies {
-                    trial.params = policies.params(&candidate.id);
-                    check_paired_trial(&trials[0], &trial)?;
-                }
-                if let Some(dir) = &args.opening_audit_dir {
-                    args.trace_csv = Some(dir.join(format!("trace.{}.csv", candidate.id)));
-                }
-                let output = if args.opening_arm.is_some() {
-                    prefix.clone()
-                } else {
-                    prefix.with_file_name(format!(
-                        "{}.{}.csv",
-                        prefix
-                            .file_stem()
-                            .context("invalid score CSV prefix")?
-                            .to_string_lossy(),
-                        candidate.id
-                    ))
-                };
-                args.per_path_csv = Some(output.clone());
-                // A single-trajectory cache is admitted in a fresh temporary
-                // directory on every read. Name its CSV relative to the output
-                // artifact directory: scratch placement is not a new decision.
-                // The actual writer still uses the caller's complete path.
-                let receipt_csv = if args.opening_arm.is_some() {
-                    Path::new(output.file_name().context("invalid opening score CSV")?)
-                        .to_path_buf()
-                } else {
-                    output.clone()
-                };
-                let mut intervention = serde_json::json!({
-                    "sales": candidate.sales, "buys": candidate.buys, "fees_usd": candidate.fees_usd,
-                    "cash_topup_usd": candidate.cash_topup_usd,
-                });
-                if let Some(fees) = &candidate.fee_breakdown {
-                    intervention["fee_breakdown"] = serde_json::to_value(fees)?;
-                }
-                let receipt = serde_json::json!({"id": candidate.id,
+            let receipt = serde_json::json!({"id": candidate.id,
                 "schema_version": 1, "request_sha256": request_hash,
                 "source_revision": request.source_revision, "as_of": request.as_of,
                 "intervention_sha256": sha256_hex(&serde_json::to_vec(&intervention)?),
-                "score_csv": receipt_csv, "candidate": candidate, "security_risk": risk_receipt,
+                "score_csv": output, "candidate": candidate, "security_risk": risk_receipt,
                 "original_acquisition_review":prepared.arm(&candidate.id)?.original_acquisition_review});
-                args.opening_trade_receipt = Some(receipt.clone());
-                let mut provenance = manifest.clone();
-                if let Some(openings) = &args.pooled_openings {
-                    provenance["decision"]["opening_custody"] = custody_manifest(openings)?;
-                }
-                if let Some(source) = &native_source {
-                    provenance["decision"]["opening_cash_minimum_usd"] =
-                        serde_json::json!(source.minimum_cash_usd.amount().to_string());
-                }
-                if let Some(policies) = &conditional_policies {
-                    provenance["decision"]["params"] = trial.params.clone();
-                    provenance["decision"]["joint_intervention"] =
-                        policies.receipt(&candidate.id, &receipt)?;
-                }
-                provenance["decision"]["opening_trade"] = receipt;
-                if let Some(risk) = &risk_receipt {
-                    provenance["futures"]["security_risk"] = risk.clone();
-                    provenance["compatibility"]["worlds"]["security_risk_sha256"] =
-                        risk["sha256"].clone();
-                }
-                // A different marked opening snapshot is a different household input,
-                // even when the source plan and the seed roster happen to match.
-                provenance["household"]["inputs_sha256"] = serde_json::json!(household_inputs_hash);
-                args.score_provenance = Some(provenance);
-                let session = ScoreSession {
-                    adopted_log: Some(baseline),
-                    members: loaded.compiled.members.clone(),
-                    prefs: build_preferences(&args, &loaded.expanded)?,
-                    plan_log: &arm.log,
-                    plan_schema: loaded.expanded.clone(),
-                    initial_ca_loss_banks: initial_ca_loss_banks.clone(),
-                    initial_us_carryover,
-                };
-                if let Some(dir) = &args.opening_audit_dir
-                    && !args.silent_validation
-                {
-                    std::fs::write(
-                        dir.join(format!("opening.{}.json", candidate.id)),
-                        serde_json::to_vec_pretty(&request.audit(session.plan_log, account)?)?,
-                    )?;
-                }
-                score_one(&session, &trial, &args)?;
+            args.opening_trade_receipt = Some(receipt.clone());
+            let mut provenance = manifest.clone();
+            provenance["decision"]["opening_trade"] = receipt;
+            if let Some(risk) = &risk_receipt {
+                provenance["futures"]["security_risk"] = risk.clone();
+                provenance["compatibility"]["worlds"]["security_risk_sha256"] =
+                    risk["sha256"].clone();
             }
+            // A different marked opening snapshot is a different household input,
+            // even when the source plan and the seed roster happen to match.
+            provenance["household"]["inputs_sha256"] = serde_json::json!(household_inputs_hash);
+            args.score_provenance = Some(provenance);
+            let session = ScoreSession {
+                adopted_log: Some(baseline),
+                members: loaded.compiled.members.clone(),
+                prefs: build_preferences(&args, &loaded.expanded)?,
+                plan_log: &arm.log,
+                plan_schema: loaded.expanded.clone(),
+                initial_ca_loss_banks: initial_ca_loss_banks.clone(),
+                initial_us_carryover,
+            };
+            score_one(&session, &trials[0], &args)?;
         }
         return Ok(());
     }
@@ -1555,16 +1397,9 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         /// SINGLE `SimView` rebuild. Unrequested parts stay empty/`None` so the
         /// per-path payload never carries artifacts nobody asked for.
         struct CombinedRow {
-            annual_tax: Vec<serde_json::Value>,
             canadian_finalization: sim::portfolio_state::CanadianFinalizationStatus,
             canadian_finalization_blocker:
                 Result<Option<sim::portfolio_state::CanadianFinalizationBlocker>, &'static str>,
-            // Serialize immutable records once. A Value tree for a lifetime's
-            // dispositions, followed by cloning it into the report, costs far
-            // more memory than the actual JSON. RawValue retains every record.
-            canadian_finalization_records: Option<Box<serde_json::value::RawValue>>,
-            canadian_property_blockers:
-                Result<Vec<sim::portfolio_state::CanadianPropertyBlocker>, &'static str>,
             // No assumption is made on the proved books; the field is kept,
             // empty, for the readers of the export.
             canadian_tax_assumptions: Vec<serde_json::Value>,
@@ -1578,34 +1413,10 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
         }
 
         let extract_combined = move |result: &sim::runner::PathResult,
-                                     report: Option<
+                                     _report: Option<
             &tax_optimize::nominal_report::NominalPathReport,
         >|
               -> anyhow::Result<CombinedRow> {
-            let mut annual_tax = Vec::new();
-            if args.opening_audit_dir.is_some() {
-                if let Some(report) = report {
-                    annual_tax = super::conditional_accounting::annual_rows(report);
-                } else {
-                    tax_optimize::path_tax_totals_observed(
-                        &result.log,
-                        &years,
-                        initial_ca_loss_banks,
-                        initial_us_carryover,
-                        |year, us, ca, ftc, threader| {
-                            let (banks, carry) = threader.loss_state();
-                            annual_tax.push(serde_json::json!({"year":year,
-                            "us_remaining_usd":us.amount().to_string(), "ca_remaining_usd":ca.amount().to_string(),
-                            "ftc_usd":ftc.amount().to_string(),
-                            "us_short_term_carry_usd":carry.short_term().amount().to_string(),
-                            "us_long_term_carry_usd":carry.long_term().amount().to_string(),
-                            "ca_allowable_loss_banks_cad":banks.iter().map(|(member,bank)|
-                                (member.to_string(),bank.balance().amount().to_string())).collect::<BTreeMap<_,_>>()
-                        }));
-                        },
-                    )?;
-                }
-            }
             let mut scratch = sim::runner::CompletedPathScratch::new();
             // The rebuild the separate passes each paid for; now paid once.
             let view = runner_ref.view_for_completed_path(result, &mut scratch);
@@ -1624,7 +1435,6 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
             });
             Ok(CombinedRow {
                 outcomes,
-                annual_tax,
                 canadian_finalization: result.portfolio_state.canadian_finalization_status(),
                 us_replacement: result.portfolio_state.us_replacement_status(),
                 closed_inherited_losses: result.portfolio_state.closed_inherited_losses().to_vec(),
@@ -1633,27 +1443,10 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                     .unresolved_inherited_losses()
                     .to_vec(),
                 canadian_tax_assumptions: Vec::new(),
-                canadian_finalization_blocker: if export_tax_status
-                    || args.opening_audit_dir.is_some()
-                {
+                canadian_finalization_blocker: if export_tax_status {
                     Ok(result.portfolio_state.canadian_finalization_blocker())
                 } else {
                     Ok(None)
-                },
-                // Each loss is settled on the proved books as it is matched;
-                // no separate finalization records are kept.
-                canadian_finalization_records: if args.opening_audit_dir.is_some() {
-                    Some(
-                        serde_json::value::RawValue::from_string("[]".into())
-                            .expect("an empty list is JSON"),
-                    )
-                } else {
-                    None
-                },
-                canadian_property_blockers: if args.opening_audit_dir.is_some() {
-                    Ok(result.portfolio_state.canadian_property_blockers())
-                } else {
-                    Ok(Vec::new())
                 },
                 trace,
                 profile,
@@ -1697,42 +1490,6 @@ fn run_with_strategy_tax_aware<St: Strategy + StrategySeams + Sync>(
                 "us_replacement":row.us_replacement}))
             })
             .collect::<anyhow::Result<Vec<_>>>()?;
-        if let Some(dir) = &args.opening_audit_dir {
-            #[derive(serde::Serialize)]
-            struct TaxAuditRow<'a> {
-                #[serde(flatten)]
-                status: &'a serde_json::Value,
-                years: &'a [serde_json::Value],
-                canadian_finalization_records: &'a serde_json::value::RawValue,
-                canadian_property_blockers: &'a [sim::portfolio_state::CanadianPropertyBlocker],
-            }
-            let candidate = args.opening_trade_receipt.as_ref().unwrap()["id"]
-                .as_str()
-                .unwrap();
-            let report: Vec<_> = execution_tax_status
-                .iter()
-                .zip(&rows)
-                .map(|(status, row)| -> anyhow::Result<_> {
-                    Ok(TaxAuditRow {
-                        status,
-                        years: &row.annual_tax,
-                        canadian_finalization_records: row
-                            .canadian_finalization_records
-                            .as_deref()
-                            .expect("audit records were requested"),
-                        canadian_property_blockers: row
-                            .canadian_property_blockers
-                            .as_ref()
-                            .map_err(|e| anyhow::anyhow!(*e))?,
-                    })
-                })
-                .collect::<anyhow::Result<_>>()?;
-            let mut writer = std::io::BufWriter::new(std::fs::File::create(
-                dir.join(format!("tax.{candidate}.json")),
-            )?);
-            serde_json::to_writer(&mut writer, &report)?;
-            std::io::Write::flush(&mut writer)?;
-        }
         let mut profiles: Vec<scoring::MonthlyProfile> = Vec::with_capacity(rows.len());
         let mut flexible_rows: Vec<(f64, f64)> = Vec::with_capacity(rows.len());
         let mut outcome_rows = Vec::new();

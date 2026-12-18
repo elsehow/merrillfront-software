@@ -76,12 +76,6 @@ impl Sources {
             "checkpoint dated market differs from resolved provenance"
         );
         let opening = serde_json::to_vec(&setup.plan_log.iter().collect::<Vec<_>>())?;
-        let custody = setup
-            .args
-            .pooled_openings
-            .as_ref()
-            .map(|p| p.comparison_identity())
-            .transpose()?;
         let risk = setup
             .args
             .security_risk_model
@@ -94,7 +88,7 @@ impl Sources {
             compiled_opening_sha256: sha256_hex(&opening),
             runtime_inputs: json!({"strategy":setup.trial.strategy,
                 "params":setup.trial.params,"seeds":setup.trial.seeds,
-                "tail_alpha":setup.trial.tail_alpha,"custody":custody,
+                "tail_alpha":setup.trial.tail_alpha,"custody":null,
                 "security_model_sha256":risk,"accounting":setup.accounting,
                 "opening_trade":setup.args.opening_trade_receipt}),
         })
