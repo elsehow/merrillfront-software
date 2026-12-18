@@ -241,8 +241,7 @@ class Portfolio:
         dividends: Tuple of dividend payments received.
         export_date: Date of the portfolio export.
         wash_adjustments: Losses IBKR disallowed this year (IRC §1091),
-            to be added back to the YTD position. Not sales — they never
-            enter the Canadian ACB replay.
+            to be added back to the YTD position. Not sales.
 
     Supports numeric formatting: f"{portfolio:,.2f}" formats total_value.
     """

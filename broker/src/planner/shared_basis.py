@@ -14,16 +14,14 @@ from pathlib import Path
 
 import yaml
 
-from .acb_reset import _canon
-from .canadian_tax import _AcbPool
 from .facts import Facts, FactsUnavailable
+from .merrillfront_tax import canadian_opening_basis
 
 
 @dataclass(frozen=True)
 class SharedBasis:
-    pools: dict[str, _AcbPool]
-    low_pools: dict[str, _AcbPool]
-    high_pools: dict[str, _AcbPool]
+    # Each imported lot's cost pool and its low, reference and high CAD cost, in file order.
+    lot_costs: tuple[tuple[str, Decimal, Decimal, Decimal], ...]
     yearly: dict[int, tuple[Decimal, Decimal]]
     ytd_low: Decimal
     ytd_high: Decimal
@@ -79,17 +77,15 @@ def load_shared_basis(facts: Facts, positions_path: Path, current_lots) -> Share
     estimates = document.get("lots", [])
     if len(rows) != len(estimates) or len(rows) != len(current_lots):
         raise FactsUnavailable("Canadian basis row count differs from imported positive stock lots")
-    pools, low_pools, high_pools = {}, {}, {}
+    lots = []
     for index, (row, estimate, lot) in enumerate(zip(rows, estimates, current_lots)):
-        if estimate["row"] != index or estimate["symbol"] != row["Symbol"] or lot.symbol != row["Symbol"] or lot.quantity != Decimal(row["Quantity"]):
+        if estimate["row"] != index or estimate["symbol"] != row["Symbol"] or lot.symbol != row["Symbol"] or lot.quantity != Decimal(row["Quantity"]) or lot.quantity <= 0:
             raise FactsUnavailable(f"Canadian basis identity/quantity mismatch at row {index}")
         low, value, high = _amount(estimate["cad_per_usd"])
         if low < 0:
             raise FactsUnavailable("Canadian basis must be nonnegative")
-        symbol = _canon(lot.symbol)
-        for collection, ratio in ((pools, value), (low_pools, low), (high_pools, high)):
-            pool = collection.setdefault(symbol, _AcbPool())
-            pool.add_shares(lot.quantity, Decimal(row["PositionValue"]) * ratio)
+        lots.append(dict(symbol=lot.symbol, shares=lot.quantity, opening_value=Decimal(row["PositionValue"]),
+                         cad_per_usd=dict(low=low, value=value, high=high)))
     opening = plan.get("opening_tax_year") or {}
     if str(opening.get("as_of")) != as_of.isoformat():
         raise FactsUnavailable("Canadian YTD estimates and opening basis must share an as-of date")
@@ -100,7 +96,7 @@ def load_shared_basis(facts: Facts, positions_path: Path, current_lots) -> Share
             low += lo
             reference += value
             high += hi
-    return SharedBasis(pools, low_pools, high_pools,
+    return SharedBasis(canadian_opening_basis(lots),
                        {as_of.year: (max(Decimal(0), reference), min(Decimal(0), reference))},
                        low, high, as_of, str(path), document["provenance"])
 

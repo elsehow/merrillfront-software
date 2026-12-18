@@ -53,10 +53,11 @@ def _trial(model):
 
 
 def _tax_context(model, portfolio, buy_symbols):
-    from ..acb_reset import _canon
+    from ..merrillfront_tax import canadian_pools
 
     fx = model.native_cad_per_usd if model.native_cad_per_usd is not None else Decimal(str(model.fx))
     native_basis = {}
+    pools = canadian_pools([lot.symbol for lot in portfolio.lots] + list(buy_symbols))
     maps = (model.ca_gain_per_lot, model.ca_gain_low_per_lot, model.ca_gain_high_per_lot)
     for i, lot in enumerate(portfolio.lots):
         if model.native_cad_basis is not None:
@@ -67,7 +68,7 @@ def _tax_context(model, portfolio, buy_symbols):
         else:
             costs = None
         if costs is not None:
-            native_basis[i] = {'pool': _canon(lot.symbol), 'costs_cad': costs}
+            native_basis[i] = {'pool': pools[lot.symbol], 'costs_cad': costs}
     return {
         'owner_index': 0,
         'owner_evidenced': False,
@@ -76,7 +77,7 @@ def _tax_context(model, portfolio, buy_symbols):
         'high': _trial(replace(model, ca_ytd=model.ca_ytd_high)),
         'household_evidence': None,
         'native_basis': native_basis,
-        'buy_pools': {symbol: _canon(symbol) for symbol in buy_symbols},
+        'buy_pools': {symbol: pools[symbol] for symbol in buy_symbols},
         'provenance': model.provenance,
     }
 

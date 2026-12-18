@@ -492,18 +492,12 @@ class ConfigBundle:
         mapping: Symbol to asset class exposure mappings.
         equivalents: Wash sale equivalent pairs.
         tax_profile: Tax bracket and filing status data.
-        acb_reset: Canadian deemed-acquisition FMV snapshot (ITA 128.1(1)),
-            or None when config/acb_reset.yaml is absent.
-        corporate_actions: mergers/spinoffs replayed by the exact ACB
-            machinery; () when config/corporate_actions.yaml is absent.
     """
 
     config: Config
     mapping: SymbolMapping
     equivalents: Equivalents
     tax_profile: "PortfolioTaxProfile"
-    acb_reset: object | None = None  # AcbReset — same circular-import dodge
-    corporate_actions: tuple = ()  # CorporateAction — same dodge
 
 
 def load_all(config_dir: Path) -> ConfigBundle:
@@ -514,11 +508,8 @@ def load_all(config_dir: Path) -> ConfigBundle:
             symbol_mapping.yaml, equivalents.yaml, and tax_profile.yaml.
 
     Returns:
-        ConfigBundle with all four config objects.
+        ConfigBundle with the four config objects.
     """
-    from .acb_reset import load_acb_reset  # local import: avoids cycle
-    from .corporate_actions import load_corporate_actions
-
     config = load_config(config_dir / "config.yaml")
     if config.facts is None:
         raise FactsUnavailable(
@@ -530,7 +521,4 @@ def load_all(config_dir: Path) -> ConfigBundle:
         mapping=load_symbol_mapping(config_dir / "symbol_mapping.yaml"),
         equivalents=load_equivalents(config_dir / "equivalents.yaml"),
         tax_profile=_load_tax_profile(config_dir / "tax_profile.yaml", config.facts),
-        acb_reset=load_acb_reset(config_dir / "acb_reset.yaml"),
-        corporate_actions=load_corporate_actions(
-            config_dir / "corporate_actions.yaml"),
     )

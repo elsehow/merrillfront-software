@@ -503,9 +503,7 @@ def fetch_split_events(
     """Dated share-split events per symbol since a date.
 
     Returns {symbol: [(split_date, ratio), ...]} sorted by date, empty
-    list when a symbol has no splits after `since`. The exact ACB replay
-    inserts these into its event timeline so pool share counts stay in
-    the same units as the (contemporaneous-unit) trade records.
+    list when a symbol has no splits after `since`.
 
     Symbols yfinance can't resolve (delisted, merged away) fall back to
     no-events with a warning: wrong only if such a symbol also split

@@ -73,24 +73,29 @@ The broker uses the `finplan-tax` JSON operation `evaluate_bridge` for
 holding-period and replacement screens, loss-bank calculations, and optimizer
 marginal rates. The installed tax executable must support this operation.
 
-Annual estimates, liquidation, Canadian departure and US expatriation scenarios
-read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared
+The estimated Canadian cost of each imported lot comes from the operation
+`canadian_opening_basis`. It averages identical properties in the shared cost
+pool and decides which broker symbols share one (`canadian_pools`). The broker
+keeps no cost pool or symbol table of its own.
+
+Annual estimates and liquidation read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared
 US/CAD income facets, enacted figures, native Canadian gains and separate loss
 carryforwards drive those assessments. The legacy profile's search tables,
 aggregate income and optional NIIT switches do not override the enacted law.
 Unsupported filing modes, missing members and incomplete engine responses are
 refused; there is no graph fallback. Canadian regular tax remains separate from
-minimum-tax excess in the estimate result. Departure counts that excess as a cost.
+minimum-tax excess in the estimate result.
 Combined household estimates remain unavailable without complete basis and
 source/category inputs.
 
-The native `expatriation_year` operation shares the existing §877A exclusion
+The broker builds no departure or expatriation scenario of its own. Its
+transport passes a caller's `expatriation_year` request to the engine. That
+operation shares the existing §877A exclusion
 allocator with the legacy bridge, then assesses the resulting annual return.
 The allocation supplies the scenario's short- and long-term gains. The engine
 uses exact calendar dates to price those gains, nets the return and reports
 its tax and loss balances. Expatriation inputs and merged US gain facets must
-fit the engine's existing 2^50-cent bound. These scenarios cover the
-brokerage book and assume a full year's ordinary income; they do not model
+fit the engine's existing 2^50-cent bound. The operation does not model
 residence-year apportionment, exemptions or other expatriation assets and
 elections.
 

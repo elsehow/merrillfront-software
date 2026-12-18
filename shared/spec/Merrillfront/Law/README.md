@@ -2333,9 +2333,9 @@ at ordinary rates. Canadian wages, whose CPP and EI credit, employment amount an
 enhanced CPP deduction the graph leaves out, put its tax about C$1,400 above
 the engine's on C$100,000 and a C$40,000 gain's increment about C$114 above.
 The broker uses the same trial returns for its annual tax estimate
-(`estimate_annual_tax`) and for departure and expatriation scenarios
-(`compute_exit_scenarios`). The departure and expatriation scenarios supply
-deemed gains to the engine. The proof covers the assessment given those gains.
+(`estimate_annual_tax`). A departure or expatriation request
+(`expatriation_year`) supplies deemed gains to the engine. The proof covers
+the assessment given those gains.
 Eligibility and the §877A exclusion allocation remain outside that proof.
 
 The rest of this section compares those kernels with the specification:

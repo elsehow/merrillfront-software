@@ -214,13 +214,6 @@ class TestPackageExports:
             # Reserve
             "ReserveEstimate",
             "compute_loss_reserve",
-            # Canadian Tax
-            "CanadianGainsView",
-            "CanadianTradeDetail",
-            "ProjectedCanadianGain",
-            "build_acb_pools",
-            "compute_canadian_gains",
-            "project_canadian_gains",
             # Allocation
             "AllocationRow",
             "compute_allocation_view",

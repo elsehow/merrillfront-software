@@ -11,8 +11,10 @@
 //! `us_elected_year` accepts itemization and foreign-earned income
 //! election evidence in nominal US cents.
 //! `us_regular_credit_limit` checks the regular-tax limit on vetted groups.
-//! `canadian_acb` projects already-valued acquisitions and dispositions
-//! supplied by the broker adapter, using the shared Canadian cost pool.
+//! `canadian_opening_basis` pools imported positions' estimated CAD cost by
+//! identical property and returns each position's cost under the low,
+//! reference and high estimates.
+//! `canadian_pools` names the pool of each symbol by the same rule.
 //! `evaluate_bridge` evaluates the shared arithmetic bridge and can return
 //! right slopes for optimizer inputs. Other operations compile the bridge's
 //! piecewise-linear graph for optimizer use.
@@ -26,10 +28,10 @@ use std::{
 use tax::ca::annual_evidence as canada;
 use tax::engine::trial;
 
-#[path = "finplan_tax/acb.rs"]
-mod acb;
 #[path = "finplan_tax/native_year.rs"]
 mod native_year;
+#[path = "finplan_tax/opening_basis.rs"]
+mod opening_basis;
 
 fn main() -> anyhow::Result<()> {
     let mut text = String::new();
@@ -77,7 +79,8 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         }
         "evaluate_bridge" => assessment(name, evaluate_bridge(from_value(value)?)?),
         "native_year" => assessment(name, native_year::evaluate(value)?),
-        "canadian_acb" => assessment(name, acb::evaluate(from_value(value)?)?),
+        "canadian_opening_basis" => assessment(name, opening_basis::evaluate(from_value(value)?)?),
+        "canadian_pools" => assessment(name, opening_basis::pools(from_value(value)?)?),
         "canada_estate_year" => assessment(name, canada::assess_estate(&from_value(value)?)?),
         "canada_self_employed_year" => {
             assessment(name, canada::assess_self_employed(&from_value(value)?)?)

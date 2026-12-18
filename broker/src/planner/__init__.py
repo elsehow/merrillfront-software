@@ -54,10 +54,6 @@ __all__, __getattr__ = _exports(__name__, {
     "exposure": ("calculate_exposure", "exposure_percentages",),
     "consolidation": ("YtdTaxPosition", "bucket_pnl", "compute_ytd_tax_position",),
     "reserve": ("ReserveEstimate", "compute_loss_reserve",),
-    "canadian_tax": (
-        "CanadianGainsView", "CanadianTradeDetail", "ProjectedCanadianGain", "build_acb_pools",
-        "compute_canadian_gains", "project_canadian_gains",
-    ),
     "allocation": ("AllocationRow", "compute_allocation_view",),
     "income": ("DividendView", "compute_dividend_view"),
     "tax": ("estimate_annual_tax", "load_tax_profile",),

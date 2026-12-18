@@ -142,10 +142,14 @@ class JointTaxModel:
         return float(result['value'])
 
 
+def native_costs(shared):
+    """Each lot's CAD cost as (reference, high, low): the order of the Canadian gain estimates."""
+    return {i: (value, high, low) for i, (_, low, value, high) in enumerate(shared.lot_costs)}
+
+
 def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capital_gain_distributions=0):
     from ..facts import active_export_pair, export_fx_cad_usd
     from ..shared_basis import load_shared_basis
-    from ..acb_reset import _canon
     from ..ca_ledger import bank_before_year
     from .. import clock
     facts = config.facts
@@ -160,11 +164,9 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
     positions, _ = active_export_pair(facts)
     shared = load_shared_basis(facts, positions, portfolio.lots)
     fx = Decimal(1) / export_fx_cad_usd(positions)
-    pools = (shared.pools, shared.high_pools, shared.low_pools)
-    native_basis = {i: tuple(lot.quantity * group[_canon(lot.symbol)].per_share for group in pools)
-                    for i, lot in enumerate(portfolio.lots)}
+    native_basis = native_costs(shared)
     gains = [{i: float(lot.market_value * fx - native_basis[i][scenario])
-              for i, lot in enumerate(portfolio.lots)} for scenario in range(len(pools))]
+              for i, lot in enumerate(portfolio.lots)} for scenario in range(3)]
     bank = bank_before_year(config.canada_net_capital_loss_cad, shared, clock.today().year, config.canada_loss_bank_as_of_year)
     from ..constants import CAN_INCLUSION_RATE
     from .cashflow_reserve import future_sales

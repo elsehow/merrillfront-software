@@ -3,64 +3,9 @@
 There are no jurisdiction rules here; the local Rust compiler supplies them.
 """
 
-from dataclasses import dataclass
 from decimal import Decimal
 
 from .constants import IRS_LOSS_DEDUCTION_LIMIT
-
-
-@dataclass(frozen=True)
-class TaxPosition:
-    """Result of IRS capital gains netting."""
-
-    net_st: Decimal
-    net_lt: Decimal
-    overall_net: Decimal
-    tax_owed: Decimal  # positive = owe, negative = saved
-    ordinary_offset: Decimal  # losses applied to ordinary income
-    new_carryforward_st: Decimal
-    new_carryforward_lt: Decimal
-
-
-def compute_irs_netting(
-    gains_st: Decimal,
-    losses_st: Decimal,
-    gains_lt: Decimal,
-    losses_lt: Decimal,
-    carryforward_st: Decimal = Decimal("0"),
-    carryforward_lt: Decimal = Decimal("0"),
-    rate_st: Decimal = Decimal("0.32"),
-    rate_lt: Decimal = Decimal("0.24"),
-    ordinary_cap: Decimal = IRS_LOSS_DEDUCTION_LIMIT,
-) -> TaxPosition:
-    """Compute tax using IRS Schedule D netting rules.
-
-    Steps:
-    1. Net within ST bucket: gains - losses - carryforward
-    2. Net within LT bucket: gains - losses - carryforward
-    3. Cross-net if one positive and one negative
-    4. Gain year: tax at appropriate rate
-    5. Loss year: min($3K, |loss|) offsets ordinary income, rest carries forward
-
-    Args:
-        gains_st: Short-term gains realized (positive).
-        losses_st: Short-term losses realized (positive number).
-        gains_lt: Long-term gains realized (positive).
-        losses_lt: Long-term losses realized (positive number).
-        carryforward_st: ST loss carryforward from prior years (positive).
-        carryforward_lt: LT loss carryforward from prior years (positive).
-        rate_st: Short-term / ordinary income tax rate.
-        rate_lt: Long-term preferential rate.
-        ordinary_cap: Annual cap on loss offset against ordinary income.
-
-    Returns:
-        TaxPosition with all fields computed.
-    """
-    from .merrillfront_tax import evaluate_bridge
-    values = evaluate_bridge('netting', {'st': gains_st-losses_st-carryforward_st,
-                     'lt': gains_lt-losses_lt-carryforward_lt, 'cap': ordinary_cap})
-    tax = values.pop('taxable_st') * rate_st + values.pop('taxable_lt') * rate_lt - values['ordinary_offset'] * rate_st
-    return TaxPosition(**values, tax_owed=tax)
 
 
 def compute_marginal_loss_rate(

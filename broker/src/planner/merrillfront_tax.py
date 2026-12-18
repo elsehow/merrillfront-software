@@ -129,6 +129,69 @@ def bracket_rate(income, brackets):
     return bridge_slopes('brackets', {'income': income}, {'income': 'tax'}, brackets=brackets)['income']
 
 
+def canadian_opening_basis(lots):
+    """Pool and estimated CAD cost of each imported position, in the order given.
+
+    Each lot states its symbol, shares, opening USD value and CAD cost per USD
+    of that value as low, value and high. The native Canadian cost pool groups
+    identical property and returns each lot's (pool, low, value, high).
+    """
+    lots = list(lots)
+    result = _canadian('canadian_opening_basis', {'lots': lots})
+    try:
+        rows = json.loads(result)['lots']
+        if len(rows) != len(lots):
+            raise ValueError('Incomplete Canadian opening basis')
+        result = []
+        for row in rows:
+            costs = tuple(Decimal(row['cost'][key]) for key in ('low', 'value', 'high'))
+            if not all(cost.is_finite() and cost >= 0 for cost in costs) or not row['pool']:
+                raise ValueError('Invalid Canadian opening basis')
+            result.append((row['pool'], *costs))
+        return tuple(result)
+    except (ValueError, KeyError, TypeError, ArithmeticError) as error:
+        raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE) from error
+
+
+def canadian_pools(symbols):
+    """The Canadian cost pool of each symbol, by the rule the native pool uses."""
+    symbols = sorted(set(symbols))
+    if not symbols:
+        return {}
+    pools = json.loads(_canadian('canadian_pools', {'symbols': symbols})).get('pools')
+    if (not isinstance(pools, dict) or set(pools) != set(symbols)
+            or not all(isinstance(pool, str) and pool for pool in pools.values())):
+        raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE)
+    return pools
+
+
+_CANADIAN_COST_UNAVAILABLE = 'Merrillfront Canadian cost evaluation is unavailable or incompatible; rebuild finplan-tax.'
+
+
+def _canadian(operation, request):
+    binary = binary_path()
+    try:
+        stat = binary.stat()
+    except OSError as error:
+        raise TaxEngineUnavailable('Build Merrillfront’s finplan-tax binary before planning trades.') from error
+    payload = json.dumps(_wire({'operation': operation, **request}), sort_keys=True, allow_nan=False)
+    return _canadian_result(str(binary), stat.st_mtime_ns, stat.st_size, operation, payload)
+
+
+@lru_cache(maxsize=8)
+def _canadian_result(binary, mtime, size, operation, payload):
+    try:
+        result = subprocess.run([binary], input=payload, text=True, capture_output=True,
+                                timeout=15, check=True)
+        response = json.loads(result.stdout)
+        if (response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax'
+                or response['scope'] != operation or not isinstance(response['result'], dict)):
+            raise ValueError('Unsupported Merrillfront Canadian cost protocol')
+        return json.dumps(response['result'])
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE) from error
+
+
 def canadian_bank(gain, bank, year=2026):
     return evaluate_bridge('canadian_bank', {'gain': gain, 'bank': bank},
                            inclusion=parameters(year=year)['inclusion'])

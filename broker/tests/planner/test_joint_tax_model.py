@@ -81,7 +81,7 @@ def test_shared_basis_is_fixed_when_market_quotes_change(live_bundle):
     first = load_shared_basis(facts, positions, book.lots)
     marked = tuple(replace(lot, market_price=lot.market_price * 2) for lot in book.lots)
     second = load_shared_basis(facts, positions, marked)
-    assert {s: p.total_cad_cost for s, p in first.pools.items()} == {s: p.total_cad_cost for s, p in second.pools.items()}
+    assert first.lot_costs == second.lot_costs
     assert first.provisional
     assert first.ytd_low < first.net_for_year(first.as_of.year) < first.ytd_high
 

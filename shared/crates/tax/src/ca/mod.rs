@@ -14,6 +14,7 @@ pub mod cpp_ei;
 pub mod currency;
 pub mod dividends;
 pub mod federal;
+pub mod identical_property;
 pub mod loss_carryforward;
 pub mod payroll;
 pub mod superficial_loss;

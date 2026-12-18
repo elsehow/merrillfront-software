@@ -12,7 +12,6 @@ from typing import Any
 import yaml
 
 from .constants import DEFAULT_USD_CAD_RATE, NIIT_RATE
-from .tax_math import compute_irs_netting
 from .facts import (
     Brackets, Facts, Threshold, export_fx_cad_usd, load_brackets,
     active_export_pair, ordinary_income, ordinary_incomes,

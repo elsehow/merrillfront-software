@@ -51,11 +51,6 @@ CONFIG = _bundle.config
 MAPPING = _bundle.mapping
 EQUIVALENTS = _bundle.equivalents
 TAX_PROFILE: PortfolioTaxProfile = _bundle.tax_profile
-# Canadian deemed-acquisition snapshot (config/acb_reset.yaml); None when
-# absent. Runtime Canadian pricing requires the shared native-CAD basis.
-ACB_RESET = _bundle.acb_reset
-# Mergers/spinoffs replayed by the exact ACB machinery.
-CORPORATE_ACTIONS = _bundle.corporate_actions
 
 # Capital market assumptions for the optimizer surrogate and config display.
 # Wealth comparisons use Merrillfront calibration directly.
@@ -129,10 +124,10 @@ def _csv_mtimes() -> tuple:
 
 
 def _reload_config():
-    global CONFIG, MAPPING, EQUIVALENTS, TAX_PROFILE, ACB_RESET, CORPORATE_ACTIONS, CMA, _EXPORTS_DIR
+    global CONFIG, MAPPING, EQUIVALENTS, TAX_PROFILE, CMA, _EXPORTS_DIR
     bundle = load_all(CONFIG_DIR)
     CONFIG, MAPPING, EQUIVALENTS = bundle.config, bundle.mapping, bundle.equivalents
-    TAX_PROFILE, ACB_RESET, CORPORATE_ACTIONS = bundle.tax_profile, bundle.acb_reset, bundle.corporate_actions
+    TAX_PROFILE = bundle.tax_profile
     CMA = (_yaml.safe_load((CONFIG_DIR / "config.yaml").read_text()) or {}).get("capital_market_assumptions", {})
     if CONFIG.facts is not None:
         _EXPORTS_DIR = CONFIG.facts.exports_dir
