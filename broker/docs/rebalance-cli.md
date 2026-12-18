@@ -56,9 +56,12 @@ fills, tax-lot selection and replacement windows still need reconciliation.
 A receipt grants no authority to submit orders.
 
 A goal whose dependencies are unmet is `waiting`. A satisfied goal expires with
-its inputs (`expires_on`). Confirmations (5, 6, 8) bind a fingerprint of what
-was confirmed; any later change asks for a new confirmation. A proposal is
-bound to its evaluation date and to every input fingerprint.
+its inputs (`expires_on`). Confirmations (5, 6) bind a fingerprint of what
+was confirmed; any later change asks for a new confirmation. The tax
+confirmation covers the stated tax facts. Year-to-date activity and the incomes
+converted at a report's exchange rate are shown beside it and change with each
+report without asking again. A proposal is bound to its evaluation date and to
+every input fingerprint.
 
 ## Commands
 

@@ -34,5 +34,5 @@ def attach_shared_review(plan, inputs, model, warnings):
     revision = hashlib.sha256(repr((inputs.config, inputs.portfolio, model, engine_revision(),
                                     plan.composition_review)).encode()).hexdigest()
     return replace(plan, source_revision=revision,
-                   tax_scenarios=assess_joint_plan(model, plan, inputs.portfolio, inputs.config),
+                   tax_scenarios=assess_joint_plan(model, plan, inputs.portfolio),
                    planning_warnings=warnings + (model.provenance,))

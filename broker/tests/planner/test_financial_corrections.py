@@ -6,7 +6,6 @@ from decimal import Decimal as D
 
 import pytest
 
-from src.planner.config import FutureCashNeed
 from src.planner.income import compute_dividend_view
 from src.planner.loader import ParseError, load_portfolio
 from src.planner.tax import EngineMember, estimate_annual_tax, estimate_canadian_tax
@@ -82,10 +81,6 @@ def book(cash=100000):
     return Portfolio(lots, Cash("USD", D(cash)), (), (), date(2026, 9, 3))
 
 
-def test_cash_has_no_embedded_gain():
-    assert book().gain_ratio == 0
-
-
 def test_realized_holding_period_survives_ingestion(tmp_path):
     path = tmp_path / 'realized.csv'
     path.write_text('Symbol,TradeDate,Quantity,FifoPnlRealized,CostBasis,OpenDateTime,HoldingPeriodDateTime\nVTI,20260903,-100,10000,10000,20260601,20240101\n')
@@ -113,21 +108,3 @@ def test_unknown_distributions_are_not_automatically_qualified():
     view = compute_dividend_view(portfolio)
     assert view.projected_qualified == view.projected_eoy / 2
     assert view.unclassified == view.projected_eoy / 2
-
-
-def test_future_cash_needs_use_cash_and_dated_inflows_before_sales():
-    from datetime import timedelta
-    from types import SimpleNamespace
-    from src.planner import clock
-    from src.planner.optimizer.cashflow_reserve import future_sales
-    day = clock.today()
-    cfg = SimpleNamespace(min_cash_reserve=D(1000),
-                          future_cash_needs=(FutureCashNeed('already paid', D(100000), day - timedelta(days=1)),
-                                             FutureCashNeed('later', D(6000), day + timedelta(days=3))),
-                          expected_cash_inflows=(FutureCashNeed('income', D(2000), day + timedelta(days=2)),))
-    portfolio = replace(book(5000), lots=(replace(book().lots[0], cost_basis=D(25000)),))
-    assert portfolio.gain_ratio == D('.5')
-    assert future_sales(portfolio, cfg, day) == (0, ())
-    cfg = SimpleNamespace(**{**vars(cfg), 'expected_cash_inflows': ()})
-    total, sales = future_sales(portfolio, cfg, day)
-    assert total == 2000 and sales == ((day + timedelta(days=3), D(2000)),)

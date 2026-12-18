@@ -56,9 +56,9 @@ def inputs(tmp_path, monkeypatch):
     config = Config(allocations={'target': {'US': D('.9')}}, default_allocation='target',
         eligible_funds=list(STOCKS), tolerance=D('.01'),
         max_data_staleness_days=2,
-        wash_sale_window_days=31, buy_limit_buffer=D('0'), commission_per_share=D('.0035'),
+        buy_limit_buffer=D('0'), commission_per_share=D('.0035'),
         min_commission=D('.35'), estimated_spread_pct=D('0'), min_cash_reserve=D(100),
-        loss_carryforward_st=D(0), loss_carryforward_lt=D(0), future_cash_needs=(), expected_cash_inflows=(),
+        loss_carryforward_st=D(0), loss_carryforward_lt=D(0),
         # A wide stock band keeps the band out of these cases; a sale needs only a gain below $10 per dollar of excess.
         rule=RebalanceRule(D('.1'), D('.2'), D('.95'), D('.99'), D(10), D('.1'), D('.002'), D(5), bond))
     policy = CompositionPolicy(bundle=bundle, direct_rows=[],

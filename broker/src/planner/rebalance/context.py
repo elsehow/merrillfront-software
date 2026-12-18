@@ -254,10 +254,10 @@ class Context:
     @cached_property
     def effective_tax(self):
         """The authored tax configuration as the planner will read it. Observed
-        year-to-date activity is reported separately and is not part of the
-        fingerprint: it changes with every report without being a decision."""
+        year-to-date activity and the incomes converted at a report's exchange
+        rate are reported separately and are not part of the fingerprint: they
+        change with every report without being a decision."""
         import yaml
-        from ..facts import ordinary_income
         from ..tax import load_tax_profile
         from ..tax_engine import load_tax_profile as engine_profile
         facts = self.cfg.facts
@@ -277,16 +277,21 @@ class Context:
             qualified_dividends=profile.qualified_dividends,
             us_877a_exclusion=profile.us_877a_exclusion, us_877a_exclusion_year=profile.us_877a_exclusion_year,
             account=facts.account, account_owner=facts.owner, household_members=list(facts.members),
-            household_ordinary_income_usd=profile.expected_salary,
-            owner_ordinary_income_usd=profile.canada_salary, owner_ordinary_income_cad=profile.canada_salary_cad,
             income_streams=[dict(asdict(i), active_this_year=i.active_in(year)) for i in facts.incomes],
             us_capital_loss_carryover=dict(short_term=facts.us_carryforward_st, long_term=facts.us_carryforward_lt,
                                            as_of_year=facts.us_carryforward_as_of_year),
             canada_net_capital_loss_cad=facts.ca_net_capital_loss_cad,
             canada_loss_bank_as_of_year=facts.ca_loss_bank_as_of_year,
-            wash_sale_window_days=self.cfg.wash_sale_window_days,
-            step_up_at_death=self.cfg.step_up_at_death,
             household_plan=str(facts.plan_path)))
+
+    @cached_property
+    def income_at_report_rate(self):
+        """This year's stated incomes at the selected report's exchange rate."""
+        from ..tax import load_tax_profile
+        profile = load_tax_profile(self.config_dir / 'tax_profile.yaml', self.cfg.facts)
+        return plain(dict(household_ordinary_income_usd=profile.expected_salary,
+                          owner_ordinary_income_usd=profile.canada_salary,
+                          owner_ordinary_income_cad=profile.canada_salary_cad))
 
     @cached_property
     def base_inputs(self):

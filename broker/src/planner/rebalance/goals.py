@@ -334,6 +334,7 @@ def check_tax(ctx, r):
         return r.finish('not loadable')
     r.fingerprint = digest(tax)
     r.evidence['configuration'] = tax
+    r.evidence['income_at_report_rate'] = ctx.income_at_report_rate
     r.evidence['model'] = 'US federal and Canadian federal plus British Columbia, each before credits'
     try:
         inputs, model, warnings = ctx.base_inputs

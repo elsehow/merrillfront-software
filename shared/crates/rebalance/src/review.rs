@@ -1,5 +1,5 @@
-//! Household reviews beside the rebalancing rule: the monthly check-in, the cash schedule,
-//! sale and income summaries, the cash floor and the managed account's share of the target.
+//! Household reviews beside the rebalancing rule: the monthly check-in, sale and income
+//! summaries, the cash floor and the managed account's share of the target.
 mod check_in;
 use super::verify::AMOUNT_LIMIT;
 use rust_decimal::Decimal;
@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Review {
     CheckIn(Box<check_in::Observation>),
-    Cashflow(super::review_schedule::Schedule),
     Sales(super::review_orders::Sales),
     Income(super::review_orders::Income),
     Funding {
@@ -51,7 +50,6 @@ impl Review {
     pub(crate) fn run(self) -> Result<Value, String> {
         match self {
             Self::CheckIn(day) => day.report(),
-            Self::Cashflow(schedule) => schedule.fund(),
             Self::Sales(sales) => sales.aggregate(),
             Self::Income(income) => income.project(),
             Self::Funding {

@@ -8,7 +8,6 @@ This module provides functions to load three configuration files:
 """
 
 from dataclasses import dataclass, fields
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -20,34 +19,6 @@ if TYPE_CHECKING:
 import yaml
 
 from .facts import Facts, FactsUnavailable, load_facts, active_export_pair
-
-
-@dataclass(frozen=True)
-class FutureCashNeed:
-    """A known future cash need that may require selling portfolio positions."""
-
-    name: str
-    amount: Decimal
-    target_date: date
-
-
-@dataclass(frozen=True)
-class AssetCMA:
-    """Capital market assumptions for one asset class."""
-    mu: float     # expected annual return (nominal, geometric)
-
-@dataclass(frozen=True)
-class CapitalMarketAssumptions:
-    """Forward-looking expected returns.
-
-    Loaded from config.yaml capital_market_assumptions section. The target
-    allocation's expected return discounts the reported cost of a sale.
-    """
-    assets: dict[str, AssetCMA]
-
-    def portfolio_mu(self, weights: dict[str, float]) -> float:
-        """Weighted average expected return."""
-        return sum(weights.get(c, 0) * a.mu for c, a in self.assets.items())
 
 
 @dataclass(frozen=True)
@@ -95,7 +66,6 @@ class Config:
         eligible_funds: List of fund symbols eligible for purchase.
         tolerance: Rebalancing tolerance threshold.
         max_data_staleness_days: Maximum age of portfolio data in days.
-        wash_sale_window_days: Wash sale window in days (typically 31).
         facts: Where the shared facts were read from (merrillfront's plan),
             or None for a config with no ``facts:`` block (test fixtures).
         data_paths: The NEWEST export pair at load time, derived from
@@ -108,13 +78,11 @@ class Config:
     eligible_funds: list[str]
     tolerance: Decimal
     max_data_staleness_days: int
-    wash_sale_window_days: int
     buy_limit_buffer: Decimal
     commission_per_share: Decimal
     min_commission: Decimal
     estimated_spread_pct: Decimal
     min_cash_reserve: Decimal = Decimal("0")
-    expected_holding_years: int = 10
     loss_carryforward_st: Decimal = Decimal("0")
     loss_carryforward_lt: Decimal = Decimal("0")
     # Filing year the US carryforward numbers came from — surfaced in the
@@ -122,19 +90,10 @@ class Config:
     loss_carryforward_as_of_year: int | None = None
     canada_net_capital_loss_cad: Decimal = Decimal("0")
     canada_loss_bank_as_of_year: int | None = None
-    future_cash_needs: tuple[FutureCashNeed, ...] = ()
-    expected_cash_inflows: tuple[FutureCashNeed, ...] = ()
     facts: Facts | None = None
     data_paths: dict[str, str] | None = None
-    cma: CapitalMarketAssumptions | None = None
-    # Whether embedded gains escape tax at death (US step-up). False for
-    # residents of jurisdictions with deemed disposition at death (e.g.
-    # Canada): the tax is paid eventually regardless, so realizing a gain
-    # now costs only the time value of the tax, and the optimizer credits
-    # realizations with the PV of the extinguished future liability.
-    step_up_at_death: bool = True
     # Global market-cap equity weights (VT). Single source of truth —
-    # used by simulation and asset location. Keys must match CMA asset names.
+    # used by simulation and asset location.
     equity_weights: dict[str, float] | None = None
     # Explicit frozen VT policy; absent preserves existing optimizer behavior.
     composition_policy_path: Path | None = None
@@ -300,21 +259,12 @@ def load_config(path: Path) -> Config:
         positions, realized = active_export_pair(facts)
         data_paths = {"positions": str(positions), "realized": str(realized)}
 
-    cma_raw = data.get("capital_market_assumptions")
-    cma = None
-    if cma_raw:
-        # Only the expected returns are read; other entries are ignored.
-        cma = CapitalMarketAssumptions(assets={
-            cls: AssetCMA(mu=float(vals["mu"])) for cls, vals in cma_raw.items()
-            if isinstance(vals, dict) and "mu" in vals})
-
     return Config(
         allocations=allocations,
         default_allocation=default_alloc,
         eligible_funds=eligible,
         tolerance=_dec(data.get("tolerance"), 0.01),
         max_data_staleness_days=data.get("max_data_staleness_days", 2),
-        wash_sale_window_days=data.get("wash_sale_window_days", 31),
         buy_limit_buffer=_dec(ibkr.get("buy_limit_buffer"), 0.03),
         commission_per_share=_dec(ibkr.get("commission_per_share"), 0.0035),
         min_commission=_dec(ibkr.get("min_commission"), 0.35),
@@ -326,27 +276,8 @@ def load_config(path: Path) -> Config:
         canada_loss_bank_as_of_year=facts.ca_loss_bank_as_of_year if facts else None,
         canada_net_capital_loss_cad=(
             facts.ca_net_capital_loss_cad if facts else Decimal("0")),
-        future_cash_needs=tuple(
-            FutureCashNeed(
-                name=e["name"],
-                amount=_dec(e["amount"]),
-                target_date=date.fromisoformat(str(e["date"])),
-            )
-            for e in data.get("future_cash_needs", [])
-        ),
-        expected_cash_inflows=tuple(
-            FutureCashNeed(
-                name=e["name"],
-                amount=_dec(e["amount"]),
-                target_date=date.fromisoformat(str(e["date"])),
-            )
-            for e in data.get("expected_cash_inflows", [])
-        ),
         facts=facts,
         data_paths=data_paths,
-        cma=cma,
-        step_up_at_death=bool(data.get("step_up_at_death", True)),
-        expected_holding_years=int(data.get("expected_holding_years", 10)),
         equity_weights={k: float(v) for k, v in data["equity_weights"].items()} if data.get("equity_weights") else None,
         composition_policy_path=(path.parent / data['composition_policy']).resolve() if data.get('composition_policy') else None,
         rule=RebalanceRule.read(data.get('rule')),

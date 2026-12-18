@@ -55,7 +55,7 @@ def selected_with_model(directory, config_dir, portfolio, target):
     validate_review(plan, portfolio, orders, policy=ctx.composition_policy)
     from ..optimizer.joint_tax import assess_joint_plan
     _, model, warnings = ctx.base_inputs
-    assessment = assess_joint_plan(model, plan, portfolio, ctx.cfg)
+    assessment = assess_joint_plan(model, plan, portfolio)
     if assessment != plan.tax_scenarios or tuple(warnings) + (model.provenance,) != plan.planning_warnings:
         raise ValueError('Household tax evidence changed; refresh the rebalance')
     if review_plan(plan, portfolio, orders)['plan_id'] != record['plan_id']:

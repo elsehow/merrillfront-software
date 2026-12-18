@@ -1,8 +1,7 @@
 //! Stable, local arithmetic contract for the broker (ADR 0135): law
 //! parameters and dates (`parameters`, `holding_period`, `replacement_window`),
-//! small tax expressions the broker evaluates one input at a time (`brackets`,
-//! `canadian_bank`, `basic_personal_amount`) and the arithmetic that values a
-//! plan from figures the engine reported (`valuation`).
+//! and small tax expressions the broker evaluates one input at a time
+//! (`brackets`, `canadian_bank`, `basic_personal_amount`).
 //!
 //! Every tax figure a planner reports, stores or acts on is the proved
 //! engine's dry run of the year with the candidate's trades
@@ -43,15 +42,6 @@ pub enum Request {
         min: Decimal,
         start: Decimal,
         end: Decimal,
-    },
-    Valuation {
-        discount_factors: Vec<(Decimal, Decimal, Decimal)>,
-        tail_discount: Decimal,
-        us_rate: Decimal,
-        ca_rate: Decimal,
-        fx: Decimal,
-        step_up: bool,
-        inclusion: Decimal,
     },
 }
 #[derive(Serialize)]
@@ -153,46 +143,6 @@ pub fn compile(request: Request) -> Result<Response, String> {
                 "bpa".into(),
                 income::bpa(input("income"), max, min, start, end),
             );
-        }
-        Request::Valuation {
-            discount_factors,
-            tail_discount,
-            us_rate,
-            ca_rate,
-            fx,
-            step_up,
-            inclusion,
-        } => {
-            if fx <= Decimal::ZERO {
-                return Err("FX must be positive".into());
-            }
-            let asset = |amount: E, rate: Decimal, ca: bool| {
-                let mut remaining = amount.clone();
-                let mut worth = amount * rate * tail_discount;
-                for &(us_capacity, ca_capacity, df) in &discount_factors {
-                    let used = remaining.clone().minimum(E::constant(if ca {
-                        ca_capacity
-                    } else {
-                        us_capacity
-                    }));
-                    worth = worth + used.clone() * rate * (df - tail_discount);
-                    remaining = remaining - used;
-                }
-                worth
-            };
-            let mut value = input("us_tax_after") - input("us_tax_before")
-                + (input("ca_tax_after") - input("ca_tax_before")) / fx;
-            value = value - asset(input("us_bank_after"), us_rate, false)
-                + asset(input("us_bank_before"), us_rate, false);
-            value = value
-                - (asset(input("ca_bank_after"), ca_rate, true)
-                    - asset(input("ca_bank_before"), ca_rate, true))
-                    / fx;
-            if !step_up {
-                value = value - input("us_gain") * us_rate * tail_discount;
-            }
-            value = value - input("ca_gain") * inclusion * ca_rate * tail_discount / fx;
-            out.insert("value".into(), value);
         }
     }
     Ok(Response {

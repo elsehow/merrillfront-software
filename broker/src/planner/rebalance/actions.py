@@ -188,7 +188,8 @@ def tax_confirm(ctx, confirmed_by, note, write):
                                   confirmed_by=confirmed_by, confirmed_on=ctx.as_of, note=note)
     if write:
         record = ctx.workspace.put('tax', record)
-    return _outcome(write, confirmation=record, configuration=ctx.effective_tax)
+    return _outcome(write, confirmation=record, configuration=ctx.effective_tax,
+                    income_at_report_rate=ctx.income_at_report_rate)
 
 
 # -- 7 Market snapshot ------------------------------------------------------------

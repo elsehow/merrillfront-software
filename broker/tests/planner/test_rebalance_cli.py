@@ -463,6 +463,20 @@ def test_changed_inputs_reopen_exactly_the_goals_they_affect(world):
     assert goals['readiness']['status'] == 'waiting'
 
 
+def test_a_new_report_exchange_rate_does_not_ask_for_the_tax_configuration_again(world, monkeypatch):
+    world.reach_proposal()
+    before = world.run('check', 'tax')
+    assert before['status'] == 'satisfied'
+    from decimal import Decimal
+    from src.planner import facts, tax
+    rate = facts.export_fx_cad_usd
+    monkeypatch.setattr(tax, 'export_fx_cad_usd', lambda path: rate(path) * Decimal('.98'))
+    after = world.run('check', 'tax')
+    assert after['status'] == 'satisfied' and after['fingerprint'] == before['fingerprint']
+    assert after['evidence']['configuration'] == before['evidence']['configuration']
+    assert after['evidence']['income_at_report_rate'] != before['evidence']['income_at_report_rate']
+
+
 def test_dry_runs_write_nothing_and_bad_values_are_refused(world):
     world.run('init', '--write')
     world.manifest()

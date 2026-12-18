@@ -501,15 +501,6 @@ allocations:
             load_config(config_file)
 
 
-def test_only_expected_returns_are_read_from_the_market_assumptions(tmp_path):
-    config = tmp_path / 'config.yaml'
-    config.write_text("allocations: {test: {US: 1}}\ndefault_allocation: test\neligible_funds: [VTI]\n"
-                      ""
-                      "capital_market_assumptions: {US: {mu: 0.06, sigma: 0.16}, correlations: {US_Bonds: 0.1}}\n")
-    cma = load_config(config).cma
-    assert set(cma.assets) == {'US'} and cma.portfolio_mu({'US': 1.0}) == 0.06
-
-
 @pytest.fixture(autouse=True)
 def installed_test_resources(tmp_path, monkeypatch):
     monkeypatch.setenv('MERRILLFRONT_APP_ROOT', str(tmp_path/'merrillfront'))

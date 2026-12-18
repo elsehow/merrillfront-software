@@ -275,13 +275,8 @@ class TestIsWashRestricted:
 
     # ── Config integration ───────────────────────────────────────────
 
-    def test_optimizer_uses_hardcoded_31_not_config(self):
-        """optimizer.py calls is_wash_restricted without wash_window param,
-        so it uses the default 31 regardless of config.wash_sale_window_days.
-
-        This documents the current behavior — the config value is NOT
-        passed through in the optimizer path.
-        """
+    def test_the_window_is_31_days_and_not_a_setting(self):
+        """The rule calls is_wash_restricted without a window, so it uses 31 days."""
         # Sell exactly 31 days ago — should be restricted with default=31
         as_of = date(2026, 3, 31)
         sell_date = as_of - timedelta(days=31)
@@ -290,9 +285,7 @@ class TestIsWashRestricted:
         # Default wash_window=31: restricted
         assert is_wash_restricted("VTI", _equivalents(), recent, as_of=as_of)
 
-        # If config said wash_window=30, the optimizer would still use 31
-        # (because it doesn't pass wash_window). So day-31 would still be
-        # restricted even though the config says 30.
+        # A 30-day window would let day 31 through.
         assert not is_wash_restricted(
             "VTI", _equivalents(), recent, as_of=as_of, wash_window=30,
         )

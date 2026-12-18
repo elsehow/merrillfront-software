@@ -2,7 +2,6 @@ mod costs;
 mod order_terms;
 mod review;
 mod review_orders;
-mod review_schedule;
 pub mod rule;
 pub mod verify;
 use serde::Deserialize;

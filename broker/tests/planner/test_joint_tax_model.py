@@ -83,18 +83,3 @@ def test_shared_basis_rejects_altered_or_reordered_export(live_bundle, tmp_path)
         load_shared_basis(facts, changed, book.lots)
     with pytest.raises(FactsUnavailable, match='identity'):
         load_shared_basis(facts, positions, tuple(reversed(book.lots)))
-
-
-def test_scheduled_withdrawals_raise_the_cost_of_consuming_retained_losses():
-    from types import SimpleNamespace
-    config = SimpleNamespace(allocations={}, default_allocation=None, cma=None,
-                             expected_holding_years=18, step_up_at_death=False)
-    later = replace(model(), starting_st=-40000, starting_lt=0, ca_ytd=0, ca_bank=0)
-    soon = replace(later, future_loss_uses=((100000, 0, 1),))
-
-    def cost(m):
-        after, _ = m.assess(0, 10000, 0)
-        before, _ = m.assess(0, 0, 0)
-        return m._valued(after, before, 0, 10000, 0, .24, config)
-
-    assert cost(soon) > cost(later)

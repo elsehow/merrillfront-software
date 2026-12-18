@@ -5,7 +5,7 @@ annual brackets, NIIT and the ordinary loss deduction, and Canada on native CAD
 pools with an allowable-basis bank, each country keeping its unused loss assets.
 
 Every figure this module reports is the proved engine's dry run of the year
-with the plan's trades (``assess``, ``priced``): each country's tax before
+with the plan's trades (``assess``): each country's tax before
 credits, the losses each carries out, and the household's tax once the two
 countries have credited each other. No blended jurisdiction rate or invented FTC.
 """
@@ -33,7 +33,6 @@ class JointTaxModel:
     ca_ytd_high: float
     provenance: str
     ca_distributions_usd: float | None = None
-    future_loss_uses: tuple[tuple[float, float, float], ...] = ()  # US gross, CA allowable, years
     carryforward_st: float = 0.0  # US losses carried in, netted into starting_st/lt for the graph
     carryforward_lt: float = 0.0
     broker_interest_usd: Decimal = Decimal(0)
@@ -79,42 +78,6 @@ class JointTaxModel:
                 'ca_tax_cad': float(owner['before_credits']), 'ca_bank': float(owner['losses']),
                 'household_tax': float(r['tax'])}, audit
 
-    def marginal_lt_rate(self, step=1000.0):
-        """The engine's US tax before credits on ``step`` more of long-term
-        gain, per dollar."""
-        return (self.assess(0.0, step, 0.0)[0]['us_tax'] - self.assess(0.0, 0.0, 0.0)[0]['us_tax']) / step
-
-    def priced(self, st, lt, ca_gain, config):
-        """The reported cost of these sales: the same valuation, of the
-        engine's figures, with future US gains at the engine's marginal rate."""
-        after, _ = self.assess(st, lt, ca_gain)
-        before, _ = self.assess(0.0, 0.0, 0.0)
-        return float(self._valued(after, before, st, lt, ca_gain, self.marginal_lt_rate(), config))
-
-    def valuation_terms(self, us_rate, config):
-        # Loss utilization is uncertain; use the declared holding horizon,
-        # and expose the retained asset instead of calling a bank free room.
-        target = config.allocations.get(config.default_allocation or 'target', {})
-        discount = config.cma.portfolio_mu({c: float(w) for c, w in target.items()}) if config.cma and target else 0.07
-        from ..merrillfront_tax import parameters
-        ca_rate = float(self.profile.canada_federal_brackets[-1].rate + self.profile.canada_bc_brackets[-1].rate) if self.profile.canada_federal_brackets and self.profile.canada_bc_brackets else 0.0
-        return dict(tail_discount=(1+discount)**-config.expected_holding_years,
-            discount_factors=[(us,ca,(1+discount)**-years) for us,ca,years in self.future_loss_uses if years < config.expected_holding_years],
-            us_rate=us_rate, ca_rate=ca_rate, fx=self.fx, step_up=config.step_up_at_death,
-            inclusion=parameters(year=self.profile.brackets_year or 2026)['inclusion'])
-
-    def _valued(self, after, before, st, lt, ca_gain, us_rate, config):
-        from ..merrillfront_tax import evaluate_bridge
-        inputs = {'us_tax_after': after['us_tax'], 'us_tax_before': before['us_tax'],
-                  'ca_tax_after': after['ca_tax_cad'], 'ca_tax_before': before['ca_tax_cad'],
-                  'us_bank_after': after['carryforward_st']+after['carryforward_lt'],
-                  'us_bank_before': before['carryforward_st']+before['carryforward_lt'],
-                  'ca_bank_after': after['ca_bank'], 'ca_bank_before': before['ca_bank'],
-                  'us_gain': st+lt, 'ca_gain': ca_gain}
-        result = evaluate_bridge('valuation', inputs, **self.valuation_terms(us_rate, config))
-        return float(result['value'])
-
-
 def native_costs(shared):
     """Each lot's CAD cost as (reference, high, low): the order of the Canadian gain estimates."""
     return {i: (value, high, low) for i, (_, low, value, high) in enumerate(shared.lot_costs)}
@@ -141,30 +104,18 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
     gains = [{i: float(lot.market_value * fx - native_basis[i][scenario])
               for i, lot in enumerate(portfolio.lots)} for scenario in range(3)]
     bank = bank_before_year(config.canada_net_capital_loss_cad, shared, clock.today().year, config.canada_loss_bank_as_of_year)
-    from ..constants import CAN_INCLUSION_RATE
-    from .cashflow_reserve import future_sales
-    today = clock.today()
-    _, scheduled = future_sales(portfolio, config, today)
-    future_uses = []
-    market_value = sum((lot.market_value for lot in portfolio.lots), Decimal(0))
-    ca_gain_ratio = max(0.0, sum(gains[0].values()) / float(market_value)) if market_value > 0 else 0.0
-    for when, amount in scheduled:
-        sale = float(amount)
-        future_uses.append((sale * float(portfolio.gain_ratio), sale * ca_gain_ratio * float(CAN_INCLUSION_RATE),
-                            (when - today).days / 365.25))
     return JointTaxModel(profile, float(ytd.net_st - config.loss_carryforward_st),
                          float(ytd.net_lt - config.loss_carryforward_lt) + float(capital_gain_distributions), float(dividends), float(qualified),
                          float(shared.net_for_year(clock.today().year)), float(bank), float(fx),
                          *gains, float(shared.ytd_low), float(shared.ytd_high),
                          f'Provisional native CAD basis from {shared.source}, as of {shared.as_of}. '
-                         'US and Canadian tax are before credits; loss benefits assume no household wash or superficial losses. '
-                         'Loss assets reflect scheduled withdrawals and the remaining holding horizon; future use and US LT character of future withdrawals are assumptions.',
-                         float(dividends) + float(capital_gain_distributions), tuple(future_uses),
+                         'US and Canadian tax are before credits; loss benefits assume no household wash or superficial losses.',
+                         float(dividends) + float(capital_gain_distributions),
                          float(config.loss_carryforward_st), float(config.loss_carryforward_lt),
                          portfolio.broker_interest_ytd, native_cad_basis=native_basis, native_cad_per_usd=fx)
 
 
-def _verified_joint_plan(model, plan, portfolio, config):
+def _verified_joint_plan(model, plan, portfolio):
     from .composition import _digest
     from .verify import _tax_context
     from ..merrillfront_tax import _wire
@@ -183,9 +134,6 @@ def _verified_joint_plan(model, plan, portfolio, config):
                 'ca_bank': float(trial['canada'][tax['tax_owner_index']]['losses']),
                 'household_tax': float(trial['tax'])}
 
-    st = float(tax['sale_gain_st_usd'])
-    lt = float(tax['sale_gain_lt_usd'])
-    marginal_lt = model.marginal_lt_rate()
     scenarios = {}
     for name in ('low', 'reference', 'high'):
         scenario = tax[name]
@@ -196,8 +144,6 @@ def _verified_joint_plan(model, plan, portfolio, config):
             'ytd_gain_cad': {'low': model.ca_ytd_low, 'reference': model.ca_ytd, 'high': model.ca_ytd_high}[name],
             'ca_incremental_tax_cad': after['ca_tax_cad'] - before['ca_tax_cad'],
             'ca_bank_after_cad': after['ca_bank'],
-            'before_credit_economic_cost_usd': float(model._valued(
-                after, before, st, lt, gain, marginal_lt, config)),
         }
     reference = tax['reference']
     before, after = compact(reference['before']), compact(reference['after'])
@@ -211,10 +157,10 @@ def _verified_joint_plan(model, plan, portfolio, config):
             'combined_household_tax': float(reference['incremental_household_tax_usd'])}
 
 
-def assess_joint_plan(model, plan, portfolio, config):
+def assess_joint_plan(model, plan, portfolio):
     """Read the rounded assessment or assess an unrounded planning scenario."""
     if getattr(plan, "verification_receipt", None):
-        return _verified_joint_plan(model, plan, portfolio, config)
+        return _verified_joint_plan(model, plan, portfolio)
     from dataclasses import replace
     st = lt = ca = low = high = 0.0
     for sell in plan.sells:
@@ -238,8 +184,7 @@ def assess_joint_plan(model, plan, portfolio, config):
         b, _ = scenario.assess(0.0, 0.0, 0.0)
         scenarios[name] = {'plan_gain_cad': gain, 'ytd_gain_cad': ytd,
                            'ca_incremental_tax_cad': a['ca_tax_cad'] - b['ca_tax_cad'],
-                           'ca_bank_after_cad': a['ca_bank'],
-                           'before_credit_economic_cost_usd': scenario.priced(st, lt, gain, config)}
+                           'ca_bank_after_cad': a['ca_bank']}
     return {'us_incremental_tax_usd': after['us_tax'] - before['us_tax'],
             'us_carryforward_st': after['carryforward_st'], 'us_carryforward_lt': after['carryforward_lt'],
             'us_carryforward_st_before': before['carryforward_st'], 'us_carryforward_lt_before': before['carryforward_lt'],

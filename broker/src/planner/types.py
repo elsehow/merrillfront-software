@@ -266,17 +266,6 @@ class Portfolio:
         """Total cost basis across all lots."""
         return sum(lot.cost_basis for lot in self.lots)
 
-    @property
-    def gain_ratio(self) -> Decimal:
-        """Portfolio-wide gain ratio: (market_value - cost_basis) / market_value.
-
-        Clamped to 0 for net-loss portfolios. Returns 0 if portfolio is empty.
-        """
-        tv = sum((lot.market_value for lot in self.lots), Decimal(0))
-        if tv <= 0:
-            return Decimal("0")
-        return max(Decimal("0"), (tv - self.total_cost_basis) / tv)
-
     def __float__(self) -> float:
         """Enable float(portfolio) - returns total_value."""
         return float(self.total_value)

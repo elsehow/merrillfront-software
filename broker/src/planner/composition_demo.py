@@ -47,9 +47,9 @@ def fixture(destination,binary, *, cedar_weight=100, changed_identifier=False):
     mapping=SymbolMapping(_mappings={**{s:{'US':D(1)} for s in (*symbols,'CEDAR')},BOND:{'Bonds':D(1)}},_default={'US':D(1)},_strict=True)
     config=Config(allocations={'target':{'US':D('.9')}},default_allocation='target',eligible_funds=list(symbols),
         tolerance=D('.01'),
-        max_data_staleness_days=2,wash_sale_window_days=31,buy_limit_buffer=D('0'),commission_per_share=D('.0035'),
+        max_data_staleness_days=2,buy_limit_buffer=D('0'),commission_per_share=D('.0035'),
         min_commission=D('.35'),estimated_spread_pct=D('0'),min_cash_reserve=D(100),loss_carryforward_st=D(0),
-        loss_carryforward_lt=D(0),future_cash_needs=(),expected_cash_inflows=(),
+        loss_carryforward_lt=D(0),
         rule=RebalanceRule(D('.85'),D('.88'),D('.9'),D('.95'),D('.05'),D('.5'),D('.002'),D(5),BOND))
     policy=CompositionPolicy(bundle=store.freeze(list(symbols),DAY),direct_rows=[dict(ticker='CEDAR',name='Invented Cedar',cusip='123456101')],
         allocation=dict(equity='.9',bond='0',reit='0',cash='.1'),security_classes={**{s:'Equity' for s in (*symbols,'CEDAR')},BOND:'Bond'},
