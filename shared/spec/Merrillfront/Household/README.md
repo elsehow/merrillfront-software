@@ -63,16 +63,6 @@ the assigned commission. The adapter supplies the decimal fields and
 groups by source symbol. Evidence, settlement and the other portfolio
 constraints still have separate checks.
 
-## Dated cash needs
-
-[CashReserve.lean](CashReserve.lean) asks whether opening cash pays each
-bill when due. For example, with 20 available, a bill of 50 followed by
-income of 40 requires 30 more up front. Reversing the events requires
-nothing extra. The proof checks the shortfall at each payment and proves
-that their sum is the least extra balance sufficient for the whole schedule.
-It starts with ordered amounts expressed in one integer unit. Date filtering,
-same-day ordering and selection of the opening reserve belong to the caller.
-
 Regenerate the book, rounding and posting translations together with
 `sh spec/rust/extract.sh` from the shared root.
 

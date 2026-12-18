@@ -1609,64 +1609,6 @@ def broker_cash.assemble_sales
   broker_cash.assemble_sales_loop sales (alloc.vec.Vec.new broker_cash.SaleRow)
     0#usize
 
-/-- [books::broker_cash::cashflow_reserve]: loop body 0:
-    Source: 'src/broker_cash.rs', lines 304:4-319:1
-    Visibility: public -/
-@[rust_loop_body]
-def broker_cash.cashflow_reserve_loop.body
-  (events : Slice (Bool × Std.U128)) (cash : Std.U128)
-  (sales : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (ControlFlow (Std.U128 × (alloc.vec.Vec Std.U128) × Std.Usize)
-    (Option (alloc.vec.Vec Std.U128)))
-  := do
-  let i1 := Slice.len events
-  if i < i1
-  then
-    let p ← Slice.index_usize events i
-    let (inflow, _) := p
-    let (_, amount) := p
-    if inflow
-    then
-      let o ← lift (U128.checked_add cash amount)
-      match o with
-      | none => ok (done none)
-      | some total1 =>
-        let sales1 ← alloc.vec.Vec.push sales 0#u128
-        let i2 ← i + 1#usize
-        ok (cont (total1, sales1, i2))
-    else
-      let i2 ← lift (core.num.U128.saturating_sub amount cash)
-      let sales1 ← alloc.vec.Vec.push sales i2
-      let cash1 ← lift (core.num.U128.saturating_sub cash amount)
-      let i3 ← i + 1#usize
-      ok (cont (cash1, sales1, i3))
-  else ok (done (some sales))
-
-/-- [books::broker_cash::cashflow_reserve]: loop 0:
-    Source: 'src/broker_cash.rs', lines 304:4-319:1
-    Visibility: public -/
-@[rust_loop]
-def broker_cash.cashflow_reserve_loop
-  (events : Slice (Bool × Std.U128)) (cash : Std.U128)
-  (sales : alloc.vec.Vec Std.U128) (i : Std.Usize) :
-  Result (Option (alloc.vec.Vec Std.U128))
-  := do
-  loop
-    (fun (cash1, sales1, i1) => broker_cash.cashflow_reserve_loop.body events
-      cash1 sales1 i1)
-    (cash, sales, i)
-
-/-- [books::broker_cash::cashflow_reserve]:
-    Source: 'src/broker_cash.rs', lines 300:0-319:1
-    Visibility: public -/
-@[reducible]
-def broker_cash.cashflow_reserve
-  (opening : Std.U128) (events : Slice (Bool × Std.U128)) :
-  Result (Option (alloc.vec.Vec Std.U128))
-  := do
-  broker_cash.cashflow_reserve_loop events opening (alloc.vec.Vec.new Std.U128)
-    0#usize
-
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/

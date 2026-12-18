@@ -23,7 +23,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::exchange_proceeds --start-from books::foreign_debit \
     --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
     --start-from books::broker_cash::reconciles --start-from books::broker_cash::keeps_reserve \
-    --start-from books::broker_cash::assemble_sales --start-from books::broker_cash::cashflow_reserve \
+    --start-from books::broker_cash::assemble_sales \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --dest-file=target/books.llbc

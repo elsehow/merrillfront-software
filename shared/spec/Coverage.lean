@@ -12,7 +12,6 @@ import Merrillfront.Simulator.Run.LiveLiquidation
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
-import Merrillfront.Household.CashReserve
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -137,7 +136,6 @@ run_cmd do
   covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
-  covers ``books.broker_cash.cashflow_reserve ``Merrillfront.BrokerCash.Native.cashflow_reserve_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.keeps_reserve_spec
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.funded_iff
