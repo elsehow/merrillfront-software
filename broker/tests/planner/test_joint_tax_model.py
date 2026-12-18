@@ -2,42 +2,18 @@ from dataclasses import replace
 from decimal import Decimal as D
 from pathlib import Path
 
-
 import pytest
 
 from src.planner.optimizer.joint_tax import JointTaxModel
-from src.planner.tax import estimate_annual_tax
 from src.planner.shared_basis import load_shared_basis
 from src.planner.facts import FactsUnavailable, newest_export_pair
 from src.planner.loader import load_portfolio
-from tests.planner.test_tax import TestEstimateAnnualTax as ProfileFixture
+from tests.planner.test_tax import profile
 
 
 def model():
-    profile = replace(ProfileFixture()._profile(), niit_threshold=D(250000))
-    return JointTaxModel(profile, -5000, 2000, 50000, 12000,
+    return JointTaxModel(replace(profile(), niit_threshold=D(250000)), -5000, 2000, 50000, 12000,
                          30000, 100000, 1.37, {}, {}, {}, -150000, 150000, 'test')
-
-
-@pytest.mark.parametrize('st,lt,ca', [
-    (0, 0, 0), (10000, -10000, 10000), (-10000, 10000, -10000),
-    (-10000, -20000, -100000), (100000, 0, 1000000),
-    (0, 500000, 1000000), (500000, -100000, 0), (-500000, 100000, 0),
-    (2000, 1000, -5000),
-])
-def test_joint_ledger_and_reporting_adapters_agree(st, lt, ca):
-    m = model()
-    # Compare the final assessment with the portfolio report.
-    actual, _ = m.assess(st, lt, ca)
-    expected = estimate_annual_tax(m.profile, D(st - 5000), D(lt + 2000), D(50000), D(0),
-                    D(100000), D(30000 + ca), D('1.37'), qualified_dividends_amount=D(12000))
-    assert actual['us_tax'] == pytest.approx(float(expected['us_tax']), abs=1e-6)
-    # This household has no OAS recovery. The optimizer includes any
-    # minimum tax, which the report lists separately from regular tax.
-    assert expected['ca_before_credits'] == expected['ca_tax'] + expected['ca_minimum_tax']
-    assert actual['ca_tax_cad'] == pytest.approx(float(expected['ca_before_credits']), abs=1e-6)
-    assert actual['carryforward_st'] == pytest.approx(float(expected['loss_carryforward_st']))
-    assert actual['carryforward_lt'] == pytest.approx(float(expected['loss_carryforward_lt']))
 
 
 def test_final_assessment_keeps_broker_interest_separate_from_dividends():

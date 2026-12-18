@@ -48,26 +48,6 @@ class CompositionPolicy:
     unsourced_as_unidentified: tuple = ()
 
 
-def configured_policy(config):
-    """Read only an explicitly configured frozen packet, never fetch sources."""
-    if getattr(config, 'composition_policy_path', None) is None:
-        return None
-    from ..runtime import location
-    raw = json.loads(config.composition_policy_path.read_text())
-    if not isinstance(raw, dict):
-        raise ValueError('Composition policy must be an object')
-    # Installation chooses the executable; data cannot select a program to run.
-    forbidden = {'binary', 'today'} & raw.keys()
-    if raw.get('analysis_scenario') is not None:
-        forbidden.add('analysis_scenario')
-    if forbidden:
-        raise ValueError('Composition policy cannot set binary, evaluation date or an analysis scenario')
-    try:
-        return CompositionPolicy(**raw, binary=location('MERRILLFRONT_BIN_DIR') / 'finplan', today=clock.today())
-    except TypeError as error:
-        raise ValueError('Invalid composition policy fields: ' + str(error)) from error
-
-
 def policy_id(policy):
     if policy is None:
         return None

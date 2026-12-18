@@ -186,11 +186,6 @@ def check_bundle(ctx, r):
     for receipt in receipts:
         r.expire(_days(receipt['as_of'], bundle['policy']['max_holdings_age_days'][receipt['provider']]))
         r.expire(_days(receipt['checked_on'], bundle['policy']['max_checked_age_days']))
-    if ctx.cfg.composition_policy_path is not None:
-        r.note('config_policy_file_ignored', 'bundle',
-               'config.yaml also names a composition policy file. These commands use the workspace records; '
-               'each saved proposal includes an equivalent composition-policy.json.',
-               dict(config_policy=ctx.cfg.composition_policy_path))
     return r.finish(f'{len(bundle["snapshots"])} funds · frozen {bundle["frozen_on"]}')
 
 

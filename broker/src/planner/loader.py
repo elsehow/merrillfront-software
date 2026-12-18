@@ -1,6 +1,6 @@
 """Load a native Merrillfront report into broker planner domain types."""
 
-from datetime import date, datetime
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -10,11 +10,6 @@ from .types import Cash, DividendPayment, Portfolio, RealizedTrade, TaxLot, Wash
 
 class ParseError(Exception):
     """The broker report could not be loaded into valid domain types."""
-
-
-def _parse_date(s: str) -> date:
-    """Parse YYYYMMDD date string, ignoring optional ;HHMMSS suffix."""
-    return datetime.strptime(s.split(";")[0], "%Y%m%d").date()
 
 
 def load_portfolio(positions_path: Path, realized_path: Path, *, evidence_path: Path | None = None) -> Portfolio:

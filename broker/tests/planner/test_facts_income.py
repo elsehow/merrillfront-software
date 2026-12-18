@@ -11,7 +11,6 @@ from src.planner.config import load_all, load_config
 from src.planner.facts import (
     FactsUnavailable, export_fx_cad_usd, load_facts, ordinary_income,
 )
-from src.planner.tax import EngineMember, PortfolioTaxProfile, TaxBracket, estimate_canadian_tax
 
 from .test_config import HOUSEHOLD, POSITIONS_STUB, _sibling_plan
 
@@ -137,45 +136,6 @@ class TestExportFx:
         p.write_text(POSITIONS_STUB.replace("0.72", "1.39"))
         with pytest.raises(FactsUnavailable, match="not a plausible rate"):
             export_fx_cad_usd(p)
-
-
-class TestCanadianEstimateUsesCadDirectly:
-    def test_cad_salary_bypasses_the_fx_roundtrip(self, monkeypatch):
-        from src.planner import merrillfront_tax
-
-        requests = []
-        assess = merrillfront_tax.assess_year
-
-        def record(request):
-            requests.append(request)
-            return assess(request)
-
-        monkeypatch.setattr(merrillfront_tax, "assess_year", record)
-        common = dict(
-            members=(EngineMember(1980, (("EmploymentSalary", Decimal("100000"), Decimal("137000")),)),
-                     EngineMember(1982)),
-            filing_status="married_filing_jointly", expected_salary=Decimal(0),
-            standard_deduction=Decimal(0), ordinary_brackets=(),
-            lt_cap_gains_brackets=(), qualified_dividends=True,
-            canada_federal_brackets=(TaxBracket(Decimal(0), Decimal(100000), Decimal("0.15")),
-                                     TaxBracket(Decimal(100000), None, Decimal("0.30"))),
-            canada_bc_brackets=(TaxBracket(Decimal(0), None, Decimal("0.05")),),
-            canada_basic_personal=Decimal("16000"), canada_bc_basic_personal=Decimal("13000"),
-        )
-        via_usd = PortfolioTaxProfile(canada_salary=Decimal("100000"), **common)
-        in_cad = PortfolioTaxProfile(canada_salary=Decimal("0"),
-                                     canada_salary_cad=Decimal("137000"), **common)
-        kw = dict(total_cap_gains=Decimal("50000"), projected_dividends=Decimal("0"),
-                  realized_losses=Decimal("0"))
-        a = estimate_canadian_tax(via_usd, fx_usd_cad=Decimal("1.37"), **kw)
-        b = estimate_canadian_tax(in_cad, fx_usd_cad=Decimal("1.37"), **kw)
-        assert a["total_tax"] == b["total_tax"] > 0
-        # The request uses declared CAD income even at a different quote.
-        # The common-unit engine still converts statutory schedules at that quote.
-        estimate_canadian_tax(in_cad, fx_usd_cad=Decimal("9.99"), **kw)
-        assert len({r["usd_per_cad"] for r in requests}) == 2
-        for request in requests:
-            assert ["EmploymentSalary", Decimal("137000")] in request["people"][0]["canada"]
 
 
 class TestLiveCheckout:

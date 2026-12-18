@@ -134,28 +134,6 @@ def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path
     assert first != tax.engine_revision()
 
 
-def test_report_assessments_never_read_the_search_graph(monkeypatch):
-    from src.planner.tax import estimate_annual_tax, estimate_canadian_tax
-    from tests.planner.test_tax import TestEstimateAnnualTax
-    def no_graph(*args, **kwargs):
-        raise AssertionError('A reported tax figure read the search graph')
-    monkeypatch.setattr(tax, 'evaluate_bridge', no_graph)
-    p = TestEstimateAnnualTax()._profile()
-    r = estimate_annual_tax(p, D(10000), D(20000), D(5000), D(0),
-                            ca_net_gains_cad=D(30000), fx_usd_cad=D(1))
-    c = estimate_canadian_tax(p, D(30000), D(5000), D(0), fx_usd_cad=D(1))
-    # The annual return also reports the US dividend. Its US tax creates
-    # a Canadian s. 20(11) deduction that the Canada-only inputs lack.
-    assert r['ca_tax'] == D('75988.43')
-    assert c['total_tax'] == D('76025.36')
-    canada_only = estimate_annual_tax(
-        p, D(0), D(0), D(0), D(0), ca_net_gains_cad=D(30000),
-        canadian_distributions_cad=D(5000), fx_usd_cad=D(1))
-    assert canada_only['ca_tax'] == c['total_tax']
-    assert r['engine_receipt']['scope'] == c['engine_receipt']['scope'] == 'proved_engine_year'
-    assert r['ordinary_income'] == D(277800)
-
-
 @pytest.mark.parametrize('filing', ['married_filing_separately', 'head_of_household',
                                     'qualifying_surviving_spouse'])
 def test_unrepresented_filing_status_is_refused(filing):

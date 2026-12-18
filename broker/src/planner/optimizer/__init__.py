@@ -9,7 +9,7 @@ from .. import _exports
 __all__, __getattr__ = _exports(__name__, {
     "types": ("BuyOrder",),
     "trade_plan": ("BuyAction", "SellAction", "TradePlan",),
-    "errors": ("OptimizerError", "PostconditionViolation",),
+    "errors": ("PostconditionViolation",),
     "validate": ("Violation",),
     "inputs": ("OptimizerInputs",),
     "composition": ("CompositionPolicy",),

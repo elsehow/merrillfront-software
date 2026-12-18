@@ -88,9 +88,8 @@ A derivative's accounting fair value must never be substituted for its exposure.
    system's accounting and operational gates. Financial-model validation and
    any trade authorization remain separate outcomes.
 
-The normal CLI/web planner accepts `composition_policy: /absolute/policy.json`
-in broker configuration. The installed executable and current date come from the
-application; policy JSON cannot select a program or override the evaluation date.
+The rebalance workspace builds the policy from its confirmed mandate and frozen
+bundle. The installed executable and current date come from the application.
 See [composition-optimizer.md](composition-optimizer.md) for packet fields and
 [composition_workflow.py](../../broker/src/planner/composition_workflow.py) for the
 exact callable interface. The standalone shared readiness CLI also accepts

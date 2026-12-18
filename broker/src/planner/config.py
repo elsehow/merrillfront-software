@@ -85,9 +85,6 @@ class Config:
     min_cash_reserve: Decimal = Decimal("0")
     loss_carryforward_st: Decimal = Decimal("0")
     loss_carryforward_lt: Decimal = Decimal("0")
-    # Filing year the US carryforward numbers came from — surfaced in the
-    # UI so a stale entry is visible instead of silently trusted.
-    loss_carryforward_as_of_year: int | None = None
     canada_net_capital_loss_cad: Decimal = Decimal("0")
     canada_loss_bank_as_of_year: int | None = None
     facts: Facts | None = None
@@ -95,8 +92,6 @@ class Config:
     # Global market-cap equity weights (VT). Single source of truth —
     # used by simulation and asset location.
     equity_weights: dict[str, float] | None = None
-    # Explicit frozen VT policy; absent preserves existing optimizer behavior.
-    composition_policy_path: Path | None = None
     # The rebalancing rule's settings; absent, no basket can be proposed.
     rule: RebalanceRule | None = None
 
@@ -224,10 +219,10 @@ def load_config(path: Path) -> Config:
 
 
     default_alloc = data.get("default_allocation")
-    if default_alloc and default_alloc not in allocations and default_alloc != "merton":
+    if default_alloc and default_alloc not in allocations:
         raise ValueError(
             f"default_allocation '{default_alloc}' not found in allocations "
-            f"(available: {list(allocations.keys()) + ['merton']})"
+            f"(available: {list(allocations.keys())})"
         )
 
     eligible = data.get("eligible_funds", [])
@@ -272,14 +267,12 @@ def load_config(path: Path) -> Config:
         min_cash_reserve=_dec(data.get("min_cash_reserve"), 0),
         loss_carryforward_st=facts.us_carryforward_st if facts else Decimal("0"),
         loss_carryforward_lt=facts.us_carryforward_lt if facts else Decimal("0"),
-        loss_carryforward_as_of_year=facts.us_carryforward_as_of_year if facts else None,
         canada_loss_bank_as_of_year=facts.ca_loss_bank_as_of_year if facts else None,
         canada_net_capital_loss_cad=(
             facts.ca_net_capital_loss_cad if facts else Decimal("0")),
         facts=facts,
         data_paths=data_paths,
         equity_weights={k: float(v) for k, v in data["equity_weights"].items()} if data.get("equity_weights") else None,
-        composition_policy_path=(path.parent / data['composition_policy']).resolve() if data.get('composition_policy') else None,
         rule=RebalanceRule.read(data.get('rule')),
     )
 

@@ -2332,8 +2332,7 @@ gains, agree to a dollar. The short-term gain examples agree to a cent
 at ordinary rates. Canadian wages, whose CPP and EI credit, employment amount and
 enhanced CPP deduction the graph leaves out, put its tax about C$1,400 above
 the engine's on C$100,000 and a C$40,000 gain's increment about C$114 above.
-The broker uses the same trial returns for its annual tax estimate
-(`estimate_annual_tax`). A departure or expatriation request
+A departure or expatriation request
 (`expatriation_year`) supplies deemed gains to the engine. The proof covers
 the assessment given those gains.
 Eligibility and the §877A exclusion allocation remain outside that proof.

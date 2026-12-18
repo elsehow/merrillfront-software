@@ -6,7 +6,8 @@ import pytest
 
 from src.planner.types import Cash, Portfolio, TaxLot
 from src.planner.optimizer.trade_plan import TradePlan, SellAction
-from src.planner.plan_review import review_plan, available_usd
+from src.planner.optimizer.native import export_order_terms
+from src.planner.plan_review import review_plan
 from src.planner.prices import _Cache
 from src.planner.ca_ledger import bank_before_year
 
@@ -68,8 +69,8 @@ def test_failed_assessment_and_unknown_dates_are_not_a_zero_trade_verdict():
 
 def test_foreign_cash_cannot_settle_a_usd_stock_order():
     _, book = fixture()
-    assert available_usd(replace(book, cash=replace(book.cash, settled_balances=()))) == 0
-    assert available_usd(book) == D(1000)
+    assert D(export_order_terms(replace(book, cash=replace(book.cash, settled_balances=())))['available_usd']) == 0
+    assert D(export_order_terms(book)['available_usd']) == D(1000)
     assert book.cash.amount == D(5000)
 
 

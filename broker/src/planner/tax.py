@@ -7,11 +7,10 @@ marginal and effective rates for capital gains and dividends.
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
 
 import yaml
 
-from .constants import DEFAULT_USD_CAD_RATE, NIIT_RATE
+from .constants import NIIT_RATE
 from .facts import (
     Brackets, Facts, Threshold, export_fx_cad_usd, load_brackets,
     active_export_pair, ordinary_income, ordinary_incomes,
@@ -80,14 +79,6 @@ class PortfolioTaxProfile:
     members: tuple[EngineMember, ...] = ()
     """The account's owner, then on a joint return their spouse (the other of
     the plan's first two members), as the tax engine reads them."""
-
-    def canada_basic_personal_at(self, taxable_income: Decimal) -> Decimal:
-        """The federal BPA at this income (ITA §118(1.1))."""
-        from .merrillfront_tax import evaluate_bridge
-        return evaluate_bridge('basic_personal_amount', {'income': taxable_income},
-            max=self.canada_basic_personal,
-            min=self.canada_basic_personal_min if self.canada_basic_personal_min is not None else self.canada_basic_personal,
-            start=self.canada_bpa_phaseout_start or 0, end=self.canada_bpa_phaseout_end or 0)['bpa']
 
 
 _MOVED_TO_MERRILLFRONT = (
@@ -168,155 +159,3 @@ def load_tax_profile(path: Path, facts: Facts) -> PortfolioTaxProfile:
         members=members,
     )
 
-
-def estimate_annual_tax(
-    profile: PortfolioTaxProfile,
-    realized_st: Decimal,
-    realized_lt: Decimal,
-    projected_dividends: Decimal,
-    realized_losses: Decimal,
-    canada_net_capital_loss_cad: Decimal = Decimal("0"),
-    ca_net_gains_cad: Decimal | None = None,
-    fx_usd_cad: Decimal = DEFAULT_USD_CAD_RATE,
-    *,
-    carryforward_st: Decimal = Decimal("0"),
-    carryforward_lt: Decimal = Decimal("0"),
-    qualified_dividends_amount: Decimal | None = None,
-    canadian_distributions_cad: Decimal | None = None,
-) -> dict[str, Any]:
-    """Estimate annual tax given a tax profile and investment income.
-
-    CURRENCY CONTRACT: every US-side input and every returned figure is
-    USD, EXCEPT ``ca_net_gains_cad`` and ``canada_net_capital_loss_cad``
-    (CAD in, as their names say) and the returned ``ca_tax`` (CAD, the
-    Canadian return's own number). ``fx_usd_cad`` converts between them,
-    so pass the real rate — the default is a fallback, not a market rate.
-
-    Args:
-        profile: Tax profile with brackets and salary
-        realized_st: Short-term realized gains (positive)
-        realized_lt: Long-term realized gains (positive)
-        projected_dividends: Projected annual dividend income
-        realized_losses: Net realized losses (negative number, offsets gains)
-        canada_net_capital_loss_cad: Unused net capital losses of other years,
-            CAD, allowable basis (the CRA notice figure). Deducted from
-            taxable capital gains, after the inclusion rate.
-        ca_net_gains_cad: Canada's OWN measure of this year's net capital
-            gain — CAD, ACB-based, deemed-acquisition reset applied (from
-            shared native CAD basis). None means the Canadian estimate is
-            unavailable; US lot gains cannot substitute for it.
-
-    Returns:
-        Dict with tax breakdown and marginal rates.
-    """
-    from .merrillfront_tax import engine_year, assess_year
-    zero = Decimal(0)
-    if fx_usd_cad <= 0 or min(carryforward_st, carryforward_lt, projected_dividends, canada_net_capital_loss_cad) < 0:
-        raise ValueError('Invalid FX, carryforward or distributions')
-    qualified = (projected_dividends if profile.qualified_dividends else zero) if qualified_dividends_amount is None else qualified_dividends_amount
-    if not zero <= qualified <= projected_dividends:
-        raise ValueError('Qualified dividends must be between zero and total distributions')
-    v, receipt = assess_year(engine_year(
-        profile, fx_cad_per_usd=fx_usd_cad,
-        us_st=realized_st + min(zero, realized_losses), us_lt=realized_lt,
-        us_dividends=projected_dividends, us_qualified=qualified,
-        us_carry=(carryforward_st, carryforward_lt),
-        ca_gain=zero if ca_net_gains_cad is None else ca_net_gains_cad,
-        ca_distributions_cad=(projected_dividends * fx_usd_cad
-                              if canadian_distributions_cad is None else canadian_distributions_cad),
-        ca_bank=canada_net_capital_loss_cad))
-    # Keep both countries on the same return. The US tax on dividends
-    # affects the Canadian s. 20(11) deduction even before the credits.
-    canada = v["canada"][0] if ca_net_gains_cad is not None else None
-    ca_increment = None
-    if canada is not None:
-        baseline, _ = assess_year(engine_year(
-            profile, fx_cad_per_usd=fx_usd_cad, us_carry=(carryforward_st, carryforward_lt),
-            ca_bank=canada_net_capital_loss_cad))
-        ca_increment = canada["regular_tax"] - baseline["canada"][0]["regular_tax"]
-    warnings = ["US tax is before foreign tax credits; Canadian tax covers the configured owner only. Combined household tax is unavailable without complete Canadian basis and source/category inputs.",
-                "Assessed by the proved tax engine using declared household incomes, dates of birth and enacted statutory figures."]
-    if canada is None:
-        warnings.append("Canadian tax unavailable: a Canadian ACB gain is required.")
-    return {
-        "total_tax": None,
-        "us_tax": v['us_before_credits'],
-        "us_regular_tax": v['us_regular'],
-        "niit": v['us_niit'],
-        "magi": v['us_agi'],
-        "net_investment_income": v['us_nii'],
-        "ca_tax": canada['regular_tax'] if canada is not None else None,
-        "ca_before_credits": canada['before_credits'] if canada is not None else None,
-        "ca_minimum_tax": canada['minimum_tax'] if canada is not None else None,
-        "ca_tax_usd": canada['regular_tax'] / fx_usd_cad if canada is not None else None,
-        "ca_topup": None,
-        "ftc": None,
-        "warnings": warnings,
-        "ordinary_tax": v['us_ordinary_tax'],
-        "lt_tax": v['us_lt_tax'],
-        "ordinary_income": v['us_ordinary_income'],
-        "lt_income": v['us_lt_income'],
-        "marginal_ordinary_rate": v['us_ordinary_rate'],
-        "marginal_lt_rate": v['us_lt_rate'],
-        "ca_marginal_rate": canada['marginal_rate'] if canada is not None else None,
-        "ca_investment_tax": ca_increment,
-        "loss_offset_used": max(zero, -realized_losses) + carryforward_st + carryforward_lt
-                            + max(zero, -realized_st) + max(zero, -realized_lt)
-                            - sum(v['us_losses']),
-        "loss_carryforward": sum(v['us_losses']),
-        "loss_carryforward_st": v['us_losses'][0],
-        "loss_carryforward_lt": v['us_losses'][1],
-        "engine_receipt": receipt,
-    }
-
-
-def estimate_canadian_tax(
-    profile: PortfolioTaxProfile,
-    total_cap_gains: Decimal,
-    projected_dividends: Decimal,
-    realized_losses: Decimal,
-    net_capital_loss_cad: Decimal = Decimal("0"),
-    fx_usd_cad: Decimal = DEFAULT_USD_CAD_RATE,
-) -> dict[str, Any]:
-    """Estimate Canadian federal + BC tax on the account owner's income.
-
-    Canada taxes worldwide income. Capital gains are included at 50%.
-    Foreign dividends (US stocks) have no dividend tax credit — full
-    inclusion. FTC claimed against US taxes paid (handled by caller).
-
-    Args:
-        profile: Tax profile with Canadian brackets
-        total_cap_gains: Net capital gains (ST + LT, Canada doesn't
-            distinguish), CAD
-        projected_dividends: Projected dividend income, CAD
-        realized_losses: Net realized losses (offsets gains), CAD
-        net_capital_loss_cad: Unused net capital losses of other years, CAD,
-            ALLOWABLE basis — the figure a CRA notice states. Deducted from
-            TAXABLE capital gains under ITA 111(1)(b), not from gross ones.
-        fx_usd_cad: CAD per USD. The owner's declared Canadian member
-            incomes are already in CAD; they are not recomputed from the
-            profile's aggregate USD search income.
-    """
-    from .merrillfront_tax import engine_year, assess_year
-    zero = Decimal(0)
-    if fx_usd_cad <= 0 or net_capital_loss_cad < 0 or projected_dividends < 0:
-        raise ValueError('Invalid FX, Canadian loss bank or distributions')
-
-    def assess(gain, distributions):
-        result, receipt = assess_year(engine_year(
-            profile, fx_cad_per_usd=fx_usd_cad, ca_gain=gain,
-            ca_distributions_cad=distributions, ca_bank=net_capital_loss_cad))
-        return result['canada'][0], receipt
-
-    v, receipt = assess(total_cap_gains + realized_losses, projected_dividends)
-    baseline, _ = assess(zero, zero)
-    return {
-        'total_tax': v['regular_tax'], 'federal_tax': v['federal_tax'], 'bc_tax': v['bc_tax'],
-        'investment_tax': v['regular_tax'] - baseline['regular_tax'],
-        # Minimum-tax excess is included in before_credits, separate here to
-        # preserve the API's regular-tax/possible-prepayment distinction.
-        'minimum_tax': v['minimum_tax'], 'marginal_rate': v['marginal_rate'],
-        'taxable_gains': v['taxable_gain'], 'taxable_dividends': projected_dividends,
-        'loss_carryforward_applied': v['loss_applied'], 'loss_carryforward': v['losses'],
-        'engine_receipt': receipt,
-    }

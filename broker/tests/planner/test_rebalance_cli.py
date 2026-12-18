@@ -366,20 +366,13 @@ def test_full_path_reaches_a_replayable_proposal(world):
     assert not any('Optimize' in b for b in proposal['export_blockers'])
     assert any('hypothetical' in b for b in proposal['export_blockers'])
     assert 'tax_completeness' in goals['proposal']['unassessed']
-    # The saved policy packet is the same one the existing configured-policy loader accepts.
+    # The saved policy packet records the confirmed policy.
     directory = Path(proposal['directory'])
     assert {p.name for p in directory.iterdir()} == {'proposal.json', 'review.json', 'readiness.json',
                                                      'composition-policy.json', 'configuration.json', 'execution.json'}
-    from dataclasses import replace
-    from src.planner import clock
-    from src.planner.config import load_config
-    from src.planner.optimizer.composition import configured_policy
-    with clock.freeze(DAY):
-        cfg = replace(load_config(world.config / 'config.yaml'),
-                      composition_policy_path=directory / 'composition-policy.json')
-        policy = configured_policy(cfg)
-    assert policy.target_fund == 'VT' and policy.max_company_drift_weight == '0.05'
-    assert policy.bundle['content_sha256'] == goals['bundle']['fingerprint']
+    policy = json.loads((directory / 'composition-policy.json').read_text())
+    assert policy['target_fund'] == 'VT' and policy['max_company_drift_weight'] == '0.05'
+    assert policy['bundle']['content_sha256'] == goals['bundle']['fingerprint']
 
 
 def test_saved_rebalance_restores_exact_review_and_refuses_changed_artifact(world, monkeypatch):

@@ -5,11 +5,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from click.testing import CliRunner
 import pytest
 
 from src.planner.activity_source import load_activity
-from src.planner.cli import main
 from src.planner.loader import load_portfolio
 from src.planner.merrillfront_facts import importer_path, read_native
 
@@ -60,9 +58,6 @@ def test_one_xml_loads_cash_lots_and_broker_character_without_extra_evidence(bun
     assert len(portfolio.lots) == 1
     assert portfolio.cash.amount == 107
     assert portfolio.data_warnings == ()
-    result = CliRunner().invoke(main, ['--json', 'check-inputs', '--report', str(bundle/'Household_Snapshot.xml')])
-    assert result.exit_code == 0, result.output
-    assert json.loads(result.output)['source_evidence_ready']
 
 
 def test_preserved_mtime_edit_invalidates_verification(bundle):

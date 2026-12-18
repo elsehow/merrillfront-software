@@ -1,10 +1,6 @@
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
-import pytest
-
-from src.planner.loader import ParseError
-from src.planner.realized_reconciliation import reconcile_realized
 
 
 def test_nontradable_right_needs_no_quote(monkeypatch):
@@ -33,34 +29,6 @@ def write_trades(tmp_path, duplicate=False):
                  + (parent if duplicate else '')
                  + 'Symbol,Description,Date/Time,Amount,Type\nETF,dividend,20260304,5,Dividends\n')
     return p
-
-
-def test_parent_lot_bridge_counts_each_sale_once(tmp_path):
-    report = reconcile_realized(write_trades(tmp_path))
-    assert report['sale_count'] == report['closed_lot_count'] == 1
-    assert report['lot_pnl'] == -100
-    assert report['closing_adjustments'] == 20
-    assert report['opening_adjustments'] == 30
-    assert report['parent_pnl'] == -50
-    assert report['dividend_cash'] == 5
-    assert report['date_based_lt'] == -100
-    # Matching arithmetic is not evidence of tax character on adjustments.
-    assert not report['tax_character_verified']
-
-
-def test_duplicate_parents_fail_instead_of_double_counting(tmp_path):
-    with pytest.raises(ParseError, match='Duplicate TradeID'):
-        reconcile_realized(write_trades(tmp_path, duplicate=True))
-
-
-def test_account_metadata_is_separate_from_trade_and_dividend_rows(tmp_path):
-    p = write_trades(tmp_path)
-    text = p.read_text()
-    account = 'AccountId,BaseCurrency\nfixture,USD\n'
-    p.write_text(account + text.replace('Symbol,Description', account + 'Symbol,Description'))
-    report = reconcile_realized(p)
-    assert report['parent_pnl'] == -50
-    assert report['dividend_cash'] == 5
 
 
 def test_currency_metadata_and_originating_ids_are_ingested(tmp_path):

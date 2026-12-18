@@ -1,5 +1,5 @@
 """Native company review and rounded verification of the rule's basket, with invented inputs."""
-from dataclasses import asdict, replace
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal as D
 import json
@@ -82,22 +82,12 @@ def test_stale_bundle_and_misclassification_are_rejected(case):
         basket(replace(case, composition_policy=policy))
 
 
-def test_configured_policy_must_match_the_evidence(case, tmp_path):
-    from src.planner.optimizer.composition import configured_policy, policy_id
-    path = tmp_path / 'policy.json'
-    raw = {k: v for k, v in asdict(case.composition_policy).items() if k not in ('today', 'binary')}
-    path.write_text(json.dumps(raw, default=str))
-    config = replace(case.config, composition_policy_path=path)
+def test_policy_must_match_the_evidence(case):
+    from src.planner.optimizer.composition import policy_id
     plan, _ = basket(case)
-    raw['max_company_drift_weight'] = '.06'
-    path.write_text(json.dumps(raw, default=str))
+    changed = replace(case.composition_policy, max_company_drift_weight='.06')
     with pytest.raises(ValueError, match='policy changed'):
-        validate_review(plan, case.portfolio, policy=configured_policy(config))
-    raw['binary'] = '/unexpected/program'
-    path.write_text(json.dumps(raw, default=str))
-    with pytest.raises(ValueError, match='cannot set binary'):
-        configured_policy(config)
-    assert configured_policy(replace(case.config, composition_policy_path=None)) is None
+        validate_review(plan, case.portfolio, policy=changed)
     assert policy_id(None) is None
 
 

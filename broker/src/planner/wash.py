@@ -46,16 +46,6 @@ def _screen_dates(recent_dates, as_of, wash_window, *, past_only=False):
     }
 
 
-def build_recent_sells(
-    realized_trades: tuple[RealizedTrade, ...],
-) -> dict[str, list[date_type]]:
-    """Build lookup of recent sell dates by symbol from realized trades."""
-    recent_sells: dict[str, list[date_type]] = {}
-    for trade in realized_trades:
-        recent_sells.setdefault(trade.symbol, []).append(trade.trade_date)
-    return recent_sells
-
-
 def build_recent_buys(
     lots: tuple[TaxLot, ...] | list[TaxLot],
 ) -> dict[str, list[date_type]]:

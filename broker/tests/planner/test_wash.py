@@ -1,13 +1,11 @@
 """Tests for wash sale detection utilities."""
 
 from datetime import date, timedelta
-from decimal import Decimal
 
 import pytest
 
 from src.planner.config import Equivalents
-from src.planner.types import RealizedTrade
-from src.planner.wash import build_recent_sells, is_wash_restricted, wash_clears_date
+from src.planner.wash import is_wash_restricted, wash_clears_date
 
 
 def test_replacement_screen_has_no_python_fallback(monkeypatch, tmp_path):
@@ -49,51 +47,6 @@ def _equivalents() -> Equivalents:
 
 def _empty_equivalents() -> Equivalents:
     return Equivalents(_pairs={})
-
-
-def _trade(symbol: str, trade_date: date) -> RealizedTrade:
-    return RealizedTrade(
-        symbol=symbol,
-        trade_date=trade_date,
-        quantity=Decimal("10"),
-        realized_pnl=Decimal("-100"),
-        cost_basis=Decimal("0"),
-        open_date=date(2025, 1, 1),
-    )
-
-
-# ── build_recent_sells ────────────────────────────────────────────────────
-
-
-class TestBuildRecentSells:
-
-    def test_empty_trades(self):
-        result = build_recent_sells(())
-        assert result == {}
-
-    def test_single_trade(self):
-        trades = (_trade("VTI", date(2026, 3, 10)),)
-        result = build_recent_sells(trades)
-        assert result == {"VTI": [date(2026, 3, 10)]}
-
-    def test_multiple_trades_same_symbol(self):
-        trades = (
-            _trade("VTI", date(2026, 3, 1)),
-            _trade("VTI", date(2026, 3, 15)),
-        )
-        result = build_recent_sells(trades)
-        assert result == {"VTI": [date(2026, 3, 1), date(2026, 3, 15)]}
-
-    def test_multiple_symbols(self):
-        trades = (
-            _trade("VTI", date(2026, 3, 1)),
-            _trade("BND", date(2026, 3, 5)),
-            _trade("VTI", date(2026, 3, 10)),
-        )
-        result = build_recent_sells(trades)
-        assert set(result.keys()) == {"VTI", "BND"}
-        assert len(result["VTI"]) == 2
-        assert len(result["BND"]) == 1
 
 
 # ── is_wash_restricted ────────────────────────────────────────────────────

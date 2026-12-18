@@ -5,10 +5,8 @@ import json
 from pathlib import Path
 
 import pytest
-from click.testing import CliRunner
 
-from src.planner.cli import main
-from src.planner.loader import load_portfolio
+from src.planner.loader import ParseError, load_portfolio
 
 FIXTURES = Path(__file__).parent / 'fixtures'
 POSITIONS = FIXTURES / 'positions.csv'
@@ -39,23 +37,26 @@ def pair(tmp_path):
 
 
 def run_check(tmp_path, positions, realized):
-    return CliRunner().invoke(main, ['--config-dir', str(tmp_path), '--json', 'check-inputs',
-                                    '--positions', str(positions), '--realized', str(realized)])
+    report = {'export_date': None, 'issues': []}
+    try:
+        portfolio = load_portfolio(positions, realized, evidence_path=tmp_path / 'source_evidence.yaml')
+        report['export_date'] = str(portfolio.export_date) if portfolio.export_date else None
+        report['issues'] = list(portfolio.data_warnings)
+    except ParseError as error:
+        report['issues'] = [str(error)]
+    report['source_evidence_ready'] = not report['issues']
+    return report
 
 
 def test_complete_pair_passes_with_account_information_and_fx(tmp_path):
-    result = run_check(tmp_path, *pair(tmp_path))
-    assert result.exit_code == 0, result.output
-    report = json.loads(result.output)
+    report = run_check(tmp_path, *pair(tmp_path))
     assert report['source_evidence_ready']
     assert report['export_date'] == '2026-10-02'
     assert report['issues'] == []
 
 
 def test_incomplete_pair_reports_same_warnings_as_planner(tmp_path):
-    result = run_check(tmp_path, POSITIONS, REALIZED)
-    assert result.exit_code == 1, result.output
-    report = json.loads(result.output)
+    report = run_check(tmp_path, POSITIONS, REALIZED)
     assert not report['source_evidence_ready']
     assert report['issues'] == list(load_portfolio(POSITIONS, REALIZED).data_warnings)
     assert any('adjusted holding dates' in issue for issue in report['issues'])
@@ -79,13 +80,10 @@ def test_legacy_positions_attestation_uses_the_export_being_loaded(tmp_path):
         'statement': statement.name,
         'statement_sha256': hashlib.sha256(statement.read_bytes()).hexdigest(),
     }))
-    result = run_check(tmp_path, positions, realized)
-    assert result.exit_code == 0, result.output
+    assert run_check(tmp_path, positions, realized)['source_evidence_ready']
     positions.write_bytes(positions.read_bytes() + b'\n')
     revised = run_check(tmp_path, positions, realized)
-    assert revised.exit_code == 1, revised.output
-    assert any('security/payment currency is unverified' in issue
-               for issue in json.loads(revised.output)['issues'])
+    assert any('security/payment currency is unverified' in issue for issue in revised['issues'])
 
 
 @pytest.mark.parametrize('currency', ['', 'CAD'])
@@ -96,23 +94,17 @@ def test_blank_or_foreign_payment_currency_cannot_pass(tmp_path, currency):
     rows[-1][-1] = currency
     with realized.open('w', newline='') as handle:
         csv.writer(handle).writerows(rows)
-    result = run_check(tmp_path, positions, realized)
-    assert result.exit_code == 1, result.output
-    assert not json.loads(result.output)['source_evidence_ready']
+    assert not run_check(tmp_path, positions, realized)['source_evidence_ready']
 
 
 def test_mismatched_report_dates_fail(tmp_path):
     positions, realized = pair(tmp_path)
     newer = realized.with_name('2026-10-03.realized_ytd.csv')
     realized.rename(newer)
-    result = run_check(tmp_path, positions, newer)
-    assert result.exit_code == 1
-    assert 'report dates do not match' in result.output
+    assert 'report dates do not match' in ' '.join(run_check(tmp_path, positions, newer)['issues'])
 
 
 def test_invalid_csv_returns_actionable_json(tmp_path):
     positions, realized = pair(tmp_path)
     positions.write_text('not an export\n')
-    result = run_check(tmp_path, positions, realized)
-    assert result.exit_code == 1
-    assert 'No cash balance' in json.loads(result.output)['issues'][0]
+    assert 'No cash balance' in run_check(tmp_path, positions, realized)['issues'][0]

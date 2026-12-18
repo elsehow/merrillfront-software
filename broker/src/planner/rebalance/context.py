@@ -26,9 +26,8 @@ IDENTITY_BASES = ('identifiers_only_v1', 'security_master_v1')
 SLEEVES = ('equity', 'bond', 'reit', 'cash')
 # Config fields outside the trading settings a proposal is bound to. Tax facts and
 # file locations are fingerprinted by the tax and portfolio goals instead.
-_NOT_POLICY = ('facts', 'data_paths', 'composition_policy_path', 'loss_carryforward_st',
-               'loss_carryforward_lt', 'loss_carryforward_as_of_year', 'canada_net_capital_loss_cad',
-               'canada_loss_bank_as_of_year')
+_NOT_POLICY = ('facts', 'data_paths', 'loss_carryforward_st', 'loss_carryforward_lt',
+               'canada_net_capital_loss_cad', 'canada_loss_bank_as_of_year')
 
 
 def target_allocation(cfg, name=None):

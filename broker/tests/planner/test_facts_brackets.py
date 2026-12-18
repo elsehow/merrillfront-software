@@ -16,7 +16,7 @@ from src.planner.runtime import config_dir
 import pytest
 
 from src.planner.facts import FactsUnavailable, load_brackets
-from src.planner.tax import PortfolioTaxProfile, brackets_from_thresholds
+from src.planner.tax import brackets_from_thresholds
 
 from .test_config import BRACKETS_BC, BRACKETS_CA, write_bracket_files
 
@@ -103,38 +103,6 @@ class TestShape:
         assert b.ca_inclusion_rate == Decimal("0.50")
         assert (b.ca_bpa_max, b.ca_bpa_min) == (Decimal("16000"), Decimal("14000"))
         assert b.bc_bpa == Decimal("13000")
-
-    def test_ca_bpa_phases_down_linearly(self):
-        """ITA §118(1.1): full BPA to phaseout_start, minimum from
-        phaseout_end, linear between."""
-        p = PortfolioTaxProfile(
-            filing_status="married_filing_jointly",
-            expected_salary=Decimal(0), standard_deduction=Decimal(0),
-            ordinary_brackets=(), lt_cap_gains_brackets=(),
-            qualified_dividends=True, canada_salary=Decimal(0),
-            canada_federal_brackets=(), canada_bc_brackets=(),
-            canada_basic_personal=Decimal("16000"),
-            canada_bc_basic_personal=Decimal("13000"),
-            canada_basic_personal_min=Decimal("14000"),
-            canada_bpa_phaseout_start=Decimal("100000"),
-            canada_bpa_phaseout_end=Decimal("200000"),
-        )
-        assert p.canada_basic_personal_at(Decimal("50000")) == Decimal("16000")
-        assert p.canada_basic_personal_at(Decimal("100000")) == Decimal("16000")
-        assert p.canada_basic_personal_at(Decimal("150000")) == Decimal("15000")
-        assert p.canada_basic_personal_at(Decimal("200000")) == Decimal("14000")
-        assert p.canada_basic_personal_at(Decimal("900000")) == Decimal("14000")
-
-    def test_flat_bpa_when_no_phaseout_given(self):
-        p = PortfolioTaxProfile(
-            filing_status="single", expected_salary=Decimal(0),
-            standard_deduction=Decimal(0), ordinary_brackets=(),
-            lt_cap_gains_brackets=(), qualified_dividends=True,
-            canada_salary=Decimal(0), canada_federal_brackets=(),
-            canada_bc_brackets=(), canada_basic_personal=Decimal("16129"),
-            canada_bc_basic_personal=Decimal("12580"),
-        )
-        assert p.canada_basic_personal_at(Decimal("999999")) == Decimal("16129")
 
 
 class TestLiveCheckout:

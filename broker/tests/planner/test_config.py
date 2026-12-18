@@ -337,7 +337,6 @@ class TestConfigFacts:
         assert config.canada_net_capital_loss_cad == Decimal("1200.00")
         assert config.loss_carryforward_st == Decimal("250.0")
         assert config.loss_carryforward_lt == Decimal("750.0")
-        assert config.loss_carryforward_as_of_year == 2025
         assert config.facts.notices_dir.name == "cra_notices"
 
     def test_incomplete_selected_report_is_loud(self, tmp_path: Path):

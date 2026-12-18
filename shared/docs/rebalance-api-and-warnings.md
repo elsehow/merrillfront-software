@@ -21,18 +21,17 @@ so the intended benchmark is visible rather than relying on the default.
 
 ## Deployment selects data explicitly
 
-The broker planner enables company constraints only when configuration
-sets `composition_policy: /absolute/policy.json`. The selected policy embeds a
-pinned composition bundle, direct-security observations, classifications,
-allocation and matching tolerance; it may also select a dated security master,
-unknown-stock budget and economic evidence. Without that policy, company/VT
-constraints are not automatically enabled.
+The broker planner builds its composition policy from the rebalance workspace:
+the confirmed mandate and the frozen composition bundle. The policy embeds the
+pinned bundle, direct-security observations, classifications, allocation and
+matching tolerance; it may also select a dated security master, unknown-stock
+budget and economic evidence. Each saved proposal includes it as
+`composition-policy.json`.
 
 There is no workspace download discovery or fallback to the demonstration data
 in this path. Public research captures and fictional analyses remain outside Git
 and the installed application. The conditional approximation path requires demo
-mode, is rejected by normal configured-policy loading and is blocked from order
-export. Public downloaded facts could be deliberately imported into deployment,
+mode and is blocked from order export. Public downloaded facts could be deliberately imported into deployment,
 but only through explicit registration, receipts, policy selection and validation;
 fictional portfolios, bases and prices must never become deployment account data.
 

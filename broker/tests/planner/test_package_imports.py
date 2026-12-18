@@ -41,7 +41,7 @@ def test_optimizer_package_exports_only_the_rule_review_names():
     from src.planner import optimizer
 
     assert set(optimizer.__all__) == {
-        'BuyOrder', 'BuyAction', 'SellAction', 'TradePlan', 'OptimizerError', 'PostconditionViolation',
+        'BuyOrder', 'BuyAction', 'SellAction', 'TradePlan', 'PostconditionViolation',
         'Violation', 'OptimizerInputs', 'CompositionPolicy',
     }
     from src.planner.optimizer.inputs import OptimizerInputs

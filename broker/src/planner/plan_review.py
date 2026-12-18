@@ -128,9 +128,3 @@ def review_plan(plan, portfolio, buy_orders):
                'export_blockers': list(dict.fromkeys(blockers))}
     payload['plan_id'] = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:24]
     return payload
-
-
-def available_usd(portfolio):
-    from .optimizer.native import export_order_terms
-
-    return Decimal(export_order_terms(portfolio)['available_usd'])
