@@ -48,47 +48,6 @@ def test_state_never_defaults_to_checkout(monkeypatch):
     with pytest.raises(ValueError,match='MERRILLFRONT_STATE_DIR'): state_dir()
 
 
-@pytest.mark.parametrize("name", ["finplan", "finplan-tax", "finplan-tpaw-preview"])
-def test_launcher_requires_installed_commands(tmp_path, name):
-    from tools.runtime_launch import configure
-    import json
-    env = environment(tmp_path)
-    binary = Path(env['MERRILLFRONT_BIN_DIR']) / name
-    binary.unlink()
-    config = tmp_path / 'runtime.json'
-    config.write_text(json.dumps(dict(schema_version=1, environment=env)))
-    with pytest.raises(ValueError, match=name):
-        configure(config, inherited={})
-    binary.write_text('non-executable')
-    with pytest.raises(ValueError, match=name):
-        configure(config, inherited={})
-
-
-def test_launcher_never_inherits_another_installation(tmp_path):
-    from tools.runtime_launch import configure
-    import json
-    env=environment(tmp_path)
-    config=tmp_path/'runtime.json';config.write_text(json.dumps(dict(schema_version=1,environment=env)))
-    locations,child=configure(config,inherited=dict(MERRILLFRONT_PLAN='/another/household.yaml',PATH='/usr/bin',
-        MERRILLFRONT_REBALANCE_BIN='/other/planner'))
-    assert 'MERRILLFRONT_REBALANCE_BIN' not in child
-    assert str(locations.plan)==env['MERRILLFRONT_PLAN']
-    assert child['PATH']=='/usr/bin'
-    _,child=configure(config,{'MERRILLFRONT_STATE_DIR':str(tmp_path/'other state')},inherited={})
-    assert child['MERRILLFRONT_STATE_DIR']==str(tmp_path/'other state')
-
-
-def test_launcher_rejects_credentials_inside_installed_application(tmp_path):
-    from tools.runtime_launch import configure
-    import json
-    env=environment(tmp_path)
-    secret=Path(env['MERRILLFRONT_APP_ROOT'])/'credentials'
-    secret.write_text('PLACEHOLDER=not-a-token')
-    env['MERRILLFRONT_ENV_FILE']=str(secret)
-    config=tmp_path/'runtime.json';config.write_text(json.dumps(dict(schema_version=1,environment=env)))
-    with pytest.raises(ValueError,match='outside application'):configure(config,inherited={})
-
-
 def test_virtualenv_interpreter_symlink_is_preserved(tmp_path):
     from tools.runtime import executable
     env=environment(tmp_path)
@@ -97,53 +56,6 @@ def test_virtualenv_interpreter_symlink_is_preserved(tmp_path):
     env['MERRILLFRONT_PYTHON']=str(interpreter)
     assert executable('MERRILLFRONT_PYTHON',env)==interpreter
     assert Locations.read(env).python==interpreter
-
-
-def test_demo_launch_strips_inherited_credentials(tmp_path,monkeypatch):
-    from tools.runtime_launch import configure
-    import json
-    from types import SimpleNamespace
-    env=environment(tmp_path)
-    root=tmp_path/'broker';root.mkdir(parents=True)
-    env.update(MERRILLFRONT_MODE='demo',IBKR_TRANSITION_APP_ROOT=str(root),
-        IBKR_TRANSITION_PYTHON=os.sys.executable)
-    config=tmp_path/'runtime.json'
-    config.write_text(json.dumps(dict(schema_version=1,environment=env)))
-    monkeypatch.setattr('tools.runtime_launch.subprocess.run',lambda *a,**kw:
-        SimpleNamespace(stdout=json.dumps(dict(synthetic_data=True, synthetic_housing_data=True,
-            market_data_profile='invented-development-observations-v2',
-            disability_termination_profile='invented-development-termination-v1'))))
-    _,child=configure(config,inherited=dict(PRIVATE_TOKEN='must-not-leak',SSH_AUTH_SOCK='/private/socket',PATH='/usr/bin'))
-    assert 'PRIVATE_TOKEN' not in child and 'SSH_AUTH_SOCK' not in child
-    assert child['HOME']==str(tmp_path/'state/worker-home')
-
-
-@pytest.mark.parametrize('profile', [
-    {'synthetic_data': True, 'synthetic_housing_data': True,
-     'market_data_profile': 'invented-development-observations-v2'},
-    {'synthetic_data': True, 'synthetic_housing_data': True,
-     'market_data_profile': 'invented-development-observations-v2',
-     'disability_termination_profile': 'external-actuarial-table'},
-    {'synthetic_data': True, 'synthetic_housing_data': True,
-     'market_data_profile': 'invented-development-observations-v1'},
-    {'synthetic_data': True},
-    {'synthetic_data': True, 'synthetic_housing_data': False},
-    {'synthetic_data': False, 'synthetic_housing_data': True},
-])
-def test_demo_rejects_mixed_or_older_native_data_profiles(tmp_path, monkeypatch, profile):
-    from tools.runtime_launch import configure
-    import json
-    from types import SimpleNamespace
-    env = environment(tmp_path)
-    root = tmp_path/'broker'; root.mkdir(parents=True)
-    env.update(MERRILLFRONT_MODE='demo', IBKR_TRANSITION_APP_ROOT=str(root),
-               IBKR_TRANSITION_PYTHON=os.sys.executable)
-    config = tmp_path/'runtime.json'
-    config.write_text(json.dumps(dict(schema_version=1, environment=env)))
-    monkeypatch.setattr('tools.runtime_launch.subprocess.run', lambda *a, **kw:
-                        SimpleNamespace(stdout=json.dumps(profile)))
-    with pytest.raises(ValueError, match='market and housing'):
-        configure(config, inherited={})
 
 
 def test_an_undeclared_mode_is_private_and_a_misspelled_one_is_refused():
@@ -155,17 +67,3 @@ def test_an_undeclared_mode_is_private_and_a_misspelled_one_is_refused():
             mode({'MERRILLFRONT_MODE': misspelled})
         with pytest.raises(ValueError, match='must be private or demo'):
             stated_mode({'MERRILLFRONT_MODE': misspelled})
-
-
-@pytest.mark.parametrize('flags', [[], ['--validate-only']])
-def test_runtime_cli_only_validates(tmp_path, monkeypatch, capsys, flags):
-    import json
-    from tools import runtime_launch
-
-    env = environment(tmp_path)
-    config = tmp_path/'runtime.json'
-    config.write_text(json.dumps(dict(schema_version=1, environment=env)))
-    monkeypatch.setattr(os.sys, 'argv', ['runtime_launch.py', '--config', str(config), *flags])
-    runtime_launch.main()
-    assert json.loads(capsys.readouterr().out) == dict(valid=True, mode='private', started=False)
-    assert not Path(env['MERRILLFRONT_STATE_DIR']).exists()

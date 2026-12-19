@@ -1,15 +1,11 @@
-"""Synthetic counterexamples: overlap, conservation, ambiguous IDs and stale feeds."""
-import copy
+"""Synthetic counterexamples: ambiguous IDs, stale feeds and provider files."""
 from datetime import date, timedelta
 import json
 from pathlib import Path
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 
-from exposures import aggregate, freshness, Identities, load_funds, parse, save_snapshot
-from flex import security_positions, write_bundle
-from test_flex import fixture
+from exposures import freshness, Identities, load_funds, parse, save_snapshot
 
 TODAY = date(2026, 10, 5)
 POLICY = dict(equity_proxy={'Roth': 'VT'}, max_checked_age_days=7,
@@ -24,46 +20,7 @@ def raw(weight=40, stamp='2026-08-31'):
     ]}}).encode()
 
 
-def account(name, equity, bond=0, cash=0, reported=False):
-    return dict(name=name, equity_usd=equity, bond_usd=bond, cash_usd=cash,
-                balance_usd=equity+bond+cash, lot_backed=reported,
-                security_classes={'EX':'Equity','EX.B':'Equity','FUND':'Equity','BOND':'Bond'})
-
-
-def position(symbol, value, cusip='', fund=False):
-    return dict(symbol=symbol, value_usd=value, cusip=cusip, description='Example',
-                issuerCountryCode='US', subCategory='ETF' if fund else 'COMMON', listingExchange='NYSE')
-
-
 class ExposuresTest(unittest.TestCase):
-    def test_household_overlap_share_classes_and_assumption_conserve_dollars(self):
-        funds = {s:parse('vanguard',raw()) for s in ['VT','FUND']}
-        accounts=[account('Broker',200,100,50,True),account('Roth',100,50,20)]
-        positions={'Broker':[position('EX',50,'123456101'),position('EX.B',50,'123456202'),
-                             position('FUND',100,fund=True),position('BOND',100,fund=True)]}
-        result=aggregate(accounts,positions,funds,POLICY)
-        self.assertEqual(len(result['companies']),1)
-        company=result['companies'][0]
-        self.assertEqual([company[k] for k in ['direct_usd','funds_usd','assumed_vt_usd','total_usd']], [100,40,40,180])
-        self.assertEqual(result['unresolved_usd'],120)
-        self.assertEqual(result['equity_usd'],300)
-        self.assertEqual(result['balance_usd'],520)
-        self.assertEqual(result['assumed_equity_usd'],100)
-
-    def test_unknown_account_is_not_silently_assumed_vt(self):
-        r=aggregate([account('New account',200)],{}, {'VT':parse('vanguard',raw())}, POLICY)
-        self.assertEqual(r['unresolved_usd'],200)
-        self.assertEqual(r['assumed_equity_usd'],0)
-
-    def test_missing_fund_retains_entire_exposure_as_gap(self):
-        r=aggregate([account('Roth',100)],{}, {}, POLICY)
-        self.assertEqual(r['mapped_usd'],0)
-        self.assertEqual(r['unresolved_usd'],100)
-
-    def test_source_and_native_allocation_must_reconcile(self):
-        with self.assertRaisesRegex(ValueError,'disagree'):
-            aggregate([account('Broker',100,reported=True)],{'Broker':[position('EX',99,'123456101')]},{},POLICY)
-
     def test_blank_weights_are_not_renormalized(self):
         d=json.loads(raw());d['2026-08-31']['equity'].append(dict(d['2026-08-31']['equity'][0],percentOfFunds=''))
         f=parse('vanguard',json.dumps(d).encode())
@@ -191,19 +148,6 @@ class ExposuresTest(unittest.TestCase):
         body='2026-10-02,EX,40,Example,US,Technology\n2026-10-02,USD,60,Cash,US,Cash\n'
         self.assertEqual(parse('schwab',(header+body).encode())['published_weight'],.4)
         with self.assertRaises(ValueError):parse('schwab',(header+body.replace('USD,','USD,').replace('2026-10-02,USD','2026-10-01,USD')).encode())
-
-    def test_metadata_extraction_uses_verified_source_and_aggregates_lots(self):
-        root=fixture();row=root.find('./FlexStatements/FlexStatement/OpenPositions/OpenPosition')
-        row.set('conid','test');row.set('cusip','123456101');row.set('description','Example ETF');row.set('subCategory','ETF');row.set('listingExchange','ARCA')
-        root.find('./FlexStatements/FlexStatement/OpenPositions').append(copy.deepcopy(row))
-        with tempfile.TemporaryDirectory() as d:
-            source=Path(d)/'source.xml';ET.ElementTree(root).write(source)
-            manifest=write_bundle(source,Path(d)/'bundle')
-            audit,rows=security_positions(manifest)
-            self.assertEqual(len(rows),1);self.assertEqual(rows[0]['value_usd'],1800)
-            self.assertEqual(audit['open_lot_count'],2)
-            (manifest.parent/'Household_Snapshot.xml').write_bytes(b'changed')
-            with self.assertRaises(ValueError):security_positions(manifest)
 
 
 if __name__=='__main__':unittest.main()

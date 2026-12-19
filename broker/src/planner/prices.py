@@ -70,10 +70,6 @@ class _Cache:
         now = offline.timestamp() if offline.enabled() else time.time()
         return 0 <= now - cache_ts < self._ttl
 
-    def clear(self) -> None:
-        """Remove cache file to force reload."""
-        self._path.unlink(missing_ok=True)
-
     def check(self, keys: list[str], *, allow_stale: bool = False) -> tuple[dict[str, str], list[str], dict]:
         """Split keys into cached hits and misses.
 

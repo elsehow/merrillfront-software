@@ -233,8 +233,7 @@ def engine_year(profile, *, year=None, fx_cad_per_usd, us_st=0, us_lt=0, us_divi
 
 def assess_year(request):
     """The proved engine's dry run of a year (``engine_year``): every figure
-    as a Decimal, each Canadian return's in a list, and an audit receipt.
-    ``expatriation_year`` also returns its explicit scenario allocation."""
+    as a Decimal, each Canadian return's in a list, and an audit receipt."""
     revision = engine_revision()
     payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
     result = _assess_year(str(binary_path()), revision, payload)
@@ -267,9 +266,7 @@ def _assess_year(binary, revision, payload):
         ca_required = {'before_credits', 'tax', 'contributions', 'losses', 'regular_tax',
                        'federal_tax', 'bc_tax', 'minimum_tax', 'taxable_income', 'taxable_gain',
                        'loss_applied', 'marginal_rate'}
-        request = json.loads(payload)
-        expatriation = request['operation'] == 'expatriation_year'
-        year = request['trial'] if expatriation else request
+        year = json.loads(payload)
         if (not isinstance(r, dict) or set(r) != required
                 or not isinstance(r['us_losses'], list) or len(r['us_losses']) != 2
                 or not isinstance(r['canada'], list)
@@ -279,11 +276,6 @@ def _assess_year(binary, revision, payload):
         out = {k: number(v) for k, v in r.items() if k not in ('canada', 'us_losses')}
         out['us_losses'] = tuple(number(v) for v in r['us_losses'])
         out['canada'] = tuple({k: number(v) for k, v in c.items()} for c in r['canada'])
-        if expatriation:
-            allocation = response['expatriation']
-            if not isinstance(allocation, dict) or set(allocation) != {'exclusion', 'st', 'lt'}:
-                raise ValueError('Incomplete expatriation allocation')
-            out['expatriation'] = {k: number(v) for k, v in allocation.items()}
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
         raise TaxEngineUnavailable('Merrillfront tax assessment failed; no plan can be certified.') from error
     return out

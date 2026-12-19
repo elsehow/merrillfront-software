@@ -50,7 +50,7 @@ __all__, __getattr__ = _exports(__name__, {
         "load_config", "load_equivalents", "load_symbol_mapping",
     ),
     "loader": ("ParseError", "load_portfolio",),
-    "exposure": ("calculate_exposure", "exposure_percentages",),
+    "exposure": ("calculate_exposure",),
     "consolidation": ("YtdTaxPosition",),
     "income": ("DividendView", "compute_dividend_view"),
     "tax": ("load_tax_profile",),

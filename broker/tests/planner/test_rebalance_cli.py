@@ -323,8 +323,7 @@ def test_fresh_start_reports_every_goal_without_guessing(world):
     assert goals['market']['findings'][-1]['code'] == 'quotes_not_frozen'
     assert {goals[g]['status'] for g in ('bundle', 'identity', 'readiness', 'proposal')} == {'waiting'}
     assert set(goals['readiness']['waiting_on']) == {'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market'}
-    # The external goal is listed, never passed.
-    assert goals['review']['status'] == 'unassessed'
+    assert len(goals) == len(IN_SCOPE)
     assert {s['actor'] for s in payload['next_actions']} == {'user', 'agent'}
     assert all(g['evaluated_on'] == DAY.isoformat() for g in goals.values())
 
@@ -370,36 +369,6 @@ def test_full_path_reaches_a_replayable_proposal(world):
     policy = json.loads((directory / 'composition-policy.json').read_text())
     assert policy['target_fund'] == 'VT' and policy['max_company_drift_weight'] == '0.05'
     assert policy['bundle']['content_sha256'] == goals['bundle']['fingerprint']
-
-
-def test_saved_rebalance_restores_exact_review_and_refuses_changed_artifact(world, monkeypatch):
-    from src.planner import clock
-    from src.planner.rebalance.context import Context
-    from src.planner.rebalance.workspace import Workspace
-    from src.planner.rebalance.selected import selected_orders
-    from src.planner.plan_review import review_plan
-
-    world.reach_proposal()
-    with clock.freeze(DAY):
-        ctx = Context(Workspace(world.workspace), world.config, DAY)
-        plan, orders = selected_orders(world.workspace, world.config, ctx.portfolio)
-        assert review_plan(plan, ctx.portfolio, orders)['plan_id'] == ctx.proposal['plan_id']
-        monkeypatch.setenv('IBKR_REBALANCE_WORKSPACE', str(world.workspace))
-        runner = CliRunner()
-        config = ['--config-dir', str(world.config)]
-        preview = runner.invoke(main, [*config, '--json', 'plan'])
-        assert preview.exit_code == 0, preview.exception
-        assert json.loads(preview.output)['review']['plan_id'] == ctx.proposal['plan_id']
-        output = world.workspace / 'unreviewed.csv'
-        refused = runner.invoke(main, [*config, 'export', '--plan-id', 'old', '--output', str(output)])
-        assert refused.exit_code == 1 and '--plan-id' in refused.output
-        assert not output.with_suffix('.zip').exists() and not output.with_suffix('.review.json').exists()
-        saved = Path(ctx.proposal['directory']) / 'execution.json'
-        value = json.loads(saved.read_text())
-        value['orders'][0]['shares'] += 1
-        saved.write_text(json.dumps(value))
-        with pytest.raises(ValueError, match='evidence changed'):
-            selected_orders(world.workspace, world.config, ctx.portfolio)
 
 
 def test_text_diagram_shows_progress_and_who_acts_next(world):

@@ -6,7 +6,6 @@ import pytest
 
 from src.planner.types import Cash, Portfolio, TaxLot
 from src.planner.optimizer.trade_plan import TradePlan, SellAction
-from src.planner.optimizer.native import export_order_terms
 from src.planner.plan_review import review_plan
 from src.planner.prices import _Cache
 from src.planner.ca_ledger import bank_before_year
@@ -66,13 +65,6 @@ def test_failed_assessment_and_unknown_dates_are_not_a_zero_trade_verdict():
     result = review_plan(replace(plan, tax_scenarios={}, solver_status='infeasible'),
                          replace(book, price_as_of=None, export_date=None), [])
     assert len(result['export_blockers']) >= 4
-
-
-def test_foreign_cash_cannot_settle_a_usd_stock_order():
-    _, book = fixture()
-    assert D(export_order_terms(replace(book, cash=replace(book.cash, settled_balances=())))['available_usd']) == 0
-    assert D(export_order_terms(book)['available_usd']) == D(1000)
-    assert book.cash.amount == D(5000)
 
 
 def test_partial_cache_refresh_does_not_refresh_other_quotes(tmp_path, monkeypatch):

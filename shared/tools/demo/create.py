@@ -28,7 +28,7 @@ def amount(value, provenance='Invented demo amount'):
     return dict(value=value, low=value, high=value, provenance=provenance)
 
 
-def create(destination, *, app_root, binaries, python, broker_root, broker_python, world_base=510000):
+def create(destination, *, app_root, binaries, python, broker_root, broker_python):
     destination = destination.resolve()
     if destination.exists():
         raise ValueError('Demo destination must be new; never overwrite inputs or evidence')
@@ -140,9 +140,6 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
         IBKR_TRANSITION_CONFIG=str(broker/'config.yaml'),IBKR_TRANSITION_APP_ROOT=str(broker_root.resolve()),
         IBKR_TRANSITION_PYTHON=str(broker_python.absolute()),IBKR_TRANSITION_STATE_DIR=str(destination/'broker-state'),
         IBKR_DEMO_OBSERVATIONS=str(quotes),RAYON_NUM_THREADS='2',MERRILLFRONT_WORKERS='1')
-    from tools.demo.native_inputs import create as native_inputs
-    env.values.update(native_inputs(inputs,plan,manifest,binaries.resolve()/'finplan',
-                                    Path(env.values['MERRILLFRONT_DESCENDANT_TEMPLATE']),world_base=world_base))
     config_path = destination/'runtime.json' 
     config_path.write_text(json.dumps(dict(schema_version=1,environment=env.values),indent=2)+'\n')
     return config_path
@@ -152,7 +149,6 @@ if __name__ == '__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ('destination','app-root','binaries','python','broker-root','broker-python'):
         parser.add_argument('--'+key, type=Path, required=True)
-    parser.add_argument('--world-base',type=int,default=510000,help='Fresh declared demo roster namespace; never reuse held-out study futures')
     args=parser.parse_args()
     print(create(args.destination,app_root=args.app_root,binaries=args.binaries,python=args.python,
-                 broker_root=args.broker_root,broker_python=args.broker_python,world_base=args.world_base))
+                 broker_root=args.broker_root,broker_python=args.broker_python))

@@ -3,7 +3,6 @@
 
 Raw provider files live in an ignored, content-addressed cache. `refresh` checks
 all configured public funds; `import` supports a provider's browser download.
-`view` consumes native PlanView JSON on stdin; balances/mixes stay in Rust.
 """
 from __future__ import annotations
 
@@ -14,7 +13,6 @@ from datetime import date
 from decimal import Decimal, localcontext
 import hashlib
 import json
-import math
 from pathlib import Path
 import re
 import sys
@@ -184,135 +182,6 @@ class Identities:
         return None, False
 
 
-def aggregate(accounts, positions, funds, policy):
-    direct_rows = [dict(name=r['description'], ticker=r['symbol'], cusip=r['cusip'],
-                        country=r['issuerCountryCode'], **{'position': r})
-                   for ps in positions.values() for r in ps
-                   if r['subCategory'] in ('COMMON', 'REIT') and r['listingExchange'] != 'VALUE']
-    ids = Identities([r for f in funds.values() for r in f['rows']] + direct_rows)
-    companies, gaps, account_sources = {}, [], []
-    total_equity = math.fsum(a['equity_usd'] for a in accounts)
-    total_balance = math.fsum(a['balance_usd'] for a in accounts)
-    assumed = estimated = 0.0
-
-    def add(row, amount, channel, account, symbol):
-        nonlocal estimated
-        ident, inferred = ids.resolve(row)
-        if ident is None:
-            return False
-        if inferred:
-            estimated += amount
-        company = companies.setdefault(ident, dict(id=ident, name=ids.names[ident],
-            direct_usd=0.0, funds_usd=0.0, assumed_vt_usd=0.0, total_usd=0.0,
-            inferred_identity_usd=0.0, contributions=[]))
-        company[channel] += amount
-        company['total_usd'] += amount
-        if inferred:
-            company['inferred_identity_usd'] += amount
-        company['contributions'].append(dict(account=account, symbol=symbol, value_usd=amount,
-                                             identity='ticker-country estimate' if inferred else 'identifier'))
-        return True
-
-    def fund_exposure(symbol, value, channel, account):
-        mapped = 0.0
-        if symbol in funds:
-            for row in funds[symbol]['rows']:
-                amount = value * row['weight']
-                if add(row, amount, channel, account, symbol):
-                    mapped += amount
-        remainder = max(0, value - mapped)
-        if remainder > .00001:
-            gaps.append(dict(account=account, symbol=symbol, value_usd=remainder,
-                             reason='Missing source' if symbol not in funds else 'Unmatched identities, unpublished weights or non-equity fund holdings'))
-
-    for account in accounts:
-        name, equity = account['name'], account['equity_usd']
-        if any(not math.isfinite(account[k]) or account[k] < 0 for k in ('equity_usd', 'bond_usd', 'cash_usd', 'balance_usd')):
-            raise ValueError('Invalid native account allocation')
-        if abs(account['balance_usd'] - sum(account[k] for k in ('equity_usd', 'bond_usd', 'cash_usd'))) > .02:
-            raise ValueError('Native account allocation does not reconcile')
-        if account['lot_backed']:
-            ps = positions[name]
-            classes = account['security_classes']
-            if any(classes.get(r['symbol']) not in ('Equity', 'Reit', 'Bond') for r in ps):
-                raise ValueError('Missing native security classification')
-            bonds = math.fsum(r['value_usd'] for r in ps if classes[r['symbol']] == 'Bond')
-            equities = math.fsum(r['value_usd'] for r in ps if classes[r['symbol']] != 'Bond')
-            if abs(bonds - account['bond_usd']) > .02 or abs(equities - equity) > .02:
-                raise ValueError('Broker positions disagree with native sleeves; check source revisions')
-            account_sources.append(dict(account=name, kind='reported', equity_usd=equity))
-            for r in ps:
-                if classes[r['symbol']] == 'Bond':
-                    continue
-                if r['subCategory'] == 'ETF':
-                    fund_exposure(r['symbol'], r['value_usd'], 'funds_usd', name)
-                else:
-                    row = dict(name=r['description'], ticker=r['symbol'], cusip=r['cusip'], country=r['issuerCountryCode'])
-                    if r['subCategory'] not in ('COMMON', 'REIT') or r['listingExchange'] == 'VALUE' or not add(row, r['value_usd'], 'direct_usd', name, r['symbol']):
-                        gaps.append(dict(account=name, symbol=r['symbol'], value_usd=r['value_usd'], reason='Unresolved direct security or non-tradable right'))
-        elif equity > 0:
-            symbol = policy['equity_proxy'].get(name)
-            if symbol:
-                assumed += equity
-                fund_exposure(symbol, equity, 'assumed_vt_usd', name)
-                account_sources.append(dict(account=name, kind='assumed', symbol=symbol, equity_usd=equity))
-            else:
-                gaps.append(dict(account=name, symbol=None, value_usd=equity, reason='No reported holdings or authorized proxy'))
-                account_sources.append(dict(account=name, kind='unresolved', equity_usd=equity))
-    ordered = sorted(companies.values(), key=lambda r: (-r['total_usd'], r['id']))
-    mapped = math.fsum(r['total_usd'] for r in ordered)
-    unresolved = math.fsum(r['value_usd'] for r in gaps)
-    if abs(mapped + unresolved - total_equity) > .02:
-        raise ValueError('Exposure dollars do not conserve native equity balance')
-    return dict(schema_version=1, equity_usd=total_equity, balance_usd=total_balance,
-                mapped_usd=mapped, unresolved_usd=unresolved, assumed_equity_usd=assumed,
-                inferred_identity_usd=estimated, companies=ordered,
-                gaps=sorted(gaps, key=lambda r: -r['value_usd']), account_sources=account_sources)
-
-
-def view(plan_path, native, cache, policy, sources, today, *, composition_bundle=None):
-    import yaml
-    from opening import PlanLoader
-    from flex import security_positions
-    plan = yaml.load(plan_path.read_text(), Loader=PlanLoader)
-    positions, reports = {}, []
-    for account in plan['accounts']:
-        if account.get('lots_file'):
-            lots = plan_path.parent / account['lots_file']
-            manifest = lots.with_name(lots.name.replace('.positions.csv', '.activity.json'))
-            audit, positions[account['name']] = security_positions(manifest)
-            reports.append(dict(account=account['name'], as_of=audit['report_date'],
-                                sha256=audit['files']['statement']['sha256']))
-    funds, receipts = composition_inputs(cache, sources, policy, today, bundle=composition_bundle)
-    result = aggregate(native['accounts'], positions, funds, policy)
-    result.update(as_of=today.isoformat(), plan_date=str(plan['evaluation_date']),
-                  policy=policy, sources=receipts, reports=reports,
-                  warnings=[f"{s['symbol']}: {w}" for s in receipts for w in s['warnings']],
-                  refresh_due=any(s['refresh_due'] for s in receipts))
-    return result
-
-
-def composition_inputs(cache, sources, policy, today, *, bundle=None):
-    """One opt-in frozen source for reports, trade look-through and calibration."""
-    if bundle is None:
-        return load_funds(cache, sources, policy, today)
-    from tools.facts.compositions import load_bundle
-    funds, receipts = load_bundle(bundle, today)
-    if set(sources) - funds.keys():
-        raise ValueError('Composition bundle omits configured fund dependencies')
-    for symbol, source in sources.items():
-        frozen_source = bundle['snapshots'][symbol]['source']
-        if any(source[key] != frozen_source.get(key) for key in ('provider', 'url', 'page') if key in source):
-            raise ValueError('Composition bundle differs from configured source: ' + symbol)
-    # A consumer may have tightened its freshness requirements since freezing.
-    if policy:
-        for receipt in receipts:
-            warnings = freshness(receipt, policy, today)
-            if warnings:
-                raise ValueError(receipt['symbol'] + ': ' + '; '.join(warnings))
-    return funds, receipts
-
-
 def download(url):
     request = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
     with urllib.request.urlopen(request, timeout=45) as response:
@@ -346,24 +215,16 @@ def refresh(cache, sources, checked_on, fetch):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('command', choices=['view', 'refresh', 'import'])
-    parser.add_argument('--plan', type=Path, default=None)
+    parser.add_argument('command', choices=['refresh', 'import'])
     parser.add_argument('--cache', type=Path, default=DEFAULT_CACHE)
     parser.add_argument('--as-of', type=date.fromisoformat, default=date.today())
     parser.add_argument('--symbol')
     parser.add_argument('--file', type=Path)
     parser.add_argument('--url')
-    parser.add_argument('--composition-bundle', type=Path)
     args = parser.parse_args()
     args.cache = args.cache or cache_path()
-    args.plan = args.plan or runtime.plan_path()
     sources = json.loads(runtime.private_file('MERRILLFRONT_FUND_SOURCES').read_text())
-    policy = json.loads(runtime.private_file('MERRILLFRONT_EXPOSURE_POLICY').read_text())
-    if args.command == 'view':
-        bundle = json.loads(args.composition_bundle.read_text()) if args.composition_bundle else None
-        print(json.dumps(view(args.plan, json.load(sys.stdin), args.cache, policy, sources, args.as_of,
-                              composition_bundle=bundle), allow_nan=False))
-    elif args.command == 'import':
+    if args.command == 'import':
         source = sources[args.symbol]
         if not args.file or not args.url or not args.url.startswith(source['page'].split('/products/')[0] + '/'):
             parser.error('import requires --symbol, --file, and the official --url')

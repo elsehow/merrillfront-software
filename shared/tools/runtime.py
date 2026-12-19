@@ -24,18 +24,8 @@ def required_path(key, env=None):
     return absolute(env.get(key), key)
 
 
-def resources():
-    """Installed Python resources, never a source/build directory baked in Rust."""
-    value = os.environ.get('MERRILLFRONT_APP_ROOT')
-    return absolute(value, 'MERRILLFRONT_APP_ROOT') if value else Path(__file__).resolve().parent.parent
-
-
 def state_dir():
     return required_path('MERRILLFRONT_STATE_DIR')
-
-
-def plan_path():
-    return required_path('MERRILLFRONT_PLAN')
 
 
 def private_file(key):

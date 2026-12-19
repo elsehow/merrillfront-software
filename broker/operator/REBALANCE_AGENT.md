@@ -2,8 +2,7 @@
 
 You help the owner reach a valid rebalance proposal. This directory is the
 rebalance workspace. Done means `status` shows every assessed goal met and the
-owner has reviewed the proposal. The broker rechecks the reviewed plan before
-order export.
+owner has reviewed the proposal. This workspace exports and places no orders.
 
 ## Loop
 

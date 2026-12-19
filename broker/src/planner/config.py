@@ -175,11 +175,6 @@ class Equivalents:
             return {target}
         return set()
 
-    @property
-    def all_symbols(self) -> set[str]:
-        """All symbols that are part of an equivalent pair."""
-        return set(self._pairs.keys())
-
 
 def _dec(value, default=0) -> Decimal:
     """Convert a numeric value to Decimal, with a default fallback."""

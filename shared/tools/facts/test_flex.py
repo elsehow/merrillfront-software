@@ -107,22 +107,5 @@ class FlexTest(unittest.TestCase):
         self.assertEqual(plan.read_bytes(),original)
         self.assertFalse((plan.parent/'broker_reports').exists())
 
-    def test_frozen_study_keeps_the_complete_report_and_checks_its_evidence(self):
-        from opening import rebase_references
-        plan=self.plan();activate(self.source,plan,'test',True)
-        doc=yaml.safe_load(plan.read_text()); output=self.dir/'study';output.mkdir()
-        rebase_references(doc, plan, output)
-        account=doc['accounts'][0]
-        positions=output/account['lots_file']
-        self.assertEqual(positions.name,'2026-10-02.positions.csv')
-        manifest=positions.with_name('2026-10-02.activity.json')
-        report=verify_bundle(manifest)
-        self.assertTrue((manifest.parent/report['files']['statement']['path']).exists())
-        # A frozen plan loads without reaching outside its own root.
-        self.assertTrue((output/account['opening_basis_file']).is_file())
-        (manifest.parent/'Household_Snapshot.xml').write_text('changed')
-        with self.assertRaises(ValueError):
-            rebase_references(doc,output/'household.yaml',self.dir/'another-study')
-
 
 if __name__=='__main__':unittest.main()

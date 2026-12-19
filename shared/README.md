@@ -67,8 +67,8 @@ rejects a checkout containing `config/household.yaml`. Export review is separate
 
 Create inputs and writable state outside both software installations. Supply the
 companion broker's installed source and Python environment explicitly. Use new
-output directories and a fresh demo roster base for each evaluation attempt;
-never substitute reserved study futures.
+output directories for each evaluation attempt; never substitute reserved
+study futures.
 
 ```sh
 uv run --locked python tools/demo/create.py \
@@ -77,14 +77,10 @@ uv run --locked python tools/demo/create.py \
   --binaries /absolute/merrillfront/target/debug \
   --python /absolute/merrillfront/.venv/bin/python \
   --broker-root /absolute/ibkr-transition \
-  --broker-python /absolute/ibkr-transition/.venv/bin/python \
-  --world-base 700000
-
-uv run --locked python tools/runtime_launch.py \
-  --config /absolute/new/demo/runtime.json
+  --broker-python /absolute/ibkr-transition/.venv/bin/python
 ```
 
-Input creation and runtime validation prepare the demo for offline commands.
+Input creation writes `runtime.json` and prepares the demo for offline commands.
 Use `finplan --help` to list the available native commands. Keep the selected
 inputs and executable stable until publication. Freeze the complete installation,
 including coordinator modules, resources, dependencies and executables, before
@@ -92,8 +88,7 @@ rebuilding in parallel with a study. The demo uses invented observations.
 
 ## Installed private runtime
 
-`tools/runtime_launch.py --config RUNTIME_JSON` validates an explicit runtime
-configuration for CLI work. The JSON contains
+A runtime configuration for CLI work is a JSON file that contains
 `schema_version: 1` and an `environment` object. Core settings are:
 
 | Setting | Location |

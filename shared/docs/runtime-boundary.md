@@ -13,15 +13,12 @@ that installation. Writable jobs, caches and saved selections have a separate
 state directory. Connector credentials have a separate, explicitly selected file.
 Neither a missing plan nor a changed working directory selects another checkout.
 
-`tools/runtime_launch.py` reads a versioned runtime JSON file. It validates the
-locations without starting a service. Relative plan references retain their
-plan-relative meaning. Broker consumers receive the same plan, compatible shared
-modules and native tax binary.
+`tools/runtime.py` validates the runtime locations without starting a service.
+Relative plan references retain their plan-relative meaning. Broker consumers
+receive the same plan, compatible shared modules and native tax binary.
 
-Demo mode strips inherited credentials and refuses live broker transport.
-Runtime validation requires independently generated
-market, housing and disability-termination data profiles. This process-level
-configuration is supplemented by operating-system file and network restrictions.
+Demo mode refuses live broker transport. Process-level configuration is
+supplemented by operating-system file and network restrictions.
 
 ## Stable evaluations
 

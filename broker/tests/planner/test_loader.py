@@ -61,7 +61,6 @@ class TestLoadPortfolio:
             ("CAD", Decimal("500.00")),
             ("USD", Decimal("100.50")),
         )
-        assert cash.foreign == (("CAD", Decimal("500.00")),)
 
     def test_falls_back_to_usd_row_without_base_summary(self, tmp_path):
         """Single-currency exports have no BASE_SUMMARY row."""
@@ -79,7 +78,6 @@ class TestLoadPortfolio:
         cash = load_portfolio(positions_csv, realized_csv).cash
 
         assert cash.amount == Decimal("500.00")
-        assert cash.foreign == ()
 
     def test_loads_tax_lots(self, tmp_path):
         """Creates TaxLot for each position row."""

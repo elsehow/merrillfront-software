@@ -35,16 +35,3 @@ def primary_class(symbol: str, mapping: SymbolMapping) -> str:
     """Return the dominant asset class for a symbol."""
     exposure = mapping.get_exposure(symbol)
     return max(exposure, key=exposure.get)
-
-
-def exposure_percentages(exposure: dict[str, Decimal]) -> dict[str, Decimal]:
-    """Convert absolute exposure to percentages.
-
-    Args:
-        exposure: Dict mapping asset class to dollar exposure
-
-    Returns:
-        Dict mapping asset class to percentage (0-1)
-    """
-    response = read_native('valuation', 'percentages', '-', body=list(exposure.items()))
-    return {asset: Decimal(value) for asset, value in response}

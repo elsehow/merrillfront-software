@@ -4,8 +4,6 @@ Each check is read-only and delegates to the loader, store, resolver or native
 readiness inspector that already owns the rule. A check may be run at any time
 and in any order; a goal whose dependencies are not satisfied reports `waiting`
 instead of guessing.
-
-Goal 10 rechecks the reviewed proposal in the broker before an order export.
 """
 from __future__ import annotations
 
@@ -35,7 +33,6 @@ class Goal:
     layer: str
     depends_on: tuple = ()
     check: Callable | None = None
-    external: str | None = None
 
 
 def _days(value, count):
@@ -466,7 +463,7 @@ def check_proposal(ctx, r, replay=False):
                     f'trades {record["trades_id"][:8]}')
 
 
-INPUTS, GATES, RESULT, BEYOND = 'Inputs', 'Gates', 'Result', 'Beyond this CLI'
+INPUTS, GATES, RESULT = 'Inputs', 'Gates', 'Result'
 _LEAVES = ('portfolio', 'compositions', 'bundle', 'identity', 'mandate', 'tax', 'market')
 GOALS = (
     Goal('portfolio', 1, 'Portfolio', INPUTS, check=check_portfolio),
@@ -478,12 +475,10 @@ GOALS = (
     Goal('market', 7, 'Market snapshot', INPUTS, check=check_market),
     Goal('readiness', 8, 'Readiness', GATES, _LEAVES, check_readiness),
     Goal('proposal', 9, 'Proposal', RESULT, ('readiness',), check_proposal),
-    Goal('review', 10, 'Export review', BEYOND,
-         external='Broker export rechecks the reviewed trades and available cash.'),
 )
 BY_SLUG = {g.slug: g for g in GOALS}
 _ORDER = ('portfolio', 'compositions', 'mandate', 'tax', 'market', 'bundle', 'identity',
-          'readiness', 'proposal', 'review')
+          'readiness', 'proposal')
 
 
 def _closure(slug):
@@ -508,36 +503,28 @@ def evaluate(ctx, only=None, **options):
         goal = BY_SLUG[slug]
         r = GoalResult(goal=slug, number=goal.number, title=goal.title, evaluated_on=ctx.as_of.isoformat(),
                        depends_on=list(goal.depends_on))
-        if goal.external:
-            r.status, r.summary = envelope.UNASSESSED, goal.external
-            r.unassessed.append(slug)
+        r.waiting_on = [d for d in goal.depends_on if results[d].status != envelope.SATISFIED]
+        if r.waiting_on:
+            r.status = envelope.WAITING
+            r.summary = 'waiting on ' + ', '.join(str(BY_SLUG[d].number) for d in
+                                                  sorted(r.waiting_on, key=lambda d: BY_SLUG[d].number))
         else:
-            r.waiting_on = [d for d in goal.depends_on if results[d].status != envelope.SATISFIED]
-            if r.waiting_on:
-                r.status = envelope.WAITING
-                r.summary = 'waiting on ' + ', '.join(str(BY_SLUG[d].number) for d in
-                                                      sorted(r.waiting_on, key=lambda d: BY_SLUG[d].number))
-            else:
-                try:
-                    assert goal.check is not None
-                    goal.check(ctx, r, **(options if slug == only else {}))
-                except EXPECTED_ERRORS as error:
-                    # The underlying loader's own message is the finding; nothing is assumed.
-                    r.block('check_failed', slug, str(error) or type(error).__name__)
-                    r.finish('could not be checked')
-                if r.status == envelope.SATISFIED:
-                    # A goal cannot outlive the inputs it was verified against.
-                    for dependency in goal.depends_on:
-                        lapses = results[dependency].expires_on
-                        if lapses:
-                            r.expire(date.fromisoformat(lapses))
+            try:
+                assert goal.check is not None
+                goal.check(ctx, r, **(options if slug == only else {}))
+            except EXPECTED_ERRORS as error:
+                # The underlying loader's own message is the finding; nothing is assumed.
+                r.block('check_failed', slug, str(error) or type(error).__name__)
+                r.finish('could not be checked')
+            if r.status == envelope.SATISFIED:
+                # A goal cannot outlive the inputs it was verified against.
+                for dependency in goal.depends_on:
+                    lapses = results[dependency].expires_on
+                    if lapses:
+                        r.expire(date.fromisoformat(lapses))
         results[slug] = r
     return {g.slug: results[g.slug] for g in GOALS if g.slug in results}
 
 
-def in_scope(results):
-    return [r for r in results.values() if not BY_SLUG[r.goal].external]
-
-
 def complete(results):
-    return all(r.status == envelope.SATISFIED for r in in_scope(results))
+    return all(r.status == envelope.SATISFIED for r in results.values())

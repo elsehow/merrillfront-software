@@ -20,7 +20,3 @@ class YtdTaxPosition:
     @property
     def net_lt(self) -> Decimal:
         return self.lt_gains + self.lt_losses
-
-    @property
-    def net_total(self) -> Decimal:
-        return self.net_st + self.net_lt

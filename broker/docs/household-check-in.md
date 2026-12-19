@@ -1,6 +1,6 @@
 # Household check-in
 
-The private check-in CLI combines cash-flow review and the adopted household allocation policy. Its adapter provides observed holdings, a dated cash budget, an exchange rate, funding and allocation rules, and a retirement-withdrawal rule. Use `portfolio plan` to review the separate saved broker proposal.
+The private check-in CLI combines cash-flow review and the adopted household allocation policy. Its adapter provides observed holdings, a dated cash budget, an exchange rate, funding and allocation rules, and a retirement-withdrawal rule. Use `portfolio rebalance` to prepare the separate broker proposal.
 
 Provide the check-in with take-home earnings and household spending for the year to date or the trailing twelve months. The windows end at the last completed month. Compare either window or both. Report spending net of refunds and exclude transfers, investment purchases and the separately modeled tax bill. Exclude investment payouts from earnings.
 

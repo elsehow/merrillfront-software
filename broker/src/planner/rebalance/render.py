@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from . import envelope
-from .goals import BEYOND, BY_SLUG, GATES, INPUTS, RESULT, in_scope
+from .goals import BY_SLUG, GATES, INPUTS, RESULT
 
 MARKS = {envelope.SATISFIED: '✔', envelope.BLOCKED: '✖', envelope.NEEDS_USER: '?',
          envelope.WAITING: '·', envelope.UNASSESSED: '–'}
@@ -32,16 +32,15 @@ def _line(result):
 
 def diagram(results, as_of):
     """The progress view an operator shows after any goal changes state."""
-    scoped = in_scope(results)
-    met = sum(r.status == envelope.SATISFIED for r in scoped)
+    met = sum(r.status == envelope.SATISFIED for r in results.values())
     title = f'Rebalance as of {as_of}'
-    lines = [title + f'{met} of {len(scoped)} met'.rjust(WIDTH - len(title)), '']
-    for layer in (INPUTS, GATES, RESULT, BEYOND):
+    lines = [title + f'{met} of {len(results)} met'.rjust(WIDTH - len(title)), '']
+    for layer in (INPUTS, GATES, RESULT):
         rows = [r for r in results.values() if BY_SLUG[r.goal].layer == layer]
         if rows:
             lines.append(layer)
             lines += [_line(r) for r in rows]
-    steps = [step for r in scoped if r.status != envelope.SATISFIED for step in r.next_actions()[:1]]
+    steps = [step for r in results.values() if r.status != envelope.SATISFIED for step in r.next_actions()[:1]]
     if steps:
         lines.append('')
         ordered = [(label, s) for actor, label in (('user', 'you'), ('agent', 'agent'))
@@ -49,8 +48,8 @@ def diagram(results, as_of):
         for index, (label, step) in enumerate(ordered):
             head = f'{"Next" if index == 0 else "":<7}{label + ":":<7}({BY_SLUG[step["goal"]].number}) '
             lines.append(head + _clip(step.get('command') or step['instruction'], WIDTH - len(head)))
-    elif met == len(scoped):
-        lines += ['', 'The saved rebalance is ready for review. The broker rechecks the reviewed trades at export.']
+    elif met == len(results):
+        lines += ['', 'The saved rebalance is ready for review.']
     lines += ['', LEGEND]
     return '\n'.join(lines)
 

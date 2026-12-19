@@ -122,11 +122,6 @@ PYTHONPATH=. .venv/bin/python -m tools.facts.security_master review \
   --evidence-root reference-evidence \
   --valid-from 2026-10-28 --valid-to 2027-01-28 \
   --reason 'Document the reviewed evidence' --store registry
-
-MERRILLFRONT_MODE=demo PYTHONPATH=. .venv/bin/python -m tools.trades.composition \
-  --bundle bundle.json --portfolio invented-portfolio.json \
-  --security-master registry/INPUT_HASH.json --binary /path/to/synthetic/finplan \
-  --today 2026-10-28
 ```
 
 Review binds the exact exception receipt and selected security ID. An alias

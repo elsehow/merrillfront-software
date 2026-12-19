@@ -15,7 +15,7 @@ import click
 from .. import clock
 from . import actions, render
 from .context import IDENTITY_BASES, TARGET_BASES, Context
-from .goals import BY_SLUG, EXPECTED_ERRORS, GOALS, complete, evaluate, in_scope
+from .goals import BY_SLUG, EXPECTED_ERRORS, GOALS, complete, evaluate
 from .records import FILING_STATUSES
 from .workspace import Workspace, plain
 
@@ -127,10 +127,9 @@ def status_cmd(ctx):
     """Check every goal and show the progress diagram."""
     context = _context(ctx)
     results = evaluate(context)
-    scoped = in_scope(results)
-    steps = [step for r in scoped if r.status != 'satisfied' for step in r.next_actions()]
+    steps = [step for r in results.values() if r.status != 'satisfied' for step in r.next_actions()]
     payload = dict(evaluated_on=context.as_of.isoformat(), complete=complete(results),
-                   met=sum(r.status == 'satisfied' for r in scoped), assessed=len(scoped),
+                   met=sum(r.status == 'satisfied' for r in results.values()), assessed=len(results),
                    goals=[r.to_dict() for r in results.values()], next_actions=steps)
     _print(ctx, payload, render.diagram(results, context.as_of.isoformat()))
     if not payload['complete']:
@@ -149,7 +148,7 @@ def check_cmd(ctx, goal, replay):
     context = _context(ctx)
     result = evaluate(context, goal, **({'replay': True} if replay else {}))[goal]
     _print(ctx, result.to_dict(), render.detail(result))
-    if result.status != 'satisfied' and not BY_SLUG[goal].external:
+    if result.status != 'satisfied':
         ctx.exit(1)
 
 

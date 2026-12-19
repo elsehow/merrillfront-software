@@ -110,11 +110,11 @@ Maintenance commands, using those invented files and the fixture date:
 quarantined snapshot. Register direct file URLs rather than guessing provider
 download pages; provider URL changes require a catalog update and new import.
 
-`tools.trades.composition` provides a CLI accepting `--bundle`, `--portfolio`,
-`--binary` and `--today`. Existing exposure view, trade look-through and residual
-calibration CLIs accept `--composition-bundle`; they require their configured
-fund dependencies to be included. These are explicit opt-in paths and do not
-select a private software release or alter an existing recommendation.
+`tools.trades.composition` provides `prepare`, which builds the sealed inputs of
+a native company projection from a frozen bundle, and `project` and `paper`,
+which run the native executable on them. It has no command line. A frozen bundle
+is an explicit opt-in input and does not select a private software release or
+alter an existing recommendation.
 
 ## Coverage and unsupported assumptions
 
@@ -389,8 +389,8 @@ through `prepare/project` against an explicit date for a fresh calculation.
 
 `tax_optimize::composition_paper` and CLI `finplan composition-paper --request FILE`
 implement **one equal-dollar marked equity reallocation** on a declared grid.
-CLI access requires `MERRILLFRONT_MODE=demo`; Python transport also exposes
-`--paper` and a portfolio `paper_policy`. This is deliberately not the existing
+CLI access requires `MERRILLFRONT_MODE=demo`; Python transport exposes it as
+`tools.trades.composition.paper`. This is deliberately not the existing
 lot optimizer, a risk model or an account-aware tax/cost calculation. It has no
 quotes, share quantities, account routes, order output or execution capability.
 

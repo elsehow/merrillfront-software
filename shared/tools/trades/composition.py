@@ -4,7 +4,6 @@ Marked holdings can include any number of accounts. They must already be in
 the same USD valuation basis and reconciled by the existing holdings adapter.
 This module owns no accounting, simulation, risk penalty or trade ranking.
 """
-from datetime import date
 import hashlib
 import json
 from pathlib import Path
@@ -145,35 +144,3 @@ def paper(bundle, holdings, direct_rows, allocation, policy, *, binary, today, i
         raise ValueError('Native paper search returned incompatible inputs or eligibility')
     return seal(dict(schema_version=1, kind='native_composition_paper', inputs=inputs,
                      engine_id=engine_id, result=result, recommendation_eligible=False))
-
-
-def main():
-    import argparse
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--bundle', type=Path, required=True)
-    parser.add_argument('--portfolio', type=Path, required=True,
-                        help='JSON containing holdings, direct_rows, allocation, target_fund, target_basis '
-                             'and, without --security-master, identity_basis')
-    parser.add_argument('--binary', type=Path, required=True)
-    parser.add_argument('--today', type=date.fromisoformat, default=date.today())
-    parser.add_argument('--paper', action='store_true', help='Invented-only zero-friction grid; requires portfolio paper_policy')
-    parser.add_argument('--security-master', type=Path, help='Explicit immutable registry; selects security_master_v1')
-    args = parser.parse_args()
-    portfolio = json.loads(args.portfolio.read_text())
-    bundle = json.loads(args.bundle.read_text())
-    master = json.loads(args.security_master.read_text()) if args.security_master else None
-    basis = 'security_master_v1' if master is not None else stated(portfolio, 'identity_basis', IDENTITY_BASES)
-    if args.paper:
-        result = paper(bundle, portfolio['holdings'], portfolio['direct_rows'], portfolio['allocation'],
-            portfolio['paper_policy'], target_fund=portfolio['target_fund'], binary=args.binary, today=args.today,
-            identity_basis=basis, security_master=master)
-    else:
-        result = project(bundle, portfolio['holdings'], portfolio['direct_rows'],
-            portfolio['allocation'], target_fund=portfolio['target_fund'], binary=args.binary, today=args.today,
-            target_basis=stated(portfolio, 'target_basis', TARGET_BASES),
-            identity_basis=basis, security_master=master)
-    print(json.dumps(result, indent=2, sort_keys=True, allow_nan=False))
-
-
-if __name__ == '__main__':
-    main()

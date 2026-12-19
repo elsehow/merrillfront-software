@@ -18,11 +18,6 @@ class DividendView:
     unclassified: Decimal = Decimal(0)
     broker_interest_ytd: Decimal = Decimal(0)
 
-    @property
-    def projected_investment_income(self) -> Decimal:
-        """Dividend projection plus observed interest, with no invented future interest."""
-        return self.projected_eoy + self.broker_interest_ytd
-
 
 def compute_dividend_view(
     portfolio: Portfolio,

@@ -161,22 +161,6 @@ def test_stale_year_protocol_without_reporting_parts_is_refused(monkeypatch, tmp
         tax.assess_year(tax.engine_year(model().profile, fx_cad_per_usd=1))
 
 
-def test_expatriation_response_requires_its_scenario_allocation(monkeypatch):
-    request = tax.engine_year(model().profile, fx_cad_per_usd=1)
-    request.pop('operation')
-    scenario = {'operation': 'expatriation_year', 'trial': request,
-                'disposition': dict(st_gains=4321, lt_gains=0, st_losses=0,
-                                    lt_losses=0, exclusion=0)}
-    original_run = tax.subprocess.run
-    def without_allocation(*args, **kwargs):
-        response = json.loads(original_run(*args, **kwargs).stdout)
-        response.pop('expatriation')
-        return SimpleNamespace(stdout=json.dumps(response))
-    monkeypatch.setattr(tax.subprocess, 'run', without_allocation)
-    with pytest.raises(tax.TaxEngineUnavailable, match='assessment failed'):
-        tax.assess_year(scenario)
-
-
 @pytest.mark.parametrize('salary,change', [(3500, '-0.35'), (50000, '88'), (85000, '67.40'), (87400, '-28.60')])
 def test_requested_year_reaches_the_canadian_payroll_schedule(salary, change):
     # At $85,000, CPP falls from $4,230.45 + $416 to $4,209 + $332.

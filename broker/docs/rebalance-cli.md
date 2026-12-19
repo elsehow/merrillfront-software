@@ -26,6 +26,8 @@ provider parser changed.
 
 ## Goals
 
+There are nine goals.
+
 | # | Goal (`check` name) | Satisfied when |
 |---|---|---|
 | 1 | `portfolio` | Selected report loads, passes source evidence, and is within `max_data_staleness_days` |
@@ -38,22 +40,9 @@ provider parser changed.
 | 8 | `readiness` | Native readiness accepts the assembled inputs with no blockers |
 | 9 | `proposal` | A saved in-band, whole-share proposal from the rebalancing rule matches today's inputs exactly |
 
-Goal 10 runs in the broker at export. The trading settings in `config.yaml`, the
-rebalancing rule's among them, need no separate confirmation: a proposal records
-them, and changing one makes the saved proposal stale.
-With `IBKR_REBALANCE_WORKSPACE` set, broker review and export restore the selected
-proposal’s exact lots and whole-share orders against current inputs. Older bundles
-without retained execution data require a new proposal. Buy instructions require
-confirmed settled USD after the configured reserve. Pass the identifier shown by
-`portfolio plan` to `portfolio export --plan-id ID --pretrade-accounting accounting.json` in this workspace.
-
-Export requires dated opening evidence accepted by [native pretrade](../../shared/docs/pretrade.md).
-Sales are checked at the supplied marks. Purchases are checked at their limits
-against existing cash. When both files contain orders, a combined check also
-records observed replacement effects. Any refusal blocks the bundle.
-The bundle pairs `opening-trades.json` with its native receipt in `pretrade.json`. Actual
-fills, tax-lot selection and replacement windows still need reconciliation.
-A receipt grants no authority to submit orders.
+The trading settings in `config.yaml`, the rebalancing rule's among them, need no separate
+confirmation: a proposal records them, and changing one makes the saved proposal
+stale.
 
 A goal whose dependencies are unmet is `waiting`. A satisfied goal expires with
 its inputs (`expires_on`). Confirmations (5, 6) bind a fingerprint of what
@@ -260,6 +249,3 @@ companies.
 - The required-fund set is derived (equity funds held or eligible, plus the
   benchmark); native readiness remains the authority on sufficiency.
 - Tests use invented inputs only. Passing them is not model validation.
-
-Export prices each stage's fees from the configured commission schedule at
-the supplied sale marks and purchase limits.

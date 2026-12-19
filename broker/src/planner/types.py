@@ -60,15 +60,6 @@ class TaxLot:
         as_of = as_of or clock.today()
         return is_long_term_holding(self.holding_period_date, as_of)
 
-    def days_until_long_term(self, as_of: date | None = None) -> int | None:
-        """Days from ``as_of`` until the first day a sale is long-term, or
-        None if already long-term. 1 means "tomorrow"."""
-        as_of = as_of or clock.today()
-        anniversary = long_term_anniversary(self.holding_period_date)
-        if as_of > anniversary:
-            return None
-        return (anniversary - as_of).days + 1
-
 
 @dataclass(frozen=True)
 class Cash:
@@ -113,11 +104,6 @@ class Cash:
         The cross-currency valuation remains in `amount`.
         """
         return dict(self.balances).get('USD', Decimal(0)) if self.balances else self.amount
-
-    @property
-    def foreign(self) -> tuple[tuple[str, Decimal], ...]:
-        """Per-currency balances excluding the base currency."""
-        return tuple((c, a) for c, a in self.balances if c != self.currency)
 
     def __float__(self) -> float:
         """Enable float(cash) conversion."""
@@ -260,11 +246,6 @@ class Portfolio:
     def total_value(self) -> Decimal:
         """Total portfolio value (sum of lot market values + cash)."""
         return sum(lot.market_value for lot in self.lots) + self.cash.amount
-
-    @property
-    def total_cost_basis(self) -> Decimal:
-        """Total cost basis across all lots."""
-        return sum(lot.cost_basis for lot in self.lots)
 
     def __float__(self) -> float:
         """Enable float(portfolio) - returns total_value."""

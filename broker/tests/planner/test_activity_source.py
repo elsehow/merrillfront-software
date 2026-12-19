@@ -9,7 +9,6 @@ import pytest
 
 from src.planner.activity_source import load_activity
 from src.planner.loader import ParseError, load_portfolio
-from src.planner.optimizer.native import export_order_terms
 
 
 def bundle(root):
@@ -64,11 +63,9 @@ def test_import_resolves_character_without_double_counting(tmp_path):
             sum(t.realized_pnl for t in detail if t.is_long_term())) == (-80, 50)
     # The reported stock total includes broker summary-only event gains too.
     assert book.reported_stock_ytd == (-80, 60)
-    assert D(export_order_terms(book)['available_usd']) == 50  # unsettled USD and CAD are not spendable USD
     from src.planner.income import compute_dividend_view
     view = compute_dividend_view(book)
     assert view.ytd_total == 5  # interest must not inflate dividend yield
-    assert view.projected_investment_income == view.projected_eoy + 2
     assert view.projected_qualified == 0
 
 

@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from src.planner.config import load_symbol_mapping
-from src.planner.exposure import calculate_exposure, exposure_percentages, primary_class
+from src.planner.exposure import calculate_exposure, primary_class
 from src.planner.types import TaxLot
 
 
@@ -102,22 +102,6 @@ _default_stock:
         exposure = calculate_exposure(lots, mapping)
 
         assert exposure["US"] == Decimal("5000")
-
-
-class TestExposurePercentages:
-    """Tests for exposure_percentages function."""
-
-    def test_calculates_percentages(self):
-        """Converts absolute exposure to 0-1 percentages."""
-        exposure = {
-            "US": Decimal("6000"),
-            "INTL": Decimal("4000"),
-        }
-
-        percentages = exposure_percentages(exposure)
-
-        assert percentages["US"] == Decimal("0.6")
-        assert percentages["INTL"] == Decimal("0.4")
 
 
 class TestPrimaryClass:

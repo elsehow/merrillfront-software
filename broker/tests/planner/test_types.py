@@ -90,21 +90,6 @@ class TestTaxLot:
         assert is_long_term_holding(date(2025, 7, 4), date(2026, 7, 4)) is False
         assert is_long_term_holding(date(2025, 7, 4), date(2026, 7, 5)) is True
 
-    def test_days_until_long_term_counts_to_the_day_after_the_anniversary(self):
-        lot = self._lot(date(2025, 2, 5))
-        assert lot.days_until_long_term(date(2025, 2, 5)) == 366  # 2026-02-06
-        assert lot.days_until_long_term(date(2026, 2, 5)) == 1    # tomorrow
-        assert lot.days_until_long_term(date(2026, 2, 6)) is None
-
-    def test_days_until_long_term_across_a_leap_day(self):
-        lot = self._lot(date(2024, 2, 28))
-        assert lot.days_until_long_term(date(2024, 2, 28)) == 367
-        assert lot.days_until_long_term(date(2025, 2, 28)) == 1
-
-    def test_days_until_long_term_returns_none_when_long_term(self):
-        lot = self._lot(date(2024, 1, 1))
-        assert lot.days_until_long_term(date(2025, 6, 1)) is None
-
 
 class TestCash:
     """Tests for Cash dataclass."""

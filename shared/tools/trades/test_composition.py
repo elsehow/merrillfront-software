@@ -19,21 +19,6 @@ def bundle(tmp_path):
     return store.freeze(['VT'], date(2026, 10, 5))
 
 
-def test_shared_consumers_read_same_snapshot_without_mutable_cache(tmp_path):
-    from tools.facts.exposures import composition_inputs
-    frozen = bundle(tmp_path)
-    funds, receipts = composition_inputs(None, {'VT': {}}, {}, date(2026, 10, 5), bundle=frozen)
-    assert funds['VT']['rows'][0]['weight'] == 1
-    assert receipts[0]['snapshot_id'] == frozen['snapshots']['VT']['content_sha256']
-    with pytest.raises(ValueError, match='dependencies'):
-        composition_inputs(None, {'MISSING': {}}, {}, date(2026, 10, 5), bundle=frozen)
-    with pytest.raises(ValueError, match='configured source'):
-        composition_inputs(None, {'VT': {'url': 'https://changed.invalid'}}, {}, date(2026, 10, 5), bundle=frozen)
-    strict = dict(max_checked_age_days=7, max_holdings_age_days={'vanguard': 1})
-    with pytest.raises(ValueError, match='Holdings are'):
-        composition_inputs(None, {'VT': {}}, strict, date(2026, 10, 5), bundle=frozen)
-
-
 def test_transport_binds_direct_identities_allocation_and_holdings(tmp_path):
     frozen = bundle(tmp_path)
     holdings = [dict(symbol='A', asset_class='Equity', value_usd='100')]

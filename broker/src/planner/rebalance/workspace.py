@@ -209,9 +209,3 @@ class Workspace:
                     if file_digest(path) != file_digest(directory / path.name):
                         raise ValueError('Existing proposal directory differs from its run identity')
         return self.put('proposal', payload) if select else record
-
-    def new_directory(self, *parts):
-        """A directory that must not already exist: outputs are never overwritten."""
-        path = self.root.joinpath(*parts)
-        path.mkdir(parents=True, exist_ok=False)
-        return path

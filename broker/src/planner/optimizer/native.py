@@ -1,4 +1,4 @@
-"""Transport planner data to the Rust rule, order review and fee schedule."""
+"""Transport planner data to the Rust rule and order review."""
 from decimal import Decimal
 import json
 import os
@@ -25,15 +25,6 @@ def invoke(operation, request):
     if result.returncode:
         raise ValueError(f'Native {operation} failed. {result.stderr.strip()}')
     return json.loads(result.stdout)
-
-
-def export_order_terms(portfolio, **terms):
-    """Use explicit USD evidence for staged order pricing and funding."""
-    return invoke('export_order_terms', dict(
-        reported_usd=dict(portfolio.cash.balances).get('USD'),
-        settled_usd=dict(portfolio.cash.settled_balances).get('USD'),
-        **terms,
-    ))
 
 
 def _unsupported(x):

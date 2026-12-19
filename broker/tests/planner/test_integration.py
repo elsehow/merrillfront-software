@@ -43,11 +43,10 @@ class TestPackageExports:
         assert issubclass(ParseError, Exception)
 
     def test_exposure_exported(self):
-        """Test that exposure functions are exported."""
-        from src.planner import calculate_exposure, exposure_percentages
+        """Test that the exposure function is exported."""
+        from src.planner import calculate_exposure
 
         assert callable(calculate_exposure)
-        assert callable(exposure_percentages)
 
     def test_all_list_complete(self):
         """Test that __all__ contains all expected exports."""
@@ -74,7 +73,6 @@ class TestPackageExports:
             "ParseError",
             # Exposure
             "calculate_exposure",
-            "exposure_percentages",
             # Consolidation
             "YtdTaxPosition",
             # Portfolio summaries

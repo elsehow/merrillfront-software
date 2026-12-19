@@ -32,14 +32,6 @@ def verify_bundle(manifest: Path, *, directory=None):
     return _read('verify', manifest, directory=directory)
 
 
-def security_positions(manifest: Path):
-    """Return security metadata from the verified report."""
-    report = _read('security', manifest)
-    for row in report['positions']:
-        row['value_usd'] = float(row['value_usd'])
-    return report['audit'], report['positions']
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('command', choices=['check', 'verify'])
