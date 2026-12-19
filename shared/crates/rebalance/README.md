@@ -85,6 +85,16 @@ covers scaled magnitudes and proportional division of commissions.
 Grouping lots, scaling decimal inputs and reading the sale reports still
 require separate checks.
 
+The review's sale check and purchase check are proved functions
+([basket check proof](../../spec/Merrillfront/Household/BrokerBasketCheck.lean)).
+The review gives them the lots and sales in share units, a number for each
+symbol, the barred symbols, the days of recent losses and the statutory window,
+and reports their first refusal. When the sale check accepts, every sale names
+a lot once, sells more than nothing and no more than the lot holds, and a sale
+of part of a share is of a position whose lots are all sold. When the purchase
+check accepts, no purchase is of a barred symbol, of a symbol with a loss in
+the window, or of a symbol already bought.
+
 The broker replays retained orders against current inputs. The native receipt
 supplies the opening and closing allocations. Changes to the bound software or
 inputs require fresh preparation.

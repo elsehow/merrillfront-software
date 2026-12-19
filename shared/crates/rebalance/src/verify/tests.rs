@@ -11,7 +11,7 @@ fn example() -> Value {
                   "basis_usd": "300", "price_usd": "100", "acquired": "2022-05-01",
                   "holding_started": "2022-05-01", "exposure": {"US": "1"}}],
         "sells": [{"symbol": "OLD", "lot": 0, "lot_id": "invented-lot-1", "quantity": "1",
-                   "value": "100", "pnl": "-50", "action": "rebal_sell", "exposure": {"US": "1"}}],
+                   "value": "100", "pnl": "-50", "exposure": {"US": "1"}}],
         "buys": [{"symbol": "ALT", "asset_class": "US", "quantity": 1, "value": "90", "exposure": {"US": "1"}}],
         "orders": [{"symbol": "ALT", "asset_class": "US", "shares": 1, "mark": "90", "limit": "90.90",
                     "limit_value": "90.90", "exposure": {"US": "1"}}],
@@ -169,15 +169,10 @@ fn checks_recent_and_contemporaneous_replacement_risk() {
 }
 
 #[test]
-fn fractional_orders_and_consolidations_require_the_entire_position() {
+fn a_fraction_of_a_share_requires_the_entire_position() {
     let mut v = example();
     v["sells"][0]["quantity"] = json!("0.5");
     assert!(violation(&check(v), "required_exit"));
-    let mut v = example();
-    v["sells"][0]["action"] = json!("consolidate");
-    let r = check(v);
-    assert!(violation(&r, "required_exit"));
-    assert!(violation(&r, "lot_quantity"));
 }
 
 #[test]
@@ -268,13 +263,134 @@ fn internally_consistent_order_is_checked_against_the_frozen_quote() {
 }
 
 #[test]
-fn non_tradable_symbols_and_unknown_actions_make_a_sale_ineligible() {
+fn non_tradable_symbols_make_a_sale_ineligible() {
     let mut v = example();
     v["non_tradable"] = json!(["OLD"]);
     assert!(violation(&check(v), "sale_eligibility"));
+}
+
+/// Two lots of one symbol (2 and 3 shares) and a lot of another (1 share), so
+/// that a sale can take part of a share while another lot of its symbol stays.
+fn lots_and_sales() -> Value {
     let mut v = example();
-    v["sells"][0]["action"] = json!("other");
-    assert!(violation(&check(v), "sale_eligibility"));
+    let mut more = v["lots"][0].clone();
+    more["lot_id"] = json!("invented-lot-2");
+    more["quantity"] = json!("3");
+    more["basis_usd"] = json!("450");
+    let mut other = v["lots"][0].clone();
+    other["symbol"] = json!("NEW");
+    other["lot_id"] = json!("invented-lot-3");
+    other["quantity"] = json!("1");
+    other["basis_usd"] = json!("150");
+    v["lots"].as_array_mut().unwrap().push(more);
+    v["lots"].as_array_mut().unwrap().push(other);
+    v["tax"] = Value::Null;
+    v
+}
+
+fn sell(v: &mut Value, lot: usize, quantity: &str) {
+    let source = v["lots"]
+        .get(lot)
+        .cloned()
+        .unwrap_or_else(|| v["lots"][0].clone());
+    let sale = json!({
+        "symbol": source["symbol"], "lot": lot, "lot_id": source["lot_id"],
+        "quantity": quantity, "value": "0", "pnl": "0", "exposure": {"US": "1"}
+    });
+    v["sells"].as_array_mut().unwrap().push(sale);
+}
+
+fn kinds(r: &Receipt) -> Vec<&'static str> {
+    r.violations.iter().map(|v| v.kind).collect()
+}
+
+#[test]
+fn the_proved_sale_check_names_each_refusal_by_its_kind() {
+    let rejected = |v: Value, kind: &str| {
+        let r = check(v);
+        assert!(violation(&r, kind), "{kind}: {:?}", r.violations);
+    };
+    let mut v = lots_and_sales();
+    v["sells"] = json!([]);
+    sell(&mut v, 1, "3");
+    sell(&mut v, 1, "3");
+    rejected(v, "lot_quantity");
+    let mut v = lots_and_sales();
+    v["sells"] = json!([]);
+    sell(&mut v, 1, "3.000000001");
+    rejected(v, "lot_quantity");
+    let mut v = lots_and_sales();
+    v["sells"] = json!([]);
+    sell(&mut v, 7, "1");
+    rejected(v, "lot_identity");
+    // Part of a share of OLD while its second lot stays.
+    let mut v = lots_and_sales();
+    v["sells"] = json!([]);
+    sell(&mut v, 0, "1.5");
+    rejected(v.clone(), "required_exit");
+    // Every lot of OLD is sold, the second in part: still a lot not sold in full.
+    sell(&mut v, 1, "1");
+    rejected(v.clone(), "required_exit");
+    // A whole share of OLD, or the part-share sale of the whole position, is not refused.
+    let mut v = lots_and_sales();
+    v["sells"] = json!([]);
+    sell(&mut v, 0, "1");
+    sell(&mut v, 2, "1");
+    let r = check(v);
+    assert!(!kinds(&r).contains(&"required_exit"), "{:?}", r.violations);
+    assert!(!kinds(&r).contains(&"lot_quantity"), "{:?}", r.violations);
+}
+
+#[test]
+fn a_part_share_of_a_position_sold_in_every_lot_is_not_refused() {
+    let mut v = lots_and_sales();
+    v["lots"][0]["quantity"] = json!("1.5");
+    v["sells"] = json!([]);
+    sell(&mut v, 0, "1.5");
+    sell(&mut v, 1, "3");
+    let r = check(v);
+    assert!(!violation(&r, "required_exit"), "{:?}", r.violations);
+    assert!(!violation(&r, "lot_quantity"), "{:?}", r.violations);
+}
+
+#[test]
+fn a_barred_purchase_is_a_wash_sale_or_an_ineligible_one_by_why() {
+    let mut v = example();
+    v["blocked_buys"] = json!(["ALT"]);
+    let r = check(v);
+    assert!(violation(&r, "wash_sale") && !violation(&r, "buy_eligibility"));
+    let mut v = example();
+    v["non_tradable"] = json!(["ALT"]);
+    let r = check(v);
+    assert!(violation(&r, "buy_eligibility") && !violation(&r, "wash_sale"));
+}
+
+#[test]
+fn a_second_purchase_of_a_symbol_is_a_mismatch_of_orders() {
+    let mut v = example();
+    let again = v["buys"][0].clone();
+    v["buys"].as_array_mut().unwrap().push(again);
+    assert!(violation(&check(v), "order_match"));
+}
+
+/// The proved purchase check takes the statutory window as a number of days. A loss
+/// is recent exactly when the old condition said so: not after the day of the
+/// order, and within `Window::STATUTORY` of it.
+#[test]
+fn the_loss_window_the_proved_check_uses_is_the_statutory_one() {
+    let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+    assert_eq!(basket::window(as_of), Ok(30));
+    for offset in -40_i64..=40 {
+        let day = as_of + chrono::Duration::days(offset);
+        let mut v = example();
+        v["recent_losses"] = json!({"ALT": [day.to_string()]});
+        let old = day <= as_of && Window::STATUTORY.contains_delta(offset);
+        assert_eq!(
+            violation(&check(v), "wash_sale"),
+            old,
+            "a loss {offset} days from the order"
+        );
+    }
 }
 
 #[test]

@@ -8,6 +8,7 @@ use tax::replacement_window::Window;
 use tax_optimize::composition_optimizer as composition;
 
 use books::broker_cash as cash;
+mod basket;
 mod ledger;
 mod reprice;
 pub(crate) use reprice::TaxContext;
@@ -64,7 +65,6 @@ pub(crate) struct Sell {
     pub(crate) lot: usize,
     pub(crate) lot_id: Option<String>,
     pub(crate) symbol: String,
-    pub(crate) action: String,
     pub(crate) quantity: Decimal,
     pub(crate) value: Decimal,
     pub(crate) pnl: Decimal,
@@ -387,8 +387,6 @@ fn check_loss(
 
 fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
     let mut sold = vec![Decimal::ZERO; r.lots.len()];
-    let mut complete = BTreeSet::new();
-    let mut exits = BTreeSet::new();
     let mut source_ids = BTreeSet::new();
     let mut realized = GrossRealized::default();
     for lot in &r.lots {
@@ -402,8 +400,8 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
         }
     }
     for s in &r.sells {
+        // The proved sale check below refuses a sale of a lot that does not exist.
         let Some(lot) = r.lots.get(s.lot) else {
-            out.reject("lot_identity", format!("Unknown source lot {}", s.lot));
             continue;
         };
         if s.symbol != lot.symbol || s.lot_id != lot.lot_id || s.exposure != lot.exposure {
@@ -415,13 +413,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 ),
             );
         }
-        if r.non_tradable.contains(&s.symbol)
-            || !matches!(
-                s.action.as_str(),
-                "sell" | "swap" | "harvest" | "rebal_sell" | "consolidate"
-            )
-            || lot.price_usd <= Decimal::ZERO
-        {
+        if r.non_tradable.contains(&s.symbol) || lot.price_usd <= Decimal::ZERO {
             out.reject(
                 "sale_eligibility",
                 format!("Sale of {} source lot {} is ineligible", s.symbol, s.lot),
@@ -444,40 +436,9 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             check_loss(r, s.lot, false, out)?;
         }
         realized.record(pnl);
-        if !sold[s.lot].is_zero()
-            || s.quantity > lot.quantity
-            || (s.action != "rebal_sell" && s.quantity != lot.quantity)
-        {
-            out.reject(
-                "lot_quantity",
-                format!(
-                    "Invalid repeated, oversized or non-whole lot sale of {} source lot {}",
-                    s.symbol, s.lot
-                ),
-            );
-        }
         sold[s.lot] += s.quantity;
-        if !s.quantity.fract().is_zero() {
-            complete.insert(s.symbol.as_str());
-        }
-        if s.action == "consolidate" {
-            exits.insert(s.symbol.as_str());
-        }
     }
-    complete.extend(&exits);
-    for symbol in complete {
-        if !r.lots.iter().any(|l| l.symbol == symbol)
-            || r.lots
-                .iter()
-                .enumerate()
-                .any(|(i, l)| l.symbol == symbol && sold[i] != l.quantity)
-        {
-            out.reject(
-                "required_exit",
-                format!("{symbol} requires the sale of every source lot"),
-            );
-        }
-    }
+    basket::sales(r, out)?;
     let mut symbol_orders = BTreeMap::<_, (Decimal, Decimal)>::new();
     let mut fallback_keys = BTreeMap::<_, usize>::new();
     for (i, lot) in r.lots.iter().enumerate() {
@@ -542,37 +503,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
     }
     let mut buys = BTreeSet::new();
     for b in &r.buys {
-        if !buys.insert(&b.symbol) {
-            out.reject(
-                "order_match",
-                format!("Multiple plan buys for {}", b.symbol),
-            );
-        }
-        if exits.contains(b.symbol.as_str()) {
-            out.reject(
-                "required_exit",
-                format!("{} cannot be repurchased in a complete exit", b.symbol),
-            );
-        }
-        if r.non_tradable.contains(&b.symbol) {
-            out.reject(
-                "buy_eligibility",
-                format!("{} is ineligible for purchase", b.symbol),
-            );
-        }
-        let prior = r.recent_losses.get(&b.symbol).is_some_and(|v| {
-            v.iter().any(|day| {
-                *day <= r.as_of
-                    && Window::STATUTORY
-                        .contains_delta(day.signed_duration_since(r.as_of).num_days())
-            })
-        });
-        if r.blocked_buys.contains(&b.symbol) || prior {
-            out.reject(
-                "wash_sale",
-                format!("Recent loss sale restricts buying {}", b.symbol),
-            );
-        }
+        buys.insert(&b.symbol);
         let Some(o) = orders.get(&b.symbol) else {
             out.reject(
                 "order_match",
@@ -620,7 +551,7 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
             "Rounded orders contain a buy missing from the plan",
         );
     }
-    Ok(())
+    basket::buys(r, out)
 }
 
 fn check_allocation(r: &Request, book: &ledger::Booking, out: &mut Receipt) {

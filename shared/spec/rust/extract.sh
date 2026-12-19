@@ -29,12 +29,13 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::broker_cash::size --start-from books::broker_cash::remaining \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
+    --start-from books::basket::check_sales --start-from books::basket::check_buys \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

@@ -134,7 +134,6 @@ pub(crate) fn verifier_request(
             lot: sale.lot,
             lot_id: lot.lot_id.clone(),
             symbol: sale.symbol.clone(),
-            action: "rebal_sell".into(),
             quantity: sale.shares,
             value: sale.value_usd,
             pnl: sale.gain_usd,

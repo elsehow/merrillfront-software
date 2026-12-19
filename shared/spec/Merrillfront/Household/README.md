@@ -24,6 +24,7 @@ Canada's are in `../Law/Facts.lean`.
 | [BrokerSaleRows.lean](BrokerSaleRows.lean) | Checks a symbol order's lot indices, quantities, rounded proceeds and allocated commissions. |
 | [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
 | [BrokerPurchases.lean](BrokerPurchases.lean) | Proves that the rule's purchases, sized in whole shares and cents, leave the protected cash. |
+| [BrokerBasketCheck.lean](BrokerBasketCheck.lean) | Proves that when the order review's sale check or purchase check accepts, the property holds: each sale names a lot once and sells no more than it holds, part of a share is sold only from a position sold in every lot, and no purchase is barred, follows a recent loss, or repeats a security. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders
@@ -79,7 +80,19 @@ sizing of the funds in a chain as the theorem supposes. It must post the rows
 that sizing returned, which the theorem takes as given, and a plan's
 slice lengths must leave room for its calls.
 
-Regenerate the book, rounding and posting translations together with
+`Native.check_sales_spec` and `Native.sold_le_held` are about the order review's
+sale check. The check never fails. When it accepts, every sale names a lot and
+sells more than nothing and no more than the lot holds, no two sales name the
+same lot, so the units sold from each lot add up to no more than it holds, and a
+sale of part of a share is of a security all of whose lots are sold in full.
+`Native.check_buys_spec` is about the purchase check, which also never fails.
+When it accepts, no security bought is barred, no loss on a security bought was
+realized on a day no later than today and no more than the window before it, and
+no security is bought twice. The caller supplies the conversion of shares to
+units, which securities are barred, the loss days (as day numbers), and the
+window.
+
+Regenerate the book, rounding, posting and basket-check translations together with
 `sh spec/rust/extract.sh` from the shared root.
 
 ## The household

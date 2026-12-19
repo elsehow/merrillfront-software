@@ -35,6 +35,7 @@ fn the_proof_is_about_these_books() {
             "src/lib.rs",
             "src/broker_cash.rs",
             "src/rounding.rs",
+            "src/basket.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );
@@ -55,7 +56,11 @@ fn public_book_operations_have_proof_links() {
     let mut links = index
         .lines()
         .filter_map(|line| line.trim_start().strip_prefix("covers ``books."))
-        .filter(|row| !row.starts_with("broker_cash.") && !row.starts_with("rounding."))
+        .filter(|row| {
+            !row.starts_with("broker_cash.")
+                && !row.starts_with("rounding.")
+                && !row.starts_with("basket.")
+        })
         .map(|row| {
             row.split_whitespace()
                 .next()
@@ -87,6 +92,7 @@ fn public_order_and_rounding_operations_have_proof_links() {
             "rounding",
             include_str!("../../../spec/rust/src/rounding.rs"),
         ),
+        ("basket", include_str!("../../../spec/rust/src/basket.rs")),
     ] {
         for name in source
             .lines()

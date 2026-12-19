@@ -13,6 +13,7 @@ import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
+import Merrillfront.Household.BrokerBasketCheck
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -159,6 +160,10 @@ run_cmd do
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.purchases_funded
   covers ``books.broker_cash.keeps_reserve ``Merrillfront.BrokerCash.Native.reserve_kept
   covers ``books.broker_cash.plan ``Merrillfront.BrokerCash.Native.plan_returns
+  -- The sale and purchase checks of an order review: when each accepts, the property holds.
+  covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.check_sales_spec
+  covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.sold_le_held
+  covers ``books.basket.check_buys ``Merrillfront.BrokerCash.Native.check_buys_spec
   covers ``lot_index.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``lot_index.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
