@@ -494,7 +494,7 @@ fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
     stocks.acquire(0, 0, date, 1., [0.2, 0.]).unwrap();
     stocks.acquire(0, 1, date, 2., [1.6, 4.]).unwrap();
     let step = [Some(Inheritance::new(RATE as u64, date)), None, None];
-    stocks.pass(0, &step, false, quote_of(1.006), 1.006, RATE as u64);
+    stocks.pass(0, &step, false, quote_of(1.006), RATE as u64);
     // The first lot now carries $1.01, the second $2.01 for two units.
     // The identical quote leaves the second lot first in the sale order.
     let mut gains = [[0; 3]; 2];

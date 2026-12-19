@@ -198,7 +198,7 @@ impl Ledger {
         let deemed = death.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale;
         let fx = rate_of(self.usd_per_cad * level);
         for (book, price) in self.books.iter_mut().zip(self.price) {
-            let gain = book.pass(decedent, &inheritances, deemed, quote_of(price), price, fx);
+            let gain = book.pass(decedent, &inheritances, deemed, quote_of(price), fx);
             add_canadian(&mut self.gains, decedent, gain);
         }
         let mut cash = [0; 2];

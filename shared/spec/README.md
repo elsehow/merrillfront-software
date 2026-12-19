@@ -220,8 +220,8 @@ to choose the next caller to check.
     amount round up). The postings and the year's figures (`postings.rs`,
     `year.rs`) contain no floating point and pass the Lean translator as a
     trial; they are not yet translated in the build or proved. Floating point
-    remains in the market figures and their conversion, the rebalance band,
-    the real-dollar views callers read, and the order in which lots are sold.
+    remains in the market figures and their conversion, the rebalance band and
+    the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,
     one taxable account, no wash sales and no account reserved from spending.
     Equivalence across pricing, income, succession and annual assessment is

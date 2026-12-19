@@ -921,10 +921,13 @@ What the ledger is:
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
-  `planning_resources`, `deferred_gain_tax` and the six report totals), and in
-  the key that orders lots for sale, highest US cost first. Lots whose cost
-  for a unit is equal in exact arithmetic can compare unequal in that key, so
-  no stated rule orders them.
+  `planning_resources`, `deferred_gain_tax` and the six report totals). A
+  sale takes the lot with the highest US cost of a share first: the price it
+  was bought at, or stepped up to at a death, or for a lot held at the start
+  its cost divided by its units, rounded to 1e-8 of a cent. At an equal cost
+  it takes the lot acquired later, then the one entered later
+  (`sells_before` in `postings.rs`). No floating point; no Lean statement of
+  the rule exists yet.
 * `Ledger::pay` reports a payment made in full as the amount asked.
 
 The ledger differs from the specification in these ways, each visible in

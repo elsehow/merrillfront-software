@@ -124,6 +124,35 @@ fn ratio_up(n: u128, d: u128) -> Option<u64> {
     }
 }
 
+/// What orders a taxable lot for sale: its US cost of one share, in the units
+/// of a quote; the book day it was acquired; and its place in the order the
+/// lots entered the books (distinct for every lot).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LotKey {
+    pub(crate) cost: u64,
+    pub(crate) day: u64,
+    pub(crate) entered: u64,
+}
+
+/// Whether the lot `a` is sold before the lot `b`: the one whose US cost of a
+/// share is higher; at an equal cost the one acquired later; then the one that
+/// entered the books later.
+pub(crate) fn sells_before(a: LotKey, b: LotKey) -> bool {
+    if a.cost != b.cost {
+        a.cost > b.cost
+    } else if a.day != b.day {
+        a.day > b.day
+    } else {
+        a.entered > b.entered
+    }
+}
+
+/// The US cost of one share of a lot of `units` that cost `cents`, in the
+/// units of a quote, rounded to the nearest whole.
+pub(crate) fn cost_of_a_share(cents: u64, units: u64) -> Option<u64> {
+    ratio(cents as u128 * PER_CENT, units as u128)
+}
+
 /// The cents `units` are worth at `quote`.
 pub(crate) fn worth(units: u64, quote: u64) -> Option<u64> {
     ratio(units as u128 * quote as u128, PER_CENT)
@@ -950,6 +979,36 @@ mod tests {
         bill = 40;
         assert_eq!(carry(&mut bill, &mut overdue, 40, 40), Ok(10));
         assert_eq!((bill, overdue), (80, 40));
+    }
+
+    fn key(cost: u64, day: u64, entered: u64) -> LotKey {
+        LotKey { cost, day, entered }
+    }
+
+    #[test]
+    fn the_sale_order_is_the_higher_cost_then_the_later_day_then_the_later_entry() {
+        assert!(sells_before(key(5, 1, 0), key(4, 9, 9)));
+        assert!(!sells_before(key(4, 9, 9), key(5, 1, 0)));
+        assert!(sells_before(key(5, 9, 0), key(5, 1, 9)));
+        assert!(sells_before(key(5, 9, 3), key(5, 9, 2)));
+        assert!(!sells_before(key(5, 9, 2), key(5, 9, 3)));
+        assert!(!sells_before(key(5, 9, 2), key(5, 9, 2)));
+        assert!(sells_before(key(u64::MAX, 0, 0), key(u64::MAX - 1, 9, 9)));
+        assert!(sells_before(key(1, 0, 0), key(0, 9, 9)));
+    }
+
+    #[test]
+    fn the_cost_of_a_share_is_the_rounded_quotient_in_quote_units() {
+        // A cent is PER_CENT quote units; 3 cents for 7 units, 6 for 14.
+        assert_eq!(cost_of_a_share(3, 7), cost_of_a_share(6, 14));
+        assert_eq!(cost_of_a_share(3, 7), Some(4_285_714_285_714_286));
+        // Exact, and ties to even: 1 cent for 2 * PER_CENT units is a half.
+        assert_eq!(cost_of_a_share(1, 1), Some(PER_CENT as u64));
+        assert_eq!(cost_of_a_share(1, 2 * PER_CENT as u64), Some(0));
+        assert_eq!(cost_of_a_share(3, 2 * PER_CENT as u64), Some(2));
+        assert_eq!(cost_of_a_share(0, 5), Some(0));
+        assert_eq!(cost_of_a_share(1, 0), None);
+        assert_eq!(cost_of_a_share(u64::MAX, 1), None);
     }
 
     #[test]

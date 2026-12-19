@@ -31,7 +31,12 @@
 //! one sale can differ from the cash by at most half a cent per lot piece.
 //!
 //! Spending draws accounts in the declared order, cash before bonds before
-//! stocks. A taxable sale takes the highest US cost first and realizes a US
+//! stocks. A taxable sale takes the lot with the highest US cost of a share
+//! first: the price it was bought at, or stepped up to at a death, or for a
+//! lot held at the start its cost divided by its units, rounded to 1e-8 of a
+//! cent. At an equal cost it takes the lot acquired later, then the one
+//! entered later. No floating point; no Lean statement of the rule exists
+//! yet. The sale realizes a US
 //! specific-lot gain and a Canadian pooled-cost gain through
 //! [`books::Books::sell`]. Costs stay nominal while the views are
 //! real, so gains include inflation. Each December the US federal schedule and

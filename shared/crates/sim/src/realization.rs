@@ -39,16 +39,6 @@ impl Inheritance {
         u128::from(self.share) >= RATE
     }
 
-    /// The order of a lot after the step-up: its cost a unit moves toward the
-    /// `price` by the share (a lot order, not an amount).
-    pub(crate) fn priority(&self, priority: f64, price: f64) -> f64 {
-        if self.whole() {
-            price
-        } else {
-            priority + (self.share as f64 / RATE as f64) * (price - priority)
-        }
-    }
-
     /// The basis, in cents, of a lot worth `value` after the step-up.
     pub(crate) fn basis(&self, basis: u64, value: u64) -> Option<u64> {
         step_up(basis, value, self.share)

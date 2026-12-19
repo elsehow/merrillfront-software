@@ -8,7 +8,7 @@ use super::{
     lot_index::{
         GROUP, PoolBook, Proceeds, SaleBook, Ticket, liquidate, refresh_pool_entry, shard,
     },
-    postings::{convert, units_for, units_to_raise, worth},
+    postings::{LotKey, convert, cost_of_a_share, sells_before, units_for, units_to_raise, worth},
     year::{Gains, Rows, clamp, deemed, deemed_gain, gain_of, record},
 };
 use crate::{
@@ -21,9 +21,41 @@ use std::sync::{Arc, OnceLock};
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Scheduling {
     pub(super) date: Date,
-    /// Two lots stepped up at the same quote must remain tied even if
-    /// rounding their total costs to cents gave different unit ratios.
-    priority: f64,
+    /// A sale takes the lot with the highest US cost of a share first: the
+    /// price it was bought at, or stepped up to at a death, or for a lot held
+    /// at the start its cost divided by its units, rounded to 1e-8 of a cent
+    /// (`cost`, in the units of a quote). At an equal cost it takes the lot
+    /// acquired later (the `date` the ticket carries, which a step-up may
+    /// move), then the one `entered` later. No floating point; no Lean
+    /// statement of the rule exists yet. The cost is set on receipt or at a
+    /// step-up and a partial sale leaves it. The list is kept ascending by
+    /// this order and sold from its end.
+    cost: u64,
+    /// Distinct for every lot of these holdings, never changed, so the order
+    /// is total and does not depend on the stability of a sort.
+    entered: u64,
+}
+
+impl Scheduling {
+    fn key(&self) -> LotKey {
+        LotKey {
+            cost: self.cost,
+            day: day(self.date),
+            entered: self.entered,
+        }
+    }
+}
+
+/// The list order: the lot sold first is the greater.
+fn list_order(a: &Ticket<Scheduling>, b: &Ticket<Scheduling>) -> std::cmp::Ordering {
+    let (a, b) = (a.metadata.key(), b.metadata.key());
+    if sells_before(a, b) {
+        std::cmp::Ordering::Greater
+    } else if sells_before(b, a) {
+        std::cmp::Ordering::Less
+    } else {
+        std::cmp::Ordering::Equal
+    }
 }
 
 /// Keep the valid prefix of tickets even if receipt processing unwinds.
@@ -56,7 +88,7 @@ pub(super) struct Holdings {
     /// cost operation crosses properties. A simulation fork shares each
     /// untouched property until its first trade.
     records: Vec<Arc<Books>>,
-    /// Highest US basis per unit last, most recent first on a tie.
+    /// Ascending in the sale order (`Scheduling`): the lot sold first is last.
     pub(super) lots: Vec<Ticket<Scheduling>>,
     /// Read index, refreshed only from Books::entry. The proved book
     /// keeps pools as a sparse list. Look up a changed pool once instead
@@ -65,6 +97,8 @@ pub(super) struct Holdings {
     totals: [(u64, u64); 2],
     purchase_pool: usize,
     marks: OnceLock<Arc<[Vec<Mark>; 2]>>,
+    /// The number of lots ever received, the next lot's `entered`.
+    received: u64,
 }
 
 fn units(q: u64) -> f64 {
@@ -139,6 +173,7 @@ impl Holdings {
             totals: [(0, 0); 2],
             purchase_pool,
             marks: OnceLock::new(),
+            received: 0,
         }
     }
 
@@ -157,14 +192,11 @@ impl Holdings {
         if costs.iter().any(|c| !c.is_finite() || *c < 0.) {
             return Err("unrepresentable scheduled lot cost");
         }
-        self.receive(
-            holding,
-            pool,
-            date,
-            q,
-            costs.map(to_cents),
-            costs[US] / quantity,
-        )
+        let basis = costs.map(to_cents);
+        let Some(cost) = cost_of_a_share(basis[US], q) else {
+            return Err("unrepresentable scheduled lot cost");
+        };
+        self.receive(holding, pool, date, q, basis, cost)
     }
 
     fn receive(
@@ -174,7 +206,7 @@ impl Holdings {
         date: Date,
         q: u64,
         basis: [u64; 2],
-        priority: f64,
+        cost: u64,
     ) -> Result<(), &'static str> {
         if q == 0 || q == u64::MAX {
             return Err("unrepresentable scheduled lot quantity");
@@ -201,11 +233,19 @@ impl Holdings {
             holding,
             slot,
             pool,
-            metadata: Scheduling { date, priority },
+            metadata: Scheduling {
+                date,
+                cost,
+                entered: self.received,
+            },
         };
+        self.received += 1;
+        // Those sold after the new lot come first; it is the latest entered,
+        // so it is sold before any lot it ties with on cost and date.
+        let key = ticket.metadata.key();
         let at = self
             .lots
-            .partition_point(|other| other.metadata.priority <= ticket.metadata.priority);
+            .partition_point(|other| sells_before(key, other.metadata.key()));
         self.lots.insert(at, ticket);
         Ok(())
     }
@@ -234,7 +274,7 @@ impl Holdings {
             date,
             q,
             [cents, canadian],
-            quote as f64 / 1e10,
+            quote,
         )
     }
 
@@ -385,7 +425,7 @@ impl Holdings {
     /// Pass the decedent's lots to the heir, stepping up the US basis of those
     /// `inheritances` name, and, when `deemed`, sell the decedent's Canadian
     /// pools to the heir at the sleeve's integer `quote`, the exchange rate
-    /// `fx` and the dollar `price` (which only orders the lots). Gives the
+    /// `fx`. Gives the
     /// Canadian gain of the deemed sale, in nominal Canadian cents.
     pub(super) fn pass(
         &mut self,
@@ -393,7 +433,6 @@ impl Holdings {
         inheritances: &[Option<Inheritance>; 3],
         deemed_sale: bool,
         quote: u64,
-        price: f64,
         fx: u64,
     ) -> i64 {
         let heir = 1 - died;
@@ -427,17 +466,20 @@ impl Holdings {
             if let Some(step) = &inheritances[t.holding] {
                 let key = Key::Lot(t.holding, t.slot);
                 let (q, cost) = r.entry(US, heir, key);
-                t.metadata.priority = step.priority(t.metadata.priority, price);
                 let value = worth(q, quote).unwrap_or(u64::MAX);
                 let basis = step.basis(cost, value).unwrap_or(u64::MAX);
+                // The new key: the cost of a share moves toward the quote by
+                // the share, as the basis moves toward the value.
+                t.metadata.cost = step.basis(t.metadata.cost, quote).unwrap_or(u64::MAX);
                 step.date(&mut t.metadata.date);
                 r.rebase(US, heir, key, q, basis).expect("inherited lot");
             }
         }
         Arc::make_mut(&mut self.records[shard(self.purchase_pool)])
             .retitle(PURCHASE_HOLDING, successors);
-        self.lots
-            .sort_by(|a, b| a.metadata.priority.total_cmp(&b.metadata.priority));
+        // `entered` is distinct, so the order is total and the result is the
+        // same however the sort treats equal elements.
+        self.lots.sort_by(list_order);
         for pool in 0..self.pools.len() {
             self.refresh(pool);
         }
@@ -560,7 +602,6 @@ mod tests {
             ],
             true,
             quote_of(1.75),
-            1.75,
             rate_of(0.82),
         );
         check_marks(&fork);
@@ -738,6 +779,157 @@ mod tests {
         h.buy_real(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy_real(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
         assert_eq!(h.lots.last().unwrap().metadata.date, ymd(2028, 1, 1));
-        assert_eq!(h.lots[0].metadata.priority, h.lots[1].metadata.priority);
+        assert_eq!(h.lots[0].metadata.cost, h.lots[1].metadata.cost);
+    }
+
+    /// The lots in the order a sale takes them: (cost, day, entered).
+    fn sale_order(h: &Holdings) -> Vec<(u64, u64, u64)> {
+        h.lots
+            .iter()
+            .rev()
+            .map(|t| (t.metadata.cost, day(t.metadata.date), t.metadata.entered))
+            .collect()
+    }
+
+    fn entries(h: &Holdings) -> Vec<u64> {
+        sale_order(h).iter().map(|l| l.2).collect()
+    }
+
+    /// Receive an opening lot of `cents` US cost and `units`, as `acquire` does.
+    fn receive(h: &mut Holdings, holding: usize, date: Date, units: u64, cents: u64) {
+        let cost = cost_of_a_share(cents, units).unwrap();
+        h.receive(holding, 0, date, units, [cents, cents], cost)
+            .unwrap();
+    }
+
+    #[test]
+    fn lots_bought_at_one_quote_tie_whatever_their_cents_and_units() {
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let dates = [
+            ymd(2026, 3, 1),
+            ymd(2026, 1, 1),
+            ymd(2026, 3, 1),
+            ymd(2026, 2, 1),
+        ];
+        // Amounts whose units round differently at 0.9, down to one cent.
+        for (amount, date) in [10.03, 10.05, 0.01, 7.77].into_iter().zip(dates) {
+            h.buy_real(amount, 0.9, 1., date).unwrap();
+        }
+        let order = sale_order(&h);
+        assert!(order.iter().all(|l| l.0 == quote_of(0.9)));
+        // The later acquired first; the same day, the later entered.
+        assert_eq!(entries(&h), [2, 0, 3, 1]);
+    }
+
+    #[test]
+    fn opening_lots_order_by_the_rounded_cost_of_a_share() {
+        let d = ymd(2026, 1, 1);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        receive(&mut h, 0, d, 7, 3); // entered 0
+        receive(&mut h, 0, d, 14, 6); // 1: the same cost written differently
+        receive(&mut h, 0, d, 5, 0); // 2: no cost, the cheapest
+        receive(&mut h, 0, d, 7, 4); // 3: dearer
+        receive(&mut h, 0, ymd(2025, 1, 1), 7, 3); // 4: the same, acquired earlier
+        assert_eq!(sale_order(&h)[1].0, sale_order(&h)[2].0);
+        assert_eq!(entries(&h), [3, 1, 0, 4, 2]);
+        assert_eq!(h.lots[0].metadata.cost, 0);
+        // A lot of no units cannot be received, nor one whose cost is out of range.
+        assert!(h.acquire(0, 0, d, 0., [1., 1.]).is_err());
+        assert_eq!(
+            h.acquire(0, 0, d, 1e-8, [1e9, 1.]),
+            Err("unrepresentable scheduled lot cost")
+        );
+        assert_eq!(h.lots.len(), 5);
+    }
+
+    #[test]
+    fn a_partial_sale_leaves_the_rest_in_its_place() {
+        let d = ymd(2026, 1, 1);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        for (cents, units) in [(5, 1_000_000), (9, 1_000_000), (7, 1_000_000)] {
+            receive(&mut h, 0, d, units, cents);
+        }
+        let before = sale_order(&h);
+        assert_eq!(entries(&h), [1, 2, 0]);
+        let (mut gains, mut rows) = (Gains::default(), Rows::default());
+        // A tiny quote sells part of the dearest lot for less than a cent.
+        let paid = h.sell(
+            1,
+            5_000_000_000_000,
+            rate_of(1.),
+            d,
+            false,
+            (&mut gains, &mut rows),
+        );
+        assert!(paid <= 1);
+        assert_eq!(h.lots.len(), 3);
+        assert_eq!(sale_order(&h), before);
+        assert!(h.lot(2).0 < 0.01);
+    }
+
+    #[test]
+    fn after_a_whole_step_up_every_stepped_lot_ties_at_the_quote() {
+        let (early, mid, far) = (ymd(2026, 1, 1), ymd(2026, 6, 1), ymd(2040, 1, 1));
+        let quote = 10_000_000_000; // a dollar a share
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        receive(&mut h, 0, mid, 10_000_000, 50); // 0: stepped, a dearer lot
+        receive(&mut h, 1, mid, 1_000_000, 2); // 1: not stepped
+        receive(&mut h, 0, early, 5_000_000, 1); // 2: stepped, half a cent a unit
+        receive(&mut h, 0, mid, 3, 1); // 3: stepped, a few units for a cent
+        receive(&mut h, 1, early, 4_000_000, 4); // 4: not stepped
+        receive(&mut h, 0, mid, 1_000_000, 90); // 5: stepped
+        let kept: Vec<u64> = [1, 4]
+            .iter()
+            .map(|n| {
+                h.lots
+                    .iter()
+                    .find(|t| t.metadata.entered == *n)
+                    .unwrap()
+                    .metadata
+                    .cost
+            })
+            .collect();
+        let step = [Some(Inheritance::new(RATE as u64, far)), None, None];
+        h.pass(0, &step, false, quote, RATE as u64);
+        for t in &h.lots {
+            let m = t.metadata;
+            match m.entered {
+                1 | 4 => assert_eq!(m.cost, kept[usize::from(m.entered == 4)]),
+                _ => assert_eq!(m.cost, quote),
+            }
+        }
+        // Lot 1 costs 2e10 a share, dearer than the quote, so it goes first.
+        // Then the ties at the quote, the later acquired first (the lots
+        // not stepped up included: lot 4 costs 1e10 too) and, on the same
+        // day, the later entered.
+        assert_eq!(entries(&h), [1, 5, 3, 0, 4, 2]);
+    }
+
+    #[test]
+    fn a_partial_step_up_moves_the_key_by_the_share() {
+        let d = ymd(2026, 1, 1);
+        let quote = 10_000_000_000;
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        h.receive(0, 0, d, 1_000_000, [1, 1], 2_000_000_000)
+            .unwrap(); // below
+        h.receive(1, 0, d, 1_000_000, [1, 1], 30_000_000_000)
+            .unwrap(); // above
+        let step = [
+            Some(Inheritance::new(RATE as u64 / 2, d)),
+            Some(Inheritance::new(RATE as u64 / 4, d)),
+            None,
+        ];
+        h.pass(0, &step, false, quote, RATE as u64);
+        let cost = |n: u64| {
+            h.lots
+                .iter()
+                .find(|t| t.metadata.entered == n)
+                .unwrap()
+                .metadata
+                .cost
+        };
+        assert_eq!(cost(0), 6_000_000_000); // halfway up from 2e9 to 1e10
+        assert_eq!(cost(1), 25_000_000_000); // a quarter of the way down from 3e10
+        assert_eq!(entries(&h), [1, 0]);
     }
 }
