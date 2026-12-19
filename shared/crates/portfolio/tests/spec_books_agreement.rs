@@ -46,6 +46,8 @@ fn the_proof_is_about_these_books() {
 /// Inventory the explicit public functions of the base book interface.
 /// Lean checks the theorem references. This test catches an omitted operation
 /// when that interface changes, including a public method added to Books.
+/// The ledger's postings and year modules are being proved part by part and
+/// are not inventoried yet.
 #[test]
 fn public_book_operations_have_proof_links() {
     let source = include_str!("../../../spec/rust/src/lib.rs");
@@ -62,6 +64,8 @@ fn public_book_operations_have_proof_links() {
             !row.starts_with("broker_cash.")
                 && !row.starts_with("rounding.")
                 && !row.starts_with("basket.")
+                && !row.starts_with("postings.")
+                && !row.starts_with("year.")
         })
         .map(|row| {
             row.split_whitespace()

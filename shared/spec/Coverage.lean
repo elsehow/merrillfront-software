@@ -21,6 +21,7 @@ import Merrillfront.Law.Engine.Proof.SalesAnnual
 import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Household.BrokerWindow
+import Merrillfront.Simulator.Ledger.Amounts
 
 /-!
 # Rust operations with a direct proof
@@ -130,6 +131,28 @@ run_cmd do
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
   covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
+
+  -- Ledger amounts, payments, the bill and the sale order of lots.
+  covers ``books.postings.to_u64 ``Merrillfront.Simulator.Ledger.to_u64_spec
+  covers ``books.postings.ratio ``Merrillfront.Simulator.Ledger.ratio_spec
+  covers ``books.postings.ratio_up ``Merrillfront.Simulator.Ledger.ratio_up_spec
+  covers ``books.postings.worth ``Merrillfront.Simulator.Ledger.worth_spec
+  covers ``books.postings.cost_of_a_share ``Merrillfront.Simulator.Ledger.cost_of_a_share_spec
+  covers ``books.postings.units_for ``Merrillfront.Simulator.Ledger.units_for_spec
+  covers ``books.postings.units_to_raise ``Merrillfront.Simulator.Ledger.units_to_raise_spec
+  covers ``books.postings.part ``Merrillfront.Simulator.Ledger.part_spec
+  covers ``books.postings.convert ``Merrillfront.Simulator.Ledger.convert_spec
+  covers ``books.postings.sum ``Merrillfront.Simulator.Ledger.sum_spec
+  covers ``books.postings.narrow ``Merrillfront.Simulator.Ledger.narrow_spec
+  covers ``books.postings.fee ``Merrillfront.Simulator.Ledger.fee_spec
+  covers ``books.postings.owe ``Merrillfront.Simulator.Ledger.owe_spec
+  covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_spec
+  covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_properties
+  covers ``books.postings.carry ``Merrillfront.Simulator.Ledger.carry_spec
+  covers ``books.postings.index_bill ``Merrillfront.Simulator.Ledger.index_bill_spec
+  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_spec
+  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_irrefl
+  covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_total
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
