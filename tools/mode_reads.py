@@ -1,7 +1,7 @@
 """Refuse a second reader of MERRILLFRONT_MODE.
 
 Twenty-three places used to read the variable with three different meanings
-for an unset or misspelled value. Each Python runtime has one reader that
+for an unset or misspelled value. The Python runtime has one reader that
 validates it; everything else asks that reader. No Rust program reads it.
 """
 import ast
@@ -12,8 +12,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 VARIABLE = 'MERRILLFRONT_MODE'
 READERS = {
-    'shared/tools/runtime.py': 'mode() or stated_mode() from tools.runtime',
-    'broker/src/planner/runtime.py': 'mode() or stated_mode() from src.planner.runtime',
+    'broker/src/planner/runtime.py': 'stated_mode() from src.planner.runtime',
 }
 PYTHON = ('shared/tools', 'broker/src', 'broker/tools')
 RUST = ('shared/crates',)
@@ -51,7 +50,7 @@ def _files(root, locations, suffix):
 def violations(root):
     found = []
     for locations, suffix, reads, fix in (
-            (PYTHON, '.py', python_reads, 'call mode() or stated_mode() from this package\'s runtime '
+            (PYTHON, '.py', python_reads, 'call stated_mode() from this package\'s runtime '
                                           'module, which validates the value'),
             (RUST, '.rs', rust_reads, 'no Rust program reads it')):
         found += [f'{name}:{line}: reads {VARIABLE} directly; {fix}'

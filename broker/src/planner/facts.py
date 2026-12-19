@@ -68,9 +68,6 @@ class Facts:
     pinned_positions: Path | None = None
 
 
-_POSITIONS = re.compile(r"^(\d{4}-\d{2}-\d{2})\.positions\.csv$")
-
-
 def load_facts(plan_path: Path, account: str) -> Facts:
     """Read the four contract keys for ``account`` out of ``plan_path``."""
     if not plan_path.exists():
@@ -260,13 +257,7 @@ def export_fx_cad_usd(positions_path: Path) -> Decimal:
 
 
 def active_export_pair(facts: Facts) -> tuple[Path, Path]:
-    """Both applications follow the plan pin; unrelated newer files cannot win.
-
-    The optional fallback supports legacy in-memory Facts fixtures. Filesystem
-    configurations always set pinned_positions via load_facts.
-    """
-    if facts.pinned_positions is None:
-        return newest_export_pair(facts.exports_dir)
+    """Both applications follow the plan pin; unrelated newer files cannot win."""
     # Read again so an atomic import is visible before configuration reload.
     plan = yaml.safe_load(facts.plan_path.read_text())
     account = next(a for a in plan['accounts'] if a['name'] == facts.account)
@@ -276,26 +267,6 @@ def active_export_pair(facts: Facts) -> tuple[Path, Path]:
     realized = positions.with_name(positions.name.replace('.positions.csv', '.realized_ytd.csv'))
     if not positions.exists() or not realized.exists() or positions == realized:
         raise FactsUnavailable('Selected positions/realized_ytd derivatives are missing; import Household_Snapshot.xml in merrillfront')
-    return positions, realized
-
-
-def newest_export_pair(exports_dir: Path) -> tuple[Path, Path]:
-    """The lexically newest ``<date>.positions.csv`` and its
-    ``<date>.realized_ytd.csv`` sibling. Cheap enough to call on every poll,
-    so a freshly dropped export is used without a restart."""
-    if not exports_dir.is_dir():
-        raise FactsUnavailable(f"exports directory not found: {exports_dir}")
-    dated = sorted(p for p in exports_dir.iterdir() if _POSITIONS.match(p.name))
-    if not dated:
-        raise FactsUnavailable(
-            f"{exports_dir}: no dated exports (want YYYY-MM-DD.positions.csv)")
-    positions = dated[-1]
-    realized = positions.with_name(
-        positions.name.replace(".positions.csv", ".realized_ytd.csv"))
-    if not realized.exists():
-        raise FactsUnavailable(
-            f"{positions.name} has no {realized.name} sibling — export both "
-            "Flex queries for the same report date")
     return positions, realized
 
 
@@ -309,31 +280,12 @@ Threshold = tuple[Decimal, Decimal]
 
 @dataclass(frozen=True)
 class Brackets:
-    """One tax year's statutory tables, as merrillfront vendors them.
-
-    Thresholds are nominal for ``year``: USD for the US tables, CAD for the
-    federal and BC ones. The CA basic personal amount is the two-tier
-    ITA §118(1.1) form (full below ``phaseout_start``, minimum above
-    ``phaseout_end``, linear between).
-    """
+    """The statutory year read from merrillfront's tables, and its US
+    standard deduction (USD). The rest of the tables are read only to be
+    checked: see :func:`load_brackets`."""
 
     year: int
-    filing_status: str
-    """This tool's token (``married_filing_jointly`` / ``single``); the US
-    file was chosen to match it."""
     us_standard_deduction: Decimal
-    us_ordinary: tuple[Threshold, ...]
-    us_ltcg: tuple[Threshold, ...]
-    ca_federal: tuple[Threshold, ...]
-    ca_bpa_max: Decimal
-    ca_bpa_min: Decimal
-    ca_bpa_phaseout_start: Decimal
-    ca_bpa_phaseout_end: Decimal
-    ca_inclusion_rate: Decimal
-    bc: tuple[Threshold, ...]
-    bc_bpa: Decimal
-    sources: tuple[Path, Path, Path]
-    """The us, ca, bc files read, in that order."""
 
 
 _BRACKET_FILE = re.compile(r"^brackets_(\d{4})\.yaml$")
@@ -408,22 +360,16 @@ def load_brackets(
             f"{ca_path}: basic_personal_amount must be the two-tier "
             "{max, min, phaseout_start, phaseout_end} form")
 
-    return Brackets(
-        year=year,
-        filing_status=filing_status,
-        us_standard_deduction=_dec(us, "standard_deduction", us_path),
-        us_ordinary=_thresholds(us, "brackets", us_path),
-        us_ltcg=_thresholds(us, "ltcg_brackets", us_path),
-        ca_federal=_thresholds(ca, "brackets", ca_path),
-        ca_bpa_max=Decimal(str(bpa["max"])),
-        ca_bpa_min=Decimal(str(bpa["min"])),
-        ca_bpa_phaseout_start=Decimal(str(bpa["phaseout_start"])),
-        ca_bpa_phaseout_end=Decimal(str(bpa["phaseout_end"])),
-        ca_inclusion_rate=inclusion,
-        bc=_thresholds(bc, "brackets", bc_path),
-        bc_bpa=_dec(bc, "basic_personal_amount", bc_path),
-        sources=(us_path, ca_path, bc_path),
-    )
+    us_standard_deduction = _dec(us, "standard_deduction", us_path)
+    # Nothing reads the rest of the tables; a malformed one still refuses.
+    _thresholds(us, "brackets", us_path)
+    _thresholds(us, "ltcg_brackets", us_path)
+    _thresholds(ca, "brackets", ca_path)
+    for part in ("max", "min", "phaseout_start", "phaseout_end"):
+        Decimal(str(bpa[part]))
+    _thresholds(bc, "brackets", bc_path)
+    _dec(bc, "basic_personal_amount", bc_path)
+    return Brackets(year=year, us_standard_deduction=us_standard_deduction)
 
 
 def _bracket_doc(path: Path, year: int) -> dict:

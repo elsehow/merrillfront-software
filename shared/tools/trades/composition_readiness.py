@@ -4,12 +4,7 @@ All exposure dollars and eligibility checks come from shared Rust. This report
 never runs trades, chooses a tolerance, upgrades identity evidence or refreshes
 sources. Private validation is deliberately a separate, unperformed step.
 """
-from datetime import date
 from decimal import Decimal
-from html import escape
-import argparse
-import json
-from pathlib import Path
 
 from tools.comparison.contract import seal
 from tools.trades.composition import TARGET_BASES, prepare, stated, _invoke
@@ -132,52 +127,3 @@ def inspect(bundle, portfolio, *, binary, today, identity_basis, candidates=(),
         'Re-run native emitted-trade review and existing tax, cash, lot, wash and account gates.',
         'Validate actual account inputs in the separately authorized private environment; this report grants no trade authority.']
     return finish()
-
-
-def write_report(result,destination):
-    destination=Path(destination);destination.mkdir(parents=True,exist_ok=False)
-    (destination/'readiness.json').write_text(json.dumps(result,indent=2,sort_keys=True)+'\n')
-    def table(rows,fields):
-        return '<table><tr>'+''.join('<th>'+escape(label)+'</th>' for _,label in fields)+'</tr>'+''.join(
-            '<tr>'+''.join('<td>'+escape(str(row.get(key,'')))+'</td>' for key,_ in fields)+'</tr>' for row in rows)+'</table>'
-    body='<h1>VT rebalance readiness</h1><p>Evaluated '+escape(result['evaluated_on'])+'. Company exposure within the declared equity allocation.</p>'
-    body+='<p>'+('Exposure inputs accepted for optimization.' if result['optimizer_inputs_ready'] else 'Exposure inputs need further work before optimization.')+' Private validation has not been performed.</p>'
-    body+='<p>Target basis: '+escape(result['target_basis'])+'.</p>'
-    if result['projection'] is None:
-        body+='<p>A complete exposure projection could not be computed. Further portfolio checks remain.</p>'
-    body+='<h2>Required work</h2>'+table(result['blockers'],[('scope','Scope'),('code','Issue'),('detail','Evidence'),('next_action','Next action')])
-    body+='<h2>Sources</h2>'+table(result['sources'],[('symbol','Instrument'),('source_date','Holdings date'),('holding_value_usd','Actual marked USD'),('reviewed_noncompany_nav_usd','Reviewed non-stock NAV USD'),('derivative_company_exposure_usd','Derivative company exposure USD'),('published','Published coverage')])
-    body+='<p><a href="readiness.json">Full native projections and evidence</a>. Input readiness is not solver feasibility, recommendation eligibility or trade authorization.</p>'
-    (destination/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>VT rebalance readiness</title><style>body{font:16px system-ui;max-width:1300px;margin:40px auto;padding:20px;color:#18352d}table{border-collapse:collapse;font-size:13px}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere}p{line-height:1.6}</style>'+body)
-
-
-def main():
-    parser=argparse.ArgumentParser(description=__doc__)
-    for key in ('bundle','portfolio','binary','destination'):
-        parser.add_argument('--'+key,type=Path,required=True)
-    parser.add_argument('--today',type=date.fromisoformat,required=True)
-    parser.add_argument('--max-company-drift-weight')
-    parser.add_argument('--max-unidentified-weight')
-    parser.add_argument('--max-ignored-fund-weight',
-                        help='Explicit limit on a fund share outside its published, weighted stocks that may be ignored')
-    parser.add_argument('--identity-basis',choices=['identifiers_only_v1'],required=True)
-    parser.add_argument('--unsourced-as-unidentified',nargs='*',default=[],
-                        help='Held symbols explicitly accepted without a source; counted as unidentified stock')
-    parser.add_argument('--require-ready',action='store_true',
-                        help='Retain the report, then exit 3 if native inputs are blocked')
-    args=parser.parse_args()
-    portfolio=json.loads(args.portfolio.read_text())
-    result=inspect(json.loads(args.bundle.read_text()),portfolio,
-        binary=args.binary,today=args.today,
-        candidates=portfolio.get('candidates',[]),max_company_drift_weight=args.max_company_drift_weight,
-        max_unidentified_weight=args.max_unidentified_weight,
-        max_ignored_fund_weight=args.max_ignored_fund_weight,identity_basis=args.identity_basis,
-        unsourced_as_unidentified=args.unsourced_as_unidentified)
-    write_report(result,args.destination)
-    print(json.dumps(dict(optimizer_inputs_ready=result['optimizer_inputs_ready'],blockers=len(result['blockers']),
-                         report=str(args.destination/'index.html'))))
-    if args.require_ready and not result['optimizer_inputs_ready']:
-        raise SystemExit(3)
-
-
-if __name__=='__main__':main()

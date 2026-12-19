@@ -14,10 +14,6 @@ def stated_mode(env=None):
     return value
 
 
-def mode(env=None):
-    return stated_mode(env) or 'private'
-
-
 def location(key):
     value = os.environ.get(key)
     if not value or not Path(value).is_absolute():

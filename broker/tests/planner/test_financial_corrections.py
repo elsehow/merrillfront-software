@@ -24,7 +24,7 @@ def test_realized_holding_period_survives_ingestion(tmp_path):
     positions.write_text('CurrencyPrimary,EndingCash\nUSD,0\n')
     trades = load_portfolio(positions, path).realized_trades
     assert trades[0].open_date == date(2026, 6, 1)
-    assert trades[0].is_long_term()
+    assert trades[0].holding_period_date == date(2024, 1, 1)
 
 
 def test_foreign_security_is_rejected_instead_of_misvalued(tmp_path):

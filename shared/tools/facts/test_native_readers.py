@@ -5,8 +5,8 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-from flex import normalize, verify_bundle, write_bundle
-from flex_fixture import fixture
+from flex import verify_bundle, write_bundle
+from flex_fixture import fixture, normalize
 from tools.facts import exposures, native_readers
 from tools.facts.test_provider_tables import ISHARES_LAYOUTS
 

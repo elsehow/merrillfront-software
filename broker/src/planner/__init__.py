@@ -4,13 +4,13 @@ This package provides tools for planning tax-efficient portfolio transitions
 from individual holdings to target fund allocations.
 
 Example usage:
-    from planner import load_portfolio, load_all
+    from planner import load_config, load_portfolio
 
     # Load portfolio from IBKR Flex Query CSVs
     portfolio = load_portfolio(positions_path, realized_path)
 
     # Load configuration
-    bundle = load_all(config_dir)
+    config = load_config(config_path)
 """
 
 from importlib import import_module
@@ -46,7 +46,7 @@ sys.modules[__name__].__class__ = _Planner
 __all__, __getattr__ = _exports(__name__, {
     "types": ("Cash", "Portfolio", "RealizedTrade", "TaxLot", "Trade",),
     "config": (
-        "Config", "ConfigBundle", "Equivalents", "SymbolMapping", "load_all",
+        "Config", "Equivalents", "SymbolMapping",
         "load_config", "load_equivalents", "load_symbol_mapping",
     ),
     "loader": ("ParseError", "load_portfolio",),

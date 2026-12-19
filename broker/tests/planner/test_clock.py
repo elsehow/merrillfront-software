@@ -1,4 +1,4 @@
-"""Tests for the clock abstraction — mockable today() / now()."""
+"""Tests for the clock abstraction — mockable today()."""
 
 from __future__ import annotations
 
@@ -16,13 +16,6 @@ def test_today_returns_real_date_by_default():
     assert abs((today - real_today).days) <= 1
 
 
-def test_now_returns_real_datetime_by_default():
-    now = clock.now()
-    assert isinstance(now, datetime)
-    real_now = __import__("datetime").datetime.now()
-    assert abs((now - real_now).total_seconds()) < 5
-
-
 def test_freeze_pins_today_to_specific_date():
     pinned = date(2026, 9, 15)
     with clock.freeze(pinned):
@@ -31,20 +24,9 @@ def test_freeze_pins_today_to_specific_date():
     assert clock.today() != pinned or clock.today() == date.today()
 
 
-def test_freeze_with_datetime_pins_both():
-    pinned = datetime(2026, 9, 15, 14, 30, 0)
-    with clock.freeze(pinned):
-        assert clock.now() == pinned
-        assert clock.today() == pinned.date()
-
-
-def test_freeze_with_date_pins_now_to_midnight():
-    pinned = date(2026, 9, 15)
-    with clock.freeze(pinned):
-        n = clock.now()
-        assert n.date() == pinned
-        assert n.time().hour == 0
-        assert n.time().minute == 0
+def test_freeze_with_datetime_pins_its_date():
+    with clock.freeze(datetime(2026, 9, 15, 14, 30, 0)):
+        assert clock.today() == date(2026, 9, 15)
 
 
 def test_nested_freeze_restores_inner_then_outer():
@@ -68,27 +50,3 @@ def test_freeze_unwinds_on_exception():
         pass
     # Frozen value cleared
     assert clock.today() != pinned or clock.today() == date.today()
-
-
-def test_taxlot_uses_clock_when_as_of_omitted():
-    """TaxLot.is_long_term should respect the frozen clock when as_of is None."""
-    from decimal import Decimal
-
-    from src.planner.types import TaxLot
-
-    lot = TaxLot(
-        symbol="VTI",
-        quantity=Decimal("100"),
-        cost_basis=Decimal("10000"),
-        open_date=date(2024, 1, 15),
-        market_price=Decimal("120"),
-        holding_period_date=date(2024, 1, 15),
-    )
-
-    # Frozen at a date >365 days after acquisition → should be long-term
-    with clock.freeze(date(2025, 6, 1)):
-        assert lot.is_long_term() is True
-
-    # Frozen at a date within 365 days → not long-term
-    with clock.freeze(date(2024, 4, 1)):
-        assert lot.is_long_term() is False

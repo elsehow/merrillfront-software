@@ -1,15 +1,8 @@
 """Economic invariants and refusal cases for rolling basis snapshots."""
 import csv
-import contextlib
-import io
-import json
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import patch
-
-import yaml
-import check
 
 from activity import sha
 from refresh_basis import reconcile
@@ -101,30 +94,6 @@ class RefreshTest(unittest.TestCase):
         self.doc['lots'][1]['cad_per_usd']['value'] = 1.6
         with self.assertRaisesRegex(ValueError, 'Ambiguous duplicate basis'):
             self.run_refresh(rows)
-
-    def test_facts_gate_replays_and_detects_tampered_output(self):
-        after, audit = self.run_refresh([lot('B', 300, 800), lot('A', 100, 100)])
-        source = self.root / 'source.yaml'
-        source.write_text(yaml.safe_dump(self.doc))
-        output = self.root / 'ibkr-native-cad-2026-10-02.yaml'
-        output.write_text(yaml.safe_dump(after))
-        # These dates are only used for rule windows; there are no actions here.
-        audit.update(source_basis='source.yaml', source_basis_sha256=sha(source),
-                     previous_positions='old.csv', positions='new.csv', rules=[])
-        output.with_suffix('.audit.json').write_text(json.dumps(audit))
-        account = {'opening_basis_file': output.name}
-        failures = []
-        with patch.object(check, 'PLAN', self.root / 'household.yaml'), \
-                patch.object(check, '_failures', failures), contextlib.redirect_stdout(io.StringIO()):
-            # Replay uses the CSV names as date labels; keep provenance consistent.
-            rebuilt, _ = reconcile(self.doc, self.old, self.root / 'new.csv', [], 'old.csv', 'new.csv')
-            output.write_text(yaml.safe_dump(rebuilt))
-            check.check_basis_snapshot(account, self.root / 'new.csv')
-            self.assertEqual(failures, [])
-            rebuilt['lots'][0]['cad_per_usd']['value'] += 1
-            output.write_text(yaml.safe_dump(rebuilt))
-            check.check_basis_snapshot(account, self.root / 'new.csv')
-            self.assertIn('differs from replayed refresh', failures[0])
 
 
 if __name__ == '__main__':

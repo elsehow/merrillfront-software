@@ -54,13 +54,9 @@ def test_import_resolves_character_without_double_counting(tmp_path):
     book = load_portfolio(pos, rea)
     assert not book.data_warnings
     assert book.lots[0].holding_period_date == date(2026, 1, 1)
-    assert book.realized_trades[1].is_long_term()
     assert len(book.wash_adjustments) == 1
     assert book.dividends[0].tax_character == 'unknown'
     assert book.dividends[0].per_share == D('.5')
-    detail = [*book.realized_trades, *book.wash_adjustments]
-    assert (sum(t.realized_pnl for t in detail if not t.is_long_term()),
-            sum(t.realized_pnl for t in detail if t.is_long_term())) == (-80, 50)
     # The reported stock total includes broker summary-only event gains too.
     assert book.reported_stock_ytd == (-80, 60)
     from src.planner.income import compute_dividend_view

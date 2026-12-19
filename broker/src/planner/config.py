@@ -12,13 +12,9 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from .tax import PortfolioTaxProfile
-
 import yaml
 
-from .facts import Facts, FactsUnavailable, load_facts, active_export_pair
+from .facts import Facts, load_facts, active_export_pair
 
 
 @dataclass(frozen=True)
@@ -97,25 +93,11 @@ class SymbolMapping:
         _mappings: Symbol to exposure dict mapping.
         _default: Default exposure for unknown symbols.
         _strict: If True, raise KeyError for unknown symbols.
-
-    Properties:
-        symbols: Set of all explicitly mapped symbols.
-
-    Supports `in` operator: `if "VTI" in mapping: ...`
     """
 
     _mappings: dict[str, dict[str, Decimal]]
     _default: dict[str, Decimal]
     _strict: bool
-
-    @property
-    def symbols(self) -> set[str]:
-        """Set of all explicitly mapped symbols."""
-        return set(self._mappings.keys())
-
-    def __contains__(self, symbol: str) -> bool:
-        """Enable `if symbol in mapping` syntax."""
-        return symbol in self._mappings
 
     def get_exposure(self, symbol: str) -> dict[str, Decimal]:
         """Get the asset class exposure for a symbol.
@@ -292,47 +274,3 @@ def load_equivalents(path: Path) -> Equivalents:
         pairs[primary] = target
         pairs[target] = primary
     return Equivalents(_pairs=pairs)
-
-
-from .tax import load_tax_profile as _load_tax_profile
-
-
-@dataclass(frozen=True)
-class ConfigBundle:
-    """All configuration files bundled together.
-
-    Attributes:
-        config: Main planner config (funds, thresholds, facts).
-        mapping: Symbol to asset class exposure mappings.
-        equivalents: Wash sale equivalent pairs.
-        tax_profile: Tax bracket and filing status data.
-    """
-
-    config: Config
-    mapping: SymbolMapping
-    equivalents: Equivalents
-    tax_profile: "PortfolioTaxProfile"
-
-
-def load_all(config_dir: Path) -> ConfigBundle:
-    """Load all configuration files from a directory.
-
-    Args:
-        config_dir: Path to directory containing config.yaml,
-            symbol_mapping.yaml, equivalents.yaml, and tax_profile.yaml.
-
-    Returns:
-        ConfigBundle with the four config objects.
-    """
-    config = load_config(config_dir / "config.yaml")
-    if config.facts is None:
-        raise FactsUnavailable(
-            f"{config_dir / 'config.yaml'}: no `facts:` block — the tax brackets "
-            "are read from merrillfront's data/tax/ through it, so a bundle "
-            "cannot be built without one")
-    return ConfigBundle(
-        config=config,
-        mapping=load_symbol_mapping(config_dir / "symbol_mapping.yaml"),
-        equivalents=load_equivalents(config_dir / "equivalents.yaml"),
-        tax_profile=_load_tax_profile(config_dir / "tax_profile.yaml", config.facts),
-    )

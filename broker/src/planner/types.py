@@ -5,21 +5,6 @@ from datetime import date
 from decimal import Decimal
 from typing import Literal
 
-from . import clock
-
-
-def long_term_anniversary(acquired: date) -> date:
-    """Merrillfront's calendar boundary, including leap-day acquisitions."""
-    from .merrillfront_tax import evaluate_bridge
-    result = evaluate_bridge('holding_period', acquired=acquired.isoformat())
-    return date.fromordinal(int(result['last_short_term_day']))
-
-
-def is_long_term_holding(acquired: date, disposed: date) -> bool:
-    """Whether a disposal on ``disposed`` of property acquired on
-    ``acquired`` is long-term (IRC §1222(3))."""
-    return disposed > long_term_anniversary(acquired)
-
 
 @dataclass(frozen=True)
 class TaxLot:
@@ -54,12 +39,6 @@ class TaxLot:
         """Unrealized profit/loss (market value - cost basis)."""
         return self.market_value - self.cost_basis
 
-    def is_long_term(self, as_of: date | None = None) -> bool:
-        """Whether a sale on ``as_of`` is long-term: held MORE than one year,
-        measured on the calendar (see :func:`long_term_anniversary`)."""
-        as_of = as_of or clock.today()
-        return is_long_term_holding(self.holding_period_date, as_of)
-
 
 @dataclass(frozen=True)
 class Cash:
@@ -75,25 +54,12 @@ class Cash:
         amount: Total cash across all currencies, in `currency`.
         balances: Per-currency detail as ((code, amount), ...) in the
             currency's own units. Empty when the source reported only one.
-
-    Properties:
-        usd: Alias for amount (convenience for USD-base portfolios).
-
-    Supports:
-        - Formatting: f"{cash:,.2f}" → "$1,234.56"
-        - Arithmetic: cash + Decimal("100") or Decimal("100") + cash
-        - Conversion: float(cash), Decimal(cash)
     """
 
     currency: Literal["USD"]
     amount: Decimal
     balances: tuple[tuple[str, Decimal], ...] = ()
     settled_balances: tuple[tuple[str, Decimal], ...] = ()
-
-    @property
-    def usd(self) -> Decimal:
-        """Alias for amount - convenience for USD-base portfolios."""
-        return self.amount
 
     @property
     def usd_balance(self) -> Decimal:
@@ -104,26 +70,6 @@ class Cash:
         The cross-currency valuation remains in `amount`.
         """
         return dict(self.balances).get('USD', Decimal(0)) if self.balances else self.amount
-
-    def __float__(self) -> float:
-        """Enable float(cash) conversion."""
-        return float(self.amount)
-
-    def __format__(self, spec: str) -> str:
-        """Enable f-string formatting like f'{cash:,.2f}'."""
-        if spec:
-            return format(float(self.amount), spec)
-        return str(self.amount)
-
-    def __add__(self, other: "Decimal | int | float | Cash") -> Decimal:
-        """Enable cash + number arithmetic."""
-        if isinstance(other, Cash):
-            return self.amount + other.amount
-        return self.amount + Decimal(str(other))
-
-    def __radd__(self, other: "Decimal | int | float") -> Decimal:
-        """Enable number + cash arithmetic."""
-        return Decimal(str(other)) + self.amount
 
 
 @dataclass(frozen=True)
@@ -177,15 +123,6 @@ class RealizedTrade:
     holding_period_date: date | None = None
     broker_tax_character: str | None = None
 
-    def is_long_term(self, as_of: date | None = None) -> bool:
-        """Whether the trade was long-term: sold after the one-year
-        anniversary of the open date (calendar rule, not a day count)."""
-        if self.broker_tax_character is not None:
-            if self.broker_tax_character not in ('ST', 'LT'):
-                raise ValueError('Invalid broker tax character')
-            return self.broker_tax_character == 'LT'
-        return is_long_term_holding(self.holding_period_date or self.open_date, self.trade_date)
-
 
 @dataclass(frozen=True)
 class WashAdjustment:
@@ -198,21 +135,12 @@ class WashAdjustment:
     export already shows that lot with the stepped-up basis and tacked
     holding period) — so the YTD tax position must add it back. Character
     follows the loss sale it reverses.
-
-    Quacks like a RealizedTrade: `realized_pnl` and `is_long_term()`.
     """
 
     symbol: str
     date: date
     amount: Decimal  # positive: the disallowed loss added back
     long_term: bool
-
-    @property
-    def realized_pnl(self) -> Decimal:
-        return self.amount
-
-    def is_long_term(self, as_of: date | None = None) -> bool:
-        return self.long_term
 
 
 @dataclass(frozen=True)
@@ -227,8 +155,6 @@ class Portfolio:
         export_date: Date of the portfolio export.
         wash_adjustments: Losses IBKR disallowed this year (IRC §1091),
             to be added back to the YTD position. Not sales.
-
-    Supports numeric formatting: f"{portfolio:,.2f}" formats total_value.
     """
 
     lots: tuple[TaxLot, ...]
@@ -246,13 +172,3 @@ class Portfolio:
     def total_value(self) -> Decimal:
         """Total portfolio value (sum of lot market values + cash)."""
         return sum(lot.market_value for lot in self.lots) + self.cash.amount
-
-    def __float__(self) -> float:
-        """Enable float(portfolio) - returns total_value."""
-        return float(self.total_value)
-
-    def __format__(self, spec: str) -> str:
-        """Enable f-string formatting like f'{portfolio:,.2f}' for total_value."""
-        if spec:
-            return format(float(self.total_value), spec)
-        return str(self.total_value)

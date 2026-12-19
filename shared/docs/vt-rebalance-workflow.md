@@ -24,24 +24,15 @@ bounds how much of that the rule may tolerate.
 
 ## Readiness
 
-From `shared/`, with a development binary:
-
-```sh
-MERRILLFRONT_MODE=demo PYTHONPATH=. .venv/bin/python -m tools.trades.composition_readiness \
-  --bundle /path/frozen-bundle.json --portfolio /path/invented-portfolio.json \
-  --binary /path/finplan --identity-basis identifiers_only_v1 \
-  --today 2026-10-28 --destination /path/new-readiness-report
-```
-
-The portfolio file contains `holdings`, `direct_rows`, `allocation`,
-`target_basis`, optional `target_fund`, and optional `candidates` with `symbol`
-and `asset_class`. The report values actual instruments and every coverage
-bucket with the shared Rust code, and keeps all blockers, the native
-projection, the evidence identity and the source dates. Add
-`--max-company-drift-weight` and, only for an explicitly authored policy,
-`--max-unidentified-weight` to compile the native optimizer input. Without a
-company band, input readiness stays false. `--require-ready` exits with status 3
-when native inputs are blocked.
+`tools.trades.composition_readiness.inspect` has no command line; the broker's
+`check readiness` goal calls it. The portfolio it reads contains `holdings`,
+`direct_rows`, `allocation`, `target_basis`, optional `target_fund`, and
+optional `candidates` with `symbol` and `asset_class`. The report values actual
+instruments and every coverage bucket with the shared Rust code, and keeps all
+blockers, the native projection, the evidence identity and the source dates.
+With a company band it compiles the native optimizer input, and only an
+explicitly authored policy adds a bound on unidentified stock. Without a
+company band, input readiness stays false.
 
 The report does not refresh source dates. The composition store keeps every
 download it imported. A stored fund file is usable while the current reader

@@ -122,8 +122,6 @@ installed. Neither the clean exporter nor the benchmark packager accepts the
 restricted market, calibration or termination data paths. Benchmark
 packaging requires the same complete per-file review as a clean source export.
 
-Private validation is separate from development CI. In particular,
-`tools/facts/check.py` accepts explicit plan, report, and notice locations; its
-output stays private. A development commit does not deploy software. Release
+Private validation is separate from development CI. A development commit does not deploy software. Release
 promotion, compatible state snapshots, rollback, and remote access isolation
 remain acceptance requirements of the migration epic.

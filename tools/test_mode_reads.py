@@ -1,4 +1,4 @@
-"""Only the two Python runtime readers may read the mode variable."""
+"""Only the Python runtime reader may read the mode variable."""
 import importlib.util
 from pathlib import Path
 
@@ -23,7 +23,7 @@ def test_each_old_python_idiom_is_found(source):
     "env['MERRILLFRONT_MODE'] = 'demo'",
     "env.update(MERRILLFRONT_MODE='demo')",
     "ALLOWED = {'MERRILLFRONT_MODE', 'MERRILLFRONT_PLAN'}",
-    "from tools.runtime import mode\nlive = mode() == 'private'",
+    "from src.planner.runtime import stated_mode\nlive = stated_mode() == 'private'",
 ])
 def test_setting_the_mode_for_a_child_process_is_not_a_read(source):
     assert reads.python_reads(source) == []
@@ -40,18 +40,18 @@ def test_the_error_names_the_file_the_line_and_the_reader(tmp_path):
     for name, source in {
             'shared/tools/invented.py': "import os\n\nlive = os.environ.get('MERRILLFRONT_MODE') == 'private'\n",
             'shared/crates/invented/src/main.rs': 'fn main() {\n    std::env::var("MERRILLFRONT_MODE");\n}\n',
-            'shared/tools/runtime.py': "import os\nvalue = os.environ.get('MERRILLFRONT_MODE')\n",
+            'broker/src/planner/runtime.py': "import os\nvalue = os.environ.get('MERRILLFRONT_MODE')\n",
             'shared/tools/test_invented.py': "import os\nvalue = os.environ['MERRILLFRONT_MODE']\n"}.items():
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source)
     assert reads.violations(tmp_path) == [
-        "shared/tools/invented.py:3: reads MERRILLFRONT_MODE directly; call mode() or stated_mode() from this "
+        "shared/tools/invented.py:3: reads MERRILLFRONT_MODE directly; call stated_mode() from this "
         "package's runtime module, which validates the value",
         'shared/crates/invented/src/main.rs:2: reads MERRILLFRONT_MODE directly; no Rust program reads it']
 
 
-def test_this_repository_has_one_reader_per_python_runtime():
+def test_this_repository_has_one_python_runtime_reader():
     assert reads.violations(reads.ROOT) == []
     for name in reads.READERS:
         assert (reads.ROOT / name).is_file()

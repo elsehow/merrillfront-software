@@ -1,16 +1,13 @@
 """Synthetic counterexamples: ambiguous IDs, stale feeds and provider files."""
 from datetime import date, timedelta
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
-from exposures import freshness, Identities, load_funds, parse, save_snapshot
+from exposures import freshness, Identities, parse
 
 TODAY = date(2026, 10, 5)
 POLICY = dict(equity_proxy={'Roth': 'VT'}, max_checked_age_days=7,
               max_holdings_age_days={'vanguard': 60, 'ishares': 7, 'schwab': 7})
-SOURCE = dict(provider='vanguard', page='https://advisors.vanguard.com/example')
 
 
 def raw(weight=40, stamp='2026-08-31'):
@@ -98,25 +95,6 @@ class ExposuresTest(unittest.TestCase):
     def test_future_receipt_rejected(self):
         with self.assertRaises(ValueError):
             freshness(dict(provider='vanguard',as_of='2026-10-06',checked_on='2026-10-05'),POLICY,TODAY)
-
-    def test_cache_hash_failure_becomes_gap_not_trusted_data(self):
-        with tempfile.TemporaryDirectory() as d:
-            path=Path(d); receipt=save_snapshot(path,'VT',SOURCE,raw(),SOURCE['page'],TODAY)
-            (path/receipt['file']).write_bytes(b'changed')
-            funds,sources=load_funds(path,{'VT':SOURCE},POLICY,TODAY)
-            self.assertEqual(funds,{})
-            self.assertIn('hash mismatch',sources[0]['warnings'][0])
-
-    def test_failed_refresh_preserves_last_good_file_and_warns(self):
-        with tempfile.TemporaryDirectory() as d:
-            path=Path(d);save_snapshot(path,'VT',SOURCE,raw(),SOURCE['page'],TODAY)
-            before=(path/'VT.json').read_bytes()
-            with self.assertRaises(ValueError):save_snapshot(path,'VT',SOURCE,raw(110),SOURCE['page'],TODAY)
-            self.assertEqual(before,(path/'VT.json').read_bytes())
-            (path/'VT.error.json').write_text(json.dumps(dict(attempted_on='2026-10-05',error='Provider unavailable')))
-            funds,sources=load_funds(path,{'VT':SOURCE},POLICY,TODAY)
-            self.assertIn('VT',funds)
-            self.assertIn('Refresh failed',sources[0]['warnings'][0])
 
     def test_ishares_csv_preamble_and_non_equity_are_handled(self):
         b=b'Fund\nFund Holdings as of,"Oct 02, 2026"\n\nTicker,Name,Sector,Asset Class,Weight (%),Location\nEX,Example,Technology,Equity,40,United States\nUSD,Cash,Cash,Cash,60,United States\n'

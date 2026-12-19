@@ -55,11 +55,6 @@ def _source(portfolio):
     return _digest(asdict(portfolio))
 
 
-def _trades(plan):
-    return ([dict(symbol=s.symbol, delta_usd=str(-Decimal(str(s.market_value)))) for s in plan.sells]
-            + [dict(symbol=b.symbol, delta_usd=str(b.dollars)) for b in plan.buys])
-
-
 def _plan_id(plan):
     return _digest(dict(sells=[asdict(s) for s in plan.sells], buys=[asdict(b) for b in plan.buys],
                         transaction_cost=plan.transaction_cost))
@@ -107,16 +102,12 @@ def prepare(policy, inputs, problem):
                 binary=str(Path(policy.binary).resolve()), source_id=_source(inputs.portfolio))
 
 
-def review(plan, portfolio, packet, *, native_result=None):
+def review(plan, portfolio, packet, *, native_result):
     from dataclasses import replace
     if _source(portfolio) != packet['source_id']:
         raise ValueError('Composition source portfolio changed')
-    if native_result is None:
-        result, engine_id = module('composition')._invoke(dict(model=packet['request'], trades=_trades(plan),
-            transaction_cost_usd=str(plan.transaction_cost)), packet['binary'], 'composition-review')
-    else:
-        result = native_result
-        engine_id = hashlib.sha256(Path(packet['binary']).read_bytes()).hexdigest()
+    result = native_result
+    engine_id = hashlib.sha256(Path(packet['binary']).read_bytes()).hexdigest()
     if engine_id != packet['engine_id']:
         raise ValueError('Composition engine changed since constraint compilation')
     if not result['within_band']:

@@ -4,9 +4,8 @@ from __future__ import annotations
 from . import envelope
 from .goals import BY_SLUG, GATES, INPUTS, RESULT
 
-MARKS = {envelope.SATISFIED: '✔', envelope.BLOCKED: '✖', envelope.NEEDS_USER: '?',
-         envelope.WAITING: '·', envelope.UNASSESSED: '–'}
-LEGEND = '✔ met   ✖ blocked   ? needs you   · waiting   – not assessed here'
+MARKS = {envelope.SATISFIED: '✔', envelope.BLOCKED: '✖', envelope.NEEDS_USER: '?', envelope.WAITING: '·'}
+LEGEND = '✔ met   ✖ blocked   ? needs you   · waiting'
 WIDTH = 100
 
 

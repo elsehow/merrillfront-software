@@ -47,33 +47,24 @@ implies no tracking-error estimate or order execution.
    Consumers can replay it without the mutable cache. For new calculations,
    validate freshness against the calculation date, not just the freeze date.
 6. Bind holdings, direct-company identities, allocation, target-fund policy and
-   native executable to each projection. Separate dependency keys can also bind
-   a risk model. A changed fund, identity resolver, allocation, holdings or model
-   requires recomputing affected outputs. This is content invalidation, not an
+   native executable to each projection. A changed fund, identity resolver,
+   allocation or holdings requires recomputing affected outputs. This is content invalidation, not an
    automatic job queue; maintenance does not start simulations or trades.
 
 One store-wide file lock coalesces concurrent maintainers. Refresh performs one
 bounded attempt per due source with the existing download timeout. A scheduler
-may invoke `refresh`; this change installs no schedule. Network refresh requires
+may invoke `compositions refresh`; this change installs no schedule. Network refresh requires
 private mode, so development tests inject invented bytes.
 
 ## Commands
 
-Maintenance commands take a catalog file and a store directory:
-
-```sh
-.venv/bin/python -m tools.facts.compositions status \
-  --catalog CATALOG.json --store STORE --today 2026-10-05
-.venv/bin/python -m tools.facts.compositions import --symbols VT \
-  --file VT.json --catalog CATALOG.json --store STORE --today 2026-10-05
-.venv/bin/python -m tools.facts.compositions freeze --symbols VT OTHER \
-  --catalog CATALOG.json --store STORE --today 2026-10-05
-```
-
-`freeze` prints and retains an immutable bundle. `accept --symbols FUND
---snapshot HASH --reason TEXT` records an explicit disposition of the current
-quarantined snapshot. Register direct file URLs rather than guessing provider
-download pages; a provider URL change needs a catalog update and a new import.
+`tools.facts.compositions` has no command line. The store is driven by
+`portfolio rebalance compositions refresh`, `compositions import` and
+`compositions accept`, and `bundle freeze` pins an immutable bundle (see
+`broker/docs/rebalance-cli.md`). `accept` records an explicit disposition of the
+current quarantined snapshot. Register direct file URLs rather than guessing
+provider download pages; a provider URL change needs a catalog update and a new
+import.
 
 `tools.trades.composition.prepare` builds the sealed inputs of a native company
 projection from a frozen bundle. It has no command line.

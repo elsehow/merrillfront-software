@@ -6,7 +6,7 @@ import pytest
 
 from src.planner.optimizer.joint_tax import JointTaxModel
 from src.planner.shared_basis import load_shared_basis
-from src.planner.facts import FactsUnavailable, newest_export_pair
+from src.planner.facts import FactsUnavailable, active_export_pair
 from src.planner.loader import load_portfolio
 from tests.planner.test_tax import profile
 
@@ -17,8 +17,6 @@ def model():
 
 
 def test_final_assessment_keeps_broker_interest_separate_from_dividends():
-    from src.planner.merrillfront_tax import assess_year
-
     m = replace(model(), dividends=12000, ca_distributions_usd=15000,
                 broker_interest_usd=D("2750.25"))
     request = m.year(0, 0, 0)
@@ -29,17 +27,13 @@ def test_final_assessment_keeps_broker_interest_separate_from_dividends():
     assert ["OrdinaryInterest", D("2750.25") * D("1.37")] in owner["canada"]
     assert ["OrdinaryDividendUS", D("15000") * D("1.37")] in owner["canada"]
 
-    annual, receipt = assess_year(request)
-    actual, actual_receipt = m.assess(0, 0, 0)
-    assert actual["household_tax"] == float(annual["tax"])
-    assert actual_receipt == receipt
     with pytest.raises(ValueError, match="interest expense"):
         replace(m, broker_interest_usd=D("-1")).year(0, 0, 0)
 
 
 def test_shared_basis_is_fixed_when_market_quotes_change(live_bundle):
     facts = live_bundle.config.facts
-    positions, realized = newest_export_pair(facts.exports_dir)
+    positions, realized = active_export_pair(facts)
     book = load_portfolio(positions, realized)
     first = load_shared_basis(facts, positions, book.lots)
     marked = tuple(replace(lot, market_price=lot.market_price * 2) for lot in book.lots)
@@ -51,7 +45,7 @@ def test_shared_basis_is_fixed_when_market_quotes_change(live_bundle):
 
 def test_shared_basis_rejects_altered_or_reordered_export(live_bundle, tmp_path):
     facts = live_bundle.config.facts
-    positions, realized = newest_export_pair(facts.exports_dir)
+    positions, realized = active_export_pair(facts)
     book = load_portfolio(positions, realized)
     changed = tmp_path / positions.name
     changed.write_bytes(positions.read_bytes() + b'\n')

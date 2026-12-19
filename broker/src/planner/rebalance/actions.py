@@ -160,8 +160,7 @@ def tax_set(ctx, write, **changes):
     """Write this application's tax_profile.yaml, proving first that the planner loads it."""
     import tempfile
     import yaml
-    from ..tax import load_tax_profile
-    from ..tax_engine import load_tax_profile as engine_profile
+    from ..tax import load_tax_profile, require_filing_status
     facts = ctx.cfg.facts
     if facts is None:
         raise ValueError('config.yaml has no `facts:` block; tax facts come from the household plan')
@@ -173,7 +172,7 @@ def tax_set(ctx, write, **changes):
         candidate = Path(temporary) / 'tax_profile.yaml'
         candidate.write_text(text)
         load_tax_profile(candidate, facts)
-        engine_profile(candidate, facts)
+        require_filing_status(candidate)
     changed = {k: dict(before=current.get(k), after=proposed.get(k))
                for k in sorted(set(current) | set(proposed)) if current.get(k) != proposed.get(k)}
     if write and changed:

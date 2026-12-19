@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from src.planner import clock
-from src.planner.config import load_all, load_config
+from src.planner.config import load_config
 from src.planner.facts import (
-    FactsUnavailable, export_fx_cad_usd, load_facts, ordinary_income,
+    FactsUnavailable, active_export_pair, export_fx_cad_usd, load_facts, ordinary_income,
 )
 
 from .test_config import HOUSEHOLD, POSITIONS_STUB, _sibling_plan
@@ -144,7 +144,7 @@ class TestLiveCheckout:
         export's FX (skips without the sibling checkout)."""
         facts = live_bundle.config.facts
         profile = live_bundle.tax_profile
-        fx = profile.income_fx_cad_usd
+        fx = export_fx_cad_usd(active_export_pair(facts)[0])
         assert Decimal("0.6") < fx < Decimal("0.9")
         assert ordinary_income(facts, fx)[0] == profile.expected_salary
         assert ordinary_income(facts, fx, member=facts.owner)[1] == profile.canada_salary_cad

@@ -1,11 +1,9 @@
 """Whatever a provider sends, the parser answers with holdings or a ValueError.
 
-Twice a payload shape escaped as TypeError or AttributeError past a caller's
-`except` tuple, so no failure receipt was written and the refresh of the
-remaining funds stopped. Invented payloads only.
+A payload shape that escapes as TypeError or AttributeError gets past a caller's
+`except` tuple. Invented payloads only.
 """
 from datetime import date
-import hashlib
 import json
 
 from hypothesis import given, settings, strategies as st
@@ -13,11 +11,6 @@ import pytest
 
 from tools.facts import exposures
 
-TODAY = date(2026, 10, 5)
-SOURCES = {
-    'OTHER': dict(provider='vanguard', page='https://example.invalid/other', url='https://example.invalid/other.json'),
-    'VT': dict(provider='vanguard', page='https://example.invalid/vt', url='https://example.invalid/vt.json'),
-}
 VANGUARD = [
     {'latestEffectiveDate': '2026-10-01', '2026-10-01': {
         'equity': [dict(holdingName='Invented A', ticker='A', percentOfFunds=60, cusip='123456101',
@@ -99,30 +92,3 @@ def test_any_edited_holdings_table_is_holdings_or_a_value_error(data):
 @given(st.sampled_from(['vanguard', 'ishares', 'schwab']), st.binary(max_size=64))
 def test_any_bytes_are_holdings_or_a_value_error(provider, raw):
     holdings_or_value_error(provider, raw)
-
-
-@pytest.mark.parametrize('malformed', [b'[]', b'null', b'{"latestEffectiveDate": "2026-10-01", "2026-10-01": {"equity": [null]}}'])
-def test_a_malformed_response_leaves_a_failure_receipt_and_the_next_fund_refreshes(tmp_path, malformed):
-    good = json.dumps(VANGUARD[0]).encode()
-    responses = {SOURCES['OTHER']['url']: malformed, SOURCES['VT']['url']: good}
-    assert exposures.refresh(tmp_path, SOURCES, TODAY, responses.__getitem__) == {'OTHER': False, 'VT': True}
-    failure = json.loads((tmp_path/'OTHER.error.json').read_text())
-    assert failure['attempted_on'] == '2026-10-05' and 'Malformed composition payload' in failure['error']
-    assert json.loads((tmp_path/'VT.json').read_text())['as_of'] == '2026-10-01'
-    funds, receipts = exposures.load_funds(tmp_path, SOURCES, dict(max_checked_age_days=7,
-                                           max_holdings_age_days={'vanguard': 60}), TODAY)
-    assert set(funds) == {'VT'}
-    assert [entry['refresh_due'] for entry in receipts] == [False, False]
-
-
-def test_a_malformed_cached_file_is_an_unavailable_fund_not_a_crash(tmp_path):
-    exposures.refresh(tmp_path, SOURCES, TODAY, lambda url: json.dumps(VANGUARD[0]).encode())
-    receipt = json.loads((tmp_path/'VT.json').read_text())
-    receipt['sha256'] = hashlib.sha256(b'[]').hexdigest()
-    receipt['file'] = receipt['sha256'] + '.raw'
-    (tmp_path/receipt['file']).write_bytes(b'[]')
-    (tmp_path/'VT.json').write_text(json.dumps(receipt))
-    funds, receipts = exposures.load_funds(tmp_path, SOURCES, dict(max_checked_age_days=7,
-                                           max_holdings_age_days={'vanguard': 60}), TODAY)
-    assert set(funds) == {'OTHER'}
-    assert 'Malformed composition payload' in receipts[1]['warnings'][0]

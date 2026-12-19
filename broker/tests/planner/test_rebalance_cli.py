@@ -371,7 +371,7 @@ def test_text_diagram_shows_progress_and_who_acts_next(world):
     text = result.output
     assert 'Rebalance as of 2026-10-02' in text and '1 of 9 met' in text
     assert '✔  1 Portfolio' in text and '?  5 Target / mandate' in text and '·  8 Readiness' in text
-    assert 'Next   you:' in text and 'agent: (7) portfolio rebalance quotes freeze --write' in text
+    assert 'Next   you:' in text and 'agent: (7) portfolio rebalance quotes freeze --from FILE --write' in text
     assert all(len(line) <= 100 for line in text.splitlines())
 
 

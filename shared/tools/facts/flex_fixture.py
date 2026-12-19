@@ -37,3 +37,10 @@ def fixture():
     ET.SubElement(ET.SubElement(s,'ConversionRates'),'ConversionRate', fromCurrency='CAD', toCurrency='USD', rate='.7', reportDate='20261002')
     return root
 
+
+
+def normalize(source):
+    """What the importer derives from one Flex XML: positions, realized rows, audit."""
+    from native_readers import read
+    report = read('flex', 'derive', source)
+    return report['positions'].encode(), report['realized'].encode(), report['audit']

@@ -234,8 +234,7 @@ class Context:
         rate are reported separately and are not part of the fingerprint: they
         change with every report without being a decision."""
         import yaml
-        from ..tax import load_tax_profile
-        from ..tax_engine import load_tax_profile as engine_profile
+        from ..tax import load_tax_profile, require_filing_status
         facts = self.cfg.facts
         if facts is None:
             raise ValueError('config.yaml has no `facts:` block; tax facts come from the household plan')
@@ -243,7 +242,7 @@ class Context:
         if not path.is_file():
             raise ValueError(f'{path} is missing; write it with `portfolio rebalance tax set`')
         profile = load_tax_profile(path, facts)
-        engine_profile(path, facts)  # the optimizer's reader requires an explicit filing status
+        require_filing_status(path)  # the optimizer's reader requires an explicit filing status
         year = self.as_of.year
         return plain(dict(
             tax_profile_file=yaml.safe_load(path.read_text()) or {},

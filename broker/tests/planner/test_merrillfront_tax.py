@@ -1,4 +1,4 @@
-"""Native arithmetic transport and proved assessment receipts for the broker."""
+"""Native arithmetic transport and tax-year requests for the broker."""
 import json
 from decimal import Decimal as D
 from types import SimpleNamespace
@@ -18,19 +18,6 @@ def test_native_taxable_gain_applies_the_inclusion_rate():
     assert taxable_gain(10_000) == D('5000')
 
 
-@pytest.mark.parametrize('st,lt,ca', [(0,0,0), (-10000,10000,-20000), (0,613700,150000)])
-def test_reported_figures_are_the_proved_engines_year(st, lt, ca):
-    m = model()
-    reported, receipt = m.assess(st, lt, ca)
-    year, _ = tax.assess_year(m.year(st, lt, ca))
-    assert reported['us_tax'] == float(year['us_before_credits'])
-    assert reported['ca_tax_cad'] == float(year['canada'][0]['before_credits'])
-    assert reported['household_tax'] == float(year['tax'])
-    assert (reported['carryforward_st'], reported['carryforward_lt']) == tuple(map(float, year['us_losses']))
-    assert receipt['scope'] == 'proved_engine_year'
-    assert len(receipt['binary_sha256']) == len(receipt['input_sha256']) == 64
-
-
 def test_assessment_uses_the_planning_year_even_with_older_brackets():
     from dataclasses import replace
     from datetime import date
@@ -46,9 +33,9 @@ def test_the_engine_refuses_a_household_without_dates_of_birth():
     from dataclasses import replace
     m = model()
     with pytest.raises(tax.TaxEngineUnavailable, match='date of birth'):
-        replace(m, profile=replace(m.profile, members=())).assess(0, 0, 0)
+        replace(m, profile=replace(m.profile, members=())).year(0, 0, 0)
     with pytest.raises(tax.TaxEngineUnavailable, match='spouse'):
-        replace(m, profile=replace(m.profile, members=m.profile.members[:1])).assess(0, 0, 0)
+        replace(m, profile=replace(m.profile, members=m.profile.members[:1])).year(0, 0, 0)
 
 
 def test_missing_engine_never_falls_back(monkeypatch, tmp_path):
@@ -86,14 +73,6 @@ def test_decimal_zero_with_large_scale_has_valid_wire_representation():
     assert tax._wire(D('1E+6')) == '1000000'
     with pytest.raises(ValueError):
         tax._wire(D('NaN'))
-
-
-def test_receipt_changes_with_inputs_but_the_engine_stays_identical():
-    m = model()
-    _, a = m.assess(0,0,0)
-    _, b = m.assess(0,1,0)
-    assert a['binary_sha256'] == b['binary_sha256']
-    assert a['input_sha256'] != b['input_sha256']
 
 
 def test_canadian_bank_replays_years_sequentially():
@@ -147,32 +126,3 @@ def test_unrepresented_filing_status_is_refused(filing):
 def test_invalid_trial_inputs_are_refused_instead_of_clamped(inputs):
     with pytest.raises(tax.TaxEngineUnavailable, match='Invalid FX'):
         tax.engine_year(model().profile, **{'fx_cad_per_usd': 1, **inputs})
-
-
-def test_stale_year_protocol_without_reporting_parts_is_refused(monkeypatch, tmp_path):
-    binary = tmp_path / 'old-engine'
-    binary.write_text('invented obsolete executable')
-    monkeypatch.setenv('MERRILLFRONT_TAX_BIN', str(binary))
-    monkeypatch.setattr(tax.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps({
-        'schema_version': 1, 'engine': 'merrillfront-tax', 'scope': 'proved_engine_year',
-        'result': {'us_before_credits': '123', 'us_losses': ['0', '0'], 'canada': [], 'tax': '123'},
-    })))
-    with pytest.raises(tax.TaxEngineUnavailable, match='assessment failed'):
-        tax.assess_year(tax.engine_year(model().profile, fx_cad_per_usd=1))
-
-
-@pytest.mark.parametrize('salary,change', [(3500, '-0.35'), (50000, '88'), (85000, '67.40'), (87400, '-28.60')])
-def test_requested_year_reaches_the_canadian_payroll_schedule(salary, change):
-    # At $85,000, CPP falls from $4,230.45 + $416 to $4,209 + $332.
-    # At $87,400, the new CPP2 ceiling adds $96, reversing the saving.
-    # EI rises from 1.63% of up to $68,900 to 1.64% of up to $70,800.
-    # At both ceilings the increase is $1,161.12 - $1,123.07 = $38.05.
-    income = [['EmploymentSalary', D(salary)]]
-    person = dict(born='1980-01-01', us=income, canada=income)
-
-    def contributions(year):
-        assessment, _ = tax.assess_year(dict(operation='year', year=year, usd_per_cad=D(1),
-                                             joint=False, people=[person]))
-        return assessment['canada'][0]['contributions']
-
-    assert contributions(2026) - contributions(2027) == D(change)

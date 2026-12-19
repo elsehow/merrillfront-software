@@ -13,8 +13,6 @@ SATISFIED = 'satisfied'      # every requirement this check knows about holds at
 BLOCKED = 'blocked'          # an unmet requirement the agent or the owner can act on
 NEEDS_USER = 'needs_user'    # only the owner can supply or confirm the missing fact
 WAITING = 'waiting'          # a goal this one depends on is not satisfied yet
-UNASSESSED = 'unassessed'    # outside this tool; reported so silence is not read as a pass
-STATUSES = (SATISFIED, BLOCKED, NEEDS_USER, WAITING, UNASSESSED)
 
 SEVERITIES = ('information', 'caution', 'blocker')
 ACTORS = ('agent', 'user')
@@ -56,7 +54,7 @@ class GoalResult:
     goal: str
     number: int
     title: str
-    status: str = UNASSESSED
+    status: str = WAITING
     summary: str = ''
     evaluated_on: str = ''
     depends_on: list = field(default_factory=list)

@@ -7,16 +7,15 @@ import pytest
 def test_a_misspelled_mode_is_refused_by_the_one_reader(monkeypatch, misspelled):
     from src.planner import runtime
     monkeypatch.setenv('MERRILLFRONT_MODE', misspelled)
-    for guarded in (runtime.mode, runtime.stated_mode):
-        with pytest.raises(ValueError, match='must be private or demo'):
-            guarded()
+    with pytest.raises(ValueError, match='must be private or demo'):
+        runtime.stated_mode()
 
 
-def test_an_undeclared_mode_is_private_but_network_refresh_needs_it_stated(monkeypatch):
+def test_an_undeclared_mode_is_not_private_and_network_refresh_needs_it_stated(monkeypatch):
     from src.planner import runtime
     from src.planner.rebalance import actions
     monkeypatch.delenv('MERRILLFRONT_MODE', raising=False)
-    assert (runtime.mode(), runtime.stated_mode()) == ('private', None)
+    assert runtime.stated_mode() is None
 
     class Context:
         composition_status = {}

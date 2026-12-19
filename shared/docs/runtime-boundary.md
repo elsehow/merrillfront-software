@@ -13,7 +13,6 @@ that installation. Writable jobs, caches and saved selections have a separate
 state directory. Connector credentials have a separate, explicitly selected file.
 Neither a missing plan nor a changed working directory selects another checkout.
 
-`tools/runtime.py` validates the runtime locations without starting a service.
 Relative plan references retain their plan-relative meaning. Broker consumers
 receive the same plan, compatible shared modules and native tax binary.
 

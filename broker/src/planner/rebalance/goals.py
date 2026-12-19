@@ -296,7 +296,7 @@ def check_market(ctx, r):
     limit = ctx.cfg.max_data_staleness_days
     needed = ctx.buyable_symbols
     freeze = action('agent', 'Freeze dated buy quotes for every eligible purchase.',
-                    f'{CMD} quotes freeze --write')
+                    f'{CMD} quotes freeze --from FILE --write')
     r.evidence.update(buy_candidates=needed, max_age_days=limit, holdings_marked_on=ctx.portfolio.price_as_of)
     try:
         from ..facts import export_fx_cad_usd

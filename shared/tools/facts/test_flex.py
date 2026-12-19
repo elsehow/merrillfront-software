@@ -9,8 +9,8 @@ import xml.etree.ElementTree as ET
 import yaml
 
 from activity import sha
-from flex import normalize, write_bundle, verify_bundle
-from flex_fixture import fixture
+from flex import write_bundle, verify_bundle
+from flex_fixture import fixture, normalize
 from import_report import activate
 
 

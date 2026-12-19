@@ -111,7 +111,7 @@ them), `complete`, `met`, `assessed` and `next_actions`.
 
 | Field | Meaning |
 |---|---|
-| `status` | `satisfied`, `blocked`, `needs_user`, `waiting` or `unassessed` |
+| `status` | `satisfied`, `blocked`, `needs_user` or `waiting` |
 | `findings[]` | `code`, `severity` (`information`/`caution`/`blocker`), `scope`, `message`, `evidence`, `next_action {actor, instruction, command?}` |
 | `questions[]` | What only the owner can answer, with the command that records it |
 | `unassessed[]` | Domains this check did not cover |

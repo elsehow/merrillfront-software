@@ -3,14 +3,12 @@ from copy import deepcopy
 from datetime import date, timedelta
 import json
 import hashlib
-import os
 from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.comparison.contract import digest
-from tools.facts.compositions import Store, composition_book, dependencies, load_bundle
+from tools.facts.compositions import Store, composition_book, load_bundle
 
 
 TODAY = date(2026, 10, 5)
@@ -184,17 +182,6 @@ class MaintenanceTest(unittest.TestCase):
             self.store.ingest('VT', raw(), TODAY - timedelta(days=1))
         self.assertEqual(self.store.status(TODAY)['VT']['accepted'], accepted)
 
-    def test_development_cli_cannot_refresh_network_sources(self):
-        from tools.facts import compositions
-        source = Path(self.temp.name) / 'catalog.json'
-        source.write_text(json.dumps(catalog()))
-        with patch('sys.argv', ['compositions', 'refresh', '--catalog', str(source), '--store', self.temp.name]), \
-             patch.dict(os.environ, {'MERRILLFRONT_MODE': 'demo'}), \
-             patch.object(compositions.exposures, 'download', side_effect=AssertionError('Network accessed')):
-            with self.assertRaises(SystemExit) as result:
-                compositions.main()
-        self.assertEqual(result.exception.code, 2)
-
     def test_frozen_dependencies_exclude_unrelated_missing_fund(self):
         self.store.ingest('VT', raw(), TODAY)
         self.assertEqual(set(load_bundle(self.store.freeze(['VT'], TODAY))[0]), {'VT'})
@@ -278,16 +265,6 @@ class MaintenanceTest(unittest.TestCase):
             self.store.ingest('VT', json.dumps(value).encode(), TODAY)
         with self.assertRaisesRegex(ValueError, 'registered'):
             self.store.ingest('VT', raw(), TODAY, url='https://other.invalid')
-
-    def test_all_calculation_dependencies_change_the_key(self):
-        self.seed()
-        bundle = self.store.freeze(['VT'], TODAY)
-        risk = digest('invented-risk')
-        baseline = dependencies(bundle, {'A': 100}, {'equity': .7}, risk)
-        for holdings, policy, model in [({'A': 101}, {'equity': .7}, risk),
-                                        ({'A': 100}, {'equity': .6}, risk),
-                                        ({'A': 100}, {'equity': .7}, digest('other-risk'))]:
-            self.assertNotEqual(baseline, dependencies(bundle, holdings, policy, model))
 
 
 if __name__ == '__main__':

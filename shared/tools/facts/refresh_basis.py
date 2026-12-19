@@ -1,27 +1,16 @@
-#!/usr/bin/env python3
-"""Carry existing provisional CAD basis into a newer, archived IBKR Flex pair.
+"""Carry existing provisional CAD basis into a newer IBKR Flex report.
 
-Dry run by default. --write publishes a versioned basis, audit, and plan pin.
-This refreshes observed holdings/FX, not the model's tax-year opening date or
+This refreshes observed holdings, not the model's tax-year opening date or
 income estimates. Corporate actions require explicit sourced rules; broker US
 allocation weights are a planning proxy, not a determination of Canadian tax.
 """
 from __future__ import annotations
 
-import argparse
 from collections import defaultdict
 import copy
-from datetime import date
 from decimal import Decimal as D
-import json
-from pathlib import Path
-import re
-import sys
-
-import yaml
 
 from activity import previous_lots, sha
-from check import ROOT, parse_positions, parse_realized
 
 
 def dec(value):
@@ -155,81 +144,3 @@ def reconcile(document, previous, current, rules, previous_date, current_date):
                     'corporate_actions': audit,
                     'cad_totals_before': {k: str(v) for k, v in totals_before.items()},
                     'cad_totals_after': {k: str(v) for k, v in totals_after.items()}}
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--plan', type=Path, required=True)
-    parser.add_argument('--account', required=True)
-    parser.add_argument('--date', help='Archived export date; default newest pair')
-    parser.add_argument('--write', action='store_true')
-    args = parser.parse_args()
-    plan_path = args.plan.resolve(strict=True)
-    config = plan_path.parent
-    text = plan_path.read_text()
-    plan = yaml.safe_load(text)
-    account = next(a for a in plan['accounts'] if a['name'] == args.account)
-    previous = config / account['lots_file']
-    previous_date = previous.name[:10]
-    day = args.date or max(p.name[:10] for p in previous.parent.glob('*.positions.csv'))
-    date.fromisoformat(day)
-    if day == previous_date:
-        print(f'Already pinned to {day}; no changes')
-        return
-    if day < previous_date:
-        raise ValueError('Refusing to move the holdings snapshot backwards')
-    current = previous.parent / f'{day}.positions.csv'
-    realized = previous.parent / f'{day}.realized_ytd.csv'
-    pos, rea = parse_positions(current), parse_realized(realized)
-    if (pos['errors'] or rea['errors'] or pos['fx_dates'] != {day.replace('-', '')}
-            or (rea['max_trade_date'] or '') > day.replace('-', '')):
-        raise ValueError(f'Invalid dated export pair: {pos["errors"]}, {rea["errors"]}')
-    for path in (previous, current):
-        parsed = parse_positions(path)
-        if parsed['errors'] or len(parsed['lots']) != len(previous_lots(path)):
-            raise ValueError('Unsupported position rows (shorts/non-stock/zero quantities) need review')
-    basis_path = config / account['opening_basis_file']
-    rules_path = config / 'opening_basis/corporate_actions.yaml'
-    rules = yaml.safe_load(rules_path.read_text())['actions']
-    result, audit = reconcile(yaml.safe_load(basis_path.read_text()), previous, current,
-                              rules, previous_date, day)
-    output = config / f'opening_basis/ibkr-native-cad-{day}.yaml'
-    audit_path = output.with_suffix('.audit.json')
-    audit.update(source_basis=str(basis_path.relative_to(config)),
-                 source_basis_sha256=sha(basis_path), rules_sha256=sha(rules_path),
-                 rules=rules, previous_positions=str(previous.relative_to(config)),
-                 positions=str(current.relative_to(config)),
-                 evaluation_date=str(plan['evaluation_date']), holdings_date=day)
-    basis_text = yaml.safe_dump(result, sort_keys=False, allow_unicode=True)
-    text = text.replace(f'lots_file: {account["lots_file"]}',
-                        f'lots_file: {current.relative_to(config)}', 1)
-    text = text.replace(f'opening_basis_file: {account["opening_basis_file"]}',
-                        f'opening_basis_file: {output.relative_to(config)}', 1)
-    # Native CAD balances are authoritative; use the new export FX consistently.
-    fx = pos['fx'][('CAD', 'USD')]
-    for a in plan['accounts']:
-        if a.get('currency') == 'cad' and 'native_balance' in a:
-            balance = (dec(a['native_balance']) * fx).quantize(D('.01'))
-            pattern = r'(- \{ name: ' + re.escape(a['name']) + r',[^\n]*?balance: )\d+(?:\.\d+)?'
-            text, count = re.subn(pattern, lambda m: m[1] + str(balance), text)
-            if count != 1:
-                raise ValueError(f'Cannot safely rewrite CAD balance: {a["name"]}')
-    print(json.dumps(audit, indent=2))
-    if not args.write:
-        print('Dry run; --write updates basis, plan pin and CAD conversions. Evaluation date stays fixed.')
-        return
-    if output.exists() or audit_path.exists():
-        raise ValueError('Versioned output already exists; refusing to overwrite evidence')
-    # Compute and validate everything first, publish the plan last. Old basis is
-    # retained so a later audit can reconstruct every input to this refresh.
-    output.write_text(basis_text)
-    audit_path.write_text(json.dumps(audit, indent=2) + '\n')
-    plan_path.write_text(text)
-    print(f'Wrote {output} and updated household.yaml')
-
-
-if __name__ == '__main__':
-    try:
-        main()
-    except (ValueError, KeyError, OSError, StopIteration) as error:
-        sys.exit(f'Refresh stopped without guessing: {error}')

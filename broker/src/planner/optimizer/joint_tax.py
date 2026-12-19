@@ -5,7 +5,7 @@ annual brackets, NIIT and the ordinary loss deduction, and Canada on native CAD
 pools with an allowable-basis bank, each country keeping its unused loss assets.
 
 Every figure this module reports is the proved engine's dry run of the year
-with the plan's trades (``assess``): each country's tax before
+with the plan's trades, read from the plan's verification receipt: each country's tax before
 credits, the losses each carries out, and the household's tax once the two
 countries have credited each other. No blended jurisdiction rate or invented FTC.
 """
@@ -65,18 +65,6 @@ class JointTaxModel:
             owner['canada'].append(['OrdinaryInterest', interest * fx])
         return request
 
-    def assess(self, st, lt, ca_gain):
-        """The proved engine's year with these sales: the US tax before
-        credits and the losses it carries out; the owner's Canadian tax before
-        credits and net capital loss carried out; and the household's tax in
-        both countries after credits, in US dollars."""
-        from ..merrillfront_tax import assess_year
-        r, audit = assess_year(self.year(st, lt, ca_gain))
-        owner = r['canada'][0]
-        return {'us_tax': float(r['us_before_credits']),
-                'carryforward_st': float(r['us_losses'][0]), 'carryforward_lt': float(r['us_losses'][1]),
-                'ca_tax_cad': float(owner['before_credits']), 'ca_bank': float(owner['losses']),
-                'household_tax': float(r['tax'])}, audit
 
 def native_costs(shared):
     """Each lot's CAD cost as (reference, high, low): the order of the Canadian gain estimates."""
@@ -158,37 +146,5 @@ def _verified_joint_plan(model, plan, portfolio):
 
 
 def assess_joint_plan(model, plan, portfolio):
-    """Read the rounded assessment or assess an unrounded planning scenario."""
-    if getattr(plan, "verification_receipt", None):
-        return _verified_joint_plan(model, plan, portfolio)
-    from dataclasses import replace
-    st = lt = ca = low = high = 0.0
-    for sell in plan.sells:
-        lot = portfolio.lots[sell.lot_idx]
-        fraction = sell.quantity / float(lot.quantity)
-        gain = float(lot.unrealized_pnl) * fraction
-        if lot.is_long_term():
-            lt += gain
-        else:
-            st += gain
-        ca += model.ca_gain_per_lot[sell.lot_idx] * fraction
-        low += model.ca_gain_low_per_lot[sell.lot_idx] * fraction
-        high += model.ca_gain_high_per_lot[sell.lot_idx] * fraction
-    before, before_receipt = model.assess(0.0, 0.0, 0.0)
-    after, after_receipt = model.assess(st, lt, ca)
-    scenarios = {}
-    # Correlated endpoints are a sensitivity envelope, not a confidence interval.
-    for name, gain, ytd in [('low', low, model.ca_ytd_low), ('reference', ca, model.ca_ytd), ('high', high, model.ca_ytd_high)]:
-        scenario = replace(model, ca_ytd=ytd)
-        a, _ = scenario.assess(st, lt, gain)
-        b, _ = scenario.assess(0.0, 0.0, 0.0)
-        scenarios[name] = {'plan_gain_cad': gain, 'ytd_gain_cad': ytd,
-                           'ca_incremental_tax_cad': a['ca_tax_cad'] - b['ca_tax_cad'],
-                           'ca_bank_after_cad': a['ca_bank']}
-    return {'us_incremental_tax_usd': after['us_tax'] - before['us_tax'],
-            'us_carryforward_st': after['carryforward_st'], 'us_carryforward_lt': after['carryforward_lt'],
-            'us_carryforward_st_before': before['carryforward_st'], 'us_carryforward_lt_before': before['carryforward_lt'],
-            'ca': scenarios, 'provenance': model.provenance,
-            'engine_receipt': {'before': before_receipt, 'after': after_receipt},
-            # Both countries once each has credited the other (treaty Art. XXIV), USD.
-            'combined_household_tax': after['household_tax'] - before['household_tax']}
+    """Read the rounded assessment the plan's verification receipt carries."""
+    return _verified_joint_plan(model, plan, portfolio)

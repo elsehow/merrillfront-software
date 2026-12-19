@@ -5,10 +5,7 @@ from decimal import Decimal
 
 import pytest
 
-from src.planner.types import (
-    Cash, Portfolio, RealizedTrade, TaxLot, Trade, is_long_term_holding,
-    long_term_anniversary,
-)
+from src.planner.types import Cash, Portfolio, RealizedTrade, TaxLot, Trade
 
 
 class TestTaxLot:
@@ -52,44 +49,6 @@ class TestTaxLot:
         # market_value = 1500, cost_basis = 2000, pnl = -500
         assert lot.unrealized_pnl == Decimal("-500")
 
-    def _lot(self, acquired: date) -> TaxLot:
-        return TaxLot(
-            symbol="VTI",
-            quantity=Decimal("10"),
-            cost_basis=Decimal("1000"),
-            open_date=acquired,
-            market_price=Decimal("150"),
-            holding_period_date=acquired,
-        )
-
-    def test_is_long_term_the_day_after_the_anniversary(self):
-        """IRC §1222 'more than one year', counted on the calendar (Pub. 550:
-        bought Feb 5, sold Feb 5 next year is short-term; Feb 6 is long)."""
-        lot = self._lot(date(2025, 2, 5))
-        assert lot.is_long_term(date(2026, 2, 5)) is False
-        assert lot.is_long_term(date(2026, 2, 6)) is True
-
-    def test_leap_day_in_the_holding_period_does_not_shorten_it(self):
-        """Bought 2024-02-28, sold 2025-02-28: 366 days but still exactly
-        one year — short-term. `> 365 days` called this long-term."""
-        lot = self._lot(date(2024, 2, 28))
-        assert (date(2025, 2, 28) - date(2024, 2, 28)).days == 366
-        assert lot.is_long_term(date(2025, 2, 28)) is False
-        assert lot.is_long_term(date(2025, 3, 1)) is True
-
-    def test_leap_day_acquisition_rolls_to_feb_28(self):
-        lot = self._lot(date(2024, 2, 29))
-        assert lot.is_long_term(date(2025, 2, 28)) is False
-        assert lot.is_long_term(date(2025, 3, 1)) is True
-
-    def test_matches_merrillfront_classify_holding_period(self):
-        """Same rule as merrillfront crates/tax/src/us/cap_gains.rs: the
-        anniversary is the last short-term day, Feb-29 → Feb-28."""
-        assert long_term_anniversary(date(2025, 7, 4)) == date(2026, 7, 4)
-        assert long_term_anniversary(date(2024, 2, 29)) == date(2025, 2, 28)
-        assert is_long_term_holding(date(2025, 7, 4), date(2026, 7, 4)) is False
-        assert is_long_term_holding(date(2025, 7, 4), date(2026, 7, 5)) is True
-
 
 class TestCash:
     """Tests for Cash dataclass."""
@@ -99,48 +58,6 @@ class TestCash:
         cash = Cash(currency="USD", amount=Decimal("10000"))
         assert cash.currency == "USD"
         assert cash.amount == Decimal("10000")
-
-    def test_cash_float_conversion(self):
-        """Cash can be converted to float."""
-        cash = Cash(currency="USD", amount=Decimal("12345.67"))
-        assert float(cash) == 12345.67
-
-    def test_cash_format_string(self):
-        """Cash can be used in f-strings with format specs."""
-        cash = Cash(currency="USD", amount=Decimal("12345.67"))
-        assert f"{cash:,.2f}" == "12,345.67"
-        assert f"{cash:.0f}" == "12346"
-
-    def test_cash_format_no_spec(self):
-        """Cash formats to string without spec."""
-        cash = Cash(currency="USD", amount=Decimal("12345.67"))
-        assert f"{cash}" == "12345.67"
-
-    def test_cash_usd_alias(self):
-        """Cash.usd is an alias for amount."""
-        cash = Cash(currency="USD", amount=Decimal("12345.67"))
-        assert cash.usd == cash.amount
-
-    def test_cash_add_decimal(self):
-        """Cash + Decimal returns Decimal."""
-        cash = Cash(currency="USD", amount=Decimal("100"))
-        result = cash + Decimal("50")
-        assert result == Decimal("150")
-        assert isinstance(result, Decimal)
-
-    def test_cash_radd_decimal(self):
-        """Decimal + Cash returns Decimal."""
-        cash = Cash(currency="USD", amount=Decimal("100"))
-        result = Decimal("50") + cash
-        assert result == Decimal("150")
-        assert isinstance(result, Decimal)
-
-    def test_cash_add_cash(self):
-        """Cash + Cash returns Decimal."""
-        cash1 = Cash(currency="USD", amount=Decimal("100"))
-        cash2 = Cash(currency="USD", amount=Decimal("50"))
-        result = cash1 + cash2
-        assert result == Decimal("150")
 
 
 class TestTrade:
@@ -199,7 +116,6 @@ class TestRealizedTrade:
         assert realized.quantity == Decimal("5")
         assert realized.realized_pnl == Decimal("250.50")
         assert realized.open_date == date(2023, 1, 10)
-        assert realized.is_long_term() is True  # sold after the anniversary
 
 
 class TestPortfolio:
@@ -236,47 +152,6 @@ class TestPortfolio:
         # cash = 5000
         # total = 7700
         assert portfolio.total_value == Decimal("7700")
-
-    def test_portfolio_float_conversion(self):
-        """Portfolio can be converted to float (total_value)."""
-        cash = Cash(currency="USD", amount=Decimal("5000"))
-        lot = TaxLot(
-            symbol="VTI",
-            quantity=Decimal("10"),
-            cost_basis=Decimal("1000"),
-            open_date=date(2024, 1, 1),
-            market_price=Decimal("150"),
-            holding_period_date=date(2024, 1, 1),
-        )
-        portfolio = Portfolio(
-            lots=(lot,),
-            cash=cash,
-            realized_trades=(),
-            dividends=(),
-            export_date=date(2024, 6, 1),
-        )
-        # 10 * 150 + 5000 = 6500
-        assert float(portfolio) == 6500.0
-
-    def test_portfolio_format_string(self):
-        """Portfolio can be used in f-strings with format specs."""
-        cash = Cash(currency="USD", amount=Decimal("5000"))
-        lot = TaxLot(
-            symbol="VTI",
-            quantity=Decimal("10"),
-            cost_basis=Decimal("1000"),
-            open_date=date(2024, 1, 1),
-            market_price=Decimal("150"),
-            holding_period_date=date(2024, 1, 1),
-        )
-        portfolio = Portfolio(
-            lots=(lot,),
-            cash=cash,
-            realized_trades=(),
-            dividends=(),
-            export_date=date(2024, 6, 1),
-        )
-        assert f"{portfolio:,.2f}" == "6,500.00"
 
 
 @pytest.mark.parametrize('balances,expected', [

@@ -6,13 +6,12 @@ from pathlib import Path
 import pytest
 
 from src.planner.facts import FactsUnavailable
+from src.planner.tax import load_tax_profile
 from src.planner.config import (
     Config,
-    ConfigBundle,
     Equivalents,
     SymbolMapping,
     _dec,
-    load_all,
     load_config,
     load_equivalents,
     load_symbol_mapping,
@@ -64,38 +63,6 @@ _default_stock:
         # AAPL is not in the mapping, so it should use _default_stock
         exposure = mapping.get_exposure("AAPL")
         assert exposure["US"] == Decimal("1.0")
-
-    def test_symbols_property(self, tmp_path: Path):
-        """mapping.symbols returns set of mapped symbols."""
-        mapping_yaml = tmp_path / "symbol_mapping.yaml"
-        mapping_yaml.write_text("""
-VTI:
-  US: 1.0
-VT:
-  US: 0.6
-  INTL: 0.4
-VXUS:
-  INTL: 1.0
-
-_default_stock:
-  US: 1.0
-""")
-        mapping = load_symbol_mapping(mapping_yaml)
-        assert mapping.symbols == {"VTI", "VT", "VXUS"}
-
-    def test_contains_operator(self, tmp_path: Path):
-        """'symbol in mapping' checks if symbol is mapped."""
-        mapping_yaml = tmp_path / "symbol_mapping.yaml"
-        mapping_yaml.write_text("""
-VTI:
-  US: 1.0
-
-_default_stock:
-  US: 1.0
-""")
-        mapping = load_symbol_mapping(mapping_yaml)
-        assert "VTI" in mapping
-        assert "AAPL" not in mapping
 
 
 class TestLoadEquivalents:
@@ -351,8 +318,9 @@ class TestDecHelper:
         assert _dec(None) == Decimal("0")
 
 
-class TestConfigBundle:
-    """Tests for ConfigBundle and load_all."""
+class TestConfigDirectory:
+    """The files of one config directory load side by side, with the tax
+    profile's statutory tables read from the sibling checkout."""
 
     @staticmethod
     def _bundle_dir(tmp_path: Path) -> Path:
@@ -363,41 +331,26 @@ class TestConfigBundle:
         (cfg_dir / "equivalents.yaml").write_text("equivalents:\n  VTI: ITOT\n")
         return cfg_dir
 
-    def test_load_all_returns_bundle(self, tmp_path: Path):
-        """load_all loads the config files into a frozen bundle, with the
-        tax profile's statutory tables read from the sibling checkout."""
-        bundle = load_all(self._bundle_dir(tmp_path))
+    def test_the_files_load(self, tmp_path: Path):
+        cfg_dir = self._bundle_dir(tmp_path)
+        config = load_config(cfg_dir / "config.yaml")
+        mapping = load_symbol_mapping(cfg_dir / "symbol_mapping.yaml")
+        equivalents = load_equivalents(cfg_dir / "equivalents.yaml")
+        tax_profile = load_tax_profile(cfg_dir / "tax_profile.yaml", config.facts)
 
-        assert isinstance(bundle, ConfigBundle)
-        assert isinstance(bundle.config, Config)
-        assert isinstance(bundle.mapping, SymbolMapping)
-        assert isinstance(bundle.equivalents, Equivalents)
-        assert bundle.config.eligible_funds == ["VTI"]
-        assert "VTI" in bundle.mapping
-        assert bundle.equivalents.are_equivalent("VTI", "ITOT")
-        assert bundle.tax_profile.brackets_year == 2026
-        assert bundle.tax_profile.standard_deduction == Decimal("30000")
+        assert isinstance(config, Config)
+        assert isinstance(mapping, SymbolMapping)
+        assert isinstance(equivalents, Equivalents)
+        assert config.eligible_funds == ["VTI"]
+        assert mapping.get_exposure("VTI") == {"US": Decimal("1.0")}
+        assert equivalents.are_equivalent("VTI", "ITOT")
+        assert tax_profile.brackets_year == 2026
+        assert tax_profile.standard_deduction == Decimal("30000")
         # Incomes from the plan at the export's CAD→USD 0.72: household
         # C$48K + US$12K; the owner has C$48K; the tax-free gift is ignored.
-        assert bundle.tax_profile.expected_salary == Decimal("46560.00")
-        assert bundle.tax_profile.canada_salary_cad == Decimal("48000")
-        assert bundle.tax_profile.canada_salary == Decimal("34560.00")
-        assert bundle.tax_profile.income_fx_cad_usd == Decimal("0.72")
-        assert [b.rate for b in bundle.tax_profile.canada_federal_brackets] == [
-            Decimal("0.14"), Decimal("0.205"), Decimal("0.26")]
-
-    def test_bundle_is_frozen(self, tmp_path: Path):
-        """ConfigBundle is immutable."""
-        bundle = load_all(self._bundle_dir(tmp_path))
-        with pytest.raises(AttributeError):
-            bundle.config = None  # type: ignore[misc]
-
-    def test_load_all_without_facts_is_loud(self, tmp_path: Path):
-        """No facts block → no brackets → no bundle. Never a silent default."""
-        cfg_dir = self._bundle_dir(tmp_path)
-        (cfg_dir / "config.yaml").write_text(MINIMAL_CONFIG)
-        with pytest.raises(FactsUnavailable, match="no `facts:` block"):
-            load_all(cfg_dir)
+        assert tax_profile.expected_salary == Decimal("46560.00")
+        assert tax_profile.canada_salary_cad == Decimal("48000")
+        assert tax_profile.canada_salary == Decimal("34560.00")
 
     @pytest.mark.parametrize("moved", [
         "expected_salary: 300000",
@@ -411,9 +364,10 @@ class TestConfigBundle:
         """A table typed back into tax_profile.yaml is a second copy that
         will drift — exactly what the move ended."""
         cfg_dir = self._bundle_dir(tmp_path)
+        config = load_config(cfg_dir / "config.yaml")
         (cfg_dir / "tax_profile.yaml").write_text(MINIMAL_TAX_PROFILE + moved + "\n")
         with pytest.raises(ValueError, match="moved to merrillfront's"):
-            load_all(cfg_dir)
+            load_tax_profile(cfg_dir / "tax_profile.yaml", config.facts)
 
 
 class TestConfigValidation:

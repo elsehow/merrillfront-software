@@ -59,7 +59,7 @@ tell the owner.
 | Incomes, carryovers, loss bank, basis (6) | the household plan named in `check tax` evidence |
 | Eligible funds, reserve, costs, cash needs, report and quote age limit | broker `config.yaml` |
 | The rebalancing rule's nine settings: stock band, gain and excess limits, trading cost, minimum order, bond fund | the `rule:` block of broker `config.yaml` |
-| Buy quotes (7) | `quotes freeze` |
+| Buy quotes (7) | `quotes freeze --from FILE --write` |
 
 File formats and first-time setup are in `docs/rebalance-cli.md` in the broker
 application.

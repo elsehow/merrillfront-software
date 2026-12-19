@@ -12,18 +12,9 @@ import yaml
 
 from .constants import NIIT_RATE
 from .facts import (
-    Brackets, Facts, Threshold, export_fx_cad_usd, load_brackets,
+    Brackets, Facts, export_fx_cad_usd, load_brackets,
     active_export_pair, ordinary_income, ordinary_incomes,
 )
-
-
-@dataclass(frozen=True)
-class TaxBracket:
-    """A single tax bracket: [floor, ceiling, rate]."""
-
-    floor: Decimal
-    ceiling: Decimal | None  # None = no limit
-    rate: Decimal
 
 
 @dataclass(frozen=True)
@@ -39,22 +30,14 @@ class EngineMember:
 @dataclass(frozen=True)
 class PortfolioTaxProfile:
     """Tax profile for the IBKR portfolio's capital-gains/dividend
-    calculations and joint optimizer accounting. tax_engine.TaxProfile
-    exposes marginal US rates from the same statutory source."""
+    calculations and joint optimizer accounting."""
 
     filing_status: str
     expected_salary: Decimal
     standard_deduction: Decimal
-    ordinary_brackets: tuple[TaxBracket, ...]
-    lt_cap_gains_brackets: tuple[TaxBracket, ...]
     qualified_dividends: bool
     # Canadian (filed separately — the account owner's income only)
     canada_salary: Decimal
-    canada_federal_brackets: tuple[TaxBracket, ...]
-    canada_bc_brackets: tuple[TaxBracket, ...]
-    canada_basic_personal: Decimal
-    """The federal BPA at its maximum (ITA §118(1.1)(a))."""
-    canada_bc_basic_personal: Decimal
     # Net Investment Income Tax (IRC 1411) — 3.8% on the lesser of net
     # investment income or MAGI above the threshold. 0 disables it.
     niit_threshold: Decimal = Decimal("0")
@@ -63,19 +46,11 @@ class PortfolioTaxProfile:
     # mark-to-market gain that escapes the exit tax. Indexed annually.
     us_877a_exclusion: Decimal = Decimal("0")
     us_877a_exclusion_year: int | None = None
-    # Federal BPA phaseout (ITA §118(1.1)(b)): the amount falls linearly
-    # from canada_basic_personal at phaseout_start to canada_basic_personal_min
-    # at phaseout_end. None = flat (fixture profiles).
-    canada_basic_personal_min: Decimal | None = None
-    canada_bpa_phaseout_start: Decimal | None = None
-    canada_bpa_phaseout_end: Decimal | None = None
     brackets_year: int | None = None
-    """The statutory year the tables above are for (merrillfront data/tax)."""
+    """The statutory year of the tables (merrillfront data/tax)."""
     canada_salary_cad: Decimal | None = None
     """The owner's CAD income for the search model. Assessed returns use
     the per-member CAD amounts in members."""
-    income_fx_cad_usd: Decimal | None = None
-    """The CAD→USD rate the incomes were converted at (the export's own)."""
     members: tuple[EngineMember, ...] = ()
     """The account's owner, then on a joint return their spouse (the other of
     the plan's first two members), as the tax engine reads them."""
@@ -107,13 +82,11 @@ def reject_moved_bracket_keys(data: dict, path: Path) -> None:
                 "(read via config.yaml's `facts:` block) — remove it")
 
 
-def brackets_from_thresholds(rows: tuple[Threshold, ...]) -> tuple[TaxBracket, ...]:
-    """merrillfront's (threshold, rate) rows → this module's [floor, ceiling, rate]."""
-    out = []
-    for i, (floor, rate) in enumerate(rows):
-        ceiling = rows[i + 1][0] if i + 1 < len(rows) else None
-        out.append(TaxBracket(floor=floor, ceiling=ceiling, rate=rate))
-    return tuple(out)
+def require_filing_status(path: Path) -> None:
+    """The optimizer reads the filing status from the file itself, so the
+    file must state it; the loader's default of ``single`` does not count."""
+    if "filing_status" not in (yaml.safe_load(path.read_text()) or {}):
+        raise KeyError("filing_status")
 
 
 def load_tax_profile(path: Path, facts: Facts) -> PortfolioTaxProfile:
@@ -138,24 +111,14 @@ def load_tax_profile(path: Path, facts: Facts) -> PortfolioTaxProfile:
         filing_status=filing_status,
         expected_salary=household_usd,
         standard_deduction=b.us_standard_deduction,
-        ordinary_brackets=brackets_from_thresholds(b.us_ordinary),
-        lt_cap_gains_brackets=brackets_from_thresholds(b.us_ltcg),
         qualified_dividends=data.get("qualified_dividends", True),
         canada_salary=owner_usd,
-        canada_federal_brackets=brackets_from_thresholds(b.ca_federal),
-        canada_bc_brackets=brackets_from_thresholds(b.bc),
-        canada_basic_personal=b.ca_bpa_max,
-        canada_bc_basic_personal=b.bc_bpa,
         niit_threshold=Decimal(str(data.get("niit_threshold", 0))),
         niit_rate=Decimal(str(data.get("niit_rate", NIIT_RATE))),
         us_877a_exclusion=Decimal(str(data.get("us_877a_exclusion", 0))),
         us_877a_exclusion_year=data.get("us_877a_exclusion_year"),
-        canada_basic_personal_min=b.ca_bpa_min,
-        canada_bpa_phaseout_start=b.ca_bpa_phaseout_start,
-        canada_bpa_phaseout_end=b.ca_bpa_phaseout_end,
         brackets_year=b.year,
         canada_salary_cad=owner_cad,
-        income_fx_cad_usd=fx,
         members=members,
     )
 

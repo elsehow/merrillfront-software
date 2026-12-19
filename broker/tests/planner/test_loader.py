@@ -147,7 +147,6 @@ class TestLoadPortfolio:
         assert vti_trade.quantity == Decimal("10")
         assert vti_trade.realized_pnl == Decimal("500.00")
         assert vti_trade.open_date == date(2023, 6, 1)
-        assert vti_trade.is_long_term() is True  # sold after the anniversary
 
         # Check second detail row (AAPL)
         aapl_trade = portfolio.realized_trades[1]
@@ -156,7 +155,6 @@ class TestLoadPortfolio:
         assert aapl_trade.quantity == Decimal("5")
         assert aapl_trade.realized_pnl == Decimal("125.00")
         assert aapl_trade.open_date == date(2024, 3, 1)
-        assert aapl_trade.is_long_term() is False  # sold within a year
 
     def test_raises_on_missing_cash(self, tmp_path):
         """Raises ParseError if no USD cash found in positions CSV."""
