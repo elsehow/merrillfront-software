@@ -20,7 +20,6 @@ from pathlib import Path
 import yaml
 
 from . import clock
-from .constants import CAN_INCLUSION_RATE
 
 
 class FactsUnavailable(ValueError):
@@ -343,12 +342,6 @@ def load_brackets(
             f"{us_path}: filing_status {us.get('filing_status')!r}, expected "
             f"{us_token!r} for {filing_status}")
 
-    inclusion = Decimal(str(ca["capital_gains_inclusion_rate"]))
-    if inclusion != CAN_INCLUSION_RATE:
-        raise FactsUnavailable(
-            f"{ca_path}: capital_gains_inclusion_rate {inclusion} but this tool "
-            f"applies {CAN_INCLUSION_RATE} "
-            "— rebuild Merrillfront’s finplan-tax binary and restart the planner")
     bpa = ca["basic_personal_amount"]
     if not isinstance(bpa, dict) or not {"max", "min", "phaseout_start", "phaseout_end"} <= set(bpa):
         raise FactsUnavailable(

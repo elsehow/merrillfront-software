@@ -1,14 +1,11 @@
 //! Canada federal + BC provincial tax computation: ITA bracket dispatch,
 //! Basic Personal Amount non-refundable credit, dividend tax credit,
-//! capital-gain 50% inclusion, T1 line items.
-//!
-//! Additional sub-modules (`bc`, `cap_gains`) land in subsequent
-//! sub-epic C tasks (onward).
+//! T1 line items, and the carried net capital loss balance (`loss_bank`).
 
 pub mod bc;
-pub mod cap_gains;
 pub mod federal;
 pub mod identical_property;
+pub mod loss_bank;
 pub mod payroll;
 
 use std::sync::LazyLock;
@@ -27,7 +24,7 @@ pub enum CaTaxError {
 ///
 /// Keeps `crates/tax` pure (no runtime filesystem reads) and deployable
 /// outside its build tree. Shared by `federal`
-/// (ordinary brackets + lowest marginal rate), `cap_gains` (inclusion rate),
+/// (ordinary brackets + lowest marginal rate)
 /// and `dividends` (gross-up + DTC rates), which all source the same file.
 ///
 /// Panics on first access if the vendored YAML is malformed — fix

@@ -10,14 +10,6 @@ from src.planner import merrillfront_tax as tax
 from tests.planner.test_joint_tax_model import model
 
 
-def taxable_gain(gain, inclusion=D('0.5')):
-    return tax.evaluate_bridge('canadian_bank', {'gain': gain, 'bank': 0}, inclusion=inclusion)['taxable']
-
-
-def test_native_taxable_gain_applies_the_inclusion_rate():
-    assert taxable_gain(10_000) == D('5000')
-
-
 def test_assessment_uses_the_planning_year_even_with_older_brackets():
     from dataclasses import replace
     from datetime import date
@@ -41,20 +33,20 @@ def test_the_engine_refuses_a_household_without_dates_of_birth():
 def test_missing_engine_never_falls_back(monkeypatch, tmp_path):
     monkeypatch.setenv('MERRILLFRONT_TAX_BIN', str(tmp_path/'absent'))
     with pytest.raises(tax.TaxEngineUnavailable, match='Build Merrillfront'):
-        tax.evaluate_bridge('parameters', filing='Single', year=2026)
+        tax.canadian_loss_bank(D(0), [D(1)])
 
 
-def _bridge_response(values):
-    return {'schema_version': 1, 'engine': 'merrillfront-tax', 'scope': 'evaluate_bridge',
-            'result': {'values': values}}
+def _loss_bank_response(result):
+    return {'schema_version': 1, 'engine': 'merrillfront-tax', 'scope': 'canadian_loss_bank',
+            'result': result}
 
 
 @pytest.mark.parametrize('response', [
-    _bridge_response({'taxable': 'NaN'}),
-    _bridge_response({'taxable': 123}),
-    _bridge_response({}),
-    {'schema_version': 1, 'engine': 'merrillfront-tax',
-     'scope': 'separate_jurisdictions_before_credits', 'program': {}},
+    _loss_bank_response({'balance': 'NaN'}),
+    _loss_bank_response({'balance': '-1.00'}),
+    _loss_bank_response({}),
+    _loss_bank_response({'balance': 5}),
+    {'schema_version': 1, 'engine': 'merrillfront-tax', 'scope': 'evaluate_bridge', 'result': {}},
 ])
 def test_invalid_or_stale_response_is_refused(response, monkeypatch, tmp_path):
     binary = tmp_path / 'engine'
@@ -63,7 +55,7 @@ def test_invalid_or_stale_response_is_refused(response, monkeypatch, tmp_path):
     monkeypatch.setattr(tax.subprocess, 'run',
                         lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(response)))
     with pytest.raises(tax.TaxEngineUnavailable, match='incompatible'):
-        taxable_gain(1230)
+        tax.canadian_loss_bank(D(1230), [D(5)])
 
 
 def test_decimal_zero_with_large_scale_has_valid_wire_representation():
@@ -83,7 +75,7 @@ def test_canadian_bank_replays_years_sequentially():
 
 
 def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path):
-    response = json.dumps(_bridge_response({'taxable': '1'}))
+    response = json.dumps(_loss_bank_response({'balance': '1.00'}))
     binary = tmp_path / 'engine'
     binary.write_text('revision one')
     monkeypatch.setenv('MERRILLFRONT_TAX_BIN', str(binary))
@@ -94,18 +86,17 @@ def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path
         return SimpleNamespace(stdout=response)
 
     monkeypatch.setattr(tax.subprocess, 'run', run)
-    assert taxable_gain(D(10)) == D(1)
-    assert taxable_gain(D(10)) == D(1)
+    assert tax.canadian_loss_bank(D(0), [D(10)]) == D(1)
+    assert tax.canadian_loss_bank(D(0), [D(10)]) == D(1)
     first = tax.engine_revision()
     assert len(calls) == 1
-    assert calls[0]['inputs'] == {'bank': 0, 'gain': '10'}
-    assert calls[0]['graph'] == {'operation': 'canadian_bank', 'inclusion': '0.5'}
+    assert calls[0] == {'operation': 'canadian_loss_bank', 'opening': '0', 'years': ['10']}
 
-    taxable_gain(D(20))
+    tax.canadian_loss_bank(D(0), [D(20)])
     assert len(calls) == 2
 
     binary.write_text('revision two is a new build')
-    taxable_gain(D(10))
+    tax.canadian_loss_bank(D(0), [D(10)])
     assert len(calls) == 3
     assert first != tax.engine_revision()
 

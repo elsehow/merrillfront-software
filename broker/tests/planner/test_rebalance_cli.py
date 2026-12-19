@@ -406,11 +406,11 @@ def test_changed_inputs_reopen_exactly_the_goals_they_affect(world):
     _, goals = world.status(code=1)
     assert 'policy' in goals['proposal']['findings'][0]['message']
     # An edited tax profile must be reviewed with the owner again.
-    changed = world.run('tax', 'set', '--niit-threshold', '250000', '--write')
-    assert changed['written'] and changed['changed']['niit_threshold'] == dict(before=None, after=250000)
+    changed = world.run('tax', 'set', '--no-qualified-dividends', '--write')
+    assert changed['written'] and changed['changed']['qualified_dividends'] == dict(before=None, after=False)
     _, goals = world.status(code=1)
     assert goals['tax']['questions'][0]['id'] == 'tax_configuration_changed'
-    assert goals['tax']['evidence']['configuration']['niit_threshold'] == '250000'
+    assert goals['tax']['evidence']['configuration']['qualified_dividends'] is False
     assert goals['readiness']['status'] == 'waiting'
 
 
@@ -436,8 +436,8 @@ def test_dry_runs_write_nothing_and_bad_values_are_refused(world):
     preview = world.run('mandate', 'confirm', '--target-fund', 'VT', *basis, '--equity', '.8', '--bond', '.2',
                         '--reit', '0', '--cash', '0', '--max-company-drift', '.05', '--confirmed-by', OWNER)
     assert not preview['written'] and preview['mandate']['max_unidentified_weight'] is None
-    assert not world.run('tax', 'set', '--niit-threshold', '250000')['written']
-    assert 'niit_threshold' not in yaml.safe_load((world.config / 'tax_profile.yaml').read_text())
+    assert not world.run('tax', 'set', '--no-qualified-dividends')['written']
+    assert 'qualified_dividends' not in yaml.safe_load((world.config / 'tax_profile.yaml').read_text())
     assert not world.run('quotes', 'freeze', '--from', world.data / 'quotes.json')['written']
     assert "Missing option '--from'" in world.run('quotes', 'freeze', code=2)
     assert sorted(p.name for p in world.workspace.iterdir()) == before

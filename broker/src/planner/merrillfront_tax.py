@@ -1,8 +1,7 @@
 """Transport the broker's tax requests to Merrillfront's native engine.
 
-Annual assessments and exit scenarios use the proved engine. The arithmetic
-bridge supplies exact calendar screens, law parameters and small tax
-expressions independently of annual assessment.
+Annual assessments and exit scenarios use the proved engine; the Canadian
+cost pools and the carried net capital loss balance are its plain operations.
 """
 from decimal import Decimal
 from functools import lru_cache
@@ -37,64 +36,6 @@ def _wire(value):
     if isinstance(value, (list, tuple)):
         return [_wire(v) for v in value]
     return value
-
-
-def evaluate_bridge(operation, inputs=None, **parameters):
-    """Evaluate the native arithmetic bridge and return Decimal outputs."""
-    values = _bridge_result(operation, inputs or {}, parameters)
-    return dict(values)
-
-
-def _bridge_result(operation, inputs, parameters):
-    binary = binary_path()
-    try:
-        stat = binary.stat()
-    except OSError as error:
-        raise TaxEngineUnavailable('Build Merrillfront’s finplan-tax binary before planning trades.') from error
-    request = {
-        'operation': 'evaluate_bridge',
-        'graph': {'operation': operation, **parameters},
-        'inputs': inputs,
-    }
-    payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
-    return _evaluate_bridge(str(binary), stat.st_mtime_ns, stat.st_size, payload)
-
-
-@lru_cache(maxsize=256)
-def _evaluate_bridge(binary, mtime, size, payload):
-    def numbers(raw):
-        if not isinstance(raw, dict):
-            raise ValueError('Invalid native arithmetic outputs')
-        values = {}
-        for key, value in raw.items():
-            if not key or not isinstance(value, str):
-                raise ValueError('Invalid native arithmetic output')
-            decimal = Decimal(value)
-            if not decimal.is_finite():
-                raise ValueError('Non-finite native arithmetic result')
-            values[key] = decimal
-        return values
-
-    try:
-        result = subprocess.run([binary], input=payload, text=True, capture_output=True,
-                                timeout=15, check=True)
-        response = json.loads(result.stdout)
-        if (response['schema_version'] != 1 or response['engine'] != 'merrillfront-tax'
-                or response['scope'] != 'evaluate_bridge'):
-            raise ValueError('Unsupported Merrillfront arithmetic protocol')
-        data = response['result']
-        values = numbers(data['values'])
-        if not values:
-            raise ValueError('Incomplete native arithmetic result')
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
-        raise TaxEngineUnavailable('Merrillfront tax evaluation is unavailable or incompatible; rebuild finplan-tax.') from error
-    return values
-
-
-def parameters(filing='married_filing_jointly', year=2026):
-    names = {'married_filing_jointly': 'MarriedJoint', 'married_filing_separately': 'MarriedSeparate',
-             'single': 'Single', 'head_of_household': 'HeadOfHousehold', 'qualifying_surviving_spouse': 'QualifyingSurvivingSpouse'}
-    return evaluate_bridge('parameters', filing=names[filing], year=year)
 
 
 def canadian_opening_basis(lots):
@@ -160,9 +101,19 @@ def _canadian_result(binary, mtime, size, operation, payload):
         raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE) from error
 
 
-def canadian_bank(gain, bank, year=2026):
-    return evaluate_bridge('canadian_bank', {'gain': gain, 'bank': bank},
-                           inclusion=parameters(year=year)['inclusion'])
+def canadian_loss_bank(opening, years):
+    """The Canadian net capital loss balance (after the inclusion rate) once
+    ``years`` have passed, oldest first, each the year's net capital gain or,
+    negative, loss in whole cents; the proved functions carry it, in cents."""
+    result = _canadian('canadian_loss_bank', {'opening': opening, 'years': list(years)})
+    try:
+        raw = json.loads(result)['balance']
+        balance = Decimal(raw)
+        if not isinstance(raw, str) or not balance.is_finite() or balance < 0:
+            raise ValueError('Invalid Canadian loss balance')
+        return balance
+    except (ValueError, KeyError, TypeError, ArithmeticError) as error:
+        raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE) from error
 
 
 def engine_revision():

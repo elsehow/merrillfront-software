@@ -7,7 +7,6 @@
 // tax ground-up-or-nothing rule, dead-but-wired-looking code was removed.
 pub mod cap_gains;
 pub mod federal;
-pub mod niit;
 
 use std::sync::LazyLock;
 

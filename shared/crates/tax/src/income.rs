@@ -1,35 +1,13 @@
-//! The arithmetic the bridge's requests and the loss accounts share: the
-//! Canadian loss bank, the US loss cap, and the
-//! statutory schedules the proved engine's figures are built from
-//! (`crate::engine::figures`). No tax figure anything reports comes from
-//! here: those are the proved engine's (`crate::engine`, and
-//! `crate::engine::trial` for a planner's dry run of a year).
-use crate::arithmetic::Scalar;
+//! The Canadian bracket and personal-amount figures the proved engine's rates
+//! are built from (`crate::engine::figures`).
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-pub fn ca_loss_bank<S: Scalar>(included: S, bank: S) -> (S, S) {
-    (
-        (included.clone() - bank.clone()).positive(),
-        (bank - included).positive(),
-    )
-}
-
-pub fn loss_cap(filing: crate::us::federal::FilingStatus) -> Decimal {
-    Decimal::from(
-        if filing == crate::us::federal::FilingStatus::MarriedSeparate {
-            1500
-        } else {
-            3000
-        },
-    )
-}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CaPolicy {
     pub federal: Vec<(Decimal, Decimal)>,
     pub bc: Vec<(Decimal, Decimal)>,
-    pub inclusion: Decimal,
     pub bpa_max: Decimal,
     pub bpa_min: Decimal,
     pub bpa_start: Decimal,
@@ -58,7 +36,6 @@ impl CaPolicy {
                 .iter()
                 .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
                 .collect(),
-            inclusion: ca::cap_gains::inclusion_rate(year)?,
             bpa_max: read(&bpa["max"])?,
             bpa_min: read(&bpa["min"])?,
             bpa_start: read(&bpa["phaseout_start"])?,

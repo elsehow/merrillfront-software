@@ -10,7 +10,6 @@ from pathlib import Path
 
 import yaml
 
-from .constants import NIIT_RATE
 from .facts import (
     Brackets, Facts, export_fx_cad_usd, load_brackets,
     active_export_pair, ordinary_income, ordinary_incomes,
@@ -38,10 +37,6 @@ class PortfolioTaxProfile:
     qualified_dividends: bool
     # Canadian (filed separately — the account owner's income only)
     canada_salary: Decimal
-    # Net Investment Income Tax (IRC 1411) — 3.8% on the lesser of net
-    # investment income or MAGI above the threshold. 0 disables it.
-    niit_threshold: Decimal = Decimal("0")
-    niit_rate: Decimal = NIIT_RATE
     # IRC 877A(a)(3) exclusion: the slice of a covered expatriate's net
     # mark-to-market gain that escapes the exit tax. Indexed annually.
     us_877a_exclusion: Decimal = Decimal("0")
@@ -113,8 +108,6 @@ def load_tax_profile(path: Path, facts: Facts) -> PortfolioTaxProfile:
         standard_deduction=b.us_standard_deduction,
         qualified_dividends=data.get("qualified_dividends", True),
         canada_salary=owner_usd,
-        niit_threshold=Decimal(str(data.get("niit_threshold", 0))),
-        niit_rate=Decimal(str(data.get("niit_rate", NIIT_RATE))),
         us_877a_exclusion=Decimal(str(data.get("us_877a_exclusion", 0))),
         us_877a_exclusion_year=data.get("us_877a_exclusion_year"),
         brackets_year=b.year,

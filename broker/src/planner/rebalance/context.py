@@ -244,11 +244,15 @@ class Context:
         profile = load_tax_profile(path, facts)
         require_filing_status(path)  # the optimizer's reader requires an explicit filing status
         year = self.as_of.year
+        raw = yaml.safe_load(path.read_text()) or {}
         return plain(dict(
-            tax_profile_file=yaml.safe_load(path.read_text()) or {},
+            tax_profile_file=raw,
             filing_status=profile.filing_status, statutory_tables_year=profile.brackets_year,
             us_standard_deduction=profile.standard_deduction,
-            niit_threshold=profile.niit_threshold, niit_rate=profile.niit_rate,
+            # No calculation reads these two settings (the proved engine applies the net investment
+            # income tax itself). A profile file that still states them shows them here so that the
+            # owner's recorded confirmation of the tax facts stays valid; they go at the next one.
+            **{k: Decimal(str(raw[k])) for k in ('niit_threshold', 'niit_rate') if k in raw},
             qualified_dividends=profile.qualified_dividends,
             us_877a_exclusion=profile.us_877a_exclusion, us_877a_exclusion_year=profile.us_877a_exclusion_year,
             account=facts.account, account_owner=facts.owner, household_members=list(facts.members),

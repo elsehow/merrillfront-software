@@ -10,10 +10,8 @@ from decimal import Decimal
 
 def bank_before_year(bank: Decimal, replay, year: int, assessed_through: int | None) -> Decimal:
     """An assessed balance already contains activity through its tax year."""
-    from .merrillfront_tax import canadian_bank
+    from .merrillfront_tax import canadian_loss_bank
     if assessed_through is None and bank > 0:
         raise ValueError("Canadian loss-bank assessment year is missing")
-    for y in sorted(replay.yearly):
-        if (assessed_through or 0) < y < year:
-            bank = canadian_bank(replay.net_for_year(y), bank)['bank']
-    return bank
+    later = [replay.net_for_year(y) for y in sorted(replay.yearly) if (assessed_through or 0) < y < year]
+    return canadian_loss_bank(bank, later) if later else bank

@@ -12,7 +12,7 @@ from tests.planner.test_tax import profile
 
 
 def model():
-    return JointTaxModel(replace(profile(), niit_threshold=D(250000)), -5000, 2000, 50000, 12000,
+    return JointTaxModel(profile(), -5000, 2000, 50000, 12000,
                          30000, 100000, 1.37, {}, {}, {}, -150000, 150000, 'test')
 
 

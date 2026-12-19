@@ -70,15 +70,6 @@ class TestRefusals:
         with pytest.raises(FactsUnavailable, match="brackets_single_2026.yaml: missing"):
             load_brackets(tax, "single", date(2026, 6, 1))
 
-    def test_inclusion_rate_change_upstream_trips(self, tmp_path: Path):
-        """Changed statutory data requires a matching rebuilt Rust engine."""
-        tax = write_bracket_files(
-            tmp_path, 2026,
-            ca=BRACKETS_CA.replace("capital_gains_inclusion_rate: 0.50",
-                                   "capital_gains_inclusion_rate: 0.6667"))
-        with pytest.raises(FactsUnavailable, match="rebuild Merrillfront"):
-            load_brackets(tax, "married_filing_jointly", date(2026, 6, 1))
-
     def test_malformed_thresholds(self, tmp_path: Path):
         tax = write_bracket_files(
             tmp_path, 2026,

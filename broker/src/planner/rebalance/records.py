@@ -74,8 +74,8 @@ def quotes(rows, *, symbols, as_of: date, max_age_days, source):
     ))
 
 
-def tax_profile(current, *, filing_status=None, niit_threshold=None, niit_rate=None,
-                qualified_dividends=None, us_877a_exclusion=None, us_877a_exclusion_year=None):
+def tax_profile(current, *, filing_status=None, qualified_dividends=None,
+                us_877a_exclusion=None, us_877a_exclusion_year=None):
     """Merge explicit changes into this application's tax_profile.yaml content.
 
     Statutory tables, incomes, carryovers and the Canadian loss bank are not set
@@ -86,13 +86,11 @@ def tax_profile(current, *, filing_status=None, niit_threshold=None, niit_rate=N
         if filing_status not in FILING_STATUSES:
             raise ValueError('filing status must be one of: ' + ', '.join(FILING_STATUSES))
         result['filing_status'] = filing_status
-    for key, value in (('niit_threshold', niit_threshold), ('niit_rate', niit_rate),
-                       ('us_877a_exclusion', us_877a_exclusion)):
-        if value is not None:
-            number = decimal(value, key)
-            if number < 0 or (key == 'niit_rate' and number > 1):
-                raise ValueError(key + ' is out of range')
-            result[key] = float(number) if number != number.to_integral_value() else int(number)
+    if us_877a_exclusion is not None:
+        number = decimal(us_877a_exclusion, 'us_877a_exclusion')
+        if number < 0:
+            raise ValueError('us_877a_exclusion is out of range')
+        result['us_877a_exclusion'] = float(number) if number != number.to_integral_value() else int(number)
     if qualified_dividends is not None:
         result['qualified_dividends'] = bool(qualified_dividends)
     if us_877a_exclusion_year is not None:

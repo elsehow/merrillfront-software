@@ -284,8 +284,6 @@ def tax_group():
 
 @tax_group.command('set')
 @click.option('--filing-status', type=click.Choice(FILING_STATUSES), default=None)
-@click.option('--niit-threshold', default=None)
-@click.option('--niit-rate', default=None)
 @click.option('--qualified-dividends/--no-qualified-dividends', default=None)
 @click.option('--us-877a-exclusion', default=None)
 @click.option('--us-877a-exclusion-year', type=int, default=None)

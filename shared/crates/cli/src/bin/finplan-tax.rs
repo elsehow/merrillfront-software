@@ -4,14 +4,14 @@
 //! identical property and returns each position's cost under the low,
 //! reference and high estimates.
 //! `canadian_pools` names the pool of each symbol by the same rule.
-//! `evaluate_bridge` evaluates the shared arithmetic bridge (law parameters,
-//! dates and a small tax expression).
+//! `canadian_loss_bank` carries the Canadian net capital loss balance through
+//! the given years, in whole cents, by the proved functions.
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json, to_value};
 use std::{
-    collections::BTreeMap,
     io::{self, Read},
+    str::FromStr,
 };
 
 #[path = "finplan_tax/opening_basis.rs"]
@@ -45,31 +45,37 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         .and_then(Value::as_str)
         .unwrap_or_default();
     match name {
-        "evaluate_bridge" => assessment(name, evaluate_bridge(from_value(value)?)?),
+        "canadian_loss_bank" => assessment(name, loss_bank(from_value(value)?)?),
         "canadian_opening_basis" => assessment(name, opening_basis::evaluate(from_value(value)?)?),
         "canadian_pools" => assessment(name, opening_basis::pools(from_value(value)?)?),
         _ => anyhow::bail!("unsupported operation"),
     }
 }
 
+/// The opening balance and the net capital gain (loss negative) of each later
+/// year, oldest first: decimal strings in Canadian dollars, whole cents.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct BridgeEvaluation {
-    graph: tax::bridge::Request,
-    inputs: BTreeMap<String, Decimal>,
+struct LossBank {
+    opening: String,
+    years: Vec<String>,
 }
 
 #[derive(Serialize)]
-struct BridgeResult {
-    values: BTreeMap<String, Decimal>,
+struct LossBankResult {
+    balance: Decimal,
 }
 
-fn evaluate_bridge(request: BridgeEvaluation) -> anyhow::Result<BridgeResult> {
-    let program = tax::bridge::compile(request.graph)
-        .map_err(anyhow::Error::msg)?
-        .program;
-    let values = program
-        .evaluate(&request.inputs)
+fn loss_bank(request: LossBank) -> anyhow::Result<LossBankResult> {
+    let amount = |text: &str| {
+        Decimal::from_str(text).map_err(|e| anyhow::anyhow!("invalid amount {text:?}: {e}"))
+    };
+    let years = request
+        .years
+        .iter()
+        .map(|year| amount(year))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    let balance = tax::ca::loss_bank::carried_out(amount(&request.opening)?, &years)
         .map_err(anyhow::Error::msg)?;
-    Ok(BridgeResult { values })
+    Ok(LossBankResult { balance })
 }

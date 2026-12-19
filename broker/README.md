@@ -63,8 +63,9 @@ authorization to place orders.
 
 ## Tax assessments
 
-The broker uses the `finplan-tax` JSON operation `evaluate_bridge` for
-loss-bank calculations. The installed tax executable must support this operation.
+The broker uses the `finplan-tax` JSON operation `canadian_loss_bank` to carry the
+Canadian net capital loss balance through earlier years, in whole cents, by the
+proved functions. The installed tax executable must support this operation.
 
 The estimated Canadian cost of each imported lot comes from the operation
 `canadian_opening_basis`. Each row's cost is its shares' part of the cost of its
