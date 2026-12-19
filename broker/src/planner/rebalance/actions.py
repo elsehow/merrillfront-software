@@ -194,20 +194,11 @@ def tax_confirm(ctx, confirmed_by, note, write):
 
 # -- 7 Market snapshot ------------------------------------------------------------
 def quotes_freeze(ctx, source_file, write):
-    """Pin explicit dated buy quotes. Without a file, read the planner's existing
-    price source (invented observations in demo mode, the live feed otherwise)."""
+    """Pin explicit dated buy quotes from a file."""
     symbols = ctx.buyable_symbols
-    if source_file is not None:
-        rows, source = json.loads(Path(source_file).read_text()), 'file:' + Path(source_file).name
-        if not isinstance(rows, dict):
-            raise ValueError('The quote file must map each symbol to {"price": ..., "as_of": ...}')
-    else:
-        from ..prices import _price_cache, fetch_prices
-        fetched = fetch_prices(symbols)
-        cached, _ = _price_cache.load()
-        rows = {s: [str(fetched[s]), row[1] if isinstance(row, list) and len(row) > 1 else None]
-                for s in fetched for row in [cached.get(s)]}
-        source = 'planner_price_feed'
+    rows, source = json.loads(Path(source_file).read_text()), 'file:' + Path(source_file).name
+    if not isinstance(rows, dict):
+        raise ValueError('The quote file must map each symbol to {"price": ..., "as_of": ...}')
     record = records.quotes(rows, symbols=symbols, as_of=ctx.as_of,
                             max_age_days=ctx.cfg.max_data_staleness_days, source=source)
     if write:
@@ -233,7 +224,7 @@ def build_proposal(ctx):
         raise ValueError('Freeze buy quotes before proposing')
     prices = {s: Decimal(row['price']) for s, row in ctx.quotes['quotes'].items()}
     dates = {s: row['as_of'] for s, row in ctx.quotes['quotes'].items()}
-    result = propose(inputs, prices=prices, quote_dates=dates, allow_identifier_matching=True)
+    result = propose(inputs, prices=prices, quote_dates=dates)
     plan = attach_shared_review(result.plan, inputs, model, warnings)
     orders = list(result.orders)
     review = review_plan(plan, ctx.portfolio, orders)
@@ -245,7 +236,7 @@ def build_proposal(ctx):
     intervals = uncertainty.pop('company_drift_intervals_usd', None)
     if intervals is not None:
         uncertainty['largest_company_drift_intervals_usd'] = {k: intervals[k] for k in largest if k in intervals}
-    packet = {k: v for k, v in asdict(policy).items() if k not in ('binary', 'today', 'analysis_scenario')}
+    packet = {k: v for k, v in asdict(policy).items() if k not in ('binary', 'today')}
     # Preserve the exact reviewed trades for review and export across processes.
     # Its large composition proof already lives in the sealed review artifact.
     from ..joint_store import decimal_json

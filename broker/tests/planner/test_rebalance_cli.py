@@ -40,7 +40,7 @@ class World:
 
     def manifest(self, **composition):
         defaults = dict(catalog=self.data / 'catalog.json', store=self.data / 'store',
-                        security_master=self.data / 'registry.json', direct_securities=self.data / 'direct.json')
+                        direct_securities=self.data / 'direct.json')
         defaults.update(composition)
         (self.workspace / 'rebalance.json').write_text(json.dumps(dict(
             schema_version=1, kind='rebalance_workspace', additional_holdings=[],
@@ -48,7 +48,7 @@ class World:
 
     def mandate(self, **changes):
         values = {'target-fund': 'VT', 'target-basis': 'published_stock_only_v1',
-                  'identity-basis': 'security_master_v1', 'equity': '.8', 'bond': '.2', 'reit': '0', 'cash': '0',
+                  'identity-basis': 'identifiers_only_v1', 'equity': '.8', 'bond': '.2', 'reit': '0', 'cash': '0',
                   'max-company-drift': '.05', **changes}
         args = [x for k, v in values.items() for x in ('--' + k, v)]
         return self.run('mandate', 'confirm', *args, '--confirmed-by', OWNER, '--write')
@@ -61,22 +61,18 @@ class World:
             self.run('compositions', 'import', '--symbol', symbol, '--file', self.data / f'{symbol}.json', '--write')
         self.mandate(**mandate)
         self.run('bundle', 'freeze', '--write')
-        self.run('quotes', 'freeze', '--write')
+        self.run('quotes', 'freeze', '--from', self.data / 'quotes.json', '--write')
         self.run('tax', 'confirm', '--confirmed-by', OWNER, '--write')
         return self.run('propose', '--write')['proposal']
 
 
-def composition_data(folder, *, changed_identifier=False, funds=(('VT', (50, 50)), ('VTI', (0, 100))),
-                     reserves=0, weightless=()):
+def composition_data(folder, *, funds=(('VT', (50, 50)), ('VTI', (0, 100))), reserves=0, weightless=()):
     """Two invented companies. By default: an Elm-only fund, a 50/50 benchmark, and
-    the demo's directly held EXAMPLE stock identified as the Cedar company.
+    the demo's directly held EXAMPLE stock identified as the Cedar company, and frozen quotes for the
+    funds the rule may buy.
     `reserves` moves that percentage of every fund into a cash row, and
     `weightless` names funds that also publish one stock row with no weight,
     which is how real provider files look."""
-    from src.planner.merrillfront_trades import module
-    module('composition')
-    from tools.demo.security_identity import reference
-    from tools.facts.security_master import create, revise
     folder.mkdir()
     source = dict(provider='vanguard', page='https://example.invalid/invented',
                   url='https://example.invalid/invented.json', min_published_weight=.9 if reserves else 1,
@@ -85,7 +81,7 @@ def composition_data(folder, *, changed_identifier=False, funds=(('VT', (50, 50)
         schema_version=1, sources={s: source for s in dict(funds)},
         policy=dict(max_checked_age_days=7, retry_after_days=1, max_holdings_age_days={'vanguard': 40}))))
     rows = [dict(holdingName='Invented Cedar', ticker='CEDAR', cusip='123456101'),
-            dict(holdingName='Invented Elm', ticker='ELM', cusip='999999999' if changed_identifier else '654321101')]
+            dict(holdingName='Invented Elm', ticker='ELM', cusip='654321101')]
     for symbol, weights in dict(funds).items():
         scale = (100 - reserves) / 100
         holdings = {'equity': [dict(row, percentOfFunds=w * scale, marketValue=10 * w)
@@ -97,9 +93,9 @@ def composition_data(folder, *, changed_identifier=False, funds=(('VT', (50, 50)
             holdings['shortTermReserves'] = [dict(holdingName='Invented Reserve', percentOfFunds=reserves)]
         (folder / f'{symbol}.json').write_text(json.dumps(
             {'latestEffectiveDate': DAY.isoformat(), DAY.isoformat(): holdings}))
-    authorities, records, _ = reference()
-    (folder / 'registry.json').write_text(json.dumps(revise(create(authorities), **records)))
     (folder / 'direct.json').write_text(json.dumps([dict(ticker='EXAMPLE', name='Invented Cedar', cusip='123456101')]))
+    (folder / 'quotes.json').write_text(json.dumps({s: dict(price=p, as_of=DAY.isoformat()) for s, p in (
+        ('VT', '100'), ('VTI', '100'), ('VGSH', '50'))}))
     return folder
 
 
@@ -275,10 +271,9 @@ def test_real_shaped_funds_need_an_explicit_limit_and_every_ignored_share_is_log
     assert kept and all(f['severity'] == 'caution' for f in kept)  # still visible on the saved proposal
 
 
-def test_identifier_matching_needs_no_registry_and_says_what_it_does_not_establish(world):
-    proposal = world.reach_proposal(manifest=dict(security_master=None),
-                                    **{'identity-basis': 'identifiers_only_v1'})
-    assert search_passed(proposal['solver_status']) and proposal['inputs']['security_master'] is None
+def test_identifier_matching_says_what_it_does_not_establish(world):
+    proposal = world.reach_proposal()
+    assert search_passed(proposal['solver_status'])
     identity = world.run('check', 'identity')
     assert identity['evidence']['identity_basis'] == 'identifiers_only_v1'
     assert [f['code'] for f in identity['findings']] == ['issuer_relationship_unverified']
@@ -287,9 +282,6 @@ def test_identifier_matching_needs_no_registry_and_says_what_it_does_not_establi
     (world.data / 'direct.json').write_text(json.dumps([dict(ticker='EXAMPLE', name='Invented Cedar')]))
     blocked = world.run('check', 'identity', code=1)
     assert blocked['findings'][0]['code'] == 'direct_identifier_missing'
-    # The registry basis still demands a registry.
-    world.mandate()
-    assert world.run('check', 'identity', code=1)['findings'][0]['code'] == 'issuer_registry_missing'
 
 
 def test_direct_securities_file_comes_from_the_reports_own_identifiers(fund_world):
@@ -440,13 +432,14 @@ def test_dry_runs_write_nothing_and_bad_values_are_refused(world):
     world.run('init', '--write')
     world.manifest()
     before = sorted(p.name for p in world.workspace.iterdir())
-    basis = ('--target-basis', 'published_stock_only_v1', '--identity-basis', 'security_master_v1')
+    basis = ('--target-basis', 'published_stock_only_v1', '--identity-basis', 'identifiers_only_v1')
     preview = world.run('mandate', 'confirm', '--target-fund', 'VT', *basis, '--equity', '.8', '--bond', '.2',
                         '--reit', '0', '--cash', '0', '--max-company-drift', '.05', '--confirmed-by', OWNER)
     assert not preview['written'] and preview['mandate']['max_unidentified_weight'] is None
     assert not world.run('tax', 'set', '--niit-threshold', '250000')['written']
     assert 'niit_threshold' not in yaml.safe_load((world.config / 'tax_profile.yaml').read_text())
-    assert not world.run('quotes', 'freeze')['written']
+    assert not world.run('quotes', 'freeze', '--from', world.data / 'quotes.json')['written']
+    assert "Missing option '--from'" in world.run('quotes', 'freeze', code=2)
     assert sorted(p.name for p in world.workspace.iterdir()) == before
     refused = world.run('mandate', 'confirm', '--target-fund', 'VT', *basis, '--equity', '.8', '--bond', '.3',
                         '--reit', '0', '--cash', '0', '--max-company-drift', '.05', '--confirmed-by', OWNER, code=2)
@@ -470,7 +463,7 @@ def test_dry_runs_write_nothing_and_bad_values_are_refused(world):
     assert world.run('check', 'market')['expires_on'] == '2026-10-03'
 
 
-def test_missing_benchmark_and_identity_evidence_block_with_a_next_action(world, tmp_path):
+def test_missing_benchmark_and_identity_evidence_block_with_a_next_action(world):
     world.run('init', '--write')
     world.manifest(direct_securities=None)
     for symbol in ('VT', 'VTI'):
@@ -487,11 +480,11 @@ def test_missing_benchmark_and_identity_evidence_block_with_a_next_action(world,
     # A holding with no usable source can only be accepted explicitly, under a budget, never the benchmark.
     assert 'unidentified-stock budget' in world.run(
         'mandate', 'confirm', '--target-fund', 'VT', '--target-basis', 'published_stock_only_v1',
-        '--identity-basis', 'security_master_v1', '--equity', '.8', '--bond', '.2', '--reit', '0', '--cash', '0',
+        '--identity-basis', 'identifiers_only_v1', '--equity', '.8', '--bond', '.2', '--reit', '0', '--cash', '0',
         '--max-company-drift', '.05', '--accept-unsourced', 'EXAMPLE', '--confirmed-by', OWNER, code=2)
     assert 'benchmark itself' in world.run(
         'mandate', 'confirm', '--target-fund', 'VT', '--target-basis', 'published_stock_only_v1',
-        '--identity-basis', 'security_master_v1', '--equity', '.8', '--bond', '.2', '--reit', '0', '--cash', '0',
+        '--identity-basis', 'identifiers_only_v1', '--equity', '.8', '--bond', '.2', '--reit', '0', '--cash', '0',
         '--max-company-drift', '.05', '--max-unidentified', '.5', '--accept-unsourced', 'VT',
         '--confirmed-by', OWNER, code=2)
     accepted = world.mandate(**{'max-unidentified': '.5'}, **{'accept-unsourced': 'EXAMPLE'})
@@ -499,20 +492,6 @@ def test_missing_benchmark_and_identity_evidence_block_with_a_next_action(world,
     compositions = world.run('check', 'compositions')
     assert [(f['code'], f['scope']) for f in compositions['findings']] == [('unsourced_accepted', 'fund:EXAMPLE')]
     assert 'EXAMPLE' not in compositions['evidence']['required']
-    # A fund row whose identifier no longer matches dated evidence is an explicit exception.
-    other = World(tmp_path / 'other', world.config, composition_data(tmp_path / 'changed', changed_identifier=True))
-    other.workspace.parent.mkdir()
-    other.run('init', '--write')
-    other.manifest()
-    for symbol in ('VT', 'VTI'):
-        other.run('compositions', 'import', '--symbol', symbol, '--file', other.data / f'{symbol}.json', '--write')
-    other.mandate()
-    other.run('bundle', 'freeze', '--write')
-    unresolved = other.run('check', 'identity', code=1)
-    assert unresolved['findings'][0]['code'] == 'identity_unresolved' and unresolved['findings'][0]['severity'] == 'blocker'
-    # With an explicit budget the gap is a caution here; native readiness still decides.
-    other.mandate(**{'max-unidentified': '.6'})
-    assert other.run('check', 'identity')['findings'][0]['severity'] == 'caution'
 
 
 def test_records_are_immutable_and_tampering_is_detected(world):

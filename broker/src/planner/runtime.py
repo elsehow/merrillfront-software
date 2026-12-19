@@ -37,20 +37,6 @@ def resources():
     return location('MERRILLFRONT_APP_ROOT')
 
 
-def state_dir():
-    path = location('IBKR_TRANSITION_STATE_DIR')
-    software = Path(__file__).resolve().parents[2]
-    roots = [software]
-    if os.environ.get('MERRILLFRONT_APP_ROOT'):
-        roots.append(location('MERRILLFRONT_APP_ROOT'))
-    if any(path.is_relative_to(root) or root.is_relative_to(path) for root in roots):
-        raise ValueError('IBKR state must be separate from both installed applications')
-    for key in ('IBKR_TRANSITION_CONFIG', 'MERRILLFRONT_PLAN'):
-        if os.environ.get(key) and location(key).is_relative_to(path):
-            raise ValueError('IBKR state must not contain source inputs')
-    return path
-
-
 def config_dir():
     path = location('IBKR_TRANSITION_CONFIG')
     if path.name != 'config.yaml' or not path.is_file():

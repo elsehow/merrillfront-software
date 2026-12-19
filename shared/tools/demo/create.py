@@ -120,10 +120,6 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     for name, value in [('config.yaml',config), ('symbol_mapping.yaml',dict(EXAMPLE=dict(US=1),VTI=dict(US=1),VGSH=dict(Bonds=1))),
                          ('equivalents.yaml',dict(equivalents={})),('tax_profile.yaml',dict(filing_status='married_filing_jointly'))]:
         (broker/name).write_text(yaml.safe_dump(value))
-    quotes = inputs/'observations.json'
-    quotes.write_text(json.dumps(dict(schema_version=1,invented=True,as_of=as_of,
-        caches={'.price_cache.json':{'VT':['100',as_of],'EXAMPLE':['90',as_of],'VTI':['100',as_of],'VGSH':['50',as_of]},
-                '.div_rate_cache.json':{'VT':'1.0','EXAMPLE':'1.0','VTI':'1.2','VGSH':'1.0'}})))
     (inputs/'spending.json').write_text(json.dumps(dict(schema_version=1,invented=True,
         as_of=as_of+'T00:00:00Z',window_start='2026-01-01',window_end='2026-09-30',
         accounts=[dict(label='Invented checking',primary_currency='USD',
@@ -138,8 +134,8 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
         MERRILLFRONT_PLAN=str(plan),MERRILLFRONT_STATE_DIR=str(destination/'state'),
         MERRILLFRONT_DEMO_SPENDING=str(inputs/'spending.json'),LM_CAD_USD='0.7',
         IBKR_TRANSITION_CONFIG=str(broker/'config.yaml'),IBKR_TRANSITION_APP_ROOT=str(broker_root.resolve()),
-        IBKR_TRANSITION_PYTHON=str(broker_python.absolute()),IBKR_TRANSITION_STATE_DIR=str(destination/'broker-state'),
-        IBKR_DEMO_OBSERVATIONS=str(quotes),RAYON_NUM_THREADS='2',MERRILLFRONT_WORKERS='1')
+        IBKR_TRANSITION_PYTHON=str(broker_python.absolute()),
+        RAYON_NUM_THREADS='2',MERRILLFRONT_WORKERS='1')
     config_path = destination/'runtime.json' 
     config_path.write_text(json.dumps(dict(schema_version=1,environment=env.values),indent=2)+'\n')
     return config_path

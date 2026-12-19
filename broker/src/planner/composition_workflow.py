@@ -22,35 +22,27 @@ class CompositionProposal:
     orders: tuple[BuyOrder, ...]
 
 
-def readiness(inputs, *, allow_identifier_matching=False):
-    """Shared readiness report. Exact-identifier matching without an issuer
-    registry is accepted only when the caller opts in explicitly."""
+def readiness(inputs):
+    """Shared readiness report, matching securities by exact shared identifiers."""
     policy = inputs.composition_policy
     if policy is None:
         raise ValueError('Explicit composition policy required')
-    if policy.analysis_scenario is not None:
-        raise ValueError('Conditional approximation is offline analysis, not verified workflow readiness')
-    if policy.identity_basis != 'security_master_v1' and not (
-            allow_identifier_matching and policy.identity_basis == 'identifiers_only_v1'):
-        raise ValueError('Dated security-to-company registry required for this workflow')
     module('composition')
     from tools.trades.composition_readiness import inspect
     portfolio = dict(holdings=marked_holdings([inputs.portfolio],policy.security_classes)+list(policy.additional_holdings),
         direct_rows=policy.direct_rows,allocation=policy.allocation,target_fund=policy.target_fund,target_basis=policy.target_basis)
     # Include all declared instruments, even candidates not currently held.
     candidates=[dict(symbol=s,asset_class=c) for s,c in policy.security_classes.items() if c!='Cash']
-    return inspect(policy.bundle,portfolio,master=policy.security_master,binary=policy.binary,today=policy.today,
+    return inspect(policy.bundle,portfolio,binary=policy.binary,today=policy.today,
         candidates=candidates,max_company_drift_weight=policy.max_company_drift_weight,
         max_unidentified_weight=policy.max_unidentified_weight,
-        economic_reviews=policy.economic_reviews,economic_authorities=policy.economic_authorities,
-        economic_evidence_root=policy.economic_evidence_root,economic_max_age_days=policy.economic_max_age_days,
         max_ignored_fund_weight=policy.max_ignored_fund_weight,identity_basis=policy.identity_basis,
         unsourced_as_unidentified=policy.unsourced_as_unidentified)
 
 
-def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
+def propose(inputs, *, prices, quote_dates):
     """Readiness and the rule's basket, booked and reviewed, with its whole-share orders."""
-    report=readiness(inputs,allow_identifier_matching=allow_identifier_matching)
+    report=readiness(inputs)
     if not report['optimizer_inputs_ready']:
         raise ValueError('Composition inputs blocked: '+', '.join(b['code'] for b in report['blockers']))
     policy=inputs.composition_policy

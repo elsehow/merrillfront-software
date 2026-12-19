@@ -5,9 +5,9 @@ import pytest
 
 @pytest.mark.parametrize('misspelled', ['Demo', 'demo ', '', 'production'])
 def test_a_misspelled_mode_is_refused_by_the_one_reader(monkeypatch, misspelled):
-    from src.planner import offline, runtime
+    from src.planner import runtime
     monkeypatch.setenv('MERRILLFRONT_MODE', misspelled)
-    for guarded in (runtime.mode, runtime.stated_mode, offline.enabled):
+    for guarded in (runtime.mode, runtime.stated_mode):
         with pytest.raises(ValueError, match='must be private or demo'):
             guarded()
 

@@ -71,7 +71,7 @@ def inputs(tmp_path, monkeypatch):
 def test_whole_share_orders_follow_the_rules_basket(inputs):
     from src.planner.composition_workflow import propose
     prices = {s: D(10) for s in ('VT', 'INVENTED_BOND', *STOCKS)}
-    result = propose(inputs, prices=prices, quote_dates={s: DAY for s in prices}, allow_identifier_matching=True)
+    result = propose(inputs, prices=prices, quote_dates={s: DAY for s in prices})
     # Both held companies stand above their targets (a quarter of the $800 held); the rule buys the benchmark fund and nothing else.
     assert {s.symbol for s in result.plan.sells} == {'STK_A', 'STK_B'}
     booked = {buy.symbol: buy.dollars for buy in result.plan.buys}
@@ -103,7 +103,7 @@ def test_rule_sells_a_direct_stocks_lot_nearest_its_cost(inputs):
     from src.planner.composition_workflow import propose
     old, data, policy = direct_lots(inputs)
     prices = {s: D(10) for s in ('VT', 'INVENTED_BOND', *STOCKS)}
-    result = propose(data, prices=prices, quote_dates={s: DAY for s in prices}, allow_identifier_matching=True)
+    result = propose(data, prices=prices, quote_dates={s: DAY for s in prices})
     sold = {s.lot_idx: s.quantity for s in result.plan.sells if s.symbol == old.symbol}
     # The lot at its cost (index 1) goes whole before the embedded-gain lot (index 0) is touched, and that one only in part.
     assert sold[1] == 30 and 0 < sold[0] < 30

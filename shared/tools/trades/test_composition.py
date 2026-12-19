@@ -25,23 +25,23 @@ def test_transport_binds_direct_identities_allocation_and_holdings(tmp_path):
     rows = [dict(name='Invented A', ticker='A', cusip='123456101', country='US')]
     allocation = dict(equity='0.7', bond='0.3', reit='0', cash='0')
     def bind(h=holdings, r=rows, a=allocation):
-        return prepare(frozen, h, r, a, today=date(2026, 10, 5), target_basis='published_fund', identity_basis='provider_and_estimated_v1')
+        return prepare(frozen, h, r, a, today=date(2026, 10, 5), target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     base = bind()
     assert base['request']['allocation'] == allocation
     assert bind(h=[dict(holdings[0], value_usd='101')])['request_id'] != base['request_id']
     assert bind(r=[dict(rows[0], cusip='999999101')])['request_id'] != base['request_id']
     assert bind(a=dict(allocation, equity='0.6', bond='0.4'))['request_id'] != base['request_id']
     with pytest.raises(ValueError):
-        prepare(frozen, holdings, rows, allocation, today=date(2026, 10, 20), target_basis='published_fund', identity_basis='provider_and_estimated_v1')
+        prepare(frozen, holdings, rows, allocation, today=date(2026, 10, 20), target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     with pytest.raises(ValueError, match='Target fund'):
-        prepare(frozen, holdings, rows, allocation, today=date(2026, 10, 5), target_fund='MISSING', target_basis='published_fund', identity_basis='provider_and_estimated_v1')
+        prepare(frozen, holdings, rows, allocation, today=date(2026, 10, 5), target_fund='MISSING', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
 
 
 def test_readiness_and_projection_refuse_a_portfolio_that_leaves_its_target_basis_unstated():
     from tools.trades.composition import TARGET_BASES, stated
     from tools.trades.composition_readiness import inspect
-    with pytest.raises(ValueError, match='Portfolio must state target_basis as one of: published_fund, '):
+    with pytest.raises(ValueError, match='Portfolio must state target_basis as one of: published_stock_only_v1$'):
         stated(dict(target_fund='VT'), 'target_basis', TARGET_BASES)
-    with pytest.raises(ValueError, match='Portfolio must state target_basis as one of: published_fund, '):
-        inspect({}, dict(target_fund='VT'), master=None, binary=None, today=date(2026, 10, 5),
+    with pytest.raises(ValueError, match='Portfolio must state target_basis as one of: published_stock_only_v1$'):
+        inspect({}, dict(target_fund='VT'), binary=None, today=date(2026, 10, 5),
                 identity_basis='identifiers_only_v1')

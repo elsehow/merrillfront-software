@@ -7,7 +7,6 @@ import pytest
 from src.planner.types import Cash, Portfolio, TaxLot
 from src.planner.optimizer.trade_plan import TradePlan, SellAction
 from src.planner.plan_review import review_plan
-from src.planner.prices import _Cache
 from src.planner.ca_ledger import bank_before_year
 from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
@@ -67,19 +66,6 @@ def test_failed_assessment_and_unknown_dates_are_not_a_zero_trade_verdict():
     assert len(result['export_blockers']) >= 4
 
 
-def test_partial_cache_refresh_does_not_refresh_other_quotes(tmp_path, monkeypatch):
-    cache = _Cache('unused', 30)
-    cache._path = tmp_path / 'cache.json'
-    monkeypatch.setattr('src.planner.prices.time.time', lambda: 100)
-    cache.save({'OLD': '100'})
-    monkeypatch.setattr('src.planner.prices.time.time', lambda: 200)
-    old, _ = cache.load()
-    cache.update(old, {'NEW': '200'})
-    hits, misses, _ = cache.check(['OLD', 'NEW'])
-    assert hits == {'NEW': '200'}
-    assert misses == ['OLD']
-
-
 def test_assessed_year_is_not_debited_twice():
     class History:
         yearly = {2024: (D(6000), D(0)), 2025: (D(10000), D(0))}
@@ -92,7 +78,7 @@ def test_assessed_year_is_not_debited_twice():
 
 def test_whole_share_buys_are_booked_and_post_allocation_matches_orders(case):
     from src.planner import rule
-    from src.planner.composition_demo import DAY
+    from tests.planner.composition_case import DAY
     from src.planner.optimizer.verify import check_receipt_binding
     book = case.portfolio
     prices = {s: D(10) for s in case.composition_policy.security_classes}

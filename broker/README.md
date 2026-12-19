@@ -48,15 +48,13 @@ Configure these locations explicitly:
 | --- | --- |
 | `IBKR_TRANSITION_CONFIG` | External `config.yaml` selecting the report and account settings |
 | `IBKR_TRANSITION_HISTORY` | Optional explicit absolute legacy normalized-sales CSV; absent history is never discovered from cwd |
-| `IBKR_TRANSITION_STATE_DIR` | Writable broker caches outside both applications and source inputs |
 | `MERRILLFRONT_APP_ROOT` | Compatible installed shared Python resources and tax tables |
 | `MERRILLFRONT_PLAN` | The same selected household plan used by Merrillfront |
 | `MERRILLFRONT_BIN_DIR` | Compatible native executables, including `finplan-tax` |
 | `MERRILLFRONT_PYTHON` | Shared coordinator environment's interpreter |
 | `MERRILLFRONT_MODE` | Private runtime or explicitly selected demo |
 
-The Merrillfront demo additionally supplies this application's root, interpreter,
-and immutable invented observations. It never discovers a sibling repository,
+The Merrillfront demo additionally supplies this application's root and interpreter. It never discovers a sibling repository,
 reads Downloads, or substitutes private configuration when inputs are absent.
 
 Reports, tax-basis evidence, credentials, cached prices, and household

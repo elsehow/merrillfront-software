@@ -355,42 +355,36 @@ def load_bundle(bundle, today=None):
     return funds, receipts
 
 
-IDENTITY_BASES = ('provider_and_estimated_v1', 'identifiers_only_v1')
-
-
 def composition_book(bundle, direct_rows=(), *, identity_basis):
     """Map provider facts to the native composition input using existing IDs.
 
-    No dollars, allocation or risk math here. Unmatched and unpublished weights
-    are deliberately left out; native projection retains their remainder.
+    Securities match by exact shared identifiers only; a ticker-and-country
+    match is never used. No dollars, allocation or risk math here. Unmatched
+    and unpublished weights are deliberately left out; native projection
+    retains their remainder.
     """
-    if identity_basis not in IDENTITY_BASES:
+    if identity_basis != 'identifiers_only_v1':
         raise ValueError('Unsupported composition identity basis')
-    allow_estimates = identity_basis == 'provider_and_estimated_v1'
     funds, _ = load_bundle(bundle)
     direct_rows = list(direct_rows)
     ids = exposures.Identities([r for f in funds.values() for r in f['rows']] + direct_rows)
-    compositions, direct, estimated = {}, {}, []
+    compositions, direct = {}, {}
     for symbol, fund in funds.items():
         weights = {}
         for row in fund['rows']:
             ident, inferred = ids.resolve(row)
-            if ident is not None and (allow_estimates or not inferred):
+            if ident is not None and not inferred:
                 weights[ident] = exposures.exact_weight_sum((weights.get(ident, Decimal(0)), Decimal(row['weight_decimal'])))
-                if inferred:
-                    estimated.append(dict(fund=symbol, company=ident, weight=row['weight']))
         compositions[symbol] = {k: str(v) for k, v in sorted(weights.items())}
     for row in direct_rows:
         ident, inferred = ids.resolve(row)
-        if ident and (allow_estimates or not inferred):
+        if ident and not inferred:
             if row['ticker'] in direct and direct[row['ticker']] != ident:
                 raise ValueError('Ambiguous direct symbol identity')
             direct[row['ticker']] = ident
-            if inferred:
-                estimated.append(dict(symbol=row['ticker'], company=ident))
     return dict(funds=compositions, direct=direct,
                 fund_coverage={s: deepcopy(f['coverage']) for s, f in funds.items()},
-                estimated_identity_symbols=sorted({r.get('fund', r.get('symbol')) for r in estimated})), estimated
+                estimated_identity_symbols=[])
 
 
 def dependencies(bundle, holdings, policy, risk_model_id):

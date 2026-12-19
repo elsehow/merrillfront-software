@@ -186,67 +186,25 @@ def check_bundle(ctx, r):
 
 
 # -- 4 Identity ---------------------------------------------------------------
-def check_identity(ctx, r, detail_limit=20):
-    if not ctx.uses_registry:
-        # Exact shared identifiers, no issuer registry. Unmatched stock dollars are
-        # measured by native readiness against the unidentified-stock budget.
-        usable = [row for row in ctx.direct_rows if len(str(row.get('cusip') or '')) == 9
-                  or len(str(row.get('sedol') or '')) == 7]
-        for row in ctx.direct_rows:
-            if row not in usable:
-                r.block('direct_identifier_missing', 'security:' + row['ticker'],
-                        'This directly held company has no CUSIP or SEDOL to match on.',
-                        next_action=action('agent', 'Add its CUSIP or SEDOL to the direct securities file, or '
-                                                    'regenerate the file from a report that carries identifiers.',
-                                           f'{CMD} direct generate --write'))
-        r.fingerprint = digest(dict(basis='identifiers_only_v1', direct=ctx.direct_rows,
-                                    bundle=ctx.bundle_record['bundle']['content_sha256']))
-        r.evidence.update(identity_basis='identifiers_only_v1', direct_securities=len(ctx.direct_rows))
-        r.caution('issuer_relationship_unverified', 'portfolio',
-                  'Securities are matched by shared CUSIP issuer or SEDOL. This does not establish every '
-                  'parent, share-class or depositary-receipt relationship.')
-        return r.finish(f'identifier matching · {len(usable)} of {len(ctx.direct_rows)} direct usable')
-    try:
-        master = ctx.master
-    except EXPECTED_ERRORS as error:
-        r.block('issuer_registry_missing', 'identity', str(error),
-                next_action=action('agent', 'Create or locate the dated security master registry and name it as '
-                                            '`composition.security_master` in the workspace rebalance.json.'))
-        return r.finish('no security master selected')
-    bundle = ctx.bundle_record['bundle']
-    ctx._shared()
-    from tools.facts.security_master import resolve_bundle
-    resolution = resolve_bundle(master, bundle, ctx.direct_rows, evaluated_on=ctx.as_of.isoformat())
-    counts = resolution['counts']
-    total, resolved = sum(counts.values()), counts.get('resolved', 0)
-    r.fingerprint = resolution['content_sha256']
-    r.evidence.update(master_id=resolution['master_id'], bundle_id=resolution['bundle_id'], counts=counts)
-    budget = ctx.mandate.get('max_unidentified_weight') if ctx.mandate else None
-    exceptions = resolution['exceptions']
-    if exceptions:
-        weights: dict[str, float] = {}
-        for item in exceptions.values():
-            for seen in item['occurrences']:
-                key = seen.get('fund') or 'direct:' + str(seen.get('symbol'))
-                weights[key] = weights.get(key, 0) + float(seen.get('weight_decimal') or 0)
-        review = action('agent', 'Resolve each exception with dated identifier or issuer evidence through the shared '
-                                 'security master tools (`tools.facts.security_master review`), then point '
-                                 'rebalance.json at the new registry.')
-        # With an explicit unidentified-stock budget the native check decides; without one any gap blocks.
-        severity = 'caution' if budget is not None else 'blocker'
-        r.add('identity_unresolved', severity, 'portfolio',
-              f'{len(exceptions)} securities are not resolved to an issuer as of the evaluation date.',
-              dict(exceptions=len(exceptions), unresolved_published_weight_by_source=weights,
-                   unidentified_stock_budget=budget), review)
-        for key, item in list(exceptions.items())[:detail_limit]:
-            r.add('identity_exception', severity, 'observation:' + key[:16], '; '.join(item['reasons']),
-                  dict(observation=_short(item['observation'], 400), candidates=','.join(item['candidates']),
-                       occurrences=len(item['occurrences'])))
-        if len(exceptions) > detail_limit:
-            r.note('identity_exceptions_truncated', 'portfolio',
-                   f'Only the first {detail_limit} exceptions are listed; '
-                   '`tools.facts.security_master resolve` writes them all.')
-    return r.finish(f'{resolved} of {total} rows resolved')
+def check_identity(ctx, r):
+    # Exact shared identifiers. Unmatched stock dollars are measured by native
+    # readiness against the unidentified-stock budget.
+    usable = [row for row in ctx.direct_rows if len(str(row.get('cusip') or '')) == 9
+              or len(str(row.get('sedol') or '')) == 7]
+    for row in ctx.direct_rows:
+        if row not in usable:
+            r.block('direct_identifier_missing', 'security:' + row['ticker'],
+                    'This directly held company has no CUSIP or SEDOL to match on.',
+                    next_action=action('agent', 'Add its CUSIP or SEDOL to the direct securities file, or '
+                                                'regenerate the file from a report that carries identifiers.',
+                                       f'{CMD} direct generate --write'))
+    r.fingerprint = digest(dict(basis='identifiers_only_v1', direct=ctx.direct_rows,
+                                bundle=ctx.bundle_record['bundle']['content_sha256']))
+    r.evidence.update(identity_basis='identifiers_only_v1', direct_securities=len(ctx.direct_rows))
+    r.caution('issuer_relationship_unverified', 'portfolio',
+              'Securities are matched by shared CUSIP issuer or SEDOL. This does not establish every '
+              'parent, share-class or depositary-receipt relationship.')
+    return r.finish(f'identifier matching · {len(usable)} of {len(ctx.direct_rows)} direct usable')
 
 
 # -- 5 Target / mandate -------------------------------------------------------
@@ -372,7 +330,7 @@ def check_market(ctx, r):
 # -- 8 Readiness --------------------------------------------------------------
 def check_readiness(ctx, r):
     from ..composition_workflow import readiness
-    report = readiness(ctx.inputs, allow_identifier_matching=True)
+    report = readiness(ctx.inputs)
     r.fingerprint = report['content_sha256']
     projection = report.get('projection') or {}
     r.evidence['coverage_usd'] = {side: {k: (projection.get(side + '_coverage') or {}).get(k) for k in (
@@ -391,9 +349,8 @@ def check_readiness(ctx, r):
     r.evidence.update(
         target_fund=report['target_fund'], target_basis=report['target_basis'], mandate=report['mandate'],
         bundle_id=report['bundle_id'], engine_id=report.get('engine_id'),
-        identity_counts=report.get('identity_counts'),
         sources=[{k: s[k] for k in ('symbol', 'held', 'candidate', 'target', 'asset_class', 'source_date',
-                                    'holding_value_usd', 'identity_rows', 'resolved_rows')}
+                                    'holding_value_usd')}
                  for s in report['sources']])
     if not report['optimizer_inputs_ready'] and not r.blockers:
         r.block('inputs_not_ready', 'portfolio', 'The native readiness inspection did not accept these inputs.')

@@ -246,8 +246,7 @@ def mandate_group():
 @click.option('--target-basis', required=True, type=click.Choice(TARGET_BASES),
               help='How the benchmark target is formed; published_stock_only_v1 is the documented VT basis.')
 @click.option('--identity-basis', required=True, type=click.Choice(IDENTITY_BASES),
-              help='identifiers_only_v1 matches securities by shared CUSIP/SEDOL; '
-                   'security_master_v1 requires a dated issuer registry.')
+              help='identifiers_only_v1 matches securities by shared CUSIP/SEDOL.')
 @click.option('--equity', required=True)
 @click.option('--bond', required=True)
 @click.option('--reit', required=True)
@@ -316,9 +315,8 @@ def quotes_group():
 
 
 @quotes_group.command('freeze')
-@click.option('--from', 'source', type=click.Path(exists=True, dir_okay=False, path_type=Path), default=None,
-              help='JSON mapping each symbol to {"price": "…", "as_of": "YYYY-MM-DD"}. '
-                   "Omit to read the planner's price feed.")
+@click.option('--from', 'source', required=True, type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help='JSON mapping each symbol to {"price": "…", "as_of": "YYYY-MM-DD"}.')
 @write_option
 @json_option
 @click.pass_context

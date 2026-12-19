@@ -14,7 +14,6 @@ from pathlib import Path
 from ..composition import marked_holdings
 from .. import clock
 from ..merrillfront_trades import module
-from ..runtime import mode
 
 
 @dataclass(frozen=True)
@@ -29,17 +28,10 @@ class CompositionPolicy:
     target_basis: str
     identity_basis: str
     target_fund: str = 'VT'
-    security_master: dict | None = None
     # Explicitly scoped, frozen other accounts. Never available to fund trades.
     additional_holdings: tuple = ()
     # Explicit policy choice; None keeps complete-coverage behavior.
     max_unidentified_weight: str | None = None
-    economic_reviews: dict | None = None
-    economic_authorities: dict | None = None
-    economic_evidence_root: str | None = None
-    economic_max_age_days: int = 7
-    # Offline invented analysis only. Never accepted through application config.
-    analysis_scenario: dict | None = None
     # Explicit owner limit on a fund share outside its published, weighted stocks
     # that may be ignored; None normalizes no held fund and tolerates no gap.
     max_ignored_fund_weight: str | None = None
@@ -80,7 +72,7 @@ def prepare(policy, inputs, problem):
         warning_findings.append(dict(code='costs_omitted', scope='proposal'))
     if inputs.joint_tax is None:
         warning_findings.append(dict(code='taxes_omitted', scope='proposal'))
-    if policy.identity_basis not in ('identifiers_only_v1', 'security_master_v1'):
+    if policy.identity_basis != 'identifiers_only_v1':
         raise ValueError('Optimizer requires verified identity policy')
     if (policy.today != clock.today() or inputs.portfolio.export_date is None
             or not 0 <= (policy.today - inputs.portfolio.export_date).days <= inputs.config.max_data_staleness_days):
@@ -102,30 +94,9 @@ def prepare(policy, inputs, problem):
             previous = instruments.setdefault(holding['symbol'], holding['asset_class'])
             if previous != holding['asset_class']:
                 raise ValueError('Additional account classification conflict')
-    if policy.analysis_scenario is not None:
-        if mode() != 'demo':
-            raise ValueError('Approximation scenario requires explicit demo mode')
-        source = policy.analysis_scenario
-        request = dict(projection=dict(schema_version=2, composition_id=_digest(source),
-            book=dict(funds={},direct=source['direct']), target_fund=policy.target_fund,
-            target_basis='published_stock_only_v1',allocation=policy.allocation,holdings=holdings),
-            instruments=instruments,max_company_drift_weight=policy.max_company_drift_weight)
-        scenario, _ = transport._invoke(dict(template=request, stock_rows=source['stock_rows'],
-            assumptions=source['assumptions']), policy.binary, 'composition-scenario')
-        request = scenario['model_request']
-        from tools.trades.rebalance_warnings import context
-        warning_context = context({}, evaluated_on=policy.today, identity_basis=policy.identity_basis,
-            analysis_only=True, assumptions=source['assumptions'])
-        frozen = dict(warning_context=warning_context, kind='conditional_physical_stock_scenario', evaluated_on=policy.today.isoformat(),
-            request=request['projection'], scenario=scenario, recommendation_eligible=False)
-        model, engine_id = transport._invoke(request, policy.binary, 'composition-optimizer')
-        return dict(warning_findings=warning_findings, inputs=frozen,request=request,model=model,engine_id=engine_id,policy_id=policy_id(policy),
-            binary=str(Path(policy.binary).resolve()),source_id=_source(inputs.portfolio),analysis_only=True)
     frozen = transport.prepare(policy.bundle, holdings, policy.direct_rows, policy.allocation,
         today=policy.today, target_fund=policy.target_fund, target_basis=policy.target_basis,
-        identity_basis=policy.identity_basis, security_master=policy.security_master,
-        economic_reviews=policy.economic_reviews, economic_authorities=policy.economic_authorities,
-        economic_evidence_root=policy.economic_evidence_root, economic_max_age_days=policy.economic_max_age_days,
+        identity_basis=policy.identity_basis,
         max_ignored_fund_weight=policy.max_ignored_fund_weight,
         unsourced_as_unidentified=policy.unsourced_as_unidentified)
     request = dict(projection=frozen['request'], instruments=instruments,
@@ -152,7 +123,7 @@ def review(plan, portfolio, packet, *, native_result=None):
         raise ValueError('Emitted trades breach company drift band: ' + ', '.join(result['violations']))
     from tools.trades.rebalance_warnings import assess, context
     facts = packet['inputs'].get('warning_context') or context({}, identity_basis=None,
-        evaluated_on=packet['inputs']['evaluated_on'], analysis_only=packet.get('analysis_only', False))
+        evaluated_on=packet['inputs']['evaluated_on'])
     findings = list(packet.get('warning_findings', [])) + [dict(code='external_planning_finding', scope='proposal', evidence=dict(message=w))
                 for w in plan.planning_warnings]
     diagnostics = assess(facts, binary=packet['binary'], review=result, findings=findings, expected_engine=engine_id)
@@ -165,9 +136,6 @@ def review(plan, portfolio, packet, *, native_result=None):
 def validate_review(plan, portfolio, orders=None, *, policy=None):
     """Reject stale evidence after rounding, source edits or trade replacement."""
     evidence = plan.composition_review
-    if evidence and evidence['packet'].get('analysis_only'):
-        if mode() != 'demo':
-            raise ValueError('Conditional approximation cannot be used outside demo analysis')
     if policy is not None and (not evidence or evidence['packet'].get('policy_id') != policy_id(policy)):
         raise ValueError('Composition policy changed; regenerate the proposal')
     if not evidence:
@@ -179,11 +147,6 @@ def validate_review(plan, portfolio, orders=None, *, policy=None):
             or hashlib.sha256(Path(evidence['packet']['binary']).read_bytes()).hexdigest() != evidence['packet']['engine_id']
             or not evidence['result']['within_band']):
         raise ValueError('Composition review is stale or invalid; regenerate the proposal')
-    admission = evidence.get('packet', {}).get('inputs', {}).get('economic_admission')
-    if admission is not None:
-        module('composition')
-        from tools.facts.economic_ledger import verify_retained
-        verify_retained(admission)
     if orders is not None:
         expected = sorted((b.symbol, b.quantity, Decimal(str(b.dollars))) for b in plan.buys)
         actual = sorted((o.symbol, o.shares, o.price * o.shares) for o in orders)

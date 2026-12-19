@@ -80,8 +80,6 @@ class TestPackageExports:
             "compute_dividend_view",
             # Tax
             "load_tax_profile",
-            # Prices
-            "fetch_prices",
             # Wash
             "is_wash_restricted",
             # Trade plan types

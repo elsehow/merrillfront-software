@@ -145,8 +145,7 @@ pub fn prepare(request: &OptimizerRequest) -> Result<CompanyModel, CompositionEr
         require(
             *asset_class != AssetClass::Bond
                 || (!request.projection.book.funds.contains_key(symbol)
-                    && !request.projection.book.direct.contains_key(symbol)
-                    && !request.projection.economic_funds.contains_key(symbol)),
+                    && !request.projection.book.direct.contains_key(symbol)),
             "company instrument classified as bond",
         )?;
         let mut unit = request.projection.clone();

@@ -1,7 +1,6 @@
 //! Offline readers for the provider holdings formats used by the reference tools.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -10,7 +9,7 @@ use regex::Regex;
 use serde::Serialize;
 use serde_json::value::RawValue;
 
-use crate::{sha256, xml};
+use crate::xml;
 
 static XML_DECLARATION: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<!\s*(?:DOCTYPE|ENTITY)\b").unwrap());
@@ -51,11 +50,9 @@ impl Cell {
 
 type Records = Vec<BTreeMap<String, Cell>>;
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct HoldingsTable {
     pub as_of: NaiveDate,
-    pub source_sha256: String,
-    pub fund_name: Option<String>,
     pub records: Records,
 }
 
@@ -65,26 +62,6 @@ pub(crate) fn decode(raw: &[u8]) -> Result<&str> {
         "provider holdings file exceeds 32 MiB"
     );
     Ok(std::str::from_utf8(raw)?.trim_start_matches('\u{feff}'))
-}
-
-/// Read two retained sources framed by the big-endian size of the first file.
-pub fn read_pair(mut input: impl Read) -> Result<(Vec<u8>, Vec<u8>)> {
-    let mut prefix = [0; 4];
-    input.read_exact(&mut prefix)?;
-    let first_size = usize::try_from(u32::from_be_bytes(prefix))?;
-    ensure!(
-        first_size <= MAX_BYTES,
-        "first provider file exceeds 32 MiB"
-    );
-    let mut first = vec![0; first_size];
-    input.read_exact(&mut first)?;
-    let mut second = Vec::new();
-    input.take(MAX_BYTES as u64 + 1).read_to_end(&mut second)?;
-    ensure!(
-        second.len() <= MAX_BYTES,
-        "second provider file exceeds 32 MiB"
-    );
-    Ok((first, second))
 }
 
 fn csv_rows(raw: &str) -> Result<Vec<Vec<Cell>>> {
@@ -270,17 +247,6 @@ pub fn ishares(raw: &[u8]) -> Result<HoldingsTable> {
         &["Ticker", "Name", "Asset Class", "Weight (%)", "Location"],
         "iShares",
     )?;
-    let fund_names: Vec<_> = rows
-        .iter()
-        .take(8)
-        .filter(|row| row.len() == 1)
-        .filter_map(|row| row[0].text())
-        .filter(|name| name.starts_with("iShares "))
-        .collect();
-    let fund_name = match fund_names.as_slice() {
-        [name] => Some((*name).to_owned()),
-        _ => None,
-    };
     let mut records = Vec::new();
     let mut ended = false;
     for row in rows.into_iter().skip(start + 1) {
@@ -305,12 +271,7 @@ pub fn ishares(raw: &[u8]) -> Result<HoldingsTable> {
         );
         records.push(record);
     }
-    Ok(HoldingsTable {
-        as_of,
-        source_sha256: sha256(raw),
-        fund_name,
-        records,
-    })
+    Ok(HoldingsTable { as_of, records })
 }
 
 /// Schwab holdings CSV, including official exports with a disclaimer footer.
@@ -367,8 +328,6 @@ pub fn schwab(raw: &[u8]) -> Result<HoldingsTable> {
     );
     Ok(HoldingsTable {
         as_of: dates.pop_first().context("missing Schwab source date")?,
-        source_sha256: sha256(raw),
-        fund_name: None,
         records,
     })
 }
@@ -434,10 +393,9 @@ fn fields(record: Object<'_>) -> Result<BTreeMap<String, Cell>> {
         .collect()
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug)]
 pub struct VanguardHoldings {
     pub as_of: NaiveDate,
-    pub source_sha256: String,
     pub layout: &'static str,
     pub equity: Records,
     pub categories: BTreeMap<&'static str, Records>,
@@ -518,7 +476,6 @@ pub fn vanguard(raw: &[u8]) -> Result<VanguardHoldings> {
     }
     Ok(VanguardHoldings {
         as_of,
-        source_sha256: sha256(raw),
         layout,
         equity,
         categories,

@@ -4,12 +4,11 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail, ensure};
 use mf_broker_import::{
-    activity_statement, composition_source, flex, ishares_evidence, market, portfolio, reference,
-    valuation, vanguard_evidence,
+    activity_statement, composition_source, flex, market, portfolio, reference, valuation,
 };
 use serde_json::json;
 
-const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import market freeze -\n       mf-broker-import market-NOPE\n       mf-broker-import valuation exposure|marked-holdings|outside-holdings -\n       mf-broker-import activity REALIZED\n       mf-broker-import activity-statement write INPUT PREVIOUS_POSITIONS OUTPUT_DIRECTORY\n       mf-broker-import activity-statement verify MANIFEST\n       mf-broker-import activity-statement prior-lots POSITIONS\n       mf-broker-import reference ishares|schwab|vanguard|ishares-observations INPUT\n       mf-broker-import reference composition INPUT PROVIDER\n       mf-broker-import reference ishares-inventory INPUT EVALUATED_ON\n       mf-broker-import reference ishares-bridge ORIGINAL ENRICHED\n       mf-broker-import reference vanguard-bridge PRIMARY SUPPLEMENT PRIMARY_SHA256 SUPPLEMENT_SHA256\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
+const USAGE: &str = "Usage: mf-broker-import flex check|derive|verify|security INPUT\n       mf-broker-import flex write INPUT OUTPUT_DIRECTORY\n       mf-broker-import portfolio POSITIONS REALIZED [POSITION_EVIDENCE]\n       mf-broker-import market freeze -\n       mf-broker-import market-NOPE\n       mf-broker-import valuation exposure|marked-holdings|outside-holdings -\n       mf-broker-import activity REALIZED\n       mf-broker-import activity-statement write INPUT PREVIOUS_POSITIONS OUTPUT_DIRECTORY\n       mf-broker-import activity-statement verify MANIFEST\n       mf-broker-import activity-statement prior-lots POSITIONS\n       mf-broker-import reference composition INPUT PROVIDER\n\nUse - as INPUT to read reference bytes or check/derive Flex XML on standard input.";
 
 fn input(name: &str) -> Result<Vec<u8>> {
     if name == "-" {
@@ -88,50 +87,6 @@ fn run() -> Result<()> {
         ["reference", "composition", source, provider] => {
             composition_source::parse(provider, &reference_input(source)?)?
         }
-        ["reference", "ishares", source] => {
-            serde_json::to_value(reference::ishares(&reference_input(source)?)?)?
-        }
-        ["reference", "schwab", source] => {
-            serde_json::to_value(reference::schwab(&reference_input(source)?)?)?
-        }
-        ["reference", "vanguard", source] => {
-            serde_json::to_value(reference::vanguard(&reference_input(source)?)?)?
-        }
-        ["reference", "ishares-observations", source] => {
-            ishares_evidence::read(&reference_input(source)?)?
-        }
-        ["reference", "ishares-inventory", source, evaluated_on] => {
-            ishares_evidence::inventory(&reference_input(source)?, evaluated_on)?
-        }
-        ["reference", "ishares-bridge", original, enriched] => {
-            ishares_evidence::bridge(&reference_input(original)?, &reference_input(enriched)?)?
-        }
-        ["reference", "ishares-bridge", "-"] => {
-            ishares_evidence::bridge_stream(io::stdin().lock())?
-        }
-        [
-            "reference",
-            "vanguard-bridge",
-            "-",
-            primary_hash,
-            supplement_hash,
-        ] => {
-            let (primary, supplement) = reference::read_pair(io::stdin().lock())?;
-            vanguard_evidence::compare(&primary, &supplement, primary_hash, supplement_hash)?
-        }
-        [
-            "reference",
-            "vanguard-bridge",
-            primary,
-            supplement,
-            primary_hash,
-            supplement_hash,
-        ] => vanguard_evidence::compare(
-            &reference_input(primary)?,
-            &reference_input(supplement)?,
-            primary_hash,
-            supplement_hash,
-        )?,
         ["--help" | "-h"] => {
             println!("{USAGE}");
             return Ok(());

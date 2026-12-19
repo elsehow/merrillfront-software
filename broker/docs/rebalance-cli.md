@@ -2,7 +2,7 @@
 
 Goal-oriented commands that lead from collected inputs to a valid rebalance
 proposal. They add no accounting, tax or exposure logic: each check calls the
-loader, composition store, issuer resolver or native readiness inspector that
+loader, composition store or native readiness inspector that
 already owns the rule. Nothing here exports or places orders.
 
 The agent-facing instructions are in `operator/REBALANCE_AGENT.md`; `init`
@@ -34,7 +34,7 @@ There are nine goals.
 | 1 | `portfolio` | Selected report loads, passes source evidence, and is within `max_data_staleness_days` |
 | 2 | `compositions` | Every held or eligible equity fund and the benchmark has an accepted, fresh composition; every other equity holding is a listed direct company or an explicitly accepted unsourced fund |
 | 3 | `bundle` | A frozen bundle of those funds is pinned, still fresh, and not behind the store |
-| 4 | `identity` | `identifiers_only_v1`: every direct company has a CUSIP or SEDOL (unmatched stock is measured in goal 8). `security_master_v1`: every bundle row and direct company resolves in the registry |
+| 4 | `identity` | `identifiers_only_v1`: every direct company has a CUSIP or SEDOL (unmatched stock is measured in goal 8) |
 | 5 | `mandate` | Owner confirmed benchmark, target and identity basis, four sleeves, company band and any tolerances |
 | 6 | `tax` | Tax profile and joint US/Canadian model load; owner confirmed the effective configuration |
 | 7 | `market` | Frozen dated quotes exist for every eligible purchase |
@@ -71,7 +71,7 @@ from `$IBKR_TRANSITION_APP_ROOT`.
 | `bundle freeze` | Freeze and pin the required funds |
 | `mandate confirm`, `tax confirm` | Record an owner decision |
 | `tax set` | Edit `tax_profile.yaml` after proving the planner loads it |
-| `quotes freeze [--from FILE]` | Pin buy quotes from a file or the planner's price feed |
+| `quotes freeze --from FILE` | Pin buy quotes from a file |
 | `propose` | Readiness, the rule's basket, whole-share orders, emitted-trade review |
 
 Every mutating command is a dry run without `--write`.
@@ -92,11 +92,9 @@ enforced by the native engine and reported on every readiness check and proposal
 | `--max-unidentified W` | Stock that cannot be matched to a company may total `W` of the portfolio. Each company's drift becomes an interval that must fit the band. | `uncertainty` intervals in the proposal |
 | `--accept-unsourced SYMBOL` | A held fund with no usable holdings file counts wholly as unmatched stock (needs `--max-unidentified`). | `unsourced_accepted` |
 
-`--target-basis`: `published_stock_only_v1` compares against the benchmark's
-published stocks normalized to 100%; `reported_stock_market_values_v1` uses its
-reported market values and needs every row valued; `published_fund` uses the
-whole fund unnormalized. `--identity-basis`: `identifiers_only_v1` matches by
-shared CUSIP issuer or SEDOL; `security_master_v1` needs a dated issuer registry.
+`--target-basis` accepts `published_stock_only_v1`, which compares against the
+benchmark's published stocks normalized to 100%. `--identity-basis` accepts
+`identifiers_only_v1`, which matches by shared CUSIP issuer or SEDOL.
 
 Public iShares CSV files carry no CUSIP or SEDOL, so under identifier matching
 those funds count wholly as unmatched stock unless an identifier-bearing file
@@ -134,7 +132,7 @@ AGENTS.md          operator instructions
 ```json
 {"schema_version": 1, "kind": "rebalance_workspace",
  "composition": {"catalog": "…/catalog.json", "store": "…/store",
-                 "security_master": "…/registry.json", "direct_securities": "…/direct.json"},
+                 "direct_securities": "…/direct.json"},
  "additional_holdings": [{"symbol": "VTI", "asset_class": "Equity", "value_usd": "1000"},
                          {"symbol": "USD", "asset_class": "Cash", "value_usd": "500"}]}
 ```
@@ -159,8 +157,6 @@ Paths are absolute or relative to the workspace.
   between files; the `policy` ages decide when holdings lapse. All are owner
   decisions; the numbers above are placeholders, not recommendations.
 - `store`: any directory; the first `compositions import --write` creates it.
-- `security_master`: an immutable registry file from `shared/docs/security-master.md`;
-  needed only for the `security_master_v1` identity basis.
 - `direct_securities`: `[{"ticker": "…", "name": "…", "cusip": "…"}]` for companies
   held directly; `direct generate --write` creates it from the broker report.
 - `additional_holdings`: other accounts included in exposure but never traded.
@@ -246,7 +242,6 @@ companies.
 - Balanced or target-date funds, a separate REIT sleeve, and providers other
   than Vanguard, iShares and Schwab.
 - Other accounts can be included only by symbol and value (`additional_holdings`).
-- Economic-ledger reviews for derivative funds (`economic_reviews` policy fields).
 - The required-fund set is derived (equity funds held or eligible, plus the
   benchmark); native readiness remains the authority on sufficiency.
 - Tests use invented inputs only. Passing them is not model validation.

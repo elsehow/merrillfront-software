@@ -40,8 +40,6 @@ def review_plan(plan, portfolio, buy_orders):
         except ValueError as error:
             blockers.append(str(error))
     if plan.composition_review:
-        if plan.composition_review.get('packet', {}).get('analysis_only'):
-            blockers.append('Conditional composition analysis cannot be exported as orders; generate a verified plan from reviewed account inputs.')
         from .optimizer.composition import validate_review
         try:
             validate_review(plan, portfolio, buy_orders)

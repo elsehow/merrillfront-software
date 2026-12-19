@@ -15,20 +15,16 @@ from tools.comparison.contract import seal
 from tools.trades.composition import TARGET_BASES, prepare, stated, _invoke
 
 
-def inspect(bundle, portfolio, *, master, binary, today, identity_basis, candidates=(),
+def inspect(bundle, portfolio, *, binary, today, identity_basis, candidates=(),
             max_company_drift_weight=None, max_unidentified_weight=None,
-            economic_reviews=None, economic_authorities=None, economic_evidence_root=None, economic_max_age_days=7,
             max_ignored_fund_weight=None, unsourced_as_unidentified=()):
     """Diagnose the full scope, including unheld buy candidates and target.
 
     `identity_basis='identifiers_only_v1'` is an explicit caller choice: exact
-    shared identifiers without issuer evidence, reported as such, no registry.
+    shared identifiers without issuer evidence, reported as such.
     """
-    if identity_basis not in ('security_master_v1', 'identifiers_only_v1'):
+    if identity_basis != 'identifiers_only_v1':
         raise ValueError('Readiness requires a verified identity basis')
-    registry_required = identity_basis == 'security_master_v1'
-    if not registry_required and master is not None:
-        raise ValueError('Select security_master_v1 explicitly to use a registry')
     result = dict(kind='vt_rebalance_readiness', schema_version=1,
         evaluated_on=today.isoformat(), bundle_id=bundle.get('content_sha256'),
         identity_basis=identity_basis, target_fund=portfolio.get('target_fund','VT'),
@@ -48,8 +44,7 @@ def inspect(bundle, portfolio, *, master, binary, today, identity_basis, candida
         findings = [dict(code='existing_gate_blocked', scope=b['scope'],
                         evidence=dict(gate_code=b['code'], detail=str(b.get('detail') or ''),
                                       next_action=b['next_action'])) for b in result['blockers']]
-        if master is None:
-            findings.append(dict(code='issuer_relationship_unverified', scope='portfolio'))
+        findings.append(dict(code='issuer_relationship_unverified', scope='portfolio'))
         if max_company_drift_weight is None:
             findings.append(dict(code='policy_unselected', scope='portfolio'))
         diagnostics = assess(warning_facts, binary=binary, projection=result['projection'], findings=findings,
@@ -60,8 +55,6 @@ def inspect(bundle, portfolio, *, master, binary, today, identity_basis, candida
     blockers = result['blockers']
     def block(code, scope, action, detail=None):
         blockers.append(dict(code=code,scope=scope,next_action=action,detail=detail))
-    if master is None and registry_required:
-        block('issuer_registry_missing','portfolio','Supply an explicit dated security-to-company registry; identifier comparison groups do not prove issuers.')
     if max_company_drift_weight is None:
         block('matching_policy_unselected','portfolio','Select an explicit maximum company drift for the intended equity allocation.')
     instruments = {}
@@ -75,36 +68,18 @@ def inspect(bundle, portfolio, *, master, binary, today, identity_basis, candida
         previous = instruments.setdefault(row['symbol'],row['asset_class'])
         if previous != row['asset_class']:
             block('classification_conflict',row['symbol'],'Reconcile buy-candidate and holding classifications.')
-    if master is None and registry_required:
-        return finish()
     try:
         inputs = prepare(bundle, portfolio['holdings'], portfolio.get('direct_rows',[]), portfolio['allocation'],
             today=today, target_fund=result['target_fund'], target_basis=result['target_basis'],
-            identity_basis=identity_basis,security_master=master,
-            economic_reviews=economic_reviews,economic_authorities=economic_authorities,
-            economic_evidence_root=economic_evidence_root,economic_max_age_days=economic_max_age_days,
+            identity_basis=identity_basis,
             max_ignored_fund_weight=max_ignored_fund_weight,
             unsourced_as_unidentified=unsourced_as_unidentified)
         result['inputs'] = inputs
-        if 'target_value_resolution' in inputs:
-            values = inputs['target_value_resolution']
-            result['target_value_rows'] = len(values)
-            result['resolved_target_value_rows'] = sum(r['status']=='resolved' for r in values)
-            missing = [dict(row_id=r['row_id'], observation=r['observation']) for r in values
-                       if r['market_value_decimal'] is None]
-            if missing:
-                block('missing_target_market_values',result['target_fund'],
-                    'Obtain dated valuations for these source rows; a blank value is not zero.',missing)
         native, engine = _invoke(inputs['request'], binary, 'composition-project')
     except (ValueError, OSError) as error:
         block('source_or_projection_invalid','portfolio','Repair the dated source or classification error; do not suppress it.',str(error))
         return finish()
     result.update(projection=native, engine_id=engine, inputs=inputs)
-    if 'identity_resolution' in inputs:
-        result['identity_counts'] = inputs['identity_resolution']['counts']
-    if 'target_value_resolution' in inputs:
-        result['target_value_rows'] = len(inputs['target_value_resolution'])
-        result['resolved_target_value_rows'] = sum(r['status']=='resolved' for r in inputs['target_value_resolution'])
     # Exact native diagnostics, not a parallel Python readiness calculation.
     for scope in ('actual','target'):
         coverage=native[scope+'_coverage']
@@ -133,19 +108,13 @@ def inspect(bundle, portfolio, *, master, binary, today, identity_basis, candida
         view, check_engine = _invoke(request,binary,'composition-project')
         if check_engine!=engine:raise ValueError('Native engine changed during readiness inspection')
         snapshot=bundle['snapshots'].get(symbol)
-        resolved=[r for r in inputs.get('identity_resolution',{}).get('rows',[]) if r.get('fund')==symbol or r.get('symbol')==symbol]
-        economic = (economic_reviews or {}).get('funds',{}).get(symbol)
-        if economic:
-            resolved = [r['resolution'] for r in inputs['economic_admission']['resolutions'][symbol]]
         result['sources'].append(dict(symbol=symbol,held=bool(holdings),asset_class=instruments.get(symbol,'Equity'),
             candidate=symbol in {r['symbol'] for r in candidates},
-            target=symbol==result['target_fund'],source_date=snapshot['fund']['as_of'] if snapshot else (economic['as_of'] if economic else None),
-            economic_source_id=economic['ledger']['source_id'] if economic else None,
+            target=symbol==result['target_fund'],source_date=snapshot['fund']['as_of'] if snapshot else None,
             reviewed_noncompany_nav_usd=view['actual_coverage'].get('reviewed_noncompany_nav_usd','0'),
             derivative_company_exposure_usd=view['actual_coverage'].get('derivative_company_exposure_usd','0'),
             published=snapshot['fund']['coverage'] if snapshot else None,
-            actual_coverage=view['actual_coverage'],holding_value_usd=view['portfolio_usd'],
-            identity_rows=len(resolved),resolved_rows=sum(r['status']=='resolved' for r in resolved)))
+            actual_coverage=view['actual_coverage'],holding_value_usd=view['portfolio_usd']))
     if max_company_drift_weight is not None:
         request=dict(projection=inputs['request'],instruments=instruments,
             max_company_drift_weight=max_company_drift_weight,max_unidentified_weight=max_unidentified_weight)
@@ -177,7 +146,7 @@ def write_report(result,destination):
     if result['projection'] is None:
         body+='<p>A complete exposure projection could not be computed. Further portfolio checks remain.</p>'
     body+='<h2>Required work</h2>'+table(result['blockers'],[('scope','Scope'),('code','Issue'),('detail','Evidence'),('next_action','Next action')])
-    body+='<h2>Sources</h2>'+table(result['sources'],[('symbol','Instrument'),('source_date','Holdings date'),('holding_value_usd','Actual marked USD'),('resolved_rows','Resolved rows'),('identity_rows','Observed rows'),('reviewed_noncompany_nav_usd','Reviewed non-stock NAV USD'),('derivative_company_exposure_usd','Derivative company exposure USD'),('published','Published coverage')])
+    body+='<h2>Sources</h2>'+table(result['sources'],[('symbol','Instrument'),('source_date','Holdings date'),('holding_value_usd','Actual marked USD'),('reviewed_noncompany_nav_usd','Reviewed non-stock NAV USD'),('derivative_company_exposure_usd','Derivative company exposure USD'),('published','Published coverage')])
     body+='<p><a href="readiness.json">Full native projections and evidence</a>. Input readiness is not solver feasibility, recommendation eligibility or trade authorization.</p>'
     (destination/'index.html').write_text('<!doctype html><meta charset="utf-8"><title>VT rebalance readiness</title><style>body{font:16px system-ui;max-width:1300px;margin:40px auto;padding:20px;color:#18352d}table{border-collapse:collapse;font-size:13px}td,th{padding:10px;text-align:left;border-bottom:1px solid #ddd;vertical-align:top;overflow-wrap:anywhere}p{line-height:1.6}</style>'+body)
 
@@ -186,37 +155,24 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     for key in ('bundle','portfolio','binary','destination'):
         parser.add_argument('--'+key,type=Path,required=True)
-    parser.add_argument('--master',type=Path)
     parser.add_argument('--today',type=date.fromisoformat,required=True)
     parser.add_argument('--max-company-drift-weight')
     parser.add_argument('--max-unidentified-weight')
     parser.add_argument('--max-ignored-fund-weight',
                         help='Explicit limit on a fund share outside its published, weighted stocks that may be ignored')
-    parser.add_argument('--identity-basis',choices=['security_master_v1','identifiers_only_v1'],required=True)
+    parser.add_argument('--identity-basis',choices=['identifiers_only_v1'],required=True)
     parser.add_argument('--unsourced-as-unidentified',nargs='*',default=[],
                         help='Held symbols explicitly accepted without a source; counted as unidentified stock')
-    parser.add_argument('--economic-reviews',type=Path)
-    parser.add_argument('--economic-authorities',type=Path)
-    parser.add_argument('--economic-evidence-root',type=Path)
-    parser.add_argument('--economic-max-age-days',type=int,default=7)
     parser.add_argument('--require-ready',action='store_true',
                         help='Retain the report, then exit 3 if native inputs are blocked')
     args=parser.parse_args()
-    economic_args=(args.economic_reviews,args.economic_authorities,args.economic_evidence_root)
-    if any(economic_args) and not all(economic_args):
-        parser.error('Economic reviews, authorities and retained evidence root must be supplied together')
-    if args.economic_max_age_days < 1:
-        parser.error('Economic ledger age limit must be positive')
     portfolio=json.loads(args.portfolio.read_text())
     result=inspect(json.loads(args.bundle.read_text()),portfolio,
-        master=json.loads(args.master.read_text()) if args.master else None,binary=args.binary,today=args.today,
+        binary=args.binary,today=args.today,
         candidates=portfolio.get('candidates',[]),max_company_drift_weight=args.max_company_drift_weight,
         max_unidentified_weight=args.max_unidentified_weight,
         max_ignored_fund_weight=args.max_ignored_fund_weight,identity_basis=args.identity_basis,
-        unsourced_as_unidentified=args.unsourced_as_unidentified,
-        economic_reviews=json.loads(args.economic_reviews.read_text()) if args.economic_reviews else None,
-        economic_authorities=json.loads(args.economic_authorities.read_text()) if args.economic_authorities else None,
-        economic_evidence_root=args.economic_evidence_root,economic_max_age_days=args.economic_max_age_days)
+        unsourced_as_unidentified=args.unsourced_as_unidentified)
     write_report(result,args.destination)
     print(json.dumps(dict(optimizer_inputs_ready=result['optimizer_inputs_ready'],blockers=len(result['blockers']),
                          report=str(args.destination/'index.html'))))

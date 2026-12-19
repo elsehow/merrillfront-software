@@ -9,7 +9,7 @@ from decimal import Decimal as D
 import pytest
 
 from src.planner import rule
-from src.planner.composition_demo import BOND, DAY
+from tests.planner.composition_case import BOND, DAY
 from src.planner.composition_workflow import readiness
 from src.planner.config import RebalanceRule
 from src.planner.types import TaxLot

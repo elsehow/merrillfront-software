@@ -128,9 +128,8 @@ def test_distinct_missing_tickers_remain_unresolved_without_losing_weight(tmp_pa
     assert len(fund['rows']) == 2
     assert all(r['ticker'] == '' for r in fund['rows'])
     assert Decimal(fund['coverage']['published_equity_weight']) == 1
-    book, estimates = composition_book(bundle, identity_basis='provider_and_estimated_v1')
+    book = composition_book(bundle, identity_basis='identifiers_only_v1')
     assert book['funds']['TEST'] == {}
-    assert estimates == []
     rows[1][1] = rows[0][1]
     with pytest.raises(ValueError, match='Duplicate'):
         cache.ingest('TEST', workbook(rows), TODAY)
@@ -141,9 +140,8 @@ def test_xml_store_freezes_and_failed_update_preserves_original_bytes(tmp_path):
     original = workbook()
     cache.ingest('TEST', original, TODAY)
     bundle = cache.freeze(['TEST'], TODAY)
-    book, estimates = composition_book(bundle, identity_basis='provider_and_estimated_v1')
+    book = composition_book(bundle, identity_basis='identifiers_only_v1')
     assert book['funds']['TEST'] == {'cusip-issuer:123456': '0.6012345'}
-    assert estimates == []
     bad = original.replace(b'Invented A', b'Invalid & name')
     with pytest.raises(ValueError):
         cache.ingest('TEST', bad, TODAY)

@@ -7,9 +7,8 @@ import pytest
 
 
 @pytest.fixture(autouse=True)
-def temporary_runtime_state(tmp_path, monkeypatch):
+def private_mode(monkeypatch):
     if os.environ.get('IBKR_PRIVATE_VALIDATION') != '1':
-        monkeypatch.setenv('IBKR_TRANSITION_STATE_DIR', str(tmp_path/'broker-state'))
         monkeypatch.setenv('MERRILLFRONT_MODE', 'private')
 
 from src.planner.config import ConfigBundle, load_all

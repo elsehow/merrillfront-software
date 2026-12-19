@@ -359,11 +359,7 @@ pub fn assess(
             }
         }
     }
-    if input
-        .identity_basis
-        .as_deref()
-        .is_some_and(|basis| basis != "security_master_v1")
-    {
+    if input.identity_basis.is_some() {
         out.push(Warning::new(IssuerRelationshipUnverified, "portfolio"));
     }
     if input.analysis_only {

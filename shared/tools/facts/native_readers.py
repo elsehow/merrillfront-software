@@ -45,8 +45,3 @@ def read_reference(command, raw, *arguments):
     return read('reference', command, '-', *arguments,
                 input_bytes=_original_bytes(raw))
 
-
-def read_reference_pair(command, first, second, *arguments):
-    first, second = _original_bytes(first), _original_bytes(second)
-    packet = len(first).to_bytes(4, 'big') + first + second
-    return read('reference', command, '-', *arguments, input_bytes=packet)

@@ -7,7 +7,7 @@ import json
 import pytest
 
 from src.planner import rule
-from src.planner.composition_demo import DAY
+from tests.planner.composition_case import DAY
 from src.planner.optimizer.composition import validate_review
 from src.planner.optimizer.errors import PostconditionViolation
 from src.planner.types import Cash
@@ -53,10 +53,10 @@ def test_frozen_other_account_changes_target_but_cannot_supply_cash(case):
     assert other.post_trade_allocation['Cash'] >= float(case.config.min_cash_reserve) - .01
 
 
-def test_security_master_issuer_evidence_reaches_the_company_review(case):
+def test_identifier_matches_reach_the_company_review(case):
     plan, _ = basket(case)
-    assert set(plan.composition_review['result']['before']['companies']) == {'company:cedar', 'company:elm'}
-    assert plan.composition_review['packet']['inputs']['security_master'] == case.composition_policy.security_master
+    assert set(plan.composition_review['result']['before']['companies']) == {
+        'cusip-issuer:123456', 'cusip-issuer:654321'}
 
 
 def test_stale_bundle_and_misclassification_are_rejected(case):

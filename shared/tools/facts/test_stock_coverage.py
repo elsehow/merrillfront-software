@@ -48,8 +48,7 @@ def test_exact_weights_missing_zeros_and_signed_diagnostics_are_separate(tmp_pat
             'short_term_reserves': dict(reported_weight='0.09', rows=2, unweighted_rows=0),
             'derivatives': dict(reported_weight='0.0087654', rows=2, unweighted_rows=1),
         })
-    book, estimates = composition_book(bundle(tmp_path), identity_basis='provider_and_estimated_v1')
-    assert estimates == []
+    book = composition_book(bundle(tmp_path), identity_basis='identifiers_only_v1')
     assert book['funds']['VT'] == {'cusip-issuer:123456': '0.6012345', 'cusip-issuer:654321': '0.3000001'}
     assert sum(map(Decimal, book['funds']['VT'].values())) == Decimal('0.9012346')
     assert book['fund_coverage']['VT'] == fund['coverage']
@@ -63,18 +62,15 @@ def test_absent_stock_percentage_is_an_unquantified_gap_not_zero():
     assert fund['coverage']['published_equity_weight'] == '0.9012346'
 
 
-def test_target_policy_changes_request_identity_but_never_source_book(tmp_path):
+def test_the_request_carries_the_source_coverage_and_an_unknown_target_basis_is_refused(tmp_path):
     frozen = bundle(tmp_path)
     args = (frozen, [dict(symbol='VT', asset_class='Equity', value_usd='1000')], [],
             dict(equity='1', bond='0', cash='0', reit='0'))
-    original = prepare(*args, today=TODAY, target_basis='published_fund', identity_basis='provider_and_estimated_v1')
-    stock = prepare(*args, today=TODAY, target_basis='published_stock_only_v1', identity_basis='provider_and_estimated_v1')
-    assert original['request_id'] != stock['request_id']
-    assert original['request']['book'] == stock['request']['book']
+    stock = prepare(*args, today=TODAY, target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
     assert stock['request']['schema_version'] == 2
     assert stock['request']['book']['fund_coverage']['VT']['unweighted_equity_rows'] == 1
     with pytest.raises(ValueError, match='target basis'):
-        prepare(*args, today=TODAY, target_basis='normalize_matched_companies', identity_basis='provider_and_estimated_v1')
+        prepare(*args, today=TODAY, target_basis='normalize_matched_companies', identity_basis='identifiers_only_v1')
 
 
 @pytest.mark.parametrize('bad', ['NaN', 'Infinity', '-1', '100.000000001',

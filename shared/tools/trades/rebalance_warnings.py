@@ -2,7 +2,7 @@
 from copy import deepcopy
 
 
-def context(bundle, *, evaluated_on, identity_basis, analysis_only=False, assumptions=()):
+def context(bundle, *, evaluated_on, identity_basis):
     policy = bundle.get('policy', {})
     sources = []
     for symbol, snapshot in sorted(bundle.get('snapshots', {}).items()):
@@ -13,8 +13,9 @@ def context(bundle, *, evaluated_on, identity_basis, analysis_only=False, assump
             max_checked_age_days=policy.get('max_checked_age_days'),
             source_id=snapshot['content_sha256'],
             zero_weight_rows=fund.get('coverage', {}).get('zero_weight_equity_rows', 0)))
+    # The native assessor reads both of these fields from every request.
     return dict(evaluated_on=str(evaluated_on), sources=sources, identity_basis=identity_basis,
-                analysis_only=analysis_only, assumptions=list(assumptions))
+                analysis_only=False, assumptions=[])
 
 
 def assess(facts, *, binary, projection=None, review=None, findings=(), expected_engine=None):

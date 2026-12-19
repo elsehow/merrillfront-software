@@ -7,8 +7,8 @@ import pytest
 
 from flex import normalize, verify_bundle, write_bundle
 from flex_fixture import fixture
-from tools.facts import native_readers, provider_tables
-from tools.facts.test_provider_tables import ISHARES_LAYOUTS, SCHWAB_LAYOUTS
+from tools.facts import exposures, native_readers
+from tools.facts.test_provider_tables import ISHARES_LAYOUTS
 
 
 @pytest.mark.parametrize(('scale', 'positions_sha', 'realized_sha', 'audit_sha'), [
@@ -40,16 +40,10 @@ def test_flex_reproduces_original_python_derivatives(tmp_path, scale, positions_
     assert hashlib.sha256(canonical).hexdigest() == audit_sha
 
 
-def test_all_supported_provider_layouts_report_the_original_hash():
-    for provider, layouts in (('ishares', ISHARES_LAYOUTS), ('schwab', SCHWAB_LAYOUTS)):
-        for raw in layouts.values():
-            assert native_readers.read_reference(provider, raw)['source_sha256'] == hashlib.sha256(raw).hexdigest()
-
-
 def test_reference_and_flex_require_the_configured_importer(tmp_path, monkeypatch):
     monkeypatch.setenv('MERRILLFRONT_BIN_DIR', str(tmp_path))
     with pytest.raises(ValueError, match='directory containing mf-broker-import'):
-        provider_tables.ishares_source(ISHARES_LAYOUTS['csv'])
+        exposures.parse('ishares', ISHARES_LAYOUTS['csv'])
     with pytest.raises(ValueError, match='directory containing mf-broker-import'):
         normalize(tmp_path / 'source.xml')
 
@@ -61,6 +55,6 @@ def test_reader_resolves_the_packaged_binary_without_override(tmp_path, monkeypa
     executable = tmp_path / 'bin/mf-broker-import'
     executable.parent.mkdir()
     executable.symlink_to(native_binary)
-    source = native_readers.read('reference', 'ishares-observations', '-',
+    source = native_readers.read('reference', 'composition', '-', 'ishares',
         input_bytes=ISHARES_LAYOUTS['csv'])
-    assert source['fund_name'] == 'iShares Invented Fund'
+    assert source['as_of'] == '2026-10-26'

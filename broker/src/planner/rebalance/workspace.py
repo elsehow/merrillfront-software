@@ -26,7 +26,7 @@ import tempfile
 
 MANIFEST = 'rebalance.json'
 KINDS = ('mandate', 'tax', 'bundle', 'quotes', 'proposal')
-COMPOSITION_KEYS = ('catalog', 'store', 'security_master', 'direct_securities')
+COMPOSITION_KEYS = ('catalog', 'store', 'direct_securities')
 
 
 def plain(value):
@@ -86,7 +86,7 @@ def _outside_software(root):
 
 def template():
     return dict(schema_version=1, kind='rebalance_workspace',
-                composition=dict(catalog=None, store=None, security_master=None, direct_securities=None),
+                composition=dict(catalog=None, store=None, direct_securities=None),
                 additional_holdings=[])
 
 

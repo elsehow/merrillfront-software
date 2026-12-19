@@ -1,7 +1,6 @@
 """Installed integration must not discover private inputs from a checkout."""
-from pathlib import Path
 import pytest
-from src.planner.runtime import location, state_dir, config_dir
+from src.planner.runtime import location, config_dir
 from src.planner.merrillfront_tax import binary_path
 from src.planner.merrillfront_facts import importer_path, read_native
 
@@ -27,24 +26,3 @@ def test_no_default_inputs_or_sibling_installation(monkeypatch):
         monkeypatch.delenv(key,raising=False)
     for read in (config_dir, importer_path, binary_path):
         with pytest.raises(ValueError,match='absolute path'): read()
-
-
-def test_state_cannot_write_to_software_or_symlink_alias(tmp_path,monkeypatch):
-    import src.planner.runtime as runtime
-    root=Path(runtime.__file__).resolve().parents[2]
-    alias=tmp_path/'alias'; alias.symlink_to(root,target_is_directory=True)
-    monkeypatch.setenv('IBKR_TRANSITION_STATE_DIR',str(alias/'cache'))
-    with pytest.raises(ValueError,match='separate'): state_dir()
-    monkeypatch.setenv('IBKR_TRANSITION_STATE_DIR',str(tmp_path/'state'))
-    assert state_dir() == tmp_path/'state'
-
-
-def test_broker_state_cannot_contain_shared_inputs_or_write_into_merrillfront(tmp_path, monkeypatch):
-    software=tmp_path/'merrillfront'
-    monkeypatch.setenv('MERRILLFRONT_APP_ROOT',str(software))
-    monkeypatch.setenv('IBKR_TRANSITION_STATE_DIR',str(software/'cache'))
-    with pytest.raises(ValueError,match='both installed'):state_dir()
-    state=tmp_path/'state'
-    monkeypatch.setenv('IBKR_TRANSITION_STATE_DIR',str(state))
-    monkeypatch.setenv('MERRILLFRONT_PLAN',str(state/'plan.yaml'))
-    with pytest.raises(ValueError,match='source inputs'):state_dir()

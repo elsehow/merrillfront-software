@@ -266,11 +266,10 @@ class MaintenanceTest(unittest.TestCase):
     def test_reuse_identity_resolution_and_keep_missing_weights(self):
         self.store.ingest('VT', raw(60, 35), TODAY)
         bundle = self.store.freeze(['VT'], TODAY)
-        book, estimated = composition_book(bundle, [dict(name='Invented A B shares', ticker='A.B',
-            cusip='123456202', country='US')], identity_basis='provider_and_estimated_v1')
+        book = composition_book(bundle, [dict(name='Invented A B shares', ticker='A.B',
+            cusip='123456202', country='US')], identity_basis='identifiers_only_v1')
         self.assertEqual(book['direct']['A.B'], 'cusip-issuer:123456')
         self.assertEqual(book['funds']['VT'], {'cusip-issuer:123456': '0.6', 'cusip-issuer:654321': '0.35'})
-        self.assertEqual(estimated, [])
 
     def test_duplicate_security_and_foreign_download_rejected(self):
         value = json.loads(raw())

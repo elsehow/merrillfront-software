@@ -17,8 +17,6 @@ enum Commands {
     RuntimeInfo,
     /// Project portfolio company drift against a frozen target fund; no scoring or trades.
     CompositionProject(composition::CompositionArgs),
-    /// Compile an explicitly conditional physical-stock analysis scenario (demo only).
-    CompositionScenario(composition::CompositionArgs),
     /// Structured findings; never waives admission or execution gates.
     RebalanceWarnings(composition::CompositionArgs),
     /// Compile company-drift constraints for the existing lot optimizer.
@@ -54,7 +52,6 @@ fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Commands::CompositionProject(args) => composition::run(args),
-        Commands::CompositionScenario(args) => composition::scenario(args),
         Commands::RebalanceWarnings(args) => composition::warnings(args),
         Commands::CompositionOptimizer(args) => composition::optimizer(args),
         Commands::CompositionReview(args) => composition::review(args),

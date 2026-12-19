@@ -21,8 +21,8 @@ from ..loader import load_portfolio
 from .workspace import Workspace, digest, file_digest, plain
 
 LOOK_THROUGH_CLASSES = ('Equity', 'Reit')
-TARGET_BASES = ('published_stock_only_v1', 'reported_stock_market_values_v1', 'published_fund')
-IDENTITY_BASES = ('identifiers_only_v1', 'security_master_v1')
+TARGET_BASES = ('published_stock_only_v1',)
+IDENTITY_BASES = ('identifiers_only_v1',)
 SLEEVES = ('equity', 'bond', 'reit', 'cash')
 # Config fields outside the trading settings a proposal is bound to. Tax facts and
 # file locations are fingerprinted by the tax and portfolio goals instead.
@@ -162,15 +162,6 @@ class Context:
         return self.store.status(self.as_of)
 
     @cached_property
-    def master(self):
-        return json.loads(self._manifest_file('security_master', 'a dated security master registry').read_text())
-
-    @property
-    def uses_registry(self):
-        """True unless the owner chose exact-identifier matching, which needs no registry."""
-        return (self.mandate or {}).get('identity_basis') != 'identifiers_only_v1'
-
-    @cached_property
     def direct_rows(self):
         """Identifiers for directly held or purchasable companies, limited to tradable ones."""
         path = self.workspace.location('direct_securities')
@@ -298,7 +289,6 @@ class Context:
             max_company_drift_weight=mandate['max_company_drift_weight'],
             target_fund=mandate['target_fund'], target_basis=mandate['target_basis'],
             identity_basis=mandate['identity_basis'],
-            security_master=self.master if self.uses_registry else None,
             additional_holdings=self.workspace.additional_holdings,
             max_unidentified_weight=mandate.get('max_unidentified_weight'),
             max_ignored_fund_weight=mandate.get('max_ignored_fund_weight'),
@@ -320,7 +310,6 @@ class Context:
             as_of=self.as_of.isoformat(),
             portfolio=self.portfolio_fingerprint,
             bundle=self.bundle_record['bundle']['content_sha256'],
-            security_master=(self.master.get('content_sha256') or digest(self.master)) if self.uses_registry else None,
             direct_securities=digest(self.direct_rows),
             mandate=self.mandate['content_sha256'],
             tax=digest(self.effective_tax),

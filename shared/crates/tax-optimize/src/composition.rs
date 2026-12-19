@@ -26,7 +26,6 @@ pub enum TargetBasis {
     #[default]
     PublishedFund,
     PublishedStockOnlyV1,
-    ReportedStockMarketValuesV1,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -72,9 +71,6 @@ pub struct MarkedHolding {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectionRequest {
-    /// Reviewed signed NAV and company exposure ledgers, disjoint from legacy funds.
-    #[serde(default)]
-    pub(crate) economic_funds: BTreeMap<Symbol, crate::composition_economic::EconomicFund>,
     pub schema_version: u32,
     pub(crate) composition_id: String,
     pub book: CompositionBook,
@@ -83,10 +79,6 @@ pub struct ProjectionRequest {
     pub target_basis: TargetBasis,
     pub allocation: TargetAllocation,
     pub holdings: Vec<MarkedHolding>,
-    /// Optional, complete provider stock-value table for the target ONLY.
-    /// Actual fund exposures always use their original published weights.
-    #[serde(default)]
-    pub(crate) target_stock_values: Option<StockValueTarget>,
     /// Explicit owner limit on the share of a fund outside its published,
     /// weighted stocks (reserves, derivatives, stock rows with no weight) that
     /// may be ignored. Within it a HELD fund is normalized to 100% stocks and
@@ -119,21 +111,6 @@ pub struct NormalizedFund {
     /// Stock rows published without a weight. Their combined weight cannot
     /// exceed `ignored_weight`.
     pub unweighted_stock_rows: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct StockValueTarget {
-    pub(crate) source_rows: usize,
-    pub(crate) rows: Vec<StockValueRow>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct StockValueRow {
-    pub(crate) row_id: String,
-    pub(crate) company: Option<String>,
-    pub(crate) market_value: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -224,8 +201,8 @@ pub struct Projection {
     pub(crate) composition_id: String,
     pub(crate) target_fund: Symbol,
     pub(crate) target_basis: TargetBasis,
-    /// Exact source-weight or source-market-value denominator (per target_basis);
-    /// actual weights are untouched. None means the original published fund basis.
+    /// The target fund's published stock weight under a stock-only basis; actual
+    /// weights are untouched. None means the original published fund basis.
     pub target_stock_denominator: Option<Decimal>,
     pub portfolio_usd: Currency<USD>,
     pub companies: BTreeMap<String, DriftRow>,
@@ -455,89 +432,6 @@ fn within_limit(
     })
 }
 
-fn stock_value_denominator(values: &StockValueTarget) -> Result<Decimal, CompositionError> {
-    require(
-        values.source_rows > 0
-            && values.source_rows <= 100_000
-            && values.rows.len() == values.source_rows,
-        "incomplete or oversized target value table",
-    )?;
-    let mut ids = BTreeSet::new();
-    let mut total = Decimal::ZERO;
-    for row in &values.rows {
-        require(
-            row.row_id.len() == 64
-                && row.row_id.bytes().all(|c| c.is_ascii_hexdigit())
-                && ids.insert(&row.row_id),
-            "invalid or duplicate target value row",
-        )?;
-        require(
-            row.company.as_ref().is_none_or(|id| !id.is_empty()),
-            "empty target company",
-        )?;
-        let value = row
-            .market_value
-            .ok_or_else(|| CompositionError("missing target stock market value".into()))?;
-        require(
-            value >= Decimal::ZERO && value <= Decimal::from(1_000_000_000_000_000_i64),
-            "negative or out-of-range target stock market value",
-        )?;
-        total += value;
-    }
-    require(
-        total > Decimal::ZERO,
-        "zero target stock market value denominator",
-    )?;
-    Ok(total)
-}
-
-fn add_stock_value_target(
-    values: &StockValueTarget,
-    denominator: Decimal,
-    equity: Currency<USD>,
-    target: &mut BTreeMap<String, Currency<USD>>,
-    coverage: &mut Coverage,
-) -> Result<(), CompositionError> {
-    let mut company_values: BTreeMap<String, Decimal> = BTreeMap::new();
-    for row in &values.rows {
-        if let Some(company) = &row.company {
-            *company_values.entry(company.clone()).or_default() +=
-                row.market_value.expect("validated value");
-        }
-    }
-    let unmatched: Decimal = values
-        .rows
-        .iter()
-        .filter(|r| r.company.is_none())
-        .map(|r| r.market_value.expect("validated value"))
-        .sum();
-    let unknown = Currency::new(equity.amount() * (unmatched / denominator));
-    require(
-        unknown >= Currency::zero() && unknown <= equity,
-        "target unknown exposure is outside allocation",
-    )?;
-    require(
-        unmatched == Decimal::ZERO || equity == Currency::zero() || unknown > Currency::zero(),
-        "unidentified target exposure cannot be represented at native precision",
-    )?;
-    let expected = equity - unknown;
-    let mut mapped = Currency::zero();
-    for (company, value) in &company_values {
-        let dollars = Currency::new(equity.amount() * (*value / denominator));
-        target.insert(company.clone(), dollars);
-        mapped = mapped + dollars;
-    }
-    let adjustment = expected - mapped;
-    if let Some((company, _)) = company_values.iter().max_by_key(|(_, v)| **v) {
-        let entry = target.get_mut(company).expect("target inserted");
-        *entry = *entry + adjustment;
-    }
-    coverage.mapped_company_usd = expected;
-    coverage.unidentified_published_stock_usd = unknown;
-    coverage.arithmetic_rounding_adjustment_usd = adjustment;
-    Ok(())
-}
-
 pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionError> {
     require(
         matches!(request.schema_version, 1 | 2),
@@ -556,25 +450,6 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
         "composition content identity required",
     )?;
     request.book.validate()?;
-    require(
-        request.economic_funds.len() <= 10_000,
-        "too many economic funds",
-    )?;
-    require(
-        request.economic_funds.is_empty() || request.schema_version == 2,
-        "economic funds require schema 2",
-    )?;
-    let mut economic_weights = BTreeMap::new();
-    for (symbol, fund) in &request.economic_funds {
-        require(
-            !symbol.as_str().is_empty()
-                && !request.book.funds.contains_key(symbol)
-                && !request.book.direct.contains_key(symbol)
-                && symbol != &request.target_fund,
-            "economic fund must be distinct from legacy sources and target",
-        )?;
-        economic_weights.insert(symbol.clone(), fund.weights()?);
-    }
     if request.schema_version == 2 {
         require(
             request.book.fund_coverage.len() == request.book.funds.len(),
@@ -607,11 +482,6 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
         "negative, unnamed or out-of-range holding",
     )?;
     require(
-        request.target_stock_values.is_none()
-            || request.target_basis == TargetBasis::ReportedStockMarketValuesV1,
-        "target stock values require an explicit matching target basis",
-    )?;
-    require(
         request.unsourced_as_unidentified.is_empty() || request.schema_version == 2,
         "accepted unsourced holdings require schema 2",
     )?;
@@ -619,7 +489,6 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
         request.unsourced_as_unidentified.iter().all(|symbol| {
             !request.book.funds.contains_key(symbol)
                 && !request.book.direct.contains_key(symbol)
-                && !request.economic_funds.contains_key(symbol)
                 && symbol != &request.target_fund
         }),
         "an accepted unsourced holding has a source or is the target",
@@ -635,12 +504,6 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
         )?;
     }
     let denominator = match request.target_basis {
-        TargetBasis::ReportedStockMarketValuesV1 => Some(stock_value_denominator(
-            request
-                .target_stock_values
-                .as_ref()
-                .ok_or_else(|| CompositionError("missing target stock value table".into()))?,
-        )?),
         TargetBasis::PublishedFund => None,
         TargetBasis::PublishedStockOnlyV1 => {
             let facts = request
@@ -684,31 +547,6 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
                             .unsourced_symbols
                             .insert(holding.symbol.clone());
                     }
-                } else if let Some(weights) = economic_weights.get(&holding.symbol) {
-                    let value = holding.value_usd;
-                    let mut mapped = Currency::zero();
-                    for (company, weight) in &weights.companies {
-                        let dollars = value * *weight;
-                        let entry = actual.entry(company.clone()).or_insert(Currency::zero());
-                        *entry = *entry + dollars;
-                        mapped = mapped + dollars;
-                    }
-                    let expected = value * weights.total_exposure;
-                    let adjustment = expected - mapped;
-                    if let Some((company, _)) =
-                        weights.companies.iter().max_by_key(|(_, w)| w.abs())
-                    {
-                        let entry = actual.get_mut(company).expect("economic company inserted");
-                        *entry = *entry + adjustment;
-                    }
-                    let stock = value * weights.stock_nav;
-                    actual_coverage.arithmetic_rounding_adjustment_usd =
-                        actual_coverage.arithmetic_rounding_adjustment_usd + adjustment;
-                    actual_coverage.mapped_company_usd = actual_coverage.mapped_company_usd + stock;
-                    actual_coverage.reviewed_noncompany_nav_usd =
-                        actual_coverage.reviewed_noncompany_nav_usd + value - stock;
-                    actual_coverage.derivative_company_exposure_usd =
-                        actual_coverage.derivative_company_exposure_usd + expected - stock;
                 } else {
                     // Within the owner's explicit limit, compare this fund's
                     // published stocks stock-for-stock and record the rescale.
@@ -743,41 +581,28 @@ pub fn project(request: &ProjectionRequest) -> Result<Projection, CompositionErr
         }
     }
     let target_equity = total * request.allocation.equity.value();
-    if request.target_basis == TargetBasis::ReportedStockMarketValuesV1 {
-        add_stock_value_target(
-            request
-                .target_stock_values
-                .as_ref()
-                .expect("validated target values"),
-            denominator.expect("validated denominator"),
-            target_equity,
-            &mut target,
-            &mut target_coverage,
-        )?;
-    } else {
-        // A stock-only target is normalized by its basis. The explicit limit
-        // additionally tolerates its weightless stock rows, and says so.
-        let tolerated = (request.target_basis == TargetBasis::PublishedStockOnlyV1)
-            .then(|| {
-                within_limit(
-                    request,
-                    request.book.fund_coverage.get(&request.target_fund),
-                )
-            })
-            .flatten();
-        request.book.add(
-            &request.target_fund,
-            target_equity,
-            denominator,
-            tolerated.is_some(),
-            &mut target,
-            &mut target_coverage,
-        );
-        if let Some(fund) = tolerated.filter(|fund| fund.unweighted_stock_rows > 0) {
-            target_coverage
-                .normalized_funds
-                .insert(request.target_fund.clone(), fund);
-        }
+    // A stock-only target is normalized by its basis. The explicit limit
+    // additionally tolerates its weightless stock rows, and says so.
+    let tolerated = (request.target_basis == TargetBasis::PublishedStockOnlyV1)
+        .then(|| {
+            within_limit(
+                request,
+                request.book.fund_coverage.get(&request.target_fund),
+            )
+        })
+        .flatten();
+    request.book.add(
+        &request.target_fund,
+        target_equity,
+        denominator,
+        tolerated.is_some(),
+        &mut target,
+        &mut target_coverage,
+    );
+    if let Some(fund) = tolerated.filter(|fund| fund.unweighted_stock_rows > 0) {
+        target_coverage
+            .normalized_funds
+            .insert(request.target_fund.clone(), fund);
     }
     let identities: BTreeSet<_> = actual.keys().chain(target.keys()).cloned().collect();
     let companies = identities

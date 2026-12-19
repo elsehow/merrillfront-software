@@ -24,15 +24,13 @@ so the intended benchmark is visible rather than relying on the default.
 The broker planner builds its composition policy from the rebalance workspace:
 the confirmed mandate and the frozen composition bundle. The policy embeds the
 pinned bundle, direct-security observations, classifications, allocation and
-matching tolerance; it may also select a dated security master, unknown-stock
-budget and economic evidence. Each saved proposal includes it as
+matching tolerance, and it may select an unknown-stock budget. Each saved proposal includes it as
 `composition-policy.json`.
 
 There is no workspace download discovery or fallback to the demonstration data
 in this path. Public research captures and fictional analyses remain outside Git
-and the installed application. The conditional approximation path requires demo
-mode and is blocked from order export. Public downloaded facts could be deliberately imported into deployment,
-but only through explicit registration, receipts, policy selection and validation;
+and the installed application. Public downloaded facts can be imported into
+deployment only through explicit registration, receipts, policy selection and validation;
 fictional portfolios, bases and prices must never become deployment account data.
 
 Composition maintenance has its own explicitly selected catalog/store. A deployment
@@ -133,16 +131,16 @@ following categories describe what consumers can surface:
 |---|---|
 | Data selection/provenance | No selected data; missing or invalid source/receipt; material source changes awaiting review |
 | Freshness | Holdings date and age even when acceptable; separate refresh age; missing/future dates; stale holdings/checks; mixed fund dates; failed refresh; unchanged publication |
-| Identity | Estimated/unresolved matches and affected dollars; issuer vs security comparison groups; conflicting identifiers; share-class/ADR/corporate-action issues; expired evidence; cross-date assumptions |
-| Coverage/economics | Missing stock weights; rounded zero weights; non-stock rows including zero-weight derivatives; outside-stock residuals; legacy coverage; stock-only normalization; vendor/NAV/FX valuation mismatch; unsupported exposure/leverage; arithmetic residue |
+| Identity | Unresolved matches and affected dollars; conflicting identifiers; share-class/ADR/corporate-action issues; expired evidence; cross-date assumptions |
+| Coverage/economics | Missing stock weights; rounded zero weights; non-stock rows including zero-weight derivatives; outside-stock residuals; legacy coverage; stock-only normalization; unsupported exposure/leverage; arithmetic residue |
 | Accuracy/mandate | Explicit unknown-stock budget and dollar bounds; improvement not certified; incomplete overall error bound; assumed stress vs measured evidence; missing policy; infeasible mandate; residual drift and band breaches |
 | Account/tax assumptions | Incomplete household/sleeve scope; stale balances/quotes; provisional tax basis; omitted taxes; unverified household wash/superficial-loss and tax-credit scope |
-| Trading/execution | Omitted costs; solver disagreement; fractional/specific-lot support; ambiguous lot matching; settled cash/FX uncertainty; stale retained review; conditional analysis; unverified recommendation; existing export blockers |
+| Trading/execution | Omitted costs; solver disagreement; fractional/specific-lot support; ambiguous lot matching; settled cash/FX uncertainty; stale retained review; unverified recommendation; existing export blockers |
 | Assessment coverage | Domains the warning assessor did not assess; absence of a warning is not a passed check |
 
 Automatic composition generation currently covers native coverage flags/dollars,
-source dates and thresholds, comparison-group identity basis, stock-only target,
-conditional scenario, selected objective/zero-cost settings, native residual/band
+source dates and thresholds, identifier identity basis, stock-only target,
+selected objective/zero-cost settings, native residual/band
 results and uncertainty bounds. Readiness blockers and existing plan/export
 findings are carried through with their original details.
 
@@ -161,7 +159,7 @@ IBKR exports -> Portfolio (lots, cash, realized trades)
 Registered fund sources -> FundCompositions + IdentityEvidence
 Chosen benchmark and sleeve allocation -> Target
 Tax documents + reviewed extraction -> TaxContext
-Automated price/FX feeds -> MarketSnapshot
+Frozen quote file -> MarketSnapshot
 User preferences + broker/account constraints + data rules -> Policy
 
 All inputs -> ReadinessReport { warnings, unmet_requirements }
