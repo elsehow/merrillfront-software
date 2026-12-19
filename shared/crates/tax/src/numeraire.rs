@@ -72,146 +72,10 @@ impl From<PriceLevel> for TableIndices {
     }
 }
 
-/// Prevent a real-dollar annual sum from entering nominal settlement by
-/// accident. Construct only from amounts already expressed in nominal units.
-#[derive(Debug)]
-pub struct NominalAnnualReturn<C: CurrencyTag>(crate::AnnualReturn<C>);
-
-impl<C: CurrencyTag> NominalAnnualReturn<C> {
-    pub fn from_nominal(return_: crate::AnnualReturn<C>) -> Self {
-        Self(return_)
-    }
-
-    pub fn as_nominal(&self) -> &crate::AnnualReturn<C> {
-        &self.0
-    }
-
-    pub fn at_index(&self, index: PriceLevel) -> crate::AnnualReturn<C> {
-        scale_return(&self.0, Decimal::ONE / index.value())
-    }
-}
-
-/// Re-express every monetary field, retaining year, jurisdiction and line keys.
-/// Exhaustive destructuring makes additions to AnnualReturn require review.
-pub fn scale_return<C: CurrencyTag>(
-    r: &crate::AnnualReturn<C>,
-    factor: Decimal,
-) -> crate::AnnualReturn<C> {
-    let crate::AnnualReturn {
-        year,
-        jurisdiction,
-        line_items,
-        tax_owed,
-        ftc_claimed,
-        foreign_withholding_paid,
-        foreign_source_income,
-        opening_tax_paid,
-        opening_earned_income,
-    } = r;
-    let scale = |v: &Currency<C>| Currency::new(v.amount() * factor);
-    crate::AnnualReturn {
-        year: *year,
-        jurisdiction: *jurisdiction,
-        line_items: line_items
-            .iter()
-            .map(|(k, v)| (k.clone(), scale(v)))
-            .collect(),
-        tax_owed: scale(tax_owed),
-        ftc_claimed: scale(ftc_claimed),
-        foreign_withholding_paid: scale(foreign_withholding_paid),
-        foreign_source_income: scale(foreign_source_income),
-        opening_tax_paid: scale(opening_tax_paid),
-        opening_earned_income: scale(opening_earned_income),
-    }
-}
-
-/// Re-express an observed income fact once, retaining its tax/currency/member
-/// identity. Opening ledgers and already-nominal contracts are unchanged.
-pub fn nominal_observation(
-    event: &cashflow::CashflowEvent,
-    level: PriceLevel,
-) -> cashflow::CashflowEvent {
-    let mut event = event.clone();
-    if let cashflow::CashflowEvent::IncomeObserved { amount, facets, .. } = &mut event {
-        if facets.path_dependence == cashflow::PathDependenceFacet::Independent {
-            *amount = level.nominal(*amount);
-        }
-        facets.path_dependence = cashflow::PathDependenceFacet::Nominal;
-    }
-    event
-}
-
-/// Uses the existing character/currency/member routing; only the unit boundary
-/// differs. Nominal contracts are not inflated again. Opening-year ledger
-/// amounts are broker/payroll nominal records, not forward simulated flows.
-pub struct NominalReturnProjection<C: CurrencyTag>(crate::TaxReturnProjection<C>);
-
-impl<C: CurrencyTag> NominalReturnProjection<C> {
-    pub fn new(projection: crate::TaxReturnProjection<C>) -> Self {
-        Self(projection)
-    }
-
-    /// Enter a priced observation at its original FX and monetary units. A
-    /// subsequent observation cannot retranslate a previously posted tax fact.
-    pub fn observe_accounted(
-        &mut self,
-        event: &cashflow::CashflowEvent,
-        valuation: cashflow::accounting::AccountingValuation,
-    ) {
-        let at = match event {
-            cashflow::CashflowEvent::IncomeObserved { at, .. } => *at,
-            cashflow::CashflowEvent::TaxPaid { paid_at, .. } => *paid_at,
-            cashflow::CashflowEvent::TaxRefunded { refunded_at, .. } => *refunded_at,
-            _ => panic!("accounting valuation requires an observed fact"),
-        };
-        self.0.set_fx_rate(domain::currency::ExchangeRate::new(
-            valuation.cad_to_usd(),
-            domain::time::Timestamp::from_date(at),
-        ));
-        self.observe(event, PriceLevel::new(valuation.usd_price_level()).unwrap());
-    }
-
-    pub fn observe(&mut self, event: &cashflow::CashflowEvent, level: PriceLevel) {
-        self.0.observe(&nominal_observation(event, level));
-    }
-
-    pub fn return_for_year(&self, year: crate::TaxYear) -> NominalAnnualReturn<C> {
-        NominalAnnualReturn::from_nominal(self.0.return_for_year(year))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Jurisdiction, TaxReturnProjection, TaxYear, lines};
-    use cashflow::{CashflowEvent, CurrencyFacet, FacetBag, PathDependenceFacet, TaxFacet};
-    use domain::{
-        currency::{CAD, USD},
-        id::MemberId,
-        time::Date,
-    };
-    use std::collections::BTreeMap;
-
-    fn salary(amount: i64, nominal: bool) -> CashflowEvent {
-        CashflowEvent::IncomeObserved {
-            id: "salary".into(),
-            category: "salary".into(),
-            member: MemberId::from_path_local(0, 0),
-            amount: Currency::new(Decimal::from(amount)),
-            at: Date::from_ymd(2026, 6, 1).unwrap(),
-            facets: FacetBag {
-                category: cashflow::CategoryFacet::Income,
-                path_dependence: if nominal {
-                    PathDependenceFacet::Nominal
-                } else {
-                    PathDependenceFacet::Independent
-                },
-                tax: TaxFacet::EmploymentSalary,
-                social_insurance: cashflow::SocialInsuranceFacet::None,
-                currency: CurrencyFacet::Usd,
-            },
-        }
-    }
+    use domain::currency::{Currency, USD};
 
     #[test]
     fn table_policy_roundtrips_and_rejects_nonpositive_indices() {
@@ -234,6 +98,41 @@ mod tests {
             let mut value = encoded.clone();
             value["opening_index"]["ca"] = serde_json::json!(invalid);
             assert!(serde_json::from_value::<AnnualOpeningTableIndex>(value).is_err());
+        }
+    }
+
+    #[test]
+    fn table_policy_preserves_legacy_archive_and_binds_new_schedule() {
+        let legacy = serde_json::json!({"opening_year":2026,
+            "opening_index":{"us":"1", "ca":"1"}});
+        let mut policy: AnnualOpeningTableIndex = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(policy).unwrap(), legacy);
+        policy.bc_indexation = BcTableIndexation::Freeze2027Through2030;
+        let explicit = serde_json::to_value(policy).unwrap();
+        assert_ne!(explicit, legacy);
+        assert_eq!(explicit["bc_indexation"], "freeze2027_through2030");
+        assert_eq!(
+            serde_json::from_value::<AnnualOpeningTableIndex>(explicit).unwrap(),
+            policy
+        );
+        let mut separate = TableIndices::BASE;
+        separate.bc = Some(PriceLevel::new(Decimal::new(125, 2)).unwrap());
+        let encoded = serde_json::to_value(separate).unwrap();
+        assert_eq!(encoded["bc"], "1.25");
+        assert_eq!(
+            serde_json::from_value::<TableIndices>(encoded).unwrap(),
+            separate
+        );
+    }
+
+    #[test]
+    fn inflation_and_deflation_roundtrip_and_invalid_levels_fail() {
+        assert!(PriceLevel::new(Decimal::ZERO).is_none());
+        assert!(PriceLevel::new(-Decimal::ONE).is_none());
+        for value in [Decimal::new(5, 1), Decimal::ONE, Decimal::from(2)] {
+            let p = PriceLevel::new(value).unwrap();
+            let amount = Currency::<USD>::new(Decimal::from(12345));
+            assert_eq!(p.real(p.nominal(amount)), amount);
         }
     }
 
@@ -288,147 +187,12 @@ mod tests {
             policy.index(2033, &prices).bc_index().value(),
             Decimal::new(1375, 3)
         );
-        assert!(policy.can_index(2033, &prices));
-        let mut incomplete = prices.clone();
-        incomplete.remove(&cashflow::YearMonth::new(2030, 1).unwrap());
-        assert!(!policy.can_index(2033, &incomplete));
         let mut invalid = policy;
         invalid.opening_year = 2028;
         assert!(!invalid.valid());
         invalid = policy;
         invalid.opening_index.bc = Some(PriceLevel::new(Decimal::from(2)).unwrap());
         assert!(!invalid.valid());
-    }
-
-    #[test]
-    fn table_policy_preserves_legacy_archive_and_binds_new_schedule() {
-        let legacy = serde_json::json!({"opening_year":2026,
-            "opening_index":{"us":"1", "ca":"1"}});
-        let mut policy: AnnualOpeningTableIndex = serde_json::from_value(legacy.clone()).unwrap();
-        assert_eq!(serde_json::to_value(policy).unwrap(), legacy);
-        policy.bc_indexation = BcTableIndexation::Freeze2027Through2030;
-        let explicit = serde_json::to_value(policy).unwrap();
-        assert_ne!(explicit, legacy);
-        assert_eq!(explicit["bc_indexation"], "freeze2027_through2030");
-        assert_eq!(
-            serde_json::from_value::<AnnualOpeningTableIndex>(explicit).unwrap(),
-            policy
-        );
-        let mut separate = TableIndices::BASE;
-        separate.bc = Some(PriceLevel::new(Decimal::new(125, 2)).unwrap());
-        let encoded = serde_json::to_value(separate).unwrap();
-        assert_eq!(encoded["bc"], "1.25");
-        assert_eq!(
-            serde_json::from_value::<TableIndices>(encoded).unwrap(),
-            separate
-        );
-    }
-
-    #[test]
-    fn accounted_observations_preserve_source_prices_and_entry_fx() {
-        let mut us =
-            NominalReturnProjection::new(TaxReturnProjection::<USD>::new(Jurisdiction::Us));
-        let mut ca =
-            NominalReturnProjection::new(TaxReturnProjection::<CAD>::new(Jurisdiction::Ca));
-        for (price, fx) in [
-            (Decimal::from(2), Decimal::new(5, 1)),
-            (Decimal::from(3), Decimal::ONE),
-        ] {
-            let mut event = salary(100, false);
-            if let CashflowEvent::IncomeObserved { facets, .. } = &mut event {
-                facets.category = cashflow::CategoryFacet::TaxObservation;
-            }
-            let valuation = cashflow::accounting::AccountingValuation::new(price, fx).unwrap();
-            us.observe_accounted(&event, valuation);
-            ca.observe_accounted(&event, valuation);
-        }
-        assert_eq!(
-            us.return_for_year(TaxYear(2026))
-                .as_nominal()
-                .line(lines::US_1040_LINE_1A)
-                .amount(),
-            Decimal::from(500)
-        );
-        assert_eq!(
-            ca.return_for_year(TaxYear(2026))
-                .as_nominal()
-                .line(lines::CA_T1_LINE_10100)
-                .amount(),
-            Decimal::from(700)
-        );
-    }
-
-    #[test]
-    fn annual_sum_uses_each_event_price_and_does_not_reinflate_contracts() {
-        let mut p = NominalReturnProjection::new(TaxReturnProjection::<USD>::new(Jurisdiction::Us));
-        p.observe(&salary(100, false), PriceLevel::BASE);
-        p.observe(
-            &salary(100, false),
-            PriceLevel::new(Decimal::from(2)).unwrap(),
-        );
-        p.observe(
-            &salary(50, true),
-            PriceLevel::new(Decimal::from(3)).unwrap(),
-        );
-        assert_eq!(
-            p.return_for_year(TaxYear(2026))
-                .as_nominal()
-                .line(lines::US_1040_LINE_1A)
-                .amount(),
-            Decimal::from(350)
-        );
-    }
-
-    #[test]
-    fn opening_ledger_is_already_nominal_even_when_observed_later() {
-        let member = MemberId::from_path_local(0, 0);
-        let CashflowEvent::IncomeObserved { facets, .. } = salary(1, false) else {
-            unreachable!()
-        };
-        let event = CashflowEvent::TaxYearOpening {
-            as_of: Date::from_ymd(2026, 10, 1).unwrap(),
-            income: vec![cashflow::event::OpeningTaxIncome {
-                member,
-                usd: Currency::new(Decimal::from(100)),
-                cad: Currency::new(Decimal::from(140)),
-                facets,
-            }],
-            tax_paid_usd: Currency::new(Decimal::from(20)),
-            tax_paid_cad: BTreeMap::from([(member, Currency::new(Decimal::from(30)))]),
-            provenance: "synthetic".into(),
-        };
-        let level = PriceLevel::new(Decimal::from(2)).unwrap();
-        let mut us =
-            NominalReturnProjection::new(TaxReturnProjection::<USD>::new(Jurisdiction::Us));
-        let mut ca = NominalReturnProjection::new(TaxReturnProjection::<CAD>::new_for_member(
-            Jurisdiction::Ca,
-            member,
-        ));
-        us.observe(&event, level);
-        ca.observe(&event, level);
-        let us = us.return_for_year(TaxYear(2026));
-        let ca = ca.return_for_year(TaxYear(2026));
-        assert_eq!(
-            us.as_nominal().opening_earned_income.amount(),
-            Decimal::from(100)
-        );
-        assert_eq!(us.as_nominal().opening_tax_paid.amount(), Decimal::from(20));
-        assert_eq!(
-            ca.as_nominal().opening_earned_income.amount(),
-            Decimal::from(140)
-        );
-        assert_eq!(ca.as_nominal().opening_tax_paid.amount(), Decimal::from(30));
-    }
-
-    #[test]
-    fn inflation_and_deflation_roundtrip_and_invalid_levels_fail() {
-        assert!(PriceLevel::new(Decimal::ZERO).is_none());
-        assert!(PriceLevel::new(-Decimal::ONE).is_none());
-        for value in [Decimal::new(5, 1), Decimal::ONE, Decimal::from(2)] {
-            let p = PriceLevel::new(value).unwrap();
-            let amount = Currency::<USD>::new(Decimal::from(12345));
-            assert_eq!(p.real(p.nominal(amount)), amount);
-        }
     }
 }
 
@@ -465,26 +229,6 @@ impl AnnualOpeningTableIndex {
     pub fn valid(self) -> bool {
         self.bc_indexation.is_shared()
             || (self.opening_year == 2026 && self.opening_index.bc_index() == PriceLevel::BASE)
-    }
-
-    /// Validate replay prerequisites without panicking on incomplete archives.
-    pub fn can_index(
-        self,
-        year: i32,
-        prices: &std::collections::BTreeMap<
-            cashflow::YearMonth,
-            cashflow::accounting::CashflowValuation,
-        >,
-    ) -> bool {
-        if !self.valid() || i64::from(year) < i64::from(self.opening_year) - 1 {
-            return false;
-        }
-        let has_january =
-            |year| cashflow::YearMonth::new(year, 1).is_ok_and(|month| prices.contains_key(&month));
-        if year > self.opening_year && !has_january(year) {
-            return false;
-        }
-        self.bc_indexation.is_shared() || year <= 2030 || (2030..=year).all(has_january)
     }
 
     pub fn index(

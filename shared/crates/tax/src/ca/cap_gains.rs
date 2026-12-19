@@ -17,24 +17,8 @@
 //! if Parliament revisits inclusion in a future budget cycle.
 
 use super::CaTaxError;
-use domain::currency::{CAD, Currency};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive;
-
-/// Taxable capital gain (or allowable capital loss, signed) per ITA § 38(a).
-///
-/// `proceeds - acb` yields the raw gain (negative for a loss); the
-/// statutory inclusion rate is applied uniformly to gains and losses.
-/// For 2026 the inclusion rate is 50% per § 38(a).
-pub fn taxable_capital_gain(
-    proceeds: Currency<CAD>,
-    acb: Currency<CAD>,
-    tax_year: i32,
-) -> Result<Currency<CAD>, CaTaxError> {
-    let raw_gain = proceeds.amount() - acb.amount();
-    let inclusion = inclusion_rate(tax_year)?;
-    Ok(Currency::new(raw_gain * inclusion))
-}
 
 /// Statutory capital-gains inclusion rate for `tax_year`, loaded from
 /// `data/tax/ca/brackets_{year}.yaml`. 50% for 2026 per ITA § 38(a).

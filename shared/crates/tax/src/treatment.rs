@@ -14,7 +14,6 @@
 //! loss to its replacements (`replacing`) is `Law/US/WashSale.lean`'s and
 //! `Law/Canada/SuperficialLoss.lean`'s.
 
-use cashflow::{InvestmentIncome, TaxFacet};
 use domain::account_type::AccountType;
 use domain::id::MemberId;
 use domain::tax_attribution::TaxAttribution;
@@ -134,17 +133,6 @@ impl TaxTreatment {
     pub fn replacing(&self) -> Replacing {
         self.replacing
     }
-
-    /// What the country does with a loss whose replacement is bought in an
-    /// account of this type: denies it if it shelters the account, and
-    /// otherwise defers it into the replacement.
-    pub fn replace_loss(&self, replacement: AccountType) -> LossReplacement {
-        if self.shelters(replacement) {
-            LossReplacement::Deny
-        } else {
-            LossReplacement::Defer
-        }
-    }
 }
 
 // --- The US ------------------------------------------------------------------
@@ -248,51 +236,6 @@ pub const CANADA: TaxTreatment = TaxTreatment {
 
 /// Both treatments, the US's first.
 pub const BOTH: [TaxTreatment; 2] = [US, CANADA];
-
-/// **What each country taxes as it arises** (`TaxTreatment.taxed`,
-/// `Law/Taxed.lean`): a gain or income realized in an account of this type
-/// goes on the return of each country that does not shelter the account, and
-/// on no other. Gives the facet it goes on under, or `None` if no country it
-/// is for taxes it.
-///
-/// A sale's gain is each country's own, measured from that country's books:
-/// `RealizedLTCGUS` and `RealizedSTCGUS` the US's, `RealizedGainCA` Canada's,
-/// and a currency gain likewise. Each is kept where its country does not
-/// shelter the account: a TFSA's US gain, a 529 plan's or an HSA's Canadian
-/// gain, an ordinary account's both, an RRSP's or an IRA's neither.
-///
-/// Interest and dividends paid into an account are one amount for both
-/// countries. Where only one country taxes them, they go on its return alone
-/// with their own character: a TFSA's on the US return
-/// (`InvestmentIncomeUS`), a 529 plan's or an HSA's on Canada's
-/// (`InvestmentIncomeCA`). The spec states this for gains; income here
-/// follows the same shelters.
-///
-/// Not encoded: a US citizen's Canadian fund, in a TFSA or an ordinary
-/// account, may be stock of a PFIC, which the US taxes otherwise, perhaps
-/// each year (roadmap item 13b). That would change the US side here.
-///
-/// Panics on a facet that is neither: nothing else is realized in an account.
-pub fn as_it_arises(account: AccountType, facet: TaxFacet) -> Option<TaxFacet> {
-    let us = !US.shelters(account);
-    let canada = !CANADA.shelters(account);
-    match facet {
-        TaxFacet::RealizedLTCGUS
-        | TaxFacet::RealizedSTCGUS
-        | TaxFacet::CurrencyInvestmentGainUS => us.then_some(facet),
-        TaxFacet::RealizedGainCA | TaxFacet::CurrencyCapitalGainCA => canada.then_some(facet),
-        _ => {
-            let income = InvestmentIncome::of(facet)
-                .unwrap_or_else(|| panic!("{facet:?} is not realized in an account"));
-            match (us, canada) {
-                (true, true) => Some(facet),
-                (true, false) => Some(TaxFacet::InvestmentIncomeUS(income)),
-                (false, true) => Some(TaxFacet::InvestmentIncomeCA(income)),
-                (false, false) => None,
-            }
-        }
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -402,44 +345,6 @@ mod tests {
         }
     }
 
-    /// `Law/Taxed.lean`'s reading: each country taxes, as it arises, what is
-    /// realized in the accounts it does not shelter.
-    #[test]
-    fn each_country_taxes_as_it_arises_what_it_does_not_shelter() {
-        use AccountType::*;
-        let plan529 = Plan529 {
-            beneficiary: MemberId::new(),
-        };
-        let us_gain = TaxFacet::RealizedLTCGUS;
-        let ca_gain = TaxFacet::RealizedGainCA;
-        let dividend = TaxFacet::QualifiedDividendUS;
-        let income = InvestmentIncome::QualifiedDividendUS;
-        for account in [Taxable, CaNonRegistered] {
-            assert_eq!(as_it_arises(account, us_gain), Some(us_gain));
-            assert_eq!(as_it_arises(account, ca_gain), Some(ca_gain));
-            assert_eq!(as_it_arises(account, dividend), Some(dividend));
-        }
-        assert_eq!(as_it_arises(Tfsa, us_gain), Some(us_gain));
-        assert_eq!(as_it_arises(Tfsa, ca_gain), None);
-        assert_eq!(
-            as_it_arises(Tfsa, dividend),
-            Some(TaxFacet::InvestmentIncomeUS(income))
-        );
-        for account in [plan529, Hsa] {
-            assert_eq!(as_it_arises(account, us_gain), None);
-            assert_eq!(as_it_arises(account, ca_gain), Some(ca_gain));
-            assert_eq!(
-                as_it_arises(account, dividend),
-                Some(TaxFacet::InvestmentIncomeCA(income))
-            );
-        }
-        for account in [Rrsp, TraditionalIra, RothIra, Plan401k, Plan457b, Ucrp] {
-            for facet in [us_gain, ca_gain, dividend] {
-                assert_eq!(as_it_arises(account, facet), None, "{account:?}");
-            }
-        }
-    }
-
     #[test]
     fn what_each_does_at_a_death() {
         let both = Some(US_CITIZEN_IN_CANADA);
@@ -476,25 +381,6 @@ mod tests {
             US.at_death(US_CITIZEN_IN_CANADA, Some(NON_CITIZEN_IN_CANADA)),
             Passing::StepUp
         );
-    }
-
-    #[test]
-    fn a_loss_replacement_in_a_tfsa_is_deferred_in_the_us_and_denied_in_canada() {
-        assert_eq!(US.replace_loss(AccountType::Tfsa), LossReplacement::Defer);
-        assert_eq!(
-            CANADA.replace_loss(AccountType::Tfsa),
-            LossReplacement::Deny
-        );
-        for treatment in BOTH {
-            assert_eq!(
-                treatment.replace_loss(AccountType::Rrsp),
-                LossReplacement::Deny
-            );
-            assert_eq!(
-                treatment.replace_loss(AccountType::Taxable),
-                LossReplacement::Defer
-            );
-        }
     }
 
     /// The brokerage held jointly, a quarter Ada's and three quarters Ben's.

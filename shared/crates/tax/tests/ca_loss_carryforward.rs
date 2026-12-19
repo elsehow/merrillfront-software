@@ -10,8 +10,6 @@
 //!   - ITA §3(b) — net capital losses offset only *taxable capital gains*,
 //!     never ordinary income.
 //!   - ITA §111(1)(b) — indefinite carryforward.
-//!   - ITA §111(2) — year-of-death ("option B"): the bank may offset
-//!     ordinary income on the terminal return, then expires.
 //!
 //! Pins the public `tax::ca::CaLossCarryforward` surface consumed by
 //! `tax-optimize::settle` (the bank seeded from household.yaml
@@ -81,45 +79,6 @@ fn zero_gain_year_is_a_noop_bank_carries_forward() {
     assert_eq!(out.balance().amount(), dec(10_000));
 }
 
-/// ITA §111(2) ("option B"), year-of-death ONLY: the bank shelters the
-/// included capital gain first (§3(b)), THEN any remainder may offset the
-/// decedent's ordinary income; whatever is left expires (no carryforward, no
-/// spousal transfer). A $50,000 bank against a $30,000 gain leaves $20,000,
-/// which offsets $20,000 of the $40,000 ordinary income — pinning that the
-/// ordinary offset is a TERMINAL-ONLY allowance.
-#[test]
-fn terminal_return_offsets_ordinary_only_after_gain_then_expires() {
-    let bank = CaLossCarryforward::new(cad(50_000));
-    let res = bank.apply_terminal(cad(30_000), cad(40_000));
-    assert_eq!(
-        res.taxable_capital_gain.amount(),
-        dec(0),
-        "§3(b): gain sheltered first"
-    );
-    assert_eq!(
-        res.taxable_ordinary.amount(),
-        dec(20_000),
-        "§111(2): $50k − $30k gain = $20k left, offsets $20k of $40k ordinary"
-    );
-}
-
-/// ITA §111(2): on a terminal return where the gain consumes the whole bank,
-/// nothing is left to offset ordinary income (contrast the non-terminal
-/// `apply`, where ordinary income is never reachable at all).
-#[test]
-fn terminal_return_gain_consuming_bank_leaves_ordinary_untouched() {
-    let bank = CaLossCarryforward::new(cad(10_000));
-    let res = bank.apply_terminal(cad(30_000), cad(40_000));
-    assert_eq!(res.taxable_capital_gain.amount(), dec(20_000)); // $30k − $10k
-    assert_eq!(
-        res.taxable_ordinary.amount(),
-        dec(40_000),
-        "bank exhausted by the gain; full ordinary income remains taxable"
-    );
-}
-
-/// ITA §111(8): the bank is seeded at the allowable level and clamped to >= 0;
-/// a negative seed is meaningless and floors to zero.
 #[test]
 fn negative_seed_clamps_to_zero() {
     assert_eq!(CaLossCarryforward::new(cad(-5)).balance().amount(), dec(0));

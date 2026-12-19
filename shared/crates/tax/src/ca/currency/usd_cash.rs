@@ -11,7 +11,7 @@
 //! or US foreign-currency treatment are inferred. Operations take nominal
 //! currency units and source-valued proceeds, never real portfolio dollars.
 use crate::ca::acb::AcbProjection;
-use crate::quantity::{ExactCurrency, ExactQuantity, ExactUnits, cents_as_decimal, exact_cents};
+use crate::quantity::{ExactCurrency, ExactQuantity, ExactUnits};
 use domain::{
     currency::{CAD, Currency, USD},
     id::{AccountId, MemberId},
@@ -168,88 +168,6 @@ impl Book {
         Ok(self.costs.total_acb(owner, PROPERTY))
     }
 
-    /// Read-only valuation of an admitted individual's currency at death.
-    /// ITA 70(5)(a) deems capital property disposed at FMV; the resulting
-    /// individual currency gains still enter the shared annual 39(1.1) net.
-    /// Caller establishes terminal/residency eligibility and supplies the
-    /// contemporaneous USD-per-CAD rate. This is not a cash sale or payment.
-    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
-    /// ITA §39(1.1) / §40(1) computation for caller-authorized dispositions only.
-    pub fn terminal_dispositions(
-        &self,
-        owner: MemberId,
-        cad_to_usd: Decimal,
-    ) -> Result<Vec<Disposition>, &'static str> {
-        if cad_to_usd <= Decimal::ZERO {
-            return Err("terminal USD valuation requires positive FX");
-        }
-        let mut staged = self.clone();
-        self.accounts()
-            .filter(|(_, held)| held.owner == owner && held.units.amount() > Decimal::ZERO)
-            .map(|(id, held)| {
-                let proceeds = held
-                    .units
-                    .amount()
-                    .ratio_money(&ExactUnits::from_decimal(cad_to_usd))
-                    .ok_or("terminal USD valuation overflow")?;
-                staged.dispose_exact(id, held.units, Currency::new(proceeds))
-            })
-            .collect()
-    }
-
-    /// The book's side of [`Self::terminal_dispositions`]: deem all of
-    /// `owner`'s USD disposed of at its value (ITA §70(5)(a)) and reacquired at
-    /// that value (§70(5)(b)), so the value is the pool's cost and a later
-    /// disposition realizes only what the rate moved after the death. No
-    /// custody moves. The caller reports the gain, and establishes that the
-    /// deemed disposition applies, as for `terminal_dispositions`.
-    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
-    pub fn deem_owner_disposed(
-        &mut self,
-        owner: MemberId,
-        cad_to_usd: Decimal,
-    ) -> Result<(), &'static str> {
-        if cad_to_usd <= Decimal::ZERO {
-            return Err("terminal USD valuation requires positive FX");
-        }
-        let units = self.costs.units(owner, PROPERTY).amount();
-        if units.is_zero() {
-            return Ok(());
-        }
-        let value = units
-            .ratio_money(&ExactUnits::from_decimal(cad_to_usd))
-            .ok_or("terminal USD valuation overflow")?;
-        let mut costs = self.costs.clone();
-        costs.deem_pool_disposed(owner, PROPERTY, Currency::new(value))?;
-        self.costs = costs;
-        Ok(())
-    }
-
-    pub(crate) fn exchange_position(&self, held: &Held) -> Option<books::CurrencyPosition> {
-        let pool = self.costs.units(held.owner, PROPERTY).amount();
-        Some(books::CurrencyPosition {
-            balance: exact_cents(held.units.amount().to_decimal()?)?,
-            units: exact_cents(pool.to_decimal()?)?,
-            basis: exact_cents(self.costs.total_acb(held.owner, PROPERTY).amount())?,
-        })
-    }
-
-    pub(crate) fn post_exchange(
-        &mut self,
-        account: AccountId,
-        owner: MemberId,
-        position: books::CurrencyPosition,
-    ) {
-        self.costs.set_aggregate_pool(
-            owner,
-            PROPERTY,
-            ExactUnits::from_decimal(cents_as_decimal(position.units)),
-            Currency::new(cents_as_decimal(position.basis)),
-        );
-        self.custody.get_mut(&account).unwrap().units =
-            ExactCurrency::new(ExactUnits::from_decimal(cents_as_decimal(position.balance)));
-    }
-
     /// Actual receipt of new USD (e.g. security sale proceeds), at its sourced
     /// nominal CAD acquisition cost. Caller establishes execution chronology;
     /// this is neither an income observation nor a mark-to-market operation.
@@ -388,50 +306,6 @@ impl Book {
             ExactCurrency::new(source.units.amount().checked_sub(&units.amount()).unwrap());
         self.custody.get_mut(&to).unwrap().units = ExactCurrency::new(after);
         Ok(())
-    }
-
-    /// Apply an independently admitted cost-carryover ownership transition.
-    /// Preserve every deposit and its USD units, merging the historical CAD
-    /// cost through the same ACB operation used for securities. This does not
-    /// establish rollover eligibility or create a currency disposition.
-    /// Carries ITA §47 accounting cost only when the caller has admitted rollover treatment.
-    pub fn carry_owner_cost(
-        &mut self,
-        from: MemberId,
-        to: MemberId,
-    ) -> Result<Vec<AccountId>, &'static str> {
-        if from == to {
-            return Err("USD cost carryover requires a different owner");
-        }
-        let accounts: Vec<_> = self
-            .accounts()
-            .filter_map(|(id, held)| (held.owner == from).then_some(id))
-            .collect();
-        if accounts.is_empty() {
-            return Err("USD cost carryover owner has no bound accounts");
-        }
-        for owner in [from, to] {
-            let units = self
-                .custody
-                .values()
-                .filter(|held| held.owner == owner)
-                .fold(ExactUnits::default(), |total, held| {
-                    total.add(&held.units.amount())
-                });
-            if units != self.costs.units(owner, PROPERTY).amount() {
-                return Err("USD carryover custody differs from owner pool");
-            }
-        }
-        let mut costs = self.costs.clone();
-        if costs.units(from, PROPERTY).amount() > Decimal::ZERO {
-            costs.carry_pool_cost(from, to, PROPERTY)?;
-        }
-        // Commit only after the pooled cost operation has validated precision.
-        for account in &accounts {
-            self.custody.get_mut(account).unwrap().owner = to;
-        }
-        self.costs = costs;
-        Ok(accounts)
     }
 
     fn available(

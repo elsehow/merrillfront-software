@@ -67,22 +67,6 @@ impl<U: UnitTag + Copy> AcbPool<U> {
         })
     }
 
-    /// Pool an additional acquisition.
-    ///
-    /// Authority: ITA §47(1) "identical properties" — new per-unit ACB is
-    /// the weighted average of (prior pool total + acquired total) over
-    /// the post-buy unit count.
-    pub fn add_buy(&mut self, units: Quantity<U>, unit_cost: Currency<CAD>) {
-        self.add_cost(units, unit_cost * units);
-    }
-
-    /// Pool a sourced total cost without dividing and multiplying it through a
-    /// different share unit. Used when native model units are normalized.
-    /// Authority: ITA §47(1), total cost allocated across identical properties.
-    pub fn add_cost(&mut self, units: Quantity<U>, total_cost: Currency<CAD>) {
-        self.add_exact_cost(units.into(), total_cost);
-    }
-
     fn add_exact_cost(&mut self, units: ExactQuantity<U>, total_cost: Currency<CAD>) {
         assert!(
             units.amount() > rust_decimal::Decimal::ZERO,
@@ -168,30 +152,6 @@ impl<U: UnitTag + Copy> AcbPool<U> {
         units
             .proportional_money(&pool, cost.amount())
             .map(Currency::new)
-    }
-
-    /// Realize a disposition of `units` at `proceeds_per_unit`.
-    ///
-    /// Authority: ITA §47(1) — consumes ACB at the *pooled* per-unit rate.
-    /// The per-unit ACB of the remaining pool is **unchanged**; §47(1)
-    /// only re-averages on acquisition, not on disposition.
-    pub fn realize_sell(
-        &mut self,
-        units: Quantity<U>,
-        proceeds_per_unit: Currency<CAD>,
-    ) -> RealizedAcbDisposition {
-        self.realize_proceeds(units, proceeds_per_unit * units)
-    }
-
-    /// Disposition with already-valued total CAD proceeds. Conversion of
-    /// account currency or synthetic units belongs to the caller.
-    /// Authority: ITA §40(1)(a), proceeds less ACB; ITA §47(1), pooled ACB.
-    pub fn realize_proceeds(
-        &mut self,
-        units: Quantity<U>,
-        proceeds: Currency<CAD>,
-    ) -> RealizedAcbDisposition {
-        self.realize_exact_proceeds(units.into(), proceeds)
     }
 
     /// Same ITA §40(1)(a) / §47(1) disposition for exact aggregate custody.
@@ -356,19 +316,6 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
         Self::default()
     }
 
-    /// Fold a buy observation into the pool for `(owner, security)`.
-    ///
-    /// Authority: ITA §47(1) — identical-property pooling on acquisition.
-    pub fn observe_buy(
-        &mut self,
-        owner: MemberId,
-        security: &str,
-        units: Quantity<U>,
-        unit_cost: Currency<CAD>,
-    ) {
-        self.observe_cost(owner, security, units, unit_cost * units);
-    }
-
     /// Observe sourced acquisition dollars in the taxpayer's property pool.
     /// Authority: ITA §47(1), weighted identical-property cost on acquisition.
     pub fn observe_cost(
@@ -412,34 +359,6 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
         pool.add_exact_cost(units, total_cost);
     }
 
-    /// Fold a sell observation into the pool for `(owner, security)` and
-    /// return the realized disposition. Panics if no prior pool exists —
-    /// callers are expected to have observed at least one buy first.
-    ///
-    /// Authority: ITA §40(1)(a) (gain / loss on disposition) read with
-    /// §47(1) (pooled per-unit ACB consumed at disposition).
-    pub fn observe_sell(
-        &mut self,
-        owner: MemberId,
-        security: &str,
-        units: Quantity<U>,
-        proceeds_per_unit: Currency<CAD>,
-    ) -> RealizedAcbDisposition {
-        self.observe_proceeds(owner, security, units, proceeds_per_unit * units)
-    }
-
-    /// Observe a disposition valued in CAD, retaining the pool's unit cost.
-    /// Authority: ITA §40(1)(a) and ITA §47(1).
-    pub fn observe_proceeds(
-        &mut self,
-        owner: MemberId,
-        security: &str,
-        units: Quantity<U>,
-        proceeds: Currency<CAD>,
-    ) -> RealizedAcbDisposition {
-        self.observe_exact_proceeds(owner, security, units.into(), proceeds)
-    }
-
     /// Observe exact aggregate custody disposed under ITA §40(1)(a) and §47(1).
     pub fn observe_exact_proceeds(
         &mut self,
@@ -467,125 +386,6 @@ impl<U: UnitTag + Copy> AcbProjection<U> {
             .get_mut(&(owner, security.to_owned()))
             .ok_or("basis adjustment has no property pool")?
             .increase_basis(amount)
-    }
-
-    /// Carry the entire established pool cost to another taxpayer's pool.
-    /// The caller must establish the applicable rollover; this operation does
-    /// not determine eligibility, deemed proceeds or an income observation.
-    /// Authority: ITA §70(6) cost carryover with §47(1) identical-property pooling.
-    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
-    pub fn carry_pool_cost(
-        &mut self,
-        from: MemberId,
-        to: MemberId,
-        security: &str,
-    ) -> Result<(), &'static str> {
-        use rust_decimal::Decimal;
-        if from == to {
-            return Err("cost carryover requires a different owner");
-        }
-        let source = self
-            .pools
-            .get(&(from, security.to_owned()))
-            .ok_or("cost carryover source pool is missing")?;
-        let units = source.units.clone();
-        if units.amount() <= Decimal::ZERO {
-            return Err("cost carryover requires held units");
-        }
-        if source.aggregate_basis.is_some() || self.aggregate_basis(to, security).is_some() {
-            let combined = self.units(to, security).amount().add(&units.amount());
-            let cost = self
-                .total_acb(to, security)
-                .amount()
-                .checked_add(source.total_acb().amount())
-                .ok_or("cost carryover amount overflow")?;
-            self.set_aggregate_pool(to, security, combined, Currency::new(cost));
-            self.set_aggregate_pool(from, security, ExactUnits::default(), Currency::zero());
-            return Ok(());
-        }
-        let cost = units
-            .amount()
-            .multiply_money(source.acb_per_unit.amount())
-            .ok_or("cost carryover source amount overflow")?;
-        let target_units = self.units(to, security).amount();
-        let target_cost = target_units
-            .multiply_money(self.acb_per_unit(to, security).amount())
-            .ok_or("cost carryover destination amount overflow")?;
-        let combined_units = target_units.add(&units.amount());
-        target_cost
-            .checked_add(cost)
-            .ok_or("cost carryover amount overflow")?;
-        let combined_unit_cost = target_units
-            .weighted_unit_money(
-                self.acb_per_unit(to, security).amount(),
-                &units.amount(),
-                source.acb_per_unit.amount(),
-            )
-            .ok_or("cost carryover unit cost overflow")?;
-        combined_units
-            .multiply_money(combined_unit_cost)
-            .ok_or("cost carryover resulting amount overflow")?;
-        // Pool the original units and unit costs, rounding once at the stored
-        // unit cost. A rounded total need not subtract back exactly. Custody
-        // remains exact and the adapter emits no purchase or income.
-        self.pools.insert(
-            (to, security.to_owned()),
-            AcbPool {
-                units: ExactQuantity::new(combined_units),
-                acb_per_unit: Currency::new(combined_unit_cost),
-                aggregate_basis: None,
-            },
-        );
-        self.pools
-            .get_mut(&(from, security.to_owned()))
-            .unwrap()
-            .units = ExactQuantity::zero();
-        Ok(())
-    }
-
-    /// Deem the whole `(owner, security)` pool disposed of for `value` and
-    /// reacquired at that cost. The pool realizes `value` less its cost, and
-    /// `value` becomes its cost; its units are unchanged. The caller must
-    /// establish that the deemed disposition applies and supply the value.
-    /// Authority: ITA §70(5)(a) deemed proceeds and §70(5)(b) deemed cost,
-    /// with §47(1) identical-property pooling.
-    /// <https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html>
-    pub fn deem_pool_disposed(
-        &mut self,
-        owner: MemberId,
-        security: &str,
-        value: Currency<CAD>,
-    ) -> Result<RealizedAcbDisposition, &'static str> {
-        use rust_decimal::Decimal;
-        let key = (owner, security.to_owned());
-        let pool = self
-            .pools
-            .get(&key)
-            .ok_or("deemed disposition has no property pool")?;
-        let units = pool.units.clone();
-        if units.amount() <= Decimal::ZERO || value.amount() < Decimal::ZERO {
-            return Err("deemed disposition requires held units and a nonnegative value");
-        }
-        if let Some(cost) = pool.aggregate_basis {
-            self.set_aggregate_pool(owner, security, units.amount(), value);
-            return Ok(RealizedAcbDisposition {
-                proceeds: value,
-                gain: value - cost,
-            });
-        }
-        units
-            .amount()
-            .multiply_money(pool.acb_per_unit.amount())
-            .ok_or("deemed disposition cost overflow")?;
-        units
-            .amount()
-            .divide_money(value.amount())
-            .ok_or("deemed acquisition unit cost overflow")?;
-        let mut deemed = pool.clone();
-        let realized = deemed.realize_exact_proceeds(units.clone(), value);
-        deemed.add_exact_cost(units, value);
-        self.pools.insert(key, deemed);
-        Ok(realized)
     }
 
     /// Units currently held in the `(owner, security)` pool. Zero if no

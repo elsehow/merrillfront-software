@@ -17,7 +17,7 @@
 
 use super::federal::UsTaxError;
 use chrono::{Datelike, NaiveDate};
-use domain::currency::{Currency, USD};
+use domain::currency::USD;
 use domain::time::Date;
 use rust_decimal::Decimal;
 #[cfg(test)]
@@ -76,25 +76,6 @@ pub fn inherited_holding_start(death: NaiveDate) -> Result<NaiveDate, &'static s
         .ok_or("inherited holding coordinate exceeds calendar range")
 }
 
-/// Equivalent holding start for a replacement acquired on/after a loss sale.
-/// IRC §1223(3), 26 CFR §1.1223-1(d): include the old holding period, but not
-/// the gap between disposal and reacquisition. The actual purchase date is a
-/// separate fact and must not be overwritten with this adjusted date.
-///
-/// This operation does not determine wash-sale eligibility. Pre-sale
-/// acquisitions need explicit overlapping-period treatment and are rejected
-/// here rather than silently treated as an after-sale replacement.
-pub fn post_sale_replacement_holding_start(
-    prior_adjusted_start: NaiveDate,
-    disposed: NaiveDate,
-    reacquired: NaiveDate,
-) -> Result<NaiveDate, &'static str> {
-    if reacquired < disposed {
-        return Err("replacement holding period requires an ordered post-sale acquisition");
-    }
-    replacement_holding_start(prior_adjusted_start, disposed, reacquired)
-}
-
 /// Tack the disposed lot's holding duration onto an admitted replacement lot.
 /// This is a holding coordinate, not its actual acquisition date. Eligibility
 /// and share matching belong to the caller. The old duration is added even when
@@ -121,48 +102,6 @@ pub fn replacement_holding_start(
     })
 }
 
-/// US LTCG tax with bracket stacking (IRC § 1(h)(1)).
-///
-/// LTCG sits *above* ordinary income on the rate schedule: for ordinary
-/// taxable income `O` and net long-term capital gain `L`, the slice
-/// `[O, O+L]` is taxed against the LTCG bracket table. Concretely (2026
-/// MFJ thresholds `z = $98,900`, `f = $613,700`):
-///
-/// - portion of the slice in `[0, z]` → 0%
-/// - portion in `[z, f]` → 15%
-/// - portion in `[f, ∞)` → 20%
-///
-/// `tax_year` selects the YAML bracket file; today only 2026 is vendored.
-pub fn compute_ltcg_tax(
-    ordinary_taxable: Currency<USD>,
-    ltcg_amount: Currency<USD>,
-    tax_year: i32,
-) -> Result<Currency<USD>, UsTaxError> {
-    let brackets = ltcg_brackets(tax_year)?;
-    let ordinary = ordinary_taxable.amount().max(Decimal::ZERO);
-    Ok(Currency::new(
-        crate::income::progressive(
-            ordinary + ltcg_amount.amount().max(Decimal::ZERO),
-            &brackets,
-        ) - crate::income::progressive(ordinary, &brackets),
-    ))
-}
-
-/// IRC §1(h): preferential-rate breakpoints shared with the expression compiler.
-pub fn ltcg_brackets(year: i32) -> Result<Vec<(Decimal, Decimal)>, UsTaxError> {
-    ltcg_brackets_for(super::federal::FilingStatus::MarriedJoint, year)
-}
-/// IRC §1(h), §1(j)(5): filing-specific preferential-rate table.
-pub fn ltcg_brackets_for(
-    filing: super::federal::FilingStatus,
-    year: i32,
-) -> Result<Vec<(Decimal, Decimal)>, UsTaxError> {
-    if year != 2026 {
-        return Err(UsTaxError::NoBracketData(year));
-    }
-    ltcg_brackets_from_doc(super::federal::brackets_doc_for(filing)?, year)
-}
-
 pub(crate) fn ltcg_brackets_from_doc(
     doc: &serde_yaml::Value,
     year: i32,
@@ -174,18 +113,6 @@ pub(crate) fn ltcg_brackets_from_doc(
         .iter()
         .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
         .collect())
-}
-
-/// Qualified dividends taxed at the same rate as LTCG.
-/// IRC §1(h)(11) defines "qualified dividend income" eligible for
-/// preferential treatment; includes most US large-cap dividends and
-/// many foreign-corporation dividends meeting holding-period requirements.
-pub fn compute_qualified_dividend_tax(
-    ordinary_taxable: Currency<USD>,
-    qd_amount: Currency<USD>,
-    tax_year: i32,
-) -> Result<Currency<USD>, super::federal::UsTaxError> {
-    compute_ltcg_tax(ordinary_taxable, qd_amount, tax_year)
 }
 
 /// Load the (0%-top, 15%-top) LTCG breakpoints from the vendored
@@ -272,47 +199,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn replacement_holding_period_excludes_the_gap_and_retains_calendar_boundary() {
-        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
-        let adjusted =
-            post_sale_replacement_holding_start(d(2026, 1, 1), d(2026, 6, 1), d(2026, 6, 20))
-                .unwrap();
-        assert_eq!(adjusted, d(2026, 1, 20));
-        assert_eq!(
-            classify_holding_period(adjusted, d(2027, 1, 20)),
-            GainCharacter::ShortTerm
-        );
-        assert_eq!(
-            classify_holding_period(adjusted, d(2027, 1, 21)),
-            GainCharacter::LongTerm
-        );
-        assert_eq!(
-            post_sale_replacement_holding_start(d(2024, 2, 29), d(2024, 3, 1), d(2024, 3, 2),)
-                .unwrap(),
-            d(2024, 3, 1)
-        );
-        assert_eq!(
-            post_sale_replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 6, 1),)
-                .unwrap(),
-            d(2020, 1, 1)
-        );
-        assert!(
-            post_sale_replacement_holding_start(d(2026, 6, 2), d(2026, 6, 1), d(2026, 6, 3),)
-                .is_err()
-        );
-        assert!(
-            post_sale_replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31),)
-                .is_err()
-        );
-        // The general matcher has already admitted a purchase one day
-        // before the sale. Its adjusted start shifts by that same day.
-        assert_eq!(
-            replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31)).unwrap(),
-            d(2019, 12, 31)
-        );
-    }
-
-    #[test]
     fn breakpoints_loaded_from_yaml_2026() {
         let (zero_top, fifteen_top) = load_ltcg_breakpoints(2026).expect("2026 LTCG");
         assert_eq!(zero_top, Decimal::new(98_900, 0));
@@ -320,13 +206,20 @@ mod tests {
     }
 
     #[test]
-    fn unknown_year_errors() {
-        let err = compute_ltcg_tax(
-            Currency::<USD>::new(Decimal::ZERO),
-            Currency::<USD>::new(Decimal::new(10_000, 0)),
-            2024,
-        )
-        .unwrap_err();
-        assert!(matches!(err, UsTaxError::NoBracketData(2024)));
+    fn replacement_holding_start_shifts_by_the_admitted_day_and_keeps_the_calendar_boundary() {
+        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
+        // The general matcher has already admitted a purchase one day
+        // before the sale. Its adjusted start shifts by that same day.
+        let adjusted =
+            replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31)).unwrap();
+        assert_eq!(adjusted, d(2019, 12, 31));
+        assert_eq!(
+            classify_holding_period(adjusted, d(2020, 12, 31)),
+            GainCharacter::ShortTerm
+        );
+        assert_eq!(
+            classify_holding_period(adjusted, d(2021, 1, 1)),
+            GainCharacter::LongTerm
+        );
     }
 }

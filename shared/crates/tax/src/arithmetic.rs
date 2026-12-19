@@ -286,30 +286,6 @@ impl Program {
     }
 }
 
-// Check decimal coefficients before multiplication, so an intermediate cannot
-// silently lose low-order digits. This is deliberately bounded; unsupported
-// magnitudes return an error instead of a zero or an amplified rounding error.
-pub fn exact_nonnegative_product(a: Decimal, b: Decimal) -> Option<Decimal> {
-    if a < Decimal::ZERO || b < Decimal::ZERO {
-        return None;
-    }
-    crate::quantity::ExactUnits::from_decimal(a).multiply_decimal_exact(b)
-}
-
-/// Check the integer coefficients, rather than rounded inverse subtraction:
-/// `(a + b) - a == b` can hold even when adding `b` discarded digits from `a`.
-#[cfg(test)]
-pub(crate) fn exact_nonnegative_sum(a: Decimal, b: Decimal) -> Option<Decimal> {
-    exact_nonnegative_total([a, b])
-}
-
-/// Sum custody quantities exactly, independent of lot iteration order. Partial
-/// sums may need more decimal digits than the final total. Only the final exact
-/// integer coefficient is converted to Decimal; no shares are rounded away.
-pub fn exact_nonnegative_total(values: impl IntoIterator<Item = Decimal>) -> Option<Decimal> {
-    crate::quantity::ExactUnits::total(values)?.to_decimal()
-}
-
 #[cfg(test)]
 mod precision_tests {
     use super::*;
@@ -347,59 +323,5 @@ mod precision_tests {
                 .is_err()
         );
         assert!(program.right_slope(&inputs, "x", "missing").is_err());
-    }
-
-    #[test]
-    fn exact_product_allows_wide_intermediates_but_never_rounding() {
-        let a = Decimal::from_str_exact("0.9094947017729282379150390625").unwrap();
-        let b = Decimal::from(1_099_511_627_776_u64);
-        assert!(a.mantissa().checked_mul(b.mantissa()).is_none());
-        let product = Some(Decimal::from(1_000_000_000_000_u64));
-        assert_eq!(exact_nonnegative_product(a, b), product);
-        assert_eq!(exact_nonnegative_product(b, a), product);
-        assert_eq!(
-            exact_nonnegative_product(Decimal::new(1, 28), Decimal::new(1, 1)),
-            None
-        );
-        assert_eq!(exact_nonnegative_product(Decimal::MAX, Decimal::TWO), None);
-        assert_eq!(exact_nonnegative_product(a, -b), None);
-    }
-
-    #[test]
-    fn exact_sum_rejects_loss_hidden_by_rounded_subtraction() {
-        let small = Decimal::new(1, 28);
-        let large = Decimal::from(100_000_000_000_000_u64);
-        let rounded = small.checked_add(large).unwrap();
-        assert_eq!(rounded - small, large);
-        assert_eq!(exact_nonnegative_sum(small, large), None);
-        assert_eq!(exact_nonnegative_sum(large, small), None);
-        assert_eq!(exact_nonnegative_sum(Decimal::MAX, Decimal::ONE), None);
-        assert_eq!(
-            exact_nonnegative_sum(small, small),
-            Some(small * Decimal::TWO)
-        );
-        assert_eq!(exact_nonnegative_sum(Decimal::ZERO, large), Some(large));
-    }
-
-    #[test]
-    fn custody_total_does_not_depend_on_lot_order_or_rounded_partial_sums() {
-        let large = Decimal::from(800);
-        let a = Decimal::new(6, 26);
-        let b = Decimal::new(4, 26);
-        assert_eq!(exact_nonnegative_sum(large, a), None);
-        let expected = Decimal::from_str_exact("800.0000000000000000000000001").unwrap();
-        for values in [
-            [large, a, b],
-            [large, b, a],
-            [a, large, b],
-            [b, large, a],
-            [a, b, large],
-            [b, a, large],
-        ] {
-            assert_eq!(exact_nonnegative_total(values), Some(expected));
-        }
-        assert_eq!(exact_nonnegative_total([]), Some(Decimal::ZERO));
-        assert_eq!(exact_nonnegative_total([large, -a]), None);
-        assert_eq!(exact_nonnegative_total([Decimal::MAX, Decimal::ONE]), None);
     }
 }

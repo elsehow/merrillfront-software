@@ -7,10 +7,7 @@ use domain::{
     time::Date,
 };
 use rust_decimal::Decimal;
-use tax::{
-    Jurisdiction, TaxReturnProjection, TaxYear, lines,
-    numeraire::{NominalReturnProjection, PriceLevel},
-};
+use tax::{Jurisdiction, TaxReturnProjection, TaxYear};
 
 fn fact(member: MemberId, year: i32, amount: i64) -> CashflowEvent {
     CashflowEvent::IncomeObserved {
@@ -100,51 +97,6 @@ fn allowance_is_separate_per_person_and_year_even_in_an_aggregate_view() {
     forecast.observe(&fact(alice, 2027, 100));
     assert_eq!(gain(&forecast, 2027), Decimal::from(50));
     assert_eq!(gain(&aggregate, 2027), Decimal::ZERO);
-}
-
-#[test]
-fn source_nominal_units_apply_allowance_before_return_reexpression() {
-    let member = MemberId::new();
-    let mut p = NominalReturnProjection::new(TaxReturnProjection::<CAD>::new_for_member(
-        Jurisdiction::Ca,
-        member,
-    ));
-    let mut event = fact(member, 2026, 100);
-    if let CashflowEvent::IncomeObserved { facets, .. } = &mut event {
-        facets.path_dependence = PathDependenceFacet::Independent;
-    }
-    p.observe_accounted(
-        &event,
-        cashflow::accounting::AccountingValuation::new(Decimal::from(3), Decimal::new(5, 1))
-            .unwrap(),
-    );
-    let year = p.return_for_year(TaxYear(2026));
-    assert_eq!(
-        year.as_nominal().line(lines::CA_T1_LINE_12700).amount(),
-        Decimal::from(100)
-    );
-    assert_eq!(
-        year.at_index(PriceLevel::new(Decimal::from(2)).unwrap())
-            .line(lines::CA_T1_LINE_12700)
-            .amount(),
-        Decimal::from(50)
-    );
-    let mut event = fact(member, 2026, -50);
-    if let CashflowEvent::IncomeObserved { facets, .. } = &mut event {
-        facets.path_dependence = PathDependenceFacet::Independent;
-    }
-    p.observe_accounted(
-        &event,
-        cashflow::accounting::AccountingValuation::new(Decimal::from(2), Decimal::new(8, 1))
-            .unwrap(),
-    );
-    assert_eq!(
-        p.return_for_year(TaxYear(2026))
-            .as_nominal()
-            .line(lines::CA_T1_LINE_12700)
-            .amount(),
-        Decimal::ZERO
-    );
 }
 
 #[test]

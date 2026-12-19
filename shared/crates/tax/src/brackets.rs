@@ -98,42 +98,6 @@ impl<C: CurrencyTag> BracketTable<C> {
     pub fn brackets(&self) -> &[Bracket<C>] {
         &self.brackets
     }
-
-    /// Compute total tax for `income` using these brackets.
-    /// Monotone non-decreasing in income (property test enforced).
-    pub fn tax_owed(&self, income: Currency<C>) -> Currency<C> {
-        Currency::new(crate::income::progressive(
-            income.amount(),
-            &self
-                .brackets
-                .iter()
-                .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
-                .collect::<Vec<_>>(),
-        ))
-    }
-
-    /// Apply CPI scaling to thresholds. Returns a new BracketTable
-    /// with thresholds scaled by `cpi_ratio = cpi(year) / cpi(base_year)`.
-    ///
-    /// `cpi_ratio` is a dimensionless ratio (not money or a rate), so it stays
-    /// a naked `Decimal`; thresholds scale via `Currency<C> * Decimal`. A
-    /// ratio that is not positive cannot keep the thresholds rising, and is
-    /// refused.
-    pub fn indexed(&self, cpi_ratio: Decimal) -> Result<Self, BracketParseError> {
-        Self::new(
-            self.base_year,
-            self.brackets
-                .iter()
-                .map(|b| Bracket {
-                    // `Currency<C> * Decimal` consumes the lhs; the threshold
-                    // sits behind a shared ref and `Currency<C>` is `Copy` only
-                    // when `C: Copy`, so reconstruct from the amount.
-                    threshold: Currency::<C>::new(b.threshold.amount() * cpi_ratio),
-                    marginal_rate: b.marginal_rate,
-                })
-                .collect(),
-        )
-    }
 }
 
 /// A malformed-bracket-YAML parse failure carrying a human-readable message.
@@ -193,64 +157,7 @@ pub(crate) fn parse_brackets_at<C: CurrencyTag>(
 mod tests {
     use super::*;
     use domain::currency::USD;
-    use proptest::prelude::*;
     use std::str::FromStr;
-
-    fn us_2026_fed_brackets_mfj() -> BracketTable<USD> {
-        // 2026 US federal MFJ brackets (placeholder; actual data lands
-        // in vendored YAML in Task 14).
-        BracketTable {
-            base_year: 2026,
-            brackets: vec![
-                Bracket {
-                    threshold: Currency::<USD>::zero(),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.10").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(23200, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.12").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(94300, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.22").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(201050, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.24").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(383900, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.32").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(487450, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.35").unwrap()),
-                },
-                Bracket {
-                    threshold: Currency::<USD>::new(Decimal::new(731200, 0)),
-                    marginal_rate: TaxRate::new(Decimal::from_str("0.37").unwrap()),
-                },
-            ],
-        }
-    }
-
-    #[test]
-    fn zero_income_zero_tax() {
-        assert_eq!(
-            us_2026_fed_brackets_mfj().tax_owed(Currency::<USD>::zero()),
-            Currency::<USD>::zero()
-        );
-    }
-
-    #[test]
-    fn first_bracket_full() {
-        // $23,200 at 10% = $2,320
-        let t = us_2026_fed_brackets_mfj();
-        assert_eq!(
-            t.tax_owed(Currency::<USD>::new(Decimal::new(23200, 0))),
-            Currency::<USD>::new(Decimal::new(2320, 0))
-        );
-    }
 
     #[test]
     fn parse_bracket_sequence_builds_typed_table() {
@@ -289,34 +196,5 @@ mod tests {
                 .unwrap();
         let err = parse_bracket_sequence::<USD>(&doc, 2026).unwrap_err();
         assert_eq!(err, BracketParseError("bracket threshold not i64".into()));
-    }
-
-    proptest! {
-        #[test]
-        fn brackets_monotone(income_a in 0u64..1_000_000, income_b in 0u64..1_000_000) {
-            let t = us_2026_fed_brackets_mfj();
-            let a = Currency::<USD>::new(Decimal::new(income_a as i64, 0));
-            let b = Currency::<USD>::new(Decimal::new(income_b as i64, 0));
-            let tax_a = t.tax_owed(a);
-            let tax_b = t.tax_owed(b);
-            if a <= b {
-                prop_assert!(tax_a <= tax_b, "tax({:?}) = {:?} > tax({:?}) = {:?}", a, tax_a, b, tax_b);
-            }
-        }
-
-        #[test]
-        fn brackets_continuous_at_thresholds(epsilon in 0u64..1000) {
-            // tax(threshold - ε) ≤ tax(threshold) ≤ tax(threshold + ε) within tolerance
-            let t = us_2026_fed_brackets_mfj();
-            let eps = Currency::<USD>::new(Decimal::new(epsilon as i64, 0));
-            for b in &t.brackets {
-                if b.threshold <= eps { continue; }
-                let below = t.tax_owed(b.threshold - eps);
-                let at = t.tax_owed(b.threshold);
-                let above = t.tax_owed(b.threshold + eps);
-                prop_assert!(below <= at, "below {:?} > at {:?} at threshold {:?}", below, at, b.threshold);
-                prop_assert!(at <= above, "at {:?} > above {:?} at threshold {:?}", at, above, b.threshold);
-            }
-        }
     }
 }

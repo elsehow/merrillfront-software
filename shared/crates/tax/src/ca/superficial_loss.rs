@@ -147,58 +147,7 @@ pub enum AssessmentBasis {
     WindowQuantities,
 }
 
-impl Assessment {
-    /// Tax-only correction, attributed to the original sale and already in
-    /// nominal CAD. Its eventual envelope may be recorded after window close;
-    /// the accounting adapter must retain the sale's source valuation and must
-    /// settle/reassess the affected year. This creates no cash or basis credit.
-    /// Records ITA §40(2)(g)(i) denial; annual inclusion remains in tax projection.
-    pub fn income_adjustment(
-        &self,
-        member: domain::id::MemberId,
-    ) -> Option<cashflow::CashflowEvent> {
-        nominal_adjustment(
-            member,
-            domain::time::Date::from_ymd(
-                self.disposed_at.year(),
-                self.disposed_at.month(),
-                self.disposed_at.day(),
-            )
-            .expect("validated calendar date"),
-            self.denied_nominal_cad,
-            "ca_superficial_loss_adjustment".into(),
-        )
-    }
-}
-
-// One tax-only observation convention for denial and replayed raw-gain deltas.
-fn nominal_adjustment(
-    member: domain::id::MemberId,
-    at: domain::time::Date,
-    amount: Currency<CAD>,
-    id: String,
-) -> Option<cashflow::CashflowEvent> {
-    use cashflow::{
-        CategoryFacet, CurrencyFacet, FacetBag, PathDependenceFacet, SocialInsuranceFacet, TaxFacet,
-    };
-    if amount.amount().is_zero() {
-        return None;
-    }
-    Some(cashflow::CashflowEvent::IncomeObserved {
-        id: id.into(),
-        category: "capital_gains".into(),
-        member,
-        amount: Currency::new(amount.amount()),
-        at,
-        facets: FacetBag {
-            category: CategoryFacet::TaxObservation,
-            path_dependence: PathDependenceFacet::Nominal,
-            tax: TaxFacet::RealizedGainCA,
-            social_insurance: SocialInsuranceFacet::None,
-            currency: CurrencyFacet::Cad,
-        },
-    })
-}
+impl Assessment {}
 
 /// Assess one otherwise-established ordinary capital loss. Unknown facts are
 /// explicit; never substitute zero purchases or zero ownership. No income,
@@ -654,59 +603,6 @@ mod tests {
     }
 
     #[test]
-    fn open_window_and_incomplete_closed_window_do_not_clear_the_loss() {
-        let mut r = request(10, 10, 10, 100);
-        r.purchases = None;
-        r.closing_ownership = None;
-        r.observed_through = date(2027, 1, 13);
-        assert_eq!(
-            assess(r.clone()).unwrap(),
-            Outcome::Pending {
-                closes_at: date(2027, 1, 14)
-            }
-        );
-        r.observed_through = date(2027, 1, 14);
-        assert_eq!(
-            assess(r.clone()).unwrap(),
-            Outcome::MissingEvidence {
-                closes_at: date(2027, 1, 14),
-                purchases: true,
-                closing_ownership: true,
-                acquisitions: false,
-            }
-        );
-        let mut unlisted = request(10, 10, 10, 100);
-        unlisted.acquisitions = None;
-        assert!(matches!(
-            assess(unlisted).unwrap(),
-            Outcome::MissingEvidence {
-                purchases: false,
-                closing_ownership: false,
-                acquisitions: true,
-                ..
-            }
-        ));
-        r.purchases = request(10, 10, 10, 100).purchases;
-        assert!(matches!(
-            assess(r.clone()).unwrap(),
-            Outcome::MissingEvidence {
-                purchases: false,
-                closing_ownership: true,
-                ..
-            }
-        ));
-        r.purchases = request(10, 0, 10, 100).purchases;
-        let a = result(r.clone());
-        assert_eq!(a.basis, AssessmentBasis::NoAcquisitions);
-        assert_eq!(a.denied_nominal_cad.amount(), Decimal::ZERO);
-        r.purchases = None;
-        r.closing_ownership = request(10, 10, 0, 100).closing_ownership;
-        let a = result(r.clone());
-        assert_eq!(a.basis, AssessmentBasis::NoClosingOwnership);
-        assert!(a.income_adjustment(domain::id::MemberId::new()).is_none());
-    }
-
-    #[test]
     fn reject_wrong_dates_future_observations_and_negative_quantities() {
         // Aggregate quantities reject negative evidence at decoding, before
         // assessment. Negative disposed quantities and losses still use its gate.
@@ -830,5 +726,57 @@ mod tests {
         assert_eq!(a.affected_units.amount(), Decimal::from(2));
         assert_eq!(a.denied_nominal_cad.amount(), Decimal::ZERO);
         assert_eq!(a.remaining_loss_nominal_cad.amount(), Decimal::new(1, 28));
+    }
+
+    #[test]
+    fn open_window_and_incomplete_closed_window_do_not_clear_the_loss() {
+        let mut r = request(10, 10, 10, 100);
+        r.purchases = None;
+        r.closing_ownership = None;
+        r.observed_through = date(2027, 1, 13);
+        assert_eq!(
+            assess(r.clone()).unwrap(),
+            Outcome::Pending {
+                closes_at: date(2027, 1, 14)
+            }
+        );
+        r.observed_through = date(2027, 1, 14);
+        assert_eq!(
+            assess(r.clone()).unwrap(),
+            Outcome::MissingEvidence {
+                closes_at: date(2027, 1, 14),
+                purchases: true,
+                closing_ownership: true,
+                acquisitions: false,
+            }
+        );
+        let mut unlisted = request(10, 10, 10, 100);
+        unlisted.acquisitions = None;
+        assert!(matches!(
+            assess(unlisted).unwrap(),
+            Outcome::MissingEvidence {
+                purchases: false,
+                closing_ownership: false,
+                acquisitions: true,
+                ..
+            }
+        ));
+        r.purchases = request(10, 10, 10, 100).purchases;
+        assert!(matches!(
+            assess(r.clone()).unwrap(),
+            Outcome::MissingEvidence {
+                purchases: false,
+                closing_ownership: true,
+                ..
+            }
+        ));
+        r.purchases = request(10, 0, 10, 100).purchases;
+        let a = result(r.clone());
+        assert_eq!(a.basis, AssessmentBasis::NoAcquisitions);
+        assert_eq!(a.denied_nominal_cad.amount(), Decimal::ZERO);
+        r.purchases = None;
+        r.closing_ownership = request(10, 10, 0, 100).closing_ownership;
+        let a = result(r.clone());
+        assert_eq!(a.basis, AssessmentBasis::NoClosingOwnership);
     }
 }

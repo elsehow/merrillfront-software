@@ -353,11 +353,6 @@ impl Custody {
         self.kinds.get(&account).copied()
     }
 
-    /// The pricing currency of a bound account.
-    pub fn account_currency(&self, account: AccountId) -> Option<CurrencyFacet> {
-        self.currencies.get(&account).copied()
-    }
-
     /// A bound lot's property and its shares per native unit.
     pub fn property_units(
         &self,

@@ -17,9 +17,6 @@ pub use settle::settle_year;
 pub use terminal::household_from_log;
 pub use threader::YearThreader;
 
-pub use settle::{
-    SettleOutcome, SurvivorFilingState, YearSettlement, filing_status_for_year,
-    settle_year_terminal,
-};
+pub use settle::{SettleOutcome, YearSettlement, settle_year_terminal};
 
 pub mod rebalance_warnings;

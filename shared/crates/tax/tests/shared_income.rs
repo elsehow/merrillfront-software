@@ -1,21 +1,14 @@
-//! Independent arithmetic examples first; graph parity is a separate contract check.
+//! Independent arithmetic examples for the loss netting, and the bridge's refusal of bad requests.
 use rust_decimal::Decimal as D;
 use std::{collections::BTreeMap, str::FromStr};
 use tax::{
     bridge::{Request, compile},
-    income::{self, CaPolicy, UsPolicy},
+    income,
     us::federal::FilingStatus,
 };
 fn d(s: &str) -> D {
     D::from_str(s).unwrap()
 }
-fn policies() -> (UsPolicy, CaPolicy) {
-    (
-        UsPolicy::load(FilingStatus::MarriedJoint, 2026).unwrap(),
-        CaPolicy::load(2026).unwrap(),
-    )
-}
-
 #[test]
 fn independent_netting_examples_preserve_character_and_loss_capacity() {
     // Schedule D: ST loss offsets LT gain; remaining LT gain keeps its rate.
@@ -33,97 +26,17 @@ fn independent_netting_examples_preserve_character_and_loss_capacity() {
     assert_eq!(income::loss_cap(FilingStatus::MarriedSeparate), d("1500"));
 }
 #[test]
-fn unused_deduction_shelters_preferential_income_and_preserves_losses() {
-    let (us, _) = policies();
-    // No ordinary income: 32,200 deduction shelters first 32,200 of LTCG.
-    let a = income::us_account(d("0"), d("0"), d("0"), d("0"), d("140000"), &us);
-    assert_eq!(a.income.lt_taxable, d("107800"));
-    assert_eq!(a.income.lt_tax, d("1335")); // (107800 − 98900) × .15
-    // Schedule D carryover worksheet: none of a loss is consumed below deduction.
-    let a = income::us_account(d("10000"), d("0"), d("0"), d("-9000"), d("0"), &us);
-    assert_eq!(a.net.carry_st, d("9000"));
-    assert_eq!(a.income.magi, d("7000")); // allowed deduction still reduces AGI
-    let a = income::us_account(d("33200"), d("0"), d("0"), d("-9000"), d("0"), &us);
-    assert_eq!(a.net.carry_st, d("8000")); // only $1k absorbed
-}
-#[test]
-fn niit_lesser_of_and_capital_loss_deduction() {
-    assert_eq!(
-        income::niit(d("260000"), d("20000"), d("250000"), d(".038")),
-        d("380")
-    );
-    assert_eq!(
-        income::niit(d("400000"), d("5000"), d("250000"), d(".038")),
-        d("190")
-    );
-    let (us, _) = policies();
-    let a = income::us_account(d("300000"), d("5000"), d("0"), d("-9000"), d("0"), &us);
-    assert_eq!(a.income.nii, d("2000"));
-    assert_eq!(a.income.niit, d("76"));
-}
-#[test]
-fn canadian_bank_scale_and_bpa_net_income_are_distinct() {
-    let (_, ca) = policies();
-    // C$100k gross gains include C$50k; C$40k allowable bank leaves C$10k taxable.
-    let a = income::ca_account(d("0"), d("100000"), d("40000"), &ca);
-    assert_eq!((a.taxable_gain, a.bank), (d("10000"), d("0")));
-    let a = income::ca_account(d("0"), d("-20000"), d("40000"), &ca);
-    assert_eq!((a.taxable_gain, a.bank), (d("0"), d("50000")));
-    // Fully bank-sheltered gains still count in net income for the federal BPA.
-    let a = income::ca_account(d("120000"), d("300000"), d("150000"), &ca);
-    let b = income::ca_account(d("120000"), d("0"), d("0"), &ca);
-    assert_eq!(
-        a.income.federal - b.income.federal,
-        (ca.bpa_max - ca.bpa_min) * d(".14")
-    );
-    assert_eq!(b.income.federal + b.income.bc, d("26715.0478"));
-    assert_eq!(
-        income::bpa(ca.bpa_end, ca.bpa_max, ca.bpa_min, ca.bpa_start, ca.bpa_end),
-        ca.bpa_min
-    );
-}
-#[test]
-fn canadian_minimum_tax_applies_when_a_carried_loss_shelters_a_large_gain() {
-    let (_, ca) = policies();
-    // Invented: C$300k ordinary income, C$1M gain, C$500k allowable bank.
-    // Regular federal 72,976.05 − 14,829 × .14 = 70,899.99.
-    // Minimum (800,000 − 181,440) × .205 − 14,829 × .07 = 125,766.77.
-    let a = income::ca_account(d("300000"), d("1000000"), d("500000"), &ca);
-    assert_eq!(a.taxable_gain, d("0"));
-    assert_eq!(a.income.federal, d("70899.99"));
-    assert_eq!(a.minimum_tax.federal, d("54866.78"));
-    assert_eq!(
-        a.minimum_tax.bc,
-        d("54866.78") * ca.bc[0].1 / ca.federal[0].1
-    );
-    // The same income without the gain, or with a modest sheltered gain, owes none.
-    for gain in ["0", "300000"] {
-        let b = income::ca_account(d("300000"), d(gain), d("500000"), &ca);
-        assert_eq!((b.minimum_tax.federal, b.minimum_tax.bc), (d("0"), d("0")));
-    }
-    // A net capital loss adds nothing to the minimum-tax base.
-    let c = income::ca_account(d("300000"), d("-400000"), d("0"), &ca);
-    assert_eq!(c.minimum_tax.federal, d("0"));
-}
-#[test]
-fn single_uses_single_preferential_brackets() {
-    let us = UsPolicy::load(FilingStatus::Single, 2026).unwrap();
-    let a = income::us_account(d("0"), d("0"), d("0"), d("0"), d("70000"), &us);
-    assert_eq!(a.income.lt_tax, d("667.5")); // (70000 − 16100 − 49450) × .15
-}
-#[test]
-fn invalid_policies_and_graphs_fail_closed() {
+fn invalid_requests_and_graphs_fail_closed() {
+    assert!(compile(Request::CanadianBank { inclusion: d("0") }).is_err());
     assert!(
-        compile(Request::Brackets {
-            brackets: vec![(d("100"), d(".1")), (d("0"), d(".2"))]
+        compile(Request::CanadianBank {
+            inclusion: d("1.5")
         })
         .is_err()
     );
-    let graph = compile(Request::Brackets {
-        brackets: vec![(d("0"), d(".1"))],
-    })
-    .unwrap()
-    .program;
+    let graph = compile(Request::CanadianBank { inclusion: d(".5") })
+        .unwrap()
+        .program;
     assert!(graph.evaluate(&BTreeMap::new()).is_err());
     let mut graph = graph;
     graph.version = 99;

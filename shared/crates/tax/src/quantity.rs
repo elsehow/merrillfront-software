@@ -79,132 +79,6 @@ impl ExactUnits {
             .then(|| Decimal::from_i128_with_scale(coefficient, self.scale))
     }
 
-    /// Exact unit conversion into a single Decimal receipt. Use unbounded
-    /// intermediate coefficients: trailing zeros can make a product fit even
-    /// when multiplying the two source coefficients would overflow i128.
-    pub fn multiply_decimal_exact(&self, factor: Decimal) -> Option<Decimal> {
-        self.multiply_decimal_units(factor)?.to_decimal()
-    }
-
-    /// Change quantity coordinates without imposing Decimal's receipt limit.
-    /// Intermediate property units must not round before matching custody.
-    pub fn multiply_decimal_units(&self, factor: Decimal) -> Option<Self> {
-        if factor < Decimal::ZERO {
-            return None;
-        }
-        Some(Self::normalized(
-            &self.coefficient * BigUint::from(factor.mantissa() as u128),
-            self.scale + factor.scale(),
-        ))
-    }
-
-    /// Convert property coordinates back to a native Decimal receipt only if
-    /// the division is exact. A repeating fraction is not disposable dust.
-    pub fn divide_decimal_exact(&self, divisor: Decimal) -> Option<Decimal> {
-        self.divide_decimal_units(divisor)?.to_decimal()
-    }
-
-    /// Exact finite-decimal coordinates, without imposing a single receipt's
-    /// coefficient limit. Repeating fractions remain unsupported.
-    pub fn divide_decimal_units(&self, divisor: Decimal) -> Option<Self> {
-        if divisor <= Decimal::ZERO {
-            return None;
-        }
-        let mut numerator = &self.coefficient * BigUint::from(10_u8).pow(divisor.scale());
-        let mut denominator =
-            BigUint::from(divisor.mantissa() as u128) * BigUint::from(10_u8).pow(self.scale);
-        let common = gcd(numerator.clone(), denominator.clone());
-        numerator /= &common;
-        denominator /= common;
-        let mut powers = [0, 0];
-        for (index, prime) in [2_u8, 5].into_iter().enumerate() {
-            let prime = BigUint::from(prime);
-            while &denominator % &prime == BigUint::from(0_u8) {
-                denominator /= &prime;
-                powers[index] += 1;
-            }
-        }
-        if denominator != BigUint::from(1_u8) {
-            return None;
-        }
-        let scale = powers[0].max(powers[1]);
-        Some(Self::normalized(
-            numerator
-                * BigUint::from(2_u8).pow(scale - powers[0])
-                * BigUint::from(5_u8).pow(scale - powers[1]),
-            scale,
-        ))
-    }
-
-    /// Represent one exact interval as positive Decimal custody pieces. Both
-    /// native and converted property quantities must fit each receipt. Nothing
-    /// is rounded: their unbounded sum equals this interval exactly.
-    pub fn decimal_parts(&self, factor: Decimal) -> Option<Vec<Decimal>> {
-        if factor <= Decimal::ZERO || self.scale > 28 {
-            return None;
-        }
-        if self.is_zero() {
-            return Some(vec![]);
-        }
-        let receipt = |units: &Self| {
-            units.multiply_decimal_exact(factor)?;
-            units.to_decimal()
-        };
-        if let Some(single) = receipt(self) {
-            return Some(vec![single]);
-        }
-        // Common native/property quantum, in 1e-28 native units. Expressing
-        // the count in decimal place values gives exact, bounded-size pieces.
-        let denominator = BigUint::from(10_u8).pow(factor.scale());
-        let quantum = &denominator
-            / gcd(
-                BigUint::from(factor.mantissa() as u128),
-                denominator.clone(),
-            );
-        let units = self.at_scale(28);
-        if &units % &quantum != BigUint::from(0_u8) {
-            return None;
-        }
-        let digits = (units / &quantum).to_str_radix(10);
-        let mut parts: Vec<Decimal> = vec![];
-        for (index, digit) in digits.bytes().enumerate() {
-            if digit == b'0' {
-                continue;
-            }
-            let power = u32::try_from(digits.len() - index - 1).ok()?;
-            let atom = Self::normalized(&quantum * BigUint::from(10_u8).pow(power), 28);
-            let value = receipt(&atom)?;
-            for _ in 0..digit - b'0' {
-                if let Some(last) = parts.last_mut()
-                    && let Some(merged) = receipt(&Self::from_decimal(*last).add(&atom))
-                {
-                    *last = merged;
-                } else {
-                    parts.push(value);
-                }
-            }
-        }
-        Some(parts)
-    }
-
-    /// Presentation/selection coordinate only, never custody accounting.
-    /// A loss of `cents` over `whole` shares, up to the end of `self` of
-    /// them, rounded down to a cent: `cents × self / whole`, worked out
-    /// exactly, as `portfolio::replacement::Shares::part_of` divides a loss.
-    /// All of it once `self` reaches `whole`, and nothing of no shares.
-    pub fn part_of_cents(&self, whole: &Self, cents: u64) -> u64 {
-        if whole.is_zero() || self.is_zero() {
-            return 0;
-        }
-        if self >= whole {
-            return cents;
-        }
-        let (upto, whole) = self.ratio(whole).expect("checked: below the whole");
-        let digits = (BigUint::from(cents) * upto / whole).to_u64_digits();
-        assert!(digits.len() <= 1, "a part of a loss is below the loss");
-        digits.first().copied().unwrap_or(0)
-    }
-
     /// A loss of `money` over `whole` shares, up to the end of `self` of
     /// them, rounded down to a cent: `money × self / whole`, worked out
     /// exactly, as [`Self::part_of_cents`] divides a loss in whole cents.
@@ -271,33 +145,6 @@ impl ExactUnits {
         )
     }
 
-    /// Combine two nonnegative per-unit monetary costs. Keep both weighted
-    /// costs exact until rounding the final average to Decimal, nearest/even.
-    /// In particular, neither pool total nor their sum is rounded first.
-    pub(crate) fn weighted_unit_money(
-        &self,
-        unit_cost: Decimal,
-        other: &Self,
-        other_unit_cost: Decimal,
-    ) -> Option<Decimal> {
-        if unit_cost < Decimal::ZERO || other_unit_cost < Decimal::ZERO {
-            return None;
-        }
-        let product = |units: &Self, cost: Decimal| {
-            Self::normalized(
-                &units.coefficient * BigUint::from(cost.mantissa() as u128),
-                units.scale + cost.scale(),
-            )
-        };
-        let cost = product(self, unit_cost).add(&product(other, other_unit_cost));
-        let units = self.add(other);
-        rounded_ratio(
-            cost.coefficient * BigUint::from(10_u8).pow(units.scale),
-            units.coefficient * BigUint::from(10_u8).pow(cost.scale),
-            false,
-        )
-    }
-
     /// `unit_cost + added_total / units`, rounded once to nearest/even. Do not
     /// multiply the old unit cost into a rounded total and divide it back:
     /// that can move the old cost even when the adjustment is negligible.
@@ -316,15 +163,6 @@ impl ExactUnits {
             false,
         )
     }
-}
-
-fn gcd(mut a: BigUint, mut b: BigUint) -> BigUint {
-    while b != BigUint::from(0_u8) {
-        let remainder = &a % &b;
-        a = b;
-        b = remainder;
-    }
-    a
 }
 
 fn rounded_ratio(numerator: BigUint, denominator: BigUint, negative: bool) -> Option<Decimal> {
@@ -351,66 +189,6 @@ fn rounded_ratio(numerator: BigUint, denominator: BigUint, negative: bool) -> Op
         }
     }
     None
-}
-
-/// Neighbors on every decimal grid where both native units and converted
-/// property shares can be represented exactly. Ordered by exact distance,
-/// lower quantity first on ties. This supplies numerical candidates only;
-/// callers still enforce source custody, direction and monetary error limits.
-pub fn conversion_neighbors(value: Decimal, factor: Decimal) -> Result<Vec<Decimal>, &'static str> {
-    if value < Decimal::ZERO || factor <= Decimal::ZERO {
-        return Err("unit conversion requires nonnegative units and a positive factor");
-    }
-    let factor = factor.normalize();
-    let mut coefficient = factor.mantissa() as u128;
-    let mut twos = 0;
-    let mut fives = 0;
-    while coefficient % 2 == 0 {
-        coefficient /= 2;
-        twos += 1;
-    }
-    while coefficient % 5 == 0 {
-        coefficient /= 5;
-        fives += 1;
-    }
-    // Express all quantities as integers in 1e-28 native units. Decimal
-    // representations at native scale s require multiples of 10^(28-s).
-    // A property scale t additionally requires n * factor_coefficient to be
-    // divisible by 10^(28+factor_scale-t). Only factors 2 and 5 cancel powers
-    // of ten; the least common multiple gives the exact shared grid.
-    let mut grids = std::collections::BTreeSet::new();
-    for native_scale in 0..=28 {
-        for property_scale in 0..=28 {
-            let conversion_power = 28 + factor.scale() - property_scale;
-            let power2 = (28 - native_scale).max(conversion_power.saturating_sub(twos));
-            let power5 = (28 - native_scale).max(conversion_power.saturating_sub(fives));
-            grids.insert(BigUint::from(2_u8).pow(power2) * BigUint::from(5_u8).pow(power5));
-        }
-    }
-    let source = ExactUnits::from_decimal(value).at_scale(28);
-    let mut candidates = std::collections::BTreeMap::new();
-    for grid in grids {
-        let lower = (&source / &grid) * &grid;
-        for units in [lower.clone(), lower + grid] {
-            let exact = ExactUnits::normalized(units.clone(), 28);
-            if let Some(quantity) = exact.to_decimal()
-                && exact.multiply_decimal_exact(factor).is_some()
-            {
-                let distance = if units >= source {
-                    &units - &source
-                } else {
-                    &source - &units
-                };
-                candidates.insert(quantity, distance);
-            }
-        }
-    }
-    let mut candidates: Vec<_> = candidates.into_iter().collect();
-    candidates.sort_by(|(a, da), (b, db)| da.cmp(db).then_with(|| a.cmp(b)));
-    Ok(candidates
-        .into_iter()
-        .map(|(quantity, _)| quantity)
-        .collect())
 }
 
 impl Ord for ExactUnits {
@@ -549,120 +327,9 @@ impl<'de, C: CurrencyTag> Deserialize<'de> for ExactCurrency<C> {
 mod tests {
     use super::*;
     use proptest::prelude::*;
+
     fn d(s: &str) -> Decimal {
         s.parse().unwrap()
-    }
-
-    #[test]
-    fn exact_property_coordinates_roundtrip_without_receipt_rounding() {
-        let native = ExactUnits::from_decimal(d("0.00937319880047294"));
-        let scale = d("0.006181998232");
-        let property = native.multiply_decimal_units(scale).unwrap();
-        assert!(property.to_decimal().is_none());
-        assert_eq!(property.divide_decimal_exact(scale), native.to_decimal());
-        assert_eq!(
-            ExactUnits::from_decimal(d("1")).divide_decimal_exact(d("3")),
-            None
-        );
-        assert_eq!(
-            ExactUnits::from_decimal(d("3")).divide_decimal_exact(d("0.3")),
-            Some(d("10"))
-        );
-        assert_eq!(ExactUnits::default().divide_decimal_exact(d("0")), None);
-        assert_eq!(native.multiply_decimal_units(d("-1")), None);
-    }
-
-    #[test]
-    fn wide_custody_remainder_is_retained_as_exact_decimal_pieces() {
-        let whole = ExactUnits::from_decimal(d("9213.31847492538"));
-        let matched = ExactUnits::from_decimal(d("0.000000000002976623005925668"));
-        let remainder = whole.checked_sub(&matched).unwrap();
-        assert!(remainder.to_decimal().is_none());
-        assert_eq!(
-            remainder.divide_decimal_units(Decimal::ONE),
-            Some(remainder.clone())
-        );
-        for factor in [Decimal::ONE, d("0.5"), d("100")] {
-            let parts = remainder.decimal_parts(factor).unwrap();
-            assert!(parts.len() > 1);
-            assert!(parts.iter().all(|part| *part > Decimal::ZERO));
-            assert_eq!(ExactUnits::total(parts.iter().copied()).unwrap(), remainder);
-            let converted = ExactUnits::total(parts.iter().map(|part| {
-                ExactUnits::from_decimal(*part)
-                    .multiply_decimal_exact(factor)
-                    .unwrap()
-            }))
-            .unwrap();
-            assert_eq!(converted, remainder.multiply_decimal_units(factor).unwrap());
-        }
-        assert!(matched.decimal_parts(d("0.01")).is_none());
-        assert!(matched.divide_decimal_units(d("0.3")).is_none());
-    }
-
-    proptest! {
-        #[test]
-        fn decomposition_conserves_both_unit_systems(
-            a in 1_u64..u64::MAX, b in 1_u64..u64::MAX,
-            a_scale in 0_u32..=28, b_scale in 0_u32..=28,
-            factor in prop_oneof![Just(d("1")),Just(d("0.5")),Just(d("3.25")),Just(d("1000"))],
-        ) {
-            let a = ExactUnits::from_decimal(Decimal::from_i128_with_scale(a.into(),a_scale));
-            let b = ExactUnits::from_decimal(Decimal::from_i128_with_scale(b.into(),b_scale));
-            let (Some(ap),Some(bp)) = (a.multiply_decimal_exact(factor),b.multiply_decimal_exact(factor)) else {
-                return Ok(());
-            };
-            let whole = a.add(&b);
-            let parts = whole.decimal_parts(factor).unwrap();
-            prop_assert!(parts.iter().all(|q| *q > Decimal::ZERO));
-            prop_assert_eq!(ExactUnits::total(parts.iter().copied()).unwrap(),whole.clone());
-            let converted = ExactUnits::total(parts.into_iter().map(|q| {
-                ExactUnits::from_decimal(q).multiply_decimal_exact(factor).unwrap()
-            })).unwrap();
-            prop_assert_eq!(converted,ExactUnits::total([ap,bp]).unwrap());
-            prop_assert_eq!(whole.multiply_decimal_units(factor).unwrap().divide_decimal_units(factor),Some(whole));
-        }
-    }
-
-    #[test]
-    fn converted_quantity_neighbors_include_fractional_decimal_steps() {
-        let value = d("0.00937319880047294");
-        let factor = d("0.006181998232");
-        assert_eq!(
-            ExactUnits::from_decimal(value).multiply_decimal_exact(factor),
-            None
-        );
-        let neighbors = conversion_neighbors(value, factor).unwrap();
-        assert_eq!(neighbors[0], d("0.0093731988004729375"));
-        assert!(neighbors.contains(&d("0.00937319880047295")));
-        for quantity in neighbors {
-            assert!(
-                ExactUnits::from_decimal(quantity)
-                    .multiply_decimal_exact(factor)
-                    .is_some()
-            );
-        }
-        assert!(conversion_neighbors(Decimal::ONE, Decimal::ZERO).is_err());
-    }
-
-    #[test]
-    fn nearest_conversion_matches_exhaustive_small_integer_search() {
-        // At the 1e-28 boundary, exact property units must be whole multiples
-        // of that quantum. Independently enumerate them using integer modulo;
-        // this catches missing 2/5 cancellation grids and wrong tie direction.
-        for (coefficient, scale) in [(1, 1), (2, 1), (5, 1), (8, 1), (125, 2), (128, 2)] {
-            let factor = Decimal::new(coefficient, scale);
-            for native in 1_i64..=24 {
-                let value = Decimal::new(native, 28);
-                let expected = (0_i64..=1000)
-                    .filter(|units| units * coefficient % 10_i64.pow(scale) == 0)
-                    .min_by_key(|units| ((units - native).abs(), *units))
-                    .unwrap();
-                assert_eq!(
-                    conversion_neighbors(value, factor).unwrap()[0],
-                    Decimal::new(expected, 28)
-                );
-            }
-        }
     }
 
     #[test]
@@ -722,37 +389,6 @@ mod tests {
         assert_eq!(units.add_per_unit_money(basis, d("3e-28")), Some(basis));
         assert_eq!(
             ExactUnits::default().add_per_unit_money(d("1"), d("1")),
-            None
-        );
-    }
-
-    #[test]
-    fn weighted_unit_cost_preserves_equal_costs_and_exact_quantity_weights() {
-        let a: ExactUnits = "884.99255274529828435919201832".parse().unwrap();
-        let b = ExactUnits::from_decimal(d("68.93700795598534999999999998"));
-        let cost = d("81.8856792692136217092714377");
-        assert_eq!(a.weighted_unit_money(cost, &b, cost), Some(cost));
-        assert_eq!(
-            a.weighted_unit_money(cost, &ExactUnits::default(), d("0")),
-            Some(cost)
-        );
-        let two = ExactUnits::from_decimal(d("2"));
-        let three = ExactUnits::from_decimal(d("3"));
-        assert_eq!(
-            two.weighted_unit_money(d("10"), &three, d("20")),
-            Some(d("16"))
-        );
-        assert_eq!(
-            three.weighted_unit_money(d("20"), &two, d("10")),
-            Some(d("16"))
-        );
-        assert_eq!(
-            two.weighted_unit_money(Decimal::MAX, &three, Decimal::MAX),
-            Some(Decimal::MAX)
-        );
-        assert_eq!(two.weighted_unit_money(d("-1"), &three, d("20")), None);
-        assert_eq!(
-            ExactUnits::default().weighted_unit_money(d("1"), &ExactUnits::default(), d("1")),
             None
         );
     }

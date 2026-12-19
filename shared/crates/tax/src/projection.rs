@@ -80,26 +80,13 @@ impl<C: CurrencyTag> TaxReturnProjection<C> {
     }
 
     /// Set the CAD→USD FX rate used at the USD↔CAD seam (bead 1th). `rate`
-    /// is CAD→USD (multiply), e.g. `fx::cad_to_usd_rate_from_level(level)`
-    /// from the path's `SYNTH_CADUSD` level. Builder style; default (unset)
+    /// is CAD→USD (multiply), the reciprocal of the path's `SYNTH_CADUSD`
+    /// level. Builder style; default (unset)
     /// is the pinned constant. Setting it to `pinned_cad_usd()` reproduces the
     /// v2.0.0 numbers exactly.
     pub fn with_fx_rate(mut self, rate: ExchangeRate<CAD, USD>) -> Self {
         self.fx_cad_to_usd_rate = rate;
         self
-    }
-
-    /// In-place form of [`Self::with_fx_rate`] for a long-lived projection
-    /// whose path FX rate is discovered AFTER construction (e.g.
-    /// `tax-optimize`'s incremental `SettlementProjectionCache`, which builds
-    /// its US/CA projections at `new()` before any path `SYNTH_CADUSD` level is
-    /// known, then sets the realized rate on each settlement turn). The rate is
-    /// applied at `observe` time (the USD↔CAD entry conversion), so setting it
-    /// before the projection observes any event makes it byte-identical to
-    /// having constructed it `with_fx_rate(rate)`. `pinned_cad_usd()` reproduces
-    /// the default exactly.
-    pub fn set_fx_rate(&mut self, rate: ExchangeRate<CAD, USD>) {
-        self.fx_cad_to_usd_rate = rate;
     }
 
     /// Fold one `CashflowEvent` into the per-year return. Income events are
@@ -410,6 +397,14 @@ mod tests {
     use domain::time::Date;
     use rust_decimal::Decimal;
 
+    /// The CAD to USD rate a path level (CAD per USD) implies: its reciprocal.
+    fn path_rate(level: Decimal) -> ExchangeRate<CAD, USD> {
+        ExchangeRate::new(
+            Decimal::ONE / level,
+            domain::time::Timestamp::from_date(Date::from_ymd(2026, 1, 1).unwrap()),
+        )
+    }
+
     #[test]
     fn cad_income_and_opening_ledger_keep_native_return_amounts() {
         let member = MemberId::from_path_local(0, 0);
@@ -551,60 +546,6 @@ mod tests {
             .expect("US salary line populated")
             .amount();
         assert_eq!(us_line, usd_amount, "US line stores raw USD");
-    }
-
-    /// bead 1th / ADR 0054: a CA projection built with an explicit path FX
-    /// rate converts USD income → CAD at that rate, not the pinned 0.73.
-    /// `with_fx_rate(pinned_cad_usd())` reproduces the default exactly.
-    #[test]
-    fn ca_projection_uses_path_fx_rate_when_set() {
-        use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet};
-        use domain::id::MemberId;
-
-        let usd_amount = Decimal::new(100_000, 0);
-        let make = || CashflowEvent::IncomeObserved {
-            id: "inc".into(),
-            category: "income".into(),
-            member: MemberId::new(),
-            amount: Currency::<USD>::new(usd_amount),
-            at: Date::from_ymd(2026, 6, 15).unwrap(),
-            facets: FacetBag {
-                category: CategoryFacet::Income,
-                path_dependence: PathDependenceFacet::Independent,
-                tax: cashflow::TaxFacet::EmploymentSalary,
-                social_insurance: cashflow::SocialInsuranceFacet::None,
-                currency: cashflow::CurrencyFacet::Usd,
-            },
-        };
-        let ca_line = |proj: &mut TaxReturnProjection<CAD>| {
-            proj.observe(&make());
-            proj.return_for_year(TaxYear(2026))
-                .line_items
-                .get("ca_t1_line_10100")
-                .expect("CA salary line")
-                .amount()
-        };
-
-        // Path level 1.40 → CAD→USD rate ≈ 0.714 → USD→CAD divides by 0.714 →
-        // 100_000 / 0.714 ≈ 140_000 CAD (vs pinned 100_000/0.73 ≈ 136_986).
-        let rate_140 = crate::fx::cad_to_usd_rate_from_level(Decimal::new(140, 2));
-        let mut ca_path = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca).with_fx_rate(rate_140);
-        let path_cad = ca_line(&mut ca_path);
-
-        let mut ca_pinned = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca)
-            .with_fx_rate(crate::fx::pinned_cad_usd());
-        let pinned_cad = ca_line(&mut ca_pinned);
-
-        // Weaker CAD (level 1.40) → more CAD per USD → a LARGER CAD line.
-        assert!(
-            path_cad > pinned_cad,
-            "path level 1.40 must yield more CAD than pinned: path={path_cad} pinned={pinned_cad}"
-        );
-
-        // Byte-identity: with_fx_rate(PINNED) == the default constructor.
-        let mut ca_default = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca);
-        let default_cad = ca_line(&mut ca_default);
-        assert_eq!(pinned_cad, default_cad);
     }
 
     /// The deferred-account distribution facets land on the right
@@ -1173,57 +1114,6 @@ mod tests {
         assert_eq!(r2.foreign_withholding_paid.amount(), Decimal::ZERO);
     }
 
-    #[test]
-    fn us_fund_capital_cash_is_us_gain_but_canadian_foreign_income() {
-        use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet};
-        let owner = MemberId::new();
-        let other = MemberId::new();
-        let event = CashflowEvent::IncomeObserved {
-            id: "fund_capital_distribution".into(),
-            category: "capital_distributions".into(),
-            member: owner,
-            amount: Currency::<USD>::new(Decimal::new(100, 0)),
-            at: Date::from_ymd(2026, 6, 15).unwrap(),
-            facets: FacetBag {
-                category: CategoryFacet::TaxObservation,
-                path_dependence: PathDependenceFacet::Independent,
-                tax: TaxFacet::CapitalGainDistributionUS,
-                social_insurance: cashflow::SocialInsuranceFacet::None,
-                currency: cashflow::CurrencyFacet::Usd,
-            },
-        };
-        let mut us = TaxReturnProjection::<USD>::new(Jurisdiction::Us);
-        us.observe(&event);
-        let r = us.return_for_year(TaxYear(2026));
-        assert_eq!(
-            r.line(lines::US_1040_SCH_D_LONG_TERM).amount(),
-            Decimal::new(100, 0)
-        );
-        assert_eq!(r.form_lines().count(), 1);
-        assert_eq!(r.foreign_source_income.amount(), Decimal::ZERO);
-        // The historical level is CAD per USD; the helper returns its inverse.
-        // 1 USD = 2 CAD therefore supplies a CAD-to-USD rate of 0.5.
-        let fx = crate::fx::cad_to_usd_rate_from_level(Decimal::new(2, 0));
-        assert_eq!(fx.rate(), Decimal::new(5, 1));
-        let mut ca =
-            TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, owner).with_fx_rate(fx);
-        ca.observe(&event);
-        let r = ca.return_for_year(TaxYear(2026));
-        assert_eq!(
-            r.line(lines::CA_T1_LINE_12100_FOREIGN).amount(),
-            Decimal::new(200, 0)
-        );
-        assert_eq!(r.form_lines().count(), 1, "no Canadian capital-gain entry");
-        let mut wrong_owner = TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, other);
-        wrong_owner.observe(&event);
-        assert!(
-            wrong_owner
-                .return_for_year(TaxYear(2026))
-                .line_items
-                .is_empty()
-        );
-    }
-
     /// On a CA (CAD) return the withholding carry and foreign-source income
     /// convert USD→CAD at entry, exactly like the foreign-income lines.
     #[test]
@@ -1260,5 +1150,110 @@ mod tests {
         // withholding carry is NOT on any line.
         assert_eq!(r.line("ca_t1_line_12100_foreign").amount(), src_cad);
         assert!(!r.line_items.contains_key("ca_t2209_foreign_tax_paid"));
+    }
+
+    /// bead 1th / ADR 0054: a CA projection built with an explicit path FX
+    /// rate converts USD income → CAD at that rate, not the pinned 0.73.
+    /// `with_fx_rate(pinned_cad_usd())` reproduces the default exactly.
+    #[test]
+    fn ca_projection_uses_path_fx_rate_when_set() {
+        use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet};
+        use domain::id::MemberId;
+
+        let usd_amount = Decimal::new(100_000, 0);
+        let make = || CashflowEvent::IncomeObserved {
+            id: "inc".into(),
+            category: "income".into(),
+            member: MemberId::new(),
+            amount: Currency::<USD>::new(usd_amount),
+            at: Date::from_ymd(2026, 6, 15).unwrap(),
+            facets: FacetBag {
+                category: CategoryFacet::Income,
+                path_dependence: PathDependenceFacet::Independent,
+                tax: cashflow::TaxFacet::EmploymentSalary,
+                social_insurance: cashflow::SocialInsuranceFacet::None,
+                currency: cashflow::CurrencyFacet::Usd,
+            },
+        };
+        let ca_line = |proj: &mut TaxReturnProjection<CAD>| {
+            proj.observe(&make());
+            proj.return_for_year(TaxYear(2026))
+                .line_items
+                .get("ca_t1_line_10100")
+                .expect("CA salary line")
+                .amount()
+        };
+
+        // Path level 1.40 → CAD→USD rate ≈ 0.714 → USD→CAD divides by 0.714 →
+        // 100_000 / 0.714 ≈ 140_000 CAD (vs pinned 100_000/0.73 ≈ 136_986).
+        let rate_140 = path_rate(Decimal::new(140, 2));
+        let mut ca_path = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca).with_fx_rate(rate_140);
+        let path_cad = ca_line(&mut ca_path);
+
+        let mut ca_pinned = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca)
+            .with_fx_rate(crate::fx::pinned_cad_usd());
+        let pinned_cad = ca_line(&mut ca_pinned);
+
+        // Weaker CAD (level 1.40) → more CAD per USD → a LARGER CAD line.
+        assert!(
+            path_cad > pinned_cad,
+            "path level 1.40 must yield more CAD than pinned: path={path_cad} pinned={pinned_cad}"
+        );
+
+        // Byte-identity: with_fx_rate(PINNED) == the default constructor.
+        let mut ca_default = TaxReturnProjection::<CAD>::new(Jurisdiction::Ca);
+        let default_cad = ca_line(&mut ca_default);
+        assert_eq!(pinned_cad, default_cad);
+    }
+
+    #[test]
+    fn us_fund_capital_cash_is_us_gain_but_canadian_foreign_income() {
+        use cashflow::{CategoryFacet, FacetBag, PathDependenceFacet};
+        let owner = MemberId::new();
+        let other = MemberId::new();
+        let event = CashflowEvent::IncomeObserved {
+            id: "fund_capital_distribution".into(),
+            category: "capital_distributions".into(),
+            member: owner,
+            amount: Currency::<USD>::new(Decimal::new(100, 0)),
+            at: Date::from_ymd(2026, 6, 15).unwrap(),
+            facets: FacetBag {
+                category: CategoryFacet::TaxObservation,
+                path_dependence: PathDependenceFacet::Independent,
+                tax: TaxFacet::CapitalGainDistributionUS,
+                social_insurance: cashflow::SocialInsuranceFacet::None,
+                currency: cashflow::CurrencyFacet::Usd,
+            },
+        };
+        let mut us = TaxReturnProjection::<USD>::new(Jurisdiction::Us);
+        us.observe(&event);
+        let r = us.return_for_year(TaxYear(2026));
+        assert_eq!(
+            r.line(lines::US_1040_SCH_D_LONG_TERM).amount(),
+            Decimal::new(100, 0)
+        );
+        assert_eq!(r.form_lines().count(), 1);
+        assert_eq!(r.foreign_source_income.amount(), Decimal::ZERO);
+        // The historical level is CAD per USD; the helper returns its inverse.
+        // 1 USD = 2 CAD therefore supplies a CAD-to-USD rate of 0.5.
+        let fx = path_rate(Decimal::new(2, 0));
+        assert_eq!(fx.rate(), Decimal::new(5, 1));
+        let mut ca =
+            TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, owner).with_fx_rate(fx);
+        ca.observe(&event);
+        let r = ca.return_for_year(TaxYear(2026));
+        assert_eq!(
+            r.line(lines::CA_T1_LINE_12100_FOREIGN).amount(),
+            Decimal::new(200, 0)
+        );
+        assert_eq!(r.form_lines().count(), 1, "no Canadian capital-gain entry");
+        let mut wrong_owner = TaxReturnProjection::<CAD>::new_for_member(Jurisdiction::Ca, other);
+        wrong_owner.observe(&event);
+        assert!(
+            wrong_owner
+                .return_for_year(TaxYear(2026))
+                .line_items
+                .is_empty()
+        );
     }
 }

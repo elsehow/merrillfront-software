@@ -16,8 +16,8 @@
 //! reference and high estimates.
 //! `canadian_pools` names the pool of each symbol by the same rule.
 //! `evaluate_bridge` evaluates the shared arithmetic bridge (law parameters,
-//! dates, small tax expressions and plan valuation) and can return right
-//! slopes of its outputs.
+//! dates and a small tax expression) and can return right slopes of its
+//! outputs.
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json, to_value};

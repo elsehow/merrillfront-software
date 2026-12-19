@@ -1630,25 +1630,10 @@ returns", below), deferrals before tax into a 401(k), 403(b) or governmental
 §457(b) plan among it, with what the sponsoring employer paid the year
 before.
 
-**Where production computes it today** (`shared/crates`), for the swap:
-
-* Gross income by kind, and a return's assembly: `tax-optimize/src/settle.rs`
-  from Form 1040 lines filled by `tax/src/facet.rs`.
-* §1 and §1(h): `tax/src/income.rs` (`us_return`, `us_income`), with
-  `tax/src/brackets.rs`, `tax/src/us/federal.rs` and `tax/src/us/cap_gains.rs`.
-* The standard deduction: `tax/src/us/federal.rs` (`standard_deduction`),
-  applied in `settle.rs`; no §63(f) amount for age 65.
-* §219, §86, §55 to 59, §72(t), §151(d)(5)(C) and the deferral limits: not
-  computed anywhere found.
-* Retirement distributions: `tax/src/facet.rs` puts each whole on a 1040 line
-  (a Roth IRA's on a tax-free line); no basis is recovered.
-* RRSP deferral and Roth treatment under the treaty:
-  `tax/src/treaty/article_xviii.rs`; XVIII(5) is not computed.
-* The NIIT: `tax/src/us/niit.rs` and `tax/src/income.rs` (`niit`), on income
-  before any adjustment.
-* The credit: `tax/src/treaty/article_xxiv.rs` (`compute_ftc`) and
-  `settle.rs`.
-* A nonresident's tax: not computed.
+**Production** (`shared/crates`) assesses a US return with this engine alone:
+`tax-optimize/src/settle.rs` hands it the year's reported lines, filled by
+`tax/src/facet.rs`, and `tax/src/engine.rs` runs the extracted code. The
+arithmetic production once had of its own for a return is removed.
 
 ## A year's returns
 
@@ -2261,26 +2246,20 @@ Eligibility and the §877A exclusion allocation remain outside that proof.
 
 The rest of this section compares production's schedules with the specification:
 
-`shared/crates/tax/tests/spec_tax_agreement.rs` converts every bracket
-schedule production ships to the specification's form, exactly: US ordinary
-income for married filing jointly, a qualifying surviving spouse and a single
-filer, US long-term gains for married and single filers, Canada federal, and
-British Columbia. On invented incomes, including some within a few cents of a
-threshold, production's tax rounded down to a cent is the specification's, and
-production's exact tax keeps all three claims. So does British Columbia's
-schedule once the simulation restates its thresholds in federal indexed
-units, which the specification cannot write down exactly. The specification's
-tax is not extracted to Rust; the test transcribes it.
+`shared/crates/tax/tests/spec_tax_agreement.rs` checks that the 2026 US
+schedules the engine is given (`tax::engine::figures`) are the specification's
+`US.rates2026`, threshold by threshold: ordinary income and long-term gains
+for a joint return, a return filed separately and an unmarried individual.
+The specification's tax is not extracted to Rust; the test transcribes it and
+checks Rev. Proc. 2025-32's tax at a threshold of each table.
 
 Production's schedule type, `BracketTable`, is well formed by construction,
 as the specification's is: thresholds from zero up, each above the one
 before, and every rate from 0 to 100% (`brackets::check_brackets`). Brackets
-that are not are refused when a table is built, read from YAML or read from
-JSON, and `bridge::compile` runs the same check on the brackets it is sent.
+that are not are refused when a table is built or read from YAML.
 Thresholds out of order, a negative rate, a rate over 100% and a negative
 threshold each have a test. Production also refuses two brackets at one
-threshold, which the specification can write down as a band of no width, as
-the bridge always has.
+threshold, which the specification can write down as a band of no width.
 
 For a whole return, deductions, credits and the source of a gain can change
 as income rises. The schedule theorems alone cannot bound the resulting
@@ -2300,17 +2279,10 @@ Both regressions read the actual source on both US returns. The native
 currency example in `taxes/tests/examples.rs` checks the threshold at equality
 and a cent above, with independent US and Canadian gains and a payment quote.
 
-**Where production computes a Canadian return today**, for the engine swap
-(roadmap item 13): the federal schedule and basic personal amount in
-`shared/crates/tax/src/ca/federal.rs` and the kernel `ca_income` in
-`shared/crates/tax/src/income.rs`; BC in `ca/bc.rs`; the gross-up and
-dividend credits in `ca/dividends.rs`; CPP, CPP2 and EI in `ca/cpp_ei.rs`;
-the minimum tax in `income.rs` (`ca_minimum_tax`); Canada's foreign tax credit
-in `tax/src/treaty/article_xxiv.rs`; the deemed disposition at a death in
-`tax/src/projection.rs`.
-No code was found for the OAS recovery tax, a RRIF's minimum, the age,
-pension and employment amounts, BC's tax reduction, the RRSP deduction limit, the treaty's 15% of US
-social security, or the deemed disposition on leaving Canada.
+**Production** assesses a Canadian return with the same engine
+(`shared/crates/tax/src/engine.rs`); what it once computed of its own is
+removed. The deemed disposition at a death is recorded in
+`shared/crates/tax/src/projection.rs`.
 
 Run them from `shared/` with `cargo test -p tax --test spec_tax_agreement`
 and `cargo test -p tax-optimize --test spec_tax_claims`.

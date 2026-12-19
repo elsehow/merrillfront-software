@@ -39,33 +39,4 @@ impl CaLossCarryforward {
         let (taxable, bank) = crate::income::ca_loss_bank(included_gain.amount(), self.0.amount());
         (Currency::new(taxable), Self(Currency::new(bank)))
     }
-
-    /// Year-of-death application (ITA §111(2), "option B"): shelter the
-    /// included capital gain first (ITA §3(b)), then offset the decedent's
-    /// ordinary income with any remaining bank; the remainder *expires* — on a
-    /// terminal return there is no spouse transfer and no carryback (ITA
-    /// §111(2)), so no updated bank is returned.
-    pub fn apply_terminal(
-        self,
-        included_gain: Currency<CAD>,
-        ordinary_income: Currency<CAD>,
-    ) -> TerminalLossResult {
-        let (taxable_cap_gain, after_gain) = self.apply(included_gain);
-        let remaining = after_gain.balance().amount();
-        let ordinary = ordinary_income.amount().max(Decimal::ZERO);
-        let ordinary_offset = remaining.min(ordinary);
-        TerminalLossResult {
-            taxable_capital_gain: taxable_cap_gain,
-            taxable_ordinary: Currency::new(ordinary - ordinary_offset),
-        }
-    }
-}
-
-/// Result of the year-of-death (terminal) loss application (ITA §111(2)).
-/// The bank is fully consumed-or-expired on a terminal return, so no
-/// updated bank is returned.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TerminalLossResult {
-    pub taxable_capital_gain: Currency<CAD>,
-    pub taxable_ordinary: Currency<CAD>,
 }

@@ -126,17 +126,16 @@ fn older_decimal_custody_archives_still_restore() {
 }
 
 #[test]
-fn archive_preserves_cost_through_spending_transfer_and_owner_carryover() {
-    let (mut book, [a, b, other], [owner, survivor]) = fixture();
+fn archive_preserves_cost_through_spending_and_transfer() {
+    let (mut book, [a, b, other], _) = fixture();
     book.acquire(a, usd(3), cad(1)).unwrap(); // recurring pooled unit cost
     book.dispose(b, usd(117), cad(160)).unwrap();
     let mut copy = restored(&book);
     for ledger in [&mut book, &mut copy] {
         ledger.transfer(a, b, usd(300)).unwrap();
-        ledger.carry_owner_cost(owner, survivor).unwrap();
     }
     assert_eq!(copy, book);
-    copy = restored(&copy); // old owner's empty pool remains
+    copy = restored(&copy);
     for account in [a, b, other] {
         let held = book.custody(account).unwrap().units;
         assert_eq!(
@@ -323,114 +322,4 @@ fn cost_overflow_is_atomic_but_exact_small_disposals_are_supported() {
         tax::quantity::ExactUnits::from_decimal(Decimal::MAX)
     );
     restored(&book);
-}
-
-#[test]
-fn admitted_owner_carryover_preserves_deposits_and_pools_historical_cost() {
-    let (mut book, [a, b, c], [from, to]) = fixture();
-    let mut accounts = book.carry_owner_cost(from, to).unwrap();
-    accounts.sort();
-    let mut expected = vec![a, b];
-    expected.sort();
-    assert_eq!(accounts, expected);
-    for id in [a, b, c] {
-        assert_eq!(
-            book.custody(id).unwrap(),
-            Custody {
-                owner: to,
-                units: tax::quantity::ExactCurrency::new(tax::quantity::ExactUnits::from_decimal(
-                    Decimal::from(1000)
-                ))
-            }
-        );
-    }
-    assert!(book.owner_cost(from).is_err());
-    assert!(
-        (book.owner_cost(to).unwrap().amount() - Decimal::from(5000)).abs() < Decimal::new(1, 20)
-    );
-    // The later disposition uses the merged historic cost, not date-of-death FX.
-    let sale = book.dispose(a, usd(300), cad(600)).unwrap();
-    assert!((sale.cost.amount() - Decimal::from(500)).abs() < Decimal::new(1, 20));
-    assert!((sale.gain.amount() - Decimal::from(100)).abs() < Decimal::new(1, 20));
-    assert_eq!(sale.owner, to);
-    let before = book.clone();
-    assert!(book.carry_owner_cost(from, to).is_err());
-    assert!(book.carry_owner_cost(to, to).is_err());
-    assert_eq!(book, before);
-}
-
-#[test]
-fn owner_carryover_handles_empty_custody_and_rejects_overflow_atomically() {
-    let (mut book, [a, b, _], [from, to]) = fixture();
-    book.dispose(a, usd(1000), cad(1500)).unwrap();
-    book.dispose(b, usd(1000), cad(1500)).unwrap();
-    book.carry_owner_cost(from, to).unwrap();
-    assert_eq!(
-        book.custody(a).unwrap(),
-        Custody {
-            owner: to,
-            units: tax::quantity::ExactCurrency::new(tax::quantity::ExactUnits::default())
-        }
-    );
-    assert_eq!(book.owner_cost(to).unwrap(), cad(2000));
-
-    let mut huge = Book::from_opening(
-        BTreeMap::from([
-            (
-                a,
-                Custody {
-                    owner: from,
-                    units: Currency::new(Decimal::MAX),
-                },
-            ),
-            (
-                b,
-                Custody {
-                    owner: to,
-                    units: usd(1),
-                },
-            ),
-        ]),
-        &BTreeMap::from([(from, Currency::new(Decimal::MAX)), (to, cad(1))]),
-    )
-    .unwrap();
-    let before = huge.clone();
-    assert!(huge.carry_owner_cost(from, to).is_err());
-    assert_eq!(huge, before);
-}
-
-#[test]
-fn terminal_mark_uses_nominal_currency_cost_without_a_cash_disposition() {
-    let (book, [a, b, _], [owner, other]) = fixture();
-    let initial = book.clone();
-    for (fx, gain) in [(Decimal::new(5, 1), 1000), (Decimal::ONE, -1000)] {
-        let marks = book.terminal_dispositions(owner, fx).unwrap();
-        assert_eq!(marks.len(), 2);
-        assert!(
-            marks
-                .iter()
-                .all(|m| [a, b].contains(&m.account) && m.owner == owner)
-        );
-        assert_eq!(
-            marks.iter().map(|m| m.gain.amount()).sum::<Decimal>(),
-            Decimal::from(gain)
-        );
-        assert_eq!(
-            marks.iter().map(|m| m.cost.amount()).sum::<Decimal>(),
-            Decimal::from(3000)
-        );
-        assert_eq!(book, initial);
-    }
-    assert_eq!(
-        book.terminal_dispositions(other, Decimal::ONE)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert!(book.terminal_dispositions(owner, Decimal::ZERO).is_err());
-    assert!(
-        book.terminal_dispositions(owner, Decimal::NEGATIVE_ONE)
-            .is_err()
-    );
-    assert_eq!(book, initial);
 }

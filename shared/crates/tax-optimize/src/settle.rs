@@ -16,10 +16,8 @@
 //! CAD→USD rate, and what Canada carries is kept in Canadian dollars between
 //! years (`tax::engine::Carried`).
 //!
-//! **Projected law.** Each year starts with the 2026 figures
-//! ([`FROZEN_TAX_YEAR`]) and drops the §151(d)(5)(C) senior deduction
-//! after 2028. A nominal settlement scales the indexed figures by
-//! each country's declared table index (`threader::NominalYearThreader`).
+//! **Projected law.** Each year starts with the 2026 figures and drops the
+//! §151(d)(5)(C) senior deduction after 2028.
 
 use domain::currency::{CAD, Currency, ExchangeRate, USD};
 use domain::id::MemberId;
@@ -29,72 +27,6 @@ use tax::ca::CaLossCarryforward;
 pub(crate) use tax::engine::{Carried, Household};
 use tax::us::federal::FilingStatus;
 use tax::us::loss_carryover::UsCapitalLossCarryover;
-
-/// The minimal survivor facts the US filing-status state machine reads
-/// (ADR 0097). Plain data assembled at the settlement call site — from the
-/// live `sim::household_state::HouseholdSnapshot` on the debit path or a
-/// log-replayed snapshot on the report path — never globally mutated.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SurvivorFilingState {
-    /// Number of household members still alive at the settled year-end.
-    pub(crate) n_alive: usize,
-    /// Calendar year of the first death in the recorded married pair.
-    /// Never supply the death of a single filer or another household member.
-    /// `None` while both spouses are alive or when no marriage exists.
-    pub(crate) first_death_year: Option<i32>,
-    /// Whether a QSS-qualifying dependent (IRC § 2(a)) exists in the survivor
-    /// years. Without one, the QSS window collapses to zero and the survivor
-    /// is `Single` from the year after first death.
-    /// The branch is kept live (ADR 0097 fork ruling) for a household whose
-    /// spouse dies while a child is still a dependent.
-    pub(crate) has_qualifying_dependent: bool,
-}
-
-/// US filing status for `tax_year`, derived from the household's mortality
-/// state (ADR 0097). Pure: takes the survivor facts, returns the IRC § 1 / § 2
-/// status. No I/O, no clock, no globals.
-///
-/// Authority: IRC § 1 (rate schedules), § 2(a) (QSS / surviving-spouse
-/// schedule), § 6013(a)(3) (MFJ allowed in the year of a spouse's death).
-///
-/// State machine (in `tax_year` terms):
-/// 1. **Both alive** (`first_death_year.is_none()`, two filers ever existed):
-///    `MarriedJoint`.
-/// 2. **Year of first death** (`tax_year == first_death_year`):
-///    `MarriedJoint` (IRC § 6013(a)(3) — the survivor may file jointly for
-///    the decedent's final tax year).
-/// 3. **QSS window** (`first_death_year < tax_year <= first_death_year + 2`)
-///    **and** `has_qualifying_dependent`: `QualifyingSurvivingSpouse`
-///    (numerically equal to MFJ, IRC § 2(a)).
-/// 4. **Otherwise** (post-window, or no qualifying dependent): `Single`.
-///
-/// A never-married lone founding household (one member ever, no death) has
-/// `first_death_year == None` and `n_alive <= 1`: it falls to `Single`.
-pub fn filing_status_for_year(state: &SurvivorFilingState, tax_year: i32) -> FilingStatus {
-    match state.first_death_year {
-        // Both members alive (no death yet). Two-filer household => MFJ; a
-        // lone founding member (never two filers) => Single.
-        None => {
-            if state.n_alive >= 2 {
-                FilingStatus::MarriedJoint
-            } else {
-                FilingStatus::Single
-            }
-        }
-        Some(first_death) => {
-            if tax_year <= first_death {
-                // Year of (or before) the first death: MFJ under § 6013(a)(3).
-                FilingStatus::MarriedJoint
-            } else if state.has_qualifying_dependent && tax_year <= first_death + 2 {
-                // QSS window (<=2 years after the death year), dependent present.
-                FilingStatus::QualifyingSurvivingSpouse
-            } else {
-                // Post-window, or no qualifying dependent: Single.
-                FilingStatus::Single
-            }
-        }
-    }
-}
 
 /// One tax year's settlement by country, before and after the credits each
 /// grants, in US dollars.
@@ -290,78 +222,4 @@ pub enum SettleError {
     Engine(#[from] tax::engine::EngineError),
     #[error("the household's facts could not be read from the log: {0}")]
     Household(String),
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // ---- ADR 0097: survivor-phase US filing status -------------------------
-
-    /// The state machine: MFJ while both alive (incl. the year of first death,
-    /// IRC § 6013(a)(3)); the year after, with no qualifying dependent, the
-    /// survivor is Single.
-    #[test]
-    fn filing_status_state_machine_mfj_until_death_then_single() {
-        // Both alive: MFJ.
-        let both_alive = SurvivorFilingState {
-            n_alive: 2,
-            first_death_year: None,
-            has_qualifying_dependent: false,
-        };
-        assert_eq!(
-            filing_status_for_year(&both_alive, 2040),
-            FilingStatus::MarriedJoint
-        );
-        // First death in 2050. The death year itself: MFJ (§ 6013(a)(3)).
-        let survivor = SurvivorFilingState {
-            n_alive: 1,
-            first_death_year: Some(2050),
-            has_qualifying_dependent: false,
-        };
-        assert_eq!(
-            filing_status_for_year(&survivor, 2050),
-            FilingStatus::MarriedJoint
-        );
-        // The year after, no dependent: Single.
-        assert_eq!(
-            filing_status_for_year(&survivor, 2051),
-            FilingStatus::Single
-        );
-        // Decades later: still Single.
-        assert_eq!(
-            filing_status_for_year(&survivor, 2070),
-            FilingStatus::Single
-        );
-    }
-
-    /// With a QSS-qualifying dependent the survivor files QSS (== MFJ) for the
-    /// two years after the death, then Single (IRC § 2(a)).
-    #[test]
-    fn filing_status_qss_window_when_dependent_present() {
-        let survivor = SurvivorFilingState {
-            n_alive: 1,
-            first_death_year: Some(2050),
-            has_qualifying_dependent: true,
-        };
-        // Death year: MFJ.
-        assert_eq!(
-            filing_status_for_year(&survivor, 2050),
-            FilingStatus::MarriedJoint
-        );
-        // Two QSS years.
-        assert_eq!(
-            filing_status_for_year(&survivor, 2051),
-            FilingStatus::QualifyingSurvivingSpouse
-        );
-        assert_eq!(
-            filing_status_for_year(&survivor, 2052),
-            FilingStatus::QualifyingSurvivingSpouse
-        );
-        // Window expires: Single.
-        assert_eq!(
-            filing_status_for_year(&survivor, 2053),
-            FilingStatus::Single
-        );
-    }
 }

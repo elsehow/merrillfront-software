@@ -47,32 +47,7 @@ pub struct Disposition {
     pub gain: Currency<USD>,
 }
 
-impl Disposition {
-    /// Caller must establish Section 988 investment treatment. This is NOT the
-    /// treatment of personal spending under IRC §988(e). Ordinary character:
-    /// <https://www.govinfo.gov/content/pkg/CFR-2025-title26-vol12/pdf/CFR-2025-title26-vol12-sec1-988-3.pdf>
-    /// Investment-property gain/loss enters NIIT under Reg.1.1411-4(d)/(f).
-    pub fn investment_tax_observation(
-        &self,
-        id: smol_str::SmolStr,
-        at: domain::time::Date,
-    ) -> cashflow::CashflowEvent {
-        cashflow::CashflowEvent::IncomeObserved {
-            id,
-            category: "investment-currency-disposition".into(),
-            member: self.owner,
-            amount: self.gain,
-            at,
-            facets: cashflow::FacetBag {
-                category: cashflow::CategoryFacet::TaxObservation,
-                path_dependence: cashflow::PathDependenceFacet::Nominal,
-                tax: cashflow::TaxFacet::CurrencyInvestmentGainUS,
-                currency: cashflow::CurrencyFacet::Usd,
-                social_insurance: Default::default(),
-            },
-        }
-    }
-}
+impl Disposition {}
 
 fn valid(held: Custody) -> Result<(), &'static str> {
     if held.units.amount() < Decimal::ZERO
@@ -167,31 +142,6 @@ impl Book {
         self.custody.iter().map(|(id, held)| (*id, *held))
     }
 
-    pub(crate) fn exchange_position(held: Custody) -> Option<books::CurrencyPosition> {
-        let balance = exact_cents(held.units.amount())?;
-        Some(books::CurrencyPosition {
-            balance,
-            units: balance,
-            basis: exact_cents(held.cost.amount())?,
-        })
-    }
-
-    pub(crate) fn post_exchange(
-        &mut self,
-        account: AccountId,
-        owner: MemberId,
-        position: books::CurrencyPosition,
-    ) {
-        self.custody.insert(
-            account,
-            Custody {
-                owner,
-                units: Currency::new(cents_as_decimal(position.balance)),
-                cost: Currency::new(cents_as_decimal(position.basis)),
-            },
-        );
-    }
-
     /// A fresh acquisition or interest receipt. Income tax on the interest is
     /// separate; its USD value is also the acquired currency's historical cost.
     /// Accounting evidence for IRC §988; treatment remains separately admitted.
@@ -265,43 +215,6 @@ impl Book {
         self.custody.insert(from, source);
         self.custody.insert(to, destination);
         Ok(())
-    }
-
-    /// Apply an already-established IRC §1014 date-of-death basis adjustment.
-    /// This changes owner and nominal USD cost, not currency units or income.
-    /// Caller establishes inheritance eligibility (including exclusions for
-    /// income in respect of a decedent and returned appreciated gifts); this
-    /// is not a generic gift/transfer rule or an alternate-valuation election.
-    /// <https://www.govinfo.gov/content/pkg/USCODE-2024-title26/html/USCODE-2024-title26-subtitleA-chap1-subchapO-partII-sec1014.htm>
-    pub fn inherit_owner_at_fmv(
-        &mut self,
-        from: MemberId,
-        to: MemberId,
-        cad_to_usd: Decimal,
-    ) -> Result<Vec<AccountId>, &'static str> {
-        if from == to || cad_to_usd <= Decimal::ZERO {
-            return Err("inherited CAD cash needs a different owner and positive FX");
-        }
-        let mut staged = self.custody.clone();
-        let mut inherited = vec![];
-        for (id, held) in &mut staged {
-            if held.owner == from {
-                held.cost = Currency::new(
-                    held.units
-                        .amount()
-                        .checked_mul(cad_to_usd)
-                        .ok_or("inherited CAD cash basis overflow")?,
-                );
-                held.owner = to;
-                valid(*held)?;
-                inherited.push(*id);
-            }
-        }
-        if inherited.is_empty() {
-            return Err("inherited CAD cash owner has no custody");
-        }
-        self.custody = staged;
-        Ok(inherited)
     }
 
     /// Accounting evidence for IRC §988; treatment remains separately admitted.
@@ -467,61 +380,5 @@ mod tests {
         let original = book.clone();
         assert!(book.transfer(a, b, dollars(1)).is_err());
         assert_eq!(book, original);
-    }
-
-    #[test]
-    fn inherited_basis_adjusts_up_or_down_only_for_decedent_and_is_atomic() {
-        for cost in [200, 900] {
-            let (mut book, a, empty) = fixture(1000, cost);
-            let from = book.custody(a).unwrap().owner;
-            let to = MemberId::new();
-            let survivor = AccountId::new();
-            let own = Custody {
-                owner: to,
-                units: dollars(100),
-                cost: dollars(50),
-            };
-            book.custody.insert(survivor, own);
-            let before = book.clone();
-            assert!(book.inherit_owner_at_fmv(from, from, Decimal::ONE).is_err());
-            assert!(book.inherit_owner_at_fmv(from, to, Decimal::ZERO).is_err());
-            assert!(book.inherit_owner_at_fmv(from, to, Decimal::MAX).is_err());
-            assert!(
-                book.inherit_owner_at_fmv(MemberId::new(), to, Decimal::ONE)
-                    .is_err()
-            );
-            assert_eq!(book, before);
-            let affected = book
-                .inherit_owner_at_fmv(from, to, Decimal::new(75, 2))
-                .unwrap();
-            assert_eq!(
-                affected
-                    .into_iter()
-                    .collect::<std::collections::BTreeSet<_>>(),
-                [a, empty].into()
-            );
-            assert_eq!(
-                book.custody(a).unwrap(),
-                Custody {
-                    owner: to,
-                    units: dollars(1000),
-                    cost: dollars(750)
-                }
-            );
-            assert_eq!(
-                book.custody(empty).unwrap(),
-                Custody {
-                    owner: to,
-                    units: dollars(0),
-                    cost: dollars(0)
-                }
-            );
-            assert_eq!(book.custody(survivor).unwrap(), own);
-            let mut restored = book.archive().restore().unwrap();
-            let sold = restored.dispose(a, dollars(100), dollars(80)).unwrap();
-            assert_eq!(sold.owner, to);
-            assert_eq!(sold.cost, dollars(75));
-            assert_eq!(sold.gain, dollars(5));
-        }
     }
 }

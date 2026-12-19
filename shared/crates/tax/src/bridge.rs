@@ -1,7 +1,7 @@
 //! Stable, local arithmetic contract for the broker (ADR 0135): law
 //! parameters and dates (`parameters`, `holding_period`, `replacement_window`),
-//! and small tax expressions the broker evaluates one input at a time
-//! (`brackets`, `canadian_bank`).
+//! and a small tax expression the broker evaluates one input at a time
+//! (`canadian_bank`).
 //!
 //! Every tax figure a planner reports, stores or acts on is the proved
 //! engine's dry run of the year with the candidate's trades
@@ -31,9 +31,6 @@ pub enum Request {
         radius_days: u16,
         past_only: bool,
     },
-    Brackets {
-        brackets: Vec<(Decimal, Decimal)>,
-    },
     CanadianBank {
         inclusion: Decimal,
     },
@@ -47,11 +44,6 @@ pub struct Response {
 }
 fn input(name: &str) -> E {
     E::input(name)
-}
-/// The schedule check every bracket table passes, within a request's size
-/// limit.
-fn valid_brackets(b: &[(Decimal, Decimal)]) -> bool {
-    b.len() <= 100 && crate::brackets::check_brackets(b).is_ok()
 }
 pub fn compile(request: Request) -> Result<Response, String> {
     let mut out = BTreeMap::new();
@@ -102,15 +94,6 @@ pub fn compile(request: Request) -> Result<Response, String> {
                 E::constant(Decimal::from(
                     crate::us::cap_gains::long_term_anniversary(acquired).num_days_from_ce(),
                 )),
-            );
-        }
-        Request::Brackets { brackets } => {
-            if !valid_brackets(&brackets) {
-                return Err("invalid brackets".into());
-            }
-            out.insert(
-                "tax".into(),
-                income::progressive(input("income"), &brackets),
             );
         }
         Request::CanadianBank { inclusion } => {

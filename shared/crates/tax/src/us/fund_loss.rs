@@ -63,18 +63,6 @@ impl CashCapitalHistory {
         self.record_at(ex_date, capital_per_unit, false)
     }
 
-    /// Record a modeled payout for IRC §852(b)(4)(A) only on shares present before distribution
-    /// and reinvestment. The caller establishes entitlement by event order;
-    /// acquisition and payout may share this monthly period label. Do not use
-    /// this method to resolve unknown entitlement in historical source data.
-    pub fn record_modeled_period(
-        &mut self,
-        period: Date,
-        capital_per_unit: f64,
-    ) -> Result<(), &'static str> {
-        self.record_at(period, capital_per_unit, true)
-    }
-
     fn record_at(
         &mut self,
         at: Date,
@@ -215,61 +203,6 @@ mod tests {
         assert!(
             h.short_loss_as_long(Some(bought), d(2026, 2, 1), 1., -1.)
                 .is_err()
-        );
-    }
-
-    #[test]
-    fn modeled_entitlement_uses_event_order_without_relaxing_source_dates() {
-        let bought = d(2026, 1, 1);
-        let mut h = CashCapitalHistory::new(bought);
-        h.record_modeled_period(bought, 2.).unwrap();
-        assert_eq!(h.first_ex_date, None);
-        assert_eq!(h.first_modeled_period, Some(bought));
-        assert_eq!(
-            h.short_loss_as_long(Some(bought), d(2026, 2, 1), 10., -30.)
-                .unwrap(),
-            20.
-        );
-        // Actual historical cash and future modeled cash use the same cap.
-        h.record(d(2026, 2, 1), 0.5).unwrap();
-        assert_eq!(
-            h.short_loss_as_long(Some(bought), d(2026, 3, 1), 10., -30.)
-                .unwrap(),
-            25.
-        );
-        assert!(
-            h.short_loss_as_long(Some(d(2026, 1, 2)), d(2026, 3, 1), 10., -30.)
-                .is_err()
-        );
-        let mut bad = CashCapitalHistory::new(bought);
-        bad.record(bought, 1.).unwrap();
-        bad.record_modeled_period(bought, 1.).unwrap();
-        assert!(
-            bad.short_loss_as_long(Some(bought), d(2026, 2, 1), 10., -30.)
-                .is_err()
-        );
-    }
-
-    #[test]
-    fn older_histories_preserve_actual_dates_and_cannot_fabricate_modeled_coverage() {
-        let bought = d(2026, 1, 1);
-        let mut h = CashCapitalHistory::new(bought);
-        h.record(d(2026, 2, 1), 2.).unwrap();
-        let mut old = serde_json::to_value(&h).unwrap();
-        old.as_object_mut().unwrap().remove("first_modeled_period");
-        assert_eq!(
-            serde_json::from_value::<CashCapitalHistory>(old).unwrap(),
-            h
-        );
-        h.first_modeled_period = Some(d(2026, 3, 1));
-        assert!(!h.valid());
-        let mut missing_prefix = CashCapitalHistory::new(d(2026, 2, 1));
-        missing_prefix
-            .record_modeled_period(d(2026, 2, 1), 2.)
-            .unwrap();
-        assert_eq!(
-            missing_prefix.short_loss_as_long(Some(bought), d(2026, 3, 1), 10., -30.),
-            Err("RIC loss requires pre-simulation distribution history")
         );
     }
 }

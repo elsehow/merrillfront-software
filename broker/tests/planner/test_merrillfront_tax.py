@@ -10,12 +10,12 @@ from src.planner import merrillfront_tax as tax
 from tests.planner.test_joint_tax_model import model
 
 
-def bracket_tax(income, brackets):
-    return tax.evaluate_bridge('brackets', {'income': income}, brackets=brackets)['tax']
+def taxable_gain(gain, inclusion=D('0.5')):
+    return tax.evaluate_bridge('canadian_bank', {'gain': gain, 'bank': 0}, inclusion=inclusion)['taxable']
 
 
-def test_native_bracket_tax_at_a_threshold():
-    assert bracket_tax(10_000, [(0, D('0.1')), (10_000, D('0.2'))]) == D('1000')
+def test_native_taxable_gain_applies_the_inclusion_rate():
+    assert taxable_gain(10_000) == D('5000')
 
 
 @pytest.mark.parametrize('st,lt,ca', [(0,0,0), (-10000,10000,-20000), (0,613700,150000)])
@@ -63,11 +63,11 @@ def _bridge_response(values, slopes):
 
 
 @pytest.mark.parametrize('response', [
-    _bridge_response({'tax': 'NaN'}, {}),
-    _bridge_response({'tax': 123}, {}),
+    _bridge_response({'taxable': 'NaN'}, {}),
+    _bridge_response({'taxable': 123}, {}),
     _bridge_response({}, {}),
-    _bridge_response({'tax': '123'}, {'income': 'Infinity'}),
-    _bridge_response({'tax': '123'}, {'unrequested': '0.1'}),
+    _bridge_response({'taxable': '123'}, {'income': 'Infinity'}),
+    _bridge_response({'taxable': '123'}, {'unrequested': '0.1'}),
     {'schema_version': 1, 'engine': 'merrillfront-tax',
      'scope': 'separate_jurisdictions_before_credits', 'program': {}},
 ])
@@ -78,7 +78,7 @@ def test_invalid_or_stale_response_is_refused(response, monkeypatch, tmp_path):
     monkeypatch.setattr(tax.subprocess, 'run',
                         lambda *args, **kwargs: SimpleNamespace(stdout=json.dumps(response)))
     with pytest.raises(tax.TaxEngineUnavailable, match='incompatible'):
-        bracket_tax(1230, [(0, D('0.1'))])
+        taxable_gain(1230)
 
 
 def test_decimal_zero_with_large_scale_has_valid_wire_representation():
@@ -106,7 +106,7 @@ def test_canadian_bank_replays_years_sequentially():
 
 
 def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path):
-    response = json.dumps(_bridge_response({'tax': '1'}, {}))
+    response = json.dumps(_bridge_response({'taxable': '1'}, {}))
     binary = tmp_path / 'engine'
     binary.write_text('revision one')
     monkeypatch.setenv('MERRILLFRONT_TAX_BIN', str(binary))
@@ -117,19 +117,18 @@ def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path
         return SimpleNamespace(stdout=response)
 
     monkeypatch.setattr(tax.subprocess, 'run', run)
-    brackets = [(0, D('0.1'))]
-    assert bracket_tax(D(10), brackets) == D(1)
-    assert bracket_tax(D(10), brackets) == D(1)
+    assert taxable_gain(D(10)) == D(1)
+    assert taxable_gain(D(10)) == D(1)
     first = tax.engine_revision()
     assert len(calls) == 1
-    assert calls[0]['inputs'] == {'income': '10'}
-    assert calls[0]['graph'] == {'operation': 'brackets', 'brackets': [[0, '0.1']]}
+    assert calls[0]['inputs'] == {'bank': 0, 'gain': '10'}
+    assert calls[0]['graph'] == {'operation': 'canadian_bank', 'inclusion': '0.5'}
 
-    bracket_tax(D(20), brackets)
+    taxable_gain(D(20))
     assert len(calls) == 2
 
     binary.write_text('revision two is a new build')
-    bracket_tax(D(10), brackets)
+    taxable_gain(D(10))
     assert len(calls) == 3
     assert first != tax.engine_revision()
 
