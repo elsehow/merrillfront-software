@@ -4,7 +4,8 @@
 //! an estimate of its CAD cost per USD of that value, with a low and a high
 //! bound. Rows that name one identical property share a cost pool. A row's
 //! cost is the amount the proved books (`books::Books`) release from the pool
-//! if those shares were sold, in whole cents (`rebalance::opening_cost`).
+//! as the rows are sold in order, in whole cents; the rows of a pool sum to its
+//! cost (`rebalance::opening_cost`).
 
 use anyhow::{Context, Result, ensure};
 use domain::currency::{CAD, Currency, USD};
@@ -195,14 +196,14 @@ mod tests {
     }
 
     #[test]
-    fn a_repeating_unit_cost_keeps_the_pool_total_to_the_cent() {
+    fn a_repeating_unit_cost_keeps_the_pool_total() {
         let result = costs(json!([
             lot("ELM", "1", "100", ["1", "1", "1"]),
             lot("ELM", "2", "100", ["1", "1", "1"]),
         ]));
         let lots = result["lots"].as_array().unwrap();
         let total = decimal(&lots[0]["cost"]["value"]) + decimal(&lots[1]["cost"]["value"]);
-        assert!((total - Decimal::from(200)).abs() <= Decimal::new(1, 2));
+        assert_eq!(total, Decimal::from(200));
     }
 
     #[test]

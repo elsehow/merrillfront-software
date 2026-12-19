@@ -69,7 +69,7 @@ loss-bank calculations. The installed tax executable must support this operation
 The estimated Canadian cost of each imported lot comes from the operation
 `canadian_opening_basis`. Each row's cost is what the proved books release from
 its identical-property pool for that row's shares, in whole cents, under the low,
-reference and high estimates. `finplan-tax` also decides which broker symbols share one (`canadian_pools`). The broker
+reference and high estimates; the rows of a pool sum to its cost. `finplan-tax` also decides which broker symbols share one (`canadian_pools`). The broker
 keeps no cost pool or symbol table of its own.
 
 Annual estimates and liquidation read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared

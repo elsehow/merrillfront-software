@@ -1,8 +1,9 @@
 //! The Canadian cost of each imported row of an identical-property pool, from
 //! the proved books (`books::Books`, ITA s. 47(1)). Each row is acquired into a
-//! pooled account in the share units and cents the order review books, and its
-//! cost is what the books release when that row's shares are sold from the
-//! pool. The three estimates are three countries of one book.
+//! pooled account in the share units and cents the order review books, and
+//! the rows are then sold in order: a row's cost is what the books release for
+//! its shares, so the rows of a pool together release exactly its cost. The
+//! three estimates are three countries of one book.
 use std::collections::BTreeMap;
 
 use books::broker_cash as cash;
@@ -22,8 +23,8 @@ pub struct Row<'a> {
     pub costs: [Decimal; 3],
 }
 
-/// The cost each row's shares would release from its pool, in whole cents,
-/// under each estimate, in the order of the rows.
+/// The cost each row's shares release from its pool when the rows are sold in
+/// order, in whole cents, under each estimate, in the order of the rows.
 pub fn released(rows: &[Row]) -> Result<Vec<[Decimal; 3]>, String> {
     let owner = 0;
     let mut book = Books::new(3);
@@ -57,7 +58,6 @@ pub fn released(rows: &[Row]) -> Result<Vec<[Decimal; 3]>, String> {
         .enumerate()
         .map(|(slot, quantity)| {
             let sale = book
-                .clone()
                 .sell(account, slot, *quantity, 0)
                 .ok_or("Books refused the sale of an opening row")?;
             Ok(std::array::from_fn(|estimate| {
@@ -122,10 +122,10 @@ mod tests {
     }
 
     #[test]
-    fn a_repeating_unit_cost_is_kept_to_the_cent() {
+    fn the_rows_of_a_pool_release_exactly_its_cost() {
         let costs = released(&[row("ELM", "1", "100"), row("ELM", "2", "100")]).unwrap();
-        let total = costs[0][0] + costs[1][0];
-        assert!((total - dec("200")).abs() <= dec("0.01"));
+        assert_eq!(costs[0][0] + costs[1][0], dec("200"));
+        assert!((costs[0][0] - dec("66.67")).abs() <= dec("0.01"));
     }
 
     #[test]
