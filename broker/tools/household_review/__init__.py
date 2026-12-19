@@ -1,12 +1,6 @@
 """One cash-first review using the household's adopted funding and allocation rules."""
-import csv
-import fcntl
 import hashlib
-import io
 import json
-import os
-from pathlib import Path
-import tempfile
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -210,62 +204,3 @@ def current_inputs(store, snapshot):
         data['instalments'] = str(snapshot['tax_prepaid'])
     return data, hashlib.sha256(raw).hexdigest()
 
-
-def save_inputs(store, snapshot, values, revision, *, complete_with=None):
-    """Save atomically, optionally closing the review under the supplied policy."""
-    if complete_with is not None:
-        report = check_in(snapshot, values, complete_with)
-        if not report['scheduled'] or snapshot['stale']:
-            raise ValueError('A due allocation review needs current balances before it can be marked reviewed.')
-        allocation = report['allocation']
-        if (allocation['action'] == 'reconcile_funding_first' or
-                allocation['action'] == 'household_comparison' and not allocation.get('selected')):
-            raise ValueError('Finish the household allocation comparison before marking it reviewed.')
-        values = {**values, 'last_reviewed': str(report['due'])}
-    store.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (store/'write.lock').open('a') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        if current_inputs(store, snapshot)[1] != revision:
-            raise ValueError('Another check-in was saved. Reload before saving these edits.')
-        text = json.dumps(values, sort_keys=True, indent=2) + '\n'
-        with tempfile.NamedTemporaryFile(dir=store, mode='w', delete=False) as out:
-            out.write(text)
-            name = out.name
-        try:
-            os.replace(name, store/'current.json')
-        finally:
-            Path(name).unlink(missing_ok=True)
-
-
-def monthly_totals(upload, snapshot):
-    """Only complete calendar months enter either aggregate. Zero is a reported amount."""
-    reader = csv.DictReader(io.StringIO(upload.read().decode('utf-8-sig')))
-    required = {'month','currency','net_income','spending'}
-    if not required <= set(reader.fieldnames or ()) or set(reader.fieldnames) - required - {'usd_per_unit'}:
-        raise ValueError('CSV columns must be month,currency,net_income,spending with optional usd_per_unit.')
-    rows = {}
-    seen = set()
-    for r in reader:
-        day = date.fromisoformat(r['month']+'-01')
-        currency = r['currency']
-        if (day,currency) in seen or day > last_closed(snapshot['as_of']):
-            raise ValueError('Use unique, completed month and currency pairs.')
-        seen.add((day,currency))
-        fx = snapshot['fx']
-        if r.get('usd_per_unit'):
-            fx = number(r['usd_per_unit'])
-            if fx <= 0 or (currency == 'USD' and fx != 1):
-                raise ValueError('Invalid monthly FX rate.')
-        totals = rows.setdefault(day, dict(income=0,spending=0))
-        for kind,key in [('income','net_income'),('spending','spending')]:
-            totals[kind] += dollars(r[key],currency,fx)
-    end = last_closed(snapshot['as_of'])
-    result = {}
-    for period, count in [('YTD', end.month if end.year==snapshot['as_of'].year else 0),('TTM',12)]:
-        months = [month(end,-i) for i in range(count)]
-        if count and all(m in rows for m in months):
-            result[period] = {kind: str(sum(rows[m][kind] for m in months)) for kind in ('income','spending')}
-            result[period].update(income_currency='USD',spending_currency='USD')
-    if not result:
-        raise ValueError('CSV coverage is incomplete for both review windows. Enter period totals or provide the missing months.')
-    return result
