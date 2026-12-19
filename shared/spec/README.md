@@ -336,10 +336,6 @@ losses. These are comparison tests. General estates, tax residence changes,
 replacement matching and exact event-by-event settlement remain outside
 the scheduled model.
 
-The [pooled comparison](../crates/strategy/src/withdrawal/pooled.rs)
-also uses the monthly phases. It keeps a single balance and cannot assess
-tax on a sale of a particular lot.
-
 **15b. Performance.** The [paired tax benchmark](../crates/tax/examples/README.md) checks the
 output fingerprint before measuring CPU time and allocation requests.
 The zero-wage payroll shortcut follows from `Schedule.tax_zero` in the

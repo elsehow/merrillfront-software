@@ -18,7 +18,6 @@ fn spend(income: f64, essential: f64, flexible: f64, extra: f64) -> Spending {
         essential,
         flexible,
         extra,
-        payout_rate: 0.,
     }
 }
 

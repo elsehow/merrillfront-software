@@ -22,7 +22,6 @@ pub struct Spending {
     pub essential: f64,
     pub flexible: f64,
     pub extra: f64,
-    pub payout_rate: f64,
 }
 
 pub struct Market {
@@ -171,8 +170,8 @@ impl settlement::Book for &mut Ledger {
         )
     }
 
-    fn grow(&mut self, spending: &Spending, market: &Market) {
-        Ledger::grow(self, market.returns, spending.payout_rate);
+    fn grow(&mut self, _: &Spending, market: &Market) {
+        Ledger::grow(self, market.returns);
     }
 
     fn mark(&self, paid: Paid) -> Receipt {

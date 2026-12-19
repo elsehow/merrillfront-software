@@ -86,7 +86,7 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
         ]),
     );
     // Same income with no withholding, or with an overpayment and a refund.
-    for (mut path, held, rate) in [(b.clone(), 0., 0.), (b, 60000., 0.4)] {
+    for (mut path, held) in [(b.clone(), 0.), (b, 60000.)] {
         path.record_income(
             1.,
             Some([
@@ -104,12 +104,12 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
             ]),
         );
         path.pay(0, 1., gross - held, 0., 0., 0.).unwrap();
-        path.grow([0.005, 0.04 / 12.], rate);
+        path.grow([0.005, 0.04 / 12.]);
         let before_bill = path.total();
         let estate = path.close_tax_year(0, 1., true);
         near(path.assessed_tax, taxes);
         near(path.realized_gain_tax, 0.);
-        near(path.pending, taxes - held - 8000. * rate);
+        near(path.pending, taxes - held);
         near(path.resources(), 1_800_000. + gross + 8000. - taxes);
         near(estate, path.resources());
         let levy = path.pending;
@@ -304,7 +304,6 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
                     essential: 100_000.,
                     flexible: 0.,
                     extra: 0.,
-                    payout_rate: 0.,
                 },
                 (),
             )

@@ -183,7 +183,7 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     paying.bond_payout_yield = 0.06;
     paying.cash_interest = 1.01_f64.powi(12) - 1.;
     let mut book = Ledger::open_with_owners(&o, &paying, &facts).unwrap();
-    book.grow([0.01, 0.005], 0.);
+    book.grow([0.01, 0.005]);
     near(book.payouts[0][0], 1.);
     near(book.payouts[1][0], 3.);
     near(book.payouts[0][1], 1.);

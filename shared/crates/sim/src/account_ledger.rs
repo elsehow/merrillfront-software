@@ -3,9 +3,7 @@
 //! The shared [account runner](crate::runner::accounts) owns monthly changes.
 //! A policy receives a read-only ledger at each decision.
 //!
-//! A pooled comparison holds one balance and taxes investment payouts only, so
-//! a sale that funds spending realizes no gain and a pretax account is spent at
-//! face value. This ledger pays the same dated plan from named accounts:
+//! This ledger pays a dated plan from named accounts:
 //!
 //! - one taxable account holding stock and bond lots, each with a US cost per
 //!   unit and a share of a Canadian identical-property cost pool;
@@ -23,7 +21,7 @@
 //! the next month. With explicit withholding and governmental plan owners,
 //! the full annual return settles against all prepayments. Otherwise the
 //! calendar supplies net income and only incremental sale tax is due.
-//! Payouts are taxed in the taxable account only.
+//! Only the taxable account's payouts enter the annual return.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
 //! recovery, more than one taxable account and a change of tax residence.
@@ -251,7 +249,6 @@ pub struct Ledger {
     pub income_withheld: f64,
     /// Sum of signed annual settlements, before funding from the accounts.
     pub tax_settlements: f64,
-    pub payout_tax: f64,
     pub pretax_withdrawal_tax: f64,
     pub trading_costs: f64,
 }
@@ -461,7 +458,6 @@ impl Ledger {
             assessed_tax: 0.,
             income_withheld: 0.,
             tax_settlements: 0.,
-            payout_tax: 0.,
             pretax_withdrawal_tax: 0.,
             trading_costs: 0.,
         })
@@ -683,8 +679,8 @@ impl Ledger {
     }
 
     /// Apply one month of real total returns to stocks and bonds, pay out the
-    /// yields as cash and tax the taxable account's payouts at `payout_rate`.
-    pub(crate) fn grow(&mut self, returns: [f64; 2], payout_rate: f64) {
+    /// yields as cash.
+    pub(crate) fn grow(&mut self, returns: [f64; 2]) {
         let inflation = self.monthly_inflation;
         let cash_interest = self.monthly_interest;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
@@ -698,7 +694,7 @@ impl Ledger {
             total[0] += payout[0];
             total[1] += payout[1];
         }
-        for (a, row) in self.balances.iter_mut().enumerate() {
+        for row in &mut self.balances {
             let mut payouts = 0.;
             for k in 0..2 {
                 let paid_out = yields[k] / 12.;
@@ -706,17 +702,7 @@ impl Ledger {
                 payouts += payout;
                 row[k] *= 1. + returns[k] - paid_out;
             }
-            let interest = row[CASH] * cash_interest;
-            let charge = if a == self.taxable {
-                payout_rate * (payouts + interest)
-            } else {
-                0.
-            };
-            self.payout_tax += charge;
-            if let Some(y) = self.owners.as_mut().and_then(|f| f.income.as_mut()) {
-                y.withheld += charge;
-            }
-            row[CASH] = row[CASH] * (1. + cash_interest) / inflation + payouts - charge;
+            row[CASH] = row[CASH] * (1. + cash_interest) / inflation + payouts;
         }
         for k in 0..2 {
             self.price[k] *= (1. + returns[k] - yields[k] / 12.) * inflation;
@@ -1098,7 +1084,6 @@ mod tests {
                         essential: if m == 11 { 500_000. } else { 10. },
                         flexible: 0.,
                         extra: 0.,
-                        payout_rate: 0.,
                     },
                     bill,
                 )
@@ -1233,7 +1218,7 @@ mod tests {
         o.start = YearMonth::new(2030, 12).unwrap();
         let mut l = Ledger::open(&o, &inflating).unwrap();
         l.pay(0, 1., 0., 700_000., 0., 0.).unwrap();
-        l.grow([0.; 2], 0.);
+        l.grow([0.; 2]);
         l.close_tax_year(0, 1., false);
         let bill = l.pending;
         assert!(bill > 1_000.);
@@ -1246,7 +1231,7 @@ mod tests {
         // A newly assessed charge is still in real dollars. Only the debt
         // already left unpaid is revalued until the next payment.
         l.pending += 100.;
-        l.grow([0.; 2], 0.);
+        l.grow([0.; 2]);
         let old_due = bill / inflation;
         assert!((l.pending - old_due - 100.).abs() < 1e-8);
         let february = l.pay(2, 1., old_due / 2., 10., 0., 0.).unwrap();
@@ -1285,7 +1270,7 @@ mod tests {
         )
         .unwrap();
         for _ in 0..120 {
-            l.grow([0., 0.], 0.);
+            l.grow([0., 0.]);
         }
         // Real value unchanged, nominal price up about 2.6 times.
         assert!((l.total() - 200_000.).abs() < 1e-3);
@@ -1369,7 +1354,7 @@ mod tests {
     }
 
     #[test]
-    fn payouts_are_taxed_in_the_taxable_account_only() {
+    fn payouts_are_cash_and_only_the_taxable_account_records_them() {
         let mut paying = rules();
         paying.stock_payout_yield = 0.12;
         let positions = vec![
@@ -1377,12 +1362,12 @@ mod tests {
             held(2, Asset::Stock, 100.),
         ];
         let mut l = Ledger::open(&opening(positions), &paying).unwrap();
-        l.grow([0.01, 0.], 0.5);
-        // Each sleeve pays 1 and keeps its total return of 1%; half the taxable payout is tax.
+        l.grow([0.01, 0.]);
+        // Each sleeve pays 1 and keeps its total return of 1%; only the taxable payout is recorded.
         assert!((l.balances[0][STOCK] - 100.).abs() < 1e-9);
-        assert!((l.balances[0][CASH] - 0.5).abs() < 1e-9);
+        assert!((l.balances[0][CASH] - 1.).abs() < 1e-9);
         assert!((l.balances[2][CASH] - 1.).abs() < 1e-9);
-        assert!((l.payout_tax - 0.5).abs() < 1e-9);
+        assert!((l.payouts[0][0] - 1.).abs() < 1e-9);
     }
 
     #[test]

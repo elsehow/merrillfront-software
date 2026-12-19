@@ -83,7 +83,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
     };
     let mut book = Ledger::open_attributed(&o, &paying, &facts).unwrap();
     // A month's 1% payout on $9,000, with a return that keeps the balance.
-    book.grow([0.01, 0.], 0.);
+    book.grow([0.01, 0.]);
     near(book.payouts[0][0], 22.5);
     near(book.payouts[1][0], 67.5);
     // The month's payout is cash, which spending takes first: $810 is sold.
@@ -96,7 +96,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
     near(book.payouts[0][0], 22.5);
     near(book.payouts[1][0], 67.5);
     book.payouts = [[0.; 2]; 2];
-    book.grow([0.01, 0.], 0.);
+    book.grow([0.01, 0.]);
     assert_eq!(book.payouts[0], [0., 0.]);
     // Ben's, all of it: 1% of the $8,190 of stock left.
     near(book.payouts[1][0], 81.9);
@@ -339,7 +339,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     assert_eq!(book.books[STOCK].owned_units(0), 500.);
     assert_eq!(book.books[STOCK].owned_units(1), 1_500.);
     // Shares fall to $80.00, and the rebalance toward half sells half.
-    book.grow([-0.2, 0.], 0.);
+    book.grow([-0.2, 0.]);
     book.rebalance(0.5, 1., 1).unwrap();
     for (person, shares, cost) in [(0, 2.5, 250.), (1, 7.5, 750.)] {
         near(book.books[STOCK].owned_units(person) / 100., shares);

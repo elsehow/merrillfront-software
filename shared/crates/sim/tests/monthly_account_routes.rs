@@ -94,7 +94,6 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
                     essential: dollars(essential[month]),
                     flexible: dollars(flexible[month]),
                     extra: 0.,
-                    payout_rate: 0.,
                 },
                 ()
             ),

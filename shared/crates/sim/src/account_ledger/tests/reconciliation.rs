@@ -123,7 +123,6 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     essential,
                     flexible: 0.,
                     extra: 0.,
-                    payout_rate: 0.,
                 },
                 essential,
             )
