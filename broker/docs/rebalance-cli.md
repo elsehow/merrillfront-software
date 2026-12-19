@@ -20,9 +20,10 @@ cd /path/outside/the/software && claude      # then say: start
 ```
 
 Make a first pass with `status` and `check` only: it shows how far the real
-data gets before anything is written. Composition stores made before this
-version must be reimported (`tools.facts.composition_reimport`), because the
-provider parser changed.
+data gets before anything is written. A stored fund file stays usable for as
+long as the reader in use reads its retained download into the same holdings;
+when it reads the download differently, `status` asks for the file to be
+imported again.
 
 ## Goals
 

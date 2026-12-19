@@ -53,7 +53,7 @@ calibration can consume the same pinned bundle and records its identity.
    refresh due, pending change and readiness. A failed latest check or pending
    change blocks a new bundle, while retained data stays available for diagnosis.
 5. Freeze the exact required funds. All must satisfy freshness/coverage policies.
-   The bundle embeds normalized data, sources, checks and implementation identity.
+   The bundle embeds normalized data, sources and checks.
    Consumers can replay it without the mutable cache. For new calculations,
    validate freshness against the calculation date, not just the freeze date.
 6. Bind holdings, direct-company identities, allocation, target-fund policy and
@@ -333,7 +333,8 @@ stock fraction by `fund_coverage[VT].published_equity_weight`, **including
 unidentified stocks in that denominator**. Neither actual fund weights nor the
 explicit equity/bond/cash policy are rescaled. Request identities include the
 policy, denominator and complete source book; frozen bundles bind the raw source
-hashes, catalog and parser/resolver implementation. Altered source/policy inputs
+hashes and catalog, and the store checks that the reader in use still reads each
+retained download into the stored holdings. Altered source/policy inputs
 require recomputation. Legacy schema-1 requests replay only on their original
 basis and cannot establish verified published-stock coverage.
 

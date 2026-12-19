@@ -21,16 +21,6 @@ from tools.facts import exposures
 SCHEMA = 1
 
 
-def implementation_id():
-    """Parser/identity changes invalidate derived inputs even if files don't."""
-    native = Path(__file__).resolve().parents[2] / 'crates/broker-import/src'
-    return digest({p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                   for p in (Path(__file__), Path(exposures.__file__),
-                             native/'composition_source.rs', native/'vanguard_evidence.rs',
-                             native/'reference.rs', native/'xml.rs')
-                   if p.is_file()})
-
-
 def validate_catalog(catalog):
     if set(catalog) != {'schema_version', 'sources', 'policy'} or catalog['schema_version'] != SCHEMA:
         raise ValueError('Unsupported composition catalog')
@@ -90,6 +80,7 @@ class Store:
     def __init__(self, root, catalog):
         self.root = Path(root)
         self.catalog = validate_catalog(catalog)
+        self._reads = {}
 
     @contextmanager
     def lock(self):
@@ -134,6 +125,22 @@ class Store:
         if hashlib.sha256(raw).hexdigest() != value['raw_sha256']:
             raise ValueError('Raw composition hash mismatch')
         return value
+
+    def reads_the_same(self, snapshot):
+        """Whether the reader in use reads the retained download into exactly these holdings.
+
+        A stored fund file stays usable across changes to the reader for as long as this
+        holds; when the reader reads the download differently, the file is imported again.
+        """
+        identity = snapshot['content_sha256']
+        if identity not in self._reads:
+            raw = (self.root / 'raw' / (snapshot['raw_sha256'] + '.raw')).read_bytes()
+            try:
+                fund = exposures.parse(snapshot['source']['provider'], raw)
+                self._reads[identity] = json.loads(json.dumps(fund, allow_nan=False)) == snapshot['fund']
+            except (ValueError, KeyError, StopIteration, OSError):
+                self._reads[identity] = False
+        return self._reads[identity]
 
     def ingest(self, symbol, raw, checked_on, *, url=None):
         """Accept valid updates; quarantine large changes. Never mutates old receipts."""
@@ -185,7 +192,7 @@ class Store:
             if len(set(keys)) != len(keys):
                 raise ValueError('Duplicate constituent security')
             snapshot = self._save('snapshots', dict(schema_version=SCHEMA, symbol=symbol,
-                source=source, raw_sha256=raw_hash, implementation_id=implementation_id(), fund=fund))
+                source=source, raw_sha256=raw_hash, fund=fund))
             previous = self.snapshot(state['accepted']) if state['accepted'] else None
             changed = None if previous is None else turnover(previous['fund'], fund)
             reasons = []
@@ -224,7 +231,7 @@ class Store:
             if state['pending'] != identity:
                 raise ValueError('Snapshot is not the current pending update')
             snapshot = self.snapshot(identity)
-            if snapshot['source'] != self.catalog['sources'][symbol] or snapshot['implementation_id'] != implementation_id():
+            if snapshot['source'] != self.catalog['sources'][symbol] or not self.reads_the_same(snapshot):
                 raise ValueError('Reimport with the current catalog and parser before accepting')
             if date.fromisoformat(snapshot['fund']['as_of']) > today:
                 raise ValueError('Future-dated composition')
@@ -253,8 +260,8 @@ class Store:
                     raise ValueError('Accepted snapshot belongs to another fund or schema')
                 if snapshot['source'] != source:
                     warnings.append('Source registration changed; reimport required')
-                if snapshot['implementation_id'] != implementation_id():
-                    warnings.append('Parser or identity implementation changed; reimport required')
+                if not self.reads_the_same(snapshot):
+                    warnings.append('The reader now reads this download differently; reimport required')
                 last = read_sealed(self.root / 'checks' / (state['last_success'] + '.json'))
                 if last['symbol'] != symbol or last['snapshot'] != state['accepted']:
                     raise ValueError('Accepted snapshot differs from its successful check')
@@ -268,7 +275,7 @@ class Store:
             if attempt and attempt['status'] == 'failed':
                 warnings.append('Last refresh failed: ' + attempt['error'])
             due = last is None or (today - date.fromisoformat(last['checked_on'])).days >= self.catalog['policy']['max_checked_age_days']
-            due = due or snapshot is None or snapshot['source'] != source or snapshot['implementation_id'] != implementation_id()
+            due = due or snapshot is None or snapshot['source'] != source or not self.reads_the_same(snapshot)
             due = due or bool(attempt and attempt['status'] == 'failed')
             if attempt and attempt['source_id'] == digest(source):
                 age = (today - date.fromisoformat(attempt['checked_on'])).days
@@ -321,22 +328,20 @@ class Store:
             # composition_id or force an unnecessary risk recalibration.
             composition_id = digest({s: v['content_sha256'] for s, v in snapshots.items()})
             return self._save('bundles', dict(schema_version=SCHEMA, kind='fund_composition_bundle',
-                frozen_on=today.isoformat(), implementation_id=implementation_id(),
-                composition_id=composition_id, snapshots=snapshots,
+                frozen_on=today.isoformat(), composition_id=composition_id, snapshots=snapshots,
                 policy=self.catalog['policy'], checks={s: statuses[s]['checked_on'] for s in snapshots}))
 
 
 def load_bundle(bundle, today=None):
     """Verify pinned facts without consulting mutable pointers or refreshing."""
     if (seal(bundle) != bundle or bundle.get('schema_version') != SCHEMA
-            or bundle.get('kind') != 'fund_composition_bundle'
-            or bundle['implementation_id'] != implementation_id()):
+            or bundle.get('kind') != 'fund_composition_bundle'):
         raise ValueError('Changed or unsupported composition bundle')
     if bundle['composition_id'] != digest({s: v['content_sha256'] for s, v in bundle['snapshots'].items()}):
         raise ValueError('Composition dependency identity mismatch')
     funds, receipts = {}, []
     for symbol, snapshot in bundle['snapshots'].items():
-        if seal(snapshot) != snapshot or snapshot['symbol'] != symbol or snapshot['implementation_id'] != bundle['implementation_id']:
+        if seal(snapshot) != snapshot or snapshot['symbol'] != symbol:
             raise ValueError('Changed composition snapshot')
         fund = snapshot['fund']
         receipt = dict(symbol=symbol, provider=snapshot['source']['provider'], page=snapshot['source']['page'],

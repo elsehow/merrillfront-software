@@ -47,14 +47,11 @@ no company band selected, input readiness remains false. Native compilation also
 checks unheld buy candidates. The HTML and JSON retain the full list of observed
 blockers, the native projection, evidence identity and source dates.
 
-The report does not refresh source dates. After parser changes, old bundles are
-rejected by their implementation fingerprint. Reimport the original retained raw
-bytes into a new store using their original checked dates, with new receipts;
-never edit the old bundle's fingerprint or overwrite its receipts. The reusable
-`python -m tools.facts.composition_reimport --bundle /path/old-bundle.json
---raw-root /path/original-store/raw --destination /path/new-reimport --today
-2026-10-28` command performs that replay, verifies hashes, preserves provider
-check dates and retains normal source acceptance/freshness gates. Schwab's
+The report does not refresh source dates. The store keeps every download it
+imported. A stored fund file is usable while the reader in use reads that
+download into exactly the stored holdings; when the reading differs, the store
+reports the file as needing a new import, and importing the same download again
+records the new reading with a new receipt. Schwab's
 `BBG FIGI` and `FIGI` columns are supported; conflicting populated values fail.
 
 ## Offline proposal through the existing engine

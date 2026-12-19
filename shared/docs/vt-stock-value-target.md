@@ -35,9 +35,7 @@ frozen bundle, original source date and dated issuer resolver. Native projection
 the rebalancing rule and the final emitted-trade review consume the same target. UI plan details disclose the chosen value basis.
 
 The offline readiness report lists exact observations with missing market values
-before reporting the native rejection. It never treats a blank as zero. After
-this parser change, use `tools.facts.composition_reimport` to create a new bundle
-from retained bytes without changing their provider check dates or old receipts.
+before reporting the native rejection. It never treats a blank as zero.
 
 The rebalancing rule buys only the benchmark fund and the bond fund. A benchmark
 whose own percentage table is incomplete cannot be held or bought, so a proposal

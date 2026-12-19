@@ -61,9 +61,9 @@ A derivative's accounting fair value must never be substituted for its exposure.
 ## Validation sequence
 
 1. **Freeze sources and identities.** Use the existing composition store to
-   import, review and freeze sources. Preserve old receipts. Reparse retained
-   bytes with `tools.facts.composition_reimport` when the parser changes, preserving
-   provider observation dates. Use dated bridge/import tools only where their
+   import, review and freeze sources. Preserve old receipts. The store reads
+   each retained download again with the reader in use and asks for a new
+   import only when the reading differs. Use dated bridge/import tools only where their
    evidence requirements hold. Record every unresolved or unsupported row.
 2. **Inspect readiness.** Construct `OptimizerInputs` using the existing broker
    adapter and an explicit `CompositionPolicy`. Call

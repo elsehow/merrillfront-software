@@ -209,6 +209,40 @@ class MaintenanceTest(unittest.TestCase):
         self.assertFalse(store.status(TODAY)['VT']['ready'])
         self.assertTrue(store.status(TODAY)['VT']['refresh_due'])
 
+    def test_a_fund_file_stays_usable_while_the_reader_reads_it_the_same(self):
+        self.seed()
+        bundle = self.store.freeze(['VT'], TODAY)
+        # A fresh store object reads each retained download again with the reader in use.
+        again = Store(self.temp.name, catalog())
+        self.assertTrue(again.status(TODAY)['VT']['ready'])
+        self.assertEqual(again.freeze(['VT'], TODAY)['composition_id'], bundle['composition_id'])
+
+    def test_a_reader_that_reads_the_download_differently_requires_reimport(self):
+        self.seed()
+        bundle = self.store.freeze(['VT'], TODAY)
+        from tools.facts import exposures
+        reader = exposures.parse
+
+        def changed(provider, download):
+            fund = reader(provider, download)
+            fund['rows'] = fund['rows'][:1]
+            return fund
+
+        with patch.object(exposures, 'parse', changed):
+            store = Store(self.temp.name, catalog())
+            status = store.status(TODAY)['VT']
+            self.assertFalse(status['ready'])
+            self.assertTrue(store.status(TODAY + timedelta(days=1))['VT']['refresh_due'])
+            self.assertIn('The reader now reads this download differently; reimport required', status['warnings'])
+            with self.assertRaises(ValueError):
+                store.freeze(['VT'], TODAY)
+            # Importing the same download again takes the new reading; the earlier bundle is then behind the store.
+            store.ingest('VT', raw(), TODAY)
+            self.assertTrue(store.status(TODAY)['VT']['ready'])
+            self.assertNotEqual(store.freeze(['VT'], TODAY)['composition_id'], bundle['composition_id'])
+        # What was frozen stays readable as frozen.
+        self.assertEqual(set(load_bundle(bundle)[0]), {'VT'})
+
     def test_corrupt_raw_or_bundle_is_not_accepted(self):
         self.seed()
         bundle = self.store.freeze(['VT'], TODAY)
