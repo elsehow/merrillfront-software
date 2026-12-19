@@ -1,6 +1,6 @@
 //! Phantom-typed quantities. Mixing units is a compile error.
 //!
-//! `Quantity<Share> + Quantity<Bond>` does not typecheck. Mirrors the
+//! Quantities of different unit tags do not mix. Mirrors the
 //! [`crate::currency::Currency`] pattern.
 
 use crate::decimal_serde::impl_decimal_newtype_serde;
@@ -8,38 +8,13 @@ use rust_decimal::Decimal;
 use std::marker::PhantomData;
 use std::ops::{Add, Sub};
 
-/// Marker trait for unit tag types (e.g. [`Share`], [`Bond`], [`OptionContract`]).
-pub trait UnitTag: Send + Sync + 'static {
-    /// Short label for the unit (e.g. "share", "bond", "option").
-    fn label() -> &'static str;
-}
+/// Marker trait for unit tag types (e.g. [`Share`]).
+pub trait UnitTag: Send + Sync + 'static {}
 
 /// Share of a stock or ETF.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Share;
-impl UnitTag for Share {
-    fn label() -> &'static str {
-        "share"
-    }
-}
-
-/// Individual bond.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Bond;
-impl UnitTag for Bond {
-    fn label() -> &'static str {
-        "bond"
-    }
-}
-
-/// Single option contract (typically representing 100 underlying shares).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct OptionContract;
-impl UnitTag for OptionContract {
-    fn label() -> &'static str {
-        "option"
-    }
-}
+impl UnitTag for Share {}
 
 /// Quantity of unit `U`. Exact decimal arithmetic; no floats.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -94,9 +69,9 @@ mod tests {
     }
 
     #[test]
-    fn bond_subtraction() {
-        let a = Quantity::<Bond>::new(Decimal::from(30));
-        let b = Quantity::<Bond>::new(Decimal::from(20));
+    fn share_subtraction() {
+        let a = Quantity::<Share>::new(Decimal::from(30));
+        let b = Quantity::<Share>::new(Decimal::from(20));
         let diff = a - b;
         assert_eq!(diff.amount(), Decimal::from(10));
     }
@@ -104,15 +79,6 @@ mod tests {
     #[test]
     fn zero_constructors() {
         assert_eq!(Quantity::<Share>::zero().amount(), Decimal::ZERO);
-        assert_eq!(Quantity::<Bond>::zero().amount(), Decimal::ZERO);
-        assert_eq!(Quantity::<OptionContract>::zero().amount(), Decimal::ZERO);
-    }
-
-    #[test]
-    fn tag_labels() {
-        assert_eq!(Share::label(), "share");
-        assert_eq!(Bond::label(), "bond");
-        assert_eq!(OptionContract::label(), "option");
     }
 
     #[test]
@@ -132,9 +98,9 @@ mod tests {
 
     #[test]
     fn quantity_bincode_roundtrip() {
-        let q = Quantity::<Bond>::new(Decimal::new(-9_876_543_210_i64, 5));
+        let q = Quantity::<Share>::new(Decimal::new(-9_876_543_210_i64, 5));
         let bytes = bincode::serialize(&q).unwrap();
-        let back: Quantity<Bond> = bincode::deserialize(&bytes).unwrap();
+        let back: Quantity<Share> = bincode::deserialize(&bytes).unwrap();
         assert_eq!(q, back);
     }
 
@@ -162,7 +128,4 @@ mod tests {
             prop_assert_eq!(q, back);
         }
     }
-
-    // Compile-time invariant: Quantity<Share> + Quantity<Bond> does not
-    // typecheck. Documented; no runtime test possible.
 }

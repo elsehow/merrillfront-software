@@ -1,8 +1,8 @@
 """Refuse a second reader of MERRILLFRONT_MODE.
 
 Twenty-three places used to read the variable with three different meanings
-for an unset or misspelled value. Each runtime now has one reader that
-validates it; everything else asks that reader.
+for an unset or misspelled value. Each Python runtime has one reader that
+validates it; everything else asks that reader. No Rust program reads it.
 """
 import ast
 from pathlib import Path
@@ -14,7 +14,6 @@ VARIABLE = 'MERRILLFRONT_MODE'
 READERS = {
     'shared/tools/runtime.py': 'mode() or stated_mode() from tools.runtime',
     'broker/src/planner/runtime.py': 'mode() or stated_mode() from src.planner.runtime',
-    'shared/crates/domain/src/runtime_mode.rs': 'domain::RuntimeMode::current()',
 }
 PYTHON = ('shared/tools', 'broker/src', 'broker/tools')
 RUST = ('shared/crates',)
@@ -52,9 +51,10 @@ def _files(root, locations, suffix):
 def violations(root):
     found = []
     for locations, suffix, reads, fix in (
-            (PYTHON, '.py', python_reads, 'call mode() or stated_mode() from this package\'s runtime module'),
-            (RUST, '.rs', rust_reads, 'call domain::RuntimeMode::current()')):
-        found += [f'{name}:{line}: reads {VARIABLE} directly; {fix}, which validates the value'
+            (PYTHON, '.py', python_reads, 'call mode() or stated_mode() from this package\'s runtime '
+                                          'module, which validates the value'),
+            (RUST, '.rs', rust_reads, 'no Rust program reads it')):
+        found += [f'{name}:{line}: reads {VARIABLE} directly; {fix}'
                   for name, source in _files(root, locations, suffix) for line in reads(source)]
     return found
 

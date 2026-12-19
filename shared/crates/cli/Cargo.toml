@@ -14,7 +14,6 @@ path = "src/bin/finplan/main.rs"
 anyhow       = "1"
 clap         = { version = "4", features = ["derive"] }
 domain       = { path = "../domain" }
-home-cost    = { path = "../home-cost" }
 market       = { path = "../market" }
 rust_decimal = { workspace = true }
 scoring      = { path = "../scoring" }
@@ -25,5 +24,4 @@ sim          = { path = "../sim" }
 strategy     = { path = "../strategy" }
 tax          = { path = "../tax" }
 tax-optimize = { path = "../tax-optimize" }
-tempfile     = { workspace = true }
 

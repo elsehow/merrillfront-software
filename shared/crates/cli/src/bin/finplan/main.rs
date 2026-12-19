@@ -40,7 +40,6 @@ fn main() -> anyhow::Result<()> {
                     "schema_version":1,
                     "market_data_profile":market::DATA_PROFILE,
                     "synthetic_data":market::SYNTHETIC_DATA,
-                    "synthetic_housing_data":home_cost::SYNTHETIC_DATA,
                     "disability_termination_profile": if market::SYNTHETIC_DATA {
                         "invented-development-termination-v1"
                     } else {

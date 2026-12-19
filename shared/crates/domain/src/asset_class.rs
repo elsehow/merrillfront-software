@@ -44,7 +44,6 @@ const BOND_ETF_SYMBOLS: &[&str] = &[
 /// cash account, a life-insurance cash value), named apart from the market
 /// sleeves' units (`SYNTH_STOCKS`, `SYNTH_BONDS`), whose price grows: one
 /// security, one price.
-pub const CASH_STOCKS: &str = "SYNTH_CASH_STOCKS";
 pub const CASH_BONDS: &str = "SYNTH_CASH_BONDS";
 
 impl AssetClass {
@@ -106,7 +105,7 @@ mod tests {
         assert_eq!(classify("SYNTH_BONDS"), AssetClass::Bond);
         assert_eq!(classify("SYNTH_STOCKS"), AssetClass::Equity);
         assert_eq!(classify(CASH_BONDS), AssetClass::Bond);
-        assert_eq!(classify(CASH_STOCKS), AssetClass::Equity);
+        assert_eq!(classify("SYNTH_CASH_STOCKS"), AssetClass::Equity);
     }
 
     #[test]

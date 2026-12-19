@@ -101,7 +101,7 @@ From the shared workspace, generate the employee schedule and the marked
 input block in `spec/Merrillfront/Law/Canada/Payroll.lean` with these commands.
 
 ```sh
-cargo build --locked --workspace --features market/synthetic-data,home-cost/synthetic-data --example payroll_schedule
+cargo build --locked --workspace --features market/synthetic-data --example payroll_schedule
 target/debug/examples/payroll_schedule
 target/debug/examples/payroll_schedule --lean
 ```

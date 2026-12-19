@@ -1,58 +1,10 @@
-//! Cashflow facets — orthogonal classifications carried per `RealizedCashflow`.
-//!
-//! Phase 2a populates only what the projection actually reads:
-//!
-//! - `CategoryFacet` — the four TPAW buckets.
-//! - `PathDependenceFacet::Independent` only; other variants land Phase 3+.
-//! - `TaxFacet` expanded to 17-variant US × CA character matrix.
-//!
-//! Inflation basis and beneficiary attribution land with the consumers
-//! that need them (a `MarketEvent::InflationObserved` stream for the
-//! former; Phase 3 joint MC for the latter). Adding speculative facets
-//! before that work locks in a shape we haven't earned.
+//! The tax character of a cash flow.
 
 use serde::{Deserialize, Serialize};
 
-/// Budgeting / TPAW bucket categorization. Coarse-grained variants only;
-/// fine-grained subcategories (Housing, Food, Healthcare, …) defer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum CategoryFacet {
-    Income,
-    Essential,
-    Discretionary,
-    FutureSavings,
-    /// Tax base or credit only; the associated cash movement is already
-    /// accounted for in the portfolio. Never spendable income.
-    TaxObservation,
-}
-
-/// Gating under forward-looking state. Phase 2a used `Independent` only;
-/// adds `Nominal` for inflation-path dependence (the annuity payout).
-/// Gated variants (mortality, joint mortality, employment, disability)
-/// will land alongside the samplers that actually drive them in Phase 3+.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub enum PathDependenceFacet {
-    /// The flow's amount is already real-t0 — its value does NOT depend on the
-    /// realized inflation path, so the view passes it through unchanged. The
-    /// non-deflated default (every earlier flow, all expenses, all real income).
-    Independent,
-    /// The flow's FACE amount is NOMINAL: its real value depends on the realized
-    /// inflation path, so the view deflates it by the `price_level` series at the
-    /// ledger boundary — dividing the face amount by `P(m)` at the flow's month.
-    /// This is the inflation-axis analogue of [`CurrencyFacet::Cad`]'s read-time
-    /// FX conversion (ADR 0064): where `Cad` converts a foreign-currency flow to
-    /// the USD numéraire at its month's realized FX rate, `Nominal` converts a
-    /// nominal flow to real-t0 dollars at its month's price level. Carried by the
-    /// annuity payout stream (a nominal contract registered for life), which the
-    /// runner tags `Nominal` so `net_income_at_mfn` returns realized-real (past/
-    /// current months) and expected-real (future months) for it.
-    Nominal,
-}
-
 /// Tax classification character. Jurisdiction-orthogonal: the same fact
 /// (e.g. dividend from Apple Inc) carries one TaxFacet variant; bracket
-/// treatment per jurisdiction is resolved in the tax crate via the
-/// AccountType + source_country context.
+/// treatment per jurisdiction is resolved in the tax crate.
 ///
 /// The taxonomy and per-jurisdiction resolution matrix. New variants land
 /// additively as forcing cases emerge.
@@ -239,116 +191,6 @@ pub enum InvestmentIncome {
     ForeignWithholdingPaid,
 }
 
-impl InvestmentIncome {
-    /// Every character.
-    pub const ALL: [Self; 8] = [
-        Self::OrdinaryInterest,
-        Self::OrdinaryDividendUS,
-        Self::CapitalGainDistributionUS,
-        Self::QualifiedDividendUS,
-        Self::EligibleDividendCanadian,
-        Self::ForeignDividendQualified,
-        Self::ForeignDividendWithheld,
-        Self::ForeignWithholdingPaid,
-    ];
-
-    /// The facet of the same name.
-    pub fn facet(self) -> TaxFacet {
-        match self {
-            Self::OrdinaryInterest => TaxFacet::OrdinaryInterest,
-            Self::OrdinaryDividendUS => TaxFacet::OrdinaryDividendUS,
-            Self::CapitalGainDistributionUS => TaxFacet::CapitalGainDistributionUS,
-            Self::QualifiedDividendUS => TaxFacet::QualifiedDividendUS,
-            Self::EligibleDividendCanadian => TaxFacet::EligibleDividendCanadian,
-            Self::ForeignDividendQualified => TaxFacet::ForeignDividendQualified,
-            Self::ForeignDividendWithheld => TaxFacet::ForeignDividendWithheld,
-            Self::ForeignWithholdingPaid => TaxFacet::ForeignWithholdingPaid,
-        }
-    }
-
-    /// The character of a facet that is investment income an account is
-    /// paid, if it is one.
-    pub fn of(facet: TaxFacet) -> Option<Self> {
-        Self::ALL.into_iter().find(|income| income.facet() == facet)
-    }
-}
-
-/// Social-insurance (payroll-tax) regime carried per income stream.
-///
-/// Orthogonal to `TaxFacet` (which drives income-tax line placement): the
-/// same `EmploymentSalary` income can be a CA T4 (CPP+EI), a US W-2 (FICA,
-/// employer-withheld → off the income-tax return), or — for
-/// `SelfEmploymentNet` — CA CPP both-halves / US SE tax. The regime is
-/// *derived* from the stream's real-world `employer` × the household's CA
-/// tax residency (a constant today) at compile time (see
-/// `plan-loader::compile::facets_for`), then routed in the tax projection to
-/// per-member CPP/EI contribution-base line items.
-///
-/// See ADR 0045. New variants land additively as
-/// forcing cases emerge.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum SocialInsuranceFacet {
-    /// No payroll-tax regime — non-payroll income (dividends, cap gains,
-    /// pensions, distributions). The default.
-    #[default]
-    None,
-    /// CA self-employed: CPP both halves on the self-employment base (and
-    /// US SE tax, $0 for a CA resident under the totalization agreement).
-    CaCppSelfEmployed,
-    /// CA T4 employee: employee-half CPP plus EI on the employment base.
-    CaCppEiEmployee,
-    /// US self-employment: SE tax (Social Security + Medicare). Not used by
-    /// the current CA-resident household (totalization → CA CPP instead);
-    /// present for completeness / future US-resident members.
-    UsSelfEmployment,
-    /// US W-2 employee: FICA, employer-withheld and off the income-tax
-    /// return — the engine computes nothing extra.
-    UsFica,
-}
-
-/// Settlement currency a cashflow is denominated in — the native currency of
-/// the real-world liability/income, ORTHOGONAL to tax character and payroll
-/// regime (bead 1th / ADR 0054).
-///
-/// A `Cad`-tagged cashflow is a Canadian-dollar liability/income whose USD value
-/// moves with the realized CAD/USD path rate (`SYNTH_CADUSD`). It is converted to
-/// the USD numéraire at the shared `CashflowEvent`→ledger boundary
-/// (`CashflowView::sum_by_mfn`) using the path rate — NOT at the per-event fold,
-/// so the SAME flow re-prices each path according to that path's FX. The
-/// household plan tags day-to-day CAD spend (groceries, housing, …) `Cad`;
-/// US-premium / US-source streams stay `Usd` (see `config/household.yaml`).
-///
-/// Re-exported from [`domain::currency::CurrencyFacet`]: the type moved to
-/// `domain` (ADR 0068) so the portfolio/asset ledger can carry the same currency
-/// tag on a held instrument without a portfolio→cashflow back-dependency. This
-/// `pub use` keeps every `cashflow::facet::CurrencyFacet` reference (and the
-/// `FacetBag.currency` field below) source- and wire-compatible.
-pub use domain::currency::CurrencyFacet;
-
-/// Compact bag of facets attached to every `CashflowEvent` and unfolded
-/// onto every `RealizedCashflow`. Specific named fields keep
-/// type-safety; growth happens by adding new facet enums, not by extending
-/// this struct's keys.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FacetBag {
-    pub category: CategoryFacet,
-    pub path_dependence: PathDependenceFacet,
-    pub tax: TaxFacet,
-    pub social_insurance: SocialInsuranceFacet,
-    /// Settlement currency (bead 1th / ADR 0054). `#[serde(default)]` →
-    /// `Usd` so pre-existing serialized events (and goldens) deserialize
-    /// unchanged; absent in the wire form means USD.
-    #[serde(default)]
-    pub currency: CurrencyFacet,
-}
-
-impl FacetBag {
-    /// Convenience predicate: does this bag's category match `cat`?
-    pub fn has(&self, cat: CategoryFacet) -> bool {
-        self.category == cat
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -468,9 +310,9 @@ mod tests {
     }
 
     /// Income on one country's return alone is appended after every existing
-    /// facet, and names its character by the facet of the same name.
+    /// facet.
     #[test]
-    fn income_on_one_return_is_appended_and_names_its_character() {
+    fn income_on_one_return_is_appended() {
         for (facet, index) in [
             (
                 TaxFacet::InvestmentIncomeUS(InvestmentIncome::OrdinaryInterest),
@@ -486,10 +328,5 @@ mod tests {
                 index.to_le_bytes()
             );
         }
-        for income in InvestmentIncome::ALL {
-            assert_eq!(InvestmentIncome::of(income.facet()), Some(income));
-            assert_eq!(format!("{income:?}"), format!("{:?}", income.facet()));
-        }
-        assert_eq!(InvestmentIncome::of(TaxFacet::RealizedLTCGUS), None);
     }
 }

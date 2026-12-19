@@ -2,7 +2,7 @@
 
 The sidecar holds CAD cost per USD of OPENING value, not per share and
 not per dollar of today's marked value. Hash/order/identity checks match
-merrillfront's plan-loader contract. Estimates remain estimates.
+the contract of merrillfront's opening-basis input. Estimates remain estimates.
 """
 
 from dataclasses import dataclass

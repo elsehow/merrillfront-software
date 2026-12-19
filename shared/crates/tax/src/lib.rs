@@ -1,12 +1,6 @@
 //! Dual-jurisdiction tax engine (US federal + CA federal + BC provincial +
-//! US-CA Treaty). Event-sourced projections fold the EventLog into
-//! AnnualReturn line items per jurisdiction; TreatyProjection reconciles
-//! via FTC + treaty articles.
-//!
-//! See the design rationale in the module docs.
-//!
-//! Public re-exports land alongside their implementations in later
-//! sub-epic tasks.
+//! US-CA Treaty): the annual return of each country, reconciled through the
+//! foreign tax credit and the treaty articles.
 
 pub mod annual;
 pub mod arithmetic;

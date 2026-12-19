@@ -6,8 +6,8 @@
 //!     by the same taxpayer are pooled across accounts; each unit uses the
 //!     weighted average of all units acquired.
 //!
-//! Contrast with US lot tracking (specific-ID / FIFO / HIFO, in
-//! `crates/portfolio/`): under § 47(1) Canadian dispositions consume ACB at
+//! Contrast with US lot tracking (specific-ID / FIFO / HIFO, in the
+//! simulator's `account_ledger`): under § 47(1) Canadian dispositions consume ACB at
 //! the *pooled per-unit* rate, and partial sales do **not** change the
 //! per-unit ACB of the units that remain. This projection therefore folds
 //! buy / sell observations into a single `AcbPool` per
@@ -27,8 +27,8 @@ use std::collections::BTreeMap;
 // `Quantity<U>` / `Currency<C>` derive `Copy`, but the derive macro emits a
 // spurious `U: Copy` bound (the `PhantomData<U>` field is always `Copy`). The
 // `UnitTag` trait does not require `Copy`, so to use `Quantity<U>` by value we
-// bind `U: UnitTag + Copy` here. Every concrete tag (`Share`/`Bond`/
-// `OptionContract`) derives `Copy`, so this is satisfied at all call sites.
+// bind `U: UnitTag + Copy` here. The concrete tag (`Share`) derives `Copy`, so
+// this is satisfied at all call sites.
 
 /// Per-(taxpayer, identical-property) pooled cost-base under ITA § 47(1).
 ///

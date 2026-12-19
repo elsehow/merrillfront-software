@@ -1,4 +1,4 @@
-//! Stable identifiers. Six distinct newtypes over UUID v7 for timestamp-sortability.
+//! Stable identifier of a household member: a newtype over UUID v7 for timestamp-sortability.
 //!
 //! UUID v7 prefixes the random portion with a millisecond Unix timestamp, so
 //! generation order is reflected in lexicographic sort order — useful for
@@ -67,15 +67,6 @@ id_newtype!(
     MemberId,
     "Stable identifier for a person (household member)."
 );
-id_newtype!(AccountId, "Stable identifier for an account.");
-id_newtype!(BrokerageId, "Stable identifier for a brokerage.");
-id_newtype!(HouseholdId, "Stable identifier for a household.");
-id_newtype!(LotId, "Stable identifier for a tax lot.");
-id_newtype!(EventId, "Stable identifier for a logged event.");
-id_newtype!(
-    RecurringId,
-    "Stable identifier for a recurring cashflow stream (income or expense)."
-);
 
 #[cfg(test)]
 mod tests {
@@ -98,27 +89,9 @@ mod tests {
     }
 
     #[test]
-    fn account_id_roundtrip() {
-        let id = AccountId::new();
-        let s = id.to_string();
-        let back: AccountId = s.parse().unwrap();
-        assert_eq!(id, back);
-    }
-
-    #[test]
-    fn all_id_types_constructable() {
-        let _m = MemberId::new();
-        let _a = AccountId::new();
-        let _b = BrokerageId::new();
-        let _h = HouseholdId::new();
-        let _l = LotId::new();
-        let _e = EventId::new();
-    }
-
-    #[test]
     fn from_uuid_and_as_uuid() {
         let u = Uuid::now_v7();
-        let id = HouseholdId::from_uuid(u);
+        let id = MemberId::from_uuid(u);
         assert_eq!(id.as_uuid(), u);
     }
 
@@ -132,33 +105,29 @@ mod tests {
         }
     }
 
-    // Compile-time invariant: MemberId, AccountId, BrokerageId, HouseholdId,
-    // LotId, EventId are distinct types with no From/Into between them.
-    // Documented; no runtime test possible.
-
     #[test]
     fn from_path_local_unique_across_seeds_at_same_counter() {
-        // Same counter, different seeds → distinct EventIds.
-        let a = EventId::from_path_local(0xAAAA_AAAA_AAAA_AAAA, 0);
-        let b = EventId::from_path_local(0xBBBB_BBBB_BBBB_BBBB, 0);
+        // Same counter, different seeds → distinct MemberIds.
+        let a = MemberId::from_path_local(0xAAAA_AAAA_AAAA_AAAA, 0);
+        let b = MemberId::from_path_local(0xBBBB_BBBB_BBBB_BBBB, 0);
         assert_ne!(a, b);
     }
 
     #[test]
     fn from_path_local_unique_within_path() {
-        // Same seed, different counters → distinct EventIds.
-        let a = EventId::from_path_local(42, 0);
-        let b = EventId::from_path_local(42, 1);
+        // Same seed, different counters → distinct MemberIds.
+        let a = MemberId::from_path_local(42, 0);
+        let b = MemberId::from_path_local(42, 1);
         assert_ne!(a, b);
     }
 
     #[test]
     fn from_path_local_disjoint_id_sets_across_paths() {
         // Two paths with the same per-path counter range produce disjoint
-        // sets of EventIds — the original v1.0.5 collision risk.
+        // sets of MemberIds — the original v1.0.5 collision risk.
         use std::collections::HashSet;
-        let path_a: HashSet<_> = (0..1000).map(|c| EventId::from_path_local(1, c)).collect();
-        let path_b: HashSet<_> = (0..1000).map(|c| EventId::from_path_local(2, c)).collect();
+        let path_a: HashSet<_> = (0..1000).map(|c| MemberId::from_path_local(1, c)).collect();
+        let path_b: HashSet<_> = (0..1000).map(|c| MemberId::from_path_local(2, c)).collect();
         assert_eq!(path_a.intersection(&path_b).count(), 0);
     }
 

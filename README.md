@@ -53,7 +53,7 @@ Work on a feature branch. Commit reviewed changes, then run `tools/land` to
 rebase on the latest main, run both components’ gates, and fast-forward push.
 Landing software does not select or activate a private release.
 
-All checks use independently generated market/housing observations and invented
+All checks use independently generated market observations and invented
 households. Read `shared/README.md` for the bounded native demo, and
 `shared/docs/runtime-boundary.md` for input/state separation. Synthetic results
 exercise implementation and are not investment forecasts.

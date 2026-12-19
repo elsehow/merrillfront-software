@@ -1,4 +1,4 @@
-use domain::{YearMonth, currency::Currency, time::Date};
+use domain::{YearMonth, time::Date};
 use portfolio::units;
 use sim::{
     account_ledger::{Asset, Ledger, Opening, Position, Rules, Treatment},
@@ -68,8 +68,9 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         },
     )
     .unwrap();
-    let dollars =
-        |cents| Currency::<domain::currency::USD>::new(units::from_cents(cents)).to_f64_lossy();
+    let dollars = |cents| {
+        rust_decimal::prelude::ToPrimitive::to_f64(&units::from_cents(cents)).unwrap_or(0.0)
+    };
     let close_to = |actual: f64, expected: f64| {
         assert!((actual - expected).abs() < 1e-8, "{actual} vs {expected}");
     };

@@ -18,7 +18,6 @@
 use super::federal::UsTaxError;
 use chrono::{Datelike, NaiveDate};
 use domain::currency::USD;
-use domain::time::Date;
 use rust_decimal::Decimal;
 #[cfg(test)]
 use rust_decimal::prelude::FromPrimitive;
@@ -74,32 +73,6 @@ pub fn inherited_holding_start(death: NaiveDate) -> Result<NaiveDate, &'static s
         .checked_sub_months(chrono::Months::new(12))
         .and_then(|date| date.pred_opt())
         .ok_or("inherited holding coordinate exceeds calendar range")
-}
-
-/// Tack the disposed lot's holding duration onto an admitted replacement lot.
-/// This is a holding coordinate, not its actual acquisition date. Eligibility
-/// and share matching belong to the caller. The old duration is added even when
-/// the two positions overlapped; taking the earlier purchase date would instead
-/// discard part of that duration. No gap after disposal counts as time held.
-///
-/// Authority: IRC §1223(3), 26 CFR §1.1223-1(d); IBKR describes its implementation
-/// as adding the original shares' holding period to the new shares' period:
-/// <https://www.ecfr.gov/current/title-26/section-1.1223-1>
-/// <https://www.interactivebrokers.com/en/support/tax-wash-sales.php>
-pub fn replacement_holding_start(
-    prior_adjusted_start: NaiveDate,
-    disposed: NaiveDate,
-    reacquired: NaiveDate,
-) -> Result<NaiveDate, &'static str> {
-    let date = |d: NaiveDate| Date::from_ymd(d.year(), d.month(), d.day()).expect("valid date");
-    portfolio::replacement::holding_start(
-        date(prior_adjusted_start),
-        date(disposed),
-        date(reacquired),
-    )
-    .map(|start| {
-        NaiveDate::from_ymd_opt(start.year(), start.month(), start.day()).expect("valid date")
-    })
 }
 
 pub(crate) fn ltcg_brackets_from_doc(
@@ -161,25 +134,6 @@ fn load_ltcg_breakpoints(year: i32) -> Result<(Decimal, Decimal), UsTaxError> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn admitted_replacement_tacks_old_duration_before_on_or_after_sale() {
-        use super::*;
-        let old = NaiveDate::from_ymd_opt(2024, 2, 1).unwrap();
-        let sold = NaiveDate::from_ymd_opt(2024, 3, 1).unwrap();
-        for delta in [-30, -15, 0, 15, 30] {
-            let bought = sold + chrono::Duration::days(delta);
-            let adjusted = replacement_holding_start(old, sold, bought).unwrap();
-            assert_eq!((bought - adjusted).num_days(), 29);
-            let future_sale = sold + chrono::Duration::days(400);
-            assert_eq!(
-                (future_sale - adjusted).num_days(),
-                (future_sale - bought).num_days() + 29
-            );
-        }
-        assert!(replacement_holding_start(sold, old, sold).is_err());
-        assert!(replacement_holding_start(old, sold, NaiveDate::MIN).is_err());
-    }
-
-    #[test]
     fn inherited_holding_coordinate_is_long_term_immediately_and_after_a_year() {
         use super::*;
         for death in [(2023, 3, 1), (2024, 2, 29), (2025, 2, 28), (2026, 1, 1)] {
@@ -203,23 +157,5 @@ mod tests {
         let (zero_top, fifteen_top) = load_ltcg_breakpoints(2026).expect("2026 LTCG");
         assert_eq!(zero_top, Decimal::new(98_900, 0));
         assert_eq!(fifteen_top, Decimal::new(613_700, 0));
-    }
-
-    #[test]
-    fn replacement_holding_start_shifts_by_the_admitted_day_and_keeps_the_calendar_boundary() {
-        let d = |y, m, day| NaiveDate::from_ymd_opt(y, m, day).unwrap();
-        // The general matcher has already admitted a purchase one day
-        // before the sale. Its adjusted start shifts by that same day.
-        let adjusted =
-            replacement_holding_start(d(2020, 1, 1), d(2026, 6, 1), d(2026, 5, 31)).unwrap();
-        assert_eq!(adjusted, d(2019, 12, 31));
-        assert_eq!(
-            classify_holding_period(adjusted, d(2020, 12, 31)),
-            GainCharacter::ShortTerm
-        );
-        assert_eq!(
-            classify_holding_period(adjusted, d(2021, 1, 1)),
-            GainCharacter::LongTerm
-        );
     }
 }

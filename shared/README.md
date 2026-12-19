@@ -41,8 +41,8 @@ uv sync --locked
 
 ## Synthetic build and gates
 
-Development enables both synthetic data features. These generate independent
-arithmetic market and housing observations; they never load licensed market data.
+Development enables the synthetic market-data feature. It generates independent
+arithmetic market observations; it never loads licensed market data.
 The real block-bootstrap, account, policy, and tax machinery remains in use.
 These observations exercise software behavior and cannot support investment
 recommendations.
@@ -50,7 +50,7 @@ recommendations.
 ```sh
 MERRILLFRONT_MODE=demo CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
   cargo build --locked -p cli \
-  --features market/synthetic-data,home-cost/synthetic-data \
+  --features market/synthetic-data \
   --bin finplan --bin finplan-tax --bin finplan-tpaw-preview
 ```
 
@@ -109,8 +109,8 @@ inputs. Both consumers must select the same plan and report bundle. Mortality,
 disability, and unemployment resources resolve from the selected installation or
 explicit overrides, never from the binary's former build directory.
 
-Private market builds require external `MERRILLFRONT_LICENSED_GFD_DIR`,
-`MERRILLFRONT_MARKET_DATA_DIR`, and `MERRILLFRONT_HOUSING_DATA_DIR`. Licensed data
+Private market builds require external `MERRILLFRONT_LICENSED_GFD_DIR` and
+`MERRILLFRONT_MARKET_DATA_DIR`. Licensed data
 and resulting restricted build artifacts stay in the private environment.
 `finplan runtime-info` identifies the compiled data profile. Synthetic binaries
 refuse private mode.
@@ -119,7 +119,7 @@ Development also uses independently authored disability termination observations
 The restricted actuarial termination table stays external; a private installation
 must explicitly provide its disability resource directory when that table is not
 installed. Neither the clean exporter nor the benchmark packager accepts the
-restricted market, housing, calibration or termination data paths. Benchmark
+restricted market, calibration or termination data paths. Benchmark
 packaging requires the same complete per-file review as a clean source export.
 
 Private validation is separate from development CI. In particular,

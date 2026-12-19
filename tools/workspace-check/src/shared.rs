@@ -10,7 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::{Environment, GateResult, Stage, StageKind, nonempty};
 
 const TEST_DIRECTORIES: &[&str] = &["tools/migration", "tools/trades", "tools/facts"];
-const SYNTHETIC_DATA: &str = "market/synthetic-data,home-cost/synthetic-data";
+const SYNTHETIC_DATA: &str = "market/synthetic-data";
 const DEV_ENV: &[(&str, &str)] = &[
     ("MERRILLFRONT_MODE", "demo"),
     ("CARGO_BUILD_JOBS", "2"),

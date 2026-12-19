@@ -1,4 +1,4 @@
-"""Only the three runtime readers may read the mode variable."""
+"""Only the two Python runtime readers may read the mode variable."""
 import importlib.util
 from pathlib import Path
 
@@ -48,11 +48,10 @@ def test_the_error_names_the_file_the_line_and_the_reader(tmp_path):
     assert reads.violations(tmp_path) == [
         "shared/tools/invented.py:3: reads MERRILLFRONT_MODE directly; call mode() or stated_mode() from this "
         "package's runtime module, which validates the value",
-        'shared/crates/invented/src/main.rs:2: reads MERRILLFRONT_MODE directly; call '
-        'domain::RuntimeMode::current(), which validates the value']
+        'shared/crates/invented/src/main.rs:2: reads MERRILLFRONT_MODE directly; no Rust program reads it']
 
 
-def test_this_repository_has_one_reader_per_runtime():
+def test_this_repository_has_one_reader_per_python_runtime():
     assert reads.violations(reads.ROOT) == []
     for name in reads.READERS:
         assert (reads.ROOT / name).is_file()

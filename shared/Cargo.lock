@@ -217,15 +217,9 @@ name = "cashflow"
 version = "0.0.0-dev"
 dependencies = [
  "bincode",
- "chrono",
- "domain",
- "events",
- "plan",
  "proptest",
- "rust_decimal",
  "serde",
  "serde_json",
- "smol_str",
 ]
 
 [[package]]
@@ -311,7 +305,6 @@ dependencies = [
  "anyhow",
  "clap",
  "domain",
- "home-cost",
  "market",
  "rust_decimal",
  "scoring",
@@ -322,7 +315,6 @@ dependencies = [
  "strategy",
  "tax",
  "tax-optimize",
- "tempfile",
 ]
 
 [[package]]
@@ -416,20 +408,6 @@ checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
  "windows-sys",
-]
-
-[[package]]
-name = "events"
-version = "0.0.0-dev"
-dependencies = [
- "bincode",
- "domain",
- "proptest",
- "serde",
- "serde_json",
- "smol_str",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]
@@ -561,18 +539,6 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
-
-[[package]]
-name = "home-cost"
-version = "0.0.0-dev"
-dependencies = [
- "domain",
- "rust_decimal",
- "serde",
- "smol_str",
- "thiserror",
- "toml",
-]
 
 [[package]]
 name = "iana-time-zone"
@@ -740,57 +706,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
 
 [[package]]
-name = "plan"
-version = "0.0.0-dev"
-dependencies = [
- "domain",
- "events",
- "proptest",
- "rust_decimal",
- "serde",
- "serde_json",
- "tempfile",
- "test-support",
- "thiserror",
-]
-
-[[package]]
-name = "plan-loader"
-version = "0.0.0-dev"
-dependencies = [
- "cashflow",
- "chrono",
- "csv",
- "domain",
- "events",
- "home-cost",
- "plan",
- "portfolio",
- "rust_decimal",
- "serde",
- "serde_json",
- "serde_yaml",
- "sha2",
- "smol_str",
- "tempfile",
- "thiserror",
-]
-
-[[package]]
 name = "portfolio"
 version = "0.0.0-dev"
 dependencies = [
  "books",
  "domain",
- "events",
- "proptest",
  "rust_decimal",
  "serde",
- "serde_json",
  "sha2",
- "tempfile",
- "test-support",
- "thiserror",
 ]
 
 [[package]]
@@ -1223,10 +1146,8 @@ name = "sim"
 version = "0.0.0-dev"
 dependencies = [
  "books",
- "cashflow",
  "chrono",
  "domain",
- "plan",
  "portfolio",
  "proptest",
  "rand 0.8.6",
@@ -1266,8 +1187,6 @@ dependencies = [
 name = "strategy"
 version = "0.0.0-dev"
 dependencies = [
- "cashflow",
- "plan",
  "proptest",
  "serde",
  "sim",
@@ -1335,8 +1254,6 @@ version = "0.0.0-dev"
 dependencies = [
  "books",
  "domain",
- "plan",
- "portfolio",
  "proptest",
  "rust_decimal",
  "serde",
@@ -1367,7 +1284,6 @@ name = "test-support"
 version = "0.0.0-dev"
 dependencies = [
  "domain",
- "rust_decimal",
 ]
 
 [[package]]

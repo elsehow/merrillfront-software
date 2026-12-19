@@ -1,8 +1,8 @@
 //! Production's one tax engine: the proved `taxes` crate
 //! (`spec/taxes`, `Engine.Input.assess`), fed from what a run records.
 //!
-//! A run records each payment, gain and gift as a `CashflowEvent` with its
-//! member, date and tax facet. The annual
+//! A run records each payment, gain and gift with its member, date and tax
+//! facet. The annual
 //! return of each country keeps, beside the form lines, a tally per member and facet
 //! ([`facet_key`]) on every return: the US return's tally is each member's
 //! income as the US reads it, a member's Canadian return's is as Canada

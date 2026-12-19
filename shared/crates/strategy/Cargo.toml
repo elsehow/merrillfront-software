@@ -7,11 +7,9 @@ license.workspace      = true
 publish.workspace      = true
 
 [dependencies]
-cashflow     = { path = "../cashflow" }
 sim          = { path = "../sim" }
 serde        = { workspace = true }
 thiserror    = { workspace = true }
 
 [dev-dependencies]
-plan        = { path = "../plan" }
 proptest    = { workspace = true }

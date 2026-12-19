@@ -1,21 +1,16 @@
 //! Each country's tax treatment, as `shared/spec/Merrillfront/Treatment` states
-//! it: which accounts it shelters, how it counts the dead person's share of an
+//! it: how it counts the dead person's share of an
 //! account at a death, and what a death does to the share of a lot that
 //! passes. [`US`] and [`CANADA`] encode `Treatment/Examples.lean`, which cites
 //! the statute paragraph each rule comes from: IRC §1014 and §2040 for the US,
-//! ITA s. 70(5) and 70(6) for Canada. Which accounts each shelters is our
-//! reading, not the law.
+//! ITA s. 70(5) and 70(6) for Canada.
 //!
 //! Deaths (`sim::runner::pass_books_at_deaths`) and the gains and income an
 //! account realizes ([`as_it_arises`], `Law/Taxed.lean`) ask these
-//! treatments; nothing else decides by country. How each country matches a
-//! loss to its replacements (`replacing`) is `Law/US/WashSale.lean`'s and
-//! `Law/Canada/SuperficialLoss.lean`'s.
+//! treatments; nothing else decides by country.
 
-use domain::account_type::AccountType;
 use domain::id::MemberId;
 use domain::tax_attribution::TaxAttribution;
-use portfolio::replacement::Replacing;
 use rust_decimal::Decimal;
 
 /// What a treatment needs to know about a person at a death, as it stood
@@ -54,25 +49,16 @@ pub type Spouse = (MemberId, Facts);
 /// Each owner of an account with a weight, as a country counts it.
 pub type Count = Vec<(MemberId, Decimal)>;
 
-/// One country's tax rules, as far as deaths and loss replacements use them.
+/// One country's tax rules, as far as deaths use them.
 #[derive(Debug, Clone, Copy)]
 pub struct TaxTreatment {
     /// The country's name, for messages.
     pub name: &'static str,
-    shelters: fn(AccountType) -> bool,
     counts: fn(&TaxAttribution, MemberId, Option<Spouse>) -> Count,
     at_death: fn(Facts, Option<Facts>) -> Passing,
-    replacing: Replacing,
 }
 
 impl TaxTreatment {
-    /// Whether the country shelters an account of this type: it taxes nothing
-    /// in it as it happens, a lot in it keeps its basis at a death, and a loss
-    /// whose replacement is bought in it is denied.
-    pub fn shelters(&self, account: AccountType) -> bool {
-        (self.shelters)(account)
-    }
-
     /// How the country counts an account at `died`'s death, told how the
     /// account is held and the spouse who survives them, if one does: each
     /// owner with a weight. Only `died`'s part of each lot in the count is
@@ -112,13 +98,6 @@ impl TaxTreatment {
     /// passes to one.
     pub fn at_death(&self, died: Facts, spouse: Option<Facts>) -> Passing {
         (self.at_death)(died, spouse)
-    }
-
-    /// How the country matches a loss to the shares that replace it: the days
-    /// before and after the sale, and whether the replacement must still be
-    /// held when they end.
-    pub fn replacing(&self) -> Replacing {
-        self.replacing
     }
 }
 
@@ -160,23 +139,11 @@ fn us_counts(holding: &TaxAttribution, died: MemberId, spouse: Option<Spouse>) -
 
 /// **The US at a death, from IRC §1014 and §2040.** The counted share's basis
 /// is its value (§1014(a)) whoever died and whoever survives, and nothing is
-/// realized. It shelters, in our reading, an IRA and a Roth IRA, the other US
-/// retirement plans (a 401(k), a 457(b), the UC plan), a 529 plan, an HSA,
-/// a life-insurance cash value, and an RRSP under the treaty; not a TFSA,
-/// which for a US citizen is an ordinary account, nor a taxable or cash
-/// account.
+/// realized.
 pub const US: TaxTreatment = TaxTreatment {
     name: "US",
-    // The table is `portfolio::shelters`, which the holdings projection reads too.
-    shelters: portfolio::shelters::us,
     counts: us_counts,
     at_death: |_, _| Passing::StepUp,
-    // §1091(a): 30 days before and after the sale; nothing asks that the
-    // replacement still be held when they end.
-    replacing: Replacing {
-        days: 30,
-        held_at_end: false,
-    },
 };
 
 // --- Canada ------------------------------------------------------------------
@@ -196,15 +163,9 @@ pub fn rolls_over(died: Facts, spouse: Option<Facts>) -> bool {
 /// dead person's own (70(5)(a)): the account's weights. The share rolls over
 /// at its cost to a spouse (`rolls_over`, 70(6)(c), (d)(ii)); otherwise it is
 /// deemed sold for its value, which becomes its cost (70(5)(a), (b)), whoever
-/// died. It shelters, in our reading, an RRSP, a TFSA, a US IRA and Roth IRA
-/// and the other US retirement plans, and a life-insurance cash value; not a
-/// 529 plan, an HSA, nor a taxable or cash account.
+/// died.
 pub const CANADA: TaxTreatment = TaxTreatment {
     name: "Canada",
-    // The table is `portfolio::shelters`, which the holdings projection reads
-    // too: Canada pools identical properties in every account it does not
-    // shelter (s. 47(1)).
-    shelters: portfolio::shelters::canada,
     counts: |holding, _, _| holding.weights(),
     at_death: |died, spouse| {
         if rolls_over(died, spouse) {
@@ -213,16 +174,7 @@ pub const CANADA: TaxTreatment = TaxTreatment {
             Passing::DeemSale
         }
     },
-    // s. 54 "superficial loss" (a): 30 days before and after the disposition;
-    // (b): the substituted property owned at the end of that period.
-    replacing: Replacing {
-        days: 30,
-        held_at_end: true,
-    },
 };
-
-/// Both treatments, the US's first.
-pub const BOTH: [TaxTreatment; 2] = [US, CANADA];
 
 #[cfg(test)]
 mod tests {
@@ -232,6 +184,9 @@ mod tests {
     use domain::contribution_share::{ContributionShare, ContributionShares};
     use std::collections::BTreeMap;
     use std::str::FromStr;
+
+    /// Both treatments, the US's first.
+    const BOTH: [TaxTreatment; 2] = [US, CANADA];
 
     fn d(value: &str) -> Decimal {
         Decimal::from_str(value).unwrap()
@@ -268,68 +223,6 @@ mod tests {
                 .collect::<BTreeMap<_, _>>(),
         )
         .unwrap()
-    }
-
-    #[test]
-    fn what_each_shelters() {
-        use AccountType::*;
-        assert!(CANADA.shelters(Tfsa) && !US.shelters(Tfsa));
-        for account in [Rrsp, TraditionalIra, RothIra] {
-            assert!(
-                US.shelters(account) && CANADA.shelters(account),
-                "{account:?}"
-            );
-        }
-        let plan529 = Plan529 {
-            beneficiary: MemberId::new(),
-        };
-        for account in [plan529, Hsa] {
-            assert!(
-                US.shelters(account) && !CANADA.shelters(account),
-                "{account:?}"
-            );
-        }
-        for account in [Taxable, CaNonRegistered, Cash] {
-            assert!(
-                !US.shelters(account) && !CANADA.shelters(account),
-                "{account:?}"
-            );
-        }
-    }
-
-    /// The table of `Law/US/Shelters.lean` and `Law/Canada/Shelters.lean`
-    /// (the examples of `Simulator/Register/Examples.lean` run it on a sale),
-    /// wrapper by wrapper: an ordinary account is sheltered by neither, a
-    /// TFSA by Canada alone, a 529 plan and an HSA by the US alone, and an
-    /// RRSP, an IRA, a 401(k) and a governmental 457(b) plan by both.
-    #[test]
-    fn the_shelters_are_the_specifications_table() {
-        use AccountType::*;
-        let plan529 = Plan529 {
-            beneficiary: MemberId::new(),
-        };
-        // The specification's wrapper, the account types it stands for, and
-        // whether the US and Canada shelter it.
-        let table: [(&str, Vec<AccountType>, bool, bool); 8] = [
-            ("ordinary", vec![Taxable, CaNonRegistered], false, false),
-            ("tfsa", vec![Tfsa], false, true),
-            ("rrsp", vec![Rrsp], true, true),
-            ("ira", vec![TraditionalIra, RothIra], true, true),
-            ("plan529", vec![plan529], true, false),
-            ("hsa", vec![Hsa], true, false),
-            ("elective", vec![Plan401k], true, true),
-            ("governmental", vec![Plan457b], true, true),
-        ];
-        for (wrapper, accounts, us, canada) in table {
-            for account in accounts {
-                assert_eq!(US.shelters(account), us, "US, {wrapper}: {account:?}");
-                assert_eq!(
-                    CANADA.shelters(account),
-                    canada,
-                    "Canada, {wrapper}: {account:?}"
-                );
-            }
-        }
     }
 
     #[test]

@@ -91,25 +91,6 @@ impl ExactUnits {
             value.is_sign_negative(),
         )
     }
-
-    /// `unit_cost + added_total / units`, rounded once to nearest/even. Do not
-    /// multiply the old unit cost into a rounded total and divide it back:
-    /// that can move the old cost even when the adjustment is negligible.
-    pub fn add_per_unit_money(&self, unit_cost: Decimal, added_total: Decimal) -> Option<Decimal> {
-        if self.is_zero() || unit_cost < Decimal::ZERO || added_total < Decimal::ZERO {
-            return None;
-        }
-        let ten = BigUint::from(10_u8);
-        rounded_ratio(
-            BigUint::from(unit_cost.mantissa() as u128)
-                * &self.coefficient
-                * ten.pow(added_total.scale())
-                + BigUint::from(added_total.mantissa() as u128)
-                    * ten.pow(self.scale + unit_cost.scale()),
-            &self.coefficient * ten.pow(unit_cost.scale() + added_total.scale()),
-            false,
-        )
-    }
 }
 
 fn rounded_ratio(numerator: BigUint, denominator: BigUint, negative: bool) -> Option<Decimal> {
@@ -249,10 +230,6 @@ impl<C: CurrencyTag> ExactCurrency<C> {
     pub fn amount(&self) -> ExactUnits {
         self.0.clone()
     }
-    /// Exact conversion for a source/export format restricted to Decimal.
-    pub fn to_currency(&self) -> Option<Currency<C>> {
-        self.0.to_decimal().map(Currency::new)
-    }
 }
 impl<C: CurrencyTag> PartialEq<Currency<C>> for ExactCurrency<C> {
     fn eq(&self, other: &Currency<C>) -> bool {
@@ -314,28 +291,6 @@ mod tests {
         assert_eq!(ExactUnits::default().divide_money(Decimal::ONE), None);
         assert_eq!(
             ExactUnits::from_decimal(Decimal::MAX).multiply_money(d("2")),
-            None
-        );
-    }
-
-    #[test]
-    fn per_unit_money_addition_rounds_once_at_subquantum_boundaries() {
-        let two = ExactUnits::from_decimal(d("2"));
-        assert_eq!(two.add_per_unit_money(d("1"), d("1e-28")), Some(d("1")));
-        assert_eq!(
-            two.add_per_unit_money(d("1.0000000000000000000000000001"), d("1e-28")),
-            Some(d("1.0000000000000000000000000002"))
-        );
-        assert_eq!(
-            ExactUnits::from_decimal(d("3")).add_per_unit_money(d("1"), d("1")),
-            Some(d("1.3333333333333333333333333333"))
-        );
-        assert_eq!(two.add_per_unit_money(Decimal::MAX, d("2")), None);
-        let units = ExactUnits::from_decimal(d("59426.734751158718136"));
-        let basis = d("81.8856792692136217092714377");
-        assert_eq!(units.add_per_unit_money(basis, d("3e-28")), Some(basis));
-        assert_eq!(
-            ExactUnits::default().add_per_unit_money(d("1"), d("1")),
             None
         );
     }

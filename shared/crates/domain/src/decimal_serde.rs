@@ -73,8 +73,7 @@ pub(crate) fn deserialize_decimal<'de, D: Deserializer<'de>>(d: D) -> Result<Dec
 /// impl_decimal_newtype_serde!(Currency<C: CurrencyTag>); // generic over one tag
 /// ```
 ///
-/// Validating newtypes (fallible `new`) and composite types (e.g. an
-/// `ExchangeRate` carrying a `Timestamp`) don't fit this shape and keep their
+/// Validating newtypes (fallible `new`) don't fit this shape and keep their
 /// hand-written impls.
 macro_rules! impl_decimal_newtype_serde {
     ($t:ident) => {
