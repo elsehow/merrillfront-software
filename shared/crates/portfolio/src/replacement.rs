@@ -24,11 +24,9 @@
 //! its loss rounds to nothing.
 //!
 //! This is the one implementation of the order and the rounding. The proved
-//! books (`tax::wash_sale`, through
+//! books (through
 //! [`crate::TradeEvent::LossMatched`]) run it on whole cents and
-//! hundred-millionths of a share; the simulator runs it on its own share
-//! counts ([`Shares`]), and Canada's finalizer with a pooled cost book
-//! (`tax::ca::superficial_loss`) on exact decimal shares.
+//! hundred-millionths of a share.
 
 use domain::time::Date;
 

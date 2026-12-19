@@ -581,8 +581,7 @@ pub struct UsLossCarryoverYaml {
 /// the account is a spouses' joint account and the survivor is a US citizen
 /// (§2040(b)), while Canada counts it as each owner's own (ITA 70(5)).
 /// The `allocation:` field is parsed-and-discarded for now — per-account
-/// allocation policy is deferred to a future ADR; portfolio routing today
-/// uses `proportional_by_balance`.
+/// allocation policy is deferred to a future ADR.
 #[derive(Debug, Deserialize, Clone)]
 pub struct AccountSpec {
     /// Display name (e.g. "IBKR Taxable"). Not load-bearing for the event
@@ -636,8 +635,7 @@ pub struct AccountSpec {
     pub opening_basis: Option<OpeningBasisSpec>,
     /// Per-symbol allocation weights (e.g. `Bonds: 0.1, US: 0.6, ...`).
     /// Captured-and-discarded — per-account allocation policy is deferred
-    /// to a future ADR; current strategies use aggregate `stock_fraction`
-    /// and `proportional_by_balance` routing.
+    /// to a future ADR; current strategies use aggregate `stock_fraction`.
     #[serde(default)]
     pub allocation: Option<serde_yaml::Value>,
     /// Optional initial equity fraction (0..1) for the sleeve seeding
@@ -651,7 +649,7 @@ pub struct AccountSpec {
     /// `balance` above is ALWAYS real USD (the ledger numéraire) and stays
     /// authoritative for the sim/tax — this and `native_balance` only let the
     /// viewer show the figure the user reads on their real statement, with a
-    /// numéraire-conversion tooltip. Nothing past the read-model display reads
+    /// numéraire-conversion tooltip. Nothing else reads
     /// them (a CAD account is not simulated in CAD — that is `cash_buffer`'s job,
     /// and a CAD buffer is rejected upstream anyway).
     #[serde(default)]
@@ -664,26 +662,7 @@ pub struct AccountSpec {
     pub native_balance: Option<f64>,
 }
 
-impl AccountSpec {
-    /// The one member who owns the account, if one does: its `owner:`, or
-    /// the only entry under `owners:`.
-    pub fn sole_owner(&self) -> Option<&str> {
-        match (&self.owner, &self.owners) {
-            (Some(owner), None) => Some(owner),
-            (None, Some(owners)) if owners.len() == 1 => Some(&owners[0].name),
-            _ => None,
-        }
-    }
-
-    /// Every owner's name, in the order declared.
-    pub fn owner_names(&self) -> Vec<&str> {
-        match (&self.owner, &self.owners) {
-            (Some(owner), None) => vec![owner],
-            (None, Some(owners)) => owners.iter().map(|o| o.name.as_str()).collect(),
-            _ => vec![],
-        }
-    }
-}
+impl AccountSpec {}
 
 /// One owner under an account's `owners:`.
 #[derive(Debug, Deserialize, Clone, PartialEq)]
@@ -990,13 +969,12 @@ impl CurrencyYaml {
     }
 }
 
-/// How a cost recurs — its natural rhythm, authored so the read-model and Plan
-/// Viewer never have to *infer* it. Drives the displayed unit (`/mo`, `/yr`,
+/// How a cost recurs — its natural rhythm, authored so a reader never has to *infer* it. Drives the displayed unit (`/mo`, `/yr`,
 /// `once`) AND makes the modeling assumption legible: a vacation is a yearly
 /// event, not a monthly burn; a gift is a single transfer. Presentation/semantic
 /// metadata only — **scoring never reads this** (a goal's discrete-opportunity
 /// count lives in its `unit`, independent of the stream), so it is byte-identical
-/// to the objective. Absent ⇒ the read-model treats the line as `Monthly` (the
+/// to the objective. Absent ⇒ the line is `Monthly` (the
 /// prior implicit behavior of every continuous expense).
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
@@ -1059,7 +1037,7 @@ pub struct GoalSpec {
     /// stepped rungs of one pursuit that share a `group` and sit contiguously in
     /// priority render as one interior node (college away+US, the housing
     /// rent+buy rungs, the child-gift base+stretch). SCORING-INERT — scoring
-    /// never reads it; it exists purely so `plan-view` can assemble the tree
+    /// never reads it; it exists purely so a reader can assemble the tree
     /// without id-prefix guessing.
     /// Absent ⇒ the goal renders as a standalone leaf. The housing-flex desugar
     /// sets it automatically; authored goals declare it in YAML.
@@ -1071,8 +1049,7 @@ pub struct GoalSpec {
     pub label: Option<String>,
     /// One-line plain-language gloss of what the goal funds — the prose that used
     /// to live only in a YAML comment ("market daycare or a nanny for both kids").
-    /// Goal *cadence* is not authored here; the read-model derives it from the
-    /// bound streams' cadence.
+    /// Goal *cadence* is not authored here; it follows the bound streams' cadence.
     #[serde(default)]
     pub description: Option<String>,
     /// Compiler-generated cumulative rental target (ADR 0132). The ordinary
@@ -1082,16 +1059,7 @@ pub struct GoalSpec {
     pub rent_grade: Option<RentGradeYaml>,
 }
 
-impl GoalSpec {
-    /// The goals in priority order, rank 1 first: the order the housing
-    /// reserve sums higher-priority demands in. Priorities are distinct
-    /// (`validate_goals`), so the order is total.
-    pub fn in_priority_order(goals: &[GoalSpec]) -> Vec<&GoalSpec> {
-        let mut ordered: Vec<&GoalSpec> = goals.iter().collect();
-        ordered.sort_by_key(|g| g.priority);
-        ordered
-    }
-}
+impl GoalSpec {}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RentGradeYaml {

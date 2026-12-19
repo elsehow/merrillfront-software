@@ -25,5 +25,4 @@ thiserror    = { workspace = true }
 
 [dev-dependencies]
 serde_yaml = "0.9"
-sim        = { path = "../sim" }
 tempfile   = { workspace = true }

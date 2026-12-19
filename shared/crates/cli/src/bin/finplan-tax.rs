@@ -2,12 +2,9 @@
 //!
 //! `{"operation": "year", ...}` is a dry run of a year by the proved tax
 //! engine (`tax::engine::trial`): every tax figure a planner reports or acts
-//! on. `expatriation_year` allocates an explicit brokerage-book exclusion
-//! assumption, then assesses the resulting year by that same engine.
+//! on.
 //! Canadian operations accept explicit estate, self-employment, foreign
 //! interest or death-year evidence in nominal CAD cents.
-//! `native_year` accepts dated nominal observations and values separate
-//! USD and CAD tax bills at a declared settlement quote.
 //! `us_elected_year` accepts itemization and foreign-earned income
 //! election evidence in nominal US cents.
 //! `us_regular_credit_limit` checks the regular-tax limit on vetted groups.
@@ -28,8 +25,6 @@ use std::{
 use tax::ca::annual_evidence as canada;
 use tax::engine::trial;
 
-#[path = "finplan_tax/native_year.rs"]
-mod native_year;
 #[path = "finplan_tax/opening_basis.rs"]
 mod opening_basis;
 
@@ -61,24 +56,8 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         .and_then(Value::as_str)
         .unwrap_or_default();
     match name {
-        "year" => {
-            if let Some(evidence) = object.remove("evidence") {
-                assessment(
-                    "household_year_with_evidence",
-                    trial::trial_with_evidence(&from_value(value)?, &from_value(evidence)?)?,
-                )
-            } else {
-                assessment("proved_engine_year", trial::trial(&from_value(value)?)?)
-            }
-        }
-        "expatriation_year" => {
-            let (result, allocation) = trial::expatriation_trial(&from_value(value)?)?;
-            let mut output = assessment("proved_engine_year", result)?;
-            output["expatriation"] = to_value(allocation)?;
-            Ok(output)
-        }
+        "year" => assessment("proved_engine_year", trial::trial(&from_value(value)?)?),
         "evaluate_bridge" => assessment(name, evaluate_bridge(from_value(value)?)?),
-        "native_year" => assessment(name, native_year::evaluate(value)?),
         "canadian_opening_basis" => assessment(name, opening_basis::evaluate(from_value(value)?)?),
         "canadian_pools" => assessment(name, opening_basis::pools(from_value(value)?)?),
         "canada_estate_year" => assessment(name, canada::assess_estate(&from_value(value)?)?),

@@ -6,9 +6,7 @@
 //! ITA s. 70(5) and 70(6) for Canada. Which accounts each shelters is our
 //! reading, not the law.
 //!
-//! Deaths (`sim::runner::pass_books_at_deaths`), loss replacements (the
-//! replacement journal in `sim::portfolio_state::wash_sale`, and
-//! `crate::wash_sale` beside the proved ledgers) and the gains and income an
+//! Deaths (`sim::runner::pass_books_at_deaths`) and the gains and income an
 //! account realizes ([`as_it_arises`], `Law/Taxed.lean`) ask these
 //! treatments; nothing else decides by country. How each country matches a
 //! loss to its replacements (`replacing`) is `Law/US/WashSale.lean`'s and
@@ -48,17 +46,6 @@ pub enum Passing {
     DeemSale,
     /// It keeps its basis, and nothing is realized.
     CarryOver,
-}
-
-/// What a country does with a loss a sale realized once a replacement is
-/// matched to it (`TaxTreatment.replaceLoss` in the specification).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LossReplacement {
-    /// Realized back and added to the replacement's basis.
-    Defer,
-    /// Realized back and added to no basis: the replacement is in an account
-    /// the country shelters.
-    Deny,
 }
 
 /// The surviving spouse, with the facts about them.

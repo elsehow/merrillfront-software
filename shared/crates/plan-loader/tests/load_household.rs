@@ -317,44 +317,6 @@ expenses:
     assert!(plan.members[0].descendants.is_empty());
 }
 
-#[test]
-fn load_plan_with_descendants_household_kids_smoke() {
-    use std::io::Write;
-    let plan_yaml = r#"
-evaluation_date: 2026-05-01
-initial_wealth: 1000000
-members:
-  - { name: insured_a, birth_year: 1972, sex: male }
-  - { name: insured_b, birth_year: 1974, sex: female }
-  - name: child1
-    birth_year: 2015
-    sex: male
-    descendants:
-      - count: 2
-descendants:
-  - members: [child1]
-expenses:
-  essential: []
-  flexible: []
-"#;
-    let mut tmp = tempfile::NamedTempFile::new().unwrap();
-    tmp.write_all(plan_yaml.as_bytes()).unwrap();
-
-    let template_yaml = std::fs::read_to_string(fixture_path("lifecycle.synthetic.yaml"))
-        .expect("read descendant_default.yaml");
-    let template: plan_loader::DescendantTemplate = serde_yaml::from_str(&template_yaml).unwrap();
-
-    // depth=0: child1 gets template-derived adult phase + gifts from insured_a + insured_b.
-    let d0 = plan_loader::load_plan_with_descendants(tmp.path(), &template, 0).unwrap();
-    assert_eq!(d0.compiled.members.len(), 3);
-    assert!(d0.plans_by_member.contains_key("child1"));
-
-    // depth=1: + 2 grandkids materialized.
-    let d1 = plan_loader::load_plan_with_descendants(tmp.path(), &template, 1).unwrap();
-    assert_eq!(d1.compiled.members.len(), 5);
-    assert_eq!(d1.plans_by_member.len(), 3);
-}
-
 /// tmkt: an expense with NO `member:` key is a SHARED household expense —
 /// it compiles with `Condition::AnyMemberAlive(adults)` (in member
 /// declaration order) so the projection keeps it alive until the LAST

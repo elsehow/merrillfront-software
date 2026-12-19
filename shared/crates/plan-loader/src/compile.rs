@@ -791,12 +791,7 @@ pub struct AccountAllocation {
     pub cash_usd: f64,
 }
 
-impl AccountAllocation {
-    /// Total market value across the three classes.
-    pub fn total_usd(&self) -> f64 {
-        self.equity_usd + self.bond_usd + self.cash_usd
-    }
-}
+impl AccountAllocation {}
 
 /// Resolve an account's `lots_file` against the plan directory, applying the same
 /// path-traversal guard the seeding path uses (a `lots_file` must stay within the
@@ -942,25 +937,6 @@ struct CsvLotRow {
     /// Actual OpenDateTime, never inferred from the adjusted holding period.
     purchased_at: Option<Date>,
     source: portfolio::events::ReportedLotSource,
-}
-
-/// Project the canonical sleeve classification for each reported security.
-/// Consumers must not carry another bond-symbol list.
-pub fn account_security_classes(
-    spec: &crate::schema::AccountSpec,
-    plan_dir: Option<&Path>,
-) -> Result<std::collections::BTreeMap<String, String>, CompileError> {
-    let Some(relative) = &spec.lots_file else {
-        return Ok(Default::default());
-    };
-    let path = resolve_lots_path(&spec.name, relative, plan_dir)?;
-    Ok(parse_lots_csv(&spec.name, relative, &path)?
-        .into_iter()
-        .map(|row| {
-            let class = AssetClass::classify_symbol(&Symbol::new(&row.symbol));
-            (row.symbol, format!("{class:?}"))
-        })
-        .collect())
 }
 
 /// Parse an IBKR `Portfolio_Positions_With_Cash.csv` (or similar export)

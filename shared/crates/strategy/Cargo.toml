@@ -8,8 +8,6 @@ publish.workspace      = true
 
 [dependencies]
 cashflow     = { path = "../cashflow" }
-domain       = { path = "../domain" }
-market       = { path = "../market" }
 sim          = { path = "../sim" }
 serde        = { workspace = true }
 thiserror    = { workspace = true }

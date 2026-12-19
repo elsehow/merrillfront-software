@@ -2,7 +2,8 @@
 //! and holding dates, account-value reconciliation, and non-security filtering.
 
 use plan_loader::load_plan;
-use sim::PortfolioState;
+use portfolio::Holdings;
+use rust_decimal::prelude::ToPrimitive;
 use std::path::PathBuf;
 
 fn fixture_dir() -> PathBuf {
@@ -17,11 +18,10 @@ fn fixture_yaml() -> PathBuf {
     fixture_dir().join("lots_file_fixture.yaml")
 }
 
-/// Load the fixture plan and project to PortfolioState.
-fn load_fixture() -> PortfolioState {
+/// Load the fixture plan and project its holdings.
+fn load_fixture() -> Holdings {
     let compiled = load_plan(fixture_yaml()).expect("load lots_file_fixture.yaml");
-    let holdings = portfolio::project_holdings(&compiled.log).expect("HoldingsProjection");
-    PortfolioState::from_holdings(&holdings)
+    portfolio::project_holdings(&compiled.log).expect("HoldingsProjection")
 }
 
 #[test]
@@ -29,10 +29,10 @@ fn csv_lots_preserve_invented_costs_values_and_dates() {
     use domain::time::Date;
     let state = load_fixture();
     let account = state
-        .accounts()
-        .find(|(_, a)| a.lots_iter().count() == 4)
-        .unwrap()
-        .1;
+        .per_account
+        .values()
+        .find(|a| a.lots.len() == 4)
+        .unwrap();
     for (symbol, quantity, basis, purchased, holding) in [
         ("AAPL", 4.0, 20.0, (2020, 1, 1), (2020, 1, 1)),
         ("MSFT", 10.0, 23.0, (2020, 1, 1), (2020, 1, 1)),
@@ -40,11 +40,16 @@ fn csv_lots_preserve_invented_costs_values_and_dates() {
         ("GOOG", 5.0, 10.0, (2021, 1, 1), (2021, 1, 1)),
     ] {
         let lot = account
-            .lots_iter()
+            .lots
+            .iter()
             .find(|l| l.symbol.as_str() == symbol)
             .unwrap();
-        assert_eq!(lot.quantity, quantity, "{symbol}");
-        assert_eq!(lot.basis.us_per_unit, basis, "{symbol}");
+        assert_eq!(
+            lot.quantity.amount().to_f64().unwrap(),
+            quantity,
+            "{symbol}"
+        );
+        assert_eq!(lot.us_per_share(), basis, "{symbol}");
         assert_eq!(
             lot.purchased_at,
             Some(Date::from_ymd(purchased.0, purchased.1, purchased.2).unwrap()),
@@ -63,16 +68,16 @@ fn fallback_path_one_synthetic_lot() {
     let state = load_fixture();
     // Roth IRA has no lots_file → synthetic lot.
     let roth = state
-        .accounts()
-        .find(|(_, a)| a.lots_iter().count() == 1)
-        .map(|(_, a)| a)
+        .per_account
+        .values()
+        .find(|a| a.lots.len() == 1)
         .expect("expected an account with exactly one synthetic lot");
 
-    let lot = roth.lots_iter().next().expect("synthetic lot present");
+    let lot = roth.lots.first().expect("synthetic lot present");
     assert!(
-        (lot.basis.us_per_unit - 100.0).abs() < 1e-9,
+        (lot.us_per_share() - 100.0).abs() < 1e-9,
         "synthetic lot basis_per_unit should be the $100 synthetic share price, got {}",
-        lot.basis.us_per_unit
+        lot.us_per_share()
     );
     // acquired_at should be > 1 year before 2026-01-01.
     use domain::time::Date;
@@ -96,14 +101,14 @@ fn fallback_path_balance_preserved() {
     let state = load_fixture();
     // Invented Roth balance is $8,000.
     let roth = state
-        .accounts()
-        .find(|(_, a)| a.lots_iter().count() == 1)
-        .map(|(_, a)| a)
+        .per_account
+        .values()
+        .find(|a| a.lots.len() == 1)
         .expect("expected an account with exactly one synthetic lot");
     assert!(
-        (roth.balance() - 8_000.0).abs() < 1.0,
+        (roth.value().to_f64_lossy() - 8_000.0).abs() < 1.0,
         "Roth IRA balance should be 8000, got {}",
-        roth.balance()
+        roth.value().to_f64_lossy()
     );
 }
 
@@ -116,14 +121,14 @@ fn balance_invariant_taxable_account_matches_declared() {
     let state = load_fixture();
     // Invented position values: 100 + 200 + 150 + 50 = 500.
     let taxable = state
-        .accounts()
-        .find(|(_, a)| a.lots_iter().count() == 4)
-        .map(|(_, a)| a)
+        .per_account
+        .values()
+        .find(|a| a.lots.len() == 4)
         .expect("expected taxable account with 4 lots");
     assert!(
-        (taxable.balance() - 500.0).abs() < 1.0,
+        (taxable.value().to_f64_lossy() - 500.0).abs() < 1.0,
         "Invented taxable balance should be 500, got {}",
-        taxable.balance()
+        taxable.value().to_f64_lossy()
     );
 }
 
@@ -180,21 +185,21 @@ fn non_stk_rows_are_skipped() {
     // Only the 4 STK rows should appear as lots.
     let state = load_fixture();
     let taxable = state
-        .accounts()
-        .find(|(_, a)| a.lots_iter().count() == 4)
-        .map(|(_, a)| a)
+        .per_account
+        .values()
+        .find(|a| a.lots.len() == 4)
         .expect("expected account with lots");
 
     // Exactly 4 lots (AAPL, MSFT, VTI, GOOG) — not 6.
     assert_eq!(
-        taxable.lots_iter().count(),
+        taxable.lots.len(),
         4,
         "expected 4 lots (STK only), got {}",
-        taxable.lots_iter().count()
+        taxable.lots.len()
     );
 
     // None of the lot symbols should be "USD" or "EUR".
-    for lot in taxable.lots_iter() {
+    for lot in taxable.lots.iter() {
         assert!(
             lot.symbol.as_str() != "USD",
             "CASH row should not produce a lot"
@@ -288,17 +293,24 @@ accounts:
     let plan: Plan = serde_yaml::from_str(yaml).unwrap();
     let compiled = compile_with_base(plan, None).expect("compile synthetic split plan");
     let holdings = portfolio::project_holdings(&compiled.log).expect("HoldingsProjection");
-    let state = PortfolioState::from_holdings(&holdings);
+    let state = holdings;
 
     // Helper: collect (symbol, quantity) pairs for an account matching a balance.
     let lots_for = |target_balance: f64| -> Vec<(String, f64)> {
-        let (_, acct) = state
-            .accounts()
-            .find(|(_, a)| (a.balance() - target_balance).abs() < 1.0)
+        let acct = state
+            .per_account
+            .values()
+            .find(|a| (a.value().to_f64_lossy() - target_balance).abs() < 1.0)
             .unwrap_or_else(|| panic!("no account with balance ~{target_balance}"));
         let mut v: Vec<(String, f64)> = acct
-            .lots_iter()
-            .map(|l| (l.symbol.as_str().to_string(), l.quantity))
+            .lots
+            .iter()
+            .map(|l| {
+                (
+                    l.symbol.as_str().to_string(),
+                    l.quantity.amount().to_f64().unwrap(),
+                )
+            })
             .collect();
         v.sort_by(|a, b| a.0.cmp(&b.0));
         v
@@ -417,10 +429,10 @@ expenses: {essential: [], flexible: []}
         )).unwrap();
         let compiled = load_plan(&plan_path).unwrap();
         let holdings = portfolio::project_holdings(&compiled.log).unwrap();
-        let state = PortfolioState::from_holdings(&holdings);
-        let lot = state
-            .accounts()
-            .flat_map(|(_, a)| a.lots_iter())
+        let lot = holdings
+            .per_account
+            .values()
+            .flat_map(|a| &a.lots)
             .next()
             .unwrap();
         assert_eq!(

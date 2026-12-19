@@ -2,7 +2,7 @@
 
 The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
-`operation` (`propose`, `estimate_fees`, `export_order_terms` or `review`) and a
+`operation` (`propose` or `review`) and a
 `request` object.
 
 ## Rule
@@ -46,19 +46,6 @@ review below, of the sales and purchases the basket lists, at the funds' marks.
 A rejected receipt is returned with the basket; the caller decides what to do
 with it. The broker's `rule:` settings are described in
 `broker/docs/rebalance-cli.md`.
-
-## Fees and order terms
-
-`estimate_fees` prices a batch of marked lot orders, rates-only estimates and
-buy amounts with the commission and spread schedule.
-
-`export_order_terms` prices the staged sell CSV from grouped marks and
-computes whether buy limits, commissions and spread allowances fit the
-smaller of reported and settled USD after the requested reserve. Missing USD
-evidence contributes zero. The staging decision uses opening USD only. Buy
-limits are the mark plus the limit buffer, rounded to cents with ties to even.
-The native pretrade review separately checks the actual sales and purchases
-before the broker writes a bundle.
 
 ## Review
 
@@ -141,25 +128,12 @@ gate exercises them with invented cases.
 
 For `operation: "review"`, the request's `kind` selects a calculation.
 
-* `band` reports the permitted range. A weight exactly at either trigger
-  stays put, following the same rule as the scheduled simulator.
-* `exchange` applies the destination after a breach, in the supplied
-  account order, and reports any shortfall.
-* `draw` allocates a requested exchange to eligible balances after rounding
-  to cents. It refuses an uncovered amount.
+* `check_in` compares observed income and spending through the last closed
+  month (below).
+* `income` projects the year's dividend and interest income from the
+  payments so far, the holdings and the declared distribution rates.
 * `residual` computes the managed mix after accounting for outside equity
   and rejects an unreachable target.
-* `cashflow` reports dated sales and the least extra cash needed for a
-  schedule. The broker supplies opening cash and a protected minimum.
-  Income precedes bills on the same day. The optional horizon includes
-  its final day and counts 30 days per month. The bond review uses zero
-  opening cash and its configured horizon. The sale projection uses all
-  future events and opening cash above the protected minimum.
-* `funding` indexes the reserve and caps a proposed sale at the available
-  balance. It reports any remaining need.
-
-These are planning decisions. Internal exchanges and proposed sales do
-not increase settled cash available to stage purchases.
 
 ## Monthly check-in
 

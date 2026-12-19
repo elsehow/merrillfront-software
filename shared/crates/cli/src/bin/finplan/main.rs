@@ -1,13 +1,6 @@
 //! `finplan` CLI binary.
 
-mod acquisition_history;
 mod composition;
-mod describe_plan;
-#[path = "score/opening_trades.rs"]
-pub(crate) mod opening_trades;
-mod plan_view;
-mod score;
-mod score_provenance;
 
 use clap::{Parser, Subcommand};
 
@@ -32,18 +25,6 @@ enum Commands {
     CompositionOptimizer(composition::CompositionArgs),
     /// Reproject emitted trades against frozen company targets.
     CompositionReview(composition::CompositionArgs),
-    /// Invented-only bounded equity reallocation exercise; no lots, taxes, costs or execution.
-    CompositionPaper(composition::CompositionArgs),
-    /// Dry-run supplied baskets on native books; no futures, orders or writes.
-    Pretrade(score::pretrade::Args),
-    /// Join reported executions to surviving positions; no tax eligibility claim.
-    ReconcileAcquisitions(acquisition_history::Args),
-    /// Emit plan-derived aggregates (horizon, essentials, flex) for BO ref-point.
-    DescribePlan(describe_plan::DescribePlanArgs),
-    /// Emit the materialized priority ladder (ADR 0077)
-    /// (essentials floor + flex goals in priority order, housing + children
-    /// materialized) + uncertainty facets as JSON.
-    PlanView(plan_view::PlanViewArgs),
     /// Canonical asset classes for proposed securities, including new purchases.
     ClassifySecurities {
         #[arg(required = true)]
@@ -51,35 +32,8 @@ enum Commands {
     },
 }
 
-/// Commands that read no embedded market or housing history: runtime identity,
-/// security classification, and the composition/rebalance commands, which work
-/// only on supplied holdings and fund files. A synthetic-data build may serve
-/// them outside demo mode; every simulation, projection and recommendation
-/// command still requires MERRILLFRONT_MODE=demo in such a build.
-fn independent_of_embedded_data(command: &Commands) -> bool {
-    matches!(
-        command,
-        Commands::RuntimeInfo
-            | Commands::ClassifySecurities { .. }
-            | Commands::CompositionProject(_)
-            | Commands::CompositionScenario(_)
-            | Commands::RebalanceWarnings(_)
-            | Commands::CompositionOptimizer(_)
-            | Commands::CompositionReview(_)
-            | Commands::CompositionPaper(_)
-    )
-}
-
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
-    if !independent_of_embedded_data(&cli.command)
-        && (market::SYNTHETIC_DATA || home_cost::SYNTHETIC_DATA)
-    {
-        anyhow::ensure!(
-            domain::RuntimeMode::current()? == domain::RuntimeMode::Demo,
-            "Synthetic-data executable requires MERRILLFRONT_MODE=demo; it cannot serve private recommendations"
-        );
-    }
     match cli.command {
         Commands::RuntimeInfo => {
             println!(
@@ -99,16 +53,11 @@ fn main() -> anyhow::Result<()> {
             );
             Ok(())
         }
-        Commands::Pretrade(args) => score::pretrade::run(args),
         Commands::CompositionProject(args) => composition::run(args),
         Commands::CompositionScenario(args) => composition::scenario(args),
         Commands::RebalanceWarnings(args) => composition::warnings(args),
         Commands::CompositionOptimizer(args) => composition::optimizer(args),
         Commands::CompositionReview(args) => composition::review(args),
-        Commands::CompositionPaper(args) => composition::paper(args),
-        Commands::ReconcileAcquisitions(args) => acquisition_history::run(args),
-        Commands::DescribePlan(args) => describe_plan::run(args),
-        Commands::PlanView(args) => plan_view::run(args),
         Commands::ClassifySecurities { symbols } => {
             let classes: std::collections::BTreeMap<_, _> = symbols
                 .into_iter()

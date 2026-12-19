@@ -37,10 +37,7 @@ hits must reproduce the modeled result while retaining truthful cache metadata.
 Only individually reviewed, hash-bound software, invented fixtures, permitted
 public data and rewritten documentation enter a fresh repository. Existing Git
 history, task history, household files, logs, results and credentials stay private.
-Use `mf-install export --source TREE --review REVIEW` to validate the allowlist.
-Add `--destination NEW_DIR` to copy it. The benchmark command
-`mf-install bundle --source TREE --review REVIEW OUTPUT.tar.gz` uses that same
-exporter with GNU tar. Restricted datasets are always excluded. See
+Restricted datasets are always excluded. See
 `data/NOTICE.txt` for source and data-profile distinctions.
 
 A remote development agent needs a separate execution environment and scoped

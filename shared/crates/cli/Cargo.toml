@@ -12,21 +12,14 @@ path = "src/bin/finplan/main.rs"
 
 [dependencies]
 anyhow       = "1"
-cashflow     = { path = "../cashflow" }
-chrono       = { workspace = true }
 clap         = { version = "4", features = ["derive"] }
 domain       = { path = "../domain" }
-events       = { path = "../events" }
 home-cost    = { path = "../home-cost" }
 market       = { path = "../market" }
-plan-loader  = { path = "../plan-loader" }
-portfolio    = { path = "../portfolio" }
-read-model   = { path = "../read-model" }
 rust_decimal = { workspace = true }
 scoring      = { path = "../scoring" }
 serde        = { workspace = true }
 serde_json   = { workspace = true, features = ["raw_value"] }
-serde_yaml   = "0.9"
 sha2         = { workspace = true }
 sim          = { path = "../sim" }
 strategy     = { path = "../strategy" }
@@ -34,8 +27,3 @@ tax          = { path = "../tax" }
 tax-optimize = { path = "../tax-optimize" }
 tempfile     = { workspace = true }
 
-[dev-dependencies]
-proptest     = { workspace = true }
-# The books proved against the Lean specification in `shared/spec`. Tests
-# only: the opening-trade tests run proposed baskets through them.
-books        = { path = "../../spec/rust" }

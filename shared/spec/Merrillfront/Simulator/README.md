@@ -917,39 +917,6 @@ those tests or in the ledger's own comment:
 
 ### The step
 
-[The comparison](../../../crates/sim/tests/spec_step.rs) runs the invented
-household of [`Step/Examples.lean`](Step/Examples.lean) twice. It runs no
-simulator.
-
-The first run is on the proved books (`books::Books`), one per country, with
-production's matcher (`portfolio::replacement::match_all`) and each country's
-treatment (`tax::treatment::US` and `CANADA`). The step's order, its pricing
-from quotes, the register, the record and the funding order are transcribed
-from the spec. Every number of the example comes out. Each month reports what
-the spec reports (`each_month_reports_what_the_spec_reports`). Each month moves
-each country's cash plus basis by what it reported, from $10,000 to $4,100 in
-the US and $3,800 in Canada (`the_books_balance_month_by_month`). The December
-loss counts against 2026 until it is matched in January, and then 2026's gain
-is nil in both countries (`each_country_taxes_its_record_in_the_sale_year`). An
-order to sell 30 shares out of a lot of 20, and a basket dated in another
-month, are refused and change nothing
-(`a_refused_basket_is_reported_and_changes_nothing`). Paying the $6,500 of
-essentials from checking alone leaves $500 unpaid in either scenario; from
-checking then the brokerage, all of it is paid
-(`candidates_are_scored_on_the_same_scenarios`).
-
-The second run is through production's proved books
-(`portfolio::HoldingsProjection`, with `tax::wash_sale::settle`), as far as
-they can express the example. The loss is matched to the TFSA's ten shares in
-both countries as two matches of 2½ and 7½ shares, with losses of $50 and $150:
-the US defers them into the shares, Canada denies them
-(`production_books_make_the_trades_and_the_match_the_spec_makes`). An oversold
-sale is refused and changes nothing
-(`production_books_refuse_an_oversold_sale_and_change_nothing`). February's
-spending leaves cash plus basis of $4,000 in the US and $3,800 in Canada
-(`production_books_reach_adas_death_checkpoint`); that test checks the spending,
-not a death event.
-
 The ledger's own run of the half-share example is
 `fractional_shares_allocate_the_december_sale_in_quarters`. After November's
 purchase of $2,000 of the index fund, held a quarter by Ada and three quarters
@@ -1020,17 +987,6 @@ countries and not in 2027; sold on January 1, 2027, in 2027 and not in 2026.
 The ledger's unit is the month, so December 2026 is month 11 and January 2027
 month 12. A gain of $400 owes no tax, so the test runs the amounts at 1 and at
 1,000 times the spec's.
-
-### Wash sales and superficial losses
-
-[`spec_wash_sales.rs`](../../../crates/sim/tests/spec_wash_sales.rs) runs every
-official example of `Register/Examples.lean` and its invented household on the
-proved books. Each trade is a `TradeEvent` folded by
-`portfolio::HoldingsProjection`. Before each trade and at the close,
-`tax::wash_sale::settle` matches every loss with
-`portfolio::replacement::match_all` under each country's treatment. Every
-match, every amount realized and every replacement's basis is the official
-number, in whole cents. The account ledger has no wash sales.
 
 ### What each country taxes as it arises
 

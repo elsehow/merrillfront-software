@@ -10,12 +10,6 @@ use thiserror::Error;
 
 use crate::schema::{AccountTypeYaml, Plan};
 
-mod continuation;
-pub use continuation::{
-    AccountContinuation, BoundContinuation, access_dates, bind_continuation, continuation_accounts,
-    named_access, nominal_credits,
-};
-
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct RetirementFacts {
@@ -151,72 +145,6 @@ pub fn validate(plan: &Plan) -> Result<(), RetirementFactsError> {
     Ok(())
 }
 
-/// Explicit continuation assumptions, not additional attested account facts.
-/// Calendar-year ages match the loader's January-1 birth-date convention.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
-pub struct ContinuationAccess {
-    pub available_from: Option<domain::time::Date>,
-    pub assumption: String,
-}
-
-pub fn continuation_access(
-    plan: &Plan,
-    account: &crate::schema::AccountSpec,
-) -> ContinuationAccess {
-    use domain::time::Date;
-    if account
-        .retirement_facts
-        .as_ref()
-        .and_then(|f| f.account_type_confirmed)
-        == Some(false)
-    {
-        return ContinuationAccess {
-            available_from: None,
-            assumption: "Reserved: saved account classification is explicitly unresolved; employment separation alone grants no withdrawal rule.".into(),
-        };
-    }
-    let age_60 = plan
-        .members
-        .iter()
-        .find(|m| Some(m.name.as_str()) == account.sole_owner())
-        .and_then(|m| Date::from_ymd(m.birth_year + 60, 1, 1).ok());
-    let facts = account.retirement_facts.as_ref();
-    let separated = facts.and_then(|f| f.employment_ended) == Some(true);
-    let confirmed = facts.and_then(|f| {
-        Date::from_ymd(
-            chrono::Datelike::year(&f.confirmed_on),
-            chrono::Datelike::month(&f.confirmed_on),
-            chrono::Datelike::day(&f.confirmed_on),
-        )
-        .ok()
-    });
-    let (available_from, assumption) = match account.account_type {
-        AccountTypeYaml::RothIra
-            if facts.and_then(|f| f.canadian_roth_election_filed) == Some(true) =>
-        {
-            (
-                age_60,
-                "Reserved until modeled age 60; later Roth withdrawals assumed qualified, with the saved Canadian election.",
-            )
-        }
-        AccountTypeYaml::Plan457b if separated => (
-            confirmed,
-            "Saved 457(b) type and employment ended; assumes ordinary withdrawals are permitted and no rollover assets carry an early-distribution tax.",
-        ),
-        AccountTypeYaml::Plan401k if separated => (
-            age_60.zip(confirmed).map(|(age, fact)| age.max(fact)),
-            "Employment ended; reserved until modeled age 60, then ordinary-income withdrawals when needed.",
-        ),
-        // A UCRP refund's growth, refund eligibility and early-distribution tax
-        // require a separate modeled contract. A plan name alone grants no access.
-        _ => (None, "Reserved; no supported continuation withdrawal rule."),
-    };
-    ContinuationAccess {
-        available_from,
-        assumption: assumption.into(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -228,41 +156,7 @@ mod tests {
     }
 
     #[test]
-    fn continuation_access_requires_saved_type_and_explicit_facts() {
-        fn access(kind: &str, facts: &str) -> ContinuationAccess {
-            let p = plan(kind, facts);
-            let mut p = p;
-            p.members =
-                serde_yaml::from_str("- {name: example_primary, birth_year: 1980, sex: male}")
-                    .unwrap();
-            continuation_access(&p, &p.accounts.as_ref().unwrap()[0])
-        }
-        let age60 = domain::time::Date::from_ymd(2040, 1, 1).unwrap();
-        assert_eq!(
-            access("roth_ira", "      canadian_roth_election_filed: true\n").available_from,
-            Some(age60)
-        );
-        assert_eq!(access("roth_ira", "").available_from, None);
-        assert_eq!(
-            access("457b", "      employment_ended: true\n").available_from,
-            Some(domain::time::Date::from_ymd(2026, 9, 8).unwrap())
-        );
-        assert_eq!(
-            access("401k", "      employment_ended: true\n").available_from,
-            Some(age60)
-        );
-        assert_eq!(
-            access("457b", "      employment_ended: false\n").available_from,
-            None
-        );
-        assert_eq!(
-            access("ucrp", "      employment_ended: true\n").available_from,
-            None
-        );
-    }
-
-    #[test]
-    fn unresolved_classification_cannot_inherit_the_saved_types_withdrawal_rule() {
+    fn unresolved_classification_must_name_a_retirement_account() {
         let mut p = plan(
             "457b",
             "      employment_ended: true\n      account_type_confirmed: false\n",
@@ -271,29 +165,6 @@ mod tests {
         p.members =
             serde_yaml::from_str("- {name: example_primary, birth_year: 1980, sex: male}").unwrap();
         validate(&p).unwrap();
-        assert_eq!(
-            continuation_access(&p, &p.accounts.as_ref().unwrap()[0]).available_from,
-            None
-        );
-        let contracts = continuation_accounts(&p).unwrap();
-        assert!(
-            contracts[0]
-                .access
-                .as_ref()
-                .unwrap()
-                .assumption
-                .contains("unresolved")
-        );
-        let compiled = crate::compile::compile(p.clone()).unwrap();
-        let bound = bind_continuation(&p, &compiled.log, &compiled.members).unwrap();
-        assert!(access_dates(&bound).is_empty());
-        let a = &mut p.accounts.as_mut().unwrap()[0];
-        a.retirement_facts.as_mut().unwrap().account_type_confirmed = Some(true);
-        assert!(
-            continuation_access(&p, &p.accounts.as_ref().unwrap()[0])
-                .available_from
-                .is_some()
-        );
         let p = plan("taxable", "      account_type_confirmed: false\n");
         assert!(validate(&p).is_err());
     }

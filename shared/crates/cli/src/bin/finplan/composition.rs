@@ -10,20 +10,6 @@ pub struct CompositionArgs {
     pub request: PathBuf,
 }
 
-pub fn paper(args: CompositionArgs) -> anyhow::Result<()> {
-    anyhow::ensure!(
-        domain::RuntimeMode::current()? == domain::RuntimeMode::Demo,
-        "Paper composition search requires explicit demo mode and invented zero-friction inputs"
-    );
-    let request: tax_optimize::composition_paper::PaperRequest =
-        serde_json::from_slice(&std::fs::read(args.request)?)?;
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&tax_optimize::composition_paper::search(&request)?)?
-    );
-    Ok(())
-}
-
 pub fn run(args: CompositionArgs) -> anyhow::Result<()> {
     let request: ProjectionRequest = serde_json::from_slice(&std::fs::read(args.request)?)?;
     println!("{}", serde_json::to_string_pretty(&project(&request)?)?);

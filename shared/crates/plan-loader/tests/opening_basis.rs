@@ -1,4 +1,4 @@
-use plan_loader::{load_plan, plan_fingerprint};
+use plan_loader::load_plan;
 use sha2::{Digest, Sha256};
 
 const CSV: &str = "Symbol,Quantity,PositionValue,CostBasisMoney,AssetClass,HoldingPeriodDateTime,OpenDateTime\nVT,800,80000,0,STK,20170103,20170103\nBND,200,20000,19000,STK,20250530,20250530\n";
@@ -42,21 +42,15 @@ fn imported_market_exposure_is_independent_of_zero_us_cost_and_native_ca_estimat
     let path = dir.path().join("plan.yaml");
     let compiled = load_plan(&path).unwrap();
     let holdings = portfolio::project_holdings(&compiled.log).unwrap();
-    let accounts = events::project(&compiled.log, &portfolio::AccountProjection, None).unwrap();
-    let portfolio = sim::PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
-    let (&id, held) = holdings.per_account.iter().next().unwrap();
-    let account = portfolio.account(&id).unwrap();
-    assert_eq!(account.equity.value(), 80000.0);
-    assert_eq!(account.bond.value(), 20000.0);
-    assert_eq!(portfolio.total_balance(), 100000.0);
+    let (_, held) = holdings.per_account.iter().next().unwrap();
+    assert_eq!(held.value().to_f64_lossy(), 100000.0);
     assert_eq!(held.lots[0].quantity.amount().to_string(), "800");
-    assert_eq!(account.equity.lots[0].basis.us_per_unit, 0.0);
-    assert_eq!(account.equity.lots[0].basis.ca_per_unit, 120.0);
-    assert_eq!(account.bond.lots[0].basis.us_per_unit, 95.0);
-    assert_eq!(account.bond.lots[0].basis.ca_per_unit, 150.0);
-    assert_eq!(account.equity.lots[0].acquired_at.year(), 2017);
+    assert_eq!(held.lots[0].us_per_share(), 0.0);
+    assert_eq!(held.lots[0].ca_per_share(), 120.0);
+    assert_eq!(held.lots[1].us_per_share(), 95.0);
+    assert_eq!(held.lots[1].ca_per_share(), 150.0);
+    assert_eq!(held.lots[0].acquired_at.year(), 2017);
 
-    let old_hash = plan_fingerprint(&path).unwrap();
     let basis = dir.path().join("basis.yaml");
     std::fs::write(
         &basis,
@@ -65,14 +59,10 @@ fn imported_market_exposure_is_independent_of_zero_us_cost_and_native_ca_estimat
             .replace("value: 1.2", "value: 1.1"),
     )
     .unwrap();
-    assert_ne!(old_hash, plan_fingerprint(&path).unwrap());
     let revised = load_plan(&path).unwrap();
     let h = portfolio::project_holdings(&revised.log).unwrap();
-    let a = events::project(&revised.log, &portfolio::AccountProjection, None).unwrap();
-    let p = sim::PortfolioState::from_holdings_with_accounts(&h, &a);
-    let runtime = p.account(h.per_account.keys().next().unwrap()).unwrap();
-    assert_eq!(runtime.equity.value(), 80000.0);
-    assert_eq!(runtime.equity.lots[0].basis.ca_per_unit, 110.0);
+    let revised = h.per_account.values().next().unwrap();
+    assert_eq!(revised.lots[0].ca_per_share(), 110.0);
 }
 
 #[test]

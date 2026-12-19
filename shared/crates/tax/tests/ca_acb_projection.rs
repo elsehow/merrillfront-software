@@ -17,7 +17,7 @@ fn buy(
     units: Quantity<Share>,
     unit_cost: Currency<CAD>,
 ) {
-    acb.observe_cost(owner, security, units, unit_cost * units);
+    acb.observe_exact_cost(owner, security, units.into(), unit_cost * units);
 }
 
 #[test]

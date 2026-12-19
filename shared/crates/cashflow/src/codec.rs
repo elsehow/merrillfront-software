@@ -1,6 +1,6 @@
 //! Codec for `CashflowEvent` ↔ `EventEnvelope`.
 //!
-//! Mirrors `crates/market/src/codec.rs`: namespaced
+//! Namespaced
 //! `"CashflowEvent::<Variant>"` strings and bincode payloads. Original events
 //! remain schema 1. Accounting observations may use schema 2, preserving the
 //! original event together with its source-state valuation. Ordinary decode

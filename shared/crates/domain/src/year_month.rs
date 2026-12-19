@@ -51,10 +51,6 @@ impl YearMonth {
     pub fn month(&self) -> u32 {
         self.0.month()
     }
-    pub fn as_naive_date(&self) -> NaiveDate {
-        self.0
-    }
-
     /// `"YYYY-MM"` rendering — identical to the serde representation.
     pub fn as_string(&self) -> String {
         format!("{:04}-{:02}", self.year(), self.month())

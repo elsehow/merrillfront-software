@@ -18,18 +18,12 @@ use serde_json::Value;
 )]
 enum Request {
     Review(Box<review::Review>),
-    ExportOrderTerms(Box<order_terms::ExportOrderTerms>),
-    EstimateFees(Box<costs::Request>),
     Propose(Box<proposal::Request>),
 }
 
 pub fn run(bytes: &[u8]) -> Result<Value, String> {
     match serde_json::from_slice(bytes).map_err(|e| e.to_string())? {
         Request::Review(r) => r.run(),
-        Request::ExportOrderTerms(r) => r.run(),
-        Request::EstimateFees(r) => {
-            serde_json::to_value(costs::estimate(*r)?).map_err(|e| e.to_string())
-        }
         Request::Propose(r) => {
             serde_json::to_value(proposal::propose(*r)?).map_err(|e| e.to_string())
         }

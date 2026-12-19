@@ -9,7 +9,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::decimal;
-use crate::flex::{add, mul, sum};
+use crate::flex::{add, mul};
 
 #[derive(Deserialize)]
 struct LotMark {
@@ -50,19 +50,6 @@ fn exposure(request: Exposure) -> Result<Weights> {
         }
     }
     Ok(totals)
-}
-
-fn percentages(mut exposure: Weights) -> Result<Weights> {
-    let total = sum(exposure.iter().map(|(_, amount)| *amount))?;
-    if total.is_zero() {
-        return Ok(Vec::new());
-    }
-    for (_, value) in &mut exposure {
-        *value = value
-            .checked_div(total)
-            .context("asset exposure percentage overflow")?;
-    }
-    Ok(exposure)
 }
 
 #[derive(Deserialize)]
@@ -136,7 +123,6 @@ fn outside_holdings(raw: Value) -> Result<[Decimal; 3]> {
 pub fn read(operation: &str, input: impl Read) -> Result<Value> {
     match operation {
         "exposure" => Ok(json!(exposure(serde_json::from_reader(input)?)?)),
-        "percentages" => Ok(json!(percentages(serde_json::from_reader(input)?)?)),
         "marked-holdings" => marked_holdings(serde_json::from_reader(input)?),
         "outside-holdings" => {
             outside_holdings(serde_json::from_reader(input)?)?;

@@ -210,8 +210,8 @@ pub enum CashflowEvent {
     /// component already reads this family via the codec); it moves no money.
     /// It GOVERNS the premium (`Out`, essential) + benefit (`In`) streams the
     /// component registers per-turn at runtime, but is itself inert in every
-    /// cashflow projection (`CashflowState::fold`, `schedule_from_log`,
-    /// `TaxReturnProjection` all ignore it) — only the DI build decodes it.
+    /// cashflow projection (`CashflowState::fold`, `schedule_from_log`
+    /// ignore it) — only the DI build decodes it.
     /// `monthly_premium` / `monthly_benefit` are the policy's NATIVE-currency
     /// amounts (per `currency`); the component tags its registrations with
     /// `currency` and the read-time FX converts (pjhu / ADR 0054).
@@ -336,7 +336,7 @@ pub enum CashflowEvent {
     /// **Not income, not a deductible expense.** A `TaxPaid` is the
     /// settlement of a liability the tax engine already computed from the
     /// year's income/realization events — re-folding it as either income
-    /// or expense would double-count. `TaxReturnProjection` therefore
+    /// or expense would double-count. The tax return therefore
     /// ignores this variant (it moves no taxable line item), and
     /// `schedule_from_log` ignores it (it is the realization of the tax
     /// liability, not a planning cashflow). The wealth debit is carried by

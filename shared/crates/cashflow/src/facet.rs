@@ -89,7 +89,7 @@ pub enum TaxFacet {
     /// per-month withheld dollars into the tax projection so it can populate
     /// [`AnnualReturn::foreign_withholding_paid`](../../tax/annual/struct.AnnualReturn.html)
     /// and claim the treaty/§901 foreign tax credit at settlement. The tax
-    /// projection **intercepts** this facet (`TaxReturnProjection::observe`):
+    /// return **intercepts** this facet:
     /// the amount accumulates into the dedicated `foreign_withholding_paid`
     /// field, never onto an income line, so it is never taxed as income. The
     /// per-jurisdiction resolver arm exists only for ADR 0067 totality (the

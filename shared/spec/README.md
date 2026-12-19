@@ -7,9 +7,8 @@ calls for it.
 
 Start with [four months in one household](Merrillfront/Simulator/Step/Examples.lean).
 A December sale realizes a loss. A January purchase changes its tax
-treatment. In February one spouse dies. Compare what each spouse owns
-and what the household can pay with [the same months on the proved books](../crates/sim/tests/spec_step.rs).
-The [roadmap](#roadmap) lists what the comparison covers and what remains open.
+treatment. In February one spouse dies.
+The [roadmap](#roadmap) lists what the examples cover and what remains open.
 
 For the foreign tax credit on a portfolio sale, start with
 [StockSales](Merrillfront/Law/US/StockSales.lean). It separates payment
@@ -88,10 +87,10 @@ partial. Its row count is not a percentage of application behavior proved.
 | Operation | Production route | Boundary |
 |---|---|---|
 | Lot acquisition and sale | [Portfolio](../crates/portfolio/src/projection.rs), [rebalance verification](../crates/rebalance/src/verify/ledger.rs) and [scheduled holdings](../crates/sim/src/account_ledger/holdings.rs) use [Rust books](rust/src/lib.rs). | The proofs require represented books and bounds. Selection, rounding and synchronization are separate. Scheduled accounts retain real-valued market quotes and cash budgets. They use the book for lot and pool costs, record each sale in cents, and read changed Canadian pools back into an index. The [shard proof](Merrillfront/Simulator/Run/ShardedHoldings.lean) covers the selected lot and the incremental update of cached totals. The [indexed liquidation proof](Merrillfront/Simulator/Run/IndexedLiquidation.lean) derives routing and preserves valid slot addresses from an opening index. The [live liquidation proof](Merrillfront/Simulator/Run/LiveLiquidation.lean) assumes distinct slots with positive opening shares. A full sale empties the active prefix. A limited sale fills the integer request or exhausts the prefix, keeping every remaining slot live. Opening the index after purchases and inheritance, ticket priority, prices, the observer and the floating cash budget still need separate checks. |
-| Annual returns with sales | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). [Dated assessment](../crates/tax/src/engine/native.rs) uses sales::native. | The [annual proof](Merrillfront/Law/Engine/Proof/SalesAnnual.lean) connects the sales calculation to regular and minimum tax, the Canadian return and carry. See the input contract below. |
+| Annual returns with sales | [Annual assessment](../crates/tax/src/engine.rs) and [scheduled accounts](../crates/tax/src/engine/account.rs) use [sales::project](taxes/src/returns/sales.rs). | The [annual proof](Merrillfront/Law/Engine/Proof/SalesAnnual.lean) connects the sales calculation to regular and minimum tax, the Canadian return and carry. See the input contract below. |
 | Monthly path | [Scheduled accounts](../crates/sim/src/runner/accounts.rs) use [the shared driver](../crates/sim/src/runner/monthly.rs). | [The driver proof](Merrillfront/Simulator/Run/MonthlyProof.lean) checks phase order, early refusal, completed months and state passed between callbacks. Under the phase contracts the returned book replays the journal and reconciles cash plus basis, including on refusal. The [scheduled account proof](Merrillfront/Simulator/Run/Scheduled.lean) applies this to translated review, settlement and close. The translated scheduled callback agrees with the policy phases. [Holdings journals](Merrillfront/Simulator/Run/HoldingsJournal.lean) cover receipts, sales and sweeps, rebasing, transfers at cost and retitling. Whole-ledger correspondence remains conditional. |
 | Rounded rebalance | The [rule](../crates/rebalance/src/rule.rs) sizes its purchases from the [whole-cent rows](../crates/rebalance/src/cash_rows.rs) the books post. The [rule's operation](../crates/rebalance/src/proposal.rs) books the basket it chose: the caller supplies every lot, the lots the rule may sell, the two funds' marks and classes, the fees, cash, recent losses, company evidence and tax context once, and the same request gives the rule's view and the books' view. The [verifier](../crates/rebalance/src/verify/ledger.rs) posts the trades to the shared books and checks closing cash at marks and limits, and the operation returns the basket with that receipt. The broker reads fees and allocation from the receipt. The verifier sends sale receipts to [annual pricing](../crates/rebalance/src/verify/reprice.rs). | [Cash reconciliation](Merrillfront/Household/BrokerCashProof.lean) derives the closing book from a successful sequence of translated book operations with valid bounds and rounded inputs. The reserve theorem relates the closing limit balance to the cost of the basket plus protected cash. The [order proof](Merrillfront/Household/BrokerOrders.lean) derives both cash changes from individual order rows. The [posting proof](Merrillfront/Household/BrokerPostingProof.lean) derives the postings and totals from the translated Rust loops. The [execution proof](Merrillfront/Household/BrokerExecution.lean) connects a successful Rust interpreter run to that sequence and checks the sale reports against each modeled change. [Scaling and rounding](Merrillfront/Household/BrokerRounding.lean) begin with decimal magnitude and scale. [Sale rows](Merrillfront/Household/BrokerSaleRows.lean) assign one symbol commission and preserve the original offers when the priced groups are joined. [Purchase sizing](Merrillfront/Household/BrokerPurchases.lean) shows that purchases sized one after another from the buying power leave the protected cash at marks and at limits. The [basket check proof](Merrillfront/Household/BrokerBasketCheck.lean) covers the order review's sale and purchase checks, which are proved functions: when the sale check accepts, every sale names a lot once and sells no more than it holds and a part share is sold only from a position sold in every lot; when the purchase check accepts, no purchase is barred, follows a loss in the replacement window, or repeats a security; when the loss check accepts, no sale at a loss stands beside a purchase of its security (or of its Canadian pool, for a Canadian loss) or a lot acquired in the replacement window that is of its security, of a related one or, for a Canadian loss, of its pool. The [band measure proof](Merrillfront/Household/BrokerBandMeasure.lean) proves the exact distance stock ends outside its band, which the rule reports as its band shortfall. The grouping of source rows by symbol, their original evidence, the reserve thresholds, the share counts the rule wants and the other constraints require separate checks. The budget does not reserve projected annual tax. |
-| Refund, instalment bases and carry | The common-unit assessment, annual sales assessment and [native assessment](../crates/tax/src/engine/native.rs) all call [returns::settle](taxes/src/returns.rs). | [settle_spec](Merrillfront/Law/Engine/Proof/Year.lean) takes already assembled returns satisfying the representation and size conditions. It leaves the construction of those returns to the caller. Scheduled accounts need only net tax and losses and read them directly. |
+| Refund, instalment bases and carry | The common-unit assessment and annual sales assessment call [returns::settle](taxes/src/returns.rs). | [settle_spec](Merrillfront/Law/Engine/Proof/Year.lean) takes already assembled returns satisfying the representation and size conditions. It leaves the construction of those returns to the caller. Scheduled accounts need only net tax and losses and read them directly. |
 
 The [book interface test](../crates/portfolio/tests/spec_books_agreement.rs)
 compares the public functions of the book, rounding and order modules with
@@ -106,8 +105,7 @@ Start with the [gain and loss rules](Merrillfront/Law/US/StockSales.lean).
 A gain uses tax paid on that sale. A loss uses whether a gain would have
 been taxable abroad and the applicable highest rate. A forecast only
 estimates tax on a sale. The [common-unit input check](../crates/tax/src/engine.rs)
-bounds amounts and rates and rejects claims of actual tax paid. The
-[dated route](../crates/tax/src/engine/native.rs) can take payment evidence.
+bounds amounts and rates and rejects claims of actual tax paid..
 
 The proof follows the calculation in order.
 
@@ -211,9 +209,7 @@ to choose the next caller to check.
     exchange cannot create cash. [Dated returns](Merrillfront/Law/CurrencyReturns.lean)
     translate payments and foreign credits. [The native assembly proof](Merrillfront/Law/Engine/Proof/NativeTreaty.lean)
     covers Rust returns and carryovers from bounded, aligned USD and CAD
-    rows and selected positive quotes for each member. The
-    [dated assessment](../crates/tax/src/engine/native.rs) takes separate USD
-    and CAD bills. Multiple payments, statutory withholding and a proof of the complete
+    rows and selected positive quotes for each member. Multiple payments, statutory withholding and a proof of the complete
     Rust share trade remain open.
 11. **Policies and reports.** [The step](Merrillfront/Simulator/Step/Spec.lean)
     runs the basket, contributions, withdrawals, spending, income, life
@@ -227,9 +223,7 @@ to choose the next caller to check.
     attribution of income and gains, the first death and the last, the tax
     year of a date, funding in a declared order and a half-share sale. The
     ledger keeps floating-point dollars and has no whole share. It has one
-    taxable account, no wash sales and no account reserved from spending. The
-    [comparison](../crates/sim/tests/spec_step.rs) runs the four-month example
-    on the proved books and through `portfolio::HoldingsProjection`. Equivalence
+    taxable account, no wash sales and no account reserved from spending. Equivalence
     across pricing, income, succession and annual assessment is still open.
     See ["How production compares"](Merrillfront/Simulator/README.md#how-production-compares).
 
@@ -239,18 +233,7 @@ to choose the next caller to check.
     taxation, including joint returns. The production account ledger
     supplies the split. The generic Lean step still needs to retain each
     lot's adjusted holding date. The optimizer searches an approximation.
-    Final candidate assessments, the annual estimate and exit scenarios
-    use engine trials. Scenario assumptions such as applying a supplied
-    expatriation exclusion remain outside the annual proof.
-
-**13a. Before a trade.** The read-only `finplan pretrade` command checks
-opening custody and candidate execution with the native books. The
-[broker export](../../broker/docs/rebalance-cli.md) requires native
-acceptance of the actual order stages and retains the request and receipt.
-Buys must fit at their limits without the sale proceeds. The repository
-has no submission command. Fills, tax-lot selection, missing household
-evidence and open replacement windows remain outside the check. A receipt
-grants no authority to trade. The complete execution path lacks a proof.
+    Final candidate assessments and the annual estimate use engine trials.
 
 **13b. Cross-border tax.** The engine applies the treaty order, credits,
 minimum tax, net investment income tax, loss and credit carryovers,

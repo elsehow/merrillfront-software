@@ -152,19 +152,6 @@ pub(crate) fn stages(shared: &Path) -> Vec<Stage> {
             ["cargo", "test", "--locked", "--manifest-path", manifest],
         ));
     }
-    stages.push(Stage::new(
-        shared,
-        [
-            OsStr::new("cargo"),
-            OsStr::new("test"),
-            OsStr::new("--locked"),
-            OsStr::new("--offline"),
-            OsStr::new("--manifest-path"),
-            OsStr::new("tools/housing_snapshot/Cargo.toml"),
-            OsStr::new("--target-dir"),
-            shared.join("target/workspace-check").as_os_str(),
-        ],
-    ));
     for directory in TEST_DIRECTORIES {
         stages.push(Stage::new(
             shared,

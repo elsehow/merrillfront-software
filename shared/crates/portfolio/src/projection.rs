@@ -27,7 +27,7 @@ use domain::time::Date;
 use events::{EventEnvelope, EventLog, Projection};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// Fail loud on an event the books cannot mean.
 fn require(holds: bool, otherwise: impl FnOnce() -> String) -> Result<(), ProjectionError> {
@@ -476,44 +476,6 @@ impl Books {
             .collect()
     }
 
-    /// What [`Books::canadian_pools`] would be if every lot in an account
-    /// Canada does not shelter held the shares it was taken in with at the
-    /// Canadian cost it was last stated at, leaving out the lots `except`
-    /// names: the pools the opening's own statements give. Each owner takes
-    /// their part of a lot's stated cost by their shares of it
-    /// (`books::divide`). After a sale or a deferred loss these are not the
-    /// books' pools; before either, a source that restates the lots `except`
-    /// names, added in, must give exactly the books' pools.
-    pub fn canadian_pools_stated(
-        &self,
-        except: &BTreeSet<LotId>,
-    ) -> BTreeMap<(MemberId, String), Pool> {
-        let members = self.members();
-        let mut pools: BTreeMap<(MemberId, String), (u128, u128)> = BTreeMap::new();
-        for book in self.accounts.values() {
-            if crate::shelters::canada(book.account_type) {
-                continue;
-            }
-            for lot in book.lots.iter().filter(|lot| !except.contains(&lot.id)) {
-                let costs = books::divide(&lot.owners, lot.stated[CANADA]);
-                for (owner, cost) in lot.owners.iter().zip(costs) {
-                    if owner.shares == 0 {
-                        continue;
-                    }
-                    let pool = pools
-                        .entry((members[&owner.person], self.property(&lot.symbol)))
-                        .or_default();
-                    pool.0 += u128::from(owner.shares);
-                    pool.1 += u128::from(cost.shares);
-                }
-            }
-        }
-        pools
-            .into_iter()
-            .map(|(place, (shares, cost))| (place, Pool::new(shares, cost)))
-            .collect()
-    }
-
     /// The property a security is: the identity the household declared for
     /// it, or its own symbol if it declared none.
     pub fn property(&self, symbol: &Symbol) -> String {
@@ -579,17 +541,6 @@ impl Books {
             .get(id)
             .map(|book| (book.account_type, &book.owners))
     }
-
-    pub fn cash_cents(&self, id: &AccountId) -> Option<u64> {
-        Some(self.proved.cash(self.accounts.get(id)?.index))
-    }
-
-    pub fn lot_slot(&self, id: &AccountId, lot: LotId) -> Option<(usize, &Symbol)> {
-        let book = self.accounts.get(id)?;
-        let slot = book.slot(lot)?;
-        Some((slot, &book.lots[slot].symbol))
-    }
-
     /// Every sale, in the order made, with the `Sell` envelope it was.
     /// Sell `shares` hundred-millionths of a share of a lot for `proceeds`
     /// cents on `at`, as a [`TradeEvent::Sell`] with the id `id` does: each
@@ -660,15 +611,6 @@ impl Books {
         self.sale_order.push(id);
         Ok(&self.sales[&id])
     }
-
-    pub fn owner_portions(&self, sale: EventId, country: TaxCountry) -> &[SalePortion] {
-        let c = country_index(country);
-        self.sales
-            .get(&sale)
-            .filter(|sale| !sale.legacy_matched[c])
-            .map_or(&[], |sale| &sale.portions[c])
-    }
-
     pub fn sales(&self) -> impl Iterator<Item = (EventId, &Sale)> {
         self.sale_order.iter().map(|id| (*id, &self.sales[id]))
     }

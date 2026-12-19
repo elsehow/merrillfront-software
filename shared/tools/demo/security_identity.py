@@ -10,7 +10,7 @@ from tools.comparison.contract import digest
 from tools.facts.compositions import Store
 from tools.facts.security_master import (create, import_reference, resolve_bundle, review_alias, write)
 from tools.facts.security_master_openfigi import plan, import_response
-from tools.trades.composition import paper, project
+from tools.trades.composition import project
 
 DAY = '2026-10-28'
 
@@ -156,14 +156,6 @@ def run(destination, binary):
     save('native-changed-identity.json', blocked)
     assert blocked['projection']['complete_coverage'] is False
     assert Decimal(blocked['projection']['actual_coverage']['unidentified_published_stock_usd']) == 300
-    policy = dict(candidate_symbols=['VT'], step_usd='10', max_transfer_usd='50',
-        max_one_way_turnover='0.1', min_squared_drift_improvement='0', evaluation_limit=100,
-        invented_zero_tax_zero_costs=True)
-    blocked_paper = paper(exception_bundle, holdings, [], allocation, policy, binary=binary,
-        today=date.fromisoformat(DAY), identity_basis='security_master_v1', security_master=accepted)
-    assert blocked_paper['result']['status'] == 'blocked'
-    assert blocked_paper['result']['candidates_evaluated'] == 0
-    save('native-blocked-paper.json', blocked_paper)
     replay = native(frozen, accepted)
     assert replay == packet
     save('checks.json', dict(invented_inputs=True, initial_exceptions=3, after_identifier_bridge=1,

@@ -16,9 +16,7 @@ serde        = { workspace = true }
 serde_json   = { workspace = true }
 bincode      = { workspace = true }
 smol_str     = { workspace = true }
-thiserror    = { workspace = true }
 
 [dev-dependencies]
 proptest     = { workspace = true }
 rust_decimal = { workspace = true }
-test-support = { path = "../test-support" }

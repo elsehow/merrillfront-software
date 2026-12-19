@@ -2,9 +2,8 @@
 //! (`spec/taxes`, `Engine.Input.assess`), fed from what a run records.
 //!
 //! A run records each payment, gain and gift as a `CashflowEvent` with its
-//! member, date and tax facet. The return projection
-//! ([`crate::TaxReturnProjection`]) folds them into each country's annual
-//! return, and beside the form lines it keeps a tally per member and facet
+//! member, date and tax facet. The annual
+//! return of each country keeps, beside the form lines, a tally per member and facet
 //! ([`facet_key`]) on every return: the US return's tally is each member's
 //! income as the US reads it, a member's Canadian return's is as Canada
 //! reads it. [`input`] reads those tallies into the engine's input: a payment
@@ -33,7 +32,6 @@
 pub use taxes::returns::sales::{LossRule, Sale, Sources};
 pub mod account;
 pub mod figures;
-pub mod native;
 pub mod trial;
 
 pub use taxes;
@@ -110,11 +108,6 @@ pub fn tallied_members<C: domain::currency::CurrencyTag>(
         .collect()
 }
 
-/// Whether a line is a facet tally rather than a form line.
-pub fn is_tally(key: &str) -> bool {
-    key.starts_with(PREFIX)
-}
-
 /// One person of the household as the engine reads them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,30 +130,9 @@ pub struct Household {
     pub spouses: Option<(usize, usize)>,
 }
 
-impl Person {
-    /// A living US citizen resident in Canada, born on `born`.
-    pub fn citizen_in_canada(member: MemberId, born: Date) -> Self {
-        Self {
-            member,
-            born,
-            died: None,
-            us_citizen: true,
-            resident_in_canada: true,
-        }
-    }
-}
+impl Person {}
 
 impl Household {
-    /// Record that `members` died in `year`, on its last day unless a day is
-    /// already known.
-    pub fn died_in(&mut self, members: &std::collections::BTreeSet<MemberId>, year: i32) {
-        for p in &mut self.people {
-            if members.contains(&p.member) && p.died.is_none_or(|d| d.year() != year) {
-                p.died = Date::from_ymd(year, 12, 31).ok();
-            }
-        }
-    }
-
     /// US citizens resident in Canada, the first two married to each other:
     /// the household every production plan describes.
     pub fn citizens_in_canada(members: &[(MemberId, Date, Option<Date>)]) -> Self {
@@ -177,39 +149,6 @@ impl Household {
                 .collect(),
             spouses: (members.len() >= 2).then_some((0, 1)),
         }
-    }
-
-    /// US citizens resident in Canada, every one born on `born`, the first
-    /// two married to each other. For invented test households.
-    pub fn born_on(members: &[MemberId], born: Date) -> Self {
-        Self::citizens_in_canada(&members.iter().map(|&m| (m, born, None)).collect::<Vec<_>>())
-    }
-
-    /// The people of this household who are `members`, in this household's
-    /// order, married to each other if both spouses are among them; refused
-    /// if any of them is not one of its people, whose dates of birth it
-    /// gives.
-    pub fn of_members(
-        &self,
-        members: impl IntoIterator<Item = MemberId>,
-    ) -> Result<Self, EngineError> {
-        let wanted: std::collections::BTreeSet<MemberId> = members.into_iter().collect();
-        if let Some(m) = wanted.iter().find(|m| self.index_of(**m).is_none()) {
-            return Err(EngineError::NoDateOfBirth(*m));
-        }
-        let people: Vec<Person> = self
-            .people
-            .iter()
-            .filter(|p| wanted.contains(&p.member))
-            .copied()
-            .collect();
-        let at = |i: usize| {
-            people
-                .iter()
-                .position(|p| p.member == self.people[i].member)
-        };
-        let spouses = self.spouses.and_then(|(a, b)| Some((at(a)?, at(b)?)));
-        Ok(Self { people, spouses })
     }
 
     pub fn index_of(&self, member: MemberId) -> Option<usize> {
@@ -268,21 +207,6 @@ impl Carried {
             first.us_losses.long = cents(us_long);
         }
         c
-    }
-
-    /// What each person of `from` carries, in the order of `to`'s people;
-    /// nothing for a person `from` does not have.
-    pub fn reordered(&self, from: &Household, to: &Household) -> Self {
-        let accounts = to.people.len() * Kind::ALL.len();
-        Self(
-            to.people
-                .iter()
-                .map(|p| match from.index_of(p.member) {
-                    Some(i) if i < self.0.len() => self.0[i].clone(),
-                    _ => carry_none(accounts),
-                })
-                .collect(),
-        )
     }
 
     fn translate_canada(&mut self, rate: Decimal, inverse: bool) -> Result<(), EngineError> {
@@ -1140,100 +1064,6 @@ fn capital_loss_carry() -> Carry {
         us_losses: taxes::us::Losses { short: 0, long: 0 },
         canada_losses: 0,
         gifts: Vec::new(),
-    }
-}
-
-/// A year's returns as a run would record them: each `(member, facet,
-/// dollars)` an `IncomeObserved` in US dollars on June 30 of `year`, wages
-/// carrying CPP and EI, folded by the return projection at the pinned rate
-/// into the US return and each member's Canadian return. For invented test
-/// households.
-pub fn returns_of(
-    year: i32,
-    entries: &[(MemberId, TaxFacet, Decimal)],
-) -> (AnnualReturn<USD>, BTreeMap<MemberId, AnnualReturn<CAD>>) {
-    use cashflow::{
-        CashflowEvent, CategoryFacet, FacetBag, PathDependenceFacet, SocialInsuranceFacet,
-    };
-    let mut us = crate::TaxReturnProjection::<USD>::new(crate::Jurisdiction::Us);
-    let mut ca: BTreeMap<MemberId, crate::TaxReturnProjection<CAD>> = BTreeMap::new();
-    for &(member, tax, amount) in entries {
-        let event = CashflowEvent::IncomeObserved {
-            id: "invented".into(),
-            category: "invented".into(),
-            member,
-            amount: domain::currency::Currency::<USD>::new(amount),
-            at: Date::from_ymd(year, 6, 30).expect("a day"),
-            facets: FacetBag {
-                category: CategoryFacet::Income,
-                path_dependence: PathDependenceFacet::Independent,
-                tax,
-                social_insurance: if tax == TaxFacet::EmploymentSalary {
-                    SocialInsuranceFacet::CaCppEiEmployee
-                } else {
-                    SocialInsuranceFacet::None
-                },
-                currency: cashflow::CurrencyFacet::Usd,
-            },
-        };
-        us.observe(&event);
-        ca.entry(member)
-            .or_insert_with(|| {
-                crate::TaxReturnProjection::<CAD>::new_for_member(crate::Jurisdiction::Ca, member)
-            })
-            .observe(&event);
-    }
-    let y = crate::TaxYear(year);
-    (
-        us.return_for_year(y),
-        ca.into_iter()
-            .map(|(m, p)| (m, p.return_for_year(y)))
-            .collect(),
-    )
-}
-
-/// For an invented return written line by line: tally each form line as
-/// `member`'s, under the facet that line carries (wages, interest, US
-/// dividends, plan withdrawals, gains). A test that builds a return by its
-/// lines rather than from events gives it to the engine this way.
-pub fn tally_form_lines<C: domain::currency::CurrencyTag>(
-    r: &mut AnnualReturn<C>,
-    member: MemberId,
-) {
-    use crate::lines::*;
-    let facet = |line: &str| -> Option<TaxFacet> {
-        Some(match line {
-            US_1040_LINE_1A | CA_T1_LINE_10100 => TaxFacet::EmploymentSalary,
-            US_1040_SCH_C_NET_PROFIT | CA_T1_LINE_13500 => TaxFacet::SelfEmploymentNet,
-            US_1040_LINE_2B | CA_T1_LINE_12100 => TaxFacet::OrdinaryInterest,
-            US_1040_LINE_3A => TaxFacet::QualifiedDividendUS,
-            US_1040_LINE_3B_DOMESTIC | US_1040_LINE_3B_FOREIGN | CA_T1_LINE_12100_FOREIGN => {
-                TaxFacet::OrdinaryDividendUS
-            }
-            CA_T1_LINE_12000 => TaxFacet::EligibleDividendCanadian,
-            CA_T1_LINE_12010 => TaxFacet::NonEligibleDividendCA,
-            US_1040_LINE_4B => TaxFacet::TraditionalIraDistribution,
-            US_1040_LINE_5B | CA_T1_LINE_11500 => TaxFacet::Plan401kDistribution,
-            CA_T1_LINE_12900 => TaxFacet::RrspDistribution,
-            US_1040_LINE_8Z_TFSA_GROWTH => TaxFacet::TfsaGrowth,
-            US_1040_LINE_8Z_CURRENCY => TaxFacet::CurrencyInvestmentGainUS,
-            US_1040_SCH_D_LONG_TERM => TaxFacet::RealizedLTCGUS,
-            US_1040_SCH_D_SHORT_TERM => TaxFacet::RealizedSTCGUS,
-            CA_T1_LINE_12700 => TaxFacet::RealizedGainCA,
-            US_1040_SCH_A_CHARITABLE | CA_T1_LINE_34900 => TaxFacet::CharitableContribution,
-            _ => return None,
-        })
-    };
-    let lines: Vec<_> = r
-        .form_lines()
-        .filter_map(|(k, v)| facet(k.as_str()).map(|f| (f, v.amount())))
-        .collect();
-    for (f, amount) in lines {
-        let slot = r
-            .line_items
-            .entry(facet_key(member, f))
-            .or_insert_with(domain::currency::Currency::<C>::zero);
-        *slot = domain::currency::Currency::<C>::new(slot.amount() + amount);
     }
 }
 

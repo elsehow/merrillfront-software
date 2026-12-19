@@ -63,21 +63,6 @@ pub fn translate_cents(amount: u128, rate: Decimal, inverse: bool) -> Option<u12
         .ok()
 }
 
-/// The spendable whole cents from a sale. Both sides of an exchange
-/// round down, so a reciprocal trade cannot earn a rounding gain.
-pub fn exchange_cents(amount: u64, rate: Decimal, inverse: bool) -> Option<u128> {
-    let (num, den) = quote_terms(rate, inverse)?;
-    if let (Ok(n), Ok(d)) = (u64::try_from(num), u64::try_from(den)) {
-        if let Some(proceeds) = books::exchange_proceeds(amount, n, d) {
-            return Some(proceeds.into());
-        }
-    }
-    // Retain every digit of quotes and proceeds wider than the cents books.
-    ((num_bigint::BigUint::from(amount) * num) / den)
-        .try_into()
-        .ok()
-}
-
 fn quote_terms(rate: Decimal, inverse: bool) -> Option<(u128, u128)> {
     if rate <= Decimal::ZERO {
         return None;

@@ -49,16 +49,7 @@ pub struct LotBasis<M> {
     pub ca_per_unit: M,
 }
 
-impl<M: Copy> LotBasis<M> {
-    /// Equal numeric costs for abstract fixtures. Native-currency purchases
-    /// must translate at acquisition FX.
-    pub fn uniform(per_unit: M) -> Self {
-        Self {
-            us_per_unit: per_unit,
-            ca_per_unit: per_unit,
-        }
-    }
-}
+impl<M: Copy> LotBasis<M> {}
 
 /// A single tax lot inside an account.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -324,7 +324,7 @@ synthetic executable was reused for the four conservation-checked projections;
 no Rust code changed. `python3 tools/check.py` was rerun and still stops at the
 pre-existing `cargo fmt --all --check` failure, before reaching the broker gate.
 
-## Schema-2 native stock target, coverage and paper exercise
+## Schema-2 native stock target and coverage
 
 `ProjectionRequest.schema_version=2` requires coverage facts for every fund.
 `target_basis` is either `published_fund` or
@@ -386,46 +386,10 @@ request/bundle/executable identities. They validate retained content bindings;
 they do **not** claim current freshness or authenticate source truth. Re-evaluate
 through `prepare/project` against an explicit date for a fresh calculation.
 
-### Bounded invented-only correction selection
-
-`tax_optimize::composition_paper` and CLI `finplan composition-paper --request FILE`
-implement **one equal-dollar marked equity reallocation** on a declared grid.
-CLI access requires `MERRILLFRONT_MODE=demo`; Python transport exposes it as
-`tools.trades.composition.paper`. This is deliberately not the existing
-lot optimizer, a risk model or an account-aware tax/cost calculation. It has no
-quotes, share quantities, account routes, order output or execution capability.
-
-The versioned model `invented_marked_equity_grid_zero_friction_v1` requires
-explicit `invented_zero_tax_zero_costs=true`, schema-2 stock-only inputs, and full
-coverage for current equity and candidate symbols. Unsupported taxes/costs,
-estimates, missing sources/weights and non-stock exposures block proposals.
-Policy declares permitted buy symbols, dollar step, maximum transfer, sell-side
-turnover fraction, minimum squared-drift improvement and evaluation limit. The
-uncalibrated objective is the sum of squared company drift **weights** (fractions
-of total portfolio value), not expected utility, risk or return. Sell balances are
-aggregated by symbol; no lot/tax/account constraints are inferred. Cash and bond
-instrument sleeves remain unchanged. Each candidate is reprojected through the
-same shared implementation and conservation gates.
-
-The exhaustive single-pair grid is limited to 128 buy symbols, 1000 transfer
-steps, 10,000 candidate evaluations and two million projection work units. An
-oversized search is **blocked**, not silently truncated. Ties are deterministic;
-no acceptable improvement produces `no_change`. No-change and blocked results
-contain no transfer. A proposed result includes hypothetical marked holdings and
-the native after-projection; `recommendation_eligible` is always false. Proposals
-are local to the declared grid, not a global optimum or financial recommendation.
-
-The invented walkthrough now also writes `projection.md`, `paper.json` and
-`paper.md`. Its known-answer zero-friction result reallocates $50 of
-`INVENTED_FUND` into `INVENTED_A`, eliminating the $40 company imbalance while
-preserving bond/cash sleeves. This proves software arithmetic only. More general
-taxes, costs and account constraints remain unsupported rather than being treated
-as zero on real inputs. There is no live-trading end goal.
-
 ### Preserved public-data probe under the new convention
 
 `probe-results-stockbasis-v1-final/` outside the checkout retains five native
-projections, readable reports, the blocked paper request, reviewed identity
+projections, readable reports, reviewed identity
 receipt, frozen public bundle, and executable/software/input identities. Earlier
 rounded, precise and first schema-2 results are preserved separately.
 
@@ -435,7 +399,7 @@ stocks $11.20 and outside-stock-basis amount $16,495.60. With a target stock bud
 of $983,504.40 its known-company drift is zero; with a full $1 million stock budget
 it is **not** zero. Neither control asserts full coverage (38 stock rows still
 lack weights). The independently invented 267-position fixture likewise remains
-incomplete; its paper search correctly returns `blocked` with zero evaluations.
+incomplete.
 Actual gaps split into $184,780 missing source/identity, $10,048.1130863 outside
 published stock basis and $4.6599882 unidentified published stocks. Target
 unidentified stocks are $10.4537496731, plus the independent missing-weight flags.
@@ -453,7 +417,7 @@ reconstruction or normalization of actual holdings is used.
 
 Verification logs are retained outside the checkout. The facts/trades Python
 selection passes **558 tests plus 24 subtests**; native selection passes the
-existing 7 tests, 9 stock-basis tests, 8 paper tests and Python/native integration.
+existing 7 tests, 9 stock-basis tests and Python/native integration.
 Library Clippy passes with `--no-deps -D warnings`. The full `tools/check.py`
 continues to stop at existing workspace formatting failures before its broker
 stage. The two focused broker adapter tests pass with explicit demo/native-bin
@@ -472,14 +436,6 @@ enter an accepted snapshot. Failed imports now retain their raw bytes and failur
 receipts, preserve the previous accepted snapshot, block new freezes, and respect
 retry delays without interrupting independent funds. Parser identity changes
 require reimport and new bundles/reviews; existing retained receipts stay intact.
-
-The paper search work estimate now includes every marked equity balance's fund
-constituents, the target expansion and a conservative additional buy expansion.
-Previously it counted each fund only once, underestimating repeated balances in
-the same fund across accounts. An invented forty-account, hundred-company case
-now blocks an oversized grid before evaluating candidates; an explicitly narrowed
-grid still produces a valid no-change result. The work limit is a conservative
-structural budget, not a wall-clock guarantee; the transport timeout still applies.
 
 Invented identity regressions cover share-class grouping, a SEDOL-linked foreign
 listing, a separately identified ADR, and a corporate action reusing a ticker.
@@ -545,8 +501,7 @@ are resolved for this snapshot; verified company mapping and future acquisition
 remain separate work. VOO's overfull signed exposure remains unsupported.
 
 Independent raw-weight sums matched the imported totals. Four invented $1,000
-balances reconciled through shared Rust with separate stock/outside-stock amounts,
-and the combined paper request was blocked with zero candidates evaluated.
+balances reconciled through shared Rust with separate stock/outside-stock amounts.
 The facts/trades suite passes **605 tests plus 24 subtests**. The required repository
 gate still stops at the existing workspace formatting differences; its broker
 stage was run separately and finished with **875 passed, 15 skipped, 12 deselected
@@ -599,7 +554,7 @@ is provisional identity matching, not new identifier-backed coverage. The new
 sources explain $179,567 previously missing at fund level, including $431.22
 outside their published stock bases. Remaining missing/unsupported balances are
 VOO ($5,019) and direct VYLR ($194). Missing-weight flags and unmapped derivatives
-persist; both expanded views remain incomplete and the paper request is blocked.
+persist; both expanded views remain incomplete.
 
 The largest identifier-evidence task is SCHF's $117,928.62 of published stocks,
 followed by DGRO $31,543.13, IEMG $22,218.29 and IEFA $7,445.74. These amounts come

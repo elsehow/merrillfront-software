@@ -1,10 +1,5 @@
 use super::*;
-use crate::{
-    portfolio_state::{RuntimeLot, Sleeve},
-    realization::realize_taxable_withdrawal_at_fx,
-};
-use cashflow::TaxFacet;
-use domain::{asset_class::AssetClass, id::LotId, symbol::Symbol};
+use crate::realization::is_long_term;
 use test_support::ymd;
 
 struct Example {
@@ -50,33 +45,21 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
             .filter(|lot| lot.acquired_at <= sale_date)
             .collect();
         let value: f64 = lots.iter().fold(0., |sum, lot| sum + lot.quantity * quote);
-        let receipt = Sleeve::new(
-            value,
-            lots.iter()
-                .map(|lot| RuntimeLot {
-                    fund_history: None,
-                    id: LotId::new(),
-                    symbol: Symbol::new("SALE"),
-                    quantity: lot.quantity,
-                    price_weight: 1.,
-                    basis: portfolio::state::LotBasis {
-                        us_per_unit: lot.us_per_unit,
-                        ca_per_unit: lot.ca_per_unit,
-                    },
-                    acquired_at: lot.acquired_at,
-                    purchased_at: None,
-                    asset_class: AssetClass::Equity,
-                })
-                .collect(),
-        );
+        // The independent floating receipt: each lot is sold whole at the
+        // sleeve's common price, its gains taken against each country's basis.
+        let units: f64 = lots.iter().fold(0., |sum, lot| sum + lot.quantity);
         let start = [1e4 * (next() - 0.5), 1e6 * (next() - 0.5), 0.];
         let mut expected = start;
-        for sale in realize_taxable_withdrawal_at_fx(&receipt, value, sale_date, cad_to_usd).sells {
-            let [long, short] = sale.tax.us_income();
-            expected[0] += short.amount;
-            expected[1] += long.amount;
-            expected[2] += sale.tax.ca_gain;
-            short_term_lots += usize::from(sale.tax.us_facet == TaxFacet::RealizedSTCGUS);
+        if value > 0. && units > 0. {
+            let price = value / units;
+            for lot in lots.iter().filter(|lot| lot.quantity > 0.) {
+                let us_gain = lot.quantity * (price - lot.us_per_unit);
+                let ca_gain = lot.quantity * (price / cad_to_usd - lot.ca_per_unit);
+                let long_term = is_long_term(lot.acquired_at, sale_date);
+                expected[usize::from(long_term)] += us_gain;
+                expected[2] += ca_gain;
+                short_term_lots += usize::from(!long_term);
+            }
         }
         let mut book = Holdings::new(1, 0, &DEFAULT_SHARES);
         for lot in &lots {

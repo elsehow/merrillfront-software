@@ -32,18 +32,6 @@ expenses: {{essential: [], flexible: []}}
             accounts[&id].tax_attribution,
             domain::tax_attribution::TaxAttribution::SoleOwner(loaded.members["alice"])
         );
-        let mut runtime = sim::PortfolioState::from_holdings_with_accounts(&holdings, &accounts);
-        assert_eq!(runtime.account(&id).unwrap().equity.value(), 0.);
-        assert_eq!(runtime.account(&id).unwrap().bond.value(), balance);
-        runtime
-            .install_cash_growth(&std::collections::BTreeMap::from([(
-                id,
-                sim::portfolio_state::cash::CashGrowth::ConstantNominal,
-            )]))
-            .unwrap();
-        runtime.grow_with_nominal_contracts(0.9, -0.5, 0.1, &Default::default());
-        assert!((runtime.total_balance() * 1.1 - balance).abs() < 1e-8);
-        assert!(runtime.account(&id).unwrap().bond.lots.is_empty());
     }
 }
 

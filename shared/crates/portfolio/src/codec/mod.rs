@@ -7,5 +7,4 @@
 //! deferred-V1 pattern.
 
 pub mod account;
-pub mod portfolio;
 pub mod trade;

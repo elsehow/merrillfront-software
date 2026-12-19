@@ -109,13 +109,10 @@ goals:
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("plan.yaml");
         std::fs::write(&path, PLAN).unwrap();
-        let named = crate::load_plan_schema(&path).unwrap();
-        let unnamed = crate::load_plan_schema({
-            let path = dir.path().join("current.yaml");
-            std::fs::write(&path, current()).unwrap();
-            path
-        })
-        .unwrap();
+        let named = crate::load_plan_schema_from(&path, path.parent()).unwrap();
+        let current_path = dir.path().join("current.yaml");
+        std::fs::write(&current_path, current()).unwrap();
+        let unnamed = crate::load_plan_schema_from(&current_path, current_path.parent()).unwrap();
         assert_eq!(named.goals, unnamed.goals);
         assert!(super::named(&current()).is_empty());
     }

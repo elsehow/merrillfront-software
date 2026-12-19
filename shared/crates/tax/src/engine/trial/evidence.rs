@@ -378,13 +378,6 @@ fn apply_us(result: &mut TrialYear, r: UsReturn) -> Result<UsAssessment, TrialEr
     ))
 }
 
-/// Assess the existing trial's tallies under supplied filing facts and
-/// evidence. An evidence-supported return may share a household with other
-/// returns when its tax cannot affect them through a joint return or treaty.
-pub fn trial_with_evidence(t: &Trial, facts: &HouseholdEvidence) -> Result<TrialYear, TrialError> {
-    trial_with_evidence_and_sales(t, facts, &[]).map(|r| r.0)
-}
-
 /// As in [super::trial_with_sales], with explicit filing and household facts.
 pub fn trial_with_evidence_and_sales(
     t: &Trial,

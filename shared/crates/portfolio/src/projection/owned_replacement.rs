@@ -75,67 +75,6 @@ impl Books {
         }]
     }
 
-    /// Current US tax portions in the order a sale of this custody lot consumes
-    /// them. A single physical lot can have different portions for each owner.
-    pub fn us_tax_lots(
-        &self,
-        account: AccountId,
-        lot: LotId,
-        owner: MemberId,
-    ) -> Option<Vec<UsTaxLot>> {
-        let book = self.accounts.get(&account)?;
-        Some(self.read_us_parts(book, book.slot(lot)?, *self.people.get(&owner)?))
-    }
-
-    pub fn owned_acquisitions(&self) -> Vec<OwnedAcquisition> {
-        let people = self.members();
-        let mut acquisitions = Vec::new();
-        for (&account, book) in &self.accounts {
-            for (slot, lot) in book.lots.iter().enumerate() {
-                let Some(acquired) = lot.acquired().filter(|_| !lot.inherited) else {
-                    continue;
-                };
-                for owner in &lot.owners {
-                    let person = owner.person;
-                    let held = self.proved.owner_shares(book.index, slot, person);
-                    if held == 0 {
-                        continue;
-                    }
-                    let us = if lot.legacy_used[US] {
-                        0
-                    } else {
-                        self.read_us_parts(book, slot, person)
-                            .iter()
-                            .filter(|p| !p.matched)
-                            .map(|p| p.shares)
-                            .sum()
-                    };
-                    let ca = if lot.legacy_used[CANADA] {
-                        0
-                    } else {
-                        held.saturating_sub(lot.ca_used.get(&person).copied().unwrap_or(0))
-                    };
-                    acquisitions.push((
-                        lot.order,
-                        OwnedAcquisition {
-                            account,
-                            lot_id: lot.id,
-                            symbol: lot.symbol.clone(),
-                            acquired,
-                            owner: people[&person],
-                            free: [us, ca],
-                        },
-                    ));
-                }
-            }
-        }
-        acquisitions.sort_by_key(|(order, _)| *order);
-        acquisitions
-            .into_iter()
-            .map(|(_, acquisition)| acquisition)
-            .collect()
-    }
-
     pub(super) fn sell_owned(
         &mut self,
         account: AccountId,

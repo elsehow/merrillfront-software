@@ -2069,8 +2069,8 @@ return's tax reassessment, the estate's provincial return and treaty
 settlement on the new claims remain open.
 [Command-line examples](../../../crates/cli/tests/canadian_annual_evidence.rs).
 
-The existing `year` operation also takes optional household `evidence` to
-apply these Canadian personal assessments or the US elections and credit
+The rebalancer's repricing (`trial_with_evidence_and_sales`) also takes household
+evidence to apply these Canadian personal assessments or the US elections and credit
 below to the household's annual tallies. The member facts, in the order of
 the trial's people, establish whether each adult is a US citizen and a BC
 resident. A Canadian claim requires a BC-only filer. The US claim applies
@@ -2081,7 +2081,6 @@ refuses combinations requiring a treaty interaction, a spousal gift
 allocation with a Canadian claim, or an AMT credit limit with the regular
 US credit. The Canadian final return uses its explicit loss pool and
 reports the preceding year's revised taxable income.
-[Household examples](../../../crates/cli/tests/household_tax_evidence.rs).
 
 ### US elections with explicit evidence
 
@@ -2219,30 +2218,11 @@ selecting a member’s rows and reading their sources keep the two views
 aligned. Length alone is insufficient. The conversion bounds cover, for
 example, CAD 4/3 per USD and USD 3/4 per CAD.
 
-The local `finplan-tax` operation `native_year` accepts the
-[dated annual input](../../../crates/cli/src/bin/finplan_tax/native_year.rs)
-on standard input. It reports both native bills and their USD funding value
-for the supplied payment date. Years outside the 2026 base require explicit
-table indices. The optional opening US loss balance goes to the first
-household member and, for two taxpayers, requires joint returns in both
-years. The dated adapter refuses
-unsupported income or gain classifications, opening income aggregates,
-instalments and additional payments or refunds without separate dated
-evidence. It also refuses US FICA wages for a Canadian resident because
-the Canadian payroll calculation would otherwise assess CPP and EI.
-A January opening does not require evidence for a year before the horizon. Completing the Rust share-trade proof remains open.
-
 ## How production tax compares
 
-Production's settlement of a year is the engine (`tax::engine`,
-`tax_optimize::settle`). The engine's dry run of a year with a candidate's
+Production's settlement of a year is the engine (`tax::engine`). The engine's dry run of a year with a candidate's
 trades is `tax::engine::trial`, and `tax::engine::figures` gives the engine's
 own §1 schedule.
-
-A departure or expatriation request
-(`expatriation_year`) supplies deemed gains to the engine. The proof covers
-the assessment given those gains.
-Eligibility and the §877A exclusion allocation remain outside that proof.
 
 The rest of this section compares production's schedules with the specification:
 
@@ -2263,10 +2243,7 @@ threshold, which the specification can write down as a band of no width.
 
 For a whole return, deductions, credits and the source of a gain can change
 as income rises. The schedule theorems alone cannot bound the resulting
-change in household tax. The [settlement tests](../../../crates/tax-optimize/tests/spec_tax_claims.rs)
-try 18 income types on invented two-member households. They check each
-country's pre-credit amounts and check household totals while existing
-gains stay in the same foreign tax credit baskets.
+change in household tax.
 
 | Effect | Example |
 | --- | --- |
@@ -2281,11 +2258,10 @@ and a cent above, with independent US and Canadian gains and a payment quote.
 
 **Production** assesses a Canadian return with the same engine
 (`shared/crates/tax/src/engine.rs`); what it once computed of its own is
-removed. The deemed disposition at a death is recorded in
-`shared/crates/tax/src/projection.rs`.
+removed.
 
-Run them from `shared/` with `cargo test -p tax --test spec_tax_agreement`
-and `cargo test -p tax-optimize --test spec_tax_claims`.
+Run the schedule check from `shared/` with
+`cargo test -p tax --test spec_tax_agreement`.
 
 ## What is left out, on purpose
 

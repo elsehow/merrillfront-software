@@ -245,15 +245,6 @@ the remainder left in the source record, and records the received cash at
 the actual amount paid. The proof covers both positions, the realized gain,
 and refusal, including bounds checks when posting the receiving position.
 
-`PortfolioState::exchange_cash` uses these operations for exactly
-representable whole-cent positions, preserving the Canadian USD pool’s
-aggregate basis in the cash book and its checkpoint. The adapter checks
-account binding, a common owner and the quote’s observation date. Wider FX
-quotes use arbitrary-precision proceeds calculation. Fractional or wider
-positions use the exact-quantity custody adapter; the finite-width proof
-covers the cents path. A fractional CAD update that cannot be represented
-exactly in its custody book is refused.
-
 `Law/Engine/Proof/Currency.lean` proves that Rust implements `Quote.convert`
 for reporting when the amount fits in 64 bits and both quote terms fit in
 32 bits. Wider amounts or rates use the same formula with arbitrary

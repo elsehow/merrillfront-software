@@ -126,21 +126,3 @@ def project(bundle, holdings, direct_rows, allocation, *, binary, today, target_
     diagnostics = assess(inputs['warning_context'], binary=binary, projection=projection, expected_engine=engine_id)
     return seal(dict(warnings=diagnostics['warnings'], warning_assessment=diagnostics, schema_version=1, kind='native_composition_projection', inputs=inputs,
                      engine_id=engine_id, projection=projection, recommendation_eligible=False))
-
-
-def paper(bundle, holdings, direct_rows, allocation, policy, *, binary, today, identity_basis, target_fund='VT',
-          security_master=None):
-    """Toy invented zero-friction search only; no Python accounting or ranking."""
-    base = prepare(bundle, holdings, direct_rows, allocation, today=today, target_fund=target_fund,
-                   target_basis='published_stock_only_v1', identity_basis=identity_basis, security_master=security_master)
-    request = dict(schema_version=1, projection=base['request'], policy=policy)
-    inputs = seal(dict(base, kind='composition_paper_inputs', request=request, request_id=digest(request)))
-    result, engine_id = _invoke(request, binary, 'composition-paper')
-    views = [result['before']] + ([result['after']] if result['after'] is not None else [])
-    if (result['schema_version'] != 1 or result['recommendation_eligible'] is not False
-            or any(view['schema_version'] != 2 or view['composition_id'] != bundle['composition_id']
-                   or view['target_fund'] != target_fund or view['target_basis'] != 'published_stock_only_v1'
-                   for view in views)):
-        raise ValueError('Native paper search returned incompatible inputs or eligibility')
-    return seal(dict(schema_version=1, kind='native_composition_paper', inputs=inputs,
-                     engine_id=engine_id, result=result, recommendation_eligible=False))

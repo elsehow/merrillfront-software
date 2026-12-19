@@ -21,8 +21,10 @@ tax or welfare formula. A saved Plan selection is revoked when household facts,
 choices, market inputs, or engine identities change, and no receipt authorizes
 order execution.
 
-The command-line tools include `finplan plan-view` for materialized plans
-and `finplan-tpaw-preview tpaw-preview` for approximate strategy comparisons.
+The command-line tools are `finplan` (runtime identity, security classification,
+composition projection and review, rebalance warnings), `finplan-tax`,
+`finplan-rebalance`, `mf-broker-import` and `finplan-tpaw-preview tpaw-preview`
+for approximate strategy comparisons.
 
 Software, source inputs, writable state, and credentials have separate locations.
 The [runtime boundary](docs/runtime-boundary.md)
@@ -124,10 +126,4 @@ Private validation is separate from development CI. In particular,
 `tools/facts/check.py` accepts explicit plan, report, and notice locations; its
 output stays private. A development commit does not deploy software. Release
 promotion, compatible state snapshots, rollback, and remote access isolation
-remain acceptance requirements of the migration epic. The [release-selection
-tool](docs/release-selection.md) verifies immutable installations and records a
-private-side selection without starting processes or changing household state.
-
-The [offline pretrade command](docs/pretrade.md) checks supplied brokerage
-baskets on the existing native books and returns execution receipts without
-generating futures or placing orders.
+remain acceptance requirements of the migration epic.

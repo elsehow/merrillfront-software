@@ -1,113 +1,16 @@
-//! Summaries for the order fitter, export and annual income estimate.
+//! The annual income estimate.
 use super::review::report_precision;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-const LIMIT: &str = "Order or income summary exceeds decimal limits";
+const LIMIT: &str = "Income summary exceeds decimal limits";
 
 fn accumulate(total: &mut Decimal, amount: Decimal) -> Result<(), String> {
     *total = total.checked_add(amount).ok_or(LIMIT)?;
     Ok(())
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Sales {
-    lots: Vec<(String, Decimal, Option<NaiveDate>)>,
-    sells: Vec<Sale>,
-    bought: BTreeSet<String>,
-    equivalents: BTreeMap<String, Vec<String>>,
-    as_of: Option<NaiveDate>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Sale {
-    symbol: String,
-    lot_idx: usize,
-    quantity: Decimal,
-    market_value: f64,
-    pnl: f64,
-}
-
-#[derive(Default)]
-struct Position {
-    opening: Decimal,
-    sold: Decimal,
-    value: f64,
-    pnl: f64,
-    recent_loss: bool,
-}
-
-impl Sales {
-    pub(crate) fn aggregate(self) -> Result<Value, String> {
-        let mut positions = BTreeMap::<_, Position>::new();
-        for (symbol, quantity, _) in &self.lots {
-            accumulate(&mut positions.entry(symbol).or_default().opening, *quantity)?;
-        }
-        // Keep first sale order in the export, including interleaved symbols.
-        let mut symbols = Vec::new();
-        let mut sold_by_lot = vec![Decimal::ZERO; self.lots.len()];
-        for sale in &self.sells {
-            let Some((symbol, shares, opened)) = self.lots.get(sale.lot_idx) else {
-                return Err("Missing source lot for sale".into());
-            };
-            // Legacy whole-lot orders have a zero quantity. The action label
-            // alone cannot establish that the entire position was sold.
-            let quantity = if sale.quantity.is_zero() {
-                *shares
-            } else {
-                sale.quantity
-            };
-            accumulate(&mut sold_by_lot[sale.lot_idx], quantity)?;
-            if symbol != &sale.symbol
-                || quantity <= Decimal::ZERO
-                || sold_by_lot[sale.lot_idx] > *shares
-            {
-                return Err("Sale does not match source lot".into());
-            }
-            let p = positions.get_mut(symbol).ok_or("Missing source position")?;
-            if p.sold.is_zero() {
-                symbols.push(symbol);
-            }
-            accumulate(&mut p.sold, quantity)?;
-            p.value += sale.market_value;
-            p.pnl += sale.pnl;
-            if !p.value.is_finite() || !p.pnl.is_finite() {
-                return Err(LIMIT.into());
-            }
-            if let (Some(day), Some(open)) = (self.as_of, opened) {
-                p.recent_loss |= sale.pnl < 0. && (day - *open).num_days() <= 30;
-            }
-        }
-        let mut rows = Vec::new();
-        for symbol in symbols {
-            let p = &positions[symbol];
-            let mut warnings = Vec::new();
-            if p.pnl < 0.
-                && self.equivalents.get(symbol).is_some_and(|targets| {
-                    targets.iter().any(|target| self.bought.contains(target))
-                })
-            {
-                warnings.push("ibkr_equivalent_swap");
-            }
-            if p.recent_loss {
-                warnings.push("recent_lot_30d");
-            }
-            rows.push(json!([
-                symbol,
-                p.sold,
-                p.value,
-                p.pnl,
-                p.sold == p.opening,
-                warnings
-            ]));
-        }
-        Ok(Value::Array(rows))
-    }
 }
 
 #[derive(Deserialize)]
@@ -208,51 +111,6 @@ impl Income {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn sale() -> Value {
-        json!({"lots":[["X","1","2030-04-01"],["X","1",null]],
-            "sells":[{"symbol":"X","lot_idx":0,"quantity":"0","market_value":15.0,"pnl":-1.0}],
-            "as_of":"2030-05-01","bought":["Z"],"equivalents":{"X":["Z"]}})
-    }
-
-    fn aggregate(v: Value) -> Result<Value, String> {
-        serde_json::from_value::<Sales>(v).unwrap().aggregate()
-    }
-
-    #[test]
-    fn warnings_distinguish_individual_loss_from_net_loss() {
-        let mut v = sale();
-        assert_eq!(
-            aggregate(v.clone()).unwrap()[0],
-            json!([
-                "X",
-                "1",
-                15.0,
-                -1.0,
-                false,
-                ["ibkr_equivalent_swap", "recent_lot_30d"]
-            ])
-        );
-        let second = json!({"symbol":"X","lot_idx":1,"quantity":"1","market_value":17.0,"pnl":2.0});
-        v["sells"].as_array_mut().unwrap().push(second);
-        assert_eq!(
-            aggregate(v.clone()).unwrap()[0],
-            json!(["X", "2", 32.0, 1.0, true, ["recent_lot_30d"]])
-        );
-        v["as_of"] = json!("2030-05-02");
-        assert_eq!(aggregate(v.clone()).unwrap()[0][5], json!([]));
-        v["as_of"] = Value::Null;
-        v["sells"][0]["pnl"] = json!(2.0);
-        assert_eq!(aggregate(v).unwrap()[0][5], json!([]));
-    }
-
-    #[test]
-    fn overlapping_sales_cannot_look_like_a_full_exit() {
-        let mut v = sale();
-        let second = v["sells"][0].clone();
-        v["sells"].as_array_mut().unwrap().push(second);
-        assert!(aggregate(v).is_err());
-    }
-
     #[test]
     fn signed_payments_closed_positions_and_leap_year() {
         let income:Income=serde_json::from_value(json!({

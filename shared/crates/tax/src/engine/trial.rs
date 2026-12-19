@@ -7,10 +7,7 @@
 //! [`super::input`] reads the tallies as it reads a run's.
 //!
 //! Short- and long-term gains retain their declared character. A year's
-//! payments are dated its last day ([`super`]). The brokerage expatriation
-//! scenario uses an explicit exclusion-allocation assumption before the
-//! proved engine assesses the resulting annual return; §877A itself is not
-//! part of the proved return.
+//! payments are dated its last day ([`super`]).
 
 use super::{Carried, EngineError, Household, Sale, Sources, Year, assess_sales, facet_key};
 use crate::annual::{AnnualReturn, Jurisdiction, TaxYear};
@@ -26,7 +23,7 @@ use taxes::{canada, schedule, us};
 mod evidence;
 pub use evidence::{
     CanadaTreatment, CanadianAssessment, EvidenceReport, HouseholdEvidence, MemberFacts,
-    UsAssessment, UsTreatment, trial_with_evidence, trial_with_evidence_and_sales,
+    UsAssessment, UsTreatment, trial_with_evidence_and_sales,
 };
 
 /// One person of a trial: their date of birth, and what each country reads
@@ -63,116 +60,6 @@ pub struct Trial {
     /// long-term (§1212(b)), in US dollars.
     #[serde(default)]
     pub us_losses: (Decimal, Decimal),
-}
-
-/// Brokerage-book §877A scenario inputs, pre-aggregated by US character.
-/// The exclusion-allocation assumption is not a proved treatment of expatriation or its elections and assets.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Expatriation {
-    pub st_gains: Decimal,
-    pub lt_gains: Decimal,
-    pub st_losses: Decimal,
-    pub lt_losses: Decimal,
-    pub exclusion: Decimal,
-}
-
-/// The exclusion applied to gain properties before losses, and the signed
-/// gains by character that the annual return will read of the scenario.
-#[derive(Debug, Clone, PartialEq, serde::Serialize)]
-pub struct ExpatriationAllocation {
-    pub exclusion: Decimal,
-    pub st: Decimal,
-    pub lt: Decimal,
-}
-
-impl Expatriation {
-    pub fn allocate(&self) -> Result<ExpatriationAllocation, &'static str> {
-        if [
-            self.st_gains,
-            self.lt_gains,
-            self.st_losses,
-            self.lt_losses,
-            self.exclusion,
-        ]
-        .iter()
-        .any(|x| *x < Decimal::ZERO)
-        {
-            return Err("negative expatriation magnitude");
-        }
-        let overflow = "expatriation magnitudes exceed supported decimal arithmetic";
-        let gains = self.st_gains.checked_add(self.lt_gains).ok_or(overflow)?;
-        let excluded = self.exclusion.min(gains);
-        let exc_st = if gains > Decimal::ZERO {
-            excluded
-                .checked_mul(self.st_gains)
-                .and_then(|amount| amount.checked_div(gains))
-                .ok_or(overflow)?
-        } else {
-            Decimal::ZERO
-        };
-        Ok(ExpatriationAllocation {
-            exclusion: excluded,
-            st: self
-                .st_gains
-                .checked_sub(exc_st)
-                .and_then(|amount| amount.checked_sub(self.st_losses))
-                .ok_or(overflow)?,
-            lt: excluded
-                .checked_sub(exc_st)
-                .and_then(|amount| self.lt_gains.checked_sub(amount))
-                .and_then(|amount| amount.checked_sub(self.lt_losses))
-                .ok_or(overflow)?,
-        })
-    }
-}
-
-/// A dry run of the year after a brokerage-only expatriation scenario.
-/// `trial` is the year without that deemed disposition; only the first
-/// person's US return receives the allocated gains. Canada sees no sale.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ExpatriationTrial {
-    pub trial: Trial,
-    pub disposition: Expatriation,
-}
-
-pub fn expatriation_trial(
-    t: &ExpatriationTrial,
-) -> Result<(TrialYear, ExpatriationAllocation), TrialError> {
-    // The engine's existing signed amount/proof domain is 2^50 cents.
-    let bound = super::figures::dollars(1 << 50);
-    if [
-        t.disposition.st_gains,
-        t.disposition.lt_gains,
-        t.disposition.st_losses,
-        t.disposition.lt_losses,
-        t.disposition.exclusion,
-    ]
-    .iter()
-    .any(|amount| amount.abs() > bound)
-    {
-        return Err(TrialError::Expatriation(
-            "expatriation magnitude exceeds the engine amount bound",
-        ));
-    }
-    let allocation = t.disposition.allocate().map_err(TrialError::Expatriation)?;
-    let mut year = t.trial.clone();
-    let owner = year.people.first_mut().ok_or(TrialError::People)?;
-    owner.us.push((TaxFacet::RealizedSTCGUS, allocation.st));
-    owner.us.push((TaxFacet::RealizedLTCGUS, allocation.lt));
-    for facet in [TaxFacet::RealizedSTCGUS, TaxFacet::RealizedLTCGUS] {
-        let mut merged = Decimal::ZERO;
-        for (_, amount) in owner.us.iter().filter(|(kind, _)| *kind == facet) {
-            merged = merged.checked_add(*amount).ok_or(TrialError::Amount)?;
-        }
-        if merged.abs() > bound {
-            return Err(TrialError::Expatriation(
-                "merged expatriation gain exceeds the engine amount bound",
-            ));
-        }
-    }
-    Ok((trial(&year)?, allocation))
 }
 
 /// One person's Canadian return, in Canadian dollars.
@@ -248,8 +135,6 @@ pub enum TrialError {
     People,
     #[error("a trial's exchange rate must be positive")]
     Rate,
-    #[error("{0}")]
-    Expatriation(&'static str),
     #[error("trial facet amounts exceed supported decimal arithmetic")]
     Amount,
     #[error("household tax evidence: {0}")]

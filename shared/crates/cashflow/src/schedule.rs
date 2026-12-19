@@ -83,20 +83,6 @@ impl RealizedCashflow {
         self.facets.has(CategoryFacet::Discretionary)
     }
 
-    /// An in-kind tax-deductible charitable contribution (ADR 0094): a flexible
-    /// expense stream tagged `TaxFacet::CharitableContribution`, funded by
-    /// gifting appreciated securities (no cash sale, no realized gain) rather
-    /// than spending cash. The sim reads this to route the funded portion
-    /// through the in-kind transfer + deduction path.
-    pub fn is_charitable_inkind(&self) -> bool {
-        self.is_flex() && self.facets.tax == crate::facet::TaxFacet::CharitableContribution
-    }
-
-    /// The future-savings reclassification stream (TPAW's fourth bucket).
-    pub fn is_future_savings(&self) -> bool {
-        self.facets.has(CategoryFacet::FutureSavings)
-    }
-
     /// Earned income — employment salary or self-employment net (ADR 0079).
     /// Income-tax withholding is applied to this subset only: the strategy /
     /// NPV / credit read this income net of its estimated tax, while CPP / EI /
@@ -128,29 +114,6 @@ impl CashflowSchedule {
 
     pub fn flows_at(&self, ym: YearMonth) -> &[RealizedCashflow] {
         self.by_month.get(&ym).map(|v| v.as_slice()).unwrap_or(&[])
-    }
-
-    /// Returns a new schedule containing only flows whose category is
-    /// `CategoryFacet::Essential`. Months that lose every flow drop out
-    /// of the resulting `by_month` (no empty-vec sentinels). The original
-    /// schedule is not mutated.
-    ///
-    /// Used when building a survival-discounted essential PV (GHP target
-    /// construction): the GHP hedges essentials only, so the per-condition
-    /// grouping step operates on the essential subset.
-    pub fn filter_essential(&self) -> CashflowSchedule {
-        let mut out = CashflowSchedule::new();
-        for (ym, flows) in self.by_month.iter() {
-            let kept: Vec<RealizedCashflow> = flows
-                .iter()
-                .filter(|f| f.facets.category == CategoryFacet::Essential)
-                .cloned()
-                .collect();
-            if !kept.is_empty() {
-                out.by_month.insert(*ym, kept);
-            }
-        }
-        out
     }
 }
 

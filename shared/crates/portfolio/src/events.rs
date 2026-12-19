@@ -31,8 +31,7 @@ pub enum AccountEvent {
         /// Settlement/holding currency of this account (ADR 0068). `Usd` (the
         /// numéraire) by default; `#[serde(default)]` so pre-existing serialized
         /// `Opened` events deserialize unchanged. A `Cad` account's market value
-        /// is converted to the USD numéraire at read time (see
-        /// `PortfolioState::total_balance`). The US lot basis stays
+        /// is converted to the USD numéraire at read time. The US lot basis stays
         /// `Currency<USD>` regardless (ADR 0036/0068 §1).
         #[serde(default)]
         currency: CurrencyFacet,
@@ -71,23 +70,6 @@ pub enum AccountEvent {
         id: AccountId,
         amount: Currency<USD>,
     },
-}
-
-/// Portfolio-level (whole-household) events that aren't scoped to a single
-/// account. Currently just the net-worth snapshot recorded by the runner at
-/// configured `snapshot_months` (ADR 0061): the per-turn market-return
-/// compounding lives only in transient `PortfolioState`, so net worth at a
-/// past month is not reconstructable from the contribution/withdrawal/trade
-/// log. `BalanceObserved` event-sources it.
-///
-/// Emitted ONLY at explicitly-configured snapshot months — default-empty
-/// config emits nothing, so existing logs/goldens are byte-identical.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub enum PortfolioEvent {
-    /// The household portfolio total balance observed at this envelope's
-    /// `occurred_at` month. `total` is the post-fold `total_balance()` for
-    /// the turn.
-    BalanceObserved { total: Currency<USD> },
 }
 
 /// Lot-level trade events. `lot_id` is canonical: every Buy creates a new lot
@@ -156,7 +138,7 @@ pub enum TradeEvent {
     },
     /// Shares of a sale at a loss matched to shares of a lot that replaces
     /// them, in one country's books: a wash sale (IRC §1091) or a superficial
-    /// loss (ITA s. 54), as `tax::wash_sale` matches them. `sale` names the
+    /// loss (ITA s. 54), as the replacement matcher matches them. `sale` names the
     /// `Sell` the loss came from (its envelope), and `loss_cents` that sale's
     /// whole loss in the country's currency, in cents; `account` and `lot_id`
     /// name the lot that replaces it; `shares` are the shares matched and
@@ -295,16 +277,6 @@ mod tests {
         };
         let json = serde_json::to_string(&ev).unwrap();
         let back: AccountEvent = serde_json::from_str(&json).unwrap();
-        assert_eq!(ev, back);
-    }
-
-    #[test]
-    fn balance_observed_serde_roundtrip() {
-        let ev = PortfolioEvent::BalanceObserved {
-            total: Currency::new(Decimal::new(12_345_678, 2)),
-        };
-        let json = serde_json::to_string(&ev).unwrap();
-        let back: PortfolioEvent = serde_json::from_str(&json).unwrap();
         assert_eq!(ev, back);
     }
 

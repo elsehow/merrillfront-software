@@ -96,6 +96,6 @@ fn freeze(request: FrozenQuotes) -> Result<Value> {
 pub fn read(operation: &str, input: impl Read) -> Result<Value> {
     match operation {
         "freeze" => freeze(serde_json::from_reader(input)?),
-        _ => crate::market_history::read(operation, input),
+        _ => bail!("Unknown broker market operation {operation}"),
     }
 }

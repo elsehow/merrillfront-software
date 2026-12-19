@@ -64,32 +64,10 @@ pub struct ForecastPolicy {
     assumptions: Assumptions,
 }
 
-/// Deterministic opening decision under the declared scheduled forecast.
-/// This describes policy preparation, not simulated outcomes or the reference
-/// captured by native household accounting. It has no recommendation authority.
-#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize)]
-pub struct OpeningBudget {
-    pub equity_fraction: f64,
-    pub extra_monthly_usd: f64,
-    pub scheduled_targets_funded: bool,
-}
 impl ForecastPolicy {
     pub fn forecast(&self) -> &Forecast {
         &self.forecast
     }
-
-    pub fn opening_budget(&self, wealth: f64) -> OpeningBudget {
-        let now = self.step(0, wealth, 0.0, 0.0, false).month_result;
-        let flexible = now.withdrawals_flexible + now.withdrawals_discretionary;
-        OpeningBudget {
-            equity_fraction: now.after_withdrawals_allocation_savings_portfolio as f64,
-            extra_monthly_usd: (flexible - self.forecast.flexible[0]).max(0.0),
-            scheduled_targets_funded: now.withdrawals_essential + 1e-6
-                >= self.forecast.essential[0]
-                && flexible + 1e-6 >= self.forecast.flexible[0],
-        }
-    }
-
     pub fn new(forecast: Forecast, wealth: f64, a: Assumptions) -> Result<Self, PolicyError> {
         Self::prepare(forecast, wealth, a, None)
     }
@@ -252,13 +230,4 @@ impl ForecastPolicy {
             planned,
         )
     }
-}
-
-/// Exclusive fork boundary: the new forecast acts ON its decision month.
-pub fn active_segment<T>(
-    segments: &[T],
-    month: usize,
-    until: impl Fn(&T) -> usize,
-) -> Option<usize> {
-    segments.iter().position(|s| month < until(s))
 }

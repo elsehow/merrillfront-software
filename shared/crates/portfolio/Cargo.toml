@@ -11,7 +11,6 @@ domain     = { path = "../domain" }
 events     = { path = "../events" }
 serde      = { workspace = true }
 serde_json = { workspace = true }
-bincode    = { workspace = true }
 thiserror  = { workspace = true }
 rust_decimal = { workspace = true }
 # The books proved against the Lean specification in `shared/spec`.

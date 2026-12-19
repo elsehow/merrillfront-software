@@ -8,10 +8,7 @@
 pub mod annual_elections;
 pub mod cap_gains;
 pub mod classified_credit;
-pub mod currency;
 pub mod federal;
-pub mod fund_loss;
-pub mod loss_carryover;
 pub mod niit;
 
 use std::sync::LazyLock;

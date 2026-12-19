@@ -1,6 +1,6 @@
 TPAW-derived source
 
-Portions of the market-calibration processor and TPAW/SPAW strategy code are
+Portions of the TPAW/SPAW strategy code are
 adapted from TPAW, https://github.com/bengmathew/tpaw, through the local Rust port.
 
 Copyright (c) 2020-2023 Benjamin Mathew and Jacob Mathew

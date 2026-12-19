@@ -49,9 +49,8 @@ pub const CASH_BONDS: &str = "SYNTH_CASH_BONDS";
 
 impl AssetClass {
     /// Coarse equity-vs-bond classification of a holding by its symbol (ADR
-    /// 0107), for routing lots to the sim's two growth sleeves and for the
-    /// read-model's allocation breakdown — a single source of truth so the
-    /// simulator and the viewer never disagree.
+    /// 0107), for routing lots to the sim's two growth sleeves — a single
+    /// source of truth for the classification.
     ///
     /// `SYNTH_BONDS`, [`CASH_BONDS`] and the [`BOND_ETF_SYMBOLS`] set →
     /// [`AssetClass::Bond`];

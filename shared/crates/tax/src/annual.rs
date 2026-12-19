@@ -80,8 +80,7 @@ impl<'de> serde::Deserialize<'de> for TaxLineKey {
     }
 }
 
-/// Per-jurisdiction, per-year tax return. Folded from the EventLog
-/// by `TaxReturnProjection<C>`. Line items are jurisdiction-specific
+/// Per-jurisdiction, per-year tax return. Line items are jurisdiction-specific
 /// (US 1040 line numbers; CA T1 line numbers) and currency-tagged: US
 /// returns are `AnnualReturn<USD>`, CA/BC returns `AnnualReturn<CAD>`
 /// (ADR 0065). The `jurisdiction` tag is retained to distinguish Ca from
@@ -98,7 +97,7 @@ pub struct AnnualReturn<C: CurrencyTag> {
     /// Foreign-source income (this return's currency) that bears the
     /// `foreign_withholding_paid` source tax — the gross of the two
     /// withholding-bearing foreign-dividend legs (`ForeignDividendQualified` +
-    /// `ForeignDividendWithheld`), accumulated by `TaxReturnProjection::observe`
+    /// `ForeignDividendWithheld`), accumulated as each return is built
     /// (ADR 0098 inc4). It is the numerator of the §904 (US) / §126 (CA)
     /// foreign-tax-credit limitation `total_tax × foreign_source / taxable`,
     /// which caps the credit at the return's own tax on that foreign income.
@@ -159,14 +158,6 @@ impl<C: CurrencyTag> AnnualReturn<C> {
             opening_tax_paid: Currency::zero(),
             opening_earned_income: Currency::zero(),
         }
-    }
-
-    /// The form lines, without the proved engine's tallies by member and
-    /// facet (`crate::engine::facet_key`).
-    pub fn form_lines(&self) -> impl Iterator<Item = (&TaxLineKey, &Currency<C>)> {
-        self.line_items
-            .iter()
-            .filter(|(k, _)| !crate::engine::is_tally(k.as_str()))
     }
 
     /// Value folded onto `line_items[key]`, or zero if that key was never
