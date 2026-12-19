@@ -81,7 +81,7 @@ run_cmd do
 
   -- Classify sales within each person's annual return.
   covers ``taxes.returns.sales.gain_source ``RustTaxes.reported_gain_source
-  covers ``taxes.returns.sales.gain_source ``RustTaxes.estimated_gain_source
+  covers ``taxes.returns.sales.gain_source ``RustTaxes.projection_gain_source
   covers ``taxes.returns.sales.Sale.projection ``RustTaxes.residual_disposition_spec
   covers ``taxes.returns.sales.classify_sale ``RustTaxes.classify_sale_spec
   covers ``taxes.returns.sales.classify ``RustTaxes.classify_sales_spec

@@ -73,7 +73,6 @@ public import Merrillfront.Law.Canada.Carryover
 public import Merrillfront.Law.Treaty.CanadaUS
 public import Merrillfront.Law.Returns
 public import Merrillfront.Law.Engine.Spec
-public import Merrillfront.Law.CurrencyReturns
 public import Merrillfront.Law.Engine.Contract
 public import Merrillfront.Law.Extracted.Taxes
 public import Merrillfront.Law.Engine.Proof.Basic

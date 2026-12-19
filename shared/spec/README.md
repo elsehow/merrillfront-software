@@ -201,8 +201,7 @@ to choose the next caller to check.
    still uses aggregate slots. Matching
    across succession remains open.
 10. **Currencies.** Conversion rounds proceeds down and a reciprocal
-    exchange cannot create cash. [Dated returns](Merrillfront/Law/CurrencyReturns.lean)
-    translate payments and foreign credits. Multiple payments, statutory withholding and a proof of the complete
+    exchange cannot create cash. Statutory withholding and a proof of the complete
     Rust share trade remain open.
 11. **Policies and reports.** [The step](Merrillfront/Simulator/Step/Spec.lean)
     runs the basket, contributions, withdrawals, spending, income, life

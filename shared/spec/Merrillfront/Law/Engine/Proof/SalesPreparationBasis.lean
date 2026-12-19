@@ -67,26 +67,26 @@ theorem prepare_body_appends_basis (hv : InputValid x) (hs : (input x).Small) (h
     {ctx : AssemblyView x g ca} {base y after : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
     (same : FilingTablesUnchanged base y) (gainLength : y.gain_at.length = x.people.length)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
+    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (empty : alloc.vec.Vec taxes.returns.sales.Sale) (basis basisAfter : alloc.vec.Vec Weights)
     (rows rowsAfter : alloc.vec.Vec taxes.returns.sales.Sources) (p q : Usize) (lt : p.val < x.people.length)
     (roomBasis : basis.length < Usize.max) (roomRows : rows.length < Usize.max)
-    (run : taxes.returns.sales.prepare_loop0.body x ctx.cad quotes sales empty y basis rows p =
+    (run : taxes.returns.sales.prepare_loop0.body x ctx.cad sales empty y basis rows p =
       .ok (.cont (after, basisAfter, rowsAfter, q))) :
     let P : Fin x.people.length := ⟨p.val, lt⟩
     ∃ row ga, after.gain_at.val[p.val]? = some ga ∧
       rowsAfter.val.map saleSummary = rows.val.map saleSummary ++ [row] ∧
       basisAfter.val.map baskets = basis.val.map baskets ++ [saleBasisAt (g := g) us P (source ga) row] := by
   let P : Fin x.people.length := ⟨p.val, lt⟩
-  have shape := (prepare_body_shape x ctx.cad quotes sales empty y basis rows p _ run).1
+  have shape := (prepare_body_shape x ctx.cad sales empty y basis rows p _ run).1
   have inside : p < x.people.len := by scalar_tac
   unfold taxes.returns.sales.prepare_loop0.body at run
   simp only [inside, ↓reduceIte] at run
   obtain ⟨member, memberRun, run⟩ := bind_success run
   have memberRead := basis_read memberRun
   rw [List.getElem?_eq_getElem lt, Option.some.injEq] at memberRead
-  -- Read the quote, initial return and treaty amounts.
-  iterate 5
+  -- Read the initial return and treaty amounts.
+  iterate 4
     obtain ⟨_, _, rest⟩ := bind_success run
     clear run
     have run := rest
@@ -201,9 +201,9 @@ receipts, chosen gain source, and matching per-disposition gross gains. -/
 theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
+    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (people joint y basis rows)
-    (run : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+    (run : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, y, basis, rows)) :
     SaleBasisRows (g := g) us y basis rows x.people.length := by
   have maxSize : x.people.length ≤ Usize.max := by have := x.people.property; scalar_tac
@@ -215,7 +215,7 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
     (fun (_, _, _, i) => x.people.length - i.val) ?_ _ _
     ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, tables.gain_at_len, rfl, rfl, by simp [SaleBasisRows]⟩ run
   rintro ⟨t, b, r, i⟩ out ⟨stable, glen, blen, rlen, ih⟩ body
-  have shape := prepare_body_shape x ctx.cad quotes sales (alloc.vec.Vec.new _) t b r i out body
+  have shape := prepare_body_shape x ctx.cad sales (alloc.vec.Vec.new _) t b r i out body
   cases out with
   | done final =>
     have endAt : x.people.length ≤ i.val := shape.2.2.2
@@ -228,10 +228,10 @@ theorem prepare_first_pass_basis (hv : InputValid x) (hs : (input x).Small) (hd 
   | cont next =>
     obtain ⟨following, followingBasis, followingRows, j⟩ := next
     obtain ⟨lengths, basisGrow, rowsGrow, raised, inside⟩ := shape
-    have keep := (prepare_body_preserves x ctx.cad quotes sales (alloc.vec.Vec.new _) t b r i _ body).1
+    have keep := (prepare_body_preserves x ctx.cad sales (alloc.vec.Vec.new _) t b r i _ body).1
     obtain ⟨row, ga, gainRead, rowsAppend, basisAppend⟩ := prepare_body_appends_basis hv hs hd tables stable glen
-      quotes sales (alloc.vec.Vec.new _) b followingBasis r followingRows i j inside (by omega) (by omega) body
-    have gainStep := congrArg Prod.fst (prepare_body_credits x ctx.cad quotes sales (alloc.vec.Vec.new _) t b r i _ body)
+      sales (alloc.vec.Vec.new _) b followingBasis r followingRows i j inside (by omega) (by omega) body
+    have gainStep := congrArg Prod.fst (prepare_body_credits x ctx.cad sales (alloc.vec.Vec.new _) t b r i _ body)
     change following.gain_at.val = (saleCreditStep x.people (t.gain_at.val, t.treaty.val) i.val).1 at gainStep
     have mappedBasisLength : (b.val.map baskets).length = i.val := by simpa using blen
     have mappedRowsLength : (r.val.map saleSummary).length = i.val := by simpa using rlen

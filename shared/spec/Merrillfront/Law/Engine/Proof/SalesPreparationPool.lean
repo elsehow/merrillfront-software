@@ -297,20 +297,19 @@ theorem preparationPoolAt_value {input paid y p member expected}
 /-- The modeled source summary at a Canadian tax pool expressed in cents. -/
 def preparedMemberSummaryAtValue (member : taxes.returns.Person)
     (linked : alloc.vec.Vec taxes.returns.sales.Sale)
-    (annualUS annualCA : I128) (pool : ℕ) (convert : ℕ → ℕ) : SaleSummary :=
+    (annualUS annualCA : I128) (pool : ℕ) : SaleSummary :=
   let sales := preparedDispositions linked (projectedResidual (preparedResidualGains linked member annualUS annualCA))
   preparedSummaryWithCarry member
     (StockSales.classifyAll member.facts.status.resident_in_canada pool
-      (sales.map (·.canada.toNat)).sum convert sales)
+      (sales.map (·.canada.toNat)).sum sales)
 
 /-- Build the summary's checked inputs from the annual pool theorem and the
-classifier's sale, arithmetic and conversion bounds at the modeled amount. -/
+classifier's sale and arithmetic bounds at the modeled amount. -/
 theorem saleSummaryAtInputs_of_pool_spec
     {input : taxes.returns.Input} {paid : alloc.vec.Vec taxes.Payment}
-    {quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)}
     {sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)}
     {base : taxes.returns.Year1} {p : Usize} {member : taxes.returns.Person}
-    {annualUS annualCA : I128} {pool : ℕ} (convert : ℕ → ℕ)
+    {annualUS annualCA : I128} {pool : ℕ}
     (memberAt : input.people.val[p.val]? = some member)
     (usAt : base.us_gain.val[p.val]? = some annualUS) (caAt : base.ca_gain.val[p.val]? = some annualCA)
     (shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big)
@@ -320,11 +319,11 @@ theorem saleSummaryAtInputs_of_pool_spec
     (classifier : ∀ actual : U128, actual.val = pool →
       PreparedClassificationBounds (preparedLinkedAt sales (alloc.vec.Vec.new _) p)
         (projectedResidual (preparedResidualGains (preparedLinkedAt sales (alloc.vec.Vec.new _) p) member annualUS annualCA))
-        actual (preparedQuoteAt quotes p) convert) :
-    Nonempty (SaleSummaryAtInputs input paid quotes sales base p
-      (preparedMemberSummaryAtValue member (preparedLinkedAt sales (alloc.vec.Vec.new _) p) annualUS annualCA pool convert)) := by
+        actual) :
+    Nonempty (SaleSummaryAtInputs input paid sales base p
+      (preparedMemberSummaryAtValue member (preparedLinkedAt sales (alloc.vec.Vec.new _) p) annualUS annualCA pool)) := by
   obtain ⟨actual, read, value⟩ := preparationPoolAt_value poolSpec
-  refine ⟨⟨member, annualUS, annualCA, actual, convert, memberAt, usAt, caAt, read, shortFits,
+  refine ⟨⟨member, annualUS, annualCA, actual, memberAt, usAt, caAt, read, shortFits,
     linkedUsFits, linkedCaFits, classifier actual value, ?_⟩⟩
   simp [preparedMemberSummary, preparedMemberSummaryAtValue, value]
 
@@ -341,8 +340,8 @@ variable {x : taxes.returns.Input} {g : Given (Fin x.people.length) ℕ}
 /-- The preliminary annual tables supply both the classification pool and
 the Canadian estimate evidence used to allocate the paid credits. -/
 theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    (ctx : AssemblyView x g ca) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
-    (assembly : AssemblyInputs ctx quotes) {y : taxes.returns.Year1}
+    (ctx : AssemblyView x g ca)
+    (assembly : AssemblyInputs ctx) {y : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
     (q : Fin x.people.length) (p : Usize) (index : p.val = q.val)
     (member : taxes.returns.Person) (memberAt : x.people.val[p.val]? = some member) :
@@ -351,11 +350,8 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
         (Stages.xsCA g ca ctx.views.us q) ca.rates
         (Stages.At.filed g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)
         member.canada_view.taxes ⦄) ∧
-      (∀ (convert : ℕ → ℕ),
-        Stages.At.before g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q ≤ 16 * big →
-        (∀ amount : U128, amount.val ≤ 16 * big →
-          taxes.returns.credit_amount amount (preparedQuoteAt quotes p) ⦃ r => r.val = convert amount.val ⦄) →
-        ∃ evidence : SalePaidAtInputs x ctx.cad y p member (preparedQuoteAt quotes p) convert,
+      (Stages.At.before g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q ≤ 16 * big →
+        ∃ evidence : SalePaidAtInputs x ctx.cad y p member,
           evidence.net.val = Stages.At.netGain g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q ∧
           evidence.estimate.map (fun (base, bill) => (income base, bill.val)) =
             annualDispositionEstimate g q (Stages.xsCA g ca ctx.views.canada q)
@@ -418,7 +414,7 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
       filedRead selectedRead readItems abroad cadPlaced usdPlaced cadRead usdRead second.filedSmall shareFits)
     intro r value
     simpa only [itemsCAEq, itemsUSEq, ← rates, second.filed] using value
-  · intro convert billSmall conversion
+  · intro billSmall
     have netSpec : filedSaleNet filed ⦃ r => r.val = Returns.netCapital (canadaReturn filed) ⦄ := by
       unfold filedSaleNet
       step with canada_capital_spec filed.income as ⟨gain, gainEq⟩
@@ -444,15 +440,15 @@ theorem preparationPoolAt_tables_and_paid_spec (hs : (input x).Small) (hd : (inp
       rw [bill, ← rates, second.filed]
       exact billSmall
     refine ⟨⟨filed, net, estimate, filedRead, netRun, estimateRun, netSmall, estimateSmall,
-      estimateBillSmall, conversion⟩, ?_, ?_⟩
+      estimateBillSmall⟩, ?_, ?_⟩
     · simpa only [Stages.At.netGain, second.filed] using netEq
     · simpa only [itemsCAEq, itemsUSEq, ← rates, second.filed] using estimateEq
 
 /-- Read the estimated disposition pool from the annual filing stage and
 the aligned native payment tables. -/
 theorem preparationPoolAt_tables_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    (ctx : AssemblyView x g ca) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
-    (assembly : AssemblyInputs ctx quotes) {y : taxes.returns.Year1}
+    (ctx : AssemblyView x g ca)
+    (assembly : AssemblyInputs ctx) {y : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain y)
     (q : Fin x.people.length) (p : Usize) (index : p.val = q.val)
     (member : taxes.returns.Person) (memberAt : x.people.val[p.val]? = some member) :
@@ -461,7 +457,7 @@ theorem preparationPoolAt_tables_spec (hs : (input x).Small) (hd : (input x).Des
         (Stages.xsCA g ca ctx.views.us q) ca.rates
         (Stages.At.filed g us ca ctx.views (usGainS x g us) ctx.caGain (input x).carried q)
         member.canada_view.taxes ⦄ :=
-  (preparationPoolAt_tables_and_paid_spec hs hd ctx quotes assembly tables q p index member memberAt).1
+  (preparationPoolAt_tables_and_paid_spec hs hd ctx assembly tables q p index member memberAt).1
 
 /-- The common-unit entry reads the same payment rows in both views and
 uses the native amounts directly for the paid credits. -/
@@ -475,17 +471,15 @@ theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (inp
     (preparationPoolAt x x.paid y p member ⦃ r =>
       r.val = annualDispositionPool g q items items ca.rates filed member.canada_view.taxes ⦄) ∧
       (Stages.At.before g us ca view (usGainS x g us) (caGainS x g ca) (input x).carried q ≤ 16 * big →
-        ∃ evidence : SalePaidAtInputs x x.paid y p member none id,
+        ∃ evidence : SalePaidAtInputs x x.paid y p member,
           evidence.net.val = Returns.netCapital filed ∧
           evidence.estimate.map (fun (base, bill) => (income base, bill.val)) =
             annualDispositionEstimate g q items items ca.rates filed member.canada_view.taxes) := by
   let common : AssemblyView x g ca :=
     ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca, rfl, fun _ => rfl, fun _ => rfl⟩
-  have ready : AssemblyInputs common none := by
-    refine ⟨rfl, ?_, ?_, ?_, ?_, small_giftGain hs, caGainS_le hs,
+  have ready : AssemblyInputs common := by
+    refine ⟨rfl, ⟨fun _ _ => rfl, fun _ _ => rfl⟩, ?_, ?_, ?_, small_giftGain hs, caGainS_le hs,
       small_paidS hs, fun _ _ _ same => same, fun _ _ same _ => same⟩
-    · intro _ _ _
-      simp [WP.spec_ok, common]
     · intro _ _ bound
       exact bound
     · intro _ a bound
@@ -494,10 +488,8 @@ theorem preparationPoolAt_common_and_paid_spec (hs : (input x).Small) (hd : (inp
     · intro _ a bound
       change a ≤ 4 * 2 ^ 50
       omega
-  have estimates := preparationPoolAt_tables_and_paid_spec hs hd common none ready tables q p index member memberAt
-  refine ⟨estimates.1, fun bound => estimates.2 id bound ?_⟩
-  intro amount _
-  simp [preparedQuoteAt, credit_amount_common]
+  have estimates := preparationPoolAt_tables_and_paid_spec hs hd common ready tables q p index member memberAt
+  exact estimates
 
 theorem preparationPoolAt_common_spec (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {y : taxes.returns.Year1} (tables : TablesRep x g us ca y)

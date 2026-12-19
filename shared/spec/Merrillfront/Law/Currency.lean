@@ -86,8 +86,7 @@ No official example gives numbers: Pub. 54's currency sections, Pub. 514's
 translation rules and the Form 1116 instructions' conversion paragraphs have
 none. The examples below are the statutes' arithmetic on invented amounts.
 
-`CurrencyReturns.lean` applies these rules to a year's returns. The US
-sources a currency gain by tax home (§988(a)(3)(A)), passive under the
+The US sources a currency gain by tax home (§988(a)(3)(A)), passive under the
 Form 1116 instructions ("excess of gains over losses from foreign currency
 ... transactions").
 -/

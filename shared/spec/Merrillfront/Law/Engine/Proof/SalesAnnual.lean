@@ -114,28 +114,28 @@ identify the groups used by the shared Rust. -/
 theorem prepare_after_member_rows_spec (hv : InputValid x) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
+    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     (personRows : alloc.vec.Vec Weights → alloc.vec.Vec taxes.returns.sales.Sources → taxes.returns.Year1 → Prop)
-    (first : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+    (first : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r => personRows r.2.2.2.1 r.2.2.2.2 r.2.2.1 ⦄)
     (allocation : ∀ basis rows y, personRows basis rows y → ∀ groups : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing),
       groups.val.map (groupAs x.people.length) = Stages.groups g us (paidS x) (usGainS x g us) →
       ∀ (i : ℕ) group, groups.val[i]? = some group → ∀ current : alloc.vec.Vec Weights,
         current.val.map baskets = allocatedGroupPrefix rows groups (basis.val.map baskets) i →
         SaleAllocationReady group.1 group.2 rows current) :
-    taxes.returns.sales.prepare x ctx.cad quotes sales base ⦃ r =>
+    taxes.returns.sales.prepare x ctx.cad sales base ⦃ r =>
       ∃ (basis : alloc.vec.Vec Weights) (groups : alloc.vec.Vec (alloc.vec.Vec Usize × taxes.us.Filing)),
         personRows basis r.1.2 r.2 ∧ groups.val.map (groupAs x.people.length) = Stages.groups g us (paidS x) (usGainS x g us) ∧
           r.1.1.val.map baskets = allocatedGroupPrefix r.1.2 groups (basis.val.map baskets) groups.length ⦄ := by
-  have stable : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+  have stable : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ r =>
         r.1 = x.people ∧ r.2.1 = x.joint ∧ FilingTablesUnchanged base r.2.2.1 ∧ personRows r.2.2.2.1 r.2.2.2.2 r.2.2.1 ⦄ := by
-    cases ok : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+    cases ok : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
         (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize with
     | ret r =>
       simp only [ok, WP.spec_ok] at first ⊢
       obtain ⟨people, joint, y, basis, rows⟩ := r
-      obtain ⟨peopleEq, jointEq, same⟩ := prepare_first_pass_preserves_filing_tables x ctx.cad quotes sales base
+      obtain ⟨peopleEq, jointEq, same⟩ := prepare_first_pass_preserves_filing_tables x ctx.cad sales base
         people joint y basis rows ok
       exact ⟨peopleEq, jointEq, same, first⟩
     | vis _ _ | div => simp [ok] at first
@@ -169,11 +169,10 @@ theorem prepare_after_member_rows_spec (hv : InputValid x) (hd : (input x).Descr
 /-- Successful per-person preparation, bounded Canadian payment and
 group calculations, and the modeled final weights handed to filing. -/
 structure SalesFiling.Preparation (f : SalesFiling x.people.length) (ctx : AssemblyView x g ca)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (base : taxes.returns.Year1) : Prop where
-  firstPass : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+  firstPass : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize ⦃ _ => True ⦄
-  paid : SalePaidPassInputs x ctx.cad quotes sales base f.sources f.paid
+  paid : SalePaidPassInputs x ctx.cad sales base f.sources f.paid
   paidBound : ∀ p c s, f.paid p c s ≤ 2 ^ 76
   groups : ∀ (basis : alloc.vec.Vec Weights) rows y, f.MemberReady (x := x) y →
     SaleBasisRows (g := g) us y basis rows x.people.length →
@@ -191,35 +190,35 @@ readiness of the extracted annual preparation. -/
 theorem prepare_filing_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
     {ctx : AssemblyView x g ca} {base : taxes.returns.Year1}
     (tables : TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
-    (f : SalesFiling x.people.length) (prepared : f.Preparation (us := us) ctx quotes sales base) :
-    taxes.returns.sales.prepare x ctx.cad quotes sales base ⦃ r => f.ready (us := us) ctx r ⦄ := by
+    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
+    (f : SalesFiling x.people.length) (prepared : f.Preparation (us := us) ctx sales base) :
+    taxes.returns.sales.prepare x ctx.cad sales base ⦃ r => f.ready (us := us) ctx r ⦄ := by
   let openingModel (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
       (y : taxes.returns.Year1) :=
     f.MemberReady (x := x) y ∧ SaleBasisRows (g := g) us y basis rows x.people.length ∧
       rows.val.map saleSummary = List.ofFn f.sources
-  have opening : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+  have opening : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize
         ⦃ r => openingModel r.2.2.2.1 r.2.2.2.2 r.2.2.1 ⦄ := by
     have finishes := prepared.firstPass
-    cases run : taxes.returns.sales.prepare_loop0 x ctx.cad quotes sales base
+    cases run : taxes.returns.sales.prepare_loop0 x ctx.cad sales base
         (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize with
     | ret out =>
       simp only [WP.spec_ok]
       obtain ⟨people, joint, y, basis, rows⟩ := out
-      have summaryInputs : SaleSummariesReady x ctx.cad quotes sales base f.sources := by
+      have summaryInputs : SaleSummariesReady x ctx.cad sales base f.sources := by
         intro p inside
         obtain ⟨row, _, _⟩ := prepared.paid p inside
         exact ⟨row⟩
       refine ⟨⟨?_, prepared.paidBound⟩, ?_, ?_⟩
-      · exact prepare_first_pass_paid_rows x ctx.cad quotes sales base f.sources f.paid prepared.paid
+      · exact prepare_first_pass_paid_rows x ctx.cad sales base f.sources f.paid prepared.paid
           people joint y basis rows run
-      · exact prepare_first_pass_basis hv hs hd tables quotes sales people joint y basis rows run
-      · exact prepare_first_pass_summaries x ctx.cad quotes sales base f.sources summaryInputs people joint y basis rows run
+      · exact prepare_first_pass_basis hv hs hd tables sales people joint y basis rows run
+      · exact prepare_first_pass_summaries x ctx.cad sales base f.sources summaryInputs people joint y basis rows run
     | vis _ _ | div => simp [run] at finishes
-  have withGroups := prepare_after_member_rows_spec hv hd tables sales quotes openingModel opening
+  have withGroups := prepare_after_member_rows_spec hv hd tables sales openingModel opening
     (fun basis rows y opened groups read => (prepared.groups basis rows y opened.1 opened.2.1 opened.2.2 groups read).1)
-  apply WP.spec_mono (prepare_credit_rows_spec x ctx.cad quotes sales base _ withGroups)
+  apply WP.spec_mono (prepare_credit_rows_spec x ctx.cad sales base _ withGroups)
   rintro r ⟨credits, basis, groups, ⟨readRows, openingBasis, report⟩, readGroups, allocated⟩
   have exactWeights := allocated.trans (prepared.groups basis r.1.2 r.2 readRows openingBasis report groups readGroups).2
   have sourcesEq := congrArg Prod.fst credits
@@ -261,7 +260,7 @@ theorem sales_project_prepared_spec (hv : InputValid x) (hs : (input x).Small)
     (f : SalesFiling x.people.length)
     (prepare : let common : AssemblyView x g ca := ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca,
       rfl, fun _ => rfl, fun _ => rfl⟩
-      ∀ base, TablesRep x g us ca base → f.Preparation (us := us) common none sales base) :
+      ∀ base, TablesRep x g us ca base → f.Preparation (us := us) common sales base) :
     let common : AssemblyView x g ca := ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca,
       rfl, fun _ => rfl, fun _ => rfl⟩
     taxes.returns.sales.project x sales ⦃ r =>
@@ -272,9 +271,9 @@ theorem sales_project_prepared_spec (hv : InputValid x) (hs : (input x).Small)
   step with year1_spec hv hs hd as ⟨base, tables⟩
   let common : AssemblyView x g ca := ⟨x.paid, Stages.Views.common (paidS x), caGainS x g ca,
     rfl, fun _ => rfl, fun _ => rfl⟩
-  have filingReady := prepare_filing_spec (ctx := common) hv hs hd tables sales none f (prepare base tables)
-  step with prepare_shape_spec allocate_preserves_length x x.paid none sales base _
-    (prepare_filing_tables_spec x x.paid none sales base _ filingReady)
+  have filingReady := prepare_filing_spec (ctx := common) hv hs hd tables sales f (prepare base tables)
+  step with prepare_shape_spec allocate_preserves_length x x.paid sales base _
+    (prepare_filing_tables_spec x x.paid sales base _ filingReady)
     as ⟨weights, sources, y, shape, same, ready⟩
   obtain ⟨rows, basis⟩ := salesFiling_rows (ctx := common) hv hs hd tables f _ same shape ready
   step with assemble_from_prepared_spec (ctx := common) hv hs hd tables (paidRep_ofTables hs tables)

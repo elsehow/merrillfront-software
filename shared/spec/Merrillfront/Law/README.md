@@ -57,7 +57,6 @@ examples of its own, each marked with where it comes from.
 | `Withholding.lean` | The least each country requires the payer of a withdrawal from a plan to withhold: §3405(b)(1), (c)(1)(B) for an IRA, a 401(k) or 403(b) and a governmental §457(b) plan; s. 153(1)(j) with Regs. 100(4)(b), 103(4) and 103(6)(c) for an RRSP. From the text. |
 | `Canada/Departure.lean` | Leaving Canada: the deemed disposition of s. 128.1(4)(b), (c) on the books, as a death's deemed sale, the security of s. 220(4.5) to (4.52), and the part-year return of the year of departure (s. 114). From the statute text, with the CRA's emigrant pages. |
 | `Currency.lean` | Each country's functional currency, the US dollar (IRC §985) and the Canadian dollar (ITA s. 261(2)(a)); which rate translates an amount (`US.quote`: its day's, and a foreign tax accrued at its year's average, §986(a); `Canada.quote`: the spot rate for the day it arose, s. 261(2)(b)); the US's currency gains (§988, with §988(e)'s $200 for a personal transaction) and Canada's (s. 39(1.1), the year's net beyond $200). From the statute text. |
-| `CurrencyReturns.lean` | Read a year’s payments, gains and tax credits in the currency of each return (`CurrencyReturns.assess`). |
 | `Engine/Spec.lean` | The tax engine as one function of a year (`Engine.Input.assess`): what it is given, with people and accounts numbered (`Engine.Input`), when that describes a household and the year's law (`Input.Describes`), and what it returns: the returns, what they refund, the next year's instalment bases (`usBase`, `canadaBase`) and what each person carries out (`carriedOut`). |
 | `Engine/Contract.lean` | What a Rust tax engine must supply and prove (`TaxImpl`), and the inputs small enough for it (`Input.Small`). |
 | `Extracted/Taxes.lean`, `Extracted/Taxes.sha256.toml` | `../taxes/src` translated to Lean by Charon and Aeneas from its entry point `taxes::returns::assess`, and the SHA-256 of the sources and of the translation. Generated. |
@@ -1056,9 +1055,8 @@ invented figures.
   engine still needs the source breakdown, including attribution of a
   fund’s foreign taxes, and US treatment of additional countries.
 * **Currencies.** The US measures in US dollars and Canada in Canadian dollars,
-  each translating a foreign tax at the rate its law names. The dated
-  payments and foreign tax translations use `CurrencyReturns.assess`
-  ("Currencies").
+  each translating a foreign tax at the rate its law names (`Currency.lean`,
+  "Currencies").
 * **Deductions.** A US return takes the standard deduction and the §219
   deduction, and apportions them to each category by gross income (Form 1116,
   lines 3a to 3g; `US.bears`), as Pub. 514's Example 2 apportions its
@@ -1766,11 +1764,6 @@ with every figure checked by hand.
   Foreign offices, affiliates, special property and paragraph (b) exceptions
   need separate facts. The model also assumes past loss balances have the
   same source as ordinary stock losses for the current residence.
-* `tax::engine::native::assess_with_sale_evidence` links both dispositions
-  by ID, owner and date. It translates CAD payments at the credit quote.
-  A payment determines source only. The credit still uses the allocated
-  Canadian return tax. `assess_with_sale_taxes` accepts payments alone and
-  weights unlinked Canadian stock gains by positive US gains.
 * Forecasts have no payment evidence. The model allocates the Canadian
   annual tax on net inclusion by each positive Canadian gain, then tests
   each US gain. For example, $60 on $900 and $100 of Canadian gains gives
@@ -2165,44 +2158,14 @@ invented amounts, with a claim that Canada's $200 is per disposition failing.
   consistently applied pro-rata method for each bank account. Its source,
   Treas. Reg. §1.988-2(a)(2)(iii), was not supplied.
 
-`CurrencyReturns.assess` reads each payment at spot on its own day, and
-each country's realized gains in the currency in which its books recorded
-them. The US excludes small personal gains one disposition at a time
-(`usNet_append`) and treats the net investment result as ordinary. Canada
-takes the exclusion once per person, after netting across accounts
-(`canadaNet_eq`). `Returns.assembleAt` uses each country's amounts to
-compute its return. It applies the treaty's wage threshold in US dollars
-to both countries' allocations. Foreign taxes are translated when the
-other country reads them (`TaxDates.average`, `TaxDates.spot`). Each bill,
-refund and instalment base retains its currency.
-
-`CurrencyReturns.common_unit` proves that when both returns read the
-same payment amounts and credit tax at parity, giving the engine each
-country’s recognized gains and each member’s ordinary currency result
-recovers both returns, the refund, the instalment bases and all carries.
-It makes no claim of equivalence for different payment and credit rates.
-
-The invented year in `CurrencyReturns.Example` gives one person Canadian
-wages, two Canadian-dollar gains on US cash across two accounts and a US
-ordinary currency loss greater than the personal exclusion. The US reads
-the wages in US dollars and deducts the loss. Canada reads the wages in
-Canadian dollars and counts the combined currency gain less C$200.
-
-**Limits.** One payment date for each person's tax in each country. The
-year-end residence stands for tax home throughout the year (§988(a)(3)(A)).
-Our reading counts non-excluded personal gains as capital gains and investment
-currency gains as passive (Form 1116 instructions) and in net investment
-income. The Rust engine proof covers the common-unit `Returns.assemble`
-specialization, including each member's ordinary US investment currency
-result. `Input.Describes` requires the gain and loss fields to be the
-positive and negative parts of that year's net. Either suffices to file
-for a person the US taxes. Given the prepared rows, recognized gains,
-carry and dated credit quotes, reading the two returns with the report’s
-withholding gives the same bills, refund, instalment bases and carry.
-That last reading is Lean’s `Report.bills`. The adapter must ensure that
-selecting a member’s rows and reading their sources keep the two views
-aligned. Length alone is insufficient. The conversion bounds cover, for
-example, CAD 4/3 per USD and USD 3/4 per CAD.
+**Limits.** The year-end residence stands for tax home throughout the year
+(§988(a)(3)(A)). Our reading counts non-excluded personal gains as capital
+gains and investment currency gains as passive (Form 1116 instructions) and in
+net investment income. The Rust engine proof covers the common-unit
+`Returns.assemble` specialization, including each member's ordinary US
+investment currency result. `Input.Describes` requires the gain and loss
+fields to be the positive and negative parts of that year's net. Either
+suffices to file for a person the US taxes.
 
 ## How production tax compares
 
@@ -2238,9 +2201,7 @@ change in household tax.
 | A carried loss leaves six cents of Canadian taxable gain. | A cent more interest raises combined tax from $51,657.75 to $51,657.76. |
 | With less loss to deduct, a gain can still cross the 10% sourcing threshold. | A cent more interest increases the credit by $1,761.52. Combined tax falls from $27,111.08 to $25,349.57. |
 
-Both regressions read the actual source on both US returns. The native
-currency example in `taxes/tests/examples.rs` checks the threshold at equality
-and a cent above, with independent US and Canadian gains and a payment quote.
+Both regressions read the actual source on both US returns.
 
 **Production** assesses a Canadian return with the same engine
 (`shared/crates/tax/src/engine.rs`); what it once computed of its own is

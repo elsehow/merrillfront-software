@@ -50,10 +50,9 @@ private theorem same_trans {a b c : taxes.returns.Year1}
     bc.caGain.trans ab.caGain, bc.filed.trans ab.filed⟩
 
 theorem prepare_body_preserves (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (empty : alloc.vec.Vec taxes.returns.sales.Sale)
     (y : taxes.returns.Year1) (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
-    (p : Usize) (out) (run : taxes.returns.sales.prepare_loop0.body input paid quotes sales empty y basis rows p = .ok out) :
+    (p : Usize) (out) (run : taxes.returns.sales.prepare_loop0.body input paid sales empty y basis rows p = .ok out) :
     match out with
     | .done (people, joint, final, _, _) => people = input.people ∧ joint = input.joint ∧ FilingTablesUnchanged y final
     | .cont (next, _, _, q) => FilingTablesUnchanged y next ∧ q.val = p.val + 1 ∧ p.val < input.people.length := by
@@ -77,20 +76,19 @@ theorem prepare_body_preserves (input : taxes.returns.Input) (paid : alloc.vec.V
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem prepare_first_pass_preserves_filing_tables (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
     (people joint next basis rows)
-    (checked : taxes.returns.sales.prepare_loop0 input paid quotes sales y (alloc.vec.Vec.new _)
+    (checked : taxes.returns.sales.prepare_loop0 input paid sales y (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, next, basis, rows)) :
     people = input.people ∧ joint = input.joint ∧ FilingTablesUnchanged y next := by
   unfold taxes.returns.sales.prepare_loop0 at checked
   exact successful_loop
-    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid quotes sales (alloc.vec.Vec.new _) t b r p)
+    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) t b r p)
     (fun (t, _, _, _) => FilingTablesUnchanged y t)
     (fun (people, joint, t, _, _) => people = input.people ∧ joint = input.joint ∧ FilingTablesUnchanged y t)
     (fun (_, _, _, p) => input.people.length - p.val) (by
       rintro ⟨t, b, r, p⟩ output invariance hBody
-      have hs := prepare_body_preserves input paid quotes sales (alloc.vec.Vec.new _) t b r p output hBody
+      have hs := prepare_body_preserves input paid sales (alloc.vec.Vec.new _) t b r p output hBody
       cases output with
       | done final => exact ⟨hs.1, hs.2.1, same_trans invariance hs.2.2⟩
       | cont next => exact ⟨same_trans invariance hs.1, by simp only; omega⟩)
@@ -101,13 +99,12 @@ theorem prepare_first_pass_preserves_filing_tables (input : taxes.returns.Input)
 annual gains, and filed Canadian return in the assembler. This invariant
 holds on every successful preparation, independent of the sale amounts. -/
 theorem prepare_preserves_filing_tables (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
-    (out) (run : taxes.returns.sales.prepare input paid quotes sales y = .ok out) :
+    (out) (run : taxes.returns.sales.prepare input paid sales y = .ok out) :
     FilingTablesUnchanged y out.2 := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, next, basis, rows⟩, checked, rest⟩ := bind_success run
-  have same := (prepare_first_pass_preserves_filing_tables input paid quotes sales y _ _ _ _ _ checked).2.2
+  have same := (prepare_first_pass_preserves_filing_tables input paid sales y _ _ _ _ _ checked).2.2
   obtain ⟨_, _, rest⟩ := bind_success rest
   obtain ⟨_, _, rest⟩ := bind_success rest
   obtain ⟨_, _, rest⟩ := bind_success rest
@@ -116,15 +113,14 @@ theorem prepare_preserves_filing_tables (input : taxes.returns.Input) (paid : al
   exact same
 
 theorem prepare_filing_tables_spec (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
     (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (ready : taxes.returns.sales.prepare input paid quotes sales y ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid quotes sales y ⦃ r => FilingTablesUnchanged y r.2 ∧ P r ⦄ := by
-  cases ok : taxes.returns.sales.prepare input paid quotes sales y with
+    (ready : taxes.returns.sales.prepare input paid sales y ⦃ r => P r ⦄) :
+    taxes.returns.sales.prepare input paid sales y ⦃ r => FilingTablesUnchanged y r.2 ∧ P r ⦄ := by
+  cases ok : taxes.returns.sales.prepare input paid sales y with
   | ret r =>
     simp only [ok, WP.spec_ok] at ready ⊢
-    exact ⟨prepare_preserves_filing_tables input paid quotes sales y r ok, ready⟩
+    exact ⟨prepare_preserves_filing_tables input paid sales y r ok, ready⟩
   | vis e k => simp [ok] at ready
   | div => simp [ok] at ready
 

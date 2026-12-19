@@ -265,9 +265,6 @@ theorem tax_spec (s : taxes.schedule.Schedule) (income : U128) (ok : scheduleOk 
   rw [r_eq, o_eq]
   rfl
 
-@[simp]
-theorem credit_amount_common (a : U128) : taxes.returns.credit_amount a none = Result.ok a := rfl
-
 /-! ## Shares and credits -/
 
 @[step]

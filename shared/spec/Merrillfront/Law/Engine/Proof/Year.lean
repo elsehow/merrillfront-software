@@ -1647,11 +1647,11 @@ theorem assemble_from_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (
   exact ⟨eq.trans (preparedAnnualReturns_unassigned ctx), ok⟩
 
 /-- The arithmetic and aligned-payment assumptions for the native tables.
-The quotes implement the views' conversions on the annual engine's bounded
-amounts, and the same payment indices read each country's native rows. -/
-structure AssemblyInputs (ctx : AssemblyView x g ca) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) : Prop where
+The views' conversions leave amounts alone, and the same payment indices
+read each country's native rows. -/
+structure AssemblyInputs (ctx : AssemblyView x g ca) : Prop where
   sameLength : ctx.cad.length = x.paid.length
-  chosen : CreditView x ctx.views quotes
+  chosen : CreditView x ctx.views
   smallUS : ∀ p a, a ≤ 2 ^ 75 → ctx.views.toUS p a ≤ 2 ^ 75
   smallCA : ∀ p a, a ≤ 4 * big → ctx.views.toCA p a ≤ 8 * big
   smallCap : ∀ p a, a ≤ 2 * 2 ^ 50 → ctx.views.toCA p a ≤ 4 * 2 ^ 50
@@ -1667,14 +1667,14 @@ structure AssemblyInputs (ctx : AssemblyView x g ca) (quotes : Option (alloc.vec
 /-- The native annual path after construction of the paired payment views,
 from the treaty tables through both countries' returns and their carries. -/
 theorem assemble_prepared_at_spec (hv : InputValid x) (hs : (input x).Small) (hd : (input x).Describes g us ca)
-    (ctx : AssemblyView x g ca) (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
-    (ready : AssemblyInputs ctx quotes) :
+    (ctx : AssemblyView x g ca)
+    (ready : AssemblyInputs ctx) :
     (do
-      let y ← taxes.returns.year1_at x ctx.cad quotes
+      let y ← taxes.returns.year1_at x ctx.cad
       taxes.returns.assemble_from x ctx.cad y none) ⦃ r => returns x.people.length r =
         Returns.assembleAt g us ca ctx.views.us ctx.views.canada (usGainS x g us) ctx.caGain (input x).carried
           ctx.views.toUS ctx.views.toCA ∧ ReturnsOk x r ⦄ := by
-  step with year1_at_spec hv hs hd ctx.cad ctx.views ctx.usd ctx.caGain ctx.gainLaw ready.sameLength quotes
+  step with year1_at_spec hv hs hd ctx.cad ctx.views ctx.usd ctx.caGain ctx.gainLaw ready.sameLength
     ready.chosen ready.smallUS ready.smallCA ready.smallCap ready.boundGift ready.boundGain ready.selectCA
     ready.boundPaid ready.sourceRead as ⟨y, rep, pr⟩
   exact assemble_from_at_spec hv hs hd rep pr

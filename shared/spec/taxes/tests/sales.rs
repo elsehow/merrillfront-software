@@ -1,23 +1,16 @@
 use taxes::returns::sales::{capital_weights, gain_source};
-use taxes::{currency::Quote, Source};
+use taxes::Source;
 
 #[test]
-fn report_overrides_estimate_and_conversion_follows_allocation() {
-    let q = Some(Quote {
-        numerator: 3,
-        denominator: 4,
-    });
-    // 201 / 2 rounds down to 100 cents before translation to 75.
-    assert_eq!(gain_source(true, 750, None, 201, 1, 2, q), Source::Canada);
+fn report_overrides_estimate() {
+    // The estimate is 201 / 2, rounded down to 100 cents.
+    assert_eq!(gain_source(true, 1000, None, 201, 1, 2), Source::Canada);
+    assert_eq!(gain_source(true, 1001, None, 201, 1, 2), Source::Resourced);
     assert_eq!(
-        gain_source(true, 751, None, 201, 1, 2, q),
+        gain_source(true, 750, Some(0), 201, 1, 2),
         Source::Resourced
     );
-    assert_eq!(
-        gain_source(true, 750, Some(0), 201, 1, 2, q),
-        Source::Resourced
-    );
-    assert_eq!(gain_source(true, 750, Some(75), 0, 0, 0, q), Source::Canada);
+    assert_eq!(gain_source(true, 750, Some(75), 0, 0, 0), Source::Canada);
 }
 
 #[test]

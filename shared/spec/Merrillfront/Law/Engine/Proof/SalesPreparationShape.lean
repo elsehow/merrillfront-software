@@ -60,10 +60,9 @@ def SaleAllocationPreservesLength : Prop :=
     taxes.returns.sales.allocate members filing rows basis = .ok after → after.length = basis.length
 
 theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (empty : alloc.vec.Vec taxes.returns.sales.Sale)
     (y : taxes.returns.Year1) (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources)
-    (p : Usize) (out) (run : taxes.returns.sales.prepare_loop0.body input paid quotes sales empty y basis rows p = .ok out) :
+    (p : Usize) (out) (run : taxes.returns.sales.prepare_loop0.body input paid sales empty y basis rows p = .ok out) :
     match out with
     | .done (_, _, final, b, r) =>
       SaleTableLengthsUnchanged y final ∧ b.length = basis.length ∧ r.length = rows.length ∧ input.people.length ≤ p.val
@@ -75,8 +74,8 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
   by_cases hp : p < input.people.len
   · have lt : p.val < input.people.length := by scalar_tac
     simp only [hp, ↓reduceIte] at run
-    -- Read the member, quote, filed return, gain and carry before updating the tables.
-    iterate 6
+    -- Read the member, filed return, gain and carry before updating the tables.
+    iterate 5
       obtain ⟨_, _, rest⟩ := bind_success run
       clear run
       have run := rest
@@ -105,7 +104,7 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
       · obtain ⟨_, _, passive⟩ := bind_success passive
         obtain ⟨_, _, passive⟩ := bind_success passive
         obtain ⟨⟨_, back⟩, read, passive⟩ := bind_success passive
-        iterate 4
+        iterate 2
           obtain ⟨_, _, passive⟩ := bind_success passive
         obtain rfl := Result.ok_injective passive
         exact index_mut_length read _
@@ -138,15 +137,14 @@ theorem prepare_body_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec t
     exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, done⟩
 
 private theorem prepare_loop0_shape (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
-    (out) (run : taxes.returns.sales.prepare_loop0 input paid quotes sales y (alloc.vec.Vec.new _)
+    (out) (run : taxes.returns.sales.prepare_loop0 input paid sales y (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok out) :
     let (_, _, final, basis, rows) := out
     SaleTableLengthsUnchanged y final ∧ basis.length = input.people.length ∧ rows.length = input.people.length := by
   unfold taxes.returns.sales.prepare_loop0 at run
   refine successful_loop
-    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid quotes sales (alloc.vec.Vec.new _) t b r p)
+    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) t b r p)
     (fun (t, b, r, p) => SaleTableLengthsUnchanged y t ∧ b.length = p.val ∧ r.length = p.val ∧
       p.val ≤ input.people.length)
     (fun (_, _, t, b, r) => SaleTableLengthsUnchanged y t ∧
@@ -155,7 +153,7 @@ private theorem prepare_loop0_shape (input : taxes.returns.Input) (paid : alloc.
   · intro state output inv body
     obtain ⟨t, b, r, p⟩ := state
     obtain ⟨tables, basisLength, rowsLength, bound⟩ := inv
-    have shape := prepare_body_shape input paid quotes sales (alloc.vec.Vec.new _) t b r p output body
+    have shape := prepare_body_shape input paid sales (alloc.vec.Vec.new _) t b r p output body
     cases output with
     | done final =>
       obtain ⟨_, _, t', b', r'⟩ := final
@@ -201,13 +199,12 @@ Length-preserving allocation leaves exactly one basis and summary row for
 each person after the per-person pass. -/
 theorem prepare_preserves_shape (allocation : SaleAllocationPreservesLength)
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
-    (out) (run : taxes.returns.sales.prepare input paid quotes sales y = .ok out) :
+    (out) (run : taxes.returns.sales.prepare input paid sales y = .ok out) :
     SalePreparationShape input y out := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, next, basis, rows⟩, ran, rest⟩ := bind_success run
-  have ⟨tables, basisLength, rowsLength⟩ := prepare_loop0_shape input paid quotes sales y
+  have ⟨tables, basisLength, rowsLength⟩ := prepare_loop0_shape input paid sales y
     (people, joint, next, basis, rows) ran
   obtain ⟨_, _, rest⟩ := bind_success rest
   obtain ⟨_, _, rest⟩ := bind_success rest
@@ -219,15 +216,14 @@ theorem prepare_preserves_shape (allocation : SaleAllocationPreservesLength)
 
 theorem prepare_shape_spec (allocation : SaleAllocationPreservesLength)
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (y : taxes.returns.Year1)
     (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (ready : taxes.returns.sales.prepare input paid quotes sales y ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid quotes sales y ⦃ r => SalePreparationShape input y r ∧ P r ⦄ := by
-  cases ok : taxes.returns.sales.prepare input paid quotes sales y with
+    (ready : taxes.returns.sales.prepare input paid sales y ⦃ r => P r ⦄) :
+    taxes.returns.sales.prepare input paid sales y ⦃ r => SalePreparationShape input y r ∧ P r ⦄ := by
+  cases ok : taxes.returns.sales.prepare input paid sales y with
   | ret r =>
     simp only [ok, WP.spec_ok] at ready ⊢
-    exact ⟨prepare_preserves_shape allocation input paid quotes sales y r ok, ready⟩
+    exact ⟨prepare_preserves_shape allocation input paid sales y r ok, ready⟩
   | vis _ _ | div => simp [ok] at ready
 
 end Merrillfront.Law.RustTaxes

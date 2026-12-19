@@ -53,25 +53,6 @@ theorem prepared_linked_read (sales : Slice (alloc.vec.Vec Sale)) (empty : alloc
     have eq : empty = linked := Result.ok_injective (by simpa [found] using read)
     simp [preparedLinkedAt, List.getElem?_eq_none outside, ← eq]
 
-def preparedQuoteAt (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (p : Usize) :
-    Option taxes.currency.Quote :=
-  quotes.bind fun v => v.val[p.val]?.map (·.cad_to_usd)
-
-theorem prepared_quote_read (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (p : Usize)
-    (out : Option taxes.currency.Quote)
-    (read : (match quotes with
-      | none => Result.ok none
-      | some v => do
-        let q ← v.index_usize p
-        .ok (some q.cad_to_usd)) = .ok out) :
-    out = preparedQuoteAt quotes p := by
-  cases quotes with
-  | none => exact (Result.ok_injective read).symm
-  | some v =>
-    obtain ⟨q, indexed, done⟩ := bind_success read
-    have known := indexed_value v p q indexed
-    simpa [preparedQuoteAt, known] using (Result.ok_injective done).symm
-
 /-- The native Canadian base and bill used to estimate tax on dispositions. -/
 def preparationPoolBase (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (y : taxes.returns.Year1) (p : Usize) (member : taxes.returns.Person)
@@ -166,16 +147,12 @@ def preparedDispositions (linked : alloc.vec.Vec Sale) (residual : Option StockS
 /-- The conditions of the linked-plus-residual classification proof, read
 on the modeled dispositions. A projected residual has no observed payment. -/
 structure PreparedClassificationBounds (linked : alloc.vec.Vec Sale)
-    (residual : Option StockSales.Disposition) (pool : U128)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ) : Prop where
+    (residual : Option StockSales.Disposition) (pool : U128) : Prop where
   fitsUS : ((preparedDispositions linked residual).map (·.us.natAbs)).sum ≤ U128.max
   fitsCA : ((preparedDispositions linked residual).map (·.canada.toNat)).sum ≤ big
   count : (preparedDispositions linked residual).length ≤ Usize.max
   poolSmall : pool.val ≤ big
   observed : ∀ s ∈ preparedDispositions linked residual, ∀ a ∈ s.paidUS, a ≤ big
-  translation : ∀ a : U128, a.val ≤ pool.val →
-    taxes.returns.credit_amount a quote ⦃ r => r.val = convert a.val ⦄
-  converted : ∀ n ≤ pool.val, convert n ≤ big
 
 def preparedSummaryWithCarry (member : taxes.returns.Person) (c : StockSales.Classification) : SaleSummary :=
   let carry := member.carried.us_losses.short.val + member.carried.us_losses.long.val
@@ -184,23 +161,22 @@ def preparedSummaryWithCarry (member : taxes.returns.Person) (c : StockSales.Cla
     c.domesticLoss + (if abroad then 0 else carry), c.estimated⟩
 
 def preparedMemberSummary (member : taxes.returns.Person) (linked : alloc.vec.Vec Sale)
-    (annualUS annualCA : I128) (pool : U128) (convert : ℕ → ℕ) : SaleSummary :=
+    (annualUS annualCA : I128) (pool : U128) : SaleSummary :=
   let sales := preparedDispositions linked (projectedResidual (preparedResidualGains linked member annualUS annualCA))
   preparedSummaryWithCarry member
     (StockSales.classifyAll member.facts.status.resident_in_canada pool.val
-      (sales.map (·.canada.toNat)).sum convert sales)
+      (sales.map (·.canada.toNat)).sum sales)
 
 theorem prepared_classification_read (linked : alloc.vec.Vec Sale) (residual : Option Sale)
     (expected : Option StockSales.Disposition) (abroad : Bool) (pool : U128)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ)
     (related : residual.map disposition = expected)
-    (bounds : PreparedClassificationBounds linked expected pool quote convert)
+    (bounds : PreparedClassificationBounds linked expected pool)
     (row : taxes.returns.sales.Sources) (weight positive : U128)
-    (read : taxes.returns.sales.classify linked residual abroad pool quote = .ok (row, weight, positive)) :
+    (read : taxes.returns.sales.classify linked residual abroad pool = .ok (row, weight, positive)) :
     positive.val = ((preparedDispositions linked expected).map (·.canada.toNat)).sum ∧
     classified row weight =
       StockSales.classifyAll abroad pool.val ((preparedDispositions linked expected).map (·.canada.toNat)).sum
-        convert (preparedDispositions linked expected) := by
+        (preparedDispositions linked expected) := by
   have same : (linked.val ++ residual.toList).map disposition = preparedDispositions linked expected := by
     rw [preparedDispositions, List.map_append, ← related]
     cases residual <;> rfl
@@ -218,8 +194,8 @@ theorem prepared_classification_read (linked : alloc.vec.Vec Sale) (residual : O
       cases payment : sale.paid_us <;> simp_all [disposition]
     exact bounds.observed _ hSale _ hAmount
   obtain ⟨denominator, categories⟩ := result_value
-    (classify_sales_spec linked residual abroad pool quote convert usBound caBound count
-      bounds.poolSmall observed bounds.translation bounds.converted) read
+    (classify_sales_spec linked residual abroad pool usBound caBound count
+      bounds.poolSmall observed) read
   constructor
   · simpa only [← same, List.map_map, Function.comp_def, disposition] using denominator
   · simpa only [← same, List.map_map, Function.comp_def, disposition, ← denominator] using categories
@@ -272,11 +248,11 @@ adds the member's carried US losses. The pool in the conclusion is the one
 computed by this iteration's native Canadian estimate. -/
 theorem prepare_body_appends_summary
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (empty : alloc.vec.Vec Sale) (y : taxes.returns.Year1)
     (basis : alloc.vec.Vec (taxes.us.PerCategory (taxes.PerSource U128)))
     (rows : alloc.vec.Vec taxes.returns.sales.Sources) (p : Usize)
-    (member : taxes.returns.Person) (annualUS annualCA : I128) (convert : ℕ → ℕ)
+    (member : taxes.returns.Person) (annualUS annualCA : I128)
     (memberAt : input.people.val[p.val]? = some member)
     (usAt : y.us_gain.val[p.val]? = some annualUS) (caAt : y.ca_gain.val[p.val]? = some annualCA)
     (shortFits : member.us_short_gain.val ≤ big ∧ member.us_short_loss.val ≤ big)
@@ -286,14 +262,14 @@ theorem prepare_body_appends_summary
     (bounds : ∀ pool, preparationPoolAt input paid y p member = .ok pool →
       PreparedClassificationBounds (preparedLinkedAt sales empty p)
         (projectedResidual (preparedResidualGains (preparedLinkedAt sales empty p) member annualUS annualCA))
-        pool (preparedQuoteAt quotes p) convert)
+        pool)
     {after : taxes.returns.Year1} {basisAfter : alloc.vec.Vec (taxes.us.PerCategory (taxes.PerSource U128))}
     {rowsAfter : alloc.vec.Vec taxes.returns.sales.Sources} {q : Usize}
-    (run : taxes.returns.sales.prepare_loop0.body input paid quotes sales empty y basis rows p =
+    (run : taxes.returns.sales.prepare_loop0.body input paid sales empty y basis rows p =
       .ok (.cont (after, basisAfter, rowsAfter, q))) :
     ∃ pool, preparationPoolAt input paid y p member = .ok pool ∧
       rowsAfter.val.map saleSummary = rows.val.map saleSummary ++
-        [preparedMemberSummary member (preparedLinkedAt sales empty p) annualUS annualCA pool convert] := by
+        [preparedMemberSummary member (preparedLinkedAt sales empty p) annualUS annualCA pool] := by
   have lt := (List.getElem?_eq_some_iff.mp memberAt).1
   have inside : p < input.people.len := by scalar_tac
   unfold taxes.returns.sales.prepare_loop0.body at run
@@ -303,8 +279,6 @@ theorem prepare_body_appends_summary
   have personEq := indexed_value input.people p person personRead
   rw [memberAt, Option.some.injEq] at personEq
   subst person
-  obtain ⟨quote, quoteRead, run⟩ := bind_success run
-  have quoteEq := prepared_quote_read quotes p quote quoteRead
   obtain ⟨filed, filedRead, run⟩ := bind_success run
   obtain ⟨gain, gainRead, run⟩ := bind_success run
   obtain ⟨loss, lossRead, run⟩ := bind_success run
@@ -350,8 +324,8 @@ theorem prepare_body_appends_summary
   have residualMatches := (prepared_residual_read remainingUS remainingCA residual residualRead).trans
     (congrArg projectedResidual residualEq)
   obtain ⟨⟨row, weight, positive⟩, classification, run⟩ := bind_success run
-  have ⟨_, classifiedAs⟩ := prepared_classification_read linked residual _ member.facts.status.resident_in_canada pool quote convert
-    residualMatches (by simpa only [linkedEq, quoteEq] using bounds pool poolAt) row weight positive classification
+  have ⟨_, classifiedAs⟩ := prepared_classification_read linked residual _ member.facts.status.resident_in_canada pool
+    residualMatches (by simpa only [linkedEq] using bounds pool poolAt) row weight positive classification
   obtain ⟨⟨foreignLoss, domesticLoss⟩, carryRead, run⟩ := bind_success run
   have summary := carried_row_read member row weight foreignLoss domesticLoss carryRead
   rw [classifiedAs] at summary
@@ -384,13 +358,12 @@ theorem preparationPoolAt_stable (input : taxes.returns.Input) (paid : alloc.vec
 classifying it against the preliminary tables. In particular, the expected
 pool is the result of the preliminary Canadian calculation. -/
 structure SaleSummaryAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (base : taxes.returns.Year1) (p : Usize) (expected : SaleSummary) where
   member : taxes.returns.Person
   annualUS : I128
   annualCA : I128
   pool : U128
-  convert : ℕ → ℕ
   memberAt : input.people.val[p.val]? = some member
   usAt : base.us_gain.val[p.val]? = some annualUS
   caAt : base.ca_gain.val[p.val]? = some annualCA
@@ -400,28 +373,28 @@ structure SaleSummaryAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Ve
   linkedCaFits : ((preparedLinkedAt sales (alloc.vec.Vec.new _) p).val.map (·.canada.val.natAbs)).sum ≤ big
   classifier : PreparedClassificationBounds (preparedLinkedAt sales (alloc.vec.Vec.new _) p)
     (projectedResidual (preparedResidualGains (preparedLinkedAt sales (alloc.vec.Vec.new _) p) member annualUS annualCA))
-    pool (preparedQuoteAt quotes p) convert
+    pool
   summary : preparedMemberSummary member (preparedLinkedAt sales (alloc.vec.Vec.new _) p) annualUS annualCA
-    pool convert = expected
+    pool = expected
 
 /-- Every member of the return has admissible inputs for the corresponding
-summary. Choose the pool and conversion for each member independently. -/
+summary. Choose the pool for each member independently. -/
 def SaleSummariesReady (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary) : Prop :=
   ∀ (p : Usize) (active : p.val < input.people.length),
-    Nonempty (SaleSummaryAtInputs input paid quotes sales base p (expected ⟨p.val, active⟩))
+    Nonempty (SaleSummaryAtInputs input paid sales base p (expected ⟨p.val, active⟩))
 
 /-- A successful first pass appends exactly one specified summary per
 member, in filing order. Later members read the same preliminary tables
 even though the pass updates the US-facing source rows as it goes. -/
 theorem prepare_first_pass_summaries
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
-    (ready : SaleSummariesReady input paid quotes sales base expected)
+    (ready : SaleSummariesReady input paid sales base expected)
     (people joint after basisAfter rowsAfter)
-    (ran : taxes.returns.sales.prepare_loop0 input paid quotes sales base (alloc.vec.Vec.new _)
+    (ran : taxes.returns.sales.prepare_loop0 input paid sales base (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, after, basisAfter, rowsAfter)) :
     rowsAfter.val.map saleSummary = List.ofFn expected := by
   let summaries := List.ofFn expected
@@ -429,18 +402,18 @@ theorem prepare_first_pass_summaries
   have maxSize : input.people.length ≤ Usize.max := by have := input.people.property; scalar_tac
   unfold taxes.returns.sales.prepare_loop0 at ran
   refine SalesShape.successful_loop
-    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid quotes sales (alloc.vec.Vec.new _) t b r p)
+    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) t b r p)
     (fun (t, _, r, p) => FilingTablesUnchanged base t ∧ p.val ≤ input.people.length ∧
       r.val.map saleSummary = summaries.take p.val)
     (fun (_, _, _, _, r) => r.val.map saleSummary = summaries)
     (fun (_, _, _, p) => input.people.length - p.val) ?_ _
     (people, joint, after, basisAfter, rowsAfter) ?_ ran
   · rintro ⟨t, basis, rows, p⟩ output ⟨same, inRange, written⟩ body
-    have kept := prepare_body_preserves input paid quotes sales (alloc.vec.Vec.new _) t basis rows p output body
+    have kept := prepare_body_preserves input paid sales (alloc.vec.Vec.new _) t basis rows p output body
     cases output with
     | done final =>
       obtain ⟨_, _, _, _, finalRows⟩ := final
-      have shape := prepare_body_shape input paid quotes sales (alloc.vec.Vec.new _) t basis rows p _ body
+      have shape := prepare_body_shape input paid sales (alloc.vec.Vec.new _) t basis rows p _ body
       have reachedEnd : input.people.length ≤ p.val := shape.2.2.2
       have finished : ¬ p < input.people.len := by scalar_tac
       unfold taxes.returns.sales.prepare_loop0.body at body
@@ -463,8 +436,8 @@ theorem prepare_first_pass_summaries
         omega
       have pool := (preparationPoolAt_stable input paid same p evidence.member).trans evidence.poolAt
       obtain ⟨actualPool, actualPoolAt, appended⟩ := prepare_body_appends_summary
-        input paid quotes sales (alloc.vec.Vec.new _) t basis rows p evidence.member
-        evidence.annualUS evidence.annualCA evidence.convert evidence.memberAt
+        input paid sales (alloc.vec.Vec.new _) t basis rows p evidence.member
+        evidence.annualUS evidence.annualCA evidence.memberAt
         (by rw [same.usGain]; exact evidence.usAt) (by rw [same.caGain]; exact evidence.caAt)
         evidence.shortFits evidence.linkedUsFits evidence.linkedCaFits room
         (by
@@ -488,14 +461,14 @@ theorem prepare_first_pass_summaries
 successful preparation returns the first pass's summary rows unchanged. -/
 theorem prepare_summaries
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
-    (ready : SaleSummariesReady input paid quotes sales base expected)
-    (out) (run : taxes.returns.sales.prepare input paid quotes sales base = .ok out) :
+    (ready : SaleSummariesReady input paid sales base expected)
+    (out) (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
     out.1.2.val.map saleSummary = List.ofFn expected := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, prepared, basis, rows⟩, ran, rest⟩ := bind_success run
-  have summaries := prepare_first_pass_summaries input paid quotes sales base expected ready
+  have summaries := prepare_first_pass_summaries input paid sales base expected ready
     people joint prepared basis rows ran
   iterate 4
     obtain ⟨_, _, rest⟩ := bind_success rest
@@ -507,17 +480,17 @@ This keeps the classifier requirements separate from the conditions
 ensuring the whole preparation finishes. -/
 theorem prepare_summaries_spec
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes)) (sales : Slice (alloc.vec.Vec Sale))
+    (sales : Slice (alloc.vec.Vec Sale))
     (base : taxes.returns.Year1) (expected : Fin input.people.length → SaleSummary)
-    (ready : SaleSummariesReady input paid quotes sales base expected)
+    (ready : SaleSummariesReady input paid sales base expected)
     (P : (alloc.vec.Vec Weights × alloc.vec.Vec taxes.returns.sales.Sources) × taxes.returns.Year1 → Prop)
-    (finishes : taxes.returns.sales.prepare input paid quotes sales base ⦃ r => P r ⦄) :
-    taxes.returns.sales.prepare input paid quotes sales base ⦃ r =>
+    (finishes : taxes.returns.sales.prepare input paid sales base ⦃ r => P r ⦄) :
+    taxes.returns.sales.prepare input paid sales base ⦃ r =>
       r.1.2.val.map saleSummary = List.ofFn expected ∧ P r ⦄ := by
-  cases run : taxes.returns.sales.prepare input paid quotes sales base with
+  cases run : taxes.returns.sales.prepare input paid sales base with
   | ret out =>
     simp only [run, WP.spec_ok] at finishes ⊢
-    exact ⟨prepare_summaries input paid quotes sales base expected ready out run, finishes⟩
+    exact ⟨prepare_summaries input paid sales base expected ready out run, finishes⟩
   | vis _ _ | div => simp [run] at finishes
 
 end Merrillfront.Law.RustTaxes

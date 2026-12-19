@@ -72,14 +72,6 @@ pub struct Person {
     pub claim: GiftClaim,
 }
 
-/// A member's two dated tax-credit quotes, resolved from the payment date
-/// or annual average under the respective country's law.
-#[derive(Clone, Copy)]
-pub struct CreditQuotes {
-    pub usd_to_cad: crate::currency::Quote,
-    pub cad_to_usd: crate::currency::Quote,
-}
-
 /// What the engine is given for a year (`Engine.Input`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Input {
@@ -1136,46 +1128,24 @@ struct Year1 {
     canada_paid: Vec<Baskets>,
 }
 
-/// No quote is the existing common unit. A native amount is converted only
-/// after its allocation and within the annual engine's arithmetic bounds.
-fn credit_amount(amount: u128, quote: Option<crate::currency::Quote>) -> u128 {
-    match quote {
-        None => amount,
-        Some(q) => crate::currency::convert_positive(amount, q.numerator, q.denominator),
-    }
-}
-
 /// Canada's tax on a category's income from a source, for §904
 /// (`canadaPaid`).
-fn canada_paid_on(
-    left: &FromUs,
-    before: u128,
-    base: &Income,
-    c: Category,
-    s: Source,
-    quote: Option<crate::currency::Quote>,
-) -> u128 {
+fn canada_paid_on(left: &FromUs, before: u128, base: &Income, c: Category, s: Source) -> u128 {
     if same_source(s, Source::Us) {
         match c {
             Category::Passive => left.dividends + (left.pensions + 0),
             Category::General => left.wages + 0,
         }
     } else {
-        credit_amount(us::tax_on(before, base, c, s), quote)
+        us::tax_on(before, base, c, s)
     }
 }
 
-fn canada_paid_sources(
-    left: &FromUs,
-    before: u128,
-    base: &Income,
-    c: Category,
-    quote: Option<crate::currency::Quote>,
-) -> PerSource<u128> {
+fn canada_paid_sources(left: &FromUs, before: u128, base: &Income, c: Category) -> PerSource<u128> {
     PerSource {
-        us: canada_paid_on(left, before, base, c, Source::Us, quote),
-        canada: canada_paid_on(left, before, base, c, Source::Canada, quote),
-        resourced: canada_paid_on(left, before, base, c, Source::Resourced, quote),
+        us: canada_paid_on(left, before, base, c, Source::Us),
+        canada: canada_paid_on(left, before, base, c, Source::Canada),
+        resourced: canada_paid_on(left, before, base, c, Source::Resourced),
     }
 }
 
@@ -1288,10 +1258,10 @@ fn at_source(input: &Input, p: usize, xs: &Vec<(usize, treaty::Item)>) -> FromUs
 /// The year's per-person figures, in the treaty's order (`Returns.assemble`'s
 /// `let`s, up to `canadaPaid`).
 fn year1(input: &Input) -> Year1 {
-    year1_at(input, &input.paid, None)
+    year1_at(input, &input.paid)
 }
 
-fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuotes>>) -> Year1 {
+fn year1_at(input: &Input, paid_ca: &Vec<Payment>) -> Year1 {
     let n = input.people.len();
     let mut paid = Vec::new();
     let mut xs_us = Vec::new();
@@ -1349,10 +1319,6 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
         let person = &input.people[p];
         let abroad = person.facts.status.resident_in_canada;
         let xs = &xs_ca[p];
-        let (to_ca, to_us) = match quotes {
-            None => (None, None),
-            Some(quotes) => (Some(quotes[p].usd_to_cad), Some(quotes[p].cad_to_usd)),
-        };
         // What Canada credits of the US tax, after s. 20(11), up to the
         // non-citizen tax.
         let source_tax = at_source(input, p, &xs_us[p]);
@@ -1364,14 +1330,14 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
             pensions: from_us.pensions.us,
         };
         let us_tax_cad = FromUs {
-            wages: credit_amount(us_tax.wages, to_ca),
-            dividends: credit_amount(us_tax.dividends, to_ca),
-            pensions: credit_amount(us_tax.pensions, to_ca),
+            wages: us_tax.wages,
+            dividends: us_tax.dividends,
+            pensions: us_tax.pensions,
         };
         let source_tax_cad = FromUs {
-            wages: credit_amount(source_tax.wages, to_ca),
-            dividends: credit_amount(source_tax.dividends, to_ca),
-            pensions: credit_amount(source_tax.pensions, to_ca),
+            wages: source_tax.wages,
+            dividends: source_tax.dividends,
+            pensions: source_tax.pensions,
         };
         let deducted = canada::over_fifteen(Kind::Wages, ca_from_us.wages, us_tax_cad.wages)
             + (canada::over_fifteen(Kind::Dividends, ca_from_us.dividends, us_tax_cad.dividends)
@@ -1434,21 +1400,21 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
         let at = treaty::source(
             abroad,
             to_nat(us_gain[p] + person.us_short_gain as i128 - person.us_short_loss as i128),
-            treaty::Item::Gains(credit_amount(share(b, net_gain, whole), to_us)),
+            treaty::Item::Gains(share(b, net_gain, whole)),
         );
         let base = ca_base_at(abroad, paid_ca, &input.paid, xs, net_gain, at, deducted);
         // The treaty's credits on each kind arising in the US.
         let total = income_total(&base);
         let canada_on = FromUs {
-            wages: credit_amount(share(b, base.wages.us, total), to_us),
-            dividends: credit_amount(share(b, base.dividends.us, total), to_us),
-            pensions: credit_amount(share(b, base.pensions.us, total), to_us),
+            wages: share(b, base.wages.us, total),
+            dividends: share(b, base.dividends.us, total),
+            pensions: share(b, base.pensions.us, total),
         };
         let all = from_us_total(&creditable);
         let credited = FromUs {
-            wages: credit_amount(share(sub(b, a), creditable.wages, all), to_us),
-            dividends: credit_amount(share(sub(b, a), creditable.dividends, all), to_us),
-            pensions: credit_amount(share(sub(b, a), creditable.pensions, all), to_us),
+            wages: share(sub(b, a), creditable.wages, all),
+            dividends: share(sub(b, a), creditable.dividends, all),
+            pensions: share(sub(b, a), creditable.pensions, all),
         };
         treaty_credit.push(FromUs {
             wages: treaty::us_credit(
@@ -1491,8 +1457,8 @@ fn year1_at(input: &Input, paid_ca: &Vec<Payment>, quotes: Option<&Vec<CreditQuo
             ),
         };
         canada_paid.push(PerCategory {
-            passive: canada_paid_sources(&left, b, &base, Category::Passive, to_us),
-            general: canada_paid_sources(&left, b, &base, Category::General, to_us),
+            passive: canada_paid_sources(&left, b, &base, Category::Passive),
+            general: canada_paid_sources(&left, b, &base, Category::General),
         });
         filed.push(x);
         gain_at.push(at);

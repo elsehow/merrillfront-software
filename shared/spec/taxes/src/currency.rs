@@ -1,13 +1,6 @@
 //! Currency rules in Core/Money/Spec and Law/Currency. Rates are positive
 //! fractions, amounts are in the currency's hundredths.
 
-/// A selected target-per-source quote. Conversion refuses a zero term.
-#[derive(Clone, Copy)]
-pub struct Quote {
-    pub numerator: u32,
-    pub denominator: u32,
-}
-
 /// Convert at the selected quote, rounding ties up. With 64-bit cents and
 /// 32-bit quote terms even the doubled product plus denominator fits u128.
 pub fn convert(cents: u64, numerator: u32, denominator: u32) -> Option<u128> {

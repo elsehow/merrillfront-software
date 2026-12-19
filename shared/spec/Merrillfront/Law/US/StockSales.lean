@@ -81,8 +81,8 @@ theorem Classification.usTotal_add (a b : Classification) :
   omega
 
 /-- Decide a single disposition's source. Gains in the CAD book weight the
-estimated payment, which is converted after apportioning the pool. -/
-def classify (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+estimated payment, which apportions the pool. -/
+def classify (abroad : Bool) (pool positive : ℕ)
     (sale : Disposition) : Classification :=
   let weight := sale.canada.toNat
   if sale.us ≤ 0 then
@@ -93,16 +93,16 @@ def classify (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
       { domesticLoss := lost, canadianWeight := weight }
   else
     let gain := sale.us.toNat
-    let paid := sale.paidUS.getD (convert (share pool weight positive))
+    let paid := sale.paidUS.getD (share pool weight positive)
     let estimated := if abroad && sale.paidUS.isNone then 1 else 0
     match gainSource abroad gain paid with
     | .canada => { canadianGain := gain, canadianWeight := weight, estimated }
     | .resourced => { treatyGain := gain, estimated }
     | .us => { domesticGain := gain, estimated }
 
-theorem classify_bounds (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+theorem classify_bounds (abroad : Bool) (pool positive : ℕ)
     (sale : Disposition) :
-    let c := classify abroad pool positive convert sale
+    let c := classify abroad pool positive sale
     c.usTotal = sale.us.natAbs ∧ c.canadianWeight ≤ sale.canada.toNat ∧ c.estimated ≤ 1 := by
   simp only [classify]
   split
@@ -111,31 +111,31 @@ theorem classify_bounds (abroad : Bool) (pool positive : ℕ) (convert : ℕ →
       constructor
       <;> first | omega | split <;> omega
 
-def classifyAll (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+def classifyAll (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification := {}) : Classification :=
-  sales.foldl (fun c sale => c.add (classify abroad pool positive convert sale)) start
+  sales.foldl (fun c sale => c.add (classify abroad pool positive sale)) start
 
-theorem classifyAll_bounds (abroad : Bool) (pool positive : ℕ) (convert : ℕ → ℕ)
+theorem classifyAll_bounds (abroad : Bool) (pool positive : ℕ)
     (sales : List Disposition) (start : Classification) :
-    let c := classifyAll abroad pool positive convert sales start
+    let c := classifyAll abroad pool positive sales start
     c.usTotal = start.usTotal + (sales.map (·.us.natAbs)).sum ∧
     c.canadianWeight ≤ start.canadianWeight + (sales.map (·.canada.toNat)).sum ∧
     c.estimated ≤ start.estimated + sales.length := by
   induction sales generalizing start with
   | nil => simp [classifyAll]
   | cons sale sales ih =>
-    let c := classify abroad pool positive convert sale
-    obtain ⟨singleUS, singleCA, singleCount⟩ := classify_bounds abroad pool positive convert sale
+    let c := classify abroad pool positive sale
+    obtain ⟨singleUS, singleCA, singleCount⟩ := classify_bounds abroad pool positive sale
     obtain ⟨restUS, restCA, restCount⟩ := ih (start.add c)
     rw [Classification.usTotal_add] at restUS
-    change (classifyAll abroad pool positive convert sales (start.add c)).canadianWeight ≤
+    change (classifyAll abroad pool positive sales (start.add c)).canadianWeight ≤
       start.canadianWeight + c.canadianWeight + (sales.map (·.canada.toNat)).sum at restCA
-    change (classifyAll abroad pool positive convert sales (start.add c)).estimated ≤
+    change (classifyAll abroad pool positive sales (start.add c)).estimated ≤
       start.estimated + c.estimated + sales.length at restCount
     simp only [classifyAll, List.foldl_cons, List.map_cons, List.sum_cons, List.length_cons]
-    change (classifyAll abroad pool positive convert sales (start.add c)).usTotal = _ ∧
-      (classifyAll abroad pool positive convert sales (start.add c)).canadianWeight ≤ _ ∧
-      (classifyAll abroad pool positive convert sales (start.add c)).estimated ≤ _
+    change (classifyAll abroad pool positive sales (start.add c)).usTotal = _ ∧
+      (classifyAll abroad pool positive sales (start.add c)).canadianWeight ≤ _ ∧
+      (classifyAll abroad pool positive sales (start.add c)).estimated ≤ _
     change c.usTotal = _ at singleUS
     change c.canadianWeight ≤ _ at singleCA
     change c.estimated ≤ _ at singleCount

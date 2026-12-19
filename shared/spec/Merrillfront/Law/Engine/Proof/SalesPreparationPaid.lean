@@ -7,7 +7,7 @@ public import Merrillfront.Law.Engine.Proof.SalesPreparationRows
 
 The annual sale pass changes two passive-source cells for a Canadian filer
 with a positive net gain. The estimate uses the positive Canadian amounts
-from classification and converts each allocated tax after apportioning it.
+from classification and apportions the Canadian tax over them.
 -/
 
 @[expose] public section
@@ -65,18 +65,18 @@ def salePaidReplace (old : US.Category → Source → ℕ) (canada resourced : �
 net inclusion supported by the ordinary Canadian basket uses the ratio
 of supported to all positive Canadian gains. -/
 def estimatedSalePaid (old : US.Category → Source → ℕ) (base : Income)
-    (bill net weight positive : ℕ) (convert : ℕ → ℕ) : US.Category → Source → ℕ :=
+    (bill net weight positive : ℕ) : US.Category → Source → ℕ :=
   let canada := share net weight positive
   let apportioned := salePaidIncome base canada (net - canada)
   salePaidReplace old
-    (convert (US.taxOn bill apportioned .passive .canada))
-    (convert (US.taxOn bill apportioned .passive .resourced))
+    (US.taxOn bill apportioned .passive .canada)
+    (US.taxOn bill apportioned .passive .resourced)
 
 /-- The exact native calculation applied once the member's base, estimate,
 and classifier output have been read. In the absent-base case the initial
 paid vector already reflects any zeroing for a nontaxable member. -/
 def nativeSalePaid (base : Option (taxes.Income × U128)) (net weight positive : U128)
-    (quote : Option taxes.currency.Quote) (paid : alloc.vec.Vec Weights) (p : Usize) :
+    (paid : alloc.vec.Vec Weights) (p : Usize) :
     Result (alloc.vec.Vec Weights) :=
   match base with
   | none => .ok paid
@@ -89,40 +89,33 @@ def nativeSalePaid (base : Option (taxes.Income × U128)) (net weight positive :
         (core.slice.index.SliceIndexUsizeSlice (taxes.us.PerCategory (taxes.PerSource U128))) paid p
       let canadianTax ← taxes.us.tax_on bill { b with gains := { b.gains with canada := ca, resourced := treaty } }
         .Passive .Canada
-      let canadianCredit ← taxes.returns.credit_amount canadianTax quote
       let treatyTax ← taxes.us.tax_on bill { b with gains := { b.gains with canada := ca, resourced := treaty } }
         .Passive .Resourced
-      let treatyCredit ← taxes.returns.credit_amount treatyTax quote
-      .ok (back { old with passive := { old.passive with canada := canadianCredit, resourced := treatyCredit } })
+      .ok (back { old with passive := { old.passive with canada := canadianTax, resourced := treatyTax } })
 
 /-- Only a positive estimate changes this vector. The update is the member's
 allocated Canadian bill in the two passive-source cells. -/
 def salePaidFromEstimate (paid : List (US.Category → Source → ℕ)) (p : ℕ)
-    (base : Option (taxes.Income × U128)) (net weight positive : ℕ) (convert : ℕ → ℕ) :
+    (base : Option (taxes.Income × U128)) (net weight positive : ℕ) :
     List (US.Category → Source → ℕ) :=
   match base with
   | none => paid
   | some (b, bill) =>
-    paid.set p (estimatedSalePaid (paid[p]?.getD (fun _ _ => 0)) (income b) bill.val net weight positive convert)
+    paid.set p (estimatedSalePaid (paid[p]?.getD (fun _ _ => 0)) (income b) bill.val net weight positive)
 
-/-- The bounds needed by allocation of the Canadian bill and the
-conversion of its allocated parts. -/
-structure SalePaidBounds (base : Option (taxes.Income × U128)) (net weight positive : U128)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ) : Prop where
+/-- The bounds needed by allocation of the Canadian bill. -/
+structure SalePaidBounds (base : Option (taxes.Income × U128)) (net weight positive : U128) : Prop where
   allocationFits : net.val * min weight.val positive.val ≤ U128.max
   netSmall : net.val ≤ big
   incomeSmall : ∀ x ∈ base, usIncomeWithin big x.1
   billSmall : ∀ x ∈ base, x.2.val ≤ 16 * big
-  conversion : ∀ amount : U128, amount.val ≤ 16 * big →
-    taxes.returns.credit_amount amount quote ⦃ r => r.val = convert amount.val ⦄
 
 /-- Read the native estimate's successful paid-vector update as exactly
 one modeled list update. -/
-theorem native_sale_paid_read (base : Option (taxes.Income × U128)) (net weight positive : U128)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ) (p : Usize) (paid after : alloc.vec.Vec Weights)
-    (bounded : SalePaidBounds base net weight positive quote convert)
-    (run : nativeSalePaid base net weight positive quote paid p = .ok after) :
-    after.val.map baskets = salePaidFromEstimate (paid.val.map baskets) p.val base net.val weight.val positive.val convert := by
+theorem native_sale_paid_read (base : Option (taxes.Income × U128)) (net weight positive : U128) (p : Usize) (paid after : alloc.vec.Vec Weights)
+    (bounded : SalePaidBounds base net weight positive)
+    (run : nativeSalePaid base net weight positive paid p = .ok after) :
+    after.val.map baskets = salePaidFromEstimate (paid.val.map baskets) p.val base net.val weight.val positive.val := by
   cases base with
   | none =>
     have eq : paid = after := Result.ok_injective run
@@ -151,14 +144,8 @@ theorem native_sale_paid_read (base : Option (taxes.Income × U128)) (net weight
     obtain ⟨oldAt, setter⟩ := index_set_from_success indexed
     obtain ⟨caTax, caTaxRead, run⟩ := SalesShape.bind_success run
     have caTaxEq := from_success (tax_on_spec bill apportioned .Passive .Canada apportionedSmall smallBill) caTaxRead
-    have caTaxSmall : caTax.val ≤ 16 * big := by rw [caTaxEq]; exact (share_le _ _ _).trans smallBill
-    obtain ⟨caCredit, caCreditRead, run⟩ := SalesShape.bind_success run
-    have caCreditEq := from_success (bounded.conversion caTax caTaxSmall) caCreditRead
-    obtain ⟨treatyTax, treatyTaxRead, run⟩ := SalesShape.bind_success run
+    obtain ⟨treatyTax, treatyTaxRead, finish⟩ := SalesShape.bind_success run
     have treatyTaxEq := from_success (tax_on_spec bill apportioned .Passive .Resourced apportionedSmall smallBill) treatyTaxRead
-    have treatyTaxSmall : treatyTax.val ≤ 16 * big := by rw [treatyTaxEq]; exact (share_le _ _ _).trans smallBill
-    obtain ⟨treatyCredit, treatyCreditRead, finish⟩ := SalesShape.bind_success run
-    have treatyCreditEq := from_success (bounded.conversion treatyTax treatyTaxSmall) treatyCreditRead
     have updated := Result.ok_injective finish
     rw [← updated, setter]
     simp only [alloc.vec.Vec.set_val_eq, List.map_set, salePaidFromEstimate, List.getElem?_map,
@@ -167,7 +154,7 @@ theorem native_sale_paid_read (base : Option (taxes.Income × U128)) (net weight
     funext category source
     cases category <;> cases source <;>
       simp [estimatedSalePaid, salePaidReplace, baskets, perCategory, amounts, perSource,
-        category, caCreditEq, caTaxEq, treatyCreditEq, treatyTaxEq, modelIncome, caEq, treatyEq]
+        category, caTaxEq, treatyTaxEq, modelIncome, caEq, treatyEq]
 
 /-- The first paid-table action clears the member's whole row if their
 Canadian tax view is absent. -/
@@ -221,7 +208,7 @@ def filedSaleNet (filed : taxes.canada.Return) : Result U128 := do
 proof can establish the preliminary Canadian base, net inclusion and bill. -/
 structure SalePaidAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
     (base : taxes.returns.Year1) (p : Usize) (member : taxes.returns.Person)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ) where
+    where
   filed : taxes.canada.Return
   net : U128
   estimate : Option (taxes.Income × U128)
@@ -231,34 +218,32 @@ structure SalePaidAtInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec t
   netSmall : net.val ≤ big
   incomeSmall : ∀ x ∈ estimate, usIncomeWithin big x.1
   billSmall : ∀ x ∈ estimate, x.2.val ≤ 16 * big
-  conversion : ∀ amount : U128, amount.val ≤ 16 * big →
-    taxes.returns.credit_amount amount quote ⦃ r => r.val = convert amount.val ⦄
 
 /-- The classification also determines the amount of positive Canadian
 gain supporting the ordinary passive basket, independently of carry-in. -/
-def SaleSummaryAtInputs.dispositions {input paid quotes sales base p expected}
-    (evidence : SaleSummaryAtInputs input paid quotes sales base p expected) : List StockSales.Disposition :=
+def SaleSummaryAtInputs.dispositions {input paid sales base p expected}
+    (evidence : SaleSummaryAtInputs input paid sales base p expected) : List StockSales.Disposition :=
   let linked := preparedLinkedAt sales (alloc.vec.Vec.new _) p
   preparedDispositions linked
     (projectedResidual (preparedResidualGains linked evidence.member evidence.annualUS evidence.annualCA))
 
-def SaleSummaryAtInputs.positiveCanadian {input paid quotes sales base p expected}
-    (evidence : SaleSummaryAtInputs input paid quotes sales base p expected) : ℕ :=
+def SaleSummaryAtInputs.positiveCanadian {input paid sales base p expected}
+    (evidence : SaleSummaryAtInputs input paid sales base p expected) : ℕ :=
   (evidence.dispositions.map (·.canada.toNat)).sum
 
-def SaleSummaryAtInputs.classification {input paid quotes sales base p expected}
-    (evidence : SaleSummaryAtInputs input paid quotes sales base p expected) : StockSales.Classification :=
+def SaleSummaryAtInputs.classification {input paid sales base p expected}
+    (evidence : SaleSummaryAtInputs input paid sales base p expected) : StockSales.Classification :=
   StockSales.classifyAll evidence.member.facts.status.resident_in_canada evidence.pool.val
-    evidence.positiveCanadian evidence.convert evidence.dispositions
+    evidence.positiveCanadian evidence.dispositions
 
 /-- The paid table edit for the member's modeled classification and
 preliminary tax. The edit has no effect on any other member. -/
-def salePaidStep {input paid quotes sales base p expected}
-    (row : SaleSummaryAtInputs input paid quotes sales base p expected)
-    (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert)
+def salePaidStep {input paid sales base p expected}
+    (row : SaleSummaryAtInputs input paid sales base p expected)
+    (evidence : SalePaidAtInputs input paid base p row.member)
     (old : List (US.Category → Source → ℕ)) : List (US.Category → Source → ℕ) :=
   salePaidFromEstimate (salePaidInitialize row.member p.val old) p.val evidence.estimate evidence.net.val
-    row.classification.canadianWeight row.positiveCanadian row.convert
+    row.classification.canadianWeight row.positiveCanadian
 
 set_option maxHeartbeats 600000 in
 /-- On success a native member iteration writes precisely the modeled
@@ -266,16 +251,15 @@ paid-table edit. Reads of the filed return, gain totals and estimate use
 the stable preliminary tables. -/
 theorem prepare_body_paid_step
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale))
     {base y : taxes.returns.Year1} (same : FilingTablesUnchanged base y)
     (basis : alloc.vec.Vec Weights) (rows : alloc.vec.Vec taxes.returns.sales.Sources) (p : Usize)
     {expected : SaleSummary}
-    (row : SaleSummaryAtInputs input paid quotes sales base p expected)
-    (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert)
+    (row : SaleSummaryAtInputs input paid sales base p expected)
+    (evidence : SalePaidAtInputs input paid base p row.member)
     {after : taxes.returns.Year1} {basisAfter : alloc.vec.Vec Weights}
     {rowsAfter : alloc.vec.Vec taxes.returns.sales.Sources} {q : Usize}
-    (run : taxes.returns.sales.prepare_loop0.body input paid quotes sales (alloc.vec.Vec.new _) y basis rows p =
+    (run : taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) y basis rows p =
       .ok (.cont (after, basisAfter, rowsAfter, q))) :
     after.canada_paid.val.map baskets = salePaidStep row evidence (y.canada_paid.val.map baskets) := by
   have lt := (List.getElem?_eq_some_iff.mp row.memberAt).1
@@ -287,8 +271,6 @@ theorem prepare_body_paid_step
   have memberEq := read_index_from_success memberRead
   rw [row.memberAt, Option.some.injEq] at memberEq
   subst member
-  obtain ⟨quote, quoteRead, run⟩ := SalesShape.bind_success run
-  have quoteEq := prepared_quote_read quotes p quote quoteRead
   obtain ⟨filed, filedRead, run⟩ := SalesShape.bind_success run
   have preliminaryFiled := read_index_from_success filedRead
   rw [same.filed, evidence.filedAt, Option.some.injEq] at preliminaryFiled
@@ -354,8 +336,8 @@ theorem prepare_body_paid_step
     (congrArg projectedResidual residualEq)
   obtain ⟨⟨classifiedRow, weight, positive⟩, classification, run⟩ := SalesShape.bind_success run
   have ⟨denominator, classifiedAs⟩ := prepared_classification_read _ residual _
-    row.member.facts.status.resident_in_canada row.pool quote row.convert residualMatches
-    (by simpa only [quoteEq] using row.classifier) classifiedRow weight positive classification
+    row.member.facts.status.resident_in_canada row.pool residualMatches
+    row.classifier classifiedRow weight positive classification
   have positiveEq : positive.val = row.positiveCanadian := denominator
   have weightEq : weight.val = row.classification.canadianWeight :=
     congrArg StockSales.Classification.canadianWeight classifiedAs
@@ -367,10 +349,8 @@ theorem prepare_body_paid_step
       (by simp [big, U128.max_eq])
   obtain ⟨⟨_, _⟩, _, run⟩ := SalesShape.bind_success run
   obtain ⟨updated, paidRead, run⟩ := SalesShape.bind_success run
-  have paidAs := native_sale_paid_read evidence.estimate evidence.net weight positive quote
-    row.convert p initialPaid updated
-    ⟨fits, evidence.netSmall, evidence.incomeSmall, evidence.billSmall, by rw [quoteEq]; exact evidence.conversion⟩
-    paidRead
+  have paidAs := native_sale_paid_read evidence.estimate evidence.net weight positive p initialPaid updated
+    ⟨fits, evidence.netSmall, evidence.incomeSmall, evidence.billSmall⟩ paidRead
   repeat'
     obtain ⟨_, _, tail⟩ := SalesShape.bind_success run
     clear run
@@ -382,20 +362,20 @@ theorem prepare_body_paid_step
   rfl
 
 /-- The modeled replacement for one preliminary paid row. -/
-def salePaidMember {input paid quotes sales base p expected}
-    (row : SaleSummaryAtInputs input paid quotes sales base p expected)
-    (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert)
+def salePaidMember {input paid sales base p expected}
+    (row : SaleSummaryAtInputs input paid sales base p expected)
+    (evidence : SalePaidAtInputs input paid base p row.member)
     (old : US.Category → Source → ℕ) : US.Category → Source → ℕ :=
   let initial := if row.member.canada_view.taxes then old else fun _ _ => 0
   match evidence.estimate with
   | none => initial
   | some (incomeBase, bill) =>
     estimatedSalePaid initial (income incomeBase) bill.val evidence.net.val
-      row.classification.canadianWeight row.positiveCanadian row.convert
+      row.classification.canadianWeight row.positiveCanadian
 
-private theorem salePaidStep_own {input paid quotes sales base p expected}
-    (row : SaleSummaryAtInputs input paid quotes sales base p expected)
-    (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert)
+private theorem salePaidStep_own {input paid sales base p expected}
+    (row : SaleSummaryAtInputs input paid sales base p expected)
+    (evidence : SalePaidAtInputs input paid base p row.member)
     (old : List (US.Category → Source → ℕ)) :
     (salePaidStep row evidence old)[p.val]? = old[p.val]?.map (salePaidMember row evidence) := by
   cases estimate : evidence.estimate with
@@ -411,9 +391,9 @@ private theorem salePaidStep_own {input paid quotes sales base p expected}
       simp [salePaidStep, salePaidMember, salePaidInitialize, salePaidFromEstimate,
         List.getElem?_set_self', estimate, taxes, atRow, Function.const]
 
-private theorem salePaidStep_other {input paid quotes sales base p expected}
-    (row : SaleSummaryAtInputs input paid quotes sales base p expected)
-    (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert)
+private theorem salePaidStep_other {input paid sales base p expected}
+    (row : SaleSummaryAtInputs input paid sales base p expected)
+    (evidence : SalePaidAtInputs input paid base p row.member)
     (old : List (US.Category → Source → ℕ)) (j : ℕ) (different : p.val ≠ j) :
     (salePaidStep row evidence old)[j]? = old[j]? := by
   cases estimate : evidence.estimate with
@@ -428,13 +408,12 @@ private theorem salePaidStep_other {input paid quotes sales base p expected}
 /-- Each modeled final row comes from the same member's preliminary
 paid row, classified gains, net inclusion and Canadian bill. -/
 def SalePaidPassInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (base : taxes.returns.Year1)
     (summaries : Fin input.people.length → SaleSummary)
     (expected : Fin input.people.length → US.Category → Source → ℕ) : Prop :=
   ∀ (p : Usize) (active : p.val < input.people.length),
-    ∃ (row : SaleSummaryAtInputs input paid quotes sales base p (summaries ⟨p.val, active⟩))
-      (evidence : SalePaidAtInputs input paid base p row.member (preparedQuoteAt quotes p) row.convert),
+    ∃ (row : SaleSummaryAtInputs input paid sales base p (summaries ⟨p.val, active⟩))
+      (evidence : SalePaidAtInputs input paid base p row.member),
       base.canada_paid.val[p.val]?.map (salePaidMember row evidence ∘ baskets) =
         some (expected ⟨p.val, active⟩)
 
@@ -442,18 +421,17 @@ def SalePaidPassInputs (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes
 the preliminary row for that member. -/
 theorem prepare_first_pass_paid_rows
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (base : taxes.returns.Year1)
     (summaries : Fin input.people.length → SaleSummary)
     (expected : Fin input.people.length → US.Category → Source → ℕ)
-    (ready : SalePaidPassInputs input paid quotes sales base summaries expected)
+    (ready : SalePaidPassInputs input paid sales base summaries expected)
     (people joint after basisAfter rowsAfter)
-    (ran : taxes.returns.sales.prepare_loop0 input paid quotes sales base (alloc.vec.Vec.new _)
+    (ran : taxes.returns.sales.prepare_loop0 input paid sales base (alloc.vec.Vec.new _)
       (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) 0#usize = .ok (people, joint, after, basisAfter, rowsAfter)) :
     ∀ j : Fin input.people.length, after.canada_paid.val[j.val]?.map baskets = some (expected j) := by
   unfold taxes.returns.sales.prepare_loop0 at ran
   refine SalesShape.successful_loop
-    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid quotes sales (alloc.vec.Vec.new _) t b r p)
+    (fun (t, b, r, p) => taxes.returns.sales.prepare_loop0.body input paid sales (alloc.vec.Vec.new _) t b r p)
     (fun (t, _, _, p) => FilingTablesUnchanged base t ∧ ∀ j : Fin input.people.length,
       t.canada_paid.val[j.val]?.map baskets =
         if j.val < p.val then some (expected j) else base.canada_paid.val[j.val]?.map baskets)
@@ -465,7 +443,7 @@ theorem prepare_first_pass_paid_rows
     cases output with
     | done final =>
       obtain ⟨_, _, out, _, _⟩ := final
-      have shape := prepare_body_shape input paid quotes sales (alloc.vec.Vec.new _) t basis rows p _ body
+      have shape := prepare_body_shape input paid sales (alloc.vec.Vec.new _) t basis rows p _ body
       have reachedEnd : input.people.length ≤ p.val := shape.2.2.2
       have finished : ¬ p < input.people.len := by scalar_tac
       unfold taxes.returns.sales.prepare_loop0.body at body
@@ -479,9 +457,9 @@ theorem prepare_first_pass_paid_rows
     | cont next =>
       obtain ⟨following, followingBasis, followingRows, q⟩ := next
       obtain ⟨kept, increment, active⟩ :=
-        prepare_body_preserves input paid quotes sales (alloc.vec.Vec.new _) t basis rows p _ body
+        prepare_body_preserves input paid sales (alloc.vec.Vec.new _) t basis rows p _ body
       obtain ⟨row, evidence, modeled⟩ := ready p active
-      have exactStep := prepare_body_paid_step input paid quotes sales same basis rows p row evidence body
+      have exactStep := prepare_body_paid_step input paid sales same basis rows p row evidence body
       refine ⟨⟨⟨kept.paid.trans same.paid, kept.xsUS.trans same.xsUS,
         kept.usGain.trans same.usGain, kept.caGain.trans same.caGain, kept.filed.trans same.filed⟩, ?_⟩, ?_⟩
       · intro j
@@ -513,16 +491,15 @@ theorem prepare_first_pass_paid_rows
 member pass, so a successful preparation supplies each row's model. -/
 theorem prepare_paid_rows
     (input : taxes.returns.Input) (paid : alloc.vec.Vec taxes.Payment)
-    (quotes : Option (alloc.vec.Vec taxes.returns.CreditQuotes))
     (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (base : taxes.returns.Year1)
     (summaries : Fin input.people.length → SaleSummary)
     (expected : Fin input.people.length → US.Category → Source → ℕ)
-    (ready : SalePaidPassInputs input paid quotes sales base summaries expected)
-    (out) (run : taxes.returns.sales.prepare input paid quotes sales base = .ok out) :
+    (ready : SalePaidPassInputs input paid sales base summaries expected)
+    (out) (run : taxes.returns.sales.prepare input paid sales base = .ok out) :
     ∀ j : Fin input.people.length, out.2.canada_paid.val[j.val]?.map baskets = some (expected j) := by
   unfold taxes.returns.sales.prepare at run
   obtain ⟨⟨people, joint, prepared, basis, rows⟩, ran, rest⟩ := SalesShape.bind_success run
-  have rowsRead := prepare_first_pass_paid_rows input paid quotes sales base summaries expected ready
+  have rowsRead := prepare_first_pass_paid_rows input paid sales base summaries expected ready
     people joint prepared basis rows ran
   iterate 4
     obtain ⟨_, _, rest⟩ := SalesShape.bind_success rest

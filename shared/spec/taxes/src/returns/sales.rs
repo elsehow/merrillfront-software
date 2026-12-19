@@ -5,7 +5,7 @@
 use super::*;
 
 /// A recognized portfolio stock disposition in the units of the two books.
-/// A payment is USD cents translated at the credit quote. None means forecast.
+/// A payment is USD cents. None means forecast.
 #[derive(Clone, Copy, Debug)]
 pub struct Sale {
     pub us: i128,
@@ -55,7 +55,6 @@ pub fn gain_source(
     pool: u128,
     weight: u128,
     positive: u128,
-    quote: Option<crate::currency::Quote>,
 ) -> Source {
     // Article XXIV does not re-source the domestic stock of a US resident.
     if !abroad {
@@ -63,7 +62,7 @@ pub fn gain_source(
     }
     let payment = match paid {
         Some(amount) => amount,
-        None => credit_amount(share(pool, weight, positive), quote),
+        None => share(pool, weight, positive),
     };
     treaty::source(abroad, gain, treaty::Item::Gains(payment))
 }
@@ -97,7 +96,6 @@ fn classify_sale(
     abroad: bool,
     pool: u128,
     positive: u128,
-    quote: Option<crate::currency::Quote>,
     row: &mut Sources,
     canadian_weight: &mut u128,
 ) {
@@ -124,7 +122,7 @@ fn classify_sale(
     if abroad && sale.paid_us.is_none() {
         row.estimated += 1;
     }
-    match gain_source(abroad, gain, sale.paid_us, pool, weight, positive, quote) {
+    match gain_source(abroad, gain, sale.paid_us, pool, weight, positive) {
         Source::Canada => {
             row.canadian_gain += gain;
             *canadian_weight += weight;
@@ -142,7 +140,6 @@ fn classify(
     residual: Option<Sale>,
     abroad: bool,
     pool: u128,
-    quote: Option<crate::currency::Quote>,
 ) -> (Sources, u128, u128) {
     let mut positive = 0;
     let mut i = 0;
@@ -169,7 +166,6 @@ fn classify(
             abroad,
             pool,
             positive,
-            quote,
             &mut result,
             &mut canadian_weight,
         );
@@ -181,7 +177,6 @@ fn classify(
             abroad,
             pool,
             positive,
-            quote,
             &mut result,
             &mut canadian_weight,
         );
@@ -331,7 +326,6 @@ fn without_aggregate(passive: PerSource<u128>, source: Source, gain: u128) -> Pe
 fn prepare(
     input: &Input,
     paid: &Vec<Payment>,
-    quotes: Option<&Vec<CreditQuotes>>,
     sales: &[Vec<Sale>],
     y: &mut Year1,
 ) -> (Vec<Baskets>, Vec<Sources>) {
@@ -342,10 +336,6 @@ fn prepare(
     while p < input.people.len() {
         let member = &input.people[p];
         let abroad = member.facts.status.resident_in_canada;
-        let quote = match quotes {
-            Some(v) => Some(v[p].cad_to_usd),
-            None => None,
-        };
         let mut x = y.filed[p];
         let net = sub(canada::capital(&x.income), canada::loss_deduction(&x));
         // The preliminary treaty stage computes both views for every person.
@@ -393,7 +383,7 @@ fn prepare(
         } else {
             None
         };
-        let (mut row, weight, positive) = classify(linked, residual, abroad, pool, quote);
+        let (mut row, weight, positive) = classify(linked, residual, abroad, pool);
         let carry = &member.carried.us_losses;
         if abroad {
             row.foreign_loss += carry.short + carry.long;
@@ -404,14 +394,8 @@ fn prepare(
             b.gains.canada = canadian_part(net, weight, positive);
             b.gains.resourced = net - b.gains.canada;
             let passive = &mut y.canada_paid[p].passive;
-            passive.canada = credit_amount(
-                us::tax_on(tax, &b, Category::Passive, Source::Canada),
-                quote,
-            );
-            passive.resourced = credit_amount(
-                us::tax_on(tax, &b, Category::Passive, Source::Resourced),
-                quote,
-            );
+            passive.canada = us::tax_on(tax, &b, Category::Passive, Source::Canada);
+            passive.resourced = us::tax_on(tax, &b, Category::Passive, Source::Resourced);
         }
         if !abroad {
             y.gain_at[p] = Source::Us;
@@ -445,6 +429,6 @@ fn prepare(
 /// are explicitly treated as one estimated residual per owner.
 pub fn project(input: &Input, sales: &[Vec<Sale>]) -> (Returns, Vec<Sources>) {
     let mut y = year1(input);
-    let (basis, rows) = prepare(input, &input.paid, None, sales, &mut y);
+    let (basis, rows) = prepare(input, &input.paid, sales, &mut y);
     (assemble_from(input, &input.paid, &y, Some(&basis)), rows)
 }

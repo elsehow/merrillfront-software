@@ -5,8 +5,8 @@ public import Merrillfront.Law.Engine.Proof.Treaty
 /-!
 # Credit weights for ordinary portfolio sales
 
-The payment on a gain may be known or estimated. Conversion of an estimate
-happens after apportioning the pool. Once losses are allowable, the split of
+The payment on a gain may be known or estimated by apportioning the pool.
+Once losses are allowable, the split of
 capital and residual losses needs no exchange rate.
 -/
 
@@ -17,42 +17,29 @@ open Aeneas Aeneas.Std
 namespace Merrillfront.Law.RustTaxes
 
 theorem reported_gain_source (abroad : Bool) (gain paid pool weight total : U128)
-    (quote : Option taxes.currency.Quote) (small : paid.val ≤ big) :
-    taxes.returns.sales.gain_source abroad gain (some paid) pool weight total quote
+    (small : paid.val ≤ big) :
+    taxes.returns.sales.gain_source abroad gain (some paid) pool weight total
       ⦃ r => source r = StockSales.gainSource abroad gain.val paid.val ⦄ :=
   by
     cases abroad
     · simp [taxes.returns.sales.gain_source, source, StockSales.gainSource]
     · simpa [taxes.returns.sales.gain_source, StockSales.gainSource] using stock_gain_spec true gain paid small
 
-theorem estimated_gain_source (abroad : Bool) (gain pool weight total : U128)
-    (quote : Option taxes.currency.Quote) (payment : ℕ)
-    (fits : pool.val * min weight.val total.val ≤ U128.max)
-    (convert : ∀ a : U128, a.val = share pool.val weight.val total.val →
-      taxes.returns.credit_amount a quote ⦃ r => r.val = payment ⦄)
-    (small : payment ≤ big) :
-    taxes.returns.sales.gain_source abroad gain none pool weight total quote
-      ⦃ r => source r = StockSales.gainSource abroad gain.val payment ⦄ := by
+/-- Projections use the allocated cents directly. -/
+theorem projection_gain_source (abroad : Bool) (gain pool weight total : U128)
+    (small : pool.val ≤ big) (bounded : total.val ≤ big) :
+    taxes.returns.sales.gain_source abroad gain none pool weight total ⦃ r =>
+      source r = StockSales.gainSource abroad gain.val (share pool.val weight.val total.val) ⦄ := by
+  have fits : pool.val * min weight.val total.val ≤ U128.max :=
+    (Nat.mul_le_mul small ((Nat.min_le_right _ _).trans bounded)).trans
+      (by simp [big, U128.max_eq])
   cases abroad
   · simp [taxes.returns.sales.gain_source, source, StockSales.gainSource]
   unfold taxes.returns.sales.gain_source
   simp
   step as ⟨a, ha⟩
-  step with convert a ha as ⟨p, hp⟩
-  rw [← hp]
-  exact stock_gain_spec true gain p (hp ▸ small)
-
-/-- Common-unit projections use the allocated cents directly. -/
-theorem projection_gain_source (abroad : Bool) (gain pool weight total : U128)
-    (small : pool.val ≤ big) (bounded : total.val ≤ big) :
-    taxes.returns.sales.gain_source abroad gain none pool weight total none ⦃ r =>
-      source r = StockSales.gainSource abroad gain.val (share pool.val weight.val total.val) ⦄ := by
-  apply estimated_gain_source
-  · exact (Nat.mul_le_mul small ((Nat.min_le_right _ _).trans bounded)).trans
-      (by simp [big, U128.max_eq])
-  · intro a ha
-    simpa using ha
-  · exact (share_le _ _ _).trans small
+  rw [← ha]
+  exact stock_gain_spec true gain a (ha ▸ (share_le _ _ _).trans small)
 
 theorem capital_weights_spec (a b f d : U128) (bound : a.val + b.val ≤ big) :
     taxes.returns.sales.capital_weights a b f d ⦃ r =>
@@ -133,24 +120,15 @@ theorem without_aggregate_spec (passive : taxes.PerSource U128) (atSource : taxe
     cases s <;> simp [amounts, perSource, source, hr]
 
 private theorem allocation_source (abroad : Bool) (gain pool weight positive : U128)
-    (paid : Option U128) (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ)
+    (paid : Option U128)
     (poolSmall : pool.val ≤ big) (positiveSmall : positive.val ≤ big)
-    (observed : ∀ a ∈ paid, a.val ≤ big)
-    (translation : ∀ a : U128, a.val ≤ pool.val →
-      taxes.returns.credit_amount a quote ⦃ r => r.val = convert a.val ⦄)
-    (converted : ∀ n ≤ pool.val, convert n ≤ big) :
-    taxes.returns.sales.gain_source abroad gain paid pool weight positive quote ⦃ r =>
+    (observed : ∀ a ∈ paid, a.val ≤ big) :
+    taxes.returns.sales.gain_source abroad gain paid pool weight positive ⦃ r =>
       source r = StockSales.gainSource abroad gain.val
-        ((paid.map (·.val)).getD (convert (share pool.val weight.val positive.val))) ⦄ := by
+        ((paid.map (·.val)).getD (share pool.val weight.val positive.val)) ⦄ := by
   cases paid with
-  | some a => exact reported_gain_source abroad gain a pool weight positive quote (observed a (by simp))
-  | none =>
-    apply estimated_gain_source
-    · exact (Nat.mul_le_mul poolSmall ((Nat.min_le_right _ _).trans positiveSmall)).trans
-        (by simp [big, U128.max_eq])
-    · intro a ha
-      simpa only [ha, Option.map_none, Option.getD_none] using translation a (ha ▸ share_le _ _ _)
-    · exact converted _ (share_le _ _ _)
+  | some a => exact reported_gain_source abroad gain a pool weight positive (observed a (by simp))
+  | none => simpa using projection_gain_source abroad gain pool weight positive poolSmall positiveSmall
 
 private theorem sale_magnitude (gain : I128) (nonpos : gain.val ≤ 0) :
     (if gain = 0#i128 then .ok 0#u128 else do
@@ -188,21 +166,18 @@ private theorem count_estimate (abroad : Bool) (paid : Option U128)
   · exact ⟨row.estimated, by cases row; rfl, rfl⟩
 
 /-- One iteration of the classification used by both annual projections.
-The bounds cover accumulation and the selected payment translation. -/
+The bounds cover accumulation and the estimated payment. -/
 theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
-    (pool positive : U128) (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ)
+    (pool positive : U128)
     (row : taxes.returns.sales.Sources) (weight : U128)
     (amounts : (classified row weight).usTotal + sale.us.val.natAbs ≤ U128.max)
     (estimate : row.estimated.val + (if abroad && sale.paid_us.isNone then 1 else 0) ≤ Usize.max)
     (weightFits : weight.val + sale.canada.val.toNat ≤ U128.max)
     (poolSmall : pool.val ≤ big) (positiveSmall : positive.val ≤ big)
-    (observed : ∀ a ∈ sale.paid_us, a.val ≤ big)
-    (translation : ∀ a : U128, a.val ≤ pool.val →
-      taxes.returns.credit_amount a quote ⦃ r => r.val = convert a.val ⦄)
-    (converted : ∀ n ≤ pool.val, convert n ≤ big) :
-    taxes.returns.sales.classify_sale sale abroad pool positive quote row weight ⦃ r =>
+    (observed : ∀ a ∈ sale.paid_us, a.val ≤ big) :
+    taxes.returns.sales.classify_sale sale abroad pool positive row weight ⦃ r =>
       classified r.1 r.2 = (classified row weight).add
-        (StockSales.classify abroad pool.val positive.val convert (disposition sale)) ⦄ := by
+        (StockSales.classify abroad pool.val positive.val (disposition sale)) ⦄ := by
   unfold taxes.returns.sales.classify_sale
   simp only [classified, StockSales.Classification.usTotal] at amounts
   step as ⟨w, hw⟩
@@ -229,12 +204,12 @@ theorem classify_sale_spec (sale : taxes.returns.sales.Sale) (abroad : Bool)
     have gainAbs : gain.val = sale.us.val.natAbs := by omega
     refine WP.spec_bind (count_estimate abroad sale.paid_us row estimate) ?_
     rintro adjusted ⟨n, rfl, hn⟩
-    step with allocation_source abroad gain pool w positive sale.paid_us quote convert poolSmall positiveSmall
-      observed translation converted as ⟨src, hsrc⟩
+    step with allocation_source abroad gain pool w positive sale.paid_us poolSmall positiveSmall
+      observed as ⟨src, hsrc⟩
     have optionIsNone : (sale.paid_us.map (·.val)).isNone = sale.paid_us.isNone := by
       cases sale.paid_us <;> rfl
     have sourceEq : StockSales.gainSource abroad sale.us.val.toNat
-        ((sale.paid_us.map (·.val)).getD (convert (share pool.val sale.canada.val.toNat positive.val))) = source src := by
+        ((sale.paid_us.map (·.val)).getD (share pool.val sale.canada.val.toNat positive.val)) = source src := by
       simpa only [hg, hw] using hsrc.symm
     cases src
     · have small : row.domestic_gain.val + gain.val ≤ U128.max := by omega
@@ -336,18 +311,15 @@ private theorem positive_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.S
   · simp
 
 private theorem classify_loop_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
-    (abroad : Bool) (pool positive : U128) (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ)
+    (abroad : Bool) (pool positive : U128)
     (fitsUS : (sales.val.map (·.us.val.natAbs)).sum ≤ U128.max)
     (fitsCA : (sales.val.map (·.canada.val.toNat)).sum ≤ U128.max)
     (poolSmall : pool.val ≤ big) (positiveSmall : positive.val ≤ big)
-    (observed : ∀ s ∈ sales.val, ∀ a ∈ s.paid_us, a.val ≤ big)
-    (translation : ∀ a : U128, a.val ≤ pool.val →
-      taxes.returns.credit_amount a quote ⦃ r => r.val = convert a.val ⦄)
-    (converted : ∀ n ≤ pool.val, convert n ≤ big) :
-    taxes.returns.sales.classify_loop1 sales abroad pool quote positive
+    (observed : ∀ s ∈ sales.val, ∀ a ∈ s.paid_us, a.val ≤ big) :
+    taxes.returns.sales.classify_loop1 sales abroad pool positive
       ⟨0#u128, 0#u128, 0#u128, 0#u128, 0#u128, 0#usize⟩ 0#u128 0#usize ⦃ r =>
-      classified r.1 r.2 = StockSales.classifyAll abroad pool.val positive.val convert (sales.val.map disposition) ⦄ := by
-  let classify := StockSales.classifyAll abroad pool.val positive.val convert
+      classified r.1 r.2 = StockSales.classifyAll abroad pool.val positive.val (sales.val.map disposition) ⦄ := by
+  let classify := StockSales.classifyAll abroad pool.val positive.val
   unfold taxes.returns.sales.classify_loop1
   apply loop.spec_decr_nat (measure := fun (_, _, i) => sales.length - i.val)
     (inv := fun (row, weight, i) => i.val ≤ sales.length ∧
@@ -362,7 +334,7 @@ private theorem classify_loop_spec (sales : alloc.vec.Vec taxes.returns.sales.Sa
       have hTake : sales.val.take (i.val + 1) = sales.val.take i.val ++ [s] := by
         rw [List.take_succ_eq_append_getElem lt, ← hs]
       have known := observed s (by rw [hs]; exact List.getElem_mem _)
-      have prior := StockSales.classifyAll_bounds abroad pool.val positive.val convert
+      have prior := StockSales.classifyAll_bounds abroad pool.val positive.val
         ((sales.val.take i.val).map disposition) {}
       change (classify _).usTotal = _ ∧ (classify _).canadianWeight ≤ _ ∧ (classify _).estimated ≤ _ at prior
       rw [← previous] at prior
@@ -380,8 +352,8 @@ private theorem classify_loop_spec (sales : alloc.vec.Vec taxes.returns.sales.Sa
         have size : sales.length ≤ Usize.max := by have := sales.property; scalar_tac
         change (classified row weight).estimated + _ ≤ _
         split <;> omega
-      step with classify_sale_spec s abroad pool positive quote convert row weight amounts estimateBound weightBound
-        poolSmall positiveSmall known translation converted as ⟨next, w, hnext⟩
+      step with classify_sale_spec s abroad pool positive row weight amounts estimateBound weightBound
+        poolSmall positiveSmall known as ⟨next, w, hnext⟩
       step as ⟨j, hj⟩
       refine ⟨by omega, ?_, by omega⟩
       rw [hj, hTake, List.map_append, List.map_singleton, hnext, previous]
@@ -395,19 +367,15 @@ all linked sales and the optional annual residual, in the order used by
 the annual preparation stage. -/
 theorem classify_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
     (residual : Option taxes.returns.sales.Sale) (abroad : Bool) (pool : U128)
-    (quote : Option taxes.currency.Quote) (convert : ℕ → ℕ)
     (fitsUS : ((sales.val ++ residual.toList).map (·.us.val.natAbs)).sum ≤ U128.max)
     (fitsCA : ((sales.val ++ residual.toList).map (·.canada.val.toNat)).sum ≤ big)
     (count : (sales.val ++ residual.toList).length ≤ Usize.max)
     (poolSmall : pool.val ≤ big)
-    (observed : ∀ s ∈ sales.val ++ residual.toList, ∀ a ∈ s.paid_us, a.val ≤ big)
-    (translation : ∀ a : U128, a.val ≤ pool.val →
-      taxes.returns.credit_amount a quote ⦃ r => r.val = convert a.val ⦄)
-    (converted : ∀ n ≤ pool.val, convert n ≤ big) :
-    taxes.returns.sales.classify sales residual abroad pool quote ⦃ r =>
+    (observed : ∀ s ∈ sales.val ++ residual.toList, ∀ a ∈ s.paid_us, a.val ≤ big) :
+    taxes.returns.sales.classify sales residual abroad pool ⦃ r =>
       let all := sales.val ++ residual.toList
       r.2.2.val = (all.map (·.canada.val.toNat)).sum ∧
-      classified r.1 r.2.1 = StockSales.classifyAll abroad pool.val r.2.2.val convert (all.map disposition) ⦄ := by
+      classified r.1 r.2.1 = StockSales.classifyAll abroad pool.val r.2.2.val (all.map disposition) ⦄ := by
   have fitsBig : big ≤ U128.max := by simp [big, U128.max_eq]
   have actuUS : (sales.val.map (·.us.val.natAbs)).sum ≤ U128.max := by
     simp only [List.map_append, List.sum_append] at fitsUS
@@ -422,8 +390,7 @@ theorem classify_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
   cases residual with
   | none =>
     have small : positive.val ≤ big := by simpa [hpos] using fitsCA
-    step with classify_loop_spec sales abroad pool positive quote convert actuUS actuCA poolSmall small known
-      translation converted as ⟨row, weight, hrow⟩
+    step with classify_loop_spec sales abroad pool positive actuUS actuCA poolSmall small known as ⟨row, weight, hrow⟩
     simpa [hpos] using hrow
   | some sale =>
     simp only [Option.toList_some, List.map_append, List.sum_append, List.map_singleton, List.sum_singleton] at fitsUS fitsCA
@@ -432,10 +399,9 @@ theorem classify_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
     step with U128.add_spec noOverflow as ⟨total, htotal⟩
     have ht : total.val = positive.val + sale.canada.val.toNat := by rw [htotal, hextra]
     have small : total.val ≤ big := by omega
-    step with classify_loop_spec sales abroad pool total quote convert actuUS actuCA poolSmall small known
-      translation converted as ⟨row, weight, hrow⟩
+    step with classify_loop_spec sales abroad pool total actuUS actuCA poolSmall small known as ⟨row, weight, hrow⟩
     obtain ⟨usBound, caBound, estimateBound⟩ :=
-      StockSales.classifyAll_bounds abroad pool.val total.val convert (sales.val.map disposition) {}
+      StockSales.classifyAll_bounds abroad pool.val total.val (sales.val.map disposition) {}
     rw [← hrow] at usBound caBound estimateBound
     simp only [List.map_map, List.length_map, Function.comp_def, disposition, StockSales.Classification.usTotal,
       Nat.zero_add] at usBound caBound estimateBound
@@ -450,8 +416,8 @@ theorem classify_sales_spec (sales : alloc.vec.Vec taxes.returns.sales.Sale)
       simp only [Option.toList_some, List.length_append, List.length_singleton] at count
       split <;> omega
     have observedExtra := observed sale (by simp)
-    step with classify_sale_spec sale abroad pool total quote convert row weight amounts estimates weightBound
-      poolSmall small observedExtra translation converted as ⟨r, w, hr⟩
+    step with classify_sale_spec sale abroad pool total row weight amounts estimates weightBound
+      poolSmall small observedExtra as ⟨r, w, hr⟩
     simp [hr, hrow, ht, hpos, StockSales.classifyAll]
 
 theorem reduce_balance_spec (cell left total : U128) (part : cell.val ≤ total.val)
