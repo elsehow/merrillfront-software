@@ -39,6 +39,7 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/returns.rs",
             "../taxes/src/returns/sales.rs",
             "../taxes/src/currency.rs",
+            "../taxes/src/holding.rs",
             "../taxes/src/canadian_claims.rs",
             "../taxes/src/us_elections.rs",
             "../taxes/src/payroll.rs",

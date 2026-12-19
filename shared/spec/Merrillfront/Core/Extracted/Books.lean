@@ -451,14 +451,14 @@ structure basket.Bought where
   pool : Std.Usize
 
 /-- [books::basket::Related]
-    Source: 'src/basket.rs', lines 215:0-218:1
+    Source: 'src/basket.rs', lines 216:0-219:1
     Visibility: public -/
 structure basket.Related where
   a : Std.Usize
   b : Std.Usize
 
 /-- [books::basket::us_loss]:
-    Source: 'src/basket.rs', lines 222:0-224:1 -/
+    Source: 'src/basket.rs', lines 223:0-225:1 -/
 def basket.us_loss (s : basket.Sale) : Result Bool := do
   if s.gross < s.commission
   then ok true
@@ -466,7 +466,7 @@ def basket.us_loss (s : basket.Sale) : Result Bool := do
        ok (i < s.cost)
 
 /-- [books::basket::ca_loss]:
-    Source: 'src/basket.rs', lines 228:0-234:1 -/
+    Source: 'src/basket.rs', lines 229:0-235:1 -/
 def basket.ca_loss (s : basket.Sale) : Result Bool := do
   if s.canadian
   then
@@ -481,8 +481,20 @@ def basket.ca_loss (s : basket.Sale) : Result Bool := do
         else ok (s.ca_proceeds < s.ca_cost2)
   else ok false
 
+/-- [books::basket::REPLACEMENT_DAYS]
+    Source: 'src/basket.rs', lines 240:0-240:37
+    Visibility: public -/
+@[global_simps, irreducible] def basket.REPLACEMENT_DAYS : Std.U64 := 30#u64
+
+/-- [books::basket::SCREENING_DAYS]
+    Source: 'src/basket.rs', lines 244:0-244:53
+    Visibility: public -/
+@[global_simps, irreducible]
+def basket.SCREENING_DAYS : Result Std.U64 := basket.REPLACEMENT_DAYS + 1#u64
+
 /-- [books::basket::near]:
-    Source: 'src/basket.rs', lines 237:0-243:1 -/
+    Source: 'src/basket.rs', lines 247:0-253:1
+    Visibility: public -/
 def basket.near
   (day : Std.U64) (today : Std.U64) (window : Std.U64) : Result Bool := do
   if day <= today
@@ -492,7 +504,7 @@ def basket.near
        ok (i <= window)
 
 /-- [books::basket::bars_purchase]:
-    Source: 'src/basket.rs', lines 247:0-249:1 -/
+    Source: 'src/basket.rs', lines 257:0-259:1 -/
 def basket.bars_purchase
   (b : basket.Bought) (security : Std.Usize) (pool : Std.Usize) (ca : Bool) :
   Result Bool
@@ -504,7 +516,7 @@ def basket.bars_purchase
        else ok false
 
 /-- [books::basket::bought_bars]: loop body 0:
-    Source: 'src/basket.rs', lines 255:4-260:5 -/
+    Source: 'src/basket.rs', lines 265:4-270:5 -/
 @[rust_loop_body]
 def basket.bought_bars_loop.body
   (buys : Slice basket.Bought) (security : Std.Usize) (pool : Std.Usize)
@@ -524,7 +536,7 @@ def basket.bought_bars_loop.body
   else ok (done found)
 
 /-- [books::basket::bought_bars]: loop 0:
-    Source: 'src/basket.rs', lines 255:4-260:5 -/
+    Source: 'src/basket.rs', lines 265:4-270:5 -/
 @[rust_loop]
 def basket.bought_bars_loop
   (buys : Slice basket.Bought) (security : Std.Usize) (pool : Std.Usize)
@@ -537,7 +549,7 @@ def basket.bought_bars_loop
     (found, j)
 
 /-- [books::basket::bought_bars]:
-    Source: 'src/basket.rs', lines 252:0-262:1 -/
+    Source: 'src/basket.rs', lines 262:0-272:1 -/
 @[reducible]
 def basket.bought_bars
   (buys : Slice basket.Bought) (security : Std.Usize) (pool : Std.Usize)
@@ -547,7 +559,7 @@ def basket.bought_bars
   basket.bought_bars_loop buys security pool ca false 0#usize
 
 /-- [books::basket::is_related]: loop body 0:
-    Source: 'src/basket.rs', lines 268:4-273:5 -/
+    Source: 'src/basket.rs', lines 278:4-283:5 -/
 @[rust_loop_body]
 def basket.is_related_loop.body
   (related : Slice basket.Related) (security : Std.Usize) (other : Std.Usize)
@@ -569,7 +581,7 @@ def basket.is_related_loop.body
   else ok (done found)
 
 /-- [books::basket::is_related]: loop 0:
-    Source: 'src/basket.rs', lines 268:4-273:5 -/
+    Source: 'src/basket.rs', lines 278:4-283:5 -/
 @[rust_loop]
 def basket.is_related_loop
   (related : Slice basket.Related) (security : Std.Usize) (other : Std.Usize)
@@ -582,7 +594,7 @@ def basket.is_related_loop
     (found, j)
 
 /-- [books::basket::is_related]:
-    Source: 'src/basket.rs', lines 265:0-275:1 -/
+    Source: 'src/basket.rs', lines 275:0-285:1 -/
 @[reducible]
 def basket.is_related
   (related : Slice basket.Related) (security : Std.Usize) (other : Std.Usize) :
@@ -590,8 +602,51 @@ def basket.is_related
   := do
   basket.is_related_loop related security other false 0#usize
 
+/-- [books::basket::bought_related]: loop body 0:
+    Source: 'src/basket.rs', lines 292:4-297:5 -/
+@[rust_loop_body]
+def basket.bought_related_loop.body
+  (buys : Slice basket.Bought) (related : Slice basket.Related)
+  (security : Std.Usize) (found : Bool) (j : Std.Usize) :
+  Result (ControlFlow (Bool × Std.Usize) Bool)
+  := do
+  let i := Slice.len buys
+  if j < i
+  then
+    let b ← Slice.index_usize buys j
+    let b1 ← basket.is_related related security b.security
+    let found1 ← if b1
+                   then ok true
+                   else ok found
+    let j1 ← j + 1#usize
+    ok (cont (found1, j1))
+  else ok (done found)
+
+/-- [books::basket::bought_related]: loop 0:
+    Source: 'src/basket.rs', lines 292:4-297:5 -/
+@[rust_loop]
+def basket.bought_related_loop
+  (buys : Slice basket.Bought) (related : Slice basket.Related)
+  (security : Std.Usize) (found : Bool) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun (found1, j1) => basket.bought_related_loop.body buys related security
+      found1 j1)
+    (found, j)
+
+/-- [books::basket::bought_related]:
+    Source: 'src/basket.rs', lines 289:0-299:1 -/
+@[reducible]
+def basket.bought_related
+  (buys : Slice basket.Bought) (related : Slice basket.Related)
+  (security : Std.Usize) :
+  Result Bool
+  := do
+  basket.bought_related_loop buys related security false 0#usize
+
 /-- [books::basket::lot_bars]:
-    Source: 'src/basket.rs', lines 279:0-292:1 -/
+    Source: 'src/basket.rs', lines 303:0-316:1 -/
 def basket.lot_bars
   (l : basket.HeldLot) (related : Slice basket.Related) (security : Std.Usize)
   (pool : Std.Usize) (ca : Bool) (today : Std.U64) (window : Std.U64) :
@@ -612,7 +667,7 @@ def basket.lot_bars
   else ok false
 
 /-- [books::basket::held_bars]: loop body 0:
-    Source: 'src/basket.rs', lines 306:4-311:5 -/
+    Source: 'src/basket.rs', lines 330:4-335:5 -/
 @[rust_loop_body]
 def basket.held_bars_loop.body
   (lots : Slice basket.HeldLot) (related : Slice basket.Related)
@@ -633,7 +688,7 @@ def basket.held_bars_loop.body
   else ok (done found)
 
 /-- [books::basket::held_bars]: loop 0:
-    Source: 'src/basket.rs', lines 306:4-311:5 -/
+    Source: 'src/basket.rs', lines 330:4-335:5 -/
 @[rust_loop]
 def basket.held_bars_loop
   (lots : Slice basket.HeldLot) (related : Slice basket.Related)
@@ -647,7 +702,7 @@ def basket.held_bars_loop
     (found, j)
 
 /-- [books::basket::held_bars]:
-    Source: 'src/basket.rs', lines 295:0-313:1 -/
+    Source: 'src/basket.rs', lines 319:0-337:1 -/
 @[reducible]
 def basket.held_bars
   (lots : Slice basket.HeldLot) (related : Slice basket.Related)
@@ -659,7 +714,7 @@ def basket.held_bars
     0#usize
 
 /-- [books::basket::check_losses]: loop body 0:
-    Source: 'src/basket.rs', lines 336:4-354:1
+    Source: 'src/basket.rs', lines 360:4-380:1
     Visibility: public -/
 @[rust_loop_body]
 def basket.check_losses_loop.body
@@ -685,12 +740,17 @@ def basket.check_losses_loop.body
         if b1
         then ok (done (2#u8, i))
         else
-          let b2 ←
-            basket.held_bars lots related lot.security lot.pool ca today window
+          let b2 ← basket.bought_related buys related lot.security
           if b2
-          then ok (done (3#u8, i))
-          else let i3 ← i + 1#usize
-               ok (cont i3)
+          then ok (done (2#u8, i))
+          else
+            let b3 ←
+              basket.held_bars lots related lot.security lot.pool ca today
+                window
+            if b3
+            then ok (done (3#u8, i))
+            else let i3 ← i + 1#usize
+                 ok (cont i3)
       else
         if ca
         then
@@ -699,19 +759,23 @@ def basket.check_losses_loop.body
           if b1
           then ok (done (2#u8, i))
           else
-            let b2 ←
-              basket.held_bars lots related lot.security lot.pool ca today
-                window
+            let b2 ← basket.bought_related buys related lot.security
             if b2
-            then ok (done (3#u8, i))
-            else let i3 ← i + 1#usize
-                 ok (cont i3)
+            then ok (done (2#u8, i))
+            else
+              let b3 ←
+                basket.held_bars lots related lot.security lot.pool ca today
+                  window
+              if b3
+              then ok (done (3#u8, i))
+              else let i3 ← i + 1#usize
+                   ok (cont i3)
         else let i3 ← i + 1#usize
              ok (cont i3)
   else ok (done (0#u8, 0#usize))
 
 /-- [books::basket::check_losses]: loop 0:
-    Source: 'src/basket.rs', lines 336:4-354:1
+    Source: 'src/basket.rs', lines 360:4-380:1
     Visibility: public -/
 @[rust_loop]
 def basket.check_losses_loop
@@ -726,7 +790,7 @@ def basket.check_losses_loop
     i
 
 /-- [books::basket::check_losses]:
-    Source: 'src/basket.rs', lines 327:0-354:1
+    Source: 'src/basket.rs', lines 351:0-380:1
     Visibility: public -/
 @[reducible]
 def basket.check_losses
@@ -738,19 +802,19 @@ def basket.check_losses
   basket.check_losses_loop sales lots buys related today window 0#usize
 
 /-- [books::basket::MILLION]
-    Source: 'src/basket.rs', lines 357:0-357:35
+    Source: 'src/basket.rs', lines 383:0-383:35
     Visibility: public -/
 @[global_simps, irreducible] def basket.MILLION : Std.U32 := 1000000#u32
 
 /-- [books::basket::scaled]:
-    Source: 'src/basket.rs', lines 360:0-362:1 -/
+    Source: 'src/basket.rs', lines 386:0-388:1 -/
 def basket.scaled (x : Std.U64) (m : Std.U32) : Result Std.U128 := do
   let i ← lift (UScalar.cast .U128 x)
   let i1 ← lift (UScalar.cast .U128 m)
   i * i1
 
 /-- [books::basket::outside]:
-    Source: 'src/basket.rs', lines 373:0-386:1
+    Source: 'src/basket.rs', lines 399:0-412:1
     Visibility: public -/
 def basket.outside
   (household : Std.U64) (stock : Std.U64) (lower : Std.U32) (upper : Std.U32) :
@@ -781,7 +845,7 @@ def basket.outside
     else ok 0#u64
 
 /-- [books::basket::beyond]:
-    Source: 'src/basket.rs', lines 390:0-393:1 -/
+    Source: 'src/basket.rs', lines 416:0-419:1 -/
 def basket.beyond
   (household : Std.U64) (stock : Std.U64) (lower : Std.U32) (upper : Std.U32) :
   Result Bool
@@ -794,7 +858,7 @@ def basket.beyond
        ok (i2 < i)
 
 /-- [books::basket::band_shortfall]:
-    Source: 'src/basket.rs', lines 400:0-414:1
+    Source: 'src/basket.rs', lines 426:0-440:1
     Visibility: public -/
 def basket.band_shortfall
   (household : Std.U64) (opening : Std.U64) (closing : Std.U64)

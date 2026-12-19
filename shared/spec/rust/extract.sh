@@ -31,6 +31,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::basket::check_sales --start-from books::basket::check_buys \
     --start-from books::basket::check_losses --start-from books::basket::outside \
     --start-from books::basket::band_shortfall \
+    --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
@@ -43,6 +44,7 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 (cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
+    --start-from taxes::holding \
     --start-from taxes::returns::sales::project --start-from taxes::payroll --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
@@ -51,7 +53,7 @@ mv "$tax_translation.tmp" "$tax_translation"
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
   for file in ../taxes/src/lib.rs ../taxes/src/schedule.rs ../taxes/src/us.rs ../taxes/src/canada.rs \
-      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/currency.rs ../taxes/src/canadian_claims.rs \
+      ../taxes/src/treaty.rs ../taxes/src/returns.rs ../taxes/src/returns/sales.rs ../taxes/src/currency.rs ../taxes/src/holding.rs ../taxes/src/canadian_claims.rs \
       ../taxes/src/us_elections.rs ../taxes/src/payroll.rs ../Merrillfront/Law/Extracted/Taxes.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done

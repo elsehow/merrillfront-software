@@ -1,7 +1,6 @@
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use tax::replacement_window::Window;
 
 fn example() -> Value {
     json!({
@@ -20,7 +19,6 @@ fn example() -> Value {
         "reported": {"gross_gains": "0", "gross_losses": "50"},
         "recent_losses": {},
         "replacement_groups": {},
-        "blocked_buys": [],
         "non_tradable": [],
         "composition": null,
         "tax": {"owner_index": 0, "owner_evidenced": true, "low": null, "high": null,
@@ -355,11 +353,7 @@ fn a_part_share_of_a_position_sold_in_every_lot_is_not_refused() {
 }
 
 #[test]
-fn a_barred_purchase_is_a_wash_sale_or_an_ineligible_one_by_why() {
-    let mut v = example();
-    v["blocked_buys"] = json!(["ALT"]);
-    let r = check(v);
-    assert!(violation(&r, "wash_sale") && !violation(&r, "buy_eligibility"));
+fn a_non_tradable_purchase_is_an_ineligible_one() {
     let mut v = example();
     v["non_tradable"] = json!(["ALT"]);
     let r = check(v);
@@ -375,17 +369,15 @@ fn a_second_purchase_of_a_symbol_is_a_mismatch_of_orders() {
 }
 
 /// The proved purchase check takes the statutory window as a number of days. A loss
-/// is recent exactly when the old condition said so: not after the day of the
-/// order, and within `Window::STATUTORY` of it.
+/// is recent when it is not after the day of the order and within 30 days of it.
 #[test]
 fn the_loss_window_the_proved_check_uses_is_the_statutory_one() {
     let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
-    assert_eq!(basket::window(as_of), Ok(30));
     for offset in -40_i64..=40 {
         let day = as_of + chrono::Duration::days(offset);
         let mut v = example();
         v["recent_losses"] = json!({"ALT": [day.to_string()]});
-        let old = day <= as_of && Window::STATUTORY.contains_delta(offset);
+        let old = day <= as_of && offset.unsigned_abs() <= 30;
         assert_eq!(
             violation(&check(v), "wash_sale"),
             old,
@@ -395,21 +387,17 @@ fn the_loss_window_the_proved_check_uses_is_the_statutory_one() {
 }
 
 /// The proved loss check takes the screening window as a number of days. A lot is
-/// recent exactly when the old condition said so: within `Window::screening(31)`
-/// of the day of the order, and not after it.
+/// recent when it is within 31 days of the day of the order, and not after it.
 #[test]
 fn the_loss_window_the_loss_check_uses_is_the_screening_one() {
     let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
-    let screening = Window::screening(31).unwrap();
-    assert_eq!(basket::radius(screening), Ok(31));
-    assert_eq!(basket::radius(Window::STATUTORY), Ok(30));
     for offset in -40_i64..=0 {
         let day = as_of + chrono::Duration::days(offset);
         let mut v = example();
         v["lots"][0]["acquired"] = json!(day.to_string());
         assert_eq!(
             violation(&check(v), "wash_sale"),
-            screening.contains_delta(offset),
+            offset.unsigned_abs() <= 31,
             "a lot acquired {offset} days from the order"
         );
     }
@@ -490,6 +478,22 @@ fn a_recent_lot_of_a_related_symbol_or_of_the_pool_bars_a_loss() {
     // The same Canadian pool does, for a Canadian loss.
     let r = check(with_lot("2026-11-10", json!({}), "OLD"));
     assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
+}
+
+#[test]
+fn a_purchase_of_a_related_symbol_bars_a_loss_one_way_only() {
+    // The loss is on OLD and the purchase is of ALT.
+    let with_group = |group: Value| {
+        let mut v = example();
+        v["replacement_groups"] = group;
+        check(v)
+    };
+    let r = with_group(json!({"OLD": ["ALT"]}));
+    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
+    let r = with_group(json!({"ALT": ["OLD"]}));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    let r = with_group(json!({}));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
 }
 
 #[test]

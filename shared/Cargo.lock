@@ -306,6 +306,7 @@ dependencies = [
  "clap",
  "domain",
  "market",
+ "rebalance",
  "rust_decimal",
  "scoring",
  "serde",

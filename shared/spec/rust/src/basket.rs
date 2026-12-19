@@ -210,7 +210,8 @@ pub struct Bought {
     pub pool: usize,
 }
 
-/// A loss on security `a` is barred by a recent acquisition of security `b`.
+/// A loss on security `a` is barred by a recent acquisition or a purchase of
+/// security `b`.
 #[derive(Clone, Copy)]
 pub struct Related {
     pub a: usize,
@@ -233,8 +234,17 @@ fn ca_loss(s: Sale) -> bool {
             || s.ca_proceeds < s.ca_cost2)
 }
 
+/// The days before and after a sale within which an acquisition replaces it:
+/// IRC §1091(a) and ITA s. 54 "superficial loss" both say 30
+/// (`Law/US/WashSale.lean`, `Law/Canada/SuperficialLoss.lean`).
+pub const REPLACEMENT_DAYS: u64 = 30;
+
+/// The window the order review's loss check uses: the statutory days and one
+/// spare day.
+pub const SCREENING_DAYS: u64 = REPLACEMENT_DAYS + 1;
+
 /// Whether `day` is at most `window` days from `today`, before or after.
-fn near(day: u64, today: u64, window: u64) -> bool {
+pub fn near(day: u64, today: u64, window: u64) -> bool {
     if day <= today {
         today - day <= window
     } else {
@@ -267,6 +277,20 @@ fn is_related(related: &[Related], security: usize, other: usize) -> bool {
     let mut j = 0;
     while j < related.len() {
         if related[j].a == security && related[j].b == other {
+            found = true;
+        }
+        j += 1;
+    }
+    found
+}
+
+/// Whether some purchase is of a security related to `security`: a listed pair
+/// has `security` as `a` and the purchase's security as `b`.
+fn bought_related(buys: &[Bought], related: &[Related], security: usize) -> bool {
+    let mut found = false;
+    let mut j = 0;
+    while j < buys.len() {
+        if is_related(related, security, buys[j].security) {
             found = true;
         }
         j += 1;
@@ -315,8 +339,8 @@ fn held_bars(
 /// Returns (0, 0) when every sale is admissible, otherwise (reason, index of the
 /// first sale that is not):
 /// 1 the sale names no lot (index of the sale);
-/// 2 it is at a loss and a purchase is of its security, or, for a Canadian loss,
-///   of its pool;
+/// 2 it is at a loss and a purchase is of its security, of a security related to
+///   it, or, for a Canadian loss, of its pool;
 /// 3 it is at a loss and a lot acquired within `window` days of `today` (before
 ///   or after) is of its security, of a security related to it, or, for a
 ///   Canadian loss, of its pool.
@@ -341,7 +365,9 @@ pub fn check_losses(
         let ca = ca_loss(s);
         if us_loss(s) || ca {
             let lot = lots[s.lot];
-            if bought_bars(buys, lot.security, lot.pool, ca) {
+            if bought_bars(buys, lot.security, lot.pool, ca)
+                || bought_related(buys, related, lot.security)
+            {
                 return (2, i);
             }
             if held_bars(lots, related, lot.security, lot.pool, ca, today, window) {

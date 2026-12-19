@@ -83,6 +83,7 @@ public import Merrillfront.Law.Engine.Proof.Gifts
 public import Merrillfront.Law.Engine.Proof.US
 public import Merrillfront.Law.Engine.Proof.Canada
 public import Merrillfront.Law.Engine.Proof.Payroll
+public import Merrillfront.Law.Engine.Proof.Holding
 public import Merrillfront.Law.Engine.Proof.Treaty
 public import Merrillfront.Law.Engine.Proof.Carryover
 public import Merrillfront.Law.Engine.Proof.Readers
@@ -102,6 +103,7 @@ public import Merrillfront.Household.BrokerSaleRows
 public import Merrillfront.Household.BrokerPurchases
 public import Merrillfront.Household.BrokerBasketCheck
 public import Merrillfront.Household.BrokerLossCheck
+public import Merrillfront.Household.BrokerWindow
 public import Merrillfront.Household.BrokerBandMeasure
 public import Merrillfront.Household.Spec
 public import Merrillfront.Household.Examples

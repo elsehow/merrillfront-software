@@ -513,6 +513,26 @@ fn a_recent_lot_of_a_related_security_refuses_a_loss_one_way_only() {
 }
 
 #[test]
+fn a_purchase_of_a_related_security_refuses_a_loss_one_way_only() {
+    // Lot 1 is security 2. A purchase of security 5 bars its loss when the pair
+    // lists the sold security first.
+    let buys = [Bought {
+        security: 5,
+        pool: 50,
+    }];
+    let related = [Related { a: 2, b: 5 }];
+    assert_eq!(check(&[us_loss(1)], &buys, &related), (2, 0));
+    assert_eq!(check(&[us_loss(1)], &buys, &[]), (0, 0));
+    assert_eq!(
+        check(&[us_loss(1)], &buys, &[Related { a: 5, b: 2 }]),
+        (0, 0)
+    );
+    // A gain is not refused, nor a loss on another security.
+    assert_eq!(check(&[gain(1)], &buys, &related), (0, 0));
+    assert_eq!(check(&[us_loss(2)], &buys, &related), (0, 0));
+}
+
+#[test]
 fn a_recent_lot_of_the_pool_refuses_only_a_canadian_loss() {
     let mut lots = lots_held();
     lots[3].pool = 20;

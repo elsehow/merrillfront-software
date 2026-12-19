@@ -31,47 +31,64 @@ pub enum GainCharacter {
     ShortTerm,
 }
 
+/// The proved calendar's date for a chrono date, nothing before year 0.
+fn proved_date(date: NaiveDate) -> Option<taxes::Date> {
+    Some(taxes::Date {
+        year: u128::try_from(date.year()).ok()?,
+        month: u128::from(date.month()),
+        day: u128::from(date.day()),
+    })
+}
+
+/// The chrono date of a proved date, nothing outside chrono's calendar.
+fn native_date(date: &taxes::Date) -> Option<NaiveDate> {
+    NaiveDate::from_ymd_opt(
+        i32::try_from(date.year).ok()?,
+        u32::try_from(date.month).ok()?,
+        u32::try_from(date.day).ok()?,
+    )
+}
+
 /// Classify a capital gain by holding period per IRC § 1222(3).
 ///
 /// "More than one year" is calendar-based, not day-counted: the long-term
 /// character begins on the day after the one-year anniversary of the
-/// acquisition date, regardless of leap years. We therefore compute the
-/// one-year anniversary by incrementing the calendar year (with a Feb-29
-/// fallback to Feb-28 per standard IRS holding-period practice) rather
-/// than adding 365 days — the latter mis-classifies acquisitions whose
-/// holding period crosses a leap day.
+/// acquisition date, regardless of leap years. The proved
+/// `taxes::holding::long_term` decides it. A date before year 0 has no
+/// holding period.
 pub fn classify_holding_period(acquired: NaiveDate, disposed: NaiveDate) -> GainCharacter {
-    let anniversary = long_term_anniversary(acquired);
-    if disposed > anniversary {
+    let (acquired, disposed) = (proved_date(acquired), proved_date(disposed));
+    let (Some(acquired), Some(disposed)) = (acquired, disposed) else {
+        panic!("a holding period is dated in year 0 or later");
+    };
+    if taxes::holding::long_term(&acquired, &disposed) {
         GainCharacter::LongTerm
     } else {
         GainCharacter::ShortTerm
     }
 }
 
-/// Last short-term day under IRC §1222(3), including the leap-day boundary.
+/// Last short-term day under IRC §1222(3), including the leap-day boundary:
+/// the proved `taxes::holding::holding_anniversary`. A date whose anniversary
+/// is outside chrono's calendar is its own.
 pub fn long_term_anniversary(acquired: NaiveDate) -> NaiveDate {
-    acquired
-        .with_year(acquired.year() + 1)
-        .or_else(|| {
-            // Feb-29 acquired → Feb-29 next year doesn't exist (next year is
-            // not a leap year). IRS holding-period practice rolls back to
-            // Feb-28; the long-term character then begins Mar-1.
-            NaiveDate::from_ymd_opt(acquired.year() + 1, acquired.month(), acquired.day() - 1)
-        })
+    proved_date(acquired)
+        .and_then(|date| native_date(&taxes::holding::holding_anniversary(&date)))
         .unwrap_or(acquired)
 }
 
 /// Equivalent long-term holding coordinate for property whose inherited basis
-/// is established under IRC §1014. IRC §1223(9) treats an eligible disposition
-/// within the first year as held for more than one year. This coordinate also
-/// keeps later dispositions long-term through the ordinary classifier.
-/// It is NOT an actual purchase date or a determination of §1014 eligibility.
+/// is established under IRC §1014, from the proved
+/// `taxes::holding::inherited_holding_start`. IRC §1223(9) treats an eligible
+/// disposition within the first year as held for more than one year. This
+/// coordinate also keeps later dispositions long-term through the ordinary
+/// classifier. It is NOT an actual purchase date or a determination of §1014
+/// eligibility.
 /// <https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title26-section1223>
 pub fn inherited_holding_start(death: NaiveDate) -> Result<NaiveDate, &'static str> {
-    death
-        .checked_sub_months(chrono::Months::new(12))
-        .and_then(|date| date.pred_opt())
+    proved_date(death)
+        .and_then(|date| taxes::holding::inherited_holding_start(&date))
+        .and_then(|start| native_date(&start))
         .ok_or("inherited holding coordinate exceeds calendar range")
 }
 

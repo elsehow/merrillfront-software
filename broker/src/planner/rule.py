@@ -19,7 +19,6 @@ from .instruments import NON_TRADABLE
 from .optimizer.native import invoke
 from .optimizer.trade_plan import BuyAction, SellAction, TradePlan
 from .optimizer.types import BuyOrder
-from .wash import build_recent_buys, is_wash_restricted, symbols_with_recent_loss_sales
 
 
 def funds(inputs):
@@ -35,19 +34,16 @@ def funds(inputs):
     return stock, bond
 
 
-def sellable_lots(inputs, buys):
+def sellable_lots(inputs):
     """The lots the rule may sell, as `{lot, bond}` rows of its request.
 
     Left out: positions that cannot be traded or have no class, lots the caller
-    blocked, lots of less than one share, a lot at a loss in either country
-    whose symbol or an equivalent was bought inside the wash-sale window or is
-    about to be bought, and a lot the books could not tell from another
-    (no broker lot reference and an identical twin). Rust decides which
-    stock lots wait for the long-term rate.
+    blocked, lots of less than one share, and a lot the books could not tell
+    from another (no broker lot reference and an identical twin). The rule
+    holds back a lot at a loss that the replacement rules bar, and which stock
+    lots wait for the long-term rate.
     """
-    portfolio, policy, equivalents = inputs.portfolio, inputs.composition_policy, inputs.equivalents
-    today, recent = clock.today(), build_recent_buys(portfolio.lots)
-    canadian = inputs.joint_tax.ca_gain_low_per_lot if inputs.joint_tax is not None else {}
+    portfolio, policy = inputs.portfolio, inputs.composition_policy
 
     def identity(lot):
         return (lot.symbol, lot.lot_id, lot.open_date, lot.holding_period_date, lot.quantity, lot.cost_basis)
@@ -60,10 +56,6 @@ def sellable_lots(inputs, buys):
                 or lot.market_price <= 0 or asset_class not in ('Equity', 'Reit', 'Bond')):
             continue
         if (not lot.lot_id or getattr(lot, 'originating_reference', False)) and twins[identity(lot)] > 1:
-            continue
-        at_a_loss = lot.unrealized_pnl < 0 or canadian.get(i, 0) < 0
-        if at_a_loss and (is_wash_restricted(lot.symbol, equivalents, recent, today)
-                          or any(buy == lot.symbol or equivalents.are_equivalent(buy, lot.symbol) for buy in buys)):
             continue
         rows.append(dict(lot=i, bond=asset_class == 'Bond'))
     return rows
@@ -86,11 +78,6 @@ def propose(inputs, prices, quote_dates):
     portfolio, config, mapping = inputs.portfolio, inputs.config, inputs.mapping
     policy, settings = inputs.composition_policy, config.rule
     today = clock.today()
-    # A loss realized in the last 30 days makes its symbol unbuyable (§1091).
-    blocked = symbols_with_recent_loss_sales(portfolio.realized_trades, as_of=today)
-    for symbol in (stock, bond):
-        if symbol in blocked or symbol in NON_TRADABLE:
-            raise ValueError(f'{symbol} cannot be bought now: a loss on it was realized in the last 30 days')
     packet = prepare(policy, inputs, SimpleNamespace(buy_sym_idx=(stock, bond)))
     if packet['source_id'] != _source(portfolio):
         raise ValueError('Frozen composition evidence differs from the source portfolio')
@@ -110,7 +97,7 @@ def propose(inputs, prices, quote_dates):
                    quantity=lot.quantity, basis_usd=lot.cost_basis, price_usd=lot.market_price,
                    acquired=lot.open_date.isoformat(), holding_started=lot.holding_period_date.isoformat(),
                    exposure=exposures[lot.symbol]) for lot in portfolio.lots],
-        offered=sellable_lots(inputs, (stock, bond)),
+        offered=sellable_lots(inputs),
         band={key: getattr(settings, key) for key in
               ('lower_trigger', 'lower_destination', 'upper_destination', 'upper_trigger')},
         max_gain_per_excess=settings.max_gain_per_excess, min_excess_share=settings.min_excess_share,
@@ -124,7 +111,7 @@ def propose(inputs, prices, quote_dates):
         recent_losses=recent_losses,
         replacement_groups={symbol: sorted(inputs.equivalents.get_equivalents(symbol)) for symbol in symbols}
         if inputs.equivalents is not None else {},
-        blocked_buys=sorted(blocked), non_tradable=sorted(NON_TRADABLE),
+        non_tradable=sorted(NON_TRADABLE),
         composition=packet['request'],
         tax=_tax_context(inputs.joint_tax, portfolio, [stock, bond]) if inputs.joint_tax is not None else None))
     reply = invoke('propose', request)

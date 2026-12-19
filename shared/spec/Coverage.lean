@@ -19,6 +19,8 @@ import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.Sales
 import Merrillfront.Law.Engine.Proof.SalesAnnual
 import Merrillfront.Law.Engine.Proof.SalesAllocation
+import Merrillfront.Law.Engine.Proof.Holding
+import Merrillfront.Household.BrokerWindow
 
 /-!
 # Rust operations with a direct proof
@@ -58,6 +60,14 @@ run_cmd do
   covers ``books.Books.acquire ``RustBooks.acquire_spec
   covers ``books.Books.sell ``RustBooks.sell_spec
   covers ``books.Books.pass ``RustBooks.pass_spec
+
+  -- The US holding period on dates that are days.
+  covers ``taxes.holding.is_leap ``RustTaxes.holding_is_leap_spec
+  covers ``taxes.holding.days_in ``RustTaxes.holding_days_in_spec
+  covers ``taxes.holding.before ``RustTaxes.holding_before_spec
+  covers ``taxes.holding.holding_anniversary ``RustTaxes.holding_anniversary_spec
+  covers ``taxes.holding.long_term ``RustTaxes.holding_long_term_spec
+  covers ``taxes.holding.inherited_holding_start ``RustTaxes.holding_inherited_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
@@ -151,6 +161,9 @@ run_cmd do
   -- The loss check: when it accepts, no sale at a loss stands beside a purchase or a recent
   -- acquisition that bars it. And the distance stock ends outside its band.
   covers ``books.basket.check_losses ``Merrillfront.BrokerCash.Native.check_losses_spec
+  covers ``books.basket.near ``Merrillfront.BrokerCash.Native.near_spec
+  covers ``books.basket.REPLACEMENT_DAYS ``Merrillfront.BrokerCash.Native.replacement_days_spec
+  covers ``books.basket.SCREENING_DAYS ``Merrillfront.BrokerCash.Native.screening_days_spec
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_spec
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_total
   covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec

@@ -94,6 +94,9 @@ no security is bought twice. The caller supplies the conversion of shares to
 units, which securities are barred, the loss days (as day numbers), and the
 window.
 
+`Native.replacement_days_spec` and `Native.screening_days_spec` say the review's window is the 30 days
+of both laws, and the loss check's one more; `Native.near_spec` is the test of a day against a window.
+
 `Native.check_losses_spec` is about the loss check, which also never fails. A
 sale is given in cents: the lot, the gross proceeds, the commission and the cost
 released, and, when it has a Canadian result, the proceeds after commission (with
@@ -101,7 +104,7 @@ a flag for proceeds below zero) and the three Canadian costs. It is at a loss in
 US dollars when the gross proceeds are below commission plus cost, and in
 Canadian dollars when the proceeds are below zero or below one of the three
 costs. When the check accepts, for every sale at a loss no purchase is of the
-security of its lot, no lot acquired within the window of today (before or after)
+security of its lot or of one the pair list relates to it, no lot acquired within the window of today (before or after)
 is of that security or of a security the pair list relates to it, and, for a
 Canadian loss only, no purchase and no such lot is of the lot's Canadian pool.
 The caller supplies the amounts in cents, a security index and a pool index for

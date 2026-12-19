@@ -203,11 +203,12 @@ A directly held stock waits for the long-term rate: a gain lot that is not yet
 long-term is not sold, and none is sold while the stock's last gain lot turns
 long-term by December 31. Funds do not wait. Held-back stocks appear in
 `deferred_consolidations`. The rule offers no lot that cannot be sold: a
-non-tradable or unclassified position, a lot of less than one share, a lot at a
-loss in either country whose symbol or an equivalent was bought inside the
-replacement window or is about to be bought, and a lot indistinguishable from an
-identical twin that has no broker lot reference. A loss realized on the
-benchmark or bond fund in the last 30 days stops the proposal.
+non-tradable or unclassified position, a lot of less than one share, and a lot
+indistinguishable from an identical twin that has no broker lot reference. The
+rule itself, in Rust, also holds back a lot at a loss in either country whose
+symbol or an equivalent was acquired inside the replacement window or is about to
+be bought. A loss realized on the benchmark or bond fund in the last 30 days stops
+the proposal.
 
 The owner states the settings in a `rule:` block of `config.yaml`. All nine keys
 are required, there are no defaults, and no other key is accepted:

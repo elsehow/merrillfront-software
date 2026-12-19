@@ -12,6 +12,8 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use tax_optimize::composition_optimizer::OptimizerRequest;
 
+use books::basket::{SCREENING_DAYS, near};
+
 use crate::rule::{self, Basket};
 use crate::verify::{self, Receipt, TaxContext, Weights};
 
@@ -58,7 +60,6 @@ pub struct Request {
     fees: rule::Fees,
     recent_losses: BTreeMap<String, Vec<NaiveDate>>,
     replacement_groups: BTreeMap<String, BTreeSet<String>>,
-    blocked_buys: BTreeSet<String>,
     non_tradable: BTreeSet<String>,
     composition: OptimizerRequest,
     tax: Option<TaxContext>,
@@ -70,8 +71,53 @@ pub struct Proposed {
     pub receipt: Receipt,
 }
 
-/// The rule's view of the request: the offered lots and the quotes.
+/// Whether the symbol or one of the symbols the request lists with it is `other`.
+fn listed_with(request: &Request, symbol: &str, other: &str) -> bool {
+    symbol == other
+        || request
+            .replacement_groups
+            .get(symbol)
+            .is_some_and(|group| group.contains(other))
+}
+
+/// Whether the offered lot `at` is held back for the replacement rules: it is
+/// at a loss, in US dollars at the marks or in Canadian dollars at the low-gain
+/// estimate of its Canadian cost, and its symbol, or one the request lists with it, was
+/// acquired within the screening window of the day of the order (by any lot,
+/// before or after, tested by the proved `near`), or is one of the two funds the
+/// rule buys or listed with one of them.
+fn held_for_replacement(request: &Request, at: usize) -> bool {
+    let lot = &request.lots[at];
+    let market = lot.quantity * lot.price_usd;
+    let low_loss = request.tax.as_ref().and_then(|tax| {
+        let cost = tax.native_basis.get(&at)?.costs_cad[1];
+        Some(market / tax.reference.usd_per_cad < cost)
+    });
+    if !(market < lot.basis_usd || low_loss == Some(true)) {
+        return false;
+    }
+    let today = verify::day(request.as_of);
+    request.lots.iter().any(|other| {
+        listed_with(request, &lot.symbol, &other.symbol)
+            && near(verify::day(other.acquired), today, SCREENING_DAYS)
+    }) || [&request.stock_buy, &request.bond_buy]
+        .into_iter()
+        .any(|fund| listed_with(request, &lot.symbol, &fund.symbol))
+}
+
+/// The rule's view of the request: the offered lots, less those held back for
+/// the replacement rules, and the quotes.
 pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
+    if let Some(symbol) = verify::unbuyable(
+        [&request.stock_buy.symbol, &request.bond_buy.symbol].map(String::as_str),
+        request.non_tradable.iter(),
+        &request.recent_losses,
+        request.as_of,
+    ) {
+        return Err(format!(
+            "{symbol} cannot be bought now: a loss on it was realized in the last 30 days"
+        ));
+    }
     let mut seen = BTreeSet::new();
     let mut lots = Vec::with_capacity(request.offered.len());
     for offer in &request.offered {
@@ -81,6 +127,9 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
             .ok_or_else(|| format!("offered lot {} is not one of the lots", offer.lot))?;
         if !seen.insert(offer.lot) {
             return Err(format!("lot {} is offered twice", offer.lot));
+        }
+        if held_for_replacement(request, offer.lot) {
+            continue;
         }
         lots.push(rule::Lot {
             lot: offer.lot,
@@ -200,7 +249,6 @@ pub(crate) fn verifier_request(
         },
         recent_losses: request.recent_losses,
         replacement_groups: request.replacement_groups,
-        blocked_buys: request.blocked_buys,
         non_tradable: request.non_tradable,
         composition: Some(request.composition),
         tax: request.tax,

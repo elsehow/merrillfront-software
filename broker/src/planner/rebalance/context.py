@@ -220,7 +220,7 @@ class Context:
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
         values.update(
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},
-            # Pairs the wash screen treats as related.
+            # Pairs the replacement rules treat as related.
             equivalents={s: sorted(self.equivalents.get_equivalents(s)) for s in self.tradable_symbols
                          if self.equivalents.get_equivalents(s)},
             security_classes=self.security_classes,

@@ -10,6 +10,7 @@ use books::broker_cash as cash;
 mod basket;
 mod ledger;
 mod reprice;
+pub(crate) use basket::{day, unbuyable};
 pub(crate) use reprice::TaxContext;
 #[cfg(test)]
 mod tests;
@@ -37,7 +38,6 @@ pub struct Request {
     pub(crate) reported: Reported,
     pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
-    pub(crate) blocked_buys: BTreeSet<String>,
     pub(crate) non_tradable: BTreeSet<String>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
     pub(crate) tax: Option<TaxContext>,

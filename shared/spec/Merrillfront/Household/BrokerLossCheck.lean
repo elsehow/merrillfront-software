@@ -20,7 +20,7 @@ zero or below one of the three costs. A lot is recent when its day is at most
 `window` days from today, before or after.
 
 When the check accepts, for every sale at a loss, of lot `k`: no purchase is of
-the security of `k`, and no recent lot is of that security or of a security
+the security of `k` or of one the pair list relates to it, and no recent lot is of that security or of a security
 related to it (the pair is not listed); and, when the loss is a Canadian one,
 no purchase and no recent lot is of the Canadian pool of `k`. A loss that is
 only a US loss ignores the pool. The check does not fail, whatever it is given.
@@ -49,13 +49,14 @@ def CaLoss (s : Sale) : Prop :=
 def Near (day today window : ℕ) : Prop :=
   day ≤ today + window ∧ today ≤ day + window
 
-/-- What an accepted loss on `lot` guarantees: no purchase is of its security;
-no lot acquired near today is of its security, or of a security `lot`'s security
+/-- What an accepted loss on `lot` guarantees: no purchase is of its security or
+of a security the pair list relates to it; no lot acquired near today is of its security, or of a security `lot`'s security
 is related to; and, when `ca` holds, no purchase and no recent lot is of its
 pool. -/
 def Cleared (lots : List HeldLot) (buys : List Bought) (related : List Related)
     (today window : ℕ) (lot : HeldLot) (ca : Prop) : Prop :=
   (∀ b ∈ buys, b.security.val ≠ lot.security.val) ∧
+  (∀ b ∈ buys, ∀ p ∈ related, ¬ (p.a.val = lot.security.val ∧ p.b.val = b.security.val)) ∧
   (ca → ∀ b ∈ buys, b.pool.val ≠ lot.pool.val) ∧
   ∀ l ∈ lots, Near l.day.val today window →
     l.security.val ≠ lot.security.val ∧
@@ -134,7 +135,7 @@ private theorem ca_loss_spec (s : Sale) : ca_loss s ⦃ r => (r = true ↔ CaLos
   · rename_i hc
     simp [hc]
 
-private theorem near_spec (day today window : U64) :
+theorem near_spec (day today window : U64) :
     near day today window ⦃ r => (r = true ↔ Near day.val today.val window.val) ⦄ := by
   unfold near Near
   split
@@ -349,17 +350,63 @@ private theorem held_bars_spec (lots : Slice HeldLot) (related : Slice Related)
           (ca = true ∧ s.pool.val = pool.val))))
   · simp
 
+/-- Some purchase is of a security that a listed pair relates to `security`. -/
+private theorem bought_related_spec (buys : Slice Bought) (related : Slice Related) (security : Usize) :
+    bought_related buys related security ⦃ r => (r = true ↔ ∃ b ∈ buys.val, ∃ p ∈ related.val,
+      p.a.val = security.val ∧ p.b.val = b.security.val) ⦄ := by
+  unfold bought_related bought_related_loop
+  apply loop.spec_decr_nat (measure := fun (_, j) => buys.val.length - j.val)
+    (inv := fun (found, j) => j.val ≤ buys.val.length ∧
+      (found = true ↔ ∃ m, m < j.val ∧ ∃ s, buys.val[m]? = some s ∧
+        ∃ p ∈ related.val, p.a.val = security.val ∧ p.b.val = s.security.val))
+  · rintro ⟨found, j⟩ ⟨le, iff⟩
+    simp only
+    simp only [bought_related_loop.body]
+    split
+    · have lt : j.val < buys.val.length := by scalar_tac
+      step with Slice.index_usize_spec buys j lt as ⟨y, hy⟩
+      have hy' : buys.val[j.val]? = some y := by simp [hy]
+      apply WP.spec_bind (is_related_spec related security y.security)
+      intro b hb
+      split
+      · rename_i eb
+        simp only [bind_ok]
+        step as ⟨k, hk⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hk]
+        simp only [true_iff]
+        exact ⟨j.val, by omega, y, hy', hb.mp eb⟩
+      · rename_i eb
+        simp only [bind_ok]
+        step as ⟨k, hk⟩
+        refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+        rw [hk, iff, exists_idx_succ hy']
+        constructor
+        · intro hf; exact Or.inl hf
+        · rintro (hf | hf)
+          · exact hf
+          · exact absurd (hb.mpr hf) eb
+    · have : j.val = buys.val.length := by scalar_tac
+      rw [this] at iff
+      simp only [WP.spec_ok]
+      exact iff.trans (exists_idx_iff buys.val
+        (fun s => ∃ p ∈ related.val, p.a.val = security.val ∧ p.b.val = s.security.val))
+  · simp
+
 private theorem cleared_of {lots : List HeldLot} {buys : List Bought} {related : List Related}
     {today window : ℕ} {lot : HeldLot} {ca : Bool} {c : Prop} (hc : ca = true ↔ c)
     (n1 : ¬ ∃ b ∈ buys, b.security.val = lot.security.val ∨
       (ca = true ∧ b.pool.val = lot.pool.val))
+    (n3 : ¬ ∃ b ∈ buys, ∃ p ∈ related, p.a.val = lot.security.val ∧ p.b.val = b.security.val)
     (n2 : ¬ ∃ l ∈ lots, Near l.day.val today window ∧ (l.security.val = lot.security.val ∨
       (∃ p ∈ related, p.a.val = lot.security.val ∧ p.b.val = l.security.val) ∨
       (ca = true ∧ l.pool.val = lot.pool.val))) :
     Cleared lots buys related today window lot c := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_⟩
   · intro b hb e
     exact n1 ⟨b, hb, Or.inl e⟩
+  · intro b hb p hp e
+    exact n3 ⟨b, hb, p, hp, e⟩
   · intro h b hb e
     exact n1 ⟨b, hb, Or.inr ⟨hc.mpr h, e⟩⟩
   · intro l hl near
@@ -409,6 +456,11 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
           split
           · simp
           · rename_i n1
+            apply WP.spec_bind (bought_related_spec buys related lot.security)
+            intro b4 hb4
+            split
+            · simp
+            rename_i n4
             apply WP.spec_bind (held_bars_spec lots related lot.security lot.pool ca today window)
             intro b2 hb2
             split
@@ -423,7 +475,7 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
                 rw [hs'] at hs''
                 cases hs''
                 exact ⟨lot, hlot', fun _ => cleared_of hca (fun h => n1 (hb1.mpr h))
-                  (fun h => n2 (hb2.mpr h))⟩
+                  (fun h => n4 (hb4.mpr h)) (fun h => n2 (hb2.mpr h))⟩
         · rename_i eus
           split
           · rename_i eca
@@ -434,6 +486,11 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
             split
             · simp
             · rename_i n1
+              apply WP.spec_bind (bought_related_spec buys related lot.security)
+              intro b4 hb4
+              split
+              · simp
+              rename_i n4
               apply WP.spec_bind
                 (held_bars_spec lots related lot.security lot.pool ca today window)
               intro b2 hb2
@@ -449,7 +506,7 @@ private theorem losses_loop_spec (sales : Slice Sale) (lots : Slice HeldLot)
                   rw [hs'] at hs''
                   cases hs''
                   exact ⟨lot, hlot', fun _ => cleared_of hca (fun h => n1 (hb1.mpr h))
-                    (fun h => n2 (hb2.mpr h))⟩
+                    (fun h => n4 (hb4.mpr h)) (fun h => n2 (hb2.mpr h))⟩
           · rename_i eca
             step as ⟨k, hk⟩
             refine ⟨by scalar_tac, ?_, by scalar_tac⟩
@@ -484,6 +541,7 @@ theorem check_losses_spec (sales : Slice Sale) (lots : Slice HeldLot)
       ∀ s ∈ sales.val, ∃ lot, lots.val[s.lot.val]? = some lot ∧
         (UsLoss s ∨ CaLoss s →
           (∀ b ∈ buys.val, b.security.val ≠ lot.security.val) ∧
+          (∀ b ∈ buys.val, ∀ p ∈ related.val, ¬ (p.a.val = lot.security.val ∧ p.b.val = b.security.val)) ∧
           (CaLoss s → ∀ b ∈ buys.val, b.pool.val ≠ lot.pool.val) ∧
           ∀ l ∈ lots.val, Near l.day.val today.val window.val →
             l.security.val ≠ lot.security.val ∧

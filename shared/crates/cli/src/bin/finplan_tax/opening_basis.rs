@@ -3,18 +3,16 @@
 //! Each row gives a position's shares, its USD value at the opening date and
 //! an estimate of its CAD cost per USD of that value, with a low and a high
 //! bound. Rows that name one identical property share a cost pool. A row's
-//! cost is the amount the pool would release if those shares were sold.
+//! cost is the amount the proved books (`books::Books`) release from the pool
+//! if those shares were sold, in whole cents (`rebalance::opening_cost`).
 
 use anyhow::{Context, Result, ensure};
 use domain::currency::{CAD, Currency, USD};
-use domain::id::MemberId;
-use domain::quantity::Share;
+use rebalance::opening_cost::{Row, released};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use tax::ca::acb::AcbProjection;
 use tax::ca::identical_property::pool_key;
-use tax::quantity::{ExactQuantity, ExactUnits};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -26,7 +24,7 @@ pub(super) struct Request {
 #[serde(deny_unknown_fields)]
 struct Lot {
     symbol: String,
-    shares: ExactQuantity<Share>,
+    shares: Decimal,
     opening_value: Currency<USD>,
     cad_per_usd: Estimate<Decimal>,
 }
@@ -76,75 +74,56 @@ pub(super) fn pools(request: PoolRequest) -> Result<Pools> {
     Ok(Pools { pools })
 }
 
-/// One taxpayer's pools under the low, reference and high estimates.
+/// One taxpayer's pools under the low, reference and high estimates: each row's
+/// cost is what the proved books release when its shares leave its pool.
 pub(super) fn evaluate(request: Request) -> Result<OpeningBasis> {
-    let owner = MemberId::from_path_local(0, 0);
-    let mut books = [(); 3].map(|()| AcbProjection::<Share>::new());
-    let mut keys = Vec::with_capacity(request.lots.len());
+    let mut pools = Vec::with_capacity(request.lots.len());
+    let mut rows = Vec::with_capacity(request.lots.len());
     for lot in &request.lots {
         let Estimate { low, value, high } = lot.cad_per_usd;
         ensure!(
             !lot.symbol.trim().is_empty()
-                && lot.shares.amount() > Decimal::ZERO
+                && lot.shares > Decimal::ZERO
                 && lot.opening_value.amount() > Decimal::ZERO
                 && Decimal::ZERO <= low
                 && low <= value
                 && value <= high,
             "invalid opening basis row"
         );
-        let key = pool_key(&lot.symbol);
-        let opening = ExactUnits::from_decimal(lot.opening_value.amount());
-        for (book, rate) in books.iter_mut().zip([low, value, high]) {
-            let cost = opening
-                .multiply_money(rate)
-                .context("opening cost overflow")?;
-            acquire(book, owner, &key, lot.shares.clone(), Currency::new(cost))?;
-        }
-        keys.push(key);
+        let cost = |rate: Decimal| {
+            lot.opening_value
+                .amount()
+                .checked_mul(rate)
+                .context("opening cost overflow")
+        };
+        pools.push(pool_key(&lot.symbol));
+        rows.push((lot.shares, [cost(low)?, cost(value)?, cost(high)?]));
     }
-    let lots = request
-        .lots
-        .iter()
-        .zip(keys)
-        .map(|(lot, pool)| {
-            let [low, value, high] = [0, 1, 2].map(|scenario| {
-                lot.shares
-                    .amount()
-                    .multiply_money(books[scenario].acb_per_unit(owner, &pool).amount())
-                    .map(Currency::new)
-            });
-            let cost = Estimate {
-                low: low.context("opening cost overflow")?,
-                value: value.context("opening cost overflow")?,
-                high: high.context("opening cost overflow")?,
-            };
-            Ok(LotCost { pool, cost })
+    let costs = released(
+        &pools
+            .iter()
+            .zip(&rows)
+            .map(|(pool, (shares, costs))| Row {
+                pool,
+                shares: *shares,
+                costs: *costs,
+            })
+            .collect::<Vec<_>>(),
+    )
+    .map_err(anyhow::Error::msg)?;
+    let lots = pools
+        .into_iter()
+        .zip(costs)
+        .map(|(pool, [low, value, high])| LotCost {
+            pool,
+            cost: Estimate {
+                low: Currency::new(low),
+                value: Currency::new(value),
+                high: Currency::new(high),
+            },
         })
-        .collect::<Result<_>>()?;
+        .collect();
     Ok(OpeningBasis { lots })
-}
-
-/// Check that the pooled cost stays representable before the pool, which
-/// asserts on its inputs, receives the acquisition.
-fn acquire(
-    book: &mut AcbProjection<Share>,
-    owner: MemberId,
-    pool: &str,
-    shares: ExactQuantity<Share>,
-    cost: Currency<CAD>,
-) -> Result<()> {
-    let total = book
-        .total_acb(owner, pool)
-        .amount()
-        .checked_add(cost.amount())
-        .context("ACB total overflow")?;
-    let units = book.units(owner, pool).amount().add(&shares.amount());
-    let rate = units
-        .divide_money(total)
-        .context("ACB unit cost overflow")?;
-    units.multiply_money(rate).context("ACB total overflow")?;
-    book.observe_exact_cost(owner, pool, shares, cost);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -216,14 +195,14 @@ mod tests {
     }
 
     #[test]
-    fn a_repeating_unit_cost_keeps_the_pool_total_to_twenty_places() {
+    fn a_repeating_unit_cost_keeps_the_pool_total_to_the_cent() {
         let result = costs(json!([
             lot("ELM", "1", "100", ["1", "1", "1"]),
             lot("ELM", "2", "100", ["1", "1", "1"]),
         ]));
         let lots = result["lots"].as_array().unwrap();
         let total = decimal(&lots[0]["cost"]["value"]) + decimal(&lots[1]["cost"]["value"]);
-        assert!((total - Decimal::from(200)).abs() < Decimal::new(1, 20));
+        assert!((total - Decimal::from(200)).abs() <= Decimal::new(1, 2));
     }
 
     #[test]

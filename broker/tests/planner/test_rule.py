@@ -23,10 +23,10 @@ def lot(symbol='INVENTED_A', quantity=10, basis=50, price=10, opened=OLD, **kwar
     return TaxLot(symbol, D(quantity), D(basis), opened, D(price), opened, **kwargs)
 
 
-def offered(case, lots, buys=BUYS, classes=None, **changes):
+def offered(case, lots, classes=None, **changes):
     policy = replace(case.composition_policy, security_classes={**case.composition_policy.security_classes, **(classes or {})})
     inputs = replace(case, portfolio=replace(case.portfolio, lots=tuple(lots)), composition_policy=policy, **changes)
-    return [row['lot'] for row in rule.sellable_lots(inputs, buys)]
+    return [row['lot'] for row in rule.sellable_lots(inputs)]
 
 
 def test_positions_that_cannot_be_traded_are_not_offered(case):
@@ -39,21 +39,13 @@ def test_a_lot_the_caller_blocked_is_not_offered(case):
     assert offered(case, lots, blocked_sales=frozenset({1})) == [0]
 
 
-def test_a_loss_lot_after_a_recent_purchase_of_its_symbol_waits(case):
+def test_loss_lots_are_offered_and_the_rule_holds_back_those_the_replacement_rules_bar(case):
+    # A recent purchase of the symbol or an equivalent, or a fund about to be bought, would hold a loss lot
+    # back; the rule decides that in Rust (`proposal::tests`), so the courier offers every sellable lot.
     recent = DAY - timedelta(days=5)
     lots = [lot(basis=200, lot_id='loss'), lot(basis=50, opened=recent, lot_id='new'),
-            lot('INVENTED_B', basis=200, lot_id='other loss'), lot('INVENTED_B', basis=50, lot_id='other gain')]
-    # INVENTED_A and INVENTED_B are equivalents, so a recent purchase of either holds back a loss lot of both.
-    assert offered(case, lots) == [1, 3]
-    # A gain is never held back; a loss lot with no recent purchase is offered.
-    assert offered(case, lots[:1]) == [0]
-
-
-def test_a_loss_lot_of_a_symbol_about_to_be_bought_or_its_equivalent_waits(case):
-    lots = [lot('VT', basis=200, lot_id='a'), lot('VT', basis=50, lot_id='b'),
-            lot('INVENTED_A', basis=200, lot_id='c'), lot('INVENTED_A', basis=50, lot_id='d')]
-    assert offered(case, lots) == [1, 2, 3]
-    assert offered(case, lots, buys=('INVENTED_B', BOND)) == [0, 1, 3]
+            lot('VT', basis=200, lot_id='fund loss'), lot('INVENTED_B', basis=50, lot_id='gain')]
+    assert offered(case, lots) == [0, 1, 2, 3]
 
 
 def test_identical_twins_without_a_broker_lot_reference_are_not_offered(case):
@@ -66,7 +58,7 @@ def test_identical_twins_without_a_broker_lot_reference_are_not_offered(case):
 
 
 def test_rows_name_the_lot_and_whether_it_is_a_bond(case):
-    [row] = rule.sellable_lots(replace(case, portfolio=replace(case.portfolio, lots=(lot(lot_id='a'),))), BUYS)
+    [row] = rule.sellable_lots(replace(case, portfolio=replace(case.portfolio, lots=(lot(lot_id='a'),))))
     assert row == dict(lot=0, bond=False)
 
 

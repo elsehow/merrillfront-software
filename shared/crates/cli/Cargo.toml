@@ -15,6 +15,7 @@ anyhow       = "1"
 clap         = { version = "4", features = ["derive"] }
 domain       = { path = "../domain" }
 market       = { path = "../market" }
+rebalance    = { path = "../rebalance" }
 rust_decimal = { workspace = true }
 scoring      = { path = "../scoring" }
 serde        = { workspace = true }

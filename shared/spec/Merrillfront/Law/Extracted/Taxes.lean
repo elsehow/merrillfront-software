@@ -53,7 +53,7 @@ def schedule.rate_of
   i / 1000000#u128
 
 /-- [taxes::sub]:
-    Source: 'src/lib.rs', lines 60:0-66:1
+    Source: 'src/lib.rs', lines 61:0-67:1
     Visibility: public -/
 def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a < b
@@ -151,7 +151,7 @@ def canada.lowest (p : canada.Part) : Result Std.U128 := do
   else ok p.schedule.top
 
 /-- [taxes::min]:
-    Source: 'src/lib.rs', lines 78:0-84:1
+    Source: 'src/lib.rs', lines 79:0-85:1
     Visibility: public -/
 def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -159,7 +159,7 @@ def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok b
 
 /-- [taxes::div]:
-    Source: 'src/lib.rs', lines 70:0-76:1
+    Source: 'src/lib.rs', lines 71:0-77:1
     Visibility: public -/
 def div (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if b = 0#u128
@@ -742,7 +742,7 @@ def canada.minimum_amount
   i11 / 1000000#u128
 
 /-- [taxes::max]:
-    Source: 'src/lib.rs', lines 86:0-92:1
+    Source: 'src/lib.rs', lines 87:0-93:1
     Visibility: public -/
 def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -891,7 +891,7 @@ def canada.return_tax
   i2 + i3
 
 /-- [taxes::Kind]
-    Source: 'src/lib.rs', lines 114:0-121:1
+    Source: 'src/lib.rs', lines 115:0-122:1
     Visibility: public -/
 @[discriminant isize]
 inductive Kind where
@@ -1140,8 +1140,130 @@ def currency.us_recognized
        else ok gain
   else ok gain
 
+/-- [taxes::holding::is_leap]:
+    Source: 'src/holding.rs', lines 13:0-15:1
+    Visibility: public -/
+def holding.is_leap (year : Std.U128) : Result Bool := do
+  let i ← year % 4#u128
+  if i = 0#u128
+  then
+    let i1 ← year % 100#u128
+    if i1 != 0#u128
+    then ok true
+    else let i2 ← year % 400#u128
+         ok (i2 = 0#u128)
+  else ok false
+
+/-- [taxes::holding::days_in]:
+    Source: 'src/holding.rs', lines 19:0-31:1
+    Visibility: public -/
+def holding.days_in
+  (year : Std.U128) (month : Std.U128) : Result Std.U128 := do
+  if month = 2#u128
+  then let b ← holding.is_leap year
+       if b
+       then ok 29#u128
+       else ok 28#u128
+  else
+    if month = 4#u128
+    then ok 30#u128
+    else
+      if month = 6#u128
+      then ok 30#u128
+      else
+        if month = 9#u128
+        then ok 30#u128
+        else if month = 11#u128
+             then ok 30#u128
+             else ok 31#u128
+
+/-- [taxes::Date]
+    Source: 'src/lib.rs', lines 218:0-222:1
+    Visibility: public -/
+structure Date where
+  year : Std.U128
+  month : Std.U128
+  day : Std.U128
+
+/-- [taxes::holding::before]:
+    Source: 'src/holding.rs', lines 34:0-37:1
+    Visibility: public -/
+def holding.before (a : Date) (b : Date) : Result Bool := do
+  if a.year < b.year
+  then ok true
+  else
+    if a.year = b.year
+    then
+      if a.month < b.month
+      then ok true
+      else if a.month = b.month
+           then ok (a.day < b.day)
+           else ok false
+    else ok false
+
+/-- [taxes::holding::holding_anniversary]:
+    Source: 'src/holding.rs', lines 41:0-51:1
+    Visibility: public -/
+def holding.holding_anniversary (start : Date) : Result Date := do
+  if start.year = core.num.U128.MAX
+  then ok start
+  else
+    let year ← start.year + 1#u128
+    let i ← holding.days_in year start.month
+    let i1 ← min start.day i
+    ok { start with year, day := i1 }
+
+/-- [taxes::holding::long_term]:
+    Source: 'src/holding.rs', lines 55:0-57:1
+    Visibility: public -/
+def holding.long_term (start : Date) (sold : Date) : Result Bool := do
+  let d ← holding.holding_anniversary start
+  holding.before d sold
+
+/-- [taxes::holding::previous]:
+    Source: 'src/holding.rs', lines 60:0-82:1 -/
+def holding.previous (d : Date) : Result Date := do
+  if d.day > 1#u128
+  then let i ← d.day - 1#u128
+       ok { d with day := i }
+  else
+    if d.month > 1#u128
+    then
+      let i ← d.month - 1#u128
+      let i1 ← holding.days_in d.year i
+      ok { d with month := i, day := i1 }
+    else
+      if d.year > 0#u128
+      then
+        let i ← d.year - 1#u128
+        ok { year := i, month := 12#u128, day := 31#u128 }
+      else ok d
+
+/-- [taxes::holding::inherited_holding_start]:
+    Source: 'src/holding.rs', lines 88:0-102:1
+    Visibility: public -/
+def holding.inherited_holding_start (death : Date) : Result (Option Date) := do
+  if death.year = 0#u128
+  then ok none
+  else
+    let year ← death.year - 1#u128
+    let i ← holding.days_in year death.month
+    let day ← min death.day i
+    if year = 0#u128
+    then
+      if death.month = 1#u128
+      then
+        if day = 1#u128
+        then ok none
+        else let d ← holding.previous { death with year, day }
+             ok (some d)
+      else let d ← holding.previous { death with year, day }
+           ok (some d)
+    else let d ← holding.previous { death with year, day }
+         ok (some d)
+
 /-- [taxes::to_nat]:
-    Source: 'src/lib.rs', lines 95:0-101:1
+    Source: 'src/lib.rs', lines 96:0-102:1
     Visibility: public -/
 def to_nat (gain : Std.I128) : Result Std.U128 := do
   if gain > 0#i128
@@ -1149,7 +1271,7 @@ def to_nat (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::loss]:
-    Source: 'src/lib.rs', lines 104:0-110:1
+    Source: 'src/lib.rs', lines 105:0-111:1
     Visibility: public -/
 def loss (gain : Std.I128) : Result Std.U128 := do
   if gain < 0#i128
@@ -1158,7 +1280,7 @@ def loss (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::Source]
-    Source: 'src/lib.rs', lines 125:0-129:1
+    Source: 'src/lib.rs', lines 126:0-130:1
     Visibility: public -/
 @[discriminant isize]
 inductive Source where
@@ -1167,7 +1289,7 @@ inductive Source where
 | Resourced : Source
 
 /-- [taxes::kind_index]:
-    Source: 'src/lib.rs', lines 132:0-141:1
+    Source: 'src/lib.rs', lines 133:0-142:1
     Visibility: public -/
 def kind_index (k : Kind) : Result Std.U8 := do
   match k with
@@ -1179,7 +1301,7 @@ def kind_index (k : Kind) : Result Std.U8 := do
   | Kind.Benefits => ok 5#u8
 
 /-- [taxes::same_kind]:
-    Source: 'src/lib.rs', lines 144:0-146:1
+    Source: 'src/lib.rs', lines 145:0-147:1
     Visibility: public -/
 def same_kind (a : Kind) (b : Kind) : Result Bool := do
   let i ← kind_index a
@@ -1187,7 +1309,7 @@ def same_kind (a : Kind) (b : Kind) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::source_index]:
-    Source: 'src/lib.rs', lines 149:0-155:1
+    Source: 'src/lib.rs', lines 150:0-156:1
     Visibility: public -/
 def source_index (s : Source) : Result Std.U8 := do
   match s with
@@ -1196,7 +1318,7 @@ def source_index (s : Source) : Result Std.U8 := do
   | Source.Resourced => ok 2#u8
 
 /-- [taxes::same_source]:
-    Source: 'src/lib.rs', lines 158:0-160:1
+    Source: 'src/lib.rs', lines 159:0-161:1
     Visibility: public -/
 def same_source (a : Source) (b : Source) : Result Bool := do
   let i ← source_index a
@@ -1204,7 +1326,7 @@ def same_source (a : Source) (b : Source) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::PerSource]
-    Source: 'src/lib.rs', lines 164:0-168:1
+    Source: 'src/lib.rs', lines 165:0-169:1
     Visibility: public -/
 structure PerSource (T : Type _) where
   us : T
@@ -1212,7 +1334,7 @@ structure PerSource (T : Type _) where
   resourced : T
 
 /-- [taxes::at]:
-    Source: 'src/lib.rs', lines 171:0-177:1
+    Source: 'src/lib.rs', lines 172:0-178:1
     Visibility: public -/
 def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   match s with
@@ -1221,20 +1343,20 @@ def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   | Source.Resourced => ok x.resourced
 
 /-- [taxes::nothing]:
-    Source: 'src/lib.rs', lines 180:0-186:1
+    Source: 'src/lib.rs', lines 181:0-187:1
     Visibility: public -/
 def nothing : Result (PerSource Std.U128) := do
   ok { us := 0#u128, canada := 0#u128, resourced := 0#u128 }
 
 /-- [taxes::all_sources]:
-    Source: 'src/lib.rs', lines 189:0-191:1
+    Source: 'src/lib.rs', lines 190:0-192:1
     Visibility: public -/
 def all_sources (x : PerSource Std.U128) : Result Std.U128 := do
   let i ← x.us + x.canada
   i + x.resourced
 
 /-- [taxes::Income]
-    Source: 'src/lib.rs', lines 196:0-203:1
+    Source: 'src/lib.rs', lines 197:0-204:1
     Visibility: public -/
 structure Income where
   wages : PerSource Std.U128
@@ -1245,7 +1367,7 @@ structure Income where
   benefits : PerSource Std.U128
 
 /-- [taxes::income_total]:
-    Source: 'src/lib.rs', lines 206:0-213:1
+    Source: 'src/lib.rs', lines 207:0-214:1
     Visibility: public -/
 def income_total (i : Income) : Result Std.U128 := do
   let i1 ← all_sources i.wages
@@ -1260,16 +1382,8 @@ def income_total (i : Income) : Result Std.U128 := do
   let i10 ← all_sources i.benefits
   i9 + i10
 
-/-- [taxes::Date]
-    Source: 'src/lib.rs', lines 217:0-221:1
-    Visibility: public -/
-structure Date where
-  year : Std.U128
-  month : Std.U128
-  day : Std.U128
-
 /-- [taxes::Wrapper]
-    Source: 'src/lib.rs', lines 225:0-234:1
+    Source: 'src/lib.rs', lines 226:0-235:1
     Visibility: public -/
 @[discriminant isize]
 inductive Wrapper where
@@ -1283,7 +1397,7 @@ inductive Wrapper where
 | Governmental : Wrapper
 
 /-- [taxes::wrapper_index]:
-    Source: 'src/lib.rs', lines 237:0-248:1
+    Source: 'src/lib.rs', lines 238:0-249:1
     Visibility: public -/
 def wrapper_index (w : Wrapper) : Result Std.U8 := do
   match w with
@@ -1297,7 +1411,7 @@ def wrapper_index (w : Wrapper) : Result Std.U8 := do
   | Wrapper.Governmental => ok 7#u8
 
 /-- [taxes::same_wrapper]:
-    Source: 'src/lib.rs', lines 251:0-253:1
+    Source: 'src/lib.rs', lines 252:0-254:1
     Visibility: public -/
 def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   let i ← wrapper_index a
@@ -1305,7 +1419,7 @@ def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::Shelters]
-    Source: 'src/lib.rs', lines 257:0-266:1
+    Source: 'src/lib.rs', lines 258:0-267:1
     Visibility: public -/
 structure Shelters where
   ordinary : Bool
@@ -1318,7 +1432,7 @@ structure Shelters where
   governmental : Bool
 
 /-- [taxes::shelters]:
-    Source: 'src/lib.rs', lines 269:0-280:1
+    Source: 'src/lib.rs', lines 270:0-281:1
     Visibility: public -/
 def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   match w with
@@ -1332,7 +1446,7 @@ def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   | Wrapper.Governmental => ok s.governmental
 
 /-- [taxes::Program]
-    Source: 'src/lib.rs', lines 284:0-288:1
+    Source: 'src/lib.rs', lines 285:0-289:1
     Visibility: public -/
 @[discriminant isize]
 inductive Program where
@@ -1341,7 +1455,7 @@ inductive Program where
 | Oas : Program
 
 /-- [taxes::Item]
-    Source: 'src/lib.rs', lines 292:0-301:1
+    Source: 'src/lib.rs', lines 293:0-302:1
     Visibility: public -/
 @[discriminant isize]
 inductive Item where
@@ -1353,14 +1467,14 @@ inductive Item where
 | QualifyingTopUp : Item
 
 /-- [taxes::Deferral]
-    Source: 'src/lib.rs', lines 305:0-308:1
+    Source: 'src/lib.rs', lines 306:0-309:1
     Visibility: public -/
 structure Deferral where
   plan : Std.Usize
   amount : Std.U128
 
 /-- [taxes::Gift]
-    Source: 'src/lib.rs', lines 313:0-316:1
+    Source: 'src/lib.rs', lines 314:0-317:1
     Visibility: public -/
 @[discriminant isize]
 inductive Gift where
@@ -1368,7 +1482,7 @@ inductive Gift where
 | Securities : Std.I128 → Gift
 
 /-- [taxes::Flow]
-    Source: 'src/lib.rs', lines 320:0-326:1
+    Source: 'src/lib.rs', lines 321:0-327:1
     Visibility: public -/
 @[discriminant isize]
 inductive Flow where
@@ -1379,7 +1493,7 @@ inductive Flow where
 | Given : Gift → Flow
 
 /-- [taxes::Payment]
-    Source: 'src/lib.rs', lines 330:0-336:1
+    Source: 'src/lib.rs', lines 331:0-337:1
     Visibility: public -/
 structure Payment where
   person : Std.Usize
@@ -1389,7 +1503,7 @@ structure Payment where
   flow : Flow
 
 /-- [taxes::Realized]
-    Source: 'src/lib.rs', lines 341:0-345:1
+    Source: 'src/lib.rs', lines 342:0-346:1
     Visibility: public -/
 structure Realized where
   date : Date
@@ -1397,7 +1511,7 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 349:0-355:1
+    Source: 'src/lib.rs', lines 350:0-356:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
@@ -1407,7 +1521,7 @@ structure Status where
   common_law : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 359:0-363:1
+    Source: 'src/lib.rs', lines 360:0-364:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -1415,14 +1529,14 @@ structure Facts where
   status : Status
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 368:0-371:1
+    Source: 'src/lib.rs', lines 369:0-372:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 377:4-380:5
+    Source: 'src/lib.rs', lines 378:4-381:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -1441,7 +1555,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 377:4-380:5
+    Source: 'src/lib.rs', lines 378:4-381:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -1453,7 +1567,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 374:0-382:1
+    Source: 'src/lib.rs', lines 375:0-383:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -1461,7 +1575,7 @@ def copy_list
   copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 385:0-391:1
+    Source: 'src/lib.rs', lines 386:0-392:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do

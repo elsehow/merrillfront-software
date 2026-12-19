@@ -2058,6 +2058,11 @@ for the relevant country and year.
 payment and the weekly EI benefit, equal to `Canada/Deductions.lean`, for figures and amounts at most
 2⁵⁶ and rates at most 100%.
 
+`Engine/Proof/Holding.lean` proves `taxes/src/holding.rs`, the anniversary of a date, whether a sale is
+after it, and the coordinate of an inherited lot, equal to `US/HoldingPeriod.lean` (`holdingAnniversary`,
+`classifyHoldingPeriod`, `inheritedHoldingStart`), for dates that are days; the anniversary also needs a
+year below the largest `u128`. `tax::us::cap_gains` converts chrono dates to those functions and back.
+
 `Engine/Proof/CanadaClaims.lean` relates the extracted arithmetic for
 CPP, the RRSP and terminal loss claims, regular
 tax and the country limits to their Lean definitions. Evidence parsing,

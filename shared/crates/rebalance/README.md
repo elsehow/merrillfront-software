@@ -36,7 +36,7 @@ rule may sell by their index in `lots` (the caller has left out lots that may
 not be sold; an index out of range or repeated is refused); the band; the sale
 prices (`max_gain_per_excess`, `min_excess_share`, `trading_cost`,
 `min_order_usd`); the two purchase funds as `{symbol, mark, asset_class,
-exposure}`; the fees; `recent_losses`, `replacement_groups`, `blocked_buys` and
+exposure}`; the fees; `recent_losses`, `replacement_groups` and
 `non_tradable`; the company evidence (`composition`, whose projection is the
 rule's household and whose limit is the rule's company limit); and the tax
 context or null. The basket lists sales with their reason, purchases, stocks
@@ -90,9 +90,21 @@ a number for each lot's symbol and Canadian pool, the lot acquisition days, the
 purchases' symbols and pools, the replacement groups as pairs and the 31-day
 screening window, and reports its first refusal as `wash_sale`. When it accepts,
 no sale at a loss in US or Canadian dollars stands beside a purchase of its
-symbol, or of its pool for a Canadian loss, or beside a lot acquired within the
+symbol or of a symbol the groups relate to it, or of its pool for a
+Canadian loss, or beside a lot acquired within the
 window of the order, before or after, that is of its symbol, of a related symbol
 or, for a Canadian loss, of its pool.
+
+The rule offers no lot at a loss, in US dollars at the marks or in Canadian
+dollars at the low-gain estimate of its Canadian cost, that these rules would bar: one whose symbol, or
+a symbol its group lists, was acquired by any lot within the 31-day screening
+window of the order (tested by the proved `near`), and one whose symbol is a
+purchase fund or is listed with one. A fund with a loss realized in the last 30
+days (the proved purchase check, with the 30-day window) or in
+`non_tradable` stops the proposal with `<symbol> cannot be bought now: a loss on it
+was realized in the last 30 days`. Both windows come from
+[`books::basket`](../../spec/rust/src/basket.rs), proved equal to the 30 days of
+IRC section 1091 and ITA section 54 (and one more day).
 
 `measures.band_shortfall_usd` is a proved measure
 ([band measure proof](../../spec/Merrillfront/Household/BrokerBandMeasure.lean)):

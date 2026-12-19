@@ -1,5 +1,5 @@
 //! Stable, local arithmetic contract for the broker (ADR 0135): law
-//! parameters and dates (`parameters`, `holding_period`, `replacement_window`),
+//! parameters and dates (`parameters`),
 //! and a small tax expression the broker evaluates one input at a time
 //! (`canadian_bank`).
 //!
@@ -22,15 +22,6 @@ pub enum Request {
         filing: crate::us::federal::FilingStatus,
         year: i32,
     },
-    HoldingPeriod {
-        acquired: chrono::NaiveDate,
-    },
-    ReplacementWindow {
-        as_of: chrono::NaiveDate,
-        related_dates: BTreeMap<String, Vec<chrono::NaiveDate>>,
-        radius_days: u16,
-        past_only: bool,
-    },
     CanadianBank {
         inclusion: Decimal,
     },
@@ -48,35 +39,6 @@ fn input(name: &str) -> E {
 pub fn compile(request: Request) -> Result<Response, String> {
     let mut out = BTreeMap::new();
     match request {
-        Request::ReplacementWindow {
-            as_of,
-            related_dates,
-            radius_days,
-            past_only,
-        } => {
-            use chrono::Datelike;
-            let window = crate::replacement_window::Window::screening(radius_days)?;
-            if related_dates.len() > 10_000
-                || related_dates.values().map(Vec::len).sum::<usize>() > 100_000
-            {
-                return Err("replacement screening history exceeds request limit".into());
-            }
-            // Export a batch of constants through the existing arithmetic-only
-            // bridge. Zero means no hit in supplied history, never tax clearance.
-            out.insert("screening_only".into(), E::constant(Decimal::ONE));
-            for (symbol, dates) in related_dates {
-                if symbol.is_empty() {
-                    return Err("replacement screening symbol cannot be empty".into());
-                }
-                let clears = window.clears_after(as_of, &dates, past_only)?;
-                out.insert(
-                    format!("clear_ordinal:{symbol}"),
-                    E::constant(Decimal::from(
-                        clears.map_or(0, |date| date.num_days_from_ce()),
-                    )),
-                );
-            }
-        }
         Request::Parameters { filing, year } => {
             let (threshold, rate) = crate::us::niit::parameters(filing);
             out.insert("loss_cap".into(), E::constant(income::loss_cap(filing)));
@@ -86,15 +48,6 @@ pub fn compile(request: Request) -> Result<Response, String> {
             );
             out.insert("niit_threshold".into(), E::constant(threshold));
             out.insert("niit_rate".into(), E::constant(rate));
-        }
-        Request::HoldingPeriod { acquired } => {
-            use chrono::Datelike;
-            out.insert(
-                "last_short_term_day".into(),
-                E::constant(Decimal::from(
-                    crate::us::cap_gains::long_term_anniversary(acquired).num_days_from_ce(),
-                )),
-            );
         }
         Request::CanadianBank { inclusion } => {
             if inclusion <= Decimal::ZERO || inclusion > Decimal::ONE {

@@ -64,11 +64,12 @@ authorization to place orders.
 ## Tax assessments
 
 The broker uses the `finplan-tax` JSON operation `evaluate_bridge` for
-holding-period and replacement screens and loss-bank calculations. The installed tax executable must support this operation.
+loss-bank calculations. The installed tax executable must support this operation.
 
 The estimated Canadian cost of each imported lot comes from the operation
-`canadian_opening_basis`. It averages identical properties in the shared cost
-pool and decides which broker symbols share one (`canadian_pools`). The broker
+`canadian_opening_basis`. Each row's cost is what the proved books release from
+its identical-property pool for that row's shares, in whole cents, under the low,
+reference and high estimates. `finplan-tax` also decides which broker symbols share one (`canadian_pools`). The broker
 keeps no cost pool or symbol table of its own.
 
 Annual estimates and liquidation read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared

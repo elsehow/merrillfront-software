@@ -2,14 +2,15 @@
 //! check in `books::basket` (`shared/spec/Merrillfront/Household/BrokerBasketCheck.lean`):
 //! this file only turns the request into its integers and a refusal into a
 //! violation. The share units are the ledger's, a security is the index of its
-//! symbol, a day is a count of days, and the window is the statutory one.
+//! symbol, a day is a count of days, and the windows are the proved `REPLACEMENT_DAYS` and
+//! `SCREENING_DAYS`.
 use std::collections::BTreeMap;
 
 use books::basket::{
-    Bought, HeldLot, Loss, Related, Sale, Sold, check_buys, check_losses, check_sales,
+    Bought, HeldLot, Loss, REPLACEMENT_DAYS, Related, SCREENING_DAYS, Sale, Sold, check_buys,
+    check_losses, check_sales,
 };
 use chrono::{Datelike, NaiveDate};
-use tax::replacement_window::Window;
 
 use rust_decimal::Decimal;
 
@@ -28,29 +29,9 @@ impl<'a> Securities<'a> {
 }
 
 /// Days since the earliest date chrono holds: whole, and ordered as the dates are.
-fn day(date: NaiveDate) -> u64 {
+pub(crate) fn day(date: NaiveDate) -> u64 {
     let days = i64::from(date.num_days_from_ce()) - i64::from(NaiveDate::MIN.num_days_from_ce());
     u64::try_from(days).expect("no date is before the earliest")
-}
-
-/// The statutory window, in days before the day of the sale, as that window gives it.
-pub(super) fn window(as_of: NaiveDate) -> Result<u64, String> {
-    let (first, _) = Window::STATUTORY
-        .bounds(as_of)
-        .map_err(|error| error.to_string())?;
-    day(as_of)
-        .checked_sub(day(first))
-        .ok_or_else(|| "The replacement window starts after the day it is of".to_string())
-}
-
-/// The radius of a window in days: the days from the first day of the window
-/// to the day it is centred on, read at a date far from either end of the calendar.
-pub(super) fn radius(window: Window) -> Result<u64, String> {
-    let centre = NaiveDate::from_ymd_opt(2000, 1, 1).ok_or("The window's centre is not a date")?;
-    let (first, _) = window.bounds(centre).map_err(|error| error.to_string())?;
-    day(centre)
-        .checked_sub(day(first))
-        .ok_or_else(|| "The replacement window starts after its centre".to_string())
 }
 
 /// The indices of Canadian pools. A lot or purchase with no pool is given an
@@ -138,19 +119,21 @@ pub(super) fn sales(r: &Request, out: &mut Receipt) -> Result<(), String> {
     Ok(())
 }
 
-/// No purchase is of a barred security, of one with a loss realized in the
-/// window, or of one already bought. Stops at the first purchase that is not.
-pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
+/// The proved purchase check (`check_buys`) of purchases of `bought`, in order:
+/// `(0, 0)` when every one is admissible, otherwise the reason and the index of
+/// the first that is not (1 barred, 2 a loss on it in the window, 3 bought twice).
+/// A loss is recent when it was realized no later than the day of the order and
+/// within `REPLACEMENT_DAYS` of it.
+fn refused_buys<'a>(
+    bought: &[&'a str],
+    barred: impl Iterator<Item = &'a String>,
+    recent_losses: &'a BTreeMap<String, Vec<NaiveDate>>,
+    as_of: NaiveDate,
+) -> (u8, usize) {
     let mut securities = Securities::default();
-    let bought: Vec<usize> = r.buys.iter().map(|b| securities.index(&b.symbol)).collect();
-    let barred: Vec<usize> = r
-        .blocked_buys
-        .iter()
-        .chain(&r.non_tradable)
-        .map(|symbol| securities.index(symbol))
-        .collect();
-    let losses: Vec<Loss> = r
-        .recent_losses
+    let bought: Vec<usize> = bought.iter().map(|b| securities.index(b)).collect();
+    let barred: Vec<usize> = barred.map(|symbol| securities.index(symbol)).collect();
+    let losses: Vec<Loss> = recent_losses
         .iter()
         .flat_map(|(symbol, days)| days.iter().map(move |d| (symbol, d)))
         .map(|(symbol, d)| Loss {
@@ -158,7 +141,28 @@ pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
             day: day(*d),
         })
         .collect();
-    let (reason, at) = check_buys(&bought, &barred, &losses, day(r.as_of), window(r.as_of)?);
+    check_buys(&bought, &barred, &losses, day(as_of), REPLACEMENT_DAYS)
+}
+
+/// The first of the two funds the rule may buy that the purchase check refuses
+/// to buy today: barred, or with a loss realized in the last 30 days.
+pub(crate) fn unbuyable<'a>(
+    funds: [&'a str; 2],
+    barred: impl Iterator<Item = &'a String>,
+    recent_losses: &'a BTreeMap<String, Vec<NaiveDate>>,
+    as_of: NaiveDate,
+) -> Option<&'a str> {
+    match refused_buys(&funds, barred, recent_losses, as_of) {
+        (1 | 2, at) => funds.get(at).copied(),
+        _ => None,
+    }
+}
+
+/// No purchase is of a barred security, of one with a loss realized in the
+/// window, or of one already bought. Stops at the first purchase that is not.
+pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
+    let symbols: Vec<&str> = r.buys.iter().map(|b| b.symbol.as_str()).collect();
+    let (reason, at) = refused_buys(&symbols, r.non_tradable.iter(), &r.recent_losses, r.as_of);
     if reason == 0 {
         return Ok(());
     }
@@ -168,10 +172,6 @@ pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
         .ok_or("The purchase check refused a purchase that does not exist")?
         .symbol;
     match reason {
-        1 if r.blocked_buys.contains(symbol) => out.reject(
-            "wash_sale",
-            format!("Recent loss sale restricts buying {symbol}"),
-        ),
         1 => out.reject(
             "buy_eligibility",
             format!("{symbol} is ineligible for purchase"),
@@ -231,8 +231,7 @@ pub(super) fn losses(
         })
         .collect();
     let sales = booked.iter().map(sold).collect::<Result<Vec<_>, _>>()?;
-    let window = radius(Window::screening(31)?)?;
-    let (reason, at) = check_losses(&sales, &lots, &buys, &related, day(r.as_of), window);
+    let (reason, at) = check_losses(&sales, &lots, &buys, &related, day(r.as_of), SCREENING_DAYS);
     if reason == 0 {
         return Ok(());
     }

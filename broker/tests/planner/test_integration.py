@@ -78,8 +78,6 @@ class TestPackageExports:
             "compute_dividend_view",
             # Tax
             "load_tax_profile",
-            # Wash
-            "is_wash_restricted",
             # Trade plan types
             "BuyAction",
             "SellAction",

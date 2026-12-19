@@ -154,26 +154,30 @@ def test_native_costs_match_an_independent_average_on_invented_lots():
         mid = low + Decimal(rng.randrange(0, 200_000)) / 10 ** 6
         lots.append(dict(
             symbol=rng.choice(symbols),
-            shares=Decimal(rng.randrange(1, 10 ** 9)) / 10 ** rng.choice([0, 0, 3, 6]),
+            shares=Decimal(rng.randrange(1, 10 ** 6)) / 10 ** rng.choice([0, 0, 3, 6]),
             opening_value=Decimal(rng.randrange(1, 10 ** 10)) / 100,
             cad_per_usd=dict(low=low, value=mid, high=mid + Decimal(rng.randrange(0, 200_000)) / 10 ** 6)))
     costs = canadian_opening_basis(lots)
     assert len({lot["symbol"] for lot in lots}) == len(symbols)
+    # The proved books keep each lot's cost in whole cents, so a lot's share of its pool differs
+    # from the exact average by at most half a cent for each lot of the pool, and one cent more.
+    cent = Decimal("0.01")
     with localcontext() as exact:
         exact.prec = 80
         for column, estimate in enumerate(("low", "value", "high"), start=1):
-            shares, cost = {}, {}
+            shares, cost, count = {}, {}, {}
             for lot in lots:
                 pool = pool_of.get(lot["symbol"], lot["symbol"])
                 shares[pool] = shares.get(pool, 0) + lot["shares"]
                 cost[pool] = cost.get(pool, 0) + lot["opening_value"] * lot["cad_per_usd"][estimate]
+                count[pool] = count.get(pool, 0) + 1
             assigned = dict.fromkeys(cost, Decimal(0))
             for lot, row in zip(lots, costs, strict=True):
                 pool = pool_of.get(lot["symbol"], lot["symbol"])
                 assert row[0] == pool
                 expected = lot["shares"] * cost[pool] / shares[pool]
-                assert abs(row[column] - expected) < Decimal("1e-18")
-                assert float(row[column]) == float(expected)
+                assert abs(row[column] - expected) <= cent * (Decimal(count[pool]) / 2 + 1)
+                assert row[column] == row[column].quantize(cent)
                 assigned[pool] += row[column]
-            # The lots of a pool carry its whole cost.
-            assert all(abs(assigned[pool] - cost[pool]) < Decimal("1e-15") for pool in cost)
+            # The lots of a pool carry its whole cost, to the cent for each lot.
+            assert all(abs(assigned[pool] - cost[pool]) <= cent * (count[pool] + 1) for pool in cost)

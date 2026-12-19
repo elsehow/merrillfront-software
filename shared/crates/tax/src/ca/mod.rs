@@ -2,10 +2,9 @@
 //! Basic Personal Amount non-refundable credit, dividend tax credit,
 //! capital-gain 50% inclusion, T1 line items.
 //!
-//! Additional sub-modules (`bc`, `acb`, `cap_gains`) land in subsequent
+//! Additional sub-modules (`bc`, `cap_gains`) land in subsequent
 //! sub-epic C tasks (onward).
 
-pub mod acb;
 pub mod annual_evidence;
 pub mod bc;
 pub mod cap_gains;

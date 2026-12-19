@@ -65,17 +65,6 @@ impl<C: CurrencyTag> Sub for Currency<C> {
     }
 }
 
-// `unit_price * quantity = total`. Quantity is unit-tagged and dimensionally
-// non-currency, so this is a one-way op with no Currency*Currency collision.
-impl<C: CurrencyTag, U: crate::quantity::UnitTag> std::ops::Mul<crate::quantity::Quantity<U>>
-    for Currency<C>
-{
-    type Output = Self;
-    fn mul(self, q: crate::quantity::Quantity<U>) -> Self {
-        Self::new(self.0 * q.amount())
-    }
-}
-
 /// Scale a money amount by a dimensionless `Decimal` (a tax/FX rate is not
 /// money). `Currency<C> * Decimal -> Currency<C>` keeps the currency tag.
 impl<C: CurrencyTag> std::ops::Mul<rust_decimal::Decimal> for Currency<C> {
@@ -105,15 +94,6 @@ mod tests {
         let b = Currency::<USD>::new(Decimal::from(20));
         let diff = a - b;
         assert_eq!(diff.amount(), Decimal::from(10));
-    }
-
-    #[test]
-    fn currency_times_quantity_yields_currency() {
-        use crate::quantity::{Quantity, Share};
-        let unit_price: Currency<USD> = Currency::new(Decimal::new(200, 0));
-        let qty: Quantity<Share> = Quantity::new(Decimal::new(50, 0));
-        let total = unit_price * qty;
-        assert_eq!(total.amount(), Decimal::new(10_000, 0));
     }
 
     #[test]
