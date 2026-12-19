@@ -41,6 +41,7 @@ fn the_proof_is_about_this_tax_engine() {
             "../taxes/src/currency.rs",
             "../taxes/src/canadian_claims.rs",
             "../taxes/src/us_elections.rs",
+            "../taxes/src/payroll.rs",
             "../Merrillfront/Law/Extracted/Taxes.lean"
         ]
     );

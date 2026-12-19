@@ -23,12 +23,33 @@ pub struct Schedule {
 }
 
 impl Schedule {
-    /// EI Act ss. 6(2), 14. Benefits enter income under ITA § 56(1)(a)(iv). The projection uses level weekly pay.
-    /// Round positive half dollars up. Earnings here are annual CAD cents.
+    /// The row in nominal Canadian cents, as the proved payroll code reads it
+    /// (`taxes::payroll`): what an employer deducts from each payment, the
+    /// year's maxima and the weekly benefit. The same figures as the
+    /// ITA § 118.7 credit and § 60(e.1) deduction use.
+    pub fn nominal(&self) -> taxes::canada::Payroll {
+        let cents = |cad: u32| u128::from(cad) * 100;
+        taxes::canada::Payroll {
+            exemption: cents(self.exemption),
+            contributory: cents(self.ympe - self.exemption),
+            additional: cents(self.yampe - self.ympe),
+            insurable: cents(self.insurable),
+            base: (self.cpp_ppm - self.first_ppm).into(),
+            first: self.first_ppm.into(),
+            second: self.cpp2_ppm.into(),
+            ei: self.ei_ppm.into(),
+        }
+    }
+
+    /// EI Act ss. 14 and 17 (`taxes::payroll::weekly_benefit`). Benefits enter income under ITA § 56(1)(a)(iv).
+    /// The projection uses level weekly pay. Earnings here are annual CAD cents; the benefit is whole dollars.
     pub fn standard_weekly(&self, annual_cents: u64) -> u32 {
-        let earnings = annual_cents.min(u64::from(self.insurable) * 100);
-        const DEN: u64 = 52 * 100 * 1_000_000;
-        ((earnings * u64::from(self.replacement_ppm) + DEN / 2) / DEN) as u32
+        let weekly = taxes::payroll::weekly_benefit(
+            &self.nominal(),
+            self.replacement_ppm.into(),
+            annual_cents.into(),
+        );
+        u32::try_from(weekly).expect("a weekly benefit fits in whole dollars")
     }
 }
 

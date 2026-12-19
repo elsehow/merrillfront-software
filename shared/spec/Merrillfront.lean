@@ -61,6 +61,7 @@ public import Merrillfront.Law.US.Elections
 public import Merrillfront.Law.US.Nonresident
 public import Merrillfront.Law.Canada.ForeignTaxCredit
 public import Merrillfront.Law.Canada.Payroll
+public import Merrillfront.Law.Canada.Deductions
 public import Merrillfront.Law.Canada.Registered
 public import Merrillfront.Law.Canada.IncomeTax
 public import Merrillfront.Law.Canada.RRSPDeath
@@ -86,6 +87,7 @@ public import Merrillfront.Law.Engine.Proof.Stages
 public import Merrillfront.Law.Engine.Proof.Gifts
 public import Merrillfront.Law.Engine.Proof.US
 public import Merrillfront.Law.Engine.Proof.Canada
+public import Merrillfront.Law.Engine.Proof.Payroll
 public import Merrillfront.Law.Engine.Proof.Treaty
 public import Merrillfront.Law.Engine.Proof.NativeTreaty
 public import Merrillfront.Law.Engine.Proof.Carryover

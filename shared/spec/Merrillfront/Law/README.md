@@ -46,6 +46,7 @@ examples of its own, each marked with where it comes from.
 | `Canada/ForeignTaxCredit.lean` | Canada's credit and deductions: ITA s. 126(1), (7), 20(11) and 20(12), with s. 9(3) and 38(a) for a gain. From the statute text. |
 | `Treaty/CanadaUS.lean` | The treaty's ordering of the two credits for a US citizen resident in Canada: Art. XXIV(3) to (6), with the saving clause, XXIX(2) and (3); where an item arises and what a non-citizen would owe on it, from Arts. X, XI, XIII(4) and XV and IRC §§864(b), 871; and which country taxes a social security benefit, Art. XVIII(5). From the text. |
 | `Canada/Payroll.lean` | CPP, CPP2 and EI on wages, each a schedule with no top rate that stops at its maximum; the CPP split into the base, credited by s. 118.7, and the enhancement, deducted; 2026's figures from the CRA's pages. |
+| `Canada/Deductions.lean` | What an employer deducts from each payment of ordinary pay (CPP and the first additional contribution, CPP2, EI), given what it has deducted so far in the year, never more than the year's maximum; and the weekly EI benefit on level pay. From CPP Regulations ss. 5 and 5.1, the Insurable Earnings Regulations s. 3 and EI Act ss. 14 and 17, checked on T4127's 2027 examples. |
 | `Canada/Registered.lean` | The RRSP deduction (s. 146(5)) and the room a year adds (T4040, Chart 3). From the statute text, checked on T4040's examples. |
 | `Canada/IncomeTax.lean` | One person's Canadian return: income by kind (ss. 3, 5, 56(1)(a), 82(1), 146(8), 146.3(5); treaty Art. XVIII(5)), its deductions (ss. 60(e.1), (w), 110(1)(f)), the OAS recovery tax (s. 180.2), the federal and BC parts as one shape (`Part`: ss. 117, 118, 118.7, 121, 126; BC ITA ss. 4.1 to 4.71), the minimum tax and what it carries forward (ss. 120.2, 127.5 to 127.54; BC ITA ss. 4.68, 4.8), and a part year (ss. 114, 115, 118.91; BC ITA s. 4.76). From the statute text. |
 | `Canada/Carryover.lean` | The minimum tax carried forward seven years (s. 120.2), net capital losses carried forward with no end (s. 111(1)(b), (8)), and gifts carried forward five years (s. 118.1(1), (2.1)), per person. From the statute text. |
@@ -2069,6 +2070,10 @@ for the relevant country and year.
 | `canada_foreign_interest_year` | Full-year BC resident with worldwide interest as their sole income. One row per foreign country supplies qualifying net income and creditable tax after withholding recovery, deductions and relief. The BC limit uses what is left of that country's tax after its federal credit. |
 | `canada_death_year` | Final BC return with domestic interest, ordinary securities gains and losses and evidenced RRSP inclusions. The elected terminal loss claims share one available pool. Calculates the prior return's revised taxable income from the supplied prior return amounts. |
 | `canada_estate_year` | Separate Canadian estate with retained ordinary interest and securities gains. Uses the established rate regime and accounting period ending in 2026 and returns federal tax before credits and the statutory filing date. |
+
+`Engine/Proof/Payroll.lean` proves `taxes/src/payroll.rs`, what an employer deducts from each
+payment and the weekly EI benefit, equal to `Canada/Deductions.lean`, for figures and amounts at most
+2⁵⁶ and rates at most 100%.
 
 `Engine/Proof/CanadaClaims.lean` relates the extracted arithmetic for
 the estate's federal tax, CPP, the RRSP and terminal loss claims, regular
