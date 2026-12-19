@@ -25,6 +25,8 @@ Canada's are in `../Law/Facts.lean`.
 | [BrokerRounding.lean](BrokerRounding.lean) | Proves nearest rounding with even ties and the cumulative division of a symbol commission. |
 | [BrokerPurchases.lean](BrokerPurchases.lean) | Proves that the rule's purchases, sized in whole shares and cents, leave the protected cash. |
 | [BrokerBasketCheck.lean](BrokerBasketCheck.lean) | Proves that when the order review's sale check or purchase check accepts, the property holds: each sale names a lot once and sells no more than it holds, part of a share is sold only from a position sold in every lot, and no purchase is barred, follows a recent loss, or repeats a security. |
+| [BrokerLossCheck.lean](BrokerLossCheck.lean) | Proves that when the order review's loss check accepts, no sale at a loss stands beside a purchase of its security (or, for a Canadian loss, its pool), or beside a lot acquired within the window of today that is of its security, of a related security or (for a Canadian loss) of its pool. |
+| [BrokerBandMeasure.lean](BrokerBandMeasure.lean) | Proves the exact distance stock ends outside its band: zero exactly inside, and otherwise the least amount to add or remove to be inside. |
 | [BrokerExecution.lean](BrokerExecution.lean) | Checks pool capacity and proves that a successful Rust posting loop reaches the same book as the specified calls. |
 
 `Basket.both_checks` begins with the opening books, individual rounded orders
@@ -92,7 +94,34 @@ no security is bought twice. The caller supplies the conversion of shares to
 units, which securities are barred, the loss days (as day numbers), and the
 window.
 
-Regenerate the book, rounding, posting and basket-check translations together with
+`Native.check_losses_spec` is about the loss check, which also never fails. A
+sale is given in cents: the lot, the gross proceeds, the commission and the cost
+released, and, when it has a Canadian result, the proceeds after commission (with
+a flag for proceeds below zero) and the three Canadian costs. It is at a loss in
+US dollars when the gross proceeds are below commission plus cost, and in
+Canadian dollars when the proceeds are below zero or below one of the three
+costs. When the check accepts, for every sale at a loss no purchase is of the
+security of its lot, no lot acquired within the window of today (before or after)
+is of that security or of a security the pair list relates to it, and, for a
+Canadian loss only, no purchase and no such lot is of the lot's Canadian pool.
+The caller supplies the amounts in cents, a security index and a pool index for
+each lot and purchase (a lot with no pool gets an index no other has), the
+related pairs, today as a day number and the window in days.
+
+`Native.outside_spec` and `Native.band_shortfall_spec` are about the band
+measure. For `lower ≤ upper ≤ 1_000_000` millionths of the household, the
+distance is zero exactly when stock is inside the band, both bounds included;
+below the band, adding the distance reaches the lower bound and adding one unit
+less does not; above it, the distance is at most the stock, removing it reaches
+the upper bound and removing one unit less does not. `Native.outside_total` says
+the function never fails: an upper bound over one million is read as one million,
+and a lower bound over the upper bound as the upper bound. The shortfall is that
+distance for the closing stock against the destinations when the opening stock
+was below the lower trigger or above the upper trigger, and against the triggers
+otherwise. The caller supplies the household and stock rounded to one unit and the
+four bounds in millionths.
+
+Regenerate the book, rounding, posting, basket-check, loss-check and band-measure translations together with
 `sh spec/rust/extract.sh` from the shared root.
 
 ## The household

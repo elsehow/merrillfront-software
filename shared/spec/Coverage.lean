@@ -14,6 +14,8 @@ import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
 import Merrillfront.Household.BrokerPurchases
 import Merrillfront.Household.BrokerBasketCheck
+import Merrillfront.Household.BrokerLossCheck
+import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
 import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
@@ -164,6 +166,12 @@ run_cmd do
   covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.check_sales_spec
   covers ``books.basket.check_sales ``Merrillfront.BrokerCash.Native.sold_le_held
   covers ``books.basket.check_buys ``Merrillfront.BrokerCash.Native.check_buys_spec
+  -- The loss check: when it accepts, no sale at a loss stands beside a purchase or a recent
+  -- acquisition that bars it. And the distance stock ends outside its band.
+  covers ``books.basket.check_losses ``Merrillfront.BrokerCash.Native.check_losses_spec
+  covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_spec
+  covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_total
+  covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec
   covers ``lot_index.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``lot_index.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec

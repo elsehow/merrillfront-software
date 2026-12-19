@@ -416,12 +416,83 @@ fn malformed_requests_are_refused() {
     assert!(refuse(&|v| v["schema_version"] = json!(2)));
     assert!(refuse(&|v| v["band"]["upper_destination"] = json!("0.9")));
     assert!(refuse(&|v| v["min_excess_share"] = json!("0")));
+    // A band bound is a whole number of millionths.
+    assert!(refuse(&|v| v["band"]["lower_trigger"] = json!("0.7800001")));
+    assert!(refuse(&|v| v["band"]["upper_trigger"] = json!("0.8200005")));
     assert!(refuse(&|v| v["stock_buy"]["mark"] = json!("0")));
     assert!(refuse(&|v| v["stock_buy"]["symbol"] = json!("NOWHERE")));
     assert!(refuse(
         &|v| v["lots"] = json!([lot(0, "WORLD", "0", "50", "0")])
     ));
     assert!(refuse(&|v| v["unknown"] = json!(1)));
+}
+
+#[test]
+fn a_band_bound_of_a_whole_number_of_millionths_is_accepted() {
+    let mut value = request(
+        holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
+        json!([]),
+    );
+    value["band"]["lower_trigger"] = json!("0.780001");
+    assert!(propose(serde_json::from_value(value).unwrap()).is_ok());
+}
+
+#[test]
+fn stock_that_ends_inside_the_band_it_opened_above_has_no_shortfall() {
+    // The same case as the sale above the band: stock is 9,000 of 10,000, the
+    // destinations are 7,900 and 8,100, and it ends at 8,100.
+    let basket = run(request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([
+            lot(0, "EAST", "30", "100", "2900"),
+            lot(1, "EAST", "20", "100", "2000")
+        ]),
+    ));
+    assert_eq!(basket.measures.stock_after_usd, d("8100"));
+    assert_eq!(basket.measures.band_shortfall_usd, Decimal::ZERO);
+    assert_eq!(
+        serde_json::to_value(&basket.measures).unwrap()["band_shortfall_usd"],
+        json!("0")
+    );
+}
+
+#[test]
+fn too_few_lots_leave_the_distance_stock_ends_above_the_band() {
+    // Stock is 9,000 of 10,000. The one lot offered is worth 500, so stock ends at
+    // 8,500: 400 above the upper destination of 8,100.
+    let basket = run(request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([lot(0, "EAST", "5", "100", "500")]),
+    ));
+    assert_eq!(basket.measures.stock_after_usd, d("8500"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("400"));
+}
+
+#[test]
+fn whole_shares_that_leave_stock_short_of_the_destination_are_measured_exactly() {
+    // Stock is 7,000 of 10,000, below the lower trigger; the destination is 7,900,
+    // so 900 is wanted. Bond shares of 40 sell for 920, but the fund costs 400 a
+    // share: two shares buy 800, and stock ends at 7,800, 100 short. The dollars
+    // the rule found (920) meet the 900 asked, which is what the measure reported
+    // before.
+    let mut value = request(
+        holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+        json!([lot(0, "BONDS", "75", "40", "3000")]),
+    );
+    value["lots"][0]["bond"] = json!(true);
+    value["stock_buy"]["mark"] = json!("400");
+    let basket = run(value);
+    assert_eq!(basket.measures.sold_usd, d("920"));
+    assert_eq!(basket.measures.stock_after_usd, d("7800"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("100"));
 }
 
 /// A small deterministic generator (SplitMix64), so that the property tests

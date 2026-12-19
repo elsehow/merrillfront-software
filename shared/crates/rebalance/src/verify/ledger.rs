@@ -23,6 +23,11 @@ pub struct SoldLot {
     pub ca_gain_cad: Option<[Decimal; 3]>,
     pub released_basis_cad: Option<[Decimal; 3]>,
     pub canadian_pool: Option<String>,
+    /// The proceeds after commission in Canadian dollars, rounded to the cent, as
+    /// the Canadian results are measured against; negative when the commission
+    /// exceeds the gross proceeds. The loss check reads it.
+    #[serde(skip)]
+    pub cad_proceeds: Option<Decimal>,
 }
 
 #[derive(Serialize)]
@@ -247,10 +252,10 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
         let released_basis_cad = native.map(|_| {
             std::array::from_fn(|i| from_cents(books::amount_of(owner, &sale.costs[i + 1])))
         });
-        let ca_gain_cad = native.zip(released_basis_cad).map(|(t, basis)| {
-            let cad_proceeds = round_cents(net / t.reference.usd_per_cad);
-            basis.map(|cost| cad_proceeds - cost)
-        });
+        let cad_proceeds = native.map(|t| round_cents(net / t.reference.usd_per_cad));
+        let ca_gain_cad = cad_proceeds
+            .zip(released_basis_cad)
+            .map(|(proceeds, basis)| basis.map(|cost| proceeds - cost));
         let (remaining, basis) = books.entry(0, owner, Key::Lot(account, s.lot));
         sells.push(SoldLot {
             source_index: s.lot,
@@ -269,6 +274,7 @@ pub(super) fn execute(r: &Request) -> Result<Execution, String> {
             ca_gain_cad,
             released_basis_cad,
             canadian_pool: native.map(|t| t.native_basis[&s.lot].pool.clone()),
+            cad_proceeds,
         });
     }
     let closing_at_marks = books.cash(account);

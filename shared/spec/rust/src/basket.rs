@@ -4,9 +4,14 @@
 //! the conversion of shares to units, the barred securities, the loss days
 //! and the window.
 //!
-//! Neither check can panic or overflow, whatever it is given: every index is
+//! No check can panic or overflow, whatever it is given: every index is
 //! tested against its length first, a remainder is taken only by a unit that
 //! is not zero, and a day is subtracted only from a later or equal day.
+//!
+//! The same file holds the check of the sales that are at a loss
+//! (`check_losses`, proved in `../Merrillfront/Household/BrokerLossCheck.lean`)
+//! and the distance stock ends outside its band (`outside`, `band_shortfall`,
+//! proved in `../Merrillfront/Household/BrokerBandMeasure.lean`).
 
 /// A sale of part or all of one lot, in share units.
 #[derive(Clone, Copy)]
@@ -168,4 +173,242 @@ pub fn check_buys(
         i += 1;
     }
     (0, 0)
+}
+
+/// One sale, in cents, as the booking gives it. The US loss compares `gross`
+/// with `commission + cost`. The Canadian result, when there is one
+/// (`canadian`), compares the proceeds after commission with each of the three
+/// Canadian costs; those proceeds are below zero when `ca_negative`, and
+/// otherwise `ca_proceeds`.
+#[derive(Clone, Copy)]
+pub struct Sale {
+    pub lot: usize,
+    pub gross: u64,
+    pub commission: u64,
+    pub cost: u64,
+    pub canadian: bool,
+    pub ca_negative: bool,
+    pub ca_proceeds: u64,
+    pub ca_cost0: u64,
+    pub ca_cost1: u64,
+    pub ca_cost2: u64,
+}
+
+/// A held lot: its security, its Canadian pool and the day it was acquired. A
+/// lot with no pool gets a pool that no other lot or purchase has.
+#[derive(Clone, Copy)]
+pub struct HeldLot {
+    pub security: usize,
+    pub pool: usize,
+    pub day: u64,
+}
+
+/// A purchase: its security and its Canadian pool.
+#[derive(Clone, Copy)]
+pub struct Bought {
+    pub security: usize,
+    pub pool: usize,
+}
+
+/// A loss on security `a` is barred by a recent acquisition of security `b`.
+#[derive(Clone, Copy)]
+pub struct Related {
+    pub a: usize,
+    pub b: usize,
+}
+
+/// Whether the sale is at a loss in US dollars: `gross < commission + cost`,
+/// without the sum.
+fn us_loss(s: Sale) -> bool {
+    s.gross < s.commission || s.gross - s.commission < s.cost
+}
+
+/// Whether the sale has a Canadian result that is a loss: proceeds below one
+/// of the three costs.
+fn ca_loss(s: Sale) -> bool {
+    s.canadian
+        && (s.ca_negative
+            || s.ca_proceeds < s.ca_cost0
+            || s.ca_proceeds < s.ca_cost1
+            || s.ca_proceeds < s.ca_cost2)
+}
+
+/// Whether `day` is at most `window` days from `today`, before or after.
+fn near(day: u64, today: u64, window: u64) -> bool {
+    if day <= today {
+        today - day <= window
+    } else {
+        day - today <= window
+    }
+}
+
+/// Whether purchase `b` bars a loss on `security`, whose Canadian pool is
+/// `pool` when `ca` is set: it is of the security, or of the pool.
+fn bars_purchase(b: Bought, security: usize, pool: usize, ca: bool) -> bool {
+    b.security == security || (ca && b.pool == pool)
+}
+
+/// Whether some purchase bars the loss.
+fn bought_bars(buys: &[Bought], security: usize, pool: usize, ca: bool) -> bool {
+    let mut found = false;
+    let mut j = 0;
+    while j < buys.len() {
+        if bars_purchase(buys[j], security, pool, ca) {
+            found = true;
+        }
+        j += 1;
+    }
+    found
+}
+
+/// Whether `security` is related to `other`.
+fn is_related(related: &[Related], security: usize, other: usize) -> bool {
+    let mut found = false;
+    let mut j = 0;
+    while j < related.len() {
+        if related[j].a == security && related[j].b == other {
+            found = true;
+        }
+        j += 1;
+    }
+    found
+}
+
+/// Whether the lot `l`, acquired within the window, bars a loss on `security`:
+/// it is of the security, of a related security, or of the pool when `ca` is set.
+fn lot_bars(
+    l: HeldLot,
+    related: &[Related],
+    security: usize,
+    pool: usize,
+    ca: bool,
+    today: u64,
+    window: u64,
+) -> bool {
+    near(l.day, today, window)
+        && (l.security == security
+            || is_related(related, security, l.security)
+            || (ca && l.pool == pool))
+}
+
+/// Whether some lot bars the loss.
+fn held_bars(
+    lots: &[HeldLot],
+    related: &[Related],
+    security: usize,
+    pool: usize,
+    ca: bool,
+    today: u64,
+    window: u64,
+) -> bool {
+    let mut found = false;
+    let mut j = 0;
+    while j < lots.len() {
+        if lot_bars(lots[j], related, security, pool, ca, today, window) {
+            found = true;
+        }
+        j += 1;
+    }
+    found
+}
+
+/// Returns (0, 0) when every sale is admissible, otherwise (reason, index of the
+/// first sale that is not):
+/// 1 the sale names no lot (index of the sale);
+/// 2 it is at a loss and a purchase is of its security, or, for a Canadian loss,
+///   of its pool;
+/// 3 it is at a loss and a lot acquired within `window` days of `today` (before
+///   or after) is of its security, of a security related to it, or, for a
+///   Canadian loss, of its pool.
+///
+/// A sale is at a loss when `gross < commission + cost`, or when it has a
+/// Canadian result below one of its three costs. The pool counts only for a
+/// Canadian loss, so a US-only loss ignores it. The lots include the sold lot.
+pub fn check_losses(
+    sales: &[Sale],
+    lots: &[HeldLot],
+    buys: &[Bought],
+    related: &[Related],
+    today: u64,
+    window: u64,
+) -> (u8, usize) {
+    let mut i = 0;
+    while i < sales.len() {
+        let s = sales[i];
+        if s.lot >= lots.len() {
+            return (1, i);
+        }
+        let ca = ca_loss(s);
+        if us_loss(s) || ca {
+            let lot = lots[s.lot];
+            if bought_bars(buys, lot.security, lot.pool, ca) {
+                return (2, i);
+            }
+            if held_bars(lots, related, lot.security, lot.pool, ca, today, window) {
+                return (3, i);
+            }
+        }
+        i += 1;
+    }
+    (0, 0)
+}
+
+/// One million: the bounds of a band are millionths of the household.
+pub const MILLION: u32 = 1_000_000;
+
+/// `x * m` without overflow.
+fn scaled(x: u64, m: u32) -> u128 {
+    x as u128 * m as u128
+}
+
+/// How far `stock` lies outside the band from `lower` to `upper` millionths of
+/// `household`, in the unit of both amounts: 0 when inside; below, the least
+/// amount to add to be inside; above, the least to remove.
+///
+/// An `upper` over one million is read as one million, and a `lower` over the
+/// upper bound as the upper bound. For `lower <= upper <= 1_000_000` nothing is
+/// changed. Never panics or overflows.
+// The distance is written out, as `(x + 999_999) / 1_000_000`, as the proofs read it.
+#[allow(clippy::manual_div_ceil)]
+pub fn outside(household: u64, stock: u64, lower: u32, upper: u32) -> u64 {
+    let up = if upper > MILLION { MILLION } else { upper };
+    let lo = if lower > up { up } else { lower };
+    let low = scaled(household, lo);
+    let high = scaled(household, up);
+    let have = scaled(stock, MILLION);
+    if have < low {
+        ((low - have + 999_999) / 1_000_000) as u64
+    } else if have > high {
+        ((have - high + 999_999) / 1_000_000) as u64
+    } else {
+        0
+    }
+}
+
+/// Whether `stock` lies below the lower bound or above the upper bound, both
+/// millionths of `household`, as the raw products compare.
+fn beyond(household: u64, stock: u64, lower: u32, upper: u32) -> bool {
+    scaled(stock, MILLION) < scaled(household, lower)
+        || scaled(household, upper) < scaled(stock, MILLION)
+}
+
+/// The distance `closing` lies outside the band that applies after trading:
+/// the destinations when `opening` lies outside the triggers (below the lower
+/// one or above the upper one), the triggers otherwise. Bounds are millionths of
+/// `household`; see `outside` for a bound that is out of order or over one
+/// million.
+pub fn band_shortfall(
+    household: u64,
+    opening: u64,
+    closing: u64,
+    lower_trigger: u32,
+    lower_destination: u32,
+    upper_destination: u32,
+    upper_trigger: u32,
+) -> u64 {
+    if beyond(household, opening, lower_trigger, upper_trigger) {
+        outside(household, closing, lower_destination, upper_destination)
+    } else {
+        outside(household, closing, lower_trigger, upper_trigger)
+    }
 }

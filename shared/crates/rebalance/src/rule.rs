@@ -36,6 +36,7 @@ use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
 use domain::symbol::Symbol;
+use portfolio::units::{exact_units, from_cents};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,21 @@ pub struct Band {
     lower_destination: Decimal,
     upper_destination: Decimal,
     upper_trigger: Decimal,
+}
+
+impl Band {
+    /// The four bounds as millionths of the household, in the order lower
+    /// trigger, lower destination, upper destination, upper trigger; none when a
+    /// bound is not a whole number of millionths, or is out of range.
+    fn millionths(&self) -> Option<[u32; 4]> {
+        let bound = |v: Decimal| exact_units(v, 6).and_then(|units| u32::try_from(units).ok());
+        Some([
+            bound(self.lower_trigger)?,
+            bound(self.lower_destination)?,
+            bound(self.upper_destination)?,
+            bound(self.upper_trigger)?,
+        ])
+    }
 }
 
 /// What the broker charges, as the books post it: a commission on
@@ -179,8 +195,14 @@ pub struct Measures {
     pub drift_after_usd: Decimal,
     pub largest_excess_before: Option<Excess>,
     pub largest_excess_after: Option<Excess>,
-    /// Dollars the band asked to move, and what could not be found.
+    /// Dollars the band asked to move.
     pub band_usd: Decimal,
+    /// How far stock ends outside the band that applies after trading, in
+    /// dollars: the destinations when stock opened outside the triggers, the
+    /// triggers otherwise. Zero when it ends inside. Stock before and after (at
+    /// the marks, after the whole-share purchases) and the household are rounded
+    /// to whole cents, and the distance is the least amount in cents to add or
+    /// remove to be inside.
     pub band_shortfall_usd: Decimal,
     pub sold_usd: Decimal,
     pub estimated_fees_usd: Decimal,
@@ -645,6 +667,10 @@ fn validate(request: &Request) -> Result<(), String> {
         "the band's triggers and destinations are out of order",
     )?;
     require(
+        band.millionths().is_some(),
+        "a band bound is not a whole number of millionths",
+    )?;
+    require(
         request.max_gain_per_excess >= Decimal::ZERO
             && request.trading_cost >= Decimal::ZERO
             && request.min_order_usd >= Decimal::ZERO
@@ -966,17 +992,35 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             .filter(|g| (*g > Decimal::ZERO) == positive)
             .sum()
     };
+    let stock_after = stock - stock_sold + stock_shares * request.stock_buy.mark;
+    let [
+        lower_trigger,
+        lower_destination,
+        upper_destination,
+        upper_trigger,
+    ] = request
+        .band
+        .millionths()
+        .ok_or("a band bound is not a whole number of millionths")?;
+    let band_shortfall = books::basket::band_shortfall(
+        cents(household)?,
+        cents(stock)?,
+        cents(stock_after)?,
+        lower_trigger,
+        lower_destination,
+        upper_destination,
+        upper_trigger,
+    );
     let measures = Measures {
         household_usd: household,
         stock_before_usd: stock,
-        stock_after_usd: stock - stock_sold + stock_shares * request.stock_buy.mark,
+        stock_after_usd: stock_after,
         drift_before_usd: drift_before,
         drift_after_usd: drift(&run.gap),
         largest_excess_before: largest_before,
         largest_excess_after: largest(&run.gap, &look.names),
         band_usd: need + short,
-        band_shortfall_usd: (need - stock_sold).max(Decimal::ZERO)
-            + (short - bonds_sold).max(Decimal::ZERO),
+        band_shortfall_usd: from_cents(band_shortfall),
         sold_usd: stock_sold + bonds_sold,
         estimated_fees_usd: fees,
         gains_usd: gains(true),

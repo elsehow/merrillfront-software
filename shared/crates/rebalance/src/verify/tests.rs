@@ -1,6 +1,7 @@
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use tax::replacement_window::Window;
 
 fn example() -> Value {
     json!({
@@ -391,6 +392,104 @@ fn the_loss_window_the_proved_check_uses_is_the_statutory_one() {
             "a loss {offset} days from the order"
         );
     }
+}
+
+/// The proved loss check takes the screening window as a number of days. A lot is
+/// recent exactly when the old condition said so: within `Window::screening(31)`
+/// of the day of the order, and not after it.
+#[test]
+fn the_loss_window_the_loss_check_uses_is_the_screening_one() {
+    let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+    let screening = Window::screening(31).unwrap();
+    assert_eq!(basket::radius(screening), Ok(31));
+    assert_eq!(basket::radius(Window::STATUTORY), Ok(30));
+    for offset in -40_i64..=0 {
+        let day = as_of + chrono::Duration::days(offset);
+        let mut v = example();
+        v["lots"][0]["acquired"] = json!(day.to_string());
+        assert_eq!(
+            violation(&check(v), "wash_sale"),
+            screening.contains_delta(offset),
+            "a lot acquired {offset} days from the order"
+        );
+    }
+}
+
+#[test]
+fn a_canadian_loss_is_barred_by_a_purchase_of_its_pool_and_a_us_loss_only_is_not() {
+    let pooled = |costs: [&str; 3]| {
+        let mut v = example();
+        v["tax"]["buy_pools"] = json!({"ALT": "OLD"});
+        v["tax"]["native_basis"]["0"]["costs_cad"] = json!(costs);
+        v
+    };
+    // Proceeds are 123.75 Canadian dollars, and half the pool's cost is released.
+    assert!(violation(
+        &check(pooled(["300", "300", "300"])),
+        "wash_sale"
+    ));
+    for costs in [
+        ["300", "100", "100"],
+        ["100", "300", "100"],
+        ["100", "100", "300"],
+    ] {
+        assert!(violation(&check(pooled(costs)), "wash_sale"), "{costs:?}");
+    }
+    // A gain in Canadian dollars in every scenario leaves a US loss alone.
+    let r = check(pooled(["100", "100", "100"]));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    assert_eq!(r.sells[0].tax_gain_usd, Decimal::from(-51));
+    // Without the shared pool, nothing bars the Canadian loss.
+    let mut v = example();
+    v["tax"]["buy_pools"] = json!({"ALT": "OTHER"});
+    assert!(!violation(&check(v), "wash_sale"));
+}
+
+#[test]
+fn negative_canadian_proceeds_are_a_canadian_loss() {
+    let negative = |commission: &str| {
+        let mut v = example();
+        v["cash_usd"] = json!("300");
+        v["fees"]["min_commission"] = json!(commission);
+        v["tax"]["buy_pools"] = json!({"ALT": "OLD"});
+        v["tax"]["native_basis"]["0"]["costs_cad"] = json!(["0", "0", "0"]);
+        check(v)
+    };
+    // The commission exceeds the proceeds: the Canadian proceeds are below zero.
+    assert!(violation(&negative("101"), "wash_sale"));
+    // Proceeds of 123.75 against costs of nothing are a gain: only the US loss stands.
+    let r = negative("1");
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+}
+
+#[test]
+fn a_recent_lot_of_a_related_symbol_or_of_the_pool_bars_a_loss() {
+    let with_lot = |acquired: &str, group: Value, pool: &str| {
+        let mut v = example();
+        let mut lot = v["lots"][0].clone();
+        lot["symbol"] = json!("NEW");
+        lot["lot_id"] = json!("invented-lot-2");
+        lot["acquired"] = json!(acquired);
+        lot["holding_started"] = json!(acquired);
+        v["lots"].as_array_mut().unwrap().push(lot);
+        v["tax"]["native_basis"]["1"] = json!({"pool": pool, "costs_cad": ["300", "300", "300"]});
+        v["replacement_groups"] = group;
+        v
+    };
+    // A recent lot of an unrelated symbol and pool bars nothing.
+    let r = check(with_lot("2026-11-10", json!({}), "NEW"));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // Listed as related to the sold symbol, it does; the other way round it does not.
+    let r = check(with_lot("2026-11-10", json!({"OLD": ["NEW"]}), "NEW"));
+    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
+    let r = check(with_lot("2026-11-10", json!({"NEW": ["OLD"]}), "NEW"));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // An old related lot does not.
+    let r = check(with_lot("2026-01-10", json!({"OLD": ["NEW"]}), "NEW"));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // The same Canadian pool does, for a Canadian loss.
+    let r = check(with_lot("2026-11-10", json!({}), "OLD"));
+    assert!(violation(&r, "wash_sale"), "{:?}", r.violations);
 }
 
 #[test]

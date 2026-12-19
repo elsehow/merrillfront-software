@@ -30,6 +30,8 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --start-from books::basket::check_sales --start-from books::basket::check_buys \
+    --start-from books::basket::check_losses --start-from books::basket::outside \
+    --start-from books::basket::band_shortfall \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean

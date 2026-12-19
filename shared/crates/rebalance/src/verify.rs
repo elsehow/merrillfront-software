@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-use tax::replacement_window::Window;
 use tax_optimize::composition_optimizer as composition;
 
 use books::broker_cash as cash;
@@ -303,14 +302,7 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
                 if !book.keeps_reserve {
                     out.reject("budget", "Rounded buy limits and estimated costs breach available USD cash or reserve");
                 }
-                for sale in &book.sells {
-                    let canadian_loss = sale
-                        .ca_gain_cad
-                        .is_some_and(|gains| gains.into_iter().any(|gain| gain < Decimal::ZERO));
-                    if sale.tax_gain_usd < Decimal::ZERO || canadian_loss {
-                        check_loss(&r, sale.source_index, canadian_loss, &mut out)?;
-                    }
-                }
+                basket::losses(&r, &book.sells, &mut out)?;
                 check_allocation(&r, &book.booking, &mut out);
                 check_composition(&r, book.booking.transaction_cost, &mut out);
                 if out.violations.is_empty() {
@@ -331,58 +323,6 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
         "limited"
     };
     Ok(out)
-}
-
-fn check_loss(
-    r: &Request,
-    idx: usize,
-    canadian_loss: bool,
-    out: &mut Receipt,
-) -> Result<(), String> {
-    let lot = &r.lots[idx];
-    let canada_pool = r
-        .tax
-        .as_ref()
-        .filter(|_| canadian_loss)
-        .and_then(|tax| tax.native_basis.get(&idx).map(|basis| (tax, &basis.pool)));
-    let same_pool = |buy: &Buy| {
-        canada_pool.is_some_and(|(tax, pool)| {
-            tax.buy_pools.get(&buy.symbol).unwrap_or(&buy.symbol) == pool
-        })
-    };
-    if r.buys
-        .iter()
-        .any(|buy| buy.symbol == lot.symbol || same_pool(buy))
-    {
-        out.reject(
-            "wash_sale",
-            format!("{} is both loss-sold and bought", lot.symbol),
-        );
-    }
-    let window = Window::screening(31)?;
-    let related = r.replacement_groups.get(&lot.symbol);
-    let known = r
-        .lots
-        .iter()
-        .enumerate()
-        .filter(|(i, l)| {
-            l.symbol == lot.symbol
-                || related.is_some_and(|v| v.contains(&l.symbol))
-                || canada_pool.is_some_and(|(tax, pool)| {
-                    tax.native_basis.get(i).is_some_and(|b| &b.pool == pool)
-                })
-        })
-        .any(|(_, l)| window.contains_delta(l.acquired.signed_duration_since(r.as_of).num_days()));
-    if known {
-        out.reject(
-            "wash_sale",
-            format!(
-                "Known recent purchases restrict a loss sale of {} (source lot {idx})",
-                lot.symbol
-            ),
-        );
-    }
-    Ok(())
 }
 
 fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
@@ -431,9 +371,6 @@ fn check_orders(r: &Request, out: &mut Receipt) -> Result<(), String> {
                 "lot_basis",
                 format!("Stated mark or gain differs from source lot {}", s.lot),
             );
-        }
-        if pnl < Decimal::ZERO {
-            check_loss(r, s.lot, false, out)?;
         }
         realized.record(pnl);
         sold[s.lot] += s.quantity;

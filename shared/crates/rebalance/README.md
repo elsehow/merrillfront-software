@@ -95,6 +95,28 @@ of part of a share is of a position whose lots are all sold. When the purchase
 check accepts, no purchase is of a barred symbol, of a symbol with a loss in
 the window, or of a symbol already bought.
 
+The loss check is a proved function too
+([loss check proof](../../spec/Merrillfront/Household/BrokerLossCheck.lean)).
+After booking, the review gives it each booked sale in cents (gross proceeds,
+commission, released cost, and the Canadian proceeds and three Canadian costs),
+a number for each lot's symbol and Canadian pool, the lot acquisition days, the
+purchases' symbols and pools, the replacement groups as pairs and the 31-day
+screening window, and reports its first refusal as `wash_sale`. When it accepts,
+no sale at a loss in US or Canadian dollars stands beside a purchase of its
+symbol, or of its pool for a Canadian loss, or beside a lot acquired within the
+window of the order, before or after, that is of its symbol, of a related symbol
+or, for a Canadian loss, of its pool.
+
+`measures.band_shortfall_usd` is a proved measure
+([band measure proof](../../spec/Merrillfront/Household/BrokerBandMeasure.lean)):
+how far stock ends outside the band that applies after trading, in dollars. The
+band is the destinations when stock opened below the lower trigger or above the
+upper one, and the triggers otherwise. It is zero when stock ends inside, and
+otherwise the least amount to add or remove to be inside. The household and
+stock before and after (at the marks, after the whole-share purchases) are
+rounded to whole cents, and each band bound must be a whole number of
+millionths.
+
 The broker replays retained orders against current inputs. The native receipt
 supplies the opening and closing allocations. Changes to the bound software or
 inputs require fresh preparation.
