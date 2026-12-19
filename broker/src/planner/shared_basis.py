@@ -29,8 +29,6 @@ class SharedBasis:
     source: str
     provenance: str
     provisional: bool = True
-    incidents: tuple = ()
-    unseeded: tuple = ()
 
     def net_for_year(self, year: int) -> Decimal:
         gains, losses = self.yearly.get(year, (Decimal(0), Decimal(0)))

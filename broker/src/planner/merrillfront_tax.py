@@ -55,7 +55,6 @@ def _bridge_result(operation, inputs, parameters):
         'operation': 'evaluate_bridge',
         'graph': {'operation': operation, **parameters},
         'inputs': inputs,
-        'right_slopes': {},
     }
     payload = json.dumps(_wire(request), sort_keys=True, allow_nan=False)
     return _evaluate_bridge(str(binary), stat.st_mtime_ns, stat.st_size, payload)
@@ -85,7 +84,7 @@ def _evaluate_bridge(binary, mtime, size, payload):
             raise ValueError('Unsupported Merrillfront arithmetic protocol')
         data = response['result']
         values = numbers(data['values'])
-        if not values or numbers(data['right_slopes']):
+        if not values:
             raise ValueError('Incomplete native arithmetic result')
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, ArithmeticError) as error:
         raise TaxEngineUnavailable('Merrillfront tax evaluation is unavailable or incompatible; rebuild finplan-tax.') from error
@@ -226,6 +225,6 @@ def engine_year(profile, *, year=None, fx_cad_per_usd, us_st=0, us_lt=0, us_divi
                        'us': [e for e in us if Decimal(str(e[1])) != zero],
                        'canada': [e for e in canada if Decimal(str(e[1])) != zero],
                        'canada_losses': Decimal(str(ca_bank)) if index == 0 else zero})
-    return {'operation': 'year', 'year': clock.today().year if year is None else int(year),
+    return {'year': clock.today().year if year is None else int(year),
             'usd_per_cad': Decimal(1) / fx, 'joint': joint, 'people': people,
             'us_losses': [Decimal(str(us_carry[0])), Decimal(str(us_carry[1]))]}

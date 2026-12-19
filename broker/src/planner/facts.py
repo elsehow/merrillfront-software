@@ -51,7 +51,6 @@ class Facts:
     plan_path: Path
     account: str
     owner: str
-    exports_dir: Path
     notices_dir: Path
     tax_data_dir: Path
     """merrillfront's ``data/tax/`` — the bracket tables, see :func:`load_brackets`."""
@@ -65,7 +64,6 @@ class Facts:
     """Each member's ``birth_year``, as the plan declares it; the tax engine
     reads each person's age (a plan's member is born on January 1)."""
     ca_loss_bank_as_of_year: int | None = None
-    pinned_positions: Path | None = None
 
 
 def load_facts(plan_path: Path, account: str) -> Facts:
@@ -89,7 +87,6 @@ def load_facts(plan_path: Path, account: str) -> Facts:
     owner = acct.get("owner")
     if not owner:
         raise FactsUnavailable(f"{plan_path}: account {account!r} has no owner")
-    exports_dir = (plan_path.parent / lots_file).parent
 
     banks = plan.get("ca_net_capital_loss_carryforward") or {}
     if owner not in banks:
@@ -121,7 +118,6 @@ def load_facts(plan_path: Path, account: str) -> Facts:
         plan_path=plan_path,
         account=account,
         owner=owner,
-        exports_dir=exports_dir,
         notices_dir=plan_path.parent / "cra_notices",
         tax_data_dir=tax_data_dir,
         ca_net_capital_loss_cad=Decimal(str(banks[owner])),
@@ -133,7 +129,6 @@ def load_facts(plan_path: Path, account: str) -> Facts:
         birth_years=tuple((m["name"], int(m["birth_year"])) for m in (plan.get("members") or [])
                           if m.get("name") and m.get("birth_year") is not None),
         ca_loss_bank_as_of_year=covered_year,
-        pinned_positions=(plan_path.parent / lots_file).resolve(),
     )
 
 

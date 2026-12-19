@@ -2058,24 +2058,12 @@ year below the largest `u128`. `tax::us::cap_gains` converts chrono dates to tho
 
 `Engine/Proof/CanadaClaims.lean` relates the extracted arithmetic for
 CPP, the RRSP and terminal loss claims, regular
-tax and the country limits to their Lean definitions. Evidence parsing,
-period selection and output composition have invented command-line
-comparison tests. Routing these inputs from monthly household events, the preceding
+tax and the country limits to their Lean definitions. No program calls
+these assessments or the US ones below: nothing supplied the evidence
+they take, so the adapter that read it for the rebalancer's repricing was
+removed. Routing these inputs from monthly household events, the preceding
 return's tax reassessment, the estate's provincial return and treaty
 settlement on the new claims remain open.
-
-The rebalancer's repricing (`trial_with_evidence_and_sales`) also takes household
-evidence to apply these Canadian personal assessments or the US elections and credit
-below to the household's annual tallies. The member facts, in the order of
-the trial's people, establish whether each adult is a US citizen and a BC
-resident. A Canadian claim requires a BC-only filer. The US claim applies
-to one US-only filing unit. Any other member's annual return still uses
-the year engine. The caller establishes the relevant coverage, claim
-eligibility, foreign tax amounts and source allocations. The assessment
-refuses combinations requiring a treaty interaction, a spousal gift
-allocation with a Canadian claim, or an AMT credit limit with the regular
-US credit. The Canadian final return uses its explicit loss pool and
-reports the preceding year's revised taxable income.
 
 ### US elections with explicit evidence
 

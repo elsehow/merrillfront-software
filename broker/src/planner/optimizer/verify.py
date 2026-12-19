@@ -8,9 +8,7 @@ from .. import clock
 
 
 def _trial(model):
-    year = model.year(0, 0, 0)
-    year.pop('operation')
-    return year
+    return model.year(0, 0, 0)
 
 
 def _tax_context(model, portfolio, buy_symbols):
@@ -36,7 +34,6 @@ def _tax_context(model, portfolio, buy_symbols):
         'reference': _trial(model),
         'low': _trial(replace(model, ca_ytd=model.ca_ytd_low)),
         'high': _trial(replace(model, ca_ytd=model.ca_ytd_high)),
-        'household_evidence': None,
         'native_basis': native_basis,
         'buy_pools': {symbol: pools[symbol] for symbol in buy_symbols},
         'provenance': model.provenance,

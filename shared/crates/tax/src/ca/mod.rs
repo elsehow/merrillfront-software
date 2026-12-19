@@ -5,7 +5,6 @@
 //! Additional sub-modules (`bc`, `cap_gains`) land in subsequent
 //! sub-epic C tasks (onward).
 
-pub mod annual_evidence;
 pub mod bc;
 pub mod cap_gains;
 pub mod federal;

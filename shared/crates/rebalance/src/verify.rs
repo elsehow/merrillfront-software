@@ -283,10 +283,8 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
         out.unsupported("Replacement screening covers supplied broker history and modeled related securities. Complete affiliated-account history and future acquisitions are unavailable.");
         out.unsupported("Funding assumes sale proceeds at snapshot marks are available to the purchases. Fill prices, settlement timing and broker buying power are unverified.");
     }
-    if let Some(tax) = &r.tax {
-        if tax.household_evidence.is_none() {
-            out.unsupported("Annual pricing uses the declared trial assumptions for US citizens resident in British Columbia.");
-        }
+    if r.tax.is_some() {
+        out.unsupported("Annual pricing uses the declared trial assumptions for US citizens resident in British Columbia.");
     } else {
         out.unsupported(
             "Annual tax, native CAD basis and loss carry changes require a declared tax context.",

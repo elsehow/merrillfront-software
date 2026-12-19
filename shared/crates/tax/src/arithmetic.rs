@@ -101,49 +101,6 @@ pub struct Program {
     pub nodes: Vec<Node>,
     pub outputs: BTreeMap<String, usize>,
 }
-#[derive(Clone, Copy)]
-struct ValueAndSlope {
-    value: Decimal,
-    slope: Decimal,
-}
-
-impl ValueAndSlope {
-    fn constant(value: Decimal) -> Self {
-        Self {
-            value,
-            slope: Decimal::ZERO,
-        }
-    }
-
-    fn componentwise(self, rhs: Self, op: fn(Decimal, Decimal) -> Option<Decimal>) -> Option<Self> {
-        Some(Self {
-            value: op(self.value, rhs.value)?,
-            slope: op(self.slope, rhs.slope)?,
-        })
-    }
-
-    fn scaled(self, rhs: Decimal, op: fn(Decimal, Decimal) -> Option<Decimal>) -> Option<Self> {
-        self.componentwise(
-            Self {
-                value: rhs,
-                slope: rhs,
-            },
-            op,
-        )
-    }
-
-    fn positive(self) -> Self {
-        match self.value.cmp(&Decimal::ZERO) {
-            std::cmp::Ordering::Less => Self::constant(Decimal::ZERO),
-            std::cmp::Ordering::Equal => Self {
-                value: Decimal::ZERO,
-                slope: self.slope.max(Decimal::ZERO),
-            },
-            std::cmp::Ordering::Greater => self,
-        }
-    }
-}
-
 impl Program {
     pub fn compile(outputs: BTreeMap<String, Expression>) -> Self {
         fn visit(
@@ -195,44 +152,10 @@ impl Program {
         &self,
         inputs: &BTreeMap<String, Decimal>,
     ) -> Result<BTreeMap<String, Decimal>, String> {
-        let values = self.evaluate_nodes(inputs, None)?;
-        self.outputs
-            .iter()
-            .map(|(key, index)| {
-                let value = values.get(*index).ok_or("invalid output reference")?;
-                Ok((key.clone(), value.value))
-            })
-            .collect()
-    }
-
-    /// Slope as one input increases from its supplied value. At a positive
-    /// part's kink, propagate the incoming slope only if it is positive.
-    pub fn right_slope(
-        &self,
-        inputs: &BTreeMap<String, Decimal>,
-        variable: &str,
-        output: &str,
-    ) -> Result<Decimal, String> {
-        if !inputs.contains_key(variable) {
-            return Err(format!("missing slope input {variable}"));
-        }
-        let index = *self
-            .outputs
-            .get(output)
-            .ok_or_else(|| format!("unknown slope output {output}"))?;
-        let values = self.evaluate_nodes(inputs, Some(variable))?;
-        Ok(values.get(index).ok_or("invalid output reference")?.slope)
-    }
-
-    fn evaluate_nodes(
-        &self,
-        inputs: &BTreeMap<String, Decimal>,
-        variable: Option<&str>,
-    ) -> Result<Vec<ValueAndSlope>, String> {
         if self.version != 1 {
             return Err("unsupported arithmetic version".into());
         }
-        let mut values: Vec<ValueAndSlope> = Vec::with_capacity(self.nodes.len());
+        let mut values: Vec<Decimal> = Vec::with_capacity(self.nodes.len());
         for node in &self.nodes {
             let at = |i: &usize| {
                 values
@@ -241,64 +164,25 @@ impl Program {
                     .ok_or("invalid forward node reference")
             };
             let value = match node {
-                Node::Constant { value } => Some(ValueAndSlope::constant(*value)),
-                Node::Input { name } => Some(ValueAndSlope {
-                    value: *inputs
+                Node::Constant { value } => Some(*value),
+                Node::Input { name } => Some(
+                    *inputs
                         .get(name)
                         .ok_or_else(|| format!("missing input {name}"))?,
-                    slope: if variable == Some(name.as_str()) {
-                        Decimal::ONE
-                    } else {
-                        Decimal::ZERO
-                    },
-                }),
-                Node::Sub { a, b } => at(a)?.componentwise(at(b)?, Decimal::checked_sub),
-                Node::Scale { a, value } => at(a)?.scaled(*value, Decimal::checked_mul),
-                Node::Divide { a, value } => at(a)?.scaled(*value, Decimal::checked_div),
-                Node::Positive { a } => Some(at(a)?.positive()),
+                ),
+                Node::Sub { a, b } => at(a)?.checked_sub(at(b)?),
+                Node::Scale { a, value } => at(a)?.checked_mul(*value),
+                Node::Divide { a, value } => at(a)?.checked_div(*value),
+                Node::Positive { a } => Some(at(a)?.max(Decimal::ZERO)),
             };
             values.push(value.ok_or("arithmetic overflow or zero divisor")?);
         }
-        Ok(values)
-    }
-}
-
-#[cfg(test)]
-mod precision_tests {
-    use super::*;
-
-    #[test]
-    fn right_slope_at_a_kink_depends_on_the_input_direction() {
-        let x = Expression::input("x");
-        let y = Expression::input("y");
-        let program = Program::compile(BTreeMap::from([(
-            "half_excess".into(),
-            (x - y).positive() / Decimal::TWO,
-        )]));
-        let mut inputs = BTreeMap::from([("x".into(), Decimal::ONE), ("y".into(), Decimal::ONE)]);
-        assert_eq!(
-            program.right_slope(&inputs, "x", "half_excess"),
-            Ok(Decimal::new(5, 1))
-        );
-        assert_eq!(
-            program.right_slope(&inputs, "y", "half_excess"),
-            Ok(Decimal::ZERO)
-        );
-        inputs.insert("x".into(), Decimal::TWO);
-        assert_eq!(
-            program.right_slope(&inputs, "y", "half_excess"),
-            Ok(Decimal::new(-5, 1))
-        );
-        inputs.insert("x".into(), Decimal::ZERO);
-        assert_eq!(
-            program.right_slope(&inputs, "x", "half_excess"),
-            Ok(Decimal::ZERO)
-        );
-        assert!(
-            program
-                .right_slope(&inputs, "missing", "half_excess")
-                .is_err()
-        );
-        assert!(program.right_slope(&inputs, "x", "missing").is_err());
+        self.outputs
+            .iter()
+            .map(|(key, index)| {
+                let value = values.get(*index).ok_or("invalid output reference")?;
+                Ok((key.clone(), *value))
+            })
+            .collect()
     }
 }

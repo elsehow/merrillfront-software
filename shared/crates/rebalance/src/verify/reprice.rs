@@ -1,9 +1,7 @@
 use super::{BTreeMap, Datelike, Decimal, Receipt, Request, ledger::SoldLot};
 use cashflow::TaxFacet;
 use serde::{Deserialize, Serialize};
-use tax::engine::trial::{
-    HouseholdEvidence, Trial, TrialYear, trial_with_evidence_and_sales, trial_with_sales,
-};
+use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
 use tax::engine::{
     Sale,
     figures::{dollars, signed_cents},
@@ -17,7 +15,6 @@ pub(crate) struct TaxContext {
     pub reference: Trial,
     pub low: Option<Trial>,
     pub high: Option<Trial>,
-    pub household_evidence: Option<HouseholdEvidence>,
     pub native_basis: BTreeMap<usize, CanadianBasis>,
     pub buy_pools: BTreeMap<String, String>,
     pub provenance: String,
@@ -159,12 +156,8 @@ pub(super) fn assess(
             (TaxFacet::RealizedLTCGUS, lt),
         ]);
         owner.canada.push((TaxFacet::RealizedGainCA, ca_gain));
-        let run = |input: &Trial, rows: &[Vec<Sale>]| match &t.household_evidence {
-            None => trial_with_sales(input, rows),
-            Some(evidence) => trial_with_evidence_and_sales(input, evidence, rows),
-        };
-        let (before, _) = run(base, &[]).map_err(|e| e.to_string())?;
-        let (after, sources) = run(&with_trades, &sales).map_err(|e| e.to_string())?;
+        let (before, _) = trial_with_sales(base, &[]).map_err(|e| e.to_string())?;
+        let (after, sources) = trial_with_sales(&with_trades, &sales).map_err(|e| e.to_string())?;
         let owner = sources[t.owner_index];
         Ok(AnnualScenario {
             sourcing: SaleSourcing {

@@ -72,7 +72,7 @@ identical-property pool, in whole cents, under the low, reference and high
 estimates; the rows of a pool sum to its cost. `finplan-tax` also decides which broker symbols share one (`canadian_pools`). The broker
 keeps no cost pool or symbol table of its own.
 
-Annual estimates and liquidation read `finplan-tax`'s proved `year` assessment. Member dates of birth and declared
+Annual estimates and liquidation read the proved annual assessment of `finplan-rebalance`. Member dates of birth and declared
 US/CAD income facets, enacted figures, native Canadian gains and separate loss
 carryforwards drive those assessments. The legacy profile's search tables,
 aggregate income and optional NIIT switches do not override the enacted law.

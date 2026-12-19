@@ -236,10 +236,9 @@ The [regular US credit limit](Merrillfront/Law/US/CreditLimit.lean)
 reclassifies high-tax groups and applies §904(b) to vetted taxable amounts
 and foreign taxes. Expense and loss allocation,
 election eligibility, disallowed credits, third-country US treatment,
-mixed payroll and US self-employment are still open. The household
-`finplan-tax year` operation accepts explicit evidence for independent
-filing units, including a Canadian final return. It refuses interactions
-that require another allocation or an unsupported minimum-tax calculation.
+mixed payroll and US self-employment are still open. No program calls
+the evidence operations: nothing supplied the evidence they take, and the
+adapter that read it was removed.
 Repricing a prior year's tax after a death claim remains open.
 
 **13c. Reports.** Per-member changes and gains, amounts paid and unpaid,

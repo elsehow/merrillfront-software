@@ -44,17 +44,15 @@ def test_missing_engine_never_falls_back(monkeypatch, tmp_path):
         tax.evaluate_bridge('parameters', filing='Single', year=2026)
 
 
-def _bridge_response(values, slopes):
+def _bridge_response(values):
     return {'schema_version': 1, 'engine': 'merrillfront-tax', 'scope': 'evaluate_bridge',
-            'result': {'values': values, 'right_slopes': slopes}}
+            'result': {'values': values}}
 
 
 @pytest.mark.parametrize('response', [
-    _bridge_response({'taxable': 'NaN'}, {}),
-    _bridge_response({'taxable': 123}, {}),
-    _bridge_response({}, {}),
-    _bridge_response({'taxable': '123'}, {'income': 'Infinity'}),
-    _bridge_response({'taxable': '123'}, {'unrequested': '0.1'}),
+    _bridge_response({'taxable': 'NaN'}),
+    _bridge_response({'taxable': 123}),
+    _bridge_response({}),
     {'schema_version': 1, 'engine': 'merrillfront-tax',
      'scope': 'separate_jurisdictions_before_credits', 'program': {}},
 ])
@@ -85,7 +83,7 @@ def test_canadian_bank_replays_years_sequentially():
 
 
 def test_native_result_cache_tracks_executable_and_request(monkeypatch, tmp_path):
-    response = json.dumps(_bridge_response({'taxable': '1'}, {}))
+    response = json.dumps(_bridge_response({'taxable': '1'}))
     binary = tmp_path / 'engine'
     binary.write_text('revision one')
     monkeypatch.setenv('MERRILLFRONT_TAX_BIN', str(binary))

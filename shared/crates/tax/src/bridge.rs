@@ -5,7 +5,7 @@
 //!
 //! Every tax figure a planner reports, stores or acts on is the proved
 //! engine's dry run of the year with the candidate's trades
-//! (`crate::engine::trial`, `finplan-tax`'s `year` operation), not a figure
+//! (`crate::engine::trial`, which `finplan-rebalance` runs), not a figure
 //! from here.
 use crate::{
     arithmetic::{Expression as E, Program, Scalar},

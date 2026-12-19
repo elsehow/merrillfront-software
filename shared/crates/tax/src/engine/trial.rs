@@ -18,13 +18,6 @@ use domain::id::MemberId;
 use domain::time::Date;
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
-use taxes::{canada, schedule, us};
-
-mod evidence;
-pub use evidence::{
-    CanadaTreatment, CanadianAssessment, EvidenceReport, HouseholdEvidence, MemberFacts,
-    UsAssessment, UsTreatment, trial_with_evidence_and_sales,
-};
 
 /// One person of a trial: their date of birth, and what each country reads
 /// of their year.
@@ -68,20 +61,6 @@ pub struct CanadaYear {
     /// Federal and BC tax and the OAS recovery tax before the foreign tax
     /// credit.
     pub before_credits: Decimal,
-    /// Before-credit regular federal and BC tax, and minimum-tax excess.
-    pub regular_tax: Decimal,
-    pub federal_tax: Decimal,
-    pub bc_tax: Decimal,
-    pub minimum_tax: Decimal,
-    pub taxable_income: Decimal,
-    pub taxable_gain: Decimal,
-    pub loss_applied: Decimal,
-    /// Federal plus BC statutory bracket rate, before credit phaseouts.
-    pub marginal_rate: Decimal,
-    /// Federal and BC tax and the OAS recovery tax.
-    pub tax: Decimal,
-    /// CPP, CPP2 and EI on wages.
-    pub contributions: Decimal,
     /// The net capital loss carried out.
     pub losses: Decimal,
 }
@@ -91,29 +70,12 @@ pub struct CanadaYear {
 pub struct TrialYear {
     /// Every US return's tax before its foreign tax credits, in US dollars.
     pub us_before_credits: Decimal,
-    /// Every US return's tax, less what the year refunds of the year before's.
-    pub us: Decimal,
     /// The US returns' parts, added up: §1 with §1(h), the foreign tax
-    /// credit, the minimum tax, the NIIT and §72(t)'s additional tax, and
-    /// adjusted gross income.
+    /// credit, the minimum tax and the NIIT.
     pub us_regular: Decimal,
     pub us_credit: Decimal,
     pub us_minimum: Decimal,
     pub us_niit: Decimal,
-    pub us_additional: Decimal,
-    pub us_agi: Decimal,
-    /// The assessed return's regular-tax components and taxable income.
-    pub us_ordinary_tax: Decimal,
-    pub us_lt_tax: Decimal,
-    pub us_ordinary_income: Decimal,
-    pub us_lt_income: Decimal,
-    pub us_nii: Decimal,
-    pub us_taxable_st: Decimal,
-    pub us_taxable_lt: Decimal,
-    /// Statutory bracket rates of the first person's US return or the
-    /// evidenced US filing unit at its assessed taxable income.
-    pub us_ordinary_rate: Decimal,
-    pub us_lt_rate: Decimal,
     /// The household's US capital losses carried out, short-term and
     /// long-term.
     pub us_losses: (Decimal, Decimal),
@@ -122,8 +84,6 @@ pub struct TrialYear {
     /// The household's tax in both countries, in US dollars: what it pays
     /// once each country has credited the other's.
     pub tax: Decimal,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub evidence: Option<EvidenceReport>,
 }
 
 /// Why a trial cannot be assessed.
@@ -137,8 +97,6 @@ pub enum TrialError {
     Rate,
     #[error("trial facet amounts exceed supported decimal arithmetic")]
     Amount,
-    #[error("household tax evidence: {0}")]
-    Evidence(String),
 }
 
 fn member(p: usize) -> MemberId {
@@ -164,20 +122,8 @@ fn tallied<C: CurrencyTag>(
     Ok(())
 }
 
-fn bracket_rate(s: &schedule::Schedule, income: u128) -> Decimal {
-    Decimal::from_i128_with_scale(
-        (schedule::owed_all(s, income + 1) - schedule::owed_all(s, income)) as i128,
-        6,
-    )
-}
-
 fn cad(usd: Decimal, usd_per_cad: Decimal) -> Decimal {
     (usd / usd_per_cad).round_dp_with_strategy(2, RoundingStrategy::MidpointNearestEven)
-}
-
-/// The year the trial describes, assessed by the proved engine.
-pub fn trial(t: &Trial) -> Result<TrialYear, TrialError> {
-    trial_with_sales(t, &[]).map(|r| r.0)
 }
 
 /// Linked dispositions already included in the trial, by owner in USD cents.
@@ -239,60 +185,21 @@ fn assess_household(
     )?;
     let d = super::figures::dollars;
     let a = &settled.assessed;
-    let (figures, rates) = super::figures::figures(t.year, TableIndices::BASE, t.usd_per_cad)?;
     let mut out = TrialYear {
         us_before_credits: settled.us_before_credits,
-        us: settled.us,
         us_regular: Decimal::ZERO,
         us_credit: Decimal::ZERO,
         us_minimum: Decimal::ZERO,
         us_niit: Decimal::ZERO,
-        us_additional: Decimal::ZERO,
-        us_agi: Decimal::ZERO,
-        us_ordinary_tax: Decimal::ZERO,
-        us_lt_tax: Decimal::ZERO,
-        us_ordinary_income: Decimal::ZERO,
-        us_lt_income: Decimal::ZERO,
-        us_nii: Decimal::ZERO,
-        us_taxable_st: Decimal::ZERO,
-        us_taxable_lt: Decimal::ZERO,
-        us_ordinary_rate: Decimal::ZERO,
-        us_lt_rate: Decimal::ZERO,
         us_losses: (Decimal::ZERO, Decimal::ZERO),
         canada: Vec::new(),
         tax: settled.us + settled.canada,
-        evidence: None,
     };
     for r in &a.year.us {
         out.us_regular += d(r.owed.regular);
         out.us_credit += d(r.owed.credit);
         out.us_minimum += d(r.owed.minimum);
         out.us_niit += d(r.owed.niit);
-        out.us_additional += d(r.owed.additional);
-        out.us_agi += d(r.agi);
-        let totals = r.years.iter().fold(us::zero(), |sum, (_, member)| {
-            us::add(&sum, &us::member_totals(&figures.limits, member))
-        });
-        let ordinary = us::regular_base(&figures, r.filing, &totals);
-        let taxable = us::taxable_income(&figures, r.filing, &totals);
-        let ordinary_tax = schedule::tax(us::filed(&figures.ordinary, r.filing), ordinary);
-        out.us_taxable_st += d(us::short_taxable(&totals.capital));
-        out.us_taxable_lt += d(us::long_taxable(&totals.capital));
-        out.us_ordinary_income += d(ordinary);
-        out.us_lt_income += d(taxable - ordinary);
-        out.us_ordinary_tax += d(ordinary_tax);
-        out.us_lt_tax += d(r.owed.regular - ordinary_tax);
-        out.us_nii += d(taxes::sub(
-            taxes::sub(
-                taxes::sub(totals.investment, us::absorbed(&totals.capital)),
-                us::capital_allowed(r.filing, &totals.capital),
-            ),
-            totals.currency_loss,
-        ));
-        if r.members.contains(&0) {
-            out.us_ordinary_rate = bracket_rate(us::filed(&figures.ordinary, r.filing), ordinary);
-            out.us_lt_rate = bracket_rate(us::filed(&figures.capital_gains, r.filing), taxable);
-        }
     }
     for c in &a.carried {
         out.us_losses.0 += d(c.us_losses.short);
@@ -301,59 +208,19 @@ fn assess_household(
     for p in 0..t.people.len() {
         let mut year = CanadaYear {
             before_credits: Decimal::ZERO,
-            regular_tax: Decimal::ZERO,
-            federal_tax: Decimal::ZERO,
-            bc_tax: Decimal::ZERO,
-            minimum_tax: Decimal::ZERO,
-            taxable_income: Decimal::ZERO,
-            taxable_gain: Decimal::ZERO,
-            loss_applied: Decimal::ZERO,
-            marginal_rate: Decimal::ZERO,
-            tax: Decimal::ZERO,
-            contributions: Decimal::ZERO,
             losses: settled
                 .carried
                 .0
                 .get(p)
                 .map_or(Decimal::ZERO, |c| d(c.canada_losses)),
         };
-        if let Some(c) = a.year.canada.iter().find(|c| c.person == p) {
+        if a.year.canada.iter().any(|c| c.person == p) {
             let before = settled
                 .canada_uncredited
                 .iter()
                 .find(|(q, _)| *q == p)
                 .map_or(0, |(_, b)| *b);
             year.before_credits = cad(d(before), t.usd_per_cad);
-            let filed = canada::Return {
-                foreign_tax: 0,
-                ..c.filed
-            };
-            let federal = taxes::sub(
-                canada::federal_regular(&rates, &filed),
-                canada::reduction(&rates, &filed, &rates.federal),
-            );
-            let provincial = taxes::sub(
-                canada::regular(&rates, &filed, &rates.province, 0),
-                canada::reduction(&rates, &filed, &rates.province),
-            );
-            year.federal_tax = cad(d(federal), t.usd_per_cad);
-            year.bc_tax = cad(d(provincial), t.usd_per_cad);
-            year.regular_tax = cad(d(federal + provincial + c.recovery), t.usd_per_cad);
-            year.minimum_tax = year.before_credits - year.regular_tax;
-            let taxable = canada::taxable(&rates, &filed);
-            year.taxable_income = cad(d(taxable), t.usd_per_cad);
-            year.loss_applied = cad(d(canada::loss_deduction(&filed)), t.usd_per_cad);
-            year.taxable_gain = cad(
-                d(taxes::sub(
-                    canada::capital(&filed.income),
-                    canada::loss_deduction(&filed),
-                )),
-                t.usd_per_cad,
-            );
-            year.marginal_rate = bracket_rate(&rates.federal.schedule, taxable)
-                + bracket_rate(&rates.province.schedule, taxable);
-            year.tax = cad(d(c.federal + c.provincial + c.recovery), t.usd_per_cad);
-            year.contributions = cad(d(c.contributions), t.usd_per_cad);
         }
         out.canada.push(year);
     }
