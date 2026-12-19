@@ -914,10 +914,13 @@ What the ledger is:
   piece away from the cash.
 * The year's figures (gains, sale rows, payouts, pay and benefits, the bill
   and the carried losses, and the step-up and deemed sale at a death) are
-  integers in `year.rs`. The proved tax engine is fed exact cents.
-* `postings.rs` and `year.rs` contain no floating point, and every public
-  function in them passes the translator (Charon and Aeneas) as a trial.
-  They are not yet translated in the build, and nothing about them is proved.
+  integers in [`year.rs`](../../rust/src/year.rs). The proved tax engine is fed exact cents.
+* [`postings.rs`](../../rust/src/postings.rs) and
+  [`year.rs`](../../rust/src/year.rs) contain no floating point. They are
+  modules of the proved crate `books` (`shared/spec/rust`), and every public
+  function in them is translated in the build (Charon and Aeneas, by
+  `rust/extract.sh`) into `Core/Extracted/Books.lean`. No theorem is proved
+  about them yet.
 * Floating point remains in the market figures and their conversion, in the
   band decision of the rebalance review, in the real-dollar views a caller
   reads (`total`, `available`, `resources`, `stock_share`,
@@ -926,7 +929,7 @@ What the ledger is:
   was bought at, or stepped up to at a death, or for a lot held at the start
   its cost divided by its units, rounded to 1e-8 of a cent. At an equal cost
   it takes the lot acquired later, then the one entered later
-  (`sells_before` in `postings.rs`). No floating point; no Lean statement of
+  (`sells_before` in [`postings.rs`](../../rust/src/postings.rs)). No floating point; no Lean statement of
   the rule exists yet.
 * `Ledger::pay` reports a payment made in full as the amount asked.
 

@@ -1,6 +1,7 @@
 #!/bin/sh
 # Regenerate the translations the proofs are about:
-# ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders and rounding), and
+# ../Merrillfront/Core/Extracted/Books.lean from src (the books, orders, rounding, the
+# ledger's integer postings and the tax year's figures), and
 # ../Merrillfront/Law/Extracted/Taxes.lean from ../taxes/src (the tax engine,
 # from its assessment and sales projection entry points).
 #
@@ -32,12 +33,35 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::basket::check_losses --start-from books::basket::outside \
     --start-from books::basket::band_shortfall \
     --start-from books::basket::REPLACEMENT_DAYS --start-from books::basket::SCREENING_DAYS \
+    --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
+    --start-from books::postings::worth --start-from books::postings::units_to_raise \
+    --start-from books::postings::units_for --start-from books::postings::convert \
+    --start-from books::postings::owe --start-from books::postings::spendable \
+    --start-from books::postings::review_plan --start-from books::postings::trade \
+    --start-from books::postings::fee --start-from books::postings::payments \
+    --start-from books::postings::draw --start-from books::postings::carry \
+    --start-from books::postings::index_bill --start-from books::postings::grow \
+    --start-from books::year::clamp --start-from books::year::deflate \
+    --start-from books::year::deflate_at --start-from books::year::deflate_u \
+    --start-from books::year::gain_of --start-from books::year::record \
+    --start-from books::year::add_canadian --start-from books::year::clear \
+    --start-from books::year::whole --start-from books::year::tally_payouts \
+    --start-from books::year::view_payouts --start-from books::year::add_pay \
+    --start-from books::year::credit --start-from books::year::to_usd \
+    --start-from books::year::to_cad --start-from books::year::accrue \
+    --start-from books::year::prorate --start-from books::year::liability \
+    --start-from books::year::due --start-from books::year::post_bill \
+    --start-from books::year::carry_us --start-from books::year::carry_canadian \
+    --start-from books::year::real_us --start-from books::year::real_canadian_in_us \
+    --start-from books::year::spread_real --start-from books::year::real_row \
+    --start-from books::year::step_up --start-from books::year::deemed \
+    --start-from books::year::deemed_gain \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

@@ -217,9 +217,11 @@ to choose the next caller to check.
     ledger keeps cash, the unpaid bill, every posting and the year's tax
     figures in whole nominal cents, and shares in units of 1e-8 of a share,
     rounding to the nearest unit with ties to even (units sold to raise an
-    amount round up). The postings and the year's figures (`postings.rs`,
-    `year.rs`) contain no floating point and pass the Lean translator as a
-    trial; they are not yet translated in the build or proved. Floating point
+    amount round up). The postings and the year's figures
+    ([`postings.rs`](rust/src/postings.rs), [`year.rs`](rust/src/year.rs)) contain no
+    floating point. They are modules of the proved crate `books` and are
+    translated in the build by `rust/extract.sh`; no theorem is proved about
+    them yet. Floating point
     remains in the market figures and their conversion, the rebalance band and
     the real-dollar views callers read.
     The ledger has fractional share units where the spec has whole shares,

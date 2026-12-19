@@ -23,20 +23,20 @@
     clippy::implicit_saturating_sub
 )]
 
-use books::rounding::nearest;
+use crate::rounding::nearest;
 
-pub(crate) const STOCK: usize = 0;
-pub(crate) const BOND: usize = 1;
-pub(crate) const CASH: usize = 2;
+pub const STOCK: usize = 0;
+pub const BOND: usize = 1;
+pub const CASH: usize = 2;
 
 /// Rates and the exchange rate are integers over this.
-pub(crate) const RATE: u128 = 1_000_000_000_000;
+pub const RATE: u128 = 1_000_000_000_000;
 /// Hundred-millionths of a share times hundred-millionths of a cent a share,
 /// per cent.
 const PER_CENT: u128 = 10_000_000_000_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Fault {
+pub enum Fault {
     /// An amount outside what the books hold.
     Range,
     /// A purchase whose share units are zero or do not fit.
@@ -48,13 +48,13 @@ pub(crate) enum Fault {
 /// One account's cash, in nominal cents, and its sheltered stock and bond
 /// units. The taxable account's units are in its lots and stay zero here.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Account {
-    pub(crate) cash: u64,
-    pub(crate) units: [u64; 2],
+pub struct Account {
+    pub cash: u64,
+    pub units: [u64; 2],
 }
 
 /// The taxable account's lots, one book for each of the stock and bond sleeves.
-pub(crate) trait Lots {
+pub trait Lots {
     /// The cents a sale of the whole sleeve at `quote` pays: `worth` of all the
     /// units it holds, rounded once.
     fn worth(&self, sleeve: usize, quote: u64) -> u64;
@@ -67,31 +67,31 @@ pub(crate) trait Lots {
 /// The rates one month's growth reads, over `RATE`: one plus the month's
 /// inflation, the month's interest on cash, and each sleeve's monthly payout.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Rates {
-    pub(crate) inflation: u64,
-    pub(crate) interest: u64,
-    pub(crate) payout: [u64; 2],
+pub struct Rates {
+    pub inflation: u64,
+    pub interest: u64,
+    pub payout: [u64; 2],
 }
 
 /// What a payment decided, in cents. A positive `need` is cash the accounts
 /// must supply; a negative one is a surplus to bank.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Payments {
-    pub(crate) essential: u64,
-    pub(crate) flexible: u64,
-    pub(crate) extra: u64,
-    pub(crate) need: i128,
+pub struct Payments {
+    pub essential: u64,
+    pub flexible: u64,
+    pub extra: u64,
+    pub need: i128,
 }
 
 /// What a draw took from the accounts.
 #[derive(Clone, Debug)]
-pub(crate) struct Drawn {
+pub struct Drawn {
     /// Cents the accounts could not supply.
-    pub(crate) unfunded: u64,
+    pub unfunded: u64,
     /// Cents the taxable lots paid, by sleeve.
-    pub(crate) traded: [u64; 2],
+    pub traded: [u64; 2],
     /// Each account's gross withdrawal and what was withheld from it.
-    pub(crate) taken: Vec<[u64; 2]>,
+    pub taken: Vec<[u64; 2]>,
 }
 
 fn to_u64(n: u128) -> Option<u64> {
@@ -128,16 +128,16 @@ fn ratio_up(n: u128, d: u128) -> Option<u64> {
 /// of a quote; the book day it was acquired; and its place in the order the
 /// lots entered the books (distinct for every lot).
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct LotKey {
-    pub(crate) cost: u64,
-    pub(crate) day: u64,
-    pub(crate) entered: u64,
+pub struct LotKey {
+    pub cost: u64,
+    pub day: u64,
+    pub entered: u64,
 }
 
 /// Whether the lot `a` is sold before the lot `b`: the one whose US cost of a
 /// share is higher; at an equal cost the one acquired later; then the one that
 /// entered the books later.
-pub(crate) fn sells_before(a: LotKey, b: LotKey) -> bool {
+pub fn sells_before(a: LotKey, b: LotKey) -> bool {
     if a.cost != b.cost {
         a.cost > b.cost
     } else if a.day != b.day {
@@ -149,22 +149,22 @@ pub(crate) fn sells_before(a: LotKey, b: LotKey) -> bool {
 
 /// The US cost of one share of a lot of `units` that cost `cents`, in the
 /// units of a quote, rounded to the nearest whole.
-pub(crate) fn cost_of_a_share(cents: u64, units: u64) -> Option<u64> {
+pub fn cost_of_a_share(cents: u64, units: u64) -> Option<u64> {
     ratio(cents as u128 * PER_CENT, units as u128)
 }
 
 /// The cents `units` are worth at `quote`.
-pub(crate) fn worth(units: u64, quote: u64) -> Option<u64> {
+pub fn worth(units: u64, quote: u64) -> Option<u64> {
     ratio(units as u128 * quote as u128, PER_CENT)
 }
 
 /// The share units that raise `cents` at `quote`, rounded up.
-pub(crate) fn units_to_raise(cents: u64, quote: u64) -> Option<u64> {
+pub fn units_to_raise(cents: u64, quote: u64) -> Option<u64> {
     ratio_up(cents as u128 * PER_CENT, quote as u128)
 }
 
 /// The share units `cents` buy at `quote`.
-pub(crate) fn units_for(cents: u64, quote: u64) -> Option<u64> {
+pub fn units_for(cents: u64, quote: u64) -> Option<u64> {
     ratio(cents as u128 * PER_CENT, quote as u128)
 }
 
@@ -174,12 +174,12 @@ pub(crate) fn part(amount: u64, rate: u64) -> Option<u64> {
 }
 
 /// `cents` in the currency whose exchange rate is `rate`: cents divided by it.
-pub(crate) fn convert(cents: u64, rate: u64) -> Option<u64> {
+pub fn convert(cents: u64, rate: u64) -> Option<u64> {
     ratio(cents as u128 * RATE, rate as u128)
 }
 
 /// What a gross withdrawal leaves after the withholding at `rate`.
-pub(crate) fn net_of(gross: u64, rate: u64) -> Option<u64> {
+fn net_of(gross: u64, rate: u64) -> Option<u64> {
     match part(gross, rate) {
         Some(withheld) => gross.checked_sub(withheld),
         None => None,
@@ -187,7 +187,7 @@ pub(crate) fn net_of(gross: u64, rate: u64) -> Option<u64> {
 }
 
 /// The smallest gross withdrawal whose net meets `need`.
-pub(crate) fn gross_for(need: u64, rate: u64) -> Option<u64> {
+fn gross_for(need: u64, rate: u64) -> Option<u64> {
     if rate as u128 >= RATE {
         return None;
     }
@@ -288,7 +288,7 @@ macro_rules! settle {
 }
 
 /// `bill` owing `cents` more, which may be negative; held to the range.
-pub(crate) fn owe(bill: i64, cents: i128) -> i64 {
+pub fn owe(bill: i64, cents: i128) -> i64 {
     let owed = bill as i128 + cents;
     if owed > i64::MAX as i128 {
         i64::MAX
@@ -332,13 +332,17 @@ fn value_of(
 }
 
 fn rate_of(pretax: &Vec<bool>, a: usize, withhold: u64) -> u64 {
-    if pretax[a] { withhold } else { 0 }
+    if pretax[a] {
+        withhold
+    } else {
+        0
+    }
 }
 
 /// What the accounts can pay: every sleeve at `quote` (`lots` is what the
 /// taxable lots would pay, by sleeve), a pretax one after the withholding a
 /// withdrawal of it would bear.
-pub(crate) fn spendable(
+pub fn spendable(
     accounts: &Vec<Account>,
     taxable: usize,
     lots: [u64; 2],
@@ -384,7 +388,7 @@ fn spendable_of(
 /// Sell about `cents` of one sleeve and give the cents it paid, at least
 /// `cents` unless the sleeve ran out. All of it goes when `cents` reach its
 /// value.
-pub(crate) fn sell_sleeve<L: Lots>(
+fn sell_sleeve<L: Lots>(
     accounts: &mut Vec<Account>,
     taxable: usize,
     lots: &mut L,
@@ -424,7 +428,7 @@ fn units_sold(units: u64, value: u64, cents: u64, quote: u64) -> Option<u64> {
 }
 
 /// Buy a sleeve with exactly `cents` of the account's cash.
-pub(crate) fn buy_sleeve<L: Lots>(
+fn buy_sleeve<L: Lots>(
     accounts: &mut Vec<Account>,
     taxable: usize,
     lots: &mut L,
@@ -466,7 +470,7 @@ pub(crate) fn buy_sleeve<L: Lots>(
 /// then `shift` cents of exchange toward stocks (negative: toward bonds)
 /// filled account by account in the given order, each as far as the account's
 /// stocks or bonds, with its sweep, reach.
-pub(crate) fn review_plan(
+pub fn review_plan(
     accounts: &Vec<Account>,
     taxable: usize,
     lots: [u64; 2],
@@ -515,7 +519,7 @@ pub(crate) fn review_plan(
 /// Post a review's plan: in each account the sales first, their proceeds
 /// joining its cash, then the purchases, each spending exactly its cents.
 /// Gives the cents the taxable lots traded, by sleeve.
-pub(crate) fn trade<L: Lots>(
+pub fn trade<L: Lots>(
     accounts: &mut Vec<Account>,
     taxable: usize,
     lots: &mut L,
@@ -589,7 +593,7 @@ fn trade_account<L: Lots>(
 }
 
 /// The trading fee on what the taxable lots traded, sleeve by sleeve.
-pub(crate) fn fee(traded: [u64; 2], rate: u64) -> Result<u64, Fault> {
+pub fn fee(traded: [u64; 2], rate: u64) -> Result<u64, Fault> {
     sum(
         got!(part(traded[STOCK], rate)),
         got!(part(traded[BOND], rate)),
@@ -599,7 +603,7 @@ pub(crate) fn fee(traded: [u64; 2], rate: u64) -> Result<u64, Fault> {
 /// What a month's payment is, in the order of priority: the bill, essential,
 /// flexible and extra spending, each as far as the cash goes. `settlement` is
 /// the bill, `income` what comes in.
-pub(crate) fn payments(
+pub fn payments(
     available: u64,
     income: i64,
     settlement: i64,
@@ -638,7 +642,7 @@ pub(crate) fn payments(
 /// cash, then bonds, then stocks. A pretax withdrawal is the smallest gross
 /// whose net meets the need, withheld at `withhold`. A sale pays at least
 /// what it was asked for; the cents beyond stay as the account's cash.
-pub(crate) fn draw<L: Lots>(
+pub fn draw<L: Lots>(
     accounts: &mut Vec<Account>,
     taxable: usize,
     lots: &mut L,
@@ -702,9 +706,7 @@ fn draw_account<L: Lots>(
     let mut j = 0;
     while j < 3 && *need > 0 {
         step!(
-            draw_sleeve(
-                accounts, taxable, lots, a, rate, quote, sleeves[j], need, traded, taken
-            ),
+            draw_sleeve(accounts, taxable, lots, a, rate, quote, sleeves[j], need, traded, taken),
             fault
         );
         j += 1;
@@ -765,7 +767,7 @@ fn draw_sleeve<L: Lots>(
 /// Settle an unpaid part of a bill: what was left unfunded of a positive
 /// `settlement` is owed again and is overdue, and only what was not already
 /// overdue is new to the caller. Gives the unfunded cents to report.
-pub(crate) fn carry(
+pub fn carry(
     bill: &mut i64,
     overdue: &mut u64,
     settlement: i64,
@@ -785,7 +787,7 @@ pub(crate) fn carry(
 }
 
 /// One month of inflation on the part of the bill not yet overdue.
-pub(crate) fn index_bill(bill: i64, overdue: u64, inflation: u64) -> Result<i64, Fault> {
+pub fn index_bill(bill: i64, overdue: u64, inflation: u64) -> Result<i64, Fault> {
     let fresh = bill as i128 - overdue as i128;
     let size = if fresh < 0 { -fresh } else { fresh } as u128;
     let grown = got!(ratio(size * inflation as u128, RATE)) as i128;
@@ -794,17 +796,17 @@ pub(crate) fn index_bill(bill: i64, overdue: u64, inflation: u64) -> Result<i64,
 
 /// What the taxable account received in a month, nominal cents.
 #[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct Got {
-    pub(crate) stock: u64,
-    pub(crate) bond: u64,
-    pub(crate) interest: u64,
+pub struct Got {
+    pub stock: u64,
+    pub bond: u64,
+    pub interest: u64,
 }
 
 /// One month's interest on every account's cash and payouts on its stocks
 /// and bonds, as cash. A payout is made at the sleeve's quote before the
 /// month's return, scaled by the month's inflation and its payout rate. Gives
 /// what the taxable account received.
-pub(crate) fn grow(
+pub fn grow(
     accounts: &mut Vec<Account>,
     taxable: usize,
     lots: [u64; 2],

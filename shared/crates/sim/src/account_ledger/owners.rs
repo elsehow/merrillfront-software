@@ -1,17 +1,13 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
-use super::{
-    Ledger, Opening, Rules, SaleRows, Shares,
-    holdings::share_units,
-    postings::RATE,
-    quote_of, rate_of,
-    year::{Banks, Gains, Payouts, add_canadian, carry_us, deflate, real_us, to_cad, whole},
-};
+use super::{Ledger, Opening, Rules, SaleRows, Shares, holdings::share_units, quote_of, rate_of};
 use crate::{
     portfolio_state::proved::{SHARE_UNITS, to_cents},
     realization::Inheritance,
     runner::Death,
 };
+use books::postings::RATE;
+use books::year::{Banks, Gains, Payouts, add_canadian, carry_us, deflate, real_us, to_cad, whole};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;

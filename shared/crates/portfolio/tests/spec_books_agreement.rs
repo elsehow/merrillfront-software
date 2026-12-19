@@ -36,6 +36,8 @@ fn the_proof_is_about_these_books() {
             "src/broker_cash.rs",
             "src/rounding.rs",
             "src/basket.rs",
+            "src/postings.rs",
+            "src/year.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );

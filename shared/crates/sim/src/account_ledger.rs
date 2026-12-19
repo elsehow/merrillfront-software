@@ -15,9 +15,10 @@
 //! share in 1e-8 of a cent; rates and exchange levels are integers over 1e12.
 //! Rounding is to the nearest unit, ties to even, by `books::rounding::nearest`,
 //! except the units sold to raise a given amount, which round up. The integer
-//! postings are in [`postings`] and the year's figures in [`year`], neither
-//! with floating point; both pass the Lean translator as a trial and are not
-//! yet translated in the build or proved. This file converts the market's
+//! postings are in [`books::postings`] and the year's figures in
+//! [`books::year`], neither with floating point; both are modules of the proved
+//! crate `books`, translated in the build, and no theorem is proved about them
+//! yet. This file converts the market's
 //! floating-point figures (prices, the price level, the exchange level) and the
 //! callers' real dollars to integers once per phase, makes the policy
 //! decisions (the rebalance band is decided in floating point), and computes
@@ -54,16 +55,16 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
+use books::postings::{self, Account, Fault, Lots, Rates};
+use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
 use owners::exact;
-use postings::{Account, Fault, Lots, Rates};
 use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::engine::figures::{cents, signed_cents};
 use tax::us::federal::FilingStatus;
-use year::{Banks, Gains, Payouts, Rows, Weights};
 
 use crate::portfolio_state::proved::{to_cents, to_units};
 
@@ -89,21 +90,19 @@ mod holdings;
 mod income;
 mod lot_index;
 mod owners;
-mod postings;
 mod wages;
-mod year;
+pub(crate) use books::postings::RATE;
+pub(crate) use books::year::step_up;
 pub use income::{IncomeTax, PriorIncome};
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
-pub(crate) use postings::RATE;
 pub use wages::Wages;
-pub(crate) use year::step_up;
 
 type Shares = [f64; 2];
 
 const PURCHASE_HOLDING: usize = 2;
 const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
 
-use postings::{BOND, CASH, STOCK};
+use books::postings::{BOND, CASH, STOCK};
 
 /// Share units in one share, as the proved books count them.
 const SHARE_UNITS: f64 = 1e8;
