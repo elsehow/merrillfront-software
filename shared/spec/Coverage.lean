@@ -22,6 +22,7 @@ import Merrillfront.Law.Engine.Proof.SalesAllocation
 import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
+import Merrillfront.Simulator.Ledger.Year
 
 /-!
 # Rust operations with a direct proof
@@ -198,3 +199,52 @@ run_cmd do
   covers ``lot_index.Ticket.Insts.Lot_indexSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
   covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
   covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays
+  -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
+  covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
+  covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec
+  covers ``books.year.scaled ``Merrillfront.Simulator.Ledger.Year.scaled_spec
+  covers ``books.year.clamp ``Merrillfront.Simulator.Ledger.Year.clamp_spec
+  covers ``books.year.deflate ``Merrillfront.Simulator.Ledger.Year.deflate_spec
+  covers ``books.year.inflate ``Merrillfront.Simulator.Ledger.Year.inflate_spec
+  covers ``books.year.deflate ``Merrillfront.Simulator.Ledger.Year.round_trip
+  covers ``books.year.inflate ``Merrillfront.Simulator.Ledger.Year.round_trip
+  covers ``books.year.deflate_at ``Merrillfront.Simulator.Ledger.Year.deflate_at_spec
+  covers ``books.year.deflate_u ``Merrillfront.Simulator.Ledger.Year.deflate_u_spec
+  covers ``books.year.inflate_u ``Merrillfront.Simulator.Ledger.Year.inflate_u_spec
+  covers ``books.year.prorate ``Merrillfront.Simulator.Ledger.Year.prorate_spec
+  covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_spec
+  covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_exact
+  covers ``books.year.record ``Merrillfront.Simulator.Ledger.Year.record_spec
+  covers ``books.year.add_canadian ``Merrillfront.Simulator.Ledger.Year.add_canadian_spec
+  covers ``books.year.clear ``Merrillfront.Simulator.Ledger.Year.clear_spec
+  covers ``books.year.divide ``Merrillfront.Simulator.Ledger.Year.divide_spec
+  covers ``books.year.add ``Merrillfront.Simulator.Ledger.Year.add_spec
+  covers ``books.year.deflate_fine ``Merrillfront.Simulator.Ledger.Year.deflate_fine_spec
+  covers ``books.year.whole ``Merrillfront.Simulator.Ledger.Year.whole_spec
+  covers ``books.year.tally_payouts ``Merrillfront.Simulator.Ledger.Year.tally_payouts_spec
+  covers ``books.year.tally_payouts_loop ``Merrillfront.Simulator.Ledger.Year.tally_loop_spec
+  covers ``books.year.tally_payouts_loop.body ``Merrillfront.Simulator.Ledger.Year.tally_body_spec
+  covers ``books.year.view_payouts ``Merrillfront.Simulator.Ledger.Year.view_payouts_spec
+  covers ``books.year.view_payouts_loop ``Merrillfront.Simulator.Ledger.Year.view_loop_spec
+  covers ``books.year.add_pay ``Merrillfront.Simulator.Ledger.Year.add_pay_spec
+  covers ``books.year.credit ``Merrillfront.Simulator.Ledger.Year.credit_spec
+  covers ``books.year.to_usd ``Merrillfront.Simulator.Ledger.Year.to_usd_spec
+  covers ``books.year.to_cad ``Merrillfront.Simulator.Ledger.Year.to_cad_spec
+  covers ``books.year.accrue ``Merrillfront.Simulator.Ledger.Year.accrue_spec
+  covers ``books.year.liability ``Merrillfront.Simulator.Ledger.Year.liability_spec
+  covers ``books.year.liability ``Merrillfront.Simulator.Ledger.Year.liability_agrees
+  covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_spec
+  covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_agrees
+  covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_spec
+  covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_adds_due
+  covers ``books.year.carry_us ``Merrillfront.Simulator.Ledger.Year.carry_us_spec
+  covers ``books.year.carry_canadian ``Merrillfront.Simulator.Ledger.Year.carry_canadian_spec
+  covers ``books.year.real_us ``Merrillfront.Simulator.Ledger.Year.real_us_spec
+  covers ``books.year.real_canadian_in_us ``Merrillfront.Simulator.Ledger.Year.real_canadian_in_us_spec
+  covers ``books.year.spread_real ``Merrillfront.Simulator.Ledger.Year.spread_real_spec
+  covers ``books.year.real_row ``Merrillfront.Simulator.Ledger.Year.real_row_spec
+  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_spec
+  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_whole
+  covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_share
+  covers ``books.year.deemed ``Merrillfront.Simulator.Ledger.Year.deemed_spec
+  covers ``books.year.deemed_gain ``Merrillfront.Simulator.Ledger.Year.deemed_gain_spec
