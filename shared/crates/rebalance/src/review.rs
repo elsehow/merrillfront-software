@@ -1,5 +1,5 @@
 //! Household reviews beside the rebalancing rule: the monthly check-in, the income
-//! summary and the managed account's share of the target.
+//! summary, the cash floor and the managed account's share of the target.
 mod check_in;
 use super::verify::AMOUNT_LIMIT;
 use rust_decimal::Decimal;
@@ -11,6 +11,12 @@ use serde_json::{Value, json};
 pub(crate) enum Review {
     CheckIn(Box<check_in::Observation>),
     Income(super::review_orders::Income),
+    Funding {
+        floor: Decimal,
+        index: Decimal,
+        projected: Decimal,
+        available: Decimal,
+    },
     Residual {
         total: Decimal,
         target: Decimal,
@@ -42,6 +48,25 @@ impl Review {
         match self {
             Self::CheckIn(day) => day.report(),
             Self::Income(income) => income.project(),
+            Self::Funding {
+                floor,
+                index,
+                projected,
+                available,
+            } => {
+                if !amount(floor)
+                    || !amount(index)
+                    || index.is_zero()
+                    || !amount(projected.abs())
+                    || !amount(available)
+                {
+                    return Err("Invalid cash forecast or reserve".into());
+                }
+                let threshold = floor * index;
+                let need = (threshold - projected).max(Decimal::ZERO);
+                let sale = need.min(available);
+                Ok(json!({"floor":threshold,"sale":sale,"remaining":need-sale}))
+            }
             Self::Residual {
                 total,
                 target,
@@ -75,7 +100,7 @@ mod tests {
         serde_json::from_value::<Review>(v).unwrap().run()
     }
     #[test]
-    fn residual_weight_is_the_needed_share_of_the_managed_account() {
+    fn residual_weight_and_cash_shortfall_are_separate() {
         let result = review(
             json!({"kind":"residual","total":200,"managed":100,"target":"0.6","outside_equity":50}),
         )
@@ -88,5 +113,10 @@ mod tests {
                 .unwrap(),
             Decimal::new(7, 1)
         );
+        let result = review(
+            json!({"kind":"funding","index":"1.1","floor":30,"projected":-3,"available":15}),
+        )
+        .unwrap();
+        assert_eq!(result["remaining"], "21.0");
     }
 }
