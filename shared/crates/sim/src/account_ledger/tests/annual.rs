@@ -109,16 +109,16 @@ fn payroll_pension_dividends_and_interest_settle_even_without_sales() {
         let estate = path.close_tax_year(0, 1., true);
         near(path.assessed_tax, taxes);
         near(path.realized_gain_tax, 0.);
-        near(path.pending, taxes - held);
+        near(path.pending(), taxes - held);
         near(path.resources(), 1_800_000. + gross + 8000. - taxes);
         near(estate, path.resources());
-        let levy = path.pending;
+        let levy = path.pending();
         path.pay(1, 1., 0., 0., 0., 0.).unwrap();
         near(path.total(), before_bill - levy);
         path.pay(2, 1., 0., 0., 0., 0.).unwrap();
         near(path.total(), before_bill - levy);
         path.close_tax_year(11, 1., false);
-        near(path.pending, 0.);
+        near(path.pending(), 0.);
     }
 }
 
@@ -169,7 +169,7 @@ fn a_sale_changes_the_full_return_exactly_once() {
     let estate = b.close_tax_year(0, 1., true);
     near(b.realized_gain_tax, total - baseline);
     near(b.assessed_tax, total);
-    near(b.pending, total - 28_000.);
+    near(b.pending(), total - 28_000.);
     near(b.resources(), 128_000. - total);
     assert!(estate < b.resources());
 }
@@ -202,7 +202,7 @@ fn gross_plan_draws_are_taxable_even_if_withholding_is_zero() {
         b.close_tax_year(0, 1., false);
         near(b.total(), 0.);
         near(b.pretax_withdrawal_tax, 100_000. * rate);
-        near(take - b.pending, 100_000. - taxes);
+        near(take - b.pending(), 100_000. - taxes);
         let missed = b.pay(1, 1., 0., 0., 0., 0.).unwrap().unfunded;
         near(missed, (taxes - 100_000. * rate).max(0.));
         near(b.pay(2, 1., 0., 0., 0., 0.).unwrap().unfunded, 0.);
@@ -241,7 +241,7 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
         assert_eq!(y.retirement(0).cpp, 3000.into());
         assert_eq!(y.retirement(who).governmental, 40000.into());
         assert_eq!(y.retirement(1 - who).governmental, 0.into());
-        near(y.withheld, 10370.);
+        near(y.withheld as f64 / 100., 10370.);
     }
 }
 
@@ -321,10 +321,10 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     assert!(b.assessed_tax > 1.);
     assert_eq!(observations, [b.assessed_tax]);
     // With prior arrears the last bill is all that is new.
-    b.arrears_nominal = 900.;
-    b.pending += 900.;
+    b.set_overdue(900.);
+    b.set_pending(b.pending() + 900.);
     near(b.terminal_shortfall(), b.assessed_tax);
-    b.pending = 800.;
+    b.set_pending(800.);
     near(b.terminal_shortfall(), 0.);
 }
 
@@ -385,12 +385,12 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
     for (path, end) in [(&mut full, 11), (&mut b, 9)] {
         path.close_tax_year(end, 1., false);
         assert!(path.assessed_tax > 0.);
-        near(path.pending, path.assessed_tax - 20000.);
-        let first = path.pending;
+        near(path.pending(), path.assessed_tax - 20000.);
+        let first = path.pending();
         path.close_tax_year(end + 12, 1., false);
-        near(path.pending, first);
+        near(path.pending(), first);
     }
-    near(b.pending, full.pending);
+    near(b.pending(), full.pending());
 }
 
 #[test]
@@ -413,7 +413,7 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
             final_tax > 0. && final_tax < living,
             "{final_tax} vs {living}"
         );
-        assert_eq!(ledger.pending, 0.);
+        assert_eq!(ledger.pending(), 0.);
     }
 }
 
@@ -470,7 +470,7 @@ fn leave_is_reported_by_owner_and_net_cash_is_not_deposited_twice() {
     );
     near(b.available(), 100_000.);
     b.close_tax_year(11, 1., false);
-    near(b.pending, tax - 8_000.);
+    near(b.pending(), tax - 8_000.);
     b.close_tax_year(23, 1., false);
-    near(b.pending, tax - 8_000.);
+    near(b.pending(), tax - 8_000.);
 }

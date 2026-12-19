@@ -72,7 +72,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             expected.us_losses.1,
             expected.canada_losses,
         ];
-        for (got, expected) in l.banks[0].into_iter().zip(carried) {
+        for (got, expected) in l.banks()[0].into_iter().zip(carried) {
             near(got, expected.to_f64().unwrap());
         }
     };
@@ -85,19 +85,19 @@ fn the_scheduled_settlement_carries_two_year_closes() {
             match month {
                 1 => {
                     check_carry(book, carry);
-                    assert_eq!(book.gains, [[0.; 3]; 2]);
-                    assert_eq!(book.pending, 0.);
+                    assert_eq!(book.gains(), [[0.; 3]; 2]);
+                    assert_eq!(book.pending(), 0.);
                 }
                 2 => {
-                    for (got, expected) in book.gains[0].into_iter().zip(year_two) {
+                    for (got, expected) in book.gains()[0].into_iter().zip(year_two) {
                         near(got, expected.to_f64().unwrap());
                     }
-                    assert_eq!(book.pending, 0.);
+                    assert_eq!(book.pending(), 0.);
                 }
                 13 => {
                     check_carry(book, assessment);
-                    assert_eq!(book.gains, [[0.; 3]; 2]);
-                    near(book.pending, bill);
+                    assert_eq!(book.gains(), [[0.; 3]; 2]);
+                    near(book.pending(), bill);
                     near(book.resources(), book.available() - bill);
                 }
                 _ => {}
@@ -144,7 +144,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     .unwrap();
     assert_eq!(months, 14);
     near(scheduled.realized_gain_tax, bill);
-    assert_eq!(scheduled.pending, 0.);
+    assert_eq!(scheduled.pending(), 0.);
     near(scheduled.total(), 1_000_000. - bill - 100.);
     near(
         scheduled.books[STOCK].units(),
@@ -155,7 +155,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
     // whole cents of that cost, carrying the fraction with the remaining lot.
     let proceeds = bill + 100.;
     near(
-        scheduled.gains[0][1],
+        scheduled.gains()[0][1],
         proceeds - (proceeds * 10.).floor() / 100.,
     );
 }

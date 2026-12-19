@@ -7,12 +7,33 @@
 //!
 //! - one taxable account holding stock and bond lots, each with a US cost per
 //!   unit and a share of a Canadian identical-property cost pool;
-//! - any number of pretax and Roth accounts holding asset-class balances.
+//! - any number of pretax and Roth accounts holding stock and bond share units.
+//!
+//! Cash, the unpaid bill and every posting are whole nominal cents. Shares are
+//! units of 1e-8 of a share; a sheltered account's stocks and bonds are share
+//! units, the taxable account's are only its lots. A quote is the price of one
+//! share in 1e-8 of a cent; rates and exchange levels are integers over 1e12.
+//! Rounding is to the nearest unit, ties to even, by `books::rounding::nearest`,
+//! except the units sold to raise a given amount, which round up. The integer
+//! postings are in [`postings`] and the year's figures in [`year`], neither
+//! with floating point; both pass the Lean translator as a trial and are not
+//! yet translated in the build or proved. This file converts the market's
+//! floating-point figures (prices, the price level, the exchange level) and the
+//! callers' real dollars to integers once per phase, makes the policy
+//! decisions (the rebalance band is decided in floating point), and computes
+//! the real-dollar views a caller reads. The key that orders lots for sale is
+//! a floating-point cost per unit; lots of equal cost are ordered by its
+//! rounding noise.
+//!
+//! A sale is one trade: its cash is the worth of the units sold, rounded once,
+//! and the worth of the taxable lots is that of all the units held. The
+//! proceeds each lot reports for tax are priced lot by lot, so the tax rows of
+//! one sale can differ from the cash by at most half a cent per lot piece.
 //!
 //! Spending draws accounts in the declared order, cash before bonds before
 //! stocks. A taxable sale takes the highest US cost first and realizes a US
 //! specific-lot gain and a Canadian pooled-cost gain through
-//! [`books::Books::sell`]. Costs stay nominal while balances are
+//! [`books::Books::sell`]. Costs stay nominal while the views are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
 //! above that year's payouts and any wage, net of the carried losses, through
@@ -30,55 +51,118 @@
 
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
+use owners::exact;
+use postings::{Account, Fault, Lots, Rates};
+use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
+use tax::engine::figures::{cents, signed_cents};
 use tax::us::federal::FilingStatus;
+use year::{Banks, Gains, Payouts, Rows, Weights};
+
+use crate::portfolio_state::proved::{to_cents, to_units};
 
 enum Assessment {
     Current(usize),
     Estate(usize),
 }
 
+/// What a year's return assessed, in real cents, and the losses it carries
+/// out in nominal cents.
 struct TaxBill {
-    gains: f64,
-    total: f64,
-    banks: TaxAmounts,
+    /// The tax the gains add.
+    gains: i64,
+    /// The whole return's tax.
+    total: i64,
+    banks: Banks,
 }
 
-type Sales = [Vec<[f64; 2]>; 2];
-
+/// The year's sale rows as the tax engine reads them, in real US cents.
 type SaleRows = [Vec<tax::engine::Sale>; 2];
-
-fn sale_cents(us: f64, ca: f64, level: f64, fx: f64) -> tax::engine::Sale {
-    // The engine rejects a total magnitude above 2^50 cents. Convert
-    // through i64 so an out-of-range amount still fails validation and
-    // ordinary rows do not require a software float-to-i128 conversion.
-    let cents = |amount: f64| {
-        assert!(amount.is_finite(), "non-finite scheduled disposition");
-        i128::from((amount * 100.).round_ties_even() as i64)
-    };
-    tax::engine::Sale::projection(cents(us / level), cents(ca / level * fx))
-}
 
 mod holdings;
 mod income;
 mod lot_index;
 mod owners;
+mod postings;
 mod wages;
+mod year;
 pub use income::{IncomeTax, PriorIncome};
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
+pub(crate) use postings::RATE;
 pub use wages::Wages;
+pub(crate) use year::step_up;
 
-type TaxAmounts = [[f64; 3]; 2];
-type Payouts = [[f64; 2]; 2];
 type Shares = [f64; 2];
 
 const PURCHASE_HOLDING: usize = 2;
 const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
 
-const STOCK: usize = 0;
-const BOND: usize = 1;
-const CASH: usize = 2;
+use postings::{BOND, CASH, STOCK};
+
+/// Share units in one share, as the proved books count them.
+const SHARE_UNITS: f64 = 1e8;
+/// An integer rate is its real value times this.
+const RATE_SCALE: f64 = 1e12;
+/// An integer quote is a dollar price times this: hundred-millionths of a cent.
+const QUOTE_SCALE: f64 = 1e10;
+
+/// A figure in dollars, a mark or a view, as signed whole cents: the one
+/// rounding of its entry into the year.
+fn view_cents(dollars: f64) -> i64 {
+    assert!(dollars.is_finite(), "non-finite scheduled disposition");
+    (dollars * 100.).round_ties_even() as i64
+}
+
+/// A rate or an exchange rate as the integer over a trillion the postings use.
+fn rate_of(x: f64) -> u64 {
+    (x * RATE_SCALE).round_ties_even() as u64
+}
+
+/// A price in dollars a share as the integer quote.
+fn quote_of(price: f64) -> u64 {
+    (price * QUOTE_SCALE).round_ties_even() as u64
+}
+
+fn refused(fault: Fault) -> String {
+    match fault {
+        Fault::Range => "ledger amount out of range".into(),
+        Fault::Quantity => "unrepresentable scheduled lot quantity".into(),
+        Fault::Lots(why) => why.into(),
+    }
+}
+
+/// The taxable account's lots, as the postings reach them: one book for each
+/// sleeve, sold and bought at this month's exchange rate and date, realizing
+/// into the year's tallies.
+struct Taxable<'a> {
+    books: &'a mut [Holdings; 2],
+    fx: u64,
+    date: Date,
+    gains: &'a mut Gains,
+    sales: &'a mut Rows,
+}
+
+impl Lots for Taxable<'_> {
+    fn worth(&self, sleeve: usize, quote: u64) -> u64 {
+        self.books[sleeve].worth(quote)
+    }
+
+    fn sell(&mut self, sleeve: usize, cents: u64, quote: u64, full: bool) -> u64 {
+        self.books[sleeve].sell(
+            cents,
+            quote,
+            self.fx,
+            self.date,
+            full,
+            (&mut *self.gains, &mut *self.sales),
+        )
+    }
+
+    fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str> {
+        self.books[sleeve].buy(cents, quote, self.fx, self.date)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -222,26 +306,33 @@ pub struct Ledger {
     /// The holder's date of birth, and the spouse's on a joint return.
     born: Date,
     spouse_born: Option<Date>,
-    wage_usd: f64,
+    /// The annual US wage while working, real cents.
+    wage: u64,
     working_months: usize,
     usd_per_cad: f64,
-    /// Real dollars of stocks, bonds and cash in each account.
-    balances: Vec<[f64; 3]>,
+    /// Whether each account is pretax.
+    pretax: Vec<bool>,
+    /// Each account's cash in nominal cents and, if sheltered, its stock and
+    /// bond share units. The taxable account's stocks and bonds are `books`.
+    accounts: Vec<Account>,
     books: [Holdings; 2],
-    /// US short-term, US long-term and Canadian carried losses.
-    banks: TaxAmounts,
+    /// US short-term, US long-term and Canadian carried losses, nominal cents
+    /// of their country.
+    banks: Banks,
     owners: Option<Box<owners::Filers>>,
     /// Nominal price of one stock and one bond unit.
     price: [f64; 2],
     price_level: f64,
-    /// This tax year's realized gains and taxable payouts.
-    gains: TaxAmounts,
-    sales: Sales,
+    /// This tax year's realized gains and sales in nominal cents, and taxable
+    /// payouts in real cents.
+    gains: Gains,
+    sales: Rows,
     payouts: Payouts,
-    /// Assessed tax and trading costs not yet paid.
-    pub pending: f64,
-    /// The already reported portion of `pending`, held in nominal US dollars.
-    arrears_nominal: f64,
+    /// Assessed tax and trading costs not yet paid, in nominal cents; a refund
+    /// is negative.
+    bill: i64,
+    /// The already reported portion of `bill`, which no inflation indexes.
+    overdue: u64,
     pub realized_gain_tax: f64,
     /// Sum of full annual liabilities when reconciling all income.
     pub assessed_tax: f64,
@@ -418,12 +509,25 @@ impl Ledger {
         if balances.iter().flatten().any(|&x| x < 0.) {
             return Err("an account sleeve opens below zero".into());
         }
-        let mut banks = [[0.; 3]; 2];
+        // A share is worth a dollar at the opening, and a cent a hundredth.
+        let accounts: Vec<Account> = balances
+            .iter()
+            .enumerate()
+            .map(|(a, row)| Account {
+                cash: to_cents(row[CASH]),
+                units: if a == taxable {
+                    [0; 2]
+                } else {
+                    [to_units(row[STOCK]), to_units(row[BOND])]
+                },
+            })
+            .collect();
+        let mut banks = [[0; 3]; 2];
         let loss_owner = owners.as_ref().map_or(0, |f| f.opening_loss_owner);
         banks[loss_owner] = [
-            opening.us_short_term_loss_carryforward,
-            opening.us_long_term_loss_carryforward,
-            opening.canadian_net_capital_loss,
+            to_cents(opening.us_short_term_loss_carryforward),
+            to_cents(opening.us_long_term_loss_carryforward),
+            to_cents(opening.canadian_net_capital_loss),
         ];
         Ok(Self {
             start: opening.start,
@@ -440,20 +544,25 @@ impl Ledger {
             joint,
             born: opening.dates_of_birth[0],
             spouse_born: opening.dates_of_birth.get(1).copied(),
-            wage_usd: opening.wage_usd,
+            wage: to_cents(opening.wage_usd),
             working_months: opening.working_months,
             usd_per_cad: opening.usd_per_cad,
-            balances,
+            pretax: opening
+                .accounts
+                .iter()
+                .map(|t| *t == Treatment::Pretax)
+                .collect(),
+            accounts,
             books,
             owners: owners.map(Box::new),
             banks,
             price: [1.; 2],
             price_level: 1.,
-            gains: [[0.; 3]; 2],
+            gains: [[0; 3]; 2],
             sales: Default::default(),
-            payouts: [[0.; 2]; 2],
-            pending: 0.,
-            arrears_nominal: 0.,
+            payouts: [[0; 2]; 2],
+            bill: 0,
+            overdue: 0,
             realized_gain_tax: 0.,
             assessed_tax: 0.,
             income_withheld: 0.,
@@ -487,19 +596,137 @@ impl Ledger {
         self.calendar_month(month) == 12
     }
 
+    /// The price level, an integer over `RATE`.
+    fn level(&self) -> u64 {
+        rate_of(self.price_level)
+    }
+
+    /// What divides the taxable account's payouts among the owners.
+    fn weights(&self) -> Weights {
+        Weights {
+            stock: self.books[STOCK].owned(),
+            bond: self.books[BOND].owned(),
+            cash: self
+                .owners
+                .as_ref()
+                .map_or([SHARE_UNITS as u64, 0], |f| f.cash_weights),
+        }
+    }
+
+    /// The market's quotes: the integer price of a share of each sleeve.
+    fn quotes(&self) -> [u64; 2] {
+        self.price.map(quote_of)
+    }
+
+    /// The share units the taxable lots hold in each sleeve.
+    fn lots(&self) -> [u64; 2] {
+        self.books.each_ref().map(Holdings::total_units)
+    }
+
+    /// What the taxable lots would pay at `quote`, sold whole, by sleeve.
+    fn lots_worth(&self, quote: [u64; 2]) -> [u64; 2] {
+        [
+            self.books[STOCK].worth(quote[STOCK]),
+            self.books[BOND].worth(quote[BOND]),
+        ]
+    }
+
+    /// Real dollars as nominal cents, to the nearest cent.
+    fn nominal(&self, real: f64) -> i64 {
+        (real * self.price_level * 100.).round_ties_even() as i64
+    }
+
+    /// Nominal cents as real dollars.
+    fn real(&self, cents: i64) -> f64 {
+        cents as f64 / 100. / self.price_level
+    }
+
+    /// An account's real dollars of stocks, bonds and cash.
+    fn row(&self, a: usize) -> [f64; 3] {
+        let account = &self.accounts[a];
+        let sleeve = |k: usize| {
+            let units = if a == self.taxable {
+                self.books[k].total_units()
+            } else {
+                account.units[k]
+            };
+            units as f64 / SHARE_UNITS * self.price[k] / self.price_level
+        };
+        [sleeve(STOCK), sleeve(BOND), self.real(account.cash as i64)]
+    }
+
+    /// Assessed tax and trading costs not yet paid, in real dollars.
+    pub(crate) fn pending(&self) -> f64 {
+        self.real(self.bill)
+    }
+
+    /// Real dollars of stocks, bonds and cash in each account.
+    #[cfg(test)]
+    fn balances(&self) -> Vec<[f64; 3]> {
+        (0..self.accounts.len()).map(|a| self.row(a)).collect()
+    }
+
+    /// Owe `real` dollars, at today's price level, instead of the bill.
+    #[cfg(test)]
+    fn set_pending(&mut self, real: f64) {
+        self.bill = self.nominal(real);
+    }
+
+    /// The overdue part of the bill, in nominal dollars.
+    #[cfg(test)]
+    fn overdue(&self) -> f64 {
+        self.overdue as f64 / 100.
+    }
+
+    #[cfg(test)]
+    fn set_overdue(&mut self, nominal: f64) {
+        self.overdue = (nominal * 100.).round_ties_even() as u64;
+    }
+
+    /// This tax year's gains, in nominal dollars.
+    #[cfg(test)]
+    fn gains(&self) -> [[f64; 3]; 2] {
+        self.gains.map(|owner| owner.map(|c| c as f64 / 100.))
+    }
+
+    /// This tax year's sale rows, in nominal dollars.
+    #[cfg(test)]
+    fn rows(&self) -> [Vec<[f64; 2]>; 2] {
+        self.sales
+            .each_ref()
+            .map(|rows| rows.iter().map(|r| r.map(|c| c as f64 / 100.)).collect())
+    }
+
+    /// This tax year's taxable payouts, in real dollars.
+    #[cfg(test)]
+    fn payouts(&self) -> [[f64; 2]; 2] {
+        self.payouts
+            .map(|owner| owner.map(|fine| fine as f64 / 100. / year::FINE as f64))
+    }
+
+    /// The carried losses, in nominal dollars.
+    #[cfg(test)]
+    fn banks(&self) -> [[f64; 3]; 2] {
+        self.banks.map(|owner| owner.map(|c| c as f64 / 100.))
+    }
+
+    /// Set an owner's payouts so far this year, in real dollars.
+    #[cfg(test)]
+    fn set_payouts(&mut self, owner: usize, dollars: [f64; 2]) {
+        self.payouts[owner] = dollars.map(|d| to_cents(d) * year::FINE);
+    }
+
     /// Every account at face value.
     pub fn total(&self) -> f64 {
-        self.balances.iter().flatten().sum()
+        (0..self.accounts.len()).flat_map(|a| self.row(a)).sum()
     }
 
     /// Spendable at the modeled withholding rate, before annual settlement.
     pub fn available(&self) -> f64 {
-        self.balances
-            .iter()
-            .zip(&self.treatments)
-            .map(|(row, treatment)| {
-                row.iter().sum::<f64>()
-                    * if *treatment == Treatment::Pretax {
+        (0..self.accounts.len())
+            .map(|a| {
+                self.row(a).iter().sum::<f64>()
+                    * if self.pretax[a] {
                         1. - self.rules.pretax_withdrawal_tax_rate
                     } else {
                         1.
@@ -510,63 +737,39 @@ impl Ledger {
 
     /// `available` less the tax and costs already assessed.
     pub fn resources(&self) -> f64 {
-        (self.available() - self.pending).max(0.)
+        (self.available() - self.pending()).max(0.)
     }
 
     /// Debt that remains at the horizon, excluding missed bills already
     /// reported in earlier months. Cash pays those older debts first.
     pub fn terminal_shortfall(&self) -> f64 {
-        let older = self.arrears_nominal / self.price_level;
-        (self.pending - self.available().max(older)).max(0.)
+        let older = self.real(self.overdue as i64);
+        (self.pending() - self.available().max(older)).max(0.)
     }
 
     /// Stocks as a share of every account at face value.
     pub fn stock_share(&self) -> f64 {
         let total = self.total();
-        if total > 1e-8 {
-            self.balances.iter().map(|row| row[STOCK]).sum::<f64>() / total
-        } else {
+        let empty = self
+            .accounts
+            .iter()
+            .all(|a| a.cash == 0 && a.units == [0; 2])
+            && self.lots() == [0; 2];
+        if empty || total.is_nan() || total <= 0. {
             0.
+        } else {
+            (0..self.accounts.len())
+                .map(|a| self.row(a)[STOCK])
+                .sum::<f64>()
+                / total
         }
     }
 
-    /// Book the taxable account's stock and bond changes since `before` as
-    /// purchases and sales at this month's prices.
-    fn settle_trades(
-        &mut self,
-        before: [f64; 3],
-        usd_per_cad: f64,
-        month: usize,
-    ) -> Result<(), String> {
-        for (k, &old) in before[..2].iter().enumerate() {
-            let delta = self.balances[self.taxable][k] - old;
-            if delta.abs() < 1e-7 {
-                continue;
-            }
-            let date = self.date(month);
-            let nominal = delta * self.price_level;
-            let book = &mut self.books[k];
-            if delta > 0. {
-                book.buy(nominal, self.price[k], usd_per_cad, date)?;
-            } else {
-                book.sell(
-                    -nominal,
-                    self.price[k],
-                    usd_per_cad,
-                    date,
-                    self.balances[self.taxable][k] == 0.,
-                    (&mut self.gains, &mut self.sales),
-                );
-            }
-            let fee = delta.abs() * self.rules.trade_cost_rate;
-            self.trading_costs += fee;
-            self.pending += fee;
-            let difference =
-                book.units() * self.price[k] / self.price_level - self.balances[self.taxable][k];
-            if !difference.is_finite() || difference.abs() >= 0.5 {
-                return Err("taxable lots no longer match the account balance".into());
-            }
-        }
+    /// Charge the trading fee on what the taxable lots traded to the bill.
+    fn charge(&mut self, traded: [u64; 2]) -> Result<(), String> {
+        let fee = postings::fee(traded, rate_of(self.rules.trade_cost_rate)).map_err(refused)?;
+        self.bill = postings::owe(self.bill, fee as i128);
+        self.trading_costs += self.real(fee as i64);
         Ok(())
     }
 
@@ -579,14 +782,7 @@ impl Ledger {
         level: f64,
         month: usize,
     ) -> Result<(), String> {
-        let before = self.balances[self.taxable];
         self.tax_month = month;
-        let floor = self.rules.cash_floor;
-        for (a, row) in self.balances.iter_mut().enumerate() {
-            let excess = (row[CASH] - if a == self.taxable { floor } else { 0. }).max(0.);
-            row[CASH] -= excess;
-            row[BOND] += excess;
-        }
         let share = self.stock_share();
         let band = portfolio::band::Band {
             lower_trigger: target - self.rules.band,
@@ -595,55 +791,87 @@ impl Ledger {
             upper_trigger: target + self.rules.band,
         };
         let desired = band.destination(share).unwrap_or(share);
-        let mut shift = (desired - share) * self.total();
-        let order = if shift > 0. {
-            &self.buy_stock_order
-        } else {
-            &self.sell_stock_order
+        // The size of the trade is a decision in real dollars; the postings
+        // see it once, in nominal cents.
+        let shift = self.nominal((desired - share) * self.total());
+        let floor = self.nominal(self.rules.cash_floor).max(0) as u64;
+        let quote = self.quotes();
+        let plan = postings::review_plan(
+            &self.accounts,
+            self.taxable,
+            self.lots_worth(quote),
+            quote,
+            floor,
+            shift,
+            &self.buy_stock_order,
+            &self.sell_stock_order,
+        )
+        .map_err(refused)?;
+        let mut lots = Taxable {
+            fx: rate_of(self.usd_per_cad * level),
+            date: self.date(month),
+            books: &mut self.books,
+            gains: &mut self.gains,
+            sales: &mut self.sales,
         };
-        for &a in order {
-            let row = &mut self.balances[a];
-            let exchange = shift.clamp(-row[STOCK], row[BOND]);
-            row[STOCK] += exchange;
-            row[BOND] -= exchange;
-            shift -= exchange;
-        }
-        self.settle_trades(before, self.usd_per_cad * level, month)
+        let traded = postings::trade(&mut self.accounts, self.taxable, &mut lots, quote, &plan)
+            .map_err(refused)?;
+        self.charge(traded)
     }
 
-    /// Take `net_need` from the accounts, or bank a surplus as taxable cash.
-    /// Returns what the accounts could not supply.
-    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
+    /// Take `need` cents from the accounts, or bank a surplus as taxable
+    /// cash. Returns the cents the accounts could not supply.
+    fn cashflow_cents(&mut self, need: i128, level: f64, month: usize) -> Result<u64, String> {
         self.tax_month = month;
-        if net_need <= 0. {
-            self.balances[self.taxable][CASH] -= net_need;
-            return Ok(0.);
+        if need <= 0 {
+            let cash = &mut self.accounts[self.taxable].cash;
+            *cash = u64::try_from(-need)
+                .ok()
+                .and_then(|surplus| cash.checked_add(surplus))
+                .ok_or_else(|| refused(Fault::Range))?;
+            return Ok(0);
         }
-        let before = self.balances[self.taxable];
-        let mut need = net_need;
-        for i in 0..self.spending_order.len() {
-            let a = self.spending_order[i];
-            let keep = if self.treatments[a] == Treatment::Pretax {
-                1. - self.rules.pretax_withdrawal_tax_rate
-            } else {
-                1.
-            };
-            for k in [CASH, BOND, STOCK] {
-                let take = self.balances[a][k].min(need / keep).max(0.);
-                self.balances[a][k] -= take;
-                need = (need - take * keep).max(0.);
-                let withheld = take * (1. - keep);
-                self.pretax_withdrawal_tax += withheld;
-                if take > 0.
-                    && self.treatments[a] == Treatment::Pretax
-                    && let Some(f) = self.owners.as_deref_mut()
-                {
-                    f.record_distribution(a, take, withheld);
-                }
+        let need = u64::try_from(need).map_err(|_| refused(Fault::Range))?;
+        let mut lots = Taxable {
+            fx: rate_of(self.usd_per_cad * level),
+            date: self.date(month),
+            books: &mut self.books,
+            gains: &mut self.gains,
+            sales: &mut self.sales,
+        };
+        let quote = self.price.map(quote_of);
+        let drawn = postings::draw(
+            &mut self.accounts,
+            self.taxable,
+            &mut lots,
+            &self.spending_order,
+            &self.pretax,
+            rate_of(self.rules.pretax_withdrawal_tax_rate),
+            quote,
+            need,
+        )
+        .map_err(refused)?;
+        let level = self.level();
+        for (a, &[gross, withheld]) in drawn.taken.iter().enumerate() {
+            self.pretax_withdrawal_tax += self.real(withheld as i64);
+            if gross > 0
+                && self.pretax[a]
+                && let Some(f) = self.owners.as_deref_mut()
+            {
+                let real = |cents| year::deflate_u(cents, level).expect("a withdrawal fits");
+                f.record_distribution(a, real(gross), real(withheld));
             }
         }
-        self.settle_trades(before, self.usd_per_cad * level, month)?;
-        Ok(need)
+        self.charge(drawn.traded)?;
+        Ok(drawn.unfunded)
+    }
+
+    /// Take `net_need` real dollars from the accounts. Returns what they could
+    /// not supply.
+    #[cfg(test)]
+    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
+        let unfunded = self.cashflow_cents(self.nominal(net_need) as i128, level, month)?;
+        Ok(self.real(unfunded as i64))
     }
 
     /// Settle the tax and costs already assessed, then pay this month's
@@ -657,106 +885,130 @@ impl Ledger {
         flexible: f64,
         extra: f64,
     ) -> Result<Paid, String> {
-        let settlement = std::mem::take(&mut self.pending);
-        let available = (self.available() + income - settlement).max(0.);
-        let paid = essential.min(available);
-        let flex = flexible.min((available - paid).max(0.));
-        let more = extra.min((available - paid - flex).max(0.));
-        let unfunded = self.cashflow(settlement + paid + flex + more - income, level, month)?;
+        let settlement = std::mem::take(&mut self.bill);
+        let quote = self.quotes();
+        let available = postings::spendable(
+            &self.accounts,
+            self.taxable,
+            self.lots_worth(quote),
+            quote,
+            &self.pretax,
+            rate_of(self.rules.pretax_withdrawal_tax_rate),
+        )
+        .map_err(refused)?;
+        let cents = |real: f64| self.nominal(real).max(0) as u64;
+        let asked = [cents(essential), cents(flexible), cents(extra)];
+        let paid = postings::payments(
+            available,
+            self.nominal(income),
+            settlement,
+            asked[0],
+            asked[1],
+            asked[2],
+        );
+        let unfunded = self.cashflow_cents(paid.need, level, month)?;
         // Pay older debt first, counting each missed payment once. Only an
         // unpaid assessed charge can join the arrears.
-        let unpaid_settlement = unfunded.min(settlement.max(0.));
-        let newly_due = (settlement - self.arrears_nominal / self.price_level).max(0.);
-        let unpaid_older = (unpaid_settlement - newly_due).max(0.);
-        self.pending += unpaid_settlement;
-        self.arrears_nominal = unpaid_settlement * self.price_level;
+        let unfunded = postings::carry(&mut self.bill, &mut self.overdue, settlement, unfunded)
+            .map_err(refused)?;
+        let real = |cents: u64| self.real(cents as i64);
+        // A payment made in full is reported as the amount asked, not as its
+        // cents converted back, which can lie half a cent either side of it and
+        // would leave a caller who sums the shortfalls with a one-sided dust.
+        let report = |paid: u64, asked: u64, amount: f64| {
+            if paid == asked {
+                amount.max(0.)
+            } else {
+                real(paid)
+            }
+        };
         Ok(Paid {
-            essential: paid,
-            flexible: flex,
-            extra: more,
-            unfunded: unfunded - unpaid_older,
+            essential: report(paid.essential, asked[0], essential),
+            flexible: report(paid.flexible, asked[1], flexible),
+            extra: report(paid.extra, asked[2], extra),
+            unfunded: real(unfunded),
         })
     }
 
     /// Apply one month of real total returns to stocks and bonds, pay out the
-    /// yields as cash.
+    /// yields as cash. The taxable account's payouts are tallied in real cents:
+    /// stock and bond payouts at the level after the month's inflation, the
+    /// cash interest at the level before it.
     pub(crate) fn grow(&mut self, returns: [f64; 2]) {
         let inflation = self.monthly_inflation;
         let cash_interest = self.monthly_interest;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
-        let taxable = self.balances[self.taxable];
-        let taxable_payouts = self.payouts_by_owner(
-            taxable[STOCK] * (yields[STOCK] / 12.),
-            taxable[BOND] * (yields[BOND] / 12.),
-            taxable[CASH] * cash_interest,
-        );
-        for (total, payout) in self.payouts.iter_mut().zip(taxable_payouts) {
-            total[0] += payout[0];
-            total[1] += payout[1];
-        }
-        for row in &mut self.balances {
-            let mut payouts = 0.;
-            for k in 0..2 {
-                let paid_out = yields[k] / 12.;
-                let payout = row[k] * paid_out;
-                payouts += payout;
-                row[k] *= 1. + returns[k] - paid_out;
-            }
-            row[CASH] = row[CASH] * (1. + cash_interest) / inflation + payouts;
-        }
+        let rates = Rates {
+            inflation: rate_of(inflation),
+            interest: rate_of(cash_interest),
+            payout: yields.map(|y| rate_of(y / 12.)),
+        };
+        let (lots, quote) = (self.lots(), self.quotes());
+        let got = postings::grow(&mut self.accounts, self.taxable, lots, quote, &rates)
+            .expect("a month's payouts fit the accounts");
+        self.bill = postings::index_bill(self.bill, self.overdue, rates.inflation)
+            .expect("the indexed bill fits");
+        let before = self.level();
         for k in 0..2 {
             self.price[k] *= (1. + returns[k] - yields[k] / 12.) * inflation;
         }
-        let old_level = self.price_level;
         self.price_level *= inflation;
-        self.pending += self.arrears_nominal / self.price_level - self.arrears_nominal / old_level;
+        let (weights, after) = (self.weights(), self.level());
+        year::tally_payouts(&mut self.payouts, &got, &weights, after, before)
+            .expect("a month's payouts fit the year");
     }
 
-    fn payouts_by_owner(&self, stock: f64, bond: f64, interest: f64) -> Payouts {
-        let stock = self.books[STOCK].payout_shares(stock);
-        let bond = self.books[BOND].payout_shares(bond);
-        let cash = self.owners.as_ref().map_or([1., 0.], |f| f.cash_shares);
-        std::array::from_fn(|i| [stock[i], bond[i] + interest * cash[i]])
+    /// A year's taxable payouts at the balances the real dollars `taxable`
+    /// hold, rounded to cents once and divided among the owners.
+    fn payouts_view(&self, stock: f64, bond: f64, interest: f64) -> Payouts {
+        year::view_payouts(
+            to_cents(stock),
+            to_cents(bond),
+            to_cents(interest),
+            &self.weights(),
+        )
+        .expect("a year's payouts fit")
     }
 
     /// The tax on `gains` above the year's payouts and wage, both countries'
     /// returns assessed by the proved engine with
-    /// the credits between them, and the losses carried forward.
+    /// the credits between them, and the losses carried forward. The gains and
+    /// the losses are cents of the price `level` (over `RATE`; real cents at
+    /// `RATE`), the payouts real fine units, and `fx` is the exchange rate over
+    /// `RATE`.
+    #[allow(clippy::too_many_arguments)]
     fn assess(
         &self,
         assessment: Assessment,
-        gains: TaxAmounts,
+        gains: &Gains,
         sales: &SaleRows,
-        payouts: Payouts,
-        banks: TaxAmounts,
-        usd_per_cad: f64,
+        payouts: &Payouts,
+        banks: &Banks,
+        level: u64,
+        fx: u64,
     ) -> TaxBill {
         let (month, terminal) = match assessment {
             Assessment::Current(t) => (t, None),
             Assessment::Estate(t) => (t, Some(self.date(t))),
         };
         let working = self.working_year(month);
-        let wage = if working { self.wage_usd } else { 0. };
         if let Some(owners) = &self.owners {
             return owners.assess(owners::Income {
                 terminal,
                 year: self.date(month).year(),
                 born: [self.born, self.spouse_born.unwrap()],
                 working,
-                gains,
+                gains: *gains,
                 sales,
-                payouts,
-                banks,
-                level: self.price_level,
-                usd_per_cad,
+                payouts: *payouts,
+                banks: *banks,
+                level,
+                fx,
             });
         }
-        let gains = gains[0];
-        let payouts = payouts[0];
-        let banks = banks[0];
-        use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
-        let level = self.price_level;
-        let d = |x: f64| rust_decimal::Decimal::from_f64(x).unwrap_or_default();
+        let (gains, payouts, banks) = (gains[0], payouts[0], banks[0]);
+        let fits = "the year's amounts fit";
+        let real = |nominal: i64| exact(year::deflate(nominal, level).expect(fits));
         let assess = if terminal.is_some() {
             tax::engine::one_name_at_death
         } else {
@@ -769,30 +1021,33 @@ impl Ledger {
                 joint: self.joint,
                 born: self.born,
                 spouse_born: self.spouse_born,
-                wages: d(wage),
-                dividends: d(payouts[0]),
-                interest: d(payouts[1]),
-                us_short: d(gains[0] / level),
-                us_long: d(gains[1] / level),
-                canada_gain: d(gains[2] / level * usd_per_cad),
-                us_losses: (d(banks[0] / level), d(banks[1] / level)),
-                canada_losses: d(banks[2] / level * usd_per_cad),
-                usd_per_cad: d(usd_per_cad),
+                wages: exact(if working { self.wage } else { 0 }),
+                dividends: exact(year::whole(payouts[0])),
+                interest: exact(year::whole(payouts[1])),
+                us_short: real(gains[0]),
+                us_long: real(gains[1]),
+                canada_gain: exact(year::deflate_at(gains[2], fx, level).expect(fits)),
+                us_losses: (
+                    exact(year::real_us(banks[0], level).expect(fits)),
+                    exact(year::real_us(banks[1], level).expect(fits)),
+                ),
+                canada_losses: exact(year::real_canadian_in_us(banks[2], level, fx).expect(fits)),
+                usd_per_cad: owners::rate(fx),
             },
             &sales[..1],
         )
         .expect("the vendored tax data loads");
-        let f = |x: rust_decimal::Decimal| x.to_f64().unwrap_or(0.);
+        let carried = |c: Decimal| u64::try_from(cents(c)).expect(fits);
         TaxBill {
-            gains: f(with.tax - base_tax),
-            total: f(with.tax),
+            gains: i64::try_from(signed_cents(with.tax - base_tax)).expect(fits),
+            total: i64::try_from(signed_cents(with.tax)).expect(fits),
             banks: [
                 [
-                    f(with.us_losses.0) * level,
-                    f(with.us_losses.1) * level,
-                    f(with.canada_losses) / usd_per_cad * level,
+                    year::carry_us(carried(with.us_losses.0), level).expect(fits),
+                    year::carry_us(carried(with.us_losses.1), level).expect(fits),
+                    year::carry_canadian(carried(with.canada_losses), level, fx).expect(fits),
                 ],
-                [0.; 3],
+                [0; 3],
             ],
         }
     }
@@ -804,21 +1059,28 @@ impl Ledger {
 
     /// Tax on the gains realized so far this year, as if the year closed now.
     pub fn tax_on_gains_to_date(&self, level: f64) -> f64 {
-        self.assess(
+        let fx = rate_of(self.usd_per_cad * level);
+        let bill = self.assess(
             Assessment::Current(self.tax_month),
-            self.gains,
-            &self.realized_rows(self.usd_per_cad * level),
-            self.payouts,
-            self.banks,
-            self.usd_per_cad * level,
-        )
-        .gains
+            &self.gains,
+            &self.realized_rows(fx),
+            &self.payouts,
+            &self.banks,
+            self.level(),
+            fx,
+        );
+        bill.gains as f64 / 100.
     }
 
-    fn realized_rows(&self, fx: f64) -> SaleRows {
+    /// The year's sales as the engine's rows, in real US cents.
+    fn realized_rows(&self, fx: u64) -> SaleRows {
+        let level = self.level();
         self.sales.each_ref().map(|lots| {
             lots.iter()
-                .map(|&[us, ca]| sale_cents(us, ca, self.price_level, fx))
+                .map(|&row| {
+                    let [us, ca] = year::real_row(row, level, fx).expect("a sale fits the year");
+                    tax::engine::Sale::projection(i128::from(us), i128::from(ca))
+                })
                 .collect()
         })
     }
@@ -827,49 +1089,61 @@ impl Ledger {
     /// evenly over `years`, above a year's payouts at today's balances. The
     /// carried losses are spread over the same years. This is what a plan
     /// should not count as its own: face value overstates what the taxable
-    /// lots can pay for.
+    /// lots can pay for. The marks are figures in dollars; each enters the
+    /// year in cents, rounded once.
     pub fn deferred_gain_tax(&self, month: usize, level: f64, years: usize) -> f64 {
-        let years = years.max(1) as f64;
+        let years = years.max(1);
+        let spread = years as f64;
         let usd_per_cad = self.usd_per_cad * level;
-        let taxable = self.balances[self.taxable];
-        let payouts = self.payouts_by_owner(
+        let fx = rate_of(usd_per_cad);
+        let taxable = self.row(self.taxable);
+        let payouts = self.payouts_view(
             taxable[STOCK] * self.rules.stock_payout_yield,
             taxable[BOND] * self.rules.bond_payout_yield,
             taxable[CASH] * self.rules.cash_interest,
         );
-        // Value each lot directly into the annual engine’s sale rows.
-        // Keep sales separate even when losses offset all gains.
-        let mut gains = [[0.; 3]; 2];
+        // Value each lot directly into the annual engine's sale rows, in real
+        // cents, each rounded once. Keep sales separate even when losses
+        // offset all gains.
+        let real = |nominal: f64| view_cents(nominal / spread / self.price_level);
+        let mut marks = [[0.; 3]; 2];
         let mut sales: SaleRows = std::array::from_fn(|i| {
             Vec::with_capacity(
                 self.books
                     .iter()
-                    .filter(|book| book.owned_units(i) > 0.)
+                    .filter(|book| book.owned()[i] > 0)
                     .map(|book| book.lots.len())
                     .sum(),
             )
         });
         for (book, price) in self.books.iter().zip(self.price) {
-            book.mark(price, usd_per_cad, &mut gains, |i, us, ca| {
-                sales[i].push(sale_cents(
-                    us / years,
-                    ca / years,
-                    self.price_level,
-                    usd_per_cad,
+            book.mark(price, usd_per_cad, &mut marks, |i, us, ca| {
+                let (us, ca) = (
+                    real(us),
+                    view_cents(ca / spread / self.price_level * usd_per_cad),
+                );
+                sales[i].push(tax::engine::Sale::projection(
+                    i128::from(us),
+                    i128::from(ca),
                 ));
             });
         }
+        let gains = marks.map(|gains| gains.map(real));
+        let banks = self.banks.map(|losses| {
+            losses.map(|c| year::spread_real(c, years as u64, self.level()).expect("a loss fits"))
+        });
         let bill = self
             .assess(
                 Assessment::Current(month),
-                gains.map(|gains| gains.map(|g| g / years)),
+                &gains,
                 &sales,
-                payouts,
-                self.banks.map(|losses| losses.map(|bank| bank / years)),
-                usd_per_cad,
+                &payouts,
+                &banks,
+                RATE as u64,
+                fx,
             )
             .gains;
-        (bill * years).max(0.)
+        (bill as f64 * spread / 100.).max(0.)
     }
 
     /// `resources` less the tax deferred on unrealized gains.
@@ -883,14 +1157,16 @@ impl Ledger {
     /// the taxable lots; the US cost steps up.
     pub(crate) fn close_tax_year(&mut self, month: usize, level: f64, last: bool) -> f64 {
         let usd_per_cad = self.usd_per_cad * level;
-        let rows = self.realized_rows(usd_per_cad);
+        let fx = rate_of(usd_per_cad);
+        let rows = self.realized_rows(fx);
         let assessed = self.assess(
             Assessment::Current(month),
-            self.gains,
+            &self.gains,
             &rows,
-            self.payouts,
-            self.banks,
-            usd_per_cad,
+            &self.payouts,
+            &self.banks,
+            self.level(),
+            fx,
         );
         let prepayments = self
             .owners
@@ -898,19 +1174,21 @@ impl Ledger {
             .and_then(|f| f.income.as_ref())
             .map(|y| y.withheld);
         let include_sales = self.rules.tax_realized_gains;
-        let liability = |assessment: &TaxBill| match (prepayments, include_sales) {
-            (Some(_), true) => assessment.total,
-            (Some(_), false) => assessment.total - assessment.gains,
-            (None, true) => assessment.gains,
-            (None, false) => 0.,
+        let liability = |assessment: &TaxBill| {
+            year::liability(
+                assessment.total,
+                assessment.gains,
+                prepayments.is_some(),
+                include_sales,
+            )
         };
-        let bill = liability(&assessed) - prepayments.unwrap_or_default();
+        let due = year::due(liability(&assessed), prepayments.unwrap_or_default());
         if prepayments.is_some() {
-            self.assessed_tax += liability(&assessed);
+            self.assessed_tax += liability(&assessed) as f64 / 100.;
         }
-        self.tax_settlements += bill;
+        self.tax_settlements += due as f64 / 100.;
         if include_sales {
-            self.realized_gain_tax += assessed.gains;
+            self.realized_gain_tax += assessed.gains as f64 / 100.;
         }
         let mut estate = 0.;
         if last {
@@ -919,33 +1197,34 @@ impl Ledger {
             for (book, price) in self.books.iter().zip(self.price) {
                 book.mark_canada(price, usd_per_cad, &mut remaining);
             }
-            for (owner_gains, mark) in gains.iter_mut().zip(remaining) {
-                owner_gains[2] += mark[2];
+            for (owner, mark) in remaining.iter().enumerate() {
+                year::add_canadian(&mut gains, owner, view_cents(mark[2]));
             }
             // The death return replaces the living return for the estate
             // quote. Both use the same reported income and prepayments.
-            let death = liability(&self.assess(
-                Assessment::Estate(month),
-                gains,
-                &rows,
-                self.payouts,
-                self.banks,
-                usd_per_cad,
-            )) - prepayments.unwrap_or_default();
-            estate = (self.available() - self.pending - death).max(0.);
+            let death = year::due(
+                liability(&self.assess(
+                    Assessment::Estate(month),
+                    &gains,
+                    &rows,
+                    &self.payouts,
+                    &self.banks,
+                    self.level(),
+                    fx,
+                )),
+                prepayments.unwrap_or_default(),
+            );
+            estate = (self.available() - self.pending() - death as f64 / 100.).max(0.);
         }
-        self.pending += bill;
+        self.bill = year::post_bill(self.bill, due, self.level()).expect("the bill fits");
         self.banks = assessed.banks;
         if let Some(y) = self.owners.as_mut().and_then(|f| f.income.as_mut()) {
             y.reset();
         }
-        self.gains = [[0.; 3]; 2];
-        for sales in &mut self.sales {
-            sales.clear()
-        }
-        self.payouts = [[0.; 2]; 2];
+        year::clear(&mut self.gains, &mut self.sales);
+        self.payouts = [[0; 2]; 2];
         if let Some(wages) = self.owners.as_mut().and_then(|f| f.monthly.as_mut()) {
-            *wages = [Wages::default(); 2];
+            *wages = [[0; 2]; 2];
         }
         self.tax_month = month + 1;
         estate
@@ -1066,13 +1345,13 @@ mod tests {
             11..15,
             |_, book, m| {
                 if m == 12 {
-                    assert!(book.pending > 0.);
-                    assert_eq!(book.resources(), book.available() - book.pending);
+                    assert!(book.pending() > 0.);
+                    assert_eq!(book.resources(), book.available() - book.pending());
                 }
                 Ok::<_, ()>(Allocation {
                     level: 1.,
                     target: 1.,
-                    decision: book.pending,
+                    decision: book.pending(),
                 })
             },
             |_, _, m, &bill| {
@@ -1107,7 +1386,7 @@ mod tests {
         assert_eq!(observed[1].0, branch.realized_gain_tax);
         assert_eq!(observed[1].1, None);
         assert!((observed[1].2 - (200_000. - branch.realized_gain_tax - 10.)).abs() < 1e-6);
-        assert_eq!(branch.pending, 0.);
+        assert_eq!(branch.pending(), 0.);
         assert_eq!(opening.total(), 700_000.);
         assert_eq!(opening.realized_gain_tax, 0.);
     }
@@ -1122,11 +1401,11 @@ mod tests {
             held(2, Asset::Stock, 50.),
         ]);
         assert_eq!(l.cashflow(25., 1., 0).unwrap(), 0.);
-        assert_eq!(l.balances[0], [30., 5., 0.]);
+        assert_eq!(l.balances()[0], [30., 5., 0.]);
         // The rest of the taxable account, then pretax dollars worth 75 cents each.
         assert_eq!(l.cashflow(35. + 30., 1., 0).unwrap(), 0.);
-        assert_eq!(l.balances[0], [0.; 3]);
-        assert_eq!(l.balances[1], [0., 60., 0.]);
+        assert_eq!(l.balances()[0], [0.; 3]);
+        assert_eq!(l.balances()[1], [0., 60., 0.]);
         assert_eq!(l.pretax_withdrawal_tax, 10.);
         // Roth last, at face value; an unmet remainder is reported.
         assert_eq!(l.cashflow(45. + 50. + 7., 1., 0).unwrap(), 7.);
@@ -1137,7 +1416,7 @@ mod tests {
     fn a_surplus_is_banked_as_taxable_cash() {
         let mut l = ledger(vec![held(0, Asset::Cash, 1.)]);
         assert_eq!(l.cashflow(-4., 1., 0).unwrap(), 0.);
-        assert_eq!(l.balances[0][CASH], 5.);
+        assert_eq!(l.balances()[0][CASH], 5.);
     }
 
     #[test]
@@ -1160,11 +1439,11 @@ mod tests {
         ]);
         assert_eq!(l.cashflow(100., 1., 0).unwrap(), 0.);
         // The lot bought at 100 leaves first: no US gain. Canada pools the cost at 60 per 100.
-        assert!(l.gains[0][0].abs() < 1e-9 && l.gains[0][1].abs() < 1e-9);
-        assert!((l.gains[0][2] - 40.).abs() < 1e-9);
+        assert!(l.gains()[0][0].abs() < 1e-9 && l.gains()[0][1].abs() < 1e-9);
+        assert!((l.gains()[0][2] - 40.).abs() < 1e-9);
         assert_eq!(l.cashflow(100., 1., 0).unwrap(), 0.);
-        assert!((l.gains[0][1] - 80.).abs() < 1e-9);
-        assert!((l.gains[0][2] - 80.).abs() < 1e-9);
+        assert!((l.gains()[0][1] - 80.).abs() < 1e-9);
+        assert!((l.gains()[0][2] - 80.).abs() < 1e-9);
     }
 
     #[test]
@@ -1194,10 +1473,10 @@ mod tests {
             held(0, Asset::Cash, 100.),
         ]);
         assert_eq!(l.cashflow(500_100., 1., 0).unwrap(), 0.);
-        assert_eq!(l.pending, 0.);
+        assert_eq!(l.pending(), 0.);
         assert!(!l.closes_tax_year(10) && l.closes_tax_year(11));
         assert_eq!(l.close_tax_year(11, 1., false), 0.);
-        let bill = l.pending;
+        let bill = l.pending();
         // Both countries tax a gain of half a million well above 10% and below half.
         assert!(bill > 50_000. && bill < 250_000., "{bill}");
         assert_eq!(l.realized_gain_tax, bill);
@@ -1206,7 +1485,7 @@ mod tests {
         let paid = l.pay(12, 1., 0., 10., 0., 0.).unwrap();
         assert_eq!((paid.essential, paid.unfunded), (10., 0.));
         assert!((before - l.total() - bill - 10.).abs() < 1e-6);
-        assert_eq!(l.pending, 0.);
+        assert_eq!(l.pending(), 0.);
     }
 
     #[test]
@@ -1220,36 +1499,113 @@ mod tests {
         l.pay(0, 1., 0., 700_000., 0., 0.).unwrap();
         l.grow([0.; 2]);
         l.close_tax_year(0, 1., false);
-        let bill = l.pending;
+        let bill = l.pending();
         assert!(bill > 1_000.);
 
         let january = l.pay(1, 1., 0., 10., 0., 0.).unwrap();
         assert_eq!(january.essential, 0.);
         assert_eq!(january.unfunded, bill);
-        assert_eq!(l.pending, bill);
+        assert_eq!(l.pending(), bill);
 
         // A newly assessed charge is still in real dollars. Only the debt
         // already left unpaid is revalued until the next payment.
-        l.pending += 100.;
+        l.set_pending(l.pending() + 100.);
         l.grow([0.; 2]);
         let old_due = bill / inflation;
-        assert!((l.pending - old_due - 100.).abs() < 1e-8);
+        assert!((l.pending() - old_due - 100.).abs() < 1e-2);
         let february = l.pay(2, 1., old_due / 2., 10., 0., 0.).unwrap();
         assert_eq!(february.essential, 0.);
-        assert!((february.unfunded - 100.).abs() < 1e-8);
-        assert!((l.pending - old_due / 2. - 100.).abs() < 1e-8);
+        assert!((february.unfunded - 100.).abs() < 1e-2);
+        assert!((l.pending() - old_due / 2. - 100.).abs() < 1e-2);
         assert!(l.pay(3, 1., 0., 10., 0., 0.).unwrap().unfunded.abs() < 1e-8);
 
-        let april = l.pay(4, 1., l.pending + 20., 10., 0., 0.).unwrap();
-        assert_eq!(april.essential, 10.);
+        let april = l.pay(4, 1., l.pending() + 20., 10., 0., 0.).unwrap();
+        assert!((april.essential - 10.).abs() < 1e-2);
         assert_eq!(april.unfunded, 0.);
-        assert_eq!(l.pending, 0.);
-        assert!((l.resources() - 10.).abs() < 1e-8);
+        assert_eq!(l.pending(), 0.);
+        assert!((l.resources() - 10.).abs() < 1e-2);
 
-        l.pending = -5.;
+        l.set_pending(-5.);
         assert_eq!(l.pay(5, 1., 0., 0., 0., 0.).unwrap().unfunded, 0.);
-        assert_eq!(l.arrears_nominal, 0.);
-        assert!((l.resources() - 15.).abs() < 1e-8);
+        assert_eq!(l.overdue(), 0.);
+        assert!((l.resources() - 15.).abs() < 1e-2);
+    }
+
+    #[test]
+    fn a_payment_made_in_full_is_reported_as_the_amount_asked() {
+        let mut inflating = rules();
+        inflating.inflation = 0.12;
+        inflating.tax_realized_gains = false;
+        let mut l = Ledger::open(
+            &opening(vec![
+                lot(Asset::Stock, 3_000_000., 3_000_000., 3_000_000.),
+                held(0, Asset::Cash, 50_000.),
+            ]),
+            &inflating,
+        )
+        .unwrap();
+        let (essential, flexible, extra) = (2_000.37, 1_111.113, 333.3333);
+        let (mut dust, mut off_by_cents) = ([0.; 3], 0);
+        for month in 0..240 {
+            let paid = l.pay(month, 1., 0., essential, flexible, extra).unwrap();
+            assert_eq!(
+                (paid.essential, paid.flexible, paid.extra, paid.unfunded),
+                (essential, flexible, extra, 0.)
+            );
+            for (k, (asked, got)) in [
+                (essential, paid.essential),
+                (flexible, paid.flexible),
+                (extra, paid.extra),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                dust[k] += (asked - got).max(0.);
+                // The cents converted back would not have said so.
+                off_by_cents += usize::from(l.real(l.nominal(asked)) != asked);
+            }
+            l.grow([0.; 2]);
+        }
+        assert_eq!(dust, [0.; 3]);
+        assert!(l.price_level > 9., "{}", l.price_level);
+        assert!(off_by_cents > 100, "{off_by_cents}");
+    }
+
+    #[test]
+    fn a_payment_the_accounts_cannot_fund_reports_the_cents_actually_paid() {
+        let mut inflating = rules();
+        inflating.inflation = 0.12;
+        let mut l = Ledger::open(
+            &opening(vec![
+                held(0, Asset::Cash, 2_500.),
+                held(2, Asset::Cash, 300.),
+            ]),
+            &inflating,
+        )
+        .unwrap();
+        for _ in 0..30 {
+            l.grow([0.; 2]);
+        }
+        let level = l.price_level;
+        assert!(level > 1.3, "{level}");
+        let cents = |real: f64| (real * level * 100.).round() as i64;
+        // Essential is funded; flexible only in part; extra not at all.
+        let had = cents(l.available());
+        let (essential, flexible, extra) = (1_000.123, 2_000.456, 50.5);
+        let paid = l.pay(30, 1., 0., essential, flexible, extra).unwrap();
+        assert_eq!(paid.essential, essential);
+        let part = had - cents(essential);
+        assert!(part > 0 && part < cents(flexible));
+        assert_eq!(cents(paid.flexible), part);
+        assert_eq!(paid.extra, 0.);
+        let unpaid = |asked: f64, paid: f64| {
+            (asked - paid) - (cents(asked) - cents(paid)) as f64 / 100. / level
+        };
+        for (asked, got) in [(flexible, paid.flexible), (extra, paid.extra)] {
+            assert!(asked > got);
+            assert!(unpaid(asked, got).abs() <= 0.005 / level + 1e-9);
+        }
+        assert_eq!(paid.unfunded, 0.);
     }
 
     #[test]
@@ -1257,7 +1613,7 @@ mod tests {
         let mut l = ledger(vec![lot(Asset::Stock, 100_000., 100_000., 100_000.)]);
         l.cashflow(50_000., 1., 0).unwrap();
         l.close_tax_year(11, 1., false);
-        assert!(l.pending.abs() < 1e-6);
+        assert!(l.pending().abs() < 1e-6);
     }
 
     #[test]
@@ -1275,9 +1631,9 @@ mod tests {
         // Real value unchanged, nominal price up about 2.6 times.
         assert!((l.total() - 200_000.).abs() < 1e-3);
         l.cashflow(100_000., 1., 120).unwrap();
-        assert!(l.gains[0][1] > 100_000.);
+        assert!(l.gains()[0][1] > 100_000.);
         l.close_tax_year(131, 1., false);
-        assert!(l.pending > 0.);
+        assert!(l.pending() > 0.);
     }
 
     #[test]
@@ -1288,7 +1644,7 @@ mod tests {
             let mut l = ledger(vec![stock]);
             l.cashflow(100_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
-            l.pending
+            l.pending()
         };
         // At this income a joint return pays no tax on long-term gains.
         let sold = ledger(vec![]).date(0);
@@ -1307,7 +1663,7 @@ mod tests {
             let mut l = Ledger::open(&o, &rules()).unwrap();
             l.cashflow(400_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
-            l.pending
+            l.pending()
         };
         let unsheltered = bill(0., 0.);
         assert!(unsheltered > 0.);
@@ -1331,11 +1687,11 @@ mod tests {
         let mut book = Ledger::open(&o, &rules()).unwrap();
         book.close_tax_year(11, 1., false);
         book.cashflow(200_000., 1., 12).unwrap();
-        book.payouts[0] = [10_000., 30_000.];
+        book.set_payouts(0, [10_000., 30_000.]);
         let quote = book.tax_on_gains_to_date(1.);
         book.close_tax_year(23, 1., false);
         assert!(quote > 0.);
-        assert_eq!(quote, book.pending);
+        assert_eq!(quote, book.pending());
     }
 
     #[test]
@@ -1348,7 +1704,7 @@ mod tests {
             let mut l = Ledger::open(&o, &rules()).unwrap();
             l.cashflow(200_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
-            l.pending
+            l.pending()
         };
         assert!(bill(12) > bill(0));
     }
@@ -1364,10 +1720,10 @@ mod tests {
         let mut l = Ledger::open(&opening(positions), &paying).unwrap();
         l.grow([0.01, 0.]);
         // Each sleeve pays 1 and keeps its total return of 1%; only the taxable payout is recorded.
-        assert!((l.balances[0][STOCK] - 100.).abs() < 1e-9);
-        assert!((l.balances[0][CASH] - 1.).abs() < 1e-9);
-        assert!((l.balances[2][CASH] - 1.).abs() < 1e-9);
-        assert!((l.payouts[0][0] - 1.).abs() < 1e-9);
+        assert!((l.balances()[0][STOCK] - 100.).abs() < 1e-9);
+        assert!((l.balances()[0][CASH] - 1.).abs() < 1e-9);
+        assert!((l.balances()[2][CASH] - 1.).abs() < 1e-9);
+        assert!((l.payouts()[0][0] - 1.).abs() < 1e-9);
     }
 
     #[test]
@@ -1384,16 +1740,17 @@ mod tests {
         l.rebalance(0.80, 1., 0).unwrap();
         assert!((l.stock_share() - 0.81).abs() < 1e-12);
         // Pretax first (60), then Roth (30); the appreciated taxable lot is untouched.
-        assert_eq!(l.balances[1], [0., 60., 0.]);
+        assert_eq!(l.balances()[1], [0., 60., 0.]);
         assert!(
-            (l.balances[2][STOCK] - 310.).abs() < 1e-9 && (l.balances[2][BOND] - 30.).abs() < 1e-9
+            (l.balances()[2][STOCK] - 310.).abs() < 1e-9
+                && (l.balances()[2][BOND] - 30.).abs() < 1e-9
         );
-        assert_eq!(l.balances[0][STOCK], 500.);
-        assert_eq!(l.gains, [[0.; 3]; 2]);
+        assert_eq!(l.balances()[0][STOCK], 500.);
+        assert_eq!(l.gains(), [[0.; 3]; 2]);
         // Inside the band nothing trades.
-        let before = l.balances.clone();
+        let before = l.balances().clone();
         l.rebalance(0.80, 1., 6).unwrap();
-        assert_eq!(l.balances, before);
+        assert_eq!(l.balances(), before);
     }
 
     #[test]
@@ -1407,8 +1764,8 @@ mod tests {
         ];
         let mut l = Ledger::open(&opening(positions), &kept).unwrap();
         l.rebalance(0.80, 1., 0).unwrap();
-        assert_eq!(l.balances[0][CASH], 30.);
-        assert_eq!(l.balances[1], [0., 10., 0.]);
+        assert_eq!(l.balances()[0][CASH], 30.);
+        assert_eq!(l.balances()[1], [0., 10., 0.]);
         // The swept cash became a taxable bond purchase at today's price.
         assert!((l.books[BOND].units() - 70.).abs() < 1e-9);
     }
@@ -1423,7 +1780,7 @@ mod tests {
         )
         .unwrap();
         l.cashflow(100., 1., 0).unwrap();
-        assert!((l.pending - 1.).abs() < 1e-9 && (l.trading_costs - 1.).abs() < 1e-9);
+        assert!((l.pending() - 1.).abs() < 1e-9 && (l.trading_costs - 1.).abs() < 1e-9);
     }
 
     #[test]
@@ -1432,7 +1789,7 @@ mod tests {
         let estate = l.close_tax_year(11, 1., true);
         assert!(estate > 300_000. && estate < 600_000., "{estate}");
         // Nothing was sold, so nothing is assessed to the living household.
-        assert_eq!(l.pending, 0.);
+        assert_eq!(l.pending(), 0.);
     }
 
     #[test]

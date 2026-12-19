@@ -2,8 +2,11 @@
 //! never the cash balance. Tax withheld is an advance against that return.
 use super::{
     Ledger, MemberId, Treatment, Wages,
-    owners::{Filers, decimal},
+    owners::{Filers, exact},
+    rate_of,
+    year::{accrue, credit, to_usd},
 };
+use crate::portfolio_state::proved::to_cents;
 use serde::Deserialize;
 use tax::engine::account::Retirement;
 
@@ -56,14 +59,18 @@ pub struct PriorIncome {
 #[derive(Clone, Debug)]
 pub(super) struct Year {
     plans: Vec<Option<usize>>,
-    benefits: [[f64; 4]; 2],
-    pub(super) leave: [[f64; 2]; 2],
-    pub(super) withheld: f64,
+    /// Each filer's benefits this tax year, real US cents: CPP, OAS, Social
+    /// Security, governmental plan.
+    benefits: [[u64; 4]; 2],
+    /// Each filer's parental EI and qualifying top-up, real US cents.
+    pub(super) leave: [[u64; 2]; 2],
+    /// The year's withholding, real US cents.
+    pub(super) withheld: u64,
 }
 
 impl Year {
     pub(super) fn retirement(&self, person: usize) -> Retirement {
-        let [cpp, oas, social_security, governmental] = self.benefits[person].map(decimal);
+        let [cpp, oas, social_security, governmental] = self.benefits[person].map(exact);
         Retirement {
             cpp,
             oas,
@@ -73,9 +80,9 @@ impl Year {
     }
 
     pub(super) fn reset(&mut self) {
-        self.benefits = [[0.; 4]; 2];
-        self.leave = [[0.; 2]; 2];
-        self.withheld = 0.;
+        self.benefits = [[0; 4]; 2];
+        self.leave = [[0; 2]; 2];
+        self.withheld = 0;
     }
 }
 
@@ -142,9 +149,9 @@ impl Ledger {
                 .iter()
                 .map(|id| id.map(|id| f.index(id)))
                 .collect(),
-            benefits: [[0.; 4]; 2],
-            leave: [[0.; 2]; 2],
-            withheld: 0.,
+            benefits: [[0; 4]; 2],
+            leave: [[0; 2]; 2],
+            withheld: 0,
         });
         for m in history {
             // No simulation turns have run yet. Replay just the tax reports.
@@ -160,7 +167,8 @@ impl Ledger {
             return;
         };
         let year = f.income.as_mut().unwrap();
-        let fx = self.usd_per_cad * level;
+        let fx = rate_of(self.usd_per_cad * level);
+        let fits = "the year's amounts fit";
         for (i, p) in payments
             .expect("missing monthly income facts")
             .into_iter()
@@ -170,25 +178,30 @@ impl Ledger {
                 p.valid()
                     && (f.died.is_none_or(|(id, _)| id != f.ids[i]) || p == IncomeTax::default())
             );
-            let credit = p.withheld.usd + p.withheld.cad * fx;
-            self.income_withheld += credit;
-            year.withheld += credit;
-            year.leave[i][0] += p.parental_ei_cad * fx;
-            year.leave[i][1] += p.qualifying_top_up_cad * fx;
-            for (total, amount) in year.benefits[i].iter_mut().zip([
-                p.cpp_cad * fx,
-                p.oas_cad * fx,
-                p.social_security_usd,
-                p.governmental_usd,
-            ]) {
-                *total += amount;
+            let credit =
+                credit(to_cents(p.withheld.usd), to_cents(p.withheld.cad), fx).expect(fits);
+            self.income_withheld += credit as f64 / 100.;
+            accrue(&mut year.withheld, credit).expect(fits);
+            let leave = [p.parental_ei_cad, p.qualifying_top_up_cad];
+            for (total, amount) in year.leave[i].iter_mut().zip(leave) {
+                accrue(total, to_usd(to_cents(amount), fx).expect(fits)).expect(fits);
+            }
+            let benefits = [
+                to_usd(to_cents(p.cpp_cad), fx).expect(fits),
+                to_usd(to_cents(p.oas_cad), fx).expect(fits),
+                to_cents(p.social_security_usd),
+                to_cents(p.governmental_usd),
+            ];
+            for (total, amount) in year.benefits[i].iter_mut().zip(benefits) {
+                accrue(total, amount).expect(fits);
             }
         }
     }
 }
 
 impl Filers {
-    pub(super) fn record_distribution(&mut self, account: usize, gross: f64, withheld: f64) {
+    /// Record a pretax withdrawal, in real US cents.
+    pub(super) fn record_distribution(&mut self, account: usize, gross: u64, withheld: u64) {
         if let Some(year) = &mut self.income {
             let owner = year.plans[account].unwrap();
             let person = if self.died.is_some_and(|(id, _)| id == self.ids[owner]) {
@@ -196,8 +209,8 @@ impl Filers {
             } else {
                 owner
             };
-            year.benefits[person][3] += gross;
-            year.withheld += withheld;
+            accrue(&mut year.benefits[person][3], gross).expect("the year's amounts fit");
+            accrue(&mut year.withheld, withheld).expect("the year's amounts fit");
         }
     }
 }

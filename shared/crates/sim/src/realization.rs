@@ -1,16 +1,18 @@
 //! Holding periods and the step-up the account ledger applies at a death.
 
+use crate::account_ledger::{RATE, step_up};
 use domain::time::Date;
 
-/// The US step-up used by both the event and scheduled books. A partial
+/// The US step-up the account ledger applies at a death. A partial
 /// inheritance blends basis and keeps the lot's original holding period.
 pub(crate) struct Inheritance {
-    share: f64,
+    /// The share stepped up, a whole number over `RATE`.
+    share: u64,
     inherited_start: Date,
 }
 
 impl Inheritance {
-    pub(crate) fn new(share: f64, inherited_at: Date) -> Self {
+    pub(crate) fn new(share: u64, inherited_at: Date) -> Self {
         use chrono::{Datelike, NaiveDate};
         let inherited_start = tax::us::cap_gains::inherited_holding_start(
             NaiveDate::from_ymd_opt(
@@ -33,17 +35,28 @@ impl Inheritance {
         }
     }
 
-    pub(crate) fn adjusted(&self, basis: f64, value: f64) -> f64 {
-        if self.share >= 1. {
-            value
+    fn whole(&self) -> bool {
+        u128::from(self.share) >= RATE
+    }
+
+    /// The order of a lot after the step-up: its cost a unit moves toward the
+    /// `price` by the share (a lot order, not an amount).
+    pub(crate) fn priority(&self, priority: f64, price: f64) -> f64 {
+        if self.whole() {
+            price
         } else {
-            basis + self.share * (value - basis)
+            priority + (self.share as f64 / RATE as f64) * (price - priority)
         }
     }
 
-    pub(crate) fn apply(&self, basis: &mut f64, acquired: &mut Date, value: f64) {
-        *basis = self.adjusted(*basis, value);
-        if self.share >= 1. {
+    /// The basis, in cents, of a lot worth `value` after the step-up.
+    pub(crate) fn basis(&self, basis: u64, value: u64) -> Option<u64> {
+        step_up(basis, value, self.share)
+    }
+
+    /// A whole step-up restarts the holding period at the inherited start.
+    pub(crate) fn date(&self, acquired: &mut Date) {
+        if self.whole() {
             *acquired = (*acquired).min(self.inherited_start);
         }
     }

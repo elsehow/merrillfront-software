@@ -49,10 +49,10 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         assert_eq!(book.books[0].canadian_cost(1), 400_000. + deemed);
         assert_eq!(book.total(), 1_000_000.);
         book.close_tax_year(11, 0.5, false);
-        assert_eq!(book.pending > 0., elects_out);
+        assert_eq!(book.pending() > 0., elects_out);
         book.cashflow(1_000_000., 0.5, 12).unwrap();
-        assert!((book.gains[1][1] - 400_000.).abs() < 1e-6);
-        assert_eq!(book.gains[1][2], 1_600_000. - deemed);
+        assert!((book.gains()[1][1] - 400_000.).abs() < 1e-6);
+        assert_eq!(book.gains()[1][2], 1_600_000. - deemed);
     }
 }
 
@@ -68,7 +68,7 @@ fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() 
     let mut original = Ledger::open(&o, &rules()).unwrap();
     for b in [&mut book, &mut original] {
         b.cashflow(400_000., 1., 0).unwrap();
-        b.payouts[0] = [4000., 3000.];
+        b.set_payouts(0, [4000., 3000.]);
     }
     assert_eq!(
         book.tax_on_gains_to_date(1.),
@@ -81,22 +81,22 @@ fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() 
     book.pass_at_death(5, 1.);
     book.close_tax_year(11, 1., false);
     original.close_tax_year(11, 1., false);
-    assert_eq!(book.pending, original.pending);
+    assert_eq!(book.pending(), original.pending());
 
     // All remaining lots pass at market in the US. Canada rolls over.
     let mut single = opening(vec![lot(Asset::Stock, 600_000., 600_000., 240_000.)]);
     single.us_filing_status = FilingStatus::Single;
     single.dates_of_birth.remove(0);
     let mut survivor = Ledger::open(&single, &rules()).unwrap();
-    book.pending = 0.;
+    book.set_pending(0.);
     for b in [&mut book, &mut survivor] {
         b.cashflow(500_000., 1., 12).unwrap();
         let quote = b.tax_on_gains_to_date(1.);
         b.close_tax_year(23, 1., false);
-        assert_eq!(quote, b.pending);
+        assert_eq!(quote, b.pending());
     }
-    assert!(survivor.pending > 0.);
-    assert_eq!(book.pending, survivor.pending);
+    assert!(survivor.pending() > 0.);
+    assert_eq!(book.pending(), survivor.pending());
 }
 
 #[test]
@@ -110,7 +110,7 @@ fn only_survivor_losses_remain_after_the_final_joint_return() {
     book.close_tax_year(11, 1., false);
     // Survivor contributed 75% before death and owns 100% after.
     // 0.5 * (0.75 * 400k + 200k) = 250k of Canadian net losses.
-    assert_eq!(book.banks, [[0.; 3], [0., 0., 250_000.]]);
+    assert_eq!(book.banks(), [[0.; 3], [0., 0., 250_000.]]);
 }
 
 #[test]
@@ -154,17 +154,17 @@ fn highest_us_cost_lots_sell_first_and_canadian_cost_pools_by_filer() {
     let facts = owner_opening(&[Some(0), Some(0), Some(1)]);
     let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
     assert_eq!(book.cashflow(150., 1., 0).unwrap(), 0.);
-    near(book.gains[0][1], 30.);
-    near(book.gains[0][2], 35.);
-    near(book.gains[1][0], 20.);
-    near(book.gains[1][2], -100.);
+    near(book.gains()[0][1], 30.);
+    near(book.gains()[0][2], 35.);
+    near(book.gains()[1][0], 20.);
+    near(book.gains()[1][2], -100.);
     near(book.books[STOCK].canadian_cost(0), 45.);
     near(book.books[STOCK].canadian_cost(1), 0.);
     let quote = book.tax_on_gains_to_date(1.);
     book.close_tax_year(11, 1., false);
-    assert_eq!(book.pending, quote);
-    assert_eq!(book.banks[0][2], 0.);
-    assert_eq!(book.banks[1][2], 50.);
+    assert_eq!(book.pending(), quote);
+    assert_eq!(book.banks()[0][2], 0.);
+    assert_eq!(book.banks()[1][2], 50.);
 }
 
 #[test]
@@ -184,11 +184,11 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     paying.cash_interest = 1.01_f64.powi(12) - 1.;
     let mut book = Ledger::open_with_owners(&o, &paying, &facts).unwrap();
     book.grow([0.01, 0.005]);
-    near(book.payouts[0][0], 1.);
-    near(book.payouts[1][0], 3.);
-    near(book.payouts[0][1], 1.);
-    near(book.payouts[1][1], 12.);
-    let cash = book.balances[0][CASH];
+    near(book.payouts()[0][0], 1.);
+    near(book.payouts()[1][0], 3.);
+    near(book.payouts()[0][1], 1.);
+    near(book.payouts()[1][1], 12.);
+    let cash = book.balances()[0][CASH];
     book.rebalance(book.stock_share(), 1., 1).unwrap();
     near(book.books[BOND].owned_units(0), 200. + cash * 0.25);
     near(book.books[BOND].owned_units(1), cash * 0.75);
@@ -197,12 +197,12 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     assert_eq!(book.cashflow(200., 1., 1).unwrap(), 0.);
     // The first owner takes $50 of proceeds and $40.08 of pooled
     // basis. The remaining fraction of a cent stays with the pool.
-    near(book.gains[0][2], 9.92);
+    near(book.gains()[0][2], 9.92);
     near(
         book.books[BOND].canadian_cost(0),
         100. + cash * 0.25 - 40.08,
     );
-    near(book.gains[1][2], 0.);
+    near(book.gains()[1][2], 0.);
 }
 
 #[test]
@@ -221,8 +221,8 @@ fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
         book.cashflow(300_000., 1., 0).unwrap();
         assert_eq!(deferred, book.tax_on_gains_to_date(1.));
         book.close_tax_year(11, 1., false);
-        assert_eq!(book.pending, deferred);
-        book.pending
+        assert_eq!(book.pending(), deferred);
+        book.pending()
     };
     assert!(quote([180_000., 20_000.], 1) > quote([20_000., 180_000.], 1));
     assert!(quote([180_000., 20_000.], 1) > quote([180_000., 20_000.], 0));
@@ -268,13 +268,13 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
     );
     assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
     assert_eq!(book.books[STOCK].canadian_cost(1), 270.);
-    assert_eq!(book.gains, [[0., 0., 150.], [0.; 3]]);
+    assert_eq!(book.gains(), [[0., 0., 150.], [0.; 3]]);
     assert_eq!(book.cashflow(100., 0.5, 6).unwrap(), 0.);
     // The inherited lot now sells first by US basis. Canada uses the
     // survivor's pooled cost over both lots after the transfer.
-    assert_eq!(book.gains[0], [0., 0., 150.]);
-    assert_eq!(&book.gains[1][..2], &[0.; 2]);
-    near(book.gains[1][2], 65.);
+    assert_eq!(book.gains()[0], [0., 0., 150.]);
+    assert_eq!(&book.gains()[1][..2], &[0.; 2]);
+    near(book.gains()[1][2], 65.);
     assert!(book.set_first_death(Some(death)).is_err());
     book.set_first_death(None).unwrap();
 }
@@ -315,9 +315,9 @@ fn the_decedent_earns_wages_through_the_death_month_only() {
         book.pass_at_death(0, 1.);
         let quote = book.tax_on_gains_to_date(1.);
         book.close_tax_year(11, 1., false);
-        assert_eq!(book.pending, quote);
+        assert_eq!(book.pending(), quote);
     }
-    assert_eq!(model.pending, benchmark.pending);
+    assert_eq!(model.pending(), benchmark.pending());
 }
 
 #[test]
@@ -352,13 +352,15 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
     let mut book = Ledger::open_attributed(&o, &rules(), &facts).unwrap();
     assert_eq!(book.cashflow(0.99, 1., 0).unwrap(), 0.);
-    assert_eq!(book.sales[0], [[-0.01, -0.01]]);
-    assert_eq!(book.gains[0][2], -0.01);
-    let before = book.gains;
-    book.payouts = [[0.005, 0.]; 2];
+    assert_eq!(book.rows()[0], [[-0.01, -0.01]]);
+    assert_eq!(book.gains()[0][2], -0.01);
+    let before = book.gains();
+    // Payouts are whole cents already shared by the owners' units: a death
+    // leaves them as they are.
+    book.payouts = [[1, 0], [2, 0]];
     book.pass_at_death(5, 1.);
-    assert_eq!(book.payouts, [[0., 0.], [0.01, 0.]]);
-    assert_eq!(book.gains, before);
+    assert_eq!(book.payouts, [[1, 0], [2, 0]]);
+    assert_eq!(book.gains(), before);
 }
 
 #[test]
@@ -382,7 +384,17 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     book.pass_at_death(1, 0.5);
     book.record_wages(2, 0.5, Some([first, off]));
     branch.record_wages(1, 1., Some([off, off]));
-    let totals = |b: &Ledger| b.owners.as_ref().unwrap().monthly.unwrap();
+    let totals = |b: &Ledger| {
+        b.owners
+            .as_ref()
+            .unwrap()
+            .monthly
+            .unwrap()
+            .map(|[usd, cad]| Wages {
+                usd: usd as f64 / 100.,
+                cad: cad as f64 / 100.,
+            })
+    };
     assert_eq!(
         totals(&branch),
         [
@@ -428,7 +440,7 @@ fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
         cad: 0.,
     };
     let off = Wages::default();
-    book.gains[0] = [80_000., 0., 0.];
+    book.gains[0] = [8_000_000, 0, 0];
     annual.gains = book.gains;
     assert_ne!(
         book.tax_on_gains_to_date(1.),
@@ -441,8 +453,8 @@ fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
     }
     book.close_tax_year(11, 1., false);
     annual.close_tax_year(11, 1., false);
-    assert_eq!(book.pending, annual.pending);
-    assert_eq!(book.owners.as_ref().unwrap().monthly, Some([off; 2]));
+    assert_eq!(book.pending(), annual.pending());
+    assert_eq!(book.owners.as_ref().unwrap().monthly, Some([[0; 2]; 2]));
     assert!(ledger(vec![]).use_monthly_wages().is_err());
 }
 
@@ -463,7 +475,7 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
     }
     let f = book.owners.as_ref().unwrap();
     assert_eq!(
-        f.tax_wages(0, false, f.died.map(|d| d.1), Decimal::ONE),
+        f.tax_wages(0, false, f.died.map(|d| d.1), RATE as u64),
         (Decimal::from(8000), Decimal::from(8000))
     );
 }
@@ -481,14 +493,17 @@ fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
     let date = Date::from_ymd(2026, 1, 1).unwrap();
     stocks.acquire(0, 0, date, 1., [0.2, 0.]).unwrap();
     stocks.acquire(0, 1, date, 2., [1.6, 4.]).unwrap();
-    let step = [Some(Inheritance::new(1., date)), None, None];
-    stocks.pass(0, &step, false, 1.006, 1.);
+    let step = [Some(Inheritance::new(RATE as u64, date)), None, None];
+    stocks.pass(0, &step, false, quote_of(1.006), 1.006, RATE as u64);
     // The first lot now carries $1.01, the second $2.01 for two units.
     // The identical quote leaves the second lot first in the sale order.
-    let mut gains = [[0.; 3]; 2];
-    let mut sales = Sales::default();
-    stocks.sell(2.012, 1.006, 1., date, false, (&mut gains, &mut sales));
-    assert_eq!(sales[1], [[0., -1.99]]);
+    let mut gains = [[0; 3]; 2];
+    let mut sales = Default::default();
+    stocks.sell_real(2.012, 1.006, 1., date, false, (&mut gains, &mut sales));
+    // The sale is asked for in whole cents, 201 of them, so it takes 1.998
+    // units, not 2: a cent on each side of the pooled loss, and the 0.002
+    // units left carry a cent of Canadian cost.
+    assert_eq!(sales[1], [[1, -198]]);
     assert_eq!(stocks.lot(0), (1., 1.01));
-    assert_eq!(stocks.canadian_cost(1), 0.);
+    assert_eq!(stocks.canadian_cost(1), 0.01);
 }

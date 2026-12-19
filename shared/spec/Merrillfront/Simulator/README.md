@@ -95,7 +95,7 @@ sale leaves a ticket in place, it still holds positive shares.
 
 Maintaining the ticket ordering by basis, establishing the whole-ledger
 contracts and the opening index after acquisitions and inheritance, and
-connecting floating-point budgets and rounding to the integer postings
+converting the market's floating-point figures to the integer postings
 remain proof obligations.
 
 The scheduled Rust tests check the adapter's actual ledger and receipts
@@ -898,14 +898,40 @@ Each test names the Lean file it takes its numbers from. Run them with
 `cargo test -p sim --lib lean_examples` from `shared/`. Every household is
 invented: the spec's Ada and Ben.
 
+What the ledger is:
+
+* Cash, the unpaid bill and every posting are whole nominal cents. A quote is
+  the price of one share in 1e-8 of a cent, and rates and exchange levels are
+  integers over 1e12. The ledger converts the market's floating-point figures
+  and the callers' real dollars to these integers once per phase.
+* Every product and quotient rounds to the nearest unit, ties to even, by the
+  proved `books::rounding::nearest`, except the units sold to raise a given
+  amount, which round up.
+* A sale is one trade: its cash is the worth of the units sold, rounded once,
+  and the worth of the taxable lots is that of all the units held. The
+  proceeds each lot reports for tax are priced lot by lot by the proved lot
+  index, so the tax rows of one sale can sum to at most half a cent per lot
+  piece away from the cash.
+* The year's figures (gains, sale rows, payouts, pay and benefits, the bill
+  and the carried losses, and the step-up and deemed sale at a death) are
+  integers in `year.rs`. The proved tax engine is fed exact cents.
+* `postings.rs` and `year.rs` contain no floating point, and every public
+  function in them passes the translator (Charon and Aeneas) as a trial.
+  They are not yet translated in the build, and nothing about them is proved.
+* Floating point remains in the market figures and their conversion, in the
+  band decision of the rebalance review, in the real-dollar views a caller
+  reads (`total`, `available`, `resources`, `stock_share`,
+  `planning_resources`, `deferred_gain_tax` and the six report totals), and in
+  the key that orders lots for sale, highest US cost first. Lots whose cost
+  for a unit is equal in exact arithmetic can compare unequal in that key, so
+  no stated rule orders them.
+* `Ledger::pay` reports a payment made in full as the amount asked.
+
 The ledger differs from the specification in these ways, each visible in
 those tests or in the ledger's own comment:
 
-* Amounts are floating-point dollars, not whole cents. A figure the spec
-  gives in cents is compared in dollars. Exactly fitting amounts, such as
-  $18.13 plus $0.33 of pay against $18.46 due, agree to a billionth of a
-  dollar.
-* There is no whole share. A quarter of 10 shares is 2.5, not 2.
+* Shares are units of 1e-8 of a share, not whole shares. A quarter of 10
+  shares is 2.5, not 2.
 * One taxable account holds stock and bond lots, each with a US cost and a
   share of a Canadian identical-property cost pool. Pretax and Roth accounts
   hold balances by asset class, not lots.

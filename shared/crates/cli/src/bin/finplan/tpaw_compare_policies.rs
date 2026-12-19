@@ -635,9 +635,15 @@ mod tests {
             let fixed = &planned["policies"][i];
             assert_eq!(fixed, &adaptive["policies"][i]);
             assert_eq!(fixed["joint_funded"], 3);
-            assert_eq!(fixed["gift_delivered"]["p10"], 24.);
+            // Payments are whole nominal cents, so a real total is a cent or two short.
+            let gift = fixed["gift_delivered"]["p10"].as_f64().unwrap();
+            assert!((gift - 24.).abs() < 0.05, "{gift}");
         }
-        assert_eq!(planned["policies"][2]["extra_usd_per_year"]["p50"], 0.);
+        // A cent left over by whole-cent payments may be spent as extra.
+        let extra = planned["policies"][2]["extra_usd_per_year"]["p50"]
+            .as_f64()
+            .unwrap();
+        assert!(extra.abs() < 0.05, "{extra}");
         assert!(
             adaptive["policies"][2]["extra_usd_per_year"]["p50"]
                 .as_f64()
@@ -1067,7 +1073,7 @@ mod tests {
             let ce = with["policies"][i]["spending_certainty_equivalent_usd_per_year"]
                 .as_f64()
                 .unwrap();
-            assert!(ce >= 96. - 1e-9, "{ce}");
+            assert!(ce >= 96. - 0.05, "{ce}");
         }
         assert!(
             (with["policies"][0]["spending_certainty_equivalent_usd_per_year"]
@@ -1075,7 +1081,7 @@ mod tests {
                 .unwrap()
                 - 96.)
                 .abs()
-                < 1e-9
+                < 0.05
         );
     }
     #[test]

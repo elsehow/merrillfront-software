@@ -48,7 +48,9 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
         // The independent floating receipt: each lot is sold whole at the
         // sleeve's common price, its gains taken against each country's basis.
         let units: f64 = lots.iter().fold(0., |sum, lot| sum + lot.quantity);
-        let start = [1e4 * (next() - 0.5), 1e6 * (next() - 0.5), 0.];
+        // A tally already held, in whole cents.
+        let start = [1e4 * (next() - 0.5), 1e6 * (next() - 0.5), 0.]
+            .map(|d: f64| (d * 100.).round() / 100.);
         let mut expected = start;
         if value > 0. && units > 0. {
             let price = value / units;
@@ -78,14 +80,14 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
             )
             .unwrap();
         }
-        let mut got = [start, [0.; 3]];
-        book.sell(
+        let mut got = [start.map(|d| (d * 100.).round() as i64), [0; 3]];
+        book.sell_real(
             value,
             quote,
             cad_to_usd,
             sale_date,
             true,
-            (&mut got, &mut Sales::default()),
+            (&mut got, &mut Default::default()),
         );
         assert_eq!(book.units(), 0.);
         assert_eq!(book.canadian_cost(0), 0.);
@@ -95,7 +97,8 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
         let bounds = [2. * half, 2. * half, 0.01 + half / cad_to_usd];
         for i in 0..3 {
             assert!(
-                (got[0][i] - expected[i]).abs() <= bounds[i] * lots.len() as f64 + 1e-8,
+                (got[0][i] as f64 / 100. - expected[i]).abs()
+                    <= bounds[i] * lots.len() as f64 + 1e-8,
                 "case {case}: {got:?} against {expected:?}"
             );
         }

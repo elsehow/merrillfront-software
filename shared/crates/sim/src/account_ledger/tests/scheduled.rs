@@ -46,11 +46,11 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
             assert_eq!(rows.len(), month);
             match month {
                 0 => {
-                    assert_eq!(book.balances[0], [40., 0., 10.]);
+                    assert_eq!(book.balances()[0], [40., 0., 10.]);
                     assert_eq!(book.books[STOCK].lot(0), (40., 24.));
                 }
                 1 => {
-                    assert_eq!(book.balances[0], [30., 0., 0.]);
+                    assert_eq!(book.balances()[0], [30., 0., 0.]);
                     assert_eq!(book.books[STOCK].lot(0), (24., 14.40));
                     assert_eq!(book.books[STOCK].canadian_cost(0), 9.60);
                 }
@@ -60,7 +60,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
         },
         |_, book, month, _| {
             let spending = if month == 0 {
-                assert_eq!(book.balances[0], [40., 10., 0.]);
+                assert_eq!(book.balances()[0], [40., 10., 0.]);
                 assert_eq!(book.books[BOND].lot(0), (10., 10.));
                 spend(0., 20., 4., 2.)
             } else {
@@ -104,7 +104,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
             ),
         ]
     );
-    assert_eq!(b.balances[0], [0.; 3]);
+    assert_eq!(b.balances()[0], [0.; 3]);
     assert_eq!(b.books[STOCK].units(), 0.);
     assert_eq!(b.books[STOCK].canadian_cost(0), 0.);
 }
@@ -113,7 +113,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
 fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
     let mut b = ledger(vec![held(0, Asset::Cash, 6.)]);
     // Start from an already assessed bill so this exercises funding only.
-    b.pending = 18.;
+    b.set_pending(18.);
     let mut observed = Vec::new();
     assert_eq!(
         run(
@@ -121,7 +121,7 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
             &mut observed,
             1..4,
             |_, book, month| {
-                assert_eq!(book.pending, [18., 12., 5.][month - 1]);
+                assert_eq!(book.pending(), [18., 12., 5.][month - 1]);
                 choose(0.)
             },
             |_, _, month, _| (spend([0., 7., 11.][month - 1], 4., 0., 0.), ()),
@@ -146,9 +146,9 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
             (4., 0., 2., Some(2.))
         ]
     );
-    assert_eq!(b.pending, 0.);
-    assert_eq!(b.arrears_nominal, 0.);
-    assert_eq!(b.balances[0], [0., 0., 2.]);
+    assert_eq!(b.pending(), 0.);
+    assert_eq!(b.overdue(), 0.);
+    assert_eq!(b.balances()[0], [0., 0., 2.]);
 }
 
 #[test]
@@ -181,7 +181,7 @@ fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
     assert!(matches!(refused, Err(RunError::Accounting(error)) if error.contains("quantity")));
     assert!(b.books[STOCK].lots.is_empty());
     assert!(b.books[BOND].lots.is_empty());
-    assert_eq!(b.gains[0], [0., 20., 40.]);
+    assert_eq!(b.gains()[0], [0., 20., 40.]);
 }
 
 #[test]
@@ -206,7 +206,7 @@ fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
     );
     assert_eq!(result, Err(RunError::Policy("observer refusal")));
     assert_eq!(b.tax_month, 12);
-    assert_eq!(b.balances[0], [0., 0., 6.]);
+    assert_eq!(b.balances()[0], [0., 0., 6.]);
 }
 
 #[test]

@@ -1,18 +1,22 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
-use super::{Ledger, Opening, Payouts, Rules, Shares, TaxAmounts};
-use crate::{realization::Inheritance, runner::Death};
-use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
-use rust_decimal::{
-    Decimal,
-    prelude::{FromPrimitive, ToPrimitive},
+use super::{
+    Ledger, Opening, Rules, SaleRows, Shares,
+    holdings::share_units,
+    postings::RATE,
+    quote_of, rate_of,
+    year::{Banks, Gains, Payouts, add_canadian, carry_us, deflate, real_us, to_cad, whole},
 };
+use crate::{
+    portfolio_state::proved::{SHARE_UNITS, to_cents},
+    realization::Inheritance,
+    runner::Death,
+};
+use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
+use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
 use tax::{
-    engine::{
-        Household, account,
-        figures::{cents, dollars},
-    },
+    engine::{Household, account, figures::signed_cents},
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
 };
@@ -68,19 +72,28 @@ pub(super) struct Filers {
     /// Filer one alone, filer two alone, and purchases (also legacy opening lots).
     holdings: [TaxAttribution; 3],
     pub shares: [Shares; 3],
-    pub cash_shares: Shares,
+    /// The share units of each owner that divide the cash interest.
+    pub cash_weights: [u64; 2],
     pub opening_loss_owner: usize,
-    pub(super) wages_usd: [f64; 2],
+    /// The annual US wage of each filer, real cents.
+    pub(super) wages: [u64; 2],
     pub(super) individual_positions: bool,
-    pub(super) monthly: Option<[super::Wages; 2]>,
+    /// Each filer's gross pay this tax year, real cents: US, Canadian.
+    pub(super) monthly: Option<[[u64; 2]; 2]>,
     pub(super) income: Option<super::income::Year>,
     first_death: Option<FirstDeath>,
     pub(super) last_closed: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
 }
 
-pub(super) fn decimal(x: f64) -> Decimal {
-    Decimal::from_f64(x).expect("finite ledger amount")
+/// Whole cents, as the dollars the tax engine reads: exact.
+pub(super) fn exact(cents: impl Into<i128>) -> Decimal {
+    Decimal::from_i128_with_scale(cents.into(), 2)
+}
+
+/// A rate over `RATE`, as the exact decimal the tax engine reads.
+pub(super) fn rate(rate: u64) -> Decimal {
+    Decimal::from_i128_with_scale(i128::from(rate), 12)
 }
 
 impl Ledger {
@@ -159,7 +172,6 @@ impl Ledger {
         };
         let date = self.date(month);
         let filers = self.owners.as_mut().unwrap();
-        filers.divide_payouts(&mut self.payouts);
         let decedent = filers.index(event.died);
         let survivor = 1 - decedent;
         let citizen = Facts {
@@ -179,34 +191,45 @@ impl Ledger {
         let inheritances = filers.holdings.each_ref().map(|holding| {
             let share = US.counted_share(holding, death.died, death.spouse);
             (!share.is_zero() && death.passing(&US, holding) == Passing::StepUp)
-                .then(|| Inheritance::new(share.to_f64().unwrap(), date))
+                .then(|| Inheritance::new(share_rate(share), date))
         });
         // Both filers hold their own Canadian pool for each property. The
         // decedent's share of any holding passes entirely to their spouse.
         let deemed = death.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale;
-        let usd_per_cad = self.usd_per_cad * level;
-        for (book, quote) in self.books.iter_mut().zip(self.price) {
-            self.gains[decedent][2] +=
-                book.pass(decedent, &inheritances, deemed, quote, usd_per_cad);
+        let fx = rate_of(self.usd_per_cad * level);
+        for (book, price) in self.books.iter_mut().zip(self.price) {
+            let gain = book.pass(decedent, &inheritances, deemed, quote_of(price), price, fx);
+            add_canadian(&mut self.gains, decedent, gain);
         }
-        let mut shares = [0.; 2];
-        shares[survivor] = 1.;
-        filers.cash_shares = shares;
+        let mut cash = [0; 2];
+        cash[survivor] = SHARE_UNITS as u64;
+        filers.cash_weights = cash;
         filers.died = Some((event.died, date));
     }
 }
 
+/// The share a step-up counts, as a whole number over `RATE`.
+fn share_rate(share: Decimal) -> u64 {
+    (share * Decimal::from(RATE as u64))
+        .round()
+        .to_u64()
+        .expect("a share between none and all")
+}
+
+/// What a year's return reads, in whole cents: the gains and the carried
+/// losses nominal, the payouts real, the price level and the exchange rate
+/// integers over `RATE`.
 pub(super) struct Income<'a> {
     pub terminal: Option<Date>,
-    pub sales: &'a super::SaleRows,
+    pub sales: &'a SaleRows,
     pub year: i32,
     pub born: [Date; 2],
     pub working: bool,
-    pub gains: TaxAmounts,
+    pub gains: Gains,
     pub payouts: Payouts,
-    pub banks: TaxAmounts,
-    pub level: f64,
-    pub usd_per_cad: f64,
+    pub banks: Banks,
+    pub level: u64,
+    pub fx: u64,
 }
 
 impl Filers {
@@ -255,9 +278,9 @@ impl Filers {
                 facts.purchase_owner.clone(),
             ],
             shares: [[1., 0.], [0., 1.], shares(&facts.purchase_owner)?],
-            cash_shares: shares(&facts.cash_interest_owner)?,
+            cash_weights: share_units(shares(&facts.cash_interest_owner)?),
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
-            wages_usd: facts.wages_usd,
+            wages: facts.wages_usd.map(to_cents),
             individual_positions,
             monthly: None,
             income: None,
@@ -271,34 +294,7 @@ impl Filers {
         usize::from(id == self.ids[1])
     }
 
-    /// Cash payouts accumulate fractional cents. Only those need dividing
-    /// at settlement. Each sale already has a cent allocation from Books.
-    /// Divide its annual totals once, carrying fractional cents to the last
-    /// owner. A transfer ends the period of common ownership.
-    fn divide_payouts(&self, values: &mut Payouts) {
-        if self.individual_positions || self.died.is_some() {
-            return;
-        }
-        let holding = &self.holdings[super::PURCHASE_HOLDING];
-        if matches!(holding, TaxAttribution::SoleOwner(_)) {
-            return;
-        }
-        let [first, second] = values;
-        for (a, b) in first.iter_mut().zip(second) {
-            let total = decimal(*a + *b);
-            for (id, part) in holding.divide(total) {
-                let value = part.to_f64().unwrap();
-                if id == self.ids[0] {
-                    *a = value;
-                } else {
-                    *b = value;
-                }
-            }
-        }
-    }
-
-    pub(super) fn assess(&self, mut x: Income<'_>) -> super::TaxBill {
-        self.divide_payouts(&mut x.payouts);
+    pub(super) fn assess(&self, x: Income<'_>) -> super::TaxBill {
         let people: Vec<_> = self
             .ids
             .into_iter()
@@ -320,21 +316,23 @@ impl Filers {
             }
         }
         let joint = people.len() == 2;
-        let fx = decimal(x.usd_per_cad);
+        let fx = rate(x.fx);
+        let fits = "the year's amounts fit";
+        let real = |nominal: i64| exact(deflate(nominal, x.level).expect(fits));
+        let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
         let mut filers = [account::Filer::default(); 2];
         for (p, &(id, _, died)) in people.iter().enumerate() {
             let i = self.index(id);
-            let [us_short, us_long, canada_gain] = x.gains[i].map(|a| decimal(a / x.level));
-            let [short_loss, long_loss, canada_loss] =
-                x.banks[i].map(|a| cents(decimal(a / x.level)));
-            let payouts = x.payouts[i].map(|a| {
-                let usd = decimal(a);
-                (usd, usd / fx)
+            let [us_short, us_long, canada_gain] = x.gains[i].map(real);
+            let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
+            let payouts = x.payouts[i].map(|fine| {
+                let usd = whole(fine);
+                (exact(usd), exact(to_cad(usd, x.fx).expect(fits)))
             });
             let [parental_ei, qualifying_top_up] = self
                 .income
                 .as_ref()
-                .map(|year| year.leave[i].map(decimal))
+                .map(|year| year.leave[i].map(exact))
                 .unwrap_or_default();
             filers[p] = account::Filer {
                 parental_ei,
@@ -344,7 +342,7 @@ impl Filers {
                     .as_ref()
                     .map(|year| year.retirement(i))
                     .unwrap_or_default(),
-                wages: self.tax_wages(i, x.working, died, fx),
+                wages: self.tax_wages(i, x.working, died, x.fx),
                 dividends: payouts[0],
                 interest: payouts[1],
                 us_short,
@@ -372,16 +370,20 @@ impl Filers {
             &x.sales[first..first + people.len()],
         )
         .expect("validated account return");
-        let mut banks = [[0.; 3]; 2];
+        let mut banks = [[0; 3]; 2];
         for ((id, _, died), carry) in people.into_iter().zip(assessed.carried) {
             if died.is_none() {
-                banks[self.index(id)] = [carry.us_short, carry.us_long, carry.canada]
-                    .map(|c| dollars(c).to_f64().unwrap() * x.level);
+                let out = |c: u128| u64::try_from(c).expect(fits);
+                banks[self.index(id)] = [
+                    carry_us(out(carry.us_short), x.level).expect(fits),
+                    carry_us(out(carry.us_long), x.level).expect(fits),
+                    carry_us(out(carry.canada), x.level).expect(fits),
+                ];
             }
         }
         super::TaxBill {
-            gains: assessed.incremental_tax.to_f64().unwrap(),
-            total: assessed.total_tax.to_f64().unwrap(),
+            gains: i64::try_from(signed_cents(assessed.incremental_tax)).expect(fits),
+            total: i64::try_from(signed_cents(assessed.total_tax)).expect(fits),
             banks,
         }
     }
