@@ -3,13 +3,12 @@
 //! Each row gives a position's shares, its USD value at the opening date and
 //! an estimate of its CAD cost per USD of that value, with a low and a high
 //! bound. Rows that name one identical property share a cost pool. A row's
-//! cost is the amount the proved books (`books::Books`) release from the pool
-//! as the rows are sold in order, in whole cents; the rows of a pool sum to its
-//! cost (`rebalance::opening_cost`).
+//! cost is its shares' part of the pool's cost, in whole cents, by the proved
+//! apportionment; the rows of a pool sum to its cost (`rebalance::opening_cost`).
 
 use anyhow::{Context, Result, ensure};
 use domain::currency::{CAD, Currency, USD};
-use rebalance::opening_cost::{Row, released};
+use rebalance::opening_cost::{Row, pooled};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -76,7 +75,7 @@ pub(super) fn pools(request: PoolRequest) -> Result<Pools> {
 }
 
 /// One taxpayer's pools under the low, reference and high estimates: each row's
-/// cost is what the proved books release when its shares leave its pool.
+/// cost is its shares' part of its pool's cost.
 pub(super) fn evaluate(request: Request) -> Result<OpeningBasis> {
     let mut pools = Vec::with_capacity(request.lots.len());
     let mut rows = Vec::with_capacity(request.lots.len());
@@ -100,7 +99,7 @@ pub(super) fn evaluate(request: Request) -> Result<OpeningBasis> {
         pools.push(pool_key(&lot.symbol));
         rows.push((lot.shares, [cost(low)?, cost(value)?, cost(high)?]));
     }
-    let costs = released(
+    let costs = pooled(
         &pools
             .iter()
             .zip(&rows)
