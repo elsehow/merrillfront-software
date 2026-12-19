@@ -2,7 +2,6 @@
 
 use crate::engine::{EngineError, figures};
 use crate::numeraire::TableIndices;
-use chrono::{Datelike, Days, NaiveDate};
 use domain::time::Date;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -18,8 +17,6 @@ pub enum EvidenceError {
     Year,
     #[error("assessment amounts exceed the supported whole-cent bound")]
     Amount,
-    #[error("estate accounting period is reversed")]
-    EstatePeriod,
     #[error("the domestic assessment requires income within the minimum tax exemption")]
     MinimumTax,
     #[error("the matured partner interest exceeds the RRSP value at death")]
@@ -56,86 +53,6 @@ fn check_amounts(amounts: &[u128]) -> Result<(), EvidenceError> {
         return Err(EvidenceError::Amount);
     }
     Ok(())
-}
-
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EstateRate {
-    Graduated,
-    Highest,
-}
-
-/// One recognized amount of the estate in its ordinary accounts.
-#[derive(Debug, Clone, Copy, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub enum EstateReceipt {
-    Interest { date: Date, cents: u64 },
-    Disposition { date: Date, gain_cents: i64 },
-}
-
-/// The established classification and accounting period of a Canadian
-/// resident estate requiring a return. Receipts belong to this estate alone.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct EstateYear {
-    pub first: Date,
-    pub last: Date,
-    pub rate: EstateRate,
-    pub retained_ordinary_receipts: Vec<EstateReceipt>,
-}
-
-#[derive(Debug, PartialEq, Eq, Serialize)]
-pub struct AssessedEstate {
-    pub filing_date: Date,
-    pub interest_cents: u128,
-    pub taxable_cents: u128,
-    pub federal_before_credits_cents: u128,
-}
-
-/// Separate federal estate assessment under ITA § 104, § 117, § 122 and § 150.
-pub fn assess_estate(year: &EstateYear) -> Result<AssessedEstate, EvidenceError> {
-    if year.first > year.last {
-        return Err(EvidenceError::EstatePeriod);
-    }
-    let rates = rates(year.last.year())?;
-    let date = NaiveDate::from_ymd_opt(year.last.year(), year.last.month(), year.last.day())
-        .expect("validated accounting date");
-    let due = date
-        .checked_add_days(Days::new(90))
-        .expect("2026 period end");
-    let filing_date =
-        Date::from_ymd(due.year(), due.month(), due.day()).expect("validated due date");
-    let includes = |date| year.first <= date && date <= year.last;
-    let mut income = empty_income();
-    for receipt in &year.retained_ordinary_receipts {
-        let (subtotal, amount) = match *receipt {
-            EstateReceipt::Interest { date, cents } if includes(date) => {
-                (&mut income.interest, u128::from(cents))
-            }
-            EstateReceipt::Disposition { date, gain_cents } if includes(date) => {
-                let subtotal = if gain_cents >= 0 {
-                    &mut income.gains
-                } else {
-                    &mut income.losses
-                };
-                (subtotal, u128::from(gain_cents.unsigned_abs()))
-            }
-            _ => continue,
-        };
-        *subtotal = subtotal.checked_add(amount).ok_or(EvidenceError::Amount)?;
-    }
-    check_amounts(&[income.interest, income.gains, income.losses])?;
-    let (taxable_cents, federal_before_credits_cents) = canadian_claims::estate_tax(
-        &rates.federal,
-        &income,
-        matches!(year.rate, EstateRate::Graduated),
-    );
-    Ok(AssessedEstate {
-        filing_date,
-        interest_cents: income.interest,
-        taxable_cents,
-        federal_before_credits_cents,
-    })
 }
 
 fn empty_income() -> Income {

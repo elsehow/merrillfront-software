@@ -143,23 +143,17 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
   retitle : RustBooks → Usize → RustParts → Result RustBooks
   deposit : RustBooks → Usize → U64 → Result RustBooks
   withdraw : RustBooks → Usize → U64 → Result (Bool × RustBooks)
-  transfer : RustBooks → Usize → Usize → U64 → Result (Bool × RustBooks)
   acquire : RustBooks → Usize → Usize → U64 → U64 → U64 → RustAmounts → Result (Bool × RustBooks)
   sell : RustBooks → Usize → Usize → U64 → U64 → Result (Option RustSale × RustBooks)
-  split : RustBooks → Usize → Usize → U64 → Result (Bool × RustBooks)
   pass : RustBooks → Usize → Usize → Usize → RustParts → RustAmounts → RustAmounts → Result RustBooks
-  defer : RustBooks → Usize → Usize → RustKey → U64 → Result (Bool × RustBooks)
   rebase : RustBooks → Usize → Usize → RustKey → U64 → U64 → Result (Option U64 × RustBooks)
-  /-- The number of accounts opened. -/
-  accounts : RustBooks → Result Usize
   /-- Whether a country pools in an account. -/
   pooled : RustBooks → Usize → Usize → Result Bool
   /-- An account's cash and its number of slots. -/
   cash : RustBooks → Usize → Result U64
   slots : RustBooks → Usize → Result Usize
-  /-- The shares in an account's slot, and one person's part of them. -/
+  /-- The shares in an account's slot. -/
   shares : RustBooks → Usize → Usize → Result U64
-  ownerShares : RustBooks → Usize → Usize → Usize → Result U64
   /-- The shares and cost one country's record of one person holds under a key. -/
   entry : RustBooks → Usize → Usize → RustKey → Result (U64 × U64)
   /-- When Rust books stand for specification books, and how many accounts
@@ -191,11 +185,6 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
     Represents r b → a.val < opened r →
     withdraw r a amount ⦃ out => opened out.2 = opened r ∧
       InPlace Represents r (b.withdraw (Acct.of a) amount.val) out ⦄
-  transfer_spec : ∀ r b (source target : Usize) (amount : U64),
-    Represents r b → source.val < opened r → target.val < opened r →
-    b.holdings.cash (Acct.of target) + amount.val ≤ U64.max →
-    transfer r source target amount ⦃ out => opened out.2 = opened r ∧
-      InPlace Represents r (b.transfer (Acct.of source) (Acct.of target) amount.val) out ⦄
   /-- Acquiring is accepted exactly when the specification accepts, under the
   date `acquired` counts the days to. -/
   acquire_spec : ∀ r b (a security : Usize) (acquired : Date) (day shares paid : U64) (cost : RustAmounts)
@@ -213,16 +202,6 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
     sell r a slot shares proceeds ⦃ out => opened out.2 = opened r ∧
       InPlaceReporting Represents (fun s changes => SaleReports (saleProceeds s) (saleCosts s) changes) r
         (b.sell (Acct.of a) slot.val shares.val proceeds.val) out ⦄
-  /-- Splitting is accepted exactly when the specification accepts, while each
-  record has room for the shares under the old key to move to the new. -/
-  split_spec : ∀ r b (a slot : Usize) (shares : U64),
-    Represents r b → a.val < opened r → (b.holdings.lots (Acct.of a)).length < Usize.max →
-    (∀ held, (b.holdings.lots (Acct.of a))[slot.val]? = some (some held) → ∀ j member,
-      (b.records j member).Room (b.keyOf (Acct.of a) (b.holdings.lots (Acct.of a)).length held.security j)
-        (sharesIn ((b.records j member).get (b.keyOf (Acct.of a) slot.val held.security j)))
-        (basisIn ((b.records j member).get (b.keyOf (Acct.of a) slot.val held.security j)))) →
-    split r a slot shares ⦃ out => opened out.2 = opened r ∧
-      InPlace Represents r (b.split (Acct.of a) slot.val shares.val) out ⦄
   /-- Passing a block at a death, each country's valuation of the dead owner's
   shares given as the shares it reaches, none if it gives none, and their
   value, while each successor's record has room for what the dead owner's
@@ -239,17 +218,12 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
           + (valued j).elim 0 (·.value))) →
     pass r a slot died successors reached values ⦃ out => opened out = opened r ∧
       Represents out (b.pass (Acct.of a) slot.val died.val heirs valued).1 ⦄
-  defer_spec : ∀ r b (j : Fin J) (country acquirer : Usize) (k : RustKey) (amount : U64) (seller : ℕ),
-    Represents r b → country.val = j.val → basisIn ((b.records j acquirer.val).get (key k)) + amount.val ≤ U64.max →
-    defer r country acquirer k amount ⦃ out => opened out.2 = opened r ∧
-      InPlace Represents r ((b.defer j seller acquirer.val (key k) amount.val).map (·.1)) out ⦄
   /-- Giving shares a value as their cost reports the cost they had. -/
   rebase_spec : ∀ r b (j : Fin J) (country member : Usize) (k : RustKey) (shares value : U64),
     Represents r b → country.val = j.val → basisIn ((b.records j member.val).get (key k)) + value.val ≤ U64.max →
     rebase r country member k shares value ⦃ out => opened out.2 = opened r ∧
       InPlaceReporting Represents (fun (c : U64) (c' : ℕ) => c.val = c') r
         (b.rebase j member.val (key k) shares.val value.val) out ⦄
-  accounts_spec : ∀ r b, Represents r b → accounts r ⦃ n => n.val = opened r ⦄
   pooled_spec : ∀ r b (j : Fin J) (country a : Usize), Represents r b → country.val = j.val → a.val < opened r →
     pooled r country a ⦃ p => p = b.pools j (b.holdings.wrapper (Acct.of a)) ⦄
   cash_spec : ∀ r b (a : Usize), Represents r b → a.val < opened r →
@@ -260,9 +234,6 @@ structure BooksImpl (J : ℕ) (W : Type) (RustBooks RustParts RustFlags RustAmou
   slot. -/
   shares_spec : ∀ r b (a slot : Usize), Represents r b → a.val < opened r →
     shares r a slot ⦃ s => s.val = ((b.holdings.lots (Acct.of a)).getD slot.val none).elim 0 Block.shares ⦄
-  ownerShares_spec : ∀ r b (a slot person : Usize), Represents r b → a.val < opened r →
-    ownerShares r a slot person
-      ⦃ s => s.val = ((b.holdings.lots (Acct.of a)).getD slot.val none).elim 0 (·.owners.weightOf person.val) ⦄
   entry_spec : ∀ r b (j : Fin J) (country person : Usize) (k : RustKey), Represents r b → country.val = j.val →
     entry r country person k ⦃ e => e.1.val = sharesIn ((b.records j person.val).get (key k)) ∧
       e.2.val = basisIn ((b.records j person.val).get (key k)) ⦄

@@ -131,14 +131,6 @@ pub fn basket(x: &Baskets, c: Category, s: Source) -> u128 {
     *at(in_category(x, c), s)
 }
 
-/// The category of each kind of income (`US.category`).
-pub fn category(k: crate::Kind) -> Category {
-    match k {
-        crate::Kind::Wages => Category::General,
-        _ => Category::Passive,
-    }
-}
-
 /// A category's income from a source (`US.foreignIn`).
 pub fn foreign_in(i: &Income, c: Category, s: Source) -> u128 {
     match c {

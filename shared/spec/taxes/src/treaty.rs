@@ -1,8 +1,7 @@
 //! The treaty's ordering of the two credits for a US citizen resident in
 //! Canada (`Law/Treaty/CanadaUS.lean`).
 
-use crate::currency::{convert, Quote};
-use crate::schedule::{rate_of, share, tax};
+use crate::schedule::{rate_of, tax};
 use crate::us::{filed, sale_at_home, Figures, Filing};
 use crate::{max, min, sub, Kind, Source};
 
@@ -222,82 +221,4 @@ pub fn leftover(us_tax: u128, at_source: u128, canada: u128, credited: u128) -> 
         sub(canada, credited),
         us_credit(us_tax, at_source, canada, credited),
     )
-}
-
-/// The §20(11) deduction and creditable foreign tax, in CAD. Both the
-/// regular US tax and the non-citizen ceiling arrive in nominal USD.
-#[allow(clippy::question_mark)] // Aeneas translates the explicit Option matches.
-pub fn canada_credit_at(
-    kind: Kind,
-    income_cad: u64,
-    us_tax_usd: u64,
-    at_source_usd: u64,
-    usd_to_cad: Quote,
-) -> Option<(u128, u128)> {
-    let Some(paid_cad) = convert(us_tax_usd, usd_to_cad.numerator, usd_to_cad.denominator) else {
-        return None;
-    };
-    let Some(ceiling_cad) = convert(at_source_usd, usd_to_cad.numerator, usd_to_cad.denominator)
-    else {
-        return None;
-    };
-    let income = income_cad as u128;
-    Some((
-        crate::canada::over_fifteen(kind, income, paid_cad),
-        min(
-            crate::canada::non_business_income_tax(kind, income, paid_cad, 0),
-            ceiling_cad,
-        ),
-    ))
-}
-
-/// The cents in one allocation's numerator and denominator. As in the
-/// return, a zero denominator allocates nothing and a part is capped at whole.
-#[derive(Clone, Copy)]
-pub struct TaxShare {
-    pub part: u64,
-    pub whole: u64,
-}
-
-/// Allocate in the paying country's currency, then translate the allocated
-/// cents. A share is at most the original tax, hence fits in the same width.
-pub fn tax_share_at(tax: u64, weight: TaxShare, quote: Quote) -> Option<u128> {
-    let allocated = share(tax as u128, weight.part as u128, weight.whole as u128);
-    convert(allocated as u64, quote.numerator, quote.denominator)
-}
-
-/// The treaty credit and the Canadian tax left for §904 on one kind of
-/// US-source income, in USD. The two Canadian tax totals are CAD, as are the
-/// weights used to apportion Canadian tax and Canada's actual credit.
-#[allow(clippy::question_mark)] // Aeneas translates the explicit Option matches.
-pub fn us_credit_at(
-    us_tax_usd: u64,
-    at_source_usd: u64,
-    canada_before_cad: u64,
-    canada_after_cad: u64,
-    income_weight: TaxShare,
-    credit_weight: TaxShare,
-    cad_to_usd: Quote,
-) -> Option<(u128, u128)> {
-    let Some(canada_on) = tax_share_at(canada_before_cad, income_weight, cad_to_usd) else {
-        return None;
-    };
-    let allowed_cad = sub(canada_before_cad as u128, canada_after_cad as u128);
-    let Some(credited) = tax_share_at(allowed_cad as u64, credit_weight, cad_to_usd) else {
-        return None;
-    };
-    Some((
-        us_credit(
-            us_tax_usd as u128,
-            at_source_usd as u128,
-            canada_on,
-            credited,
-        ),
-        leftover(
-            us_tax_usd as u128,
-            at_source_usd as u128,
-            canada_on,
-            credited,
-        ),
-    ))
 }

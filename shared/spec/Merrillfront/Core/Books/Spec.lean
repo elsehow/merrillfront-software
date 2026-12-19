@@ -291,8 +291,7 @@ variable {Jurisdiction Person Account Security Wrapper : Type} [DecidableEq Pers
 /-! ## Records beside the holdings
 
 Shares leave and enter each member's record in each country under a key, any
-key a record is kept by: these are the same for a record of shares and a
-record of a currency (`../Cash/Spec.lean`). -/
+key a record is kept by. -/
 
 section Entries
 

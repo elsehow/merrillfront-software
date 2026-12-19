@@ -26,7 +26,6 @@ macro_rules! codes {
                 match self { $(Self::$code => (Severity::$level, $message, $action)),+ }
             }
         }
-        pub fn catalog() -> Vec<Warning> { vec![$(Warning::new(WarningCode::$code, "catalog")),+] }
     }
 }
 

@@ -6,7 +6,6 @@
 
 use serde::{Deserialize, Serialize};
 use std::fmt;
-use std::str::FromStr;
 use uuid::Uuid;
 
 macro_rules! id_newtype {
@@ -53,13 +52,6 @@ macro_rules! id_newtype {
                 write!(f, "{}", self.0)
             }
         }
-
-        impl FromStr for $name {
-            type Err = uuid::Error;
-            fn from_str(s: &str) -> Result<Self, Self::Err> {
-                Uuid::parse_str(s).map(Self)
-            }
-        }
     };
 }
 
@@ -71,7 +63,6 @@ id_newtype!(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use proptest::prelude::*;
 
     #[test]
     fn ids_are_unique() {
@@ -93,16 +84,6 @@ mod tests {
         let u = Uuid::now_v7();
         let id = MemberId::from_uuid(u);
         assert_eq!(id.as_uuid(), u);
-    }
-
-    proptest! {
-        #[test]
-        fn id_string_roundtrip(bytes: [u8; 16]) {
-            let id = MemberId::from_uuid(Uuid::from_bytes(bytes));
-            let s = id.to_string();
-            let back: MemberId = s.parse().unwrap();
-            prop_assert_eq!(id, back);
-        }
     }
 
     #[test]

@@ -239,28 +239,6 @@ impl Carried {
         converted.translate_canada(usd_per_cad, true)?;
         Ok(converted)
     }
-
-    /// Each person's Canadian net capital loss carried, in Canadian dollars.
-    pub fn canada_losses(&self, household: &Household) -> BTreeMap<MemberId, Decimal> {
-        household
-            .people
-            .iter()
-            .zip(&self.0)
-            .map(|(p, c)| (p.member, dollars(c.canada_losses)))
-            .collect()
-    }
-
-    /// The household's US capital losses carried, short and long, in dollars.
-    pub fn us_losses(&self) -> (Decimal, Decimal) {
-        self.0
-            .iter()
-            .fold((Decimal::ZERO, Decimal::ZERO), |(s, l), c| {
-                (
-                    s + dollars(c.us_losses.short),
-                    l + dollars(c.us_losses.long),
-                )
-            })
-    }
 }
 
 /// The kinds of account each person is given, in the order of their places.
@@ -836,11 +814,6 @@ pub struct OneNameYear {
     pub tax: Decimal,
     pub us_losses: (Decimal, Decimal),
     pub canada_losses: Decimal,
-}
-
-/// The proved engine's year for [`OneName`].
-pub fn one_name(x: &OneName) -> Result<OneNameYear, EngineError> {
-    Ok(assess_one_name(&one_name_input(x)?))
 }
 
 /// The year's assessment and the tax without gains or capital loss carryovers.

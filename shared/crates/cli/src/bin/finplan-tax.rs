@@ -3,11 +3,6 @@
 //! `{"operation": "year", ...}` is a dry run of a year by the proved tax
 //! engine (`tax::engine::trial`): every tax figure a planner reports or acts
 //! on.
-//! Canadian operations accept explicit estate, self-employment, foreign
-//! interest or death-year evidence in nominal CAD cents.
-//! `us_elected_year` accepts itemization and foreign-earned income
-//! election evidence in nominal US cents.
-//! `us_regular_credit_limit` checks the regular-tax limit on vetted groups.
 //! `canadian_opening_basis` pools imported positions' estimated CAD cost by
 //! identical property and returns each position's cost under the low,
 //! reference and high estimates.
@@ -22,7 +17,6 @@ use std::{
     collections::BTreeMap,
     io::{self, Read},
 };
-use tax::ca::annual_evidence as canada;
 use tax::engine::trial;
 
 #[path = "finplan_tax/opening_basis.rs"]
@@ -60,22 +54,6 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         "evaluate_bridge" => assessment(name, evaluate_bridge(from_value(value)?)?),
         "canadian_opening_basis" => assessment(name, opening_basis::evaluate(from_value(value)?)?),
         "canadian_pools" => assessment(name, opening_basis::pools(from_value(value)?)?),
-        "canada_estate_year" => assessment(name, canada::assess_estate(&from_value(value)?)?),
-        "canada_self_employed_year" => {
-            assessment(name, canada::assess_self_employed(&from_value(value)?)?)
-        }
-        "canada_foreign_interest_year" => {
-            assessment(name, canada::assess_foreign_interest(&from_value(value)?)?)
-        }
-        "canada_death_year" => assessment(name, canada::assess_death_year(&from_value(value)?)?),
-        "us_regular_credit_limit" => assessment(
-            name,
-            tax::us::classified_credit::assess(&from_value(value)?)?,
-        ),
-        "us_elected_year" => assessment(
-            "us_elected_year_before_foreign_credits",
-            tax::us::annual_elections::assess(&from_value(value)?)?,
-        ),
         _ => anyhow::bail!("unsupported operation"),
     }
 }

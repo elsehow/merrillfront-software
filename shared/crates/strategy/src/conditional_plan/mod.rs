@@ -42,18 +42,6 @@ pub struct CurrentBudget {
     pub essential: f64,
     pub flexible: f64,
 }
-impl CurrentBudget {
-    pub fn validate(&self) -> Result<(), PolicyError> {
-        if [self.income, self.essential, self.flexible]
-            .iter()
-            .any(|v| !v.is_finite() || *v < 0.0)
-        {
-            return Err(PolicyError("invalid observed cashflow budget"));
-        }
-        Ok(())
-    }
-}
-
 /// Prepared once per source forecast. A different path's realized wealth must
 /// never reset the expected-wealth anchor after opening trades or at a fork.
 #[derive(Clone)]

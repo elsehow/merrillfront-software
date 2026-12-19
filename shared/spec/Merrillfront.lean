@@ -16,11 +16,6 @@ public import Merrillfront.Core.Books.Contract
 public import Merrillfront.Core.Extracted.Books
 public import Merrillfront.Core.Books.Proof
 public import Merrillfront.Core.Money.Spec
-public import Merrillfront.Core.Cash.Spec
-public import Merrillfront.Core.Cash.Examples
-public import Merrillfront.Core.Cash.Trades
-public import Merrillfront.Core.Cash.TradeExamples
-public import Merrillfront.Core.Cash.Proof
 -- Law: tax treatments and schedules.
 public import Merrillfront.Law.Schedule
 public import Merrillfront.Law.WashSale
@@ -89,7 +84,6 @@ public import Merrillfront.Law.Engine.Proof.US
 public import Merrillfront.Law.Engine.Proof.Canada
 public import Merrillfront.Law.Engine.Proof.Payroll
 public import Merrillfront.Law.Engine.Proof.Treaty
-public import Merrillfront.Law.Engine.Proof.NativeTreaty
 public import Merrillfront.Law.Engine.Proof.Carryover
 public import Merrillfront.Law.Engine.Proof.Readers
 public import Merrillfront.Law.Engine.Proof.Pieces

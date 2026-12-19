@@ -6,7 +6,6 @@
 use crate::decimal_serde::impl_decimal_newtype_serde;
 use rust_decimal::Decimal;
 use std::marker::PhantomData;
-use std::ops::{Add, Sub};
 
 /// Marker trait for unit tag types (e.g. [`Share`]).
 pub trait UnitTag: Send + Sync + 'static {}
@@ -31,26 +30,8 @@ impl<U: UnitTag> Quantity<U> {
         Self(amount, PhantomData)
     }
 
-    pub fn zero() -> Self {
-        Self(Decimal::ZERO, PhantomData)
-    }
-
     pub fn amount(&self) -> Decimal {
         self.0
-    }
-}
-
-impl<U: UnitTag> Add for Quantity<U> {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        Self::new(self.0 + other.0)
-    }
-}
-
-impl<U: UnitTag> Sub for Quantity<U> {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        Self::new(self.0 - other.0)
     }
 }
 
@@ -59,27 +40,6 @@ mod tests {
     use super::*;
     use proptest::prelude::*;
     use rust_decimal::Decimal;
-
-    #[test]
-    fn share_addition_preserves_tag() {
-        let a = Quantity::<Share>::new(Decimal::from(10));
-        let b = Quantity::<Share>::new(Decimal::from(20));
-        let sum = a + b;
-        assert_eq!(sum.amount(), Decimal::from(30));
-    }
-
-    #[test]
-    fn share_subtraction() {
-        let a = Quantity::<Share>::new(Decimal::from(30));
-        let b = Quantity::<Share>::new(Decimal::from(20));
-        let diff = a - b;
-        assert_eq!(diff.amount(), Decimal::from(10));
-    }
-
-    #[test]
-    fn zero_constructors() {
-        assert_eq!(Quantity::<Share>::zero().amount(), Decimal::ZERO);
-    }
 
     #[test]
     fn quantity_serde_roundtrip() {
@@ -105,17 +65,6 @@ mod tests {
     }
 
     proptest! {
-        #[test]
-        fn quantity_arithmetic_preserves_decimal_precision(
-            a_hundredths in 0i64..1_000_000_000_000,
-            b_hundredths in 0i64..1_000_000_000_000,
-        ) {
-            let a = Quantity::<Share>::new(Decimal::new(a_hundredths, 2));
-            let b = Quantity::<Share>::new(Decimal::new(b_hundredths, 2));
-            let sum = a + b;
-            prop_assert_eq!(sum.amount(), Decimal::new(a_hundredths, 2) + Decimal::new(b_hundredths, 2));
-        }
-
         #[test]
         fn quantity_bincode_roundtrip_proptest(
             mantissa in (i64::MIN/2)..(i64::MAX/2),

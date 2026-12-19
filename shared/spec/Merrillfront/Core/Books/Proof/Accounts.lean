@@ -152,33 +152,6 @@ theorem withdraw_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represent
       rw [← Option.not_isSome_iff_eq_none, Books.withdraw_isSome]; exact short
     simp [refused]
 
-theorem transfer_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (source target : Usize)
-    (lt_s : source.val < r.accounts.length) (lt_t : target.val < r.accounts.length) (amount : U64)
-    (fits : b.holdings.cash (Acct.of target) + amount.val ≤ U64.max) :
-    books.Books.transfer r source target amount ⦃ out => out.2.accounts.length = r.accounts.length ∧
-      InPlace (Represents J) r (b.transfer (Acct.of source) (Acct.of target) amount.val) out ⦄ := by
-  unfold books.Books.transfer
-  step with withdraw_spec rep source lt_s amount as ⟨accepted, mid, mid_length, agree⟩
-  cases drawn : b.withdraw (Acct.of source) amount.val with
-  | none =>
-    simp only [drawn, InPlace] at agree
-    obtain ⟨rfl, rfl⟩ := agree
-    simp [Books.transfer, drawn]
-  | some paid =>
-    simp only [drawn, InPlace] at agree
-    obtain ⟨rfl, paid_rep⟩ := agree
-    obtain ⟨drawn', -, -⟩ := Books.withdraw_accepted b paid _ _ drawn
-    obtain ⟨-, holdings⟩ := Holdings.withdraw_accepted _ _ _ _ drawn'
-    have le : paid.holdings.cash (Acct.of target) ≤ b.holdings.cash (Acct.of target) := by
-      rw [holdings]
-      by_cases same : Acct.of target = Acct.of source
-      · rw [same]; simp
-      · simp [Function.update_of_ne same]
-    simp only [↓reduceIte]
-    step with deposit_spec paid_rep target (mid_length ▸ lt_t) amount (by omega) as ⟨out, out_length, out_rep⟩
-    refine ⟨by rw [out_length, mid_length], ?_⟩
-    simp [Books.transfer, drawn, out_rep]
-
 theorem retitle_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J r b) (a : Usize)
     (lt : a.val < r.accounts.length) (owners : alloc.vec.Vec books.Part) (holding : Holding ℕ)
     (same : parts owners = holding.ownership.owners) (small : holding.ownership.Small) :

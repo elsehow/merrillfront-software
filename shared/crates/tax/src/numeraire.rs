@@ -2,7 +2,6 @@
 //! carryforwards are nominal; the portfolio uses purchasing-power dollars.
 //! A price level is a conversion, not an instruction to index a tax rule.
 
-use domain::currency::{Currency, CurrencyTag};
 use rust_decimal::Decimal;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,14 +16,6 @@ impl PriceLevel {
 
     pub fn value(self) -> Decimal {
         self.0
-    }
-
-    pub fn nominal<C: CurrencyTag>(self, real: Currency<C>) -> Currency<C> {
-        Currency::new(real.amount() * self.0)
-    }
-
-    pub fn real<C: CurrencyTag>(self, nominal: Currency<C>) -> Currency<C> {
-        Currency::new(nominal.amount() / self.0)
     }
 }
 
@@ -75,7 +66,6 @@ impl From<PriceLevel> for TableIndices {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::currency::{Currency, USD};
 
     #[test]
     fn separate_bc_index_roundtrips() {
@@ -87,16 +77,5 @@ mod tests {
             serde_json::from_value::<TableIndices>(encoded).unwrap(),
             separate
         );
-    }
-
-    #[test]
-    fn inflation_and_deflation_roundtrip_and_invalid_levels_fail() {
-        assert!(PriceLevel::new(Decimal::ZERO).is_none());
-        assert!(PriceLevel::new(-Decimal::ONE).is_none());
-        for value in [Decimal::new(5, 1), Decimal::ONE, Decimal::from(2)] {
-            let p = PriceLevel::new(value).unwrap();
-            let amount = Currency::<USD>::new(Decimal::from(12345));
-            assert_eq!(p.real(p.nominal(amount)), amount);
-        }
     }
 }

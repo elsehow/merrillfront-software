@@ -86,18 +86,6 @@ theorem proceeds_round_trip (r : Quote c d) (m : Money c) :
 /-- The value of `m` in `d` for reporting, to the nearest cent, half a cent up. -/
 def convert (r : Quote c d) (m : Money c) : Money d := ⟨(2 * m.cents * r.num + r.den) / (2 * r.den)⟩
 
-/-- An integral upper bound on a quote survives rounding to cents. -/
-theorem convert_le_mul (r : Quote c d) (k : ℕ) (bound : r.num ≤ k * r.den) (m : Money c) :
-    (r.convert m).cents ≤ k * m.cents := by
-  have pos := r.den_pos
-  apply Nat.le_of_lt_succ
-  apply (Nat.div_lt_iff_lt_mul (by omega : 0 < 2 * r.den)).2
-  calc
-    2 * m.cents * r.num + r.den ≤ 2 * m.cents * (k * r.den) + r.den :=
-      Nat.add_le_add_right (Nat.mul_le_mul_left _ bound) _
-    _ < 2 * m.cents * (k * r.den) + 2 * r.den := by omega
-    _ = (k * m.cents + 1) * (2 * r.den) := by ring
-
 /-- **A conversion is within half a cent of the amount at the quote**: twice
 its cents, times the quote's denominator, are no more than half a denominator
 from twice the amount times the numerator. -/

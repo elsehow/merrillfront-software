@@ -10,8 +10,8 @@ A household of US citizens resident in Canada holds and is paid in US and
 Canadian dollars (`Currency`). Each country measures everything in one of
 them, its functional currency, translates every other amount into it at a
 rate its law names, and taxes the gain or loss on disposing of the other
-currency as its law says. The core keeps the amounts and the records
-(`../Core/Cash/Spec.lean`); this module is the law it is told.
+currency as its law says. The core keeps the amounts
+(`../Core/Money/Spec.lean`); this module is the law it is told.
 
 **What each country measures in.**
 

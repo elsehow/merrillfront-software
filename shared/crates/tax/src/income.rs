@@ -1,5 +1,5 @@
 //! The arithmetic the bridge's requests and the loss accounts share: the
-//! capital-loss netting, the Canadian loss bank, the US loss cap, and the
+//! Canadian loss bank, the US loss cap, and the
 //! statutory schedules the proved engine's figures are built from
 //! (`crate::engine::figures`). No tax figure anything reports comes from
 //! here: those are the proved engine's (`crate::engine`, and
@@ -8,29 +8,6 @@ use crate::arithmetic::Scalar;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
-pub struct Netting<S> {
-    pub taxable_st: S,
-    pub taxable_lt: S,
-    pub ordinary_offset: S,
-    pub carry_st: S,
-    pub carry_lt: S,
-}
-pub fn netting<S: Scalar>(st: S, lt: S, cap: S) -> Netting<S> {
-    let total = st.clone() + lt.clone();
-    let taxable_st = st.clone().minimum(total.clone()).positive();
-    let taxable_lt = lt.clone().minimum(total.clone()).positive();
-    let ordinary_offset = cap.minimum((S::constant(Decimal::ZERO) - total.clone()).positive());
-    let carry_total = (S::constant(Decimal::ZERO) - total - ordinary_offset.clone()).positive();
-    let carry_st =
-        (S::constant(Decimal::ZERO) - st - lt.positive() - ordinary_offset.clone()).positive();
-    Netting {
-        taxable_st,
-        taxable_lt,
-        ordinary_offset,
-        carry_lt: carry_total - carry_st.clone(),
-        carry_st,
-    }
-}
 pub fn ca_loss_bank<S: Scalar>(included: S, bank: S) -> (S, S) {
     (
         (included.clone() - bank.clone()).positive(),

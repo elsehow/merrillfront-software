@@ -2,7 +2,6 @@ import Lean
 import Merrillfront.Core.Books.Proof.Trades
 import Merrillfront.Core.Books.Proof.Rules
 import Merrillfront.Core.Books.Proof.Accounts
-import Merrillfront.Core.Cash.Proof
 import Merrillfront.Simulator.Run.Scheduled
 import Merrillfront.Simulator.Run.HoldingsJournal
 import Merrillfront.Simulator.Run.ShardedHoldings
@@ -17,7 +16,6 @@ import Merrillfront.Household.BrokerBasketCheck
 import Merrillfront.Household.BrokerLossCheck
 import Merrillfront.Household.BrokerBandMeasure
 import Merrillfront.Law.Engine.Proof.Year
-import Merrillfront.Law.Engine.Proof.NativeTreaty
 import Merrillfront.Law.Engine.Proof.Sales
 import Merrillfront.Law.Engine.Proof.SalesAnnual
 import Merrillfront.Law.Engine.Proof.SalesAllocation
@@ -46,13 +44,9 @@ run_cmd do
   covers ``books.Books.new ``RustBooks.new_spec
   covers ``books.Books.open_account ``RustBooks.openAccount_spec
   covers ``books.Books.countries ``RustBooks.countries_spec
-  covers ``books.Books.impl.accounts ``RustBooks.accounts_spec
   covers ``books.Books.pooled ``RustBooks.pooled_spec
   covers ``books.Books.cash ``RustBooks.cash_spec
   covers ``books.Books.deposit ``RustBooks.deposit_spec
-  covers ``books.Books.owner_shares ``RustBooks.owner_shares_spec
-  covers ``books.Books.split ``RustBooks.split_spec
-  covers ``books.Books.defer ``RustBooks.defer_spec
   covers ``books.divide ``RustBooks.divide_spec
   covers ``books.amount_of ``RustBooks.amount_of_spec
   covers ``books.Books.slots ``RustBooks.slots_spec
@@ -63,22 +57,14 @@ run_cmd do
   covers ``books.Books.rebase ``RustBooks.rebase_spec
   covers ``books.Books.acquire ``RustBooks.acquire_spec
   covers ``books.Books.sell ``RustBooks.sell_spec
-  covers ``books.Books.transfer ``RustBooks.transfer_spec
   covers ``books.Books.pass ``RustBooks.pass_spec
-  covers ``books.foreign_debit ``RustBooks.foreign_debit_spec
-  covers ``books.exchange_proceeds ``RustBooks.exchange_proceeds_spec
-  covers ``books.exchange_currency ``RustBooks.exchange_currency_spec
 
   -- A valid common-unit year, and the reusable settlement of an assembled year.
   covers ``taxes.returns.assess ``RustTaxes.assess_spec
   covers ``taxes.returns.settle ``RustTaxes.settle_spec
 
-  -- The dated assembly takes aligned amounts and exchange-rate evidence.
-  covers ``taxes.returns.assemble_native ``RustTaxes.assemble_native_dated
-
   -- File the adjusted return and carry using the prepared sales rows.
   covers ``taxes.returns.sales.project ``RustTaxes.sales_project_prepared_spec
-  covers ``taxes.returns.sales.native ``RustTaxes.sales_native_prepared_spec
   covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_filing_spec
   covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_filing_tables
   covers ``taxes.returns.sales.prepare ``RustTaxes.prepare_preserves_shape
@@ -109,10 +95,6 @@ run_cmd do
   covers ``taxes.returns.sales.allocate_loop4 ``RustTaxes.reduce_ordinary_spec
   covers ``taxes.returns.sales.allocate_loop5 ``RustTaxes.reduce_other_spec
   covers ``taxes.returns.sales.allocate_loop6 ``RustTaxes.reduce_domestic_spec
-
-  -- Rejection conditions only. These say nothing about a successful return.
-  covers ``taxes.returns.sales.native ``RustTaxes.native_sales_rejects_misaligned
-  covers ``taxes.returns.sales.native ``RustTaxes.native_sales_rejects_zero_quote
 
   -- The runner passes state through the supplied callbacks in order.
   -- Each callback's own accounting still needs its own contract.

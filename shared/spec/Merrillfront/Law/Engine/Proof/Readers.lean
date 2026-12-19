@@ -17,7 +17,7 @@ attained 59½ (`age`, `past59`); the payments to a person in a year
 return's reading of a person (`us_income_sources`, `us_qualified_from`,
 `us_benefits_from`, `deferred_sources`, `distributions`, `contributed_to`,
 `sponsored_wages`, `us_received`, `us_from_us`); Canada's (`canada_amount`,
-`picks`, `ca_income`, `ca_base`); what a country taxes of a record of gains
+`picks`, `ca_income`, `ca_base_at`); what a country taxes of a record of gains
 (`taxed`); whom a country files for and on which US returns (`filers`,
 `us_groups`, `group_of`, `partner`, `contains`, `idx_of`, `views`); and the
 totals of a return's members (`totals_of`, `US.totals`).
@@ -58,30 +58,6 @@ namespace Merrillfront.Law.RustTaxes
 /-- A Rust payment, its person read by `who`. -/
 def paymentAs {P : Type} (who : Usize → P) (x : taxes.Payment) : Payment P ℕ Item :=
   ⟨who x.person, date x.date, x.account.val, x.amount.val, flow x.flow⟩
-
-/-- The second currency view replaces money fields and preserves the payment
-identity, treaty item, and any already-recorded Canadian gain on a gift. -/
-def paymentWithAmounts {P : Type} (x : Payment P ℕ Item) (amount related : ℕ) : Payment P ℕ Item :=
-  { x with amount, flow := match x.flow with
-    | .income i d => .income i (d.map fun z => { z with amount := related })
-    | .withdrawn _ => .withdrawn related
-    | other => other }
-
-theorem canadian_payment_spec {P : Type} (who : Usize → P) (x : taxes.Payment) (amounts : taxes.returns.CanadaAmounts) :
-    taxes.returns.canadian_payment x amounts ⦃ r => paymentAs who r =
-      paymentWithAmounts (paymentAs who x) amounts.amount.val amounts.deferral_or_account_value.val ⦄ := by
-  cases x with
-  | mk person date account amount flow =>
-    cases flow <;> simp [taxes.returns.canadian_payment, paymentAs, paymentWithAmounts, RustTaxes.flow]
-    rename_i d
-    cases d <;> simp [deferral]
-
-@[simp]
-theorem read_paymentWithAmounts {P : Type} (x : Payment P ℕ Item) (amount related : ℕ)
-    (wrapper : ℕ → Wrapper) (shelters : Wrapper → Bool) :
-    (paymentWithAmounts x amount related).read wrapper shelters = x.read wrapper shelters := by
-  cases x with
-  | mk person date account cash flow => cases flow <;> rfl
 
 /-- A person among `n`, or `d` if the number is out of range. -/
 def personOr (n : ℕ) (d : Fin n) (q : Usize) : Fin n := (person n q).getD d
@@ -1890,16 +1866,6 @@ theorem ca_base_at_spec (inUSD : alloc.vec.Vec taxes.Payment) (g : Given P ℕ) 
     simp
   · exact e_eq gain.val (source gainAt) (by simp) s
   · exact f_eq gain.val (source gainAt) (by simp) s
-
-/-- The single-table reader specializes the native reader to a common unit. -/
-@[step]
-theorem ca_base_spec (g : Given P ℕ) (p : P) (abroad : Bool) (hab : g.abroad p = abroad)
-    (xs : alloc.vec.Vec (Usize × taxes.treaty.Item)) (gain : U128) (gainAt : taxes.Source) (deducted : U128)
-    (ok : placed paid xs) (fits : 2 * total (pairsOf paid xs.val) (·.1) ≤ big) :
-    taxes.returns.ca_base abroad paid xs gain gainAt deducted ⦃ r =>
-      income r = Returns.caBase g p (itemsAs who paid xs) gain.val (source gainAt) deducted.val ⦄ := by
-  unfold taxes.returns.ca_base
-  exact ca_base_at_spec who paid paid g p abroad hab xs gain gainAt deducted ok ok (by omega) fits
 
 /-- **A person's income as Canada reads it** (`Returns.caIncome`). -/
 @[step]

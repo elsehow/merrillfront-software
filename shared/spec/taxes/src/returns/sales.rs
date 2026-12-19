@@ -448,36 +448,3 @@ pub fn project(input: &Input, sales: &[Vec<Sale>]) -> (Returns, Vec<Sources>) {
     let (basis, rows) = prepare(input, &input.paid, None, sales, &mut y);
     (assemble_from(input, &input.paid, &y, Some(&basis)), rows)
 }
-
-/// Paired books, with Canadian amounts and tax in CAD cents until conversion.
-pub fn native(
-    input: &Input,
-    amounts: &Vec<CanadaAmounts>,
-    quotes: &Vec<CreditQuotes>,
-    sales: &[Vec<Sale>],
-) -> Option<(Returns, Vec<Sources>)> {
-    if input.paid.len() != amounts.len() || input.people.len() != quotes.len() {
-        return None;
-    }
-    let mut i = 0;
-    while i < quotes.len() {
-        let q = quotes[i];
-        if q.usd_to_cad.numerator == 0
-            || q.usd_to_cad.denominator == 0
-            || q.cad_to_usd.numerator == 0
-            || q.cad_to_usd.denominator == 0
-        {
-            return None;
-        }
-        i += 1;
-    }
-    let mut paid = Vec::new();
-    let mut i = 0;
-    while i < amounts.len() {
-        paid.push(canadian_payment(&input.paid[i], &amounts[i]));
-        i += 1;
-    }
-    let mut y = year1_at(input, &paid, Some(quotes));
-    let (basis, rows) = prepare(input, &paid, Some(quotes), sales, &mut y);
-    Some((assemble_from(input, &paid, &y, Some(&basis)), rows))
-}

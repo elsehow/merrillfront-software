@@ -25,7 +25,6 @@ proved Rust ("The Rust that meets it", below).
 | `Cast.lean` | The invented people every example tells of, in one type (`Cast.Person`): Ada and Ben, spouses, their children Cy and Di, and Eve, a child not yet born when a plan begins. Official examples keep the people their publications name. |
 | `Time/Spec.lean`, `Time/Examples.lean` | Calendar dates and their day counts, with the proof that they agree; adding days, windows of days around a date, and months. |
 | `Money/Spec.lean` | Money tagged by its currency (`Money c`), a quote for exchanging one currency for another (`Quote c d`), exchange proceeds rounded down, and a day's quotes (`Quotes`) translating an amount into any currency. |
-| `Cash/Spec.lean`, `Cash/Examples.lean` | Cash per account and currency, each owner's part of it (`Purse`, `Cash`), and each country's record of each member's currencies other than its own, agreeing by construction (`CashBooks`); deposits, withdrawals, transfers and exchanges, histories and balances per currency and per country in its own currency. An invented household with US and Canadian dollars, kept by a country that measures in each. |
 
 ## The holdings
 
@@ -179,7 +178,7 @@ Some choices in the books are worth knowing:
   country's records of each member agree with them by construction, so no
   theorem keeps two copies in step.
 
-## Cash in each currency
+## Money in each currency
 
 `Money/Spec.lean` tags an amount with its currency: `Money c` is a number of
 hundredths of `c`, so amounts of two currencies are of two types and cannot
@@ -193,72 +192,10 @@ its own currency changes nothing whatever they say (`Quotes.translate`).
 Where a quote comes from is not the core's: a bank's price for an exchange,
 or the rate the law names for an amount (`../Law/Currency.lean`).
 
-`Cash/Spec.lean` holds the household's cash per account and per currency,
-each a purse (`Purse`): none, or each owner's units, an `Ownership` whose
-weights are cents, as a block's weights are shares. A deposit is divided
-among the account's owners by its weights; a withdrawal takes each owner's
-part in proportion to what each holds; a transfer, and an exchange for
-another currency, leave each owner's part theirs. Beside the cash, each
-country keeps a record of each member (`CashBooks.money`) of the currencies
-other than its own, its functional currency (`functional`): to it, they are
-property with a cost in its currency. Its key is the account
-(`CashKey.held`), or, where the country pools identical properties, the
-currency's pool (`CashKey.pool`), by the same `pools` as shares. **The
-records agree with the cash, by construction** (`CashBooks.agrees`).
-
-| Operation | Cash | Each country's records of the other currencies |
-| --- | --- | --- |
-| `deposit` | into a purse, divided among the account's owners | each owner's part enters at their part of its value at the day's quotes |
-| `withdraw` | out of a purse, each owner their part | each part leaves with its cost, realizing their part of its value less that cost |
-| `transfer` | from one account's purse to another's, each owner's part theirs | each part leaves the one key and enters the other with its cost |
-| `exchange` | out of the source purse, and the whole-cent proceeds into the target purse, each owner receiving for their part | a sale of the one and a purchase of the other, for the exchange's worth in the country's currency (`worth`): what was received, if that is its currency; otherwise what was paid, at the day's quotes |
-| `pass` | the deceased owner's units pass to the successors | cost follows the units with each country's revaluation recorded as a deemed gain or basis adjustment |
-
 | Claim | Where |
 | --- | --- |
 | Exchanging the proceeds back at the reciprocal rate cannot increase the original amount. | `Quote.proceeds_round_trip` |
 | A conversion is within half a cent of the amount at the quote, a larger amount never converts to less, and an amount translated into its own currency is itself. | `Quote.convert_near`, `convert_mono`, `Quotes.translate_self` |
-| An operation is accepted exactly when the cash is there; an exchange also needs two currencies and something received. | `Cash.withdraw_isSome`, `transfer_isSome`, `exchange_isSome` |
-| **Each currency is conserved**: the household's units of it move only by what is deposited, withdrawn, and exchanged into and out of it. | `CashBooks.step_units`, `run_units` |
-| **Each record balances**: its cost, plus what left it fetched, is its cost before, plus the cost of what entered, plus what was realized. | `CashBooks.step_record`, `run_record` |
-| **Each country's books balance in its own currency**: the household's cash in that currency, plus every member's cost of the others, moves by the value of what is deposited, less the value of what is withdrawn, plus what the country realized. An exchange and a transfer appear only by what they realized. | `CashBooks.step_balances`, `run_balances` |
-
-`Cash/Trades.lean` joins cash and shares in `TradeBooks`. Each security
-specifies the currency of its settlement. The payers receive the shares
-and the sellers receive the proceeds. Each country records both sides at
-the same translated value. Spending foreign currency can realize a gain
-on a purchase. Selling shares realizes a gain measured against their cost
-in each country’s records. The only cash balance is in the purses.
-
-`buy_isSome` and `sell_isSome` give the acceptance conditions.
-`buy_balances`, `sell_balances` and `cashStep_balances` account for the
-change in cash and basis in every country. `Cash/TradeExamples.lean`
-checks an invented purchase and partial sale with different gains in
-the two countries. It also checks refusal to pay in the wrong currency.
-
-`Cash/Proof.lean` proves that Rust’s `books::foreign_debit` implements
-`Record.take` and `books::exchange_proceeds` computes `Quote.proceeds` for
-64-bit quote terms and representable proceeds. Rust’s `books::exchange_currency`
-refines the same-owner exchange between two purses. It checks the source
-account separately from the owner’s pool, takes basis proportionally with
-the remainder left in the source record, and records the received cash at
-the actual amount paid. The proof covers both positions, the realized gain,
-and refusal, including bounds checks when posting the receiving position.
-
-`Law/Engine/Proof/Currency.lean` proves that Rust implements `Quote.convert`
-for reporting when the amount fits in 64 bits and both quote terms fit in
-32 bits. Wider amounts or rates use the same formula with arbitrary
-precision in the adapter.
-
-`Cash/Examples.lean` keeps an invented household with a joint account Ada
-furnished a quarter of and an account of her own, kept by a country that
-measures in US dollars and keys each account's cash, and one that measures in
-Canadian dollars and pools. Ada is paid C$10,000.00, at US$0.7300 a US basis
-of US$7,300.00; exchanging half at US$0.7400 realizes US$50.00 in the one and
-buys US$3,700.00 at C$5,000.00 in the other; spending half of those at
-C$1.4000 realizes C$90.00. Each country's books balance in its own currency,
-a transfer moves cost with cash, and overdrawn and empty exchanges are
-refused.
 
 ## Dividing income
 
@@ -408,12 +345,11 @@ contract) registers an account that holds nothing yet.
 | `Books::new(countries)` | `countries` is `J`; stands for `Books.opening` with no cash, whatever the wrappers, holdings and pools. |
 | `open_account(pooled, owners)` | fewer than `usize::MAX` accounts; the owners' weights fit in a `u64` and Rust can count past each person. |
 | `retitle(account, owners)` | the same of the new owners. |
-| `deposit`, `transfer`, `sell` | the account's cash after money comes in fits in a `u64`. |
+| `deposit`, `sell` | the account's cash after money comes in fits in a `u64`. |
 | `acquire(account, security, day, shares, paid, costs)` | room for another slot; each record has room for the shares and each country's cost under the block's key (`Record.Room`). |
-| `split(account, slot, shares)` | room for another slot; each record has room under the new key for what it holds under the old. |
 | `pass(account, slot, died, successors, reached, values)` | the successors' weights fit; each country's valuation is the shares it reaches, none if it gives none, and their value; each record has room under the block's key for what the dead owner's holds there and that value. |
-| `defer(country, acquirer, key, amount)`, `rebase(country, member, key, shares, value)` | the entry's cost plus the amount or value fits. |
-| `cash`, `slots`, `shares`, `owner_shares`, `entry`, `pooled`, `accounts` | the account is open. |
+| `rebase(country, member, key, shares, value)` | the entry's cost plus the value fits. |
+| `cash`, `slots`, `shares`, `entry`, `pooled` | the account is open. |
 
 `Books/Proof.lean` proves the translation is a `BooksImpl` for every `J` and
 every wrapper type, from the lemmas under `Books/Proof/`: the owners' loops

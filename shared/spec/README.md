@@ -63,8 +63,6 @@ engine (`TaxImpl`). For example, an assessment includes the year's returns,
 refunds, instalment bases and carry to the next year. The theorem assumes
 the input contract, including bounds on amounts and indices.
 
-For the [native USD/CAD assembly](Merrillfront/Law/Engine/Proof/NativeTreaty.lean),
-`assemble_native_dated` starts with aligned rows and supplied quotes.
 The [Canadian claims](Merrillfront/Law/Engine/Proof/CanadaClaims.lean)
 and [US elections](Merrillfront/Law/Engine/Proof/USElections.lean) have
 proofs for specific calculations. Whether the evidence establishes
@@ -202,13 +200,9 @@ to choose the next caller to check.
    pool. The generic Lean step
    still uses aggregate slots. Matching
    across succession remains open.
-10. **Currencies.** Each country's books track foreign cash as property.
-    The Rust exchange proof covers bound accounts, representable quotes
-    and whole cents. Conversion rounds proceeds down and a reciprocal
+10. **Currencies.** Conversion rounds proceeds down and a reciprocal
     exchange cannot create cash. [Dated returns](Merrillfront/Law/CurrencyReturns.lean)
-    translate payments and foreign credits. [The native assembly proof](Merrillfront/Law/Engine/Proof/NativeTreaty.lean)
-    covers Rust returns and carryovers from bounded, aligned USD and CAD
-    rows and selected positive quotes for each member. Multiple payments, statutory withholding and a proof of the complete
+    translate payments and foreign credits. Multiple payments, statutory withholding and a proof of the complete
     Rust share trade remain open.
 11. **Policies and reports.** [The step](Merrillfront/Simulator/Step/Spec.lean)
     runs the basket, contributions, withdrawals, spending, income, life

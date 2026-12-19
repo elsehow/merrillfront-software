@@ -309,13 +309,6 @@ theorem amountOf_nodup (l : List (ℕ × ℕ)) (once : (l.map (·.1)).Nodup) (i 
       simp only [this, ↓reduceIte, Nat.zero_add]
       exact ih rest_once i lt'
 
-/-- What a list of distinct people lists against one of its entries' people
-is that entry's amount. -/
-theorem amountOf_nodup_mem (l : List (ℕ × ℕ)) (once : (l.map (·.1)).Nodup) (x : ℕ × ℕ) (mem : x ∈ l) :
-    Ownership.amountOf x.1 l = x.2 := by
-  obtain ⟨i, lt, rfl⟩ := List.getElem_of_mem mem
-  exact amountOf_nodup l once i lt
-
 /-- A person a list does not name gets nothing from it. -/
 theorem amountOf_absent (l : List (ℕ × ℕ)) (m : ℕ) (absent : m ∉ l.map (·.1)) : Ownership.amountOf m l = 0 :=
   Ownership.amountOf_eq_zero _ _ absent
@@ -498,90 +491,6 @@ theorem leave_all_spec (r : books.Books) (R : SpecRecords J) (rep : RecordsRep r
         exact self_rep
       · rw [costs_eq, all, ← length_parts, List.take_length]
   · refine ⟨by simp, by simp, rfl, ?_, by simp [parts]⟩
-    simpa using rep
-
-theorem move_all_spec (r : books.Books) (R : SpecRecords J) (rep : RecordsRep r.records R) (c : Usize)
-    (j : Fin J) (at_j : c.val = j.val) (old new : books.Key) (owners : alloc.vec.Vec books.Part)
-    (once : ((parts owners).map (·.1)).Nodup) (below : ∀ x ∈ parts owners, x.1 < Usize.max)
-    (fits : ∀ x ∈ parts owners, 0 < x.2 →
-      Fits (leaveOne (R j) x.1 (key old) x.2).1 (key new) x.2 (leaveOne (R j) x.1 (key old) x.2).2) :
-    books.Books.move_all r c old new owners ⦃ out => out.accounts = r.accounts ∧
-      RecordsRep out.records (Function.update R j fun m =>
-        enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) m (key new)
-          (Ownership.amountOf m (parts owners)) (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).2) ⦄ := by
-  unfold books.Books.move_all books.Books.move_all_loop
-  apply loop.spec_decr_nat (measure := fun (_, i) => owners.length - i.val)
-    (inv := fun (self, i) => i.val ≤ owners.length ∧ self.accounts = r.accounts ∧
-      RecordsRep self.records (Function.update R j fun m =>
-        if m ∈ ((parts owners).map (·.1)).take i.val then
-          enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) m (key new)
-            (Ownership.amountOf m (parts owners)) (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).2
-        else R j m))
-  · rintro ⟨self, i⟩ ⟨le, accounts, self_rep⟩
-    simp only
-    unfold books.Books.move_all_loop.body
-    dsimp only
-    split
-    · have lt : i.val < owners.length := by scalar_tac
-      have lt' : i.val < (parts owners).length := by simpa using lt
-      step with alloc.vec.Vec.index_usize_spec _ _ lt as ⟨p, p_eq⟩
-      have named := names_getElem owners i.val lt p p_eq
-      have fresh : p.person.val ∉ ((parts owners).map (·.1)).take i.val := by
-        rw [← named]; exact getElem_not_mem_take _ once i.val (by simpa using lt)
-      have mem : part p ∈ parts owners := by
-        rw [p_eq, ← parts_getElem owners i.val lt]; exact List.getElem_mem lt'
-      have count : Ownership.amountOf p.person.val (parts owners) = p.shares.val := by
-        have := amountOf_nodup (parts owners) once i.val lt'
-        rwa [parts_getElem owners i.val lt, ← p_eq] at this
-      step with leave_spec self _ self_rep c j at_j p.person old p.shares
-        as ⟨cost, mid, mid_accounts, mid_rep, cost_eq⟩
-      have leave_same : leaveOne (Function.update R j (fun m =>
-            if m ∈ ((parts owners).map (·.1)).take i.val then
-              enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) m (key new)
-                (Ownership.amountOf m (parts owners))
-                (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).2
-            else R j m) j) p.person.val (key old) p.shares.val
-          = leaveOne (R j) p.person.val (key old) p.shares.val := by
-        simp [leaveOne, fresh]
-      rw [leave_same] at mid_rep cost_eq
-      step with enter_spec mid _ mid_rep c j at_j p.person (below _ mem) new p.shares cost
-        (fun pos => by
-          have := fits _ mem pos
-          simp only [part] at this
-          simp only [Function.update_self, cost_eq]
-          exact this)
-        as ⟨out, out_accounts, out_rep⟩
-      step as ⟨i1, i1_eq⟩
-      refine ⟨by omega, out_accounts.trans (mid_accounts.trans accounts), ?_,
-        by simp only [alloc.vec.Vec.length] at lt ⊢; omega⟩
-      rw [Function.update_idem, Function.update_self, Function.update_idem, Function.update_self,
-        Function.update_idem] at out_rep
-      have enter_same : enterOne (Function.update (fun m =>
-            if m ∈ ((parts owners).map (·.1)).take i.val then
-              enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) m (key new)
-                (Ownership.amountOf m (parts owners))
-                (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).2
-            else R j m) p.person.val (leaveOne (R j) p.person.val (key old) p.shares.val).1) p.person.val (key new)
-            p.shares.val cost.val
-          = enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) p.person.val
-              (key new) (Ownership.amountOf p.person.val (parts owners))
-              (leaveOne (R j) p.person.val (key old) (Ownership.amountOf p.person.val (parts owners))).2 := by
-        rw [count, ← cost_eq]; simp [enterOne, count]
-      rw [enter_same] at out_rep
-      have := update_next (fun m => R j m) (fun m =>
-        enterOne (fun m => (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).1) m (key new)
-          (Ownership.amountOf m (parts owners)) (leaveOne (R j) m (key old) (Ownership.amountOf m (parts owners))).2)
-        ((parts owners).map (·.1)) i.val (by simpa using lt)
-      rw [named] at this
-      rw [i1_eq]
-      simpa only [Function.update_idem, this] using out_rep
-    · have all : i.val = owners.length := by scalar_tac
-      simp only [WP.spec_ok]
-      refine ⟨accounts, ?_⟩
-      rw [take_all_names (fun m => R j m) _ (parts owners) i.val (by simpa using all) fun m absent => by
-        simp [enterOne, amountOf_absent _ m absent, leaveOne_zero]] at self_rep
-      exact self_rep
-  · refine ⟨by simp, rfl, ?_⟩
     simpa using rep
 
 end Merrillfront.RustBooks

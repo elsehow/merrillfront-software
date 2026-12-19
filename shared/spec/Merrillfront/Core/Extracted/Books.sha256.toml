@@ -1,6 +1,6 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
-"src/lib.rs" = "a57c9f009c1aa29a82962ea93269af19dc73902d2c6941a2b50ccf8a98bac2d5"
+"src/lib.rs" = "95cbfac018ee40b1af57857baae000063572467394b12b03c473dc6b9e7da422"
 "src/broker_cash.rs" = "777e8a79d86105b237bf05baefadcb114087dd5600ccc1936ee039bafa10a482"
 "src/rounding.rs" = "0430267e2f785181a531e63d449ea87e2769b0518004c444f1e1470047ef20f2"
 "src/basket.rs" = "c88978b5c9e81313e71608069e1adba13a71e01bf6df78955bc6ddb5114b622d"
-"../Merrillfront/Core/Extracted/Books.lean" = "b76768d0789cf15bc0fabd3ab68764c3d7bc6bee33e0f29522d5b2f7015c558d"
+"../Merrillfront/Core/Extracted/Books.lean" = "983cce5b63f54ad6fab4a3bb540cea5ba93e042af9df3970cdc0037194be24a8"

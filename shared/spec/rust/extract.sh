@@ -19,8 +19,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 # Extract all inherent book operations and currency entry points. Derived
 # Debug and Clone implementations for branching paths are outside the model.
 "$tools/charon" cargo --preset=aeneas --start-from 'books::Books::*' \
-    --start-from books::divide --start-from books::amount_of --start-from books::exchange_currency \
-    --start-from books::exchange_proceeds --start-from books::foreign_debit \
+    --start-from books::divide --start-from books::amount_of \
     --start-from books::broker_cash::plan --start-from books::broker_cash::execute \
     --start-from books::broker_cash::reconciles --start-from books::broker_cash::keeps_reserve \
     --start-from books::broker_cash::assemble_sales \
@@ -41,11 +40,10 @@ sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml
-(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::assemble_native --start-from taxes::returns::ca_base --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
+(cd ../taxes && "$tools/charon" cargo --preset=aeneas --start-from taxes::returns::assess --start-from taxes::returns::stock_reduction --start-from taxes::returns::canadian_part --start-from taxes::returns::foreign_stock_loss \
     --start-from taxes::returns::sales::gain_source --start-from taxes::returns::sales::capital_weights \
     --start-from taxes::currency --start-from taxes::canadian_claims --start-from taxes::us_elections \
-    --start-from taxes::treaty::canada_credit_at --start-from taxes::treaty::us_credit_at \
-    --start-from taxes::returns::sales::project --start-from taxes::returns::sales::native --start-from taxes::payroll --dest-file=target/taxes.llbc)
+    --start-from taxes::returns::sales::project --start-from taxes::payroll --dest-file=target/taxes.llbc)
 "$tools/aeneas" -backend lean ../taxes/target/taxes.llbc -dest ../Merrillfront/Law/Extracted
 tax_translation=../Merrillfront/Law/Extracted/Taxes.lean
 sed 's/[[:blank:]]*$//' "$tax_translation" > "$tax_translation.tmp"

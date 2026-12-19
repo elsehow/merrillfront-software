@@ -45,34 +45,6 @@ end Merrillfront.Law.Canada
 
 namespace Merrillfront.Law.RustTaxes
 
-theorem estate_tax_spec (r : taxes.canada.Rates) (x : taxes.canada.Income) (graduated : Bool)
-    (ok : scheduleOk r.federal.schedule) (smallInterest : x.interest.val ≤ big)
-    (smallGains : x.gains.val ≤ big) :
-    taxes.canadian_claims.estate_tax r.federal x graduated ⦃ y =>
-      let regime := if graduated then Canada.EstateRate.graduated else Canada.EstateRate.highest
-      y.1.val = (canadaIncome x).interest + (canadaIncome x).capital ∧
-      y.2.val = regime.federalBeforeCredits (canadaRates r) (canadaIncome x) ⦄ := by
-  unfold taxes.canadian_claims.estate_tax
-  have : (canadaIncome x).capital ≤ x.gains.val := by
-    simp only [Canada.Income.capital, Canada.taxableCapitalGain, canadaIncome]
-    omega
-  have := big_eq
-  step with canada_capital_spec x as ⟨capital, capital_eq⟩
-  step as ⟨taxable, taxable_eq⟩
-  cases graduated
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    have fits : r.federal.schedule.top.val * taxable.val ≤ U128.max :=
-      le_trans (Nat.mul_le_mul_right _ ok.2) (by scalar_tac)
-    step with rate_of_spec _ _ fits as ⟨tax, tax_eq⟩
-    rw [taxable_eq, capital_eq, tax_eq, taxable_eq, capital_eq]
-    simp [Canada.EstateRate.federalBeforeCredits, canadaRates, part, schedule, Rate.of, Schedule.tax, Schedule.owed,
-      canadaIncome, rate_millionths ok.2]
-  · simp only [↓reduceIte]
-    have fits : 1000000 * taxable.val ≤ U128.max := by scalar_tac
-    step with tax_spec _ _ ok fits as ⟨tax, tax_eq⟩
-    rw [taxable_eq, capital_eq, tax_eq, taxable_eq, capital_eq]
-    exact ⟨rfl, rfl⟩
-
 theorem self_employed_cpp_spec (p : taxes.canada.Payroll) (earnings : U128)
     (ok : payrollOk p) (small : earnings.val ≤ big) :
     taxes.canadian_claims.self_employed_cpp p earnings ⦃ y =>

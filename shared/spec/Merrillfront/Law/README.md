@@ -2042,32 +2042,29 @@ names its steps, each the same `let` word for word (`assemble_eq`, by `rfl`).
 
 ### Canadian assessments with explicit evidence
 
-`finplan-tax` reads each request as JSON. These operations use nominal CAD
-cents and the vendored 2026 tables. Each individual assessment uses the
+These assessments use nominal CAD cents and the vendored 2026 tables. Each individual assessment uses the
 engine's personal and applicable age amounts and BC tax reduction, plus
 the claims in its stated scope. Income must fit within the minimum-tax
 exemption. The caller supplies established coverage, eligibility and amounts
 for the relevant country and year.
 
-| Operation | Scope |
+| Assessment | Scope |
 | --- | --- |
-| `canada_self_employed_year` | Full-year BC resident with only domestic self-employment, with supplied CPP coverage and net contributory earnings. Reports the income deduction and applies the separate CPP credit base to federal and BC tax. |
-| `canada_foreign_interest_year` | Full-year BC resident with worldwide interest as their sole income. One row per foreign country supplies qualifying net income and creditable tax after withholding recovery, deductions and relief. The BC limit uses what is left of that country's tax after its federal credit. |
-| `canada_death_year` | Final BC return with domestic interest, ordinary securities gains and losses and evidenced RRSP inclusions. The elected terminal loss claims share one available pool. Calculates the prior return's revised taxable income from the supplied prior return amounts. |
-| `canada_estate_year` | Separate Canadian estate with retained ordinary interest and securities gains. Uses the established rate regime and accounting period ending in 2026 and returns federal tax before credits and the statutory filing date. |
+| Self-employed year | Full-year BC resident with only domestic self-employment, with supplied CPP coverage and net contributory earnings. Reports the income deduction and applies the separate CPP credit base to federal and BC tax. |
+| Foreign interest year | Full-year BC resident with worldwide interest as their sole income. One row per foreign country supplies qualifying net income and creditable tax after withholding recovery, deductions and relief. The BC limit uses what is left of that country's tax after its federal credit. |
+| Death year | Final BC return with domestic interest, ordinary securities gains and losses and evidenced RRSP inclusions. The elected terminal loss claims share one available pool. Calculates the prior return's revised taxable income from the supplied prior return amounts. |
 
 `Engine/Proof/Payroll.lean` proves `taxes/src/payroll.rs`, what an employer deducts from each
 payment and the weekly EI benefit, equal to `Canada/Deductions.lean`, for figures and amounts at most
 2⁵⁶ and rates at most 100%.
 
 `Engine/Proof/CanadaClaims.lean` relates the extracted arithmetic for
-the estate's federal tax, CPP, the RRSP and terminal loss claims, regular
+CPP, the RRSP and terminal loss claims, regular
 tax and the country limits to their Lean definitions. Evidence parsing,
 period selection and output composition have invented command-line
 comparison tests. Routing these inputs from monthly household events, the preceding
 return's tax reassessment, the estate's provincial return and treaty
 settlement on the new claims remain open.
-[Command-line examples](../../../crates/cli/tests/canadian_annual_evidence.rs).
 
 The rebalancer's repricing (`trial_with_evidence_and_sales`) also takes household
 evidence to apply these Canadian personal assessments or the US elections and credit
@@ -2084,7 +2081,7 @@ reports the preceding year's revised taxable income.
 
 ### US elections with explicit evidence
 
-The `us_elected_year` JSON operation in `finplan-tax` uses 2026 figures and nominal
+The US election assessment uses 2026 figures and nominal
 USD cents. An effective §911 election gives one qualified worker's eligible
 wages and qualifying days. An optional §63 election supplies the allowed
 itemized deductions separately for regular and minimum tax. The supported
@@ -2093,9 +2090,8 @@ long-term securities gains. The assessment prorates the exclusion, applies
 regular and minimum-tax stacking and uses original AGI for the NIIT
 calculation. It reports tax before foreign credits. Eligibility, housing
 exclusions, §911(d)(6) allocations and routing from monthly household events remain open.
-[Command-line examples](../../../crates/cli/tests/us_elected_year.rs).
 
-`us_regular_credit_limit` uses supplied 2026 worldwide ordinary and preferred
+The regular credit limit assessment uses supplied 2026 worldwide ordinary and preferred
 taxable amounts and vetted limitation groups. It reassigns high-taxed groups
 with their tax, applies §904(b) to the numerator and denominator unless an
 eligible election out is supplied, and applies the regular current-year
@@ -2104,7 +2100,6 @@ its US, Canadian and treaty-resourced sources. Group formation, loss and
 expense allocation, disallowed tax, §911 interactions, AMT credits and
 carryovers remain outside this assessment.
 [Proof of the extracted election and credit calculations](Engine/Proof/USElections.lean).
-[Command-line examples](../../../crates/cli/tests/us_elected_year.rs).
 
 ## Schedules
 
@@ -2188,15 +2183,6 @@ ordinary currency loss greater than the personal exclusion. The US reads
 the wages in US dollars and deducts the loss. Canada reads the wages in
 Canadian dollars and counts the combined currency gain less C$200.
 
-`Engine/Proof/NativeTreaty.lean` proves the extracted Rust credit stages
-against `Returns.assembleAt`. Canada translates the US regular tax and
-non-citizen ceiling before applying its deduction and credit limits. The US
-stage allocates Canadian tax and Canada's actual credit in CAD before
-translating the shares. Both stages agree with the common-unit formulas at
-parity, and the same proofs connect the prepared quotes to `TaxDates`. The
-stages accept 64-bit cent inputs and positive 32-bit quote terms. The
-Canadian proof uses the annual engine's bound on the income base.
-
 **Limits.** One payment date for each person's tax in each country. The
 year-end residence stands for tax home throughout the year (§988(a)(3)(A)).
 Our reading counts non-excluded personal gains as capital gains and investment
@@ -2205,12 +2191,7 @@ income. The Rust engine proof covers the common-unit `Returns.assemble`
 specialization, including each member's ordinary US investment currency
 result. `Input.Describes` requires the gain and loss fields to be the
 positive and negative parts of that year's net. Either suffices to file
-for a person the US taxes. The Rust `assemble_native` entry point accepts
-paired payment amounts and resolved per-person credit quotes. It uses the
-same return and carry calculations as the common-unit assembler. The Lean
-proof relates both returns and all carries to `Returns.assembleAt` under the
-bounded input contract. `RustTaxes.assemble_native_dated` connects this to
-`CurrencyReturns.assess`. Given the prepared rows, recognized gains,
+for a person the US taxes. Given the prepared rows, recognized gains,
 carry and dated credit quotes, reading the two returns with the report’s
 withholding gives the same bills, refund, instalment bases and carry.
 That last reading is Lean’s `Report.bills`. The adapter must ensure that

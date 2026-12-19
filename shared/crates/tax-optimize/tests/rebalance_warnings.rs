@@ -1,6 +1,6 @@
 //! Invented evidence tests: dates, zero-net derivatives, unknowns and scope.
 use serde_json::{Value, json};
-use tax_optimize::rebalance_warnings::{WarningCode as C, WarningRequest, assess, catalog};
+use tax_optimize::rebalance_warnings::{WarningCode as C, WarningRequest, assess};
 
 fn request() -> Value {
     json!({"evaluated_on":"2026-11-10","identity_basis":"identifiers_only_v1",
@@ -94,14 +94,6 @@ fn assumptions_and_unassessed_domains_are_not_an_all_clear() {
     );
     assert!(
         serde_json::from_value::<WarningRequest>(json!({"evaluated_on":"2026-11-31"})).is_err()
-    );
-    let entries = catalog();
-    let unique: std::collections::BTreeSet<_> = entries.iter().map(|w| w.code).collect();
-    assert_eq!(unique.len(), entries.len());
-    assert!(
-        entries
-            .iter()
-            .all(|w| !w.message.is_empty() && !w.next_action.is_empty())
     );
 }
 

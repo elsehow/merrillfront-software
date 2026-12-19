@@ -42,8 +42,6 @@ fn bought() -> (Books, usize, usize) {
 #[test]
 fn each_owner_s_part_enters_their_records() {
     let (books, joint, own) = bought();
-    assert_eq!(books.owner_shares(joint, 0, ADA), 5);
-    assert_eq!(books.owner_shares(joint, 0, BEN), 15);
     assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(joint, 0)), (5, 500_00));
     assert_eq!(books.entry(BY_LOT, BEN, Key::Lot(joint, 0)), (15, 1_500_00));
     assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(own, 0)), (10, 1_300_00));
@@ -75,16 +73,6 @@ fn under_a_pool_which_block_a_sale_takes_does_not_change_the_gain() {
 }
 
 #[test]
-fn a_split_leaves_a_pool_as_it_was() {
-    let (mut books, joint, _) = bought();
-    assert!(books.split(joint, 0, 8));
-    assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(joint, 0)), (3, 300_00));
-    assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(joint, 1)), (2, 200_00));
-    assert_eq!(books.entry(POOLED, ADA, Key::Pool(INDEX)), (15, 1_800_00));
-    assert_eq!(books.slots(joint), 2);
-}
-
-#[test]
 fn at_a_death_the_shares_pass_to_the_successors() {
     let (mut books, joint, own) = bought();
     // Keyed by lot, Ada's shares go at their value, $120.00 a share; pooled,
@@ -105,9 +93,6 @@ fn at_a_death_the_shares_pass_to_the_successors() {
         &vec![10, 0],
         &vec![1_200_00, 0],
     );
-    assert_eq!(books.owner_shares(joint, 0, BEN), 20);
-    assert_eq!(books.owner_shares(joint, 0, ADA), 0);
-    assert_eq!(books.owner_shares(own, 0, BEN), 10);
     assert_eq!(books.entry(BY_LOT, BEN, Key::Lot(joint, 0)), (20, 2_100_00));
     assert_eq!(books.entry(BY_LOT, BEN, Key::Lot(own, 0)), (10, 1_200_00));
     assert_eq!(books.entry(POOLED, BEN, Key::Pool(INDEX)), (30, 3_300_00));
@@ -142,33 +127,6 @@ fn what_is_refused_changes_nothing() {
         .rebase(BY_LOT, ADA, Key::Lot(joint, 0), 6, 0)
         .is_none());
     assert!(!books.withdraw(joint, 1_000_01));
-    assert!(!books.transfer(joint, own, 1_000_01));
-    assert!(!books.defer(BY_LOT, BEN, Key::Lot(own, 0), 1));
     assert_eq!(books.cash(joint), 1_000_00);
     assert_eq!(books.entry(BY_LOT, ADA, Key::Lot(joint, 0)), (5, 500_00));
-    assert!(books.transfer(joint, own, 1_000_00));
-    assert_eq!((books.cash(joint), books.cash(own)), (0, 1_700_00));
-    assert!(books.defer(POOLED, BEN, Key::Pool(INDEX), 25));
-    assert_eq!(books.entry(POOLED, BEN, Key::Pool(INDEX)), (15, 1_500_25));
-}
-
-#[test]
-fn spending_foreign_cash_takes_its_basis_and_leaves_the_rounding_in_the_account() {
-    use books::foreign_debit;
-    // CashExamples.exchanged: Ada exchanges half of C$10,000.
-    assert_eq!(
-        foreign_debit(10_000_00, 7_300_00, 5_000_00),
-        Some((5_000_00, 3_650_00, 3_650_00))
-    );
-    let (left, cost, taken) = foreign_debit(3, 5, 1).unwrap();
-    assert_eq!((left, cost, taken), (2, 4, 1));
-    assert_eq!(foreign_debit(left, cost, left), Some((0, 0, 4)));
-    assert_eq!(foreign_debit(1, 0, 1), Some((0, 0, 0)));
-    assert_eq!(foreign_debit(0, 0, 0), None);
-    assert_eq!(foreign_debit(3, 5, 0), None);
-    assert_eq!(foreign_debit(3, 5, 4), None);
-    assert_eq!(
-        foreign_debit(u64::MAX, u64::MAX, u64::MAX),
-        Some((0, 0, u64::MAX))
-    );
 }

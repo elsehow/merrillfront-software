@@ -124,7 +124,7 @@ gates.
 
 ## User-relevant warning inventory
 
-The enum and `catalog()` enumerate the supported codes/messages/actions. The
+The `WarningCode` enum enumerates the supported codes, messages and actions. The
 following categories describe what consumers can surface:
 
 | Category | User-relevant issues |

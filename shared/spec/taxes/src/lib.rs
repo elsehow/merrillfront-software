@@ -3,7 +3,7 @@
 //! for a household of US citizens resident in Canada, from what was reported
 //! in the year and what the household gives and carries (`Returns.of`), with
 //! what they refund, the next year's instalment bases and what each person
-//! carries out (`Engine.Input.assess`).
+//! carries out.
 //!
 //! Each function follows the specification's definition of the same name,
 //! definition for definition, so that the proof can say the translated Rust
@@ -200,23 +200,6 @@ pub struct Income {
     pub gains: PerSource<u128>,
     pub pensions: PerSource<u128>,
     pub benefits: PerSource<u128>,
-}
-
-/// The income of kind `k` (`Income.amount k`).
-pub fn of_kind(i: &Income, k: Kind) -> &PerSource<u128> {
-    match k {
-        Kind::Wages => &i.wages,
-        Kind::Interest => &i.interest,
-        Kind::Dividends => &i.dividends,
-        Kind::Gains => &i.gains,
-        Kind::Pensions => &i.pensions,
-        Kind::Benefits => &i.benefits,
-    }
-}
-
-/// `Income.amount k s`.
-pub fn amount(i: &Income, k: Kind, s: Source) -> u128 {
-    *at(of_kind(i, k), s)
 }
 
 /// All of the return's income (`Income.total`).

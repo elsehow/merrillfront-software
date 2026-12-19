@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Law.Engine.Proof.Sales
-public import Merrillfront.Law.Engine.Proof.NativeTreaty
 public import Merrillfront.Law.Engine.Proof.SalesAllocatorShape
 public import Merrillfront.Law.Engine.Proof.SalesAllocator
 public import Merrillfront.Law.Engine.Proof.SalesPreparationRows
@@ -281,67 +280,5 @@ theorem sales_project_prepared_spec (hv : InputValid x) (hs : (input x).Small)
   step with assemble_from_prepared_spec (ctx := common) hv hs hd tables (paidRep_ofTables hs tables)
     same _ f.paid _ rows (some weights) (some f.weights) basis as ⟨returns, result, ok⟩
   exact ⟨result, ok, ready.report⟩
-
-/-- The native production projection selects aligned CAD payments and
-checks both quote directions before computing the preliminary tables.
-Filing uses the same prepared-row contract as the common-unit projection. -/
-theorem sales_native_prepared_spec (hv : InputValid x) (hs : (input x).Small)
-    (hd : (input x).Describes g us ca)
-    (amounts : alloc.vec.Vec taxes.returns.CanadaAmounts) (quotes : alloc.vec.Vec taxes.returns.CreditQuotes)
-    (sales : Slice (alloc.vec.Vec taxes.returns.sales.Sale)) (f : SalesFiling x.people.length)
-    (paidLength : x.paid.length = amounts.length) (quoteLength : x.people.length = quotes.length)
-    (positive : ∀ q ∈ quotes.val, 0 < q.usd_to_cad.numerator.val ∧ 0 < q.usd_to_cad.denominator.val ∧
-      0 < q.cad_to_usd.numerator.val ∧ 0 < q.cad_to_usd.denominator.val)
-    (view : Stages.Views x.people.length) (caGain : Fin x.people.length → ℤ)
-    (inputs : ∀ cad : alloc.vec.Vec taxes.Payment,
-      cad.val.map (paymentAs id) = nativePaymentRows x.paid amounts →
-      ∃ ctx : AssemblyView x g ca, ctx.cad = cad ∧ ctx.views = view ∧ ctx.caGain = caGain ∧
-        AssemblyInputs ctx (some quotes))
-    (prepare : ∀ ctx : AssemblyView x g ca, ∀ base,
-      TablesRepAt x g us ca ctx.cad ctx.views ctx.caGain base → f.Preparation (us := us) ctx (some quotes) sales base) :
-    taxes.returns.sales.native x amounts quotes sales ⦃ r =>
-      ∃ filed sources, r = some (filed, sources) ∧
-        returns x.people.length filed = salesAnnualReturns (g := g) (us := us) (ca := ca) view caGain f ∧
-        ReturnsOk x filed ∧ sources.val.map saleSummary = List.ofFn f.sources ⦄ := by
-  unfold taxes.returns.sales.native
-  have pLen : x.paid.len = amounts.len := by scalar_tac
-  have qLen : x.people.len = quotes.len := by scalar_tac
-  simp only [pLen, qLen, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-  unfold taxes.returns.sales.native_loop0
-  apply loop.spec_decr_nat (measure := fun i => quotes.length - i.val) (inv := fun i => i.val ≤ quotes.length)
-  · intro i iler
-    unfold taxes.returns.sales.native_loop0.body
-    dsimp only
-    split
-    · have lt : i.val < quotes.length := by scalar_tac
-      step with alloc.vec.Vec.index_usize_spec quotes i lt as ⟨q, q_eq⟩
-      have mem : q ∈ quotes.val := by rw [q_eq]; exact List.getElem_mem _
-      obtain ⟨uN, uD, cN, cD⟩ := positive q mem
-      have un : q.usd_to_cad.numerator ≠ 0#u32 := by scalar_tac
-      have ud : q.usd_to_cad.denominator ≠ 0#u32 := by scalar_tac
-      have cn : q.cad_to_usd.numerator ≠ 0#u32 := by scalar_tac
-      have cd : q.cad_to_usd.denominator ≠ 0#u32 := by scalar_tac
-      simp only [un, ud, cn, cd, ite_false]
-      have room : i.val < Usize.max := by have := quotes.property; scalar_tac
-      step as ⟨next, next_eq⟩
-      exact ⟨by omega, by omega⟩
-    · have paired : taxes.returns.sales.native_loop0_loop0 x.paid amounts (alloc.vec.Vec.new _) 0#usize ⦃ cad =>
-          cad.val.map (paymentAs id) = nativePaymentRows x.paid amounts ⦄ :=
-        canadian_payment_rows_spec id x.paid amounts paidLength
-      step with paired as ⟨cad, rows⟩
-      obtain ⟨ctx, cad_eq, view_eq, gain_eq, ready⟩ := inputs cad rows
-      subst cad view caGain
-      step with year1_at_spec hv hs hd ctx.cad ctx.views ctx.usd ctx.caGain ctx.gainLaw ready.sameLength (some quotes)
-        ready.chosen ready.smallUS ready.smallCA ready.smallCap ready.boundGift ready.boundGain ready.selectCA
-        ready.boundPaid ready.sourceRead as ⟨base, tables, pr⟩
-      have filingReady := prepare_filing_spec hv hs hd tables sales (some quotes) f (prepare ctx base tables)
-      step with prepare_shape_spec allocate_preserves_length x ctx.cad (some quotes) sales base _
-        (prepare_filing_tables_spec x ctx.cad (some quotes) sales base _ filingReady)
-        as ⟨weights, sources, y, shape, same, preparedFiling⟩
-      obtain ⟨preparedRows, basis⟩ := salesFiling_rows hv hs hd tables f _ same shape preparedFiling
-      step with assemble_from_prepared_spec hv hs hd tables pr same _ f.paid _
-        preparedRows (some weights) (some f.weights) basis as ⟨filed, result, ok⟩
-      exact ⟨filed, sources, rfl, result, ok, preparedFiling.report⟩
-  · simp
 
 end Merrillfront.Law.RustTaxes

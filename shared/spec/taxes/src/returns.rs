@@ -72,15 +72,6 @@ pub struct Person {
     pub claim: GiftClaim,
 }
 
-/// The Canadian value of a payment and its deferral or pre-withdrawal
-/// value, when the USD payment has one. A security gift already records its
-/// gain in CAD. Its gain is carried over separately from these amounts.
-#[derive(Clone, Copy)]
-pub struct CanadaAmounts {
-    pub amount: u128,
-    pub deferral_or_account_value: u128,
-}
-
 /// A member's two dated tax-credit quotes, resolved from the payment date
 /// or annual average under the respective country's law.
 #[derive(Clone, Copy)]
@@ -163,29 +154,6 @@ pub struct FromUs {
 /// All of it (`total fromUS`).
 pub fn from_us_total(x: &FromUs) -> u128 {
     x.wages + (x.dividends + (x.pensions + 0))
-}
-
-/// Attach the CAD amounts to the same payment identity and flow as the USD
-/// row, so both payment views can use one list of indices.
-fn canadian_payment(payment: &Payment, ca: &CanadaAmounts) -> Payment {
-    let flow = match payment.flow {
-        Flow::Income(item, Some(deferral)) => Flow::Income(
-            item,
-            Some(crate::Deferral {
-                plan: deferral.plan,
-                amount: ca.deferral_or_account_value,
-            }),
-        ),
-        Flow::Withdrawn(_) => Flow::Withdrawn(ca.deferral_or_account_value),
-        other => other,
-    };
-    Payment {
-        person: payment.person,
-        date: payment.date,
-        account: payment.account,
-        amount: ca.amount,
-        flow,
-    }
 }
 
 // What a payment is, to each country
@@ -990,18 +958,6 @@ pub fn ca_base_at(
         pensions: ca_base_sources(abroad, paid, in_usd, xs, Kind::Pensions, deducted),
         benefits: ca_base_sources(abroad, paid, in_usd, xs, Kind::Benefits, deducted),
     }
-}
-
-/// Canada's income by kind and source in the common-unit assembler.
-pub fn ca_base(
-    abroad: bool,
-    paid: &Vec<Payment>,
-    xs: &Vec<(usize, treaty::Item)>,
-    net_gain: u128,
-    gain_at: Source,
-    deducted: u128,
-) -> Income {
-    ca_base_at(abroad, paid, paid, xs, net_gain, gain_at, deducted)
 }
 
 // Who files, and how
@@ -2274,40 +2230,6 @@ pub fn gifts_out(
 pub fn assemble(input: &Input) -> Returns {
     let y = year1(input);
     assemble_from(input, &input.paid, &y, None)
-}
-
-/// Assemble returns from paired payments and selected native-currency
-/// credit quotes. Misaligned inputs and zero quote terms are refused. The
-/// USD rows determine dates, account identities and flow classifications;
-/// both countries compute their returns in their own units.
-pub fn assemble_native(
-    input: &Input,
-    ca_amounts: &Vec<CanadaAmounts>,
-    quotes: &Vec<CreditQuotes>,
-) -> Option<Returns> {
-    if input.paid.len() != ca_amounts.len() || input.people.len() != quotes.len() {
-        return None;
-    }
-    let mut i = 0;
-    while i < quotes.len() {
-        let q = quotes[i];
-        if q.usd_to_cad.numerator == 0
-            || q.usd_to_cad.denominator == 0
-            || q.cad_to_usd.numerator == 0
-            || q.cad_to_usd.denominator == 0
-        {
-            return None;
-        }
-        i += 1;
-    }
-    let mut paid_ca = Vec::new();
-    let mut i = 0;
-    while i < ca_amounts.len() {
-        paid_ca.push(canadian_payment(&input.paid[i], &ca_amounts[i]));
-        i += 1;
-    }
-    let y = year1_at(input, &paid_ca, Some(quotes));
-    Some(assemble_from(input, &paid_ca, &y, None))
 }
 
 /// File the returns and carry the year out from its assessed treaty stage.

@@ -7,7 +7,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::hint::black_box;
 use std::time::Instant;
-use tax::engine::{OneName, OneNameYear, one_name, one_name_with_baseline};
+use tax::engine::{OneName, OneNameYear, one_name_with_baseline};
 
 #[derive(Clone, Copy, Default)]
 struct Allocations {
@@ -158,10 +158,13 @@ fn verify(cases: &[(&str, OneName)]) -> String {
     for (name, x) in cases {
         let (year, baseline) = one_name_with_baseline(x).unwrap();
         let fields = result_bytes(year);
-        assert_eq!(fields, result_bytes(one_name(x).unwrap()), "{name}");
         assert_eq!(
             baseline.serialize(),
-            one_name(&no_gains(*x)).unwrap().tax.serialize(),
+            one_name_with_baseline(&no_gains(*x))
+                .unwrap()
+                .0
+                .tax
+                .serialize(),
             "{name} baseline"
         );
         // Hash each returned Decimal's representation, including its scale.

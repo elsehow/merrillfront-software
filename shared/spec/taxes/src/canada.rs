@@ -422,11 +422,6 @@ pub fn federal_credit(r: &Rates, x: &Return) -> u128 {
     foreign_credit(r, x, &r.federal, x.foreign_tax)
 }
 
-/// `Return.provincialCredit`.
-pub fn provincial_credit(r: &Rates, x: &Return) -> u128 {
-    foreign_credit(r, x, &r.province, sub(x.foreign_tax, federal_credit(r, x)))
-}
-
 /// `Return.adjustedTaxable`: s. 127.52's adjusted taxable income.
 pub fn adjusted_taxable(r: &Rates, x: &Return) -> u128 {
     sub(

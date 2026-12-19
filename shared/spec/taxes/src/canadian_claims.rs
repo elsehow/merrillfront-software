@@ -1,19 +1,8 @@
 //! Bounded Canadian assessments with explicit evidence supplied by the caller.
 
-use crate::canada::{self, Income, Part, Payroll};
-use crate::schedule::{credit, owed_all, rate_of, share, tax};
+use crate::canada::{self, Part, Payroll};
+use crate::schedule::{credit, owed_all, share};
 use crate::{min, sub};
-
-/// Federal tax before credits on an estate's retained ordinary investment income.
-pub fn estate_tax(federal: &Part, income: &Income, graduated: bool) -> (u128, u128) {
-    let taxable = income.interest + canada::capital(income);
-    let federal_tax = if graduated {
-        tax(&federal.schedule, taxable)
-    } else {
-        rate_of(federal.schedule.top, taxable)
-    };
-    (taxable, federal_tax)
-}
 
 /// Original and additional CPP contributions for someone with no wages.
 /// Double before rounding to cents.

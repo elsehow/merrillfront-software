@@ -427,11 +427,6 @@ impl Books {
         self.records.len()
     }
 
-    /// The number of accounts opened.
-    pub fn accounts(&self) -> usize {
-        self.accounts.len()
-    }
-
     /// Whether `country` pools identical properties in `account`.
     pub fn pooled(&self, country: usize, account: usize) -> bool {
         self.accounts[account].pooled[country]
@@ -469,14 +464,6 @@ impl Books {
         }
     }
 
-    /// A person's shares of the block in an account's slot.
-    pub fn owner_shares(&self, account: usize, slot: usize, person: usize) -> u64 {
-        match self.held(account, slot) {
-            Some(block) => amount_of(person, &block.owners),
-            None => 0,
-        }
-    }
-
     /// The shares and their cost that `person`'s record in `country` holds
     /// under `key`: none if it holds none.
     pub fn entry(&self, country: usize, person: usize, key: Key) -> (u64, u64) {
@@ -510,17 +497,6 @@ impl Books {
     pub fn withdraw(&mut self, account: usize, amount: u64) -> bool {
         if amount <= self.accounts[account].cash {
             self.accounts[account].cash -= amount;
-            true
-        } else {
-            false
-        }
-    }
-
-    /// Move cash from one account to another. Refused if the source does not
-    /// hold that much.
-    pub fn transfer(&mut self, source: usize, target: usize, amount: u64) -> bool {
-        if self.withdraw(source, amount) {
-            self.deposit(target, amount);
             true
         } else {
             false
@@ -582,19 +558,6 @@ impl Books {
             i += 1;
         }
         costs
-    }
-
-    /// Each owner's shares out of their record in `country` under `from`,
-    /// and into it under `to` with the cost they took.
-    fn move_all(&mut self, country: usize, from: &Key, to: &Key, owners: &Vec<Part>) {
-        let mut i = 0;
-        while i < owners.len() {
-            let person = owners[i].person;
-            let shares = owners[i].shares;
-            let cost = self.leave(country, person, from, shares);
-            self.enter(country, person, to, shares, cost);
-            i += 1;
-        }
     }
 
     /// Acquire `shares` of `security` on day `acquired` into the account's
@@ -700,28 +663,6 @@ impl Books {
         }
     }
 
-    /// Split `shares` off the block in an account's slot into a block of
-    /// their own, in its next slot. In each country each owner's part leaves
-    /// the old block's key with its cost and enters the new block's with it.
-    /// No cash moves. Refused exactly when a sale of those shares would be.
-    pub fn split(&mut self, account: usize, slot: usize, shares: u64) -> bool {
-        match self.take_out(account, slot, shares) {
-            Some(taken) => {
-                let next = self.accounts[account].lots.len();
-                let mut country = 0;
-                while country < self.records.len() {
-                    let from = self.key_of(country, account, slot, taken.security);
-                    let to = self.key_of(country, account, next, taken.security);
-                    self.move_all(country, &from, &to, &taken.owners);
-                    country += 1;
-                }
-                self.accounts[account].lots.push(Some(taken));
-                true
-            }
-            None => false,
-        }
-    }
-
     /// At `died`'s death, their shares of the block in an account's slot pass
     /// to `successors`, each their part. In each country they leave the dead
     /// owner's record with their cost, and each successor's part enters
@@ -766,27 +707,6 @@ impl Books {
         }
     }
 
-    /// Add `amount` to the cost of `acquirer`'s entry under `key` in
-    /// `country`: a loss deferred into a replacement. Refused if the acquirer
-    /// holds no shares under the key.
-    pub fn defer(&mut self, country: usize, acquirer: usize, key: Key, amount: u64) -> bool {
-        if acquirer < self.records[country].len() {
-            match get(&self.records[country][acquirer], &key) {
-                Some(held) => {
-                    let entry = Held {
-                        shares: held.shares,
-                        cost: held.cost + amount,
-                    };
-                    replace(&mut self.records[country][acquirer], &key, Some(entry));
-                    true
-                }
-                None => false,
-            }
-        } else {
-            false
-        }
-    }
-
     /// Give `shares` of `member`'s entry under `key` in `country` the cost
     /// `value`: they are taken out with their cost and put back at the value,
     /// a step-up or a deemed sale. Returns the cost they had. Refused if no
@@ -811,95 +731,6 @@ impl Books {
             None
         }
     }
-}
-
-/// Debit one owner's foreign currency record in cents. The basis is in the
-/// country's currency, the units and spend in the foreign currency. Returns
-/// remaining units, remaining basis and the basis taken, rounded down as for
-/// shares. The last debit takes every remaining cent of basis. A zero or
-/// excessive debit is refused.
-pub fn foreign_debit(units: u64, basis: u64, spend: u64) -> Option<(u64, u64, u64)> {
-    if 0 < spend && spend <= units {
-        let taken = portion(basis, spend, units);
-        Some((units - spend, basis - taken, taken))
-    } else {
-        None
-    }
-}
-
-/// One cash purse and its owner's foreign-currency record. In a pooled
-/// record, the units and basis can also cover other accounts of that owner.
-#[derive(Clone, Copy, Debug)]
-pub struct CurrencyPosition {
-    pub balance: u64,
-    pub units: u64,
-    pub basis: u64,
-}
-
-/// The two positions after settlement, and the gain in the bought currency.
-pub struct CurrencyExchange {
-    pub source: CurrencyPosition,
-    pub target: CurrencyPosition,
-    pub basis_sold: u64,
-    pub gain: i128,
-}
-
-/// Floor the proceeds of a positive quote, when they fit in whole cents.
-pub fn exchange_proceeds(sold: u64, numerator: u64, denominator: u64) -> Option<u64> {
-    if numerator == 0 || denominator == 0 {
-        return None;
-    }
-    let proceeds = sold as u128 * numerator as u128 / denominator as u128;
-    if proceeds > u64::MAX as u128 {
-        return None;
-    }
-    Some(proceeds as u64)
-}
-
-/// Settle a two-currency exchange at its whole-cent consideration. The
-/// source balance constrains the sale even if the owner's pool holds more.
-/// The purchased units enter their foreign record at the amount sold.
-/// Failure returns no positions to post.
-pub fn exchange_currency(
-    source: CurrencyPosition,
-    target: CurrencyPosition,
-    same_owner: bool,
-    sold: u64,
-    bought: u64,
-) -> Option<CurrencyExchange> {
-    if !same_owner || sold > source.balance || bought == 0 {
-        return None;
-    }
-    #[expect(
-        clippy::question_mark,
-        reason = "The pinned Aeneas translation of ? introduces an axiom for Option::branch"
-    )]
-    let Some((source_units, source_basis, basis_sold)) =
-        foreign_debit(source.units, source.basis, sold)
-    else {
-        return None;
-    };
-    let (Some(balance), Some(units), Some(basis)) = (
-        target.balance.checked_add(bought),
-        target.units.checked_add(bought),
-        target.basis.checked_add(sold),
-    ) else {
-        return None;
-    };
-    Some(CurrencyExchange {
-        source: CurrencyPosition {
-            balance: source.balance - sold,
-            units: source_units,
-            basis: source_basis,
-        },
-        target: CurrencyPosition {
-            balance,
-            units,
-            basis,
-        },
-        basis_sold,
-        gain: bought as i128 - basis_sold as i128,
-    })
 }
 
 impl Books {
