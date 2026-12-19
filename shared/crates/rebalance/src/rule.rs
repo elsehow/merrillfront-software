@@ -28,8 +28,8 @@
 //! yet long-term is not sold, and no gain lot is sold while the stock's last
 //! one turns long-term by December 31. Funds do not wait.
 //!
-//! The rule knows no more about tax than that. The caller books the basket and
-//! prices it with the tax engine.
+//! The rule knows no more about tax than that. The `proposal` module books the
+//! basket and prices it with the tax engine.
 use crate::cash_rows::{self, Opening, Schedule, Sold, cents, dollars, limit_cents, sale_rows};
 use books::broker_cash as cash;
 use chrono::{Datelike, Days, NaiveDate};
@@ -46,14 +46,14 @@ use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 #[cfg(test)]
 mod tests;
 
-const RANGE: &str = "a purchase exceeds the cent book";
+pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 
 /// Company weights of one dollar, by company index.
 type Weights = Vec<(usize, Decimal)>;
 
 /// Stock as a share of the household: trade when outside the triggers, to the
 /// nearer destination.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Band {
     lower_trigger: Decimal,
@@ -62,23 +62,23 @@ pub struct Band {
     upper_trigger: Decimal,
 }
 
-/// What the broker charges, as the order review books it: a commission on
+/// What the broker charges, as the books post it: a commission on
 /// each symbol's order and a spread on every traded dollar.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fees {
-    commission_per_share: Decimal,
-    min_commission: Decimal,
-    spread_rate: Decimal,
+    pub(crate) commission_per_share: Decimal,
+    pub(crate) min_commission: Decimal,
+    pub(crate) spread_rate: Decimal,
     /// How far above its mark a purchase's limit price is set.
-    limit_buffer: Decimal,
+    pub(crate) limit_buffer: Decimal,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quote {
-    symbol: String,
-    mark: Decimal,
+    pub(crate) symbol: String,
+    pub(crate) mark: Decimal,
 }
 
 /// A lot the caller offers for sale. The caller has already left out lots
@@ -87,47 +87,47 @@ pub struct Quote {
 #[serde(deny_unknown_fields)]
 pub struct Lot {
     /// The caller's reference, returned unchanged.
-    lot: usize,
-    symbol: String,
-    quantity: Decimal,
-    price_usd: Decimal,
-    basis_usd: Decimal,
-    holding_started: NaiveDate,
+    pub(crate) lot: usize,
+    pub(crate) symbol: String,
+    pub(crate) quantity: Decimal,
+    pub(crate) price_usd: Decimal,
+    pub(crate) basis_usd: Decimal,
+    pub(crate) holding_started: NaiveDate,
     #[serde(default)]
-    bond: bool,
+    pub(crate) bond: bool,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
-    schema_version: u32,
-    as_of: NaiveDate,
+    pub(crate) schema_version: u32,
+    pub(crate) as_of: NaiveDate,
     /// The look-through request with every marked holding of the household.
-    projection: ProjectionRequest,
-    lots: Vec<Lot>,
-    band: Band,
+    pub(crate) projection: ProjectionRequest,
+    pub(crate) lots: Vec<Lot>,
+    pub(crate) band: Band,
     /// Most gain or loss, per dollar of excess removed, an excess sale may carry.
-    max_gain_per_excess: Decimal,
+    pub(crate) max_gain_per_excess: Decimal,
     /// Least share of a sold dollar that must be excess for a holding to be
     /// sold for its excess.
-    min_excess_share: Decimal,
+    pub(crate) min_excess_share: Decimal,
     /// Allowance for spread and commission per dollar sold. It keeps lots at
     /// cost in holdings that are barely above target from being churned.
-    trading_cost: Decimal,
+    pub(crate) trading_cost: Decimal,
     /// Least dollars of one symbol an excess sale may total.
-    min_order_usd: Decimal,
+    pub(crate) min_order_usd: Decimal,
     /// Furthest one company may stay from its policy target, above or below,
     /// as a share of the household: the company review's own limit.
     #[serde(default)]
-    max_company_drift_weight: Option<Decimal>,
-    stock_buy: Quote,
-    bond_buy: Quote,
-    fees: Fees,
+    pub(crate) max_company_drift_weight: Option<Decimal>,
+    pub(crate) stock_buy: Quote,
+    pub(crate) bond_buy: Quote,
+    pub(crate) fees: Fees,
     /// The USD cash in the account, and the least the household keeps. The
     /// cash beyond the reserve, with the proceeds, pays the fees and covers
     /// limit prices above the marks.
-    cash_usd: Decimal,
-    min_cash_reserve: Decimal,
+    pub(crate) cash_usd: Decimal,
+    pub(crate) min_cash_reserve: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

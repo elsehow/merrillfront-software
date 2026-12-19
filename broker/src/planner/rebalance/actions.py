@@ -257,7 +257,6 @@ def build_proposal(ctx):
         trades_id=records.trades_identity(plan, orders), solver_status=plan.solver_status,
         sells=plain([asdict(s) for s in plan.sells]), buys=plain([asdict(b) for b in plan.buys]),
         orders=plain([asdict(o) for o in orders]),
-        intended_buys=plain([asdict(b) for b in result.intended_buys]),
         software=ctx.software, rule=plain(plan.rule),
         order_review={k: v for k, v in plan.verification_receipt.items() if k != 'composition'},
         within_band=bool(exposure['within_band']),

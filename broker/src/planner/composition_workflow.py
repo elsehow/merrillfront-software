@@ -1,4 +1,4 @@
-"""Offline composition workflow around the rebalancing rule and the order review.
+"""Offline composition workflow around the rebalancing rule, which books and reviews its basket.
 
 Inputs include explicit marked lots, policy and frozen buy quotes. No source or
 quote refresh, broker connection or trade-execution authority.
@@ -10,10 +10,9 @@ from decimal import Decimal
 from . import rule
 from .composition import marked_holdings
 from .merrillfront_trades import module
-from .optimizer.trade_plan import BuyAction, TradePlan
+from .optimizer.trade_plan import TradePlan
 from .optimizer.types import BuyOrder
 from .optimizer.composition import validate_review
-from .orders import finalize_buy_orders
 
 
 @dataclass(frozen=True)
@@ -21,7 +20,6 @@ class CompositionProposal:
     readiness: dict
     plan: TradePlan
     orders: tuple[BuyOrder, ...]
-    intended_buys: tuple[BuyAction, ...]
 
 
 def readiness(inputs, *, allow_identifier_matching=False):
@@ -51,7 +49,7 @@ def readiness(inputs, *, allow_identifier_matching=False):
 
 
 def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
-    """Readiness, the rule's basket and the order review of its whole-share orders."""
+    """Readiness and the rule's basket, booked and reviewed, with its whole-share orders."""
     report=readiness(inputs,allow_identifier_matching=allow_identifier_matching)
     if not report['optimizer_inputs_ready']:
         raise ValueError('Composition inputs blocked: '+', '.join(b['code'] for b in report['blockers']))
@@ -73,7 +71,5 @@ def propose(inputs, *, prices, quote_dates, allow_identifier_matching=False):
             raise ValueError('Frozen quote is stale or future-dated: '+symbol)
         marks[symbol],stamps[symbol]=value,stamp
     plan,orders=rule.propose(inputs,marks,stamps)
-    finalized=finalize_buy_orders(plan,inputs.portfolio,orders,inputs.config,inputs.mapping,
-        frozen_marks={order.symbol:order.price for order in orders})
-    validate_review(finalized,inputs.portfolio,orders,policy=policy)
-    return CompositionProposal(report, finalized, tuple(orders), tuple(plan.buys))
+    validate_review(plan,inputs.portfolio,orders,policy=policy)
+    return CompositionProposal(report, plan, tuple(orders))

@@ -12,7 +12,6 @@ from src.planner import rule
 from src.planner.composition_demo import BOND, DAY
 from src.planner.composition_workflow import readiness
 from src.planner.config import RebalanceRule
-from src.planner.orders import finalize_buy_orders
 from src.planner.types import TaxLot
 from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
@@ -66,10 +65,9 @@ def test_identical_twins_without_a_broker_lot_reference_are_not_offered(case):
     assert offered(case, [lot(lot_id='a', originating_reference=True)] * 2) == []
 
 
-def test_rows_carry_what_the_rule_needs(case):
+def test_rows_name_the_lot_and_whether_it_is_a_bond(case):
     [row] = rule.sellable_lots(replace(case, portfolio=replace(case.portfolio, lots=(lot(lot_id='a'),))), BUYS)
-    assert row == dict(lot=0, symbol='INVENTED_A', quantity=D(10), price_usd=D(10), basis_usd=D(50),
-                       holding_started='2023-01-01', bond=False)
+    assert row == dict(lot=0, bond=False)
 
 
 def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_review(case):
@@ -84,9 +82,10 @@ def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_r
     assert [(o.symbol, o.shares) for o in orders] == [('VT', 59)]
     # The buy's value is the booked whole-cent amount at the mark.
     assert [b.dollars for b in plan.buys] == [590.0]
-    finalized = finalize_buy_orders(plan, case.portfolio, orders, case.config, case.mapping,
-                                    frozen_marks={o.symbol: o.price for o in orders})
-    assert finalized.composition_review['result']['within_band']
+    # The basket is booked in the same call: the plan carries the verifier's receipt and the company review of it.
+    assert plan.verification_receipt['status'] == 'limited' and not plan.verification_receipt['violations']
+    assert plan.composition_review['result']['within_band']
+    assert plan.rule['funds'] == ['VT', BOND]
     assert all(o.shares == int(o.shares) for o in orders)
 
 

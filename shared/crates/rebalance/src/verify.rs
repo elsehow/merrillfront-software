@@ -10,10 +10,11 @@ use tax_optimize::composition_optimizer as composition;
 use books::broker_cash as cash;
 mod ledger;
 mod reprice;
+pub(crate) use reprice::TaxContext;
 #[cfg(test)]
 mod tests;
 
-type Weights = BTreeMap<String, Decimal>;
+pub(crate) type Weights = BTreeMap<String, Decimal>;
 const CENT: Decimal = Decimal::from_parts(1, 0, 0, false, 2);
 pub(crate) const AMOUNT_LIMIT: Decimal = Decimal::from_parts(0, 0x100, 0, false, 0);
 pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, false, 0);
@@ -22,90 +23,90 @@ pub(crate) const SHARE_LIMIT: Decimal = Decimal::from_parts(100_000_000, 0, 0, f
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub schema_version: u32,
-    as_of: NaiveDate,
-    cash_usd: Decimal,
-    valued_cash_usd: Decimal,
-    settled_cash_usd: Option<Decimal>,
-    min_cash_reserve: Decimal,
-    lots: Vec<Lot>,
-    sells: Vec<Sell>,
-    buys: Vec<Buy>,
-    orders: Vec<Order>,
-    frozen_marks: Option<Weights>,
-    fees: Fees,
-    reported: Reported,
-    recent_losses: BTreeMap<String, Vec<NaiveDate>>,
-    replacement_groups: BTreeMap<String, BTreeSet<String>>,
-    blocked_buys: BTreeSet<String>,
-    non_tradable: BTreeSet<String>,
-    composition: Option<composition::OptimizerRequest>,
-    tax: Option<reprice::TaxContext>,
+    pub(crate) as_of: NaiveDate,
+    pub(crate) cash_usd: Decimal,
+    pub(crate) valued_cash_usd: Decimal,
+    pub(crate) settled_cash_usd: Option<Decimal>,
+    pub(crate) min_cash_reserve: Decimal,
+    pub(crate) lots: Vec<Lot>,
+    pub(crate) sells: Vec<Sell>,
+    pub(crate) buys: Vec<Buy>,
+    pub(crate) orders: Vec<Order>,
+    pub(crate) frozen_marks: Option<Weights>,
+    pub(crate) fees: Fees,
+    pub(crate) reported: Reported,
+    pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
+    pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
+    pub(crate) blocked_buys: BTreeSet<String>,
+    pub(crate) non_tradable: BTreeSet<String>,
+    pub(crate) composition: Option<composition::OptimizerRequest>,
+    pub(crate) tax: Option<TaxContext>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Lot {
-    symbol: String,
-    lot_id: Option<String>,
+pub(crate) struct Lot {
+    pub(crate) symbol: String,
+    pub(crate) lot_id: Option<String>,
     #[serde(default)]
-    originating_reference: bool,
-    quantity: Decimal,
-    basis_usd: Decimal,
-    price_usd: Decimal,
-    acquired: NaiveDate,
-    holding_started: NaiveDate,
-    exposure: Weights,
+    pub(crate) originating_reference: bool,
+    pub(crate) quantity: Decimal,
+    pub(crate) basis_usd: Decimal,
+    pub(crate) price_usd: Decimal,
+    pub(crate) acquired: NaiveDate,
+    pub(crate) holding_started: NaiveDate,
+    pub(crate) exposure: Weights,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Sell {
-    lot: usize,
-    lot_id: Option<String>,
-    symbol: String,
-    action: String,
-    quantity: Decimal,
-    value: Decimal,
-    pnl: Decimal,
-    exposure: Weights,
+pub(crate) struct Sell {
+    pub(crate) lot: usize,
+    pub(crate) lot_id: Option<String>,
+    pub(crate) symbol: String,
+    pub(crate) action: String,
+    pub(crate) quantity: Decimal,
+    pub(crate) value: Decimal,
+    pub(crate) pnl: Decimal,
+    pub(crate) exposure: Weights,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Buy {
-    symbol: String,
-    asset_class: String,
-    quantity: u64,
-    value: Decimal,
-    exposure: Weights,
+pub(crate) struct Buy {
+    pub(crate) symbol: String,
+    pub(crate) asset_class: String,
+    pub(crate) quantity: u64,
+    pub(crate) value: Decimal,
+    pub(crate) exposure: Weights,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Order {
-    symbol: String,
-    asset_class: String,
-    shares: u64,
-    mark: Decimal,
-    limit: Decimal,
-    limit_value: Decimal,
-    exposure: Weights,
+pub(crate) struct Order {
+    pub(crate) symbol: String,
+    pub(crate) asset_class: String,
+    pub(crate) shares: u64,
+    pub(crate) mark: Decimal,
+    pub(crate) limit: Decimal,
+    pub(crate) limit_value: Decimal,
+    pub(crate) exposure: Weights,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Fees {
-    commission_per_share: Decimal,
-    min_commission: Decimal,
-    spread_rate: Decimal,
-    limit_buffer: Decimal,
+pub(crate) struct Fees {
+    pub(crate) commission_per_share: Decimal,
+    pub(crate) min_commission: Decimal,
+    pub(crate) spread_rate: Decimal,
+    pub(crate) limit_buffer: Decimal,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Reported {
-    gross_gains: Decimal,
-    gross_losses: Decimal,
+pub(crate) struct Reported {
+    pub(crate) gross_gains: Decimal,
+    pub(crate) gross_losses: Decimal,
 }
 
 #[derive(Debug, Serialize)]
@@ -250,7 +251,7 @@ fn check_domain(r: &Request) -> Result<(), String> {
 }
 
 /// Produce the cost and allocation from the same rounded book used for verification.
-pub(super) fn finalize(r: Request) -> Result<Receipt, String> {
+pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
     check_domain(&r)?;
     let mut out = Receipt {
         schema_version: 1,
@@ -682,7 +683,13 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
     }) {
         Ok(result) => {
             if !result.within_band {
-                out.reject("company_band", result.violations.join(", "));
+                out.reject(
+                    "company_band",
+                    format!(
+                        "The trades breach the company drift band: {}",
+                        result.violations.join(", ")
+                    ),
+                );
             }
             out.composition = Some(result);
         }

@@ -11,25 +11,17 @@ from src.planner.composition_demo import DAY
 from src.planner.optimizer.composition import validate_review
 from src.planner.optimizer.errors import PostconditionViolation
 from src.planner.types import Cash
-from src.planner.orders import finalize_buy_orders
 from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
 
 def basket(inputs, price=D(10)):
-    """The rule's plan and orders before the order review books them."""
+    """The rule's plan, booked and reviewed, and its orders."""
     prices = {symbol: price for symbol in inputs.composition_policy.security_classes}
     return rule.propose(inputs, prices, {symbol: DAY.isoformat() for symbol in prices})
 
 
-def finalized(inputs):
-    plan, orders = basket(inputs)
-    final = finalize_buy_orders(plan, inputs.portfolio, orders, inputs.config, inputs.mapping,
-                                frozen_marks={o.symbol: o.price for o in orders})
-    return final, orders
-
-
 def test_rule_basket_is_booked_and_reviewed_by_the_native_company_review(case):
-    final, orders = finalized(case)
+    final, orders = basket(case)
     validate_review(final, case.portfolio, orders)
     report = final.composition_review['result']
     assert report['within_band']
@@ -42,13 +34,8 @@ def test_rule_basket_is_booked_and_reviewed_by_the_native_company_review(case):
     assert final.transaction_cost == float(final.verification_receipt['booking']['transaction_cost'])
 
 
-def test_rounding_and_changed_source_or_trades_cannot_keep_old_evidence(case):
+def test_changed_source_or_trades_cannot_keep_old_evidence(case):
     plan, orders = basket(case)
-    # Whole shares at a far higher price than the review assumed leave the company band.
-    dear = [replace(o, shares=1, price=D(175), limit_price=D(175), dollars=D(175)) for o in orders]
-    with pytest.raises(PostconditionViolation) as error:
-        finalize_buy_orders(plan, case.portfolio, dear, case.config, case.mapping)
-    assert any(v.kind == 'company_band' for v in error.value.violations)
     with pytest.raises(ValueError, match='stale'):
         validate_review(replace(plan, buys=()), case.portfolio)
     with pytest.raises(ValueError, match='stale'):
@@ -121,7 +108,7 @@ def test_uncertainty_is_explicit_and_budget_cannot_be_exceeded(case, tmp_path):
 
 def test_bounded_unknowns_reach_whole_shares_and_native_review(case, tmp_path):
     uncertain = uncertain_inputs(case, tmp_path, '.05')
-    final, orders = finalized(uncertain)
+    final, orders = basket(uncertain)
     validate_review(final, uncertain.portfolio, orders, policy=uncertain.composition_policy)
     result = final.composition_review['result']
     bounds = result['uncertainty']
@@ -137,7 +124,7 @@ def test_bounded_unknowns_reach_whole_shares_and_native_review(case, tmp_path):
 
 def test_company_band_survives_material_costs_and_share_rounding(case):
     data = replace(case, config=replace(case.config, min_commission=D(5), estimated_spread_pct=D('.002')))
-    final, orders = finalized(data)
+    final, orders = basket(data)
     validate_review(final, data.portfolio, orders)
     assert final.transaction_cost >= 5
     assert final.composition_review['result']['within_band']
@@ -150,7 +137,7 @@ def test_joint_us_canadian_tax_model_with_company_review(case):
     gains = {i: float(lot.market_value) * 1.37 / 4 for i, lot in enumerate(case.portfolio.lots)}
     joint = replace(model(), ca_gain_per_lot=gains, ca_gain_low_per_lot=gains, ca_gain_high_per_lot=gains)
     data = replace(case, joint_tax=joint)
-    final, orders = finalized(data)
+    final, orders = basket(data)
     validate_review(final, data.portfolio, orders)
     assert final.composition_review['result']['within_band']
     assert final.total_gains_realized > 0
@@ -168,7 +155,7 @@ def test_joint_us_canadian_tax_model_with_company_review(case):
 
 def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(case):
     from src.planner.plan_review import review_plan
-    final, orders = finalized(case)
+    final, orders = basket(case)
     codes = {w['code'] for w in final.composition_review['warnings']}
     assert {'residual_drift', 'assessment_incomplete'} <= codes
     payload = review_plan(final, case.portfolio, orders)
@@ -182,7 +169,7 @@ def test_structured_warnings_survive_finalization_and_do_not_waive_export_gates(
 def test_native_receipt_rejects_replaced_prices_and_portfolio(case):
     from src.planner.optimizer.verify import check_receipt_binding
 
-    final, orders = finalized(case)
+    final, orders = basket(case)
     check_receipt_binding(final, case.portfolio, orders)
     changed = [replace(orders[0], price=orders[0].price + D(1)), *orders[1:]]
     with pytest.raises(ValueError, match='stale or invalid'):

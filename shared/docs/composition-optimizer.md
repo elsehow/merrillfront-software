@@ -41,7 +41,7 @@ Rust applies the issuer constraints to every basket. See the
 
 The same native module applies emitted marked-dollar trades, subtracts fees,
 reprojects the result, and checks every company against the frozen target. It
-rejects oversales, unknown instruments and negative cash. The order review still
+rejects oversales, unknown instruments and negative cash. The verifier
 checks source lots, quantities, gains and account funding. Explicit other-account
 holdings affect the household target but supply no tradable lots or broker cash.
 The after projection also reports targets at the reduced post-fee value; the
@@ -49,10 +49,10 @@ separate `fixed_target_drift_usd` is the constraint check and displayed comparis
 The emitted-trade check discloses a fixed two-cent numerical tolerance, not a
 whole-share relaxation. The optimization constraints use the exact authored band.
 
-The rule fits whole-share purchases itself, and the order review then checks the
-native company constraints alongside allocation, limit-price funding, commission
-and bond-floor checks. Whole-share finalization reruns native review;
-infeasible or altered orders fail instead of silently widening the band. Retained orders, downloads and the
+The rule fits whole-share purchases itself. The same native call then books the
+basket and checks the native company constraints alongside allocation,
+limit-price funding, commission and bond-floor checks. The receipt rejects a
+basket that leaves a company outside the band instead of silently widening it. Retained orders, downloads and the
 web cache bind the policy, frozen facts, source portfolio, trades, evaluation
 date and executable identity. Plan details show before/after company drift;
 the JSON download retains all rows and evidence.

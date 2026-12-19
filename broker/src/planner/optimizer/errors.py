@@ -10,8 +10,8 @@ from __future__ import annotations
 from .validate import Violation
 
 
-class PostconditionViolation(Exception):
-    """The rounded-basket verifier rejected the plan.
+class PostconditionViolation(ValueError):
+    """The books rejected the basket: an expected refusal, with its reasons.
 
     Carries the structured violations so callers can inspect each one
     without parsing the message string.

@@ -181,9 +181,8 @@ New proposal directories use the evaluation date and full `run_id`. The run hash
 covers the proposal and its evidence, including the effective configuration,
 confirmations, frozen buy quotes, and software fingerprints. Older saved
 directories keep their original names. A software change requires a fresh
-proposal for the current-input check. `intended_buys` records the rule's dollar
-purchases before whole-share fitting. `stats` reports the gains realized, losses
-harvested and transaction cost of the final orders.
+proposal for the current-input check. `stats` reports the gains realized, losses
+harvested and transaction cost of the booked orders.
 
 The stable identity for comparing trades across runs is `trades_id`. `plan_id` is the existing review
 identifier. Restoring a selected proposal preserves that identifier across processes. Goal 9 certifies the
@@ -192,7 +191,13 @@ company band only; sleeves left off target raise a `sleeves_off_target` caution.
 ## The rebalancing rule
 
 `propose` takes its basket from a rule that Rust decides (`finplan-rebalance
-propose`); the broker only gathers its inputs. Every company has one target: its
+propose`). The broker states every figure once, in one request: all the lots,
+the lots the rule may sell, the quotes, the settings, the fees, the cash and the
+reserve, the recent losses and replacement groups, the company evidence and the
+tax context. Rust runs the rule, books the basket it chose on the shared books,
+checks it and prices its tax, and replies with the basket and the receipt of that
+booking. The plan's sales, orders, cost and allocation come from that reply.
+Every company has one target: its
 weight in the benchmark fund times the household's stock. The rule sells what is
 held above a target, starting with the lots closest to their cost, and buys
 only the benchmark fund and the bond fund, in whole shares. It runs three steps:
@@ -238,13 +243,14 @@ The benchmark fund must be classified as stock and `bond_fund` as bonds. Both
 need a frozen quote and are added to the purchase candidates. The proposal's
 `rule` field records the rule's measures, the companies it could not bring to
 the limit and those below the minimum order. The company review still decides
-whether the whole-share basket is inside the band; a basket outside it is
-refused with the review's message.
+whether the whole-share basket is inside the band. The receipt rejects a basket
+outside it, and the command refuses with the receipt's message, which names the
+companies.
 
 ## Not covered
 
 - Tax-document intake.
-- Why a basket misses the company band: the review's message is passed through unchanged.
+- Why a basket misses the company band: the receipt's message is passed through unchanged.
 - Funds whose stock weights sum above 100% (financing) are rejected by the
   parser; hold-and-accept them with `--accept-unsourced`.
 - Balanced or target-date funds, a separate REIT sleeve, and providers other

@@ -74,10 +74,9 @@ def test_whole_share_orders_follow_the_rules_basket(inputs):
     result = propose(inputs, prices=prices, quote_dates={s: DAY for s in prices}, allow_identifier_matching=True)
     # Both held companies stand above their targets (a quarter of the $800 held); the rule buys the benchmark fund and nothing else.
     assert {s.symbol for s in result.plan.sells} == {'STK_A', 'STK_B'}
-    intended = {buy.symbol: buy.dollars for buy in result.intended_buys}
+    booked = {buy.symbol: buy.dollars for buy in result.plan.buys}
     emitted = {order.symbol: float(order.price * order.shares) for order in result.orders}
-    assert intended.keys() == emitted.keys() == {'VT'}
-    assert all(abs(emitted[s] - intended[s]) <= 10 for s in intended)
+    assert booked == emitted and emitted.keys() == {'VT'}
     assert all(order.shares == int(order.shares) for order in result.orders)
     assert result.plan.composition_review['result']['within_band']
 

@@ -2,11 +2,15 @@
 
 The broker passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
-`operation` and a `request` object.
+`operation` (`propose`, `estimate_fees`, `export_order_terms` or `review`) and a
+`request` object.
 
 ## Rule
 
-`propose` decides one basket by rule, with no search. Every company has one
+`propose` decides one basket by rule, with no search, then books it and checks
+it. The request states every figure once and the reply is `{basket, receipt}`.
+The rule's view and the books' view are both derived from the request, so the
+basket shown is the basket booked. Every company has one
 target: its weight in the benchmark fund times the household's stock, read
 through the same fund look-through as the company review. Holdings above a
 target are that company's excess. The rule sells in three steps: the stock
@@ -24,14 +28,24 @@ the bond fund only, in whole shares. They are sized in whole cents from the rows
 the books post, so that at their limit prices, with every order's fees, the cash
 that closes is no less than the reserve (or the opening cash, if that is lower).
 
-The request carries the projection, the lots the caller offers (it has left out
-lots that may not be sold), the band, the sale prices (`max_gain_per_excess`,
-`min_excess_share`, `trading_cost`, `min_order_usd`), the company limit, the two
-purchase quotes, the fees, the account's cash and the reserve. The basket lists sales with their
-reason, purchases, stocks held back for the long-term rate, companies still outside
-the limit and symbols below the minimum order, and measures before and after.
-The caller books the basket and prices its tax with the tax engine. The broker's
-`rule:` settings are described in `broker/docs/rebalance-cli.md`.
+The request carries `schema_version`, `as_of`, the account's USD cash
+(`cash_usd`), its valued cash (`valued_cash_usd`), the settled USD cash (or
+null) and the reserve (`min_cash_reserve`); every lot of the account, in the
+caller's order (`lots`); `offered`, rows of `{lot, bond}` naming the lots the
+rule may sell by their index in `lots` (the caller has left out lots that may
+not be sold; an index out of range or repeated is refused); the band; the sale
+prices (`max_gain_per_excess`, `min_excess_share`, `trading_cost`,
+`min_order_usd`); the two purchase funds as `{symbol, mark, asset_class,
+exposure}`; the fees; `recent_losses`, `replacement_groups`, `blocked_buys` and
+`non_tradable`; the company evidence (`composition`, whose projection is the
+rule's household and whose limit is the rule's company limit); and the tax
+context or null. The basket lists sales with their reason, purchases, stocks
+held back for the long-term rate, companies still outside the limit and symbols
+below the minimum order, and measures before and after. The receipt is the
+review below, of the sales and purchases the basket lists, at the funds' marks.
+A rejected receipt is returned with the basket; the caller decides what to do
+with it. The broker's `rule:` settings are described in
+`broker/docs/rebalance-cli.md`.
 
 ## Fees and order terms
 
@@ -48,9 +62,9 @@ before the broker writes a bundle.
 
 ## Review
 
-The broker uses `finalize` to obtain the marked allocation and transaction
-cost for the rounded plan. A request carries no reported cost or allocation.
-It checks quantities, available cash, fees, order limits, replacement-window
+`propose` ends with the review of the rule's basket, which gives the marked
+allocation and transaction cost of the rounded plan. The request carries no
+reported cost or allocation. The review checks quantities, available cash, fees, order limits, replacement-window
 screens, blocked and non-tradable symbols, issuer limits and tax evidence from
 the original book and final orders.
 

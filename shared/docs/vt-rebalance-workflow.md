@@ -62,8 +62,8 @@ check dates and retains normal source acceptance/freshness gates. Schwab's
 `broker/src/planner/composition_workflow.py` accepts existing `OptimizerInputs`
 with an explicit `security_master_v1` composition policy. `readiness(inputs)`
 returns the shared report. `propose(inputs, prices=..., quote_dates=...)` checks
-readiness, takes the rule's basket, prices its whole-share orders at explicit dated
-Decimal quotes, finalizes through `finalize_buy_orders`,
+readiness, takes the rule's basket, books its whole-share orders at explicit dated
+Decimal quotes in the same native call,
 and validates the final evidence against the policy and source portfolio.
 
 No quote fetching, source refresh, account connection or second optimizer exists

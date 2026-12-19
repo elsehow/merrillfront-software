@@ -11,7 +11,7 @@ use tax::engine::{
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct TaxContext {
+pub(crate) struct TaxContext {
     pub owner_index: usize,
     pub owner_evidenced: bool,
     pub reference: Trial,
@@ -25,7 +25,7 @@ pub(super) struct TaxContext {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct CanadianBasis {
+pub(crate) struct CanadianBasis {
     pub pool: String,
     /// Reference, low gain and high gain assumptions for the opening CAD cost.
     pub costs_cad: [Decimal; 3],

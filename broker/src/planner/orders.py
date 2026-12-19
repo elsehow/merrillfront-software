@@ -1,4 +1,4 @@
-"""Adapt the rule's whole-share orders to the native receipt checks and sale summaries."""
+"""Sale summaries of the rule's basket."""
 
 from datetime import date
 from typing import NamedTuple
@@ -39,34 +39,3 @@ def _aggregate_sells_from_plan(
     ))
     return {symbol: SellAgg(float(shares), value, pnl, full, tuple(warnings))
             for symbol, shares, value, pnl, full, warnings in rows}
-
-
-def finalize_buy_orders(plan, portfolio, orders, config, mapping, *, frozen_marks=None):
-    """Book the actual whole-share orders: fees and allocation from the native verifier.
-
-    Marks estimate fill value; limit prices separately reserve worst-case
-    cash. Commission minima apply to emitted symbol orders, not fractions
-    of a sized purchase.
-    """
-    from dataclasses import replace
-    from .optimizer.trade_plan import BuyAction
-    from .optimizer.verify import finalize_plan
-
-    if plan.composition_review:
-        from .optimizer.composition import review, validate_review
-        validate_review(plan, portfolio)
-
-    bought = tuple(BuyAction(o.symbol, o.asset_class, float(o.price * o.shares),
-                             tuple(mapping.get_exposure(o.symbol).items()), o.shares) for o in orders)
-    context = dict(plan.verification_context)
-    retained_marks = context.pop('frozen_marks', None)
-    if frozen_marks is None:
-        frozen_marks = retained_marks
-    result = finalize_plan(replace(plan, buys=bought), portfolio, config, mapping, orders=orders,
-                           frozen_marks=frozen_marks, **context)
-    # Retain only serializable data, never callable runtime objects.
-    result = replace(result, verification_context={})
-    if plan.composition_review:
-        result = review(result, portfolio, plan.composition_review['packet'],
-                        native_result=result.verification_receipt['composition'])
-    return result

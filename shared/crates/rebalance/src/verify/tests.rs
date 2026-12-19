@@ -280,9 +280,9 @@ fn non_tradable_symbols_and_unknown_actions_make_a_sale_ineligible() {
 #[test]
 fn finalize_reports_the_cost_and_allocation_it_derives() {
     let run = |request: &Value| {
-        crate::run(
-            &serde_json::to_vec(&json!({"operation": "finalize", "request": request})).unwrap(),
-        )
+        let request = serde_json::from_value(request.clone()).map_err(|e| e.to_string())?;
+        let receipt = finalize(request)?;
+        serde_json::to_value(receipt).map_err(|e| e.to_string())
     };
     let mut v = example();
     let derived = run(&v).unwrap();
@@ -290,7 +290,7 @@ fn finalize_reports_the_cost_and_allocation_it_derives() {
     assert_eq!(derived["booking"]["transaction_cost"], "3.90");
     assert_eq!(derived["allocation"]["Cash"], "506.10");
     v["reported"]["transaction_cost"] = json!("3.90");
-    assert!(run(&v).is_err());
+    assert!(serde_json::from_value::<Request>(v).is_err());
     let mut v = example();
     v["orders"][0]["limit_value"] = json!("1");
     assert_eq!(run(&v).unwrap()["status"], "rejected");
@@ -459,114 +459,22 @@ fn assembled_orders_must_match_each_original_offer() {
     }
 }
 
-/// The rule's request for an invented household of one directly held stock
+/// The proposal request for an invented household of one directly held stock
 /// sold down to the band, with fractional-cent marks and minimum commissions.
-fn rule_request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &str) -> Value {
-    json!({
-        "schema_version": 1, "as_of": "2026-11-15",
-        "projection": {
-            "schema_version": 1, "composition_id": "a".repeat(64),
-            "book": {"funds": {"WORLD": {"co:a": "0.5", "co:b": "0.5"}},
-                     "direct": {"AAA": "co:a"}},
-            "target_fund": "WORLD",
-            "allocation": {"equity": "0.8", "bond": "0.2", "reit": "0", "cash": "0"},
-            "holdings": [
-                {"symbol": "AAA", "asset_class": "Equity", "value_usd": "9000"},
-                {"symbol": "BONDS", "asset_class": "Bond", "value_usd": "1000"}]
-        },
-        "lots": [
-            {"lot": 0, "symbol": "AAA", "quantity": "45", "price_usd": "100.0049",
-             "basis_usd": "3000", "holding_started": "2020-01-02"},
-            {"lot": 1, "symbol": "AAA", "quantity": "45", "price_usd": "99.9951",
-             "basis_usd": "4000", "holding_started": "2020-01-02"}],
-        "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
-                 "upper_destination": "0.81", "upper_trigger": "0.82"},
-        "max_gain_per_excess": "0.25", "min_excess_share": "0.10",
-        "trading_cost": "0.001", "min_order_usd": "0",
-        "stock_buy": {"symbol": "WORLD", "mark": stock_mark},
-        "bond_buy": {"symbol": "BONDS", "mark": bond_mark},
-        "fees": {"commission_per_share": "0.0035", "min_commission": "0",
-                 "spread_rate": "0.0003", "limit_buffer": "0.0025"},
-        "cash_usd": cash, "min_cash_reserve": reserve
-    })
+fn proposal_request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &str) -> Value {
+    crate::proposal::tests::request(cash, reserve, stock_mark, bond_mark)
 }
 
-/// The verifier's request for a rule basket: the same lots, sales and orders.
-fn verifier_request(rule: &Value, basket: &crate::rule::Basket) -> Value {
-    let us = json!({"US": "1"});
-    let lots: Vec<_> = rule["lots"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| {
-            json!({"symbol": l["symbol"], "lot_id": format!("invented-{}", l["lot"]),
-                   "quantity": l["quantity"], "basis_usd": l["basis_usd"],
-                   "price_usd": l["price_usd"], "acquired": l["holding_started"],
-                   "holding_started": l["holding_started"], "exposure": us})
-        })
-        .collect();
-    let price = |lot: usize| -> Decimal {
-        rule["lots"][lot]["price_usd"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let basis = |lot: usize| -> Decimal {
-        rule["lots"][lot]["basis_usd"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let held = |lot: usize| -> Decimal {
-        rule["lots"][lot]["quantity"]
-            .as_str()
-            .unwrap()
-            .parse()
-            .unwrap()
-    };
-    let (mut gains, mut losses) = (Decimal::ZERO, Decimal::ZERO);
-    let sells: Vec<_> = basket
-        .sells
-        .iter()
-        .map(|s| {
-            let pnl = s.shares * price(s.lot) - basis(s.lot) * s.shares / held(s.lot);
-            gains += pnl.max(Decimal::ZERO);
-            losses += (-pnl).max(Decimal::ZERO);
-            json!({"lot": s.lot, "lot_id": format!("invented-{}", s.lot), "symbol": s.symbol,
-                   "quantity": s.shares, "value": s.shares * price(s.lot), "pnl": pnl,
-                   "action": "rebal_sell", "exposure": us})
-        })
-        .collect();
-    let buys: Vec<_> = basket
-        .buys
-        .iter()
-        .map(|b| json!({"symbol": b.symbol, "asset_class": "US", "quantity": b.shares.to_string().parse::<u64>().unwrap(),
-                        "value": b.mark_value_usd, "exposure": us}))
-        .collect();
-    let orders: Vec<_> = basket
-        .buys
-        .iter()
-        .map(|b| json!({"symbol": b.symbol, "asset_class": "US", "shares": b.shares.to_string().parse::<u64>().unwrap(),
-                        "mark": b.mark, "limit": b.limit, "limit_value": b.limit_value_usd, "exposure": us}))
-        .collect();
-    let marks: serde_json::Map<String, Value> = basket
-        .buys
-        .iter()
-        .map(|b| (b.symbol.clone(), json!(b.mark)))
-        .collect();
-    json!({
-        "schema_version": 1, "as_of": rule["as_of"],
-        "cash_usd": rule["cash_usd"], "valued_cash_usd": rule["cash_usd"],
-        "settled_cash_usd": null, "min_cash_reserve": rule["min_cash_reserve"],
-        "lots": lots, "sells": sells, "buys": buys, "orders": orders,
-        "frozen_marks": marks,
-        "fees": rule["fees"],
-        "reported": {"gross_gains": gains, "gross_losses": losses},
-        "recent_losses": {}, "replacement_groups": {}, "blocked_buys": [],
-        "non_tradable": [], "composition": null, "tax": null
-    })
+/// The rule's basket for a proposal request, and the verifier's request for a
+/// basket, both built by the production code.
+fn rule_basket(request: &Value) -> crate::rule::Basket {
+    let request: crate::proposal::Request = serde_json::from_value(request.clone()).unwrap();
+    crate::rule::propose(crate::proposal::rule_request(&request).unwrap()).unwrap()
+}
+
+fn verifier_request(request: &Value, basket: &crate::rule::Basket) -> Request {
+    let request: crate::proposal::Request = serde_json::from_value(request.clone()).unwrap();
+    crate::proposal::verifier_request(request, basket).unwrap()
 }
 
 /// What the rule sized before: purchases in exact decimals, which the books
@@ -626,11 +534,10 @@ fn a_basket_the_decimal_sizing_left_a_few_cents_short_is_sized_to_keep_the_reser
     // Cash of 100.45 over a reserve of 100, fractional-cent marks, and a
     // commission of 0.35 cents a share: each order's rounded rows move the
     // closing cash by a few cents from the exact decimals.
-    let rule = rule_request("100.45", "100", "41.1237", "31.5695");
-    let mut basket = crate::rule::propose(serde_json::from_value(rule.clone()).unwrap()).unwrap();
-    let old = decimal_buys(&rule, &basket);
-    let new = verifier_request(&rule, &basket);
-    let result = check(new);
+    let request = proposal_request("100.45", "100", "41.1237", "31.5695");
+    let mut basket = rule_basket(&request);
+    let old = decimal_buys(&request, &basket);
+    let result = finalize(verifier_request(&request, &basket)).unwrap();
     assert!(result.violations.is_empty(), "{:?}", result.violations);
     let booking = result.booking.unwrap();
     assert!(booking.closing_usd_at_limits >= Decimal::from(100));
@@ -648,7 +555,7 @@ fn a_basket_the_decimal_sizing_left_a_few_cents_short_is_sized_to_keep_the_reser
         old.iter().map(|b| b.shares).sum::<Decimal>() > basket.buys.iter().map(|b| b.shares).sum()
     );
     basket.buys = old;
-    let result = check(verifier_request(&rule, &basket));
+    let result = finalize(verifier_request(&request, &basket)).unwrap();
     assert!(violation(&result, "budget"));
 }
 
@@ -658,17 +565,36 @@ fn rule_baskets_pass_the_budget_with_minimum_commissions_and_tight_cash() {
         ("100", "41.1237"),
         ("100.01", "47.4999"),
         ("350.55", "12.3449"),
-        ("5000", "99.9951"),
+        ("900", "99.9951"),
     ] {
-        let mut rule = rule_request(cash, "100", mark, "31.5695");
-        rule["fees"]["min_commission"] = json!("1.25");
-        let basket = crate::rule::propose(serde_json::from_value(rule.clone()).unwrap()).unwrap();
-        let result = check(verifier_request(&rule, &basket));
+        let mut request = proposal_request(cash, "100", mark, "31.5695");
+        request["fees"]["min_commission"] = json!("1.25");
+        let proposed = crate::proposal::propose(serde_json::from_value(request).unwrap()).unwrap();
         assert!(
-            result.violations.is_empty(),
+            proposed.receipt.violations.is_empty(),
             "{cash}: {:?}",
-            result.violations
+            proposed.receipt.violations
         );
-        assert!(!basket.buys.is_empty());
+        assert!(!proposed.basket.buys.is_empty());
     }
+}
+
+#[test]
+fn a_basket_that_leaves_a_company_outside_the_limit_is_rejected_for_the_company_band() {
+    let request = proposal_request("100.45", "100", "41.1237", "31.5695");
+    let basket = rule_basket(&request);
+    assert!(!basket.sells.is_empty() && !basket.buys.is_empty());
+    let result = finalize(verifier_request(&request, &basket)).unwrap();
+    assert!(
+        !violation(&result, "company_band"),
+        "{:?}",
+        result.violations
+    );
+    // The same basket booked against a limit it cannot meet.
+    let mut tight = request;
+    tight["composition"]["max_company_drift_weight"] = json!("0.001");
+    let result = finalize(verifier_request(&tight, &basket)).unwrap();
+    assert_eq!(result.status, "rejected");
+    assert!(violation(&result, "company_band"));
+    assert!(result.composition.is_some_and(|review| !review.within_band));
 }

@@ -27,6 +27,14 @@ pub struct OptimizerRequest {
     pub(crate) max_unidentified_weight: Option<Decimal>,
 }
 
+impl OptimizerRequest {
+    /// The furthest one company may stay from its policy target, as a share of
+    /// the household's value before the trades.
+    pub fn max_company_drift_weight(&self) -> Decimal {
+        self.max_company_drift_weight
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CompanyModel {
     pub before: Projection,

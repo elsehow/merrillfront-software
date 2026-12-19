@@ -579,3 +579,14 @@ def test_existing_report_import_is_a_validated_dry_run(world):
     report = Path(os.environ['MERRILLFRONT_PLAN']).parent / 'invented-report.xml'
     result = world.run('portfolio', 'import', report)
     assert not result['written'] and result['report']['status'] == 'already_active'
+
+
+def test_a_basket_the_books_reject_is_an_expected_refusal_that_names_the_companies():
+    from src.planner.optimizer.errors import PostconditionViolation
+    from src.planner.optimizer.validate import Violation
+    from src.planner.rebalance.goals import EXPECTED_ERRORS
+
+    error = PostconditionViolation((Violation('company_band', 'company:cedar, company:elm'),))
+    # `portfolio rebalance` turns these errors into an exit-2 message and a blocked goal, not a traceback.
+    assert isinstance(error, EXPECTED_ERRORS)
+    assert 'company:cedar, company:elm' in str(error)

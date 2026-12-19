@@ -32,7 +32,7 @@ class BuyAction:
     asset_class: str
     dollars: float
     exposure: tuple[tuple[str, Decimal], ...] = ()
-    # Populated only by finalize_buy_orders from the executable whole-share order.
+    # The whole-share order's shares, set by the rule from the booked basket.
     quantity: int | None = None
 
 @dataclass(frozen=True)
@@ -54,7 +54,6 @@ class TradePlan:
     tax_scenarios: dict = field(default_factory=dict)
     planning_warnings: tuple[str, ...] = ()
     composition_review: dict = field(default_factory=dict)
-    verification_context: dict = field(default_factory=dict, repr=False, compare=False)
     verification_receipt: dict = field(default_factory=dict)
     # (symbol, first long-term day as ISO text) of stocks whose consolidation
     # is held back until every gain lot earns the long-term rate this tax year.

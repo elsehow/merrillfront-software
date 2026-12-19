@@ -3,16 +3,18 @@
 The rule gives every company one target: its weight in the benchmark fund
 times the household's stock. It sells what is held above target, from the lots
 closest to their cost, and buys only the benchmark fund and the bond fund.
-This module gathers the rule's inputs and returns its basket as a trade plan.
-The order review then books the basket, reviews its companies and prices its tax.
+This module states every figure once, in one request. The rule's operation
+chooses the basket, books it on the proved books, reviews its companies and
+prices its tax, and returns the basket with the receipt. This module returns
+them as a trade plan and the whole-share orders.
 """
 from collections import Counter
-from dataclasses import replace
+from dataclasses import asdict, replace
 from decimal import Decimal
 from types import SimpleNamespace
 
 from . import clock
-from .exposure import calculate_exposure, primary_class
+from .exposure import primary_class
 from .instruments import NON_TRADABLE
 from .optimizer.native import invoke
 from .optimizer.trade_plan import BuyAction, SellAction, TradePlan
@@ -34,12 +36,12 @@ def funds(inputs):
 
 
 def sellable_lots(inputs, buys):
-    """The lots the rule may sell, as rows of its request.
+    """The lots the rule may sell, as `{lot, bond}` rows of its request.
 
     Left out: positions that cannot be traded or have no class, lots the caller
     blocked, lots of less than one share, a lot at a loss in either country
     whose symbol or an equivalent was bought inside the wash-sale window or is
-    about to be bought, and a lot the order review could not tell from another
+    about to be bought, and a lot the books could not tell from another
     (no broker lot reference and an identical twin). Rust decides which
     stock lots wait for the long-term rate.
     """
@@ -63,15 +65,22 @@ def sellable_lots(inputs, buys):
         if at_a_loss and (is_wash_restricted(lot.symbol, equivalents, recent, today)
                           or any(buy == lot.symbol or equivalents.are_equivalent(buy, lot.symbol) for buy in buys)):
             continue
-        rows.append(dict(lot=i, symbol=lot.symbol, quantity=lot.quantity, price_usd=lot.market_price,
-                         basis_usd=lot.cost_basis, holding_started=lot.holding_period_date.isoformat(),
-                         bond=asset_class == 'Bond'))
+        rows.append(dict(lot=i, bond=asset_class == 'Bond'))
     return rows
 
 
 def propose(inputs, prices, quote_dates):
-    """The rule's basket as (plan with its company review, whole-share orders)."""
-    from .optimizer.composition import _source, prepare, review
+    """The rule's booked basket as (plan with its company review, whole-share orders).
+
+    One request states the account, the quotes, the settings and the company
+    evidence. The reply's receipt is the verifier's book of the basket the rule
+    chose; a rejected receipt raises.
+    """
+    from .merrillfront_tax import _wire
+    from .optimizer.composition import _digest, _plan_id, _source, prepare, review
+    from .optimizer.errors import PostconditionViolation
+    from .optimizer.validate import Violation
+    from .optimizer.verify import _check_receipt_status, _request_id, _tax_context
 
     stock, bond = funds(inputs)
     portfolio, config, mapping = inputs.portfolio, inputs.config, inputs.mapping
@@ -83,52 +92,80 @@ def propose(inputs, prices, quote_dates):
         if symbol in blocked or symbol in NON_TRADABLE:
             raise ValueError(f'{symbol} cannot be bought now: a loss on it was realized in the last 30 days')
     packet = prepare(policy, inputs, SimpleNamespace(buy_sym_idx=(stock, bond)))
-    cash = portfolio.cash.usd_balance
-    basket = invoke('propose', dict(
-        schema_version=1, as_of=today.isoformat(), projection=packet['request']['projection'], lots=sellable_lots(inputs, (stock, bond)),
+    if packet['source_id'] != _source(portfolio):
+        raise ValueError('Frozen composition evidence differs from the source portfolio')
+    symbols = {lot.symbol for lot in portfolio.lots} | {stock, bond}
+    exposures = {symbol: mapping.get_exposure(symbol) for symbol in symbols}
+    recent_losses = {}
+    for trade in portfolio.realized_trades:
+        if trade.realized_pnl < 0:
+            recent_losses.setdefault(trade.symbol, []).append(trade.trade_date.isoformat())
+    cash = portfolio.cash
+    request = _wire(dict(
+        schema_version=1, as_of=today.isoformat(),
+        cash_usd=cash.usd_balance, valued_cash_usd=cash.amount,
+        settled_cash_usd=dict(cash.settled_balances).get('USD'), min_cash_reserve=config.min_cash_reserve,
+        lots=[dict(symbol=lot.symbol, lot_id=lot.lot_id or None,
+                   originating_reference=getattr(lot, 'originating_reference', False),
+                   quantity=lot.quantity, basis_usd=lot.cost_basis, price_usd=lot.market_price,
+                   acquired=lot.open_date.isoformat(), holding_started=lot.holding_period_date.isoformat(),
+                   exposure=exposures[lot.symbol]) for lot in portfolio.lots],
+        offered=sellable_lots(inputs, (stock, bond)),
         band={key: getattr(settings, key) for key in
               ('lower_trigger', 'lower_destination', 'upper_destination', 'upper_trigger')},
         max_gain_per_excess=settings.max_gain_per_excess, min_excess_share=settings.min_excess_share,
         trading_cost=settings.trading_cost, min_order_usd=settings.min_order_usd,
-        max_company_drift_weight=policy.max_company_drift_weight,
-        stock_buy=dict(symbol=stock, mark=prices[stock]), bond_buy=dict(symbol=bond, mark=prices[bond]),
+        stock_buy=dict(symbol=stock, mark=prices[stock], asset_class=primary_class(stock, mapping),
+                       exposure=exposures[stock]),
+        bond_buy=dict(symbol=bond, mark=prices[bond], asset_class=primary_class(bond, mapping),
+                      exposure=exposures[bond]),
         fees=dict(commission_per_share=config.commission_per_share, min_commission=config.min_commission,
                   spread_rate=config.estimated_spread_pct, limit_buffer=config.buy_limit_buffer),
-        cash_usd=cash, min_cash_reserve=config.min_cash_reserve))
+        recent_losses=recent_losses,
+        replacement_groups={symbol: sorted(inputs.equivalents.get_equivalents(symbol)) for symbol in symbols}
+        if inputs.equivalents is not None else {},
+        blocked_buys=sorted(blocked), non_tradable=sorted(NON_TRADABLE),
+        composition=packet['request'],
+        tax=_tax_context(inputs.joint_tax, portfolio, [stock, bond]) if inputs.joint_tax is not None else None))
+    reply = invoke('propose', request)
+    basket, receipt = reply['basket'], reply['receipt']
+    _check_receipt_status(receipt)
+    if receipt['violations']:
+        raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))
 
     def exposure(symbol):
         return tuple(mapping.get_exposure(symbol).items())
 
     sells = []
     for row in basket['sells']:
-        lot, shares = portfolio.lots[row['lot']], Decimal(row['shares'])
-        value = lot.market_price * shares
+        lot = portfolio.lots[row['lot']]
         sells.append(SellAction(
-            symbol=lot.symbol, asset_class=primary_class(lot.symbol, mapping), market_value=float(value),
-            pnl=float(value - lot.cost_basis * shares / lot.quantity), lot_idx=row['lot'], action='rebal_sell',
-            quantity=float(shares), exposure=exposure(lot.symbol), lot_id=lot.lot_id or None))
+            symbol=lot.symbol, asset_class=primary_class(lot.symbol, mapping),
+            market_value=float(Decimal(row['value_usd'])), pnl=float(Decimal(row['gain_usd'])),
+            lot_idx=row['lot'], action='rebal_sell', quantity=float(Decimal(row['shares'])),
+            exposure=exposure(lot.symbol), lot_id=lot.lot_id or None))
     orders = [BuyOrder(row['symbol'], primary_class(row['symbol'], mapping), int(Decimal(row['shares'])),
                        prices[row['symbol']], Decimal(row['limit']), Decimal(row['limit_value_usd']),
                        quote_dates.get(row['symbol'])) for row in basket['buys']]
-    booked = [Decimal(row['mark_value_usd']) for row in basket['buys']]
-    buys = tuple(BuyAction(o.symbol, o.asset_class, float(value), exposure(o.symbol), o.shares)
-                 for o, value in zip(orders, booked))
-    fees = Decimal(basket['measures']['estimated_fees_usd'])
-    allocation = {name: Decimal(value) for name, value in calculate_exposure(portfolio.lots, mapping).items()}
-    moved = [(s.symbol, -Decimal(str(s.market_value))) for s in sells] + [(o.symbol, value) for o, value in zip(orders, booked)]
-    for symbol, amount in moved:
-        for name, weight in mapping.get_exposure(symbol).items():
-            allocation[name] = allocation.get(name, Decimal(0)) + amount * weight
-    allocation['Cash'] = portfolio.cash.amount - sum(amount for _, amount in moved) - fees
+    buys = tuple(BuyAction(o.symbol, o.asset_class, float(o.price * o.shares), exposure(o.symbol), o.shares)
+                 for o in orders)
     plan = TradePlan(
-        sells=tuple(sells), buys=buys, post_trade_allocation={k: float(v) for k, v in allocation.items()},
+        sells=tuple(sells), buys=buys,
+        post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()},
         total_losses_harvested=sum(max(-s.pnl, 0.0) for s in sells),
-        total_gains_realized=sum(max(s.pnl, 0.0) for s in sells), transaction_cost=float(fees),
+        total_gains_realized=sum(max(s.pnl, 0.0) for s in sells),
+        transaction_cost=float(receipt['booking']['transaction_cost']),
         solver_status='rule', rule=dict(measures=basket['measures'], below_minimum=basket['below_minimum'],
-                                        outside_company_limit=basket["outside_company_limit"],
+                                        outside_company_limit=basket['outside_company_limit'],
+                                        funds=[stock, bond],
                                         # Why each lot is sold: band, company_limit or excess.
                                         reasons={str(row['lot']): row['reason'] for row in basket['sells']}),
-        deferred_for_lt=tuple((row['symbol'], row['long_term_on']) for row in basket['held_back']),
-        verification_context=dict(joint_tax=inputs.joint_tax, blocked_buys=blocked,
-                                  equivalents=inputs.equivalents, expected_source_id=_source(portfolio), as_of=today))
-    return review(plan, portfolio, packet), orders
+        deferred_for_lt=tuple((row['symbol'], row['long_term_on']) for row in basket['held_back']))
+    receipt['request_sha256'] = _request_id(request)
+    receipt['tax_context_sha256'] = _digest(request['tax']) if request['tax'] else None
+    receipt['source_sha256'] = _source(portfolio)
+    receipt['plan_sha256'] = _plan_id(plan)
+    receipt['orders_sha256'] = _digest([asdict(order) for order in orders])
+    receipt['receipt_sha256'] = _digest(receipt)
+    plan = replace(plan, verification_receipt=receipt)
+    return review(plan, portfolio, packet, native_result=receipt['composition']), orders

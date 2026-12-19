@@ -121,7 +121,7 @@ def _verified_joint_plan(model, plan, portfolio):
     from ..merrillfront_tax import _wire
 
     receipt = plan.verification_receipt
-    expected = _digest(_wire(_tax_context(model, portfolio, [b.symbol for b in plan.buys])))
+    expected = _digest(_wire(_tax_context(model, portfolio, plan.rule['funds'])))
     tax = receipt.get('tax')
     if tax is None or receipt.get('tax_context_sha256') != expected:
         raise ValueError('The rounded annual assessment is missing or its source tax evidence changed')

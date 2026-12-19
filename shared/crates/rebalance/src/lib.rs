@@ -1,6 +1,7 @@
 mod cash_rows;
 mod costs;
 mod order_terms;
+pub mod proposal;
 mod review;
 mod review_orders;
 pub mod rule;
@@ -19,8 +20,7 @@ enum Request {
     Review(Box<review::Review>),
     ExportOrderTerms(Box<order_terms::ExportOrderTerms>),
     EstimateFees(Box<costs::Request>),
-    Finalize(Box<verify::Request>),
-    Propose(Box<rule::Request>),
+    Propose(Box<proposal::Request>),
 }
 
 pub fn run(bytes: &[u8]) -> Result<Value, String> {
@@ -30,9 +30,8 @@ pub fn run(bytes: &[u8]) -> Result<Value, String> {
         Request::EstimateFees(r) => {
             serde_json::to_value(costs::estimate(*r)?).map_err(|e| e.to_string())
         }
-        Request::Finalize(r) => {
-            serde_json::to_value(verify::finalize(*r)?).map_err(|e| e.to_string())
+        Request::Propose(r) => {
+            serde_json::to_value(proposal::propose(*r)?).map_err(|e| e.to_string())
         }
-        Request::Propose(r) => serde_json::to_value(rule::propose(*r)?).map_err(|e| e.to_string()),
     }
 }

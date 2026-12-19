@@ -64,15 +64,13 @@ struct RebalanceProposal {
     warnings: Vec<Warning>,
 }
 
-finalize(proposal, frozen_buy_quotes, trading_constraints)
-    -> Result<ReviewedTradePlan, ValidationError>
 ```
 
 These are explanatory types. The literal Python API is
 `composition_workflow.propose(OptimizerInputs, prices=..., quote_dates=...)`, with
 invalid inputs raising exceptions. It wraps explicit readiness, the rule's basket
-(`rule.propose`, which calls `finplan-rebalance propose`), frozen quotes and
-`finalize_buy_orders`, which books the whole-share orders and revalidates the
+and frozen quotes. `rule.propose` makes one `finplan-rebalance propose` call,
+which chooses the basket, books its whole-share orders and revalidates the
 emitted trades. The result carries specific-lot sales, whole-share buy orders,
 allocation and cost metrics, the rounded verification receipt and composition
 evidence. `review_plan` adds the broker execution checks. A proposal is not order

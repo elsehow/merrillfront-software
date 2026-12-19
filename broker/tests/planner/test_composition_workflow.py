@@ -8,6 +8,7 @@ import pytest
 from src.planner import clock
 from src.planner.composition_demo import DAY, fixture
 from src.planner.composition_workflow import readiness, propose
+from src.planner.optimizer.errors import PostconditionViolation
 
 
 @pytest.fixture
@@ -162,9 +163,11 @@ def test_signed_ledger_company_limit_holds_both_sides_and_a_coarse_purchase_is_r
     result=proposal.plan.composition_review['result']
     assert result['within_band'] and proposal.plan.rule['reasons']=={'0':'company_limit'}
     assert {k:D(v) for k,v in result['fixed_target_drift_usd'].items()}=={'company:cedar':D('51.5'),'company:elm':D('-56.5')}
-    # At a hundred dollars a share the same proceeds buy six shares, and Elm stays 71.50 below: the emitted orders are refused.
-    with pytest.raises(ValueError,match='breach company drift band'):
+    # At a hundred dollars a share the same proceeds buy six shares, and Elm stays 71.50 below: the booked basket is refused.
+    with pytest.raises(PostconditionViolation) as refused:
         propose(signed,prices={**prices,'VT':D(100)},quote_dates=dates)
+    assert [v.kind for v in refused.value.violations]==['company_band']
+    assert 'company:elm' in str(refused.value)
 
 
 def test_economic_readiness_cli_matches_broker_and_retains_blocked_report(case,tmp_path):

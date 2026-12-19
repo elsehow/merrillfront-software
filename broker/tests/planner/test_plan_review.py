@@ -10,6 +10,7 @@ from src.planner.optimizer.native import export_order_terms
 from src.planner.plan_review import review_plan
 from src.planner.prices import _Cache
 from src.planner.ca_ledger import bank_before_year
+from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
 
 def fixture():
@@ -97,22 +98,15 @@ def test_assessed_year_is_not_debited_twice():
         bank_before_year(D(100000), History(), 2026, None)
 
 
-def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
-    from types import SimpleNamespace
-    from src.planner.config import SymbolMapping
-    from src.planner.optimizer.trade_plan import BuyAction
-    from src.planner.optimizer.types import BuyOrder
-    from src.planner.orders import finalize_buy_orders
-    plan, book = fixture()
-    cfg = SimpleNamespace(buy_limit_buffer=D('.03'), min_cash_reserve=D(0), min_commission=D('.35'),
-                          commission_per_share=D('.0035'), estimated_spread_pct=D(0))
-    plan = replace(plan, sells=(), buys=(BuyAction('VTI', 'US', 1000),),
-                   total_gains_realized=0, post_trade_allocation={'US': 11000, 'Cash': 4000})
-    mapping = SymbolMapping({'VTI': {'US': D(1)}}, {}, True)
-    orders = [BuyOrder('VTI', 'US', 9, D(100), D(103), D(927), book.price_as_of)]
-    result = finalize_buy_orders(plan, book, orders, cfg, mapping)
+def test_whole_share_buys_are_booked_and_post_allocation_matches_orders(case):
+    from src.planner import rule
+    from src.planner.composition_demo import DAY
     from src.planner.optimizer.verify import check_receipt_binding
+    book = case.portfolio
+    prices = {s: D(10) for s in case.composition_policy.security_classes}
+    result, orders = rule.propose(case, prices, {s: DAY.isoformat() for s in prices})
     receipt = result.verification_receipt
+    assert orders and result.sells
     assert result.transaction_cost == float(receipt['booking']['transaction_cost'])
     assert result.post_trade_allocation == {k: float(v) for k, v in receipt['allocation'].items()}
     check_receipt_binding(result, book, orders)
@@ -120,10 +114,10 @@ def test_whole_share_buys_are_revalidated_and_post_allocation_matches_orders():
     with pytest.raises(ValueError, match='stale'):
         check_receipt_binding(replace(result, post_trade_allocation=changed), book, orders)
     assert [b.quantity for b in result.buys] == [o.shares for o in orders]
-    invested = sum(float(o.price * o.shares) for o in orders)
-    assert result.post_trade_allocation['US'] == 10000 + invested
     assert sum(result.post_trade_allocation.values()) == pytest.approx(float(book.total_value) - result.transaction_cost)
-    assert sum(o.limit_price * o.shares + max(cfg.min_commission, cfg.commission_per_share * o.shares) for o in orders) <= book.cash.usd_balance
+    cfg = case.config
+    assert sum(o.limit_price * o.shares + max(cfg.min_commission, cfg.commission_per_share * o.shares)
+               for o in orders) <= book.cash.usd_balance + D(str(sum(s.market_value for s in result.sells)))
 
 
 def test_originating_order_is_not_a_persistent_broker_lot_id():
@@ -133,21 +127,3 @@ def test_originating_order_is_not_a_persistent_broker_lot_id():
     assert row['broker_lot_id'] is None
     assert row['originating_reference'] == 'broker-123'
     assert row['matching_reference'] == 'origin_date_quantity_basis'
-
-
-def test_order_limits_must_be_funded_in_usd_cash_above_the_reserve():
-    from types import SimpleNamespace
-    from src.planner.config import SymbolMapping
-    from src.planner.optimizer.errors import PostconditionViolation
-    from src.planner.optimizer.trade_plan import BuyAction
-    from src.planner.optimizer.types import BuyOrder
-    from src.planner.orders import finalize_buy_orders
-    plan, book = fixture()
-    cfg = SimpleNamespace(buy_limit_buffer=D('.03'), min_cash_reserve=D(0), min_commission=D('.35'),
-                          commission_per_share=D('.0035'), estimated_spread_pct=D(0))
-    plan = replace(plan, sells=(), buys=(BuyAction('VTI', 'US', 1000),), total_gains_realized=0)
-    mapping = SymbolMapping({'VTI': {'US': D(1)}}, {}, True)
-    # At marks the book can pay 980 for ten shares, but their limits cost 1009.40 of the 1000 USD held.
-    orders = [BuyOrder('VTI', 'US', 10, D(98), D('100.94'), D('1009.40'), book.price_as_of)]
-    with pytest.raises(PostconditionViolation, match='exceed available USD cash'):
-        finalize_buy_orders(plan, book, orders, cfg, mapping)
