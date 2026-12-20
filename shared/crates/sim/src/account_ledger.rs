@@ -56,6 +56,7 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{self, Annual, Assessor, Cash, Pay, State, Tallies, Tax as TaxBill, Who};
+use books::lots::PURCHASE_HOLDING;
 use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
@@ -79,6 +80,8 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
+#[cfg(test)]
+mod oracle;
 mod owners;
 mod wages;
 pub(crate) use books::postings::RATE;
@@ -89,7 +92,6 @@ pub use wages::Wages;
 
 type Shares = [f64; 2];
 
-const PURCHASE_HOLDING: usize = 2;
 const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
 
 use books::postings::{BOND, CASH, STOCK};
@@ -1141,7 +1143,7 @@ impl Ledger {
                 self.books
                     .iter()
                     .filter(|book| book.owned()[i] > 0)
-                    .map(|book| book.lots.len())
+                    .map(|book| book.index.lots.len())
                     .sum(),
             )
         });
@@ -1359,7 +1361,7 @@ mod tests {
             l.price[BOND] = price;
             let error = crate::runner::accounts::review(&mut l, 0, 1., 0.).unwrap_err();
             assert!(error.contains("quantity"));
-            assert!(l.books[BOND].lots.is_empty());
+            assert!(l.books[BOND].index.lots.is_empty());
         }
     }
 

@@ -6411,18 +6411,23 @@ def Books.sell_and_sweep
   else ok (sale, self1)
 
 /-- [books::lots::GROUP]
-    Source: 'src/lots.rs', lines 5:0-5:27
+    Source: 'src/lots.rs', lines 6:0-6:27
     Visibility: public -/
 @[global_simps, irreducible] def lots.GROUP : Std.Usize := 8#usize
 
+/-- [books::lots::CANADA]
+    Source: 'src/lots.rs', lines 9:0-9:28
+    Visibility: public -/
+@[global_simps, irreducible] def lots.CANADA : Std.Usize := 1#usize
+
 /-- [books::lots::shard]:
-    Source: 'src/lots.rs', lines 10:0-12:1
+    Source: 'src/lots.rs', lines 11:0-13:1
     Visibility: public -/
 def lots.shard (pool : Std.Usize) : Result Std.Usize := do
   pool / lots.GROUP
 
 /-- Trait declaration: [books::lots::SaleBook]
-    Source: 'src/lots.rs', lines 14:0-19:1
+    Source: 'src/lots.rs', lines 15:0-20:1
     Visibility: public -/
 structure lots.SaleBook (Self : Type _) (Self_Receipt : Type _) where
   held : Self → Std.Usize → Std.Usize → Result Std.U64
@@ -6430,19 +6435,81 @@ structure lots.SaleBook (Self : Type _) (Self_Receipt : Type _) where
     (Self_Receipt × Self)
 
 /-- Trait declaration: [books::lots::Proceeds]
-    Source: 'src/lots.rs', lines 21:0-23:1
+    Source: 'src/lots.rs', lines 22:0-24:1
     Visibility: public -/
 structure lots.Proceeds (Self : Type _) where
   cents : Self → Std.U64 → Result Std.U64
 
 /-- Trait declaration: [books::lots::PoolBook]
-    Source: 'src/lots.rs', lines 25:0-27:1
+    Source: 'src/lots.rs', lines 26:0-28:1
     Visibility: public -/
 structure lots.PoolBook (Self : Type _) where
   pool_entry : Self → Std.Usize → Std.Usize → Result (Std.U64 × Std.U64)
 
+/-- Trait declaration: [books::lots::Intake]
+    Source: 'src/lots.rs', lines 31:0-35:1
+    Visibility: public -/
+structure lots.Intake (Self : Type _) where
+  slots : Self → Std.Usize → Result Std.Usize
+  acquire : Self → Std.Usize → Std.Usize → Std.U64 → Std.U64 → Array
+    Std.U64 2#usize → Result Self
+
+/-- [books::lots::{impl books::lots::SaleBook<books::Sale> for books::Books}::held]:
+    Source: 'src/lots.rs', lines 40:4-42:5
+    Visibility: public -/
+def Books.Insts.BooksLotsSaleBookSale.held
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) :
+  Result Std.U64
+  := do
+  Books.shares self account slot
+
+/-- [books::lots::{impl books::lots::SaleBook<books::Sale> for books::Books}::sell]:
+    Source: 'src/lots.rs', lines 44:4-49:5
+    Visibility: public -/
+def Books.Insts.BooksLotsSaleBookSale.sell
+  (self : Books) (account : Std.Usize) (slot : Std.Usize) (take1 : Std.U64)
+  (proceeds : Std.U64) :
+  Result (Sale × Books)
+  := do
+  let (o, self1) ← Books.sell_and_sweep self account slot take1 proceeds
+  match o with
+  | none => fail panic
+  | some sale => ok (sale, self1)
+
+/-- [books::lots::{impl books::lots::PoolBook for books::Books}::pool_entry]:
+    Source: 'src/lots.rs', lines 53:4-55:5
+    Visibility: public -/
+def Books.Insts.BooksLotsPoolBook.pool_entry
+  (self : Books) (pool : Std.Usize) (owner : Std.Usize) :
+  Result (Std.U64 × Std.U64)
+  := do
+  Books.entry self lots.CANADA owner (Key.Pool pool)
+
+/-- [books::lots::{impl books::lots::Intake for books::Books}::slots]:
+    Source: 'src/lots.rs', lines 59:4-61:5
+    Visibility: public -/
+def Books.Insts.BooksLotsIntake.slots
+  (self : Books) (holding : Std.Usize) : Result Std.Usize := do
+  Books.slots self holding
+
+/-- [books::lots::{impl books::lots::Intake for books::Books}::acquire]:
+    Source: 'src/lots.rs', lines 63:4-68:5
+    Visibility: public -/
+def Books.Insts.BooksLotsIntake.acquire
+  (self : Books) (holding : Std.Usize) (pool : Std.Usize) (day : Std.U64)
+  (q : Std.U64) (basis : Array Std.U64 2#usize) :
+  Result Books
+  := do
+  let i ← Array.index_usize basis 0#usize
+  let costs ← alloc.vec.Vec.push (alloc.vec.Vec.new Std.U64) i
+  let i1 ← Array.index_usize basis 1#usize
+  let costs1 ← alloc.vec.Vec.push costs i1
+  let (b, self1) ← Books.acquire self holding pool day q 0#u64 costs1
+  massert b
+  ok self1
+
 /-- [books::lots::Selection]
-    Source: 'src/lots.rs', lines 29:0-33:1
+    Source: 'src/lots.rs', lines 71:0-75:1
     Visibility: public -/
 structure lots.Selection where
   pool : Std.Usize
@@ -6450,13 +6517,13 @@ structure lots.Selection where
   slot : Std.Usize
 
 /-- Trait declaration: [books::lots::SaleTicket]
-    Source: 'src/lots.rs', lines 35:0-37:1
+    Source: 'src/lots.rs', lines 77:0-79:1
     Visibility: public -/
 structure lots.SaleTicket (Self : Type _) where
   select : Self → Result lots.Selection
 
 /-- [books::lots::Ticket]
-    Source: 'src/lots.rs', lines 41:0-46:1
+    Source: 'src/lots.rs', lines 83:0-88:1
     Visibility: public -/
 structure lots.Ticket (M : Type _) where
   holding : Std.Usize
@@ -6465,14 +6532,14 @@ structure lots.Ticket (M : Type _) where
   metadata : M
 
 /-- [books::lots::{impl books::lots::SaleTicket for books::lots::Ticket<M>}::select]:
-    Source: 'src/lots.rs', lines 49:4-55:5
+    Source: 'src/lots.rs', lines 91:4-97:5
     Visibility: public -/
 def lots.Ticket.Insts.BooksLotsSaleTicket.select
   {M : Type _} (self : lots.Ticket M) : Result lots.Selection := do
   ok { pool := self.pool, account := self.holding, slot := self.slot }
 
 /-- [books::lots::Sale]
-    Source: 'src/lots.rs', lines 58:0-62:1
+    Source: 'src/lots.rs', lines 100:0-104:1
     Visibility: public -/
 structure lots.Sale (R : Type _) where
   left : Std.U64
@@ -6480,7 +6547,7 @@ structure lots.Sale (R : Type _) where
   receipt : R
 
 /-- [books::lots::sell_lot]:
-    Source: 'src/lots.rs', lines 65:0-85:1
+    Source: 'src/lots.rs', lines 107:0-127:1
     Visibility: public -/
 def lots.sell_lot
   {B : Type _} {T1 : Type _} {Clause0_Receipt : Type _} (SaleBookInst :
@@ -6512,7 +6579,7 @@ def lots.sell_lot
     ok (some { left := i1, exhausted := (take1 = held), receipt }, records1)
 
 /-- Trait declaration: [books::lots::Observe]
-    Source: 'src/lots.rs', lines 89:0-91:1
+    Source: 'src/lots.rs', lines 131:0-133:1
     Visibility: public -/
 structure lots.Observe (Self : Type _) (B : Type _) (T : Type _) (R : Type _)
   (Self_Clause0_Receipt : Type _) where
@@ -6520,7 +6587,7 @@ structure lots.Observe (Self : Type _) (B : Type _) (T : Type _) (R : Type _)
   observe : Self → Slice B → T → R → Result Self
 
 /-- [books::lots::liquidate]: loop body 0:
-    Source: 'src/lots.rs', lines 104:4-116:5
+    Source: 'src/lots.rs', lines 146:4-158:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.liquidate_loop.body
@@ -6550,7 +6617,7 @@ def lots.liquidate_loop.body
   else ok (done (left, records, active, observe))
 
 /-- [books::lots::liquidate]: loop 0:
-    Source: 'src/lots.rs', lines 104:4-116:5
+    Source: 'src/lots.rs', lines 146:4-158:5
     Visibility: public -/
 @[rust_loop]
 def lots.liquidate_loop
@@ -6570,7 +6637,7 @@ def lots.liquidate_loop
     (records, active, left, observe)
 
 /-- [books::lots::liquidate]:
-    Source: 'src/lots.rs', lines 95:0-118:1
+    Source: 'src/lots.rs', lines 137:0-160:1
     Visibility: public -/
 @[reducible]
 def lots.liquidate
@@ -6587,7 +6654,7 @@ def lots.liquidate
     records tickets active left full quote observe
 
 /-- [books::lots::refresh_entry]:
-    Source: 'src/lots.rs', lines 121:0-125:1 -/
+    Source: 'src/lots.rs', lines 163:0-167:1 -/
 def lots.refresh_entry
   (total1 : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))
   (current : (Std.U64 × Std.U64)) :
@@ -6603,7 +6670,7 @@ def lots.refresh_entry
   ok ((i7, i9), current)
 
 /-- [books::lots::refresh_pool_entry]:
-    Source: 'src/lots.rs', lines 127:0-136:1
+    Source: 'src/lots.rs', lines 169:0-178:1
     Visibility: public -/
 def lots.refresh_pool_entry
   {B : Type _} (PoolBookInst : lots.PoolBook B) (records : Slice B)
@@ -6616,6 +6683,29 @@ def lots.refresh_pool_entry
   let current ← PoolBookInst.pool_entry t pool owner
   lots.refresh_entry total1 cached current
 
+/-- [books::lots::{impl books::lots::Proceeds for u64}::cents]:
+    Source: 'src/lots.rs', lines 182:4-187:5
+    Visibility: public -/
+def U64.Insts.BooksLotsProceeds.cents
+  (self : Std.U64) (take1 : Std.U64) : Result Std.U64 := do
+  let o ← postings.worth take1 self
+  match o with
+  | none => ok core.num.U64.MAX
+  | some cents => ok cents
+
+/-- [books::lots::PURCHASE_HOLDING]
+    Source: 'src/lots.rs', lines 191:0-191:38
+    Visibility: public -/
+@[global_simps, irreducible] def lots.PURCHASE_HOLDING : Std.Usize := 2#usize
+
+/-- [books::lots::Scheduling]
+    Source: 'src/lots.rs', lines 195:0-212:1
+    Visibility: public -/
+structure lots.Scheduling where
+  day : Std.U64
+  cost : Std.U64
+  entered : Std.U64
+
 /-- [books::postings::LotKey]
     Source: 'src/postings.rs', lines 131:0-135:1
     Visibility: public -/
@@ -6623,6 +6713,34 @@ structure postings.LotKey where
   cost : Std.U64
   day : Std.U64
   entered : Std.U64
+
+/-- [books::lots::{books::lots::Scheduling}::key]:
+    Source: 'src/lots.rs', lines 215:4-221:5
+    Visibility: public -/
+def lots.Scheduling.key (self : lots.Scheduling) : Result postings.LotKey := do
+  ok { cost := self.cost, day := self.day, entered := self.entered }
+
+/-- [books::lots::Index]
+    Source: 'src/lots.rs', lines 227:0-236:1
+    Visibility: public -/
+structure lots.Index where
+  lots : alloc.vec.Vec (lots.Ticket lots.Scheduling)
+  pools : alloc.vec.Vec (Array (Std.U64 × Std.U64) 2#usize)
+  totals : Array (Std.U64 × Std.U64) 2#usize
+  purchase_pool : Std.Usize
+  received : Std.U64
+
+/-- [books::lots::fits]:
+    Source: 'src/lots.rs', lines 240:0-248:1 -/
+def lots.fits (a : Std.U64) (b : Std.U64) (extra : Std.U64) : Result Bool := do
+  let o ← lift (U64.checked_add a b)
+  match o with
+  | none => ok false
+  | some both =>
+    let o1 ← lift (U64.checked_add both extra)
+    match o1 with
+    | none => ok false
+    | some _ => ok true
 
 /-- [books::postings::sells_before]:
     Source: 'src/postings.rs', lines 140:0-148:1
@@ -6635,6 +6753,205 @@ def postings.sells_before
     if a.day != b.day
     then ok (a.day > b.day)
     else ok (a.entered > b.entered)
+
+/-- [books::lots::insertion_point]: loop body 0:
+    Source: 'src/lots.rs', lines 257:4-264:5 -/
+@[rust_loop_body]
+def lots.insertion_point_loop.body
+  (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
+  (lo : Std.Usize) (hi : Std.Usize) :
+  Result (ControlFlow (Std.Usize × Std.Usize) Std.Usize)
+  := do
+  if lo < hi
+  then
+    let i ← hi - lo
+    let i1 ← i / 2#usize
+    let mid ← lo + i1
+    let t ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
+        lots.Scheduling)) list mid
+    let lk ← lots.Scheduling.key t.metadata
+    let b ← postings.sells_before key lk
+    if b
+    then let lo1 ← mid + 1#usize
+         ok (cont (lo1, hi))
+    else ok (cont (lo, mid))
+  else ok (done lo)
+
+/-- [books::lots::insertion_point]: loop 0:
+    Source: 'src/lots.rs', lines 257:4-264:5 -/
+@[rust_loop]
+def lots.insertion_point_loop
+  (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
+  (lo : Std.Usize) (hi : Std.Usize) :
+  Result Std.Usize
+  := do
+  loop
+    (fun (lo1, hi1) => lots.insertion_point_loop.body list key lo1 hi1)
+    (lo, hi)
+
+/-- [books::lots::insertion_point]:
+    Source: 'src/lots.rs', lines 254:0-266:1 -/
+def lots.insertion_point
+  (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
+  :
+  Result Std.Usize
+  := do
+  let hi := alloc.vec.Vec.len list
+  lots.insertion_point_loop list key 0#usize hi
+
+/-- [books::lots::refresh]:
+    Source: 'src/lots.rs', lines 270:0-285:1
+    Visibility: public -/
+def lots.refresh
+  {S : Type _} (PoolBookInst : lots.PoolBook S) (index : lots.Index)
+  (records : Slice S) (pool : Std.Usize) :
+  Result lots.Index
+  := do
+  let (p, index_mut_back) ← Array.index_mut_usize index.totals 0#usize
+  let (a, index_mut_back1) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Array
+      (Std.U64 × Std.U64) 2#usize)) index.pools pool
+  let (p1, index_mut_back2) ← Array.index_mut_usize a 0#usize
+  let (p2, p3) ←
+    lots.refresh_pool_entry PoolBookInst records p p1 pool 0#usize
+  let a1 := index_mut_back p2
+  let (p4, index_mut_back3) ← Array.index_mut_usize a1 1#usize
+  let a2 := index_mut_back2 p3
+  let v := index_mut_back1 a2
+  let (a3, index_mut_back4) ←
+    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Array
+      (Std.U64 × Std.U64) 2#usize)) v pool
+  let (p5, index_mut_back5) ← Array.index_mut_usize a3 1#usize
+  let (p6, p7) ←
+    lots.refresh_pool_entry PoolBookInst records p4 p5 pool 1#usize
+  let a4 := index_mut_back5 p7
+  let v1 := index_mut_back4 a4
+  let a5 := index_mut_back3 p6
+  ok { index with pools := v1, totals := a5 }
+
+/-- [books::lots::receive]:
+    Source: 'src/lots.rs', lines 289:0-330:1
+    Visibility: public -/
+def lots.receive
+  {S : Type _} (IntakeInst : lots.Intake S) (PoolBookInst : lots.PoolBook S)
+  (index : lots.Index) (records : Slice S) (holding : Std.Usize)
+  (pool : Std.Usize) (day : Std.U64) (q : Std.U64)
+  (basis : Array Std.U64 2#usize) (cost : Std.U64) :
+  Result ((core.result.Result Unit Str) × lots.Index × (Slice S))
+  := do
+  if q = 0#u64
+  then
+    ok (core.result.Result.Err (toStr
+      "unrepresentable scheduled lot quantity"), index, records)
+  else
+    if q = core.num.U64.MAX
+    then
+      ok (core.result.Result.Err (toStr
+        "unrepresentable scheduled lot quantity"), index, records)
+    else
+      let i ← Array.index_usize basis 0#usize
+      if i = core.num.U64.MAX
+      then
+        ok (core.result.Result.Err (toStr
+          "unrepresentable scheduled lot cost"), index, records)
+      else
+        let i1 ← Array.index_usize basis 1#usize
+        if i1 = core.num.U64.MAX
+        then
+          ok (core.result.Result.Err (toStr
+            "unrepresentable scheduled lot cost"), index, records)
+        else
+          let (i2, i3) ← Array.index_usize index.totals 0#usize
+          let (i4, i5) ← Array.index_usize index.totals 1#usize
+          let b ← lots.fits i2 i4 q
+          if b
+          then
+            let i6 ← Array.index_usize basis lots.CANADA
+            let b1 ← lots.fits i3 i5 i6
+            if b1
+            then
+              let i7 ← lots.shard pool
+              let t ← Slice.index_usize records i7
+              let slot ← IntakeInst.slots t holding
+              let (t1, index_mut_back) ← Slice.index_mut_usize records i7
+              let t2 ← IntakeInst.acquire t1 holding pool day q basis
+              let records1 := index_mut_back t2
+              let index1 ← lots.refresh PoolBookInst index records1 pool
+              let i8 ← index1.received + 1#u64
+              let lk ←
+                lots.Scheduling.key { day, cost, entered := index1.received }
+              let «at» ← lots.insertion_point index1.lots lk
+              let v ←
+                alloc.vec.Vec.insert index1.lots «at»
+                  ({
+                     holding,
+                     slot,
+                     pool,
+                     metadata := { day, cost, entered := index1.received }
+                   } : lots.Ticket lots.Scheduling)
+              ok (core.result.Result.Ok (),
+                { index1 with lots := v, received := i8 }, records1)
+            else
+              ok (core.result.Result.Err (toStr
+                "scheduled holdings exceed the book range"), index, records)
+          else
+            ok (core.result.Result.Err (toStr
+              "scheduled holdings exceed the book range"), index, records)
+
+/-- [books::lots::buy]:
+    Source: 'src/lots.rs', lines 334:0-362:1
+    Visibility: public -/
+def lots.buy
+  {S : Type _} (IntakeInst : lots.Intake S) (PoolBookInst : lots.PoolBook S)
+  (index : lots.Index) (records : Slice S) (cents : Std.U64) (quote : Std.U64)
+  (fx : Std.U64) (day : Std.U64) :
+  Result ((core.result.Result Unit Str) × lots.Index × (Slice S))
+  := do
+  if cents = 0#u64
+  then ok (core.result.Result.Ok (), index, records)
+  else
+    let o ← postings.units_for cents quote
+    match o with
+    | none =>
+      ok (core.result.Result.Err (toStr
+        "unrepresentable scheduled lot quantity"), index, records)
+    | some q =>
+      let o1 ← postings.convert cents fx
+      match o1 with
+      | none =>
+        ok (core.result.Result.Err (toStr
+          "unrepresentable scheduled lot cost"), index, records)
+      | some canadian =>
+        lots.receive IntakeInst PoolBookInst index records
+          lots.PURCHASE_HOLDING index.purchase_pool day q
+          (Array.make 2#usize [ cents, canadian ]) quote
+
+/-- [books::lots::total_units]:
+    Source: 'src/lots.rs', lines 365:0-367:1
+    Visibility: public -/
+def lots.total_units (index : lots.Index) : Result Std.U64 := do
+  let (i, _) ← Array.index_usize index.totals 0#usize
+  let (i1, _) ← Array.index_usize index.totals 1#usize
+  i + i1
+
+/-- [books::lots::owned]:
+    Source: 'src/lots.rs', lines 370:0-372:1
+    Visibility: public -/
+def lots.owned (index : lots.Index) : Result (Array Std.U64 2#usize) := do
+  let (i, _) ← Array.index_usize index.totals 0#usize
+  let (i1, _) ← Array.index_usize index.totals 1#usize
+  ok (Array.make 2#usize [ i, i1 ])
+
+/-- [books::lots::worth]:
+    Source: 'src/lots.rs', lines 376:0-381:1
+    Visibility: public -/
+def lots.worth (index : lots.Index) (quote : Std.U64) : Result Std.U64 := do
+  let i ← lots.total_units index
+  let o ← postings.worth i quote
+  match o with
+  | none => ok core.num.U64.MAX
+  | some cents => ok cents
 
 /-- [books::postings::cost_of_a_share]:
     Source: 'src/postings.rs', lines 152:0-154:1

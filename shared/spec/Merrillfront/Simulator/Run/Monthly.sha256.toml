@@ -3,6 +3,6 @@
 "crates/sim/src/runner/accounts.rs" = "9efbbb28f45e4c04e4e8e62103ae8278322af3612a4a6c99db2e20967ca44307"
 "crates/sim/src/runner/accounts/turn.rs" = "82e20be980c744877950efe5f7a3802bea2a3c05d5117a52f9bf182ed98d659c"
 "crates/sim/src/runner/accounts/settlement.rs" = "0eed4ace92e3004234751e397ca4715f8c719b244fec9d79af1bed0c98ae8638"
-"crates/sim/src/account_ledger.rs" = "638fcb6621a833a5a4038237c7749d1290e76fd0777e48427a5b5febcfd0e842"
-"crates/sim/src/account_ledger/holdings.rs" = "20002a980d15b26741b9d918a75c066b0ec58e54a8cf37233156df70c8fc1a76"
+"crates/sim/src/account_ledger.rs" = "6e47ccafa29e97166e5979b0abe5a5b45ad5a75bb2d115ba0a758617d23c73e9"
+"crates/sim/src/account_ledger/holdings.rs" = "3db183d5f855ab767d7eeef98e2740a3d85fee0c3f64afa48081b6c9a215f670"
 "spec/Merrillfront/Simulator/Run/Monthly.lean" = "cfa2a9ef72717917c71b85f14d480d76096b2e47b782416a23ba4cf1956db3f7"

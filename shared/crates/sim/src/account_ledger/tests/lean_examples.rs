@@ -114,7 +114,9 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
 /// The step-up of each lot and the pooled Canadian cost, after Ada's death.
 fn lots_after(book: &Ledger, sleeve: usize) -> Vec<(f64, f64)> {
     let holdings = &book.books[sleeve];
-    let mut lots: Vec<_> = (0..holdings.lots.len()).map(|i| holdings.lot(i)).collect();
+    let mut lots: Vec<_> = (0..holdings.index.lots.len())
+        .map(|i| holdings.lot(i))
+        .collect();
     lots.sort_by(|a, b| a.0.total_cmp(&b.0));
     lots
 }
@@ -249,8 +251,8 @@ fn opening_cash_beside_a_lot_stays_cash_with_its_amount_as_basis() {
     assert_eq!(with_cash.total(), 18_000.);
     assert_eq!(with_cash.balances()[0][CASH], 9_000.);
     // The cash is no lot, and no sleeve holds a share of it.
-    assert!(with_cash.books[BOND].lots.is_empty());
-    assert_eq!(with_cash.books[STOCK].lots.len(), 1);
+    assert!(with_cash.books[BOND].index.lots.is_empty());
+    assert_eq!(with_cash.books[STOCK].index.lots.len(), 1);
     assert_eq!(with_cash.tax_on_gains_to_date(1.), 0.);
     let mut last = with_cash.clone();
     near(last.close_tax_year(11, 1., true), 18_000.);

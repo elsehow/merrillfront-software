@@ -9,11 +9,10 @@ use crate::{
     realization::{Inheritance, date_of, is_long_term},
 };
 use books::lots::{
-    GROUP, Observe, PoolBook, SaleBook, Ticket, liquidate, refresh_pool_entry, shard,
+    self, GROUP, Index, Intake, Observe, PoolBook, SaleBook, Scheduling, Ticket, liquidate,
+    refresh_pool_entry, shard,
 };
-use books::postings::{
-    LotKey, convert, cost_of_a_share, sells_before, units_for, units_to_raise, worth,
-};
+use books::postings::{convert, cost_of_a_share, sells_before, units_to_raise, worth};
 use books::year::{Gains, Rows, clamp, deemed, deemed_gain, gain_of, record};
 use books::{Books, Key, Part};
 use std::sync::{Arc, OnceLock};
@@ -44,36 +43,6 @@ impl Observe<Shard, Ticket<Scheduling>, books::Sale> for SaleEffects<'_> {
                 books::amount_of(i, &sold.costs[CANADA]),
             );
             record(self.gains, self.rows, i, term, us, ca);
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Scheduling {
-    /// The day the lot was acquired, as `day` counts it (the date a step-up
-    /// may move); `date_of` gives the date back.
-    pub(super) day: u64,
-    /// A sale takes the lot with the highest US cost of a share first: the
-    /// price it was bought at, or stepped up to at a death, or for a lot held
-    /// at the start its cost divided by its units, rounded to 1e-8 of a cent
-    /// (`cost`, in the units of a quote). At an equal cost it takes the lot
-    /// acquired later (the `day` the ticket carries, which a step-up may
-    /// move), then the one `entered` later. No floating point; no Lean
-    /// statement of the rule exists yet. The cost is set on receipt or at a
-    /// step-up and a partial sale leaves it. The list is kept ascending by
-    /// this order and sold from its end.
-    cost: u64,
-    /// Distinct for every lot of these holdings, never changed, so the order
-    /// is total and does not depend on the stability of a sort.
-    entered: u64,
-}
-
-impl Scheduling {
-    fn key(&self) -> LotKey {
-        LotKey {
-            cost: self.cost,
-            day: self.day,
-            entered: self.entered,
         }
     }
 }
@@ -123,19 +92,27 @@ impl SaleBook for Shard {
     type Receipt = books::Sale;
 
     fn held(&self, account: usize, slot: usize) -> u64 {
-        self.0.shares(account, slot)
+        SaleBook::held(&*self.0, account, slot)
     }
 
     fn sell(&mut self, account: usize, slot: usize, take: u64, proceeds: u64) -> Self::Receipt {
-        Arc::make_mut(&mut self.0)
-            .sell_and_sweep(account, slot, take, proceeds)
-            .expect("held lot")
+        SaleBook::sell(Arc::make_mut(&mut self.0), account, slot, take, proceeds)
     }
 }
 
 impl PoolBook for Shard {
     fn pool_entry(&self, pool: usize, owner: usize) -> (u64, u64) {
-        self.0.entry(CANADA, owner, Key::Pool(pool))
+        PoolBook::pool_entry(&*self.0, pool, owner)
+    }
+}
+
+impl Intake for Shard {
+    fn slots(&self, holding: usize) -> usize {
+        Intake::slots(&*self.0, holding)
+    }
+
+    fn acquire(&mut self, holding: usize, pool: usize, day: u64, q: u64, basis: [u64; 2]) {
+        Intake::acquire(Arc::make_mut(&mut self.0), holding, pool, day, q, basis)
     }
 }
 
@@ -145,17 +122,9 @@ pub(super) struct Holdings {
     /// cost operation crosses properties. A simulation fork shares each
     /// untouched property until its first trade.
     records: Vec<Shard>,
-    /// Ascending in the sale order (`Scheduling`): the lot sold first is last.
-    pub(super) lots: Vec<Ticket<Scheduling>>,
-    /// Read index, refreshed only from Books::entry. The proved book
-    /// keeps pools as a sparse list. Look up a changed pool once instead
-    /// of scanning the list for every lot at every monthly valuation.
-    pools: Vec<[(u64, u64); 2]>,
-    totals: [(u64, u64); 2],
-    purchase_pool: usize,
+    /// The lots in sale order and the cached pool entries and totals.
+    pub(super) index: Index,
     marks: OnceLock<Arc<[Vec<Mark>; 2]>>,
-    /// The number of lots ever received, the next lot's `entered`.
-    received: u64,
 }
 
 fn units(q: u64) -> f64 {
@@ -198,12 +167,14 @@ impl Holdings {
         let empty = Arc::new(records);
         Self {
             records: vec![Shard(empty); pools.div_ceil(GROUP)],
-            lots: vec![],
-            pools: vec![[(0, 0); 2]; pools],
-            totals: [(0, 0); 2],
-            purchase_pool,
+            index: Index {
+                lots: vec![],
+                pools: vec![[(0, 0); 2]; pools],
+                totals: [(0, 0); 2],
+                purchase_pool,
+                received: 0,
+            },
             marks: OnceLock::new(),
-            received: 0,
         }
     }
 
@@ -238,47 +209,20 @@ impl Holdings {
         basis: [u64; 2],
         cost: u64,
     ) -> Result<(), &'static str> {
-        if q == 0 || q == u64::MAX {
-            return Err("unrepresentable scheduled lot quantity");
-        }
-        if basis.contains(&u64::MAX) {
-            return Err("unrepresentable scheduled lot cost");
-        }
-        // Combined totals fit even after passing everything to one owner.
-        for (k, extra) in [q, basis[CANADA]].into_iter().enumerate() {
-            let existing = self.totals.map(|(units, cost)| [units, cost][k]);
-            if existing[0]
-                .checked_add(existing[1])
-                .and_then(|v| v.checked_add(extra))
-                .is_none()
-            {
-                return Err("scheduled holdings exceed the book range");
-            }
-        }
-        let r = Arc::make_mut(&mut self.records[shard(pool)].0);
-        let slot = r.slots(holding);
-        let day = day(date);
-        assert!(r.acquire(holding, pool, day, q, 0, &basis.to_vec()));
-        self.refresh(pool);
-        let ticket = Ticket {
+        let received = lots::receive(
+            &mut self.index,
+            &mut self.records,
             holding,
-            slot,
             pool,
-            metadata: Scheduling {
-                day,
-                cost,
-                entered: self.received,
-            },
-        };
-        self.received += 1;
-        // Those sold after the new lot come first; it is the latest entered,
-        // so it is sold before any lot it ties with on cost and date.
-        let key = ticket.metadata.key();
-        let at = self
-            .lots
-            .partition_point(|other| sells_before(key, other.metadata.key()));
-        self.lots.insert(at, ticket);
-        Ok(())
+            day(date),
+            q,
+            basis,
+            cost,
+        );
+        if received.is_ok() {
+            self.marks.take();
+        }
+        received
     }
 
     /// Buy `cents` of a sleeve at an integer `quote`, its Canadian cost at the
@@ -290,28 +234,23 @@ impl Holdings {
         fx: u64,
         date: Date,
     ) -> Result<(), &'static str> {
-        if cents == 0 {
-            return Ok(());
-        }
-        let Some(q) = units_for(cents, quote) else {
-            return Err("unrepresentable scheduled lot quantity");
-        };
-        let Some(canadian) = convert(cents, fx) else {
-            return Err("unrepresentable scheduled lot cost");
-        };
-        self.receive(
-            PURCHASE_HOLDING,
-            self.purchase_pool,
-            date,
-            q,
-            [cents, canadian],
+        let bought = lots::buy(
+            &mut self.index,
+            &mut self.records,
+            cents,
             quote,
-        )
+            fx,
+            day(date),
+        );
+        if bought.is_ok() {
+            self.marks.take();
+        }
+        bought
     }
 
     fn refresh(&mut self, pool: usize) {
         self.marks.take();
-        Self::refresh_totals(&self.records, &mut self.pools[pool], &mut self.totals, pool);
+        lots::refresh(&mut self.index, &self.records, pool);
     }
 
     fn refresh_totals(
@@ -362,12 +301,12 @@ impl Holdings {
 
     /// The share units each owner holds.
     pub(super) fn owned(&self) -> [u64; 2] {
-        [self.totals[0].0, self.totals[1].0]
+        lots::owned(&self.index)
     }
 
     #[cfg(test)]
     pub(super) fn owned_units(&self, owner: usize) -> f64 {
-        units(self.totals[owner].0)
+        units(self.index.totals[owner].0)
     }
 
     #[cfg(test)]
@@ -380,22 +319,22 @@ impl Holdings {
     /// lots it takes, so this is `worth` of all the units held, from the totals.
     /// (The proceeds each lot reports for tax are priced lot by lot, see `sell`.)
     pub(super) fn worth(&self, quote: u64) -> u64 {
-        worth(self.total_units(), quote).unwrap_or(u64::MAX)
+        lots::worth(&self.index, quote)
     }
 
     /// Whole share units held by both owners.
     pub(super) fn total_units(&self) -> u64 {
-        self.totals[0].0 + self.totals[1].0
+        lots::total_units(&self.index)
     }
 
     #[cfg(test)]
     pub(super) fn canadian_cost(&self, owner: usize) -> f64 {
-        dollars(self.totals[owner].1)
+        dollars(self.index.totals[owner].1)
     }
 
     #[cfg(test)]
     pub(super) fn lot(&self, i: usize) -> (f64, f64) {
-        let t = self.lots[i];
+        let t = self.index.lots[i];
         (
             units(self.records[shard(t.pool)].0.shares(t.holding, t.slot)),
             dollars(us_basis(&self.records[shard(t.pool)].0, t)),
@@ -421,9 +360,9 @@ impl Holdings {
         let (gains, rows) = realized;
         let asked = units_to_raise(cents, quote).unwrap_or(u64::MAX);
         let held = self.total_units();
-        let active = self.lots.len();
+        let active = self.index.lots.len();
         let mut lots = ActiveLots {
-            tickets: &mut self.lots,
+            tickets: &mut self.index.lots,
             active,
         };
         let left = liquidate(
@@ -435,8 +374,8 @@ impl Holdings {
             &quote,
             &mut SaleEffects {
                 marks: &mut self.marks,
-                pools: &mut self.pools,
-                totals: &mut self.totals,
+                pools: &mut self.index.pools,
+                totals: &mut self.index.totals,
                 date,
                 fx,
                 gains,
@@ -468,8 +407,8 @@ impl Holdings {
         let mut gain = 0i64;
         if deemed_sale {
             // One valuation per pool, before the spouse takes the shares.
-            for pool in 0..self.pools.len() {
-                let (q, _) = self.pools[pool][died];
+            for pool in 0..self.index.pools.len() {
+                let (q, _) = self.index.pools[pool][died];
                 if q > 0 {
                     let value = deemed(q, quote, fx).unwrap_or(u64::MAX);
                     let cost = Arc::make_mut(&mut self.records[shard(pool)].0)
@@ -480,8 +419,8 @@ impl Holdings {
             }
         }
         let carry = vec![0, 0];
-        for t in &mut self.lots {
-            if self.pools[t.pool][died].0 == 0 && inheritances[t.holding].is_none() {
+        for t in &mut self.index.lots {
+            if self.index.pools[t.pool][died].0 == 0 && inheritances[t.holding].is_none() {
                 continue;
             }
             let r = Arc::make_mut(&mut self.records[shard(t.pool)].0);
@@ -500,12 +439,12 @@ impl Holdings {
                 r.rebase(US, heir, key, q, basis).expect("inherited lot");
             }
         }
-        Arc::make_mut(&mut self.records[shard(self.purchase_pool)].0)
+        Arc::make_mut(&mut self.records[shard(self.index.purchase_pool)].0)
             .retitle(PURCHASE_HOLDING, successors);
         // `entered` is distinct, so the order is total and the result is the
         // same however the sort treats equal elements.
-        self.lots.sort_by(list_order);
-        for pool in 0..self.pools.len() {
+        self.index.lots.sort_by(list_order);
+        for pool in 0..self.index.pools.len() {
             self.refresh(pool);
         }
         gain
@@ -522,9 +461,9 @@ impl Holdings {
     ) {
         let marks = self.marks.get_or_init(|| {
             let mut rows: [Vec<Mark>; 2] = Default::default();
-            for t in &self.lots {
+            for t in &self.index.lots {
                 for (i, row) in rows.iter_mut().enumerate() {
-                    let (held, cost) = self.pools[t.pool][i];
+                    let (held, cost) = self.index.pools[t.pool][i];
                     if held == 0 {
                         continue;
                     }
@@ -556,7 +495,7 @@ impl Holdings {
 
     pub(super) fn mark_canada(&self, price: f64, fx: f64, gains: &mut Marks) {
         for (i, owner) in gains.iter_mut().enumerate() {
-            let (held, cost) = self.totals[i];
+            let (held, cost) = self.index.totals[i];
             owner[2] += units(held) * price / fx - dollars(cost);
         }
     }
@@ -570,7 +509,7 @@ mod tests {
 
     fn check_marks(h: &Holdings) {
         let mut totals = [(0u64, 0u64); 2];
-        for (pool, cached) in h.pools.iter().enumerate() {
+        for (pool, cached) in h.index.pools.iter().enumerate() {
             for i in 0..2 {
                 let read = h.records[shard(pool)].0.entry(CANADA, i, Key::Pool(pool));
                 assert_eq!(cached[i], read);
@@ -578,12 +517,12 @@ mod tests {
                 totals[i].1 += read.1;
             }
         }
-        assert_eq!(h.totals, totals);
+        assert_eq!(h.index.totals, totals);
         let mut gains = Marks::default();
         let mut marks = <[Vec<[f64; 2]>; 2]>::default();
         h.mark(1.75, 0.8, &mut gains, |i, us, ca| marks[i].push([us, ca]));
         let mut expected = <[Vec<[f64; 2]>; 2]>::default();
-        for t in &h.lots {
+        for t in &h.index.lots {
             let r = &h.records[shard(t.pool)].0;
             for (i, rows) in expected.iter_mut().enumerate() {
                 let (q, basis) = r.entry(US, i, Key::Lot(t.holding, t.slot));
@@ -637,13 +576,14 @@ mod tests {
         check_marks(&fork);
         fork.sell_real(fork.units(), 1., 0.7, d, true, (&mut gains, &mut sales));
         check_marks(&fork);
-        assert_eq!(fork.totals, [(0, 0); 2]);
+        assert_eq!(fork.index.totals, [(0, 0); 2]);
         check_marks(&opening);
-        assert_eq!(opening.lots.len(), 84);
+        assert_eq!(opening.index.lots.len(), 84);
     }
 
     fn us_basis_of_lots(h: &Holdings) -> i64 {
-        h.lots
+        h.index
+            .lots
             .iter()
             .map(|t| us_basis(&h.records[shard(t.pool)].0, *t) as i64)
             .sum()
@@ -732,7 +672,7 @@ mod tests {
             let (mut gains, mut rows) = (Gains::default(), Rows::default());
             let paid = h.sell(0, q, rate_of(0.8), d, true, (&mut gains, &mut rows));
             assert_eq!(paid, before);
-            assert!(h.lots.is_empty());
+            assert!(h.index.lots.is_empty());
             assert_eq!(h.worth(q), 0);
         }
     }
@@ -772,14 +712,14 @@ mod tests {
         assert!(realized.1[0].is_empty());
 
         h.sell_real(9., 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert_eq!(h.lots.len(), 1);
+        assert_eq!(h.index.lots.len(), 1);
         assert_eq!(h.lot(0), (2., 2.));
         assert_eq!(realized.1[0], [[-200, -200], [100, 100]]);
         assert!(h.records.iter().all(|book| book.0.cash(0) == 0));
         check_marks(&h);
 
         h.sell_real(0., 1.5, 1., d, true, (&mut realized.0, &mut realized.1));
-        assert!(h.lots.is_empty());
+        assert!(h.index.lots.is_empty());
         assert_eq!(h.units(), 0.);
         check_marks(&h);
         assert_eq!(opening.units(), 8.);
@@ -793,7 +733,7 @@ mod tests {
         for (q, cost) in [(1e-12, 1.), (f64::INFINITY, 1.), (1., f64::NAN), (1., 1e19)] {
             assert!(h.acquire(0, 0, d, q, [cost, cost]).is_err());
         }
-        assert!(h.lots.is_empty());
+        assert!(h.index.lots.is_empty());
         h.acquire(0, 0, d, 1e11, [1., 1.]).unwrap();
         assert!(h.acquire(1, 0, d, 1e11, [1., 1.]).is_err());
         assert_eq!(h.lot(0), (1e11, 1.));
@@ -805,13 +745,17 @@ mod tests {
         let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
         h.buy_real(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy_real(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
-        assert_eq!(h.lots.last().unwrap().metadata.day, day(ymd(2028, 1, 1)));
-        assert_eq!(h.lots[0].metadata.cost, h.lots[1].metadata.cost);
+        assert_eq!(
+            h.index.lots.last().unwrap().metadata.day,
+            day(ymd(2028, 1, 1))
+        );
+        assert_eq!(h.index.lots[0].metadata.cost, h.index.lots[1].metadata.cost);
     }
 
     /// The lots in the order a sale takes them: (cost, day, entered).
     fn sale_order(h: &Holdings) -> Vec<(u64, u64, u64)> {
-        h.lots
+        h.index
+            .lots
             .iter()
             .rev()
             .map(|t| (t.metadata.cost, t.metadata.day, t.metadata.entered))
@@ -859,14 +803,14 @@ mod tests {
         receive(&mut h, 0, ymd(2025, 1, 1), 7, 3); // 4: the same, acquired earlier
         assert_eq!(sale_order(&h)[1].0, sale_order(&h)[2].0);
         assert_eq!(entries(&h), [3, 1, 0, 4, 2]);
-        assert_eq!(h.lots[0].metadata.cost, 0);
+        assert_eq!(h.index.lots[0].metadata.cost, 0);
         // A lot of no units cannot be received, nor one whose cost is out of range.
         assert!(h.acquire(0, 0, d, 0., [1., 1.]).is_err());
         assert_eq!(
             h.acquire(0, 0, d, 1e-8, [1e9, 1.]),
             Err("unrepresentable scheduled lot cost")
         );
-        assert_eq!(h.lots.len(), 5);
+        assert_eq!(h.index.lots.len(), 5);
     }
 
     #[test]
@@ -889,7 +833,7 @@ mod tests {
             (&mut gains, &mut rows),
         );
         assert!(paid <= 1);
-        assert_eq!(h.lots.len(), 3);
+        assert_eq!(h.index.lots.len(), 3);
         assert_eq!(sale_order(&h), before);
         assert!(h.lot(2).0 < 0.01);
     }
@@ -908,7 +852,8 @@ mod tests {
         let kept: Vec<u64> = [1, 4]
             .iter()
             .map(|n| {
-                h.lots
+                h.index
+                    .lots
                     .iter()
                     .find(|t| t.metadata.entered == *n)
                     .unwrap()
@@ -918,7 +863,7 @@ mod tests {
             .collect();
         let step = [Some(Inheritance::new(RATE as u64, far)), None, None];
         h.pass(0, &step, false, quote, RATE as u64);
-        for t in &h.lots {
+        for t in &h.index.lots {
             let m = t.metadata;
             match m.entered {
                 1 | 4 => assert_eq!(m.cost, kept[usize::from(m.entered == 4)]),
@@ -948,7 +893,8 @@ mod tests {
         ];
         h.pass(0, &step, false, quote, RATE as u64);
         let cost = |n: u64| {
-            h.lots
+            h.index
+                .lots
                 .iter()
                 .find(|t| t.metadata.entered == n)
                 .unwrap()
@@ -958,5 +904,334 @@ mod tests {
         assert_eq!(cost(0), 6_000_000_000); // halfway up from 2e9 to 1e10
         assert_eq!(cost(1), 25_000_000_000); // a quarter of the way down from 3e10
         assert_eq!(entries(&h), [1, 0]);
+    }
+
+    // ---- TEMPORARY differential test against the frozen oracle (`oracle.rs`) ----
+
+    use crate::account_ledger::oracle;
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    struct Rng(u64);
+
+    impl Rng {
+        fn next(&mut self) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            self.0
+        }
+        fn below(&mut self, n: u64) -> u64 {
+            self.next() % n
+        }
+        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+            items[self.below(items.len() as u64) as usize]
+        }
+        fn unit(&mut self) -> f64 {
+            (self.next() >> 11) as f64 / (1u64 << 53) as f64
+        }
+        fn date(&mut self, from: i32) -> Date {
+            ymd(
+                from + self.below(14) as i32,
+                1 + self.below(12) as u32,
+                1 + self.below(28) as u32,
+            )
+        }
+    }
+
+    #[derive(Clone, Copy)]
+    enum Op {
+        Acquire {
+            holding: usize,
+            pool: usize,
+            date: Date,
+            quantity: f64,
+            costs: [f64; 2],
+        },
+        Buy {
+            cents: u64,
+            quote: u64,
+            fx: u64,
+            date: Date,
+        },
+        Sell {
+            cents: u64,
+            quote: u64,
+            fx: u64,
+            date: Date,
+            full: bool,
+        },
+        Pass {
+            died: usize,
+            steps: [Option<(u64, Date)>; 3],
+            deemed: bool,
+            quote: u64,
+            fx: u64,
+        },
+    }
+
+    const POOLS: usize = 21;
+
+    fn quote(r: &mut Rng) -> u64 {
+        match r.below(8) {
+            0 => 5_000_000_000_000,
+            1 => 1,
+            2 => u64::MAX,
+            3 => 0,
+            _ => quote_of(0.05 + 5. * r.unit()),
+        }
+    }
+
+    fn fx(r: &mut Rng) -> u64 {
+        match r.below(10) {
+            0 => 0,
+            1 => u64::MAX,
+            _ => rate_of(0.5 + r.unit()),
+        }
+    }
+
+    fn cents(r: &mut Rng) -> u64 {
+        match r.below(10) {
+            0 => 0,
+            1 => 1,
+            2 => u64::MAX,
+            3 => 1_000_000_000_000_000,
+            4 => r.below(100),
+            _ => r.below(200_000),
+        }
+    }
+
+    fn op(r: &mut Rng, pass: bool) -> Op {
+        match if pass { 38 + r.below(2) } else { r.below(38) } {
+            0..=15 => Op::Acquire {
+                holding: r.below(3) as usize,
+                pool: r.below(POOLS as u64) as usize,
+                date: r.date(2016),
+                quantity: match r.below(12) {
+                    0 => 0.,
+                    1 => f64::INFINITY,
+                    2 => f64::NAN,
+                    3 => 1e-12,
+                    4 => 1e12,
+                    5 => 1e11,
+                    6 => -3.,
+                    _ => 0.01 + 40. * r.unit(),
+                },
+                costs: [0, 1].map(|_| match r.below(12) {
+                    0 => 0.,
+                    1 => f64::NAN,
+                    2 => -1.,
+                    3 => 1e19,
+                    4 => 1e9,
+                    _ => 1000. * r.unit(),
+                }),
+            },
+            16..=25 => Op::Buy {
+                cents: cents(r),
+                quote: quote(r),
+                fx: fx(r),
+                date: r.date(2016),
+            },
+            26..=37 => Op::Sell {
+                cents: cents(r),
+                quote: quote(r),
+                fx: fx(r),
+                date: r.date(2018),
+                full: r.below(8) == 0,
+            },
+            _ => Op::Pass {
+                died: r.below(2) as usize,
+                steps: [0, 1, 2].map(|_| match r.below(3) {
+                    0 => None,
+                    _ => Some((
+                        r.pick(&[RATE as u64, RATE as u64 / 2, RATE as u64 / 4, 0]),
+                        r.date(2026),
+                    )),
+                }),
+                deemed: r.below(2) == 0,
+                quote: quote(r),
+                fx: fx(r),
+            },
+        }
+    }
+
+    fn steps(steps: &[Option<(u64, Date)>; 3]) -> [Option<Inheritance>; 3] {
+        steps.map(|s| s.map(|(share, date)| Inheritance::new(share, date)))
+    }
+
+    fn run_new(h: &mut Holdings, op: Op, g: &mut Gains, rows: &mut Rows) -> String {
+        match op {
+            Op::Acquire {
+                holding,
+                pool,
+                date,
+                quantity,
+                costs,
+            } => format!("{:?}", h.acquire(holding, pool, date, quantity, costs)),
+            Op::Buy {
+                cents,
+                quote,
+                fx,
+                date,
+            } => format!("{:?}", h.buy(cents, quote, fx, date)),
+            Op::Sell {
+                cents,
+                quote,
+                fx,
+                date,
+                full,
+            } => format!("{:?}", h.sell(cents, quote, fx, date, full, (g, rows))),
+            Op::Pass {
+                died,
+                steps: s,
+                deemed,
+                quote,
+                fx,
+            } => format!("{:?}", h.pass(died, &steps(&s), deemed, quote, fx)),
+        }
+    }
+
+    fn run_old(h: &mut oracle::Holdings, op: Op, g: &mut Gains, rows: &mut Rows) -> String {
+        match op {
+            Op::Acquire {
+                holding,
+                pool,
+                date,
+                quantity,
+                costs,
+            } => format!("{:?}", h.acquire(holding, pool, date, quantity, costs)),
+            Op::Buy {
+                cents,
+                quote,
+                fx,
+                date,
+            } => format!("{:?}", h.buy(cents, quote, fx, date)),
+            Op::Sell {
+                cents,
+                quote,
+                fx,
+                date,
+                full,
+            } => format!("{:?}", h.sell(cents, quote, fx, date, full, (g, rows))),
+            Op::Pass {
+                died,
+                steps: s,
+                deemed,
+                quote,
+                fx,
+            } => format!("{:?}", h.pass(died, &steps(&s), deemed, quote, fx)),
+        }
+    }
+
+    /// Every integer the holdings keep: each shard's books field by field (their
+    /// `Debug`), the ticket list, the pool entries, the totals, `received`.
+    fn state_new(h: &Holdings) -> String {
+        format!(
+            "{:?}|{:?}|{:?}|{:?}|{}|{}",
+            h.records,
+            h.index.lots,
+            h.index.pools,
+            h.index.totals,
+            h.index.purchase_pool,
+            h.index.received
+        )
+    }
+
+    fn state_old(h: &oracle::Holdings) -> String {
+        format!(
+            "{:?}|{:?}|{:?}|{:?}|{}|{}",
+            h.records, h.lots, h.pools, h.totals, h.purchase_pool, h.received
+        )
+    }
+
+    /// The marks and the cached totals' readers, which a stale cache would change.
+    fn views_new(h: &Holdings) -> String {
+        let mut gains = Marks::default();
+        let mut seen = vec![];
+        h.mark(1.75, 0.8, &mut gains, |i, us, ca| seen.push((i, us, ca)));
+        format!(
+            "{gains:?}{seen:?}{:?}{}{}",
+            h.owned(),
+            h.total_units(),
+            h.worth(quote_of(1.3))
+        )
+    }
+
+    fn views_old(h: &oracle::Holdings) -> String {
+        let mut gains = oracle::Marks::default();
+        let mut seen = vec![];
+        h.mark(1.75, 0.8, &mut gains, |i, us, ca| seen.push((i, us, ca)));
+        format!(
+            "{gains:?}{seen:?}{:?}{}{}",
+            h.owned(),
+            h.total_units(),
+            h.worth(quote_of(1.3))
+        )
+    }
+
+    /// Everything the new holdings keep equals the oracle's, after every operation
+    /// of a random sequence, including refusals, forks and a mark between operations.
+    #[test]
+    fn differential_against_the_frozen_oracle() {
+        let (mut done, mut refused, mut sold, mut passed, mut panics) = (0, 0, 0, 0, 0);
+        for seed in 1..=60u64 {
+            let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
+            let mut new = Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
+            let mut old = oracle::Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
+            let (mut gn, mut rn) = (Gains::default(), Rows::default());
+            let (mut go, mut ro) = (Gains::default(), Rows::default());
+            for step in 0..500 {
+                let o = op(&mut r, step % 13 == 12);
+                if r.below(9) == 0 {
+                    // A fork takes the operation; the original must not move.
+                    let (before_n, before_o) = (state_new(&new), state_old(&old));
+                    let (mut fn_, mut fo) = (new.clone(), old.clone());
+                    let (mut a, mut b) = (gn, go);
+                    let (mut ra, mut rb) = (rn.clone(), ro.clone());
+                    let x =
+                        catch_unwind(AssertUnwindSafe(|| run_new(&mut fn_, o, &mut a, &mut ra)));
+                    let y = catch_unwind(AssertUnwindSafe(|| run_old(&mut fo, o, &mut b, &mut rb)));
+                    assert_eq!(x.is_ok(), y.is_ok(), "seed {seed} step {step}: fork panic");
+                    if let (Ok(x), Ok(y)) = (x, y) {
+                        assert_eq!(x, y);
+                        assert_eq!(state_new(&fn_), state_old(&fo), "fork {seed} {step}");
+                        assert_eq!((a, ra), (b, rb));
+                    }
+                    assert_eq!(before_n, state_new(&new), "fork moved the original");
+                    assert_eq!(before_o, state_old(&old));
+                }
+                let x = catch_unwind(AssertUnwindSafe(|| run_new(&mut new, o, &mut gn, &mut rn)));
+                let y = catch_unwind(AssertUnwindSafe(|| run_old(&mut old, o, &mut go, &mut ro)));
+                assert_eq!(
+                    x.is_ok(),
+                    y.is_ok(),
+                    "seed {seed} step {step}: panic differs"
+                );
+                let (Ok(x), Ok(y)) = (x, y) else {
+                    panics += 1;
+                    break;
+                };
+                assert_eq!(x, y, "seed {seed} step {step}: result");
+                assert_eq!(state_new(&new), state_old(&old), "seed {seed} step {step}");
+                assert_eq!(
+                    (gn, &rn),
+                    (go, &ro),
+                    "seed {seed} step {step}: gains and rows"
+                );
+                assert_eq!(
+                    views_new(&new),
+                    views_old(&old),
+                    "seed {seed} step {step}: marks"
+                );
+                done += 1;
+                refused += usize::from(x.starts_with("Err"));
+                sold += usize::from(matches!(o, Op::Sell { .. }) && !rn[0].is_empty());
+                passed += usize::from(matches!(o, Op::Pass { .. }));
+            }
+        }
+        // The sequences must reach the interesting cases, not only refusals.
+        assert!(
+            done > 10_000 && refused > 1000 && sold > 2000 && passed > 500,
+            "{done} {refused} {sold} {passed} {panics}"
+        );
     }
 }

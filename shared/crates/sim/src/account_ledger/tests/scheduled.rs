@@ -179,8 +179,8 @@ fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
         |_, _, _, _| panic!("observer followed a refused review"),
     );
     assert!(matches!(refused, Err(RunError::Accounting(error)) if error.contains("quantity")));
-    assert!(b.books[STOCK].lots.is_empty());
-    assert!(b.books[BOND].lots.is_empty());
+    assert!(b.books[STOCK].index.lots.is_empty());
+    assert!(b.books[BOND].index.lots.is_empty());
     assert_eq!(b.gains()[0], [0., 20., 40.]);
 }
 
