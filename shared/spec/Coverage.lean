@@ -30,6 +30,7 @@ import Merrillfront.Simulator.Ledger.Draw
 import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
+import Merrillfront.Simulator.Ledger.Pay
 
 /-!
 # Rust operations with a direct proof
@@ -225,6 +226,12 @@ run_cmd do
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_gen
   covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_spec
   covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_laws
+  covers ``books.ledger.cashflow_loop.body ``Merrillfront.Simulator.Ledger.cashflow_loop_body_spec
+  covers ``books.ledger.cashflow_loop ``Merrillfront.Simulator.Ledger.cashflow_loop_spec
+  covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_spec
+  covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_laws
+  covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_spec
+  covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_laws
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
