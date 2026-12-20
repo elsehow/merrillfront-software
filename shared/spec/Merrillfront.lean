@@ -145,3 +145,4 @@ public import Merrillfront.Simulator.Tax.Examples
 public import Merrillfront.Simulator.Run.Retrospective
 public import Merrillfront.Simulator.Ledger.Year
 public import Merrillfront.Simulator.Ledger.Journal
+public import Merrillfront.Simulator.Ledger.Figures

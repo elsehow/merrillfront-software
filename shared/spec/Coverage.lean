@@ -27,6 +27,7 @@ import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Review
 import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Draw
+import Merrillfront.Simulator.Ledger.Figures
 
 /-!
 # Rust operations with a direct proof
@@ -170,6 +171,13 @@ run_cmd do
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
   -- The ledger's month of growth, as postings to the books.
   covers ``books.ledger.grow ``Merrillfront.Simulator.Ledger.Journal.ledger_grow_spec
+  -- The year's pay and income figures, and the pretax withdrawal into them.
+  covers ``books.ledger.record_pay ``Merrillfront.Simulator.Ledger.Figures.record_pay_spec
+  covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_spec
+  covers ``books.ledger.record_facts ``Merrillfront.Simulator.Ledger.Figures.record_facts_ok
+  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
+  covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_withheld
+  covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
