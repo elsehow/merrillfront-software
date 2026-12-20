@@ -160,3 +160,4 @@ public import Merrillfront.Simulator.Ledger.LotsOpening
 public import Merrillfront.Simulator.Ledger.LotsSort
 public import Merrillfront.Simulator.Ledger.LotsPass
 public import Merrillfront.Simulator.Ledger.LotsRefresh
+public import Merrillfront.Simulator.Ledger.LotsDeath
