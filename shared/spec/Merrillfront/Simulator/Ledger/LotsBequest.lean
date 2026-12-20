@@ -1,16 +1,15 @@
 module
 
-public import Merrillfront.Simulator.Ledger.LotsPassSpec
+public import Merrillfront.Simulator.Ledger.LotsReading
 public import Merrillfront.Simulator.Ledger.Month
 
 /-!
 # The death's passing of the real lots, at the household level
 
 The shell's `Inherited` holds the two sleeves' lots; its `pass` is the sleeve's `lots::pass`. Here
-that is the model `inheritingPass`, and `BequestJournal` is proved of it from `pass_spec`, under one
-statement about how the household's books read the sleeves' shards (`Reading`): that a script run
-on every shard of one sleeve, and the gain the shards realized in sum, is a script on the household
-books with the same gain, cash and reading.
+that is the model `inheritingPass`, and `BequestJournal` is proved of it from `pass_spec`, under the
+layout of the household's books (`Reading`): every operation of the scripts the shards run is the
+same operation on the household with its keys renamed (`Reading.Agree.compose`).
 -/
 
 @[expose] public section
@@ -51,34 +50,23 @@ variable {W Z : Type}
 def Inheriting.Stand (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) : Prop :=
   ∀ s, LotsInv (lots.sleeves s).index (lots.sleeves s).shards (bs s)
 
-/-- **How the household's books read the sleeves' shards.** `Agree bs b`: the household books `b`
-read the shard books `bs`. A script run on every shard of one sleeve that moves no cash gives a
-script on the household books that moves none, reads the new shard books, and realizes on the
-decedent in the pooling country the sum of the shards' gains there. -/
-structure Reading (J P Sec Z W : Type) [DecidableEq J] [DecidableEq P] [DecidableEq Sec] (N : ℕ) (canada : J)
-    (person : Fin 2 → P) where
-  Agree : (Fin 2 → ℕ → RustSpecBooks 2 Z) → Books J P (Fin N) Sec W → Prop
-  agree_cash : ∀ bs b c, Agree bs (withCash b c) ↔ Agree bs b
-  compose : ∀ bs b, Agree bs b → ∀ (s : Fin 2) (n : ℕ) (d : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
-    (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change),
-    (∀ i, i < n → (bs s i).run (e i) = some (bm i, k i)) →
-    (∀ i, i < n → (bm i).holdings.cash = (bs s i).holdings.cash) →
-    ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run e' = some (b', k') ∧ Agree (Function.update bs s bm) b' ∧
-        b'.holdings.cash = b.holdings.cash ∧
-        (k' canada (person d)).gain = ∑ i ∈ Finset.range n, (k i 1 d.val).gain
-
 /-- The specification of the real lots at the household level. -/
-def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {canada : J}
-    {person : Fin 2 → P} (R : Reading J P Sec Z W N canada person) (taxable : Fin N)
-    (sleeve : Fin 2 → Sec) : Spec J P Sec W N Inheriting where
+def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
+    (R : Reading J P Sec N) (sleeve : Fin 2 → Sec) : Spec J P Sec W N Inheriting where
   LInv lots := ∃ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs
-  Rep lots b := ∃ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs ∧ R.Agree bs b
+  Rep lots b := ∃ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ),
+    lots.Stand bs ∧ R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b
   rep_cash lots b c := by
+    have h : ∀ (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z),
+        R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs (withCash b c) ↔
+        R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b := fun slotOf bs =>
+      ⟨fun ag => ag.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+        rfl rfl rfl rfl, fun ag => ag.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+        (fun _ _ _ => rfl) rfl rfl rfl rfl⟩
     constructor
-    · rintro ⟨bs, h, a⟩; exact ⟨bs, h, (R.agree_cash bs b c).mp a⟩
-    · rintro ⟨bs, h, a⟩; exact ⟨bs, h, (R.agree_cash bs b c).mpr a⟩
-  taxable := taxable
+    · rintro ⟨bs, sl, h1, a⟩; exact ⟨bs, sl, h1, (h sl bs).mp a⟩
+    · rintro ⟨bs, sl, h1, a⟩; exact ⟨bs, sl, h1, (h sl bs).mpr a⟩
+  taxable := R.taxable
   sleeve := sleeve
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
     PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
@@ -107,12 +95,10 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
   · simpa using li
   · simpa using hlen
 
-/-- **The bequest of the real lots meets its contract**, given how the household's books read the
-shards. -/
+/-- **The bequest of the real lots meets its contract**, given the layout of the household's books. -/
 theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    {canada : J} {person : Fin 2 → P} (R : Reading J P Sec Z W N canada person) (taxable : Fin N)
-    (sleeve : Fin 2 → Sec) :
-    BequestJournal inheritingBI (inheritingSpec R taxable sleeve) canada person := by
+    (R : Reading J P Sec N) (sleeve : Fin 2 → Sec) :
+    BequestJournal inheritingBI (inheritingSpec (W := W) (Z := Z) R sleeve) R.canada R.person := by
   constructor
   · intro lots ⟨bs, st⟩ sleeve' died deemed quote hs hd hr
     have fits := hr bs st hs
@@ -123,7 +109,7 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
     by_cases h : s' = ⟨sleeve'.val, hs⟩
     · subst h; simpa using li
     · rw [Function.update_of_ne h, other s' h]; exact st s'
-  · intro lots _ sleeve' died deemed quote hs hd hr gain lots' hpass b ⟨bs, st, ag⟩
+  · intro lots _ sleeve' died deemed quote hs hd hr gain lots' hpass b ⟨bs, sl, st, ag⟩
     have fits := hr bs st hs
     obtain ⟨out, hout, bm, e, k, w, other, li, hg, hc⟩ :=
       spec_ok_val (inheritingPass_spec lots bs st sleeve' died hs hd deemed quote fits)
@@ -131,25 +117,30 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
     have hpass' : inheritingPass lots sleeve' died deemed quote = Result.ok (gain, lots') := hpass
     rw [hout] at hpass'
     obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hpass')
-    obtain ⟨e', b', k', hrun, ag', hcash, hgain⟩ := R.compose bs b ag ⟨sleeve'.val, hs⟩
-      (lots.sleeves ⟨sleeve'.val, hs⟩).shards.length ⟨died.val, hd⟩ bm e k
-      (fun i _ => w.2 i) (fun i _ => hc.1 i)
-    refine ⟨e', b', k', hrun, ⟨Function.update bs ⟨sleeve'.val, hs⟩ bm, fun s' => ?_, ag'⟩, hcash, ?_⟩
+    obtain ⟨e', b', k', hrun, ag', hcash, hgain⟩ := ag.compose ⟨sleeve'.val, hs⟩ bm e k
+      (fun i _ => w.2.1 i) w.2.2
+    have hcnt : (fun s => (lots0.sleeves s).shards.length) = fun s => (lots.sleeves s).shards.length := by
+      funext s'
+      by_cases h : s' = ⟨sleeve'.val, hs⟩
+      · subst h; exact hc.2.2
+      · rw [other s' h]
+    refine ⟨e', b', k', hrun, ⟨Function.update bs ⟨sleeve'.val, hs⟩ bm, sl, fun s' => ?_, ?_⟩, hcash, ?_⟩
     · by_cases h : s' = ⟨sleeve'.val, hs⟩
       · subst h; simpa using li
       · rw [Function.update_of_ne h, other s' h]; exact st s'
-    · rw [hgain]; exact hg.symm
+    · rw [hcnt]; exact ag'
+    · rw [← R.who_eq hd, hgain died.val hd]; exact hg.symm
 
 /-- **The range at a death, read at the state before**: each sleeve's passing is in range at the real
 lots as they are when the death comes (the second sleeve's range does not depend on the first sleeve's
 passing, which leaves it alone). -/
 theorem deathPre_of {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
-    {canada : J} {person : Fin 2 → P} (R : Reading J P Sec Z W N canada person) (taxable : Fin N)
-    (sleeve : Fin 2 → Sec) {S : Type} (s : MState (inheritingSpec R taxable sleeve) S) (a : DeathArgs)
+    (R : Reading J P Sec N) (sleeve : Fin 2 → Sec) {S : Type}
+    (s : MState (inheritingSpec (W := W) (Z := Z) R sleeve) S) (a : DeathArgs)
     (h : ∀ ev, a.death = some ev → ev.decedent.val < 2 ∧ ∀ q0 q1, a.quote.val = [q0, q1] →
-      (inheritingSpec R taxable sleeve).PassRange s.lots 0#usize ev.decedent ev.deemed q0 ∧
-      (inheritingSpec R taxable sleeve).PassRange s.lots 1#usize ev.decedent ev.deemed q1) :
-    DeathPre inheritingBI (inheritingSpec R taxable sleeve) s a := by
+      (inheritingSpec (W := W) (Z := Z) R sleeve).PassRange s.lots 0#usize ev.decedent ev.deemed q0 ∧
+      (inheritingSpec (W := W) (Z := Z) R sleeve).PassRange s.lots 1#usize ev.decedent ev.deemed q1) :
+    DeathPre inheritingBI (inheritingSpec (W := W) (Z := Z) R sleeve) s a := by
   intro ev hev
   obtain ⟨hd, hr⟩ := h ev hev
   refine ⟨hd, fun q0 q1 hq => ⟨(hr q0 q1 hq).1, fun g0 l1 h0 => ?_⟩⟩

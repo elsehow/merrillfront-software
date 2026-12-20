@@ -205,7 +205,7 @@ real shard stands for the books after. -/
 theorem BooksInv.pass {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} {died heir pc : ℕ} {D : ℕ → ℕ}
     {T : Set (ℕ × Acct × ℕ)} {recs recs' : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
-    (bi : BooksInv shards bs died heir pc D T recs bm e k) (hne : heir ≠ died)
+    (bi : BooksInv shards bs died heir pc D T recs bm e k) (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died)
     (n : ℕ) (raw : books.Books) (hraw : recs.val[n]? = some raw) (a : Acct) (small : a.val < 3) (s : ℕ)
     (hT : (n, a, s) ∉ T) (held : Block ℕ ℕ) (found : ((bm n).holdings.lots a)[s]? = some (some held))
     (hsh : held.security / 8 = n) (hlen' : recs'.length = shards.length)
@@ -227,7 +227,7 @@ theorem BooksInv.pass {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2
   obtain ⟨c1, c2, c3, c4, c5⟩ := pass_records (bm n) a s died heir hne held found 1
   rw [usKey] at u1 u2 u3 u4
   rw [caKey] at c1 c2 c3 c4
-  refine ⟨walk_step bi.walk n _ _ _ run ok', hlen', fun n' => ?_, fun n' a' s' hn => ?_, fun n' a' s' blk' hb => ?_,
+  refine ⟨walk_step bi.walk n _ _ _ run ⟨heir, hd, hh, hne, rfl, rfl⟩ ok', hlen', fun n' => ?_, fun n' a' s' hn => ?_, fun n' a' s' blk' hb => ?_,
     fun n' a' s' blk0 hb => ?_, fun n' a' s' hn m => ?_, fun n' p hp h8 => ?_, bi.fit⟩
   · by_cases hn : n' = n
     · subst hn
@@ -304,7 +304,7 @@ that lot, and nothing else, is restated. -/
 theorem BooksInv.step {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} {died heir pc : ℕ} {D : ℕ → ℕ}
     {T : Set (ℕ × Acct × ℕ)} {recs recs' : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
-    (bi : BooksInv shards bs died heir pc D T recs bm e k) (n : ℕ) (a : Acct) (s : ℕ) (hT : (n, a, s) ∈ T)
+    (bi : BooksInv shards bs died heir pc D T recs bm e k) (hh : heir < 2) (n : ℕ) (a : Acct) (s : ℕ) (hT : (n, a, s) ∈ T)
     (c : RustSpecBooks 2 W) (ch : Fin 2 → ℕ → Change) (q v : ℕ) (held : Lot)
     (found : ((bm n).records 0 heir).get (.lot a s) = some held) (pos : 0 < held.shares) (hq : q = held.shares)
     (hrun : (bm n).run [.stepUp 0 heir (.lot a s) q v] = some (c, ch))
@@ -316,7 +316,7 @@ theorem BooksInv.step {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2
       (Function.update k n (k n + ch)) := by
   obtain ⟨cost, hreb⟩ := run_stepUp hrun
   have hget := rebase_get hreb found pos hq
-  refine ⟨walk_step bi.walk n _ c ch hrun ok', hlen', fun n' => ?_, fun n' a' s' hn => ?_,
+  refine ⟨walk_step bi.walk n _ c ch hrun ⟨rfl, hh⟩ ok', hlen', fun n' => ?_, fun n' a' s' hn => ?_,
     fun n' a' s' blk' hb => ?_, fun n' a' s' blk0 hb => ?_, fun n' a' s' hn m => ?_, fun n' p hp h8 => ?_, bi.fit⟩
   · by_cases hn : n' = n
     · subst hn
@@ -505,7 +505,7 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
   have hlt : i3.val < recs.val.length := by have : recs.length = recs.val.length := rfl; omega
   have okrecs := ok_set bi.walk.1 i3 t2 _ okb1 hlt
   rw [hi3] at okrecs
-  have bi1 := bi.pass hne _ t1 hraw _ small _ hT blk found (by rw [hsec]) (by rw [Slice.set_length]; exact bi.len) okrecs
+  have bi1 := bi.pass hd (by omega) hne _ t1 hraw _ small _ hT blk found (by rw [hsec]) (by rw [Slice.set_length]; exact bi.len) okrecs
   rw [hy] at *
   have gz := gain_update_pass (k := k) (t.pool.val / 8) _ (pass_gain_zero (bm (t.pool.val / 8)) (Acct.of t.holding)
     t.slot.val died.val (sole heir.val)) died.val
@@ -602,7 +602,7 @@ theorem passBranch_spec {index : books.lots.Index} {shards : Slice books.Books} 
       have okb2 : ShardOk t6 closing := shardOk_rebase okb1 hrep6 hhold6 hpools6 hacc6
       have okrecs2 := ok_set (bi1.walk.1) i3 t6 closing okb2 (by rw [Slice.set_val_eq, List.length_set]; omega)
       rw [hi3] at okrecs2
-      have bi2 := BooksInv.step bi1 (t.pool.val / 8) (Acct.of t.holding) t.slot.val (Set.mem_insert _ _) closing _
+      have bi2 := BooksInv.step bi1 (by omega) (t.pool.val / 8) (Acct.of t.holding) t.slot.val (Set.mem_insert _ _) closing _
         q.val x.val held (by simpa using hheld) (by rw [← hqs]; omega) hqs (by simpa using hrun6)
         (by simpa using hhold6) (by simpa using hpools6) (by rw [Slice.set_length, Slice.set_length]; exact bi.len) okrecs2
       refine ⟨_, _, _, bi2, ?_, hv3⟩

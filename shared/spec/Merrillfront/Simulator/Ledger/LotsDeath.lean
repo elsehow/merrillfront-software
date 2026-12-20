@@ -29,33 +29,57 @@ def inheritBook : books.lots.Inherit books.Books where
   step_lot := books.Books.Insts.BooksLotsInherit.step_lot
   retitle_to := books.Books.Insts.BooksLotsInherit.retitle_to
 
+/-- The kinds of operation the death's scripts consist of, in shard `i`: a deemed sale of a pool of
+the shard in Canada (country `1`) of one of the two owners; a step-up of a lot in the US (country `0`,
+which keys by lot) of one of the two owners; a pass of a block from one of the two owners to the
+other, with no valuation; a retitle of an account to the other owner, in common. -/
+def Kind (i : ℕ) : Books.Op (Fin 2) ℕ Acct ℕ → Prop
+  | .deemSale j m (.pool p) _ _ => j = 1 ∧ m < 2 ∧ p / 8 = i
+  | .stepUp j m (.lot _ _) _ _ => j = 0 ∧ m < 2
+  | .pass _ _ d h v => ∃ heir, d < 2 ∧ heir < 2 ∧ heir ≠ d ∧ h = sole heir ∧ v = fun _ => none
+  | .retitle h => ∃ (h0 : Acct → Holding ℕ) (a : Acct) (heir : ℕ), heir < 2 ∧
+      h = Function.update h0 a (Holding.inCommon (sole heir))
+  | _ => False
+
+/-- Every operation of every shard's script is of these kinds. -/
+def Kinds (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) : Prop := ∀ i, ∀ op ∈ e i, Kind i op
+
 /-- The ledger of a walk: the books `bk i` of each shard stand for the real shards, and the
-script `e i` carries the books `bs i` before the walk to them, with the changes `k i`. -/
+script `e i` carries the books `bs i` before the walk to them, with the changes `k i`; the scripts
+consist of the kinds of operation above. -/
 def Walk (shards : Slice books.Books) (bs bk : ℕ → RustSpecBooks 2 W)
     (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change) : Prop :=
   (∀ i raw, shards.val[i]? = some raw → ShardOk raw (bk i)) ∧
-    ∀ i, (bs i).run (e i) = some (bk i, k i)
+    (∀ i, (bs i).run (e i) = some (bk i, k i)) ∧ Kinds e
 
 theorem walk_start (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
     (ok : ∀ i raw, shards.val[i]? = some raw → ShardOk raw (bs i)) :
-    Walk shards bs bs (fun _ => []) (fun _ => 0) := ⟨ok, fun _ => rfl⟩
+    Walk shards bs bs (fun _ => []) (fun _ => 0) := ⟨ok, fun _ => rfl, fun _ _ h => absurd h (by simp)⟩
 
 /-- One more operation in shard `i`: the real shard moves to books `c` that the operation reaches. -/
 theorem walk_step {shards shards' : Slice books.Books} {bs bk : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (w : Walk shards bs bk e k) (i : ℕ) (op : Books.Op (Fin 2) ℕ Acct ℕ) (c : RustSpecBooks 2 W)
-    (ch : Fin 2 → ℕ → Change) (ran : (bk i).run [op] = some (c, ch))
+    (ch : Fin 2 → ℕ → Change) (ran : (bk i).run [op] = some (c, ch)) (kind : Kind i op)
     (ok' : ∀ j raw, shards'.val[j]? = some raw → ShardOk raw (Function.update bk i c j)) :
     Walk shards' bs (Function.update bk i c) (Function.update e i (e i ++ [op]))
       (Function.update k i (k i + ch)) := by
-  refine ⟨ok', fun j => ?_⟩
-  by_cases h : j = i
-  · subst h
-    simp only [Function.update_self]
-    rw [Books.run_append, w.2 j]
-    simp [ran]
-  · simp only [Function.update_of_ne h]
-    exact w.2 j
+  refine ⟨ok', fun j => ?_, fun j o ho => ?_⟩
+  · by_cases h : j = i
+    · subst h
+      simp only [Function.update_self]
+      rw [Books.run_append, w.2.1 j]
+      simp [ran]
+    · simp only [Function.update_of_ne h]
+      exact w.2.1 j
+  · by_cases h : j = i
+    · subst h
+      simp only [Function.update_self, List.mem_append, List.mem_singleton] at ho
+      rcases ho with ho | rfl
+      · exact w.2.2 j o ho
+      · exact kind
+    · simp only [Function.update_of_ne h] at ho
+      exact w.2.2 j o ho
 
 /-- A rebase changes only the record it names, and there only the entry it names. -/
 theorem rebase_records {b b' : RustSpecBooks 2 W} {j : Fin 2} {m : ℕ} {key : Key Acct ℕ} {s v c : ℕ}
@@ -303,11 +327,11 @@ theorem deem_loop_frame (index : books.lots.Index) (shards : Slice books.Books)
           · simp only [hji, ↓reduceIte] at hj
             rw [Function.update_of_ne (Ne.symm hji)]
             exact wk.1 j raw hj
+        have hi1' : i1.val = k.val / 8 := hi1
         have w' := walk_step wk i1.val (.deemSale 1 died.val (.pool k.val) qc.val v.val) closing _ hrun
-          ok'
+          ⟨rfl, hd, hi1'.symm⟩ ok'
         obtain ⟨rcost, hreb⟩ := run_deem hrun
         have hgetk := rebase_get hreb hfound (by omega) (by omega)
-        have hi1' : i1.val = k.val / 8 := hi1
         have hsl : (records.set i1 t1).length = shards.length := by rw [Slice.set_length]; exact hlen
         rw [hback]
         refine ⟨⟨Function.update bk i1.val closing, _, _, w', hsl, by omega, ?_, ?_, ?_, ?_, ?_⟩, by omega⟩

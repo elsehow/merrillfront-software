@@ -97,7 +97,8 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     simp [Books.run, Books.step, change_add_zero]
   have hlt : pi.val < recs.val.length := prt
   have ok' := ok_set st.bi.walk.1 pi t1 _ okb hlt
-  have w := walk_step st.bi.walk pi.val _ _ _ run ok'
+  have w := walk_step st.bi.walk pi.val _ _ _ run
+    ⟨(bm pi.val).holdings.holding, Acct.of books.lots.PURCHASE_HOLDING, heir.val, hh, rfl⟩ ok'
   have hbm' : ∀ n, ((Function.update bm pi.val ((bm pi.val).retitle (Function.update (bm pi.val).holdings.holding
       (Acct.of books.lots.PURCHASE_HOLDING) (Holding.inCommon (sole heir.val))))) n).holdings.lots =
         (bm n).holdings.lots ∧ ((Function.update bm pi.val ((bm pi.val).retitle (Function.update
