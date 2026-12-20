@@ -55,7 +55,7 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use books::ledger::{self, Cash, State, Tallies, Who};
+use books::ledger::{self, Annual, Cash, Pay, State, Tallies, Who};
 use books::postings::{self, Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
@@ -571,6 +571,8 @@ impl Ledger {
                     banks,
                 },
                 who: Who { tax_month: 0 },
+                pay: Pay::default(),
+                annual: Annual::default(),
             },
             books,
             owners: owners.map(Box::new),
@@ -811,7 +813,6 @@ impl Ledger {
         level: f64,
         month: usize,
     ) -> Result<(), String> {
-        self.state.who.tax_month = month;
         let share = self.stock_share();
         let band = portfolio::band::Band {
             lower_trigger: target - self.rules.band,
@@ -825,17 +826,6 @@ impl Ledger {
         let shift = self.nominal((desired - share) * self.total());
         let floor = self.nominal(self.rules.cash_floor).max(0) as u64;
         let quote = self.quotes();
-        let plan = postings::review_plan(
-            &self.state.cash.accounts,
-            self.taxable,
-            self.lots_worth(quote),
-            quote,
-            floor,
-            shift,
-            &self.buy_stock_order,
-            &self.sell_stock_order,
-        )
-        .map_err(refused)?;
         let mut lots = Taxable {
             fx: rate_of(self.usd_per_cad * level),
             date: self.date(month),
@@ -843,15 +833,22 @@ impl Ledger {
             gains: &mut self.state.tallies.gains,
             sales: &mut self.state.tallies.rows,
         };
-        let traded = postings::trade(
-            &mut self.state.cash.accounts,
-            self.taxable,
+        let fee = ledger::review(
+            &mut self.state.cash,
+            &mut self.state.who,
             &mut lots,
+            self.taxable,
+            month,
             quote,
-            &plan,
+            floor,
+            shift,
+            &self.buy_stock_order,
+            &self.sell_stock_order,
+            self.trade_cost,
         )
         .map_err(refused)?;
-        self.charge(traded)
+        self.trading_costs += self.real(fee as i64);
+        Ok(())
     }
 
     /// Take `need` cents from the accounts, or bank a surplus as taxable
@@ -891,10 +888,10 @@ impl Ledger {
             self.pretax_withdrawal_tax += self.real(withheld as i64);
             if gross > 0
                 && self.pretax[a]
-                && let Some(f) = self.owners.as_deref_mut()
+                && let Some(f) = self.owners.as_deref()
             {
                 let real = |cents| year::deflate_u(cents, level).expect("a withdrawal fits");
-                f.record_distribution(a, real(gross), real(withheld));
+                f.record_distribution(&mut self.state.annual, a, real(gross), real(withheld));
             }
         }
         self.charge(drawn.traded)?;
@@ -1046,6 +1043,8 @@ impl Ledger {
                 banks: *banks,
                 level,
                 fx,
+                pay: &self.state.pay,
+                annual: &self.state.annual,
             });
         }
         let (gains, payouts, banks) = (gains[0], payouts[0], banks[0]);
@@ -1210,11 +1209,7 @@ impl Ledger {
             self.level(),
             fx,
         );
-        let prepayments = self
-            .owners
-            .as_ref()
-            .and_then(|f| f.income.as_ref())
-            .map(|y| y.withheld);
+        let prepayments = self.state.annual.on.then_some(self.state.annual.withheld);
         let include_sales = self.rules.tax_realized_gains;
         let liability = |assessment: &TaxBill| {
             year::liability(
@@ -1261,13 +1256,16 @@ impl Ledger {
         self.state.cash.bill =
             year::post_bill(self.state.cash.bill, due, self.level()).expect("the bill fits");
         self.state.tallies.banks = assessed.banks;
-        if let Some(y) = self.owners.as_mut().and_then(|f| f.income.as_mut()) {
-            y.reset();
+        if self.state.annual.on {
+            self.state.annual = Annual {
+                on: true,
+                ..Annual::default()
+            };
         }
         year::clear(&mut self.state.tallies.gains, &mut self.state.tallies.rows);
         self.state.tallies.payouts = [[0; 2]; 2];
-        if let Some(wages) = self.owners.as_mut().and_then(|f| f.monthly.as_mut()) {
-            *wages = [[0; 2]; 2];
+        if self.state.pay.on {
+            self.state.pay.total = [[0; 2]; 2];
         }
         self.state.who.tax_month = month + 1;
         estate

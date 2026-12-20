@@ -6,7 +6,8 @@ use super::{
     rate_of,
 };
 use crate::portfolio_state::proved::to_cents;
-use books::year::{accrue, credit, to_usd};
+use books::ledger::{self, Annual, Facts};
+use books::year::accrue;
 use serde::Deserialize;
 use tax::engine::account::Retirement;
 
@@ -56,33 +57,14 @@ pub struct PriorIncome {
     pub income: [IncomeTax; 2],
 }
 
-#[derive(Clone, Debug)]
-pub(super) struct Year {
-    plans: Vec<Option<usize>>,
-    /// Each filer's benefits this tax year, real US cents: CPP, OAS, Social
-    /// Security, governmental plan.
-    benefits: [[u64; 4]; 2],
-    /// Each filer's parental EI and qualifying top-up, real US cents.
-    pub(super) leave: [[u64; 2]; 2],
-    /// The year's withholding, real US cents.
-    pub(super) withheld: u64,
-}
-
-impl Year {
-    pub(super) fn retirement(&self, person: usize) -> Retirement {
-        let [cpp, oas, social_security, governmental] = self.benefits[person].map(exact);
-        Retirement {
-            cpp,
-            oas,
-            social_security,
-            governmental,
-        }
-    }
-
-    pub(super) fn reset(&mut self) {
-        self.benefits = [[0; 4]; 2];
-        self.leave = [[0; 2]; 2];
-        self.withheld = 0;
+/// What a filer's benefits this tax year come to, as the tax engine reads them.
+pub(super) fn retirement(annual: &Annual, person: usize) -> Retirement {
+    let [cpp, oas, social_security, governmental] = annual.benefits[person].map(exact);
+    Retirement {
+        cpp,
+        oas,
+        social_security,
+        governmental,
     }
 }
 
@@ -127,8 +109,8 @@ impl Ledger {
             .owners
             .as_deref_mut()
             .ok_or("annual tax requires named filers")?;
-        if f.monthly.is_none()
-            || f.income.is_some()
+        if !self.state.pay.on
+            || self.state.annual.on
             || f.last_closed.is_some()
             || self.state.who.tax_month != 0
         {
@@ -144,15 +126,14 @@ impl Ledger {
                 "name a filer for every pretax governmental plan and no other account".into(),
             );
         }
-        f.income = Some(Year {
-            plans: governmental
-                .iter()
-                .map(|id| id.map(|id| f.index(id)))
-                .collect(),
-            benefits: [[0; 4]; 2],
-            leave: [[0; 2]; 2],
-            withheld: 0,
-        });
+        f.plans = governmental
+            .iter()
+            .map(|id| id.map(|id| f.index(id)))
+            .collect();
+        self.state.annual = Annual {
+            on: true,
+            ..Annual::default()
+        };
         for m in history {
             // No simulation turns have run yet. Replay just the tax reports.
             self.record_wages(0, m.level, Some(m.wages));
@@ -162,55 +143,55 @@ impl Ledger {
     }
 
     pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        let Some(f) = self.owners.as_deref_mut().filter(|f| f.income.is_some()) else {
+        let Some(f) = self.owners.as_deref().filter(|_| self.state.annual.on) else {
             assert!(payments.is_none(), "select annual tax at opening");
             return;
         };
-        let year = f.income.as_mut().unwrap();
         let fx = rate_of(self.usd_per_cad * level);
-        let fits = "the year's amounts fit";
-        for (i, p) in payments
-            .expect("missing monthly income facts")
-            .into_iter()
-            .enumerate()
-        {
+        let payments = payments.expect("missing monthly income facts");
+        let mut facts = [Facts::default(); 2];
+        for (i, p) in payments.into_iter().enumerate() {
             assert!(
                 p.valid()
                     && (f.died.is_none_or(|(id, _)| id != f.ids[i]) || p == IncomeTax::default())
             );
-            let credit =
-                credit(to_cents(p.withheld.usd), to_cents(p.withheld.cad), fx).expect(fits);
+            facts[i] = Facts {
+                withheld_usd: to_cents(p.withheld.usd),
+                withheld_cad: to_cents(p.withheld.cad),
+                parental_ei_cad: to_cents(p.parental_ei_cad),
+                top_up_cad: to_cents(p.qualifying_top_up_cad),
+                cpp_cad: to_cents(p.cpp_cad),
+                oas_cad: to_cents(p.oas_cad),
+                social_security_usd: to_cents(p.social_security_usd),
+                governmental_usd: to_cents(p.governmental_usd),
+            };
+        }
+        let credits = ledger::record_income(&mut self.state.annual, facts, fx)
+            .expect("the year's amounts fit");
+        for credit in credits {
             self.income_withheld += credit as f64 / 100.;
-            accrue(&mut year.withheld, credit).expect(fits);
-            let leave = [p.parental_ei_cad, p.qualifying_top_up_cad];
-            for (total, amount) in year.leave[i].iter_mut().zip(leave) {
-                accrue(total, to_usd(to_cents(amount), fx).expect(fits)).expect(fits);
-            }
-            let benefits = [
-                to_usd(to_cents(p.cpp_cad), fx).expect(fits),
-                to_usd(to_cents(p.oas_cad), fx).expect(fits),
-                to_cents(p.social_security_usd),
-                to_cents(p.governmental_usd),
-            ];
-            for (total, amount) in year.benefits[i].iter_mut().zip(benefits) {
-                accrue(total, amount).expect(fits);
-            }
         }
     }
 }
 
 impl Filers {
     /// Record a pretax withdrawal, in real US cents.
-    pub(super) fn record_distribution(&mut self, account: usize, gross: u64, withheld: u64) {
-        if let Some(year) = &mut self.income {
-            let owner = year.plans[account].unwrap();
+    pub(super) fn record_distribution(
+        &self,
+        annual: &mut Annual,
+        account: usize,
+        gross: u64,
+        withheld: u64,
+    ) {
+        if annual.on {
+            let owner = self.plans[account].unwrap();
             let person = if self.died.is_some_and(|(id, _)| id == self.ids[owner]) {
                 1 - owner
             } else {
                 owner
             };
-            accrue(&mut year.benefits[person][3], gross).expect("the year's amounts fit");
-            accrue(&mut year.withheld, withheld).expect("the year's amounts fit");
+            accrue(&mut annual.benefits[person][3], gross).expect("the year's amounts fit");
+            accrue(&mut annual.withheld, withheld).expect("the year's amounts fit");
         }
     }
 }

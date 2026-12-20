@@ -1,4 +1,5 @@
 use super::*;
+use crate::account_ledger::income::retirement;
 use rust_decimal::prelude::ToPrimitive;
 use tax::engine::{
     Household,
@@ -237,10 +238,10 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
     fork.pass_at_death(0, 0.5);
     for (mut branch, who) in [(fork, 1), (b, 0)] {
         branch.pay(1, 1., 0., 30_000., 0., 0.).unwrap();
-        let y = branch.owners.as_ref().unwrap().income.as_ref().unwrap();
-        assert_eq!(y.retirement(0).cpp, 3000.into());
-        assert_eq!(y.retirement(who).governmental, 40000.into());
-        assert_eq!(y.retirement(1 - who).governmental, 0.into());
+        let y = &branch.state.annual;
+        assert_eq!(retirement(y, 0).cpp, 3000.into());
+        assert_eq!(retirement(y, who).governmental, 40000.into());
+        assert_eq!(retirement(y, 1 - who).governmental, 0.into());
         near(y.withheld as f64 / 100., 10370.);
     }
 }

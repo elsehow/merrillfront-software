@@ -6,7 +6,8 @@ use super::{
     rate_of,
 };
 use crate::portfolio_state::proved::to_cents;
-use books::year::{add_pay, prorate, to_cad};
+use books::ledger::{self, Pay};
+use books::year::{prorate, to_cad};
 use domain::time::Date;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -43,17 +44,20 @@ impl Ledger {
     pub fn use_monthly_wages(&mut self) -> Result<(), String> {
         let f = self
             .owners
-            .as_mut()
+            .as_ref()
             .ok_or("monthly wages require named filers")?;
-        if f.last_closed.is_some() || self.state.who.tax_month != 0 || f.monthly.is_some() {
+        if f.last_closed.is_some() || self.state.who.tax_month != 0 || self.state.pay.on {
             return Err("select monthly wages once at opening".into());
         }
-        f.monthly = Some([[0; 2]; 2]);
+        self.state.pay = Pay {
+            on: true,
+            total: [[0; 2]; 2],
+        };
         Ok(())
     }
 
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
-        let Some(f) = self.owners.as_deref_mut().filter(|f| f.monthly.is_some()) else {
+        let Some(f) = self.owners.as_deref().filter(|_| self.state.pay.on) else {
             assert!(pay.is_none(), "select monthly wages at opening");
             return;
         };
@@ -63,15 +67,16 @@ impl Ledger {
         let fx = rate_of(fx);
         assert!(fx > 0);
         assert_eq!(month, f.last_closed.map_or(0, |last| last + 1));
-        for (i, (total, wage)) in f.monthly.as_mut().unwrap().iter_mut().zip(pay).enumerate() {
+        let mut cents = [[0; 2]; 2];
+        for (i, wage) in pay.into_iter().enumerate() {
             assert!(wage.valid(), "invalid monthly gross pay");
             assert!(
                 f.died.is_none_or(|(id, _)| id != f.ids[i]) || wage == Wages::default(),
                 "wages after death"
             );
-            add_pay(total, to_cents(wage.usd), to_cents(wage.cad), fx)
-                .expect("the year's pay fits");
+            cents[i] = [to_cents(wage.usd), to_cents(wage.cad)];
         }
+        ledger::record_pay(&mut self.state.pay, cents, fx).expect("the year's pay fits");
     }
 }
 
@@ -80,13 +85,14 @@ impl Filers {
     /// `fx` is the exchange rate over `RATE`.
     pub(super) fn tax_wages(
         &self,
+        monthly: &Pay,
         i: usize,
         working: bool,
         died: Option<Date>,
         fx: u64,
     ) -> (Decimal, Decimal) {
-        if let Some(pay) = self.monthly {
-            return (exact(pay[i][0]), exact(pay[i][1]));
+        if monthly.on {
+            return (exact(monthly.total[i][0]), exact(monthly.total[i][1]));
         }
         let mut wage = if working { self.wages[i] } else { 0 };
         if let Some(date) = died.filter(|_| self.individual_positions) {

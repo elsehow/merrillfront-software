@@ -385,15 +385,10 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     book.record_wages(2, 0.5, Some([first, off]));
     branch.record_wages(1, 1., Some([off, off]));
     let totals = |b: &Ledger| {
-        b.owners
-            .as_ref()
-            .unwrap()
-            .monthly
-            .unwrap()
-            .map(|[usd, cad]| Wages {
-                usd: usd as f64 / 100.,
-                cad: cad as f64 / 100.,
-            })
+        b.state.pay.total.map(|[usd, cad]| Wages {
+            usd: usd as f64 / 100.,
+            cad: cad as f64 / 100.,
+        })
     };
     assert_eq!(
         totals(&branch),
@@ -454,7 +449,8 @@ fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
     book.close_tax_year(11, 1., false);
     annual.close_tax_year(11, 1., false);
     assert_eq!(book.pending(), annual.pending());
-    assert_eq!(book.owners.as_ref().unwrap().monthly, Some([[0; 2]; 2]));
+    assert!(book.state.pay.on);
+    assert_eq!(book.state.pay.total, [[0; 2]; 2]);
     assert!(ledger(vec![]).use_monthly_wages().is_err());
 }
 
@@ -475,7 +471,7 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
     }
     let f = book.owners.as_ref().unwrap();
     assert_eq!(
-        f.tax_wages(0, false, f.died.map(|d| d.1), RATE as u64),
+        f.tax_wages(&book.state.pay, 0, false, f.died.map(|d| d.1), RATE as u64),
         (Decimal::from(8000), Decimal::from(8000))
     );
 }

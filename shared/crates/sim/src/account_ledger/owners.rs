@@ -1,11 +1,15 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
-use super::{Ledger, Opening, Rules, SaleRows, Shares, holdings::share_units, quote_of, rate_of};
+use super::{
+    Ledger, Opening, Rules, SaleRows, Shares, holdings::share_units, income::retirement, quote_of,
+    rate_of,
+};
 use crate::{
     portfolio_state::proved::{SHARE_UNITS, to_cents},
     realization::Inheritance,
     runner::Death,
 };
+use books::ledger::{Annual, Pay};
 use books::postings::RATE;
 use books::year::{Banks, Gains, Payouts, add_canadian, carry_us, deflate, real_us, to_cad, whole};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
@@ -74,9 +78,9 @@ pub(super) struct Filers {
     /// The annual US wage of each filer, real cents.
     pub(super) wages: [u64; 2],
     pub(super) individual_positions: bool,
-    /// Each filer's gross pay this tax year, real cents: US, Canadian.
-    pub(super) monthly: Option<[[u64; 2]; 2]>,
-    pub(super) income: Option<super::income::Year>,
+    /// The filer who owns each pretax governmental plan, by account, once the
+    /// ledger reconciles all income (`state.annual.on`).
+    pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
     pub(super) last_closed: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
@@ -226,6 +230,8 @@ pub(super) struct Income<'a> {
     pub banks: Banks,
     pub level: u64,
     pub fx: u64,
+    pub pay: &'a Pay,
+    pub annual: &'a Annual,
 }
 
 impl Filers {
@@ -278,8 +284,7 @@ impl Filers {
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             wages: facts.wages_usd.map(to_cents),
             individual_positions,
-            monthly: None,
-            income: None,
+            plans: Vec::new(),
             first_death: facts.first_death,
             last_closed: None,
             died: None,
@@ -325,20 +330,20 @@ impl Filers {
                 let usd = whole(fine);
                 (exact(usd), exact(to_cad(usd, x.fx).expect(fits)))
             });
-            let [parental_ei, qualifying_top_up] = self
-                .income
-                .as_ref()
-                .map(|year| year.leave[i].map(exact))
-                .unwrap_or_default();
+            let [parental_ei, qualifying_top_up] = if x.annual.on {
+                x.annual.leave[i].map(exact)
+            } else {
+                Default::default()
+            };
             filers[p] = account::Filer {
                 parental_ei,
                 qualifying_top_up,
-                retirement: self
-                    .income
-                    .as_ref()
-                    .map(|year| year.retirement(i))
-                    .unwrap_or_default(),
-                wages: self.tax_wages(i, x.working, died, x.fx),
+                retirement: if x.annual.on {
+                    retirement(x.annual, i)
+                } else {
+                    Default::default()
+                },
+                wages: self.tax_wages(x.pay, i, x.working, died, x.fx),
                 dividends: payouts[0],
                 interest: payouts[1],
                 us_short,
