@@ -48,7 +48,28 @@ def lotsSold (full : Bool) (held cents q : ℕ) : ℕ :=
 * `buy` either takes no cents, or buys the units the cents buy (at least one) and adds them to
   the sleeve, or refuses and changes nothing.
 -/
-structure LotsContract {L : Type} (I : books.postings.Lots L) (units : L → ℕ → ℕ) : Prop where
+structure LotsContract {L : Type} (I : books.postings.Lots L) (units : L → ℕ → ℕ)
+    (LInv : L → Prop) : Prop where
+  bound : ∀ lots, LInv lots → ∀ s, s < 2 → units lots s ≤ top
+  worth : ∀ lots, LInv lots → ∀ (s : Usize) (q : U64), s.val < 2 →
+    ∃ w, I.worth lots s q = Result.ok w ∧ w.val = lotsWorth (units lots s.val) q.val
+  sell : ∀ lots, LInv lots → ∀ (s : Usize) (cents q : U64) (full : Bool), s.val < 2 →
+    ∃ paid lots', I.sell lots s cents q full = Result.ok (paid, lots') ∧ LInv lots' ∧
+      paid.val = lotsWorth (lotsSold full (units lots s.val) cents.val q.val) q.val ∧
+      units lots' s.val = units lots s.val - lotsSold full (units lots s.val) cents.val q.val ∧
+      ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t
+  buy : ∀ lots, LInv lots → ∀ (s : Usize) (cents q : U64), s.val < 2 →
+    ∃ (r : core.result.Result Unit Str) (lots' : L), I.buy lots s cents q = Result.ok (r, lots') ∧
+      LInv lots' ∧
+      (r = core.result.Result.Ok () →
+        (cents.val = 0 ∧ ∀ t, t < 2 → units lots' t = units lots t) ∨
+        (∃ u, unitsForV cents.val q.val = some u ∧ 0 < u ∧
+          units lots' s.val = units lots s.val + u ∧
+          ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t)) ∧
+      (∀ why, r = core.result.Result.Err why → ∀ t, t < 2 → units lots' t = units lots t)
+
+/-- The contract as it was before the invariant: for every lots, whatever its state. -/
+structure LotsContractTotal {L : Type} (I : books.postings.Lots L) (units : L → ℕ → ℕ) : Prop where
   bound : ∀ lots s, s < 2 → units lots s ≤ top
   worth : ∀ lots (s : Usize) (q : U64), s.val < 2 →
     ∃ w, I.worth lots s q = Result.ok w ∧ w.val = lotsWorth (units lots s.val) q.val
@@ -65,6 +86,18 @@ structure LotsContract {L : Type} (I : books.postings.Lots L) (units : L → ℕ
           units lots' s.val = units lots s.val + u ∧
           ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t)) ∧
       (∀ why, r = core.result.Result.Err why → ∀ t, t < 2 → units lots' t = units lots t)
+
+/-- With the trivial invariant the contract is the old one. -/
+theorem LotsContract.of_total {L : Type} {I : books.postings.Lots L} {units : L → ℕ → ℕ}
+    (h : LotsContractTotal I units) : LotsContract I units (fun _ => True) where
+  bound lots _ := h.bound lots
+  worth lots _ := h.worth lots
+  sell lots _ s cents q full hs := by
+    obtain ⟨paid, lots', h1, h2, h3, h4⟩ := h.sell lots s cents q full hs
+    exact ⟨paid, lots', h1, trivial, h2, h3, h4⟩
+  buy lots _ s cents q hs := by
+    obtain ⟨r, lots', h1, h2, h3⟩ := h.buy lots s cents q hs
+    exact ⟨r, lots', h1, trivial, h2, h3⟩
 
 /-! ## 2. Selling a sleeve -/
 
@@ -271,12 +304,13 @@ theorem lots_pays {held c q : ℕ} (hb : held ≤ top) (hc : c < lotsWorth held 
     · rw [min_eq_left (by omega)]; omega
 
 theorem sell_sleeve_taxable {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U)
+    {LInv : L → Prop} (hc : LotsContract I U LInv)
     (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
+    (hI : LInv lots)
     (a s : Usize) (c quote : U64) (ha : a.val < accounts.val.length) (hs : s.val < 2)
     (hT : a.val = taxable.val) :
     books.postings.sell_sleeve I accounts taxable lots a s c quote ⦃ p =>
-      p.2.1 = accounts ∧ ∃ (paid : U64) (lots' : L), p.1 = .Ok paid ∧ p.2.2 = lots' ∧
+      p.2.1 = accounts ∧ ∃ (paid : U64) (lots' : L), p.1 = .Ok paid ∧ p.2.2 = lots' ∧ LInv lots' ∧
         paid.val = lotsWorth (soldT (U lots s.val) c.val quote.val) quote.val ∧
         U lots' s.val = U lots s.val - soldT (U lots s.val) c.val quote.val ∧
         ∀ t, t < 2 → t ≠ s.val → U lots' t = U lots t ⦄ := by
@@ -286,8 +320,8 @@ theorem sell_sleeve_taxable {L : Type} (I : books.postings.Lots L) (U : L → �
   step with Array.index_usize_spec a1.units s (by simp; omega) as ⟨u, hu⟩
   have : a = taxable := UScalar.eq_of_val_eq hT
   simp only [this, ↓reduceIte]
-  obtain ⟨w, hw, hwv⟩ := hc.worth lots s quote hs
-  obtain ⟨paid, lots', hsell, hp, hu1, hu2⟩ := hc.sell lots s c quote (decide (c ≥ w)) hs
+  obtain ⟨w, hw, hwv⟩ := hc.worth lots hI s quote hs
+  obtain ⟨paid, lots', hsell, hinv, hp, hu1, hu2⟩ := hc.sell lots hI s c quote (decide (c ≥ w)) hs
   rw [hw]
   simp only [bind_ok]
   rw [hsell]
@@ -296,7 +330,7 @@ theorem sell_sleeve_taxable {L : Type} (I : books.postings.Lots L) (U : L → �
   have hfull : decide (c ≥ w) = decide (lotsWorth (U lots s.val) quote.val ≤ c.val) := by
     rw [← hwv]; simp [ge_iff_le, UScalar.le_equiv]
   rw [hfull] at hp hu1
-  exact ⟨rfl, paid, lots', rfl, rfl, hp, hu1, hu2⟩
+  exact ⟨rfl, paid, lots', rfl, rfl, hinv, hp, hu1, hu2⟩
 
 /-! ## 3. The draw -/
 
@@ -1400,8 +1434,16 @@ def AccRep (A : List books.postings.Account) (m : MS) : Prop :=
   ∀ j, j < A.length → ∃ x, A[j]? = some x ∧ x.cash.val = m.cash j ∧
     ∀ s, s < 2 → unitsAt x s = m.units j s
 
-def LotsRep {L : Type} (U : L → ℕ → ℕ) (lots : L) (m : MS) : Prop :=
-  ∀ s, s < 2 → U lots s = m.lots s
+structure LotsRep {L : Type} (U : L → ℕ → ℕ) (LInv : L → Prop) (lots : L) (m : MS) : Prop where
+  inv : LInv lots
+  units : ∀ s, s < 2 → U lots s = m.lots s
+
+instance {L : Type} {U : L → ℕ → ℕ} {LInv : L → Prop} {lots : L} {m : MS} :
+    CoeFun (LotsRep U LInv lots m) (fun _ => ∀ s, s < 2 → U lots s = m.lots s) := ⟨LotsRep.units⟩
+
+theorem LotsRep.congr {L : Type} {U : L → ℕ → ℕ} {LInv : L → Prop} {lots : L} {m m1 : MS} (h : LotsRep U LInv lots m)
+    (h1 : m1.lots = m.lots) : LotsRep U LInv lots m1 :=
+  ⟨h.inv, fun s hs => by rw [h1]; exact h s hs⟩
 
 def TrRep (tr : Array U64 2#usize) (m : MS) : Prop := ∀ s, s < 2 → tr.val[s]!.val = m.trd s
 
@@ -1433,10 +1475,10 @@ theorem accRep_get {A : List books.postings.Account} {m : MS} (hA : AccRep A m) 
   exact ⟨x, by rw [List.getElem?_eq_getElem ha] at hx; exact Option.some.inj hx, h1, h2⟩
 
 theorem units_value_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U)
+    {LInv : L → Prop} (hc : LotsContract I U LInv)
     (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
     (a sleeve : Usize) (quote : U64) (m : MS) (ha : a.val < accounts.val.length)
-    (hs : sleeve.val < 2) (hA : AccRep accounts.val m) (hL : LotsRep U lots m) :
+    (hs : sleeve.val < 2) (hA : AccRep accounts.val m) (hL : LotsRep U LInv lots m) :
     books.postings.units_value I accounts taxable lots a sleeve quote ⦃ r =>
       Ledger.cents r = valueV (decide (a.val = taxable.val))
         (m.held taxable.val a.val sleeve.val) quote.val ∧ ∀ f, r = .Err f → f = .Range ⦄ := by
@@ -1444,7 +1486,7 @@ theorem units_value_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
   split
   · rename_i e
     have hT : a.val = taxable.val := by simp [e]
-    obtain ⟨w, hw, hwv⟩ := hc.worth lots sleeve quote hs
+    obtain ⟨w, hw, hwv⟩ := hc.worth lots hL.inv sleeve quote hs
     rw [hw]
     simp only [bind_ok]
     apply (WP.spec_ok _).mpr
@@ -1705,11 +1747,11 @@ theorem book_spec (step : books.postings.Step) (a : Usize) (need : U64)
         · intro f hf; cases hf
 
 theorem sell_sleeve_rep {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U)
+    {LInv : L → Prop} (hc : LotsContract I U LInv)
     (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
     (a s : Usize) (g quote : U64) (m : MS) (q : ℕ → ℕ) (hq : quote.val = q s.val)
     (ha : a.val < accounts.val.length) (hs : s.val < 2) (hA : AccRep accounts.val m)
-    (hL : LotsRep U lots m) (v : ℕ)
+    (hL : LotsRep U LInv lots m) (v : ℕ)
     (hv : valueV (decide (a.val = taxable.val)) (m.held taxable.val a.val s.val) (q s.val) = some v)
     (hv0 : v ≠ 0) (hg : g.val ≤ v) :
     books.postings.sell_sleeve I accounts taxable lots a s g quote ⦃ p =>
@@ -1720,7 +1762,7 @@ theorem sell_sleeve_rep {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
         AccRep p.2.1.val (m.setHeld taxable.val a.val s.val
           (m.held taxable.val a.val s.val -
             soldN (decide (a.val = taxable.val)) (m.held taxable.val a.val s.val) g.val (q s.val))) ∧
-        LotsRep U p.2.2 (m.setHeld taxable.val a.val s.val
+        LotsRep U LInv p.2.2 (m.setHeld taxable.val a.val s.val
           (m.held taxable.val a.val s.val -
             soldN (decide (a.val = taxable.val)) (m.held taxable.val a.val s.val) g.val (q s.val))) ∧
         p.2.1.val.length = accounts.val.length ⦄ := by
@@ -1728,9 +1770,9 @@ theorem sell_sleeve_rep {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
   by_cases hT : a.val = taxable.val
   · have hTT : decide (a.val = taxable.val) = true := by simp [hT]
     simp only [hTT] at hv ⊢
-    apply WP.spec_mono (sell_sleeve_taxable I U hc accounts taxable lots a s g quote ha hs hT)
-    rintro ⟨r, acc1, lots1⟩ ⟨h1, paid, lots', h2, h3, h4, h5, h6⟩
-    simp only at h1 h2 h3 h4 h5 h6
+    apply WP.spec_mono (sell_sleeve_taxable I U hc accounts taxable lots hL.inv a s g quote ha hs hT)
+    rintro ⟨r, acc1, lots1⟩ ⟨h1, paid, lots', h2, h3, hinv, h4, h5, h6⟩
+    simp only at h1 h2 h3 hinv h4 h5 h6
     subst h1 h2 h3
     have hh : m.held taxable.val a.val s.val = U lots s.val := by
       simp [MS.held, hT, hL s.val hs]
@@ -1741,7 +1783,7 @@ theorem sell_sleeve_rep {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
     · intro j hj
       obtain ⟨y, hy, hc, hu⟩ := hA j hj
       exact ⟨y, hy, by simpa using hc, fun t ht => by rw [setHeld_units, ite_eq_left hT]; exact hu t ht⟩
-    · intro t ht
+    · refine ⟨hinv, fun t ht => ?_⟩
       rw [setHeld_lots, ite_eq_left hT]
       by_cases hts : t = s.val
       · subst hts
@@ -1787,8 +1829,7 @@ theorem sell_sleeve_rep {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
             have hsn' : soldN false (unitsAt x s.val) g.val (q s.val) = n := by rw [← hheld]; exact hsn
             simp [h5 n hn, hsn', hheld]
           · simp [hts, h4 t ht hts, hux t ht]
-      · intro t ht
-        rw [setHeld_lots, ite_eq_right hT]; exact hL t ht
+      · exact ⟨hL.inv, fun t ht => by rw [setHeld_lots, ite_eq_right hT]; exact hL t ht⟩
 
 theorem cashM_same (a rt : ℕ) (m : MS) :
     (cashM a rt m).1.need = m.need ∧ (cashM a rt m).1.trd = m.trd ∧ (cashM a rt m).1.tk = m.tk ∧
@@ -1798,15 +1839,15 @@ theorem cashM_same (a rt : ℕ) (m : MS) :
   all_goals simp [MS.setCash]
 
 theorem draw_units_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U)
+    {LInv : L → Prop} (hc : LotsContract I U LInv)
     (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
     (a : Usize) (rate quote : U64) (sleeve : Usize) (need traded : U64) (m : MS) (q : ℕ → ℕ)
     (ha : a.val < accounts.val.length) (hs : sleeve.val < 2) (hA : AccRep accounts.val m)
-    (hL : LotsRep U lots m) (hneed : need.val = m.need) (htr : traded.val = m.trd sleeve.val)
+    (hL : LotsRep U LInv lots m) (hneed : need.val = m.need) (htr : traded.val = m.trd sleeve.val)
     (hq : quote.val = q sleeve.val) :
     books.postings.draw_units I accounts taxable lots a rate quote sleeve need traded ⦃ p =>
       ∃ m1 r', unitsM taxable.val q a.val rate.val sleeve.val m = (m1, r') ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U p.2.2 m1 ∧
+        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2 m1 ∧
         m1.need = m.need ∧ m1.trd = m.trd ∧ m1.tk = m.tk ∧
         Corr p.1 r' (fun st y => st.take.val = y.1 ∧ st.withheld.val = y.2.1 ∧
           st.traded.val = y.2.2) ⦄ := by
@@ -1881,7 +1922,7 @@ theorem draw_units_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
                 (soldN (decide (a.val = taxable.val)) (m.held taxable.val a.val sleeve.val) val1.val
                   (q sleeve.val)) (q sleeve.val)) := ⟨_, rfl⟩
         have hA1 : AccRep accounts1.val m1 := by rw [hm1]; exact h3
-        have hL1 : LotsRep U lots1 m1 := by rw [hm1]; exact h4
+        have hL1 : LotsRep U LInv lots1 m1 := by rw [hm1]; exact h4.congr rfl
         have hm1c : m1.cash = m.cash := by rw [hm1]; simp
         have hm1n : m1.need = m.need ∧ m1.trd = m.trd ∧ m1.tk = m.tk := by rw [hm1]; simp
         apply WP.spec_bind (traded_after_spec (decide (a.val = taxable.val)) traded paid)
@@ -1967,7 +2008,7 @@ theorem draw_units_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
             cases o with
             | none =>
               apply (WP.spec_ok _).mpr
-              refine ⟨m1.setCash a.val val4.val, none, ?_, ?_, hlen, hL1, hm1n.1, hm1n.2.1, hm1n.2.2, ?_, ?_⟩
+              refine ⟨m1.setCash a.val val4.val, none, ?_, ?_, hlen, hL1.congr rfl, hm1n.1, hm1n.2.1, hm1n.2.2, ?_, ?_⟩
               · rw [hm1]; unfold unitsM
                 by_cases hT : a.val = taxable.val
                 · simp [hT] at hr hr1 hr3 hr4 ho ⊢
@@ -1981,7 +2022,7 @@ theorem draw_units_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
               apply (WP.spec_ok _).mpr
               have htv2 := htv
               rw [h2] at htv2
-              refine ⟨m1.setCash a.val val4.val, some (t.val, v.val, val3.val), ?_, ?_, hlen, hL1,
+              refine ⟨m1.setCash a.val val4.val, some (t.val, v.val, val3.val), ?_, ?_, hlen, hL1.congr rfl,
                 hm1n.1, hm1n.2.1, hm1n.2.2, ?_, ?_⟩
               · rw [hm1]; unfold unitsM
                 by_cases hT : a.val = taxable.val
@@ -2005,10 +2046,6 @@ theorem AccRep.congr {A : List books.postings.Account} {m m1 : MS} (hA : AccRep 
   intro j hj
   obtain ⟨x, hx, e1, e2⟩ := hA j hj
   exact ⟨x, hx, by rw [h1]; exact e1, fun s hs => by rw [h2]; exact e2 s hs⟩
-
-theorem LotsRep.congr {L : Type} {U : L → ℕ → ℕ} {lots : L} {m m1 : MS} (h : LotsRep U lots m)
-    (h1 : m1.lots = m.lots) : LotsRep U lots m1 := by
-  intro s hs; rw [h1]; exact h s hs
 
 theorem TrRep.set {tr : Array U64 2#usize} {m m1 : MS} (h : TrRep tr m) (i : Usize) (hs : i.val < 2)
     (v : U64) (hother : ∀ j, j < 2 → j ≠ i.val → m1.trd j = m.trd j) (hv : v.val = m1.trd i.val) :
@@ -2128,30 +2165,30 @@ theorem draw_cash_sleeve_spec (accounts : alloc.vec.Vec books.postings.Account) 
 
 /-- The share units a draw holds in a sleeve fit `u64`: a sheltered account's are a `u64`, the
 lots' by the contract. -/
-theorem held_top {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (hc : LotsContract I U)
+theorem held_top {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) {LInv : L → Prop} (hc : LotsContract I U LInv)
     {accounts : alloc.vec.Vec books.postings.Account} {taxable : Usize} {lots : L} {a s : Usize}
-    {m : MS} (hA : AccRep accounts.val m) (hL : LotsRep U lots m)
+    {m : MS} (hA : AccRep accounts.val m) (hL : LotsRep U LInv lots m)
     (ha : a.val < accounts.val.length) (hs : s.val < 2) :
     m.held taxable.val a.val s.val ≤ top := by
   unfold MS.held
   split
-  · rw [← hL s.val hs]; exact hc.bound lots s.val hs
+  · rw [← hL s.val hs]; exact hc.bound lots hL.inv s.val hs
   · obtain ⟨x, hx, -, hux⟩ := accRep_get hA ha
     rw [← hux s.val hs]
     unfold unitsAt; rw [top_eq]; scalar_tac
 
 theorem draw_unit_sleeve_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U)
+    {LInv : L → Prop} (hc : LotsContract I U LInv)
     (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
     (a : Usize) (rate quote : U64) (sleeve : Usize) (need : U64) (traded : Array U64 2#usize)
     (taken : alloc.vec.Vec (Array U64 2#usize)) (m : MS) (q : ℕ → ℕ) (len : ℕ)
     (ha : a.val < accounts.val.length) (hs : sleeve.val < 2) (hA : AccRep accounts.val m)
-    (hL : LotsRep U lots m) (hneed : need.val = m.need) (hTr : TrRep traded m)
+    (hL : LotsRep U LInv lots m) (hneed : need.val = m.need) (hTr : TrRep traded m)
     (hq : quote.val = q sleeve.val) (hT : TkRep taken.val len m) (hal : a.val < len)
     :
     books.postings.draw_unit_sleeve I accounts taxable lots a rate quote sleeve need traded taken ⦃ p =>
       ∃ m1 r', unitSleeveM taxable.val q a.val rate.val sleeve.val m = (m1, r') ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U p.2.2.1 m1 ∧
+        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2.1 m1 ∧
         p.2.2.2.1.val = m1.need ∧ TrRep p.2.2.2.2.1 m1 ∧ TkRep p.2.2.2.2.2.val len m1 ∧
         Corr p.1 r' (fun _ _ => True) ⦄ := by
   unfold books.postings.draw_unit_sleeve
@@ -2264,27 +2301,27 @@ def FCorr (f : Option books.postings.Fault) (r : Option Unit) : Prop :=
   (f = none ∧ r = some ()) ∨ (f = some .Range ∧ r = none)
 
 /-- What the Rust state of a draw says about the model's: accounts, lots, need, traded and taken. -/
-def StRep {L : Type} (U : L → ℕ → ℕ) (len : ℕ) (accts : List books.postings.Account) (lots : L)
+def StRep {L : Type} (U : L → ℕ → ℕ) (LInv : L → Prop) (len : ℕ) (accts : List books.postings.Account) (lots : L)
     (need : U64) (traded : Array U64 2#usize) (taken : List (Array U64 2#usize)) (m : MS) : Prop :=
-  AccRep accts m ∧ LotsRep U lots m ∧ need.val = m.need ∧ TrRep traded m ∧ TkRep taken len m
+  AccRep accts m ∧ LotsRep U LInv lots m ∧ need.val = m.need ∧ TrRep traded m ∧ TkRep taken len m
 
 theorem draw_unit_sleeves_body_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (taxable a : Usize) (rate : U64) (quote : Array U64 2#usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable a : Usize) (rate : U64) (quote : Array U64 2#usize)
     (sleeves : Array Usize 2#usize) (q : ℕ → ℕ) (len : ℕ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s) (hsl : ∀ j, j < 2 → sleeves.val[j]!.val = slv j)
     (hal : a.val < len)
     (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (need : U64)
     (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (j : Usize) (m : MS)
-    (ha : a.val < accounts.val.length) (hrep : StRep U len accounts.val lots need traded taken.val m) :
+    (ha : a.val < accounts.val.length) (hrep : StRep U LInv len accounts.val lots need traded taken.val m) :
     books.postings.draw_unit_sleeves_loop.body I taxable a rate quote sleeves accounts lots need
       traded taken j ⦃ r =>
       match r with
-      | .cont x => ∃ m1, StRep U len x.1.val x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1.val m1 ∧
+      | .cont x => ∃ m1, StRep U LInv len x.1.val x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1.val m1 ∧
           x.1.val.length = accounts.val.length ∧
           sleevesJ taxable.val q a.val rate.val j.val m = sleevesJ taxable.val q a.val rate.val (j.val + 1) m1 ∧
           x.2.2.2.2.2.val = j.val + 1 ∧ j.val < 2
       | .done y => ∃ m1 r', sleevesJ taxable.val q a.val rate.val j.val m = (m1, r') ∧
-          StRep U len y.1.val y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2.1.val m1 ∧
+          StRep U LInv len y.1.val y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2.1.val m1 ∧
           y.1.val.length = accounts.val.length ∧ FCorr y.2.2.2.2.2 r' ⦄ := by
   obtain ⟨hA, hL, hneed, hTr, hT⟩ := hrep
   simp only [books.postings.draw_unit_sleeves_loop.body]
@@ -2338,18 +2375,18 @@ theorem draw_unit_sleeves_body_spec {L : Type} (I : books.postings.Lots L) (U : 
     rw [sleevesJ, dite_eq_right (fun h => hj2' h.1)]
 
 theorem draw_unit_sleeves_loop_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (taxable a : Usize) (rate : U64) (quote : Array U64 2#usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable a : Usize) (rate : U64) (quote : Array U64 2#usize)
     (sleeves : Array Usize 2#usize) (q : ℕ → ℕ) (len : ℕ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s) (hsl : ∀ j, j < 2 → sleeves.val[j]!.val = slv j)
     (hal : a.val < len) (n : ℕ) :
     ∀ (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (need : U64)
       (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (j : Usize) (m : MS),
       2 - j.val = n → a.val < accounts.val.length →
-      StRep U len accounts.val lots need traded taken.val m →
+      StRep U LInv len accounts.val lots need traded taken.val m →
       books.postings.draw_unit_sleeves_loop I accounts taxable lots a rate quote need traded taken
         sleeves j ⦃ res =>
         ∃ m1 r', sleevesJ taxable.val q a.val rate.val j.val m = (m1, r') ∧
-          StRep U len res.1.val res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1.val m1 ∧
+          StRep U LInv len res.1.val res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1.val m1 ∧
           res.1.val.length = accounts.val.length ∧ FCorr res.2.2.2.2.2 r' ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
@@ -2376,15 +2413,15 @@ theorem draw_unit_sleeves_loop_spec {L : Type} (I : books.postings.Lots L) (U : 
       exact ⟨m1, r', hm, hrep1, hlen1, hf⟩
 
 theorem draw_unit_sleeves_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
     (lots : L) (a : Usize) (rate : U64) (quote : Array U64 2#usize) (need : U64)
     (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (m : MS)
     (q : ℕ → ℕ) (len : ℕ) (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (ha : a.val < accounts.val.length) (hal : a.val < len)
-    (hrep : StRep U len accounts.val lots need traded taken.val m) :
+    (hrep : StRep U LInv len accounts.val lots need traded taken.val m) :
     books.postings.draw_unit_sleeves I accounts taxable lots a rate quote need traded taken ⦃ p =>
       ∃ m1 r', sleevesM taxable.val q a.val rate.val m = (m1, r') ∧
-        StRep U len p.2.1.val p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.val m1 ∧
+        StRep U LInv len p.2.1.val p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.val m1 ∧
         p.2.1.val.length = accounts.val.length ∧ Corr p.1 r' (fun _ _ => True) ⦄ := by
   unfold books.postings.draw_unit_sleeves
   have hsl : ∀ j, j < 2 → (Array.make 2#usize [books.postings.BOND, books.postings.STOCK]).val[j]!.val
@@ -2413,15 +2450,15 @@ theorem draw_unit_sleeves_spec {L : Type} (I : books.postings.Lots L) (U : L →
       injection hf with hf; exact ⟨hf.symm, rfl⟩
 
 theorem draw_account_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
     (lots : L) (a : Usize) (rate : U64) (quote : Array U64 2#usize) (need : U64)
     (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (m : MS)
     (q : ℕ → ℕ) (len : ℕ) (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (ha : a.val < accounts.val.length) (hal : a.val < len)
-    (hrep : StRep U len accounts.val lots need traded taken.val m) :
+    (hrep : StRep U LInv len accounts.val lots need traded taken.val m) :
     books.postings.draw_account I accounts taxable lots a rate quote need traded taken ⦃ p =>
       ∃ m1 r', accountM taxable.val q a.val rate.val m = (m1, r') ∧
-        StRep U len p.2.1.val p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.val m1 ∧
+        StRep U LInv len p.2.1.val p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.val m1 ∧
         p.2.1.val.length = accounts.val.length ∧ Corr p.1 r' (fun _ _ => True) ⦄ := by
   obtain ⟨hA, hL, hneed, hTr, hT⟩ := hrep
   unfold books.postings.draw_account
@@ -2511,18 +2548,18 @@ theorem ordL_nil {order : List Usize} {i : ℕ} (h : ¬ i < order.length) : ordL
   simp [ordL, List.drop_eq_nil_of_le (by omega : order.length ≤ i)]
 
 theorem draw_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (taxable : Usize) (order : alloc.vec.Vec Usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (order : alloc.vec.Vec Usize)
     (pretax : alloc.vec.Vec Bool) (withhold : U64) (quote : Array U64 2#usize) (q : ℕ → ℕ)
     (len : ℕ) (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hord : ∀ x ∈ order.val, x.val < len ∧ x.val < pretax.val.length)
     (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (need : U64)
     (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (i : Usize) (m : MS)
     (hlen : accounts.val.length = len)
-    (hrep : StRep U len accounts.val lots need traded taken.val m) :
+    (hrep : StRep U LInv len accounts.val lots need traded taken.val m) :
     books.postings.draw_loop1.body I taxable order pretax withhold quote accounts lots need
       traded taken i ⦃ r =>
       match r with
-      | .cont x => ∃ m1, StRep U len x.1.val x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1.val m1 ∧
+      | .cont x => ∃ m1, StRep U LInv len x.1.val x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1.val m1 ∧
           x.1.val.length = len ∧ i.val < order.val.length ∧
           drawM taxable.val q (fun b => rateV pretax.val[b]! withhold.val) (ordL order.val i.val) m =
             drawM taxable.val q (fun b => rateV pretax.val[b]! withhold.val)
@@ -2530,7 +2567,7 @@ theorem draw_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U : L → �
           x.2.2.2.2.2.val = i.val + 1
       | .done y => ∃ m1 r', drawM taxable.val q (fun b => rateV pretax.val[b]! withhold.val)
             (ordL order.val i.val) m = (m1, r') ∧
-          StRep U len y.1.val y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2.1.val m1 ∧
+          StRep U LInv len y.1.val y.2.1 y.2.2.1 y.2.2.2.1 y.2.2.2.2.1.val m1 ∧
           y.1.val.length = len ∧ FCorr y.2.2.2.2.2 r' ⦄ := by
   unfold books.postings.draw_loop1.body
   dsimp only
@@ -2569,19 +2606,19 @@ theorem draw_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U : L → �
     exact ⟨m, some (), by rw [ordL_nil hlt']; rfl, hrep, hlen, Or.inl ⟨rfl, rfl⟩⟩
 
 theorem draw_loop1_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    (hc : LotsContract I U) (taxable : Usize) (order : alloc.vec.Vec Usize)
+    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (order : alloc.vec.Vec Usize)
     (pretax : alloc.vec.Vec Bool) (withhold : U64) (quote : Array U64 2#usize) (q : ℕ → ℕ)
     (len : ℕ) (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hord : ∀ x ∈ order.val, x.val < len ∧ x.val < pretax.val.length) (n : ℕ) :
     ∀ (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (need : U64)
       (traded : Array U64 2#usize) (taken : alloc.vec.Vec (Array U64 2#usize)) (i : Usize) (m : MS),
       order.val.length - i.val = n → accounts.val.length = len →
-      StRep U len accounts.val lots need traded taken.val m →
+      StRep U LInv len accounts.val lots need traded taken.val m →
       books.postings.draw_loop1 I accounts taxable lots order pretax withhold quote need traded
         taken i ⦃ res =>
         ∃ m1 r', drawM taxable.val q (fun b => rateV pretax.val[b]! withhold.val)
             (ordL order.val i.val) m = (m1, r') ∧
-          StRep U len res.1.val res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1.val m1 ∧
+          StRep U LInv len res.1.val res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1.val m1 ∧
           res.1.val.length = len ∧ FCorr res.2.2.2.2.2 r' ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
@@ -2619,8 +2656,14 @@ def mStart {L : Type} (U : L → ℕ → ℕ) (accounts : List books.postings.Ac
   tk _ := (0, 0)
   pay _ _ := 0
 
-theorem draw_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (hc : LotsContract I U)
-    (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
+theorem mStart_lotsRep {L : Type} (U : L → ℕ → ℕ) {LInv : L → Prop} (A : List books.postings.Account)
+    (lots : L) (hI : LInv lots) (need : ℕ) : LotsRep U LInv lots (mStart U A lots need) := by
+  refine ⟨hI, fun s hs => ?_⟩
+  show U lots s = if s < 2 then U lots s else 0
+  rw [ite_eq_left hs]
+
+theorem draw_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) {LInv : L → Prop} (hc : LotsContract I U LInv)
+    (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L) (hI : LInv lots)
     (order : alloc.vec.Vec Usize) (pretax : alloc.vec.Vec Bool) (withhold : U64)
     (quote : Array U64 2#usize) (need : U64) (q : ℕ → ℕ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
@@ -2628,7 +2671,7 @@ theorem draw_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
     books.postings.draw I accounts taxable lots order pretax withhold quote need ⦃ p =>
       ∃ m1 r', drawM taxable.val q (fun b => rateV pretax.val[b]! withhold.val) (ordL order.val 0)
           (mStart U accounts.val lots need.val) = (m1, r') ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U p.2.2 m1 ∧
+        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2 m1 ∧
         Corr p.1 r' (fun d _ => d.unfunded.val = m1.need ∧ TrRep d.traded m1 ∧
           TkRep d.taken.val accounts.val.length m1) ⦄ := by
   unfold books.postings.draw
@@ -2640,15 +2683,13 @@ theorem draw_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
     refine ⟨taken.val[j], List.getElem?_eq_getElem hj', ?_⟩
     obtain ⟨h0, h1⟩ := hrows _ (List.getElem_mem hj')
     exact ⟨by simpa [mStart] using h0, by simpa [mStart] using h1⟩
-  have hrep : StRep U accounts.val.length accounts.val lots need (Array.repeat 2#usize 0#u64) taken.val
+  have hrep : StRep U LInv accounts.val.length accounts.val lots need (Array.repeat 2#usize 0#u64) taken.val
       (mStart U accounts.val lots need.val) := by
     refine ⟨?_, ?_, rfl, ?_, hTk⟩
     · intro j hj
       obtain ⟨x, hx⟩ : ∃ x, accounts.val[j]? = some x := ⟨_, List.getElem?_eq_getElem hj⟩
       exact ⟨x, hx, by simp [mStart, hx], fun s hs => by simp [mStart, hx]⟩
-    · intro s hs
-      show U lots s = if s < 2 then U lots s else 0
-      rw [ite_eq_left hs]
+    · exact mStart_lotsRep U accounts.val lots hI need.val
     · intro s hs
       rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl <;> simp [mStart, Array.repeat_val]
   apply WP.spec_bind (draw_loop1_spec I U hc taxable order pretax withhold quote q
@@ -2700,8 +2741,8 @@ theorem heldAt_start {L : Type} (U : L → ℕ → ℕ) (tx : ℕ) (A : List boo
     simp [h, mStart, h2]
   · simp [h, mStart, unitsOf]
 
-theorem heldAt_rep {L : Type} {U : L → ℕ → ℕ} {tx : ℕ} {A : List books.postings.Account} {lots : L}
-    {m : MS} (hA : AccRep A m) (hL : LotsRep U lots m) {j s : ℕ} (hj : j < A.length) (hs : s < 2) :
+theorem heldAt_rep {L : Type} {U : L → ℕ → ℕ} {LInv : L → Prop} {tx : ℕ} {A : List books.postings.Account} {lots : L}
+    {m : MS} (hA : AccRep A m) (hL : LotsRep U LInv lots m) {j s : ℕ} (hj : j < A.length) (hs : s < 2) :
     m.held tx j s = heldAt U tx A lots j s := by
   unfold MS.held heldAt
   by_cases h : j = tx
@@ -2717,12 +2758,6 @@ theorem mStart_accRep {L : Type} (U : L → ℕ → ℕ) (A : List books.posting
   intro j hj
   obtain ⟨x, hx⟩ : ∃ x, A[j]? = some x := ⟨_, List.getElem?_eq_getElem hj⟩
   exact ⟨x, hx, by simp [mStart, hx], fun s hs => by simp [mStart, hx]⟩
-
-theorem mStart_lotsRep {L : Type} (U : L → ℕ → ℕ) (A : List books.postings.Account) (lots : L)
-    (need : ℕ) : LotsRep U lots (mStart U A lots need) := by
-  intro s hs
-  show U lots s = if s < 2 then U lots s else 0
-  rw [ite_eq_left hs]
 
 theorem cashAt_rep {A : List books.postings.Account} {m : MS} (hA : AccRep A m) {j : ℕ}
     (hj : j < A.length) : cashAt A j = m.cash j := by
@@ -2740,13 +2775,13 @@ theorem rowOf_rep {tk : List (Array U64 2#usize)} {len : ℕ} {m : MS} (hT : TkR
   simp only [rowOf, hr, Option.map_some, Option.getD_some]
   rw [e0, e1]
 
-theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (hc : LotsContract I U)
-    (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L)
+theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) {LInv : L → Prop} (hc : LotsContract I U LInv)
+    (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L) (hLI : LInv lots)
     (order : alloc.vec.Vec Usize) (pretax : alloc.vec.Vec Bool) (withhold : U64)
     (quote : Array U64 2#usize) (need : U64)
     (hord : ∀ x ∈ order.val, x.val < accounts.val.length ∧ x.val < pretax.val.length) :
     books.postings.draw I accounts taxable lots order pretax withhold quote need ⦃ p =>
-      (∀ f, p.1 = .Err f → f = .Range) ∧
+      LInv p.2.2 ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
       ∀ d, p.1 = .Ok d →
         p.2.1.val.length = accounts.val.length ∧ d.taken.val.length = accounts.val.length ∧
         (∀ j < accounts.val.length,
@@ -2775,10 +2810,10 @@ theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
         (0 < d.unfunded.val → ∀ x ∈ order.val, cashAt p.2.1.val x.val = 0 ∧ ∀ s < 2,
           valueV (decide (x.val = taxable.val)) (heldAt U taxable.val p.2.1.val p.2.2 x.val s)
             (quoteAt quote s) = some 0) ⦄ := by
-  apply WP.spec_mono (draw_spec I U hc accounts taxable lots order pretax withhold quote need
+  apply WP.spec_mono (draw_spec I U hc accounts taxable lots hLI order pretax withhold quote need
     (quoteAt quote) (fun s _ => rfl) hord)
   rintro ⟨r, A', lots'⟩ ⟨m1, r', hm, hA, hlen, hL, hcorr⟩
-  refine ⟨fun f hf => (hcorr.2 f hf).1, ?_⟩
+  refine ⟨hL.inv, fun f hf => (hcorr.2 f hf).1, ?_⟩
   intro d hd
   obtain ⟨y, hr', hunf, hTrd, hTk⟩ := hcorr.1 d hd
   subst hr'
@@ -2795,7 +2830,7 @@ theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
     split
     · show (if t < 2 then U lots t else 0) ≤ top
       split
-      · rename_i ht; exact hc.bound lots t ht
+      · rename_i ht; exact hc.bound lots hLI t ht
       · exact Nat.zero_le _
     · show (((accounts.val[j]?).map fun x => unitsAt x t).getD 0) ≤ top
       cases accounts.val[j]? with
@@ -2812,7 +2847,7 @@ theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
   obtain ⟨hI, hC, hK, hle, hother, hlots, hempty⟩ := draw_inv hb0 (ordL order.val 0) _ m1 hl hI0 hC0
     hK0 hm
   have hA0 := mStart_accRep U accounts.val lots need.val
-  have hL0 := mStart_lotsRep U accounts.val lots need.val
+  have hL0 := mStart_lotsRep U accounts.val lots hLI need.val
   have hlenT : d.taken.val.length = accounts.val.length := hTk.1
   have hrow : ∀ j < accounts.val.length, rowOf d.taken.val j = m1.tk j := fun j hj => rowOf_rep hTk hj
   have hheld1 : ∀ j s, j < accounts.val.length → s < 2 →

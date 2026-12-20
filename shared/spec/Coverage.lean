@@ -28,6 +28,7 @@ import Merrillfront.Simulator.Ledger.Review
 import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Draw
 import Merrillfront.Simulator.Ledger.Figures
+import Merrillfront.Simulator.Ledger.Trade
 
 /-!
 # Rust operations with a direct proof
@@ -203,6 +204,20 @@ run_cmd do
   covers ``books.postings.draw_loop1 ``Merrillfront.Simulator.Ledger.draw_loop1_spec
   covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_spec
   covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_laws
+  -- The review's trades.
+  covers ``books.postings.buy_sleeve ``Merrillfront.Simulator.Ledger.buy_sleeve_spec
+  covers ``books.postings.trade_account_loop0.body ``Merrillfront.Simulator.Ledger.trade_account_loop0_body_spec
+  covers ``books.postings.trade_account_loop0 ``Merrillfront.Simulator.Ledger.trade_account_loop0_spec
+  covers ``books.postings.trade_account_loop1.body ``Merrillfront.Simulator.Ledger.trade_account_loop1_body_spec
+  covers ``books.postings.trade_account_loop1 ``Merrillfront.Simulator.Ledger.trade_account_loop1_spec
+  covers ``books.postings.trade_account ``Merrillfront.Simulator.Ledger.trade_account_spec
+  covers ``books.postings.trade_loop.body ``Merrillfront.Simulator.Ledger.trade_loop_body_spec
+  covers ``books.postings.trade_loop ``Merrillfront.Simulator.Ledger.trade_loop_spec
+  covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_spec
+  covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_laws
+  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_gen
+  covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_spec
+  covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_laws
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
