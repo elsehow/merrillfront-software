@@ -374,4 +374,132 @@ theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
   · refine ⟨bs, fun _ => [], fun _ => 0, walk_start shards bs inv.shard, rfl, by simp, fun _ => ⟨rfl, rfl⟩,
       fun i j m key _ => rfl, fun p hp => absurd hp (by simp), by simp, by simp⟩
 
+/-! ## The size of the household the death's passing is proved for -/
+
+/-- The bound `PassFits` puts on every amount that is added up: 2^61 cents or units. -/
+def passBound : ℕ := 2 ^ 61
+
+/-- What the deemed sale of pool `p` is worth, in Canadian cents, when the decedent holds part of it
+(the largest amount when the product does not fit; zero when the decedent holds none). -/
+def deemedAt (index : books.lots.Index) (died : ℕ) (quote fx : ℕ) (p : ℕ) : ℕ :=
+  if 0 < cacheQ index p died then (Year.deemed (cacheQ index p died) quote fx).getD top else 0
+
+/-- **How large a household the death's passing is proved for.**  Amounts are counted in cents and
+share units; the bound is 2^61, about 2.3 x 10^18.  In plain words, the proof holds unless
+* the two owners together hold more than 2.3 x 10^18 units of Canadian pools (`units`); or
+* the two owners' lots at one key together hold more than that many units or cost more than that many
+  cents (`usLot`), a bound that is hundreds of trillions of dollars; or
+* the Canadian cost of both owners plus what the decedent's pools are deemed sold for exceeds
+  2.3 x 10^18 cents, about 2.3 x 10^16 dollars (`deemed`); or
+* the two owners' units at one key are worth more than that at the quote (`worth`); or
+* some record has four billion or more entries (`entries`).
+No household that holds real money comes near any of these; they exist because the code adds in
+fixed width and clamps a gain, and the proof shows exactly that neither happens below the bound. -/
+structure PassFits (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (died quote fx : ℕ) : Prop where
+  units : (index.totals.val[0]!).1.val + (index.totals.val[1]!).1.val ≤ passBound
+  usLot : ∀ i (key : Key Acct ℕ),
+    sharesIn (((bs i).records 0 0).get key) + sharesIn (((bs i).records 0 1).get key) ≤ passBound ∧
+    basisIn (((bs i).records 0 0).get key) + basisIn (((bs i).records 0 1).get key) ≤ passBound
+  deemed : (index.totals.val[0]!).2.val + (index.totals.val[1]!).2.val +
+    ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died quote fx p ≤ passBound
+  worth : ∀ i (key : Key Acct ℕ), lotsWorth (sharesIn (((bs i).records 0 0).get key) +
+    sharesIn (((bs i).records 0 1).get key)) quote ≤ passBound
+  entries : ∀ i j m, ((bs i).records j m).entries.length < Usize.max
+
+/-- What the pass puts as the value of pool `p`. -/
+def deemValue (index : books.lots.Index) (died quote fx : ℕ) (p : ℕ) : ℕ :=
+  (Year.deemed (cacheQ index p died) quote fx).getD top
+
+theorem top_gt_bound : passBound < top := by simp [passBound, top]
+
+theorem cacheC_le {index : books.lots.Index} {bs : ℕ → RustSpecBooks 2 W} (cache : CacheOk index bs)
+    (o : ℕ) (ho : o < 2) (k : ℕ) (hk : k ≤ index.pools.val.length) :
+    ∑ p ∈ Finset.range k, cacheC index p o ≤ (index.totals.val[o]!).2.val := by
+  rw [cache.cost o ho]
+  have : ∑ p : Fin index.pools.val.length, basisIn (poolEntry bs p o) =
+      ∑ p ∈ Finset.range index.pools.val.length, cacheC index p o := by
+    rw [← Fin.sum_univ_eq_sum_range (fun p => cacheC index p o)]
+    exact Finset.sum_congr rfl fun p _ => (cache.entries p o p.2 ho).2.symm
+  rw [this]
+  exact Finset.sum_le_sum_of_subset (Finset.range_mono hk)
+
+/-- **The deemed sale loop's four hypotheses follow from `PassFits`.** -/
+theorem PassFits.deem {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) {died quote fx : ℕ} (hd : died < 2) (fits : PassFits index bs died quote fx) :
+    (∀ p, p < index.pools.val.length → 0 < cacheQ index p died →
+      Year.deemed (cacheQ index p died) quote fx = some (deemValue index died quote fx p)) ∧
+    (∀ p, p < index.pools.val.length → 0 < cacheQ index p died →
+      cacheC index p died + deemValue index died quote fx p ≤ U64.max) ∧
+    (∀ p, p < index.pools.val.length →
+      -(2 ^ 62 : ℤ) ≤ deemDelta index died (deemValue index died quote fx) p ∧
+        deemDelta index died (deemValue index died quote fx) p ≤ 2 ^ 62) ∧
+    (∀ k, k ≤ index.pools.val.length →
+      -(2 ^ 62 : ℤ) ≤ ∑ p ∈ Finset.range k, deemDelta index died (deemValue index died quote fx) p ∧
+        ∑ p ∈ Finset.range k, deemDelta index died (deemValue index died quote fx) p ≤ 2 ^ 62) := by
+  have pb : passBound = 2 ^ 61 := rfl
+  have hcost := fun k hk => cacheC_le inv.cache died hd k hk
+  have htot : (index.totals.val[died]!).2.val ≤ passBound := by
+    have : died = 0 ∨ died = 1 := by omega
+    rcases this with rfl | rfl <;> have := fits.deemed <;> omega
+  have hsumD : ∀ k, k ≤ index.pools.val.length →
+      ∑ p ∈ Finset.range k, deemedAt index died quote fx p ≤ passBound := by
+    intro k hk
+    have := fits.deemed
+    have h2 : ∑ p ∈ Finset.range k, deemedAt index died quote fx p ≤
+        ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died quote fx p :=
+      Finset.sum_le_sum_of_subset (Finset.range_mono hk)
+    omega
+  have single : ∀ p, p < index.pools.val.length → deemedAt index died quote fx p ≤ passBound := by
+    intro p hp
+    have h1 := Finset.single_le_sum (f := fun p => deemedAt index died quote fx p) (fun _ _ => Nat.zero_le _)
+      (Finset.mem_range.mpr hp)
+    exact le_trans h1 (hsumD _ le_rfl)
+  have singleC : ∀ p, p < index.pools.val.length → cacheC index p died ≤ passBound := by
+    intro p hp
+    have h1 := Finset.single_le_sum (f := fun p => cacheC index p died) (fun _ _ => Nat.zero_le _)
+      (Finset.mem_range.mpr hp)
+    exact le_trans h1 (le_trans (hcost _ le_rfl) htot)
+  have hvle : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died → deemValue index died quote fx p ≤ passBound := by
+    intro p hp hq
+    have := single p hp
+    simpa [deemedAt, deemValue, hq] using this
+  have hV : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died →
+      Year.deemed (cacheQ index p died) quote fx = some (deemValue index died quote fx p) := by
+    intro p hp hq
+    have := hvle p hp hq
+    have tg := top_gt_bound
+    cases h : Year.deemed (cacheQ index p died) quote fx with
+    | none => simp [deemValue, h] at this; omega
+    | some v => simp [deemValue, h]
+  have δle : ∀ p, deemDelta index died (deemValue index died quote fx) p ≤ (deemedAt index died quote fx p : ℤ) := by
+    intro p
+    by_cases hq : 0 < cacheQ index p died
+    · simp [deemDelta, deemedAt, deemValue, hq]
+    · simp [deemDelta, deemedAt, hq]
+  have δge : ∀ p, -(cacheC index p died : ℤ) ≤ deemDelta index died (deemValue index died quote fx) p := by
+    intro p
+    by_cases hq : 0 < cacheQ index p died
+    · simp only [deemDelta, hq, ↓reduceIte]; omega
+    · simp only [deemDelta, hq, ↓reduceIte]; omega
+  refine ⟨hV, ?_, ?_, ?_⟩
+  · intro p hp hq
+    have := hvle p hp hq
+    have := singleC p hp
+    have : U64.max = 2 ^ 64 - 1 := by simp [U64.max, U64.numBits_eq]
+    omega
+  · intro p hp
+    have := single p hp
+    have := singleC p hp
+    have := δle p
+    have := δge p
+    omega
+  · intro k hk
+    have a := Finset.sum_le_sum (s := Finset.range k) fun p _ => δle p
+    have b := Finset.sum_le_sum (s := Finset.range k) fun p _ => δge p
+    have c := hsumD k hk
+    have d := hcost k hk
+    rw [Finset.sum_neg_distrib] at b
+    rw [← Nat.cast_sum] at a b
+    constructor <;> omega
+
 end Merrillfront.Simulator.Ledger.Lots
