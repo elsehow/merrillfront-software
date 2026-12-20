@@ -13,9 +13,9 @@ use std::ops::{ControlFlow, Range};
 pub use scheduled::Allocation;
 
 pub struct Spending {
-    /// Gross benefits and external prepayments if reconciling all income.
+    /// Gross benefits and external prepayments.
     pub income_tax: Option<[crate::account_ledger::IncomeTax; 2]>,
-    /// Gross tax wages in filer order when using [Ledger::use_monthly_wages].
+    /// Gross tax wages in filer order.
     /// The separate income field already includes spendable pay.
     pub wages: Option<[Wages; 2]>,
     pub income: f64,

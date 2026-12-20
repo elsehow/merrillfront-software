@@ -7,11 +7,7 @@ use tax::engine::{
 };
 
 fn book(o: &Opening, rules: &Rules, facts: &OwnerOpening) -> Ledger {
-    let mut b = Ledger::open_with_owners(o, rules, facts).unwrap();
-    b.use_monthly_wages().unwrap();
-    b.use_annual_tax(&[None, Some(facts.filers[0]), None])
-        .unwrap();
-    b
+    configured(o, rules, facts).unwrap()
 }
 
 fn due(filers: [Filer; 2]) -> f64 {
@@ -249,21 +245,12 @@ fn benefits_follow_the_months_exchange_rate_and_survivor_in_a_fork() {
 #[test]
 fn annual_tax_requires_an_explicit_plan_owner() {
     let facts = owner_opening(&[]);
-    let mut b = Ledger::open_with_owners(&opening(vec![]), &rules(), &facts).unwrap();
-    let owners = [None, Some(facts.filers[0]), None];
-    assert!(b.use_annual_tax(&owners).is_err());
-    b.use_monthly_wages().unwrap();
-    assert!(b.use_annual_tax(&[None; 3]).is_err());
-    assert!(
-        b.use_annual_tax(&[Some(facts.filers[1]), None, None])
-            .is_err()
-    );
-    assert!(
-        b.use_annual_tax(&[None, Some(MemberId::from_path_local(9, 9)), None])
-            .is_err()
-    );
-    b.use_annual_tax(&owners).unwrap();
-    assert!(b.use_annual_tax(&owners).is_err());
+    let (o, r) = (opening(vec![]), rules());
+    let open = |plans: &[Option<MemberId>]| open_configured(&o, &r, &facts, plans, None);
+    assert!(open(&[None; 3]).is_err());
+    assert!(open(&[Some(facts.filers[1]), None, None]).is_err());
+    assert!(open(&[None, Some(MemberId::from_path_local(9, 9)), None]).is_err());
+    assert!(open(&[None, Some(facts.filers[0]), None]).is_ok());
 }
 
 #[test]
@@ -272,7 +259,7 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     use std::ops::ControlFlow;
     let facts = owner_opening(&[None]);
     let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
-    let mut b = Ledger::open_with_owners(
+    let mut b = configured(
         &o,
         &Rules {
             pretax_withdrawal_tax_rate: 0.,
@@ -281,9 +268,6 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
         &facts,
     )
     .unwrap();
-    b.use_monthly_wages().unwrap();
-    b.use_annual_tax(&[None, Some(facts.filers[0]), None])
-        .unwrap();
     let mut observations = Vec::new();
     run(
         &mut b,
@@ -335,8 +319,6 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
     o.start = YearMonth::new(2030, 3).unwrap();
     let facts = owner_opening(&[]);
     let plans = [None, Some(facts.filers[0]), None];
-    let mut b = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
-    b.use_monthly_wages().unwrap();
     let month = PriorIncome {
         level: 0.5,
         wages: [
@@ -360,22 +342,20 @@ fn midyear_history_changes_the_return_once_without_redepositing_cash() {
             },
         ],
     };
-    assert!(b.use_annual_tax_with_history(&plans, &[month]).is_err());
+    let open =
+        |history: &[PriorIncome]| open_configured(&o, &rules(), &facts, &plans, Some(history));
+    assert!(open(&[month]).is_err());
     assert!(
-        b.use_annual_tax_with_history(
-            &plans,
-            &[
-                month,
-                PriorIncome {
-                    level: f64::NAN,
-                    ..month
-                }
-            ]
-        )
+        open(&[
+            month,
+            PriorIncome {
+                level: f64::NAN,
+                ..month
+            }
+        ])
         .is_err()
     );
-    b.use_annual_tax_with_history(&plans, &[month; 2]).unwrap();
-    assert!(b.use_annual_tax_with_history(&plans, &[month; 2]).is_err());
+    let mut b = open(&[month; 2]).unwrap();
     assert_eq!(b.total(), 0.);
     assert_eq!(b.income_withheld, 20000.);
     let mut full = book(&opening(vec![]), &rules(), &facts);

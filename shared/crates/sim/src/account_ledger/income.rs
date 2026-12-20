@@ -68,33 +68,27 @@ pub(super) fn retirement(annual: &Annual, person: usize) -> Retirement {
 }
 
 impl Ledger {
-    /// Reconcile all income. Supply the owner of every pretax account,
-    /// all of which must be fully taxable US governmental plans. The
-    /// remaining accounts have no entry. A surviving spouse takes over
-    /// plan distributions after the modeled spousal transfer.
-    pub fn use_annual_tax(&mut self, governmental: &[Option<MemberId>]) -> Result<(), String> {
-        self.start_annual(governmental, &[])
-    }
-
-    /// Include gross employment, benefits and advances before a midyear
-    /// start. Require one observation for each elapsed month, including zeros.
-    /// No deposits, investment income or trades are inferred from the opening.
-    pub fn use_annual_tax_with_history(
+    /// Reconcile all income. `governmental` is the owner of every pretax
+    /// account, all of which must be fully taxable US governmental plans. The
+    /// remaining accounts have no entry. A surviving spouse takes over plan
+    /// distributions after the modeled spousal transfer. With `history`,
+    /// include gross employment, benefits and advances before a midyear
+    /// start: one observation for each elapsed month, including zeros. No
+    /// deposits, investment income or trades are inferred from the opening.
+    pub(super) fn start_annual(
         &mut self,
         governmental: &[Option<MemberId>],
-        history: &[PriorIncome],
+        history: Option<&[PriorIncome]>,
     ) -> Result<(), String> {
-        if history.len() + 1 != self.start.month() as usize {
-            return Err("supply each month from January through the month before opening".into());
-        }
-        self.start_annual(governmental, history)
-    }
-
-    fn start_annual(
-        &mut self,
-        governmental: &[Option<MemberId>],
-        history: &[PriorIncome],
-    ) -> Result<(), String> {
+        let history = match history {
+            None => &[],
+            Some(history) if history.len() + 1 == self.start.month() as usize => history,
+            Some(_) => {
+                return Err(
+                    "supply each month from January through the month before opening".into(),
+                );
+            }
+        };
         if history.iter().any(|m| {
             let fx = self.usd_per_cad * m.level;
             !fx.is_finite()
@@ -105,13 +99,6 @@ impl Ledger {
             return Err("invalid opening income or exchange level".into());
         }
         let f = &mut self.owners;
-        if !self.state.pay.on
-            || self.state.annual.on
-            || self.state.who.last_closed.is_some()
-            || self.state.who.tax_month != 0
-        {
-            return Err("select annual tax once at opening after monthly wages".into());
-        }
         if governmental.len() != self.treatments.len()
             || governmental.iter().zip(&self.treatments).any(|(owner, t)| {
                 owner.is_some() != (*t == Treatment::Pretax)
@@ -139,10 +126,6 @@ impl Ledger {
     }
 
     pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        if !self.state.annual.on {
-            assert!(payments.is_none(), "select annual tax at opening");
-            return;
-        }
         let f = &self.owners;
         let fx = rate_of(self.usd_per_cad * level);
         let payments = payments.expect("missing monthly income facts");

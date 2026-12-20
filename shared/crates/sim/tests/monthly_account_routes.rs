@@ -73,6 +73,12 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
     };
     // The household's configuration: the stock lot is the first filer's.
     let [ada, ben] = [1, 2].map(|n| MemberId::from_path_local(1, n));
+    // January and February are already observed, with no income.
+    let quiet = PriorIncome {
+        level: 1.,
+        wages: [Wages::default(); 2],
+        income: [IncomeTax::default(); 2],
+    };
     let mut ledger = Ledger::open_with_owners(
         &opening,
         &rules,
@@ -85,18 +91,10 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
             opening_loss_owner: ada,
             first_death: None,
         },
+        &[None],
+        Some(&[quiet; 2]),
     )
     .unwrap();
-    ledger.use_monthly_wages().unwrap();
-    // January and February are already observed, with no income.
-    let quiet = PriorIncome {
-        level: 1.,
-        wages: [Wages::default(); 2],
-        income: [IncomeTax::default(); 2],
-    };
-    ledger
-        .use_annual_tax_with_history(&[None], &[quiet; 2])
-        .unwrap();
     let dollars = |cents| {
         rust_decimal::prelude::ToPrimitive::to_f64(&units::from_cents(cents)).unwrap_or(0.0)
     };

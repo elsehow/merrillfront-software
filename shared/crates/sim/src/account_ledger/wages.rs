@@ -1,15 +1,8 @@
 //! Record gross pay separately from spendable income. Each currency is
 //! translated at the start of the month when the person earns it.
-use super::{
-    Ledger,
-    owners::{Filers, exact},
-    rate_of,
-};
+use super::{Ledger, rate_of};
 use crate::portfolio_state::proved::to_cents;
 use books::ledger::{self, Pay};
-use books::year::{prorate, to_cad};
-use domain::time::Date;
-use rust_decimal::Decimal;
 use serde::Deserialize;
 
 /// Monthly real gross wages. The two fields are separate payments, not
@@ -39,27 +32,15 @@ impl Wages {
 }
 
 impl Ledger {
-    /// Select actual gross pay in filer order before the first turn. Supply
-    /// every month, including zeros. The opening annual wages then play no role.
-    pub fn use_monthly_wages(&mut self) -> Result<(), String> {
-        if self.state.who.last_closed.is_some()
-            || self.state.who.tax_month != 0
-            || self.state.pay.on
-        {
-            return Err("select monthly wages once at opening".into());
-        }
+    /// Take actual gross pay in filer order, every month including zeros.
+    pub(super) fn start_monthly_wages(&mut self) {
         self.state.pay = Pay {
             on: true,
             total: [[0; 2]; 2],
         };
-        Ok(())
     }
 
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
-        if !self.state.pay.on {
-            assert!(pay.is_none(), "select monthly wages at opening");
-            return;
-        }
         let f = &self.owners;
         let pay = pay.expect("missing wages for this month");
         let fx = self.usd_per_cad * level;
@@ -77,30 +58,5 @@ impl Ledger {
             cents[i] = [to_cents(wage.usd), to_cents(wage.cad)];
         }
         ledger::record_pay(&mut self.state.pay, cents, fx).expect("the year's pay fits");
-    }
-}
-
-impl Filers {
-    /// A filer's US and Canadian wages for the tax return, in exact dollars.
-    /// `fx` is the exchange rate over `RATE`.
-    pub(super) fn tax_wages(
-        &self,
-        monthly: &Pay,
-        i: usize,
-        working: bool,
-        died: Option<Date>,
-        fx: u64,
-    ) -> (Decimal, Decimal) {
-        if monthly.on {
-            return (exact(monthly.total[i][0]), exact(monthly.total[i][1]));
-        }
-        let mut wage = if working { self.wages[i] } else { 0 };
-        if let Some(date) = died.filter(|_| self.individual_positions) {
-            wage = prorate(wage, date.month()).expect("a year's wage fits");
-        }
-        (
-            exact(wage),
-            exact(to_cad(wage, fx).expect("a year's wage fits")),
-        )
     }
 }

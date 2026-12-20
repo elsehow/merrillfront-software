@@ -44,7 +44,7 @@ fn ada_dies_in_month_five(elects_out_of_rollover: bool) -> Option<FirstDeath> {
 /// each owner is given, US long term and Canadian.
 fn gain_of_a_sale(holding: TaxAttribution) -> [[f64; 3]; 2] {
     let o = opening(vec![lot(Asset::Stock, 30_000., 0., 0.)]);
-    let mut book = Ledger::open_attributed(&o, &rules(), &owned_by(holding)).unwrap();
+    let mut book = attributed(&o, &rules(), &owned_by(holding)).unwrap();
     assert_eq!(book.cashflow(9_000., 1., 0).unwrap(), 0.);
     book.gains()
 }
@@ -81,7 +81,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
         first_death: ada_dies_in_month_five(false),
         ..owned_by(quarter_and_three_quarters())
     };
-    let mut book = Ledger::open_attributed(&o, &paying, &facts).unwrap();
+    let mut book = attributed(&o, &paying, &facts).unwrap();
     // A month's 1% payout on $9,000, with a return that keeps the balance.
     book.grow([0.01, 0.]);
     near(book.payouts()[0][0], 22.5);
@@ -135,7 +135,7 @@ fn a_spousal_death_steps_up_the_us_basis_and_carries_the_canadian_cost_over() {
     ]);
     let mut facts = owner_opening(&[Some(0), Some(0), Some(1)]);
     facts.first_death = ada_dies_in_month_five(false);
-    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let mut book = configured(&o, &rules(), &facts).unwrap();
     assert_eq!(book.books[STOCK].canadian_cost(0), 3_000.);
     book.pass_at_death(5, 1.);
     // Each lot of Ada's is now worth its value as its US basis; Ben's own is
@@ -164,7 +164,7 @@ fn stocked_brokerage(elects_out_of_rollover: bool) -> Ledger {
         first_death: ada_dies_in_month_five(elects_out_of_rollover),
         ..owned_by(quarter_and_three_quarters())
     };
-    let mut book = Ledger::open_attributed(&o, &rules(), &facts).unwrap();
+    let mut book = attributed(&o, &rules(), &facts).unwrap();
     book.pass_at_death(5, 1.);
     book
 }
@@ -335,7 +335,7 @@ fn fractional_shares_allocate_the_december_sale_in_quarters() {
     let mut rules = rules();
     rules.band_inside = 0.;
     let facts = owned_by(quarter_and_three_quarters());
-    let mut book = Ledger::open_attributed(&o, &rules, &facts).unwrap();
+    let mut book = attributed(&o, &rules, &facts).unwrap();
     // The band-triggered rebalance buys all stocks in November.
     book.rebalance(1., 1., 0).unwrap();
     assert_eq!(book.books[STOCK].owned_units(0), 500.);

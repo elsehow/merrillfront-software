@@ -40,7 +40,7 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         let mut f = joint();
         f.first_death.as_mut().unwrap().elects_out_of_rollover = elects_out;
         let o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
-        let mut book = Ledger::open_attributed(&o, &rules(), &f).unwrap();
+        let mut book = attributed(&o, &rules(), &f).unwrap();
         book.pass_at_death(4, 0.5);
         assert_eq!((book.books[0].lot(0).1 / book.books[0].lot(0).0), 0.2);
         book.pass_at_death(5, 0.5);
@@ -64,11 +64,8 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
     };
     let mut f = joint();
     f.taxable = TaxAttribution::SoleOwner(f.filers[0]);
-    let mut o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
-    o.wage_usd = 90_000.;
-    o.wage_cad = o.wage_usd;
-    o.working_months = 36;
-    let mut book = Ledger::open_attributed(&o, &rules(), &f).unwrap();
+    let o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
+    let mut book = attributed(&o, &rules(), &f).unwrap();
     book.cashflow(400_000., 1., 0).unwrap();
     book.set_payouts(0, [4000., 3000.]);
     book.pass_at_death(5, 1.);
@@ -112,7 +109,7 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
 fn only_survivor_losses_remain_after_the_final_joint_return() {
     let f = joint();
     let o = opening(vec![lot(Asset::Stock, 500_000., 500_000., 1_500_000.)]);
-    let mut book = Ledger::open_attributed(&o, &rules(), &f).unwrap();
+    let mut book = attributed(&o, &rules(), &f).unwrap();
     book.cashflow(200_000., 1., 0).unwrap();
     book.pass_at_death(5, 1.);
     book.cashflow(100_000., 1., 8).unwrap();
@@ -128,10 +125,10 @@ fn ownership_cannot_name_an_unassessed_third_person() {
     let o = opening(vec![]);
     let stranger = MemberId::from_path_local(1, 3);
     f.taxable = TaxAttribution::SoleOwner(stranger);
-    assert!(Ledger::open_attributed(&o, &rules(), &f).is_err());
+    assert!(attributed(&o, &rules(), &f).is_err());
     let mut f = joint();
     f.first_death.as_mut().unwrap().died = stranger;
-    assert!(Ledger::open_attributed(&o, &rules(), &f).is_err());
+    assert!(attributed(&o, &rules(), &f).is_err());
 }
 
 fn owner_opening(positions: &[Option<usize>]) -> OwnerOpening {
@@ -161,7 +158,7 @@ fn highest_us_cost_lots_sell_first_and_canadian_cost_pools_by_filer() {
         recent,
     ]);
     let facts = owner_opening(&[Some(0), Some(0), Some(1)]);
-    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let mut book = configured(&o, &rules(), &facts).unwrap();
     assert_eq!(book.cashflow(150., 1., 0).unwrap(), 0.);
     near(book.gains()[0][1], 30.);
     near(book.gains()[0][2], 35.);
@@ -191,7 +188,7 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     paying.stock_payout_yield = 0.12;
     paying.bond_payout_yield = 0.06;
     paying.cash_interest = 1.01_f64.powi(12) - 1.;
-    let mut book = Ledger::open_with_owners(&o, &paying, &facts).unwrap();
+    let mut book = configured(&o, &paying, &facts).unwrap();
     book.grow([0.01, 0.005]);
     near(book.payouts()[0][0], 1.);
     near(book.payouts()[1][0], 3.);
@@ -217,21 +214,20 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
 #[test]
 fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
     let mut o = opening(vec![lot(Asset::Stock, 300_000., 0., 0.)]);
-    o.wage_usd = 200_000.;
-    o.wage_cad = o.wage_usd;
-    o.working_months = 12;
     o.canadian_net_capital_loss = 40_000.;
-    let quote = |wages_usd, loss_owner| {
+    let quote = |wages: [f64; 2], loss_owner| {
         let mut facts = owner_opening(&[Some(0)]);
-        facts.wages_usd = wages_usd;
         facts.opening_loss_owner = facts.filers[loss_owner];
-        let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+        let mut book = configured(&o, &rules(), &facts).unwrap();
+        let pay = wages.map(|w| Wages { usd: w, cad: w });
+        book.record_wages(0, 1., Some(pay));
         let deferred = book.deferred_gain_tax(0, 1., 1);
         book.cashflow(300_000., 1., 0).unwrap();
         assert_eq!(deferred, book.tax_on_gains_to_date(1.));
         book.close_tax_year(11, 1., false);
-        assert_eq!(book.pending(), deferred);
-        book.pending()
+        // The bill is the whole return; the gain tax is what the sale adds.
+        assert_eq!(book.realized_gain_tax, deferred);
+        book.realized_gain_tax
     };
     assert!(quote([180_000., 20_000.], 1) > quote([20_000., 180_000.], 1));
     assert!(quote([180_000., 20_000.], 1) > quote([180_000., 20_000.], 0));
@@ -248,7 +244,7 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
         lot(Asset::Stock, 100., 80., 70.),
     ]);
     let facts = owner_opening(&[Some(0), Some(1)]);
-    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+    let mut book = configured(&o, &rules(), &facts).unwrap();
     let death = FirstDeath {
         month: 5,
         died: facts.filers[0],
@@ -289,47 +285,6 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
 }
 
 #[test]
-fn the_decedent_earns_wages_through_the_death_month_only() {
-    let mut o = opening(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
-    o.wage_usd = 240_000.;
-    o.wage_cad = o.wage_usd;
-    o.working_months = 24;
-    let mut facts = owner_opening(&[Some(0)]);
-    facts.wages_usd[0] = o.wage_usd;
-    let death = FirstDeath {
-        month: 0,
-        died: facts.filers[0],
-        elects_out_of_rollover: false,
-    };
-    facts.first_death = Some(death);
-    let mut model = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
-    let early_quote = model.deferred_gain_tax(0, 1., 1);
-    let mut no_death = model.clone();
-    no_death.set_first_death(None).unwrap();
-    assert_eq!(early_quote, no_death.deferred_gain_tax(0, 1., 1));
-    let mut comparison = o.clone();
-    comparison.wage_usd = 20_000.;
-    comparison.wage_cad = comparison.wage_usd;
-    let legacy = Ownership {
-        filers: facts.filers,
-        taxable: TaxAttribution::SoleOwner(death.died),
-        wage_earner: death.died,
-        opening_loss_owner: death.died,
-        first_death: Some(death),
-    };
-    let mut benchmark = Ledger::open_attributed(&comparison, &rules(), &legacy).unwrap();
-    assert!(early_quote > benchmark.deferred_gain_tax(0, 1., 1));
-    for book in [&mut model, &mut benchmark] {
-        book.cashflow(400_000., 1., 0).unwrap();
-        book.pass_at_death(0, 1.);
-        let quote = book.tax_on_gains_to_date(1.);
-        book.close_tax_year(11, 1., false);
-        assert_eq!(book.pending(), quote);
-    }
-    assert_eq!(model.pending(), benchmark.pending());
-}
-
-#[test]
 fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
     let o = opening(vec![
         lot(Asset::Stock, 100., 100., 100.),
@@ -337,18 +292,18 @@ fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
     ]);
     let r = rules();
     let mut facts = owner_opening(&[Some(0)]);
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
     facts.positions.push(Some(facts.filers[0]));
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
     facts.positions = vec![None, None];
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
     facts.positions[0] = Some(MemberId::from_path_local(1, 3));
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
     facts.positions[0] = Some(facts.filers[0]);
     facts.wages_usd[0] = 100.;
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
     facts.wages_usd = [-100., 100.];
-    assert!(Ledger::open_with_owners(&o, &r, &facts).is_err());
+    assert!(configured(&o, &r, &facts).is_err());
 }
 
 #[test]
@@ -359,7 +314,7 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     let o = opening(vec![lot(Asset::Stock, 0.99, 1., 1.)]);
     let mut facts = joint();
     facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
-    let mut book = Ledger::open_attributed(&o, &rules(), &facts).unwrap();
+    let mut book = attributed(&o, &rules(), &facts).unwrap();
     assert_eq!(book.cashflow(0.99, 1., 0).unwrap(), 0.);
     assert_eq!(book.rows()[0], [[-0.01, -0.01]]);
     assert_eq!(book.gains()[0][2], -0.01);
@@ -375,8 +330,7 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
 #[test]
 fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
     let o = opening(vec![]);
-    let mut book = Ledger::open_with_owners(&o, &rules(), &owner_opening(&[])).unwrap();
-    book.use_monthly_wages().unwrap();
+    let mut book = configured(&o, &rules(), &owner_opening(&[])).unwrap();
     let first = Wages {
         usd: 0.,
         cad: 4000.,
@@ -426,50 +380,36 @@ fn wages_follow_each_months_quote_and_each_branch_keeps_only_its_own_pay() {
         ]
     );
     assert_eq!(book.total(), 0.);
-    assert!(branch.use_monthly_wages().is_err());
 }
 
 #[test]
-fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
-    let mut o = opening(vec![]);
-    o.wage_usd = 120_000.;
-    o.working_months = 12;
-    let mut facts = owner_opening(&[]);
-    facts.wages_usd = [120_000., 0.];
-    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
-    book.use_monthly_wages().unwrap();
-    let mut annual = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
+fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
+    let o = opening(vec![]);
+    let mut book = configured(&o, &rules(), &owner_opening(&[])).unwrap();
     let wages = Wages {
         usd: 20_000.,
         cad: 0.,
     };
     let off = Wages::default();
     book.state.tallies.gains[0] = [8_000_000, 0, 0];
-    annual.state.tallies.gains = book.state.tallies.gains;
-    assert_ne!(
-        book.tax_on_gains_to_date(1.),
-        annual.tax_on_gains_to_date(1.)
-    );
+    let without = book.tax_on_gains_to_date(1.);
     for month in 0..12 {
         let pay = if month % 2 == 0 { wages } else { off };
         book.record_wages(month, 1., Some([pay, off]));
         book.pass_at_death(month, 1.);
     }
+    assert_ne!(book.tax_on_gains_to_date(1.), without);
     book.close_tax_year(11, 1., false);
-    annual.close_tax_year(11, 1., false);
-    assert_eq!(book.pending(), annual.pending());
     assert!(book.state.pay.on);
     assert_eq!(book.state.pay.total, [[0; 2]; 2]);
-    assert!(ledger(vec![]).use_monthly_wages().is_err());
 }
 
 #[test]
-fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
+fn a_wage_paid_in_the_death_month_is_what_the_return_reads() {
     let o = opening(vec![]);
     let mut facts = owner_opening(&[]);
     facts.first_death = joint().first_death;
-    let mut book = Ledger::open_with_owners(&o, &rules(), &facts).unwrap();
-    book.use_monthly_wages().unwrap();
+    let mut book = configured(&o, &rules(), &facts).unwrap();
     for month in 0..6 {
         let mut pay = [Wages::default(); 2];
         if month == 1 {
@@ -478,11 +418,8 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
         book.record_wages(month, 1., Some(pay));
         book.pass_at_death(month, 1.);
     }
-    let f = &book.owners;
-    assert_eq!(
-        f.tax_wages(&book.state.pay, 0, false, f.died.map(|d| d.1), RATE as u64),
-        (Decimal::from(8000), Decimal::from(8000))
-    );
+    // The return reads the month's pay as it was recorded.
+    assert_eq!(book.state.pay.total[0], [800_000, 800_000]);
 }
 
 #[path = "annual.rs"]

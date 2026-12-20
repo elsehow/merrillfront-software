@@ -8,9 +8,7 @@ use super::{goals::monthly_budget, quantiles};
 use anyhow::{Result, anyhow, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sim::account_ledger::{
-    IncomeTax, Ledger, Opening, OwnerOpening, Ownership, Paid, Rules, Wages,
-};
+use sim::account_ledger::{IncomeTax, Ledger, Opening, OwnerOpening, Paid, Rules, Wages};
 use sim::block_bootstrap::block_bootstrap_indices;
 use sim::runner::accounts::{self, Allocation, Market, Receipt, Spending};
 use std::ops::{ControlFlow, Range};
@@ -69,19 +67,11 @@ struct AnnualTax {
 #[serde(deny_unknown_fields)]
 struct Accounts {
     opening: Opening,
-    ownership: Option<Ownership>,
-    owner_opening: Option<OwnerOpening>,
+    owner_opening: OwnerOpening,
     // Real gross USD and CAD wages, in explicit opening filer order.
-    wages: Option<Vec<[Wages; 2]>>,
-    annual_tax: Option<AnnualTax>,
+    wages: Vec<[Wages; 2]>,
+    annual_tax: AnnualTax,
     rules: Rules,
-    // TPAW plans with the accounts after the tax deferred on unrealized gains,
-    // spread over the remaining years. False plans at face value: a control.
-    #[serde(default = "yes")]
-    reserve_unrealized_gain_tax: bool,
-}
-fn yes() -> bool {
-    true
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +94,7 @@ pub(super) struct Request {
     seed: u64,
 }
 
+#[derive(Default)]
 struct AnnualTotals {
     assessment: f64,
     income_withheld: f64,
@@ -128,7 +119,7 @@ struct Outcome {
     unfunded: f64,
     gain_tax: f64,
     pretax_tax: f64,
-    annual: Option<AnnualTotals>,
+    annual: AnnualTotals,
     trading_costs: f64,
     estate: f64,
 }
@@ -244,14 +235,10 @@ fn summarize(
         "terminal_wealth":q(|p|p.terminal),
         "realized_gain_tax":q(|p|p.gain_tax),
     });
-    if paths[0].annual.is_some() {
-        summary["withdrawal_withheld"] = json!(q(|p| p.pretax_tax));
-        summary["income_withheld"] = json!(q(|p| p.annual.as_ref().unwrap().income_withheld));
-        summary["assessed_tax"] = json!(q(|p| p.annual.as_ref().unwrap().assessment));
-        summary["tax_settlements"] = json!(q(|p| p.annual.as_ref().unwrap().settlement));
-    } else {
-        summary["pretax_withdrawal_tax"] = json!(q(|p| p.pretax_tax));
-    }
+    summary["withdrawal_withheld"] = json!(q(|p| p.pretax_tax));
+    summary["income_withheld"] = json!(q(|p| p.annual.income_withheld));
+    summary["assessed_tax"] = json!(q(|p| p.annual.assessment));
+    summary["tax_settlements"] = json!(q(|p| p.annual.settlement));
     summary["trading_costs"] = json!(q(|p| p.trading_costs));
     summary["estate_after_final_tax"] = json!(q(|p| p.estate));
     if let Some(gamma) = certainty_gamma {
@@ -309,74 +296,50 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
     }
     let account_book = {
         let accounts = &r.accounts;
-        if let Some(tax) = &accounts.annual_tax {
+        let tax = &accounts.annual_tax;
+        ensure!(
+            tax.months.len() == n && tax.months.iter().flatten().all(IncomeTax::valid),
+            "expected gross benefits and prepayments for each month"
+        );
+        let wages = &accounts.wages;
+        let owners = &accounts.owner_opening;
+        ensure!(
+            wages.len() == n && wages.iter().flatten().all(|wage| wage.valid()),
+            "monthly tax wages require one nonnegative row per month"
+        );
+        if let Some(event) = owners.first_death {
+            let filer = owners
+                .filers
+                .iter()
+                .position(|id| *id == event.died)
+                .ok_or_else(|| anyhow!("first death must name a joint filer"))?;
             ensure!(
-                tax.months.len() == n && tax.months.iter().flatten().all(IncomeTax::valid),
-                "expected gross benefits and prepayments for each month"
-            );
-        }
-        if let Some(wages) = &accounts.wages {
-            let owners = accounts
-                .owner_opening
-                .as_ref()
-                .ok_or_else(|| anyhow!("monthly tax wages require explicit owners"))?;
-            ensure!(
-                wages.len() == n && wages.iter().flatten().all(|wage| wage.valid()),
-                "monthly tax wages require one nonnegative row per month"
-            );
-            if let Some(event) = owners.first_death {
-                let filer = owners
-                    .filers
+                tax.months
                     .iter()
-                    .position(|id| *id == event.died)
-                    .ok_or_else(|| anyhow!("first death must name a joint filer"))?;
-                if let Some(tax) = &accounts.annual_tax {
-                    ensure!(
-                        tax.months
-                            .iter()
-                            .skip(event.month.saturating_add(1))
-                            .all(|pair| pair[filer] == IncomeTax::default()),
-                        "gross benefits and prepayments must stop after death"
-                    );
-                }
-                ensure!(
-                    wages
-                        .iter()
-                        .skip(event.month.saturating_add(1))
-                        .all(|wages| wages[filer] == Wages::default()),
-                    "monthly tax wages must stop after the filer's death"
-                );
-            }
+                    .skip(event.month.saturating_add(1))
+                    .all(|pair| pair[filer] == IncomeTax::default()),
+                "gross benefits and prepayments must stop after death"
+            );
+            ensure!(
+                wages
+                    .iter()
+                    .skip(event.month.saturating_add(1))
+                    .all(|wages| wages[filer] == Wages::default()),
+                "monthly tax wages must stop after the filer's death"
+            );
         }
-        let mut ledger = match (&accounts.ownership, &accounts.owner_opening) {
-            (Some(_), Some(_)) => anyhow::bail!("supply one ownership representation"),
-            (Some(facts), None) => {
-                ensure!(
-                    facts.first_death.is_none_or(|event| event.month < n),
-                    "first death is outside the simulated months"
-                );
-                Ledger::open_attributed(&accounts.opening, &accounts.rules, facts)
-            }
-            (None, Some(facts)) => {
-                ensure!(
-                    facts.first_death.is_none_or(|event| event.month < n),
-                    "first death is outside the simulated months"
-                );
-                Ledger::open_with_owners(&accounts.opening, &accounts.rules, facts)
-            }
-            (None, None) => anyhow::bail!(
-                "supply the ownership of the accounts: `owner_opening` (or `ownership`)"
-            ),
-        }
+        ensure!(
+            owners.first_death.is_none_or(|event| event.month < n),
+            "first death is outside the simulated months"
+        );
+        let ledger = Ledger::open_with_owners(
+            &accounts.opening,
+            &accounts.rules,
+            owners,
+            &tax.governmental_owners,
+            None,
+        )
         .map_err(|e| anyhow!(e))?;
-        if accounts.wages.is_some() {
-            ledger.use_monthly_wages().map_err(|e| anyhow!(e))?;
-        }
-        if let Some(tax) = &accounts.annual_tax {
-            ledger
-                .use_annual_tax(&tax.governmental_owners)
-                .map_err(|e| anyhow!(e))?;
-        }
         ensure!(
             (ledger.total() - r.opening_wealth).abs() <= 1.,
             "account positions do not sum to opening wealth"
@@ -405,16 +368,11 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
         essential: r.months.iter().map(Month::essential).collect(),
         flexible: r.months.iter().map(|m| m.flexible).collect(),
     };
-    // The planning engine sees what the accounts are worth after tax: always
-    // the flat tax on pretax balances, and by default the tax deferred on
-    // unrealized gains spread over the remaining years.
-    let reserve = r.accounts.reserve_unrealized_gain_tax;
+    // The planning engine sees what the accounts are worth after tax: the
+    // flat tax on pretax balances and the tax deferred on unrealized gains,
+    // spread over the remaining years.
     let plannable = |ledger: &Ledger, month: usize, level: f64| {
-        if reserve {
-            ledger.planning_resources(month, level, (n - month).div_ceil(12))
-        } else {
-            ledger.resources()
-        }
+        ledger.planning_resources(month, level, (n - month).div_ceil(12))
     };
     let planning_wealth = plannable(&account_book.1, 0, 1.);
     let engine = ForecastPolicy::new(
@@ -495,12 +453,12 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                     |_, _, m, &(budget, withdrawals)| {
                         (
                             Spending {
-                                income_tax: a.annual_tax.as_ref().map(|y| y.months[m]),
+                                income_tax: Some(a.annual_tax.months[m]),
                                 income: budget.income,
                                 essential: withdrawals.essential,
                                 flexible: withdrawals.flexible,
                                 extra: withdrawals.discretionary,
-                                wages: a.wages.as_ref().map(|wages| wages[m]),
+                                wages: Some(a.wages[m]),
                             },
                             budget,
                         )
@@ -523,11 +481,11 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                     },
                 )?;
                 p.terminal = ledger.resources();
-                p.annual = a.annual_tax.as_ref().map(|_| AnnualTotals {
+                p.annual = AnnualTotals {
                     assessment: ledger.assessed_tax,
                     income_withheld: ledger.income_withheld,
                     settlement: ledger.tax_settlements,
-                });
+                };
                 p.gain_tax = ledger.realized_gain_tax;
                 p.pretax_tax = ledger.pretax_withdrawal_tax;
                 p.trading_costs = ledger.trading_costs;
@@ -584,64 +542,14 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
 mod tests {
     use super::*;
     fn compare(r: Request) -> Result<Value> {
-        compare_with(r, 1)
-    }
-
-    /// Run a request as the household does: every taxable lot is the first
-    /// filer's, pay is monthly, and the year's figures are on, with no income
-    /// in any month. A request that names its own owners keeps them.
-    fn compare_with(mut r: Request, workers: usize) -> Result<Value> {
-        let accounts = &mut r.accounts;
-        if accounts.ownership.is_none()
-            && accounts.owner_opening.is_none()
-            && accounts.wages.is_none()
-            && accounts.annual_tax.is_none()
-        {
-            let ada = "00000000-0000-0000-0000-000000000001";
-            let ben = "00000000-0000-0000-0000-000000000002";
-            let taxable = |p: &sim::account_ledger::Position| {
-                accounts.opening.accounts[p.account] == sim::account_ledger::Treatment::Taxable
-                    && p.asset != sim::account_ledger::Asset::Cash
-            };
-            let positions: Vec<_> = accounts
-                .opening
-                .positions
-                .iter()
-                .map(|p| taxable(p).then_some(ada))
-                .collect();
-            let plans: Vec<_> = accounts
-                .opening
-                .accounts
-                .iter()
-                .map(|t| {
-                    (*t == sim::account_ledger::Treatment::Pretax)
-                        .then(|| serde_json::from_value(json!(ada)).unwrap())
-                })
-                .collect();
-            let n = r.months.len();
-            let accounts = &mut r.accounts;
-            accounts.owner_opening = Some(
-                serde_json::from_value(json!({
-                    "filers": [ada, ben], "positions": positions,
-                    "purchase_owner": {"SoleOwner": ada}, "cash_interest_owner": {"SoleOwner": ada},
-                    "wages_usd": [0., 0.], "opening_loss_owner": ada
-                }))
-                .unwrap(),
-            );
-            accounts.wages = Some(vec![[Wages::default(); 2]; n]);
-            accounts.annual_tax = Some(AnnualTax {
-                governmental_owners: plans,
-                months: vec![[IncomeTax::default(); 2]; n],
-            });
-        }
-        super::compare(r, workers)
+        super::compare(r, 1)
     }
 
     #[test]
     fn worker_count_preserves_paired_outcomes() {
         assert_eq!(
-            compare_with(inputs(true), 1).unwrap(),
-            compare_with(inputs(true), 2).unwrap()
+            super::compare(inputs(true), 1).unwrap(),
+            super::compare(inputs(true), 2).unwrap()
         );
     }
     fn inputs(planned: bool) -> Request {
@@ -660,17 +568,17 @@ mod tests {
                 .collect(),
             returns: vec![[0.012, 0.002], [-0.004, 0.002]],
             exchange_rate: None,
-            accounts: serde_json::from_value(json!({
-                "opening": household(
+            accounts: accounts_in(
+                household(
                     json!(["taxable", "pretax", "roth"]),
                     json!([0, 1, 2]),
                     json!([{"account": 0, "asset": "cash", "value": 10.}, lot("stock", 110., 40.),
                            lot("bond", 30., 30.), {"account": 1, "asset": "stock", "value": 30.},
                            {"account": 2, "asset": "stock", "value": 20.}]),
                 ),
-                "rules": ledger_rules(true),
-            }))
-            .unwrap(),
+                ledger_rules(),
+                24,
+            ),
             report_certainty_equivalent: false,
             gamma: 2.,
             planned_spending: planned,
@@ -747,7 +655,7 @@ mod tests {
     fn current_income_pays_revalued_core_spending() {
         let mut r = inputs(true);
         r.opening_wealth = 1.;
-        r.accounts = alone_in(2, 1.);
+        r.accounts = alone_in(2, 1., 2);
         let first = Month {
             income: 0.,
             core: 1.,
@@ -797,9 +705,9 @@ mod tests {
         assert!(compare(income).is_err());
     }
 
-    fn ledger_rules(tax_realized_gains: bool) -> Value {
+    fn ledger_rules() -> Value {
         json!({"pretax_withdrawal_tax_rate": 0.25, "trade_cost_rate": 0.0001, "cash_floor": 0.,
-               "tax_realized_gains": tax_realized_gains, "stock_payout_yield": 0.012,
+               "tax_realized_gains": true, "stock_payout_yield": 0.012,
                "bond_payout_yield": 0.012, "cash_interest": 0., "inflation": 0.02,
                "band": 0.02, "band_inside": 0.01, "review_months": [1, 7]})
     }
@@ -816,25 +724,78 @@ mod tests {
         json!({"account": 0, "asset": asset, "value": value, "us_cost": cost, "ca_cost": cost,
                "pool": if asset == "stock" { "STOCKS" } else { "BONDS" }, "acquired": "2015-06-01"})
     }
-    /// `value` held as one bond position in an account, with no yields, inflation or trading cost.
-    fn alone_in(account: usize, value: f64) -> Accounts {
-        let mut rules = ledger_rules(true);
+    /// The accounts as the household's request writes them: the first filer owns every
+    /// taxable stock and bond lot and every pretax plan, and `months` months of pay and
+    /// income are all zero.
+    fn accounts_in(opening: Value, rules: Value, months: usize) -> Accounts {
+        serde_json::from_value(accounts_value(opening, rules, months)).unwrap()
+    }
+    fn accounts_value(opening: Value, rules: Value, months: usize) -> Value {
+        let ada = "00000000-0000-0000-0000-000000000001";
+        let ben = "00000000-0000-0000-0000-000000000002";
+        let kinds = opening["accounts"].as_array().unwrap().clone();
+        let positions: Vec<Value> = opening["positions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| {
+                let taxable = kinds[p["account"].as_u64().unwrap() as usize] == "taxable";
+                if taxable && p["asset"] != "cash" {
+                    json!(ada)
+                } else {
+                    Value::Null
+                }
+            })
+            .collect();
+        let plans: Vec<Value> = kinds
+            .iter()
+            .map(|k| {
+                if k == "pretax" {
+                    json!(ada)
+                } else {
+                    Value::Null
+                }
+            })
+            .collect();
+        let pay = json!({"usd": 0., "cad": 0.});
+        let none = json!({"withheld": pay, "cpp_cad": 0., "oas_cad": 0.,
+                          "social_security_usd": 0., "governmental_usd": 0.});
+        json!({
+            "opening": opening,
+            "rules": rules,
+            "owner_opening": {
+                "filers": [ada, ben], "positions": positions,
+                "purchase_owner": {"SoleOwner": ada}, "cash_interest_owner": {"SoleOwner": ada},
+                "wages_usd": [0., 0.], "opening_loss_owner": ada
+            },
+            "wages": vec![json!([pay, pay]); months],
+            "annual_tax": {"governmental_owners": plans, "months": vec![json!([none, none]); months]},
+        })
+    }
+    /// `value` held as one bond position in an account, with no yields, inflation or trading cost,
+    /// for `months` months.
+    fn alone_in(account: usize, value: f64, months: usize) -> Accounts {
+        let mut rules = ledger_rules();
         rules["stock_payout_yield"] = json!(0.);
         rules["bond_payout_yield"] = json!(0.);
         rules["inflation"] = json!(0.);
         rules["trade_cost_rate"] = json!(0.);
-        serde_json::from_value(json!({
-            "opening": household(
+        accounts_in(
+            household(
                 json!(["taxable", "pretax", "roth"]),
                 json!([0, 1, 2]),
                 json!([{"account": account, "asset": "bond", "value": value}]),
             ),
-            "rules": rules,
-        }))
-        .unwrap()
+            rules,
+            months,
+        )
     }
     /// Two years of heavy spending from appreciated taxable stock, with no income.
-    fn drawdown(tax_realized_gains: bool) -> Request {
+    fn drawdown() -> Request {
+        drawdown_with_basis(200_000.)
+    }
+    /// The same, with the stock lot bought for `basis`.
+    fn drawdown_with_basis(basis: f64) -> Request {
         let mut r = inputs(true);
         r.opening_wealth = 1_000_000.;
         for m in &mut r.months {
@@ -848,27 +809,33 @@ mod tests {
                 local_currency_income: 0.,
             };
         }
-        r.accounts = serde_json::from_value(json!({
-            "opening": household(
+        r.accounts = accounts_in(
+            household(
                 json!(["taxable"]),
                 json!([0]),
-                json!([lot("stock", 800_000., 200_000.), lot("bond", 200_000., 200_000.)]),
+                json!([
+                    lot("stock", 800_000., basis),
+                    lot("bond", 200_000., 200_000.)
+                ]),
             ),
-            "rules": ledger_rules(tax_realized_gains),
-        }))
-        .unwrap();
+            ledger_rules(),
+            24,
+        );
         r
     }
     #[test]
     fn first_death_changes_the_close_but_never_the_opening_quote() {
         let run = |month| {
-            let mut r = drawdown(true);
+            let mut r = drawdown();
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
-            r.accounts.ownership = Some(serde_json::from_value(json!({
-                "filers":[a,b], "taxable":{"SoleOwner":a}, "wage_earner":a, "opening_loss_owner":a,
-                "first_death":{"month":month,"died":a,"elects_out_of_rollover":true}
-            })).unwrap());
+            r.accounts.owner_opening = serde_json::from_value(json!({
+                "filers": [a, b], "positions": [a, a], "purchase_owner": {"SoleOwner": a},
+                "cash_interest_owner": {"SoleOwner": a}, "wages_usd": [0., 0.],
+                "opening_loss_owner": a,
+                "first_death": {"month": month, "died": a, "elects_out_of_rollover": true}
+            }))
+            .unwrap();
             compare(r)
         };
         let early = run(0).unwrap();
@@ -886,22 +853,17 @@ mod tests {
 
     #[test]
     fn prepayments_and_the_annual_bill_are_reported_separately() {
-        let run = |n, missing: bool| {
-            let mut r = drawdown(true);
+        let run = |n| {
+            let mut r = drawdown();
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
             let accounts = &mut r.accounts;
-            accounts.owner_opening = Some(
-                serde_json::from_value(json!({
-                    "filers": [a,b], "positions": [a,b], "purchase_owner":{"SoleOwner":a},
-                    "cash_interest_owner":{"SoleOwner":a}, "wages_usd":[0.,0.],
-                    "opening_loss_owner":a
-                }))
-                .unwrap(),
-            );
-            if !missing {
-                accounts.wages = Some(vec![[Wages::default(); 2]; 24]);
-            }
+            accounts.owner_opening = serde_json::from_value(json!({
+                "filers": [a,b], "positions": [a,b], "purchase_owner":{"SoleOwner":a},
+                "cash_interest_owner":{"SoleOwner":a}, "wages_usd":[0.,0.],
+                "opening_loss_owner":a
+            }))
+            .unwrap();
             let monthly = IncomeTax {
                 governmental_usd: 4_000.,
                 withheld: Wages {
@@ -913,49 +875,45 @@ mod tests {
             for m in &mut r.months {
                 m.income = 3_000.;
             }
-            accounts.annual_tax = Some(AnnualTax {
+            accounts.annual_tax = AnnualTax {
                 governmental_owners: vec![None],
                 months: vec![[monthly, IncomeTax::default()]; n],
-            });
+            };
             compare(r)
         };
-        let report = run(24, false).unwrap();
+        let report = run(24).unwrap();
         for policy in report["policies"].as_array().unwrap() {
             assert_eq!(policy["income_withheld"]["p50"], 24_000.);
             assert!(policy["assessed_tax"]["p50"].as_f64().unwrap() > 0.);
             assert!(policy["tax_settlements"]["p50"].is_number());
         }
-        assert!(run(23, false).is_err());
-        assert!(run(24, true).is_err());
+        assert!(run(23).is_err());
     }
 
     #[test]
     fn separate_opening_owners_support_an_explicit_wage_schedule() {
-        let run = |wages: Option<Vec<[Wages; 2]>>, first_death: Option<usize>| {
-            let mut r = drawdown(true);
+        let run = |wages: Vec<[Wages; 2]>, first_death: Option<usize>| {
+            let mut r = drawdown();
             let a = "00000000-0000-0000-0000-000000000001";
             let b = "00000000-0000-0000-0000-000000000002";
             let accounts = &mut r.accounts;
-            accounts.owner_opening = Some(
-                serde_json::from_value(json!({
-                    "filers": [a, b],
-                    "positions": [a, b],
-                    "purchase_owner": {"SoleOwner": a},
-                    "cash_interest_owner": {"SoleOwner": a},
-                    "wages_usd": [0., 0.],
-                    "opening_loss_owner": a,
-                    "first_death": first_death.map(|month| json!({
-                        "month": month, "died": a, "elects_out_of_rollover": false
-                    }))
+            accounts.owner_opening = serde_json::from_value(json!({
+                "filers": [a, b],
+                "positions": [a, b],
+                "purchase_owner": {"SoleOwner": a},
+                "cash_interest_owner": {"SoleOwner": a},
+                "wages_usd": [0., 0.],
+                "opening_loss_owner": a,
+                "first_death": first_death.map(|month| json!({
+                    "month": month, "died": a, "elects_out_of_rollover": false
                 }))
-                .unwrap(),
-            );
+            }))
+            .unwrap();
             accounts.wages = wages;
             compare(r)
         };
-        let baseline = run(None, None).unwrap();
         let zero = Wages { usd: 0., cad: 0. };
-        assert_eq!(baseline, run(Some(vec![[zero; 2]; 24]), None).unwrap());
+        let baseline = run(vec![[zero; 2]; 24], None).unwrap();
         let mut wages = vec![[zero; 2]; 24];
         wages[..12].fill([
             Wages {
@@ -964,19 +922,15 @@ mod tests {
             },
             zero,
         ]);
-        let employed = run(Some(wages.clone()), None).unwrap();
+        let employed = run(wages.clone(), None).unwrap();
         assert_ne!(
             baseline["policies"][1]["realized_gain_tax"],
             employed["policies"][1]["realized_gain_tax"]
         );
-        assert!(run(Some(wages.clone()), Some(11)).is_ok());
-        assert!(run(Some(wages.clone()), Some(10)).is_err());
+        assert!(run(wages.clone(), Some(11)).is_ok());
+        assert!(run(wages.clone(), Some(10)).is_err());
         wages.pop();
-        assert!(run(Some(wages.clone()), None).is_err());
-        let mut missing_owners = drawdown(true);
-        wages.push([zero; 2]);
-        missing_owners.accounts.wages = Some(wages);
-        assert!(compare(missing_owners).is_err());
+        assert!(run(wages.clone(), None).is_err());
     }
 
     #[test]
@@ -1004,8 +958,8 @@ mod tests {
             "opening_wealth": 100., "months": [{"income": 0., "core": 1., "flexible": 0., "gift": 0.,
             "tax_bill": 0.}], "returns": [[0., 0.], [0., 0.]], "gamma": 2., "paths": 1,
             "block_months": 1, "seed": 1,
-            "accounts": {"opening": household(json!(["taxable"]), json!([0]),
-                json!([lot("bond", 100., 100.)])), "rules": ledger_rules(true)}
+            "accounts": accounts_value(household(json!(["taxable"]), json!([0]),
+                json!([lot("bond", 100., 100.)])), ledger_rules(), 1)
         })
     }
     #[test]
@@ -1036,6 +990,36 @@ mod tests {
                 "{field}"
             );
         }
+        // The household's accounts are all required, and only one representation exists.
+        for field in ["owner_opening", "wages", "annual_tax"] {
+            let mut r = request_json();
+            r["accounts"].as_object_mut().unwrap().remove(field);
+            assert_eq!(
+                serde_json::from_value::<Request>(r)
+                    .err()
+                    .unwrap()
+                    .to_string(),
+                format!("missing field `{field}`")
+            );
+        }
+        let mut owned = request_json();
+        owned["accounts"]["ownership"] = json!({});
+        assert!(
+            serde_json::from_value::<Request>(owned)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unknown field `ownership`")
+        );
+        let mut reserved = request_json();
+        reserved["accounts"]["reserve_unrealized_gain_tax"] = json!(false);
+        assert!(
+            serde_json::from_value::<Request>(reserved)
+                .err()
+                .unwrap()
+                .to_string()
+                .starts_with("unknown field `reserve_unrealized_gain_tax`")
+        );
         let mut rate = request_json();
         rate["accounts"]["payout_tax_rate_by_month"] = json!([0.]);
         assert!(
@@ -1048,12 +1032,16 @@ mod tests {
     }
     #[test]
     fn a_sale_that_funds_spending_is_taxed_by_lot() {
-        let taxed = compare(drawdown(true)).unwrap();
-        let untaxed = compare(drawdown(false)).unwrap();
+        let taxed = compare(drawdown()).unwrap();
+        // The same stock bought at its present value has no gain to tax.
+        let at_cost = compare(drawdown_with_basis(800_000.)).unwrap();
         for i in 0..3 {
-            let (a, b) = (&taxed["policies"][i], &untaxed["policies"][i]);
+            let (a, b) = (&taxed["policies"][i], &at_cost["policies"][i]);
             assert!(a["realized_gain_tax"]["p50"].as_f64().unwrap() > 10_000.);
-            assert_eq!(b["realized_gain_tax"]["p90"], 0.);
+            assert!(
+                b["realized_gain_tax"]["p50"].as_f64().unwrap()
+                    < a["realized_gain_tax"]["p50"].as_f64().unwrap() / 10.
+            );
             assert!(a["terminal_wealth"]["p50"].as_f64() < b["terminal_wealth"]["p50"].as_f64());
             assert!(
                 a["estate_after_final_tax"]["p50"].as_f64() <= a["terminal_wealth"]["p50"].as_f64()
@@ -1074,7 +1062,7 @@ mod tests {
                 m.local_currency_spending = 0.;
             }
             r.returns = vec![[0., 0.], [0.000001, 0.]];
-            r.accounts = alone_in(account, 100.);
+            r.accounts = alone_in(account, 100., 24);
             compare(r).unwrap()
         };
         // 24 months of 4 cost 96: a Roth pays it, a pretax account taxed at 25% cannot.
@@ -1091,24 +1079,9 @@ mod tests {
         }
     }
     #[test]
-    fn tpaw_plans_on_what_the_accounts_are_worth_after_deferred_tax() {
-        let at_face = |reserve: bool| {
-            let mut r = drawdown(true);
-            r.planned_spending = false;
-            r.accounts.reserve_unrealized_gain_tax = reserve;
-            compare(r).unwrap()
-        };
-        let (reserved, face) = (at_face(true), at_face(false));
-        // The fixed policies never consult the planning balance.
-        for i in 0..2 {
-            assert_eq!(reserved["policies"][i], face["policies"][i]);
-        }
-        // Counting the deferred tax as wealth lets TPAW spend what it will owe.
-        assert!(reserved["deferred_gain_tax_at_opening"].as_f64().unwrap() > 50_000.);
-        let (a, b) = (&reserved["policies"][2], &face["policies"][2]);
-        assert_ne!(a, b);
-        assert!(a["extra_usd_per_year"]["p50"].as_f64() <= b["extra_usd_per_year"]["p50"].as_f64());
-        assert!(a["lifestyle_gap"]["p90"].as_f64() <= b["lifestyle_gap"]["p90"].as_f64());
+    fn the_opening_quote_reserves_the_tax_deferred_on_unrealized_gains() {
+        let report = compare(drawdown()).unwrap();
+        assert!(report["deferred_gain_tax_at_opening"].as_f64().unwrap() > 50_000.);
     }
     #[test]
     fn the_certainty_equivalent_is_reported_only_when_asked() {
@@ -1156,7 +1129,7 @@ mod tests {
     fn unpaid_essential_spending_is_attributed_in_priority_order() {
         let mut r = inputs(false);
         r.opening_wealth = 1.;
-        r.accounts = alone_in(2, 1.);
+        r.accounts = alone_in(2, 1., 24);
         for m in &mut r.months {
             m.income = 10.;
             m.tax_bill = 3.;

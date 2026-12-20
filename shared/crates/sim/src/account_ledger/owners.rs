@@ -1,12 +1,12 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
 use super::{
-    Ledger, Opening, Rules, SaleRows, Shares,
+    Ledger, Opening, PriorIncome, Rules, SaleRows, Shares,
     holdings::{Holdings, share_units},
     income::retirement,
     rate_of,
 };
-use crate::{portfolio_state::proved::to_cents, realization::Inheritance, runner::Death};
+use crate::{realization::Inheritance, runner::Death};
 use books::ledger::{self, Annual, Pay};
 use books::postings::RATE;
 use books::year::{Banks, Gains, Payouts, carry_us, deflate, real_us, to_cad, whole};
@@ -18,19 +18,6 @@ use tax::{
     treatment::{CANADA, Facts, Passing, US},
     us::federal::FilingStatus,
 };
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Ownership {
-    /// Same order as the dates of birth. Both spouses file jointly in the US.
-    pub filers: [MemberId; 2],
-    pub taxable: TaxAttribution,
-    pub wage_earner: MemberId,
-    /// The opening losses all belong to one person. Later losses follow
-    /// the annual engine's allocation to each filer.
-    pub opening_loss_owner: MemberId,
-    pub first_death: Option<FirstDeath>,
-}
 
 /// Explicit opening ownership for married joint US filers who file separately in Canada.
 #[derive(Debug, Clone, Deserialize)]
@@ -71,11 +58,7 @@ pub(super) struct Filers {
     holdings: [TaxAttribution; 3],
     pub shares: [Shares; 3],
     pub opening_loss_owner: usize,
-    /// The annual US wage of each filer, real cents.
-    pub(super) wages: [u64; 2],
-    pub(super) individual_positions: bool,
-    /// The filer who owns each pretax governmental plan, by account, once the
-    /// ledger reconciles all income (`state.annual.on`).
+    /// The filer who owns each pretax governmental plan, by account.
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
     pub(super) died: Option<(MemberId, Date)>,
@@ -92,43 +75,26 @@ pub(super) fn rate(rate: u64) -> Decimal {
 }
 
 impl Ledger {
-    /// Use one explicit tax attribution across the taxable account and a
-    /// single wage earner.
-    pub fn open_attributed(
-        opening: &Opening,
-        rules: &Rules,
-        facts: &Ownership,
-    ) -> Result<Self, String> {
-        if !facts.filers.contains(&facts.wage_earner) {
-            return Err("the wage earner must be a joint filer".into());
-        }
-        let mut wages = [0.; 2];
-        wages[usize::from(facts.wage_earner == facts.filers[1])] = opening.wage_usd;
-        let (filers, cash_weights) = Filers::new(
-            opening,
-            &OwnerOpening {
-                filers: facts.filers,
-                positions: vec![],
-                purchase_owner: facts.taxable.clone(),
-                cash_interest_owner: facts.taxable.clone(),
-                wages_usd: wages,
-                opening_loss_owner: facts.opening_loss_owner,
-                first_death: facts.first_death,
-            },
-            false,
-        )?;
-        Self::open_book(opening, rules, filers, cash_weights, None)
-    }
-
-    /// Use named owners on each taxable lot and explicit attribution for
-    /// purchases, wages, losses and cash interest.
+    /// Open the household's ledger: named owners on each taxable lot and
+    /// explicit attribution for purchases, losses and cash interest; wages
+    /// taken month by month; and the year's income reconciled, with `plans`
+    /// naming the filer who owns each pretax governmental plan (and no other
+    /// account). `history` is the income of the months of the opening's year
+    /// before it: `Some` takes one observation for each, `None` takes none and
+    /// leaves the opening month unchecked.
     pub fn open_with_owners(
         opening: &Opening,
         rules: &Rules,
         facts: &OwnerOpening,
+        plans: &[Option<MemberId>],
+        history: Option<&[PriorIncome]>,
     ) -> Result<Self, String> {
-        let (filers, cash_weights) = Filers::new(opening, facts, true)?;
-        Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))
+        let (filers, cash_weights) = Filers::new(opening, facts)?;
+        let mut book =
+            Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;
+        book.start_monthly_wages();
+        book.start_annual(plans, history)?;
+        Ok(book)
     }
 
     /// Replace the scheduled first death before the month closes. A path can
@@ -242,7 +208,6 @@ pub(super) struct Income<'a> {
     pub sales: &'a SaleRows,
     pub year: i32,
     pub born: [Date; 2],
-    pub working: bool,
     pub gains: Gains,
     pub payouts: Payouts,
     pub banks: Banks,
@@ -253,11 +218,7 @@ pub(super) struct Income<'a> {
 }
 
 impl Filers {
-    fn new(
-        opening: &Opening,
-        facts: &OwnerOpening,
-        individual_positions: bool,
-    ) -> Result<(Self, [u64; 2]), String> {
+    pub(super) fn new(opening: &Opening, facts: &OwnerOpening) -> Result<(Self, [u64; 2]), String> {
         let ids = facts.filers;
         if opening.us_filing_status != FilingStatus::MarriedJoint || ids[0] == ids[1] {
             return Err("ownership needs two distinct married joint filers".into());
@@ -300,8 +261,6 @@ impl Filers {
             ],
             shares: [[1., 0.], [0., 1.], shares(&facts.purchase_owner)?],
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
-            wages: facts.wages_usd.map(to_cents),
-            individual_positions,
             plans: Vec::new(),
             first_death: facts.first_death,
             died: None,
@@ -340,7 +299,7 @@ impl Filers {
         let real = |nominal: i64| exact(deflate(nominal, x.level).expect(fits));
         let loss = |nominal: u64| u128::from(real_us(nominal, x.level).expect(fits));
         let mut filers = [account::Filer::default(); 2];
-        for (p, &(id, _, died)) in people.iter().enumerate() {
+        for (p, &(id, _, _)) in people.iter().enumerate() {
             let i = self.index(id);
             let [us_short, us_long, canada_gain] = x.gains[i].map(real);
             let [short_loss, long_loss, canada_loss] = x.banks[i].map(loss);
@@ -348,20 +307,12 @@ impl Filers {
                 let usd = whole(fine);
                 (exact(usd), exact(to_cad(usd, x.fx).expect(fits)))
             });
-            let [parental_ei, qualifying_top_up] = if x.annual.on {
-                x.annual.leave[i].map(exact)
-            } else {
-                Default::default()
-            };
+            let [parental_ei, qualifying_top_up] = x.annual.leave[i].map(exact);
             filers[p] = account::Filer {
                 parental_ei,
                 qualifying_top_up,
-                retirement: if x.annual.on {
-                    retirement(x.annual, i)
-                } else {
-                    Default::default()
-                },
-                wages: self.tax_wages(x.pay, i, x.working, died, x.fx),
+                retirement: retirement(x.annual, i),
+                wages: (exact(x.pay.total[i][0]), exact(x.pay.total[i][1])),
                 dividends: payouts[0],
                 interest: payouts[1],
                 us_short,

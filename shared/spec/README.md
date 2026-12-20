@@ -293,16 +293,14 @@ deposits after withholding. The annual balance is the US and Canadian tax
 after credits and refunds, less the prepayments. A negative balance adds cash.
 The difference made by sales is a diagnostic already included in the tax.
 
-In [scheduled accounts](../crates/sim/src/account_ledger/income.rs) select
-monthly wages and supply a governmental plan owner for every pretax account.
-Report external withholding and gross benefits for each filer each month.
+In [scheduled accounts](../crates/sim/src/account_ledger/income.rs) the
+ledger opens with a governmental plan owner for every pretax account and takes
+each filer's gross pay, external withholding and gross benefits every month.
 The model supports fully taxable US governmental distributions, Canadian
 CPP and OAS, and US Social Security. Monthly payout and withdrawal rates
 determine withholding. The withdrawal rate also estimates the spendable
-value of remaining balances. Without the annual inputs the caller supplies
-income already taxed and the ledger assesses the effect of sales alone.
-Both use the same return engine. The December balance falls due with the
-next payment. Unpaid charges retain their nominal value. The final mark
+value of remaining balances. Sales and income use the same return engine.
+The December balance falls due with the next payment. Unpaid charges retain their nominal value. The final mark
 reserves the closing bill and reports any additional shortfall once.
 
 Lean proves the relation between reports and the bounded common-unit

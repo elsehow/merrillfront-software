@@ -42,13 +42,13 @@
 //! [`books::Books::sell`]. Costs stay nominal while the views are
 //! real, so gains include inflation. Each December the US federal schedule and
 //! the Canadian federal and British Columbia schedules assess the year's gains
-//! above that year's payouts and any wage, net of the carried losses, through
+//! above that year's payouts and wages, net of the carried losses, through
 //! the proved tax engine. It assesses both countries' returns
 //! with the credits between them in the treaty's order. The bill falls due
-//! the next month. Every ledger names the filers who own its taxable lots.
-//! With monthly wages, explicit withholding and governmental plan owners,
-//! the full annual return settles against all prepayments. Until then only
-//! the incremental sale tax is due.
+//! the next month. Every ledger names the filers who own its taxable lots,
+//! takes each month's gross pay and reconciles the year's income: the full
+//! annual return settles against all prepayments, with withholding and the
+//! governmental plan owners given at opening.
 //! Only the taxable account's payouts enter the annual return.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
@@ -84,7 +84,7 @@ mod owners;
 mod wages;
 pub(crate) use books::postings::RATE;
 pub use income::{IncomeTax, PriorIncome};
-pub use owners::{FirstDeath, OwnerOpening, Ownership};
+pub use owners::{FirstDeath, OwnerOpening};
 pub use wages::Wages;
 
 type Shares = [f64; 2];
@@ -230,13 +230,11 @@ pub struct Opening {
     /// without them refused.
     #[serde(default)]
     pub dates_of_birth: Vec<Date>,
-    /// Total annual wage that stacks under realized gains while working.
-    /// Each Canadian return converts the wages at the year's rate.
-    /// `wage_cad` is checked for nonnegative finiteness.
+    /// Carried by requests and checked for nonnegative finiteness. The ledger
+    /// takes wages month by month and does not
+    /// compute from these three.
     pub wage_usd: f64,
     pub wage_cad: f64,
-    /// Leading months with that wage. A tax year counts as a working year
-    /// when its first modeled month is one of them.
     pub working_months: usize,
 }
 
@@ -249,7 +247,7 @@ pub struct Rules {
     pub trade_cost_rate: f64,
     /// Real cash kept in the taxable account at each review.
     pub cash_floor: f64,
-    /// False only for a control that isolates the cost of this tax.
+    /// Every sale is taxed: `false` is refused at opening. Requests carry it.
     #[serde(default = "yes")]
     pub tax_realized_gains: bool,
     /// Share of each sleeve paid out yearly and taxed as received.
@@ -299,7 +297,6 @@ pub struct Ledger {
     review: [bool; 12],
     /// Each filer's date of birth, in filer order.
     born: [Date; 2],
-    working_months: usize,
     usd_per_cad: f64,
     /// Whether each account is pretax.
     pretax: Vec<bool>,
@@ -382,6 +379,9 @@ impl Ledger {
             && rules.band_inside <= rules.band)
         {
             return Err("invalid ledger rate, yield, cash floor or band".into());
+        }
+        if !rules.tax_realized_gains {
+            return Err("every realized gain is taxed: `tax_realized_gains` must be true".into());
         }
         if opening.tax_year != tax::engine::figures::YEAR {
             return Err(format!("no tax data for {}", opening.tax_year));
@@ -513,7 +513,6 @@ impl Ledger {
             },
             review,
             born: [opening.dates_of_birth[0], opening.dates_of_birth[1]],
-            working_months: opening.working_months,
             usd_per_cad: opening.usd_per_cad,
             pretax: opening
                 .accounts
@@ -798,14 +797,9 @@ impl Ledger {
         Ok(())
     }
 
-    /// The person each account's pretax withdrawals are the income of, when
-    /// the ledger records the year's income; otherwise none is read.
+    /// The person each account's pretax withdrawals are the income of.
     fn withdrawal_people(&self) -> Vec<Option<usize>> {
-        if self.state.annual.on {
-            self.owners.people()
-        } else {
-            Vec::new()
-        }
+        self.owners.people()
     }
 
     /// What a failed payment is: a refusal the caller reports, or a failure
@@ -993,7 +987,6 @@ impl Ledger {
             terminal,
             year: self.date(month).year(),
             born: self.born,
-            working: self.working_year(month),
             gains: *gains,
             sales,
             payouts: *payouts,
@@ -1003,11 +996,6 @@ impl Ledger {
             pay,
             annual,
         })
-    }
-
-    fn working_year(&self, month: usize) -> bool {
-        let first = month.saturating_sub(self.calendar_month(month) as usize - 1);
-        first < self.working_months
     }
 
     /// Tax on the gains realized so far this year, as if the year closed now.
@@ -1116,7 +1104,6 @@ impl Ledger {
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
         let rows = self.realized_rows(fx);
-        let include_sales = self.rules.tax_realized_gains;
         let marks = if last {
             let mut remaining = [[0.; 3]; 2];
             for (book, price) in self.books.iter().zip(self.price) {
@@ -1129,7 +1116,6 @@ impl Ledger {
         // The estate is what is available less what is pending before the
         // bill joins it.
         let (available, pending) = (self.available(), self.pending());
-        let prepaid = self.state.annual.on;
         let price_level = self.level();
         // The engine reads the state it is given, not the ledger's.
         let mut state = std::mem::take(&mut self.state);
@@ -1143,18 +1129,14 @@ impl Ledger {
             month,
             price_level,
             fx,
-            include_sales,
+            true,
             marks,
         )
         .expect("the bill fits");
         self.state = state;
-        if prepaid {
-            self.assessed_tax += closed.liability as f64 / 100.;
-        }
+        self.assessed_tax += closed.liability as f64 / 100.;
         self.tax_settlements += closed.due as f64 / 100.;
-        if include_sales {
-            self.realized_gain_tax += closed.gains as f64 / 100.;
-        }
+        self.realized_gain_tax += closed.gains as f64 / 100.;
         let mut estate = 0.;
         if let Some(death) = closed.death {
             estate = (available - pending - death as f64 / 100.).max(0.);
@@ -1283,11 +1265,44 @@ mod tests {
         ]
     }
 
-    /// The configuration the household runs: filer Ada owns every taxable
-    /// stock and bond lot, purchases, cash interest and the opening losses,
-    /// pay is monthly, and the year's figures are on with Ada the owner of
-    /// every pretax plan. A start after January has the months before it
-    /// already observed, with no income.
+    /// Open as the household does: the named owners, monthly pay, and the
+    /// year's figures with `plans` the owner of each pretax plan.
+    fn open_configured(
+        o: &Opening,
+        rules: &Rules,
+        facts: &OwnerOpening,
+        plans: &[Option<MemberId>],
+        history: Option<&[PriorIncome]>,
+    ) -> Result<Ledger, String> {
+        Ledger::open_with_owners(o, rules, facts, plans, history)
+    }
+
+    /// The months before an opening that starts after January, with no income.
+    fn quiet_months(o: &Opening) -> Vec<PriorIncome> {
+        let quiet = PriorIncome {
+            level: 1.,
+            wages: [Wages::default(); 2],
+            income: [IncomeTax::default(); 2],
+        };
+        vec![quiet; o.start.month() as usize - 1]
+    }
+
+    /// The first filer owns every pretax plan.
+    fn pretax_plans(o: &Opening, owner: MemberId) -> Vec<Option<MemberId>> {
+        o.accounts
+            .iter()
+            .map(|t| (*t == Treatment::Pretax).then_some(owner))
+            .collect()
+    }
+
+    /// Named owners as `facts` give them, in the household's configuration.
+    fn configured(o: &Opening, rules: &Rules, facts: &OwnerOpening) -> Result<Ledger, String> {
+        let plans = pretax_plans(o, facts.filers[0]);
+        open_configured(o, rules, facts, &plans, Some(&quiet_months(o)))
+    }
+
+    /// Filer Ada owns every taxable stock and bond lot, purchases, cash
+    /// interest and the opening losses, in the household's configuration.
     fn household(o: &Opening, rules: &Rules) -> Result<Ledger, String> {
         let [ada, _] = filers();
         let taxable = |p: &Position| {
@@ -1306,19 +1321,47 @@ mod tests {
             opening_loss_owner: ada,
             first_death: None,
         };
-        let mut book = Ledger::open_with_owners(o, rules, &facts)?;
-        book.use_monthly_wages()?;
-        let plans: Vec<_> = o
-            .accounts
-            .iter()
-            .map(|t| (*t == Treatment::Pretax).then_some(ada))
-            .collect();
-        let quiet = PriorIncome {
-            level: 1.,
-            wages: [Wages::default(); 2],
-            income: [IncomeTax::default(); 2],
-        };
-        book.use_annual_tax_with_history(&plans, &vec![quiet; o.start.month() as usize - 1])?;
+        configured(o, rules, &facts)
+    }
+
+    /// One explicit tax attribution across the taxable account and a single
+    /// wage earner. It exists to open lots held jointly, which the
+    /// specification's worked examples need and `open_with_owners` cannot.
+    #[derive(Debug, Clone)]
+    struct Ownership {
+        /// Same order as the dates of birth. Both spouses file jointly in the US.
+        filers: [MemberId; 2],
+        taxable: TaxAttribution,
+        wage_earner: MemberId,
+        /// The opening losses all belong to one person.
+        opening_loss_owner: MemberId,
+        first_death: Option<FirstDeath>,
+    }
+
+    /// A ledger opened from an attribution of the taxable account as a whole,
+    /// configured like the household's: monthly pay and the year's income,
+    /// with the first filer the owner of every pretax plan.
+    fn attributed(o: &Opening, rules: &Rules, facts: &Ownership) -> Result<Ledger, String> {
+        if !facts.filers.contains(&facts.wage_earner) {
+            return Err("the wage earner must be a joint filer".into());
+        }
+        let mut wages = [0.; 2];
+        wages[usize::from(facts.wage_earner == facts.filers[1])] = o.wage_usd;
+        let (filers, cash_weights) = owners::Filers::new(
+            o,
+            &OwnerOpening {
+                filers: facts.filers,
+                positions: vec![],
+                purchase_owner: facts.taxable.clone(),
+                cash_interest_owner: facts.taxable.clone(),
+                wages_usd: wages,
+                opening_loss_owner: facts.opening_loss_owner,
+                first_death: facts.first_death,
+            },
+        )?;
+        let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;
+        book.start_monthly_wages();
+        book.start_annual(&pretax_plans(o, facts.filers[0]), None)?;
         Ok(book)
     }
 
@@ -1562,7 +1605,6 @@ mod tests {
     fn a_payment_made_in_full_is_reported_as_the_amount_asked() {
         let mut inflating = rules();
         inflating.inflation = 0.12;
-        inflating.tax_realized_gains = false;
         let mut l = household(
             &opening(vec![
                 lot(Asset::Stock, 3_000_000., 3_000_000., 3_000_000.),
@@ -1869,13 +1911,10 @@ mod tests {
     fn the_calendar_follows_the_start_month() {
         let mut o = opening(vec![held(0, Asset::Cash, 1.)]);
         o.start = YearMonth::new(2030, 11).unwrap();
-        o.working_months = 2;
         let l = household(&o, &rules()).unwrap();
         assert!(!l.reviews(0) && l.reviews(2) && l.reviews(8));
         assert!(l.closes_tax_year(1) && l.closes_tax_year(13) && !l.closes_tax_year(11));
         assert_eq!(l.date(2), Date::from_ymd(2031, 1, 1).unwrap());
-        // November and December 2030 are working months; the year from January 2031 is not.
-        assert!(l.working_year(1) && !l.working_year(13));
     }
 
     #[test]
