@@ -42,11 +42,13 @@ impl Ledger {
     /// Select actual gross pay in filer order before the first turn. Supply
     /// every month, including zeros. The opening annual wages then play no role.
     pub fn use_monthly_wages(&mut self) -> Result<(), String> {
-        let f = self
-            .owners
+        self.owners
             .as_ref()
             .ok_or("monthly wages require named filers")?;
-        if f.last_closed.is_some() || self.state.who.tax_month != 0 || self.state.pay.on {
+        if self.state.who.last_closed.is_some()
+            || self.state.who.tax_month != 0
+            || self.state.pay.on
+        {
             return Err("select monthly wages once at opening".into());
         }
         self.state.pay = Pay {
@@ -66,7 +68,7 @@ impl Ledger {
         assert!(fx.is_finite() && fx > 0.);
         let fx = rate_of(fx);
         assert!(fx > 0);
-        assert_eq!(month, f.last_closed.map_or(0, |last| last + 1));
+        assert_eq!(month, self.state.who.last_closed.map_or(0, |last| last + 1));
         let mut cents = [[0; 2]; 2];
         for (i, wage) in pay.into_iter().enumerate() {
             assert!(wage.valid(), "invalid monthly gross pay");

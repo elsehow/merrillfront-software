@@ -15,7 +15,8 @@ use crate::postings::{
     Account, Fault, Lots, Rates, BOND, STOCK,
 };
 use crate::year::{
-    accrue, add_pay, credit, deflate_u, tally_payouts, to_usd, Banks, Gains, Payouts, Rows, Weights,
+    accrue, add_canadian, add_pay, credit, deflate_u, tally_payouts, to_usd, Banks, Gains, Payouts,
+    Rows, Weights,
 };
 
 /// The ledger's money: each account's cash and sheltered units, and the
@@ -45,11 +46,16 @@ pub struct Tallies {
     pub banks: Banks,
 }
 
-/// Where the ledger stands in the owners' tax year.
+/// Where the ledger stands in the owners' tax year, and whose the cash
+/// interest is.
 #[derive(Clone, Debug, Default)]
 pub struct Who {
     /// Month of the open tax balances. A close starts a new period.
     pub tax_month: usize,
+    /// The last month the owners' ledger closed, once one has.
+    pub last_closed: Option<usize>,
+    /// The share units of each owner that divide the cash interest.
+    pub cash_weights: [u64; 2],
 }
 
 /// The owners' gross pay this tax year, when the ledger records it month by
@@ -416,4 +422,54 @@ pub fn pay<L: Lots>(
         withheld: taken.withheld,
         fee: taken.fee,
     })
+}
+
+/// One share, in share units.
+pub const WHOLE: u64 = 100_000_000;
+
+/// The owner who died this month and whether Canada deems their lots sold.
+#[derive(Clone, Copy, Debug)]
+pub struct Death {
+    /// The decedent, by index.
+    pub decedent: usize,
+    /// Whether Canada deems the decedent's lots sold.
+    pub deemed: bool,
+}
+
+/// The taxable lots at a death, behind the ledger's seam.
+pub trait Bequest {
+    /// Pass the sleeve's lots at `quote` from the decedent `died` to the
+    /// other owner, with a deemed sale for Canada when `deemed`, and give the
+    /// Canadian gain of that sale in nominal Canadian cents.
+    fn pass(&mut self, sleeve: usize, died: usize, deemed: bool, quote: u64) -> i64;
+}
+
+/// A month's close of the owners' ledger, in this order: the month is the
+/// last closed; then, if `death` is given, each sleeve's lots passed at its
+/// `quote` from the decedent to the survivor (the lots decide what the US
+/// steps up and what Canada deems sold) with the deemed gain added to the
+/// decedent's Canadian gain, the stock's before the bond's; and all the cash
+/// interest to the survivor.
+pub fn pass<B: Bequest>(
+    who: &mut Who,
+    gains: &mut Gains,
+    lots: &mut B,
+    month: usize,
+    death: Option<Death>,
+    quote: [u64; 2],
+) {
+    who.last_closed = Some(month);
+    let event = match death {
+        Some(event) => event,
+        None => return,
+    };
+    let mut sleeve = 0;
+    while sleeve < 2 {
+        let gain = lots.pass(sleeve, event.decedent, event.deemed, quote[sleeve]);
+        add_canadian(gains, event.decedent, gain);
+        sleeve += 1;
+    }
+    let mut weights = [0; 2];
+    weights[1 - event.decedent] = WHOLE;
+    who.cash_weights = weights;
 }

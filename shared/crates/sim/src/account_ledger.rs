@@ -106,7 +106,7 @@ const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
 use books::postings::{BOND, CASH, STOCK};
 
 /// Share units in one share, as the proved books count them.
-const SHARE_UNITS: f64 = 1e8;
+const SHARE_UNITS: f64 = ledger::WHOLE as f64;
 /// An integer rate is its real value times this.
 const RATE_SCALE: f64 = 1e12;
 /// An integer quote is a dollar price times this: hundred-millionths of a cent.
@@ -345,13 +345,14 @@ pub struct Ledger {
 
 impl Ledger {
     pub fn open(opening: &Opening, rules: &Rules) -> Result<Self, String> {
-        Self::open_book(opening, rules, None, None)
+        Self::open_book(opening, rules, None, [SHARE_UNITS as u64, 0], None)
     }
 
     fn open_book(
         opening: &Opening,
         rules: &Rules,
         owners: Option<owners::Filers>,
+        cash_weights: [u64; 2],
         position_owners: Option<&[Option<MemberId>]>,
     ) -> Result<Self, String> {
         let n = opening.accounts.len();
@@ -570,7 +571,11 @@ impl Ledger {
                     payouts: [[0; 2]; 2],
                     banks,
                 },
-                who: Who { tax_month: 0 },
+                who: Who {
+                    tax_month: 0,
+                    last_closed: None,
+                    cash_weights,
+                },
                 pay: Pay::default(),
                 annual: Annual::default(),
             },
@@ -621,10 +626,7 @@ impl Ledger {
         Weights {
             stock: self.books[STOCK].owned(),
             bond: self.books[BOND].owned(),
-            cash: self
-                .owners
-                .as_ref()
-                .map_or([SHARE_UNITS as u64, 0], |f| f.cash_weights),
+            cash: self.state.who.cash_weights,
         }
     }
 

@@ -1,17 +1,15 @@
 //! Tax attribution for two US-citizen spouses resident in Canada.
 
 use super::{
-    Ledger, Opening, Rules, SaleRows, Shares, holdings::share_units, income::retirement, quote_of,
+    Ledger, Opening, Rules, SaleRows, Shares,
+    holdings::{Holdings, share_units},
+    income::retirement,
     rate_of,
 };
-use crate::{
-    portfolio_state::proved::{SHARE_UNITS, to_cents},
-    realization::Inheritance,
-    runner::Death,
-};
-use books::ledger::{Annual, Pay};
+use crate::{portfolio_state::proved::to_cents, realization::Inheritance, runner::Death};
+use books::ledger::{self, Annual, Pay};
 use books::postings::RATE;
-use books::year::{Banks, Gains, Payouts, add_canadian, carry_us, deflate, real_us, to_cad, whole};
+use books::year::{Banks, Gains, Payouts, carry_us, deflate, real_us, to_cad, whole};
 use domain::{id::MemberId, tax_attribution::TaxAttribution, time::Date};
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use serde::Deserialize;
@@ -72,8 +70,6 @@ pub(super) struct Filers {
     /// Filer one alone, filer two alone, and purchases (also legacy opening lots).
     holdings: [TaxAttribution; 3],
     pub shares: [Shares; 3],
-    /// The share units of each owner that divide the cash interest.
-    pub cash_weights: [u64; 2],
     pub opening_loss_owner: usize,
     /// The annual US wage of each filer, real cents.
     pub(super) wages: [u64; 2],
@@ -82,7 +78,6 @@ pub(super) struct Filers {
     /// ledger reconciles all income (`state.annual.on`).
     pub(super) plans: Vec<Option<usize>>,
     first_death: Option<FirstDeath>,
-    pub(super) last_closed: Option<usize>,
     pub(super) died: Option<(MemberId, Date)>,
 }
 
@@ -109,7 +104,7 @@ impl Ledger {
         }
         let mut wages = [0.; 2];
         wages[usize::from(facts.wage_earner == facts.filers[1])] = opening.wage_usd;
-        let filers = Filers::new(
+        let (filers, cash_weights) = Filers::new(
             opening,
             &OwnerOpening {
                 filers: facts.filers,
@@ -122,7 +117,7 @@ impl Ledger {
             },
             false,
         )?;
-        Self::open_book(opening, rules, Some(filers), None)
+        Self::open_book(opening, rules, Some(filers), cash_weights, None)
     }
 
     /// Use named owners on each taxable lot and explicit attribution for
@@ -132,8 +127,14 @@ impl Ledger {
         rules: &Rules,
         facts: &OwnerOpening,
     ) -> Result<Self, String> {
-        let filers = Filers::new(opening, facts, true)?;
-        Self::open_book(opening, rules, Some(filers), Some(&facts.positions))
+        let (filers, cash_weights) = Filers::new(opening, facts, true)?;
+        Self::open_book(
+            opening,
+            rules,
+            Some(filers),
+            cash_weights,
+            Some(&facts.positions),
+        )
     }
 
     /// Replace the scheduled first death before the month closes. A path can
@@ -150,7 +151,11 @@ impl Ledger {
             }
             if filers.died.is_some()
                 || event.month < self.state.who.tax_month
-                || filers.last_closed.is_some_and(|last| event.month <= last)
+                || self
+                    .state
+                    .who
+                    .last_closed
+                    .is_some_and(|last| event.month <= last)
             {
                 return Err("first death cannot change a period already modeled".into());
             }
@@ -166,45 +171,69 @@ impl Ledger {
             return;
         };
         // Projections may pause at any month end, including within a tax year.
-        filers.last_closed = Some(month);
-        let Some(event) = filers.first_death.take_if(|event| event.month == month) else {
-            return;
-        };
-        let date = self.date(month);
-        let filers = self.owners.as_mut().unwrap();
-        let decedent = filers.index(event.died);
-        let survivor = 1 - decedent;
-        let citizen = Facts {
-            us_citizen: true,
-            resident_in_canada: true,
-            elects_out_of_rollover: false,
-        };
-        let death = Death {
-            died: event.died,
-            facts: Facts {
-                elects_out_of_rollover: event.elects_out_of_rollover,
-                ..citizen
-            },
-            spouse: Some((filers.ids[survivor], citizen)),
-            successors: vec![(filers.ids[survivor], Decimal::ONE)],
-        };
-        let inheritances = filers.holdings.each_ref().map(|holding| {
-            let share = US.counted_share(holding, death.died, death.spouse);
-            (!share.is_zero() && death.passing(&US, holding) == Passing::StepUp)
-                .then(|| Inheritance::new(share_rate(share), date))
-        });
-        // Both filers hold their own Canadian pool for each property. The
-        // decedent's share of any holding passes entirely to their spouse.
-        let deemed = death.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale;
-        let fx = rate_of(self.usd_per_cad * level);
-        for (book, price) in self.books.iter_mut().zip(self.price) {
-            let gain = book.pass(decedent, &inheritances, deemed, quote_of(price), fx);
-            add_canadian(&mut self.state.tallies.gains, decedent, gain);
+        let event = filers.first_death.take_if(|event| event.month == month);
+        let mut steps: [Option<Inheritance>; 3] = Default::default();
+        let mut death = None;
+        if let Some(event) = event {
+            let date = self.date(month);
+            let filers = self.owners.as_mut().unwrap();
+            let decedent = filers.index(event.died);
+            let survivor = 1 - decedent;
+            let citizen = Facts {
+                us_citizen: true,
+                resident_in_canada: true,
+                elects_out_of_rollover: false,
+            };
+            let facts = Death {
+                died: event.died,
+                facts: Facts {
+                    elects_out_of_rollover: event.elects_out_of_rollover,
+                    ..citizen
+                },
+                spouse: Some((filers.ids[survivor], citizen)),
+                successors: vec![(filers.ids[survivor], Decimal::ONE)],
+            };
+            steps = filers.holdings.each_ref().map(|holding| {
+                let share = US.counted_share(holding, facts.died, facts.spouse);
+                (!share.is_zero() && facts.passing(&US, holding) == Passing::StepUp)
+                    .then(|| Inheritance::new(share_rate(share), date))
+            });
+            // Both filers hold their own Canadian pool for each property. The
+            // decedent's share of any holding passes entirely to their spouse.
+            death = Some(ledger::Death {
+                decedent,
+                deemed: facts.passing(&CANADA, &filers.holdings[decedent]) == Passing::DeemSale,
+            });
+            filers.died = Some((event.died, date));
         }
-        let mut cash = [0; 2];
-        cash[survivor] = SHARE_UNITS as u64;
-        filers.cash_weights = cash;
-        filers.died = Some((event.died, date));
+        let quote = self.quotes();
+        let mut lots = Inherited {
+            fx: rate_of(self.usd_per_cad * level),
+            books: &mut self.books,
+            steps,
+        };
+        ledger::pass(
+            &mut self.state.who,
+            &mut self.state.tallies.gains,
+            &mut lots,
+            month,
+            death,
+            quote,
+        );
+    }
+}
+
+/// The taxable lots at a death, for the ledger's seam: what the US steps up
+/// in each holding, and the exchange rate.
+struct Inherited<'a> {
+    books: &'a mut [Holdings; 2],
+    steps: [Option<Inheritance>; 3],
+    fx: u64,
+}
+
+impl ledger::Bequest for Inherited<'_> {
+    fn pass(&mut self, sleeve: usize, died: usize, deemed: bool, quote: u64) -> i64 {
+        self.books[sleeve].pass(died, &self.steps, deemed, quote, self.fx)
     }
 }
 
@@ -239,7 +268,7 @@ impl Filers {
         opening: &Opening,
         facts: &OwnerOpening,
         individual_positions: bool,
-    ) -> Result<Self, String> {
+    ) -> Result<(Self, [u64; 2]), String> {
         let ids = facts.filers;
         if opening.us_filing_status != FilingStatus::MarriedJoint || ids[0] == ids[1] {
             return Err("ownership needs two distinct married joint filers".into());
@@ -272,7 +301,8 @@ impl Filers {
         {
             return Err("nonnegative wages by filer must total the opening USD wage".into());
         }
-        Ok(Self {
+        let cash_weights = share_units(shares(&facts.cash_interest_owner)?);
+        let filers = Self {
             ids,
             holdings: [
                 TaxAttribution::SoleOwner(ids[0]),
@@ -280,15 +310,14 @@ impl Filers {
                 facts.purchase_owner.clone(),
             ],
             shares: [[1., 0.], [0., 1.], shares(&facts.purchase_owner)?],
-            cash_weights: share_units(shares(&facts.cash_interest_owner)?),
             opening_loss_owner: usize::from(facts.opening_loss_owner == ids[1]),
             wages: facts.wages_usd.map(to_cents),
             individual_positions,
             plans: Vec::new(),
             first_death: facts.first_death,
-            last_closed: None,
             died: None,
-        })
+        };
+        Ok((filers, cash_weights))
     }
 
     pub fn index(&self, id: MemberId) -> usize {

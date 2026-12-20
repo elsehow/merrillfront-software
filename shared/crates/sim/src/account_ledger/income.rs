@@ -110,7 +110,7 @@ impl Ledger {
             .ok_or("annual tax requires named filers")?;
         if !self.state.pay.on
             || self.state.annual.on
-            || f.last_closed.is_some()
+            || self.state.who.last_closed.is_some()
             || self.state.who.tax_month != 0
         {
             return Err("select annual tax once at opening after monthly wages".into());
