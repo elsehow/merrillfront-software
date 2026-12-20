@@ -158,3 +158,5 @@ public import Merrillfront.Simulator.Ledger.Lots
 public import Merrillfront.Simulator.Ledger.LotsSale
 public import Merrillfront.Simulator.Ledger.LotsOpening
 public import Merrillfront.Simulator.Ledger.LotsSort
+public import Merrillfront.Simulator.Ledger.LotsPass
+public import Merrillfront.Simulator.Ledger.LotsRefresh
