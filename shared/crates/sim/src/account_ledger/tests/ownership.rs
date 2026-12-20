@@ -57,7 +57,11 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
 }
 
 #[test]
-fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() {
+fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() {
+    use tax::engine::{
+        Household,
+        account::{self, Filer, Year},
+    };
     let mut f = joint();
     f.taxable = TaxAttribution::SoleOwner(f.filers[0]);
     let mut o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
@@ -65,38 +69,43 @@ fn named_sole_owner_agrees_with_single_holder_before_death_and_survivor_after() 
     o.wage_cad = o.wage_usd;
     o.working_months = 36;
     let mut book = Ledger::open_attributed(&o, &rules(), &f).unwrap();
-    let mut original = Ledger::open(&o, &rules()).unwrap();
-    for b in [&mut book, &mut original] {
-        b.cashflow(400_000., 1., 0).unwrap();
-        b.set_payouts(0, [4000., 3000.]);
-    }
-    assert_eq!(
-        book.tax_on_gains_to_date(1.),
-        original.tax_on_gains_to_date(1.)
-    );
-    assert_eq!(
-        book.deferred_gain_tax(3, 1., 2),
-        original.deferred_gain_tax(3, 1., 2)
-    );
+    book.cashflow(400_000., 1., 0).unwrap();
+    book.set_payouts(0, [4000., 3000.]);
     book.pass_at_death(5, 1.);
     book.close_tax_year(11, 1., false);
-    original.close_tax_year(11, 1., false);
-    assert_eq!(book.pending(), original.pending());
 
-    // All remaining lots pass at market in the US. Canada rolls over.
-    let mut single = opening(vec![lot(Asset::Stock, 600_000., 600_000., 240_000.)]);
-    single.us_filing_status = FilingStatus::Single;
-    single.dates_of_birth.remove(0);
-    let mut survivor = Ledger::open(&single, &rules()).unwrap();
+    // All remaining lots pass at market in the US. Canada rolls over. The
+    // survivor's year is a single return on what the lot realizes.
     book.set_pending(0.);
-    for b in [&mut book, &mut survivor] {
-        b.cashflow(500_000., 1., 12).unwrap();
-        let quote = b.tax_on_gains_to_date(1.);
-        b.close_tax_year(23, 1., false);
-        assert_eq!(quote, b.pending());
-    }
-    assert!(survivor.pending() > 0.);
-    assert_eq!(book.pending(), survivor.pending());
+    book.cashflow(500_000., 1., 12).unwrap();
+    let quote = book.tax_on_gains_to_date(1.);
+    let cents = |dollars: f64| Decimal::new((dollars * 100.).round() as i64, 2);
+    let [short, long, canada] = book.gains()[1].map(cents);
+    book.close_tax_year(23, 1., false);
+    assert_eq!(quote, book.pending());
+    assert!(book.pending() > 0.);
+    let [_, survivor] = f.filers;
+    let single = Household::citizens_in_canada(&[(survivor, o.dates_of_birth[1], None)]);
+    let tax = account::assess(
+        &single,
+        &Year {
+            year: 2031,
+            joint: false,
+            joint_before: false,
+            usd_per_cad: Decimal::ONE,
+            filers: &[Filer {
+                us_short: short,
+                us_long: long,
+                canada_gain: canada,
+                ..Filer::default()
+            }],
+        },
+    )
+    .unwrap();
+    near(
+        book.pending(),
+        tax.incremental_tax.to_string().parse().unwrap(),
+    );
 }
 
 #[test]
@@ -469,7 +478,7 @@ fn a_final_wage_is_not_prorated_twice_when_the_filer_dies() {
         book.record_wages(month, 1., Some(pay));
         book.pass_at_death(month, 1.);
     }
-    let f = book.owners.as_ref().unwrap();
+    let f = &book.owners;
     assert_eq!(
         f.tax_wages(&book.state.pay, 0, false, f.died.map(|d| d.1), RATE as u64),
         (Decimal::from(8000), Decimal::from(8000))

@@ -2,7 +2,10 @@ use super::*;
 use crate::runner::accounts;
 use rust_decimal::{Decimal, prelude::ToPrimitive};
 use std::ops::ControlFlow;
-use tax::engine::{OneName, one_name_with_baseline};
+use tax::engine::{
+    Household,
+    account::{self, Assessment, CapitalLosses, Filer, Year},
+};
 
 fn near(got: f64, expected: f64) {
     assert!((got - expected).abs() < 1e-8, "{got} != {expected}");
@@ -28,52 +31,48 @@ fn the_scheduled_settlement_carries_two_year_closes() {
 
     let mut opening = opening(positions);
     opening.start = YearMonth::from_date(december);
-    opening.us_filing_status = FilingStatus::Single;
-    opening.dates_of_birth.truncate(1);
     let mut rules = rules();
     rules.review_months.clear();
-    let mut scheduled = Ledger::open(&opening, &rules).unwrap();
+    let mut scheduled = household(&opening, &rules).unwrap();
 
-    // This is the annual engine on the two years' sales, with no sale on the
-    // other months.
-    let first = OneName {
-        year: december.year(),
-        joint: false,
-        born: opening.dates_of_birth[0],
-        spouse_born: None,
-        wages: Decimal::ZERO,
-        dividends: Decimal::ZERO,
-        interest: Decimal::ZERO,
-        us_short: year_one[0],
-        us_long: year_one[1],
-        canada_gain: year_one[2],
-        us_losses: (Decimal::ZERO, Decimal::ZERO),
-        canada_losses: Decimal::ZERO,
-        usd_per_cad: Decimal::ONE,
+    // This is the annual engine on the two years' gains, with no sale on the
+    // other months. The household's gains are all its first filer's.
+    let [ada, ben] = filers();
+    let couple = Household::citizens_in_canada(&[
+        (ada, opening.dates_of_birth[0], None),
+        (ben, opening.dates_of_birth[1], None),
+    ]);
+    let assess = |year: i32, gains: [Decimal; 3], carried: CapitalLosses| {
+        let first = Filer {
+            us_short: gains[0],
+            us_long: gains[1],
+            canada_gain: gains[2],
+            carried,
+            ..Filer::default()
+        };
+        account::assess(
+            &couple,
+            &Year {
+                year,
+                joint: true,
+                joint_before: true,
+                usd_per_cad: Decimal::ONE,
+                filers: &[first, Filer::default()],
+            },
+        )
+        .unwrap()
     };
-    let (carry, baseline) = one_name_with_baseline(&first).unwrap();
-    assert_eq!(carry.tax, baseline);
-    assert!(carry.us_losses.0 > Decimal::ZERO && carry.canada_losses > Decimal::ZERO);
-    let second = OneName {
-        year: january.year(),
-        us_short: year_two[0],
-        us_long: year_two[1],
-        canada_gain: year_two[2],
-        us_losses: carry.us_losses,
-        canada_losses: carry.canada_losses,
-        ..first
-    };
-    let (assessment, baseline) = one_name_with_baseline(&second).unwrap();
-    let bill = (assessment.tax - baseline).to_f64().unwrap();
+    let carry = assess(december.year(), year_one, CapitalLosses::default());
+    assert_eq!(carry.incremental_tax, Decimal::ZERO);
+    assert!(carry.carried[0].us_short > 0 && carry.carried[0].canada > 0);
+    let assessment = assess(january.year(), year_two, carry.carried[0]);
+    let bill = assessment.incremental_tax.to_f64().unwrap();
     assert!(bill > 1_000.);
-    let check_carry = |l: &Ledger, expected: tax::engine::OneNameYear| {
-        let carried = [
-            expected.us_losses.0,
-            expected.us_losses.1,
-            expected.canada_losses,
-        ];
+    let check_carry = |l: &Ledger, expected: &Assessment| {
+        let carried = expected.carried[0];
+        let carried = [carried.us_short, carried.us_long, carried.canada];
         for (got, expected) in l.banks()[0].into_iter().zip(carried) {
-            near(got, expected.to_f64().unwrap());
+            near(got, expected as f64 / 100.);
         }
     };
 
@@ -84,7 +83,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
         |_, book, month| {
             match month {
                 1 => {
-                    check_carry(book, carry);
+                    check_carry(book, &carry);
                     assert_eq!(book.gains(), [[0.; 3]; 2]);
                     assert_eq!(book.pending(), 0.);
                 }
@@ -95,7 +94,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                     assert_eq!(book.pending(), 0.);
                 }
                 13 => {
-                    check_carry(book, assessment);
+                    check_carry(book, &assessment);
                     assert_eq!(book.gains(), [[0.; 3]; 2]);
                     near(book.pending(), bill);
                     near(book.resources(), book.available() - bill);
@@ -115,17 +114,7 @@ fn the_scheduled_settlement_carries_two_year_closes() {
                 13 => 100.,
                 _ => 0.,
             };
-            (
-                accounts::Spending {
-                    income_tax: None,
-                    wages: None,
-                    income: 0.,
-                    essential,
-                    flexible: 0.,
-                    extra: 0.,
-                },
-                essential,
-            )
+            (quiet_spending(0., essential, 0., 0.), essential)
         },
         |_, month| accounts::Market {
             returns: [if month == 0 { 1. } else { 0. }, 0.],

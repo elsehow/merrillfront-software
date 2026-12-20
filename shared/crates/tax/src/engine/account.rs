@@ -406,4 +406,82 @@ mod tests {
             }
         }
     }
+
+    /// Filers of other ages, with no income at all, with a short-term net below
+    /// a cent and past the engine's bound: the assessment still agrees with
+    /// the annual engine, and the shortcut that skips the baseline when there
+    /// is no capital changes nothing.
+    #[test]
+    fn young_filers_empty_years_and_bounds_match_the_annual_engine() {
+        let born = |year| Date::from_ymd(year, 7, 1).unwrap();
+        let ids = [MemberId::new(), MemberId::new()];
+        let filers = invented_filers();
+        let baseline = filers.map(|f| Filer {
+            us_short: Decimal::ZERO,
+            us_long: Decimal::ZERO,
+            canada_gain: Decimal::ZERO,
+            carried: CapitalLosses::default(),
+            ..f
+        });
+        let mut small_loss = baseline;
+        small_loss[0].us_short = Decimal::new(-6, 3);
+        let losses_without_income = [
+            Filer {
+                us_long: Decimal::from(-32_700),
+                canada_gain: Decimal::from(-32_900),
+                ..Filer::default()
+            },
+            Filer::default(),
+        ];
+        for (births, filers) in [
+            ([1984, 1985], filers),
+            ([1962, 1963], baseline),
+            ([1962, 1963], small_loss),
+            ([1962, 1963], losses_without_income),
+        ] {
+            let household = Household::citizens_in_canada(&[
+                (ids[0], born(births[0]), None),
+                (ids[1], born(births[1]), None),
+            ]);
+            for usd_per_cad in [
+                Decimal::ONE,
+                Decimal::new(72_550_917, 8),
+                Decimal::new(89, 2),
+            ] {
+                let input = Year {
+                    year: 2028,
+                    joint: true,
+                    joint_before: true,
+                    usd_per_cad,
+                    filers: &filers,
+                };
+                let expected = reference(&household, &input);
+                let actual = assess(&household, &input).unwrap();
+                assert_eq!(actual.carried, expected.carried);
+                assert_eq!(actual.total_tax, expected.total_tax);
+                assert_eq!(
+                    actual.incremental_tax.serialize(),
+                    expected.incremental_tax.serialize()
+                );
+            }
+        }
+        let household = Household::citizens_in_canada(&[(ids[0], born(1962), None)]);
+        let out_of_bounds = Filer {
+            us_short: dollars((1 << 50) + 1),
+            ..Filer::default()
+        };
+        assert!(matches!(
+            assess(
+                &household,
+                &Year {
+                    year: 2028,
+                    joint: false,
+                    joint_before: false,
+                    usd_per_cad: Decimal::ONE,
+                    filers: &[out_of_bounds],
+                },
+            ),
+            Err(EngineError::ShortTerm)
+        ));
+    }
 }

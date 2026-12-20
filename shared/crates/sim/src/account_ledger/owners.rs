@@ -93,7 +93,7 @@ pub(super) fn rate(rate: u64) -> Decimal {
 
 impl Ledger {
     /// Use one explicit tax attribution across the taxable account and a
-    /// single wage earner. Bare openings keep their original interpretation.
+    /// single wage earner.
     pub fn open_attributed(
         opening: &Opening,
         rules: &Rules,
@@ -117,7 +117,7 @@ impl Ledger {
             },
             false,
         )?;
-        Self::open_book(opening, rules, Some(filers), cash_weights, None)
+        Self::open_book(opening, rules, filers, cash_weights, None)
     }
 
     /// Use named owners on each taxable lot and explicit attribution for
@@ -128,13 +128,7 @@ impl Ledger {
         facts: &OwnerOpening,
     ) -> Result<Self, String> {
         let (filers, cash_weights) = Filers::new(opening, facts, true)?;
-        Self::open_book(
-            opening,
-            rules,
-            Some(filers),
-            cash_weights,
-            Some(&facts.positions),
-        )
+        Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))
     }
 
     /// Replace the scheduled first death before the month closes. A path can
@@ -142,10 +136,7 @@ impl Ledger {
     /// ledgers retain transfers that already happened.
     pub fn set_first_death(&mut self, death: Option<FirstDeath>) -> Result<(), String> {
         if let Some(event) = death {
-            let filers = self
-                .owners
-                .as_ref()
-                .ok_or("death requires explicit ownership")?;
+            let filers = &self.owners;
             if !filers.ids.contains(&event.died) {
                 return Err("first death must name a joint filer".into());
             }
@@ -160,23 +151,21 @@ impl Ledger {
                 return Err("first death cannot change a period already modeled".into());
             }
         }
-        if let Some(filers) = &mut self.owners {
-            filers.first_death = death;
-        }
+        self.owners.first_death = death;
         Ok(())
     }
 
     pub(crate) fn pass_at_death(&mut self, month: usize, level: f64) {
-        let Some(filers) = &mut self.owners else {
-            return;
-        };
         // Projections may pause at any month end, including within a tax year.
-        let event = filers.first_death.take_if(|event| event.month == month);
+        let event = self
+            .owners
+            .first_death
+            .take_if(|event| event.month == month);
         let mut steps: [Option<Inheritance>; 3] = Default::default();
         let mut death = None;
         if let Some(event) = event {
             let date = self.date(month);
-            let filers = self.owners.as_mut().unwrap();
+            let filers = &mut self.owners;
             let decedent = filers.index(event.died);
             let survivor = 1 - decedent;
             let citizen = Facts {

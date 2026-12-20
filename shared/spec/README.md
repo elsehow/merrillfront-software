@@ -321,9 +321,7 @@ losses. These are comparison tests. General estates, tax residence changes,
 replacement matching and exact event-by-event settlement remain outside
 the scheduled model.
 
-**15b. Performance.** The [paired tax benchmark](../crates/tax/examples/README.md) checks the
-output fingerprint before measuring CPU time and allocation requests.
-The zero-wage payroll shortcut follows from `Schedule.tax_zero` in the
+**15b. Performance.** The zero-wage payroll shortcut follows from `Schedule.tax_zero` in the
 [proof of the Canadian return](Merrillfront/Law/Engine/Proof/Canada.lean).
 A full-lifetime performance study is separate work.
 

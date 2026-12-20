@@ -104,10 +104,7 @@ impl Ledger {
         }) {
             return Err("invalid opening income or exchange level".into());
         }
-        let f = self
-            .owners
-            .as_deref_mut()
-            .ok_or("annual tax requires named filers")?;
+        let f = &mut self.owners;
         if !self.state.pay.on
             || self.state.annual.on
             || self.state.who.last_closed.is_some()
@@ -142,10 +139,11 @@ impl Ledger {
     }
 
     pub(crate) fn record_income(&mut self, level: f64, payments: Option<[IncomeTax; 2]>) {
-        let Some(f) = self.owners.as_deref().filter(|_| self.state.annual.on) else {
+        if !self.state.annual.on {
             assert!(payments.is_none(), "select annual tax at opening");
             return;
-        };
+        }
+        let f = &self.owners;
         let fx = rate_of(self.usd_per_cad * level);
         let payments = payments.expect("missing monthly income facts");
         let mut facts = [Facts::default(); 2];

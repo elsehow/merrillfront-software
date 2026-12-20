@@ -45,9 +45,10 @@
 //! above that year's payouts and any wage, net of the carried losses, through
 //! the proved tax engine. It assesses both countries' returns
 //! with the credits between them in the treaty's order. The bill falls due
-//! the next month. With explicit withholding and governmental plan owners,
-//! the full annual return settles against all prepayments. Otherwise the
-//! calendar supplies net income and only incremental sale tax is due.
+//! the next month. Every ledger names the filers who own its taxable lots.
+//! With monthly wages, explicit withholding and governmental plan owners,
+//! the full annual return settles against all prepayments. Until then only
+//! the incremental sale tax is due.
 //! Only the taxable account's payouts enter the annual return.
 //!
 //! Unsupported: US state tax, another province, wash sales, minimum-tax
@@ -61,11 +62,8 @@ use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
-use owners::exact;
-use rust_decimal::Decimal;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use tax::engine::figures::{cents, signed_cents};
 use tax::us::federal::FilingStatus;
 
 use crate::portfolio_state::proved::{to_cents, to_units};
@@ -92,6 +90,7 @@ pub use wages::Wages;
 
 type Shares = [f64; 2];
 
+#[cfg(test)]
 const DEFAULT_SHARES: [Shares; 3] = [[1., 0.], [0., 1.], [1., 0.]];
 
 use books::postings::{BOND, CASH, STOCK};
@@ -227,9 +226,9 @@ pub struct Opening {
     /// Year of the tax schedules, held constant in real terms.
     pub tax_year: i32,
     pub us_filing_status: FilingStatus,
-    /// Each filer's date of birth: the holder's, then on a joint return the
-    /// spouse's. The tax engine reads their ages at the end of each calendar
-    /// year, so the ledger opens without them refused.
+    /// The two filers' dates of birth, in filer order. The tax engine reads
+    /// their ages at the end of each calendar year, so the ledger opens
+    /// without them refused.
     #[serde(default)]
     pub dates_of_birth: Vec<Date>,
     /// Total annual wage that stacks under realized gains while working.
@@ -299,14 +298,8 @@ pub struct Ledger {
     trade_cost: u64,
     month_rates: Rates,
     review: [bool; 12],
-    /// Whether the US return is a joint one; `Opening::tax_year`'s law
-    /// assesses every year.
-    joint: bool,
-    /// The holder's date of birth, and the spouse's on a joint return.
-    born: Date,
-    spouse_born: Option<Date>,
-    /// The annual US wage while working, real cents.
-    wage: u64,
+    /// Each filer's date of birth, in filer order.
+    born: [Date; 2],
     working_months: usize,
     usd_per_cad: f64,
     /// Whether each account is pretax.
@@ -319,7 +312,7 @@ pub struct Ledger {
     /// open tax balances.
     state: State,
     books: [Holdings; 2],
-    owners: Option<Box<owners::Filers>>,
+    owners: owners::Filers,
     /// Nominal price of one stock and one bond unit.
     price: [f64; 2],
     price_level: f64,
@@ -335,14 +328,10 @@ pub struct Ledger {
 }
 
 impl Ledger {
-    pub fn open(opening: &Opening, rules: &Rules) -> Result<Self, String> {
-        Self::open_book(opening, rules, None, [SHARE_UNITS as u64, 0], None)
-    }
-
     fn open_book(
         opening: &Opening,
         rules: &Rules,
-        owners: Option<owners::Filers>,
+        owners: owners::Filers,
         cash_weights: [u64; 2],
         position_owners: Option<&[Option<MemberId>]>,
     ) -> Result<Self, String> {
@@ -398,20 +387,7 @@ impl Ledger {
         if opening.tax_year != tax::engine::figures::YEAR {
             return Err(format!("no tax data for {}", opening.tax_year));
         }
-        if matches!(
-            opening.us_filing_status,
-            FilingStatus::MarriedSeparate | FilingStatus::HeadOfHousehold
-        ) {
-            return Err(format!(
-                "filing status {:?} is not supported",
-                opening.us_filing_status
-            ));
-        }
-        let joint = matches!(
-            opening.us_filing_status,
-            FilingStatus::MarriedJoint | FilingStatus::QualifyingSurvivingSpouse
-        );
-        let filers = if joint { 2 } else { 1 };
+        let filers = 2;
         if opening.dates_of_birth.len() != filers {
             return Err(format!(
                 "give `dates_of_birth` for each of the {filers} filer(s) of a {:?} return \
@@ -453,8 +429,7 @@ impl Ledger {
         let mut pool_sleeves = vec![None; pools.len()];
         pool_sleeves[pools[&opening.stock_purchase_pool]] = Some(STOCK);
         pool_sleeves[pools[&opening.bond_purchase_pool]] = Some(BOND);
-        let shares = owners.as_ref().map_or(&DEFAULT_SHARES, |f| &f.shares);
-        let book = |purchase: &String| Holdings::new(pools.len(), pools[purchase], shares);
+        let book = |purchase: &String| Holdings::new(pools.len(), pools[purchase], &owners.shares);
         let mut books = [
             book(&opening.stock_purchase_pool),
             book(&opening.bond_purchase_pool),
@@ -494,7 +469,7 @@ impl Ledger {
             }
             let holding = position_owners
                 .and_then(|positions| positions[i])
-                .map_or(PURCHASE_HOLDING, |id| owners.as_ref().unwrap().index(id));
+                .map_or(PURCHASE_HOLDING, |id| owners.index(id));
             book.acquire(holding, id, acquired, p.value, [p.us_cost, p.ca_cost])?;
         }
         if balances.iter().flatten().any(|&x| x < 0.) {
@@ -514,8 +489,7 @@ impl Ledger {
             })
             .collect();
         let mut banks = [[0; 3]; 2];
-        let loss_owner = owners.as_ref().map_or(0, |f| f.opening_loss_owner);
-        banks[loss_owner] = [
+        banks[owners.opening_loss_owner] = [
             to_cents(opening.us_short_term_loss_carryforward),
             to_cents(opening.us_long_term_loss_carryforward),
             to_cents(opening.canadian_net_capital_loss),
@@ -539,10 +513,7 @@ impl Ledger {
                     .map(|y| rate_of(y / 12.)),
             },
             review,
-            joint,
-            born: opening.dates_of_birth[0],
-            spouse_born: opening.dates_of_birth.get(1).copied(),
-            wage: to_cents(opening.wage_usd),
+            born: [opening.dates_of_birth[0], opening.dates_of_birth[1]],
             working_months: opening.working_months,
             usd_per_cad: opening.usd_per_cad,
             pretax: opening
@@ -571,7 +542,7 @@ impl Ledger {
                 annual: Annual::default(),
             },
             books,
-            owners: owners.map(Box::new),
+            owners,
             price: [1.; 2],
             price_level: 1.,
             realized_gain_tax: 0.,
@@ -831,9 +802,10 @@ impl Ledger {
     /// The person each account's pretax withdrawals are the income of, when
     /// the ledger records the year's income; otherwise none is read.
     fn withdrawal_people(&self) -> Vec<Option<usize>> {
-        match self.owners.as_deref() {
-            Some(f) if self.state.annual.on => f.people(),
-            _ => Vec::new(),
+        if self.state.annual.on {
+            self.owners.people()
+        } else {
+            Vec::new()
         }
     }
 
@@ -1018,67 +990,20 @@ impl Ledger {
             Assessment::Current(t) => (t, None),
             Assessment::Estate(t) => (t, Some(self.date(t))),
         };
-        let working = self.working_year(month);
-        if let Some(owners) = &self.owners {
-            return owners.assess(owners::Income {
-                terminal,
-                year: self.date(month).year(),
-                born: [self.born, self.spouse_born.unwrap()],
-                working,
-                gains: *gains,
-                sales,
-                payouts: *payouts,
-                banks: *banks,
-                level,
-                fx,
-                pay,
-                annual,
-            });
-        }
-        let (gains, payouts, banks) = (gains[0], payouts[0], banks[0]);
-        let fits = "the year's amounts fit";
-        let real = |nominal: i64| exact(year::deflate(nominal, level).expect(fits));
-        let assess = if terminal.is_some() {
-            tax::engine::one_name_at_death
-        } else {
-            tax::engine::one_name_with_sales
-        };
-        let (with, base_tax) = assess(
-            &tax::engine::OneName {
-                // `tax_year`'s law, at the filers' ages in the calendar year.
-                year: self.date(month).year(),
-                joint: self.joint,
-                born: self.born,
-                spouse_born: self.spouse_born,
-                wages: exact(if working { self.wage } else { 0 }),
-                dividends: exact(year::whole(payouts[0])),
-                interest: exact(year::whole(payouts[1])),
-                us_short: real(gains[0]),
-                us_long: real(gains[1]),
-                canada_gain: exact(year::deflate_at(gains[2], fx, level).expect(fits)),
-                us_losses: (
-                    exact(year::real_us(banks[0], level).expect(fits)),
-                    exact(year::real_us(banks[1], level).expect(fits)),
-                ),
-                canada_losses: exact(year::real_canadian_in_us(banks[2], level, fx).expect(fits)),
-                usd_per_cad: owners::rate(fx),
-            },
-            &sales[..1],
-        )
-        .expect("the vendored tax data loads");
-        let carried = |c: Decimal| u64::try_from(cents(c)).expect(fits);
-        TaxBill {
-            gains: i64::try_from(signed_cents(with.tax - base_tax)).expect(fits),
-            total: i64::try_from(signed_cents(with.tax)).expect(fits),
-            banks: [
-                [
-                    year::carry_us(carried(with.us_losses.0), level).expect(fits),
-                    year::carry_us(carried(with.us_losses.1), level).expect(fits),
-                    year::carry_canadian(carried(with.canada_losses), level, fx).expect(fits),
-                ],
-                [0; 3],
-            ],
-        }
+        self.owners.assess(owners::Income {
+            terminal,
+            year: self.date(month).year(),
+            born: self.born,
+            working: self.working_year(month),
+            gains: *gains,
+            sales,
+            payouts: *payouts,
+            banks: *banks,
+            level,
+            fx,
+            pay,
+            annual,
+        })
     }
 
     fn working_year(&self, month: usize) -> bool {
@@ -1270,6 +1195,7 @@ impl Assessor for Engine<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::tax_attribution::TaxAttribution;
 
     mod ownership;
     mod receipts;
@@ -1350,8 +1276,81 @@ mod tests {
         }
     }
 
+    /// The two filers of the invented household, Ada and Ben.
+    fn filers() -> [MemberId; 2] {
+        [
+            MemberId::from_path_local(1, 1),
+            MemberId::from_path_local(1, 2),
+        ]
+    }
+
+    /// The configuration the household runs: filer Ada owns every taxable
+    /// stock and bond lot, purchases, cash interest and the opening losses,
+    /// pay is monthly, and the year's figures are on with Ada the owner of
+    /// every pretax plan. A start after January has the months before it
+    /// already observed, with no income.
+    fn household(o: &Opening, rules: &Rules) -> Result<Ledger, String> {
+        let [ada, _] = filers();
+        let taxable = |p: &Position| {
+            o.accounts.get(p.account) == Some(&Treatment::Taxable) && p.asset != Asset::Cash
+        };
+        let facts = OwnerOpening {
+            filers: filers(),
+            positions: o
+                .positions
+                .iter()
+                .map(|p| taxable(p).then_some(ada))
+                .collect(),
+            purchase_owner: TaxAttribution::SoleOwner(ada),
+            cash_interest_owner: TaxAttribution::SoleOwner(ada),
+            wages_usd: [o.wage_usd, 0.],
+            opening_loss_owner: ada,
+            first_death: None,
+        };
+        let mut book = Ledger::open_with_owners(o, rules, &facts)?;
+        book.use_monthly_wages()?;
+        let plans: Vec<_> = o
+            .accounts
+            .iter()
+            .map(|t| (*t == Treatment::Pretax).then_some(ada))
+            .collect();
+        let quiet = PriorIncome {
+            level: 1.,
+            wages: [Wages::default(); 2],
+            income: [IncomeTax::default(); 2],
+        };
+        book.use_annual_tax_with_history(&plans, &vec![quiet; o.start.month() as usize - 1])?;
+        Ok(book)
+    }
+
     fn ledger(positions: Vec<Position>) -> Ledger {
-        Ledger::open(&opening(positions), &rules()).unwrap()
+        household(&opening(positions), &rules()).unwrap()
+    }
+
+    /// A spending row with no wages or benefits in it, as the configured
+    /// ledger demands one for every month.
+    fn quiet_spending(
+        income: f64,
+        essential: f64,
+        flexible: f64,
+        extra: f64,
+    ) -> crate::runner::accounts::Spending {
+        crate::runner::accounts::Spending {
+            income_tax: Some([IncomeTax::default(); 2]),
+            wages: Some([Wages::default(); 2]),
+            income,
+            essential,
+            flexible,
+            extra,
+        }
+    }
+
+    /// Continue a ledger as a path that already ran the months before `month`.
+    fn resumed(mut book: Ledger, month: usize) -> Ledger {
+        if let Some(last) = month.checked_sub(1) {
+            book.pass_at_death(last, 1.);
+        }
+        book
     }
 
     #[test]
@@ -1367,11 +1366,11 @@ mod tests {
 
     #[test]
     fn projection_keeps_the_calendar_and_settles_the_bill_after_december() {
-        use crate::runner::accounts::{Allocation, Market, Spending, run};
+        use crate::runner::accounts::{Allocation, Market, run};
         use std::ops::ControlFlow;
 
         let opening = ledger(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
-        let mut branch = opening.clone();
+        let mut branch = resumed(opening.clone(), 11);
         let mut observed = Vec::new();
         // A look at the start of December. The proposal spends from a
         // copy, and can stop after January without a second terminal close.
@@ -1392,14 +1391,7 @@ mod tests {
             },
             |_, _, m, &bill| {
                 (
-                    Spending {
-                        income_tax: None,
-                        wages: None,
-                        income: 0.,
-                        essential: if m == 11 { 500_000. } else { 10. },
-                        flexible: 0.,
-                        extra: 0.,
-                    },
+                    quiet_spending(0., if m == 11 { 500_000. } else { 10. }, 0., 0.),
                     bill,
                 )
             },
@@ -1489,15 +1481,15 @@ mod tests {
         stock.pool = Some("SHARED".into());
         bond.pool = stock.pool.clone();
         let mut o = opening(vec![stock, bond]);
-        assert!(Ledger::open(&o, &rules()).unwrap_err().contains("SHARED"));
+        assert!(household(&o, &rules()).unwrap_err().contains("SHARED"));
 
         o.positions.pop();
         o.bond_purchase_pool = "SHARED".into();
-        assert!(Ledger::open(&o, &rules()).unwrap_err().contains("SHARED"));
+        assert!(household(&o, &rules()).unwrap_err().contains("SHARED"));
 
         o.positions.clear();
         o.stock_purchase_pool = o.bond_purchase_pool.clone();
-        assert!(Ledger::open(&o, &rules()).is_err());
+        assert!(household(&o, &rules()).is_err());
     }
 
     #[test]
@@ -1531,7 +1523,7 @@ mod tests {
         let inflation = (1. + inflating.inflation).powf(1. / 12.);
         let mut o = opening(vec![lot(Asset::Stock, 700_000., 0., 0.)]);
         o.start = YearMonth::new(2030, 12).unwrap();
-        let mut l = Ledger::open(&o, &inflating).unwrap();
+        let mut l = household(&o, &inflating).unwrap();
         l.pay(0, 1., 0., 700_000., 0., 0.).unwrap();
         l.grow([0.; 2]);
         l.close_tax_year(0, 1., false);
@@ -1572,7 +1564,7 @@ mod tests {
         let mut inflating = rules();
         inflating.inflation = 0.12;
         inflating.tax_realized_gains = false;
-        let mut l = Ledger::open(
+        let mut l = household(
             &opening(vec![
                 lot(Asset::Stock, 3_000_000., 3_000_000., 3_000_000.),
                 held(0, Asset::Cash, 50_000.),
@@ -1611,7 +1603,7 @@ mod tests {
     fn a_payment_the_accounts_cannot_fund_reports_the_cents_actually_paid() {
         let mut inflating = rules();
         inflating.inflation = 0.12;
-        let mut l = Ledger::open(
+        let mut l = household(
             &opening(vec![
                 held(0, Asset::Cash, 2_500.),
                 held(2, Asset::Cash, 300.),
@@ -1656,7 +1648,7 @@ mod tests {
     fn inflation_alone_creates_a_taxable_gain() {
         let mut inflating = rules();
         inflating.inflation = 0.10;
-        let mut l = Ledger::open(
+        let mut l = household(
             &opening(vec![lot(Asset::Stock, 200_000., 200_000., 200_000.)]),
             &inflating,
         )
@@ -1696,7 +1688,7 @@ mod tests {
             let mut o = opening(gain());
             o.us_long_term_loss_carryforward = us;
             o.canadian_net_capital_loss = ca;
-            let mut l = Ledger::open(&o, &rules()).unwrap();
+            let mut l = household(&o, &rules()).unwrap();
             l.cashflow(400_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
             l.pending()
@@ -1716,33 +1708,39 @@ mod tests {
 
     #[test]
     fn a_running_quote_agrees_with_the_close_after_wages_stop() {
-        let mut o = opening(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
-        o.wage_usd = 300_000.;
-        o.wage_cad = o.wage_usd;
-        o.working_months = 12;
-        let mut book = Ledger::open(&o, &rules()).unwrap();
+        let mut book = ledger(vec![lot(Asset::Stock, 500_000., 0., 0.)]);
+        // A year of wages, nothing sold: its bill is the tax on the wages.
+        let wages = Wages {
+            usd: 300_000.,
+            cad: 300_000.,
+        };
+        book.record_wages(0, 1., Some([wages, Wages::default()]));
         book.close_tax_year(11, 1., false);
         book.cashflow(200_000., 1., 12).unwrap();
         book.set_payouts(0, [10_000., 30_000.]);
         let quote = book.tax_on_gains_to_date(1.);
         book.close_tax_year(23, 1., false);
         assert!(quote > 0.);
-        assert_eq!(quote, book.pending());
+        // The quote is the tax the sales add, which the close books as the
+        // realized gain tax; the bill is the whole return of both years.
+        assert_eq!(quote, book.realized_gain_tax);
+        assert!((book.pending() - (book.assessed_tax - book.income_withheld)).abs() < 1e-6);
     }
 
     #[test]
     fn a_wage_pushes_the_same_gain_into_higher_brackets() {
-        let bill = |working: usize| {
-            let mut o = opening(vec![lot(Asset::Stock, 200_000., 0., 0.)]);
-            o.wage_usd = 300_000.;
-            o.wage_cad = 300_000.;
-            o.working_months = working;
-            let mut l = Ledger::open(&o, &rules()).unwrap();
+        let tax = |wage: f64| {
+            let mut l = ledger(vec![lot(Asset::Stock, 200_000., 0., 0.)]);
+            let wages = Wages {
+                usd: wage,
+                cad: wage,
+            };
+            l.record_wages(0, 1., Some([wages, Wages::default()]));
             l.cashflow(200_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
-            l.pending()
+            l.realized_gain_tax
         };
-        assert!(bill(12) > bill(0));
+        assert!(tax(300_000.) > tax(0.));
     }
 
     #[test]
@@ -1753,7 +1751,7 @@ mod tests {
             lot(Asset::Stock, 100., 100., 100.),
             held(2, Asset::Stock, 100.),
         ];
-        let mut l = Ledger::open(&opening(positions), &paying).unwrap();
+        let mut l = household(&opening(positions), &paying).unwrap();
         l.grow([0.01, 0.]);
         // Each sleeve pays 1 and keeps its total return of 1%; only the taxable payout is recorded.
         assert!((l.balances()[0][STOCK] - 100.).abs() < 1e-9);
@@ -1798,7 +1796,7 @@ mod tests {
             lot(Asset::Stock, 400., 400., 400.),
             held(1, Asset::Cash, 10.),
         ];
-        let mut l = Ledger::open(&opening(positions), &kept).unwrap();
+        let mut l = household(&opening(positions), &kept).unwrap();
         l.rebalance(0.80, 1., 0).unwrap();
         assert_eq!(l.balances()[0][CASH], 30.);
         assert_eq!(l.balances()[1], [0., 10., 0.]);
@@ -1810,7 +1808,7 @@ mod tests {
     fn trading_costs_fall_due_with_the_next_payment() {
         let mut costly = rules();
         costly.trade_cost_rate = 0.01;
-        let mut l = Ledger::open(
+        let mut l = household(
             &opening(vec![lot(Asset::Stock, 1_000., 1_000., 1_000.)]),
             &costly,
         )
@@ -1852,11 +1850,11 @@ mod tests {
         let mut o = opening(vec![lot(Asset::Stock, 1_000_000., 100_000., 100_000.)]);
         o.us_long_term_loss_carryforward = 900_000.;
         o.canadian_net_capital_loss = 450_000.;
-        let sheltered = Ledger::open(&o, &rules()).unwrap();
+        let sheltered = household(&o, &rules()).unwrap();
         assert!(sheltered.deferred_gain_tax(0, 1., 10) < 1e-6);
         o.us_long_term_loss_carryforward = 450_000.;
         o.canadian_net_capital_loss = 225_000.;
-        let half = Ledger::open(&o, &rules())
+        let half = household(&o, &rules())
             .unwrap()
             .deferred_gain_tax(0, 1., 10);
         assert!(half > 0. && half < spread);
@@ -1873,7 +1871,7 @@ mod tests {
         let mut o = opening(vec![held(0, Asset::Cash, 1.)]);
         o.start = YearMonth::new(2030, 11).unwrap();
         o.working_months = 2;
-        let l = Ledger::open(&o, &rules()).unwrap();
+        let l = household(&o, &rules()).unwrap();
         assert!(!l.reviews(0) && l.reviews(2) && l.reviews(8));
         assert!(l.closes_tax_year(1) && l.closes_tax_year(13) && !l.closes_tax_year(11));
         assert_eq!(l.date(2), Date::from_ymd(2031, 1, 1).unwrap());
@@ -1886,7 +1884,7 @@ mod tests {
         let bad = |change: fn(&mut Opening)| {
             let mut o = opening(vec![lot(Asset::Stock, 10., 10., 10.)]);
             change(&mut o);
-            Ledger::open(&o, &rules()).is_err()
+            household(&o, &rules()).is_err()
         };
         assert!(bad(|o| o.accounts[1] = Treatment::Taxable));
         assert!(bad(|o| o.accounts[0] = Treatment::Roth));
@@ -1904,7 +1902,7 @@ mod tests {
         assert!(bad(|o| o.dates_of_birth.clear()));
         assert!(bad(|o| o.dates_of_birth.truncate(1)));
         assert!(bad(|o| o.us_filing_status = FilingStatus::Single));
-        let missing = Ledger::open(
+        let missing = household(
             &Opening {
                 dates_of_birth: vec![],
                 ..opening(vec![held(0, Asset::Cash, 1.)])
@@ -1915,9 +1913,9 @@ mod tests {
         assert!(missing.contains("dates_of_birth"), "{missing}");
         let mut wide = rules();
         wide.band_inside = 0.05;
-        assert!(Ledger::open(&opening(vec![]), &wide).is_err());
+        assert!(household(&opening(vec![]), &wide).is_err());
         let mut month = rules();
         month.review_months = vec![13];
-        assert!(Ledger::open(&opening(vec![]), &month).is_err());
+        assert!(household(&opening(vec![]), &month).is_err());
     }
 }

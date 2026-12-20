@@ -11,14 +11,7 @@ fn choose(target: f64) -> Result<Allocation<()>, &'static str> {
 }
 
 fn spend(income: f64, essential: f64, flexible: f64, extra: f64) -> Spending {
-    Spending {
-        income_tax: None,
-        wages: None,
-        income,
-        essential,
-        flexible,
-        extra,
-    }
+    quiet_spending(income, essential, flexible, extra)
 }
 
 fn market(stock_return: f64) -> Market {
@@ -111,7 +104,7 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
 
 #[test]
 fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
-    let mut b = ledger(vec![held(0, Asset::Cash, 6.)]);
+    let mut b = resumed(ledger(vec![held(0, Asset::Cash, 6.)]), 1);
     // Start from an already assessed bill so this exercises funding only.
     b.set_pending(18.);
     let mut observed = Vec::new();
@@ -153,7 +146,7 @@ fn scheduled_unpaid_assessment_carries_forward_and_is_reported_once() {
 
 #[test]
 fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
-    let mut b = Ledger::open(
+    let mut b = household(
         &opening(vec![
             held(0, Asset::Cash, 100_000.),
             lot(Asset::Stock, 100., 80., 60.),
@@ -186,7 +179,7 @@ fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
 
 #[test]
 fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
-    let mut b = ledger(vec![held(0, Asset::Cash, 10.)]);
+    let mut b = resumed(ledger(vec![held(0, Asset::Cash, 10.)]), 11);
     let result = run(
         &mut b,
         &mut (),
@@ -211,7 +204,7 @@ fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
 
 #[test]
 fn scheduled_budget_updates_the_state_before_market_sampling() {
-    let mut b = ledger(vec![held(0, Asset::Cash, 10.)]);
+    let mut b = resumed(ledger(vec![held(0, Asset::Cash, 10.)]), 3);
     let mut calls = Vec::new();
     assert_eq!(
         run(

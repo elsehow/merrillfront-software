@@ -293,3 +293,20 @@ fn cpp_and_ei_follow_the_enacted_year() {
         assert_eq!(rates.payroll, expected);
     }
 }
+
+#[test]
+fn published_tables_preserve_calendar_and_index_changes() {
+    let base = figures::us_figures(2028, Decimal::ONE).unwrap();
+    let expired = figures::us_figures(2029, Decimal::ONE).unwrap();
+    let doubled = figures::us_figures(2028, Decimal::TWO).unwrap();
+    let prior = figures::us_figures(2027, Decimal::ONE).unwrap();
+    assert_eq!(base.senior, 600_000);
+    assert_eq!(expired.senior, 0);
+    assert_eq!(doubled.senior, base.senior);
+    assert_eq!(
+        doubled.basic_deduction.joint,
+        2 * base.basic_deduction.joint
+    );
+    assert_eq!(prior.senior, base.senior);
+    assert_eq!(prior.basic_deduction.joint, base.basic_deduction.joint);
+}

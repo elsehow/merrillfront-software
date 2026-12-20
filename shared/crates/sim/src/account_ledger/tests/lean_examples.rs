@@ -280,7 +280,7 @@ fn bought_in_january(k: f64) -> Ledger {
     let mut o = opening(vec![lot(Asset::Stock, 1_400. * k, 1_000. * k, 1_000. * k)]);
     o.start = YearMonth::new(2026, 1).unwrap();
     o.positions[0].acquired = Some(Date::from_ymd(2026, 1, 5).unwrap());
-    Ledger::open(&o, &rules()).unwrap()
+    household(&o, &rules()).unwrap()
 }
 
 #[test]
@@ -379,7 +379,7 @@ fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
     o.sell_stock_order = vec![];
     let mut rules = rules();
     rules.pretax_withdrawal_tax_rate = 0.;
-    Ledger::open(&o, &rules).unwrap()
+    household(&o, &rules).unwrap()
 }
 
 fn cash_of(book: &Ledger) -> Vec<f64> {

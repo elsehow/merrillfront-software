@@ -404,18 +404,14 @@ fn the_estate_uses_the_exemption_without_changing_the_living_bill() {
         },
         Filer::default(),
     ]);
-    for mut ledger in [
-        Ledger::open(&o, &rules()).unwrap(),
-        book(&o, &rules(), &owner_opening(&[Some(0)])),
-    ] {
-        let estate = ledger.close_tax_year(11, 1., true);
-        let final_tax = 1_000_000. - estate;
-        assert!(
-            final_tax > 0. && final_tax < living,
-            "{final_tax} vs {living}"
-        );
-        assert_eq!(ledger.pending(), 0.);
-    }
+    let mut ledger = book(&o, &rules(), &owner_opening(&[Some(0)]));
+    let estate = ledger.close_tax_year(11, 1., true);
+    let final_tax = 1_000_000. - estate;
+    assert!(
+        final_tax > 0. && final_tax < living,
+        "{final_tax} vs {living}"
+    );
+    assert_eq!(ledger.pending(), 0.);
 }
 
 #[test]

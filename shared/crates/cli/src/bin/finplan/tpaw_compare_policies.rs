@@ -364,7 +364,9 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
                 );
                 Ledger::open_with_owners(&accounts.opening, &accounts.rules, facts)
             }
-            (None, None) => Ledger::open(&accounts.opening, &accounts.rules),
+            (None, None) => anyhow::bail!(
+                "supply the ownership of the accounts: `owner_opening` (or `ownership`)"
+            ),
         }
         .map_err(|e| anyhow!(e))?;
         if accounts.wages.is_some() {
@@ -582,14 +584,64 @@ pub(super) fn compare(r: Request, workers: usize) -> Result<Value> {
 mod tests {
     use super::*;
     fn compare(r: Request) -> Result<Value> {
-        super::compare(r, 1)
+        compare_with(r, 1)
+    }
+
+    /// Run a request as the household does: every taxable lot is the first
+    /// filer's, pay is monthly, and the year's figures are on, with no income
+    /// in any month. A request that names its own owners keeps them.
+    fn compare_with(mut r: Request, workers: usize) -> Result<Value> {
+        let accounts = &mut r.accounts;
+        if accounts.ownership.is_none()
+            && accounts.owner_opening.is_none()
+            && accounts.wages.is_none()
+            && accounts.annual_tax.is_none()
+        {
+            let ada = "00000000-0000-0000-0000-000000000001";
+            let ben = "00000000-0000-0000-0000-000000000002";
+            let taxable = |p: &sim::account_ledger::Position| {
+                accounts.opening.accounts[p.account] == sim::account_ledger::Treatment::Taxable
+                    && p.asset != sim::account_ledger::Asset::Cash
+            };
+            let positions: Vec<_> = accounts
+                .opening
+                .positions
+                .iter()
+                .map(|p| taxable(p).then_some(ada))
+                .collect();
+            let plans: Vec<_> = accounts
+                .opening
+                .accounts
+                .iter()
+                .map(|t| {
+                    (*t == sim::account_ledger::Treatment::Pretax)
+                        .then(|| serde_json::from_value(json!(ada)).unwrap())
+                })
+                .collect();
+            let n = r.months.len();
+            let accounts = &mut r.accounts;
+            accounts.owner_opening = Some(
+                serde_json::from_value(json!({
+                    "filers": [ada, ben], "positions": positions,
+                    "purchase_owner": {"SoleOwner": ada}, "cash_interest_owner": {"SoleOwner": ada},
+                    "wages_usd": [0., 0.], "opening_loss_owner": ada
+                }))
+                .unwrap(),
+            );
+            accounts.wages = Some(vec![[Wages::default(); 2]; n]);
+            accounts.annual_tax = Some(AnnualTax {
+                governmental_owners: plans,
+                months: vec![[IncomeTax::default(); 2]; n],
+            });
+        }
+        super::compare(r, workers)
     }
 
     #[test]
     fn worker_count_preserves_paired_outcomes() {
         assert_eq!(
-            super::compare(inputs(true), 1).unwrap(),
-            super::compare(inputs(true), 2).unwrap()
+            compare_with(inputs(true), 1).unwrap(),
+            compare_with(inputs(true), 2).unwrap()
         );
     }
     fn inputs(planned: bool) -> Request {
@@ -935,7 +987,7 @@ mod tests {
         for policy in report["policies"].as_array().unwrap() {
             for line in [
                 "realized_gain_tax",
-                "pretax_withdrawal_tax",
+                "withdrawal_withheld",
                 "trading_costs",
                 "estate_after_final_tax",
             ] {
@@ -1031,7 +1083,7 @@ mod tests {
             assert_eq!(roth["policies"][i]["joint_funded"], 3);
             assert_eq!(pretax["policies"][i]["joint_funded"], 0);
             assert!(
-                pretax["policies"][i]["pretax_withdrawal_tax"]["p50"]
+                pretax["policies"][i]["withdrawal_withheld"]["p50"]
                     .as_f64()
                     .unwrap()
                     > 24.

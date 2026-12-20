@@ -42,9 +42,6 @@ impl Ledger {
     /// Select actual gross pay in filer order before the first turn. Supply
     /// every month, including zeros. The opening annual wages then play no role.
     pub fn use_monthly_wages(&mut self) -> Result<(), String> {
-        self.owners
-            .as_ref()
-            .ok_or("monthly wages require named filers")?;
         if self.state.who.last_closed.is_some()
             || self.state.who.tax_month != 0
             || self.state.pay.on
@@ -59,10 +56,11 @@ impl Ledger {
     }
 
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
-        let Some(f) = self.owners.as_deref().filter(|_| self.state.pay.on) else {
+        if !self.state.pay.on {
             assert!(pay.is_none(), "select monthly wages at opening");
             return;
-        };
+        }
+        let f = &self.owners;
         let pay = pay.expect("missing wages for this month");
         let fx = self.usd_per_cad * level;
         assert!(fx.is_finite() && fx > 0.);
