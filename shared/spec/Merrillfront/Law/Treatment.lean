@@ -358,16 +358,32 @@ rule reaches a pool only in part, whoever acquires the shares it reaches
 takes them at their value (ITA s. 70(5)(b); IRC §1014(a)), and whoever
 acquires the others takes them at the cost they had to the dead owner, the
 pool's average before the death (s. 70(6)(d)(ii): "its adjusted cost base
-to the taxpayer immediately before the death"). -/
+to the taxpayer immediately before the death").
+
+The shares' value is counted in country `j`'s currency: `count` is how `j` counts cents of the
+household's cash on the day (the way it counts a trade's proceeds), applied to the value rounded to
+cents. -/
 def valued (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (account : Account) (slot : ℕ) :
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (account : Account) (slot : ℕ) :
     Option Valued :=
   ((b.holdings.lots account)[slot]?).join.bind fun block =>
     let rule := t.passing facts died successors account
     let part := fun weigh =>
       t.reached b j facts died successors rule died (b.keyOf account slot block.security j) weigh account slot block
-    rule.valued (part fun _ => 1) (Share.cents (part price))
+    rule.valued (part fun _ => 1) (count (Share.cents (part price)))
+
+omit [FinEnum Person] [FinEnum Account] in
+/-- **At par `valued` is the valuation at one price**: counting the value as it is, in cents. -/
+theorem valued_id (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+    (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
+    (successors : Account → Ownership Person) (price : Security → ℕ) (account : Account) (slot : ℕ) :
+    t.valued b j facts died successors price id account slot =
+      ((b.holdings.lots account)[slot]?).join.bind fun block =>
+        let rule := t.passing facts died successors account
+        let part := fun weigh =>
+          t.reached b j facts died successors rule died (b.keyOf account slot block.security j) weigh account slot block
+        rule.valued (part fun _ => 1) (Share.cents (part price)) := rfl
 
 /-- **What `t`, country `j`'s law, does on the books at `died`'s death to the
 shares that stay**, reading `facts` as they stand at its legal moment
@@ -382,10 +398,11 @@ step-up or deemed sale, paired with the account it is realized in: the first
 that holds some of them. A carryover does nothing. Under a pool every block
 of the security is given its value at once, so the gain is the shares' value
 less their cost as s. 47(1) averages it; rebasing block by block would mix one
-block's value into the cost of the next. -/
+block's value into the cost of the next. The value is counted in country `j`'s currency (`count`, as
+in `valued`). -/
 def atDeathOn (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (staying : List Person) :
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (staying : List Person) :
     List (Books.Op Jurisdiction Person Account Security × Account) :=
   staying.flatMap fun member =>
     ((b.records j member).entries.map (·.1)).flatMap fun key =>
@@ -393,7 +410,22 @@ def atDeathOn (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jur
         let part := t.reached b j facts died successors rule member key
         ((FinEnum.toList Account).find? fun account =>
             0 < Holdings.slotsSum (part (fun _ => 1) account) 0 (b.holdings.lots account)).bind fun account =>
-          (rule.op j member key (b.holdings.sum (part fun _ => 1)) (Share.cents (b.holdings.sum (part price)))).map (·, account)
+          (rule.op j member key (b.holdings.sum (part fun _ => 1)) (count (Share.cents (b.holdings.sum (part price))))).map (·, account)
+
+omit [FinEnum Person] in
+/-- **At par `atDeathOn` is the rule at one price**: the value counted as it is, in cents. -/
+theorem atDeathOn_id (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
+    (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
+    (successors : Account → Ownership Person) (price : Security → ℕ) (staying : List Person) :
+    t.atDeathOn b j facts died successors price id staying =
+      staying.flatMap fun member =>
+        ((b.records j member).entries.map (·.1)).flatMap fun key =>
+          [Passing.stepUp, .deemSale].filterMap fun rule =>
+            let part := t.reached b j facts died successors rule member key
+            ((FinEnum.toList Account).find? fun account =>
+                0 < Holdings.slotsSum (part (fun _ => 1) account) 0 (b.holdings.lots account)).bind fun account =>
+              (rule.op j member key (b.holdings.sum (part fun _ => 1)) (Share.cents (b.holdings.sum (part price)))).map (·, account) :=
+  rfl
 
 /-- **A country's rule at a death is never refused.** Each of its step-ups and
 deemed sales gives some shares their value, and never more than the member
@@ -402,8 +434,8 @@ hold (`Passing.counted_le`), and a record holds under a key each of its
 member's shares of every block under it. -/
 theorem atDeathOn_setsCost (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (died : Person)
-    (successors : Account → Ownership Person) (price : Security → ℕ) (staying : List Person) :
-    ∀ x ∈ t.atDeathOn b j facts died successors price staying,
+    (successors : Account → Ownership Person) (price : Security → ℕ) (count : ℕ → ℕ) (staying : List Person) :
+    ∀ x ∈ t.atDeathOn b j facts died successors price count staying,
       x.1.SetsCost fun j member => (b.records j member).sharesAt := by
   intro x mem
   simp only [atDeathOn, List.mem_flatMap, List.mem_filterMap, Option.bind_eq_some_iff, Option.map_eq_some_iff] at mem

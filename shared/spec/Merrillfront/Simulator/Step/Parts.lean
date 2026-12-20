@@ -718,13 +718,13 @@ variable [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
 /-- Each life event in turn, in date order, under `law`, each lot valued at
 its security's quote on the day. Never refused. -/
 def liveAll (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (law : Laws Jurisdiction Person Wrapper Status Rates year)
-    (quote : Date → Security → ℕ) :
+    (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) :
     List (LifeEvent Person Status) →
       Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security)
   | [] => (h, [])
   | e :: rest =>
-    let lived := h.live law quote e
-    let later := lived.1.liveAll law quote rest
+    let lived := h.live law quote exchange e
+    let later := lived.1.liveAll law quote exchange rest
     (later.1, lived.2 ++ later.2)
 
 omit [FinEnum Person] [FinEnum Account] in
@@ -1379,18 +1379,18 @@ theorem settle_moved (h : Household Jurisdiction Person Account Security Wrapper
 sends nothing out. The facts are as it leaves them, the heirs stay, and only
 a death changes how an account is held. -/
 theorem live_moved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (e : LifeEvent Person Status) :
-    let lived := h.live law quote e
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
+    let lived := h.live law quote exchange e
     Moved h lived.1 lived.2 0 0 ∧ lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧
       (e.kind ≠ .died → lived.1.books.holdings.holding = h.books.holdings.holding) := by
   intro lived
-  obtain ⟨ops, recorded, facts, heirs, forbidden, -⟩ := h.live_spec law quote e
+  obtain ⟨ops, recorded, facts, heirs, forbidden, -⟩ := h.live_spec law quote exchange e
   have inside : ∀ op ∈ lived.2, op.deposited = 0 ∧ op.withdrawn = 0 ∧ (∀ j, op.received j = 0) ∧
       ∀ of, op.acquires of = false := by
     intro op mem
     by_cases died : e.kind = .died
-    · obtain ⟨after, ops', is, -, each, -⟩ := h.die_spec law (quote e.date) e.date e.person
-      rw [ops, ← h.die_ops law _ _ _ is] at mem
+    · obtain ⟨after, ops', is, -, each, -⟩ := h.die_spec law (quote e.date) (exchange e.date) e.date e.person
+      rw [ops, ← h.die_ops law _ _ _ _ is] at mem
       simp only [died, ↓reduceIte] at mem
       exact each op mem
     · rw [ops] at mem
@@ -1412,16 +1412,16 @@ theorem live_moved (h : Household Jurisdiction Person Account Security Wrapper S
 nothing in and sends nothing out. The facts are as the events leave them, one
 after another, the heirs stay, and a month with no death leaves every
 account's holding as it was. -/
-theorem liveAll_moved (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) :
+theorem liveAll_moved (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) :
     ∀ (events : List (LifeEvent Person Status)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      let lived := h.liveAll law quote events
+      let lived := h.liveAll law quote exchange events
       Moved h lived.1 lived.2 0 0 ∧ lived.1.facts = events.foldl (fun facts e => e.apply facts) h.facts ∧
         lived.1.heirs = h.heirs ∧
         ((∀ e ∈ events, e.kind ≠ .died) → lived.1.books.holdings.holding = h.books.holdings.holding)
   | [], h => ⟨Moved.refl h, rfl, rfl, fun _ => rfl⟩
   | e :: rest, h => by
-    obtain ⟨moved₁, facts₁, heirs₁, holding₁⟩ := h.live_moved law quote e
-    obtain ⟨moved₂, facts₂, heirs₂, holding₂⟩ := liveAll_moved law quote rest (h.live law quote e).1
+    obtain ⟨moved₁, facts₁, heirs₁, holding₁⟩ := h.live_moved law quote exchange e
+    obtain ⟨moved₂, facts₂, heirs₂, holding₂⟩ := liveAll_moved law quote exchange rest (h.live law quote exchange e).1
     simp only [liveAll, List.foldl_cons]
     refine ⟨by simpa using moved₁.trans moved₂, by rw [facts₂, facts₁], heirs₂.trans heirs₁, fun none => ?_⟩
     rw [holding₂ fun e' mem => none e' (List.mem_cons_of_mem _ mem), holding₁ (none e List.mem_cons_self)]

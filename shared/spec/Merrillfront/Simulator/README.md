@@ -310,7 +310,9 @@ A death is one history on the books (`Household.die`), in three parts:
    each survivor's shares it counts as the dead person's (`TaxTreatment.counts`:
    the US counts a married couple's joint account as half each whatever each
    furnished, so a survivor who furnished more has some of theirs counted)
-   are given their value at the day's quote, by a step-up or a deemed sale,
+   are given their value at the day's quote, counted in the country's own
+   currency (the value in cents, counted at the country's rate of the day, as
+   a trade's proceeds are: `Outside.counted`), by a step-up or a deemed sale,
    unless its rule carries the share over (`TaxTreatment.atDeath`). The rule
    is told the status of the person who died and of their spouse for its
    purposes, if that spouse survives them and the share passes to them alone
@@ -322,7 +324,7 @@ A death is one history on the books (`Household.die`), in three parts:
 2. **The shares pass.** The dead person's shares of every block leave their
    record with their cost and enter each successor's (`Books.pass`): in each
    country, those its rule counts as the dead person's at the value it gives
-   them (`TaxTreatment.valued`), the difference stepped up or realized, and
+   them (`TaxTreatment.valued`, counted in the country's currency), the difference stepped up or realized, and
    the rest at that cost. A deemed sale's gain is recorded on the day of the
    death in the block's account. Taken out of a pool, shares take its
    average cost, which taking them does not change (T4037: "Dispositions of

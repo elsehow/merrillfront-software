@@ -200,7 +200,7 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
       (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
-    let died := second.1.liveAll law o.quote o.events
+    let died := second.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
     let arrears := first.2.2.2.take h.owed.length
     let taxes := first.2.2.2.drop h.owed.length ++ second.2.2.2
@@ -269,7 +269,7 @@ theorem step_moved :
       (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
-    let died := second.1.liveAll law o.quote o.events
+    let died := second.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
     Household.Moved h settled.1 (basket.2 ++ given.2.1 ++ taken.2.1 ++ income.2.1 ++ first.2.1 ++ spent.2.1 ++ received.2.1 ++
           second.2.1 ++ died.2 ++ settled.2)
@@ -302,7 +302,7 @@ theorem step_moved :
   obtain ⟨moved₃, gross, facts₃, heirs₃, holding₃⟩ := Household.receive_moved spent.1 later.1 later.2
   obtain ⟨moved₉, -, -, holding₉, -, facts₉, heirs₉, owed₉, each₉⟩ :=
     Household.payTaxes_moved order o.quote (dues.filter (!early ·.date)) received.1
-  obtain ⟨moved₄, facts₄, heirs₄, holding₄⟩ := Household.liveAll_moved law o.quote o.events second.1
+  obtain ⟨moved₄, facts₄, heirs₄, holding₄⟩ := Household.liveAll_moved law o.quote o.counted o.events second.1
   obtain ⟨moved₅, facts₅, heirs₅, holding₅⟩ := died.1.settle_moved law identical (month + 1).first
   replace moved₇ : Household.Moved income.1 first.1 first.2.1 (first.2.2.2.map (·.refunded)).sum
     (first.2.2.2.map (·.spent.paid)).sum := moved₇
@@ -428,7 +428,7 @@ theorem step_taxed :
       (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
-    let died := second.1.liveAll law o.quote o.events
+    let died := second.1.liveAll law o.quote o.counted o.events
     let settled := died.1.settle law identical (month + 1).first
     let arrears := first.2.2.2.take h.owed.length
     let taxes := first.2.2.2.drop h.owed.length ++ second.2.2.2
@@ -739,12 +739,12 @@ theorem step_records (assess' : Assess Jurisdiction Person Account Security Wrap
   let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
   let dues' := Laws.dues month law before h.assessed known' h.taxPaid withheld h.owed
   let rest := fun (ds : List (TaxDue Jurisdiction)) =>
-    Household.afterIncome income.1 order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+    Household.afterIncome income.1 order o.quote o.counted taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
       (h.plan.essentials month + a.flexible) a.spending later.1 later.2
       law o.events identical (month + 1).first (h.owed ++ ds.filter (early ·.date)) (ds.filter (!early ·.date))
   have e : after.books = (rest dues).books ∧ after.register = (rest dues).register := ⟨rfl, rfl⟩
   have e' : after'.books = (rest dues').books ∧ after'.register = (rest dues').register := ⟨rfl, rfl⟩
-  obtain ⟨c, books, register, -⟩ := Household.afterIncome_alike income.1 order o.quote taken.1.books.holdings.cash
+  obtain ⟨c, books, register, -⟩ := Household.afterIncome_alike income.1 order o.quote o.counted taken.1.books.holdings.cash
     (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible)
     a.spending later.1 later.2 law o.events identical (month + 1).first (h.owed ++ dues.filter (early ·.date))
     (h.owed ++ dues'.filter (early ·.date)) (dues.filter (!early ·.date)) (dues'.filter (!early ·.date))

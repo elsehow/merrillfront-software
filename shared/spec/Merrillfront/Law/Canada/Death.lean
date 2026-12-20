@@ -181,7 +181,7 @@ def dies (share shareValue : ℕ) : Option (ℤ × Option Lot) :=
   (held share).bind fun b =>
     let price : Asset → ℕ := fun | .share => shareValue * Share.unit | .land => 410_000_00 * Share.unit
     (b.run ([0, 1].map fun slot => .pass () slot .taxpayer (.sole .heir) fun _ =>
-      rules.valued b () (fun _ => ⟨true, none, nonCitizenInCanada⟩) .taxpayer (fun _ => .sole .heir) price () slot)).map
+      rules.valued b () (fun _ => ⟨true, none, nonCitizenInCanada⟩) .taxpayer (fun _ => .sole .heir) price id () slot)).map
       fun (after, changes) => ((changes () .taxpayer).gain, (after.records () .heir).get (.pool .land))
 
 /-- S6-F4-C1, Example 1, Step 4: the share and the vacant land are deemed

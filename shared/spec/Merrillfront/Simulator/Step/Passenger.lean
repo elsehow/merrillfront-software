@@ -319,34 +319,34 @@ theorem death_alike (c : Account → ℕ) (h h' : Household Jurisdiction Person 
   unfold death
   congr 1
 
-theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (date : Date)
+theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (price : Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (date : Date)
     (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (alike : Alike c h h') (died : Person) :
-    (h.die law price date died = none ∧ h'.die law price date died = none) ∨
-      ∃ x x' ops, h.die law price date died = some (x, ops) ∧ h'.die law price date died = some (x', ops) ∧ Alike c x x' := by
+    (h.die law price exchange date died = none ∧ h'.die law price exchange date died = none) ∨
+      ∃ x x' ops, h.die law price exchange date died = some (x, ops) ∧ h'.die law price exchange date died = some (x', ops) ∧ Alike c x x' := by
   have hd := death_alike c h h' alike died
   obtain ⟨hb, hr, hf, hh, hp⟩ := alike
   unfold die
   rw [hd]
   generalize h.death died = d
   unfold dieWith
-  have hrules : h'.rules law d price = h.rules law d price := by
+  have hrules : h'.rules law d price exchange = h.rules law d price exchange := by
     unfold rules factsAt successorsAt; rw [hb, hf]; rfl
-  have hpasses : h'.passes law d price = h.passes law d price := by
+  have hpasses : h'.passes law d price exchange = h.passes law d price exchange := by
     unfold passes successorsAt factsAt; rw [hb, hf]; rfl
   have hret : h'.retitling d = h.retitling d := by
     unfold retitling; rw [hb]; rfl
-  have free : ∀ p ∈ h.rules law d price ++ h.passes law d price, p.1.cashFree := by
+  have free : ∀ p ∈ h.rules law d price exchange ++ h.passes law d price exchange, p.1.cashFree := by
     intro p mem
     rcases List.mem_append.mp mem with m | m
-    · exact cashFree_of_setsCost (h.rules_setsCost law d price p.1 (List.mem_map_of_mem m))
+    · exact cashFree_of_setsCost (h.rules_setsCost law d price exchange p.1 (List.mem_map_of_mem m))
     · simp only [Household.passes, List.mem_flatMap, List.mem_map] at m
       obtain ⟨_, -, _, -, rfl⟩ := m
       trivial
-  have hpassing : h'.passing law d price = h.passing law d price := by
+  have hpassing : h'.passing law d price exchange = h.passing law d price exchange := by
     unfold passing; rw [hpasses, hret]
   rw [hrules, hpasses, hpassing, hret, hb, hr, Books.book_withCash date c _ free]
-  cases Books.book date (h.rules law d price ++ h.passes law d price) h.books h.register with
+  cases Books.book date (h.rules law d price exchange ++ h.passes law d price exchange) h.books h.register with
   | none => exact Or.inl ⟨rfl, rfl⟩
   | some x =>
     obtain ⟨passed, register⟩ := x
@@ -360,16 +360,16 @@ theorem die_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (pr
       obtain ⟨after, ch⟩ := y
       exact Or.inr ⟨_, _, _, rfl, rfl, rfl, rfl, hf, hh, hp⟩
 
-theorem live_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ)
+theorem live_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ)
     (c : Account → ℕ) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (alike : Alike c h h') (e : LifeEvent Person Status) :
-    (h'.live law quote e).2 = (h.live law quote e).2 ∧ Alike c (h.live law quote e).1 (h'.live law quote e).1 := by
+    (h'.live law quote exchange e).2 = (h.live law quote exchange e).2 ∧ Alike c (h.live law quote exchange e).1 (h'.live law quote exchange e).1 := by
   have base := alike
   obtain ⟨hb, hr, hf, hh, hp⟩ := alike
   unfold live
   by_cases died : e.kind = .died
   · simp only [died, ↓reduceIte]
-    rcases die_alike law (quote e.date) e.date c h h' base e.person with ⟨n, n'⟩ | ⟨x, x', ops, is, is', rel⟩
+    rcases die_alike law (quote e.date) (exchange e.date) e.date c h h' base e.person with ⟨n, n'⟩ | ⟨x, x', ops, is, is', rel⟩
     · rw [n, n']
       exact ⟨rfl, hb, hr, by simp [hf], hh, hp⟩
     · rw [is, is']
@@ -378,15 +378,15 @@ theorem live_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (q
   · simp only [died, ↓reduceIte]
     exact ⟨trivial, hb, hr, by simp [hf], hh, hp⟩
 
-theorem liveAll_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ)
+theorem liveAll_alike (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ)
     (c : Account → ℕ) :
     ∀ (events : List (LifeEvent Person Status)) (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
-      Alike c h h' → (h'.liveAll law quote events).2 = (h.liveAll law quote events).2 ∧
-        Alike c (h.liveAll law quote events).1 (h'.liveAll law quote events).1
+      Alike c h h' → (h'.liveAll law quote exchange events).2 = (h.liveAll law quote exchange events).2 ∧
+        Alike c (h.liveAll law quote exchange events).1 (h'.liveAll law quote exchange events).1
   | [], h, h', alike => ⟨rfl, alike⟩
   | e :: rest, h, h', alike => by
-    obtain ⟨ops, rel⟩ := live_alike law quote c h h' alike e
-    obtain ⟨ops', rel'⟩ := liveAll_alike law quote c rest _ _ rel
+    obtain ⟨ops, rel⟩ := live_alike law quote exchange c h h' alike e
+    obtain ⟨ops', rel'⟩ := liveAll_alike law quote exchange c rest _ _ rel
     simp only [liveAll, ops, ops']
     exact ⟨trivial, rel'⟩
 
@@ -496,7 +496,7 @@ theorem alike_of_cashOnly {h h' k k' : Household Jurisdiction Person Account Sec
 /-- What is left of the month from the income on: the tax first due paid, the spending, the later income, the tax
 due after, each life event, and the settling. -/
 def afterIncome (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ) (sources : List Account)
+    (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
     (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
@@ -506,16 +506,16 @@ def afterIncome (income : Household Jurisdiction Person Account Security Wrapper
   let spent := first.1.spendFrom order floor sources due method
   let received := spent.1.receive pays payouts
   let second := received.1.payTaxes order quote dues₂
-  (second.1.liveAll law quote events).1.settle law identical date |>.1
+  (second.1.liveAll law quote exchange events).1.settle law identical date |>.1
 
 theorem afterIncome_alike (income : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ) (sources : List Account)
+    (order : FundingOrder Account) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (floor : Account → ℕ) (sources : List Account)
     (once : sources.Nodup) (due : ℕ) (method : FundingMethod)
     (pays : List (Pay Jurisdiction Person Account Item)) (payouts : List (Payout Security Item))
     (law : Laws Jurisdiction Person Wrapper Status Rates year) (events : List (LifeEvent Person Status))
     (identical : Jurisdiction → Security → Security → Bool) (date : Date) (a₁ a₂ b₁ b₂ : List (TaxDue Jurisdiction)) :
-    ∃ c, Alike c (afterIncome income order quote floor sources due method pays payouts law events identical date a₁ b₁)
-      (afterIncome income order quote floor sources due method pays payouts law events identical date a₂ b₂) := by
+    ∃ c, Alike c (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₁ b₁)
+      (afterIncome income order quote exchange floor sources due method pays payouts law events identical date a₂ b₂) := by
   have start : Alike income.books.holdings.cash income income := ⟨rfl, rfl, rfl, rfl, rfl⟩
   have r₁ := alike_of_cashOnly start (payTaxesFrom_cashOnly order quote floor sources once a₁ income)
     (payTaxesFrom_cashOnly order quote floor sources once a₂ income)
@@ -523,7 +523,7 @@ theorem afterIncome_alike (income : Household Jurisdiction Person Account Securi
     (spendFrom_cashOnly _ order floor sources once due method)
   have r₃ := alike_of_cashOnly r₂ (receive_cashOnly _ pays payouts) (receive_cashOnly _ pays payouts)
   have r₄ := alike_of_cashOnly r₃ (payTaxes_cashOnly order quote b₁ _) (payTaxes_cashOnly order quote b₂ _)
-  obtain ⟨-, r₅⟩ := liveAll_alike law quote _ events _ _ r₄
+  obtain ⟨-, r₅⟩ := liveAll_alike law quote exchange _ events _ _ r₄
   obtain ⟨-, r₆⟩ := settle_alike law identical date _ _ _ r₅
   exact ⟨_, r₆⟩
 

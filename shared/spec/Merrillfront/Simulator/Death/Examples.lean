@@ -28,7 +28,7 @@ example : adaDies.spouse = some .ben ∧ adaDies.heirs = children := by decide
 /-- The household once Ada has died, on March 1, 2026: she is no longer a
 member. It holds no shares, so her death runs nothing on its books. -/
 def widowed : House :=
-  (house.live law2026 (fun _ _ => 0) ⟨.ada, Date.mk 2026 3 1, .died, by decide⟩).1
+  (house.live law2026 (fun _ _ => 0) (fun _ _ c => c) ⟨.ada, Date.mk 2026 3 1, .died, by decide⟩).1
 
 /-- Then Ben dies. He married Ada, but she is no longer a member, so no spouse
 survives him, and his children inherit. -/
@@ -112,7 +112,7 @@ def outsideHeirTransfer : Option House :=
   (before.books.acquire .brokerage .index (Date.mk 2026 1 5) (8 * Share.unit) 0 (fun _ => 80_00)).bind fun (b, _) =>
     let invested : House := { before with books := b }
     let passed : Option (House × List (Books.Op Country Person Acct Fund)) :=
-      invested.dieWith law2026 (fun _ => 20_00 * Share.unit) day death
+      invested.dieWith law2026 (fun _ => 20_00 * Share.unit) (fun _ c => c) day death
     passed.map Prod.fst
 
 /-- Di receives six shares and their $120.00 value in each country's basis
@@ -194,13 +194,13 @@ and Ben unmarried, and married on June 1, 2026, from then on Ben would survive
 Ada as her spouse. Neither event runs anything on the books. -/
 
 /-- The household once Eve is born. -/
-def eveBorn := house.live law2026 (fun _ _ => 0) ⟨.eve, Date.mk 2026 5 1, .born, by decide⟩
+def eveBorn := house.live law2026 (fun _ _ => 0) (fun _ _ c => c) ⟨.eve, Date.mk 2026 5 1, .born, by decide⟩
 
 example : (eveBorn.1.facts .eve).member = true ∧ eveBorn.2 = [] ∧
     (eveBorn.1.death .cy).heirs = ⟨[(.di, 1), (.eve, 1)], by decide, by decide⟩ := by decide
 
 /-- Ada and Ben marry. -/
-def wed := unmarried.live law2026 (fun _ _ => 0) ⟨.ada, Date.mk 2026 6 1, .married .ben, by decide⟩
+def wed := unmarried.live law2026 (fun _ _ => 0) (fun _ _ c => c) ⟨.ada, Date.mk 2026 6 1, .married .ben, by decide⟩
 
 example : adaDiesUnmarried.spouse = none ∧ (wed.1.death .ada).spouse = some .ben ∧
     (wed.1.facts .ben).spouse = some .ada ∧ wed.2 = [] := by decide
@@ -208,7 +208,7 @@ example : adaDiesUnmarried.spouse = none ∧ (wed.1.death .ada).spouse = some .b
 /-- Ada ceases to be resident in Canada. Her citizenship still brings her
 into the US view, and Ben remains resident in Canada. This event only
 updates the facts. The departure disposition is separate. -/
-def moved := house.live law2026 (fun _ _ => 0) (statusChange .ada (Date.mk 2026 7 1) usCitizenInUS)
+def moved := house.live law2026 (fun _ _ => 0) (fun _ _ c => c) (statusChange .ada (Date.mk 2026 7 1) usCitizenInUS)
 
 example : (Canada.view (house.facts .ada)).taxes = true ∧
     (Canada.view (moved.1.facts .ada)).taxes = false ∧
@@ -297,7 +297,7 @@ def price : Fund → ℕ
 /-- `died`'s death on `date` in `h`, survived by the spouse its facts name, if
 they are a member. -/
 abbrev dies (h : House) (date : Date) (died : Person) :=
-  h.die law2026 price date died
+  h.die law2026 price (fun _ c => c) date died
 
 /-- What a death reports in country `j`, over every member: the cost stepped
 up, and the gain realized. -/
@@ -347,7 +347,7 @@ def sheltersNothing : Laws Country Person Wrapper Status Rates 2026
   | .canada => Canada.y2026
 
 example : ((stocked house).die sheltersNothing
-      price (Date.mk 2026 3 1) .ada).bind (fun (_, ops) => ((stocked house).books.run ops).map fun (_, c) =>
+      price (fun _ c => c) (Date.mk 2026 3 1) .ada).bind (fun (_, ops) => ((stocked house).books.run ops).map fun (_, c) =>
       ((FinEnum.toList Person).map fun m => (c .us m).stepped).sum)
     = some (150_00 + 250_00 + 200_00) := by decide
 
@@ -388,6 +388,29 @@ example : reported benInUS .ada .canada = some (0, 25_00 + 50_00) ∧
 /-- Claiming it still rolls over fails. The US does as before. -/
 example : reported benInUS .ada .canada ≠ some (0, 0) ∧
     reported benInUS .ada .us = some (150_00 + 250_00, 0) := by decide
+
+/-! #### The same death at a rate off par
+
+Canada counts a cent of the household's cash as 1.25 of its cents (a rate of 0.8) and the US counts it
+as one. The US figures are the ones above. Canada deems the 2.5 shares of the index fund sold for
+$225.00, counted as $281.25, against their $200.00 cost, and the 5 of the bond fund for $375.00, counted
+as $468.75, against $325.00: gains of $81.25 and $143.75. -/
+
+/-- Cents of the household's cash, as each country counts them: the US as they are, Canada at 1.25. -/
+def offPar : Country → ℕ → ℕ
+  | .us => id
+  | .canada => fun cents => nearest (cents * 5) 4
+
+/-- What a death at `exchange` reports in country `j`: the cost stepped up and the gain realized. -/
+def reportedAt (exchange : Country → ℕ → ℕ) (h : House) (died : Person) (j : Country) : Option (ℤ × ℤ) :=
+  (h.die law2026 price exchange (Date.mk 2026 3 1) died).bind fun (_, ops) => (h.books.run ops).map fun (_, c) =>
+    (((FinEnum.toList Person).map fun m => (c j m).stepped).sum, ((FinEnum.toList Person).map fun m => (c j m).gain).sum)
+
+example : reportedAt offPar benInUS .ada .canada = some (0, 81_25 + 143_75) ∧
+    reportedAt offPar benInUS .ada .us = some (150_00 + 250_00, 0) := by decide
+
+/-- The per-country count is the only change: at par it is the figures above. -/
+example : reportedAt (fun _ => id) benInUS .ada .canada = reported benInUS .ada .canada := by decide
 
 /-! ### A joint owner who is not the spouse
 
@@ -442,7 +465,7 @@ shelter, which leaves the TFSA alone (70(5)). Neither touches the RRSP. -/
 
 /-- The household after Ada's death on March 1, 2026: her shares have passed,
 and she is no longer a member. -/
-def afterAdaDied := ((stocked house).live law2026 (fun _ => price) ⟨.ada, Date.mk 2026 3 1, .died, by decide⟩).1
+def afterAdaDied := ((stocked house).live law2026 (fun _ => price) (fun _ _ c => c) ⟨.ada, Date.mk 2026 3 1, .died, by decide⟩).1
 
 /-- Ben's death on September 1, 2026. -/
 def benDied := dies afterAdaDied (Date.mk 2026 9 1) .ben

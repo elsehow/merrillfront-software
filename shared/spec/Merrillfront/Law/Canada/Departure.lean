@@ -88,13 +88,13 @@ alone, which the departing rule does not read. -/
 def departure (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (member : Person) (price : Security → ℕ) :
     List (Books.Op Jurisdiction Person Account Security × Account) :=
-  (departing t).atDeathOn b j facts member (fun _ => Ownership.sole member) price (FinEnum.toList Person)
+  (departing t).atDeathOn b j facts member (fun _ => Ownership.sole member) price id (FinEnum.toList Person)
 
 /-- **A departure is never refused.** -/
 theorem departure_setsCost (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (facts : Person → Facts Person Status) (member : Person) (price : Security → ℕ) :
     ∀ x ∈ departure t b j facts member price, x.1.SetsCost fun j member => (b.records j member).sharesAt :=
-  (departing t).atDeathOn_setsCost b j facts member _ price _
+  (departing t).atDeathOn_setsCost b j facts member _ price id _
 
 omit [DecidableEq Person] [DecidableEq Security] [FinEnum Person] in
 theorem slotsSum_nil (first : ℕ) (slots : List (Option (Block Person Security))) :

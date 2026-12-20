@@ -178,9 +178,9 @@ def basisAfter (holding : Holding Person) (shares cost : ℕ) (died : Person) (s
   let facts : Person → Facts Person Status := fun person =>
     ⟨person ≠ died, if person = died then spouse else none, usCitizenInUS⟩
   (bought holding shares cost).bind fun b =>
-    (b.run ((rules.atDeathOn b () facts died (fun _ => successors) (fun _ => price * Share.unit)
+    (b.run ((rules.atDeathOn b () facts died (fun _ => successors) (fun _ => price * Share.unit) id
         ((FinEnum.toList Person).filter (· ≠ died))).map (·.1) ++
-      [.pass () 0 died successors fun _ => rules.valued b () facts died (fun _ => successors) (fun _ => price * Share.unit) () 0])).map
+      [.pass () 0 died successors fun _ => rules.valued b () facts died (fun _ => successors) (fun _ => price * Share.unit) id () 0])).map
       fun (after, _) => ((after.records () owner).get (.lot () 0)).elim 0 (·.basis)
 
 /-- IRS Pub. 551 (Rev. December 2025), "Inherited Property", "Property Held by

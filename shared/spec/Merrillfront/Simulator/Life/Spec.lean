@@ -43,12 +43,12 @@ variable {Jurisdiction Person Account Security Wrapper Status Item Carry : Type}
   [FinEnum Account] {year : TaxYear}
 
 /-- **The life event `e` on the household**, under `law`, each lot valued at
-its security's quote on the day: a death runs on the books (`die`), and then
+its security's quote on the day, each country counting the value in its own currency at the day's rate (`exchange`): a death runs on the books (`die`), and then
 everyone's facts are as `e` leaves them. Never refused. -/
 def live (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (e : LifeEvent Person Status) :
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
     Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security) :=
-  let books := if e.kind = .died then (h.die law (quote e.date) e.date e.person).getD (h, []) else (h, [])
+  let books := if e.kind = .died then (h.die law (quote e.date) (exchange e.date) e.date e.person).getD (h, []) else (h, [])
   ({ books.1 with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other }, books.2)
 
 /-- **What a life event does, for every treatment.** At a death, every
@@ -60,11 +60,11 @@ reports. Nothing else changes: the facts are as the event leaves them, and
 the heirs, every wrapper, and the losses and acquisitions to be matched are as
 they were. -/
 theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
-    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (e : LifeEvent Person Status) :
-    let lived := h.live law quote e
+    (law : Laws Jurisdiction Person Wrapper Status Rates year) (quote : Date → Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (e : LifeEvent Person Status) :
+    let lived := h.live law quote exchange e
     lived.2 = (if e.kind = .died then
-        (h.rules law (h.death e.person) (quote e.date)).map (·.1) ++
-          h.passing law (h.death e.person) (quote e.date) else []) ∧
+        (h.rules law (h.death e.person) (quote e.date) (exchange e.date)).map (·.1) ++
+          h.passing law (h.death e.person) (quote e.date) (exchange e.date) else []) ∧
       Books.Recorded h.books lived.1.books h.register lived.1.register lived.2 ∧
       lived.1.facts = e.apply h.facts ∧ lived.1.heirs = h.heirs ∧ lived.1.plan = h.plan ∧
       lived.1.books.holdings.wrapper = h.books.holdings.wrapper ∧
@@ -72,11 +72,11 @@ theorem live_spec (h : Household Jurisdiction Person Account Security Wrapper St
   intro lived
   by_cases died : e.kind = .died
   · obtain ⟨after, ops, is, recorded, -, -, wrapper, -, heirs, forbidden, losses, acquisitions⟩ :=
-      h.die_spec law (quote e.date) e.date e.person
+      h.die_spec law (quote e.date) (exchange e.date) e.date e.person
     have : lived = ({ after with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         ops) := by simp [lived, live, died, is]
     rw [this]
-    exact ⟨by simpa [died] using h.die_ops law (quote e.date) e.date e.person is, recorded, rfl, heirs, forbidden,
+    exact ⟨by simpa [died] using h.die_ops law (quote e.date) (exchange e.date) e.date e.person is, recorded, rfl, heirs, forbidden,
       wrapper, losses, acquisitions⟩
   · have : lived = ({ h with facts := e.apply h.facts, spouse_other := e.apply_spouse_ne h.facts h.spouse_other },
         []) := by simp [lived, live, died]
