@@ -24,6 +24,7 @@ import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
+import Merrillfront.Simulator.Ledger.Review
 
 /-!
 # Rust operations with a direct proof
@@ -165,6 +166,9 @@ run_cmd do
   covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
+  -- Ledger review plan: the sweep and the filling of the shift, account by account.
+  covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
+  covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec
