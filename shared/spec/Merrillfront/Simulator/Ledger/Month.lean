@@ -23,9 +23,9 @@ the substance is the other direction, proved per phase: under the lots contracts
 phase returns whenever the integer function does. A model phase that failed where the shell
 does not would make `BookOperations` empty for it, so `model_operations` is to be read together
 with these: `keep_returns` with `recordPay_keeps`, `recordIncome_keeps`, `grow_keeps` and
-`close_keeps` for wages, income, growth and the year close, and `deathPhase_returns` for the
-death. NOT YET PROVED for the review and the payment: until `reviewPhase` and `payPhase` have
-the same theorem, `model_operations` says nothing about those two phases.
+`close_keeps` for wages, income, growth and the year close, `deathPhase_returns` for the death,
+and `reviewPhase_returns` (in `Posts.lean`) for the review. NOT YET PROVED for the payment: until
+`payPhase` has the same theorem, `model_operations` says nothing about that phase.
 
 The state keeps, next to the invariant of the real lots, two agreements with the ghost books: the
 books' taxable account reads the real lots (`Spec.Rep`), and the blocks of each sheltered account

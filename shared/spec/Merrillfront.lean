@@ -150,3 +150,4 @@ public import Merrillfront.Simulator.Ledger.Journal
 public import Merrillfront.Simulator.Ledger.Figures
 public import Merrillfront.Simulator.Ledger.Closes
 public import Merrillfront.Simulator.Ledger.Month
+public import Merrillfront.Simulator.Ledger.Posts
