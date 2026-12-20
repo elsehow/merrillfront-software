@@ -58,6 +58,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::deemed_gain \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
     --start-from books::ledger::record_income --start-from books::ledger::review \
+    --start-from books::ledger::cashflow --start-from books::ledger::pay \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean

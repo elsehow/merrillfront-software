@@ -56,7 +56,7 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{self, Annual, Cash, Pay, State, Tallies, Who};
-use books::postings::{self, Account, Fault, Lots, Rates};
+use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
@@ -638,14 +638,6 @@ impl Ledger {
         self.books.each_ref().map(Holdings::total_units)
     }
 
-    /// What the taxable lots would pay at `quote`, sold whole, by sleeve.
-    fn lots_worth(&self, quote: [u64; 2]) -> [u64; 2] {
-        [
-            self.books[STOCK].worth(quote[STOCK]),
-            self.books[BOND].worth(quote[BOND]),
-        ]
-    }
-
     /// Real dollars as nominal cents, to the nearest cent.
     fn nominal(&self, real: f64) -> i64 {
         (real * self.price_level * 100.).round_ties_even() as i64
@@ -796,14 +788,6 @@ impl Ledger {
         }
     }
 
-    /// Charge the trading fee on what the taxable lots traded to the bill.
-    fn charge(&mut self, traded: [u64; 2]) -> Result<(), String> {
-        let fee = postings::fee(traded, self.trade_cost).map_err(refused)?;
-        self.state.cash.bill = postings::owe(self.state.cash.bill, fee as i128);
-        self.trading_costs += self.real(fee as i64);
-        Ok(())
-    }
-
     /// Sweep spare cash into bonds, then trade toward `target` when stocks are
     /// outside the band. `level` is the real value of the Canadian dollar
     /// against the opening rate.
@@ -851,19 +835,39 @@ impl Ledger {
         Ok(())
     }
 
-    /// Take `need` cents from the accounts, or bank a surplus as taxable
-    /// cash. Returns the cents the accounts could not supply.
-    fn cashflow_cents(&mut self, need: i128, level: f64, month: usize) -> Result<u64, String> {
-        self.state.who.tax_month = month;
-        if need <= 0 {
-            let cash = &mut self.state.cash.accounts[self.taxable].cash;
-            *cash = u64::try_from(-need)
-                .ok()
-                .and_then(|surplus| cash.checked_add(surplus))
-                .ok_or_else(|| refused(Fault::Range))?;
-            return Ok(0);
+    /// The person each account's pretax withdrawals are the income of, when
+    /// the ledger records the year's income; otherwise none is read.
+    fn withdrawal_people(&self) -> Vec<Option<usize>> {
+        match self.owners.as_deref() {
+            Some(f) if self.state.annual.on => f.people(),
+            _ => Vec::new(),
         }
-        let need = u64::try_from(need).map_err(|_| refused(Fault::Range))?;
+    }
+
+    /// What a failed payment is: a refusal the caller reports, or a failure
+    /// that is not recovered.
+    fn failed(failure: ledger::Failure) -> String {
+        match failure {
+            ledger::Failure::Refused(fault) => refused(fault),
+            ledger::Failure::Unfit => panic!("a pretax withdrawal fits the year's figures"),
+        }
+    }
+
+    /// Add what a payment withheld and the fee it paid to the float totals.
+    fn report_taken(&mut self, withheld: &[u64], fee: u64) {
+        for &cents in withheld {
+            self.pretax_withdrawal_tax += self.real(cents as i64);
+        }
+        self.trading_costs += self.real(fee as i64);
+    }
+
+    /// Take `net_need` real dollars from the accounts. Returns what they could
+    /// not supply.
+    #[cfg(test)]
+    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
+        let need = self.nominal(net_need) as i128;
+        let (quote, deflator) = (self.quotes(), self.level());
+        let people = self.withdrawal_people();
         let mut lots = Taxable {
             fx: rate_of(self.usd_per_cad * level),
             date: self.date(month),
@@ -871,39 +875,25 @@ impl Ledger {
             gains: &mut self.state.tallies.gains,
             sales: &mut self.state.tallies.rows,
         };
-        let quote = self.price.map(quote_of);
-        let drawn = postings::draw(
-            &mut self.state.cash.accounts,
-            self.taxable,
+        let taken = ledger::cashflow(
+            &mut self.state.cash,
+            &mut self.state.who,
+            &mut self.state.annual,
             &mut lots,
+            self.taxable,
+            month,
+            need,
             &self.spending_order,
             &self.pretax,
             self.withholding,
             quote,
-            need,
+            deflator,
+            &people,
+            self.trade_cost,
         )
-        .map_err(refused)?;
-        let level = self.level();
-        for (a, &[gross, withheld]) in drawn.taken.iter().enumerate() {
-            self.pretax_withdrawal_tax += self.real(withheld as i64);
-            if gross > 0
-                && self.pretax[a]
-                && let Some(f) = self.owners.as_deref()
-            {
-                let real = |cents| year::deflate_u(cents, level).expect("a withdrawal fits");
-                f.record_distribution(&mut self.state.annual, a, real(gross), real(withheld));
-            }
-        }
-        self.charge(drawn.traded)?;
-        Ok(drawn.unfunded)
-    }
-
-    /// Take `net_need` real dollars from the accounts. Returns what they could
-    /// not supply.
-    #[cfg(test)]
-    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
-        let unfunded = self.cashflow_cents(self.nominal(net_need) as i128, level, month)?;
-        Ok(self.real(unfunded as i64))
+        .map_err(Self::failed)?;
+        self.report_taken(&taken.withheld, taken.fee);
+        Ok(self.real(taken.unfunded as i64))
     }
 
     /// Settle the tax and costs already assessed, then pay this month's
@@ -917,37 +907,40 @@ impl Ledger {
         flexible: f64,
         extra: f64,
     ) -> Result<Paid, String> {
-        let settlement = std::mem::take(&mut self.state.cash.bill);
         let quote = self.quotes();
-        let available = postings::spendable(
-            &self.state.cash.accounts,
-            self.taxable,
-            self.lots_worth(quote),
-            quote,
-            &self.pretax,
-            self.withholding,
-        )
-        .map_err(refused)?;
         let cents = |real: f64| self.nominal(real).max(0) as u64;
         let asked = [cents(essential), cents(flexible), cents(extra)];
-        let paid = postings::payments(
-            available,
-            self.nominal(income),
-            settlement,
-            asked[0],
-            asked[1],
-            asked[2],
-        );
-        let unfunded = self.cashflow_cents(paid.need, level, month)?;
-        // Pay older debt first, counting each missed payment once. Only an
-        // unpaid assessed charge can join the arrears.
-        let unfunded = postings::carry(
-            &mut self.state.cash.bill,
-            &mut self.state.cash.overdue,
-            settlement,
-            unfunded,
+        let income_cents = self.nominal(income);
+        let deflator = self.level();
+        let people = self.withdrawal_people();
+        let mut lots = Taxable {
+            fx: rate_of(self.usd_per_cad * level),
+            date: self.date(month),
+            books: &mut self.books,
+            gains: &mut self.state.tallies.gains,
+            sales: &mut self.state.tallies.rows,
+        };
+        let paid = ledger::pay(
+            &mut self.state.cash,
+            &mut self.state.who,
+            &mut self.state.annual,
+            &mut lots,
+            self.taxable,
+            month,
+            income_cents,
+            asked,
+            &self.spending_order,
+            &self.pretax,
+            self.withholding,
+            quote,
+            deflator,
+            &people,
+            self.trade_cost,
         )
-        .map_err(refused)?;
+        .map_err(Self::failed)?;
+        // A refused payment discards the ledger, so its float totals are only
+        // read after a payment that went through.
+        self.report_taken(&paid.withheld, paid.fee);
         let real = |cents: u64| self.real(cents as i64);
         // A payment made in full is reported as the amount asked, not as its
         // cents converted back, which can lie half a cent either side of it and
@@ -963,7 +956,7 @@ impl Ledger {
             essential: report(paid.essential, asked[0], essential),
             flexible: report(paid.flexible, asked[1], flexible),
             extra: report(paid.extra, asked[2], extra),
-            unfunded: real(unfunded),
+            unfunded: real(paid.unfunded),
         })
     }
 

@@ -7,7 +7,6 @@ use super::{
 };
 use crate::portfolio_state::proved::to_cents;
 use books::ledger::{self, Annual, Facts};
-use books::year::accrue;
 use serde::Deserialize;
 use tax::engine::account::Retirement;
 
@@ -175,23 +174,21 @@ impl Ledger {
 }
 
 impl Filers {
-    /// Record a pretax withdrawal, in real US cents.
-    pub(super) fn record_distribution(
-        &self,
-        annual: &mut Annual,
-        account: usize,
-        gross: u64,
-        withheld: u64,
-    ) {
-        if annual.on {
-            let owner = self.plans[account].unwrap();
-            let person = if self.died.is_some_and(|(id, _)| id == self.ids[owner]) {
-                1 - owner
-            } else {
-                owner
-            };
-            accrue(&mut annual.benefits[person][3], gross).expect("the year's amounts fit");
-            accrue(&mut annual.withheld, withheld).expect("the year's amounts fit");
-        }
+    /// The person each account's pretax withdrawals are the income of, by
+    /// account: the account's owner, or the survivor once the owner has died;
+    /// none for an account no plan covers.
+    pub(super) fn people(&self) -> Vec<Option<usize>> {
+        self.plans
+            .iter()
+            .map(|plan| {
+                plan.map(|owner| {
+                    if self.died.is_some_and(|(id, _)| id == self.ids[owner]) {
+                        1 - owner
+                    } else {
+                        owner
+                    }
+                })
+            })
+            .collect()
     }
 }
