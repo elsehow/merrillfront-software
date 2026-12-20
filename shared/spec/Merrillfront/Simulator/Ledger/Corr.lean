@@ -57,7 +57,8 @@ structure CashCorr (taxable : Fin N) (sleeve : Fin 2 → Sec) (c : books.ledger.
   carried_first : h.owed <+: dues
 
 /-- **The ledger's state stands for the household `h`, whose tax demands for the coming payment are
-`dues`**, except for the taxable lots: its cash does (`CashCorr`). -/
+`dues`**, except for the taxable lots: its cash does (`CashCorr`). The ledger has one place where income is
+paid, the taxable account, so the households it covers receive their income in the taxable account. -/
 def Corr (M : Spec J P Sec W N L) (s : MState M S)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
   CashCorr M.taxable M.sleeve s.g.cash h dues
