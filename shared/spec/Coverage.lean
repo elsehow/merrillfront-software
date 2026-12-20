@@ -23,6 +23,7 @@ import Merrillfront.Law.Engine.Proof.Holding
 import Merrillfront.Household.BrokerWindow
 import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
+import Merrillfront.Simulator.Ledger.Flows
 
 /-!
 # Rust operations with a direct proof
@@ -154,6 +155,16 @@ run_cmd do
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_spec
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_irrefl
   covers ``books.postings.sells_before ``Merrillfront.Simulator.Ledger.sells_before_total
+  -- Ledger flows: withholding, what can be spent, the month's growth.
+  covers ``books.postings.net_of ``Merrillfront.Simulator.Ledger.net_of_spec
+  covers ``books.postings.gross_for ``Merrillfront.Simulator.Ledger.gross_for_spec
+  covers ``books.postings.value_of ``Merrillfront.Simulator.Ledger.value_of_spec
+  covers ``books.postings.rate_of ``Merrillfront.Simulator.Ledger.rate_of_spec
+  covers ``books.postings.spendable_of ``Merrillfront.Simulator.Ledger.spendable_of_spec
+  covers ``books.postings.spendable ``Merrillfront.Simulator.Ledger.spendable_spec
+  covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
+  covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
+  covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

@@ -399,6 +399,18 @@ theorem convert_whole {c : ℕ} (h : c ≤ top) : convertV c rate = some c := by
   have ne : rate ≠ 0 := by unfold rate; omega
   simp [convertV, ratioV_ne ne, nearest_mul _ _ rate_pos, h]
 
+/-- Adding less than a whole divisor to the numerator raises the rounded quotient by at
+most one. (With a whole divisor it can rise by two: a tie goes to the even quotient.) -/
+theorem nearest_add_le (n k d : ℕ) (pos : 0 < d) (lt : k < d) :
+    nearest (n + k) d ≤ nearest n d + 1 := by
+  have a := abs_mul_two_le.mp (nearest_within_half n d pos)
+  have b := abs_mul_two_le.mp (nearest_within_half (n + k) d pos)
+  by_contra gt
+  have : d * (nearest n d + 2) ≤ d * nearest (n + k) d := Nat.mul_le_mul_left _ (by omega)
+  have : (d : ℤ) * (nearest n d + 2) ≤ d * nearest (n + k) d := by exact_mod_cast this
+  push_cast at *
+  nlinarith
+
 /-- Scaling numerator and divisor together does not move the rounding. -/
 theorem nearest_scale (k n d : ℕ) (hk : 0 < k) : nearest (k * n) (k * d) = nearest n d := by
   unfold nearest
