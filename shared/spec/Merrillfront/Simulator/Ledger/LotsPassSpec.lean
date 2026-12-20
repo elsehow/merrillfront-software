@@ -68,7 +68,7 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
     (hgain : gain.val = ∑ i ∈ Finset.range shards.length, (k0 i 1 died.val).gain) :
     passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
-      ∃ bm' e' k', Walk out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
+      ∃ bm' e' k', Walk Kind out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k' i 1 died.val).gain ∧
         (∀ i, (bm' i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
   unfold passTail
@@ -153,7 +153,7 @@ theorem pass_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : 
     (steps : Array (Option books.lots.Step) 3#usize) (ds : Bool) (quote fx : U64)
     (fits : PassFits index bs died.val quote.val fx.val) :
     books.lots.pass inheritBook poolBook index shards died steps ds quote fx ⦃ out =>
-      ∃ bm e k, Walk out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
+      ∃ bm e k, Walk Kind out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧
         (∀ i, (bm i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
   rw [pass_eq]

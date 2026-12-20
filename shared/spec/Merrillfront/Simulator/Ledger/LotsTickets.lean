@@ -158,7 +158,7 @@ owners' shares and cost under a pool of the pooling country stay within the boun
 structure BooksInv (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (died heir poolCount : ℕ) (D : ℕ → ℕ)
     (T : Set (ℕ × Acct × ℕ)) (recs : Slice books.Books) (bm : ℕ → RustSpecBooks 2 W)
     (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change) : Prop where
-  walk : Walk recs bs bm e k
+  walk : Walk Kind recs bs bm e k
   len : recs.length = shards.length
   frame : ∀ n, (bm n).holdings.cash = (bs n).holdings.cash ∧ (bm n).holdings.wrapper = (bs n).holdings.wrapper ∧
     (bm n).holdings.holding = (bs n).holdings.holding ∧ (bm n).pools = (bs n).pools ∧

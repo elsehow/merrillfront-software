@@ -188,7 +188,7 @@ theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.B
     {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {died heir quote fx : ℕ}
     (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index bs died quote fx)
     {recs : Slice books.Books} {bk : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)}
-    {k : ℕ → Fin 2 → ℕ → Change} (wk : Walk recs bs bk e k) (hlen : recs.length = shards.length)
+    {k : ℕ → Fin 2 → ℕ → Change} (wk : Walk Kind recs bs bk e k) (hlen : recs.length = shards.length)
     (hhold : ∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools)
     (same : ∀ i j m key, ¬ (j = 1 ∧ m = died ∧ ∃ p, p < index.pools.val.length ∧
         0 < cacheQ index p died ∧ i = p / 8 ∧ key = Key.pool p) →

@@ -88,6 +88,28 @@ theorem Record.Cov.rebase {r' : Record K'} {r0 : Record K} (c : Record.Cov S Φ 
     simp [ht']
   · simp [pos]
 
+theorem Record.Cov.congr_phi {Φ' : K → K'} {r : Record K} {r' : Record K'} (c : Record.Cov S Φ r r')
+    (h : ∀ k, S k → Φ k = Φ' k) : Record.Cov S Φ' r r' := by
+  intro k hk
+  rw [← h k hk]
+  exact c k hk
+
+theorem Record.Cov.grow {S' : K → Prop} {r : Record K} {r' : Record K'} (c : Record.Cov S Φ r r')
+    (h : ∀ k, S' k → S k ∨ (r.get k = none ∧ r'.get (Φ k) = none)) : Record.Cov S' Φ r r' := by
+  intro k hk
+  rcases h k hk with h | ⟨h1, h2⟩
+  · exact c k h
+  · rw [h1, h2]
+
+theorem Record.Cov.put_far {r : Record K} {r' : Record K'} (c : Record.Cov S Φ r r') {κ' : K'}
+    (far : ∀ k, S k → Φ k ≠ κ') (lot : Lot) : Record.Cov S Φ r (r'.put κ' lot) := by
+  unfold Record.put
+  exact c.set_far far _
+
+theorem Record.Cov.put_new {S' : K → Prop} {r : Record K} {r' : Record K'} (c : Record.Cov S' Φ r r') {κ : K}
+    (hκ : S' κ) (inj : ∀ k, S' k → Φ k = Φ κ → k = κ) (lot : Lot) :
+    Record.Cov S' Φ (r.put κ lot) (r'.put (Φ κ) lot) := c.put hκ inj lot
+
 end Cov
 
 section BooksGen
@@ -150,6 +172,197 @@ theorem Ownership.partOf_apportion_single (o : Ownership P) (h : P) (he : o.owne
   have e : (o.apportion w pos).owners = [(h, w)] := by
     simp [Ownership.apportion, Ownership.divide_single' o h 1 he]
   simp [Ownership.partOf, Ownership.divide_single' _ h w e, Ownership.amountOf]
+
+section OwnerMaps
+
+variable {P : Type} [DecidableEq P] (f : ℕ → P)
+
+/-- The ownership `o'` is the ownership `o` with its owners named by `f`. -/
+def Ownership.MapsTo (o' : Ownership P) (o : Ownership ℕ) : Prop :=
+  o'.owners = o.owners.map fun e => (f e.1, e.2)
+
+variable {f}
+
+theorem Ownership.amountOf_map (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m')
+    (l : List (ℕ × ℕ)) (small : ∀ e ∈ l, e.1 < 2) (m : ℕ) (hm : m < 2) :
+    Ownership.amountOf (f m) (l.map fun e => (f e.1, e.2)) = Ownership.amountOf m l := by
+  induction l with
+  | nil => rfl
+  | cons e rest ih =>
+    have he := small e (by simp)
+    have := ih (fun x hx => small x (by simp [hx]))
+    simp only [List.map_cons, Ownership.amountOf_cons, this]
+    by_cases h : e.1 = m
+    · simp [h]
+    · have : f e.1 ≠ f m := fun h' => h (hf _ _ he hm h')
+      simp [h, this]
+
+theorem Ownership.MapsTo.weightOf {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o)
+    (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m') (small : ∀ e ∈ o.owners, e.1 < 2) {m : ℕ}
+    (hm : m < 2) : o'.weightOf (f m) = o.weightOf m := by
+  have r' : o'.owners = o.owners.map fun e => (f e.1, e.2) := r
+  simp only [Ownership.weightOf, r']
+  exact Ownership.amountOf_map hf _ small m hm
+
+omit [DecidableEq P] in
+theorem Ownership.MapsTo.total {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o) :
+    o'.total = o.total := by
+  have r' : o'.owners = o.owners.map fun e => (f e.1, e.2) := r
+  simp [Ownership.total, r', Function.comp_def]
+
+omit [DecidableEq P] in
+theorem Ownership.MapsTo.divide {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o) (a : ℕ) :
+    o'.divide a = (o.divide a).map fun e => (f e.1, e.2) := by
+  have r' : o'.owners = o.owners.map fun e => (f e.1, e.2) := r
+  have hm : o'.members = o.members.map f := by simp [Ownership.members, r', Function.comp_def]
+  have hs : o'.shares = o.shares := by
+    simp only [Ownership.shares, r', List.map_map, Function.comp_def]
+  simp only [Ownership.divide, hm, hs]
+  rw [List.zip_map_left]
+  rfl
+
+theorem Ownership.MapsTo.partOf {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o)
+    (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m') (small : ∀ e ∈ o.owners, e.1 < 2) (a : ℕ) {m : ℕ}
+    (hm : m < 2) : o'.partOf a (f m) = o.partOf a m := by
+  have sm : ∀ e ∈ o.divide a, e.1 < 2 := by
+    intro e he
+    have : e.1 ∈ (o.divide a).map (·.1) := List.mem_map_of_mem he
+    rw [(o.divide_whole a).1] at this
+    obtain ⟨x, hx, hxe⟩ := List.mem_map.mp this
+    rw [← hxe]; exact small x hx
+  simp only [Ownership.partOf, r.divide a]
+  exact Ownership.amountOf_map hf _ sm m hm
+
+omit [DecidableEq P] in
+theorem Ownership.MapsTo.apportion {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o) (a : ℕ)
+    (pos : 0 < a) : Ownership.MapsTo f (o'.apportion a pos) (o.apportion a pos) :=
+  r.divide a
+
+/-- The two ownerships left after taking `a` out are named alike (or both are gone). -/
+def Ownership.OptMaps (f : ℕ → P) : Option (Ownership P) → Option (Ownership ℕ) → Prop
+  | none, none => True
+  | some o', some o => Ownership.MapsTo f o' o
+  | _, _ => False
+
+omit [DecidableEq P] in
+theorem Ownership.takeEach_map (l : List (ℕ × ℕ)) (parts : List ℕ) :
+    Ownership.takeEach (l.map fun e => (f e.1, e.2)) parts =
+      (Ownership.takeEach l parts).map fun e => (f e.1, e.2) := by
+  induction l generalizing parts with
+  | nil => simp [Ownership.takeEach]
+  | cons e rest ih =>
+    cases parts with
+    | nil => simp [Ownership.takeEach]
+    | cons p ps =>
+      have := ih ps
+      simp only [Ownership.takeEach, List.map_cons, List.zip_cons_cons] at this ⊢
+      rw [this]
+
+omit [DecidableEq P] in
+theorem Ownership.MapsTo.less {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o) (a : ℕ) :
+    Ownership.OptMaps f (o'.less a) (o.less a) := by
+  have r' : o'.owners = o.owners.map fun e => (f e.1, e.2) := r
+  have ht : o'.total = o.total := r.total
+  have hs : o'.shares = o.shares := by
+    simp only [Ownership.shares, r', List.map_map, Function.comp_def]
+  unfold Ownership.less
+  by_cases left : a < o.total
+  · have left' : a < o'.total := by rw [ht]; exact left
+    simp only [left, left', ↓reduceDIte, Ownership.OptMaps]
+    show Ownership.takeEach o'.owners (o'.shares.parts a) =
+      (Ownership.takeEach o.owners (o.shares.parts a)).map _
+    rw [hs, r', Ownership.takeEach_map]
+  · have left' : ¬ a < o'.total := by rw [ht]; exact left
+    simp only [left, left', ↓reduceDIte, Ownership.OptMaps]
+
+theorem Ownership.addTo_map (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m') (h : ℕ) (hh : h < 2) (w : ℕ)
+    (l : List (ℕ × ℕ)) (small : ∀ e ∈ l, e.1 < 2) :
+    Ownership.addTo (f h) w (l.map fun e => (f e.1, e.2)) =
+      (Ownership.addTo h w l).map fun e => (f e.1, e.2) := by
+  induction l with
+  | nil => simp [Ownership.addTo]
+  | cons e rest ih =>
+    have he := small e (by simp)
+    have := ih (fun x hx => small x (by simp [hx]))
+    by_cases eh : e.1 = h
+    · have : f e.1 = f h := by rw [eh]
+      simp [Ownership.addTo, eh]
+    · have : f e.1 ≠ f h := fun h' => eh (hf _ _ he hh h')
+      simp [Ownership.addTo, eh, this, ‹Ownership.addTo (f h) w _ = _›]
+
+theorem Ownership.filter_map' (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m') (d : ℕ) (hd : d < 2)
+    (l : List (ℕ × ℕ)) (small : ∀ e ∈ l, e.1 < 2) :
+    (l.map fun e => (f e.1, e.2)).filter (fun e => e.1 ≠ f d) =
+      (l.filter fun e => e.1 ≠ d).map fun e => (f e.1, e.2) := by
+  induction l with
+  | nil => simp
+  | cons e rest ih =>
+    have he := small e (by simp)
+    have ih' := ih (fun x hx => small x (by simp [hx]))
+    by_cases ed : e.1 = d
+    · simp [ed]; simpa using ih'
+    · have hne : f e.1 ≠ f d := fun h' => ed (hf _ _ he hd h')
+      simp [ed, hne]; simpa using ih'
+
+theorem Ownership.MapsTo.passShares {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o)
+    (hf : ∀ m m', m < 2 → m' < 2 → f m = f m' → m = m') (small : ∀ e ∈ o.owners, e.1 < 2) {d heir : ℕ}
+    (hd : d < 2) (hh : heir < 2) {so : Ownership ℕ} (hso : so.owners = [(heir, 1)])
+    {so' : Ownership P} (hso' : so'.owners = [(f heir, 1)]) :
+    Ownership.MapsTo f (o'.passShares (f d) so') (o.passShares d so) := by
+  have r' : o'.owners = o.owners.map fun e => (f e.1, e.2) := r
+  have w := r.weightOf hf small hd
+  unfold Ownership.MapsTo Ownership.passShares
+  simp only [w]
+  have d1 : ∀ {Q : Type} [DecidableEq Q] (q : Ownership Q) (x : Q) (hq : q.owners = [(x, 1)]) (a : ℕ),
+      q.divide a = [(x, a)] := fun q x hq a => Ownership.divide_single' q x 1 hq a
+  rw [d1 so heir hso, d1 so' (f heir) hso', r', Ownership.filter_map' hf d hd _ small]
+  simp only [Ownership.addAll, List.foldl_cons, List.foldl_nil]
+  exact Ownership.addTo_map hf heir hh _ _ (fun e he => small e (List.mem_of_mem_filter he))
+
+theorem Ownership.small_passShares {o : Ownership ℕ} (small : ∀ e ∈ o.owners, e.1 < 2) {d heir : ℕ} (hh : heir < 2)
+    {so : Ownership ℕ} (hso : so.owners = [(heir, 1)]) : ∀ e ∈ (o.passShares d so).owners, e.1 < 2 := by
+  have key : ∀ (w : ℕ) (l : List (ℕ × ℕ)), (∀ e ∈ l, e.1 < 2) → ∀ e ∈ Ownership.addTo heir w l, e.1 < 2 := by
+    intro w l
+    induction l with
+    | nil => intro _ e he; simp [Ownership.addTo] at he; subst he; exact hh
+    | cons x rest ih =>
+      intro hs e he
+      by_cases hx : x.1 = heir
+      · simp only [Ownership.addTo, hx, ↓reduceIte, List.mem_cons] at he
+        rcases he with rfl | he
+        · exact hh
+        · exact hs e (by simp [he])
+      · simp only [Ownership.addTo, hx, ↓reduceIte, List.mem_cons] at he
+        rcases he with rfl | he
+        · exact hs _ (by simp)
+        · exact ih (fun y hy => hs y (by simp [hy])) e he
+  intro e he
+  unfold Ownership.passShares at he
+  simp only [Ownership.divide_single' so heir 1 hso, Ownership.addAll, List.foldl_cons, List.foldl_nil] at he
+  exact key _ _ (fun x hx => small x (List.mem_of_mem_filter hx)) e he
+
+theorem Ownership.small_divide {o : Ownership ℕ} (small : ∀ e ∈ o.owners, e.1 < 2) (a : ℕ) :
+    ∀ e ∈ o.divide a, e.1 < 2 := by
+  intro e he
+  have : e.1 ∈ (o.divide a).map (·.1) := List.mem_map_of_mem he
+  rw [(o.divide_whole a).1] at this
+  obtain ⟨x, hx, hxe⟩ := List.mem_map.mp this
+  rw [← hxe]; exact small x hx
+
+omit [DecidableEq P] in
+theorem Ownership.small_less {o o2 : Ownership ℕ} (small : ∀ e ∈ o.owners, e.1 < 2) {a : ℕ}
+    (h : o.less a = some o2) : ∀ e ∈ o2.owners, e.1 < 2 := by
+  unfold Ownership.less at h
+  split at h
+  · simp only [Option.some.injEq] at h
+    subst h
+    intro e he
+    simp only [Ownership.takeEach, List.mem_map] at he
+    obtain ⟨⟨x, p⟩, hx, rfl⟩ := he
+    exact small x (List.of_mem_zip hx).1
+  · cases h
+
+end OwnerMaps
 
 /-- The two records of a pass of `w` shares from `rd` to `rh` under `κ`. -/
 def passRec {K : Type} [DecidableEq K] (rd rh : Record K) (κ : K) (w : ℕ) : Record K × Record K :=
@@ -274,6 +487,88 @@ theorem Record.Cov.of_passRec {K K' : Type} [DecidableEq K] [DecidableEq K'] {S 
   · simp only [pos, ↓reduceDIte]
     exact ⟨cd, ch⟩
 
+theorem Record.get_take_ne {K : Type} [DecidableEq K] {r r2 : Record K} {κ : K} {n cost : ℕ}
+    (h : r.take κ n = some (r2, cost)) (k : K) (hk : k ≠ κ) : r2.get k = r.get k := by
+  unfold Record.take at h
+  split at h
+  · split at h
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, -⟩ := h
+      simp [Record.get_set, hk]
+    · cases h
+  · cases h
+
+theorem Record.Cov.leave {K K' : Type} [DecidableEq K] [DecidableEq K'] {S : K → Prop} {Φ : K → K'}
+    {r : Record K} {r' : Record K'} (c : Record.Cov S Φ r r') {κ : K} (hκ : S κ)
+    (inj : ∀ k, S k → Φ k = Φ κ → k = κ) (n : ℕ) :
+    Record.Cov S Φ ((r.take κ n).getD (r, 0)).1 ((r'.take (Φ κ) n).getD (r', 0)).1 ∧
+      ((r.take κ n).getD (r, 0)).2 = ((r'.take (Φ κ) n).getD (r', 0)).2 := by
+  obtain ⟨t1, t2⟩ := c.take hκ inj n
+  cases ht : r.take κ n with
+  | none =>
+    have : r'.take (Φ κ) n = none := by
+      rw [ht] at t1; simpa using t1.symm
+    simp [this, c]
+  | some t =>
+    obtain ⟨r2, cst⟩ := t
+    obtain ⟨r2', e', cv⟩ := t2 r2 cst ht
+    simp [e', cv]
+
+theorem Record.Cov.leave_far {K K' : Type} [DecidableEq K] [DecidableEq K'] {S : K → Prop} {Φ : K → K'}
+    {r : Record K} {r' : Record K'} (c : Record.Cov S Φ r r') {κ' : K'} (far : ∀ k, S k → Φ k ≠ κ') (n : ℕ) :
+    Record.Cov S Φ r ((r'.take κ' n).getD (r', 0)).1 := by
+  cases ht : r'.take κ' n with
+  | none => simpa [ht] using c
+  | some t =>
+    obtain ⟨r2, cst⟩ := t
+    intro k hk
+    simp only [Option.getD_some]
+    rw [Record.get_take_ne ht _ (far k hk)]
+    exact c k hk
+
+/-- What a sale realizes for one owner in one country: their part of the proceeds less the cost
+that left their record, and their part of the proceeds as what left it. -/
+def sellChange {P : Type} [DecidableEq P] (owners : Ownership P) (proceeds cost : ℕ) (m : P) : Change :=
+  { gain := (owners.partOf proceeds m : ℤ) - cost, left := owners.partOf proceeds m }
+
+omit [DecidableEq J] in
+/-- **What an accepted sale did**. -/
+theorem Books.sell_inv {b b' : Books J P A S W} {account : A} {slot shares paid : ℕ} {proceeds : J → ℕ}
+    {k : J → P → Change} (h : b.sell account slot shares paid proceeds = some (b', k)) :
+    ∃ (held : Block P S) (pos : 0 < shares), (b.holdings.lots account)[slot]? = some (some held) ∧
+      shares ≤ held.shares ∧
+      b'.holdings.lots = Function.update b.holdings.lots account
+        ((b.holdings.lots account).set slot (held.less shares)) ∧
+      b'.holdings.cash = Function.update b.holdings.cash account (b.holdings.cash account + paid) ∧
+      b'.holdings.wrapper = b.holdings.wrapper ∧ b'.holdings.holding = b.holdings.holding ∧
+      b'.pools = b.pools ∧
+      (∀ j m, b'.records j m =
+        (((b.records j m).take (b.keyOf account slot held.security j)
+          ((held.taken shares pos).owners.weightOf m)).getD (b.records j m, 0)).1) ∧
+      (∀ j m, k j m = sellChange (held.taken shares pos).owners (proceeds j)
+        (((b.records j m).take (b.keyOf account slot held.security j)
+          ((held.taken shares pos).owners.weightOf m)).getD (b.records j m, 0)).2 m) := by
+  unfold Books.sell at h
+  split at h
+  · cases h
+  · rename_i after taken sold
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    obtain ⟨taking, took, rfl⟩ := Holdings.sell_accepted _ _ _ _ _ _ _ sold
+    obtain ⟨held, pos, found, enough, rfl, rfl⟩ := Holdings.takeOut_accepted _ _ _ _ _ _ took
+    exact ⟨held, pos, found, enough, rfl, rfl, rfl, rfl, rfl, fun j m => rfl, fun j m => rfl⟩
+
+omit [DecidableEq J] in
+theorem Books.sell_of (b : Books J P A S W) (account : A) (slot shares paid : ℕ) (proceeds : J → ℕ)
+    (held : Block P S) (found : (b.holdings.lots account)[slot]? = some (some held)) (pos : 0 < shares)
+    (enough : shares ≤ held.shares) : ∃ b' k, b.sell account slot shares paid proceeds = some (b', k) := by
+  have sold : b.holdings.sell account slot shares paid ≠ none := by
+    simp [Holdings.sell, Holdings.takeOut, found, pos, enough]
+  unfold Books.sell
+  split
+  · rename_i hn; exact absurd hn sold
+  · exact ⟨_, _, rfl⟩
+
 omit [DecidableEq J] in
 /-- A pass changes the owners of one block and nothing else of the holdings. -/
 theorem Books.pass_frame_gen (b : Books J P A S W) (a : A) (slot : ℕ) (d : P) (o : Ownership P)
@@ -298,6 +593,88 @@ theorem Books.pass_gain_zero_gen (b : Books J P A S W) (a : A) (slot : ℕ) (d :
     (j : J) (m : P) : ((b.pass a slot d o (fun _ => none)).2 j m).gain = 0 := by
   unfold Books.pass
   split <;> simp [Valued.report, Valued.carry]
+
+theorem slotsSum_pos_exists' {P S : Type} (f : ℕ → Block P S → ℕ) :
+    ∀ (first : ℕ) (slots : List (Option (Block P S))), 0 < Holdings.slotsSum f first slots →
+      ∃ i blk, slots[i]? = some (some blk) ∧ 0 < f (first + i) blk
+  | _, [], h => by simp [Holdings.slotsSum] at h
+  | first, slot :: rest, h => by
+    cases slot with
+    | none =>
+      simp only [Holdings.slotsSum, Option.elim_none, zero_add] at h
+      obtain ⟨i, blk, hf, hp⟩ := slotsSum_pos_exists' f (first + 1) rest h
+      exact ⟨i + 1, blk, by simpa using hf, by rw [show first + (i + 1) = first + 1 + i by omega]; exact hp⟩
+    | some b =>
+      simp only [Holdings.slotsSum, Option.elim_some] at h
+      by_cases hb : 0 < f first b
+      · exact ⟨0, b, rfl, by simpa using hb⟩
+      · have : Holdings.slotsSum f (first + 1) rest > 0 := by omega
+        obtain ⟨i, blk, hf, hp⟩ := slotsSum_pos_exists' f (first + 1) rest this
+        exact ⟨i + 1, blk, by simpa using hf, by rw [show first + (i + 1) = first + 1 + i by omega]; exact hp⟩
+
+omit [DecidableEq J] in
+/-- An entry of a record is some block's (any books). -/
+theorem Books.lot_opened_gen (b : Books J P A S W) (j : J) (m : P) (a : A) (n : ℕ) (lot : Lot)
+    (h : (b.records j m).get (.lot a n) = some lot) : n < (b.holdings.lots a).length := by
+  have ag := b.agrees j m (.lot a n)
+  have pos : 0 < (b.records j m).sharesAt (.lot a n) := by simp [Record.sharesAt, h, sharesIn, lot.held]
+  rw [ag] at pos
+  simp only [Holdings.sharesUnder, Holdings.sum] at pos
+  have : ∃ a' : A, 0 < Holdings.slotsSum (Holdings.under (b.pools j) b.holdings.wrapper m (.lot a n) a') 0
+      (b.holdings.lots a') := by
+    by_contra hn
+    simp only [not_exists, not_lt] at hn
+    have : ∑ a', Holdings.slotsSum (Holdings.under (b.pools j) b.holdings.wrapper m (.lot a n) a') 0
+        (b.holdings.lots a') = 0 := Finset.sum_eq_zero fun a' _ => Nat.le_zero.mp (hn a')
+    omega
+  obtain ⟨a', ha⟩ := this
+  obtain ⟨i, blk, hf, hp⟩ := slotsSum_pos_exists' _ 0 _ ha
+  simp only [Nat.zero_add, Holdings.under_eq] at hp
+  split at hp
+  · rename_i e
+    unfold Key.of at e
+    split at e
+    · cases e
+    · simp only [Key.lot.injEq] at e
+      obtain ⟨rfl, rfl⟩ := e
+      exact (List.getElem?_eq_some_iff.mp hf).1
+  · omega
+
+omit [DecidableEq J] in
+/-- **What an accepted purchase did.** -/
+theorem Books.acquire_inv {b b' : Books J P A S W} {account : A} {sec : S} {acquired : Date} {shares paid : ℕ}
+    {cost : J → ℕ} {k : J → P → Change} (h : b.acquire account sec acquired shares paid cost = some (b', k)) :
+    ∃ (pos : 0 < shares) (paidFor : Holdings P A S W),
+      b.holdings.withdraw account paid = some paidFor ∧
+      b'.holdings = paidFor.addBlock account (b.holdings.block account sec acquired shares pos) ∧
+      b'.pools = b.pools ∧
+      b'.records = enter b.records (b.keyOf account (b.holdings.lots account).length sec)
+        (b.holdings.block account sec acquired shares pos).owners.weightOf
+        (fun j member => (b.holdings.block account sec acquired shares pos).owners.partOf (cost j) member) ∧
+      k = fun j member => { entered := (b.holdings.block account sec acquired shares pos).owners.partOf (cost j) member } := by
+  unfold Books.acquire at h
+  split at h
+  · rename_i pos
+    split at h
+    · cases h
+    · rename_i after bought
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
+      obtain ⟨rfl, rfl⟩ := h
+      obtain ⟨pos', paidFor, wd, rfl⟩ := Holdings.acquire_accepted _ _ _ _ _ _ _ bought
+      exact ⟨pos, paidFor, wd, rfl, rfl, rfl, rfl⟩
+  · cases h
+
+omit [DecidableEq J] in
+theorem Books.acquire_of (b : Books J P A S W) (account : A) (sec : S) (acquired : Date) (shares paid : ℕ)
+    (cost : J → ℕ) (pos : 0 < shares) (enough : paid ≤ b.holdings.cash account) :
+    ∃ b' k, b.acquire account sec acquired shares paid cost = some (b', k) := by
+  have bought : b.holdings.acquire account sec acquired shares paid ≠ none := by
+    simp [Holdings.acquire, Holdings.withdraw, pos, enough]
+  unfold Books.acquire
+  simp only [pos, ↓reduceDIte]
+  split
+  · rename_i hn; exact absurd hn bought
+  · exact ⟨_, _, rfl⟩
 
 end BooksGen
 
@@ -371,11 +748,11 @@ theorem Dom_congr {j : Fin 2} {i : ℕ} {lots lots' : Acct → List (Option (Blo
 variable [DecidableEq P] [DecidableEq Sec]
 
 /-- A shard's slot and the household's slot that stands for it: the same block of the same pool's
-security, and each of the two owners holding the same number of its shares. Nothing at a slot is
+security, with the same owners, named by the household's persons, in the same order and weights. Nothing at a slot is
 nothing at the other. -/
 def BlkRel (s : Fin 2) : Option (Option (Block ℕ ℕ)) → Option (Option (Block P Sec)) → Prop
   | some (some x), y => ∃ y', y = some (some y') ∧ y'.security = R.secOf s x.security ∧
-      ∀ m : Fin 2, y'.owners.weightOf (R.person m) = x.owners.weightOf m.val
+      Ownership.MapsTo R.who y'.owners x.owners
   | _, y => ∀ y', y ≠ some (some y')
 
 variable {Z W : Type}
@@ -398,6 +775,12 @@ structure Agree (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (cnt : Fin 2 �
     (bs s i).pools 0 ((bs s i).holdings.wrapper a) = false ∧ (bs s i).pools 1 ((bs s i).holdings.wrapper a) = true
   /-- A block of a shard is of a pool the shard holds. -/
   sec8 : ∀ (s : Fin 2) (i : ℕ) (a : Acct) (n : ℕ) (blk : Block ℕ ℕ), i < cnt s → ((bs s i).holdings.lots a)[n]? = some (some blk) → blk.security / 8 = i
+  /-- A block of a shard is owned by the two owners only. -/
+  owned : ∀ (s : Fin 2) (i : ℕ) (a : Acct) (n : ℕ) (blk : Block ℕ ℕ), i < cnt s →
+    ((bs s i).holdings.lots a)[n]? = some (some blk) → ∀ x ∈ blk.owners.owners, x.1 < 2
+  /-- The household's slot for an opened slot of a shard is a slot the household's account has. -/
+  slot_lt : ∀ (s : Fin 2) (i : ℕ) (a : Acct) (n : ℕ), i < cnt s → n < ((bs s i).holdings.lots a).length →
+    slotOf s i a n < (b.holdings.lots R.taxable).length
   /-- The household's slot is the shard's. -/
   blocks : ∀ (s : Fin 2) (i : ℕ) (a : Acct) (n : ℕ), i < cnt s → n < ((bs s i).holdings.lots a).length →
     R.BlkRel s (((bs s i).holdings.lots a)[n]?) ((b.holdings.lots R.taxable)[slotOf s i a n]?)
@@ -486,6 +869,8 @@ theorem Agree.rebase (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : 
       slot_inj := ?_
       shape := ?_
       sec8 := ?_
+      owned := ?_
+      slot_lt := ?_
       blocks := ?_
       recs := ?_ }
   · intro s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 l1 l2 e
@@ -497,6 +882,13 @@ theorem Agree.rebase (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : 
   · intro s1 i1 a1 n1 blk h1 f
     simp only [(hH _ _).1] at f
     exact ag.sec8 s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    simp only [(hH _ _).1] at f
+    exact ag.owned s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 h1 l1
+    simp only [(hH _ _).1] at l1
+    rw [hbh]
+    exact ag.slot_lt s1 i1 a1 n1 h1 l1
   · intro s1 i1 a1 n1 h1 l1
     simp only [(hH _ _).1] at l1 ⊢
     rw [hbh]
@@ -550,6 +942,32 @@ theorem lots_set_len {A α : Type} [DecidableEq A] (L : A → List α) (a : A) (
   · subst e; simp
   · simp [e]
 
+theorem lots_app_apply {A α : Type} [DecidableEq A] (L : A → List α) (a : A) (x : α) (a' : A) (n' : ℕ) :
+    ((Function.update L a (L a ++ [x])) a')[n']? =
+      if a' = a ∧ n' = (L a).length then some x else (L a')[n']? := by
+  by_cases e : a' = a
+  · subst e
+    by_cases en : n' = (L a').length
+    · subst en; simp
+    · by_cases hl : n' < (L a').length
+      · simp [en, List.getElem?_append_left hl]
+      · have : (L a').length < n' := by omega
+        simp [en, List.getElem?_append_right (by omega : (L a').length ≤ n'),
+          List.getElem?_eq_none (by omega : (L a').length ≤ n'), show n' - (L a').length ≠ 0 by omega]
+  · simp [e]
+
+theorem lots_app_len {A α : Type} [DecidableEq A] (L : A → List α) (a : A) (x : α) (a' : A) :
+    ((Function.update L a (L a ++ [x])) a').length = (L a').length + if a' = a then 1 else 0 := by
+  by_cases e : a' = a
+  · subst e; simp
+  · simp [e]
+
+/-- The slot function after a purchase into slot `n` of account `a` of shard `i` of sleeve `s`, which
+stands for the household slot `v`. -/
+def extendSlot (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (s : Fin 2) (i : ℕ) (a : Acct) (n v : ℕ) :
+    Fin 2 → ℕ → Acct → ℕ → ℕ :=
+  fun s' i' a' n' => if s' = s ∧ i' = i ∧ a' = a ∧ n' = n then v else slotOf s' i' a' n'
+
 /-- **A pass of a block to the other owner is the same pass in the household**, of the household's
 slot for it: the household reads the shards after it, and its cash is as it was. -/
 theorem Agree.pass (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
@@ -561,14 +979,15 @@ theorem Agree.pass (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       R.Agree slotOf cnt (setShard bs s i ((bs s i).pass a slot d o (fun _ => none)).1)
         (b.pass R.taxable (slotOf s i a slot) (R.who d) (Ownership.sole (R.who heir)) (fun _ => none)).1 := by
   have hlt : slot < ((bs s i).holdings.lots a).length := (List.getElem?_eq_some_iff.mp found).1
-  obtain ⟨y, hy, hysec, hyw⟩ : ∃ y, (b.holdings.lots R.taxable)[slotOf s i a slot]? = some (some y) ∧
-      y.security = R.secOf s held.security ∧ ∀ m : Fin 2, y.owners.weightOf (R.person m) = held.owners.weightOf m.val := by
+  obtain ⟨y, hy, hysec, hyM⟩ : ∃ y, (b.holdings.lots R.taxable)[slotOf s i a slot]? = some (some y) ∧
+      y.security = R.secOf s held.security ∧ Ownership.MapsTo R.who y.owners held.owners := by
     have := ag.blocks s i a slot hi hlt
     rw [found] at this
     obtain ⟨y, hy, h1, h2⟩ := this
     exact ⟨y, hy, h1, h2⟩
-  have wd : y.owners.weightOf (R.who d) = held.owners.weightOf d := by
-    rw [R.who_eq hd]; exact hyw ⟨d, hd⟩
+  have hf : ∀ m m', m < 2 → m' < 2 → R.who m = R.who m' → m = m' := fun m m' hm hm' h => R.who_inj hm hm' h
+  have hsmall := ag.owned s i a slot held hi found
+  have wd : y.owners.weightOf (R.who d) = held.owners.weightOf d := hyM.weightOf hf hsmall hd
   have hwne : R.who heir ≠ R.who d := fun h => hne (R.who_inj hh hd h)
   obtain ⟨-, -, -, -, hhl⟩ := Books.pass_frame_gen b R.taxable (slotOf s i a slot) (R.who d)
     (Ownership.sole (R.who heir)) (fun _ => none) y hy
@@ -661,6 +1080,8 @@ theorem Agree.pass (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       slot_inj := ?_
       shape := ?_
       sec8 := ?_
+      owned := ?_
+      slot_lt := ?_
       blocks := ?_
       recs := ?_ }
   · intro s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 l1 l2 e
@@ -681,31 +1102,28 @@ theorem Agree.pass (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       subst f
       exact ag.sec8 _ _ _ _ held h1 found
     · exact ag.sec8 s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      simp only [Option.some.injEq] at f
+      subst f
+      exact Ownership.small_passShares (ag.owned _ _ _ _ held hi found) hh ho
+    · exact ag.owned s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 h1 l1
+    simp only [hlen] at l1
+    have : (b'.holdings.lots R.taxable).length = (b.holdings.lots R.taxable).length := by
+      rw [hhl, lots_set_len]
+    rw [this]
+    exact ag.slot_lt s1 i1 a1 n1 h1 l1
   · intro s1 i1 a1 n1 h1 l1
     simp only [hlen] at l1
     rw [hL, hhL]
     by_cases e : s1 = s ∧ i1 = i ∧ a1 = a ∧ n1 = slot
     · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
       simp only [and_self, ↓reduceIte]
-      refine ⟨_, rfl, ?_, ?_⟩
-      · simp [Block.pass, hysec]
-      · intro m
-        have hm := m.2
-        rw [Block.pass, Block.pass]
-        simp only [Ownership.weightOf_passShares]
-        rw [Ownership.partOf_single' _ (R.who heir) rfl, Ownership.partOf_single' o heir ho]
-        rw [hyw m, wd]
-        have e1 : R.person m = R.who heir ↔ m.val = heir := by
-          rw [R.who_eq hh]
-          constructor
-          · intro h; have := R.person_inj h; simpa using congrArg Fin.val this
-          · intro h; congr 1; exact Fin.ext h
-        have e2 : R.person m = R.who d ↔ m.val = d := by
-          rw [R.who_eq hd]
-          constructor
-          · intro h; have := R.person_inj h; simpa using congrArg Fin.val this
-          · intro h; congr 1; exact Fin.ext h
-        simp only [e1, e2]
+      refine ⟨_, rfl, by simp [Block.pass, hysec], ?_⟩
+      exact hyM.passShares hf hsmall hd hh ho (so' := Ownership.sole (R.who heir)) rfl
     · have ne : slotOf s1 i1 a1 n1 ≠ slotOf s i a slot := fun h => e (by
         obtain ⟨h1', h2', h3', h4'⟩ := ag.slot_inj s1 i1 a1 n1 s i a slot h1 hi l1 hlt h
         exact ⟨h1', h2', h3', h4'⟩)
@@ -774,6 +1192,15 @@ theorem Agree.congr (ag : R.Agree slotOf cnt bs b) {bs' : Fin 2 → ℕ → Rust
     intro s i a n blk h1 f
     rw [hl s i h1] at f
     exact ag.sec8 s i a n blk h1 f
+  owned := by
+    intro s i a n blk h1 f
+    rw [hl s i h1] at f
+    exact ag.owned s i a n blk h1 f
+  slot_lt := by
+    intro s i a n h1 l1
+    rw [hl s i h1] at l1
+    rw [hbl]
+    exact ag.slot_lt s i a n h1 l1
   blocks := by
     intro s i a n h1 l1
     rw [hl s i h1] at l1 ⊢
@@ -805,6 +1232,248 @@ theorem lot_opened (b : RustSpecBooks 2 Z) (j : Fin 2) (m : ℕ) (a : Acct) (n :
   · simp only [Key.lot.injEq] at hk
     obtain ⟨rfl, rfl⟩ := hk
     exact (List.getElem?_eq_some_iff.mp hf).1
+
+omit [DecidableEq P] in
+theorem Block.less_some {held blk : Block ℕ ℕ} {shares : ℕ} (h : held.less shares = some blk) :
+    ∃ o2, held.owners.less shares = some o2 ∧ blk = { held with owners := o2 } := by
+  unfold Block.less at h
+  cases e : held.owners.less shares with
+  | none => simp [e] at h
+  | some o2 => simp only [e, Option.map_some, Option.some.injEq] at h; exact ⟨o2, rfl, h.symm⟩
+
+variable [DecidableEq J] in
+/-- The household's proceeds, country by country, for a shard sale's. -/
+def proceeds (pr : Fin 2 → ℕ) : J → ℕ :=
+  fun j => if j = R.us then pr 0 else if j = R.canada then pr 1 else 0
+
+omit [DecidableEq P] [DecidableEq Sec] in
+variable [DecidableEq J] in
+theorem proceeds_country (pr : Fin 2 → ℕ) (j : Fin 2) : R.proceeds pr (R.country j) = pr j := by
+  fin_cases j
+  · simp [proceeds, country]
+  · simp [proceeds, country, Ne.symm R.us_ne_canada]
+
+/-- The household's keys, for the block a shard operation names. -/
+theorem Agree.keys (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct} {slot : ℕ}
+    {held : Block ℕ ℕ} (found : ((bs s i).holdings.lots a)[slot]? = some (some held)) {y : Block P Sec}
+    (hysec : y.security = R.secOf s held.security) (j : Fin 2) :
+    b.keyOf R.taxable (slotOf s i a slot) y.security (R.country j) =
+      R.key slotOf s i ((bs s i).keyOf a slot held.security j) ∧
+      Dom j i (bs s i).holdings.lots ((bs s i).keyOf a slot held.security j) := by
+  have hlt : slot < ((bs s i).holdings.lots a).length := (List.getElem?_eq_some_iff.mp found).1
+  have hsh := ag.shape s i a slot held hi found
+  have hs8 := ag.sec8 s i a slot held hi found
+  fin_cases j
+  · simp [Books.keyOf, Key.of, R.country_zero, ag.us_lot, hsh.1, key, Dom, hlt]
+  · simp [Books.keyOf, Key.of, R.country_one, ag.ca_pool, hsh.2, key, Dom, hysec, hs8]
+
+variable [DecidableEq J] in
+/-- **A sale of a block of a shard is the sale of the household's slot for it**, in the taxable account,
+of the same shares, for the same cash and the proceeds country by country. Each owner realizes in each
+country in the household exactly what they realized in the shard (the gain and what left their record).
+The cash: a shard's sale deposits what it paid into the shard's own account `a` (the shard books keep
+no cash but this, and sweep it out with a `withdraw`), and the household's sale deposits the same
+into the taxable account; `Agree` does not read cash. -/
+theorem Agree.sell (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
+    {slot shares paid : ℕ} {pr : Fin 2 → ℕ} {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
+    (hst : (bs s i).step (.sell a slot shares paid pr) = some (c, ch)) :
+    ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.step (.sell R.taxable (slotOf s i a slot) shares paid (R.proceeds pr)) = some (b', k') ∧
+      R.Agree slotOf cnt (setShard bs s i c) b' ∧
+      c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a + paid) ∧
+      b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable + paid) ∧
+      ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d := by
+  have hst' : (bs s i).sell a slot shares paid pr = some (c, ch) := hst
+  obtain ⟨held, pos, found, enough, hcl, hcc, hcw, hch, hcp, hcrec, hcchg⟩ := Books.sell_inv hst'
+  have hlt : slot < ((bs s i).holdings.lots a).length := (List.getElem?_eq_some_iff.mp found).1
+  obtain ⟨y, hy, hysec, hyM⟩ : ∃ y, (b.holdings.lots R.taxable)[slotOf s i a slot]? = some (some y) ∧
+      y.security = R.secOf s held.security ∧ Ownership.MapsTo R.who y.owners held.owners := by
+    have := ag.blocks s i a slot hi hlt
+    rw [found] at this
+    obtain ⟨y, hy, h1, h2⟩ := this
+    exact ⟨y, hy, h1, h2⟩
+  have hf : ∀ m m', m < 2 → m' < 2 → R.who m = R.who m' → m = m' := fun m m' hm hm' h => R.who_inj hm hm' h
+  have hsmall := ag.owned s i a slot held hi found
+  have enough' : shares ≤ y.shares := by
+    show shares ≤ y.owners.total
+    rw [hyM.total]; exact enough
+  obtain ⟨b', k', hb'⟩ := Books.sell_of b R.taxable (slotOf s i a slot) shares paid (R.proceeds pr) y hy pos enough'
+  obtain ⟨y2, pos2, hy2, -, hbl, hbc, hbw, hbh, hbp, hbrec, hbchg⟩ := Books.sell_inv hb'
+  rw [hy] at hy2
+  have e2 : y = y2 := Option.some.inj (Option.some.inj hy2)
+  subst e2
+  have tM : Ownership.MapsTo R.who (y.taken shares pos2).owners (held.taken shares pos).owners :=
+    hyM.apportion shares pos
+  have tsmall : ∀ e ∈ (held.taken shares pos).owners.owners, e.1 < 2 := Ownership.small_divide hsmall shares
+  have hw : ∀ m : Fin 2, (y.taken shares pos2).owners.weightOf (R.person m) =
+      (held.taken shares pos).owners.weightOf m.val := fun m => by
+    have := tM.weightOf hf tsmall m.2
+    rwa [R.who_eq m.2] at this
+  have hpart : ∀ (m : Fin 2) (n : ℕ), (y.taken shares pos2).owners.partOf n (R.person m) =
+      (held.taken shares pos).owners.partOf n m.val := fun m n => by
+    have := tM.partOf hf tsmall n m.2
+    rwa [R.who_eq m.2] at this
+  have hk := fun j => ag.keys hi found hysec j
+  have inj1 : ∀ j' : Fin 2, ∀ k, Dom j' i (bs s i).holdings.lots k →
+      R.key slotOf s i k = R.key slotOf s i ((bs s i).keyOf a slot held.security j') →
+      k = (bs s i).keyOf a slot held.security j' :=
+    fun j' k hk' e => (key_eq ag hi hi (hk j').2 hk' e).2.2
+  have hbrec' : ∀ (j' : Fin 2) mm, b'.records (R.country j') mm =
+      (((b.records (R.country j') mm).take (R.key slotOf s i ((bs s i).keyOf a slot held.security j'))
+        ((y.taken shares pos2).owners.weightOf mm)).getD (b.records (R.country j') mm, 0)).1 := by
+    intro j' mm
+    rw [hbrec, (hk j').1]
+  refine ⟨b', k', hb', ?_, hcc, hbc, ?_⟩
+  swap
+  · intro j d hd
+    have h1 := hbchg (R.country j) (R.who d)
+    have w1 := hw ⟨d, hd⟩
+    have p1 : (y.taken shares pos2).owners.partOf (pr j) (R.person ⟨d, hd⟩) =
+        (held.taken shares pos).owners.partOf (pr j) d := hpart ⟨d, hd⟩ (pr j)
+    rw [R.who_eq hd] at h1 ⊢
+    rw [h1, hcchg j d, R.proceeds_country]
+    simp only [sellChange]
+    rw [(hk j).1, w1, p1]
+    have cv := Record.Cov.leave (ag.recs j s i ⟨d, hd⟩ hi) (κ := (bs s i).keyOf a slot held.security j)
+      (hk j).2 (inj1 j) ((held.taken shares pos).owners.weightOf d)
+    rw [← cv.2]
+  have hlen : ∀ s' i' a', (((setShard bs s i c) s' i').holdings.lots a').length =
+      ((bs s' i').holdings.lots a').length := by
+    intro s' i' a'
+    rw [setShard_apply]
+    split_ifs with e
+    · obtain ⟨rfl, rfl⟩ := e
+      rw [hcl, lots_set_len]
+    · rfl
+  have hL : ∀ s' i' a' n', (((setShard bs s i c) s' i').holdings.lots a')[n']? =
+      if s' = s ∧ i' = i ∧ a' = a ∧ n' = slot then some (held.less shares)
+      else ((bs s' i').holdings.lots a')[n']? := by
+    intro s' i' a' n'
+    rw [setShard_apply]
+    by_cases e : s' = s ∧ i' = i
+    · obtain ⟨rfl, rfl⟩ := e
+      simp only [and_self, ↓reduceIte, hcl, true_and]
+      rw [lots_set_apply _ a slot _ hlt]
+    · have e' : ¬(s' = s ∧ i' = i ∧ a' = a ∧ n' = slot) := fun h => e ⟨h.1, h.2.1⟩
+      simp only [e, e', ↓reduceIte]
+  have hP : ∀ s' i', (setShard bs s i c s' i').pools = (bs s' i').pools ∧
+      (setShard bs s i c s' i').holdings.wrapper = (bs s' i').holdings.wrapper := by
+    intro s' i'
+    rw [setShard_apply]
+    split_ifs with e
+    · obtain ⟨rfl, rfl⟩ := e; exact ⟨hcp, hcw⟩
+    · exact ⟨rfl, rfl⟩
+  have hhlen : slotOf s i a slot < (b.holdings.lots R.taxable).length := (List.getElem?_eq_some_iff.mp hy).1
+  have hhL : ∀ n', (b'.holdings.lots R.taxable)[n']? =
+      if n' = slotOf s i a slot then some (y.less shares)
+      else (b.holdings.lots R.taxable)[n']? := by
+    intro n'
+    rw [hbl, lots_set_apply _ R.taxable _ _ hhlen]
+    simp
+  have hlessM := hyM.less shares
+  -- the block left of the sold one
+  have hless_none : held.less shares = none → y.less shares = none := by
+    intro h
+    have h1 : held.owners.less shares = none := by
+      unfold Block.less at h
+      cases e : held.owners.less shares with
+      | none => rfl
+      | some _ => simp [e] at h
+    rw [h1] at hlessM
+    unfold Block.less
+    cases e : y.owners.less shares with
+    | none => rfl
+    | some _ => rw [e] at hlessM; exact hlessM.elim
+  have hless_some : ∀ blk, held.less shares = some blk → ∃ y2, y.less shares = some y2 ∧
+      y2.security = R.secOf s blk.security ∧ Ownership.MapsTo R.who y2.owners blk.owners := by
+    intro blk h
+    obtain ⟨o2, ho2, rfl⟩ := Block.less_some h
+    rw [ho2] at hlessM
+    cases e : y.owners.less shares with
+    | none => rw [e] at hlessM; exact hlessM.elim
+    | some o2' =>
+      rw [e] at hlessM
+      exact ⟨{ y with owners := o2' }, by simp [Block.less, e], hysec, hlessM⟩
+  have hbrec'' : ∀ (j' : Fin 2) mm, b'.records (R.country j') mm =
+      (((b.records (R.country j') mm).take (R.key slotOf s i ((bs s i).keyOf a slot held.security j'))
+        ((y.taken shares pos2).owners.weightOf mm)).getD (b.records (R.country j') mm, 0)).1 := by
+    intro j' mm
+    rw [hbrec, (hk j').1]
+  refine
+    { us_lot := by rw [hbp, hbw]; exact ag.us_lot
+      ca_pool := by rw [hbp, hbw]; exact ag.ca_pool
+      slot_inj := ?_
+      shape := ?_
+      sec8 := ?_
+      owned := ?_
+      slot_lt := ?_
+      blocks := ?_
+      recs := ?_ }
+  · intro s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 l1 l2 e
+    simp only [hlen] at l1 l2
+    exact ag.slot_inj s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 l1 l2 e
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    rw [(hP _ _).1, (hP _ _).2]
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      exact ag.shape s1 i1 a1 n1 held h1 found
+    · exact ag.shape s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      obtain ⟨o2, -, rfl⟩ := Block.less_some (Option.some.inj f)
+      exact ag.sec8 _ _ _ _ held h1 found
+    · exact ag.sec8 s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      obtain ⟨o2, ho2, rfl⟩ := Block.less_some (Option.some.inj f)
+      exact Ownership.small_less (ag.owned _ _ _ _ held hi found) ho2
+    · exact ag.owned s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 h1 l1
+    simp only [hlen] at l1
+    have : (b'.holdings.lots R.taxable).length = (b.holdings.lots R.taxable).length := by
+      rw [hbl, lots_set_len]
+    rw [this]
+    exact ag.slot_lt s1 i1 a1 n1 h1 l1
+  · intro s1 i1 a1 n1 h1 l1
+    simp only [hlen] at l1
+    rw [hL, hhL]
+    by_cases e : s1 = s ∧ i1 = i ∧ a1 = a ∧ n1 = slot
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      simp only [and_self, ↓reduceIte]
+      cases hl : held.less shares with
+      | none => rw [hless_none hl]; intro y' h; cases h
+      | some blk =>
+        obtain ⟨y2, hy2', h1', h2'⟩ := hless_some blk hl
+        rw [hy2']
+        exact ⟨y2, rfl, h1', h2'⟩
+    · have ne : slotOf s1 i1 a1 n1 ≠ slotOf s i a slot := fun h => e (by
+        obtain ⟨h1', h2', h3', h4'⟩ := ag.slot_inj s1 i1 a1 n1 s i a slot h1 hi l1 hlt h
+        exact ⟨h1', h2', h3', h4'⟩)
+      simp only [e, ne, ↓reduceIte]
+      exact ag.blocks s1 i1 a1 n1 h1 l1
+  · intro j' s' i' m' hi'
+    rw [hbrec'']
+    have hwm : (y.taken shares pos2).owners.weightOf (R.person m') =
+        (held.taken shares pos).owners.weightOf m'.val := hw m'
+    by_cases e : s' = s ∧ i' = i
+    · obtain ⟨rfl, rfl⟩ := e
+      rw [setShard_apply]
+      simp only [and_self, ↓reduceIte]
+      have hD : Dom j' i' c.holdings.lots = Dom j' i' (bs s' i').holdings.lots :=
+        Dom_congr (fun a'' => by rw [hcl, lots_set_len])
+      rw [hcrec, hD, hwm]
+      exact (Record.Cov.leave (ag.recs j' s' i' m' hi') (hk j').2 (inj1 j') _).1
+    · rw [setShard_apply]
+      simp only [e, ↓reduceIte]
+      have far : ∀ k, Dom j' i' (bs s' i').holdings.lots k →
+          R.key slotOf s' i' k ≠ R.key slotOf s i ((bs s i).keyOf a slot held.security j') := fun k hk' h =>
+        e (by obtain ⟨h1, h2, -⟩ := key_eq ag hi hi' (hk j').2 hk' h; exact ⟨h1, h2⟩)
+      exact (ag.recs j' s' i' m' hi').leave_far far _
 
 variable [DecidableEq J] in
 /-- **Every operation of the death's scripts is the same operation on the household**, with its keys
@@ -912,63 +1581,106 @@ theorem Agree.of_eq (ag : R.Agree slotOf cnt bs b) {bs' : Fin 2 → ℕ → Rust
   ag.congr (fun s i hi => by rw [h s i hi]) (fun s i hi => by rw [h s i hi]) (fun s i hi => by rw [h s i hi])
     (fun s i hi => by rw [h s i hi]) rfl rfl rfl rfl
 
+/-- What a step of a shard's script must come to in the household, for a family of operations `K`:
+a household script that the household reads the shard after, whose cash in the taxable account
+rises by `δ op` and whose changes are related (`Q`) to the shard's. -/
+def StepReads (R : Reading J P Sec N) [DecidableEq J] (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ)
+    (cnt : Fin 2 → ℕ) (K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop) (δ : Books.Op (Fin 2) ℕ Acct ℕ → ℕ)
+    (Q : (Fin 2 → ℕ → Change) → (J → P → Change) → Prop) : Prop :=
+  ∀ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b →
+    ∀ (s : Fin 2) (i : ℕ), i < cnt s → ∀ op, K i op → ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change),
+      (bs s i).step op = some (c, ch) →
+      ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+        b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
+          b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable + δ op) ∧
+          Q ch k'
+
+theorem cash_add {α : Type} [DecidableEq α] (f : α → ℕ) (t : α) (x y : ℕ) :
+    Function.update (Function.update f t (f t + x)) t (f t + x + y) =
+      Function.update f t (f t + (x + y)) := by
+  rw [Function.update_idem, add_assoc]
+
+/-- The first `n` of a family, added up in order. -/
+def sumUpTo {β : Type} [Zero β] [Add β] (k : ℕ → β) : ℕ → β
+  | 0 => 0
+  | n + 1 => sumUpTo k n + k n
+
+theorem sumUpTo_gain (k : ℕ → Fin 2 → ℕ → Change) (n : ℕ) (j : Fin 2) (d : ℕ) :
+    (sumUpTo k n j d).gain = ∑ i ∈ Finset.range n, (k i j d).gain := by
+  induction n with
+  | zero => simp [sumUpTo]
+  | succ n ih =>
+    simp only [sumUpTo, Pi.add_apply, Change.gain_add, ih, Finset.sum_range_succ]
+
 variable [DecidableEq J] in
-/-- **A script of one shard is a script of the household.** -/
-theorem Agree.run {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
+/-- **A script of one shard is a script of the household**, for any family of operations whose steps
+read (`StepReads`): the household's script is the shard's, each operation translated in turn. -/
+theorem Agree.runG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ : Books.Op (Fin 2) ℕ Acct ℕ → ℕ}
+    {Q : (Fin 2 → ℕ → Change) → (J → P → Change) → Prop} (hQ0 : Q 0 0)
+    (hQ : ∀ ch k ch' k', Q ch k → Q ch' k' → Q (ch + ch') (k + k'))
+    (hS : StepReads R slotOf cnt K δ Q (Z := Z) (W := W)) {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
     ∀ (l : List (Books.Op (Fin 2) ℕ Acct ℕ)) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
-      (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b → (∀ op ∈ l, Kind i op) →
+      (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b → (∀ op ∈ l, K i op) →
       ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change), (bs s i).run l = some (c, ch) →
       ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
         b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
-          b'.holdings.cash = b.holdings.cash ∧ ∀ d, d < 2 → (k' R.canada (R.who d)).gain = (ch 1 d).gain
+          b'.holdings.cash = Function.update b.holdings.cash R.taxable
+            (b.holdings.cash R.taxable + (l.map δ).sum) ∧ Q ch k'
   | [], bs, b, ag, _, c, ch, hrun => by
     simp only [Books.run, Option.some.injEq, Prod.mk.injEq] at hrun
     obtain ⟨rfl, rfl⟩ := hrun
-    refine ⟨[], b, 0, rfl, ?_, rfl, fun d _ => rfl⟩
+    refine ⟨[], b, 0, rfl, ?_, by simp, hQ0⟩
     simpa [setShard] using ag
   | op :: rest, bs, b, ag, hk, c, ch, hrun => by
     obtain ⟨⟨c1, ch1⟩, hst, hrest⟩ := Option.bind_eq_some_iff.mp hrun
     obtain ⟨⟨c2, ch2⟩, hr2, he⟩ := Option.map_eq_some_iff.mp hrest
     simp only [Prod.mk.injEq] at he
     obtain ⟨rfl, rfl⟩ := he
-    obtain ⟨e1, b1, k1, he1, ag1, hc1, hg1⟩ := ag.step hi (hk op (by simp)) hst
+    obtain ⟨e1, b1, k1, he1, ag1, hc1, hg1⟩ := hS bs b ag s i hi op (hk op (by simp)) c1 ch1 hst
     have hsh : (setShard bs s i c1) s i = c1 := by simp [setShard_apply]
     rw [← hsh] at hr2
     obtain ⟨e2, b2, k2, he2, ag2, hc2, hg2⟩ :=
-      Agree.run hi rest (setShard bs s i c1) b1 ag1 (fun o ho => hk o (by simp [ho])) c2 ch2 hr2
+      Agree.runG hQ0 hQ hS hi rest (setShard bs s i c1) b1 ag1 (fun o ho => hk o (by simp [ho])) c2 ch2 hr2
     rw [setShard_setShard] at ag2
-    refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, by rw [hc2, hc1], fun d hd => ?_⟩
+    refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, ?_, hQ _ _ _ _ hg1 hg2⟩
     · rw [Books.run_append, he1]
       simp [he2]
-    · have a1 := hg1 d hd
-      have a2 := hg2 d hd
-      simp only [Pi.add_apply, Change.gain_add, a1, a2]
+    · rw [hc2, hc1]
+      simp only [List.map_cons, List.sum_cons, Function.update_self]
+      rw [cash_add]
 
 variable [DecidableEq J] in
-/-- **The scripts of the first `n` shards of a sleeve are a script of the household**, which realizes in
-Canada on each owner the sum of what the shards realized there. -/
-theorem Agree.compose (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
-    (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
-    (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds e) :
+/-- **The scripts of the first `n` shards of a sleeve are a script of the household**: the shards' scripts
+one after another, shard 0 first and each shard's own script in its order, translated operation by
+operation. Cash in the taxable account rises by the sum of the shards' `δ`; the changes are related by
+`Q` to the sum of the shards'. -/
+theorem Agree.composeG {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {δ : Books.Op (Fin 2) ℕ Acct ℕ → ℕ}
+    {Q : (Fin 2 → ℕ → Change) → (J → P → Change) → Prop} (hQ0 : Q 0 0)
+    (hQ : ∀ ch k ch' k', Q ch k → Q ch' k' → Q (ch + ch') (k + k'))
+    (hS : StepReads R slotOf cnt K δ Q (Z := Z) (W := W)) (ag : R.Agree slotOf cnt bs b) (s : Fin 2)
+    (bm : ℕ → RustSpecBooks 2 Z) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
+    (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds K e) :
     ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
       b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
-        b'.holdings.cash = b.holdings.cash ∧
-        ∀ d, d < 2 → (k' R.canada (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i 1 d).gain := by
+        b'.holdings.cash = Function.update b.holdings.cash R.taxable
+          (b.holdings.cash R.taxable + ∑ i ∈ Finset.range (cnt s), ((e i).map δ).sum) ∧
+        Q (sumUpTo k (cnt s)) k' := by
   have key : ∀ n, n ≤ cnt s → ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W)
       (k' : J → P → Change), b.run e' = some (b', k') ∧
         R.Agree slotOf cnt (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b' ∧
-        b'.holdings.cash = b.holdings.cash ∧
-        ∀ d, d < 2 → (k' R.canada (R.who d)).gain = ∑ i ∈ Finset.range n, (k i 1 d).gain := by
+        b'.holdings.cash = Function.update b.holdings.cash R.taxable
+          (b.holdings.cash R.taxable + ∑ i ∈ Finset.range n, ((e i).map δ).sum) ∧
+        Q (sumUpTo k n) k' := by
     intro n
     induction n with
     | zero =>
       intro _
-      refine ⟨[], b, 0, rfl, ?_, rfl, fun d _ => by simp⟩
+      refine ⟨[], b, 0, rfl, ?_, by simp, hQ0⟩
       simpa using ag
     | succ n ih =>
       intro hn
       obtain ⟨e1, b1, k1, he1, ag1, hc1, hg1⟩ := ih (by omega)
-      obtain ⟨e2, b2, k2, he2, ag2, hc2, hg2⟩ := Agree.run (R := R) (by omega : n < cnt s) (e n)
+      obtain ⟨e2, b2, k2, he2, ag2, hc2, hg2⟩ := Agree.runG (R := R) hQ0 hQ hS (by omega : n < cnt s) (e n)
         (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b1 ag1 (hk n) (bm n) (k n)
         (by simpa using hrun n (by omega))
       have heq : setShard (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') s n (bm n) =
@@ -984,15 +1696,513 @@ theorem Agree.compose (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → R
             · simp [h1, h3, show ¬ i' < n + 1 by omega, h2]
         · simp [h1]
       rw [heq] at ag2
-      refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, by rw [hc2, hc1], fun d hd => ?_⟩
+      refine ⟨e1 ++ e2, b2, k1 + k2, ?_, ag2, ?_, ?_⟩
       · rw [Books.run_append, he1]
         simp [he2]
-      · simp only [Pi.add_apply, Change.gain_add, hg1 d hd, hg2 d hd, Finset.sum_range_succ]
+      · rw [hc2, hc1]
+        simp only [Function.update_self]
+        rw [cash_add, Finset.sum_range_succ]
+      · exact hQ _ _ _ _ hg1 hg2
   obtain ⟨e', b', k', h1, h2, h3, h4⟩ := key (cnt s) le_rfl
   refine ⟨e', b', k', h1, h2.of_eq (fun s' i' hi' => ?_), h3, h4⟩
   by_cases h : s' = s
   · subst h; simp [hi']
   · simp [h]
+
+/-- What the death needs of a household script, as a relation on the changes. -/
+def DeathQ (R : Reading J P Sec N) (ch : Fin 2 → ℕ → Change) (k : J → P → Change) : Prop :=
+  ∀ d, d < 2 → (k R.canada (R.who d)).gain = (ch 1 d).gain
+
+variable [DecidableEq J] in
+theorem deathReads : StepReads R slotOf cnt (fun i op => Kind i op) (fun _ => 0) (DeathQ R) (Z := Z) (W := W) := by
+  intro bs b ag s i hi op hk c ch hst
+  obtain ⟨e', b', k', he, ag', hc, hg⟩ := ag.step hi hk hst
+  exact ⟨e', b', k', he, ag', by simp [hc], hg⟩
+
+variable [DecidableEq J] in
+/-- **A script of one shard is a script of the household.** -/
+theorem Agree.run {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
+    ∀ (l : List (Books.Op (Fin 2) ℕ Acct ℕ)) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
+      (b : Books J P (Fin N) Sec W), R.Agree slotOf cnt bs b → (∀ op ∈ l, Kind i op) →
+      ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change), (bs s i).run l = some (c, ch) →
+      ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+        b.run e' = some (b', k') ∧ R.Agree slotOf cnt (setShard bs s i c) b' ∧
+          b'.holdings.cash = b.holdings.cash ∧ ∀ d, d < 2 → (k' R.canada (R.who d)).gain = (ch 1 d).gain := by
+  intro l bs b ag hk c ch hrun
+  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
+    Agree.runG (R := R) (K := fun i op => Kind i op) (Q := DeathQ R)
+      (fun d _ => by simp) (fun ch k ch' k' h h' d hd => by simp [h d hd, h' d hd]) deathReads hi l bs b ag hk c ch hrun
+  refine ⟨e', b', k', he, ag', ?_, hq⟩
+  rw [hc]; simp
+
+variable [DecidableEq J] in
+/-- **The scripts of the first `n` shards of a sleeve are a script of the household**, which realizes in
+Canada on each owner the sum of what the shards realized there. -/
+theorem Agree.compose (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
+    (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
+    (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds Kind e) :
+    ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
+        b'.holdings.cash = b.holdings.cash ∧
+        ∀ d, d < 2 → (k' R.canada (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i 1 d).gain := by
+  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
+    Agree.composeG (R := R) (K := fun i op => Kind i op) (Q := DeathQ R)
+      (fun d _ => by simp) (fun ch k ch' k' h h' d hd => by simp [h d hd, h' d hd]) deathReads ag s bm e k hrun hk
+  refine ⟨e', b', k', he, ag', ?_, fun d hd => ?_⟩
+  · rw [hc]; simp
+  · rw [hq d hd, sumUpTo_gain]
+
+theorem fin2_cases (j : Fin 2) : j = 0 ∨ j = 1 := by fin_cases j <;> simp
+
+variable [DecidableEq J] in
+/-- **A purchase into a new slot of a shard is the purchase of the household's taxable account** of the
+renamed security, into a new household slot. `slotOf` is extended by the one new pair, the shard's new slot
+`n` (the length of its account's slots) standing for the household's new slot (the length of the taxable
+account's); every old slot keeps its household slot. The shard's account `a` is the purchase account:
+its holding's owners are the taxable account's, named alike (`hown`), and it keys the US by lot and
+Canada by pool (`hshape`). The household's cash falls by `paid`, as the shard's account's does. -/
+theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
+    {sec : ℕ} {date : Date} {shares paid : ℕ} {cost : Fin 2 → ℕ} {c : RustSpecBooks 2 Z}
+    {ch : Fin 2 → ℕ → Change}
+    (hst : (bs s i).step (.acquire a sec date shares paid cost) = some (c, ch)) (hsec : sec / 8 = i)
+    (hshape : (bs s i).pools 0 ((bs s i).holdings.wrapper a) = false ∧
+      (bs s i).pools 1 ((bs s i).holdings.wrapper a) = true)
+    (hsmall : ∀ x ∈ ((bs s i).holdings.holding a).ownership.owners, x.1 < 2)
+    (hown : Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
+      ((bs s i).holdings.holding a).ownership)
+    (hpaid : paid ≤ b.holdings.cash R.taxable) :
+    ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.step (.acquire R.taxable (R.secOf s sec) date shares paid (R.proceeds cost)) = some (b', k') ∧
+      R.Agree (extendSlot slotOf s i a ((bs s i).holdings.lots a).length
+        (b.holdings.lots R.taxable).length) cnt (setShard bs s i c) b' ∧
+      c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - paid) ∧
+      b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paid) ∧
+      ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d := by
+  have hst' : (bs s i).acquire a sec date shares paid cost = some (c, ch) := hst
+  obtain ⟨pos, pf, wd, hch, hcp, hcr, hck⟩ := Books.acquire_inv hst'
+  obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ wd
+  obtain ⟨b', k', hb'⟩ := Books.acquire_of b R.taxable (R.secOf s sec) date shares paid (R.proceeds cost) pos hpaid
+  obtain ⟨pos2, pf2, wd2, hbh, hbp, hbr, hbk⟩ := Books.acquire_inv hb'
+  obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ wd2
+  have hcl : c.holdings.lots = Function.update (bs s i).holdings.lots a
+      ((bs s i).holdings.lots a ++ [some ((bs s i).holdings.block a sec date shares pos)]) := by rw [hch]; rfl
+  have hbl : b'.holdings.lots = Function.update b.holdings.lots R.taxable
+      (b.holdings.lots R.taxable ++ [some (b.holdings.block R.taxable (R.secOf s sec) date shares pos2)]) := by
+    rw [hbh]; rfl
+  have hcc : c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - paid) := by
+    rw [hch]; rfl
+  have hbc : b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paid) := by
+    rw [hbh]; rfl
+  have hcw : c.holdings.wrapper = (bs s i).holdings.wrapper := by rw [hch]; rfl
+  have hbw : b'.holdings.wrapper = b.holdings.wrapper := by rw [hbh]; rfl
+  have tM : Ownership.MapsTo R.who (b.holdings.block R.taxable (R.secOf s sec) date shares pos2).owners
+      ((bs s i).holdings.block a sec date shares pos).owners := hown.apportion shares pos
+  have tsmall : ∀ e ∈ ((bs s i).holdings.block a sec date shares pos).owners.owners, e.1 < 2 :=
+    Ownership.small_divide hsmall shares
+  have hf : ∀ m m', m < 2 → m' < 2 → R.who m = R.who m' → m = m' := fun m m' hm hm' h => R.who_inj hm hm' h
+  have hw : ∀ m : Fin 2, (b.holdings.block R.taxable (R.secOf s sec) date shares pos2).owners.weightOf (R.person m) =
+      ((bs s i).holdings.block a sec date shares pos).owners.weightOf m.val := fun m => by
+    have := tM.weightOf hf tsmall m.2
+    rwa [R.who_eq m.2] at this
+  have hpart : ∀ (m : Fin 2) (n : ℕ), (b.holdings.block R.taxable (R.secOf s sec) date shares pos2).owners.partOf n (R.person m) =
+      ((bs s i).holdings.block a sec date shares pos).owners.partOf n m.val := fun m n => by
+    have := tM.partOf hf tsmall n m.2
+    rwa [R.who_eq m.2] at this
+  refine ⟨b', k', by simpa [Books.step] using hb', ?_, hcc, hbc, ?_⟩
+  swap
+  · intro j d hd
+    rw [hbk, hck]
+    simp only [R.who_eq hd, R.proceeds_country]
+    rw [hpart ⟨d, hd⟩]
+  have hcp' : c.pools = (bs s i).pools := hcp
+  have hbp' : b'.pools = b.pools := hbp
+  set blkS := (bs s i).holdings.block a sec date shares pos with hblkS
+  set blkH := b.holdings.block R.taxable (R.secOf s sec) date shares pos2 with hblkH
+  set lenS := ((bs s i).holdings.lots a).length with hlenS
+  set lenH := (b.holdings.lots R.taxable).length with hlenH
+  have hkS0 : (bs s i).keyOf a lenS sec 0 = .lot a lenS := by simp [Books.keyOf, Key.of, hshape.1]
+  have hkS1 : (bs s i).keyOf a lenS sec 1 = .pool sec := by simp [Books.keyOf, Key.of, hshape.2]
+  have hkH0 : b.keyOf R.taxable lenH (R.secOf s sec) (R.country 0) = .lot R.taxable lenH := by
+    simp [Books.keyOf, Key.of, R.country_zero, ag.us_lot]
+  have hkH1 : b.keyOf R.taxable lenH (R.secOf s sec) (R.country 1) = .pool (R.secOf s sec) := by
+    simp [Books.keyOf, Key.of, R.country_one, ag.ca_pool]
+  have hhk : ∀ j : Fin 2, b.keyOf R.taxable lenH (R.secOf s sec) (R.country j) =
+      R.key (extendSlot slotOf s i a lenS lenH) s i ((bs s i).keyOf a lenS sec j) := by
+    intro j
+    fin_cases j
+    · simp [hkH0, hkS0, Reading.key, extendSlot]
+    · simp [hkH1, hkS1, Reading.key]
+  have hlen : ∀ s' i' a', (((setShard bs s i c) s' i').holdings.lots a').length =
+      ((bs s' i').holdings.lots a').length + if s' = s ∧ i' = i ∧ a' = a then 1 else 0 := by
+    intro s' i' a'
+    rw [setShard_apply]
+    by_cases e : s' = s ∧ i' = i
+    · obtain ⟨rfl, rfl⟩ := e
+      simp only [and_self, ↓reduceIte, true_and, hcl, lots_app_len]
+    · have e' : ¬(s' = s ∧ i' = i ∧ a' = a) := fun h => e ⟨h.1, h.2.1⟩
+      simp [e, e']
+  have hL : ∀ s' i' a' n', (((setShard bs s i c) s' i').holdings.lots a')[n']? =
+      if s' = s ∧ i' = i ∧ a' = a ∧ n' = lenS then some (some blkS)
+      else ((bs s' i').holdings.lots a')[n']? := by
+    intro s' i' a' n'
+    rw [setShard_apply]
+    by_cases e : s' = s ∧ i' = i
+    · obtain ⟨rfl, rfl⟩ := e
+      simp only [and_self, ↓reduceIte, hcl, true_and, lots_app_apply]
+      rfl
+    · have e' : ¬(s' = s ∧ i' = i ∧ a' = a ∧ n' = lenS) := fun h => e ⟨h.1, h.2.1⟩
+      simp only [e, e', ↓reduceIte]
+  have hP : ∀ s' i', (setShard bs s i c s' i').pools = (bs s' i').pools ∧
+      (setShard bs s i c s' i').holdings.wrapper = (bs s' i').holdings.wrapper := by
+    intro s' i'
+    rw [setShard_apply]
+    split_ifs with e
+    · obtain ⟨rfl, rfl⟩ := e; exact ⟨hcp', hcw⟩
+    · exact ⟨rfl, rfl⟩
+  have hbllen : (b'.holdings.lots R.taxable).length = lenH + 1 := by
+    rw [hbl, lots_app_len]; simp; rfl
+  have hhL : ∀ n', (b'.holdings.lots R.taxable)[n']? =
+      if n' = lenH then some (some blkH) else (b.holdings.lots R.taxable)[n']? := by
+    intro n'
+    rw [hbl, lots_app_apply]
+    simp
+    rfl
+  have hold : ∀ s' i' a' n', i' < cnt s' → n' < (((setShard bs s i c) s' i').holdings.lots a').length →
+      ¬(s' = s ∧ i' = i ∧ a' = a ∧ n' = lenS) → n' < ((bs s' i').holdings.lots a').length := by
+    intro s' i' a' n' _ l e
+    rw [hlen] at l
+    by_cases h : s' = s ∧ i' = i ∧ a' = a
+    · simp only [h, and_self, ↓reduceIte] at l
+      have : s' = s ∧ i' = i ∧ a' = a ∧ n' = lenS ↔ n' = lenS := by simp [h]
+      rw [this] at e
+      obtain ⟨rfl, rfl, rfl⟩ := h
+      omega
+    · simp only [h, ↓reduceIte] at l; omega
+  have hsl : ∀ s' i' a' n', i' < cnt s' → n' < ((bs s' i').holdings.lots a').length →
+      slotOf s' i' a' n' < lenH := fun s' i' a' n' h1 l => ag.slot_lt s' i' a' n' h1 l
+  have hsx : ∀ s' i' a' n', ¬(s' = s ∧ i' = i ∧ a' = a ∧ n' = lenS) →
+      extendSlot slotOf s i a lenS lenH s' i' a' n' = slotOf s' i' a' n' := by
+    intro s' i' a' n' e
+    simp [extendSlot, e]
+  have hsn : extendSlot slotOf s i a lenS lenH s i a lenS = lenH := by simp [extendSlot]
+  refine
+    { us_lot := by rw [hbp', hbw]; exact ag.us_lot
+      ca_pool := by rw [hbp', hbw]; exact ag.ca_pool
+      slot_inj := ?_
+      shape := ?_
+      sec8 := ?_
+      owned := ?_
+      slot_lt := ?_
+      blocks := ?_
+      recs := ?_ }
+  · intro s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 l1 l2 e
+    by_cases e1 : s1 = s ∧ i1 = i ∧ a1 = a ∧ n1 = lenS
+    · by_cases e2 : s2 = s ∧ i2 = i ∧ a2 = a ∧ n2 = lenS
+      · obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := e2
+        exact ⟨rfl, rfl, rfl, rfl⟩
+      · have := hsl s2 i2 a2 n2 h2 (hold s2 i2 a2 n2 h2 l2 e2)
+        rw [hsx s2 i2 a2 n2 e2] at e
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+        rw [hsn] at e
+        omega
+    · by_cases e2 : s2 = s ∧ i2 = i ∧ a2 = a ∧ n2 = lenS
+      · have := hsl s1 i1 a1 n1 h1 (hold s1 i1 a1 n1 h1 l1 e1)
+        rw [hsx s1 i1 a1 n1 e1] at e
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := e2
+        rw [hsn] at e
+        omega
+      · rw [hsx _ _ _ _ e1, hsx _ _ _ _ e2] at e
+        exact ag.slot_inj s1 i1 a1 n1 s2 i2 a2 n2 h1 h2 (hold _ _ _ _ h1 l1 e1) (hold _ _ _ _ h2 l2 e2) e
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    rw [(hP _ _).1, (hP _ _).2]
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      exact hshape
+    · exact ag.shape s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    split_ifs at f with e
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e
+      simp only [Option.some.injEq] at f
+      subst f
+      exact hsec
+    · exact ag.sec8 s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 blk h1 f
+    rw [hL] at f
+    split_ifs at f with e
+    · simp only [Option.some.injEq] at f
+      subst f
+      exact tsmall
+    · exact ag.owned s1 i1 a1 n1 blk h1 f
+  · intro s1 i1 a1 n1 h1 l1
+    rw [hbllen]
+    by_cases e1 : s1 = s ∧ i1 = i ∧ a1 = a ∧ n1 = lenS
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+      rw [hsn]; omega
+    · rw [hsx _ _ _ _ e1]
+      have := hsl s1 i1 a1 n1 h1 (hold _ _ _ _ h1 l1 e1)
+      omega
+  · intro s1 i1 a1 n1 h1 l1
+    rw [hL, hhL]
+    by_cases e1 : s1 = s ∧ i1 = i ∧ a1 = a ∧ n1 = lenS
+    · obtain ⟨rfl, rfl, rfl, rfl⟩ := e1
+      simp only [and_self, ↓reduceIte, hsn]
+      exact ⟨blkH, rfl, rfl, tM⟩
+    · have lt := hsl s1 i1 a1 n1 h1 (hold _ _ _ _ h1 l1 e1)
+      have ne : extendSlot slotOf s i a lenS lenH s1 i1 a1 n1 ≠ lenH := by
+        rw [hsx _ _ _ _ e1]; omega
+      simp only [e1, ne, ↓reduceIte]
+      rw [hsx _ _ _ _ e1]
+      exact ag.blocks s1 i1 a1 n1 h1 (hold _ _ _ _ h1 l1 e1)
+  · have hDomNew : ∀ (j' : Fin 2) k, Dom j' i c.holdings.lots k →
+        Dom j' i (bs s i).holdings.lots k ∨ k = (bs s i).keyOf a lenS sec j' := by
+      intro j' k hk
+      cases k with
+      | pool p => left; simpa [Dom] using hk
+      | lot a'' n'' =>
+        simp only [Dom, hcl, lots_app_len] at hk
+        obtain ⟨hj, hn⟩ := hk
+        by_cases ha : a'' = a
+        · subst ha
+          simp only [↓reduceIte] at hn
+          by_cases hnl : n'' < lenS
+          · left; exact ⟨hj, hnl⟩
+          · right
+            have : n'' = lenS := by omega
+            subst hj; rw [hkS0, this]
+        · left; simp only [ha, ↓reduceIte, add_zero] at hn; exact ⟨hj, hn⟩
+    have hκdom : ∀ j' : Fin 2, Dom j' i c.holdings.lots ((bs s i).keyOf a lenS sec j') := by
+      intro j'
+      rcases fin2_cases j' with rfl | rfl
+      · rw [hkS0]; simp only [Dom, hcl, lots_app_len, ↓reduceIte, true_and]; omega
+      · simp [hkS1, Dom, hsec]
+    have hinj : ∀ (j' : Fin 2) k, Dom j' i c.holdings.lots k →
+        R.key (extendSlot slotOf s i a lenS lenH) s i k =
+          R.key (extendSlot slotOf s i a lenS lenH) s i ((bs s i).keyOf a lenS sec j') →
+        k = (bs s i).keyOf a lenS sec j' := by
+      intro j' k hk e
+      rcases fin2_cases j' with rfl | rfl
+      · rw [hkS0] at e ⊢
+        cases k with
+        | pool p => simp [Dom] at hk
+        | lot a'' n'' =>
+          simp only [Reading.key, Key.lot.injEq, true_and] at e
+          by_contra ne
+          have ne' : ¬(s = s ∧ i = i ∧ a'' = a ∧ n'' = lenS) := fun h => ne (by
+            obtain ⟨-, -, rfl, rfl⟩ := h; rfl)
+          rw [hsx _ _ _ _ ne'] at e
+          have hlt : n'' < ((bs s i).holdings.lots a'').length := by
+            have := hold s i a'' n'' hi (by
+              simp only [Dom, hcl, lots_app_len] at hk
+              rw [hlen]; simpa using hk.2) ne'
+            exact this
+          have := hsl s i a'' n'' hi hlt
+          omega
+      · rw [hkS1] at e ⊢
+        cases k with
+        | lot a'' n'' => simp [Dom] at hk
+        | pool p =>
+          simp only [Reading.key, Key.pool.injEq] at e
+          obtain ⟨-, h2⟩ := R.secOf_inj _ _ _ _ e
+          rw [h2]
+    have hphi : ∀ (j' : Fin 2) k, Dom j' i (bs s i).holdings.lots k →
+        R.key slotOf s i k = R.key (extendSlot slotOf s i a lenS lenH) s i k := by
+      intro j' k hk
+      cases k with
+      | pool p => rfl
+      | lot a'' n'' =>
+        simp only [Dom] at hk
+        have ne' : ¬(s = s ∧ i = i ∧ a'' = a ∧ n'' = lenS) := fun h => by
+          obtain ⟨-, -, rfl, rfl⟩ := h; exact absurd hk.2 (lt_irrefl _)
+        simp only [Reading.key, hsx _ _ _ _ ne']
+    have hnone : ∀ (j' : Fin 2) k, Dom j' i c.holdings.lots k → ¬ Dom j' i (bs s i).holdings.lots k →
+        (∀ mS, ((bs s i).records j' mS).get k = none) ∧
+        ∀ pm, (b.records (R.country j') pm).get (R.key (extendSlot slotOf s i a lenS lenH) s i k) = none := by
+      intro j' k hk hn
+      rcases hDomNew j' k hk with h | h
+      · exact absurd h hn
+      · subst h
+        rcases fin2_cases j' with rfl | rfl
+        · rw [hkS0]
+          refine ⟨fun mS => ?_, fun pm => ?_⟩
+          · cases hg : ((bs s i).records 0 mS).get (.lot a lenS) with
+            | none => rfl
+            | some lot => exact absurd (lot_opened (bs s i) 0 mS a lenS lot hg) (lt_irrefl _)
+          · simp only [Reading.key, hsn]
+            cases hg : (b.records (R.country 0) pm).get (.lot R.taxable lenH) with
+            | none => rfl
+            | some lot => exact absurd (Books.lot_opened_gen b _ pm _ _ lot hg) (lt_irrefl _)
+        · rw [hkS1] at hn; exact absurd ⟨rfl, hsec⟩ hn
+    intro j' s' i' m' hi'
+    have hbrec : b'.records (R.country j') (R.person m') =
+        if pp : 0 < blkH.owners.weightOf (R.person m') then
+          (b.records (R.country j') (R.person m')).put (b.keyOf R.taxable lenH (R.secOf s sec) (R.country j'))
+            ⟨blkH.owners.weightOf (R.person m'), blkH.owners.partOf (R.proceeds cost (R.country j')) (R.person m'), pp⟩
+        else b.records (R.country j') (R.person m') := by
+      rw [hbr]; rfl
+    have hcrec : c.records j' m'.val =
+        if pp : 0 < blkS.owners.weightOf m'.val then
+          ((bs s i).records j' m'.val).put ((bs s i).keyOf a lenS sec j')
+            ⟨blkS.owners.weightOf m'.val, blkS.owners.partOf (cost j') m'.val, pp⟩
+        else (bs s i).records j' m'.val := by
+      rw [hcr]; rfl
+    by_cases e : s' = s ∧ i' = i
+    · obtain ⟨rfl, rfl⟩ := e
+      rw [setShard_apply]
+      simp only [and_self, ↓reduceIte]
+      have cvS := (ag.recs j' s' i' m' hi').congr_phi (hphi j')
+      have cvN := cvS.grow (S' := Dom j' i' c.holdings.lots) (fun k hk => by
+        by_cases ho : Dom j' i' (bs s' i').holdings.lots k
+        · exact Or.inl ho
+        · exact Or.inr ⟨(hnone j' k hk ho).1 _, (hnone j' k hk ho).2 _⟩)
+      rw [hcrec, hbrec]
+      simp only [R.proceeds_country, hw m', hpart m']
+      by_cases pp : 0 < blkS.owners.weightOf m'.val
+      · simp only [pp, ↓reduceDIte]
+        rw [hhk j']
+        exact cvN.put_new (hκdom j') (hinj j') _
+      · simp only [pp, ↓reduceDIte]
+        exact cvN
+    · rw [setShard_apply]
+      simp only [e, ↓reduceIte]
+      have cvO := (ag.recs j' s' i' m' hi').congr_phi (S := Dom j' i' (bs s' i').holdings.lots)
+        (Φ' := R.key (extendSlot slotOf s i a lenS lenH) s' i') (fun k hk => by
+          cases k with
+          | pool p => rfl
+          | lot a'' n'' =>
+            have ne' : ¬(s' = s ∧ i' = i ∧ a'' = a ∧ n'' = lenS) := fun h => e ⟨h.1, h.2.1⟩
+            simp only [Reading.key, hsx _ _ _ _ ne'])
+      rw [hbrec]
+      by_cases pp : 0 < blkH.owners.weightOf (R.person m')
+      · simp only [pp, ↓reduceDIte]
+        refine cvO.put_far (fun k hk => ?_) _
+        rcases fin2_cases j' with rfl | rfl
+        · rw [hkH0]
+          cases k with
+          | pool p => simp [Dom] at hk
+          | lot a'' n'' =>
+            have ne' : ¬(s' = s ∧ i' = i ∧ a'' = a ∧ n'' = lenS) := fun h => e ⟨h.1, h.2.1⟩
+            simp only [Reading.key, hsx _ _ _ _ ne', ne_eq, Key.lot.injEq, true_and]
+            have := hsl s' i' a'' n'' hi' hk.2
+            omega
+        · rw [hkH1]
+          cases k with
+          | lot a'' n'' => simp [Dom] at hk
+          | pool p =>
+            simp only [Reading.key, ne_eq, Key.pool.injEq]
+            intro h
+            obtain ⟨h1, h2⟩ := R.secOf_inj _ _ _ _ h
+            apply e
+            refine ⟨h1, ?_⟩
+            have := hk.2
+            rw [h2] at this
+            omega
+      · simp only [pp, ↓reduceDIte]
+        exact cvO
+
+/-- **A shard's withdrawal of cash is no operation of the household.** It changes the shard's cash and
+nothing the household reads; the household keeps its books and its cash. -/
+theorem Agree.withdraw (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} {a : Acct} {amt : ℕ}
+    {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
+    (hst : (bs s i).step (.withdraw a amt) = some (c, ch)) :
+    R.Agree slotOf cnt (setShard bs s i c) b ∧ ch = 0 ∧
+      c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - amt) := by
+  have h : ((bs s i).withdraw a amt).map (·, (0 : Fin 2 → ℕ → Change)) = some (c, ch) := hst
+  obtain ⟨c0, h0, he⟩ := Option.map_eq_some_iff.mp h
+  simp only [Prod.mk.injEq] at he
+  obtain ⟨rfl, rfl⟩ := he
+  obtain ⟨hw, hp, hr⟩ := Books.withdraw_accepted _ _ _ _ h0
+  obtain ⟨-, hc⟩ := Holdings.withdraw_accepted _ _ _ _ hw
+  have hsame : ∀ s' i', (setShard bs s i c0 s' i').holdings.lots = (bs s' i').holdings.lots ∧
+      (setShard bs s i c0 s' i').holdings.wrapper = (bs s' i').holdings.wrapper ∧
+      (setShard bs s i c0 s' i').pools = (bs s' i').pools ∧
+      (setShard bs s i c0 s' i').records = (bs s' i').records := by
+    intro s' i'
+    rw [setShard_apply]
+    split_ifs with e
+    · obtain ⟨rfl, rfl⟩ := e
+      rw [hc] at *
+      exact ⟨by rw [hc], by rw [hc], hp, hr⟩
+    · exact ⟨rfl, rfl, rfl, rfl⟩
+  refine ⟨ag.congr (fun s' i' _ => (hsame s' i').1) (fun s' i' _ => (hsame s' i').2.1)
+    (fun s' i' _ => (hsame s' i').2.2.1) (fun s' i' _ => (hsame s' i').2.2.2) rfl rfl rfl rfl, rfl, ?_⟩
+  rw [hc]
+
+/-- The operations of a sale's scripts on a shard: sells, and withdrawals that sweep the cash the sells
+leave in the shard. -/
+def SaleKind : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop
+  | _, .sell _ _ _ _ _ => True
+  | _, .withdraw _ _ => True
+  | _, _ => False
+
+/-- Cash a shard's operation brings into the household: what a sale pays. -/
+def saleCash : Books.Op (Fin 2) ℕ Acct ℕ → ℕ
+  | .sell _ _ _ paid _ => paid
+  | _ => 0
+
+/-- A sale's household script realizes what the shards' realized: for each country and each owner,
+the whole change (gain and what left their record). -/
+def SaleQ (R : Reading J P Sec N) (ch : Fin 2 → ℕ → Change) (k : J → P → Change) : Prop :=
+  ∀ (j : Fin 2) d, d < 2 → k (R.country j) (R.who d) = ch j d
+
+theorem Change.fun_add_zero {α β : Type} (k : α → β → Change) : k + 0 = k := by
+  funext x y
+  ext <;> simp [Pi.add_apply]
+
+variable [DecidableEq J] in
+theorem saleReads : StepReads R slotOf cnt SaleKind saleCash (SaleQ R) (Z := Z) (W := W) := by
+  intro bs b ag s i hi op hk c ch hst
+  cases op with
+  | sell a slot shares paid pr =>
+    obtain ⟨b', k', hb', ag', -, hbc, hq⟩ := ag.sell hi hst
+    exact ⟨[.sell R.taxable (slotOf s i a slot) shares paid (R.proceeds pr)], b', k',
+      by simp [Books.run, hb', Change.fun_add_zero], ag', hbc, hq⟩
+  | withdraw a amt =>
+    obtain ⟨ag', rfl, -⟩ := ag.withdraw hst
+    exact ⟨[], b, 0, rfl, ag', by simp [saleCash], fun j d _ => rfl⟩
+  | deposit _ _ => exact hk.elim
+  | transfer _ _ _ => exact hk.elim
+  | acquire _ _ _ _ _ _ => exact hk.elim
+  | split _ _ _ => exact hk.elim
+  | pass _ _ _ _ _ => exact hk.elim
+  | defer _ _ _ _ _ => exact hk.elim
+  | deny _ _ _ => exact hk.elim
+  | stepUp _ _ _ _ _ => exact hk.elim
+  | deemSale _ _ _ _ _ => exact hk.elim
+  | retitle _ => exact hk.elim
+
+theorem sumUpTo_left (k : ℕ → Fin 2 → ℕ → Change) (n : ℕ) (j : Fin 2) (d : ℕ) :
+    (sumUpTo k n j d).left = ∑ i ∈ Finset.range n, (k i j d).left := by
+  induction n with
+  | zero => simp [sumUpTo]
+  | succ n ih =>
+    simp only [sumUpTo, Pi.add_apply, Change.left_add, Finset.sum_range_succ, ih]
+
+variable [DecidableEq J] in
+/-- **A sale's scripts on the first shards of a sleeve are a script of the household.** The household's
+script is the shards' scripts one after another (shard 0's first, each in the order it was sold),
+each sell renamed to the taxable account's slot and each sweep dropped. Each owner realizes in each
+country, in the household, the sum of what the shards realized for them there: gain and what left
+their record, both countries. The taxable account's cash rises by what the sales paid; the
+shards' cash is not read. -/
+theorem Agree.composeSale (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
+    (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change)
+    (hrun : ∀ i, i < cnt s → (bs s i).run (e i) = some (bm i, k i)) (hk : Kinds SaleKind e) :
+    ∃ (e' : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.run e' = some (b', k') ∧ R.Agree slotOf cnt (Function.update bs s bm) b' ∧
+        b'.holdings.cash = Function.update b.holdings.cash R.taxable
+          (b.holdings.cash R.taxable + ∑ i ∈ Finset.range (cnt s), ((e i).map saleCash).sum) ∧
+        ∀ (j : Fin 2) d, d < 2 →
+          (k' (R.country j) (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i j d).gain ∧
+          (k' (R.country j) (R.who d)).left = ∑ i ∈ Finset.range (cnt s), (k i j d).left := by
+  obtain ⟨e', b', k', he, ag', hc, hq⟩ :=
+    Agree.composeG (R := R) (K := SaleKind) (Q := SaleQ R)
+      (fun j d _ => rfl) (fun ch k ch' k' h h' j d hd => by simp [h j d hd, h' j d hd]) saleReads ag s bm e k hrun hk
+  refine ⟨e', b', k', he, ag', hc, fun j d hd => ?_⟩
+  rw [hq j d hd, sumUpTo_gain, sumUpTo_left]
+  exact ⟨rfl, rfl⟩
 
 end Reading
 

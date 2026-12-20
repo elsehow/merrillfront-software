@@ -41,28 +41,31 @@ def Kind (i : ℕ) : Books.Op (Fin 2) ℕ Acct ℕ → Prop
       h = Function.update h0 a (Holding.inCommon (sole heir))
   | _ => False
 
-/-- Every operation of every shard's script is of these kinds. -/
-def Kinds (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) : Prop := ∀ i, ∀ op ∈ e i, Kind i op
+/-- Every operation of every shard's script is of the kind `K` says. -/
+def Kinds (K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) : Prop :=
+  ∀ i, ∀ op ∈ e i, K i op
 
 /-- The ledger of a walk: the books `bk i` of each shard stand for the real shards, and the
 script `e i` carries the books `bs i` before the walk to them, with the changes `k i`; the scripts
-consist of the kinds of operation above. -/
-def Walk (shards : Slice books.Books) (bs bk : ℕ → RustSpecBooks 2 W)
+consist of the kinds of operation `K` says (the death's `Kind`, a sale's own, ...). -/
+def Walk (K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop) (shards : Slice books.Books) (bs bk : ℕ → RustSpecBooks 2 W)
     (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change) : Prop :=
   (∀ i raw, shards.val[i]? = some raw → ShardOk raw (bk i)) ∧
-    (∀ i, (bs i).run (e i) = some (bk i, k i)) ∧ Kinds e
+    (∀ i, (bs i).run (e i) = some (bk i, k i)) ∧ Kinds K e
 
-theorem walk_start (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
+theorem walk_start {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} (shards : Slice books.Books)
+    (bs : ℕ → RustSpecBooks 2 W)
     (ok : ∀ i raw, shards.val[i]? = some raw → ShardOk raw (bs i)) :
-    Walk shards bs bs (fun _ => []) (fun _ => 0) := ⟨ok, fun _ => rfl, fun _ _ h => absurd h (by simp)⟩
+    Walk K shards bs bs (fun _ => []) (fun _ => 0) := ⟨ok, fun _ => rfl, fun _ _ h => absurd h (by simp)⟩
 
 /-- One more operation in shard `i`: the real shard moves to books `c` that the operation reaches. -/
-theorem walk_step {shards shards' : Slice books.Books} {bs bk : ℕ → RustSpecBooks 2 W}
+theorem walk_step {K : ℕ → Books.Op (Fin 2) ℕ Acct ℕ → Prop} {shards shards' : Slice books.Books}
+    {bs bk : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
-    (w : Walk shards bs bk e k) (i : ℕ) (op : Books.Op (Fin 2) ℕ Acct ℕ) (c : RustSpecBooks 2 W)
-    (ch : Fin 2 → ℕ → Change) (ran : (bk i).run [op] = some (c, ch)) (kind : Kind i op)
+    (w : Walk K shards bs bk e k) (i : ℕ) (op : Books.Op (Fin 2) ℕ Acct ℕ) (c : RustSpecBooks 2 W)
+    (ch : Fin 2 → ℕ → Change) (ran : (bk i).run [op] = some (c, ch)) (kind : K i op)
     (ok' : ∀ j raw, shards'.val[j]? = some raw → ShardOk raw (Function.update bk i c j)) :
-    Walk shards' bs (Function.update bk i c) (Function.update e i (e i ++ [op]))
+    Walk K shards' bs (Function.update bk i c) (Function.update e i (e i ++ [op]))
       (Function.update k i (k i + ch)) := by
   refine ⟨ok', fun j => ?_, fun j o ho => ?_⟩
   · by_cases h : j = i
@@ -191,7 +194,7 @@ theorem deem_loop_frame (index : books.lots.Index) (shards : Slice books.Books)
         ∑ p ∈ Finset.range k, deemDelta index died.val V p ≤ 2 ^ 62) :
     books.lots.pass_loop0 inheritBook index shards died quote fx 0#i64 0#usize ⦃ out =>
       ∃ (bk : ℕ → RustSpecBooks 2 W) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ))
-        (k : ℕ → Fin 2 → ℕ → Change), Walk out.2.2.2.2.2.1 bs bk e k ∧
+        (k : ℕ → Fin 2 → ℕ → Change), Walk Kind out.2.2.2.2.2.1 bs bk e k ∧
         (out.2.2.2.2.2.1).length = shards.length ∧
         (∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools) ∧
         (∀ i j m key, ¬ (j = 1 ∧ m = died.val ∧ ∃ p, p < index.pools.val.length ∧
@@ -210,7 +213,7 @@ theorem deem_loop_frame (index : books.lots.Index) (shards : Slice books.Books)
     (measure := fun (x : Slice books.Books × I64 × Usize) => index.pools.val.length - x.2.2.val)
     (inv := fun (x : Slice books.Books × I64 × Usize) =>
       ∃ (bk : ℕ → RustSpecBooks 2 W) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ))
-        (kk : ℕ → Fin 2 → ℕ → Change), Walk x.1 bs bk e kk ∧ x.1.length = shards.length ∧
+        (kk : ℕ → Fin 2 → ℕ → Change), Walk Kind x.1 bs bk e kk ∧ x.1.length = shards.length ∧
         x.2.2.val ≤ index.pools.val.length ∧
         (∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools) ∧
         (∀ i j m key, ¬ (j = 1 ∧ m = died.val ∧ ∃ p, p < x.2.2.val ∧
@@ -415,7 +418,7 @@ theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
         ∑ p ∈ Finset.range k, deemDelta index died.val V p ≤ 2 ^ 62) :
     books.lots.pass_loop0 inheritBook index shards died quote fx 0#i64 0#usize ⦃ out =>
       ∃ (bk : ℕ → RustSpecBooks 2 W) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ))
-        (k : ℕ → Fin 2 → ℕ → Change), Walk out.2.2.2.2.2.1 bs bk e k ∧
+        (k : ℕ → Fin 2 → ℕ → Change), Walk Kind out.2.2.2.2.2.1 bs bk e k ∧
         (out.2.2.2.2.2.1).length = shards.length ∧
         (∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools) ∧
         (∀ i j m key, ¬ (j = 1 ∧ m = died.val ∧ ∃ p, p < index.pools.val.length ∧
