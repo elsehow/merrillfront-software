@@ -79,7 +79,6 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
-mod lot_index;
 mod owners;
 mod wages;
 pub(crate) use books::postings::RATE;

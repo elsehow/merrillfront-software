@@ -14,13 +14,13 @@ open Aeneas Aeneas.Std RustBooks
 
 /-- The physical address of a slot. Pool identifiers in the same shard
 share its account and slot numbering. -/
-def ticketAddress {M : Type} (ticket : lot_index.Ticket M) : ℕ × Usize × Usize :=
+def ticketAddress {M : Type} (ticket : books.lots.Ticket M) : ℕ × Usize × Usize :=
   (ticket.pool.val / 8, ticket.holding, ticket.slot)
 
 /-- An indexed query sees the old shares of its ticket unless the posting
 sold those shares. When it did, the query sees exactly the unsold shares. -/
-theorem indexed_volume_after_posting {W M : Type} {tickets : Slice (lot_index.Ticket M)}
-    {records after : Slice books.Books} {active : ℕ} {ticket other : lot_index.Ticket M}
+theorem indexed_volume_after_posting {W M : Type} {tickets : Slice (books.lots.Ticket M)}
+    {records after : Slice books.Books} {active : ℕ} {ticket other : books.lots.Ticket M}
     {shares j : ℕ} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records active)
     (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt)
@@ -62,7 +62,7 @@ theorem indexed_volume_after_posting {W M : Type} {tickets : Slice (lot_index.Ti
 
 /-- A live active prefix names slots that hold shares. Distinct indices in
 the prefix cannot refer to the same physical slot. -/
-structure LiveTicketPrefix {M : Type} (tickets : Slice (lot_index.Ticket M))
+structure LiveTicketPrefix {M : Type} (tickets : Slice (books.lots.Ticket M))
     (records : Slice books.Books) (active : ℕ) : Prop where
   positive : ∀ (i : ℕ) ticket, i < active → tickets.val[i]? = some ticket →
     0 < indexedVolume records ticket
@@ -72,12 +72,12 @@ structure LiveTicketPrefix {M : Type} (tickets : Slice (lot_index.Ticket M))
 
 /-- The expected full-sale receipt indices and share counts, read at
 opening in the order the production loop visits them. -/
-def openingSaleQuantities {M : Type} (tickets : Slice (lot_index.Ticket M))
+def openingSaleQuantities {M : Type} (tickets : Slice (books.lots.Ticket M))
     (records : Slice books.Books) (active : ℕ) : List (ℕ × ℕ) :=
   (List.range active).reverse.map fun i => (i, (tickets.val[i]?).elim 0 (indexedVolume records))
 
-private theorem earlier_sale_quantities {W M : Type} {tickets : Slice (lot_index.Ticket M)}
-    {records after : Slice books.Books} {i shares : ℕ} {ticket : lot_index.Ticket M} {receipt : books.Sale}
+private theorem earlier_sale_quantities {W M : Type} {tickets : Slice (books.lots.Ticket M)}
+    {records after : Slice books.Books} {i shares : ℕ} {ticket : books.lots.Ticket M} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records (i + 1))
     (live : LiveTicketPrefix tickets records (i + 1))
     (found : tickets.val[i]? = some ticket)
@@ -94,8 +94,8 @@ private theorem earlier_sale_quantities {W M : Type} {tickets : Slice (lot_index
     have read := indexed_volume_after_posting ready posting (inside.trans (Nat.lt_succ_self _)) located
     simp [read, apart]
 
-private theorem earlier_tickets_live {W M : Type} {tickets : Slice (lot_index.Ticket M)}
-    {records after : Slice books.Books} {i shares : ℕ} {ticket : lot_index.Ticket M} {receipt : books.Sale}
+private theorem earlier_tickets_live {W M : Type} {tickets : Slice (books.lots.Ticket M)}
+    {records after : Slice books.Books} {i shares : ℕ} {ticket : books.lots.Ticket M} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records (i + 1))
     (live : LiveTicketPrefix tickets records (i + 1))
     (found : tickets.val[i]? = some ticket)
@@ -114,8 +114,8 @@ private theorem earlier_tickets_live {W M : Type} {tickets : Slice (lot_index.Ti
 from the prefix while leaving every earlier slot live. A full request
 therefore sells once at every opening index. A limited request can stop
 with live tickets only after it has supplied the requested shares. -/
-theorem live_liquidation_history {W M O : Type} {tickets : Slice (lot_index.Ticket M)}
-    {observed : O → Slice books.Books → lot_index.Ticket M → books.Sale → O → Prop}
+theorem live_liquidation_history {W M O : Type} {tickets : Slice (books.lots.Ticket M)}
+    {observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop}
     {full : Bool} {records closing : Slice books.Books} {active left kept remainder : ℕ}
     {state final : O} {sales : List (ℕ × ℕ)}
     (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
@@ -165,10 +165,10 @@ theorem live_liquidation_history {W M O : Type} {tickets : Slice (lot_index.Tick
 /-- The translated scheduled liquidation preserves live retained slots.
 Under its opening index and observer contracts, full mode sells every
 ticket, and limited mode ends with either no request or no tickets. -/
-theorem live_liquidation_replays {W M Q O : Type}
-    (pricing : lot_index.Proceeds Q) (observer : core.ops.function.FnMut O (Slice books.Books × lot_index.Ticket M × books.Sale) Unit)
-    (quote : Q) (full : Bool) (tickets : Slice (lot_index.Ticket M))
-    (observed : O → Slice books.Books → lot_index.Ticket M → books.Sale → O → Prop)
+theorem live_liquidation_replays {W M Q O C : Type}
+    (pricing : books.lots.Proceeds Q) (observer : books.lots.Observe O books.Books (books.lots.Ticket M) books.Sale C)
+    (quote : Q) (full : Bool) (tickets : Slice (books.lots.Ticket M))
+    (observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop)
     (observerReady : O → Slice books.Books → ℕ → Prop)
     (rounded : U64 → U64) (price : ∀ q, pricing.cents quote q = .ok (rounded q))
     (observe : SaleObserverContract saleBook pricing observer quote full tickets indexedVolume ticketSelection
@@ -176,7 +176,7 @@ theorem live_liquidation_replays {W M Q O : Type}
     (records : Slice books.Books) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
     (ready : IndexedBooksReady W tickets records active.val) (live : LiveTicketPrefix tickets records active.val)
     (openingObserver : observerReady state records active.val) :
-    lot_index.liquidate saleBook scheduledTickets pricing observer records tickets active left full quote state ⦃
+    books.lots.liquidate saleBook scheduledTickets observer pricing records tickets active left full quote state ⦃
       out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
         observed tickets.val full records active.val left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
         IndexedBooksReady W tickets out.2.1 out.2.2.1.val ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ∧

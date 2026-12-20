@@ -6410,6 +6410,212 @@ def Books.sell_and_sweep
     ok (sale, self2)
   else ok (sale, self1)
 
+/-- [books::lots::GROUP]
+    Source: 'src/lots.rs', lines 5:0-5:27
+    Visibility: public -/
+@[global_simps, irreducible] def lots.GROUP : Std.Usize := 8#usize
+
+/-- [books::lots::shard]:
+    Source: 'src/lots.rs', lines 10:0-12:1
+    Visibility: public -/
+def lots.shard (pool : Std.Usize) : Result Std.Usize := do
+  pool / lots.GROUP
+
+/-- Trait declaration: [books::lots::SaleBook]
+    Source: 'src/lots.rs', lines 14:0-19:1
+    Visibility: public -/
+structure lots.SaleBook (Self : Type _) (Self_Receipt : Type _) where
+  held : Self → Std.Usize → Std.Usize → Result Std.U64
+  sell : Self → Std.Usize → Std.Usize → Std.U64 → Std.U64 → Result
+    (Self_Receipt × Self)
+
+/-- Trait declaration: [books::lots::Proceeds]
+    Source: 'src/lots.rs', lines 21:0-23:1
+    Visibility: public -/
+structure lots.Proceeds (Self : Type _) where
+  cents : Self → Std.U64 → Result Std.U64
+
+/-- Trait declaration: [books::lots::PoolBook]
+    Source: 'src/lots.rs', lines 25:0-27:1
+    Visibility: public -/
+structure lots.PoolBook (Self : Type _) where
+  pool_entry : Self → Std.Usize → Std.Usize → Result (Std.U64 × Std.U64)
+
+/-- [books::lots::Selection]
+    Source: 'src/lots.rs', lines 29:0-33:1
+    Visibility: public -/
+structure lots.Selection where
+  pool : Std.Usize
+  account : Std.Usize
+  slot : Std.Usize
+
+/-- Trait declaration: [books::lots::SaleTicket]
+    Source: 'src/lots.rs', lines 35:0-37:1
+    Visibility: public -/
+structure lots.SaleTicket (Self : Type _) where
+  select : Self → Result lots.Selection
+
+/-- [books::lots::Ticket]
+    Source: 'src/lots.rs', lines 41:0-46:1
+    Visibility: public -/
+structure lots.Ticket (M : Type _) where
+  holding : Std.Usize
+  slot : Std.Usize
+  pool : Std.Usize
+  metadata : M
+
+/-- [books::lots::{impl books::lots::SaleTicket for books::lots::Ticket<M>}::select]:
+    Source: 'src/lots.rs', lines 49:4-55:5
+    Visibility: public -/
+def lots.Ticket.Insts.BooksLotsSaleTicket.select
+  {M : Type _} (self : lots.Ticket M) : Result lots.Selection := do
+  ok { pool := self.pool, account := self.holding, slot := self.slot }
+
+/-- [books::lots::Sale]
+    Source: 'src/lots.rs', lines 58:0-62:1
+    Visibility: public -/
+structure lots.Sale (R : Type _) where
+  left : Std.U64
+  exhausted : Bool
+  receipt : R
+
+/-- [books::lots::sell_lot]:
+    Source: 'src/lots.rs', lines 65:0-85:1
+    Visibility: public -/
+def lots.sell_lot
+  {B : Type _} {T1 : Type _} {Clause0_Receipt : Type _} (SaleBookInst :
+  lots.SaleBook B Clause0_Receipt) (ProceedsInst : lots.Proceeds T1)
+  (records : Slice B) (selected : lots.Selection) (left : Std.U64)
+  (full : Bool) (quote : T1) :
+  Result ((Option (lots.Sale Clause0_Receipt)) × (Slice B))
+  := do
+  let i ← lots.shard selected.pool
+  let (book, index_mut_back) ← Slice.index_mut_usize records i
+  let held ← SaleBookInst.held book selected.account selected.slot
+  let take1 ←
+    if full
+    then ok held
+    else if left >= held
+         then ok held
+         else ok left
+  if take1 = 0#u64
+  then let records1 := index_mut_back book
+       ok (none, records1)
+  else
+    let proceeds ← ProceedsInst.cents quote take1
+    let (receipt, book1) ←
+      SaleBookInst.sell book selected.account selected.slot take1 proceeds
+    let i1 ← if full
+               then ok left
+               else left - take1
+    let records1 := index_mut_back book1
+    ok (some { left := i1, exhausted := (take1 = held), receipt }, records1)
+
+/-- Trait declaration: [books::lots::Observe]
+    Source: 'src/lots.rs', lines 89:0-91:1
+    Visibility: public -/
+structure lots.Observe (Self : Type _) (B : Type _) (T : Type _) (R : Type _)
+  (Self_Clause0_Receipt : Type _) where
+  SaleBookInst : lots.SaleBook B Self_Clause0_Receipt
+  observe : Self → Slice B → T → R → Result Self
+
+/-- [books::lots::liquidate]: loop body 0:
+    Source: 'src/lots.rs', lines 104:4-116:5
+    Visibility: public -/
+@[rust_loop_body]
+def lots.liquidate_loop.body
+  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
+  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
+  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
+  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
+  lots.Proceeds T3) (tickets : Slice T) (full : Bool) (quote : T3)
+  (records : Slice B) (active : Std.Usize) (left : Std.U64) (observe : O) :
+  Result (ControlFlow ((Slice B) × Std.Usize × Std.U64 × O) (Std.U64 ×
+    (Slice B) × Std.Usize × O))
+  := do
+  if active > 0#usize
+  then
+    let last ← active - 1#usize
+    let ticket ← Slice.index_usize tickets last
+    let s ← SaleTicketInst.select ticket
+    let (o, records1) ←
+      lots.sell_lot SaleBookInst ProceedsInst records s left full quote
+    match o with
+    | none => ok (done (left, records1, active, observe))
+    | some sale =>
+      let observe1 ← ObserveInst.observe observe records1 ticket sale.receipt
+      if sale.exhausted
+      then ok (cont (records1, last, sale.left, observe1))
+      else ok (done (sale.left, records1, active, observe1))
+  else ok (done (left, records, active, observe))
+
+/-- [books::lots::liquidate]: loop 0:
+    Source: 'src/lots.rs', lines 104:4-116:5
+    Visibility: public -/
+@[rust_loop]
+def lots.liquidate_loop
+  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
+  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
+  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
+  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
+  lots.Proceeds T3) (records : Slice B) (tickets : Slice T)
+  (active : Std.Usize) (left : Std.U64) (full : Bool) (quote : T3)
+  (observe : O) :
+  Result (Std.U64 × (Slice B) × Std.Usize × O)
+  := do
+  loop
+    (fun (records1, active1, left1, observe1) => lots.liquidate_loop.body
+      SaleBookInst SaleTicketInst ObserveInst ProceedsInst tickets full quote
+      records1 active1 left1 observe1)
+    (records, active, left, observe)
+
+/-- [books::lots::liquidate]:
+    Source: 'src/lots.rs', lines 95:0-118:1
+    Visibility: public -/
+@[reducible]
+def lots.liquidate
+  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
+  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
+  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
+  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
+  lots.Proceeds T3) (records : Slice B) (tickets : Slice T)
+  (active : Std.Usize) (left : Std.U64) (full : Bool) (quote : T3)
+  (observe : O) :
+  Result (Std.U64 × (Slice B) × Std.Usize × O)
+  := do
+  lots.liquidate_loop SaleBookInst SaleTicketInst ObserveInst ProceedsInst
+    records tickets active left full quote observe
+
+/-- [books::lots::refresh_entry]:
+    Source: 'src/lots.rs', lines 121:0-125:1 -/
+def lots.refresh_entry
+  (total1 : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))
+  (current : (Std.U64 × Std.U64)) :
+  Result ((Std.U64 × Std.U64) × (Std.U64 × Std.U64))
+  := do
+  let (i, i1) := total1
+  let (i2, i3) := cached
+  let i4 ← i - i2
+  let (i5, i6) := current
+  let i7 ← i4 + i5
+  let i8 ← i1 - i3
+  let i9 ← i8 + i6
+  ok ((i7, i9), current)
+
+/-- [books::lots::refresh_pool_entry]:
+    Source: 'src/lots.rs', lines 127:0-136:1
+    Visibility: public -/
+def lots.refresh_pool_entry
+  {B : Type _} (PoolBookInst : lots.PoolBook B) (records : Slice B)
+  (total1 : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))
+  (pool : Std.Usize) (owner : Std.Usize) :
+  Result ((Std.U64 × Std.U64) × (Std.U64 × Std.U64))
+  := do
+  let i ← lots.shard pool
+  let t ← Slice.index_usize records i
+  let current ← PoolBookInst.pool_entry t pool owner
+  lots.refresh_entry total1 cached current
+
 /-- [books::postings::LotKey]
     Source: 'src/postings.rs', lines 131:0-135:1
     Visibility: public -/

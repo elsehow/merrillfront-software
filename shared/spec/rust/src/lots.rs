@@ -1,43 +1,48 @@
 //! Integer lot selection and pool indexing for scheduled holdings.
 
-pub(crate) const GROUP: usize = 8;
+use crate::postings::worth;
 
-pub(crate) fn shard(pool: usize) -> usize {
+pub const GROUP: usize = 8;
+
+/// The Canadian books' index.
+pub const CANADA: usize = 1;
+
+pub fn shard(pool: usize) -> usize {
     pool / GROUP
 }
 
-pub(crate) trait SaleBook {
+pub trait SaleBook {
     type Receipt;
 
     fn held(&self, account: usize, slot: usize) -> u64;
     fn sell(&mut self, account: usize, slot: usize, take: u64, proceeds: u64) -> Self::Receipt;
 }
 
-pub(crate) trait Proceeds {
+pub trait Proceeds {
     fn cents(&self, take: u64) -> u64;
 }
 
-pub(crate) trait PoolBook {
+pub trait PoolBook {
     fn pool_entry(&self, pool: usize, owner: usize) -> (u64, u64);
 }
 
-pub(crate) struct Selection {
-    pub(crate) pool: usize,
-    pub(crate) account: usize,
-    pub(crate) slot: usize,
+pub struct Selection {
+    pub pool: usize,
+    pub account: usize,
+    pub slot: usize,
 }
 
-pub(crate) trait SaleTicket {
+pub trait SaleTicket {
     fn select(&self) -> Selection;
 }
 
 /// A stored lot address with the scheduling metadata its observer needs.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Ticket<M> {
-    pub(crate) holding: usize,
-    pub(crate) slot: usize,
-    pub(crate) pool: usize,
-    pub(crate) metadata: M,
+pub struct Ticket<M> {
+    pub holding: usize,
+    pub slot: usize,
+    pub pool: usize,
+    pub metadata: M,
 }
 
 impl<M> SaleTicket for Ticket<M> {
@@ -50,14 +55,14 @@ impl<M> SaleTicket for Ticket<M> {
     }
 }
 
-pub(crate) struct Sale<R> {
-    pub(crate) left: u64,
-    pub(crate) exhausted: bool,
-    pub(crate) receipt: R,
+pub struct Sale<R> {
+    pub left: u64,
+    pub exhausted: bool,
+    pub receipt: R,
 }
 
 /// Sell the selected lot from its pool's shard, or stop when no shares can be taken.
-pub(crate) fn sell_lot<B: SaleBook>(
+pub fn sell_lot<B: SaleBook>(
     records: &mut [B],
     selected: Selection,
     left: u64,
@@ -79,16 +84,22 @@ pub(crate) fn sell_lot<B: SaleBook>(
     })
 }
 
+/// What the caller does after each sale of a lot, with the books as the sale left them.
+/// `R` is always `B::Receipt`; the translator cannot yet state the projection in this signature.
+pub trait Observe<B: SaleBook, T, R> {
+    fn observe(&mut self, records: &[B], ticket: &T, receipt: R);
+}
+
 /// Consume the highest-priority end of a ticket list. The caller retains the
 /// active prefix. A partial sale ends the request without removing its ticket.
-pub(crate) fn liquidate<B: SaleBook, T: SaleTicket>(
+pub fn liquidate<B: SaleBook, T: SaleTicket, O: Observe<B, T, B::Receipt>>(
     records: &mut [B],
     tickets: &[T],
     active: &mut usize,
     mut left: u64,
     full: bool,
     quote: &impl Proceeds,
-    observe: &mut impl FnMut(&[B], &T, B::Receipt),
+    observe: &mut O,
 ) -> u64 {
     while *active > 0 {
         let last = *active - 1;
@@ -96,7 +107,7 @@ pub(crate) fn liquidate<B: SaleBook, T: SaleTicket>(
         let Some(sale) = sell_lot(records, ticket.select(), left, full, quote) else {
             break;
         };
-        observe(records, ticket, sale.receipt);
+        observe.observe(records, ticket, sale.receipt);
         left = sale.left;
         if !sale.exhausted {
             break;
@@ -113,7 +124,7 @@ fn refresh_entry(total: &mut (u64, u64), cached: &mut (u64, u64), current: (u64,
     *cached = current;
 }
 
-pub(crate) fn refresh_pool_entry<B: PoolBook>(
+pub fn refresh_pool_entry<B: PoolBook>(
     records: &[B],
     total: &mut (u64, u64),
     cached: &mut (u64, u64),
@@ -122,4 +133,11 @@ pub(crate) fn refresh_pool_entry<B: PoolBook>(
 ) {
     let current = records[shard(pool)].pool_entry(pool, owner);
     refresh_entry(total, cached, current);
+}
+
+/// An integer quote: hundred-millionths of a cent a share.
+impl Proceeds for u64 {
+    fn cents(&self, take: u64) -> u64 {
+        worth(take, *self).unwrap_or(u64::MAX)
+    }
 }

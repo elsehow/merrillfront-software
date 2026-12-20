@@ -1,7 +1,6 @@
 module
 
 public import Merrillfront.Simulator.Run.HoldingsJournal
-public import Merrillfront.Simulator.Run.LotIndex
 
 /-! The selected scheduled lot is sold in its pool's shard, and only that
 shard is written back. The proceeds callback supplies the rounded nominal
@@ -15,14 +14,14 @@ open Aeneas Aeneas.Std RustBooks
 
 /-- Pool identifiers use consecutive groups of eight. -/
 theorem shard_spec (pool : Usize) :
-    lot_index.shard pool ⦃ i => i.val = pool.val / 8 ⦄ := by
-  unfold lot_index.shard lot_index.GROUP
+    books.lots.shard pool ⦃ i => i.val = pool.val / 8 ⦄ := by
+  unfold books.lots.shard books.lots.GROUP
   step
   simp_all
 
 /-- Arc ownership is erased here. The production adapter reads the same
 lot and mutates its own copy with the shared sale and sweep. -/
-def saleBook : lot_index.SaleBook books.Books books.Sale where
+def saleBook : books.lots.SaleBook books.Books books.Sale where
   held := books.Books.shares
   sell := fun b a slot shares proceeds => do
     let (result, after) ← books.Books.sell_and_sweep b a slot shares proceeds
@@ -53,8 +52,8 @@ private theorem left_after (full : Bool) (left take : U64) (enough : full = fals
 quantity against the held shares. A zero take leaves the vector untouched.
 A positive take records exactly one sale and sweep in the routed shard,
 with an exhaustion flag and the remaining request for the next lot. -/
-theorem sell_lot_journal {W Q : Type} (pricing : lot_index.Proceeds Q) (quote : Q)
-    (records : Slice books.Books) (selected : lot_index.Selection) (left : U64) (full : Bool)
+theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote : Q)
+    (records : Slice books.Books) (selected : books.lots.Selection) (left : U64) (full : Bool)
     (i : Usize) (route : i.val = selected.pool.val / 8) (bound : i.val < records.length)
     (b : RustSpecBooks 2 W) (rep : Represents 2 records.val[i.val] b)
     (account : selected.account.val < records.val[i.val].accounts.length)
@@ -64,9 +63,9 @@ theorem sell_lot_journal {W Q : Type} (pricing : lot_index.Proceeds Q) (quote : 
     (∀ q : U64, q.val = take → pricing.cents quote q = .ok (rounded q)) →
     (∀ q : U64, q.val = take →
       b.holdings.cash (Acct.of selected.account) + (rounded q).val ≤ U64.max) →
-    lot_index.sell_lot saleBook pricing records selected left full quote ⦃ out =>
+    books.lots.sell_lot saleBook pricing records selected left full quote ⦃ out =>
       if take = 0 then out = (none, records) else
-        ∃ sale : lot_index.Sale books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
+        ∃ sale : books.lots.Sale books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
           out = (some sale, records.set i after) ∧ Represents 2 after closing ∧
           after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧
           sale.exhausted = decide (take = held) ∧ sale.left.val = (if full then left.val else left.val - take) ∧
@@ -76,7 +75,7 @@ theorem sell_lot_journal {W Q : Type} (pricing : lot_index.Proceeds Q) (quote : 
           SaleReports (parts sale.receipt.proceeds) (sale.receipt.costs.val.map parts) changes ⦄ := by
   dsimp only
   intro price fits
-  unfold lot_index.sell_lot
+  unfold books.lots.sell_lot
   step with shard_spec selected.pool as ⟨index, indexEq⟩
   have sameIndex : index = i := by scalar_tac
   subst index
@@ -174,18 +173,18 @@ theorem refresh_entry_spec (total cached current : U64 × U64)
     (included : cached.1.val ≤ total.1.val ∧ cached.2.val ≤ total.2.val)
     (fits : total.1.val - cached.1.val + current.1.val ≤ U64.max ∧
       total.2.val - cached.2.val + current.2.val ≤ U64.max) :
-    lot_index.refresh_entry total cached current ⦃ out =>
+    books.lots.refresh_entry total cached current ⦃ out =>
       out.2 = current ∧
       out.1.1.val = total.1.val - cached.1.val + current.1.val ∧
       out.1.2.val = total.2.val - cached.2.val + current.2.val ⦄ := by
   obtain ⟨shares, basis⟩ := total
   obtain ⟨oldShares, oldBasis⟩ := cached
   obtain ⟨newShares, newBasis⟩ := current
-  unfold lot_index.refresh_entry
+  unfold books.lots.refresh_entry
   dsimp only at *
   step*
 
-def poolBook : lot_index.PoolBook books.Books where
+def poolBook : books.lots.PoolBook books.Books where
   pool_entry := fun b pool owner => books.Books.entry b 1#usize owner (.Pool pool)
 
 private theorem update_sum {Pool : Type} [Fintype Pool] [DecidableEq Pool]
@@ -219,12 +218,12 @@ theorem refresh_pool_entry_spec {W : Type} {n : ℕ}
     let updatedCosts := Function.update costs p (basisIn entry)
     (∑ k, updatedQuantities k) ≤ U64.max →
     (∑ k, updatedCosts k) ≤ U64.max →
-    lot_index.refresh_pool_entry poolBook records total cached pool owner ⦃ out =>
+    books.lots.refresh_pool_entry poolBook records total cached pool owner ⦃ out =>
       out.2.1.val = updatedQuantities p ∧ out.2.2.val = updatedCosts p ∧
       out.1.1.val = ∑ k, updatedQuantities k ∧ out.1.2.val = ∑ k, updatedCosts k ⦄ := by
   dsimp only
   intro sharesFit costFits
-  unfold lot_index.refresh_pool_entry
+  unfold books.lots.refresh_pool_entry
   step with shard_spec pool as ⟨index, indexEq⟩
   have sameIndex : index = i := by scalar_tac
   subst index

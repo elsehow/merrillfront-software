@@ -39,6 +39,7 @@ fn the_proof_is_about_these_books() {
             "src/postings.rs",
             "src/year.rs",
             "src/ledger.rs",
+            "src/lots.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );
@@ -68,6 +69,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("postings.")
                 && !row.starts_with("year.")
                 && !row.starts_with("ledger.")
+                && !row.starts_with("lots.")
         })
         .map(|row| {
             row.split_whitespace()

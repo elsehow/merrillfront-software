@@ -7,7 +7,7 @@ pub(crate) const SHARE_UNITS: f64 = 1e8;
 /// The US books' index.
 pub(crate) const US: usize = 0;
 /// The Canadian books' index.
-pub(crate) const CANADA: usize = 1;
+pub(crate) use books::lots::CANADA;
 
 /// Whole hundred-millionths of a share, rounded to the nearest.
 pub(crate) fn to_units(quantity: f64) -> u64 {

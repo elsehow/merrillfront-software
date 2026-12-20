@@ -59,7 +59,7 @@ and reconciles cash plus basis in each country. The [holdings proofs](Run/Holdin
 show that an individual represented book accepts the given acquisition, sale
 and sweep, cost rebase, transfer at death and retitling as journal entries
 under their input bounds. The [sharded holdings proof](Run/ShardedHoldings.lean)
-uses the production sale step in [the lot index](../../../crates/sim/src/account_ledger/lot_index.rs).
+uses the production sale step in [the lot index](../../rust/src/lots.rs).
 Given a selected lot, it proves quantity clipping, an unchanged book vector
 for a zero take, and a sale and sweep in exactly the routed shard for a
 positive take. The closing book supplies the replacement Canadian pool

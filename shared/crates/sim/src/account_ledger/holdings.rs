@@ -3,15 +3,13 @@
 //! cent, so round the trade's total proceeds, never its price per synthetic
 //! share. The cash budget lives in Ledger. Purchases enter as receipts and
 //! sale proceeds are swept out immediately.
-use super::{
-    Date, PURCHASE_HOLDING, Shares,
-    lot_index::{
-        GROUP, PoolBook, Proceeds, SaleBook, Ticket, liquidate, refresh_pool_entry, shard,
-    },
-};
+use super::{Date, PURCHASE_HOLDING, Shares};
 use crate::{
     portfolio_state::proved::{CANADA, SHARE_UNITS, US, day, to_cents, to_units},
     realization::{Inheritance, date_of, is_long_term},
+};
+use books::lots::{
+    GROUP, Observe, PoolBook, SaleBook, Ticket, liquidate, refresh_pool_entry, shard,
 };
 use books::postings::{
     LotKey, convert, cost_of_a_share, sells_before, units_for, units_to_raise, worth,
@@ -19,6 +17,36 @@ use books::postings::{
 use books::year::{Gains, Rows, clamp, deemed, deemed_gain, gain_of, record};
 use books::{Books, Key, Part};
 use std::sync::{Arc, OnceLock};
+
+/// What `Holdings::sell` does after each lot sold: refresh the cached pool
+/// entry and totals, and record the lot's gains in the year's rows.
+struct SaleEffects<'a> {
+    marks: &'a mut OnceLock<Arc<[Vec<Mark>; 2]>>,
+    pools: &'a mut Vec<[(u64, u64); 2]>,
+    totals: &'a mut [(u64, u64); 2],
+    date: Date,
+    fx: u64,
+    gains: &'a mut Gains,
+    rows: &'a mut Rows,
+}
+
+impl Observe<Shard, Ticket<Scheduling>, books::Sale> for SaleEffects<'_> {
+    fn observe(&mut self, records: &[Shard], t: &Ticket<Scheduling>, sold: books::Sale) {
+        let pool = t.pool;
+        self.marks.take();
+        Holdings::refresh_totals(records, &mut self.pools[pool], self.totals, pool);
+        let term = usize::from(is_long_term(date_of(t.metadata.day), self.date));
+        for part in sold.proceeds {
+            let i = part.person;
+            let us = gain_of(part.shares, books::amount_of(i, &sold.costs[US]));
+            let ca = gain_of(
+                convert(part.shares, self.fx).unwrap_or(u64::MAX),
+                books::amount_of(i, &sold.costs[CANADA]),
+            );
+            record(self.gains, self.rows, i, term, us, ca);
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Scheduling {
@@ -86,12 +114,37 @@ struct Mark {
     ca: f64,
 }
 
+/// One property's books, shared copy-on-write between forks. A local type, so
+/// the shell can implement the lot index's traits for it.
+#[derive(Clone, Debug)]
+struct Shard(Arc<Books>);
+
+impl SaleBook for Shard {
+    type Receipt = books::Sale;
+
+    fn held(&self, account: usize, slot: usize) -> u64 {
+        self.0.shares(account, slot)
+    }
+
+    fn sell(&mut self, account: usize, slot: usize, take: u64, proceeds: u64) -> Self::Receipt {
+        Arc::make_mut(&mut self.0)
+            .sell_and_sweep(account, slot, take, proceeds)
+            .expect("held lot")
+    }
+}
+
+impl PoolBook for Shard {
+    fn pool_entry(&self, pool: usize, owner: usize) -> (u64, u64) {
+        self.0.entry(CANADA, owner, Key::Pool(pool))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Holdings {
     /// All owners and lots of an identical property stay together. No
     /// cost operation crosses properties. A simulation fork shares each
     /// untouched property until its first trade.
-    records: Vec<Arc<Books>>,
+    records: Vec<Shard>,
     /// Ascending in the sale order (`Scheduling`): the lot sold first is last.
     pub(super) lots: Vec<Ticket<Scheduling>>,
     /// Read index, refreshed only from Books::entry. The proved book
@@ -111,33 +164,6 @@ fn units(q: u64) -> f64 {
 
 fn dollars(cents: u64) -> f64 {
     cents as f64 / 100.
-}
-
-/// An integer quote: hundred-millionths of a cent a share.
-impl Proceeds for u64 {
-    fn cents(&self, take: u64) -> u64 {
-        worth(take, *self).unwrap_or(u64::MAX)
-    }
-}
-
-impl SaleBook for Arc<Books> {
-    type Receipt = books::Sale;
-
-    fn held(&self, account: usize, slot: usize) -> u64 {
-        self.shares(account, slot)
-    }
-
-    fn sell(&mut self, account: usize, slot: usize, take: u64, proceeds: u64) -> Self::Receipt {
-        Arc::make_mut(self)
-            .sell_and_sweep(account, slot, take, proceeds)
-            .expect("held lot")
-    }
-}
-
-impl PoolBook for Arc<Books> {
-    fn pool_entry(&self, pool: usize, owner: usize) -> (u64, u64) {
-        self.entry(CANADA, owner, Key::Pool(pool))
-    }
 }
 
 /// A holding's shares as the share units of each owner.
@@ -171,7 +197,7 @@ impl Holdings {
         }
         let empty = Arc::new(records);
         Self {
-            records: vec![empty; pools.div_ceil(GROUP)],
+            records: vec![Shard(empty); pools.div_ceil(GROUP)],
             lots: vec![],
             pools: vec![[(0, 0); 2]; pools],
             totals: [(0, 0); 2],
@@ -229,7 +255,7 @@ impl Holdings {
                 return Err("scheduled holdings exceed the book range");
             }
         }
-        let r = Arc::make_mut(&mut self.records[shard(pool)]);
+        let r = Arc::make_mut(&mut self.records[shard(pool)].0);
         let slot = r.slots(holding);
         let day = day(date);
         assert!(r.acquire(holding, pool, day, q, 0, &basis.to_vec()));
@@ -289,7 +315,7 @@ impl Holdings {
     }
 
     fn refresh_totals(
-        records: &[Arc<Books>],
+        records: &[Shard],
         entries: &mut [(u64, u64); 2],
         totals: &mut [(u64, u64); 2],
         pool: usize,
@@ -371,8 +397,8 @@ impl Holdings {
     pub(super) fn lot(&self, i: usize) -> (f64, f64) {
         let t = self.lots[i];
         (
-            units(self.records[shard(t.pool)].shares(t.holding, t.slot)),
-            dollars(us_basis(&self.records[shard(t.pool)], t)),
+            units(self.records[shard(t.pool)].0.shares(t.holding, t.slot)),
+            dollars(us_basis(&self.records[shard(t.pool)].0, t)),
         )
     }
 
@@ -407,20 +433,14 @@ impl Holdings {
             asked,
             full,
             &quote,
-            &mut |records, t, sold| {
-                let pool = t.pool;
-                self.marks.take();
-                Self::refresh_totals(records, &mut self.pools[pool], &mut self.totals, pool);
-                let term = usize::from(is_long_term(date_of(t.metadata.day), date));
-                for part in sold.proceeds {
-                    let i = part.person;
-                    let us = gain_of(part.shares, books::amount_of(i, &sold.costs[US]));
-                    let ca = gain_of(
-                        convert(part.shares, fx).unwrap_or(u64::MAX),
-                        books::amount_of(i, &sold.costs[CANADA]),
-                    );
-                    record(gains, rows, i, term, us, ca);
-                }
+            &mut SaleEffects {
+                marks: &mut self.marks,
+                pools: &mut self.pools,
+                totals: &mut self.totals,
+                date,
+                fx,
+                gains,
+                rows,
             },
         );
         let sold = if full { held } else { asked - left };
@@ -452,7 +472,7 @@ impl Holdings {
                 let (q, _) = self.pools[pool][died];
                 if q > 0 {
                     let value = deemed(q, quote, fx).unwrap_or(u64::MAX);
-                    let cost = Arc::make_mut(&mut self.records[shard(pool)])
+                    let cost = Arc::make_mut(&mut self.records[shard(pool)].0)
                         .rebase(CANADA, died, Key::Pool(pool), q, value)
                         .expect("held pool");
                     gain = clamp(gain as i128 + deemed_gain(value, cost) as i128);
@@ -464,7 +484,7 @@ impl Holdings {
             if self.pools[t.pool][died].0 == 0 && inheritances[t.holding].is_none() {
                 continue;
             }
-            let r = Arc::make_mut(&mut self.records[shard(t.pool)]);
+            let r = Arc::make_mut(&mut self.records[shard(t.pool)].0);
             r.pass(t.holding, t.slot, died, &successors, &carry, &carry);
             // The US fraction counted for spouses can differ from either
             // owner's contributions. Apply it to the combined lot basis.
@@ -480,7 +500,7 @@ impl Holdings {
                 r.rebase(US, heir, key, q, basis).expect("inherited lot");
             }
         }
-        Arc::make_mut(&mut self.records[shard(self.purchase_pool)])
+        Arc::make_mut(&mut self.records[shard(self.purchase_pool)].0)
             .retitle(PURCHASE_HOLDING, successors);
         // `entered` is distinct, so the order is total and the result is the
         // same however the sort treats equal elements.
@@ -509,7 +529,9 @@ impl Holdings {
                         continue;
                     }
                     let (q, basis) =
-                        self.records[shard(t.pool)].entry(US, i, Key::Lot(t.holding, t.slot));
+                        self.records[shard(t.pool)]
+                            .0
+                            .entry(US, i, Key::Lot(t.holding, t.slot));
                     if q > 0 {
                         row.push(Mark {
                             units: units(q),
@@ -550,7 +572,7 @@ mod tests {
         let mut totals = [(0u64, 0u64); 2];
         for (pool, cached) in h.pools.iter().enumerate() {
             for i in 0..2 {
-                let read = h.records[shard(pool)].entry(CANADA, i, Key::Pool(pool));
+                let read = h.records[shard(pool)].0.entry(CANADA, i, Key::Pool(pool));
                 assert_eq!(cached[i], read);
                 totals[i].0 += read.0;
                 totals[i].1 += read.1;
@@ -562,7 +584,7 @@ mod tests {
         h.mark(1.75, 0.8, &mut gains, |i, us, ca| marks[i].push([us, ca]));
         let mut expected = <[Vec<[f64; 2]>; 2]>::default();
         for t in &h.lots {
-            let r = &h.records[shard(t.pool)];
+            let r = &h.records[shard(t.pool)].0;
             for (i, rows) in expected.iter_mut().enumerate() {
                 let (q, basis) = r.entry(US, i, Key::Lot(t.holding, t.slot));
                 if q == 0 {
@@ -623,7 +645,7 @@ mod tests {
     fn us_basis_of_lots(h: &Holdings) -> i64 {
         h.lots
             .iter()
-            .map(|t| us_basis(&h.records[shard(t.pool)], *t) as i64)
+            .map(|t| us_basis(&h.records[shard(t.pool)].0, *t) as i64)
             .sum()
     }
 
@@ -721,11 +743,11 @@ mod tests {
         let mut h = Holdings::new(9, 8, &DEFAULT_SHARES);
         h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
         h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
-        Arc::make_mut(&mut h.records[1]).deposit(0, 3);
+        Arc::make_mut(&mut h.records[1].0).deposit(0, 3);
         let mut realized = (Gains::default(), Rows::default());
         h.sell_real(4.5, 1.5, 1., d, false, (&mut realized.0, &mut realized.1));
-        assert_eq!(h.records[0].cash(0), 0);
-        assert_eq!(h.records[1].cash(0), 3);
+        assert_eq!(h.records[0].0.cash(0), 0);
+        assert_eq!(h.records[1].0.cash(0), 3);
         assert_eq!(realized.1[0], [[-150, -150]]);
         assert_eq!(h.lot(0), (4., 4.));
         assert_eq!(h.lot(1), (1., 2.));
@@ -745,7 +767,7 @@ mod tests {
             h.records
                 .iter()
                 .zip(&opening.records)
-                .all(|(a, b)| Arc::ptr_eq(a, b))
+                .all(|(a, b)| Arc::ptr_eq(&a.0, &b.0))
         );
         assert!(realized.1[0].is_empty());
 
@@ -753,7 +775,7 @@ mod tests {
         assert_eq!(h.lots.len(), 1);
         assert_eq!(h.lot(0), (2., 2.));
         assert_eq!(realized.1[0], [[-200, -200], [100, 100]]);
-        assert!(h.records.iter().all(|book| book.cash(0) == 0));
+        assert!(h.records.iter().all(|book| book.0.cash(0) == 0));
         check_marks(&h);
 
         h.sell_real(0., 1.5, 1., d, true, (&mut realized.0, &mut realized.1));

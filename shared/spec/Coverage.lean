@@ -269,14 +269,14 @@ run_cmd do
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_spec
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_total
   covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec
-  covers ``lot_index.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
-  covers ``lot_index.shard ``Merrillfront.Monthly.Scheduled.shard_spec
-  covers ``lot_index.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
-  covers ``lot_index.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
-  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays
-  covers ``lot_index.Ticket.Insts.Lot_indexSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
-  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
-  covers ``lot_index.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays
+  covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
+  covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
+  covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
+  covers ``books.lots.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
+  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays
+  covers ``books.lots.Ticket.Insts.BooksLotsSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
+  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
+  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec
   covers ``books.year.scale_u ``Merrillfront.Simulator.Ledger.Year.scale_u_spec

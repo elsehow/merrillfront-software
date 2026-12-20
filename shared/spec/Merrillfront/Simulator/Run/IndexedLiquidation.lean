@@ -13,21 +13,21 @@ namespace Merrillfront.Monthly.Scheduled
 open Aeneas Aeneas.Std RustBooks
 
 /-- The production scheduled ticket's integer address. -/
-def ticketSelection {M : Type} (ticket : lot_index.Ticket M) : lot_index.Selection :=
+def ticketSelection {M : Type} (ticket : books.lots.Ticket M) : books.lots.Selection :=
   ⟨ticket.pool, ticket.holding, ticket.slot⟩
 
 /-- The production adapter itself reads the stored address. Its metadata
 is passed to the observer without entering the integer posting. -/
-theorem ticket_selection_spec {M : Type} (ticket : lot_index.Ticket M) :
-    lot_index.Ticket.Insts.Lot_indexSaleTicket.select ticket = .ok (ticketSelection ticket) := rfl
+theorem ticket_selection_spec {M : Type} (ticket : books.lots.Ticket M) :
+    books.lots.Ticket.Insts.BooksLotsSaleTicket.select ticket = .ok (ticketSelection ticket) := rfl
 
-def scheduledTickets {M : Type} : lot_index.SaleTicket (lot_index.Ticket M) :=
-  ⟨lot_index.Ticket.Insts.Lot_indexSaleTicket.select⟩
+def scheduledTickets {M : Type} : books.lots.SaleTicket (books.lots.Ticket M) :=
+  ⟨books.lots.Ticket.Insts.BooksLotsSaleTicket.select⟩
 
 /-- Shares held at the selected address, read by the same book method used
 when the scheduled sale runs. The active index guarantees a represented
 book and an open holding at this address. -/
-def indexedVolume {M : Type} (records : Slice books.Books) (ticket : lot_index.Ticket M) : ℕ :=
+def indexedVolume {M : Type} (records : Slice books.Books) (ticket : books.lots.Ticket M) : ℕ :=
   match records.val[ticket.pool.val / 8]? with
   | none => 0
   | some book =>
@@ -36,7 +36,7 @@ def indexedVolume {M : Type} (records : Slice books.Books) (ticket : lot_index.T
     | _ => 0
 
 /-- The indexed read agrees with the represented slot in its routed book. -/
-theorem indexed_volume_at {W M : Type} {records : Slice books.Books} {ticket : lot_index.Ticket M}
+theorem indexed_volume_at {W M : Type} {records : Slice books.Books} {ticket : books.lots.Ticket M}
     {raw : books.Books} {b : RustSpecBooks 2 W} (atShard : records.val[ticket.pool.val / 8]? = some raw)
     (rep : Represents 2 raw b) (atAccount : ticket.holding.val < raw.accounts.length) :
     indexedVolume records ticket =
@@ -49,7 +49,7 @@ theorem indexed_volume_at {W M : Type} {records : Slice books.Books} {ticket : l
 /-- The stable index for the active prefix. Each shard represents its book
 with zero cash, and each active ticket addresses an allocated lot slot in
 its pool's shard. A zero-share slot makes liquidation stop. -/
-structure IndexedBooksReady (W : Type) {M : Type} (tickets : Slice (lot_index.Ticket M))
+structure IndexedBooksReady (W : Type) {M : Type} (tickets : Slice (books.lots.Ticket M))
     (records : Slice books.Books) (active : ℕ) : Prop where
   books : ∀ (i : ℕ) raw, records.val[i]? = some raw →
     ∃ b : RustSpecBooks 2 W, Represents 2 raw b ∧ (∀ a, b.holdings.cash a = 0)
@@ -73,8 +73,8 @@ private theorem represented_cash {W : Type} {raw : books.Books} {b c : RustSpecB
       simpa [alloc.vec.Vec.length] using Nat.le_of_not_gt inside
     exact ((opened.1 a outside).1).trans ((also.1 a outside).1).symm
 
-private theorem routed {W M : Type} {tickets : Slice (lot_index.Ticket M)} {records : Slice books.Books}
-    {i : ℕ} {ticket : lot_index.Ticket M}
+private theorem routed {W M : Type} {tickets : Slice (books.lots.Ticket M)} {records : Slice books.Books}
+    {i : ℕ} {ticket : books.lots.Ticket M}
     (found : tickets.val[i]? = some ticket) (ready : IndexedBooksReady W tickets records (i + 1)) :
     ∃ lot : RoutedLot W records (ticketSelection ticket) (indexedVolume records ticket),
       ∀ a, lot.book.holdings.cash a = 0 := by
@@ -98,8 +98,8 @@ private theorem routed {W M : Type} {tickets : Slice (lot_index.Ticket M)} {reco
 /-- Sale and sweep preserve all shard representations, account bounds and
 the readiness of every ticket in the retained prefix. This also applies
 when a ticket survives its own partial sale. -/
-theorem indexed_books_preserved {W M : Type} {tickets : Slice (lot_index.Ticket M)}
-    {records after : Slice books.Books} {active : ℕ} {ticket : lot_index.Ticket M}
+theorem indexed_books_preserved {W M : Type} {tickets : Slice (books.lots.Ticket M)}
+    {records after : Slice books.Books} {active : ℕ} {ticket : books.lots.Ticket M}
     {shares : ℕ} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records active)
     (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt) :
@@ -139,15 +139,15 @@ theorem indexed_books_preserved {W M : Type} {tickets : Slice (lot_index.Ticket 
     · exact ⟨raw, account, by rwa [List.getElem?_set_ne (Ne.symm sameIndex)], atAccount, atSlot⟩
 
 /-- The active-prefix condition is inherited by every shorter prefix. -/
-theorem IndexedBooksReady.prefix {W M : Type} {tickets : Slice (lot_index.Ticket M)}
+theorem IndexedBooksReady.prefix {W M : Type} {tickets : Slice (books.lots.Ticket M)}
     {records : Slice books.Books} {n k : ℕ} (ready : IndexedBooksReady W tickets records n)
     (within : k ≤ n) : IndexedBooksReady W tickets records k :=
   ⟨ready.books, fun i ticket hi => ready.tickets i ticket (hi.trans_le within)⟩
 
 /-- The retained tickets still address the closing books, including the
 partially sold ticket when the request ended inside it. -/
-theorem indexed_history_preserves {W M O : Type} {tickets : Slice (lot_index.Ticket M)}
-    {observed : O → Slice books.Books → lot_index.Ticket M → books.Sale → O → Prop}
+theorem indexed_history_preserves {W M O : Type} {tickets : Slice (books.lots.Ticket M)}
+    {observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop}
     {full : Bool} {records closing : Slice books.Books} {active left kept remainder : ℕ}
     {state final : O} {sales : List (ℕ × ℕ)}
     (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
@@ -164,17 +164,17 @@ theorem indexed_history_preserves {W M O : Type} {tickets : Slice (lot_index.Tic
 /-- The indexed opening is sufficient to apply the actual Books sale and
 sweep throughout the production liquidation. No per-step route or prefix
 preservation callback is needed. -/
-theorem indexed_liquidation_replays {W M Q O : Type}
-    (pricing : lot_index.Proceeds Q) (observer : core.ops.function.FnMut O (Slice books.Books × lot_index.Ticket M × books.Sale) Unit)
-    (quote : Q) (full : Bool) (tickets : Slice (lot_index.Ticket M))
-    (observed : O → Slice books.Books → lot_index.Ticket M → books.Sale → O → Prop)
+theorem indexed_liquidation_replays {W M Q O C : Type}
+    (pricing : books.lots.Proceeds Q) (observer : books.lots.Observe O books.Books (books.lots.Ticket M) books.Sale C)
+    (quote : Q) (full : Bool) (tickets : Slice (books.lots.Ticket M))
+    (observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop)
     (observerReady : O → Slice books.Books → ℕ → Prop)
     (rounded : U64 → U64) (price : ∀ q, pricing.cents quote q = .ok (rounded q))
     (observe : SaleObserverContract saleBook pricing observer quote full tickets indexedVolume ticketSelection
       (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady)
     (records : Slice books.Books) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
     (ready : IndexedBooksReady W tickets records active.val) (openingObserver : observerReady state records active.val) :
-    lot_index.liquidate saleBook scheduledTickets pricing observer records tickets active left full quote state ⦃
+    books.lots.liquidate saleBook scheduledTickets observer pricing records tickets active left full quote state ⦃
       out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
         observed tickets.val full records active.val left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
         IndexedBooksReady W tickets out.2.1 out.2.2.1.val ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ⦄ := by
