@@ -123,7 +123,7 @@ def stockGains : Option (ℤ × ℤ) :=
     let rule := atDeath nonCitizenInCanada none
     let (passed, death) := b.pass () 0 (.inl .deceased) inherited (fun _ => rule.valued 1 100_000_00)
     let estateBooks := passed.retitle (fun _ => .inCommon inherited)
-    (estateBooks.sell () 0 1 120_000_00).map fun (_, sale) =>
+    (estateBooks.sell () 0 1 120_000_00 fun _ => 120_000_00).map fun (_, sale) =>
       ((death () (.inl .deceased)).gain, (sale () (.inr ())).gain)
 
 def firstReturn : EstatePeriod := ⟨Date.mk 2026 6 1, Date.mk 2026 12 31, by decide⟩

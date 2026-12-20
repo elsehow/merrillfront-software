@@ -600,7 +600,7 @@ structure Piece where
 over (a deposit) or under (a withdrawal) the pieces' proceeds. -/
 def sellOps (account : Fin N) (pieces : List Piece) (paid : ℕ) :
     List (Books.Op J P (Fin N) Sec) :=
-  pieces.map (fun p => Books.Op.sell account p.slot p.shares p.proceeds) ++
+  pieces.map (fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ => p.proceeds)) ++
     (if (pieces.map (·.proceeds)).sum ≤ paid then
       [Books.Op.deposit account (paid - (pieces.map (·.proceeds)).sum)]
     else [Books.Op.withdraw account ((pieces.map (·.proceeds)).sum - paid)])

@@ -33,21 +33,21 @@ variable {J P A S W Status Item Carry : Type} {Rates : J → Type}
   (h : Household J P A S W Status Item Carry)
   (law : Laws J P W Status Rates year)
   (identical : J → S → S → Bool) (month : Month) (quote : Date → S → ℕ)
-  (policy : Permissions A S) (basket : Rebalance A S)
+  (policy : Permissions A S) (basket : Rebalance A S) (exchange : Date → J → ℕ → ℕ)
   (bands : List (AllocationBand (Household J P A S W Status Item Carry)))
 
 def review := do
-  let result ← h.rebalance law identical month quote policy basket
+  let result ← h.rebalance law identical month quote policy basket exchange
   if bands.all (AllocationBand.accepts result.1) then some result else none
 
 /-- Acceptance requires both the original ledger history and every limit
 on the resulting household. A solver's reported balances play no role. -/
 theorem review_iff (after : Household J P A S W Status Item Carry)
     (ops : List (Books.Op J P A S)) :
-    h.review law identical month quote policy basket bands = some (after, ops) ↔
-      h.rebalance law identical month quote policy basket = some (after, ops) ∧
+    h.review law identical month quote policy basket exchange bands = some (after, ops) ↔
+      h.rebalance law identical month quote policy basket exchange = some (after, ops) ∧
       ∀ b ∈ bands, b.lower ≤ b.measure after ∧ b.measure after ≤ b.upper := by
-  cases run : h.rebalance law identical month quote policy basket with
+  cases run : h.rebalance law identical month quote policy basket exchange with
   | none => simp [review, run]
   | some result =>
     obtain ⟨next, history⟩ := result

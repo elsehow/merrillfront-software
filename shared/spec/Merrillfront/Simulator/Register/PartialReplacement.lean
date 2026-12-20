@@ -235,7 +235,7 @@ def settle : Option (Books Unit Unit Unit Unit Law.Wrapper × Register Unit Unit
   let sold := Date.mk 2026 2 1
   let replaced := Date.mk 2026 2 20
   (b.make .empty (fun _ => US.y2026) bought (.acquire () () 3 30_00 fun _ => 30_00)).bind fun (b, r, _) =>
-  (b.make r (fun _ => US.y2026) sold (.sell () 0 3 15_00)).bind fun (b, r, _) =>
+  (b.make r (fun _ => US.y2026) sold (.sell () 0 3 15_00 (fun _ => 15_00))).bind fun (b, r, _) =>
   (b.make r (fun _ => US.y2026) replaced (.acquire () () 10 100_00 fun _ => 100_00)).bind fun (b, r, _) =>
     b.settlePartial r (fun _ => Matching.ofSpouses (fun _ _ => true) (fun _ => none)) replaced
       (fun sale => if sale = 0 then some (.purchased bought) else none)
@@ -262,9 +262,9 @@ are still short-term. -/
 example : (settle.bind fun (b, r, _, parts) =>
     let sold := Date.mk 2027 1 21
     let law : Laws Unit Unit Law.Wrapper Status (fun _ => Rates) 2027 := fun _ => US.y2026.assume 2027 "invented year"
-    (b.makeWithHolding r law sold (.sell () parts.remainingSlot 7 140_00) () ()
+    (b.makeWithHolding r law sold (.sell () parts.remainingSlot 7 140_00 (fun _ => 140_00)) () ()
       (some parts.remainingPeriod)).bind fun ((b, r, _), ordinary) =>
-      (b.makeWithHolding r law sold (.sell () parts.matchedSlot 3 60_00) () ()
+      (b.makeWithHolding r law sold (.sell () parts.matchedSlot 3 60_00 (fun _ => 60_00)) () ()
         (some parts.matchedPeriod)).map fun (_, matched) =>
         (ordinary.map (·.character), matched.map (·.character))) = some ([.shortTerm], [.longTerm]) := by
   decide

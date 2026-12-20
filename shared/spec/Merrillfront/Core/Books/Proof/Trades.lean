@@ -524,7 +524,7 @@ theorem sell_loop_spec (self0 : books.Books) (b : RustSpecBooks J W) (a : Usize)
 
 theorem sell_fields (b : RustSpecBooks J W) (a : Acct) (slot shares proceeds : ℕ) (h' : Holdings ℕ Acct ℕ W)
     (taken : Block ℕ ℕ) (took : b.holdings.takeOut a slot shares = some (h', taken)) :
-    ∃ b', b.sell a slot shares proceeds = some (b', fun j m =>
+    ∃ b', b.sell a slot shares proceeds (fun _ => proceeds) = some (b', fun j m =>
         { gain := (taken.owners.partOf proceeds m : ℤ)
             - (leaveOne (b.records j) m (b.keyOf a slot taken.security j) (taken.owners.weightOf m)).2,
           left := taken.owners.partOf proceeds m }) ∧
@@ -544,7 +544,7 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
     books.Books.sell r a slot shares proceeds ⦃ out => out.2.accounts.length = r.accounts.length ∧
       InPlaceReporting (Represents J) (fun (s : books.Sale) changes =>
           SaleReports (parts s.proceeds) (s.costs.val.map parts) changes) r
-        (b.sell (Acct.of a) slot.val shares.val proceeds.val) out ⦄ := by
+        (b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ => proceeds.val) out ⦄ := by
   have acc_rep := account_at rep a lt
   obtain ⟨held_cash, owners_rep, pooled_len, pooled, slots⟩ := acc_rep
   unfold books.Books.sell
@@ -553,7 +553,7 @@ theorem sell_spec {r : books.Books} {b : RustSpecBooks J W} (rep : Represents J 
   | none =>
     rw [took] at mid_rel
     obtain ⟨rfl, rfl⟩ := mid_rel
-    have refused : b.sell (Acct.of a) slot.val shares.val proceeds.val = none := by
+    have refused : b.sell (Acct.of a) slot.val shares.val proceeds.val (fun _ => proceeds.val) = none := by
       rw [← Option.not_isSome_iff_eq_none, Books.sell_isSome, ← Holdings.takeOut_isSome, took]
       simp
     simp [refused]

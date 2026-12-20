@@ -53,17 +53,18 @@ gain there: both take the cost of the same shares of the member's pool. -/
 theorem sell_pooled {Jurisdiction Person Account Security : Type} [DecidableEq Person] [DecidableEq Account]
     [DecidableEq Security] [Fintype Account] (b after after' : Books Jurisdiction Person Account Security Wrapper)
     (j : Jurisdiction) (canada : b.pools j = pools) (account account' : Account)
-    (slot slot' shares shares' proceeds proceeds' : ℕ) (changes changes' : Jurisdiction → Person → Change)
-    (sold : b.sell account slot shares proceeds = some (after, changes))
-    (sold' : b.sell account' slot' shares' proceeds' = some (after', changes')) (member : Person)
+    (slot slot' shares shares' paid paid' : ℕ) (proceeds proceeds' : Jurisdiction → ℕ)
+    (changes changes' : Jurisdiction → Person → Change)
+    (sold : b.sell account slot shares paid proceeds = some (after, changes))
+    (sold' : b.sell account' slot' shares' paid' proceeds' = some (after', changes')) (member : Person)
     (held held' : Block Person Security) (found : (b.holdings.lots account)[slot]? = some (some held))
     (found' : (b.holdings.lots account')[slot']? = some (some held')) (security : held.security = held'.security)
     (taxed : shelters (b.holdings.wrapper account) = false) (taxed' : shelters (b.holdings.wrapper account') = false)
     (same_shares : held.owners.partOf shares member = held'.owners.partOf shares' member)
-    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf proceeds member
-      = (held'.owners.apportion shares' pos').partOf proceeds' member) :
+    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf (proceeds j) member
+      = (held'.owners.apportion shares' pos').partOf (proceeds' j) member) :
     (changes j member).gain = (changes' j member).gain :=
-  Books.sell_pooled b after after' account account' slot slot' shares shares' proceeds proceeds' changes changes'
+  Books.sell_pooled b after after' account account' slot slot' shares shares' paid paid' proceeds proceeds' changes changes'
     sold sold' j member held held' found found' security (by simp [canada, pools, taxed])
     (by simp [canada, pools, taxed']) same_shares same_proceeds
 

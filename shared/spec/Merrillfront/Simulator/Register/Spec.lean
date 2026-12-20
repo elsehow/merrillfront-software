@@ -150,10 +150,10 @@ def settleAll (told : Jurisdiction → Matching (Holder Person Account Security)
 /-- A trade, as a dated history holds it: `shares` of `security` acquired into
 a new block of `account`, paying `paid` from its cash, at `cost j` in each
 country `j`; or `shares` sold out of the block in slot `slot` of `account` for
-`proceeds`. -/
+`paid` into its cash, counted at `proceeds j` in each country `j`. -/
 inductive Trade (Jurisdiction Account Security : Type) where
   | acquire (account : Account) (security : Security) (shares paid : ℕ) (cost : Jurisdiction → ℕ)
-  | sell (account : Account) (slot shares proceeds : ℕ)
+  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ)
 
 /-- Each owner's part of a block just acquired, as acquisitions, none of it
 used. -/
@@ -203,14 +203,14 @@ def make (b : Books Jurisdiction Person Account Security Wrapper)
       (b.acquire account security date shares paid cost).map fun (after, _) =>
         (after, { r with acquisitions := fun j => r.acquisitions j ++ new }, [.acquire account security date shares paid cost])
     else none
-  | .sell account slot shares proceeds =>
+  | .sell account slot shares paid proceeds =>
     ((b.holdings.lots account)[slot]?.join).bind fun held =>
-      (b.sell account slot shares proceeds).map fun (after, changes) =>
+      (b.sell account slot shares paid proceeds).map fun (after, changes) =>
         (after,
           { r with
             losses := fun j => r.losses j ++ lossesOf (law j) b.holdings.wrapper date account held shares (changes j)
             realized := fun j member => r.realized j member ++ gained date account changes j member },
-          [.sell account slot shares proceeds])
+          [.sell account slot shares paid proceeds])
 
 /-! ## What settling does -/
 
@@ -349,7 +349,7 @@ theorem make_isSome (b : Books Jurisdiction Person Account Security Wrapper)
     (make b r law date t).isSome ↔
       match t with
       | .acquire account _ shares paid _ => 0 < shares ∧ paid ≤ b.holdings.cash account
-      | .sell account slot shares _ => ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧
+      | .sell account slot shares _ _ => ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧
           0 < shares ∧ shares ≤ held.shares := by
   cases t with
   | acquire account security shares paid cost =>
@@ -358,9 +358,9 @@ theorem make_isSome (b : Books Jurisdiction Person Account Security Wrapper)
     · rename_i pos
       simp only [Option.isSome_map, acquire_isSome, pos, true_and]
     · simp_all
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [make]
-    rw [← b.sell_isSome account slot shares proceeds]
+    rw [← b.sell_isSome account slot shares paid proceeds]
     cases found : (b.holdings.lots account)[slot]? with
     | none => simp [sell_isSome, found]
     | some slot' =>
@@ -537,7 +537,7 @@ theorem make_recorded (b b' : Books Jurisdiction Person Account Security Wrapper
         obtain ⟨-, rfl⟩ := bought
         simp
     · cases made
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
     obtain ⟨held, -, after, changes, sold, rfl, rfl, rfl⟩ := made
     exact ⟨changes + 0, by simp [run, step, sold], fun j member =>
@@ -812,7 +812,7 @@ theorem make_accountedFor (b b' : Books Jurisdiction Person Account Security Wra
       exact accounted.append [] _ (by simp)
         (by simp only [arrivals, List.mem_map]; rintro a ⟨_, -, rfl⟩; rfl) _ (by simp) rfl
     · cases made
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
     obtain ⟨held, -, _, _, -, -, rfl, -⟩ := made
     exact accounted.append _ [] (by
@@ -861,7 +861,7 @@ theorem runTrades_accountedFor (law : Laws Jurisdiction Person Wrapper Status Ra
 /-- What a trade runs on the books, on `date`. -/
 def Trade.op (date : Date) : Trade Jurisdiction Account Security → Op Jurisdiction Person Account Security
   | .acquire account security shares paid cost => .acquire account security date shares paid cost
-  | .sell account slot shares proceeds => .sell account slot shares proceeds
+  | .sell account slot shares paid proceeds => .sell account slot shares paid proceeds
 
 omit [FinEnum Jurisdiction] in
 /-- Settling runs only denials and deferrals. -/
@@ -937,7 +937,7 @@ theorem runTrades_ops (law : Laws Jurisdiction Person Wrapper Status Rates year)
             obtain ⟨_, _, -, -, -, rfl⟩ := made
             simpa [Trade.op] using making
           · cases made
-        | sell account slot shares proceeds =>
+        | sell account slot shares paid proceeds =>
           simp only [make, Option.bind_eq_some_iff, Option.map_eq_some_iff, Prod.mk.injEq, Prod.exists] at made
           obtain ⟨_, -, _, _, -, -, -, rfl⟩ := made
           simpa [Trade.op] using making

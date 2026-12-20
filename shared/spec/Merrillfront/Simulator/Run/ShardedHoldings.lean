@@ -70,7 +70,7 @@ theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote :
           after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧
           sale.exhausted = decide (take = held) ∧ sale.left.val = (if full then left.val else left.val - take) ∧
           closing.holdings.cash = b.holdings.cash ∧
-          b.run [.sell (Acct.of selected.account) selected.slot.val take (rounded q).val,
+          b.run [.sell (Acct.of selected.account) selected.slot.val take (rounded q).val (fun _ => (rounded q).val),
             .withdraw (Acct.of selected.account) (rounded q).val] = some (closing, changes) ∧
           SaleReports (parts sale.receipt.proceeds) (sale.receipt.costs.val.map parts) changes ⦄ := by
   dsimp only
@@ -96,8 +96,8 @@ theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote :
       intro limited
       simp [limited] at takeEq
       omega
-    have accepted : (b.sell (Acct.of selected.account) selected.slot.val take.val (rounded take).val).isSome := by
-      apply (b.sell_isSome _ _ _ _).mpr
+    have accepted : (b.sell (Acct.of selected.account) selected.slot.val take.val (rounded take).val fun _ => (rounded take).val).isSome := by
+      apply (b.sell_isSome _ _ _ _ _).mpr
       rw [List.getD_eq_getElem?_getD] at heldEq
       cases found : (b.holdings.lots (Acct.of selected.account))[selected.slot.val]? with
       | none => simp [found] at heldEq; omega
@@ -132,10 +132,10 @@ theorem sale_other_pool {W : Type} (b closing : RustSpecBooks 2 W) (account : Ac
     (slot shares proceeds pool other owner : ℕ) (different : other ≠ pool)
     (held : Block ℕ ℕ) (found : (b.holdings.lots account)[slot]? = some (some held))
     (identity : held.security = pool) (changes : Fin 2 → ℕ → Change)
-    (ran : b.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+    (ran : b.run [.sell account slot shares proceeds (fun _ => proceeds), .withdraw account proceeds] =
       some (closing, changes)) :
     (closing.records 1 owner).get (.pool other) = (b.records 1 owner).get (.pool other) := by
-  cases sold : b.sell account slot shares proceeds with
+  cases sold : b.sell account slot shares proceeds (fun _ => proceeds) with
   | none => simp [Books.run, Books.step, sold] at ran
   | some sale =>
     obtain ⟨after, saleChanges⟩ := sale

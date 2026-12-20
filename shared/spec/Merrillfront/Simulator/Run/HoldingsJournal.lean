@@ -17,7 +17,7 @@ variable {W : Type} {r : books.Books} {b : RustSpecBooks 2 W}
 /-- The matching sweep is available and restores the account cash balances. -/
 private theorem sweep_cash (a : Acct) (slot shares proceeds : ℕ)
     {sold : RustSpecBooks 2 W} {changes : Fin 2 → ℕ → Change}
-    (accepted : b.sell a slot shares proceeds = some (sold, changes)) :
+    (accepted : b.sell a slot shares proceeds (fun _ => proceeds) = some (sold, changes)) :
     ∃ closing, sold.withdraw a proceeds = some closing ∧ closing.holdings.cash = b.holdings.cash := by
   have credited : sold.holdings.cash = Function.update b.holdings.cash a (b.holdings.cash a + proceeds) := by
     unfold Books.sell at accepted
@@ -43,11 +43,11 @@ uses the same book implementation that scheduled holdings call. -/
 theorem sell_and_sweep_journal (rep : Represents 2 r b) (a slot : Usize)
     (lt : a.val < r.accounts.length) (shares proceeds : U64)
     (fits : b.holdings.cash (Acct.of a) + proceeds.val ≤ U64.max)
-    (accepted : (b.sell (Acct.of a) slot.val shares.val proceeds.val).isSome) :
+    (accepted : (b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ => proceeds.val).isSome) :
     books.Books.sell_and_sweep r a slot shares proceeds ⦃ out =>
       ∃ closing changes, Represents 2 out.2 closing ∧ out.2.accounts.length = r.accounts.length ∧
         closing.holdings.cash = b.holdings.cash ∧
-        b.run [.sell (Acct.of a) slot.val shares.val proceeds.val, .withdraw (Acct.of a) proceeds.val] =
+        b.run [.sell (Acct.of a) slot.val shares.val proceeds.val (fun _ => proceeds.val), .withdraw (Acct.of a) proceeds.val] =
           some (closing, changes) ∧
         ∃ receipt, out.1 = some receipt ∧ SaleReports (parts receipt.proceeds) (receipt.costs.val.map parts) changes ⦄ := by
   obtain ⟨⟨sold, changes⟩, soldEq⟩ := Option.isSome_iff_exists.mp accepted
@@ -72,12 +72,12 @@ slot. The slot is left empty after a complete sale, keeping later indices
 stable. -/
 theorem sale_lot_frame (opening closing : RustSpecBooks 2 W) (account : Acct)
     (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
-    (ran : opening.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+    (ran : opening.run [.sell account slot shares proceeds (fun _ => proceeds), .withdraw account proceeds] =
       some (closing, changes)) :
     ∃ held, (opening.holdings.lots account)[slot]? = some (some held) ∧ shares ≤ held.shares ∧
       closing.holdings.lots = Function.update opening.holdings.lots account
         ((opening.holdings.lots account).set slot (held.less shares)) := by
-  cases sold : opening.sell account slot shares proceeds with
+  cases sold : opening.sell account slot shares proceeds (fun _ => proceeds) with
   | none => simp [Books.run, Books.step, sold] at ran
   | some sale =>
     obtain ⟨after, saleChanges⟩ := sale
@@ -99,7 +99,7 @@ theorem sale_lot_frame (opening closing : RustSpecBooks 2 W) (account : Acct)
 count. -/
 theorem sale_slot_count (opening closing : RustSpecBooks 2 W) (account : Acct)
     (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
-    (ran : opening.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+    (ran : opening.run [.sell account slot shares proceeds (fun _ => proceeds), .withdraw account proceeds] =
       some (closing, changes)) (other : Acct) :
     (closing.holdings.lots other).length = (opening.holdings.lots other).length := by
   obtain ⟨held, _, _, frame⟩ := sale_lot_frame opening closing account slot shares proceeds changes ran
@@ -113,7 +113,7 @@ theorem sale_slot_count (opening closing : RustSpecBooks 2 W) (account : Acct)
 retains its quantity, including another slot in the same account. -/
 theorem sale_lot_volume (opening closing : RustSpecBooks 2 W) (account : Acct)
     (slot shares proceeds : ℕ) (changes : Fin 2 → ℕ → Change)
-    (ran : opening.run [.sell account slot shares proceeds, .withdraw account proceeds] =
+    (ran : opening.run [.sell account slot shares proceeds (fun _ => proceeds), .withdraw account proceeds] =
       some (closing, changes)) (other : Acct) (otherSlot : ℕ) :
     let before := ((opening.holdings.lots other).getD otherSlot none).elim 0 Block.shares
     ((closing.holdings.lots other).getD otherSlot none).elim 0 Block.shares =
@@ -138,7 +138,7 @@ theorem sale_lot_volume (opening closing : RustSpecBooks 2 W) (account : Acct)
 theorem sell_and_sweep_refused (rep : Represents 2 r b) (a slot : Usize)
     (lt : a.val < r.accounts.length) (shares proceeds : U64)
     (fits : b.holdings.cash (Acct.of a) + proceeds.val ≤ U64.max)
-    (refused : b.sell (Acct.of a) slot.val shares.val proceeds.val = none) :
+    (refused : b.sell (Acct.of a) slot.val shares.val proceeds.val (fun _ => proceeds.val) = none) :
     books.Books.sell_and_sweep r a slot shares proceeds ⦃ out => out = (none, r) ⦄ := by
   unfold books.Books.sell_and_sweep
   step with sell_spec rep a slot lt shares proceeds fits as ⟨result, mid, _, soldRep⟩

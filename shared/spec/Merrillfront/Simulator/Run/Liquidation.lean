@@ -98,7 +98,7 @@ def bookLiquidationPosting (W : Type) (volume : Slice books.Books → T → ℕ)
     after = records.set lot.index changed ∧ Represents 2 changed closing ∧
     changed.accounts.length = (records.val[lot.index.val]'lot.bound).accounts.length ∧
     closing.holdings.cash = lot.book.holdings.cash ∧
-    lot.book.run [.sell (Acct.of (select ticket).account) (select ticket).slot.val shares proceeds,
+    lot.book.run [.sell (Acct.of (select ticket).account) (select ticket).slot.val shares proceeds (fun _ => proceeds),
       .withdraw (Acct.of (select ticket).account) proceeds] = some (closing, changes) ∧
     SaleReports (parts receipt.proceeds) (receipt.costs.val.map parts) changes
 

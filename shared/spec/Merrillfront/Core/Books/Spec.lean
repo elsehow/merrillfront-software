@@ -543,21 +543,23 @@ theorem agrees_sell (b : Books Jurisdiction Person Account Security Wrapper) (ac
   intro j member k
   exact agrees_leave (after := taking) b.agrees account slot shares taken took j member k
 
-/-- Sell `shares` out of the block in slot `slot` of `account` for
-`proceeds`. Each owner gives their part of the shares, in proportion to what
-each holds, and in each country their part leaves their record with its cost.
-Each owner realizes their part of the proceeds, divided by the shares each
-sold, less that cost. Refused exactly when the holdings refuse it. -/
-def sell (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares proceeds : ℕ) :
+/-- Sell `shares` out of the block in slot `slot` of `account`, paying `paid`
+into the account's cash and counting `proceeds j` in each country `j`. Each
+owner gives their part of the shares, in proportion to what each holds, and in
+each country their part leaves their record with its cost. Each owner realizes
+their part of the country's proceeds, divided by the shares each sold, less
+that cost. Refused exactly when the holdings refuse it. -/
+def sell (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares paid : ℕ)
+    (proceeds : Jurisdiction → ℕ) :
     Option (Books Jurisdiction Person Account Security Wrapper × (Jurisdiction → Person → Change)) :=
-  match sold : b.holdings.sell account slot shares proceeds with
+  match sold : b.holdings.sell account slot shares paid with
   | none => none
   | some (after, taken) =>
     let out := leave b.records (b.keyOf account slot taken.security) taken.owners.weightOf
     some (⟨after, b.pools, fun j member => (out j member).1,
-        agrees_sell b account slot shares proceeds after taken sold⟩,
+        agrees_sell b account slot shares paid after taken sold⟩,
       fun j member =>
-        { gain := (taken.owners.partOf proceeds member : ℤ) - (out j member).2, left := taken.owners.partOf proceeds member })
+        { gain := (taken.owners.partOf (proceeds j) member : ℤ) - (out j member).2, left := taken.owners.partOf (proceeds j) member })
 
 theorem agrees_split (b : Books Jurisdiction Person Account Security Wrapper) (account : Account) (slot shares : ℕ)
     (after : Holdings Person Account Security Wrapper) (taken : Block Person Security)
@@ -715,7 +717,9 @@ inductive Op (Jurisdiction Person Account Security : Type) where
   in each country `j`. -/
   | acquire (account : Account) (security : Security) (acquired : Date) (shares paid : ℕ)
       (cost : Jurisdiction → ℕ)
-  | sell (account : Account) (slot shares proceeds : ℕ)
+  /-- Shares sold, paying `paid` into the account's cash, counted at
+  `proceeds j` in each country `j`. -/
+  | sell (account : Account) (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ)
   | split (account : Account) (slot shares : ℕ)
   /-- At a death, the dead owner's shares of a block pass to the successors,
   at their cost or, where a country's rule gives some their value, at that. -/
@@ -747,10 +751,12 @@ def withdrawn : Op Jurisdiction Person Account Security → ℕ
   | withdraw _ amount => amount
   | _ => 0
 
-/-- The cost country `j` takes in without the household paying cash for it: a
-block's cost less what was paid for it. A purchase at its cost takes in none. -/
+/-- What country `j` counts beyond the cash an operation moved: of a purchase,
+the block's cost there less what was paid for it; of a sale, what was paid
+less the proceeds there. An operation counted at its cash takes in none. -/
 def received (j : Jurisdiction) : Op Jurisdiction Person Account Security → ℤ
   | acquire _ _ _ _ paid cost => (cost j : ℤ) - paid
+  | sell _ _ _ paid proceeds => (paid : ℤ) - proceeds j
   | _ => 0
 
 end Op
@@ -764,7 +770,7 @@ def step (b : Books Jurisdiction Person Account Security Wrapper) :
   | .withdraw account amount => (b.withdraw account amount).map (·, 0)
   | .transfer source target amount => (b.transfer source target amount).map (·, 0)
   | .acquire account security acquired shares paid cost => b.acquire account security acquired shares paid cost
-  | .sell account slot shares proceeds => b.sell account slot shares proceeds
+  | .sell account slot shares paid proceeds => b.sell account slot shares paid proceeds
   | .split account slot shares => (b.split account slot shares).map (·, 0)
   | .pass account slot died successors valued => some (b.pass account slot died successors valued)
   | .defer j seller acquirer key amount => b.defer j seller acquirer key amount
@@ -839,7 +845,7 @@ theorem wrapper_step (b after : Books Jurisdiction Person Account Security Wrapp
         obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ withdrawn
         rfl
     · cases accepted
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted
     · cases accepted
@@ -923,7 +929,7 @@ theorem holding_step (b after : Books Jurisdiction Person Account Security Wrapp
         obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ withdrawn
         rfl
     · cases accepted
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted
     · cases accepted
@@ -1035,7 +1041,7 @@ theorem sharesOf_step (b after : Books Jurisdiction Person Account Security Wrap
         obtain ⟨rfl, -⟩ := accepted
         exact le_of_eq (Holdings.sharesOf_acquire _ _ _ _ _ _ _ bought of none)
     · cases accepted
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted
     · cases accepted
@@ -1199,7 +1205,7 @@ theorem step_record (b after : Books Jurisdiction Person Account Security Wrappe
           rw [Ownership.partOf_eq_zero _ _ _ (by omega)]
           simp
     · cases accepted
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted
     · cases accepted
@@ -1369,10 +1375,10 @@ theorem acquire_isSome (b : Books Jurisdiction Person Account Security Wrapper) 
 
 omit [DecidableEq Jurisdiction] in
 theorem sell_isSome (b : Books Jurisdiction Person Account Security Wrapper) (account : Account)
-    (slot shares proceeds : ℕ) :
-    (b.sell account slot shares proceeds).isSome ↔
+    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ) :
+    (b.sell account slot shares paid proceeds).isSome ↔
       ∃ held, (b.holdings.lots account)[slot]? = some (some held) ∧ 0 < shares ∧ shares ≤ held.shares := by
-  rw [← b.holdings.sell_isSome account slot shares proceeds]
+  rw [← b.holdings.sell_isSome account slot shares paid]
   unfold sell
   split <;> simp_all
 
@@ -1406,10 +1412,10 @@ their record gives up under the block's key: the shares they sold, their part
 of the shares taken, as a proportion of the shares the entry holds, of its
 cost, rounded down. -/
 theorem sell_gain (b after : Books Jurisdiction Person Account Security Wrapper) (account : Account)
-    (slot shares proceeds : ℕ) (changes : Jurisdiction → Person → Change)
-    (sold : b.sell account slot shares proceeds = some (after, changes)) :
+    (slot shares paid : ℕ) (proceeds : Jurisdiction → ℕ) (changes : Jurisdiction → Person → Change)
+    (sold : b.sell account slot shares paid proceeds = some (after, changes)) :
     ∃ (held : Block Person Security) (pos : 0 < shares), (b.holdings.lots account)[slot]? = some (some held) ∧
-      ∀ j member, (changes j member).gain = ((held.owners.apportion shares pos).partOf proceeds member : ℤ)
+      ∀ j member, (changes j member).gain = ((held.owners.apportion shares pos).partOf (proceeds j) member : ℤ)
         - ((b.records j member).get (b.keyOf account slot held.security j)).elim 0
             (·.basisOf (held.owners.partOf shares member)) := by
   unfold sell at sold
@@ -1443,19 +1449,19 @@ the same part of the proceeds, give the member the same gain in that
 country: both give up the cost of the same shares of the one pool. A country
 that keys each lot apart can give different gains for the same sale. -/
 theorem sell_pooled (b after after' : Books Jurisdiction Person Account Security Wrapper)
-    (account account' : Account) (slot slot' shares shares' proceeds proceeds' : ℕ)
+    (account account' : Account) (slot slot' shares shares' paid paid' : ℕ) (proceeds proceeds' : Jurisdiction → ℕ)
     (changes changes' : Jurisdiction → Person → Change)
-    (sold : b.sell account slot shares proceeds = some (after, changes))
-    (sold' : b.sell account' slot' shares' proceeds' = some (after', changes')) (j : Jurisdiction) (member : Person)
+    (sold : b.sell account slot shares paid proceeds = some (after, changes))
+    (sold' : b.sell account' slot' shares' paid' proceeds' = some (after', changes')) (j : Jurisdiction) (member : Person)
     (held held' : Block Person Security) (found : (b.holdings.lots account)[slot]? = some (some held))
     (found' : (b.holdings.lots account')[slot']? = some (some held')) (security : held.security = held'.security)
     (pooled : b.pools j (b.holdings.wrapper account)) (pooled' : b.pools j (b.holdings.wrapper account'))
     (same_shares : held.owners.partOf shares member = held'.owners.partOf shares' member)
-    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf proceeds member
-      = (held'.owners.apportion shares' pos').partOf proceeds' member) :
+    (same_proceeds : ∀ pos pos', (held.owners.apportion shares pos).partOf (proceeds j) member
+      = (held'.owners.apportion shares' pos').partOf (proceeds' j) member) :
     (changes j member).gain = (changes' j member).gain := by
-  obtain ⟨held₁, pos, found₁, gain⟩ := sell_gain b after account slot shares proceeds changes sold
-  obtain ⟨held₂, pos', found₂, gain'⟩ := sell_gain b after' account' slot' shares' proceeds' changes' sold'
+  obtain ⟨held₁, pos, found₁, gain⟩ := sell_gain b after account slot shares paid proceeds changes sold
+  obtain ⟨held₂, pos', found₂, gain'⟩ := sell_gain b after' account' slot' shares' paid' proceeds' changes' sold'
   rw [found] at found₁
   rw [found'] at found₂
   cases found₁
@@ -1587,18 +1593,19 @@ theorem step_flows (b after : Books Jurisdiction Person Account Security Wrapper
         simp [sum]
         omega
     · cases accepted
-  | sell account slot shares proceeds =>
+  | sell account slot shares paid proceeds =>
     simp only [step, sell] at accepted
     split at accepted
     · cases accepted
     · rename_i after' taken sold
       simp only [Option.some.injEq, Prod.mk.injEq] at accepted
       obtain ⟨rfl, rfl⟩ := accepted
-      have := b.holdings.totalCash_sell after' account slot shares proceeds taken sold
-      have sum : ∑ member, (taken.owners.partOf proceeds member : ℤ) = proceeds := by
-        exact_mod_cast Ownership.sum_partOf taken.owners proceeds
+      have := b.holdings.totalCash_sell after' account slot shares paid taken sold
+      have sum : ∑ member, (taken.owners.partOf (proceeds j) member : ℤ) = proceeds j := by
+        exact_mod_cast Ownership.sum_partOf taken.owners (proceeds j)
       simp only [Op.deposited, Op.withdrawn, Op.received]
-      simp [sum, this]
+      simp [sum]
+      omega
   | split account slot shares =>
     simp only [step, split, Option.map_eq_some_iff, Prod.mk.injEq] at accepted
     obtain ⟨after', moved, rfl, rfl⟩ := accepted

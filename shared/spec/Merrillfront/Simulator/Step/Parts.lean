@@ -4,6 +4,7 @@ public import Merrillfront.Simulator.Life.Spec
 public import Merrillfront.Simulator.Run.Spec
 public import Merrillfront.Simulator.Funding.Proportional
 public import Merrillfront.Law.ForeignTax
+public import Merrillfront.Core.Money.Spec
 
 /-!
 # The step: a month of the household
@@ -63,7 +64,8 @@ are plans, are given once for the run.
 What is proved, for every month, law, household, actions and outside events:
 
 1. **The books move by one history, as reported** (`step_books`): it
-   receives nothing, deposits the income reported and each withdrawal from a
+   counts in each country what its purchases and sales are beyond the cash
+   they moved (`Reported.translated`), deposits the income reported and each withdrawal from a
    plan less what was withheld from it (`Pay.gross`, `Withdrawal.gross`),
    withdraws the spending, basket fee and tax paid, but for what was withheld, which
    left with its payer, and reports what the step reports, member by
@@ -191,11 +193,28 @@ What each payment is (`Item`) is given with it, as a quote is. -/
 structure Outside (Jurisdiction Person Account Security Wrapper Status : Type) (Rates : Jurisdiction → Type)
     (Item : Type) where
   quote : Date → Security → ℕ
+  /-- How many cents of country `j`'s currency a cent of the household's cash
+  fetches on each day: what `j` counts a purchase's cost and a sale's
+  proceeds in. Nothing converts the cash itself, so a country's tax on the
+  currency gain of cash held is outside the step. -/
+  exchange : Date → (j : Jurisdiction) → Quote (Currency := Option Jurisdiction) none (some j) :=
+    fun _ _ => ⟨1, 1, by decide, by decide⟩
   events : List (LifeEvent Person Status)
   permissions : Permissions Account Security := {}
   enactments : List (Enactment Jurisdiction Person Wrapper Status Rates) := []
   pays : List (Pay Jurisdiction Person Account Item) := []
   payouts : List (Payout Security Item) := []
+
+/-- What `cents` of cash are in the currency of the rate `r`, to the nearest cent,
+half to the even one (`nearest`, the one rounding of the specification). -/
+def Quote.count {Currency : Type} {c d : Currency} (r : Quote c d) (cents : ℕ) : ℕ :=
+  nearest (cents * r.num) r.den
+
+/-- What each country counts of `cents` of cash on `day`, at its rate. -/
+def Outside.counted {Jurisdiction Person Account Security Wrapper Status : Type} {Rates : Jurisdiction → Type}
+    {Item : Type} (o : Outside Jurisdiction Person Account Security Wrapper Status Rates Item)
+    (day : Date) (j : Jurisdiction) (cents : ℕ) : ℕ :=
+  (o.exchange day j).count cents
 
 /-- The law with `e` in force: `e`'s treatment for its country and tax year,
 and every other as it was. -/
@@ -414,6 +433,11 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   fee : ℕ
   withheld : List (Withheld Jurisdiction Person)
   arrears : List (TaxPaid Jurisdiction)
+  /-- What each country counted of the month's purchases and sales beyond the
+  cash they moved: the cost it took in less what was paid, the cash a sale paid
+  less its proceeds there (`Books.Op.received`). Zero while a country's
+  currency is the household's. -/
+  translated : Jurisdiction → ℤ
 
 namespace Reported
 
@@ -429,10 +453,11 @@ def refunded : ℕ := ((r.arrears ++ r.taxes).map (·.refunded)).sum
 /-- What a month moved country `j`'s cash plus cost by, as reported: what it
 stepped up and realized and the income paid in, gross, less what it denied
 and the spending, basket fee and tax paid, withheld included, the tax refunded
-counted in. -/
+counted in, and what the country counted of its purchases and sales beyond
+their cash (`translated`). -/
 def net [Fintype Person] (j : Jurisdiction) : ℤ :=
   Books.realized r.changes j + ((r.paid.map Payment.paidIn).sum + r.refunded : ℕ) -
-    (r.essentials.paid + r.flexible.paid + r.fee + r.taxPaid : ℕ)
+    (r.essentials.paid + r.flexible.paid + r.fee + r.taxPaid : ℕ) + r.translated j
 
 end Reported
 
@@ -476,12 +501,12 @@ def funding (h : Household Jurisdiction Person Account Security Wrapper Status I
 
 /-- `h` moved to `h'` by the history `ops` on the books: the register records
 exactly the gains it reports each person realizing (`Books.Recorded`); it
-receives nothing and acquires no security `h` forbids; it deposits `paidIn`
+acquires no security `h` forbids; it deposits `paidIn`
 and withdraws `paidOut`; and the plan is as it was. -/
 def Moved (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (ops : List (Books.Op Jurisdiction Person Account Security)) (paidIn paidOut : ℕ) : Prop :=
   Books.Recorded h.books h'.books h.register h'.register ops ∧
-    (∀ op ∈ ops, (∀ j, op.received j = 0) ∧ op.acquires h.plan.forbidden = false) ∧
+    (∀ op ∈ ops, op.acquires h.plan.forbidden = false) ∧
     (ops.map Books.Op.deposited).sum = paidIn ∧ (ops.map Books.Op.withdrawn).sum = paidOut ∧ h'.plan = h.plan
 
 theorem Moved.trans {h₁ h₂ h₃ : Household Jurisdiction Person Account Security Wrapper Status Item Carry}
@@ -547,17 +572,19 @@ def proceeds (h : Household Jurisdiction Person Account Security Wrapper Status 
   | earlier, s :: rest => h.sale price earlier s :: h.proceeds price (earlier ++ [s]) rest
 
 /-- A basket's trades at `price`: each sale out of the block in its slot; then
-each purchase, paid for at the price of its security, its cost in every
-country. The cash of all the sells of one security from one account is the
+each purchase, paid for at the price of its security. Each country counts a
+sale's proceeds and a purchase's cost in its own currency, the cash converted
+at its rate (`exchange`). The cash of all the sells of one security from one account is the
 value of all the shares they sell, rounded once and divided among them in
 order: each is paid what the shares sold through it are worth less what those
 sold before it were (`proceeds`). A purchase is paid the value of its
 shares. -/
 def priced (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (sells : List (Sell Account)) (buys : List (Buy Account Security)) : List (Books.Trade Jurisdiction Account Security) :=
-  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash) ++
+    (exchange : Jurisdiction → ℕ → ℕ) (sells : List (Sell Account)) (buys : List (Buy Account Security)) :
+    List (Books.Trade Jurisdiction Account Security) :=
+  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash fun j => exchange j cash) ++
     buys.map fun b => .acquire b.account b.security b.shares (Share.value b.shares (price b.security))
-      fun _ => Share.value b.shares (price b.security)
+      fun j => exchange j (Share.value b.shares (price b.security))
 
 omit [DecidableEq Jurisdiction] in
 theorem soldOf_append (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (account : Account)
@@ -670,10 +697,11 @@ trade. -/
 def trade [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (identical : Jurisdiction → Security → Security → Bool) (date : Date)
-    (price : Security → ℕ) (sells : List (Sell Account)) (buys : List (Buy Account Security)) :
+    (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
+    (buys : List (Buy Account Security)) :
     Option (Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security)) :=
   if buys.any fun b => h.plan.forbidden b.security then none else
-  (Books.runTrades law (h.matching law identical) ((h.priced price sells buys).map (date, ·)) h.books h.register).map
+  (Books.runTrades law (h.matching law identical) ((h.priced price (exchange date) sells buys).map (date, ·)) h.books h.register).map
     fun (books, register, ops) => ({ h with books, register }, ops)
 
 /-- Pay `due` from the accounts `order` lists, in turn (`Books.fund`). Never
@@ -715,8 +743,9 @@ for what they acquire and bring nothing in. Facts, heirs and holdings stay. -/
 theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (identical : Jurisdiction → Security → Security → Bool) (date : Date)
-    (price : Security → ℕ) (sells : List (Sell Account)) (buys : List (Buy Account Security))
-    (ops : List (Books.Op Jurisdiction Person Account Security)) (traded : h.trade law identical date price sells buys = some (h', ops)) :
+    (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
+    (buys : List (Buy Account Security))
+    (ops : List (Books.Op Jurisdiction Person Account Security)) (traded : h.trade law identical date price exchange sells buys = some (h', ops)) :
     Moved h h' ops 0 0 ∧ h'.facts = h.facts ∧ h'.heirs = h.heirs ∧ h'.books.holdings.holding = h.books.holdings.holding := by
   unfold trade at traded
   split at traded
@@ -727,25 +756,25 @@ theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapp
   obtain ⟨books, register, history, ran, rfl, rfl⟩ := traded
   have recorded := Books.runTrades_recorded law (h.matching law identical) _ _ _ _ _ _ ran
   have shapes := Books.runTrades_ops law (h.matching law identical) _ _ _ _ _ _ ran
-  have inside : ∀ op ∈ history, op.deposited = 0 ∧ op.withdrawn = 0 ∧ (∀ j, op.received j = 0) ∧
+  have inside : ∀ op ∈ history, op.deposited = 0 ∧ op.withdrawn = 0 ∧
       op.acquires h.plan.forbidden = false ∧ ∀ holding, op ≠ .retitle holding := by
     intro op mem
     rcases shapes op mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ | ⟨t, found, rfl⟩
-    · exact ⟨rfl, rfl, fun _ => rfl, rfl, fun _ => by simp⟩
-    · exact ⟨rfl, rfl, fun _ => rfl, rfl, fun _ => by simp⟩
+    · exact ⟨rfl, rfl, rfl, fun _ => by simp⟩
+    · exact ⟨rfl, rfl, rfl, fun _ => by simp⟩
     · simp only [List.mem_map, priced, List.mem_append] at found
       obtain ⟨t, (⟨⟨s, cash⟩, -, rfl⟩ | ⟨b, bought, rfl⟩), rfl⟩ := found
-      · exact ⟨rfl, rfl, fun _ => by simp [Books.Op.received, Books.Trade.op], rfl, fun _ => by simp [Books.Trade.op]⟩
-      · exact ⟨rfl, rfl, fun _ => by simp [Books.Op.received, Books.Trade.op],
+      · exact ⟨rfl, rfl, rfl, fun _ => by simp [Books.Trade.op]⟩
+      · exact ⟨rfl, rfl,
           by simpa [Books.Trade.op, Books.Op.acquires] using allowed b bought, fun _ => by simp [Books.Trade.op]⟩
   obtain ⟨changes, ran', -⟩ := id recorded
   have none : ∀ f : Books.Op Jurisdiction Person Account Security → ℕ, (∀ op ∈ history, f op = 0) →
       (history.map f).sum = 0 := fun f each => List.sum_eq_zero fun x mem => by
     obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
     exact each op op_mem
-  exact ⟨⟨recorded, fun op mem => ⟨(inside op mem).2.2.1, (inside op mem).2.2.2.1⟩,
+  exact ⟨⟨recorded, fun op mem => (inside op mem).2.2.1,
       none _ fun op mem => (inside op mem).1, none _ fun op mem => (inside op mem).2.1, rfl⟩,
-    rfl, rfl, Books.holding_run _ _ _ _ ran' fun op mem => (inside op mem).2.2.2.2⟩
+    rfl, rfl, Books.holding_run _ _ _ _ ran' fun op mem => (inside op mem).2.2.2⟩
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
 /-- Deposits are never refused, and realize nothing. -/
@@ -797,7 +826,7 @@ theorem receive_moved (h : Household Jurisdiction Person Account Security Wrappe
       simp only [List.flatMap_cons, List.map_append, List.sum_append, List.map_cons, List.sum_cons] at ih ⊢
       simp only [Payment.paidIn, Pay.payment]
       omega
-  refine ⟨⟨?_, fun op mem => ⟨(inside op mem).1, (inside op mem).2.1⟩, rfl,
+  refine ⟨⟨?_, fun op mem => (inside op mem).2.1, rfl,
     List.sum_eq_zero fun x mem => ?_, rfl⟩, ?_, rfl, rfl, by rw [books, holding]⟩
   · rw [books]
     exact Books.Recorded.of_run h.register ran fun _ _ => rfl
@@ -839,7 +868,7 @@ theorem spend_moved (h : Household Jurisdiction Person Account Security Wrapper 
   · rw [books]
     exact Books.Recorded.of_run h.register ran fun _ _ => rfl
   · obtain ⟨_, _, rfl⟩ := withdraws op mem
-    exact ⟨fun _ => rfl, rfl⟩
+    exact rfl
   · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
     obtain ⟨_, _, rfl⟩ := withdraws op op_mem
     rfl
@@ -878,7 +907,7 @@ theorem depositIn_moved (h : Household Jurisdiction Person Account Security Wrap
     have is : refunded = ({ h with books := h.books.deposit account amount }, [.deposit account amount]) := by
       simp [refunded, depositIn, first, ran]
     rw [is]
-    exact ⟨⟨Books.Recorded.of_run h.register ran fun _ _ => rfl, by simp [Books.Op.received, Books.Op.acquires],
+    exact ⟨⟨Books.Recorded.of_run h.register ran fun _ _ => rfl, by simp [Books.Op.acquires],
       by simp [Books.Op.deposited], by simp [Books.Op.withdrawn], rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
@@ -1137,7 +1166,7 @@ theorem settle_moved (h : Household Jurisdiction Person Account Security Wrapper
   rw [is]
   refine ⟨⟨recorded, fun op mem => ?_, List.sum_eq_zero fun x mem => ?_, List.sum_eq_zero fun x mem => ?_, rfl⟩, rfl,
     rfl, by simp [holdings]⟩
-  · rcases shapes op mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> exact ⟨fun _ => rfl, rfl⟩
+  · rcases shapes op mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> exact rfl
   · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
     rcases shapes op op_mem with ⟨_, _, _, rfl⟩ | ⟨_, _, _, _, _, rfl⟩ <;> rfl
   · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
@@ -1167,7 +1196,7 @@ theorem live_moved (h : Household Jurisdiction Person Account Security Wrapper S
       (lived.2.map f).sum = 0 := fun f each => List.sum_eq_zero fun x mem => by
     obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
     exact each op op_mem
-  refine ⟨⟨recorded, fun op mem => ⟨(inside op mem).2.2.1, (inside op mem).2.2.2 _⟩,
+  refine ⟨⟨recorded, fun op mem => (inside op mem).2.2.2 _,
     none _ fun op mem => (inside op mem).1, none _ fun op mem => (inside op mem).2.1, forbidden⟩, facts, heirs,
     fun not => ?_⟩
   rw [ops] at recorded

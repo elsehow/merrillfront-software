@@ -198,8 +198,8 @@ private def july : Option ((Book × RegisterState × List (Op Bool Bool Unit Uni
   let (b, r, _) ← opening.make .empty treatment (Date.mk 2024 1 1) (purchase 4 80_00)
   let (b, r, _) ← b.make r treatment first (purchase 4 40_00)
   let (b, r, _) ← b.make r treatment second (purchase 4 60_00)
-  let (b, r, _) ← b.make r treatment sale (.sell () 1 4 20_00)
-  let (b, r, _) ← b.make r treatment sale (.sell () 2 4 20_00)
+  let (b, r, _) ← b.make r treatment sale (.sell () 1 4 20_00 (fun _ => 20_00))
+  let (b, r, _) ← b.make r treatment sale (.sell () 2 4 20_00 (fun _ => 20_00))
   let (b, r, _) ← b.make r treatment buyback (purchase 12 60_00)
   b.settleWithReplacementLots r told false [true] buyback
     (fun i => if i = 6 ∨ i = 7 then some (.purchased buyback) else none)
@@ -261,7 +261,7 @@ private def jointJuly : Option ((JointBook × JointRegister × List (Op Bool Boo
   let buy := fun account shares cost => Trade.acquire account () shares cost (fun _ : Bool => cost)
   let (b, r, _) ← jointOpening.make .empty treatment opened (buy ordinary 2 40_00)
   let (b, r, _) ← b.make r treatment first (buy ordinary 2 30_00)
-  let (b, r, _) ← b.make r treatment sale (.sell ordinary 1 2 10_00)
+  let (b, r, _) ← b.make r treatment sale (.sell ordinary 1 2 10_00 (fun _ => 10_00))
   let (b, r, _) ← b.make r treatment buyback (buy joint 8 40_00)
   b.settleWithReplacementLots r jointTold false [true] buyback
     (fun _ => some (.purchased buyback)) (fun _ => some (.purchased first)) (fun _ => [])

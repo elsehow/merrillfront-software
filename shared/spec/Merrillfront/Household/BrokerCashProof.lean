@@ -86,7 +86,7 @@ def operation (posting : Posting J A S) : Books.Op J P A S :=
   | .deposit account amount => .deposit account amount
   | .withdraw account amount => .withdraw account amount
   | .acquire account security date shares paid cost => .acquire account security date shares paid cost
-  | .sell account slot shares proceeds => .sell account slot shares proceeds
+  | .sell account slot shares proceeds => .sell account slot shares proceeds fun _ => proceeds
 
 def cashChange (account : A) (posting : Posting J A S) : ℤ :=
   match posting with
@@ -303,7 +303,7 @@ theorem execute_spec (call : BookCall J) (r : books.Books) (b : RustSpecBooks J 
   case sell a slot shares proceeds =>
     obtain ⟨opened, room⟩ := bounded
     step with RustBooks.sell_spec represented a slot opened shares proceeds room as ⟨report, out, accounts, result⟩
-    cases sold : b.sell (Acct.of a) slot.val shares.val proceeds.val with
+    cases sold : b.sell (Acct.of a) slot.val shares.val proceeds.val fun _ => proceeds.val with
     | none =>
       simp only [sold, InPlaceReporting] at result
       simp [posting, Posting.operation, Books.step, sold, result.1, Agrees]

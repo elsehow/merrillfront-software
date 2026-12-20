@@ -130,7 +130,8 @@ def basket : Rebalance Acct Fund where
   fee := 1_00
   funding := checkingOnly
 
-def preview := opening.rebalance law2026 identical basket.date.toMonth (fun _ _ => 100_00 * Share.unit) policy
+def preview (b : Rebalance Acct Fund) :=
+  opening.rebalance law2026 identical basket.date.toMonth (fun _ _ => 100_00 * Share.unit) policy b fun _ _ c => c
 
 example : (preview basket).map (fun r => (r.1.books.holdings.cash .checking,
     r.1.books.holdings.cash .brokerage, (r.1.books.holdings.lots .brokerage).length)) =
@@ -311,6 +312,31 @@ example :
     let sold := step plans identical engine december (law _) (law _) bought.1 sell (market 1)
     sold.2.realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -12_50⟩] ∧
     sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -37_50⟩] := by
+  decide
+
+/-- Each country counts a purchase's cost and a sale's proceeds in its own
+currency, at the rate of the trade's day. Ada and Ben buy 10 shares for $1,000
+in November, when a US dollar fetches 1.25 Canadian dollars (a Canadian dollar
+is 0.80 US), and sell them for $1,000 in December, at 1.1111 (0.90 US). The US
+counts $1,000 both times and realizes nothing. Canada counts the cost as
+$1,250.00 and the proceeds as $1,111.11, and realizes a loss of $138.89. What
+Canada counted beyond the cash is reported: $250.00 of cost in November and
+$111.11 less than the cash in December, $138.89 together, which is its loss.
+The cash itself is not converted. -/
+example :
+    let rate : Date → (j : Country) → Quote (Currency := Option Country) none (some j) := fun d j =>
+      if j = .canada then (if d.month = 11 then ⟨5, 4, by decide, by decide⟩ else ⟨10, 9, by decide, by decide⟩)
+      else ⟨1, 1, by decide, by decide⟩
+    let buy := { plan 0 with buys := [⟨.brokerage, .index, 10 * Share.unit⟩] }
+    let sell := { plan 1 with sells := [⟨.brokerage, 0, 10 * Share.unit⟩] }
+    let bought := step plans identical engine november (law _) (law _) opening buy
+      { market 0 with exchange := rate }
+    let sold := step plans identical engine december (law _) (law _) bought.1 sell
+      { market 1 with quote := fun _ _ => 100_00 * Share.unit, exchange := rate }
+    let gained := fun j => ((sold.2.realized j .ada).map (·.gain)).sum + ((sold.2.realized j .ben).map (·.gain)).sum
+    bought.2.translated .canada = 250_00 ∧ bought.2.translated .us = 0 ∧
+    sold.2.translated .canada = -111_11 ∧ sold.2.translated .us = 0 ∧
+    gained .canada = -138_89 ∧ gained .us = 0 := by
   decide
 
 /-- 2026 is assessed at the start of February 2027, the first month start by

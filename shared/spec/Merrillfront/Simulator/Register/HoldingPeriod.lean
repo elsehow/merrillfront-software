@@ -30,7 +30,7 @@ def attachHolding (b : Books Jurisdiction Person Account Security Wrapper)
     List (Realized Account) → Option (List (CapitalRealization Account))
   | [] => some []
   | [gain] => do
-    let .sell account slot _ _ := trade | none
+    let .sell account slot _ _ _ := trade | none
     let held ← ((b.holdings.lots account)[slot]?.join)
     let period ← period
     if valid : period.acquired = held.acquired ∧ period.acquired ≤ gain.date then

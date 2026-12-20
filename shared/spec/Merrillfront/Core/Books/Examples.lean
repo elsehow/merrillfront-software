@@ -100,11 +100,11 @@ Ada can sell 5 shares at $110.00 two ways: all of them out of her own
 account, or her part of a sale of the whole joint block. -/
 
 /-- Her own 5 shares, for $550.00. -/
-def sellOwn : Books.Op Country Person Acct Fund := .sell .adaOwn 0 5 550_00
+def sellOwn : Books.Op Country Person Acct Fund := .sell .adaOwn 0 5 550_00 fun _ => 550_00
 
 /-- The joint block's 20, for $2,200.00: Ada's 5 and Ben's 15, and her part of
 the proceeds $550.00. -/
-def sellJoint : Books.Op Country Person Acct Fund := .sell .joint 0 20 2_200_00
+def sellJoint : Books.Op Country Person Acct Fund := .sell .joint 0 20 2_200_00 fun _ => 2_200_00
 
 def gain (sale : Books.Op Country Person Acct Fund) (j : Country) (member : Person) : Option ℤ :=
   (run (bought ++ [sale])).map fun (_, changes) => (changes j member).gain
@@ -207,7 +207,7 @@ example : (run (bought ++ poolInPart)).map (fun (b, _) =>
 
 /-- A sale of more shares than the block holds, a purchase beyond the cash, and
 a step-up of shares Ada does not hold are refused. -/
-example : (run (bought ++ [.sell .joint 0 21 0])).isNone ∧
+example : (run (bought ++ [.sell .joint 0 21 0 fun _ => 0])).isNone ∧
     (run [.acquire .adaOwn .index (Date.mk 2026 3 2) 1 2_000_01 (both 2_000_01)]).isNone ∧
     (run (bought ++ [.stepUp .byLot .ada (.lot .joint 0) 6 0])).isNone := by decide
 
