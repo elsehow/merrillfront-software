@@ -931,6 +931,68 @@ theorem step_forbidden :
 theorem step_kept : (step plans identical assess month law before h a o).1.paid = h.paid ++ (step plans identical assess month law before h a o).2.paid :=
   rfl
 
+/-! ## The end of a horizon -/
+
+/-- **What `h` holds that could pay**, at `price`: each account's worth, a plan's
+less what each country requires its payer to withhold of it (`Plans.minimum`). -/
+def Household.resources (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (plans : Plans Jurisdiction Wrapper) (price : Security → ℕ) : ℕ :=
+  ((FinEnum.toList Account).map fun account =>
+    let w := h.worth price account
+    if h.isPlan plans account then
+      w - ((FinEnum.toList Jurisdiction).map (plans.minimum (h.books.holdings.wrapper account) w)).sum
+    else w).sum
+
+/-- **What is left owing at the end of a horizon**: each year not yet assessed,
+the last month's and the year before it if that was not either, assessed early
+as if it ended with the month; each country's balance for it, dated the first
+day after; and what of those balances, net, what the household holds cannot
+pay (`unpaid`). What it carried unpaid (`Household.owed`) was reported unpaid
+when it was first left so, and is not counted again: the instalments among it
+are already taken off the balances, as they were demanded, and the household
+pays it first from what it holds, so only what is left of its resources
+(`Household.resources`) meets the balances. -/
+structure Ending (Jurisdiction Carry : Type) where
+  assessed : List (TaxYear × Assessed Jurisdiction Carry)
+  balances : List (TaxDue Jurisdiction)
+  unpaid : ℕ
+
+/-- **The end of a horizon** after `month`, the last: at `price`, the quote of the
+first day after it, with the `elections` the household would make. -/
+def ending (assess : Assess Jurisdiction Person Account Security Wrapper Status Item Carry Election Rates)
+    (plans : Plans Jurisdiction Wrapper) (month : Month)
+    (law : Laws Jurisdiction Person Wrapper Status Rates month.taxYear)
+    (before : Laws Jurisdiction Person Wrapper Status Rates month.taxYear.before)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
+    (elections : Election) : Ending Jurisdiction Carry :=
+  let unassessed := fun year => (FinEnum.toList Jurisdiction).all fun j => (h.assessed j year).isNone
+  let assessed :=
+    (if unassessed month.taxYear.before then [(month.taxYear.before, assess _ before h elections)] else []) ++
+    (if unassessed month.taxYear then [(month.taxYear, assess _ law h elections)] else [])
+  let balances := assessed.flatMap fun (year, r) => (FinEnum.toList Jurisdiction).map fun j =>
+    (⟨j, year, (month + 1).first, true, ((r.tax j).due : ℤ) - (r.tax j).refund -
+      paidOnAccount h.taxPaid h.withheld j year - TaxDue.onAccount h.owed j year⟩ : TaxDue Jurisdiction)
+  let carried : ℕ := (h.owed.map fun d : TaxDue Jurisdiction => d.amount.toNat).sum
+  ⟨assessed, balances, ((balances.map (fun d : TaxDue Jurisdiction => d.amount)).sum - ((h.resources plans price : ℤ) - carried).toNat).toNat⟩
+
+omit [FinEnum Person] in
+/-- **What is left unpaid is at most what is owed.** -/
+theorem ending_unpaid_le (price : Security → ℕ) (elections : Election) :
+    (ending assess plans month law before h price elections).unpaid ≤
+      ((ending assess plans month law before h price elections).balances.map fun d : TaxDue Jurisdiction => d.amount).sum.toNat := by
+  simp only [ending]
+  omega
+
+omit [FinEnum Person] in
+/-- **What is held covers what is owed**: if what was carried and the balances
+together are within what the household holds, nothing is left unpaid. -/
+theorem ending_covered (price : Security → ℕ) (elections : Election)
+    (covered : (((h.owed.map fun d : TaxDue Jurisdiction => d.amount.toNat).sum : ℕ) : ℤ) +
+      ((ending assess plans month law before h price elections).balances.map fun d : TaxDue Jurisdiction => d.amount).sum ≤ h.resources plans price) :
+    (ending assess plans month law before h price elections).unpaid = 0 := by
+  simp only [ending] at covered ⊢
+  omega
+
 /-! ## Over a whole run -/
 
 namespace Run
@@ -941,6 +1003,14 @@ variable (law : (year : TaxYear) → Laws Jurisdiction Person Wrapper Status Rat
     (Action Jurisdiction Account Security Election) (Reported Jurisdiction Person Account Item))
   (start : Month) (opening : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
   (scenario : Scenario (Outside Jurisdiction Person Account Security Wrapper Status Rates Item))
+
+/-- **The end of a run** of `months + 1` months: after its last month, at the
+quote of the first day after it, with the elections the policy would make. -/
+def ending (months : ℕ) : Ending Jurisdiction Carry :=
+  let now := soFar (step plans identical assess) Outside.enact law policy start opening scenario (months + 1)
+  let last := start + months
+  Merrillfront.ending assess plans last (now.law last.taxYear) (now.law last.taxYear.before) now.household
+    ((scenario months).quote (last + 1).first) (policy now).elections
 
 /-- **The books balance over a whole run.** For any policy and any scenario,
 each country's cash plus every member's cost there at the start of month `t`

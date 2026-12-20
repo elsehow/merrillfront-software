@@ -381,6 +381,35 @@ example : ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 246_55, 24_801_40]
     ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 46_55, 16_801_40] ∧
     ((report 5).taxes.map (·.owed.amount)) ≠ [61_63, 46_55, -198_60] := by decide
 
+/-! ## The end of the horizon
+
+A run that ends after December 2026 has not assessed 2026. Its end assesses it
+as if it ended there, under 2026's law (`ending`): the US's balance, $246.55
+less the $150 paid on account, is $96.55, and Canada's, $24,801.40 less the
+$19,000 withheld and the $8,000 on account, a refund of $2,198.60; the
+household holds $105,000 at December's quote, and none of it is carried, so
+nothing is left unpaid. -/
+example : (Run.ending plans identical engine law follow november opening outside 1).balances.map
+      (fun d => (d.jurisdiction, d.year, d.date, d.balance, d.amount)) =
+      [(.us, 2026, Date.mk 2027 1 1, true, 96_55), (.canada, 2026, Date.mk 2027 1 1, true, -2_198_60)] ∧
+    (Run.ending plans identical engine law follow november opening outside 1).unpaid = 0 ∧
+    (now 2).resources plans (fun _ => 150_00) = 105_000_00 := by
+  decide
+
+/-- The same household, had it paid nothing toward 2026 and had nothing withheld, and
+carried unpaid $100,000 of an earlier balance (which was reported unpaid when
+it was first left so): its balances are the whole $246.55 and $24,801.40. What
+it holds, $105,000, pays what it carried first, and the $5,000 left meets
+the balances, so $25,047.95 less $5,000, $20,047.95, is left unpaid; the
+$100,000 carried is not counted again. -/
+def owing : House :=
+  { now 2 with taxPaid := [], withheld := [], owed := [⟨.us, 2025, Date.mk 2026 12 1, true, 100_000_00⟩] }
+
+example : (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00) (fun _ => {})).balances.map
+      (fun d => d.amount) = [246_55, 24_801_40] ∧
+    (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00) (fun _ => {})).unpaid = 20_047_95 := by
+  decide
+
 /-! ## A contribution, read by the next year's return
 
 Ada's $5,000 premium of January 4, 2027 is reported as a contribution to her
