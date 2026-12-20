@@ -24,18 +24,18 @@ open Merrillfront Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.L
 variable {J P Sec W Status Item Carry : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec]
   {N : ℕ} {L S : Type}
 
-/-- What the ledger holds in account `a` of the sleeve `k`, in units of a share; none there is
-none. -/
-def ledgerUnits (s : MState (J := J) (P := P) (Sec := Sec) (W := W) (N := N) (L := L) M S) (a : ℕ) (k : ℕ) : ℕ :=
-  ((s.g.cash.accounts.val[a]?).map fun x => x.units.val[k]!.val).getD 0
+/-- What the ledger's cash `c` holds in account `a` of the sleeve `k`, in units of a share; none
+there is none. -/
+def ledgerUnits (c : books.ledger.Cash) (a : ℕ) (k : ℕ) : ℕ :=
+  ((c.accounts.val[a]?).map fun x => x.units.val[k]!.val).getD 0
 
 /-- What the specification's account `a` holds of the security `sec`, in units of a share: the shares
 of its blocks of that security. -/
 def blockShares (h : Household J P (Fin N) Sec W Status Item Carry) (a : Fin N) (sec : Sec) : ℕ :=
   (((h.books.holdings.lots a).filterMap id).filter (·.security = sec)).map (·.shares) |>.sum
 
-/-- **The ledger's state stands for the household `h`, whose tax demands for the coming payment are
-`dues`**, except for the taxable lots.
+/-- **The ledger's cash stands for the household `h`, whose tax demands for the coming payment are
+`dues`.** `taxable` is the ledger's taxable account and `sleeve` the securities of its two sleeves.
 
 * `accounts`: the ledger has exactly the household's accounts.
 * `cash`: each account's cash is the household's, to the cent.
@@ -46,16 +46,21 @@ def blockShares (h : Household J P (Fin N) Sec W Status Item Carry) (a : Fin N) 
 * `overdue`: what the ledger carries as overdue is what the household carries as owed.
 * `carried_first`: the carried dues are the first of the demands.
 
-The household is one the ledger can stand for only if it keeps nothing the ledger lacks (`Covered`). -/
-structure Corr (M : Spec J P Sec W N L) (s : MState M S)
+The taxable lots are not here: they are the books' side, read elsewhere. -/
+structure CashCorr (taxable : Fin N) (sleeve : Fin 2 → Sec) (c : books.ledger.Cash)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop where
-  accounts : s.g.cash.accounts.val.length = N
-  cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf s.g.cash.accounts.val a.val
-  units : ∀ a : Fin N, a ≠ M.taxable → ∀ k : Fin 2,
-    ledgerUnits s a.val k.val = blockShares h a (M.sleeve k)
-  bill : s.g.cash.bill.val = (dues.map (·.amount)).sum
-  overdue : (s.g.cash.overdue.val : ℤ) = (h.owed.map (·.amount)).sum
+  accounts : c.accounts.val.length = N
+  cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf c.accounts.val a.val
+  units : ∀ a : Fin N, a ≠ taxable → ∀ k : Fin 2, ledgerUnits c a.val k.val = blockShares h a (sleeve k)
+  bill : c.bill.val = (dues.map (·.amount)).sum
+  overdue : (c.overdue.val : ℤ) = (h.owed.map (·.amount)).sum
   carried_first : h.owed <+: dues
+
+/-- **The ledger's state stands for the household `h`, whose tax demands for the coming payment are
+`dues`**, except for the taxable lots: its cash does (`CashCorr`). -/
+def Corr (M : Spec J P Sec W N L) (s : MState M S)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
+  CashCorr M.taxable M.sleeve s.g.cash h dues
 
 /-- **The households the ledger covers**: the ledger keeps no wash register, so the household's has
 no acquisition and no loss waiting to be matched. -/

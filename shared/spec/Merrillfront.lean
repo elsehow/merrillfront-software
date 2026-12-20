@@ -170,3 +170,5 @@ public import Merrillfront.Simulator.Ledger.LotsReading
 public import Merrillfront.Simulator.Ledger.LotsBequest
 public import Merrillfront.Simulator.Ledger.Corr
 public import Merrillfront.Simulator.Ledger.TiePay
+public import Merrillfront.Simulator.Ledger.TieLedger
+public import Merrillfront.Simulator.Ledger.TieSpec
