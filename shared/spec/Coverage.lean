@@ -25,6 +25,7 @@ import Merrillfront.Simulator.Ledger.Amounts
 import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Review
+import Merrillfront.Simulator.Ledger.Journal
 
 /-!
 # Rust operations with a direct proof
@@ -166,6 +167,8 @@ run_cmd do
   covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
+  -- The ledger's month of growth, as postings to the books.
+  covers ``books.ledger.grow ``Merrillfront.Simulator.Ledger.Journal.ledger_grow_spec
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec

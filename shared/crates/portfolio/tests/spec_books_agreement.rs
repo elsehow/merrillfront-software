@@ -67,6 +67,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("basket.")
                 && !row.starts_with("postings.")
                 && !row.starts_with("year.")
+                && !row.starts_with("ledger.")
         })
         .map(|row| {
             row.split_whitespace()
