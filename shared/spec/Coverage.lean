@@ -31,6 +31,7 @@ import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
 import Merrillfront.Simulator.Ledger.Pay
+import Merrillfront.Simulator.Ledger.LotsSale
 
 /-!
 # Rust operations with a direct proof
@@ -270,6 +271,8 @@ run_cmd do
   covers ``books.basket.outside ``Merrillfront.BrokerCash.Native.outside_total
   covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
+  covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
+  covers ``books.lots.worth_of ``Merrillfront.Simulator.Ledger.Lots.worth_of_spec
   covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
   covers ``books.lots.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec

@@ -596,26 +596,16 @@ structure Piece where
   shares : ℕ
   proceeds : ℕ
 
-/-- The entries of a sale in the account `account`: one `sell` per piece, then what the call paid
-over (a deposit) or under (a withdrawal) the pieces' proceeds. -/
-def sellOps (account : Fin N) (pieces : List Piece) (paid : ℕ) :
-    List (Books.Op J P (Fin N) Sec) :=
-  pieces.map (fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ => p.proceeds)) ++
-    (if (pieces.map (·.proceeds)).sum ≤ paid then
-      [Books.Op.deposit account (paid - (pieces.map (·.proceeds)).sum)]
-    else [Books.Op.withdraw account ((pieces.map (·.proceeds)).sum - paid)])
-
-/-- The residual between a sale's pieces and what the call paid is at most half a cent per
-piece. -/
-def SmallResidual (pieces : List Piece) (paid : ℕ) : Prop :=
-  2 * (((paid : ℤ) - ((pieces.map (·.proceeds)).sum : ℕ)).natAbs) ≤ pieces.length
+/-- The entries of a sale in the account `account`: one `sell` per piece. -/
+def sellOps (account : Fin N) (pieces : List Piece) : List (Books.Op J P (Fin N) Sec) :=
+  pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ => p.proceeds)
 
 /-- The contract of the taxable lots at the journal level. For lots in the invariant and any
 books `b` reading them:
-* if the sale returns `(paid, lots')`, there are pieces whose shares sum to the units sold, with a
-  small residual, whose entries (one `sell` per piece, then the explicit deposit or withdrawal)
-  replay on `b` to books `b'` reading `lots'`, the taxable account's cash exactly `paid` more,
-  the other accounts' cash as it was;
+* if the sale returns `(paid, lots')`, there are pieces whose shares sum to the units sold and
+  whose proceeds sum to exactly `paid`, whose entries (one `sell` per piece) replay on `b` to
+  books `b'` reading `lots'`, the taxable account's cash exactly `paid` more, the other accounts'
+  cash as it was;
 * if the purchase returns `(r, lots')`: a refusal or no cents leaves `b' = b`, otherwise it is one
   `acquire` of exactly the units added, paying exactly the cents, with the taxable account's cash
   that much less and the other accounts' cash as it was.
@@ -628,8 +618,8 @@ structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : S
     ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
       ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
         (pieces.map (·.shares)).sum = U lots s.val - U lots' s.val ∧
-        SmallResidual pieces paid.val ∧
-        b.run (sellOps M.taxable pieces paid.val) = some (b', k) ∧ M.Rep lots' b' ∧
+        (pieces.map (·.proceeds)).sum = paid.val ∧
+        b.run (sellOps M.taxable pieces) = some (b', k) ∧ M.Rep lots' b' ∧
         b'.holdings.cash M.taxable = b.holdings.cash M.taxable + paid.val ∧
         ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
   buy_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (cents q : U64) (hs : s.val < 2)

@@ -27,9 +27,10 @@
 //! rounding noise.
 //!
 //! A sale is one trade: its cash is the worth of the units sold, rounded once,
-//! and the worth of the taxable lots is that of all the units held. The
-//! proceeds each lot reports for tax are priced lot by lot, so the tax rows of
-//! one sale can differ from the cash by at most half a cent per lot piece.
+//! and the worth of the taxable lots is that of all the units held. The cash
+//! is divided among the lots sold, in order: each is paid what the units sold
+//! through it are worth less what those sold before it were, so the proceeds
+//! the lots report for tax add up to the cash.
 //!
 //! Spending draws accounts in the declared order, cash before bonds before
 //! stocks. A taxable sale takes the lot with the highest US cost of a share

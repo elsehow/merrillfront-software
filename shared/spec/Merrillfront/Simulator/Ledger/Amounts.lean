@@ -302,57 +302,6 @@ theorem sale_raises {c q u w : ℕ} (hu : unitsToRaiseV c q = some u) (hw : wort
   rw [nearest_mul _ _ perCent_pos] at this
   omega
 
-/-- One rounding is within half a cent: twice the error, counted in the units of
-a quote times a share unit, is at most the size of one cent. -/
-theorem worth_within_half {u q w : ℕ} (h : worthV u q = some w) :
-    |(perCent : ℤ) * w - (u * q : ℕ)| * 2 ≤ perCent := by
-  obtain ⟨rfl, -⟩ := worthV_eq h
-  exact nearest_within_half _ _ perCent_pos
-
-/-- Pricing pieces separately, by lists: the errors add up. -/
-private theorem pieces_error (q : ℕ) {us : List ℕ} {ws : List ℕ}
-    (h : List.Forall₂ (fun u w => worthV u q = some w) us ws) :
-    |(perCent : ℤ) * ws.sum - (us.sum * q : ℕ)| * 2 ≤ us.length * perCent := by
-  induction h with
-  | nil => simp
-  | @cons u w us ws hw _ ih =>
-    have a := abs_mul_two_le.mp (worth_within_half hw)
-    have b := abs_mul_two_le.mp ih
-    rw [abs_mul_two_le]
-    simp only [List.sum_cons, List.length_cons] at *
-    push_cast at *
-    constructor <;> nlinarith
-
-/-- Pricing pieces separately differs from pricing the total by at most half a cent
-a piece and half a cent for the total: twice the difference is at most the number of
-pieces plus one. -/
-theorem worth_pieces {q : ℕ} {us ws : List ℕ} {w : ℕ}
-    (hw : worthV us.sum q = some w) (hws : List.Forall₂ (fun u x => worthV u q = some x) us ws) :
-    |(w : ℤ) - ws.sum| * 2 ≤ us.length + 1 := by
-  have a := abs_mul_two_le.mp (worth_within_half hw)
-  have b := abs_mul_two_le.mp (pieces_error q hws)
-  rw [abs_mul_two_le]
-  have : (0 : ℤ) < perCent := by unfold perCent; omega
-  constructor <;> nlinarith
-
-/-- The same, tight: the difference is a whole number of cents, so it is at most
-`(pieces + 1) / 2` rounded down; with an even number of pieces that is half the
-number of pieces. -/
-theorem worth_pieces_tight {q : ℕ} {us ws : List ℕ} {w : ℕ}
-    (hw : worthV us.sum q = some w) (hws : List.Forall₂ (fun u x => worthV u q = some x) us ws) :
-    |(w : ℤ) - ws.sum| ≤ ((us.length + 1) / 2 : ℕ) := by
-  have := abs_mul_two_le.mp (worth_pieces hw hws)
-  rw [abs_le]
-  omega
-
-/-- The bound is reached: two pieces of half a cent each round to nothing, and together
-to a cent. -/
-theorem worth_pieces_reached :
-    worthV [1, 1].sum 5000000000000000 = some 1 ∧
-    List.Forall₂ (fun u x => worthV u 5000000000000000 = some x) [1, 1] [0, 0] := by
-  refine ⟨by decide, ?_⟩
-  repeat' first | exact List.Forall₂.nil | apply List.Forall₂.cons (by decide)
-
 /-- Units are worth no less when there are more of them or each is worth more, and a
 bigger value is no likelier to be out of range. -/
 theorem worth_mono {u u' q q' w w' : ℕ} (hu : u ≤ u') (hq : q ≤ q')

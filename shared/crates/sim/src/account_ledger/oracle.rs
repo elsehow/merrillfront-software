@@ -329,7 +329,7 @@ impl Holdings {
     /// The cents a sale of every lot at an integer `quote` pays. A sale is one
     /// trade: its cash is `worth` of the units it sells, rounded once whatever
     /// lots it takes, so this is `worth` of all the units held, from the totals.
-    /// (The proceeds each lot reports for tax are priced lot by lot, see `sell`.)
+    /// (Each lot it takes is paid its part of that cash, see `sell`.)
     pub(super) fn worth(&self, quote: u64) -> u64 {
         worth(self.total_units(), quote).unwrap_or(u64::MAX)
     }
@@ -342,10 +342,9 @@ impl Holdings {
     /// Sell about `cents` at an integer `quote`, or everything when `full`,
     /// highest US cost first, with the Canadian proceeds at the integer
     /// exchange rate `fx`. Gives the cash of the trade: `worth` of the units
-    /// actually sold, rounded once for the whole sale. The gains and sale rows
-    /// price each lot taken on its own, so a sale's rows can sum to a few cents
-    /// more or less than its cash, as a broker's per-lot rows do against the
-    /// trade's proceeds.
+    /// actually sold, rounded once for the whole sale. Each lot taken is paid
+    /// what the units sold through it are worth less what those sold before it
+    /// were, so the proceeds in the gains and sale rows add up to the cash.
     pub(super) fn sell(
         &mut self,
         cents: u64,

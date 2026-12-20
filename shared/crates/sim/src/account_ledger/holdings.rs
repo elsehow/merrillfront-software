@@ -278,7 +278,7 @@ impl Holdings {
     /// The cents a sale of every lot at an integer `quote` pays. A sale is one
     /// trade: its cash is `worth` of the units it sells, rounded once whatever
     /// lots it takes, so this is `worth` of all the units held, from the totals.
-    /// (The proceeds each lot reports for tax are priced lot by lot, see `sell`.)
+    /// (Each lot it takes is paid its part of that cash, see `sell`.)
     pub(super) fn worth(&self, quote: u64) -> u64 {
         lots::worth(&self.index, quote)
     }
@@ -305,10 +305,9 @@ impl Holdings {
     /// Sell about `cents` at an integer `quote`, or everything when `full`,
     /// highest US cost first, with the Canadian proceeds at the integer
     /// exchange rate `fx`. Gives the cash of the trade: `worth` of the units
-    /// actually sold, rounded once for the whole sale. The gains and sale rows
-    /// price each lot taken on its own, so a sale's rows can sum to a few cents
-    /// more or less than its cash, as a broker's per-lot rows do against the
-    /// trade's proceeds.
+    /// actually sold, rounded once for the whole sale. Each lot taken is paid
+    /// what the units sold through it are worth less what those sold before it
+    /// were, so the proceeds in the gains and sale rows add up to the cash.
     pub(super) fn sell(
         &mut self,
         cents: u64,
@@ -508,9 +507,20 @@ mod tests {
             .sum()
     }
 
+    /// The units of each listed lot, with the order it entered.
+    fn lot_units(h: &Holdings) -> Vec<(u64, u64)> {
+        h.index
+            .lots
+            .iter()
+            .map(|t| {
+                let units = h.records[shard(t.pool)].0.shares(t.holding, t.slot);
+                (t.metadata.entered, units)
+            })
+            .collect()
+    }
+
     /// A sale is one trade: its cash is `worth` of the units it sold, whatever
-    /// lots it took, and the rows priced lot by lot differ from it by at most
-    /// half a cent for each lot piece.
+    /// lots it took, and the proceeds of the lots in the rows add up to it.
     #[test]
     fn a_sale_across_lots_pays_the_worth_of_the_units_sold() {
         let d = ymd(2026, 1, 1);
@@ -530,6 +540,7 @@ mod tests {
                 .unwrap();
             }
             let (units, basis) = (h.total_units(), us_basis_of_lots(&h));
+            let held = lot_units(&h);
             let mut rows = Rows::default();
             let mut gains = Gains::default();
             let asked = 40 + 53 * k;
@@ -539,17 +550,22 @@ mod tests {
             assert_eq!(paid, worth(sold, q).unwrap());
             assert!(paid >= asked);
             // The rows are gains; add back the basis they consumed.
-            let pieces = rows[0].len() as i64;
-            several += usize::from(pieces > 1);
+            several += usize::from(rows[0].len() > 1);
             let tax_rows: i64 =
                 rows[0].iter().map(|r| r[0]).sum::<i64>() + (basis - us_basis_of_lots(&h));
-            assert!(
-                2 * (tax_rows - paid as i64).abs() <= pieces,
-                "{tax_rows} {paid} {pieces}"
-            );
-            spread += i64::from(tax_rows != paid as i64);
+            assert_eq!(tax_rows, paid as i64);
+            // What the lots would be paid each priced on its own.
+            let left = lot_units(&h);
+            let by_lot: u64 = held
+                .iter()
+                .map(|(entered, units)| {
+                    let kept = left.iter().find(|l| l.0 == *entered).map_or(0, |l| l.1);
+                    worth(units - kept, q).unwrap()
+                })
+                .sum();
+            spread += usize::from(by_lot != paid);
         }
-        // The two are different numbers in some sales: the rule is the cash's.
+        // That is a different number in some sales: the rule is the cash's.
         assert!(spread > 0 && several > 30, "{spread} {several}");
     }
 

@@ -931,10 +931,10 @@ What the ledger is:
   proved `books::rounding::nearest`, except the units sold to raise a given
   amount, which round up.
 * A sale is one trade: its cash is the worth of the units sold, rounded once,
-  and the worth of the taxable lots is that of all the units held. The
-  proceeds each lot reports for tax are priced lot by lot by the proved lot
-  index, so the tax rows of one sale can sum to at most half a cent per lot
-  piece away from the cash.
+  and the worth of the taxable lots is that of all the units held. The proved
+  lot index divides the cash among the lots sold, in order: each is paid what
+  the units sold through it are worth less what those sold before it were, so
+  the proceeds the lots report for tax add up to the cash.
 * The year's figures (gains, sale rows, payouts, pay and benefits, the bill
   and the carried losses, and the step-up and deemed sale at a death) are
   integers in [`year.rs`](../../rust/src/year.rs). The proved tax engine is fed exact cents.

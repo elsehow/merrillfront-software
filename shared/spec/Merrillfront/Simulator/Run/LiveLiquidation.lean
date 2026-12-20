@@ -21,14 +21,15 @@ def ticketAddress {M : Type} (ticket : books.lots.Ticket M) : ℕ × Usize × Us
 sold those shares. When it did, the query sees exactly the unsold shares. -/
 theorem indexed_volume_after_posting {W M : Type} {tickets : Slice (books.lots.Ticket M)}
     {records after : Slice books.Books} {active : ℕ} {ticket other : books.lots.Ticket M}
-    {shares j : ℕ} {receipt : books.Sale}
+    {price : ℕ → ℕ → ℕ} {before shares j : ℕ} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records active)
-    (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt)
+    (posting : bookLiquidationPosting W indexedVolume ticketSelection price records after ticket before shares
+      receipt)
     (inside : j < active) (found : tickets.val[j]? = some other) :
     indexedVolume after other =
       if ticketAddress other = ticketAddress ticket then indexedVolume records other - shares
       else indexedVolume records other := by
-  obtain ⟨lot, changed, closing, proceeds, changes, rfl, represented, accountCount, _, ran, _⟩ := posting
+  obtain ⟨lot, changed, closing, changes, rfl, represented, accountCount, _, ran, _⟩ := posting
   have route : lot.index.val = ticket.pool.val / 8 := lot.route
   by_cases sameShard : other.pool.val / 8 = lot.index.val
   · obtain ⟨raw, account, atShard, atAccount, _⟩ := ready.tickets j other inside found
@@ -52,7 +53,7 @@ theorem indexed_volume_after_posting {W M : Type} {tickets : Slice (books.lots.T
         exact ⟨UScalar.eq_of_val_eq same, UScalar.eq_of_val_eq slot⟩
     rw [indexed_volume_at newShard represented newBound, indexed_volume_at atShard lot.represented oldBound]
     simpa only [← sameAddress] using
-      sale_lot_volume lot.book closing (Acct.of ticket.holding) ticket.slot.val shares proceeds changes ran
+      sale_lot_volume lot.book closing (Acct.of ticket.holding) ticket.slot.val shares _ changes ran
         (Acct.of other.holding) other.slot.val
   · have elsewhere : ticketAddress other ≠ ticketAddress ticket :=
       fun equal => sameShard ((congrArg Prod.fst equal).trans route.symm)
@@ -77,11 +78,13 @@ def openingSaleQuantities {M : Type} (tickets : Slice (books.lots.Ticket M))
   (List.range active).reverse.map fun i => (i, (tickets.val[i]?).elim 0 (indexedVolume records))
 
 private theorem earlier_sale_quantities {W M : Type} {tickets : Slice (books.lots.Ticket M)}
-    {records after : Slice books.Books} {i shares : ℕ} {ticket : books.lots.Ticket M} {receipt : books.Sale}
+    {records after : Slice books.Books} {price : ℕ → ℕ → ℕ} {i before shares : ℕ} {ticket : books.lots.Ticket M}
+    {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records (i + 1))
     (live : LiveTicketPrefix tickets records (i + 1))
     (found : tickets.val[i]? = some ticket)
-    (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt) :
+    (posting : bookLiquidationPosting W indexedVolume ticketSelection price records after ticket before shares
+      receipt) :
     openingSaleQuantities tickets after i = openingSaleQuantities tickets records i := by
   unfold openingSaleQuantities
   apply List.map_congr_left
@@ -95,11 +98,13 @@ private theorem earlier_sale_quantities {W M : Type} {tickets : Slice (books.lot
     simp [read, apart]
 
 private theorem earlier_tickets_live {W M : Type} {tickets : Slice (books.lots.Ticket M)}
-    {records after : Slice books.Books} {i shares : ℕ} {ticket : books.lots.Ticket M} {receipt : books.Sale}
+    {records after : Slice books.Books} {price : ℕ → ℕ → ℕ} {i before shares : ℕ} {ticket : books.lots.Ticket M}
+    {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records (i + 1))
     (live : LiveTicketPrefix tickets records (i + 1))
     (found : tickets.val[i]? = some ticket)
-    (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt) :
+    (posting : bookLiquidationPosting W indexedVolume ticketSelection price records after ticket before shares
+      receipt) :
     LiveTicketPrefix tickets after i := by
   constructor
   · intro j other inside same
@@ -116,10 +121,10 @@ therefore sells once at every opening index. A limited request can stop
 with live tickets only after it has supplied the requested shares. -/
 theorem live_liquidation_history {W M O : Type} {tickets : Slice (books.lots.Ticket M)}
     {observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop}
-    {full : Bool} {records closing : Slice books.Books} {active left kept remainder : ℕ}
+    {price : ℕ → ℕ → ℕ} {full : Bool} {records closing : Slice books.Books} {active sold left kept remainder : ℕ}
     {state final : O} {sales : List (ℕ × ℕ)}
-    (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
-      observed tickets.val full records active left state closing kept remainder final sales)
+    (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection price)
+      observed tickets.val full records active sold left state closing kept remainder final sales)
     (ready : IndexedBooksReady W tickets records active)
     (live : LiveTicketPrefix tickets records active) :
     LiveTicketPrefix tickets closing kept ∧
@@ -137,7 +142,7 @@ theorem live_liquidation_history {W M O : Type} {tickets : Slice (books.lots.Tic
       left
       simp [takeShares, limited] at stopped
       omega
-  | @partly i _ _ _ _ _ _ _ limited found _ part posted _ =>
+  | @partly i _ _ _ _ _ _ _ _ limited found _ part posted _ =>
     refine ⟨⟨?_, live.distinct⟩, by simp [limited], fun _ => Or.inl rfl⟩
     intro j other inside same
     have read := indexed_volume_after_posting ready posted inside same
@@ -170,21 +175,24 @@ theorem live_liquidation_replays {W M Q O C : Type}
     (quote : Q) (full : Bool) (tickets : Slice (books.lots.Ticket M))
     (observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop)
     (observerReady : O → Slice books.Books → ℕ → Prop)
-    (rounded : U64 → U64) (price : ∀ q, pricing.cents quote q = .ok (rounded q))
+    (rounded : U64 → U64 → U64) (price : ℕ → ℕ → ℕ)
+    (priced : ∀ before q, pricing.cents quote before q = .ok (rounded before q) ∧
+      (rounded before q).val = price before.val q.val)
     (observe : SaleObserverContract saleBook pricing observer quote full tickets indexedVolume ticketSelection
-      (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady)
+      (bookLiquidationPosting W indexedVolume ticketSelection price) observed (IndexedBooksReady W tickets)
+      observerReady)
     (records : Slice books.Books) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
     (ready : IndexedBooksReady W tickets records active.val) (live : LiveTicketPrefix tickets records active.val)
     (openingObserver : observerReady state records active.val) :
     books.lots.liquidate saleBook scheduledTickets observer pricing records tickets active left full quote state ⦃
-      out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
-        observed tickets.val full records active.val left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
+      out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection price)
+        observed tickets.val full records active.val 0 left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
         IndexedBooksReady W tickets out.2.1 out.2.2.1.val ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ∧
         LiveTicketPrefix tickets out.2.1 out.2.2.1.val ∧
         (full = true → out.2.2.1.val = 0 ∧ sales = openingSaleQuantities tickets records active.val) ∧
         (full = false → out.1.val = 0 ∨ out.2.2.1.val = 0) ⦄ := by
-  step with indexed_liquidation_replays pricing observer quote full tickets observed observerReady rounded price observe
-    records active left state bound ready openingObserver as ⟨out, sales, history, closing, closingObserver⟩
+  step with indexed_liquidation_replays pricing observer quote full tickets observed observerReady rounded price priced
+    observe records active left state bound ready openingObserver as ⟨out, sales, history, closing, closingObserver⟩
   exact ⟨sales, history, closing, closingObserver, live_liquidation_history history ready live⟩
 
 end Merrillfront.Monthly.Scheduled

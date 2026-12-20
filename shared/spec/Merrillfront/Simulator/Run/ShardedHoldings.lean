@@ -48,26 +48,49 @@ private theorem left_after (full : Bool) (left take : U64) (enough : full = fals
     exact value
   · simp
 
+/-- The units a sale has sold once `take` follow `before`, as the liquidation counts them: at
+most the largest count. -/
+def soldThrough (before take : ℕ) : ℕ := min (before + take) U64.max
+
+theorem through_spec (before take : U64) :
+    books.lots.through before take ⦃ units => units.val = soldThrough before.val take.val ⦄ := by
+  unfold books.lots.through
+  simp only [lift, bind_ok]
+  have added := U64.checked_add_bv_spec before take
+  have largest : core.num.U64.MAX.val = U64.max := by
+    simp [core.num.U64.MAX, U64.rMax, U64.max, U64.numBits_eq]
+  cases sum : U64.checked_add before take with
+  | none =>
+    rw [sum] at added
+    simp only [WP.spec_ok, soldThrough]
+    rw [Nat.min_eq_right (by omega), largest]
+  | some units =>
+    rw [sum] at added
+    simp only [WP.spec_ok, soldThrough]
+    rw [Nat.min_eq_left (by omega)]
+    exact added.2.1
+
 /-- Given the lot selected by policy, the production step clips the requested
 quantity against the held shares. A zero take leaves the vector untouched.
-A positive take records exactly one sale and sweep in the routed shard,
-with an exhaustion flag and the remaining request for the next lot. -/
+A positive take records exactly one sale and sweep in the routed shard, paid
+as the part of a sale that follows `before` units, with the units taken, an
+exhaustion flag and the remaining request for the next lot. -/
 theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote : Q)
-    (records : Slice books.Books) (selected : books.lots.Selection) (left : U64) (full : Bool)
+    (records : Slice books.Books) (selected : books.lots.Selection) (before left : U64) (full : Bool)
     (i : Usize) (route : i.val = selected.pool.val / 8) (bound : i.val < records.length)
     (b : RustSpecBooks 2 W) (rep : Represents 2 records.val[i.val] b)
     (account : selected.account.val < records.val[i.val].accounts.length)
     (rounded : U64 → U64) :
     let held := ((b.holdings.lots (Acct.of selected.account)).getD selected.slot.val none).elim 0 Block.shares
     let take := if full then held else min left.val held
-    (∀ q : U64, q.val = take → pricing.cents quote q = .ok (rounded q)) →
+    (∀ q : U64, q.val = take → pricing.cents quote before q = .ok (rounded q)) →
     (∀ q : U64, q.val = take →
       b.holdings.cash (Acct.of selected.account) + (rounded q).val ≤ U64.max) →
-    books.lots.sell_lot saleBook pricing records selected left full quote ⦃ out =>
+    books.lots.sell_lot saleBook pricing records selected before left full quote ⦃ out =>
       if take = 0 then out = (none, records) else
         ∃ sale : books.lots.Taken books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
           out = (some sale, records.set i after) ∧ Represents 2 after closing ∧
-          after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧
+          after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧ sale.take = q ∧
           sale.exhausted = decide (take = held) ∧ sale.left.val = (if full then left.val else left.val - take) ∧
           closing.holdings.cash = b.holdings.cash ∧
           b.run [.sell (Acct.of selected.account) selected.slot.val take (rounded q).val (fun _ => (rounded q).val),
@@ -117,7 +140,7 @@ theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote :
     step with left_after full left take enough as ⟨remaining, remainingEq⟩
     have nonzero : take.val ≠ 0 := by omega
     simp only [nonzero, ite_false]
-    refine ⟨_, after, closing, changes, take, rfl, rfl, afterRep, accounts, rfl, ?_, remainingEq, cash, ran, report⟩
+    refine ⟨_, after, closing, changes, take, rfl, rfl, afterRep, accounts, rfl, rfl, ?_, remainingEq, cash, ran, report⟩
     simp
     constructor
     · rintro rfl; rfl

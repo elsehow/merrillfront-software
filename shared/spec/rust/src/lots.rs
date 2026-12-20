@@ -24,7 +24,8 @@ pub trait SaleBook {
 }
 
 pub trait Proceeds {
-    fn cents(&self, take: u64) -> u64;
+    /// The cents `take` units are paid after `before` units of the same sale.
+    fn cents(&self, before: u64, take: u64) -> u64;
 }
 
 pub trait PoolBook {
@@ -158,18 +159,21 @@ impl<M> SaleTicket for Ticket<M> {
     }
 }
 
-/// What taking from one lot gave: what is left to take, whether the lot is
-/// used up, and the books' receipt.
+/// What taking from one lot gave: the units taken, what is left to take,
+/// whether the lot is used up, and the books' receipt.
 pub struct Taken<R> {
+    pub take: u64,
     pub left: u64,
     pub exhausted: bool,
     pub receipt: R,
 }
 
-/// Sell the selected lot from its pool's shard, or stop when no shares can be taken.
+/// Sell the selected lot from its pool's shard, as the next part of a sale that
+/// has sold `before` units, or stop when no shares can be taken.
 pub fn sell_lot<B: SaleBook>(
     records: &mut [B],
     selected: Selection,
+    before: u64,
     left: u64,
     full: bool,
     quote: &impl Proceeds,
@@ -180,9 +184,10 @@ pub fn sell_lot<B: SaleBook>(
     if take == 0 {
         return None;
     }
-    let proceeds = quote.cents(take);
+    let proceeds = quote.cents(before, take);
     let receipt = book.sell(selected.account, selected.slot, take, proceeds);
     Some(Taken {
+        take,
         left: if full { left } else { left - take },
         exhausted: take == held,
         receipt,
@@ -195,8 +200,17 @@ pub trait Observe<B: SaleBook, T, R> {
     fn observe(&mut self, records: &[B], ticket: &T, receipt: R);
 }
 
+/// The units a sale has sold once `take` follow `before`: at most the largest count.
+fn through(before: u64, take: u64) -> u64 {
+    match before.checked_add(take) {
+        Some(units) => units,
+        None => u64::MAX,
+    }
+}
+
 /// Consume the highest-priority end of a ticket list. The caller retains the
 /// active prefix. A partial sale ends the request without removing its ticket.
+/// One call is one sale: each lot is paid as the next part of it.
 pub fn liquidate<B: SaleBook, T: SaleTicket, O: Observe<B, T, B::Receipt>>(
     records: &mut [B],
     tickets: &[T],
@@ -206,10 +220,11 @@ pub fn liquidate<B: SaleBook, T: SaleTicket, O: Observe<B, T, B::Receipt>>(
     quote: &impl Proceeds,
     observe: &mut O,
 ) -> u64 {
+    let mut sold: u64 = 0;
     while *active > 0 {
         let last = *active - 1;
         let ticket = &tickets[last];
-        let Some(sale) = sell_lot(records, ticket.select(), left, full, quote) else {
+        let Some(sale) = sell_lot(records, ticket.select(), sold, left, full, quote) else {
             break;
         };
         observe.observe(records, ticket, sale.receipt);
@@ -218,6 +233,7 @@ pub fn liquidate<B: SaleBook, T: SaleTicket, O: Observe<B, T, B::Receipt>>(
             break;
         }
         *active = last;
+        sold = through(sold, sale.take);
     }
     left
 }
@@ -240,13 +256,21 @@ pub fn refresh_pool_entry<B: PoolBook>(
     refresh_entry(total, cached, current);
 }
 
-/// An integer quote: hundred-millionths of a cent a share.
+/// The cents `units` are worth at `quote`: the largest amount when they do not fit.
+fn worth_of(units: u64, quote: u64) -> u64 {
+    match postings::worth(units, quote) {
+        Some(cents) => cents,
+        None => u64::MAX,
+    }
+}
+
+/// An integer quote: hundred-millionths of a cent a share. A part of a sale is
+/// paid what the units sold through it are worth less what those sold before
+/// it were, so the parts add up to the worth of all the units sold, rounded
+/// once.
 impl Proceeds for u64 {
-    fn cents(&self, take: u64) -> u64 {
-        match postings::worth(take, *self) {
-            Some(cents) => cents,
-            None => u64::MAX,
-        }
+    fn cents(&self, before: u64, take: u64) -> u64 {
+        worth_of(through(before, take), *self) - worth_of(before, *self)
     }
 }
 

@@ -100,11 +100,12 @@ the readiness of every ticket in the retained prefix. This also applies
 when a ticket survives its own partial sale. -/
 theorem indexed_books_preserved {W M : Type} {tickets : Slice (books.lots.Ticket M)}
     {records after : Slice books.Books} {active : ℕ} {ticket : books.lots.Ticket M}
-    {shares : ℕ} {receipt : books.Sale}
+    {price : ℕ → ℕ → ℕ} {before shares : ℕ} {receipt : books.Sale}
     (ready : IndexedBooksReady W tickets records active)
-    (posting : bookLiquidationPosting W indexedVolume ticketSelection records after ticket shares receipt) :
+    (posting : bookLiquidationPosting W indexedVolume ticketSelection price records after ticket before shares
+      receipt) :
     IndexedBooksReady W tickets after active := by
-  obtain ⟨lot, changed, closing, proceeds, changes, rfl, represented, accountCount, cash, ran, _⟩ := posting
+  obtain ⟨lot, changed, closing, changes, rfl, represented, accountCount, cash, ran, _⟩ := posting
   have old := ready.books lot.index.val (records.val[lot.index.val]'lot.bound) (List.getElem?_eq_getElem lot.bound)
   obtain ⟨same, sameRep, empty⟩ := old
   have remainsEmpty : ∀ a, closing.holdings.cash a = 0 := by
@@ -132,7 +133,7 @@ theorem indexed_books_preserved {W M : Type} {tickets : Slice (books.lots.Ticket
       have reopened : changed.accounts.val[t.holding.val]? = some newAccount := List.getElem?_eq_getElem newBound
       have oldSlots := (lot.represented.2.1 t.holding account atAccount).2.2.2.2.length_eq
       have newSlots := (represented.2.1 t.holding newAccount reopened).2.2.2.2.length_eq
-      have sameSlots := sale_slot_count lot.book closing _ _ shares proceeds changes ran (Acct.of t.holding)
+      have sameSlots := sale_slot_count lot.book closing _ _ shares _ changes ran (Acct.of t.holding)
       refine ⟨changed, newAccount, by rw [sameIndex, List.getElem?_set_self lot.bound], reopened, ?_⟩
       change t.slot.val < newAccount.lots.val.length
       rwa [newSlots, sameSlots, ← oldSlots]
@@ -148,10 +149,10 @@ theorem IndexedBooksReady.prefix {W M : Type} {tickets : Slice (books.lots.Ticke
 partially sold ticket when the request ended inside it. -/
 theorem indexed_history_preserves {W M O : Type} {tickets : Slice (books.lots.Ticket M)}
     {observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop}
-    {full : Bool} {records closing : Slice books.Books} {active left kept remainder : ℕ}
+    {price : ℕ → ℕ → ℕ} {full : Bool} {records closing : Slice books.Books} {active sold left kept remainder : ℕ}
     {state final : O} {sales : List (ℕ × ℕ)}
-    (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
-      observed tickets.val full records active left state closing kept remainder final sales)
+    (history : LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection price)
+      observed tickets.val full records active sold left state closing kept remainder final sales)
     (ready : IndexedBooksReady W tickets records active) :
     IndexedBooksReady W tickets closing kept := by
   induction history with
@@ -169,27 +170,30 @@ theorem indexed_liquidation_replays {W M Q O C : Type}
     (quote : Q) (full : Bool) (tickets : Slice (books.lots.Ticket M))
     (observed : O → Slice books.Books → books.lots.Ticket M → books.Sale → O → Prop)
     (observerReady : O → Slice books.Books → ℕ → Prop)
-    (rounded : U64 → U64) (price : ∀ q, pricing.cents quote q = .ok (rounded q))
+    (rounded : U64 → U64 → U64) (price : ℕ → ℕ → ℕ)
+    (priced : ∀ before q, pricing.cents quote before q = .ok (rounded before q) ∧
+      (rounded before q).val = price before.val q.val)
     (observe : SaleObserverContract saleBook pricing observer quote full tickets indexedVolume ticketSelection
-      (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady)
+      (bookLiquidationPosting W indexedVolume ticketSelection price) observed (IndexedBooksReady W tickets)
+      observerReady)
     (records : Slice books.Books) (active : Usize) (left : U64) (state : O) (bound : active.val ≤ tickets.length)
     (ready : IndexedBooksReady W tickets records active.val) (openingObserver : observerReady state records active.val) :
     books.lots.liquidate saleBook scheduledTickets observer pricing records tickets active left full quote state ⦃
-      out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection)
-        observed tickets.val full records active.val left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
+      out => ∃ sales, LiquidationHistory indexedVolume (bookLiquidationPosting W indexedVolume ticketSelection price)
+        observed tickets.val full records active.val 0 left.val state out.2.1 out.2.2.1.val out.1.val out.2.2.2 sales ∧
         IndexedBooksReady W tickets out.2.1 out.2.2.1.val ∧ observerReady out.2.2.2 out.2.1 out.2.2.1.val ⦄ := by
   classical
   have ops := book_liquidation_operations scheduledTickets pricing quote full tickets ticketSelection
     indexedVolume observer observed (IndexedBooksReady W tickets) observerReady
     ticket_selection_spec (fun _ _ _ found valid => Classical.choose (routed found valid))
-    rounded price (fun _ _ _ found valid _ q _ => by
+    rounded price priced (fun _ _ _ found valid before _ q _ => by
       have empty := Classical.choose_spec (routed found valid)
-      simpa only [empty, Nat.zero_add] using (show (rounded q).val ≤ U64.max by scalar_tac))
-    (fun {_ _ _ _ _} _ valid posting =>
+      simpa only [empty, Nat.zero_add] using (show (rounded before q).val ≤ U64.max by scalar_tac))
+    (fun {_ _ _ _ _ _} _ valid posting =>
       (indexed_books_preserved valid posting).prefix (Nat.le_succ _))
     observe
   have replay := liquidate_replays scheduledTickets saleBook pricing observer quote full tickets indexedVolume ticketSelection
-    (bookLiquidationPosting W indexedVolume ticketSelection) observed (IndexedBooksReady W tickets) observerReady
+    (bookLiquidationPosting W indexedVolume ticketSelection price) observed (IndexedBooksReady W tickets) observerReady
     ops records active left state bound ready openingObserver
   step with replay as ⟨out, sales, history, closingObserver⟩
   exact ⟨sales, history, indexed_history_preserves history ready, closingObserver⟩
