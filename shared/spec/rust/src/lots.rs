@@ -1,8 +1,8 @@
 //! Integer lot selection and pool indexing for scheduled holdings.
 
-use crate::postings::{self, convert, sells_before, units_for, units_to_raise, LotKey};
-use crate::year::{gain_of, record, Gains, Rows};
-use crate::{Books, Key};
+use crate::postings::{self, convert, sells_before, units_for, units_to_raise, LotKey, RATE};
+use crate::year::{clamp, deemed, deemed_gain, gain_of, record, step_up, Gains, Rows};
+use crate::{Books, Key, Part};
 
 pub const GROUP: usize = 8;
 
@@ -36,6 +36,63 @@ pub trait Intake {
     fn slots(&self, holding: usize) -> usize;
     /// Stops if the books refuse the lot.
     fn acquire(&mut self, holding: usize, pool: usize, day: u64, q: u64, basis: [u64; 2]);
+}
+
+/// What a death does to a shard: the decedent's pool deemed sold, a lot passed
+/// to the heir, a lot's US cost stepped up, the purchase holding retitled.
+pub trait Inherit {
+    /// Move the decedent's `q` units of a pool to `value` Canadian cents, giving
+    /// the cost it carried. Stops if the pool is not held.
+    fn deem(&mut self, died: usize, pool: usize, q: u64, value: u64) -> u64;
+    /// Pass the decedent's part of a lot to the heir, carrying its costs.
+    fn pass_lot(&mut self, holding: usize, slot: usize, died: usize, heir: usize);
+    /// The units and US cost the heir holds of a lot.
+    fn lot_entry(&self, heir: usize, holding: usize, slot: usize) -> (u64, u64);
+    /// Restate the heir's `q` units of a lot at `basis` US cents. Stops if none are held.
+    fn step_lot(&mut self, heir: usize, holding: usize, slot: usize, q: u64, basis: u64);
+    /// Give a holding wholly to the heir.
+    fn retitle_to(&mut self, holding: usize, heir: usize);
+}
+
+impl Inherit for Books {
+    fn deem(&mut self, died: usize, pool: usize, q: u64, value: u64) -> u64 {
+        match self.rebase(CANADA, died, Key::Pool(pool), q, value) {
+            Some(cost) => cost,
+            None => panic!("held pool"),
+        }
+    }
+
+    fn pass_lot(&mut self, holding: usize, slot: usize, died: usize, heir: usize) {
+        let mut successors = Vec::new();
+        successors.push(Part {
+            person: heir,
+            shares: 1,
+        });
+        let mut carry: Vec<u64> = Vec::new();
+        carry.push(0);
+        carry.push(0);
+        Books::pass(self, holding, slot, died, &successors, &carry, &carry);
+    }
+
+    fn lot_entry(&self, heir: usize, holding: usize, slot: usize) -> (u64, u64) {
+        self.entry(US, heir, Key::Lot(holding, slot))
+    }
+
+    fn step_lot(&mut self, heir: usize, holding: usize, slot: usize, q: u64, basis: u64) {
+        match self.rebase(US, heir, Key::Lot(holding, slot), q, basis) {
+            Some(_) => {}
+            None => panic!("inherited lot"),
+        }
+    }
+
+    fn retitle_to(&mut self, holding: usize, heir: usize) {
+        let mut successors = Vec::new();
+        successors.push(Part {
+            person: heir,
+            shares: 1,
+        });
+        self.retitle(holding, successors);
+    }
 }
 
 impl SaleBook for Books {
@@ -328,7 +385,13 @@ pub fn receive<S: Intake + PoolBook>(
     // Those sold after the new lot come first; it is the latest entered,
     // so it is sold before any lot it ties with on cost and date.
     let at = insertion_point(&index.lots, ticket.metadata.key());
-    index.lots.insert(at, ticket);
+    // The translated `insert` returns only below the length, so a lot sold
+    // after every listed lot is pushed.
+    if at == index.lots.len() {
+        index.lots.push(ticket);
+    } else {
+        index.lots.insert(at, ticket);
+    }
     Ok(())
 }
 
@@ -482,4 +545,113 @@ pub fn sell<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         Some(cents) => cents,
         None => u64::MAX,
     }
+}
+
+/// The step-up of a holding's lots at a death: the share stepped up, a whole
+/// number over `RATE`, and the day a whole step-up restarts the holding period at.
+#[derive(Clone, Copy, Debug)]
+pub struct Step {
+    pub share: u64,
+    pub start_day: u64,
+}
+
+/// Put the list back in the sale order (ascending: the lot sold first is
+/// last) by insertion. The order is total because `entered` is distinct, so
+/// the sorted list is unique and this gives the same one as any correct sort.
+fn sort_lots(list: &mut Vec<Ticket<Scheduling>>) {
+    let mut i: usize = 1;
+    while i < list.len() {
+        let mut j = i;
+        while j > 0 && sells_before(list[j - 1].metadata.key(), list[j].metadata.key()) {
+            list.swap(j - 1, j);
+            j -= 1;
+        }
+        i += 1;
+    }
+}
+
+/// Pass the decedent's lots to the heir, stepping up the US basis of the
+/// holdings `steps` name, and, when `deemed_sale`, sell the decedent's
+/// Canadian pools to the heir at the sleeve's integer `quote`, the exchange
+/// rate `fx`. Gives the Canadian gain of the deemed sale, in nominal
+/// Canadian cents. The pool cache is read as it stood before the death and
+/// refreshed only at the end.
+pub fn pass<S: Inherit + PoolBook>(
+    index: &mut Index,
+    records: &mut [S],
+    died: usize,
+    steps: [Option<Step>; 3],
+    deemed_sale: bool,
+    quote: u64,
+    fx: u64,
+) -> i64 {
+    let heir = 1 - died;
+    let mut gain: i64 = 0;
+    if deemed_sale {
+        // One valuation per pool, before the spouse takes the shares.
+        let mut pool: usize = 0;
+        while pool < index.pools.len() {
+            let q = index.pools[pool][died].0;
+            if q > 0 {
+                let value = match deemed(q, quote, fx) {
+                    Some(value) => value,
+                    None => u64::MAX,
+                };
+                let cost = records[shard(pool)].deem(died, pool, q, value);
+                gain = clamp(gain as i128 + deemed_gain(value, cost) as i128);
+            }
+            pool += 1;
+        }
+    }
+    let mut i: usize = 0;
+    while i < index.lots.len() {
+        let t = index.lots[i];
+        let step = steps[t.holding];
+        let unstepped = match step {
+            Some(_) => false,
+            None => true,
+        };
+        if !(index.pools[t.pool][died].0 == 0 && unstepped) {
+            records[shard(t.pool)].pass_lot(t.holding, t.slot, died, heir);
+            // The US fraction counted for spouses can differ from either
+            // owner's contributions. Apply it to the combined lot basis.
+            match step {
+                Some(step) => {
+                    let (q, cost) = records[shard(t.pool)].lot_entry(heir, t.holding, t.slot);
+                    let value = match postings::worth(q, quote) {
+                        Some(value) => value,
+                        None => u64::MAX,
+                    };
+                    let basis = match step_up(cost, value, step.share) {
+                        Some(basis) => basis,
+                        None => u64::MAX,
+                    };
+                    // The new key: the cost of a share moves toward the quote by
+                    // the share, as the basis moves toward the value.
+                    index.lots[i].metadata.cost = match step_up(t.metadata.cost, quote, step.share)
+                    {
+                        Some(cost) => cost,
+                        None => u64::MAX,
+                    };
+                    // A whole step-up restarts the holding period at the inherited
+                    // start; the earlier of two days is the earlier of two dates.
+                    if step.share as u128 >= RATE && step.start_day < t.metadata.day {
+                        index.lots[i].metadata.day = step.start_day;
+                    }
+                    records[shard(t.pool)].step_lot(heir, t.holding, t.slot, q, basis);
+                }
+                None => {}
+            }
+        }
+        i += 1;
+    }
+    let purchase = shard(index.purchase_pool);
+    records[purchase].retitle_to(PURCHASE_HOLDING, heir);
+    sort_lots(&mut index.lots);
+    let mut pool: usize = 0;
+    while pool < index.pools.len() {
+        refresh(index, records, pool);
+        pool += 1;
+    }
+    gain
 }

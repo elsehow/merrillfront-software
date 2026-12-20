@@ -83,7 +83,6 @@ mod oracle;
 mod owners;
 mod wages;
 pub(crate) use books::postings::RATE;
-pub(crate) use books::year::step_up;
 pub use income::{IncomeTax, PriorIncome};
 pub use owners::{FirstDeath, OwnerOpening, Ownership};
 pub use wages::Wages;

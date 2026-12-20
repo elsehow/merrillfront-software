@@ -3,16 +3,16 @@
 //! cent, so round the trade's total proceeds, never its price per synthetic
 //! share. The cash budget lives in Ledger. Purchases enter as receipts and
 //! sale proceeds are swept out immediately.
-use super::{Date, PURCHASE_HOLDING, Shares};
+use super::{Date, Shares};
 use crate::{
-    portfolio_state::proved::{CANADA, SHARE_UNITS, US, day, to_cents, to_units},
+    portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
     realization::{Inheritance, date_of, is_long_term},
 };
-use books::lots::{
-    self, GROUP, Index, Intake, PoolBook, SaleBook, Scheduling, Terms, Ticket, shard,
-};
-use books::postings::{cost_of_a_share, sells_before, worth};
-use books::year::{Gains, Rows, clamp, deemed, deemed_gain};
+use books::lots::{self, GROUP, Index, Inherit, Intake, PoolBook, SaleBook, Terms, shard};
+#[cfg(test)]
+use books::lots::{Scheduling, Ticket};
+use books::postings::cost_of_a_share;
+use books::year::{Gains, Rows};
 use books::{Books, Key, Part};
 use std::sync::{Arc, OnceLock};
 
@@ -23,18 +23,6 @@ struct SaleDate(Date);
 impl Terms for SaleDate {
     fn long(&self, day: u64) -> bool {
         is_long_term(date_of(day), self.0)
-    }
-}
-
-/// The list order: the lot sold first is the greater.
-fn list_order(a: &Ticket<Scheduling>, b: &Ticket<Scheduling>) -> std::cmp::Ordering {
-    let (a, b) = (a.metadata.key(), b.metadata.key());
-    if sells_before(a, b) {
-        std::cmp::Ordering::Greater
-    } else if sells_before(b, a) {
-        std::cmp::Ordering::Less
-    } else {
-        std::cmp::Ordering::Equal
     }
 }
 
@@ -80,6 +68,28 @@ impl Intake for Shard {
 
     fn acquire(&mut self, holding: usize, pool: usize, day: u64, q: u64, basis: [u64; 2]) {
         Intake::acquire(Arc::make_mut(&mut self.0), holding, pool, day, q, basis)
+    }
+}
+
+impl Inherit for Shard {
+    fn deem(&mut self, died: usize, pool: usize, q: u64, value: u64) -> u64 {
+        Inherit::deem(Arc::make_mut(&mut self.0), died, pool, q, value)
+    }
+
+    fn pass_lot(&mut self, holding: usize, slot: usize, died: usize, heir: usize) {
+        Inherit::pass_lot(Arc::make_mut(&mut self.0), holding, slot, died, heir)
+    }
+
+    fn lot_entry(&self, heir: usize, holding: usize, slot: usize) -> (u64, u64) {
+        Inherit::lot_entry(&*self.0, heir, holding, slot)
+    }
+
+    fn step_lot(&mut self, heir: usize, holding: usize, slot: usize, q: u64, basis: u64) {
+        Inherit::step_lot(Arc::make_mut(&mut self.0), heir, holding, slot, q, basis)
+    }
+
+    fn retitle_to(&mut self, holding: usize, heir: usize) {
+        Inherit::retitle_to(Arc::make_mut(&mut self.0), holding, heir)
     }
 }
 
@@ -215,11 +225,6 @@ impl Holdings {
         bought
     }
 
-    fn refresh(&mut self, pool: usize) {
-        self.marks.take();
-        lots::refresh(&mut self.index, &self.records, pool);
-    }
-
     /// Buy `amount` real dollars at a dollar `price` and a real `fx`.
     #[cfg(test)]
     pub(super) fn buy_real(
@@ -346,54 +351,19 @@ impl Holdings {
         quote: u64,
         fx: u64,
     ) -> i64 {
-        let heir = 1 - died;
-        let successors = vec![Part {
-            person: heir,
-            shares: 1,
-        }];
-        let mut gain = 0i64;
-        if deemed_sale {
-            // One valuation per pool, before the spouse takes the shares.
-            for pool in 0..self.index.pools.len() {
-                let (q, _) = self.index.pools[pool][died];
-                if q > 0 {
-                    let value = deemed(q, quote, fx).unwrap_or(u64::MAX);
-                    let cost = Arc::make_mut(&mut self.records[shard(pool)].0)
-                        .rebase(CANADA, died, Key::Pool(pool), q, value)
-                        .expect("held pool");
-                    gain = clamp(gain as i128 + deemed_gain(value, cost) as i128);
-                }
-            }
-        }
-        let carry = vec![0, 0];
-        for t in &mut self.index.lots {
-            if self.index.pools[t.pool][died].0 == 0 && inheritances[t.holding].is_none() {
-                continue;
-            }
-            let r = Arc::make_mut(&mut self.records[shard(t.pool)].0);
-            r.pass(t.holding, t.slot, died, &successors, &carry, &carry);
-            // The US fraction counted for spouses can differ from either
-            // owner's contributions. Apply it to the combined lot basis.
-            if let Some(step) = &inheritances[t.holding] {
-                let key = Key::Lot(t.holding, t.slot);
-                let (q, cost) = r.entry(US, heir, key);
-                let value = worth(q, quote).unwrap_or(u64::MAX);
-                let basis = step.basis(cost, value).unwrap_or(u64::MAX);
-                // The new key: the cost of a share moves toward the quote by
-                // the share, as the basis moves toward the value.
-                t.metadata.cost = step.basis(t.metadata.cost, quote).unwrap_or(u64::MAX);
-                step.start(&mut t.metadata.day);
-                r.rebase(US, heir, key, q, basis).expect("inherited lot");
-            }
-        }
-        Arc::make_mut(&mut self.records[shard(self.index.purchase_pool)].0)
-            .retitle(PURCHASE_HOLDING, successors);
-        // `entered` is distinct, so the order is total and the result is the
-        // same however the sort treats equal elements.
-        self.index.lots.sort_by(list_order);
-        for pool in 0..self.index.pools.len() {
-            self.refresh(pool);
-        }
+        let steps = inheritances
+            .each_ref()
+            .map(|inheritance| inheritance.as_ref().map(Inheritance::step));
+        let gain = lots::pass(
+            &mut self.index,
+            &mut self.records,
+            died,
+            steps,
+            deemed_sale,
+            quote,
+            fx,
+        );
+        self.marks.take();
         gain
     }
 
@@ -452,6 +422,8 @@ impl Holdings {
 mod tests {
     use super::*;
     use crate::account_ledger::{DEFAULT_SHARES, RATE, quote_of, rate_of};
+    use crate::portfolio_state::proved::CANADA;
+    use books::postings::worth;
     use test_support::ymd;
 
     fn check_marks(h: &Holdings) {
@@ -1120,6 +1092,8 @@ mod tests {
     #[test]
     fn differential_against_the_frozen_oracle() {
         let (mut done, mut refused, mut sold, mut passed, mut panics) = (0, 0, 0, 0, 0);
+        // Deaths that put the list in another order, and deaths that left lots tied on cost.
+        let (mut reordered, mut tied) = (0, 0);
         for seed in 1..=60u64 {
             let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
             let mut new = Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
@@ -1146,6 +1120,10 @@ mod tests {
                     assert_eq!(before_n, state_new(&new), "fork moved the original");
                     assert_eq!(before_o, state_old(&old));
                 }
+                let entered = |h: &Holdings| -> Vec<u64> {
+                    h.index.lots.iter().map(|t| t.metadata.entered).collect()
+                };
+                let before = entered(&new);
                 let x = catch_unwind(AssertUnwindSafe(|| run_new(&mut new, o, &mut gn, &mut rn)));
                 let y = catch_unwind(AssertUnwindSafe(|| run_old(&mut old, o, &mut go, &mut ro)));
                 assert_eq!(
@@ -1173,12 +1151,26 @@ mod tests {
                 refused += usize::from(x.starts_with("Err"));
                 sold += usize::from(matches!(o, Op::Sell { .. }) && !rn[0].is_empty());
                 passed += usize::from(matches!(o, Op::Pass { .. }));
+                if matches!(o, Op::Pass { .. }) {
+                    reordered += usize::from(before != entered(&new));
+                    tied += usize::from(
+                        new.index
+                            .lots
+                            .windows(2)
+                            .any(|w| w[0].metadata.cost == w[1].metadata.cost),
+                    );
+                }
             }
         }
         // The sequences must reach the interesting cases, not only refusals.
         assert!(
-            done > 10_000 && refused > 1000 && sold > 2000 && passed > 500,
-            "{done} {refused} {sold} {passed} {panics}"
+            done > 10_000
+                && refused > 1000
+                && sold > 2000
+                && passed > 500
+                && reordered > 100
+                && tied > 100,
+            "{done} {refused} {sold} {passed} {panics} {reordered} {tied}"
         );
     }
 }

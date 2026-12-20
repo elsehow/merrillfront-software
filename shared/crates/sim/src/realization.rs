@@ -1,8 +1,10 @@
 //! Holding periods and the step-up the account ledger applies at a death.
 
-use crate::account_ledger::{RATE, step_up};
 use crate::portfolio_state::proved::day;
+use books::lots::Step;
 use domain::time::Date;
+#[cfg(test)]
+use {crate::account_ledger::RATE, books::year::step_up};
 
 /// The US step-up the account ledger applies at a death. A partial
 /// inheritance blends basis and keeps the lot's original holding period.
@@ -37,17 +39,29 @@ impl Inheritance {
         }
     }
 
+    /// What the proved lots need of the step-up.
+    pub(crate) fn step(&self) -> Step {
+        Step {
+            share: self.share,
+            start_day: self.start_day,
+        }
+    }
+
+    // The next three are what the frozen oracle of the holdings used.
+    #[cfg(test)]
     fn whole(&self) -> bool {
         u128::from(self.share) >= RATE
     }
 
     /// The basis, in cents, of a lot worth `value` after the step-up.
+    #[cfg(test)]
     pub(crate) fn basis(&self, basis: u64, value: u64) -> Option<u64> {
         step_up(basis, value, self.share)
     }
 
     /// A whole step-up restarts the holding period at the inherited start.
     /// The earlier of two days is the earlier of two dates.
+    #[cfg(test)]
     pub(crate) fn start(&self, acquired: &mut u64) {
         if self.whole() {
             *acquired = (*acquired).min(self.start_day);
