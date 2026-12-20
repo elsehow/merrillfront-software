@@ -302,7 +302,12 @@ pub struct Ledger {
     sell_stock_order: Vec<usize>,
     rules: Rules,
     monthly_inflation: f64,
-    monthly_interest: f64,
+    /// The rules' rates as the integers the postings use, worked out once at
+    /// opening: the withholding on a pretax withdrawal, the cost of a trade,
+    /// and a month's inflation, cash interest and payouts.
+    withholding: u64,
+    trade_cost: u64,
+    month_rates: Rates,
     review: [bool; 12],
     /// Whether the US return is a joint one; `Opening::tax_year`'s law
     /// assesses every year.
@@ -533,6 +538,7 @@ impl Ledger {
             to_cents(opening.us_long_term_loss_carryforward),
             to_cents(opening.canadian_net_capital_loss),
         ];
+        let monthly_inflation = (1. + rules.inflation).powf(1. / 12.);
         Ok(Self {
             start: opening.start,
             tax_month: 0,
@@ -542,8 +548,15 @@ impl Ledger {
             buy_stock_order: opening.buy_stock_order.clone(),
             sell_stock_order: opening.sell_stock_order.clone(),
             rules: rules.clone(),
-            monthly_inflation: (1. + rules.inflation).powf(1. / 12.),
-            monthly_interest: (1. + rules.cash_interest).powf(1. / 12.) - 1.,
+            monthly_inflation,
+            withholding: rate_of(rules.pretax_withdrawal_tax_rate),
+            trade_cost: rate_of(rules.trade_cost_rate),
+            month_rates: Rates {
+                inflation: rate_of(monthly_inflation),
+                interest: rate_of((1. + rules.cash_interest).powf(1. / 12.) - 1.),
+                payout: [rules.stock_payout_yield, rules.bond_payout_yield]
+                    .map(|y| rate_of(y / 12.)),
+            },
             review,
             joint,
             born: opening.dates_of_birth[0],
@@ -771,7 +784,7 @@ impl Ledger {
 
     /// Charge the trading fee on what the taxable lots traded to the bill.
     fn charge(&mut self, traded: [u64; 2]) -> Result<(), String> {
-        let fee = postings::fee(traded, rate_of(self.rules.trade_cost_rate)).map_err(refused)?;
+        let fee = postings::fee(traded, self.trade_cost).map_err(refused)?;
         self.bill = postings::owe(self.bill, fee as i128);
         self.trading_costs += self.real(fee as i64);
         Ok(())
@@ -850,7 +863,7 @@ impl Ledger {
             &mut lots,
             &self.spending_order,
             &self.pretax,
-            rate_of(self.rules.pretax_withdrawal_tax_rate),
+            self.withholding,
             quote,
             need,
         )
@@ -897,7 +910,7 @@ impl Ledger {
             self.lots_worth(quote),
             quote,
             &self.pretax,
-            rate_of(self.rules.pretax_withdrawal_tax_rate),
+            self.withholding,
         )
         .map_err(refused)?;
         let cents = |real: f64| self.nominal(real).max(0) as u64;
@@ -940,13 +953,8 @@ impl Ledger {
     /// cash interest at the level before it.
     pub(crate) fn grow(&mut self, returns: [f64; 2]) {
         let inflation = self.monthly_inflation;
-        let cash_interest = self.monthly_interest;
         let yields = [self.rules.stock_payout_yield, self.rules.bond_payout_yield];
-        let rates = Rates {
-            inflation: rate_of(inflation),
-            interest: rate_of(cash_interest),
-            payout: yields.map(|y| rate_of(y / 12.)),
-        };
+        let rates = self.month_rates;
         let (lots, quote) = (self.lots(), self.quotes());
         let got = postings::grow(&mut self.accounts, self.taxable, lots, quote, &rates)
             .expect("a month's payouts fit the accounts");

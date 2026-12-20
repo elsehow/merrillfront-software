@@ -3280,11 +3280,6 @@ def Books.sell_and_sweep
     Visibility: public -/
 @[global_simps, irreducible] def postings.BOND : Std.Usize := 1#usize
 
-/-- [books::postings::CASH]
-    Source: 'src/postings.rs', lines 30:0-30:26
-    Visibility: public -/
-@[global_simps, irreducible] def postings.CASH : Std.Usize := 2#usize
-
 /-- [books::postings::RATE]
     Source: 'src/postings.rs', lines 33:0-33:41
     Visibility: public -/
@@ -4348,1995 +4343,236 @@ def postings.payments
   let i17 ← i15 - i16
   ok { essential := paid, flexible := flex, extra := more, need := i17 }
 
-/-- [books::postings::draw_sleeve]:
-    Source: 'src/postings.rs', lines 719:0-765:1 -/
-def postings.draw_sleeve
+/-- [books::postings::Step]
+    Source: 'src/postings.rs', lines 697:0-701:1 -/
+structure postings.Step where
+  take : Std.U64
+  withheld : Std.U64
+  traded : Std.U64
+
+/-- [books::postings::book]:
+    Source: 'src/postings.rs', lines 799:0-805:1 -/
+def postings.book
+  (step : postings.Step) (a : Std.Usize) (need : Std.U64)
+  (taken : alloc.vec.Vec (Array Std.U64 2#usize)) :
+  Result ((core.result.Result Unit postings.Fault) × Std.U64 × (alloc.vec.Vec
+    (Array Std.U64 2#usize)))
+  := do
+  let a1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
+      2#usize)) taken a
+  let i ← Array.index_usize a1 0#usize
+  let r ← postings.sum i step.take
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (a2, index_mut_back) ←
+      alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Array
+        Std.U64 2#usize)) taken a
+    let a3 ← Array.update a2 0#usize val
+    let taken1 := index_mut_back a3
+    let a4 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
+        2#usize)) taken1 a
+    let i1 ← Array.index_usize a4 1#usize
+    let r1 ← postings.sum i1 step.withheld
+    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+    match cf1 with
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let (a5, index_mut_back1) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice (Array
+          Std.U64 2#usize)) taken1 a
+      let (_, index_mut_back2) ← Array.index_mut_usize a5 1#usize
+      let net ← step.take - step.withheld
+      if net < need
+      then
+        let need1 ← need - net
+        let a6 := index_mut_back2 val1
+        let taken2 := index_mut_back1 a6
+        ok (core.result.Result.Ok (), need1, taken2)
+      else
+        let a6 := index_mut_back2 val1
+        let taken2 := index_mut_back1 a6
+        ok (core.result.Result.Ok (), 0#u64, taken2)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r2 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame postings.Fault) residual
+      ok (r2, need, taken1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame postings.Fault) residual
+    ok (r1, need, taken)
+
+/-- [books::postings::traded_after]:
+    Source: 'src/postings.rs', lines 732:0-738:1 -/
+def postings.traded_after
+  (taxed : Bool) (traded : Std.U64) (paid : Std.U64) :
+  Result (core.result.Result Std.U64 postings.Fault)
+  := do
+  if taxed
+  then postings.sum traded paid
+  else ok (core.result.Result.Ok traded)
+
+/-- [books::postings::units_value]:
+    Source: 'src/postings.rs', lines 716:0-729:1 -/
+def postings.units_value
   {L : Type _} (LotsInst : postings.Lots L)
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (a : Std.Usize) (rate : Std.U64) (quote : Array Std.U64 2#usize)
-  (sleeve : Std.Usize) (need : Std.U64) (traded : Array Std.U64 2#usize)
+  (a : Std.Usize) (sleeve : Std.Usize) (quote : Std.U64) :
+  Result (core.result.Result Std.U64 postings.Fault)
+  := do
+  if a = taxable
+  then let i ← LotsInst.worth lots sleeve quote
+       ok (core.result.Result.Ok i)
+  else
+    let a1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        postings.Account) accounts a
+    let i ← Array.index_usize a1.units sleeve
+    let o ← postings.worth i quote
+    match o with
+    | none => ok (core.result.Result.Err postings.Fault.Range)
+    | some v => ok (core.result.Result.Ok v)
+
+/-- [books::postings::gross_of]:
+    Source: 'src/postings.rs', lines 705:0-712:1 -/
+def postings.gross_of
+  (value : Std.U64) (rate : Std.U64) (need : Std.U64) :
+  Result (core.result.Result Std.U64 postings.Fault)
+  := do
+  let o ← postings.net_of value rate
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some v =>
+    if v <= need
+    then ok (core.result.Result.Ok value)
+    else
+      let o1 ← postings.gross_for need rate
+      match o1 with
+      | none => ok (core.result.Result.Err postings.Fault.Range)
+      | some v1 => ok (core.result.Result.Ok v1)
+
+/-- [books::postings::draw_units]:
+    Source: 'src/postings.rs', lines 765:0-795:1 -/
+def postings.draw_units
+  {L : Type _} (LotsInst : postings.Lots L)
+  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
+  (a : Std.Usize) (rate : Std.U64) (quote : Std.U64) (sleeve : Std.Usize)
+  (need : Std.U64) (traded : Std.U64) :
+  Result ((core.result.Result postings.Step postings.Fault) × (alloc.vec.Vec
+    postings.Account) × L)
+  := do
+  let r ← postings.units_value LotsInst accounts taxable lots a sleeve quote
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    if val = 0#u64
+    then
+      ok (core.result.Result.Ok { take := 0#u64, withheld := 0#u64, traded },
+        accounts, lots)
+    else
+      let r1 ← postings.gross_of val rate need
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue val1 =>
+        let (r2, accounts1, lots1) ←
+          postings.sell_sleeve LotsInst accounts taxable lots a sleeve val1
+            quote
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+        match cf2 with
+        | core.ops.control_flow.ControlFlow.Continue val2 =>
+          let r3 ← postings.traded_after (a = taxable) traded val2
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val3 =>
+            let take1 ← if val2 < val1
+                          then ok val2
+                          else ok val1
+            let a1 ←
+              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+                postings.Account) accounts1 a
+            let i ← val2 - take1
+            let r4 ← postings.sum a1.cash i
+            let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
+            match cf4 with
+            | core.ops.control_flow.ControlFlow.Continue val4 =>
+              let (a2, index_mut_back) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  postings.Account) accounts1 a
+              let o ← postings.part take1 rate
+              match o with
+              | none =>
+                let accounts2 := index_mut_back { a2 with cash := val4 }
+                ok (core.result.Result.Err postings.Fault.Range, accounts2,
+                  lots1)
+              | some v =>
+                let accounts2 := index_mut_back { a2 with cash := val4 }
+                ok (core.result.Result.Ok
+                  { take := take1, withheld := v, traded := val3 }, accounts2,
+                  lots1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r5 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  postings.Step (core.convert.FromSame postings.Fault) residual
+              ok (r5, accounts1, lots1)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r4 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                postings.Step (core.convert.FromSame postings.Fault) residual
+            ok (r4, accounts1, lots1)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r3 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              postings.Step (core.convert.FromSame postings.Fault) residual
+          ok (r3, accounts1, lots1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            postings.Step (core.convert.FromSame postings.Fault) residual
+        ok (r2, accounts, lots)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        postings.Step (core.convert.FromSame postings.Fault) residual
+    ok (r1, accounts, lots)
+
+/-- [books::postings::draw_unit_sleeve]:
+    Source: 'src/postings.rs', lines 823:0-848:1 -/
+def postings.draw_unit_sleeve
+  {L : Type _} (LotsInst : postings.Lots L)
+  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
+  (a : Std.Usize) (rate : Std.U64) (quote : Std.U64) (sleeve : Std.Usize)
+  (need : Std.U64) (traded : Array Std.U64 2#usize)
   (taken : alloc.vec.Vec (Array Std.U64 2#usize)) :
   Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
     postings.Account) × L × Std.U64 × (Array Std.U64 2#usize) ×
     (alloc.vec.Vec (Array Std.U64 2#usize)))
   := do
-  if sleeve = postings.CASH
-  then
-    let a1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        postings.Account) accounts a
-    if a1.cash = 0#u64
-    then ok (core.result.Result.Ok (), accounts, lots, need, traded, taken)
-    else
-      let o ← postings.net_of a1.cash rate
-      match o with
-      | none =>
-        ok (core.result.Result.Err postings.Fault.Range, accounts, lots, need,
-          traded, taken)
-      | some v =>
-        if v <= need
-        then
-          if sleeve = postings.CASH
-          then
-            let (a2, index_mut_back) ←
-              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                postings.Account) accounts a
-            let i ← a2.cash - a1.cash
-            let accounts1 ←
-              if a1.cash < a1.cash
-              then ok (index_mut_back { a2 with cash := i })
-              else ok (index_mut_back { a2 with cash := i })
-            let a3 ←
-              alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                postings.Account) accounts1 a
-            let i1 ← a1.cash - a1.cash
-            let r ← postings.sum a3.cash i1
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-            match cf with
-            | core.ops.control_flow.ControlFlow.Continue val =>
-              let (a4, index_mut_back1) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts1 a
-              let o1 ← postings.part a1.cash rate
-              match o1 with
-              | none =>
-                let accounts2 := index_mut_back1 { a4 with cash := val }
-                ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                  lots, need, traded, taken)
-              | some v1 =>
-                let a5 ←
-                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                    (Array Std.U64 2#usize)) taken a
-                let i2 ← Array.index_usize a5 0#usize
-                let r1 ← postings.sum i2 a1.cash
-                let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                match cf1 with
-                | core.ops.control_flow.ControlFlow.Continue val1 =>
-                  let (a6, index_mut_back2) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                      2#usize)) taken a
-                  let a7 ← Array.update a6 0#usize val1
-                  let taken1 := index_mut_back2 a7
-                  let a8 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      (Array Std.U64 2#usize)) taken1 a
-                  let i3 ← Array.index_usize a8 1#usize
-                  let r2 ← postings.sum i3 v1
-                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                  match cf2 with
-                  | core.ops.control_flow.ControlFlow.Continue val2 =>
-                    let (a9, index_mut_back3) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken1 a
-                    let (_, index_mut_back4) ←
-                      Array.index_mut_usize a9 1#usize
-                    let net ← a1.cash - v1
-                    if net < need
-                    then
-                      let need1 ← need - net
-                      let accounts2 := index_mut_back1 { a4 with cash := val }
-                      let a10 := index_mut_back4 val2
-                      let taken2 := index_mut_back3 a10
-                      ok (core.result.Result.Ok (), accounts2, lots, need1,
-                        traded, taken2)
-                    else
-                      let accounts2 := index_mut_back1 { a4 with cash := val }
-                      let a10 := index_mut_back4 val2
-                      let taken2 := index_mut_back3 a10
-                      ok (core.result.Result.Ok (), accounts2, lots, 0#u64,
-                        traded, taken2)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r3 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    let accounts2 := index_mut_back1 { a4 with cash := val }
-                    ok (r3, accounts2, lots, need, traded, taken1)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r2 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  let accounts2 := index_mut_back1 { a4 with cash := val }
-                  ok (r2, accounts2, lots, need, traded, taken)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r1 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Unit (core.convert.FromSame postings.Fault) residual
-              ok (r1, accounts1, lots, need, traded, taken)
-          else
-            let i ← Array.index_usize quote sleeve
-            let (r, accounts1, lots1) ←
-              postings.sell_sleeve LotsInst accounts taxable lots a sleeve
-                a1.cash i
-            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-            match cf with
-            | core.ops.control_flow.ControlFlow.Continue val =>
-              if a = taxable
-              then
-                let i1 ← Array.index_usize traded sleeve
-                let r1 ← postings.sum i1 val
-                let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                match cf1 with
-                | core.ops.control_flow.ControlFlow.Continue val1 =>
-                  let (_, index_mut_back) ←
-                    Array.index_mut_usize traded sleeve
-                  let take1 ← if val < a1.cash
-                                then ok val
-                                else ok a1.cash
-                  let a2 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      postings.Account) accounts1 a
-                  let i2 ← val - take1
-                  let r2 ← postings.sum a2.cash i2
-                  let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                  match cf2 with
-                  | core.ops.control_flow.ControlFlow.Continue val2 =>
-                    let (a3, index_mut_back1) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let o1 ← postings.part take1 rate
-                    match o1 with
-                    | none =>
-                      let accounts2 := index_mut_back1 { a3 with cash := val2 }
-                      let traded1 := index_mut_back val1
-                      ok (core.result.Result.Err postings.Fault.Range,
-                        accounts2, lots1, need, traded1, taken)
-                    | some v1 =>
-                      let a4 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let i3 ← Array.index_usize a4 0#usize
-                      let r3 ← postings.sum i3 take1
-                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                      match cf3 with
-                      | core.ops.control_flow.ControlFlow.Continue val3 =>
-                        let (a5, index_mut_back2) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let a6 ← Array.update a5 0#usize val3
-                        let taken1 := index_mut_back2 a6
-                        let a7 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let i4 ← Array.index_usize a7 1#usize
-                        let r4 ← postings.sum i4 v1
-                        let cf4 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r4
-                        match cf4 with
-                        | core.ops.control_flow.ControlFlow.Continue val4 =>
-                          let (a8, index_mut_back3) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let (_, index_mut_back4) ←
-                            Array.index_mut_usize a8 1#usize
-                          let net ← take1 - v1
-                          if net < need
-                          then
-                            let need1 ← need - net
-                            let accounts2 :=
-                              index_mut_back1 { a3 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            let a9 := index_mut_back4 val4
-                            let taken2 := index_mut_back3 a9
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              need1, traded1, taken2)
-                          else
-                            let accounts2 :=
-                              index_mut_back1 { a3 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            let a9 := index_mut_back4 val4
-                            let taken2 := index_mut_back3 a9
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              0#u64, traded1, taken2)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r5 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back1 { a3 with cash := val2 }
-                          let traded1 := index_mut_back val1
-                          ok (r5, accounts2, lots1, need, traded1, taken1)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r4 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back1 { a3 with cash := val2 }
-                        let traded1 := index_mut_back val1
-                        ok (r4, accounts2, lots1, need, traded1, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r3 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    let traded1 := index_mut_back val1
-                    ok (r3, accounts1, lots1, need, traded1, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r2 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r2, accounts1, lots1, need, traded, taken)
-              else
-                let take1 ← if val < a1.cash
-                              then ok val
-                              else ok a1.cash
-                let a2 ←
-                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                    postings.Account) accounts1 a
-                let i1 ← val - take1
-                let r1 ← postings.sum a2.cash i1
-                let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                match cf1 with
-                | core.ops.control_flow.ControlFlow.Continue val1 =>
-                  let (a3, index_mut_back) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                      accounts1 a
-                  let o1 ← postings.part take1 rate
-                  match o1 with
-                  | none =>
-                    let accounts2 := index_mut_back { a3 with cash := val1 }
-                    ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                      lots1, need, traded, taken)
-                  | some v1 =>
-                    let a4 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken a
-                    let i2 ← Array.index_usize a4 0#usize
-                    let r2 ← postings.sum i2 take1
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
-                    | core.ops.control_flow.ControlFlow.Continue val2 =>
-                      let (a5, index_mut_back1) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let a6 ← Array.update a5 0#usize val2
-                      let taken1 := index_mut_back1 a6
-                      let a7 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken1 a
-                      let i3 ← Array.index_usize a7 1#usize
-                      let r3 ← postings.sum i3 v1
-                      let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-                      match cf3 with
-                      | core.ops.control_flow.ControlFlow.Continue val3 =>
-                        let (a8, index_mut_back2) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let (_, index_mut_back3) ←
-                          Array.index_mut_usize a8 1#usize
-                        let net ← take1 - v1
-                        if net < need
-                        then
-                          let need1 ← need - net
-                          let accounts2 :=
-                            index_mut_back { a3 with cash := val1 }
-                          let a9 := index_mut_back3 val3
-                          let taken2 := index_mut_back2 a9
-                          ok (core.result.Result.Ok (), accounts2, lots1,
-                            need1, traded, taken2)
-                        else
-                          let accounts2 :=
-                            index_mut_back { a3 with cash := val1 }
-                          let a9 := index_mut_back3 val3
-                          let taken2 := index_mut_back2 a9
-                          ok (core.result.Result.Ok (), accounts2, lots1,
-                            0#u64, traded, taken2)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r4 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back { a3 with cash := val1 }
-                        ok (r4, accounts2, lots1, need, traded, taken1)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let accounts2 := index_mut_back { a3 with cash := val1 }
-                      ok (r3, accounts2, lots1, need, traded, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r2 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r2, accounts1, lots1, need, traded, taken)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r1 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Unit (core.convert.FromSame postings.Fault) residual
-              ok (r1, accounts1, lots1, need, traded, taken)
-        else
-          let o1 ← postings.gross_for need rate
-          match o1 with
-          | none =>
-            ok (core.result.Result.Err postings.Fault.Range, accounts, lots,
-              need, traded, taken)
-          | some v1 =>
-            if sleeve = postings.CASH
-            then
-              let (a2, index_mut_back) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts a
-              let i ← a2.cash - v1
-              let accounts1 ←
-                if v1 < v1
-                then ok (index_mut_back { a2 with cash := i })
-                else ok (index_mut_back { a2 with cash := i })
-              let a3 ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts1 a
-              let i1 ← v1 - v1
-              let r ← postings.sum a3.cash i1
-              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                let (a4, index_mut_back1) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                    accounts1 a
-                let o2 ← postings.part v1 rate
-                match o2 with
-                | none =>
-                  let accounts2 := index_mut_back1 { a4 with cash := val }
-                  ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                    lots, need, traded, taken)
-                | some v2 =>
-                  let a5 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      (Array Std.U64 2#usize)) taken a
-                  let i2 ← Array.index_usize a5 0#usize
-                  let r1 ← postings.sum i2 v1
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (a6, index_mut_back2) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken a
-                    let a7 ← Array.update a6 0#usize val1
-                    let taken1 := index_mut_back2 a7
-                    let a8 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken1 a
-                    let i3 ← Array.index_usize a8 1#usize
-                    let r2 ← postings.sum i3 v2
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
-                    | core.ops.control_flow.ControlFlow.Continue val2 =>
-                      let (a9, index_mut_back3) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken1 a
-                      let (_, index_mut_back4) ←
-                        Array.index_mut_usize a9 1#usize
-                      let net ← v1 - v2
-                      if net < need
-                      then
-                        let need1 ← need - net
-                        let accounts2 :=
-                          index_mut_back1 { a4 with cash := val }
-                        let a10 := index_mut_back4 val2
-                        let taken2 := index_mut_back3 a10
-                        ok (core.result.Result.Ok (), accounts2, lots, need1,
-                          traded, taken2)
-                      else
-                        let accounts2 :=
-                          index_mut_back1 { a4 with cash := val }
-                        let a10 := index_mut_back4 val2
-                        let taken2 := index_mut_back3 a10
-                        ok (core.result.Result.Ok (), accounts2, lots, 0#u64,
-                          traded, taken2)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let accounts2 := index_mut_back1 { a4 with cash := val }
-                      ok (r3, accounts2, lots, need, traded, taken1)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    let accounts2 := index_mut_back1 { a4 with cash := val }
-                    ok (r2, accounts2, lots, need, traded, taken)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r1 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame postings.Fault) residual
-                ok (r1, accounts1, lots, need, traded, taken)
-            else
-              let i ← Array.index_usize quote sleeve
-              let (r, accounts1, lots1) ←
-                postings.sell_sleeve LotsInst accounts taxable lots a sleeve v1
-                  i
-              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                if a = taxable
-                then
-                  let i1 ← Array.index_usize traded sleeve
-                  let r1 ← postings.sum i1 val
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (_, index_mut_back) ←
-                      Array.index_mut_usize traded sleeve
-                    let take1 ← if val < v1
-                                  then ok val
-                                  else ok v1
-                    let a2 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let i2 ← val - take1
-                    let r2 ← postings.sum a2.cash i2
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
-                    | core.ops.control_flow.ControlFlow.Continue val2 =>
-                      let (a3, index_mut_back1) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let o2 ← postings.part take1 rate
-                      match o2 with
-                      | none =>
-                        let accounts2 :=
-                          index_mut_back1 { a3 with cash := val2 }
-                        let traded1 := index_mut_back val1
-                        ok (core.result.Result.Err postings.Fault.Range,
-                          accounts2, lots1, need, traded1, taken)
-                      | some v2 =>
-                        let a4 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let i3 ← Array.index_usize a4 0#usize
-                        let r3 ← postings.sum i3 take1
-                        let cf3 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r3
-                        match cf3 with
-                        | core.ops.control_flow.ControlFlow.Continue val3 =>
-                          let (a5, index_mut_back2) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let a6 ← Array.update a5 0#usize val3
-                          let taken1 := index_mut_back2 a6
-                          let a7 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let i4 ← Array.index_usize a7 1#usize
-                          let r4 ← postings.sum i4 v2
-                          let cf4 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r4
-                          match cf4 with
-                          | core.ops.control_flow.ControlFlow.Continue val4 =>
-                            let (a8, index_mut_back3) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let (_, index_mut_back4) ←
-                              Array.index_mut_usize a8 1#usize
-                            let net ← take1 - v2
-                            if net < need
-                            then
-                              let need1 ← need - net
-                              let accounts2 :=
-                                index_mut_back1 { a3 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              let a9 := index_mut_back4 val4
-                              let taken2 := index_mut_back3 a9
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                need1, traded1, taken2)
-                            else
-                              let accounts2 :=
-                                index_mut_back1 { a3 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              let a9 := index_mut_back4 val4
-                              let taken2 := index_mut_back3 a9
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                0#u64, traded1, taken2)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r5 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back1 { a3 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            ok (r5, accounts2, lots1, need, traded1, taken1)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r4 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back1 { a3 with cash := val2 }
-                          let traded1 := index_mut_back val1
-                          ok (r4, accounts2, lots1, need, traded1, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let traded1 := index_mut_back val1
-                      ok (r3, accounts1, lots1, need, traded1, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r2, accounts1, lots1, need, traded, taken)
-                else
-                  let take1 ← if val < v1
-                                then ok val
-                                else ok v1
-                  let a2 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      postings.Account) accounts1 a
-                  let i1 ← val - take1
-                  let r1 ← postings.sum a2.cash i1
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (a3, index_mut_back) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let o2 ← postings.part take1 rate
-                    match o2 with
-                    | none =>
-                      let accounts2 := index_mut_back { a3 with cash := val1 }
-                      ok (core.result.Result.Err postings.Fault.Range,
-                        accounts2, lots1, need, traded, taken)
-                    | some v2 =>
-                      let a4 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let i2 ← Array.index_usize a4 0#usize
-                      let r2 ← postings.sum i2 take1
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a5, index_mut_back1) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let a6 ← Array.update a5 0#usize val2
-                        let taken1 := index_mut_back1 a6
-                        let a7 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let i3 ← Array.index_usize a7 1#usize
-                        let r3 ← postings.sum i3 v2
-                        let cf3 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r3
-                        match cf3 with
-                        | core.ops.control_flow.ControlFlow.Continue val3 =>
-                          let (a8, index_mut_back2) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let (_, index_mut_back3) ←
-                            Array.index_mut_usize a8 1#usize
-                          let net ← take1 - v2
-                          if net < need
-                          then
-                            let need1 ← need - net
-                            let accounts2 :=
-                              index_mut_back { a3 with cash := val1 }
-                            let a9 := index_mut_back3 val3
-                            let taken2 := index_mut_back2 a9
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              need1, traded, taken2)
-                          else
-                            let accounts2 :=
-                              index_mut_back { a3 with cash := val1 }
-                            let a9 := index_mut_back3 val3
-                            let taken2 := index_mut_back2 a9
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              0#u64, traded, taken2)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r4 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back { a3 with cash := val1 }
-                          ok (r4, accounts2, lots1, need, traded, taken1)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back { a3 with cash := val1 }
-                        ok (r3, accounts2, lots1, need, traded, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r2, accounts1, lots1, need, traded, taken)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r1 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame postings.Fault) residual
-                ok (r1, accounts1, lots1, need, traded, taken)
-  else
-    if a = taxable
-    then
-      let i ← Array.index_usize quote sleeve
-      let value ← LotsInst.worth lots sleeve i
-      if value = 0#u64
-      then ok (core.result.Result.Ok (), accounts, lots, need, traded, taken)
-      else
-        let o ← postings.net_of value rate
-        match o with
-        | none =>
-          ok (core.result.Result.Err postings.Fault.Range, accounts, lots,
-            need, traded, taken)
-        | some v =>
-          if v <= need
-          then
-            if sleeve = postings.CASH
-            then
-              let (a1, index_mut_back) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts a
-              let i1 ← a1.cash - value
-              let accounts1 ←
-                if value < value
-                then ok (index_mut_back { a1 with cash := i1 })
-                else ok (index_mut_back { a1 with cash := i1 })
-              let a2 ←
-                alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts1 a
-              let i2 ← value - value
-              let r ← postings.sum a2.cash i2
-              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                let (a3, index_mut_back1) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                    accounts1 a
-                let o1 ← postings.part value rate
-                match o1 with
-                | none =>
-                  let accounts2 := index_mut_back1 { a3 with cash := val }
-                  ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                    lots, need, traded, taken)
-                | some v1 =>
-                  let a4 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      (Array Std.U64 2#usize)) taken a
-                  let i3 ← Array.index_usize a4 0#usize
-                  let r1 ← postings.sum i3 value
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (a5, index_mut_back2) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken a
-                    let a6 ← Array.update a5 0#usize val1
-                    let taken1 := index_mut_back2 a6
-                    let a7 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken1 a
-                    let i4 ← Array.index_usize a7 1#usize
-                    let r2 ← postings.sum i4 v1
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
-                    | core.ops.control_flow.ControlFlow.Continue val2 =>
-                      let (a8, index_mut_back3) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken1 a
-                      let (_, index_mut_back4) ←
-                        Array.index_mut_usize a8 1#usize
-                      let net ← value - v1
-                      if net < need
-                      then
-                        let need1 ← need - net
-                        let accounts2 :=
-                          index_mut_back1 { a3 with cash := val }
-                        let a9 := index_mut_back4 val2
-                        let taken2 := index_mut_back3 a9
-                        ok (core.result.Result.Ok (), accounts2, lots, need1,
-                          traded, taken2)
-                      else
-                        let accounts2 :=
-                          index_mut_back1 { a3 with cash := val }
-                        let a9 := index_mut_back4 val2
-                        let taken2 := index_mut_back3 a9
-                        ok (core.result.Result.Ok (), accounts2, lots, 0#u64,
-                          traded, taken2)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let accounts2 := index_mut_back1 { a3 with cash := val }
-                      ok (r3, accounts2, lots, need, traded, taken1)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    let accounts2 := index_mut_back1 { a3 with cash := val }
-                    ok (r2, accounts2, lots, need, traded, taken)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r1 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame postings.Fault) residual
-                ok (r1, accounts1, lots, need, traded, taken)
-            else
-              let (r, accounts1, lots1) ←
-                postings.sell_sleeve LotsInst accounts taxable lots a sleeve
-                  value i
-              let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-              match cf with
-              | core.ops.control_flow.ControlFlow.Continue val =>
-                if a = taxable
-                then
-                  let i1 ← Array.index_usize traded sleeve
-                  let r1 ← postings.sum i1 val
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (_, index_mut_back) ←
-                      Array.index_mut_usize traded sleeve
-                    let take1 ← if val < value
-                                  then ok val
-                                  else ok value
-                    let a1 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let i2 ← val - take1
-                    let r2 ← postings.sum a1.cash i2
-                    let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                    match cf2 with
-                    | core.ops.control_flow.ControlFlow.Continue val2 =>
-                      let (a2, index_mut_back1) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let o1 ← postings.part take1 rate
-                      match o1 with
-                      | none =>
-                        let accounts2 :=
-                          index_mut_back1 { a2 with cash := val2 }
-                        let traded1 := index_mut_back val1
-                        ok (core.result.Result.Err postings.Fault.Range,
-                          accounts2, lots1, need, traded1, taken)
-                      | some v1 =>
-                        let a3 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let i3 ← Array.index_usize a3 0#usize
-                        let r3 ← postings.sum i3 take1
-                        let cf3 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r3
-                        match cf3 with
-                        | core.ops.control_flow.ControlFlow.Continue val3 =>
-                          let (a4, index_mut_back2) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let a5 ← Array.update a4 0#usize val3
-                          let taken1 := index_mut_back2 a5
-                          let a6 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let i4 ← Array.index_usize a6 1#usize
-                          let r4 ← postings.sum i4 v1
-                          let cf4 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r4
-                          match cf4 with
-                          | core.ops.control_flow.ControlFlow.Continue val4 =>
-                            let (a7, index_mut_back3) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let (_, index_mut_back4) ←
-                              Array.index_mut_usize a7 1#usize
-                            let net ← take1 - v1
-                            if net < need
-                            then
-                              let need1 ← need - net
-                              let accounts2 :=
-                                index_mut_back1 { a2 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              let a8 := index_mut_back4 val4
-                              let taken2 := index_mut_back3 a8
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                need1, traded1, taken2)
-                            else
-                              let accounts2 :=
-                                index_mut_back1 { a2 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              let a8 := index_mut_back4 val4
-                              let taken2 := index_mut_back3 a8
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                0#u64, traded1, taken2)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r5 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back1 { a2 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            ok (r5, accounts2, lots1, need, traded1, taken1)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r4 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back1 { a2 with cash := val2 }
-                          let traded1 := index_mut_back val1
-                          ok (r4, accounts2, lots1, need, traded1, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r3 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let traded1 := index_mut_back val1
-                      ok (r3, accounts1, lots1, need, traded1, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r2, accounts1, lots1, need, traded, taken)
-                else
-                  let take1 ← if val < value
-                                then ok val
-                                else ok value
-                  let a1 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      postings.Account) accounts1 a
-                  let i1 ← val - take1
-                  let r1 ← postings.sum a1.cash i1
-                  let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                  match cf1 with
-                  | core.ops.control_flow.ControlFlow.Continue val1 =>
-                    let (a2, index_mut_back) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let o1 ← postings.part take1 rate
-                    match o1 with
-                    | none =>
-                      let accounts2 := index_mut_back { a2 with cash := val1 }
-                      ok (core.result.Result.Err postings.Fault.Range,
-                        accounts2, lots1, need, traded, taken)
-                    | some v1 =>
-                      let a3 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let i2 ← Array.index_usize a3 0#usize
-                      let r2 ← postings.sum i2 take1
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a4, index_mut_back1) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let a5 ← Array.update a4 0#usize val2
-                        let taken1 := index_mut_back1 a5
-                        let a6 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let i3 ← Array.index_usize a6 1#usize
-                        let r3 ← postings.sum i3 v1
-                        let cf3 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r3
-                        match cf3 with
-                        | core.ops.control_flow.ControlFlow.Continue val3 =>
-                          let (a7, index_mut_back2) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let (_, index_mut_back3) ←
-                            Array.index_mut_usize a7 1#usize
-                          let net ← take1 - v1
-                          if net < need
-                          then
-                            let need1 ← need - net
-                            let accounts2 :=
-                              index_mut_back { a2 with cash := val1 }
-                            let a8 := index_mut_back3 val3
-                            let taken2 := index_mut_back2 a8
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              need1, traded, taken2)
-                          else
-                            let accounts2 :=
-                              index_mut_back { a2 with cash := val1 }
-                            let a8 := index_mut_back3 val3
-                            let taken2 := index_mut_back2 a8
-                            ok (core.result.Result.Ok (), accounts2, lots1,
-                              0#u64, traded, taken2)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r4 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back { a2 with cash := val1 }
-                          ok (r4, accounts2, lots1, need, traded, taken1)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back { a2 with cash := val1 }
-                        ok (r3, accounts2, lots1, need, traded, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r2 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r2, accounts1, lots1, need, traded, taken)
-              | core.ops.control_flow.ControlFlow.Break residual =>
-                let r1 ←
-                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                    Unit (core.convert.FromSame postings.Fault) residual
-                ok (r1, accounts1, lots1, need, traded, taken)
-          else
-            let o1 ← postings.gross_for need rate
-            match o1 with
-            | none =>
-              ok (core.result.Result.Err postings.Fault.Range, accounts, lots,
-                need, traded, taken)
-            | some v1 =>
-              if sleeve = postings.CASH
-              then
-                let (a1, index_mut_back) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                    accounts a
-                let i1 ← a1.cash - v1
-                let accounts1 ←
-                  if v1 < v1
-                  then ok (index_mut_back { a1 with cash := i1 })
-                  else ok (index_mut_back { a1 with cash := i1 })
-                let a2 ←
-                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                    postings.Account) accounts1 a
-                let i2 ← v1 - v1
-                let r ← postings.sum a2.cash i2
-                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                match cf with
-                | core.ops.control_flow.ControlFlow.Continue val =>
-                  let (a3, index_mut_back1) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                      accounts1 a
-                  let o2 ← postings.part v1 rate
-                  match o2 with
-                  | none =>
-                    let accounts2 := index_mut_back1 { a3 with cash := val }
-                    ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                      lots, need, traded, taken)
-                  | some v2 =>
-                    let a4 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken a
-                    let i3 ← Array.index_usize a4 0#usize
-                    let r1 ← postings.sum i3 v1
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (a5, index_mut_back2) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let a6 ← Array.update a5 0#usize val1
-                      let taken1 := index_mut_back2 a6
-                      let a7 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken1 a
-                      let i4 ← Array.index_usize a7 1#usize
-                      let r2 ← postings.sum i4 v2
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a8, index_mut_back3) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let (_, index_mut_back4) ←
-                          Array.index_mut_usize a8 1#usize
-                        let net ← v1 - v2
-                        if net < need
-                        then
-                          let need1 ← need - net
-                          let accounts2 :=
-                            index_mut_back1 { a3 with cash := val }
-                          let a9 := index_mut_back4 val2
-                          let taken2 := index_mut_back3 a9
-                          ok (core.result.Result.Ok (), accounts2, lots, need1,
-                            traded, taken2)
-                        else
-                          let accounts2 :=
-                            index_mut_back1 { a3 with cash := val }
-                          let a9 := index_mut_back4 val2
-                          let taken2 := index_mut_back3 a9
-                          ok (core.result.Result.Ok (), accounts2, lots, 0#u64,
-                            traded, taken2)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back1 { a3 with cash := val }
-                        ok (r3, accounts2, lots, need, traded, taken1)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let accounts2 := index_mut_back1 { a3 with cash := val }
-                      ok (r2, accounts2, lots, need, traded, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r1 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r1, accounts1, lots, need, traded, taken)
-              else
-                let (r, accounts1, lots1) ←
-                  postings.sell_sleeve LotsInst accounts taxable lots a sleeve
-                    v1 i
-                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                match cf with
-                | core.ops.control_flow.ControlFlow.Continue val =>
-                  if a = taxable
-                  then
-                    let i1 ← Array.index_usize traded sleeve
-                    let r1 ← postings.sum i1 val
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (_, index_mut_back) ←
-                        Array.index_mut_usize traded sleeve
-                      let take1 ← if val < v1
-                                    then ok val
-                                    else ok v1
-                      let a1 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let i2 ← val - take1
-                      let r2 ← postings.sum a1.cash i2
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a2, index_mut_back1) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice
-                            postings.Account) accounts1 a
-                        let o2 ← postings.part take1 rate
-                        match o2 with
-                        | none =>
-                          let accounts2 :=
-                            index_mut_back1 { a2 with cash := val2 }
-                          let traded1 := index_mut_back val1
-                          ok (core.result.Result.Err postings.Fault.Range,
-                            accounts2, lots1, need, traded1, taken)
-                        | some v2 =>
-                          let a3 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let i3 ← Array.index_usize a3 0#usize
-                          let r3 ← postings.sum i3 take1
-                          let cf3 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r3
-                          match cf3 with
-                          | core.ops.control_flow.ControlFlow.Continue val3 =>
-                            let (a4, index_mut_back2) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken a
-                            let a5 ← Array.update a4 0#usize val3
-                            let taken1 := index_mut_back2 a5
-                            let a6 ←
-                              alloc.vec.Vec.index
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let i4 ← Array.index_usize a6 1#usize
-                            let r4 ← postings.sum i4 v2
-                            let cf4 ←
-                              core.result.Result.Insts.CoreOpsTry.branch r4
-                            match cf4 with
-                            | core.ops.control_flow.ControlFlow.Continue val4
-                              =>
-                              let (a7, index_mut_back3) ←
-                                alloc.vec.Vec.index_mut
-                                  (core.slice.index.SliceIndexUsizeSlice (Array
-                                  Std.U64 2#usize)) taken1 a
-                              let (_, index_mut_back4) ←
-                                Array.index_mut_usize a7 1#usize
-                              let net ← take1 - v2
-                              if net < need
-                              then
-                                let need1 ← need - net
-                                let accounts2 :=
-                                  index_mut_back1 { a2 with cash := val2 }
-                                let traded1 := index_mut_back val1
-                                let a8 := index_mut_back4 val4
-                                let taken2 := index_mut_back3 a8
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  need1, traded1, taken2)
-                              else
-                                let accounts2 :=
-                                  index_mut_back1 { a2 with cash := val2 }
-                                let traded1 := index_mut_back val1
-                                let a8 := index_mut_back4 val4
-                                let taken2 := index_mut_back3 a8
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  0#u64, traded1, taken2)
-                            | core.ops.control_flow.ControlFlow.Break residual
-                              =>
-                              let r5 ←
-                                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                  Unit (core.convert.FromSame postings.Fault)
-                                  residual
-                              let accounts2 :=
-                                index_mut_back1 { a2 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              ok (r5, accounts2, lots1, need, traded1, taken1)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r4 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back1 { a2 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            ok (r4, accounts2, lots1, need, traded1, taken)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let traded1 := index_mut_back val1
-                        ok (r3, accounts1, lots1, need, traded1, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      ok (r2, accounts1, lots1, need, traded, taken)
-                  else
-                    let take1 ← if val < v1
-                                  then ok val
-                                  else ok v1
-                    let a1 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let i1 ← val - take1
-                    let r1 ← postings.sum a1.cash i1
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (a2, index_mut_back) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let o2 ← postings.part take1 rate
-                      match o2 with
-                      | none =>
-                        let accounts2 :=
-                          index_mut_back { a2 with cash := val1 }
-                        ok (core.result.Result.Err postings.Fault.Range,
-                          accounts2, lots1, need, traded, taken)
-                      | some v2 =>
-                        let a3 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let i2 ← Array.index_usize a3 0#usize
-                        let r2 ← postings.sum i2 take1
-                        let cf2 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r2
-                        match cf2 with
-                        | core.ops.control_flow.ControlFlow.Continue val2 =>
-                          let (a4, index_mut_back1) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let a5 ← Array.update a4 0#usize val2
-                          let taken1 := index_mut_back1 a5
-                          let a6 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let i3 ← Array.index_usize a6 1#usize
-                          let r3 ← postings.sum i3 v2
-                          let cf3 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r3
-                          match cf3 with
-                          | core.ops.control_flow.ControlFlow.Continue val3 =>
-                            let (a7, index_mut_back2) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let (_, index_mut_back3) ←
-                              Array.index_mut_usize a7 1#usize
-                            let net ← take1 - v2
-                            if net < need
-                            then
-                              let need1 ← need - net
-                              let accounts2 :=
-                                index_mut_back { a2 with cash := val1 }
-                              let a8 := index_mut_back3 val3
-                              let taken2 := index_mut_back2 a8
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                need1, traded, taken2)
-                            else
-                              let accounts2 :=
-                                index_mut_back { a2 with cash := val1 }
-                              let a8 := index_mut_back3 val3
-                              let taken2 := index_mut_back2 a8
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                0#u64, traded, taken2)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r4 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back { a2 with cash := val1 }
-                            ok (r4, accounts2, lots1, need, traded, taken1)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r3 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back { a2 with cash := val1 }
-                          ok (r3, accounts2, lots1, need, traded, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      ok (r2, accounts1, lots1, need, traded, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r1 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r1, accounts1, lots1, need, traded, taken)
-    else
-      let a1 ←
-        alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-          postings.Account) accounts a
-      let i ← Array.index_usize a1.units sleeve
-      let i1 ← Array.index_usize quote sleeve
-      let o ← postings.worth i i1
-      match o with
-      | none =>
-        ok (core.result.Result.Err postings.Fault.Range, accounts, lots, need,
-          traded, taken)
-      | some v =>
-        if v = 0#u64
-        then ok (core.result.Result.Ok (), accounts, lots, need, traded, taken)
-        else
-          let o1 ← postings.net_of v rate
-          match o1 with
-          | none =>
-            ok (core.result.Result.Err postings.Fault.Range, accounts, lots,
-              need, traded, taken)
-          | some v1 =>
-            if v1 <= need
-            then
-              if sleeve = postings.CASH
-              then
-                let (a2, index_mut_back) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                    accounts a
-                let i2 ← a2.cash - v
-                let accounts1 ←
-                  if v < v
-                  then ok (index_mut_back { a2 with cash := i2 })
-                  else ok (index_mut_back { a2 with cash := i2 })
-                let a3 ←
-                  alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                    postings.Account) accounts1 a
-                let i3 ← v - v
-                let r ← postings.sum a3.cash i3
-                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                match cf with
-                | core.ops.control_flow.ControlFlow.Continue val =>
-                  let (a4, index_mut_back1) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                      accounts1 a
-                  let o2 ← postings.part v rate
-                  match o2 with
-                  | none =>
-                    let accounts2 := index_mut_back1 { a4 with cash := val }
-                    ok (core.result.Result.Err postings.Fault.Range, accounts2,
-                      lots, need, traded, taken)
-                  | some v2 =>
-                    let a5 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                        2#usize)) taken a
-                    let i4 ← Array.index_usize a5 0#usize
-                    let r1 ← postings.sum i4 v
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (a6, index_mut_back2) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let a7 ← Array.update a6 0#usize val1
-                      let taken1 := index_mut_back2 a7
-                      let a8 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken1 a
-                      let i5 ← Array.index_usize a8 1#usize
-                      let r2 ← postings.sum i5 v2
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a9, index_mut_back3) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let (_, index_mut_back4) ←
-                          Array.index_mut_usize a9 1#usize
-                        let net ← v - v2
-                        if net < need
-                        then
-                          let need1 ← need - net
-                          let accounts2 :=
-                            index_mut_back1 { a4 with cash := val }
-                          let a10 := index_mut_back4 val2
-                          let taken2 := index_mut_back3 a10
-                          ok (core.result.Result.Ok (), accounts2, lots, need1,
-                            traded, taken2)
-                        else
-                          let accounts2 :=
-                            index_mut_back1 { a4 with cash := val }
-                          let a10 := index_mut_back4 val2
-                          let taken2 := index_mut_back3 a10
-                          ok (core.result.Result.Ok (), accounts2, lots, 0#u64,
-                            traded, taken2)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back1 { a4 with cash := val }
-                        ok (r3, accounts2, lots, need, traded, taken1)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      let accounts2 := index_mut_back1 { a4 with cash := val }
-                      ok (r2, accounts2, lots, need, traded, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r1 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r1, accounts1, lots, need, traded, taken)
-              else
-                let (r, accounts1, lots1) ←
-                  postings.sell_sleeve LotsInst accounts taxable lots a sleeve
-                    v i1
-                let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                match cf with
-                | core.ops.control_flow.ControlFlow.Continue val =>
-                  if a = taxable
-                  then
-                    let i2 ← Array.index_usize traded sleeve
-                    let r1 ← postings.sum i2 val
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (_, index_mut_back) ←
-                        Array.index_mut_usize traded sleeve
-                      let take1 ← if val < v
-                                    then ok val
-                                    else ok v
-                      let a2 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let i3 ← val - take1
-                      let r2 ← postings.sum a2.cash i3
-                      let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-                      match cf2 with
-                      | core.ops.control_flow.ControlFlow.Continue val2 =>
-                        let (a3, index_mut_back1) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice
-                            postings.Account) accounts1 a
-                        let o2 ← postings.part take1 rate
-                        match o2 with
-                        | none =>
-                          let accounts2 :=
-                            index_mut_back1 { a3 with cash := val2 }
-                          let traded1 := index_mut_back val1
-                          ok (core.result.Result.Err postings.Fault.Range,
-                            accounts2, lots1, need, traded1, taken)
-                        | some v2 =>
-                          let a4 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let i4 ← Array.index_usize a4 0#usize
-                          let r3 ← postings.sum i4 take1
-                          let cf3 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r3
-                          match cf3 with
-                          | core.ops.control_flow.ControlFlow.Continue val3 =>
-                            let (a5, index_mut_back2) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken a
-                            let a6 ← Array.update a5 0#usize val3
-                            let taken1 := index_mut_back2 a6
-                            let a7 ←
-                              alloc.vec.Vec.index
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let i5 ← Array.index_usize a7 1#usize
-                            let r4 ← postings.sum i5 v2
-                            let cf4 ←
-                              core.result.Result.Insts.CoreOpsTry.branch r4
-                            match cf4 with
-                            | core.ops.control_flow.ControlFlow.Continue val4
-                              =>
-                              let (a8, index_mut_back3) ←
-                                alloc.vec.Vec.index_mut
-                                  (core.slice.index.SliceIndexUsizeSlice (Array
-                                  Std.U64 2#usize)) taken1 a
-                              let (_, index_mut_back4) ←
-                                Array.index_mut_usize a8 1#usize
-                              let net ← take1 - v2
-                              if net < need
-                              then
-                                let need1 ← need - net
-                                let accounts2 :=
-                                  index_mut_back1 { a3 with cash := val2 }
-                                let traded1 := index_mut_back val1
-                                let a9 := index_mut_back4 val4
-                                let taken2 := index_mut_back3 a9
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  need1, traded1, taken2)
-                              else
-                                let accounts2 :=
-                                  index_mut_back1 { a3 with cash := val2 }
-                                let traded1 := index_mut_back val1
-                                let a9 := index_mut_back4 val4
-                                let taken2 := index_mut_back3 a9
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  0#u64, traded1, taken2)
-                            | core.ops.control_flow.ControlFlow.Break residual
-                              =>
-                              let r5 ←
-                                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                  Unit (core.convert.FromSame postings.Fault)
-                                  residual
-                              let accounts2 :=
-                                index_mut_back1 { a3 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              ok (r5, accounts2, lots1, need, traded1, taken1)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r4 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back1 { a3 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            ok (r4, accounts2, lots1, need, traded1, taken)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r3 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let traded1 := index_mut_back val1
-                        ok (r3, accounts1, lots1, need, traded1, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      ok (r2, accounts1, lots1, need, traded, taken)
-                  else
-                    let take1 ← if val < v
-                                  then ok val
-                                  else ok v
-                    let a2 ←
-                      alloc.vec.Vec.index
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let i2 ← val - take1
-                    let r1 ← postings.sum a2.cash i2
-                    let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                    match cf1 with
-                    | core.ops.control_flow.ControlFlow.Continue val1 =>
-                      let (a3, index_mut_back) ←
-                        alloc.vec.Vec.index_mut
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let o2 ← postings.part take1 rate
-                      match o2 with
-                      | none =>
-                        let accounts2 :=
-                          index_mut_back { a3 with cash := val1 }
-                        ok (core.result.Result.Err postings.Fault.Range,
-                          accounts2, lots1, need, traded, taken)
-                      | some v2 =>
-                        let a4 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let i3 ← Array.index_usize a4 0#usize
-                        let r2 ← postings.sum i3 take1
-                        let cf2 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r2
-                        match cf2 with
-                        | core.ops.control_flow.ControlFlow.Continue val2 =>
-                          let (a5, index_mut_back1) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let a6 ← Array.update a5 0#usize val2
-                          let taken1 := index_mut_back1 a6
-                          let a7 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let i4 ← Array.index_usize a7 1#usize
-                          let r3 ← postings.sum i4 v2
-                          let cf3 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r3
-                          match cf3 with
-                          | core.ops.control_flow.ControlFlow.Continue val3 =>
-                            let (a8, index_mut_back2) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let (_, index_mut_back3) ←
-                              Array.index_mut_usize a8 1#usize
-                            let net ← take1 - v2
-                            if net < need
-                            then
-                              let need1 ← need - net
-                              let accounts2 :=
-                                index_mut_back { a3 with cash := val1 }
-                              let a9 := index_mut_back3 val3
-                              let taken2 := index_mut_back2 a9
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                need1, traded, taken2)
-                            else
-                              let accounts2 :=
-                                index_mut_back { a3 with cash := val1 }
-                              let a9 := index_mut_back3 val3
-                              let taken2 := index_mut_back2 a9
-                              ok (core.result.Result.Ok (), accounts2, lots1,
-                                0#u64, traded, taken2)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r4 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back { a3 with cash := val1 }
-                            ok (r4, accounts2, lots1, need, traded, taken1)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r3 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back { a3 with cash := val1 }
-                          ok (r3, accounts2, lots1, need, traded, taken)
-                    | core.ops.control_flow.ControlFlow.Break residual =>
-                      let r2 ←
-                        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                          Unit (core.convert.FromSame postings.Fault) residual
-                      ok (r2, accounts1, lots1, need, traded, taken)
-                | core.ops.control_flow.ControlFlow.Break residual =>
-                  let r1 ←
-                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                      Unit (core.convert.FromSame postings.Fault) residual
-                  ok (r1, accounts1, lots1, need, traded, taken)
-            else
-              let o2 ← postings.gross_for need rate
-              match o2 with
-              | none =>
-                ok (core.result.Result.Err postings.Fault.Range, accounts,
-                  lots, need, traded, taken)
-              | some v2 =>
-                if sleeve = postings.CASH
-                then
-                  let (a2, index_mut_back) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice postings.Account)
-                      accounts a
-                  let i2 ← a2.cash - v2
-                  let accounts1 ←
-                    if v2 < v2
-                    then ok (index_mut_back { a2 with cash := i2 })
-                    else ok (index_mut_back { a2 with cash := i2 })
-                  let a3 ←
-                    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-                      postings.Account) accounts1 a
-                  let i3 ← v2 - v2
-                  let r ← postings.sum a3.cash i3
-                  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                  match cf with
-                  | core.ops.control_flow.ControlFlow.Continue val =>
-                    let (a4, index_mut_back1) ←
-                      alloc.vec.Vec.index_mut
-                        (core.slice.index.SliceIndexUsizeSlice
-                        postings.Account) accounts1 a
-                    let o3 ← postings.part v2 rate
-                    match o3 with
-                    | none =>
-                      let accounts2 := index_mut_back1 { a4 with cash := val }
-                      ok (core.result.Result.Err postings.Fault.Range,
-                        accounts2, lots, need, traded, taken)
-                    | some v3 =>
-                      let a5 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice (Array Std.U64
-                          2#usize)) taken a
-                      let i4 ← Array.index_usize a5 0#usize
-                      let r1 ← postings.sum i4 v2
-                      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                      match cf1 with
-                      | core.ops.control_flow.ControlFlow.Continue val1 =>
-                        let (a6, index_mut_back2) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken a
-                        let a7 ← Array.update a6 0#usize val1
-                        let taken1 := index_mut_back2 a7
-                        let a8 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice (Array
-                            Std.U64 2#usize)) taken1 a
-                        let i5 ← Array.index_usize a8 1#usize
-                        let r2 ← postings.sum i5 v3
-                        let cf2 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r2
-                        match cf2 with
-                        | core.ops.control_flow.ControlFlow.Continue val2 =>
-                          let (a9, index_mut_back3) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken1 a
-                          let (_, index_mut_back4) ←
-                            Array.index_mut_usize a9 1#usize
-                          let net ← v2 - v3
-                          if net < need
-                          then
-                            let need1 ← need - net
-                            let accounts2 :=
-                              index_mut_back1 { a4 with cash := val }
-                            let a10 := index_mut_back4 val2
-                            let taken2 := index_mut_back3 a10
-                            ok (core.result.Result.Ok (), accounts2, lots,
-                              need1, traded, taken2)
-                          else
-                            let accounts2 :=
-                              index_mut_back1 { a4 with cash := val }
-                            let a10 := index_mut_back4 val2
-                            let taken2 := index_mut_back3 a10
-                            ok (core.result.Result.Ok (), accounts2, lots,
-                              0#u64, traded, taken2)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r3 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let accounts2 :=
-                            index_mut_back1 { a4 with cash := val }
-                          ok (r3, accounts2, lots, need, traded, taken1)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r2 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        let accounts2 :=
-                          index_mut_back1 { a4 with cash := val }
-                        ok (r2, accounts2, lots, need, traded, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r1 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r1, accounts1, lots, need, traded, taken)
-                else
-                  let (r, accounts1, lots1) ←
-                    postings.sell_sleeve LotsInst accounts taxable lots a
-                      sleeve v2 i1
-                  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-                  match cf with
-                  | core.ops.control_flow.ControlFlow.Continue val =>
-                    if a = taxable
-                    then
-                      let i2 ← Array.index_usize traded sleeve
-                      let r1 ← postings.sum i2 val
-                      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                      match cf1 with
-                      | core.ops.control_flow.ControlFlow.Continue val1 =>
-                        let (_, index_mut_back) ←
-                          Array.index_mut_usize traded sleeve
-                        let take1 ← if val < v2
-                                      then ok val
-                                      else ok v2
-                        let a2 ←
-                          alloc.vec.Vec.index
-                            (core.slice.index.SliceIndexUsizeSlice
-                            postings.Account) accounts1 a
-                        let i3 ← val - take1
-                        let r2 ← postings.sum a2.cash i3
-                        let cf2 ←
-                          core.result.Result.Insts.CoreOpsTry.branch r2
-                        match cf2 with
-                        | core.ops.control_flow.ControlFlow.Continue val2 =>
-                          let (a3, index_mut_back1) ←
-                            alloc.vec.Vec.index_mut
-                              (core.slice.index.SliceIndexUsizeSlice
-                              postings.Account) accounts1 a
-                          let o3 ← postings.part take1 rate
-                          match o3 with
-                          | none =>
-                            let accounts2 :=
-                              index_mut_back1 { a3 with cash := val2 }
-                            let traded1 := index_mut_back val1
-                            ok (core.result.Result.Err postings.Fault.Range,
-                              accounts2, lots1, need, traded1, taken)
-                          | some v3 =>
-                            let a4 ←
-                              alloc.vec.Vec.index
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken a
-                            let i4 ← Array.index_usize a4 0#usize
-                            let r3 ← postings.sum i4 take1
-                            let cf3 ←
-                              core.result.Result.Insts.CoreOpsTry.branch r3
-                            match cf3 with
-                            | core.ops.control_flow.ControlFlow.Continue val3
-                              =>
-                              let (a5, index_mut_back2) ←
-                                alloc.vec.Vec.index_mut
-                                  (core.slice.index.SliceIndexUsizeSlice (Array
-                                  Std.U64 2#usize)) taken a
-                              let a6 ← Array.update a5 0#usize val3
-                              let taken1 := index_mut_back2 a6
-                              let a7 ←
-                                alloc.vec.Vec.index
-                                  (core.slice.index.SliceIndexUsizeSlice (Array
-                                  Std.U64 2#usize)) taken1 a
-                              let i5 ← Array.index_usize a7 1#usize
-                              let r4 ← postings.sum i5 v3
-                              let cf4 ←
-                                core.result.Result.Insts.CoreOpsTry.branch r4
-                              match cf4 with
-                              | core.ops.control_flow.ControlFlow.Continue val4
-                                =>
-                                let (a8, index_mut_back3) ←
-                                  alloc.vec.Vec.index_mut
-                                    (core.slice.index.SliceIndexUsizeSlice
-                                    (Array Std.U64 2#usize)) taken1 a
-                                let (_, index_mut_back4) ←
-                                  Array.index_mut_usize a8 1#usize
-                                let net ← take1 - v3
-                                if net < need
-                                then
-                                  let need1 ← need - net
-                                  let accounts2 :=
-                                    index_mut_back1 { a3 with cash := val2 }
-                                  let traded1 := index_mut_back val1
-                                  let a9 := index_mut_back4 val4
-                                  let taken2 := index_mut_back3 a9
-                                  ok (core.result.Result.Ok (), accounts2,
-                                    lots1, need1, traded1, taken2)
-                                else
-                                  let accounts2 :=
-                                    index_mut_back1 { a3 with cash := val2 }
-                                  let traded1 := index_mut_back val1
-                                  let a9 := index_mut_back4 val4
-                                  let taken2 := index_mut_back3 a9
-                                  ok (core.result.Result.Ok (), accounts2,
-                                    lots1, 0#u64, traded1, taken2)
-                              | core.ops.control_flow.ControlFlow.Break
-                                residual =>
-                                let r5 ←
-                                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                    Unit (core.convert.FromSame postings.Fault)
-                                    residual
-                                let accounts2 :=
-                                  index_mut_back1 { a3 with cash := val2 }
-                                let traded1 := index_mut_back val1
-                                ok (r5, accounts2, lots1, need, traded1,
-                                  taken1)
-                            | core.ops.control_flow.ControlFlow.Break residual
-                              =>
-                              let r4 ←
-                                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                  Unit (core.convert.FromSame postings.Fault)
-                                  residual
-                              let accounts2 :=
-                                index_mut_back1 { a3 with cash := val2 }
-                              let traded1 := index_mut_back val1
-                              ok (r4, accounts2, lots1, need, traded1, taken)
-                        | core.ops.control_flow.ControlFlow.Break residual =>
-                          let r3 ←
-                            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                              Unit (core.convert.FromSame postings.Fault)
-                              residual
-                          let traded1 := index_mut_back val1
-                          ok (r3, accounts1, lots1, need, traded1, taken)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r2 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        ok (r2, accounts1, lots1, need, traded, taken)
-                    else
-                      let take1 ← if val < v2
-                                    then ok val
-                                    else ok v2
-                      let a2 ←
-                        alloc.vec.Vec.index
-                          (core.slice.index.SliceIndexUsizeSlice
-                          postings.Account) accounts1 a
-                      let i2 ← val - take1
-                      let r1 ← postings.sum a2.cash i2
-                      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-                      match cf1 with
-                      | core.ops.control_flow.ControlFlow.Continue val1 =>
-                        let (a3, index_mut_back) ←
-                          alloc.vec.Vec.index_mut
-                            (core.slice.index.SliceIndexUsizeSlice
-                            postings.Account) accounts1 a
-                        let o3 ← postings.part take1 rate
-                        match o3 with
-                        | none =>
-                          let accounts2 :=
-                            index_mut_back { a3 with cash := val1 }
-                          ok (core.result.Result.Err postings.Fault.Range,
-                            accounts2, lots1, need, traded, taken)
-                        | some v3 =>
-                          let a4 ←
-                            alloc.vec.Vec.index
-                              (core.slice.index.SliceIndexUsizeSlice (Array
-                              Std.U64 2#usize)) taken a
-                          let i3 ← Array.index_usize a4 0#usize
-                          let r2 ← postings.sum i3 take1
-                          let cf2 ←
-                            core.result.Result.Insts.CoreOpsTry.branch r2
-                          match cf2 with
-                          | core.ops.control_flow.ControlFlow.Continue val2 =>
-                            let (a5, index_mut_back1) ←
-                              alloc.vec.Vec.index_mut
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken a
-                            let a6 ← Array.update a5 0#usize val2
-                            let taken1 := index_mut_back1 a6
-                            let a7 ←
-                              alloc.vec.Vec.index
-                                (core.slice.index.SliceIndexUsizeSlice (Array
-                                Std.U64 2#usize)) taken1 a
-                            let i4 ← Array.index_usize a7 1#usize
-                            let r3 ← postings.sum i4 v3
-                            let cf3 ←
-                              core.result.Result.Insts.CoreOpsTry.branch r3
-                            match cf3 with
-                            | core.ops.control_flow.ControlFlow.Continue val3
-                              =>
-                              let (a8, index_mut_back2) ←
-                                alloc.vec.Vec.index_mut
-                                  (core.slice.index.SliceIndexUsizeSlice (Array
-                                  Std.U64 2#usize)) taken1 a
-                              let (_, index_mut_back3) ←
-                                Array.index_mut_usize a8 1#usize
-                              let net ← take1 - v3
-                              if net < need
-                              then
-                                let need1 ← need - net
-                                let accounts2 :=
-                                  index_mut_back { a3 with cash := val1 }
-                                let a9 := index_mut_back3 val3
-                                let taken2 := index_mut_back2 a9
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  need1, traded, taken2)
-                              else
-                                let accounts2 :=
-                                  index_mut_back { a3 with cash := val1 }
-                                let a9 := index_mut_back3 val3
-                                let taken2 := index_mut_back2 a9
-                                ok (core.result.Result.Ok (), accounts2, lots1,
-                                  0#u64, traded, taken2)
-                            | core.ops.control_flow.ControlFlow.Break residual
-                              =>
-                              let r4 ←
-                                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                  Unit (core.convert.FromSame postings.Fault)
-                                  residual
-                              let accounts2 :=
-                                index_mut_back { a3 with cash := val1 }
-                              ok (r4, accounts2, lots1, need, traded, taken1)
-                          | core.ops.control_flow.ControlFlow.Break residual =>
-                            let r3 ←
-                              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                                Unit (core.convert.FromSame postings.Fault)
-                                residual
-                            let accounts2 :=
-                              index_mut_back { a3 with cash := val1 }
-                            ok (r3, accounts2, lots1, need, traded, taken)
-                      | core.ops.control_flow.ControlFlow.Break residual =>
-                        let r2 ←
-                          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                            Unit (core.convert.FromSame postings.Fault)
-                            residual
-                        ok (r2, accounts1, lots1, need, traded, taken)
-                  | core.ops.control_flow.ControlFlow.Break residual =>
-                    let r1 ←
-                      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                        Unit (core.convert.FromSame postings.Fault) residual
-                    ok (r1, accounts1, lots1, need, traded, taken)
+  let i ← Array.index_usize traded sleeve
+  let (r, accounts1, lots1) ←
+    postings.draw_units LotsInst accounts taxable lots a rate quote sleeve need
+      i
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let traded1 ← Array.update traded sleeve val.traded
+    let (r1, need1, taken1) ← postings.book val a need taken
+    ok (r1, accounts1, lots1, need1, traded1, taken1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame postings.Fault) residual
+    ok (r1, accounts1, lots1, need, traded, taken)
 
-/-- [books::postings::draw_account]: loop body 0:
-    Source: 'src/postings.rs', lines 707:4-713:5 -/
+/-- [books::postings::draw_unit_sleeves]: loop body 0:
+    Source: 'src/postings.rs', lines 865:4-883:5 -/
 @[rust_loop_body]
-def postings.draw_account_loop.body
+def postings.draw_unit_sleeves_loop.body
   {L : Type _} (LotsInst : postings.Lots L) (taxable : Std.Usize)
   (a : Std.Usize) (rate : Std.U64) (quote : Array Std.U64 2#usize)
-  (sleeves : Array Std.Usize 3#usize)
+  (sleeves : Array Std.Usize 2#usize)
   (accounts : alloc.vec.Vec postings.Account) (lots : L) (need : Std.U64)
   (traded : Array Std.U64 2#usize)
   (taken : alloc.vec.Vec (Array Std.U64 2#usize)) (j : Std.Usize) :
@@ -6346,14 +4582,15 @@ def postings.draw_account_loop.body
     Std.U64 2#usize) × (alloc.vec.Vec (Array Std.U64 2#usize)) × (Option
     postings.Fault)))
   := do
-  if j < 3#usize
+  if j < 2#usize
   then
     if need > 0#u64
     then
-      let i ← Array.index_usize sleeves j
+      let sleeve ← Array.index_usize sleeves j
+      let i ← Array.index_usize quote sleeve
       let (r, accounts1, lots1, need1, traded1, taken1) ←
-        postings.draw_sleeve LotsInst accounts taxable lots a rate quote i need
-          traded taken
+        postings.draw_unit_sleeve LotsInst accounts taxable lots a rate i
+          sleeve need traded taken
       match r with
       | core.result.Result.Ok _ =>
         let j1 ← j + 1#usize
@@ -6363,29 +4600,29 @@ def postings.draw_account_loop.body
     else ok (done (accounts, lots, need, traded, taken, none))
   else ok (done (accounts, lots, need, traded, taken, none))
 
-/-- [books::postings::draw_account]: loop 0:
-    Source: 'src/postings.rs', lines 707:4-713:5 -/
+/-- [books::postings::draw_unit_sleeves]: loop 0:
+    Source: 'src/postings.rs', lines 865:4-883:5 -/
 @[rust_loop]
-def postings.draw_account_loop
+def postings.draw_unit_sleeves_loop
   {L : Type _} (LotsInst : postings.Lots L)
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
   (a : Std.Usize) (rate : Std.U64) (quote : Array Std.U64 2#usize)
   (need : Std.U64) (traded : Array Std.U64 2#usize)
   (taken : alloc.vec.Vec (Array Std.U64 2#usize))
-  (sleeves : Array Std.Usize 3#usize) (j : Std.Usize) :
+  (sleeves : Array Std.Usize 2#usize) (j : Std.Usize) :
   Result ((alloc.vec.Vec postings.Account) × L × Std.U64 × (Array Std.U64
     2#usize) × (alloc.vec.Vec (Array Std.U64 2#usize)) × (Option
     postings.Fault))
   := do
   loop
     (fun (accounts1, lots1, need1, traded1, taken1, j1) =>
-      postings.draw_account_loop.body LotsInst taxable a rate quote sleeves
-      accounts1 lots1 need1 traded1 taken1 j1)
+      postings.draw_unit_sleeves_loop.body LotsInst taxable a rate quote
+      sleeves accounts1 lots1 need1 traded1 taken1 j1)
     (accounts, lots, need, traded, taken, j)
 
-/-- [books::postings::draw_account]:
-    Source: 'src/postings.rs', lines 693:0-716:1 -/
-def postings.draw_account
+/-- [books::postings::draw_unit_sleeves]:
+    Source: 'src/postings.rs', lines 851:0-886:1 -/
+def postings.draw_unit_sleeves
   {L : Type _} (LotsInst : postings.Lots L)
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
   (a : Std.Usize) (rate : Std.U64) (quote : Array Std.U64 2#usize)
@@ -6396,15 +4633,109 @@ def postings.draw_account
     (alloc.vec.Vec (Array Std.U64 2#usize)))
   := do
   let (accounts1, lots1, need1, traded1, taken1, fault) ←
-    postings.draw_account_loop LotsInst accounts taxable lots a rate quote need
-      traded taken
-      (Array.make 3#usize [ postings.CASH, postings.BOND, postings.STOCK ])
+    postings.draw_unit_sleeves_loop LotsInst accounts taxable lots a rate quote
+      need traded taken (Array.make 2#usize [ postings.BOND, postings.STOCK ])
       0#usize
   match fault with
   | none =>
     ok (core.result.Result.Ok (), accounts1, lots1, need1, traded1, taken1)
   | some f =>
     ok (core.result.Result.Err f, accounts1, lots1, need1, traded1, taken1)
+
+/-- [books::postings::draw_cash]:
+    Source: 'src/postings.rs', lines 742:0-759:1 -/
+def postings.draw_cash
+  (accounts : alloc.vec.Vec postings.Account) (a : Std.Usize) (rate : Std.U64)
+  (need : Std.U64) :
+  Result ((core.result.Result postings.Step postings.Fault) × (alloc.vec.Vec
+    postings.Account))
+  := do
+  let a1 ←
+    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      postings.Account) accounts a
+  if a1.cash = 0#u64
+  then
+    ok (core.result.Result.Ok
+      { take := 0#u64, withheld := 0#u64, traded := 0#u64 }, accounts)
+  else
+    let r ← postings.gross_of a1.cash rate need
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (a2, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          postings.Account) accounts a
+      let i ← a2.cash - val
+      let o ← postings.part val rate
+      match o with
+      | none =>
+        let accounts1 := index_mut_back { a2 with cash := i }
+        ok (core.result.Result.Err postings.Fault.Range, accounts1)
+      | some v =>
+        let accounts1 := index_mut_back { a2 with cash := i }
+        ok (core.result.Result.Ok
+          { take := val, withheld := v, traded := 0#u64 }, accounts1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          postings.Step (core.convert.FromSame postings.Fault) residual
+      ok (r1, accounts)
+
+/-- [books::postings::draw_cash_sleeve]:
+    Source: 'src/postings.rs', lines 808:0-820:1 -/
+def postings.draw_cash_sleeve
+  (accounts : alloc.vec.Vec postings.Account) (a : Std.Usize) (rate : Std.U64)
+  (need : Std.U64) (taken : alloc.vec.Vec (Array Std.U64 2#usize)) :
+  Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
+    postings.Account) × Std.U64 × (alloc.vec.Vec (Array Std.U64 2#usize)))
+  := do
+  if need > 0#u64
+  then
+    let (r, accounts1) ← postings.draw_cash accounts a rate need
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let (r1, need1, taken1) ← postings.book val a need taken
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        ok (core.result.Result.Ok (), accounts1, need1, taken1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame postings.Fault) residual
+        ok (r2, accounts1, need1, taken1)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r1 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame postings.Fault) residual
+      ok (r1, accounts1, need, taken)
+  else ok (core.result.Result.Ok (), accounts, need, taken)
+
+/-- [books::postings::draw_account]:
+    Source: 'src/postings.rs', lines 889:0-902:1 -/
+def postings.draw_account
+  {L : Type _} (LotsInst : postings.Lots L)
+  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
+  (a : Std.Usize) (rate : Std.U64) (quote : Array Std.U64 2#usize)
+  (need : Std.U64) (traded : Array Std.U64 2#usize)
+  (taken : alloc.vec.Vec (Array Std.U64 2#usize)) :
+  Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
+    postings.Account) × L × Std.U64 × (Array Std.U64 2#usize) ×
+    (alloc.vec.Vec (Array Std.U64 2#usize)))
+  := do
+  let (r, accounts1, need1, taken1) ←
+    postings.draw_cash_sleeve accounts a rate need taken
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue _ =>
+    postings.draw_unit_sleeves LotsInst accounts1 taxable lots a rate quote
+      need1 traded taken1
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame postings.Fault) residual
+    ok (r1, accounts1, lots, need1, traded, taken1)
 
 /-- [books::postings::draw]: loop body 0:
     Source: 'src/postings.rs', lines 659:4-662:5
@@ -6520,7 +4851,7 @@ def postings.draw
   | some f => ok (core.result.Result.Err f, accounts1, lots1)
 
 /-- [books::postings::carry]:
-    Source: 'src/postings.rs', lines 770:0-787:1
+    Source: 'src/postings.rs', lines 907:0-924:1
     Visibility: public -/
 def postings.carry
   (bill : Std.I64) (overdue : Std.U64) (settlement : Std.I64)
@@ -6564,7 +4895,7 @@ def postings.carry
     ok (r1, bill, overdue)
 
 /-- [books::postings::index_bill]:
-    Source: 'src/postings.rs', lines 790:0-795:1
+    Source: 'src/postings.rs', lines 927:0-932:1
     Visibility: public -/
 def postings.index_bill
   (bill : Std.I64) (overdue : Std.U64) (inflation : Std.U64) :
@@ -6592,7 +4923,7 @@ def postings.index_bill
     postings.narrow i5
 
 /-- [books::postings::Got]
-    Source: 'src/postings.rs', lines 799:0-803:1
+    Source: 'src/postings.rs', lines 936:0-940:1
     Visibility: public -/
 structure postings.Got where
   stock : Std.U64
@@ -6600,14 +4931,14 @@ structure postings.Got where
   interest : Std.U64
 
 /-- [books::postings::Grown]
-    Source: 'src/postings.rs', lines 860:0-864:1 -/
+    Source: 'src/postings.rs', lines 997:0-1001:1 -/
 structure postings.Grown where
   cash : Std.U64
   interest : Std.U64
   paid : Array Std.U64 2#usize
 
 /-- [books::postings::grown_cash]: loop body 0:
-    Source: 'src/postings.rs', lines 873:4-877:5 -/
+    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
 @[rust_loop_body]
 def postings.grown_cash_loop.body
   (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
@@ -6634,7 +4965,7 @@ def postings.grown_cash_loop.body
   else ok (done (grown, paid, none))
 
 /-- [books::postings::grown_cash]: loop 0:
-    Source: 'src/postings.rs', lines 873:4-877:5 -/
+    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
 @[rust_loop]
 def postings.grown_cash_loop
   (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
@@ -6647,7 +4978,7 @@ def postings.grown_cash_loop
     (grown, paid, s)
 
 /-- [books::postings::grown_cash]:
-    Source: 'src/postings.rs', lines 867:0-884:1 -/
+    Source: 'src/postings.rs', lines 1004:0-1021:1 -/
 def postings.grown_cash
   (cash : Std.U64) (units : Array Std.U64 2#usize) (interest : Std.U64)
   (paying : Array Std.U64 2#usize) :
@@ -6674,7 +5005,7 @@ def postings.grown_cash
         postings.Grown (core.convert.FromSame postings.Fault) residual
 
 /-- [books::postings::grow]: loop body 0:
-    Source: 'src/postings.rs', lines 819:4-826:5
+    Source: 'src/postings.rs', lines 956:4-963:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.grow_loop0.body
@@ -6707,7 +5038,7 @@ def postings.grow_loop0.body
   else ok (done (rates, paying, none))
 
 /-- [books::postings::grow]: loop 0:
-    Source: 'src/postings.rs', lines 819:4-826:5
+    Source: 'src/postings.rs', lines 956:4-963:5
     Visibility: public -/
 @[rust_loop]
 def postings.grow_loop0
@@ -6720,7 +5051,7 @@ def postings.grow_loop0
     (paying, s)
 
 /-- [books::postings::grow]: loop body 1:
-    Source: 'src/postings.rs', lines 834:4-853:5
+    Source: 'src/postings.rs', lines 971:4-990:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.grow_loop1.body
@@ -6769,7 +5100,7 @@ def postings.grow_loop1.body
   else ok (done (accounts, none, i, i1, i2))
 
 /-- [books::postings::grow]: loop 1:
-    Source: 'src/postings.rs', lines 834:4-853:5
+    Source: 'src/postings.rs', lines 971:4-990:5
     Visibility: public -/
 @[rust_loop]
 def postings.grow_loop1
@@ -6786,7 +5117,7 @@ def postings.grow_loop1
     (accounts, i, i1, i2, a)
 
 /-- [books::postings::grow]:
-    Source: 'src/postings.rs', lines 809:0-856:1
+    Source: 'src/postings.rs', lines 946:0-993:1
     Visibility: public -/
 def postings.grow
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)

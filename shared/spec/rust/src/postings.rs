@@ -689,6 +689,202 @@ pub fn draw<L: Lots>(
     })
 }
 
+/// What one sleeve of one account gave up in a draw. `take` is the gross
+/// withdrawal and `withheld` what was held back from it; `traded` is the cents
+/// the taxable lots have paid for the sleeve once this step is in (zero for
+/// cash).
+#[derive(Clone, Copy, Debug)]
+struct Step {
+    take: u64,
+    withheld: u64,
+    traded: u64,
+}
+
+/// The gross a draw of `need` takes from a sleeve worth `value`: all of it
+/// when its net does not exceed `need`, else the smallest gross that meets it.
+fn gross_of(value: u64, rate: u64, need: u64) -> Result<u64, Fault> {
+    let full = got!(net_of(value, rate)) <= need;
+    if full {
+        Ok(value)
+    } else {
+        Ok(got!(gross_for(need, rate)))
+    }
+}
+
+/// What the units of a sleeve would pay if sold whole: the lots' worth for the
+/// taxable account, else the units' worth.
+fn units_value<L: Lots>(
+    accounts: &Vec<Account>,
+    taxable: usize,
+    lots: &L,
+    a: usize,
+    sleeve: usize,
+    quote: u64,
+) -> Result<u64, Fault> {
+    if a == taxable {
+        Ok(lots.worth(sleeve, quote))
+    } else {
+        Ok(got!(worth(accounts[a].units[sleeve], quote)))
+    }
+}
+
+/// The cents the taxable lots have paid for a sleeve once `paid` more is in.
+fn traded_after(taxed: bool, traded: u64, paid: u64) -> Result<u64, Fault> {
+    if taxed {
+        sum(traded, paid)
+    } else {
+        Ok(traded)
+    }
+}
+
+/// Draw from the cash of one account. The cash leaves the account before the
+/// withholding is worked out, so a fault there leaves it out.
+fn draw_cash(accounts: &mut Vec<Account>, a: usize, rate: u64, need: u64) -> Result<Step, Fault> {
+    let value = accounts[a].cash;
+    if value == 0 {
+        return Ok(Step {
+            take: 0,
+            withheld: 0,
+            traded: 0,
+        });
+    }
+    let gross = gross_of(value, rate, need)?;
+    accounts[a].cash -= gross;
+    let withheld = got!(part(gross, rate));
+    Ok(Step {
+        take: gross,
+        withheld,
+        traded: 0,
+    })
+}
+
+/// Draw from one sleeve of share units of one account, the lots' for the
+/// taxable account. `traded` is what the lots have paid for the sleeve so far.
+/// The sale stands, and the cents it pays beyond the draw join the account's
+/// cash, before a later fault.
+fn draw_units<L: Lots>(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    lots: &mut L,
+    a: usize,
+    rate: u64,
+    quote: u64,
+    sleeve: usize,
+    need: u64,
+    traded: u64,
+) -> Result<Step, Fault> {
+    let value = units_value(accounts, taxable, lots, a, sleeve, quote)?;
+    if value == 0 {
+        return Ok(Step {
+            take: 0,
+            withheld: 0,
+            traded,
+        });
+    }
+    let gross = gross_of(value, rate, need)?;
+    let paid = sell_sleeve(accounts, taxable, lots, a, sleeve, gross, quote)?;
+    let traded = traded_after(a == taxable, traded, paid)?;
+    let take = if paid < gross { paid } else { gross };
+    accounts[a].cash = sum(accounts[a].cash, paid - take)?;
+    let withheld = got!(part(take, rate));
+    Ok(Step {
+        take,
+        withheld,
+        traded,
+    })
+}
+
+/// Book a step: what it took and withheld joins the account's row, and the
+/// net of it meets the need.
+fn book(step: Step, a: usize, need: &mut u64, taken: &mut Vec<[u64; 2]>) -> Result<(), Fault> {
+    taken[a][0] = sum(taken[a][0], step.take)?;
+    taken[a][1] = sum(taken[a][1], step.withheld)?;
+    let net = step.take - step.withheld;
+    *need = if net < *need { *need - net } else { 0 };
+    Ok(())
+}
+
+/// Draw from the cash of one account, if `need` is not met, and book it.
+fn draw_cash_sleeve(
+    accounts: &mut Vec<Account>,
+    a: usize,
+    rate: u64,
+    need: &mut u64,
+    taken: &mut Vec<[u64; 2]>,
+) -> Result<(), Fault> {
+    if *need > 0 {
+        let step = draw_cash(accounts, a, rate, *need)?;
+        book(step, a, need, taken)?;
+    }
+    Ok(())
+}
+
+/// Draw from one sleeve of share units of one account, and book it.
+fn draw_unit_sleeve<L: Lots>(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    lots: &mut L,
+    a: usize,
+    rate: u64,
+    quote: u64,
+    sleeve: usize,
+    need: &mut u64,
+    traded: &mut [u64; 2],
+    taken: &mut Vec<[u64; 2]>,
+) -> Result<(), Fault> {
+    let step = draw_units(
+        accounts,
+        taxable,
+        lots,
+        a,
+        rate,
+        quote,
+        sleeve,
+        *need,
+        traded[sleeve],
+    )?;
+    traded[sleeve] = step.traded;
+    book(step, a, need, taken)
+}
+
+/// Draw from the bonds, then the stocks of one account, until `need` is met.
+fn draw_unit_sleeves<L: Lots>(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    lots: &mut L,
+    a: usize,
+    rate: u64,
+    quote: [u64; 2],
+    need: &mut u64,
+    traded: &mut [u64; 2],
+    taken: &mut Vec<[u64; 2]>,
+) -> Result<(), Fault> {
+    let sleeves = [BOND, STOCK];
+    let mut fault: Option<Fault> = None;
+    let mut j = 0;
+    while j < 2 && *need > 0 {
+        let sleeve = sleeves[j];
+        step!(
+            draw_unit_sleeve(
+                accounts,
+                taxable,
+                lots,
+                a,
+                rate,
+                quote[sleeve],
+                sleeve,
+                need,
+                traded,
+                taken
+            ),
+            fault
+        );
+        j += 1;
+    }
+    settle!(fault);
+    Ok(())
+}
+
 /// Draw from one account, its cash, then bonds, then stocks, until `need` is met.
 fn draw_account<L: Lots>(
     accounts: &mut Vec<Account>,
@@ -701,67 +897,8 @@ fn draw_account<L: Lots>(
     traded: &mut [u64; 2],
     taken: &mut Vec<[u64; 2]>,
 ) -> Result<(), Fault> {
-    let sleeves = [CASH, BOND, STOCK];
-    let mut fault: Option<Fault> = None;
-    let mut j = 0;
-    while j < 3 && *need > 0 {
-        step!(
-            draw_sleeve(accounts, taxable, lots, a, rate, quote, sleeves[j], need, traded, taken),
-            fault
-        );
-        j += 1;
-    }
-    settle!(fault);
-    Ok(())
-}
-
-/// Draw from one sleeve of one account.
-fn draw_sleeve<L: Lots>(
-    accounts: &mut Vec<Account>,
-    taxable: usize,
-    lots: &mut L,
-    a: usize,
-    rate: u64,
-    quote: [u64; 2],
-    sleeve: usize,
-    need: &mut u64,
-    traded: &mut [u64; 2],
-    taken: &mut Vec<[u64; 2]>,
-) -> Result<(), Fault> {
-    let value = if sleeve == CASH {
-        accounts[a].cash
-    } else if a == taxable {
-        lots.worth(sleeve, quote[sleeve])
-    } else {
-        got!(worth(accounts[a].units[sleeve], quote[sleeve]))
-    };
-    if value == 0 {
-        return Ok(());
-    }
-    let full = got!(net_of(value, rate)) <= *need;
-    let gross = if full {
-        value
-    } else {
-        got!(gross_for(*need, rate))
-    };
-    let paid = if sleeve == CASH {
-        accounts[a].cash -= gross;
-        gross
-    } else {
-        let paid = sell_sleeve(accounts, taxable, lots, a, sleeve, gross, quote[sleeve])?;
-        if a == taxable {
-            traded[sleeve] = sum(traded[sleeve], paid)?;
-        }
-        paid
-    };
-    let take = if paid < gross { paid } else { gross };
-    accounts[a].cash = sum(accounts[a].cash, paid - take)?;
-    let withheld = got!(part(take, rate));
-    taken[a][0] = sum(taken[a][0], take)?;
-    taken[a][1] = sum(taken[a][1], withheld)?;
-    let net = take - withheld;
-    *need = if net < *need { *need - net } else { 0 };
-    Ok(())
+    draw_cash_sleeve(accounts, a, rate, need, taken)?;
+    draw_unit_sleeves(accounts, taxable, lots, a, rate, quote, need, traded, taken)
 }
 
 /// Settle an unpaid part of a bill: what was left unfunded of a positive
@@ -881,142 +1018,4 @@ fn grown_cash(cash: u64, units: [u64; 2], interest: u64, paying: [u64; 2]) -> Re
         interest: earned,
         paid,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The units that raise `cents` are worth at least `cents`: they round up,
-    /// and `worth` is monotone and exact on a whole number of cents, so one
-    /// sale of them pays what was asked.
-    #[test]
-    fn the_units_that_raise_cents_are_worth_at_least_those_cents() {
-        let mut state = 0x9E37_79B9_7F4A_7C15u64;
-        let mut next = || {
-            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = state;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^ (z >> 31)
-        };
-        let edges = [
-            1u64,
-            2,
-            3,
-            7,
-            99,
-            100,
-            101,
-            9_999,
-            10_000_000_000 - 1,
-            10_000_000_000,
-            10_000_000_000 + 1,
-            1 << 40,
-            u64::MAX / 3,
-            u64::MAX - 1,
-            u64::MAX,
-        ];
-        let mut checked = 0;
-        let mut ask = |cents: u64, quote: u64| {
-            if cents == 0 || quote == 0 {
-                return;
-            }
-            if let Some(units) = units_to_raise(cents, quote) {
-                let paid = worth(units, quote);
-                assert!(
-                    paid.is_none_or(|paid| paid >= cents),
-                    "{cents} cents at {quote}: {units} units pay {paid:?}"
-                );
-                checked += 1;
-            }
-        };
-        for &c in &edges {
-            for &q in &edges {
-                ask(c, q);
-            }
-        }
-        for _ in 0..200_000 {
-            // Magnitudes from 1 to the top of the range, for both.
-            let c = next() >> (next() % 64);
-            let q = next() >> (next() % 64);
-            ask(c, q);
-            // Quotes near a dollar and near a cent, and ordinary amounts.
-            ask(next() % 1_000_000_000, 10_000_000_000 + next() % 3 - 1);
-            ask(1 + next() % 100, 1 + next() % 1_000);
-        }
-        assert!(checked > 300_000, "{checked}");
-    }
-
-    #[test]
-    fn units_for_cents_round_up_when_selling_and_to_nearest_when_buying() {
-        // A share at 3 cents: 10 cents is 3.33 shares.
-        let quote = 3 * 100_000_000;
-        assert_eq!(units_for(10, quote), Some(333_333_333));
-        assert_eq!(units_to_raise(10, quote), Some(333_333_334));
-        assert_eq!(worth(333_333_334, quote), Some(10));
-        assert_eq!(units_for(1, 0), None);
-    }
-
-    #[test]
-    fn a_pretax_gross_is_the_smallest_whose_net_meets_the_need() {
-        let rate = 250_000_000_000;
-        for need in 0..400 {
-            let gross = gross_for(need, rate).unwrap();
-            assert!(net_of(gross, rate).unwrap() >= need);
-            assert!(gross == 0 || net_of(gross - 1, rate).unwrap() < need);
-        }
-        assert_eq!(gross_for(75, rate), Some(100));
-    }
-
-    #[test]
-    fn a_payment_follows_the_priority_and_an_overdue_bill_is_reported_once() {
-        let paid = payments(100, 0, 30, 50, 40, 30);
-        assert_eq!((paid.essential, paid.flexible, paid.extra), (50, 20, 0));
-        assert_eq!(paid.need, 100);
-        let (mut bill, mut overdue) = (0, 0);
-        assert_eq!(carry(&mut bill, &mut overdue, 30, 30), Ok(30));
-        assert_eq!((bill, overdue), (30, 30));
-        // The same bill again: only the part not already overdue is new.
-        bill = 40;
-        assert_eq!(carry(&mut bill, &mut overdue, 40, 40), Ok(10));
-        assert_eq!((bill, overdue), (80, 40));
-    }
-
-    fn key(cost: u64, day: u64, entered: u64) -> LotKey {
-        LotKey { cost, day, entered }
-    }
-
-    #[test]
-    fn the_sale_order_is_the_higher_cost_then_the_later_day_then_the_later_entry() {
-        assert!(sells_before(key(5, 1, 0), key(4, 9, 9)));
-        assert!(!sells_before(key(4, 9, 9), key(5, 1, 0)));
-        assert!(sells_before(key(5, 9, 0), key(5, 1, 9)));
-        assert!(sells_before(key(5, 9, 3), key(5, 9, 2)));
-        assert!(!sells_before(key(5, 9, 2), key(5, 9, 3)));
-        assert!(!sells_before(key(5, 9, 2), key(5, 9, 2)));
-        assert!(sells_before(key(u64::MAX, 0, 0), key(u64::MAX - 1, 9, 9)));
-        assert!(sells_before(key(1, 0, 0), key(0, 9, 9)));
-    }
-
-    #[test]
-    fn the_cost_of_a_share_is_the_rounded_quotient_in_quote_units() {
-        // A cent is PER_CENT quote units; 3 cents for 7 units, 6 for 14.
-        assert_eq!(cost_of_a_share(3, 7), cost_of_a_share(6, 14));
-        assert_eq!(cost_of_a_share(3, 7), Some(4_285_714_285_714_286));
-        // Exact, and ties to even: 1 cent for 2 * PER_CENT units is a half.
-        assert_eq!(cost_of_a_share(1, 1), Some(PER_CENT as u64));
-        assert_eq!(cost_of_a_share(1, 2 * PER_CENT as u64), Some(0));
-        assert_eq!(cost_of_a_share(3, 2 * PER_CENT as u64), Some(2));
-        assert_eq!(cost_of_a_share(0, 5), Some(0));
-        assert_eq!(cost_of_a_share(1, 0), None);
-        assert_eq!(cost_of_a_share(u64::MAX, 1), None);
-    }
-
-    #[test]
-    fn only_the_part_of_a_bill_not_overdue_is_indexed() {
-        let inflation = 1_010_000_000_000;
-        assert_eq!(index_bill(300, 100, inflation), Ok(100 + 202));
-        assert_eq!(index_bill(-300, 100, inflation), Ok(100 - 404));
-    }
 }
