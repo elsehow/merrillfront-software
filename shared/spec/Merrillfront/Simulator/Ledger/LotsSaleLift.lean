@@ -14,9 +14,9 @@ constant `terms`, not about any state.
 
 **The one known gap of this model.** The shell's lots (`Taxable` in the simulator's shell) realize each
 sale into the year's gains and rows. The model does not yet carry them: it hands the sale fixed ones
-(`gains0`, and empty rows) and drops what comes back. Carrying them is the next step, after a small Rust
-change that makes recording a sale's row unable to fail, which removes the room condition (`room` below,
-proved here only because the rows handed in are empty).
+(`gains0`, and empty rows) and drops what comes back. Carrying them is the next step. Nothing about
+room stands in its way any more: recording a sale's row cannot fail, so the sale asks for no room in
+the rows it is handed.
 -/
 
 @[expose] public section
@@ -50,19 +50,6 @@ theorem scriptOf_eq (sold : List Sold) (i : ℕ) : scriptOf sold i = pairsOps (p
 /-- The rows the model hands the sale: both owners' empty. -/
 def emptyRows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize :=
   Array.make 2#usize [alloc.vec.Vec.new (Array I64 2#usize), alloc.vec.Vec.new (Array I64 2#usize)]
-
-/-- **The sale's fit, for the rows the model hands it.** The rows are empty, so every owner's rows have
-room for a row per lot held (the lots' vector is at most `Usize.max` long by its type); the caller's
-test answering for every day is the fact `hlong` about the constant `terms`. -/
-theorem sellFits_empty {T : Type} {TI : books.lots.Terms T} {terms : T}
-    (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b) (index : books.lots.Index) :
-    SellFits TI terms index emptyRows :=
-  ⟨hlong, fun k hk => by
-    have : Year.rowsOf emptyRows k = [] := by
-      obtain rfl | rfl : k = 0 ∨ k = 1 := by omega
-      all_goals simp [Year.rowsOf, emptyRows, alloc.vec.Vec.new]
-    rw [this, List.length_nil, zero_add]
-    exact index.lots.property⟩
 
 /-- The real taxable lots' sale: `lots::sell` of the sleeve's index and shards at the month's exchange
 rate, handed `gains0` and empty rows; the lots keep the new index and shards. -/
@@ -124,8 +111,7 @@ theorem inheritingSell_outcome {T : Type} {TI : books.lots.Terms T} {terms : T}
         (bm i).holdings.holding = (bs ⟨s.val, hs⟩ i).holdings.holding) := by
   have st0 := st ⟨s.val, hs⟩
   obtain ⟨⟨paid, index', shards', g', r'⟩, hout, bm, sold, w, li, hlen, hpool, htitle, hsum, hrest, hcash,
-    hproc, -, hheld, -, -⟩ := spec_ok_val (sell_spec TI st0 cents q lots.fx full terms gains0 emptyRows
-      (sellFits_empty hlong _))
+    hproc, -, hheld, -, -⟩ := spec_ok_val (sell_spec TI st0 cents q lots.fx full terms gains0 emptyRows hlong)
   simp only at w li hlen hpool hcash hproc
   have hcall : inheritingSell TI terms gains0 lots s cents q full =
       Result.ok (paid, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by

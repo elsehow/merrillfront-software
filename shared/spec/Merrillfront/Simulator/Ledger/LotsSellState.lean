@@ -219,8 +219,7 @@ private theorem shares_append (sold : List Sold) (s : Sold) :
   simp
 
 /-- **One lot sold.** The lot of the last active ticket is there, of the ticket's pool; its sale and
-sweep touch no other pool's entries and no other kept ticket's lot; sold whole, the ticket is
-dropped; sold in part, it stays, its lot left with fewer shares. -/
+sweep touch no other pool's entries; sold whole, the ticket is dropped; sold in part, it stays. -/
 theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {records : Slice books.Books} {n : ℕ} {bm : ℕ → RustSpecBooks 2 W}
     {sold : List Sold} (st : SaleBooks index shards bs records (n + 1) bm sold)
@@ -235,15 +234,9 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
       held.security = t.pool.val ∧ 0 < shares ∧ shares ≤ held.shares ∧
       (∀ q o, q ≠ t.pool.val →
         poolEntry (Function.update bm (t.pool.val / 8) closing) q o = poolEntry bm q o) ∧
-      (∀ u ∈ index.lots.val.take n,
-        ((Function.update bm (t.pool.val / 8) closing (u.pool.val / 8)).holdings.lots
-            (Acct.of u.holding))[u.slot.val]? =
-          ((bm (u.pool.val / 8)).holdings.lots (Acct.of u.holding))[u.slot.val]?) ∧
       (shares = held.shares → SaleBooks index shards bs (records.set i after) n
         (Function.update bm (t.pool.val / 8) closing) (sold ++ [⟨t, shares, p, long, changes⟩])) ∧
       (shares < held.shares →
-        (∃ rest, ((closing.holdings.lots (Acct.of t.holding))[t.slot.val]? = some (some rest)) ∧
-          rest.shares < held.shares) ∧
         SaleBooks index shards bs (records.set i after) (n + 1)
           (Function.update bm (t.pool.val / 8) closing) (sold ++ [⟨t, shares, p, long, changes⟩])) := by
   -- the ticket, its place in the list, and its lot
@@ -346,7 +339,7 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
     · rw [Function.update_of_ne shard]
       exact st.titles j
   refine ⟨held, here, sec, pos, enough, fun q o ne => (entries q o).1 (by rw [sec]; exact ne),
-    fun u mem => untouched u (Or.inl mem), fun all => ?_, fun fewer => ?_⟩
+    fun all => ?_, fun fewer => ?_⟩
   · -- sold whole: the ticket is dropped and its slot is empty
     refine ⟨walk, len, fun u mem => ?_, fun u mem => ?_, old, slots, shrink, total, titles⟩
     · rw [untouched u (Or.inl mem)]
@@ -358,13 +351,7 @@ theorem SaleBooks.step {index : books.lots.Index} {shards : Slice books.Books} {
         exact st.gone u mem
   · -- sold in part: the ticket stays, its lot left with fewer shares
     obtain ⟨rest, left, same⟩ := part fewer
-    have smaller : rest.shares < held.shares := by
-      have sum := held.shares_less shares enough
-      rw [left] at sum
-      simp only [Option.elim_some] at sum
-      omega
-    refine ⟨⟨rest, by rw [slot_after, left], smaller⟩,
-      walk, len, fun u mem => ?_, fun u mem => ?_, old, slots, shrink, total, titles⟩
+    refine ⟨walk, len, fun u mem => ?_, fun u mem => ?_, old, slots, shrink, total, titles⟩
     · rw [kept] at mem
       rcases List.mem_append.mp mem with mem | mem
       · rw [untouched u (Or.inl mem)]

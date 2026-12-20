@@ -71,71 +71,6 @@ private theorem filter_absent {l : List (ℕ × ℕ)} {k : ℕ} (absent : k ∉ 
     (theirs : ∀ x, keep x = true → x.1 = k) : l.filter keep = [] :=
   List.filter_eq_nil_iff.mpr fun x mem kept => absent (List.mem_map.mpr ⟨x, mem, theirs x kept⟩)
 
-/-- A list that names each person once has at most one part for each. -/
-theorem parts_of_one {l : List (ℕ × ℕ)} (once : (l.map (·.1)).Nodup) (k : ℕ) :
-    (l.filter fun x => x.1 = k).length ≤ 1 := by
-  induction l with
-  | nil => simp
-  | cons y rest ih =>
-    rw [List.map_cons, List.nodup_cons] at once
-    rw [List.filter_cons]
-    by_cases mine : y.1 = k
-    · subst mine
-      have first : decide (y.1 = y.1) = true := decide_eq_true rfl
-      have gone : (rest.filter fun x => x.1 = y.1) = [] :=
-        filter_absent once.1 fun x keep => of_decide_eq_true keep
-      rw [ite_eq_left first, gone]
-      exact Nat.le_refl 1
-    · have skip : ¬decide (y.1 = k) = true := fun keep => mine (of_decide_eq_true keep)
-      rw [ite_eq_right skip]
-      exact ih once.2
-
-/-! ## Recording a sale's row for its owner alone -/
-
-/-- Two branches that run the same code are that code when either is taken. -/
-private theorem ite_either {α : Sort _} {c d : Prop} [Decidable c] [Decidable d] (a b : α) (h : c ∨ d) :
-    (if c then a else if d then a else b) = a := by
-  by_cases hc : c
-  · rw [ite_eq_left hc]
-  · rw [ite_eq_right hc, ite_eq_left (h.resolve_left hc)]
-
-/-- `record` needs room for one more row only in the rows of the owner it records for: a sale with
-a gain joins the tallies and its row is kept, and a sale with none changes nothing. -/
-theorem record_owner_spec (gains : Array (Array I64 3#usize) 2#usize)
-    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
-    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 3)
-    (room : (rowsOf rows owner.val).length < Usize.max) :
-    books.year.record gains rows owner term us ca ⦃ r =>
-      (∀ i j, cell r.1 i j = if us.val = 0 ∧ ca.val = 0 then cell gains i j
-        else recordCells (cell gains) owner.val term.val us.val ca.val i j) ∧
-      (∀ k, rowsOf r.2 k = if k = owner.val ∧ ¬(us.val = 0 ∧ ca.val = 0)
-        then rowsOf rows k ++ [[us.val, ca.val]] else rowsOf rows k) ⦄ := by
-  unfold books.year.record
-  by_cases zero : us.val = 0 ∧ ca.val = 0
-  · have hus : us = 0#i64 := IScalar.eq_of_val_eq (by simpa using zero.1)
-    have hca : ca = 0#i64 := IScalar.eq_of_val_eq (by simpa using zero.2)
-    subst hus hca
-    simp [WP.spec_ok]
-  have either : (us != 0#i64) = true ∨ (ca != 0#i64) = true := by
-    by_contra neither
-    simp only [not_or, bne_iff_ne, ne_eq, not_not] at neither
-    exact zero ⟨by rw [neither.1]; rfl, by rw [neither.2]; rfl⟩
-  rw [ite_either _ _ either]
-  refine WP.spec_mono (P₀ := fun r =>
-    (∀ i j, cell r.1 i j = recordCells (cell gains) owner.val term.val us.val ca.val i j) ∧
-    (∀ k, rowsOf r.2 k = if k = owner.val then rowsOf rows k ++ [[us.val, ca.val]] else rowsOf rows k)) ?_ ?_
-  rotate_left
-  · rintro r ⟨h1, h2⟩
-    refine ⟨fun i j => ?_, fun k => ?_⟩
-    · rw [ite_eq_right zero]
-      exact h1 i j
-    · rw [h2 k]
-      by_cases hk : k = owner.val
-      · rw [ite_eq_left hk, ite_eq_left (And.intro hk zero)]
-      · have other : ¬(k = owner.val ∧ ¬(us.val = 0 ∧ ca.val = 0)) := fun both => hk both.1
-        rw [ite_eq_right hk, ite_eq_right other]
-  exact record_core_owner gains rows owner term us ca ho ht room
-
 /-! ## The rows of one receipt -/
 
 /-- The row a part of a sale's proceeds gives its owner: the US gain, and the Canadian gain on the
@@ -171,81 +106,54 @@ private theorem cells_step {fx term : ℕ} {sold : books.Sale} {x : ℕ × ℕ} 
   rfl
 
 /-- An owner's rows once a part's row joins them, if it is theirs and not zero, followed by the
-rows of the later parts, are their rows followed by the rows of the part and the later parts. -/
-private theorem rows_step {fx : ℕ} {sold : books.Sale} {x : ℕ × ℕ} {q : ℕ} {before after : List (List ℤ)}
+rows of the later parts, are their rows followed by the rows of the part and the later parts: both
+cut at `n`, as the part's row was when it joined. -/
+private theorem rows_step {fx n : ℕ} {sold : books.Sale} {x : ℕ × ℕ} {q : ℕ} {before after : List (List ℤ)}
     (rest : List (ℕ × ℕ))
     (grown : after = if q = x.1 ∧ ¬((partRow fx sold x).1 = 0 ∧ (partRow fx sold x).2 = 0)
-      then before ++ [[(partRow fx sold x).1, (partRow fx sold x).2]] else before) :
-    after ++ ((rest.filter fun y => y.1 = q ∧ partRow fx sold y ≠ (0, 0)).map
-        fun y => [(partRow fx sold y).1, (partRow fx sold y).2]) =
-      before ++ (((x :: rest).filter fun y => y.1 = q ∧ partRow fx sold y ≠ (0, 0)).map
-        fun y => [(partRow fx sold y).1, (partRow fx sold y).2]) := by
+      then (before ++ [[(partRow fx sold x).1, (partRow fx sold x).2]]).take n else before) :
+    (after ++ ((rest.filter fun y => y.1 = q ∧ partRow fx sold y ≠ (0, 0)).map
+        fun y => [(partRow fx sold y).1, (partRow fx sold y).2])).take n =
+      (before ++ (((x :: rest).filter fun y => y.1 = q ∧ partRow fx sold y ≠ (0, 0)).map
+        fun y => [(partRow fx sold y).1, (partRow fx sold y).2])).take n := by
   rw [grown, List.filter_cons]
   by_cases mine : x.1 = q ∧ partRow fx sold x ≠ (0, 0)
   · have kept : q = x.1 ∧ ¬((partRow fx sold x).1 = 0 ∧ (partRow fx sold x).2 = 0) :=
       ⟨mine.1.symm, fun both => mine.2 ((row_zero _).mpr both)⟩
-    rw [ite_eq_left kept, ite_eq_left (decide_eq_true mine), List.map_cons, List.append_assoc, List.singleton_append]
+    rw [ite_eq_left kept, ite_eq_left (decide_eq_true mine), take_append_take, List.map_cons, List.append_assoc,
+      List.singleton_append]
   · have dropped : ¬(q = x.1 ∧ ¬((partRow fx sold x).1 = 0 ∧ (partRow fx sold x).2 = 0)) :=
       fun kept => mine ⟨kept.1.symm, fun zero => kept.2 ((row_zero _).mp zero)⟩
     have skip : ¬decide (x.1 = q ∧ partRow fx sold x ≠ (0, 0)) = true :=
       fun keep => mine (of_decide_eq_true keep)
     rw [ite_eq_right dropped, ite_eq_right skip]
 
-/-- With room for every part of an owner, there is room for the first. -/
-private theorem room_first {n limit q : ℕ} {x : ℕ × ℕ} {rest : List (ℕ × ℕ)} (mine : x.1 = q)
-    (room : n + ((x :: rest).filter fun y => y.1 = q).length ≤ limit) : n < limit := by
-  rw [List.filter_cons, ite_eq_left (decide_eq_true mine), List.length_cons] at room
-  omega
-
-/-- Room for an owner's remaining parts is kept when the first part's row is recorded. -/
-private theorem room_step {limit q : ℕ} {x : ℕ × ℕ} {rest : List (ℕ × ℕ)} {before after : List (List ℤ)}
-    {row : List ℤ} {c : Prop} [Decidable c]
-    (room : before.length + ((x :: rest).filter fun y => y.1 = q).length ≤ limit)
-    (grown : after = if q = x.1 ∧ c then before ++ [row] else before) :
-    after.length + (rest.filter fun y => y.1 = q).length ≤ limit := by
-  rw [List.filter_cons] at room
-  by_cases mine : x.1 = q
-  · rw [ite_eq_left (decide_eq_true mine), List.length_cons] at room
-    have most : after.length ≤ before.length + 1 := by
-      rw [grown]
-      split <;> simp
-    omega
-  · have skip : ¬decide (x.1 = q) = true := fun keep => mine (of_decide_eq_true keep)
-    have other : ¬(q = x.1 ∧ c) := fun both => mine both.1.symm
-    rw [ite_eq_right skip] at room
-    rw [grown, ite_eq_right other]
-    exact room
-
 /-- **The observer's loop over one receipt.** Each part of the proceeds is recorded in turn for
 its owner; the tallies are `recordParts`, and each owner's rows gain the rows of their parts that
-are not zero, in order. -/
+are not zero, in order, cut at what a vector holds. It asks for no room in the rows. -/
 theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (sold : books.Sale) (term : Usize)
     (ht : term.val < 2) (two : sold.costs.val.length = 2)
     (people : ∀ x ∈ parts sold.proceeds, x.1 < 2)
-    (once : ∀ c ∈ sold.costs.val, ((parts c).map (·.1)).Nodup)
-    (room : ∀ k, k < 2 →
-      (rowsOf rows k).length + ((parts sold.proceeds).filter fun x => x.1 = k).length ≤ Usize.max) :
+    (once : ∀ c ∈ sold.costs.val, ((parts c).map (·.1)).Nodup) :
     books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
         fx gains rows sold term 0#usize ⦃ out =>
       (∀ i j, cell out.1 i j = recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) i j) ∧
-      (∀ k, rowsOf out.2 k = rowsOf rows k ++
+      (∀ k, rowsOf out.2 k = (rowsOf rows k ++
         (((parts sold.proceeds).filter fun x => x.1 = k ∧ partRow fx.val sold x ≠ (0, 0)).map
-          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])) ⦄ := by
+          fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ⦄ := by
   unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
   apply loop.spec_decr_nat (measure := fun (_, _, k) => sold.proceeds.length - k.val)
     (inv := fun (g, r, k) => k.val ≤ sold.proceeds.length ∧
       recordParts fx.val term.val sold (cell g) ((parts sold.proceeds).drop k.val) =
         recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) ∧
-      (∀ q, rowsOf r q ++
+      ∀ q, (rowsOf r q ++
           ((((parts sold.proceeds).drop k.val).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
-            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2]) =
-        rowsOf rows q ++
+            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max =
+        (rowsOf rows q ++
           (((parts sold.proceeds).filter fun x => x.1 = q ∧ partRow fx.val sold x ≠ (0, 0)).map
-            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])) ∧
-      ∀ q, q < 2 → (rowsOf r q).length +
-        (((parts sold.proceeds).drop k.val).filter fun x => x.1 = q).length ≤ Usize.max)
-  · rintro ⟨g, r, k⟩ ⟨le, cells, rws, rm⟩
+            fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max)
+  · rintro ⟨g, r, k⟩ ⟨le, cells, rws⟩
     simp only
     unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop.body
     dsimp only
@@ -287,22 +195,14 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
       have ca_row : ca.val = (partRow fx.val sold (part p)).2 := by
         rw [ca_eq, converted_eq, cost1_eq, ← at1]
         rfl
-      have space : (rowsOf r p.person.val).length < Usize.max := by
-        have fits := rm p.person.val person
-        rw [here] at fits
-        exact room_first (q := p.person.val) (x := part p) rfl fits
-      step with record_owner_spec g r p.person term us ca person (by omega) space as ⟨g', r', cells', rows'⟩
+      step with record_spec g r p.person term us ca person (by omega) as ⟨g', r', cells', rows'⟩
       rw [us_row, ca_row] at cells' rows'
       step as ⟨k1, k1_eq⟩
-      refine ⟨by omega, ?_, fun q => ?_, fun q lt2 => ?_, by omega⟩
+      refine ⟨by omega, ?_, fun q => ?_, by omega⟩
       · rw [k1_eq, cells_step (x := part p) _ cells', ← here]
         exact cells
       · rw [k1_eq, rows_step (x := part p) _ (rows' q), ← here]
         exact rws q
-      · have fits := rm q lt2
-        rw [here] at fits
-        rw [k1_eq]
-        exact room_step (x := part p) fits (rows' q)
     · have stop : k.val = sold.proceeds.length := by scalar_tac
       have spent : (parts sold.proceeds).drop k.val = [] := by
         rw [stop, ← length_parts, List.drop_length]
@@ -311,9 +211,9 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
       simp only [WP.spec_ok]
       refine ⟨fun i j => congrFun (congrFun cells i) j, fun q => ?_⟩
       have rest := rws q
-      rw [List.filter_nil, List.map_nil, List.append_nil] at rest
+      rw [List.filter_nil, List.map_nil, List.append_nil, List.take_of_length_le (rowsOf_length r q)] at rest
       exact rest
-  · exact ⟨by simp, by simp, by simp, by simpa using room⟩
+  · exact ⟨by simp, by simp, by simp⟩
 
 /-! ## The same rows from the specification's changes -/
 

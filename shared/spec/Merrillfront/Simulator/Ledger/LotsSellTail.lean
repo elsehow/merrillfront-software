@@ -114,7 +114,8 @@ def SellPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.Ind
   -- the year's rows and tallies are those of the lots sold, in order, from what each sale changed
   -- (stated at an exchange rate that is not zero, as `SaleEff.collected` and `SaleEff.tallied` are)
   (fx.val ≠ 0 →
-    ∀ k, rowsOf out.2.2.2.2 k = rowsOf rows k ++ sold.flatMap fun s => rowsFor fx.val s.changes k) ∧
+    ∀ k, rowsOf out.2.2.2.2 k =
+      (rowsOf rows k ++ sold.flatMap fun s => rowsFor fx.val s.changes k).take Usize.max) ∧
   (fx.val ≠ 0 → ∀ i j, cell out.2.2.2.1 i j =
     sold.foldl (fun f s => saleCells fx.val (if s.long then 1 else 0) s.changes f) (cell gains) i j)
 
@@ -273,7 +274,7 @@ private theorem priced_spec {T : Type} (TermsInst : books.lots.Terms T) {index :
     {left : U64} {records1 : Slice books.Books} {active1 : Usize} {effects : books.lots.Effects T}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold}
     (st : SaleBooks index shards bs records1 active1.val bm sold)
-    (ef : SaleEff TermsInst index bs fx terms gains rows active1.val bm sold effects)
+    (ef : SaleEff TermsInst index fx terms gains rows bm sold effects)
     (paid : sold.map (·.proceeds) = saleParts (partPaid quote.val) 0 (sold.map fun s => (0, s.shares)))
     (whole : full = true → active1.val = 0)
     (limited : full = false → left.val + (sold.map (·.shares)).sum = asked.val ∧
@@ -366,7 +367,7 @@ theorem sellTail_spec {T : Type} (TermsInst : books.lots.Terms T) {index : books
     {left : U64} {records1 : Slice books.Books} {active1 : Usize} {effects : books.lots.Effects T}
     {bm : ℕ → RustSpecBooks 2 W} {sold : List Sold}
     (st : SaleBooks index shards bs records1 active1.val bm sold)
-    (ef : SaleEff TermsInst index bs fx terms gains rows active1.val bm sold effects)
+    (ef : SaleEff TermsInst index fx terms gains rows bm sold effects)
     (paid : sold.map (·.proceeds) = saleParts (partPaid quote.val) 0 (sold.map fun s => (0, s.shares)))
     (le : active1.val ≤ index.lots.val.length)
     (whole : full = true → active1.val = 0)

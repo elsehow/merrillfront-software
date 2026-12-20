@@ -2958,7 +2958,7 @@ def year.deflate_u
 @[global_simps, irreducible] def year.FINE : Std.U64 := 10000#u64
 
 /-- [books::year::deflate_fine]:
-    Source: 'src/year.rs', lines 197:0-202:1 -/
+    Source: 'src/year.rs', lines 201:0-206:1 -/
 def year.deflate_fine
   (cents : Std.U64) (level : Std.U64) : Result (Option Std.U64) := do
   let o ← lift (U64.checked_mul cents year.FINE)
@@ -2976,7 +2976,7 @@ inductive postings.Fault where
 | Lots : Str → postings.Fault
 
 /-- [books::year::add]:
-    Source: 'src/year.rs', lines 189:0-194:1 -/
+    Source: 'src/year.rs', lines 193:0-198:1 -/
 def year.add
   (total1 : Std.U64) (more : Std.U64) :
   Result (core.result.Result Std.U64 postings.Fault)
@@ -2987,7 +2987,7 @@ def year.add
   | some s => ok (core.result.Result.Ok s)
 
 /-- [books::year::divide]:
-    Source: 'src/year.rs', lines 177:0-187:1 -/
+    Source: 'src/year.rs', lines 181:0-191:1 -/
 def year.divide
   (amount : Std.U64) (weights : Array Std.U64 2#usize) :
   Result (core.result.Result (Array Std.U64 2#usize) postings.Fault)
@@ -3034,7 +3034,7 @@ structure postings.Got where
   interest : Std.U64
 
 /-- [books::year::tally_payouts]: loop body 0:
-    Source: 'src/year.rs', lines 232:4-251:5
+    Source: 'src/year.rs', lines 236:4-255:5
     Visibility: public -/
 @[rust_loop_body]
 def year.tally_payouts_loop.body
@@ -3074,7 +3074,7 @@ def year.tally_payouts_loop.body
   else ok (done (payouts, none))
 
 /-- [books::year::tally_payouts]: loop 0:
-    Source: 'src/year.rs', lines 232:4-251:5
+    Source: 'src/year.rs', lines 236:4-255:5
     Visibility: public -/
 @[rust_loop]
 def year.tally_payouts_loop
@@ -3089,7 +3089,7 @@ def year.tally_payouts_loop
     (payouts, i)
 
 /-- [books::year::tally_payouts]:
-    Source: 'src/year.rs', lines 217:0-256:1
+    Source: 'src/year.rs', lines 221:0-260:1
     Visibility: public -/
 def year.tally_payouts
   (payouts : Array (Array Std.U64 2#usize) 2#usize) (got : postings.Got)
@@ -3511,7 +3511,7 @@ def postings.convert
   postings.ratio i1 i2
 
 /-- [books::year::add_pay]:
-    Source: 'src/year.rs', lines 280:0-288:1
+    Source: 'src/year.rs', lines 284:0-292:1
     Visibility: public -/
 def year.add_pay
   (total1 : Array Std.U64 2#usize) (usd : Std.U64) (cad : Std.U64)
@@ -3600,7 +3600,7 @@ def ledger.record_pay
     ok (r1, { total := a3 })
 
 /-- [books::year::accrue]:
-    Source: 'src/year.rs', lines 306:0-309:1
+    Source: 'src/year.rs', lines 310:0-313:1
     Visibility: public -/
 def year.accrue
   (total1 : Std.U64) (more : Std.U64) :
@@ -3618,7 +3618,7 @@ def year.accrue
     ok (r1, total1)
 
 /-- [books::year::to_usd]:
-    Source: 'src/year.rs', lines 296:0-298:1
+    Source: 'src/year.rs', lines 300:0-302:1
     Visibility: public -/
 def year.to_usd
   (cad : Std.U64) (fx : Std.U64) :
@@ -3630,7 +3630,7 @@ def year.to_usd
   | some v => ok (core.result.Result.Ok v)
 
 /-- [books::year::credit]:
-    Source: 'src/year.rs', lines 291:0-293:1
+    Source: 'src/year.rs', lines 295:0-297:1
     Visibility: public -/
 def year.credit
   (usd : Std.U64) (cad : Std.U64) (fx : Std.U64) :
@@ -5691,7 +5691,7 @@ def year.clamp (x : Std.I128) : Result Std.I64 := do
     else ok (IScalar.cast .I64 x)
 
 /-- [books::year::add_canadian]:
-    Source: 'src/year.rs', lines 164:0-166:1
+    Source: 'src/year.rs', lines 168:0-170:1
     Visibility: public -/
 def year.add_canadian
   (gains : Array (Array Std.I64 3#usize) 2#usize) (owner : Std.Usize)
@@ -5825,7 +5825,7 @@ def year.inflate
   year.scaled cents level i
 
 /-- [books::year::post_bill]:
-    Source: 'src/year.rs', lines 318:0-321:1
+    Source: 'src/year.rs', lines 322:0-325:1
     Visibility: public -/
 def year.post_bill
   (bill : Std.I64) (due : Std.I64) (level : Std.U64) :
@@ -5840,7 +5840,7 @@ def year.post_bill
     ok (core.result.Result.Ok i1)
 
 /-- [books::year::due]:
-    Source: 'src/year.rs', lines 312:0-314:1
+    Source: 'src/year.rs', lines 316:0-318:1
     Visibility: public -/
 def year.due (liability : Std.I64) (prepaid : Std.U64) : Result Std.I64 := do
   let i ← lift (IScalar.cast .I128 liability)
@@ -5849,7 +5849,7 @@ def year.due (liability : Std.I64) (prepaid : Std.U64) : Result Std.I64 := do
   year.clamp i2
 
 /-- [books::year::clear]:
-    Source: 'src/year.rs', lines 169:0-173:1
+    Source: 'src/year.rs', lines 173:0-177:1
     Visibility: public -/
 def year.clear
   (gains : Array (Array Std.I64 3#usize) 2#usize)
@@ -7174,7 +7174,7 @@ structure lots.Effects (T : Type _) where
   rows : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize
 
 /-- [books::year::record]:
-    Source: 'src/year.rs', lines 155:0-161:1
+    Source: 'src/year.rs', lines 157:0-165:1
     Visibility: public -/
 def year.record
   (gains : Array (Array Std.I64 3#usize) 2#usize)
@@ -7201,14 +7201,23 @@ def year.record
     let i8 ← i6 + i7
     let i9 ← year.clamp i8
     let (a4, index_mut_back1) ← Array.index_mut_usize gains1 owner
-    let a5 ← Array.update a4 2#usize i9
-    let (v, index_mut_back2) ← Array.index_mut_usize rows owner
-    let v1 ←
-      alloc.vec.Vec.push v (Array.make 2#usize [ us, ca ] : Array Std.I64
-        2#usize)
-    let gains2 := index_mut_back1 a5
-    let rows1 := index_mut_back2 v1
-    ok (gains2, rows1)
+    let (_, index_mut_back2) ← Array.index_mut_usize a4 2#usize
+    let v ← Array.index_usize rows owner
+    let i10 := alloc.vec.Vec.len v
+    if i10 < core.num.Usize.MAX
+    then
+      let (v1, index_mut_back3) ← Array.index_mut_usize rows owner
+      let v2 ←
+        alloc.vec.Vec.push v1 (Array.make 2#usize [ us, ca ] : Array Std.I64
+          2#usize)
+      let a5 := index_mut_back2 i9
+      let gains2 := index_mut_back1 a5
+      let rows1 := index_mut_back3 v2
+      ok (gains2, rows1)
+    else
+      let a5 := index_mut_back2 i9
+      let gains2 := index_mut_back1 a5
+      ok (gains2, rows)
   else
     if ca != 0#i64
     then
@@ -7228,14 +7237,23 @@ def year.record
       let i8 ← i6 + i7
       let i9 ← year.clamp i8
       let (a4, index_mut_back1) ← Array.index_mut_usize gains1 owner
-      let a5 ← Array.update a4 2#usize i9
-      let (v, index_mut_back2) ← Array.index_mut_usize rows owner
-      let v1 ←
-        alloc.vec.Vec.push v (Array.make 2#usize [ us, ca ] : Array Std.I64
-          2#usize)
-      let gains2 := index_mut_back1 a5
-      let rows1 := index_mut_back2 v1
-      ok (gains2, rows1)
+      let (_, index_mut_back2) ← Array.index_mut_usize a4 2#usize
+      let v ← Array.index_usize rows owner
+      let i10 := alloc.vec.Vec.len v
+      if i10 < core.num.Usize.MAX
+      then
+        let (v1, index_mut_back3) ← Array.index_mut_usize rows owner
+        let v2 ←
+          alloc.vec.Vec.push v1 (Array.make 2#usize [ us, ca ] : Array Std.I64
+            2#usize)
+        let a5 := index_mut_back2 i9
+        let gains2 := index_mut_back1 a5
+        let rows1 := index_mut_back3 v2
+        ok (gains2, rows1)
+      else
+        let a5 := index_mut_back2 i9
+        let gains2 := index_mut_back1 a5
+        ok (gains2, rows)
     else ok (gains, rows)
 
 /-- [books::year::gain_of]:
@@ -7542,13 +7560,13 @@ def lots.sort_lots
   lots.sort_lots_loop0 list 1#usize
 
 /-- [books::year::deemed_gain]:
-    Source: 'src/year.rs', lines 382:0-384:1
+    Source: 'src/year.rs', lines 386:0-388:1
     Visibility: public -/
 def year.deemed_gain (value : Std.U64) (cost : Std.U64) : Result Std.I64 := do
   year.gain_of value cost
 
 /-- [books::year::deemed]:
-    Source: 'src/year.rs', lines 374:0-379:1
+    Source: 'src/year.rs', lines 378:0-383:1
     Visibility: public -/
 def year.deemed
   (units : Std.U64) (quote : Std.U64) (fx : Std.U64) :
@@ -7560,7 +7578,7 @@ def year.deemed
   | some nominal => postings.convert nominal fx
 
 /-- [books::year::step_up]:
-    Source: 'src/year.rs', lines 355:0-370:1
+    Source: 'src/year.rs', lines 359:0-374:1
     Visibility: public -/
 def year.step_up
   (basis : Std.U64) (value : Std.U64) (share : Std.U64) :
@@ -8174,7 +8192,7 @@ def year.inflate_u
   year.scale_u cents level i
 
 /-- [books::year::whole]:
-    Source: 'src/year.rs', lines 205:0-210:1
+    Source: 'src/year.rs', lines 209:0-214:1
     Visibility: public -/
 def year.whole (fine : Std.U64) : Result Std.U64 := do
   let i ← lift (UScalar.cast .U128 fine)
@@ -8185,7 +8203,7 @@ def year.whole (fine : Std.U64) : Result Std.U64 := do
   | some q => ok (UScalar.cast .U64 q)
 
 /-- [books::year::view_payouts]: loop body 0:
-    Source: 'src/year.rs', lines 271:4-276:1
+    Source: 'src/year.rs', lines 275:4-280:1
     Visibility: public -/
 @[rust_loop_body]
 def year.view_payouts_loop.body
@@ -8219,7 +8237,7 @@ def year.view_payouts_loop.body
   else ok (done (core.result.Result.Ok out))
 
 /-- [books::year::view_payouts]: loop 0:
-    Source: 'src/year.rs', lines 271:4-276:1
+    Source: 'src/year.rs', lines 275:4-280:1
     Visibility: public -/
 @[rust_loop]
 def year.view_payouts_loop
@@ -8234,7 +8252,7 @@ def year.view_payouts_loop
     (out, i)
 
 /-- [books::year::view_payouts]:
-    Source: 'src/year.rs', lines 260:0-276:1
+    Source: 'src/year.rs', lines 264:0-280:1
     Visibility: public -/
 def year.view_payouts
   (stock : Std.U64) (bond : Std.U64) (interest : Std.U64)
@@ -8283,7 +8301,7 @@ def year.view_payouts
         postings.Fault) residual
 
 /-- [books::year::to_cad]:
-    Source: 'src/year.rs', lines 301:0-303:1
+    Source: 'src/year.rs', lines 305:0-307:1
     Visibility: public -/
 def year.to_cad
   (usd : Std.U64) (fx : Std.U64) :
@@ -8295,7 +8313,7 @@ def year.to_cad
   | some v => ok (core.result.Result.Ok v)
 
 /-- [books::year::carry_us]:
-    Source: 'src/year.rs', lines 326:0-328:1
+    Source: 'src/year.rs', lines 330:0-332:1
     Visibility: public -/
 def year.carry_us
   (real : Std.U64) (level : Std.U64) :
@@ -8307,7 +8325,7 @@ def year.carry_us
   | some v => ok (core.result.Result.Ok v)
 
 /-- [books::year::real_us]:
-    Source: 'src/year.rs', lines 331:0-333:1
+    Source: 'src/year.rs', lines 335:0-337:1
     Visibility: public -/
 def year.real_us
   (nominal : Std.U64) (level : Std.U64) :
@@ -8319,7 +8337,7 @@ def year.real_us
   | some v => ok (core.result.Result.Ok v)
 
 /-- [books::year::spread_real]:
-    Source: 'src/year.rs', lines 337:0-342:1
+    Source: 'src/year.rs', lines 341:0-346:1
     Visibility: public -/
 def year.spread_real
   (cents : Std.U64) (years : Std.U64) (level : Std.U64) :
@@ -8336,7 +8354,7 @@ def year.spread_real
     | some v => ok (core.result.Result.Ok v)
 
 /-- [books::year::real_row]:
-    Source: 'src/year.rs', lines 346:0-350:1
+    Source: 'src/year.rs', lines 350:0-354:1
     Visibility: public -/
 def year.real_row
   (row : Array Std.I64 2#usize) (level : Std.U64) (fx : Std.U64) :

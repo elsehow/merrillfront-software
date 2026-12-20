@@ -9,7 +9,7 @@ After each lot sold, the sale's observer does three things with the books as the
 refreshes the cached entry of the lot's pool and the totals, it asks the caller whether the lot was
 held long, and it records the lot's rows and tallies from the receipt. This file says what one such
 call returns: a cache that reads the books after the sale, and the caller's rows and tallies with
-those of the lot sold.
+those of the lot sold, the rows cut at what a vector holds.
 -/
 
 @[expose] public section
@@ -70,15 +70,14 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     (reports : SaleReports (parts receipt.proceeds) (receipt.costs.val.map parts) changes)
     (once : ((parts receipt.proceeds).map (·.1)).Nodup)
     (people : ∀ x ∈ parts receipt.proceeds, x.1 < 2)
-    (samePeople : ∀ c ∈ receipt.costs.val, (parts c).map (·.1) = (parts receipt.proceeds).map (·.1))
-    (room : ∀ k, k < 2 → (rowsOf eff.rows k).length < Usize.max) :
+    (samePeople : ∀ c ∈ receipt.costs.val, (parts c).map (·.1) = (parts receipt.proceeds).map (·.1)) :
     books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
         saleBook poolBook TermsInst eff after t receipt ⦃ eff' =>
       eff'.fx = eff.fx ∧ eff'.terms = eff.terms ∧ eff'.pools.val.length = eff.pools.val.length ∧
       CacheAt { index with pools := eff'.pools, totals := eff'.totals } (poolEntry bm') ∧
-      (∀ k, k < 2 → (rowsOf eff'.rows k).length ≤ (rowsOf eff.rows k).length + 1) ∧
       ∃ b, TermsInst.long eff.terms t.metadata.day = .ok b ∧
-        (eff.fx.val ≠ 0 → ∀ k, rowsOf eff'.rows k = rowsOf eff.rows k ++ rowsFor eff.fx.val changes k) ∧
+        (eff.fx.val ≠ 0 →
+          ∀ k, rowsOf eff'.rows k = (rowsOf eff.rows k ++ rowsFor eff.fx.val changes k).take Usize.max) ∧
         (eff.fx.val ≠ 0 → ∀ i j, cell eff'.gains i j =
           saleCells eff.fx.val (if b then 1 else 0) changes (cell eff.gains) i j) ⦄ := by
   obtain ⟨b, answer⟩ := long
@@ -104,14 +103,8 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
   rw [answer, bind_ok]
   step with observe_loop_spec eff.fx eff.gains eff.rows receipt (if b then 1#usize else 0#usize)
     (by rw [term_val]; split <;> omega) two people (fun c mem => samePeople c mem ▸ once)
-    (fun k lt => by have one := parts_of_one once k; have space := room k lt; omega) as ⟨gains, rows, cells, grown⟩
-  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun k _ => ?_, fun ne k => ?_, fun ne i j => ?_⟩
-  · have fewer := (List.monotone_filter_right (parts receipt.proceeds)
-      (p := fun x => x.1 = k ∧ partRow eff.fx.val receipt x ≠ (0, 0)) (q := fun x => x.1 = k)
-      fun _ keep => decide_eq_true (of_decide_eq_true keep).1).length_le
-    have one := parts_of_one once k
-    rw [grown k, List.length_append, List.length_map]
-    omega
+    as ⟨gains, rows, cells, grown⟩
+  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun ne k => ?_, fun ne i j => ?_⟩
   · rw [grown k, rows_of_changes reports once samePeople k (Or.inr ne), rowsFor]
   · rw [cells i j, cells_of_changes reports once samePeople ne, term_val]
 
