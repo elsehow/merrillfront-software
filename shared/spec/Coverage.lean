@@ -32,6 +32,7 @@ import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
 import Merrillfront.Simulator.Ledger.Pay
 import Merrillfront.Simulator.Ledger.LotsSale
+import Merrillfront.Simulator.Ledger.LotsOpen
 
 /-!
 # Rust operations with a direct proof
@@ -273,6 +274,9 @@ run_cmd do
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
   covers ``books.lots.worth_of ``Merrillfront.Simulator.Ledger.Lots.worth_of_spec
+  covers ``books.lots.title ``Merrillfront.Simulator.Ledger.Lots.title_spec
+  covers ``books.lots.pooled ``Merrillfront.Simulator.Ledger.Lots.pooled_spec
+  covers ``books.lots.open ``Merrillfront.Simulator.Ledger.Lots.open_spec
   covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
   covers ``books.lots.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec

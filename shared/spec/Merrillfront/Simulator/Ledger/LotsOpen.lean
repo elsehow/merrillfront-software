@@ -6,10 +6,12 @@ public import Merrillfront.Simulator.Ledger.LotsOpening
 /-!
 # The opening: the real lots and the household's books agree at the start
 
-The shell builds each sleeve's shards by `Holdings::new` (`Books::new(2)` and three `open_account`
-calls, copied once per eight pools) and then receives the opening lots one by one. Here the
-opened shard is shown to hold no record at all, the household's empty books are shown to read
-shards of that kind, and each opening lot's receipt is shown to keep the invariant and the reading.
+The shell builds each sleeve by the constructor `lots::open` (the shard: `Books::new(2)` and three
+`open_account` calls; the number of shards, one per eight pools; the index), copies the shard that
+many times, and then receives the opening lots one by one. Here the constructor's result is shown to
+be in the invariant, its shard holding no lot and no record; the household's empty books are shown to
+read shards of that kind, and each opening lot's receipt is shown to keep the invariant and the
+reading.
 -/
 
 @[expose] public section
@@ -86,33 +88,206 @@ theorem open_next' {r : books.Books} {b : RustSpecBooks 2 Acct} {n : ℕ} {ls : 
       simp only [List.getElem!_eq_getElem?_getD]
       rw [List.getElem?_append_left (by simp [st.count]; omega)]
 
-/-- **The opened shard has no record.** As `opening_shard`, and every record of the books empty. -/
-theorem opening_shard' (pooled : alloc.vec.Vec Bool) (hp : pooled.val = [false, true])
-    (v0 v1 v2 : alloc.vec.Vec books.Part) (g0 : OwnersOk v0) (g1 : OwnersOk v1) (g2 : OwnersOk v2) :
-    (do
-      let r ← books.Books.new 2#usize
-      let (_, r1) ← books.Books.open_account r pooled v0
-      let (_, r2) ← books.Books.open_account r1 pooled v1
-      let (_, r3) ← books.Books.open_account r2 pooled v2
-      Result.ok r3) ⦃ raw => ∃ b : RustSpecBooks 2 Acct, ShardOk raw b ∧ (∀ a, b.holdings.lots a = []) ∧
-        b.records = (fun _ _ => Record.empty) ∧
-        ∀ a : Acct, a.val < 3 → (b.holdings.holding a).ownership.owners = [parts v0, parts v1, parts v2][a.val]! ⦄ := by
+/-! ## The constructor of a sleeve's opening state -/
+
+/-- The weights a holding's units give: each owner who has units, in order. -/
+def titleOf (units : Array U64 2#usize) : List (ℕ × ℕ) :=
+  (if (units.val[0]!).val = 0 then [] else [(0, (units.val[0]!).val)]) ++
+    (if (units.val[1]!).val = 0 then [] else [(1, (units.val[1]!).val)])
+
+/-- Weights that are each owner's units, some of them and adding up to a `u64`, title a holding. -/
+theorem ownersOk_of_units {v : alloc.vec.Vec books.Part} {a b : ℕ}
+    (is : parts v = (if a = 0 then [] else [(0, a)]) ++ (if b = 0 then [] else [(1, b)]))
+    (some : 0 < a + b) (fits : a + b ≤ U64.max) : OwnersOk v := by
+  unfold OwnersOk
+  rw [is]
+  by_cases ha : a = 0 <;> by_cases hb : b = 0 <;> simp [ha, hb] <;> omega
+
+/-- **`title`**: the weights returned are the units of each owner who has some, and they title a
+holding; units that are none, or do not add up to a `u64`, are refused. -/
+theorem title_spec (units : Array U64 2#usize) :
+    books.lots.title units ⦃ out => ∀ v, out = some v → OwnersOk v ∧ parts v = titleOf units ⦄ := by
+  unfold books.lots.title
+  step as ⟨i, hi⟩
+  step as ⟨i1, hi1⟩
+  simp only [lift, bind_ok]
+  have sum := U64.checked_add_bv_spec i i1
+  cases added : U64.checked_add i i1 with
+  | none => simp [WP.spec_ok]
+  | some total =>
+    rw [added] at sum
+    simp only
+    by_cases zero : total = 0#u64
+    · simp [zero, WP.spec_ok]
+    · have pos : 0 < i.val + i1.val := by
+        have : total.val ≠ 0 := fun e => zero (UScalar.eq_of_val_eq (by simpa using e))
+        omega
+      simp only [zero, ↓reduceIte]
+      have first : (if i != 0#u64
+            then alloc.vec.Vec.push (alloc.vec.Vec.new books.Part) ({ person := 0#usize, shares := i } : books.Part)
+            else Result.ok (alloc.vec.Vec.new books.Part))
+          ⦃ owners => parts owners = if i.val = 0 then [] else [(0, i.val)] ⦄ := by
+        by_cases h0 : i = 0#u64
+        · subst h0
+          simp [WP.spec_ok, parts]
+        · have ne : i.val ≠ 0 := fun e => h0 (UScalar.eq_of_val_eq (by simpa using e))
+          simp only [bne_iff_ne, ne_eq, h0, not_false_eq_true, ↓reduceIte]
+          step as ⟨owners, pushed⟩
+          simp [parts, part, pushed, ne]
+      step with first as ⟨owners, ho⟩
+      have done : ∀ v : alloc.vec.Vec books.Part,
+          parts v = (if i.val = 0 then [] else [(0, i.val)]) ++ (if i1.val = 0 then [] else [(1, i1.val)]) →
+          OwnersOk v ∧ parts v = titleOf units := fun v is =>
+        ⟨ownersOk_of_units is pos (by omega), by
+          rw [is, titleOf, hi, hi1, getElem!_pos units.val 0 (by scalar_tac),
+            getElem!_pos units.val 1 (by scalar_tac)]⟩
+      by_cases h1 : i1 = 0#u64
+      · subst h1
+        simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
+        rintro v ⟨⟩
+        exact done owners (by simp [ho])
+      · have ne : i1.val ≠ 0 := fun e => h1 (UScalar.eq_of_val_eq (by simpa using e))
+        simp only [bne_iff_ne, ne_eq, h1, not_false_eq_true, ↓reduceIte]
+        have short : owners.val.length < Usize.max := by
+          have count := congrArg List.length ho
+          simp only [parts, List.length_map] at count
+          split at count <;> simp at count <;> scalar_tac
+        step with alloc.vec.Vec.push_spec owners _ short as ⟨owners1, pushed⟩
+        rintro v ⟨⟩
+        exact done owners1 (by simp [parts, part, pushed, ne] at ho ⊢; simp [ho])
+
+/-- **`pooled`**: a holding keys its US costs by lot and pools its Canadian costs. -/
+theorem pooled_spec : books.lots.pooled ⦃ flags => flags.val = [false, true] ⦄ := by
+  unfold books.lots.pooled
+  step as ⟨flags, first⟩
+  step as ⟨flags1, second⟩
+  simp [second, first]
+
+/-- The cache of a new index: a zero entry for each pool. -/
+theorem open_cache (pools : Usize) :
+    books.lots.open_loop pools (alloc.vec.Vec.with_capacity (Array (U64 × U64) 2#usize) pools) 0#usize
+      ⦃ cache => cache.val = List.replicate pools.val (Array.repeat 2#usize (0#u64, 0#u64)) ⦄ := by
+  unfold books.lots.open_loop
+  apply loop.spec_decr_nat
+    (measure := fun (x : alloc.vec.Vec (Array (U64 × U64) 2#usize) × Usize) => pools.val - x.2.val)
+    (inv := fun (x : alloc.vec.Vec (Array (U64 × U64) 2#usize) × Usize) => x.2.val ≤ pools.val ∧
+      x.1.val = List.replicate x.2.val (Array.repeat 2#usize (0#u64, 0#u64)))
+  · rintro ⟨cache, pool⟩ ⟨le, eq⟩
+    simp only
+    unfold books.lots.open_loop.body
+    split
+    · have room : cache.val.length < Usize.max := by
+        rw [eq]; simp; scalar_tac
+      step with alloc.vec.Vec.push_spec _ _ room as ⟨cache1, cache1_eq⟩
+      step as ⟨pool1, pool1_eq⟩
+      refine ⟨by scalar_tac, by rw [cache1_eq, eq, pool1_eq, List.replicate_succ'], by scalar_tac⟩
+    · have : pool.val = pools.val := by scalar_tac
+      simp only [WP.spec_ok]
+      rw [eq, this]
+  · exact ⟨by scalar_tac, rfl⟩
+
+/-- **`open`, the constructor of a sleeve's opening state.** What it returns (the shard, the number of
+shards and the index) is what the opening needs: the shard stands for books `b` with no lot and no
+record, its three holdings titled by the units given; the index has a zero cache entry for each of
+the `pools` pools, which that many shards cover, no lot, zero totals and the purchase pool asked for,
+one of its pools; and (the point) the index and any shards that are the shard copied the returned
+number of times are in the invariant, for the books `b` in every shard. It refuses a purchase pool
+that is not one of the pools and units that are not weights. -/
+theorem open_spec (pools purchase_pool : Usize) (units : Array (Array U64 2#usize) 3#usize) :
+    books.lots.open pools purchase_pool units ⦃ out => ∀ raw k index, out = some (raw, k, index) →
+      ∃ b : RustSpecBooks 2 Acct,
+        ShardOk raw b ∧ (∀ a, b.holdings.lots a = []) ∧ b.records = (fun _ _ => Record.empty) ∧
+        (∀ a : Acct, a.val < 3 → (b.holdings.holding a).ownership.owners = titleOf (units.val[a.val]!)) ∧
+        index.pools.val.length = pools.val ∧ pools.val ≤ 8 * k.val ∧ index.lots.val = [] ∧
+        (∀ p o, p < index.pools.val.length → o < 2 →
+          (index.pools.val[p]!.val[o]!).1.val = 0 ∧ (index.pools.val[p]!.val[o]!).2.val = 0) ∧
+        (∀ o, o < 2 → (index.totals.val[o]!).1.val = 0 ∧ (index.totals.val[o]!).2.val = 0) ∧
+        index.purchase_pool = purchase_pool ∧ purchase_pool.val < pools.val ∧
+        ∀ shards : Slice books.Books, shards.val = List.replicate k.val raw →
+          LotsInv index shards (fun _ => b) ⦄ := by
+  unfold books.lots.open
+  split
+  · simp [WP.spec_ok]
+  rename_i above
+  have below : purchase_pool.val < pools.val := by scalar_tac
+  step as ⟨u0, hu0⟩
+  step with title_spec u0 as ⟨o0, ho0⟩
+  cases o0 with
+  | none => simp [WP.spec_ok]
+  | some first =>
+  obtain ⟨g0, p0⟩ := ho0 first rfl
+  simp only
+  step as ⟨u1, hu1⟩
+  step with title_spec u1 as ⟨o1, ho1⟩
+  cases o1 with
+  | none => simp [WP.spec_ok]
+  | some second =>
+  obtain ⟨g1, p1⟩ := ho1 second rfl
+  simp only
+  step as ⟨u2, hu2⟩
+  step with title_spec u2 as ⟨o2, ho2⟩
+  cases o2 with
+  | none => simp [WP.spec_ok]
+  | some purchase =>
+  obtain ⟨g2, p2⟩ := ho2 purchase rfl
+  simp only
   let dummy : Holding ℕ := Holding.inCommon g0.ownership
-  have start := new_spec (J := 2) (W := Acct) 2#usize rfl id (fun _ => dummy)
-    (fun j _ => decide (j.val = 1))
-  refine WP.spec_bind start fun r ⟨len, rep⟩ => ?_
-  have st0 : Opened' r (Books.opening id (fun _ => dummy) (fun _ => 0) (fun j _ => decide (j.val = 1))) 0 [] :=
+  step with new_spec (J := 2) (W := Acct) 2#usize rfl id (fun _ => dummy) (fun j _ => decide (j.val = 1))
+    as ⟨shard, len, rep⟩
+  have st0 : Opened' shard (Books.opening id (fun _ => dummy) (fun _ => 0) (fun j _ => decide (j.val = 1))) 0 [] :=
     ⟨⟨rep, len, rfl, rfl, fun _ _ => rfl, fun a lt => absurd lt (Nat.not_lt_zero _)⟩, rfl, rfl,
       fun a lt => absurd lt (Nat.not_lt_zero _)⟩
-  refine WP.spec_bind (open_next' st0 pooled hp v0 g0 (by omega)) fun ⟨_, r1⟩ ⟨b1, st1⟩ => ?_
-  refine WP.spec_bind (open_next' st1 pooled hp v1 g1 (by omega)) fun ⟨_, r2⟩ ⟨b2, st2⟩ => ?_
-  refine WP.spec_bind (open_next' st2 pooled hp v2 g2 (by omega)) fun ⟨_, r3⟩ ⟨b3, st3⟩ => ?_
-  refine (WP.spec_ok _).mpr ⟨b3, ⟨st3.represents, fun a => by simp [st3.cash], by simpa using st3.length, ?_, ?_,
-    fun a small x hx => st3.owned a (by omega) x hx, fun a small slot blk found => ?_⟩,
-    fun a => by simp [st3.lots], st3.empty, fun a lt => by simpa using st3.titled a lt⟩
-  · intro a small; simp [st3.pools]
-  · intro a small; simp [st3.pools]
-  · simp [st3.lots] at found
+  step with pooled_spec as ⟨flags, hflags⟩
+  step with open_next' st0 flags hflags first g0 (by omega) as ⟨_, shard1, b1, st1⟩
+  step with open_next' st1 flags hflags second g1 (by omega) as ⟨_, shard2, b2, st2⟩
+  step with open_next' st2 flags hflags purchase g2 (by omega) as ⟨_, shard3, b3, st3⟩
+  step with open_cache pools as ⟨cache, hcache⟩
+  unfold books.lots.GROUP
+  step as ⟨rest, hrest⟩
+  have part : (if rest = 0#usize then Result.ok 0#usize else Result.ok 1#usize : Result Usize)
+      ⦃ extra => extra.val = if pools.val % 8 = 0 then 0 else 1 ⦄ := by
+    by_cases none : rest = 0#usize
+    · have : pools.val % 8 = 0 := by rw [none] at hrest; scalar_tac
+      simp [none, this, WP.spec_ok]
+    · have : pools.val % 8 ≠ 0 := fun e => none (UScalar.eq_of_val_eq (by scalar_tac))
+      simp [none, this, WP.spec_ok]
+  step with part as ⟨extra, hextra⟩
+  step as ⟨whole, hwhole⟩
+  have fitsCount : whole.val + extra.val ≤ Usize.max := by
+    have : extra.val ≤ 1 := by rw [hextra]; split <;> omega
+    scalar_tac
+  step as ⟨count, hcount⟩
+  rintro raw k index ⟨⟩
+  have shardOk : ShardOk shard3 b3 :=
+    ⟨st3.represents, fun a => by simp [st3.cash], by simpa using st3.length, fun a small => by simp [st3.pools],
+      fun a small => by simp [st3.pools], fun a small x hx => st3.owned a (by omega) x hx,
+      fun a small slot blk found => by simp [st3.lots] at found⟩
+  have noBlock : ∀ a, b3.holdings.lots a = [] := fun a => by simp [st3.lots]
+  have covers : pools.val ≤ 8 * count.val := by
+    have : count.val = pools.val / 8 + if pools.val % 8 = 0 then 0 else 1 := by rw [hcount, hwhole, hextra]
+    split at this <;> omega
+  have zeroCache : ∀ p o, p < (List.replicate pools.val (Array.repeat 2#usize (0#u64, 0#u64))).length → o < 2 →
+      (((List.replicate pools.val (Array.repeat 2#usize (0#u64, 0#u64)))[p]!).val[o]!).1.val = 0 ∧
+      (((List.replicate pools.val (Array.repeat 2#usize (0#u64, 0#u64)))[p]!).val[o]!).2.val = 0 := by
+    intro p o inside two
+    rw [List.length_replicate] at inside
+    obtain rfl | rfl : o = 0 ∨ o = 1 := by omega
+    all_goals simp [inside, Array.repeat]
+  have zeroTotals : ∀ o, o < 2 → (((Array.repeat 2#usize (0#u64, 0#u64)).val[o]!).1.val = 0 ∧
+      ((Array.repeat 2#usize (0#u64, 0#u64)).val[o]!).2.val = 0) := by
+    intro o two
+    obtain rfl | rfl : o = 0 ∨ o = 1 := by omega
+    all_goals simp [Array.repeat]
+  refine ⟨b3, shardOk, noBlock, st3.empty, fun a lt => ?_, by simp [hcache], covers, rfl,
+    by simpa [hcache] using zeroCache, zeroTotals, rfl, below, fun shards copies =>
+      opening_state _ shards shard3 b3 shardOk noBlock count.val copies (by simpa [hcache] using covers) rfl
+        (by simpa [hcache] using zeroCache) zeroTotals (by simpa [hcache] using below)⟩
+  have named := st3.titled a lt
+  rw [named]
+  obtain h | h | h : a.val = 0 ∨ a.val = 1 ∨ a.val = 2 := by omega
+  · simp [h, p0, hu0]
+  · simp [h, p1, hu1]
+  · simp [h, p2, hu2]
 
 section Start
 
@@ -358,43 +533,26 @@ section Opening
 
 variable {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
 
-/-- What the shell's `Holdings::new` and the intake of the opening's lots must give for sleeve `s` of the
-real lots `lots0` before any lot is received, with `v 0`, `v 1`, `v 2` the weights of its three holdings:
-* `built`: its shard is `Books::new(2)` and three `open_account` calls pooled `[false, true]`, whose
-  weights are `OwnersOk` (the three the shell sizes for the move), and the sleeve's shards are `k` copies
-  of it, enough for every pool (eight to a shard);
-* `noLots`, `zeroCache`, `zeroTotals`: its index starts with no lot, no cached pool entry, no total;
-* `purchase`: its purchase pool is one of its pools. -/
-structure ShellOpening (lots0 : Inheriting) (s : Fin 2) (v : Fin 3 → alloc.vec.Vec books.Part) : Prop where
-  built : ∃ (raw : books.Books) (pooled : alloc.vec.Vec Bool) (k : ℕ),
-    pooled.val = [false, true] ∧ OwnersOk (v 0) ∧ OwnersOk (v 1) ∧ OwnersOk (v 2) ∧
-    (do
-      let r ← books.Books.new 2#usize
-      let (_, r1) ← books.Books.open_account r pooled (v 0)
-      let (_, r2) ← books.Books.open_account r1 pooled (v 1)
-      let (_, r3) ← books.Books.open_account r2 pooled (v 2)
-      Result.ok r3) = Result.ok raw ∧
-    (lots0.sleeves s).shards.val = List.replicate k raw ∧ (lots0.sleeves s).index.pools.val.length ≤ 8 * k
-  noLots : (lots0.sleeves s).index.lots.val = []
-  zeroCache : ∀ p o, p < (lots0.sleeves s).index.pools.val.length → o < 2 →
-    (((lots0.sleeves s).index.pools.val[p]!).val[o]!).1.val = 0 ∧
-    (((lots0.sleeves s).index.pools.val[p]!).val[o]!).2.val = 0
-  zeroTotals : ∀ o, o < 2 → (((lots0.sleeves s).index.totals.val[o]!).1.val = 0 ∧
-    ((lots0.sleeves s).index.totals.val[o]!).2.val = 0)
-  purchase : (lots0.sleeves s).index.purchase_pool.val < (lots0.sleeves s).index.pools.val.length
+/-- What is still the shell's of the opening of sleeve `s` of the real lots `lots0`, before any lot is
+received: its index is the one the constructor `lots::open` returned for the units `units` of its three
+holdings, and its shards are the shard the constructor returned, copied the number of times it
+returned (the shell's `vec![Shard(..); shards]`). -/
+structure ShellOpening (lots0 : Inheriting) (s : Fin 2) (units : Array (Array U64 2#usize) 3#usize) : Prop where
+  opened : ∃ (pools purchase : Usize) (raw : books.Books) (k : Usize),
+    books.lots.open pools purchase units = Result.ok (some (raw, k, (lots0.sleeves s).index)) ∧
+    (lots0.sleeves s).shards.val = List.replicate k.val raw
 
 /-- **The opening.** For the opening the shell performs and accepts, the real lots are in the invariant
 (`LInv`: both sleeves stand for books, each sleeve's purchase pool is the household's `pool s`) and the
 household's books after the opening's history (each lot's holding's owners, then the purchase holding's)
-read them (`Rep`). The shell facts it takes: each sleeve built as `ShellOpening` says; the purchase pool of
-sleeve `s` is `pool s`; the two sleeves' purchase holdings have the same weights (the shell builds both
-from the same three titles); the household's books are empty, their taxable account keyed by lot in the US
+read them (`Rep`). The shell facts it takes: each sleeve is what the constructor `lots::open` returned
+for the same units of the three holdings, its shard copied as `ShellOpening` says; the purchase pool of
+sleeve `s` is `pool s`; the household's books are empty, their taxable account keyed by lot in the US
 and pooled in Canada; every opening lot is named to a holding of the three and a pool of its sleeve's,
 dated by its day. -/
 theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : Inheriting)
-    (v : Fin 2 → Fin 3 → alloc.vec.Vec books.Part) (sh : ∀ s, ShellOpening lots0 s (v s))
+    (units : Array (Array U64 2#usize) 3#usize) (sh : ∀ s, ShellOpening lots0 s units)
     (hpool : ∀ s, (lots0.sleeves s).index.purchase_pool.val = pool s)
-    (same : parts (v 0 2) = parts (v 1 2))
     (b0 : Books J P (Fin N) Sec W)
     (hus : b0.pools R.us (b0.holdings.wrapper R.taxable) = false)
     (hca : b0.pools R.canada (b0.holdings.wrapper R.taxable) = true)
@@ -408,17 +566,17 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
   have small2 : (Acct.of books.lots.PURCHASE_HOLDING).val = 2 := by rw [purchase_eq]; simp [Acct.of]
   have each : ∀ s : Fin 2, ∃ b : RustSpecBooks 2 Acct, LotsInv (lots0.sleeves s).index (lots0.sleeves s).shards
       (fun _ => b) ∧ (∀ a, b.holdings.lots a = []) ∧ b.records = (fun _ _ => Record.empty) ∧
-      (b.holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners = parts (v s 2) ∧
+      (b.holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners = titleOf (units.val[2]!) ∧
       ∀ x ∈ (b.holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners, x.1 < 2 := by
     intro s
-    obtain ⟨raw, pooled, k, hp, g0, g1, g2, hbuilt, copies, covers⟩ := (sh s).built
-    obtain ⟨r, hr, b, hok, hemp, hrec, htit⟩ := spec_ok_val (opening_shard' pooled hp (v s 0) (v s 1) (v s 2) g0 g1 g2)
-    rw [hbuilt] at hr
-    obtain rfl := Result.ok_injective hr
+    obtain ⟨pools, purchase, raw, k, built, copies⟩ := (sh s).opened
+    obtain ⟨out, hout, post⟩ := spec_ok_val (open_spec pools purchase units)
+    rw [built] at hout
+    obtain rfl := Result.ok_injective hout
+    obtain ⟨b, hok, hemp, hrec, htit, -, -, -, -, -, -, -, linv⟩ := post raw k _ rfl
     have e2 := htit (Acct.of books.lots.PURCHASE_HOLDING) (by omega)
     rw [small2] at e2
-    exact ⟨b, opening_state _ _ _ b hok hemp k copies covers (sh s).noLots (sh s).zeroCache (sh s).zeroTotals
-      (sh s).purchase, hemp, hrec, e2, hok.owned _ (by omega)⟩
+    exact ⟨b, linv _ copies, hemp, hrec, e2, hok.owned _ (by omega)⟩
   choose bsh linv hemp hrec hown hsmall using each
   have st : lots0.Stand (fun s _ => bsh s) := fun s => linv s
   have ag : R.Agree (fun _ _ _ _ => 0) (fun s => (lots0.sleeves s).shards.length) (fun s _ => bsh s) b0 :=
@@ -445,9 +603,6 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
     unfold namedOwners
     simp only []
     rw [hown 0, hown s]
-    rcases Reading.fin2_cases s with rfl | rfl
-    · rfl
-    · rw [same]
 
 end Opening
 

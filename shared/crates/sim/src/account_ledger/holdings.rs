@@ -8,12 +8,12 @@ use crate::{
     portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
     realization::{Inheritance, date_of, is_long_term},
 };
-use books::lots::{self, GROUP, Index, Inherit, Intake, PoolBook, SaleBook, Terms, shard};
+use books::lots::{self, Index, Inherit, Intake, PoolBook, SaleBook, Terms, shard};
 #[cfg(test)]
 use books::lots::{Scheduling, Ticket};
 use books::postings::cost_of_a_share;
 use books::year::{Gains, Rows};
-use books::{Books, Key, Part};
+use books::{Books, Key};
 use std::sync::{Arc, OnceLock};
 
 /// The sale's date, which says whether a lot acquired on a day is long term.
@@ -118,15 +118,6 @@ pub(super) fn share_units([first, _]: Shares) -> [u64; 2] {
     [n, SHARE_UNITS as u64 - n]
 }
 
-fn weights(shares: Shares) -> Vec<Part> {
-    share_units(shares)
-        .into_iter()
-        .enumerate()
-        .filter(|&(_, shares)| shares != 0)
-        .map(|(person, shares)| Part { person, shares })
-        .collect()
-}
-
 #[cfg(test)]
 fn us_basis(records: &Books, t: Ticket<Scheduling>) -> u64 {
     let k = Key::Lot(t.holding, t.slot);
@@ -134,25 +125,15 @@ fn us_basis(records: &Books, t: Ticket<Scheduling>) -> u64 {
 }
 
 impl Holdings {
-    pub(super) fn new(pools: usize, purchase_pool: usize, shares: &[Shares; 3]) -> Self {
-        let mut records = Books::new(2);
-        // Distinct titles for each sole owner and the purchase instruction.
-        // Canada pools across these accounts by owner and identical property.
-        for &title in shares {
-            records.open_account(vec![false, true], weights(title));
-        }
-        let empty = Arc::new(records);
-        Self {
-            records: vec![Shard(empty); pools.div_ceil(GROUP)],
-            index: Index {
-                lots: vec![],
-                pools: vec![[(0, 0); 2]; pools],
-                totals: [(0, 0); 2],
-                purchase_pool,
-                received: 0,
-            },
+    /// `None` if the purchase pool is not one of the pools or a holding's
+    /// shares are not weights.
+    pub(super) fn new(pools: usize, purchase_pool: usize, shares: &[Shares; 3]) -> Option<Self> {
+        let (shard, shards, index) = lots::open(pools, purchase_pool, shares.map(share_units))?;
+        Some(Self {
+            records: vec![Shard(Arc::new(shard)); shards],
+            index,
             marks: OnceLock::new(),
-        }
+        })
     }
 
     pub(super) fn acquire(
@@ -461,7 +442,7 @@ mod tests {
     #[test]
     fn marks_always_read_the_current_book_on_both_branches() {
         let d = ymd(2026, 1, 1);
-        let mut opening = Holdings::new(21, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
+        let mut opening = Holdings::new(21, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]).unwrap();
         for i in 0..84 {
             opening
                 .acquire(i % 3, i % 21, d, 13. + i as f64, [i as f64, 10.])
@@ -527,7 +508,7 @@ mod tests {
         let (mut spread, mut several) = (0, 0);
         for k in 0..60u64 {
             let q = quote_of(0.3 + 0.0173 * k as f64);
-            let mut h = Holdings::new(3, 0, &DEFAULT_SHARES);
+            let mut h = Holdings::new(3, 0, &DEFAULT_SHARES).unwrap();
             for i in 0..9 {
                 // Odd quantities, so that each lot rounds on its own.
                 h.acquire(
@@ -575,7 +556,7 @@ mod tests {
     fn the_worth_of_the_lots_is_that_of_their_total_units() {
         let d = ymd(2026, 1, 1);
         let quantities = [3.337, 5.25, 7.113, 0.419, 11.007];
-        let mut h = Holdings::new(3, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(3, 0, &DEFAULT_SHARES).unwrap();
         for (i, quantity) in quantities.iter().enumerate() {
             h.acquire(0, i % 3, d, *quantity, [10., 5.]).unwrap();
         }
@@ -597,7 +578,7 @@ mod tests {
         let d = ymd(2026, 1, 1);
         for k in 0..40u64 {
             let q = quote_of(0.21 + 0.031 * k as f64);
-            let mut h = Holdings::new(3, 0, &DEFAULT_SHARES);
+            let mut h = Holdings::new(3, 0, &DEFAULT_SHARES).unwrap();
             for i in 0..11 {
                 h.acquire(0, i % 3, d, 2.719 + 1.618 * i as f64, [9. + i as f64, 5.])
                     .unwrap();
@@ -615,7 +596,7 @@ mod tests {
     #[test]
     fn partial_sale_sweeps_only_the_proceeds_credited_to_its_book() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES);
+        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES).unwrap();
         h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
         h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
         Arc::make_mut(&mut h.records[1].0).deposit(0, 3);
@@ -632,7 +613,7 @@ mod tests {
     #[test]
     fn sale_carries_the_remaining_request_to_the_next_shard() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES);
+        let mut h = Holdings::new(9, 8, &DEFAULT_SHARES).unwrap();
         h.acquire(0, 0, d, 4., [4., 4.]).unwrap();
         h.acquire(0, 8, d, 4., [8., 8.]).unwrap();
         let opening = h.clone();
@@ -663,7 +644,7 @@ mod tests {
 
     #[test]
     fn refuse_unrepresentable_amounts_before_mutation() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         let d = ymd(2026, 1, 1);
         for (q, cost) in [(1e-12, 1.), (f64::INFINITY, 1.), (1., f64::NAN), (1., 1e19)] {
             assert!(h.acquire(0, 0, d, q, [cost, cost]).is_err());
@@ -677,7 +658,7 @@ mod tests {
 
     #[test]
     fn buying_twice_at_one_quote_preserves_the_tie() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         h.buy_real(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy_real(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
         assert_eq!(
@@ -710,7 +691,7 @@ mod tests {
 
     #[test]
     fn lots_bought_at_one_quote_tie_whatever_their_cents_and_units() {
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         let dates = [
             ymd(2026, 3, 1),
             ymd(2026, 1, 1),
@@ -730,7 +711,7 @@ mod tests {
     #[test]
     fn opening_lots_order_by_the_rounded_cost_of_a_share() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         receive(&mut h, 0, d, 7, 3); // entered 0
         receive(&mut h, 0, d, 14, 6); // 1: the same cost written differently
         receive(&mut h, 0, d, 5, 0); // 2: no cost, the cheapest
@@ -751,7 +732,7 @@ mod tests {
     #[test]
     fn a_partial_sale_leaves_the_rest_in_its_place() {
         let d = ymd(2026, 1, 1);
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         for (cents, units) in [(5, 1_000_000), (9, 1_000_000), (7, 1_000_000)] {
             receive(&mut h, 0, d, units, cents);
         }
@@ -777,7 +758,7 @@ mod tests {
     fn after_a_whole_step_up_every_stepped_lot_ties_at_the_quote() {
         let (early, mid, far) = (ymd(2026, 1, 1), ymd(2026, 6, 1), ymd(2040, 1, 1));
         let quote = 10_000_000_000; // a dollar a share
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         receive(&mut h, 0, mid, 10_000_000, 50); // 0: stepped, a dearer lot
         receive(&mut h, 1, mid, 1_000_000, 2); // 1: not stepped
         receive(&mut h, 0, early, 5_000_000, 1); // 2: stepped, half a cent a unit
@@ -816,7 +797,7 @@ mod tests {
     fn a_partial_step_up_moves_the_key_by_the_share() {
         let d = ymd(2026, 1, 1);
         let quote = 10_000_000_000;
-        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut h = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         h.receive(0, 0, d, 1_000_000, [1, 1], 2_000_000_000)
             .unwrap(); // below
         h.receive(1, 0, d, 1_000_000, [1, 1], 30_000_000_000)
@@ -1112,7 +1093,7 @@ mod tests {
         let (mut reordered, mut tied) = (0, 0);
         for seed in 1..=60u64 {
             let mut r = Rng(0x9E37_79B9_7F4A_7C15 ^ seed.wrapping_mul(0x1234_5678_9ABC_DEF1));
-            let mut new = Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
+            let mut new = Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]).unwrap();
             let mut old = oracle::Holdings::new(POOLS, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]);
             let (mut gn, mut rn) = (Gains::default(), Rows::default());
             let (mut go, mut ro) = (Gains::default(), Rows::default());

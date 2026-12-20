@@ -430,7 +430,7 @@ mod lean_examples;
 #[test]
 fn rounding_a_shared_step_up_does_not_change_which_pool_is_sold() {
     use crate::realization::Inheritance;
-    let mut stocks = Holdings::new(2, 0, &DEFAULT_SHARES);
+    let mut stocks = Holdings::new(2, 0, &DEFAULT_SHARES).unwrap();
     let date = Date::from_ymd(2026, 1, 1).unwrap();
     stocks.acquire(0, 0, date, 1., [0.2, 0.]).unwrap();
     stocks.acquire(0, 1, date, 2., [1.6, 4.]).unwrap();

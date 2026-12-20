@@ -66,7 +66,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::SaleBook for _}::held' --start-from '{books::lots::SaleBook for _}::sell' \
     --start-from '{books::lots::PoolBook for _}::pool_entry' \
     --start-from '{books::lots::Intake for _}::slots' --start-from '{books::lots::Intake for _}::acquire' \
-    --start-from books::lots::pass \
+    --start-from books::lots::pass --start-from books::lots::open \
     --start-from '{books::lots::Inherit for _}::deem' --start-from '{books::lots::Inherit for _}::pass_lot' \
     --start-from '{books::lots::Inherit for _}::lot_entry' --start-from '{books::lots::Inherit for _}::step_lot' \
     --start-from '{books::lots::Inherit for _}::retitle_to' \

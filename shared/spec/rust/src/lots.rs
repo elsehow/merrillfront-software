@@ -334,6 +334,86 @@ fn fits(a: u64, b: u64, extra: u64) -> bool {
     }
 }
 
+/// The weights of a holding the two owners hold in these share units: each
+/// owner who has units, in order. `None` if neither has any or the units do
+/// not add up to a `u64`.
+fn title(units: [u64; 2]) -> Option<Vec<Part>> {
+    match units[0].checked_add(units[1]) {
+        None => None,
+        Some(total) => {
+            if total == 0 {
+                return None;
+            }
+            let mut owners = Vec::new();
+            if units[0] != 0 {
+                owners.push(Part {
+                    person: 0,
+                    shares: units[0],
+                });
+            }
+            if units[1] != 0 {
+                owners.push(Part {
+                    person: 1,
+                    shares: units[1],
+                });
+            }
+            Some(owners)
+        }
+    }
+}
+
+/// A holding keys its US costs by lot and pools its Canadian costs.
+fn pooled() -> Vec<bool> {
+    let mut flags = Vec::new();
+    flags.push(false);
+    flags.push(true);
+    flags
+}
+
+/// A sleeve's opening state, for `pools` pools of which purchases go to
+/// `purchase_pool`, its three holdings held in `units`: the books every shard
+/// starts as (no cash, no lot, no record; distinct titles for each sole owner
+/// and the purchase instruction), the number of shards (one per `GROUP` pools)
+/// and the index (no lot, nothing cached). `None` if the purchase pool is not
+/// one of the pools or a holding's units are not weights.
+pub fn open(
+    pools: usize,
+    purchase_pool: usize,
+    units: [[u64; 2]; 3],
+) -> Option<(Books, usize, Index)> {
+    if purchase_pool >= pools {
+        return None;
+    }
+    let Some(first) = title(units[0]) else {
+        return None;
+    };
+    let Some(second) = title(units[1]) else {
+        return None;
+    };
+    let Some(purchase) = title(units[2]) else {
+        return None;
+    };
+    let mut shard = Books::new(2);
+    shard.open_account(pooled(), first);
+    shard.open_account(pooled(), second);
+    shard.open_account(pooled(), purchase);
+    let mut cache = Vec::with_capacity(pools);
+    let mut pool: usize = 0;
+    while pool < pools {
+        cache.push([(0, 0); 2]);
+        pool += 1;
+    }
+    let partial: usize = if pools % GROUP == 0 { 0 } else { 1 };
+    let index = Index {
+        lots: Vec::new(),
+        pools: cache,
+        totals: [(0, 0); 2],
+        purchase_pool,
+        received: 0,
+    };
+    Some((shard, pools / GROUP + partial, index))
+}
+
 /// Where a lot of this `key` enters the list. The list is ascending in the
 /// sale order, so the lots that sell after it, which come first, are those
 /// `other` for which `sells_before(key, other)` holds: a prefix. This is the

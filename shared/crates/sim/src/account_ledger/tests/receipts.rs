@@ -63,7 +63,7 @@ fn full_sales_reconcile_to_receipts_within_the_rounding_bound() {
                 short_term_lots += usize::from(!long_term);
             }
         }
-        let mut book = Holdings::new(1, 0, &DEFAULT_SHARES);
+        let mut book = Holdings::new(1, 0, &DEFAULT_SHARES).unwrap();
         for lot in &lots {
             if lot.quantity < 0.5e-8 {
                 continue;

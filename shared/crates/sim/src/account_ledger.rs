@@ -429,10 +429,13 @@ impl Ledger {
         let mut pool_sleeves = vec![None; pools.len()];
         pool_sleeves[pools[&opening.stock_purchase_pool]] = Some(STOCK);
         pool_sleeves[pools[&opening.bond_purchase_pool]] = Some(BOND);
-        let book = |purchase: &String| Holdings::new(pools.len(), pools[purchase], &owners.shares);
+        let book = |purchase: &String| {
+            Holdings::new(pools.len(), pools[purchase], &owners.shares)
+                .ok_or("the owners' shares of the taxable holdings are not weights")
+        };
         let mut books = [
-            book(&opening.stock_purchase_pool),
-            book(&opening.bond_purchase_pool),
+            book(&opening.stock_purchase_pool)?,
+            book(&opening.bond_purchase_pool)?,
         ];
         let mut balances = vec![[0.; 3]; n];
         for (i, p) in opening.positions.iter().enumerate() {
