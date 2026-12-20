@@ -26,6 +26,7 @@ import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Review
 import Merrillfront.Simulator.Ledger.Journal
+import Merrillfront.Simulator.Ledger.Draw
 
 /-!
 # Rust operations with a direct proof
@@ -172,6 +173,28 @@ run_cmd do
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
+  -- The draw for spending: the steps proved so far.
+  covers ``books.postings.units_sold ``Merrillfront.Simulator.Ledger.units_sold_spec
+  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_sheltered
+  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_taxable
+  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_rep
+  covers ``books.postings.gross_of ``Merrillfront.Simulator.Ledger.gross_of_spec
+  covers ``books.postings.units_value ``Merrillfront.Simulator.Ledger.units_value_spec
+  covers ``books.postings.traded_after ``Merrillfront.Simulator.Ledger.traded_after_spec
+  covers ``books.postings.draw_cash ``Merrillfront.Simulator.Ledger.draw_cash_spec
+  covers ``books.postings.book ``Merrillfront.Simulator.Ledger.book_spec
+  covers ``books.postings.draw_units ``Merrillfront.Simulator.Ledger.draw_units_spec
+  covers ``books.postings.draw_cash_sleeve ``Merrillfront.Simulator.Ledger.draw_cash_sleeve_spec
+  covers ``books.postings.draw_unit_sleeve ``Merrillfront.Simulator.Ledger.draw_unit_sleeve_spec
+  covers ``books.postings.draw_unit_sleeves_loop.body ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_body_spec
+  covers ``books.postings.draw_unit_sleeves_loop ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_loop_spec
+  covers ``books.postings.draw_unit_sleeves ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_spec
+  covers ``books.postings.draw_account ``Merrillfront.Simulator.Ledger.draw_account_spec
+  covers ``books.postings.draw_loop0 ``Merrillfront.Simulator.Ledger.draw_loop0_spec
+  covers ``books.postings.draw_loop1.body ``Merrillfront.Simulator.Ledger.draw_loop1_body_spec
+  covers ``books.postings.draw_loop1 ``Merrillfront.Simulator.Ledger.draw_loop1_spec
+  covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_spec
+  covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_laws
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

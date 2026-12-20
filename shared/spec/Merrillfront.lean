@@ -129,6 +129,7 @@ public import Merrillfront.Simulator.Run.Liquidation
 public import Merrillfront.Simulator.Run.IndexedLiquidation
 public import Merrillfront.Simulator.Run.LiveLiquidation
 public import Merrillfront.Simulator.Ledger.Amounts
+public import Merrillfront.Simulator.Ledger.Draw
 public import Merrillfront.Simulator.Ledger.Flows
 public import Merrillfront.Simulator.Ledger.Review
 public import Merrillfront.Simulator.Run.Examples
