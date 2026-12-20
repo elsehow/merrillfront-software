@@ -161,3 +161,8 @@ public import Merrillfront.Simulator.Ledger.LotsSort
 public import Merrillfront.Simulator.Ledger.LotsPass
 public import Merrillfront.Simulator.Ledger.LotsRefresh
 public import Merrillfront.Simulator.Ledger.LotsDeath
+public import Merrillfront.Simulator.Ledger.LotsPassBooks
+public import Merrillfront.Simulator.Ledger.LotsTickets
+public import Merrillfront.Simulator.Ledger.LotsLoops
+public import Merrillfront.Simulator.Ledger.LotsPassFinal
+public import Merrillfront.Simulator.Ledger.LotsPassSpec

@@ -150,10 +150,10 @@ decedent holds any of it. -/
 def deemDelta (index : books.lots.Index) (died : ℕ) (V : ℕ → ℕ) (p : ℕ) : ℤ :=
   if 0 < cacheQ index p died then (V p : ℤ) - cacheC index p died else 0
 
-/-- **The deemed sale of the decedent's pools.** Each pool the decedent holds a part of is
+/-- **The deemed sale of the decedent's pools, and what the walk leaves alone.** Each pool the decedent holds a part of is
 restated, in its shard, at the value `V p`; the gain adds up, exactly, the values less the costs.
 The books after differ from those before in those entries only. -/
-theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
+theorem deem_loop_frame (index : books.lots.Index) (shards : Slice books.Books)
     (bs : ℕ → RustSpecBooks 2 W) (inv : LotsInv index shards bs) (died : Usize) (hd : died.val < 2)
     (quote fx : U64) (V : ℕ → ℕ)
     (hV : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died.val →
@@ -178,7 +178,9 @@ theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
           basisIn (((bk (p / 8)).records 1 died.val).get (.pool p)) = V p) ∧
         (out.2.2.2.2.2.2).val = ∑ p ∈ Finset.range index.pools.val.length, deemDelta index died.val V p ∧
         ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain =
-          ∑ p ∈ Finset.range index.pools.val.length, deemDelta index died.val V p ⦄ := by
+          ∑ p ∈ Finset.range index.pools.val.length, deemDelta index died.val V p ∧
+        out.1 = index.lots ∧ out.2.1 = index.pools ∧ out.2.2.1 = index.totals ∧
+        out.2.2.2.1 = index.purchase_pool ∧ out.2.2.2.2.1 = index.received ⦄ := by
   unfold books.lots.pass_loop0
   apply loop.spec_decr_nat
     (measure := fun (x : Slice books.Books × I64 × Usize) => index.pools.val.length - x.2.2.val)
@@ -366,13 +368,44 @@ theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
       have : ¬ k.val < index.pools.val.length := by
         simpa [alloc.vec.Vec.len] using fun h => nlt ((UScalar.lt_equiv _ _).mpr h)
       have kk' : k.val = index.pools.val.length := by omega
-      refine (WP.spec_ok _).mpr ⟨bk, e, kk, wk, hlen, frame, ?_, ?_, ?_, ?_⟩
+      refine (WP.spec_ok _).mpr ⟨bk, e, kk, wk, hlen, frame, ?_, ?_, ?_, ?_, rfl, rfl, rfl, rfl, rfl⟩
       · intro i j m key h; exact same i j m key (by rwa [kk'])
       · intro p hp; exact dm p (by omega)
       · rw [hgain, kk']
       · rw [hsumg, kk']
   · refine ⟨bs, fun _ => [], fun _ => 0, walk_start shards bs inv.shard, rfl, by simp, fun _ => ⟨rfl, rfl⟩,
       fun i j m key _ => rfl, fun p hp => absurd hp (by simp), by simp, by simp⟩
+
+/-- The deemed sale, without the frame. -/
+theorem deem_loop_spec (index : books.lots.Index) (shards : Slice books.Books)
+    (bs : ℕ → RustSpecBooks 2 W) (inv : LotsInv index shards bs) (died : Usize) (hd : died.val < 2)
+    (quote fx : U64) (V : ℕ → ℕ)
+    (hV : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died.val →
+      Year.deemed (cacheQ index p died.val) quote.val fx.val = some (V p))
+    (hfit : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died.val →
+      cacheC index p died.val + V p ≤ U64.max)
+    (hrange : ∀ p, p < index.pools.val.length →
+      -(2 ^ 62 : ℤ) ≤ deemDelta index died.val V p ∧ deemDelta index died.val V p ≤ 2 ^ 62)
+    (hsum : ∀ k, k ≤ index.pools.val.length →
+      -(2 ^ 62 : ℤ) ≤ ∑ p ∈ Finset.range k, deemDelta index died.val V p ∧
+        ∑ p ∈ Finset.range k, deemDelta index died.val V p ≤ 2 ^ 62) :
+    books.lots.pass_loop0 inheritBook index shards died quote fx 0#i64 0#usize ⦃ out =>
+      ∃ (bk : ℕ → RustSpecBooks 2 W) (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ))
+        (k : ℕ → Fin 2 → ℕ → Change), Walk out.2.2.2.2.2.1 bs bk e k ∧
+        (out.2.2.2.2.2.1).length = shards.length ∧
+        (∀ i, (bk i).holdings = (bs i).holdings ∧ (bk i).pools = (bs i).pools) ∧
+        (∀ i j m key, ¬ (j = 1 ∧ m = died.val ∧ ∃ p, p < index.pools.val.length ∧
+            0 < cacheQ index p died.val ∧ i = p / 8 ∧ key = Key.pool p) →
+          ((bk i).records j m).get key = ((bs i).records j m).get key) ∧
+        (∀ p, p < index.pools.val.length → 0 < cacheQ index p died.val →
+          sharesIn (((bk (p / 8)).records 1 died.val).get (.pool p)) = cacheQ index p died.val ∧
+          basisIn (((bk (p / 8)).records 1 died.val).get (.pool p)) = V p) ∧
+        (out.2.2.2.2.2.2).val = ∑ p ∈ Finset.range index.pools.val.length, deemDelta index died.val V p ∧
+        ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain =
+          ∑ p ∈ Finset.range index.pools.val.length, deemDelta index died.val V p ⦄ := by
+  refine WP.spec_mono (deem_loop_frame index shards bs inv died hd quote fx V hV hfit hrange hsum) ?_
+  rintro out ⟨bk, e, k, h1, h2, h3, h4, h5, h6, h7, -⟩
+  exact ⟨bk, e, k, h1, h2, h3, h4, h5, h6, h7⟩
 
 /-! ## The size of the household the death's passing is proved for -/
 
@@ -392,7 +425,8 @@ share units; the bound is 2^61, about 2.3 x 10^18.  In plain words, the proof ho
 * the Canadian cost of both owners plus what the decedent's pools are deemed sold for exceeds
   2.3 x 10^18 cents, about 2.3 x 10^16 dollars (`deemed`); or
 * the two owners' units at one key are worth more than that at the quote (`worth`); or
-* some record has four billion or more entries (`entries`).
+* some shard holds four billion or more lots (`slots`; a record has no more entries than its
+  shard has lots).
 No household that holds real money comes near any of these; they exist because the code adds in
 fixed width and clamps a gain, and the proof shows exactly that neither happens below the bound. -/
 structure PassFits (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (died quote fx : ℕ) : Prop where
@@ -404,7 +438,7 @@ structure PassFits (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (
     ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died quote fx p ≤ passBound
   worth : ∀ i (key : Key Acct ℕ), lotsWorth (sharesIn (((bs i).records 0 0).get key) +
     sharesIn (((bs i).records 0 1).get key)) quote ≤ passBound
-  entries : ∀ i j m, ((bs i).records j m).entries.length < Usize.max
+  slots : ∀ i, ∑ a, ((bs i).holdings.lots a).length < Usize.max
 
 /-- What the pass puts as the value of pool `p`. -/
 def deemValue (index : books.lots.Index) (died quote fx : ℕ) (p : ℕ) : ℕ :=
