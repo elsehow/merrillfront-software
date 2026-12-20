@@ -370,7 +370,7 @@ or a gross no larger than the sleeve whose net meets the need while the sleeve's
 Its withholding is a part no larger than it. -/
 def GrossOk (value rt need g : ℕ) : Prop :=
   g ≤ value ∧ (∃ w, partV g rt = some w ∧ w ≤ g) ∧
-    ((g = value ∧ netN value rt ≤ need) ∨ (need ≤ netN g rt ∧ need < netN value rt))
+    ((g = value ∧ netN value rt ≤ need) ∨ (netN g rt = need ∧ need < netN value rt))
 
 theorem grossOfV_some {value rt need g : ℕ} (hv : value ≤ top)
     (h : grossOfV value rt need = some g) : GrossOk value rt need g := by
@@ -394,7 +394,11 @@ theorem grossOfV_some {value rt need g : ℕ} (hv : value ≤ top)
         have hle : g ≤ value := h ▸ Nat.sInf_le hmem
         have hgmem : g ∈ {g | need ≤ netN g rt} := h ▸ Nat.sInf_mem ⟨value, hmem⟩
         obtain ⟨hp, hpl⟩ := part_some (a := g) (r := rt) (by omega) (by omega)
-        exact ⟨hle, ⟨_, hp, hpl⟩, Or.inr ⟨hgmem, by omega⟩⟩
+        have hlt : ∀ h' < g, netN h' rt < need := fun h' hh => by
+          have := Nat.notMem_of_lt_sInf (s := {g | need ≤ netN g rt}) (h ▸ hh : h' < sInf {g | need ≤ netN g rt})
+          simp only [Set.mem_ofPred_eq] at this
+          omega
+        exact ⟨hle, ⟨_, hp, hpl⟩, Or.inr ⟨netN_exact (by omega) hgmem hlt, by omega⟩⟩
       · simp at h
 
 theorem grossForV_some {need rt g : ℕ} (hrt : rt < rate) (hr : (ratioUpV (need * rate) (rate - rt)).isSome)
@@ -715,6 +719,7 @@ structure Inv (tx : ℕ) (q : ℕ → ℕ) (len : ℕ) (h0 : ℕ → ℕ → ℕ
     (m : MS) : Prop where
   rows : ∀ j, (m.tk j).2 ≤ (m.tk j).1
   need : m.need = need0 - netSum len m
+  net : netSum len m ≤ need0
   pays : ∀ j s, s < 2 →
     (m.held tx j s = h0 j s ∧ m.pay j s = 0) ∨
     (m.held tx j s < h0 j s ∧ PayP (decide (j = tx)) (h0 j s - m.held tx j s) (q s) (m.pay j s) ∧
@@ -777,16 +782,19 @@ theorem book_fields {len a take wh : ℕ} {m m' : MS} (ha : a < len) (hrow : (m.
   omega
 
 theorem book_inv {tx : ℕ} {q : ℕ → ℕ} {len a take wh : ℕ} {h0 : ℕ → ℕ → ℕ} {need0 : ℕ} {m m' : MS}
-    (ha : a < len) (hI : Inv tx q len h0 need0 m) (hwh : wh ≤ take)
+    (ha : a < len) (hI : Inv tx q len h0 need0 m) (hwh : wh ≤ take) (hnet : take - wh ≤ m.need)
     (h : bookM a take wh m = (m', some ())) : Inv tx q len h0 need0 m' := by
   obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ := book_fields (len := len) ha (hI.rows a) hwh h
   have hneed : m'.need ≤ m.need := by rw [f9]; split <;> omega
-  refine ⟨?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro j
     by_cases hj : j = a
     · subst hj; have := hI.rows j; omega
     · rw [f6 j hj]; exact hI.rows j
   · rw [f9, f10, hI.need]; split <;> omega
+  · have := hI.need
+    have := hI.net
+    rw [f10]; omega
   · intro j s hs
     have hh : m'.held tx j s = m.held tx j s := by simp [MS.held, f2, f3]
     rw [hh, f5]
@@ -802,6 +810,14 @@ theorem book_inv {tx : ℕ} {q : ℕ → ℕ} {len a take wh : ℕ} {h0 : ℕ �
 def CashOk (m : MS) : Prop := ∀ j, m.cash j ≤ top
 
 theorem need_step_le (x n : ℕ) : (if x < n then n - x else 0) ≤ n := by split <;> omega
+
+/-- The net of a gross that `grossOfV` chose never passes the need. -/
+theorem GrossOk.net_le {value rt need g w : ℕ} (hg : GrossOk value rt need g)
+    (hp : partV g rt = some w) : g - w ≤ need := by
+  have hnet : netN g rt = g - w := by unfold netN; rw [← partV_eq hp]
+  rcases hg.2.2 with ⟨hgv, h⟩ | ⟨h, -⟩
+  · subst hgv; omega
+  · omega
 
 theorem cashM_some {a rt g w : ℕ} {m m1 : MS} (hc : m.cash a ≤ top)
     (h : cashM a rt m = (m1, some (g, w))) :
@@ -838,7 +854,7 @@ theorem setCash_cash (m : MS) (a c j : ℕ) : (m.setCash a c).cash j = if j = a 
 
 theorem Inv.setCash {tx : ℕ} {q : ℕ → ℕ} {len : ℕ} {h0 : ℕ → ℕ → ℕ} {need0 : ℕ} {m : MS}
     (hI : Inv tx q len h0 need0 m) (a c : ℕ) : Inv tx q len h0 need0 (m.setCash a c) :=
-  ⟨hI.rows, hI.need, hI.pays, hI.trd⟩
+  ⟨hI.rows, hI.need, hI.net, hI.pays, hI.trd⟩
 
 theorem cashSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt : ℕ} {c0 : ℕ → ℕ} {h0 : ℕ → ℕ → ℕ}
     {need0 : ℕ} {m m' : MS} (ha : a < len) (hI : Inv tx q len h0 need0 m) (hC : Cons c0 m)
@@ -859,7 +875,7 @@ theorem cashSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt : ℕ} {c0 : ℕ �
       rcases cashM_some (hK a) e with ⟨hz, rfl, rfl, rfl⟩ | ⟨hne, hg, hp, rfl⟩
       · obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ :=
           book_fields (len := len) ha (hI.rows a) le_rfl h
-        refine ⟨book_inv ha hI le_rfl h, ?_, ?_, ?_, f2, f3, f4, f5, ?_, ?_⟩
+        refine ⟨book_inv ha hI le_rfl (Nat.zero_le _) h, ?_, ?_, ?_, f2, f3, f4, f5, ?_, ?_⟩
         · intro j
           rw [f1, f5]
           by_cases hj : j = a
@@ -878,7 +894,7 @@ theorem cashSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt : ℕ} {c0 : ℕ �
           book_fields (len := len) ha (hI1.rows a) hwle h
         simp only [setCash_tk, setCash_pay, setCash_units, setCash_lots, setCash_trd, setCash_need]
           at f2 f3 f4 f5 f6 f7 f8 f9 f10 f11
-        refine ⟨book_inv ha hI1 hwle h, ?_, ?_, ?_, f2, f3, f4, f5, ?_, ?_⟩
+        refine ⟨book_inv ha hI1 hwle (hg.net_le hp) h, ?_, ?_, ?_, f2, f3, f4, f5, ?_, ?_⟩
         · intro j
           rw [f1, f5, setCash_cash]
           rcases eq_or_ne j a with rfl | hj
@@ -1048,7 +1064,7 @@ theorem unitSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt s : ℕ} {c0 : ℕ
       rw [hm] at h
       obtain ⟨f1, f2, f3, f4, f5, f6, f7, f8, f9, f10, f11⟩ :=
         book_fields (len := len) ha (hI.rows a) le_rfl h
-      refine ⟨book_inv ha hI le_rfl h, ?_, ?_, ?_, ?_, ?_, ?_⟩
+      refine ⟨book_inv ha hI le_rfl (Nat.zero_le _) h, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro j
         rw [f1, f5]
         by_cases hj : j = a
@@ -1115,7 +1131,7 @@ theorem unitSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt s : ℕ} {c0 : ℕ
       have hheld' : ∀ j t, m'.held tx j t = if j = a ∧ t = s then m.held tx a s - n else m.held tx j t := by
         intro j t; rw [hmheld, held1]
       have hEnd : (take = v → n = m.held tx a s ∧ p = v) → True := fun _ => trivial
-      refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, hnl, ?_, ?_⟩
+      refine ⟨⟨?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, hnl, ?_, ?_⟩
       · intro j
         rcases eq_or_ne j a with rfl | hj
         · rw [f7, f8]; have := hI.rows j; omega
@@ -1126,6 +1142,11 @@ theorem unitSleeve_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt s : ℕ} {c0 : ℕ
         by_cases hc : take - w < m.need
         · rw [ite_eq_left hc]; omega
         · rw [ite_eq_right hc]; omega
+      · have hnn := hI.need
+        have hnb := hI.net
+        have f10' : netSum len m' = netSum len m + (take - w) := f10
+        have := hgo.net_le hpt
+        rw [f10']; omega
       · intro j t ht
         simp only [hheld', hm'pay, pay1]
         by_cases hjt : j = a ∧ t = s
@@ -1365,9 +1386,10 @@ theorem account_empty {tx a rt : ℕ} {q : ℕ → ℕ} {m m' : MS} (hz : m.cash
 theorem Inv.start (tx : ℕ) (q : ℕ → ℕ) (len : ℕ) (m : MS) (htk : ∀ j, m.tk j = (0, 0))
     (hpay : ∀ j s, m.pay j s = 0) (htrd : ∀ s, m.trd s = 0) :
     Inv tx q len (m.held tx) m.need m ∧ Cons m.cash m := by
-  refine ⟨⟨fun j => by simp [htk], ?_, fun j s _ => Or.inl ⟨rfl, hpay j s⟩, fun s _ => by rw [htrd, hpay]⟩,
-    fun j => by simp [htk, hpay]⟩
-  simp [netSum, htk]
+  refine ⟨⟨fun j => by simp [htk], ?_, ?_, fun j s _ => Or.inl ⟨rfl, hpay j s⟩,
+    fun s _ => by rw [htrd, hpay]⟩, fun j => by simp [htk, hpay]⟩
+  · simp [netSum, htk]
+  · simp [netSum, htk]
 
 /-- The whole draw, over the accounts in the order given. -/
 theorem draw_inv {tx : ℕ} {q : ℕ → ℕ} {len : ℕ} {rt : ℕ → ℕ} {c0 : ℕ → ℕ} {h0 : ℕ → ℕ → ℕ}
@@ -2788,6 +2810,8 @@ theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
           (rowOf d.taken.val j).2 ≤ (rowOf d.taken.val j).1) ∧
         d.unfunded.val = need.val - ∑ j ∈ Finset.range accounts.val.length,
           ((rowOf d.taken.val j).1 - (rowOf d.taken.val j).2) ∧
+        (∑ j ∈ Finset.range accounts.val.length,
+          ((rowOf d.taken.val j).1 - (rowOf d.taken.val j).2)) ≤ need.val ∧
         (∀ j < accounts.val.length, (∀ x ∈ order.val, x.val ≠ j) →
           cashAt p.2.1.val j = cashAt accounts.val j ∧
           (∀ s < 2, unitsOf p.2.1.val j s = unitsOf accounts.val j s) ∧
@@ -2861,11 +2885,13 @@ theorem draw_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
     simp only [ordL, List.drop_zero, List.mem_map] at hmem
     obtain ⟨x, hx, rfl⟩ := hmem
     exact hj x hx rfl
-  refine ⟨hlen, hlenT, fun j hj => by rw [hrow j hj]; exact hI.rows j, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨hlen, hlenT, fun j hj => by rw [hrow j hj]; exact hI.rows j, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [hunf, hI.need]
     show _ = need.val - _
     congr 1
     exact Finset.sum_congr rfl fun j hj => by rw [hrow j (Finset.mem_range.1 hj)]
+  · have := hI.net
+    refine le_of_eq_of_le (Finset.sum_congr rfl fun j hj => by rw [hrow j (Finset.mem_range.1 hj)]) this
   · intro j hj hno
     obtain ⟨o1, o2, o3, o4, o5⟩ := hother j (hnotin j hno)
     refine ⟨?_, fun s hs => ?_, ?_⟩

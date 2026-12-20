@@ -608,6 +608,8 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
         (∀ j < cash.accounts.val.length, t.withheld.val[j]!.val ≤ gross j) ∧
         t.unfunded.val = need.val.toNat - ∑ j ∈ Finset.range cash.accounts.val.length,
           (gross j - t.withheld.val[j]!.val) ∧
+        (∑ j ∈ Finset.range cash.accounts.val.length, (gross j - t.withheld.val[j]!.val)) ≤
+          need.val.toNat ∧
         (∀ j < cash.accounts.val.length,
           cashAt p.2.1.accounts.val j + gross j = cashAt cash.accounts.val j + paid j 0 + paid j 1) ∧
         (∀ j < cash.accounts.val.length, (∀ x ∈ order.val, x.val ≠ j) →
@@ -674,7 +676,7 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
       obtain ⟨⟨t', ht', hu, hwh, hfee⟩, hacc, hov, hbill⟩ := hsome c hfv
       rw [ht'] at hpt
       cases hpt
-      obtain ⟨hlenA, hlenT, hrows, hunf, hout, hlotsOut, hunits, ⟨paid, hcons, hsl, htr⟩, hempty⟩ :=
+      obtain ⟨hlenA, hlenT, hrows, hunf, hnetle, hout, hlotsOut, hunits, ⟨paid, hcons, hsl, htr⟩, hempty⟩ :=
         hdl d rfl
       obtain ⟨hwhl, ds, hds, hwv⟩ := cfLoop_ok annual.on level.val pretax.val people.val d.taken.val 0
         ⟨rowsOf annual.benefits, annual.withheld.val, [], true⟩ hs1
@@ -692,13 +694,15 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
             (if 0 < (rowOf d.taken.val i).1 ∧ pretax.val[0 + i]! = true then ds (0 + i) else 0)
             else 0) := by
         rw [hAn.2.2.2]; exact hwv
-      refine ⟨fun j => (rowOf d.taken.val j).1, paid, htw, fun j hj => ?_, ?_, fun j hj => ?_,
+      refine ⟨fun j => (rowOf d.taken.val j).1, paid, htw, fun j hj => ?_, ?_, ?_, fun j hj => ?_,
         fun j hj hno => ?_, fun j hj s hs => ?_, fun hno => ?_, fun h x hx => ?_, ?_, ?_, hov,
         hAn.1, fun hoff => ?_, fun hon => ?_⟩
       · rw [hrw j hj]; exact hrows j hj
       · rw [hu, hunf, hnv]
         congr 1
         exact Finset.sum_congr rfl fun j hj => by rw [hrw j (Finset.mem_range.1 hj)]
+      · rw [← hnv]
+        exact le_of_eq_of_le (Finset.sum_congr rfl fun j hj => by rw [hrw j (Finset.mem_range.1 hj)]) hnetle
       · rw [hacc]; exact hcons j hj
       · obtain ⟨c1, c2, c3⟩ := hout j hj hno
         refine ⟨by rw [hacc]; exact c1, fun s hs => by rw [hacc]; exact c2 s hs, by simp [c3], ?_⟩
@@ -924,10 +928,9 @@ asked or the cash allows, whichever is less; a flexible payment is made only whe
 one was made in full, an extra one only when both were.
 (b) Money: with a surplus (`nd ≤ 0`) nothing is drawn, withheld or charged, and the income is
 the bill, the payments and what was banked in the taxable account. With a need, the net drawn
-(`gross` less what was withheld, summed over the accounts) and the unfunded part make up the
-bill and the payments, less what the draw took past the need (the unfunded part is the need
-less the net, not below zero, and the net can pass the need, by the rounding of the gross-up,
-which nothing here bounds).
+(`gross` less what was withheld, summed over the accounts) never passes the need, the unfunded
+part is the need less the net, and income + net drawn + unfunded = bill + essential + flexible
++ extra, exactly.
 (c) Arrears: what `carry` does with the unfunded part, as `carry_laws` says; the overdue part
 is what was carried and is never more than the bill, which is the fee (held to the range of the
 bill) and what was carried.
@@ -985,11 +988,11 @@ theorem ledger_pay_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
                   (quoteAt quote s) (paid j s))) ∧
             u = (NeedOf (PaidOf avail income.val cash.bill.val asked) income.val cash.bill.val).toNat -
               ∑ j ∈ Finset.range cash.accounts.val.length, (gross j - pay.withheld.val[j]!.val) ∧
+            (∑ j ∈ Finset.range cash.accounts.val.length, (gross j - pay.withheld.val[j]!.val)) ≤
+              (NeedOf (PaidOf avail income.val cash.bill.val asked) income.val cash.bill.val).toNat ∧
             (income.val : ℤ) + ((∑ j ∈ Finset.range cash.accounts.val.length,
                 (gross j - pay.withheld.val[j]!.val) : ℕ) : ℤ) + u =
-              cash.bill.val + ((pay.essential.val + pay.flexible.val + pay.extra.val : ℕ) : ℤ) +
-                ((∑ j ∈ Finset.range cash.accounts.val.length, (gross j - pay.withheld.val[j]!.val) -
-                  (NeedOf (PaidOf avail income.val cash.bill.val asked) income.val cash.bill.val).toNat : ℕ) : ℤ)) ∧
+              cash.bill.val + ((pay.essential.val + pay.flexible.val + pay.extra.val : ℕ) : ℤ)) ∧
         -- (c)
         CarryLaws cash.bill.val cash.overdue.val u ∧
         pay.unfunded.val = u - olderV cash.bill.val cash.overdue.val u ∧
@@ -1104,7 +1107,7 @@ theorem ledger_pay_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
         rw [hceq] at hcl
         replace hcl := (WP.spec_ok _).mp hcl
         dsimp only at hcl
-        obtain ⟨gross, paid, hwl, hwg, hunf, hcons, -, hsl, -, -, hfeeq, hbl, hov2, -, -, -⟩ :=
+        obtain ⟨gross, paid, hwl, hwg, hunf, hnetl, hcons, -, hsl, -, -, hfeeq, hbl, hov2, -, -, -⟩ :=
           hcl hgt tk rfl
         have hov1 : cash1.overdue = cash.overdue := hov2
         have hb1 : cash1.bill.val = clampV (tk.fee.val : ℤ) := by
@@ -1113,7 +1116,7 @@ theorem ledger_pay_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
           rw [hfe, hb1]
         have hclamp : 0 ≤ clampV (pay.fee.val : ℤ) := by
           simp only [clampV, lo, hi]; omega
-        refine ⟨fun h => absurd h (by omega), fun _ => ⟨gross, paid, ?_, ?_, ?_, ?_, ?_⟩, hcar,
+        refine ⟨fun h => absurd h (by omega), fun _ => ⟨gross, paid, ?_, ?_, ?_, ?_, ?_, ?_⟩, hcar,
           ?_, ?_, ?_, ?_, fun hd => ?_⟩
         · rw [hwi]; exact hwg
         · intro j hj
@@ -1121,6 +1124,7 @@ theorem ledger_pay_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
         · intro j hj s hs
           rw [hacc, hlots]; exact hsl j hj s hs
         · rw [hwi]; exact hunf
+        · rw [hwi]; exact hnetl
         · rw [hwi]; omega
         · rw [hu, hov1]
         · exact hover

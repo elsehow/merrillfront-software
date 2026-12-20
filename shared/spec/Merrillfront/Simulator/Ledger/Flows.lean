@@ -66,6 +66,26 @@ theorem netN_succ {g r : ℕ} (hr : r ≤ rate) : netN g r ≤ netN (g + 1) r :=
   rw [show (g + 1) * r = g * r + r by ring]
   omega
 
+/-- One more cent of gross leaves at most one more cent of net (the withholding never falls). -/
+theorem netN_succ_le {g r : ℕ} (hr : r ≤ rate) : netN (g + 1) r ≤ netN g r + 1 := by
+  have a := nearest_mono rate rate_pos (show g * r ≤ (g + 1) * r by nlinarith)
+  have b : nearest (g * r) rate ≤ g := by
+    have := nearest_mono rate rate_pos (show g * r ≤ g * rate from Nat.mul_le_mul_left g hr)
+    rwa [nearest_mul _ _ rate_pos] at this
+  unfold netN
+  omega
+
+/-- The least gross whose net covers a need has exactly that net: the net rises by at most a cent
+for each cent of gross. -/
+theorem netN_exact {g r need : ℕ} (hr : r ≤ rate) (hc : need ≤ netN g r)
+    (hl : ∀ h < g, netN h r < need) : netN g r = need := by
+  rcases g with _ | g
+  · have : netN 0 r = 0 := by simp [netN, nearest, rate]
+    omega
+  · have := hl g (by omega)
+    have := netN_succ_le (g := g) hr
+    omega
+
 theorem netN_mono {g g' r : ℕ} (hr : r ≤ rate) (h : g ≤ g') : netN g r ≤ netN g' r := by
   induction g', h using Nat.le_induction with
   | base => exact le_rfl
