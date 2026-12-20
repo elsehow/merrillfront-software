@@ -156,3 +156,5 @@ public import Merrillfront.Simulator.Ledger.PayPosts
 public import Merrillfront.Simulator.Ledger.Total
 public import Merrillfront.Simulator.Ledger.Lots
 public import Merrillfront.Simulator.Ledger.LotsSale
+public import Merrillfront.Simulator.Ledger.LotsOpening
+public import Merrillfront.Simulator.Ledger.LotsSort
