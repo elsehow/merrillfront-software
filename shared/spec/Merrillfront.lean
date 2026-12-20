@@ -167,3 +167,5 @@ public import Merrillfront.Simulator.Ledger.LotsLoops
 public import Merrillfront.Simulator.Ledger.LotsPassFinal
 public import Merrillfront.Simulator.Ledger.LotsPassSpec
 public import Merrillfront.Simulator.Ledger.LotsBequest
+public import Merrillfront.Simulator.Ledger.Corr
+public import Merrillfront.Simulator.Ledger.TiePay

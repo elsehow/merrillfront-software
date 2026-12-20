@@ -431,6 +431,8 @@ the withdrawals, a history the books run, and what is left unpaid. An order
 carries a proof that it lists no account twice, so one that would draw on the
 same cash twice cannot be written down.
 
+The month's first tax payment and then its spending are paid first out of the month's income (`Books.fundAbove`, `Household.spendFrom`): each account the income was deposited into, in the order it was paid, gives what it holds above its cash before the income, and the order pays the rest; what is left of the income stays where it was paid.
+
 | Claim | Where |
 | --- | --- |
 | A reserved account is never touched: it keeps its cash, and no share and no record moves. | `Books.fund_reserved` |

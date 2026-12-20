@@ -916,6 +916,120 @@ theorem spend_unpaid_le (h : Household Jurisdiction Person Account Security Wrap
     (order : FundingOrder Account) (due : ℕ) : (h.spend order due).2.2 ≤ due :=
   (h.spend_moved order due).2.1
 
+/-- The accounts a history deposits into, each once, in the order first deposited into. -/
+def sourcesOf (ops : List (Books.Op Jurisdiction Person Account Security)) : List Account :=
+  (ops.filterMap fun
+    | .deposit account _ => some account
+    | _ => none).dedup
+
+/-- **Pay `due` first from the month's income, then from the accounts `order` lists** (`spend`): each
+of the accounts `sources` (those the income was deposited into, in the order it was paid, but for
+those the order does not list) gives what it holds above `floor`, its cash before the income, or what is
+still due, whichever is less; the order pays what is left. What is left of the income stays in the
+account it was paid into. Gives the household after, the withdrawals and what is left unpaid. With no
+income (`sources = []`) this is `spend`. -/
+def spendFrom (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (sources : List Account) (due : ℕ) (method : FundingMethod := .ordered) :
+    Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security) × ℕ :=
+  let draw := h.books.fundAbove floor (sources.filter fun account => decide (account ∈ order.accounts)) due
+  let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
+    { h with books := ((h.books.run draw.1).map (·.1)).getD h.books }
+  let rest := income.spend order draw.2 method
+  (rest.1, draw.1 ++ rest.2.1, rest.2.2)
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- **With no income, spending is as it was.** -/
+theorem spendFrom_nil (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (due : ℕ) (method : FundingMethod := .ordered) :
+    h.spendFrom order floor [] due method = h.spend order due method := by
+  simp [spendFrom, Books.fundAbove, Books.run]
+
+omit [DecidableEq Person] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction] [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+theorem sourcesOf_nodup (ops : List (Books.Op Jurisdiction Person Account Security)) :
+    (sourcesOf ops).Nodup := List.nodup_dedup _
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- Spending from the income first withdraws what was due less what is left unpaid, never more than
+was due, and realizes nothing. Facts, heirs and holdings stay. The income's accounts are each listed once. -/
+theorem spendFrom_moved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) (method : FundingMethod := .ordered) :
+    let spent := h.spendFrom order floor sources due method
+    Moved h spent.1 spent.2.1 0 (due - spent.2.2) ∧ spent.2.2 ≤ due ∧ spent.1.facts = h.facts ∧
+      spent.1.heirs = h.heirs ∧ spent.1.books.holdings.holding = h.books.holdings.holding := by
+  intro spent
+  set xs := sources.filter fun account => decide (account ∈ order.accounts) with xs_def
+  obtain ⟨after, ran, -, -, -, -⟩ := h.books.run_fundAbove floor xs (once.filter _) due
+  have paid := h.books.fundAbove_paid floor xs due
+  have withdraws := h.books.fundAbove_withdraws floor xs due
+  let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
+    { h with books := ((h.books.run (h.books.fundAbove floor xs due).1).map (·.1)).getD h.books }
+  have books : income.books = after := by simp [income, ran]
+  have moved₁ : Moved h income (h.books.fundAbove floor xs due).1 0 ((h.books.fundAbove floor xs due).1.map Books.Op.withdrawn).sum := by
+    refine ⟨?_, fun op mem => ?_, List.sum_eq_zero fun x mem => ?_, rfl, rfl⟩
+    · rw [books]
+      exact Books.Recorded.of_run h.register ran fun _ _ => rfl
+    · obtain ⟨_, _, rfl⟩ := withdraws op mem
+      exact rfl
+    · obtain ⟨op, op_mem, rfl⟩ := List.mem_map.mp mem
+      obtain ⟨_, _, rfl⟩ := withdraws op op_mem
+      rfl
+  have holding₁ : income.books.holdings.holding = h.books.holdings.holding := by
+    rw [books]
+    refine Books.holding_run _ _ _ _ ran fun op mem holding is => ?_
+    obtain ⟨_, _, rfl⟩ := withdraws op mem
+    cases is
+  obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := income.spend_moved order (h.books.fundAbove floor xs due).2 method
+  have is : spent = ((income.spend order (h.books.fundAbove floor xs due).2 method).1,
+      (h.books.fundAbove floor xs due).1 ++ (income.spend order (h.books.fundAbove floor xs due).2 method).2.1,
+      (income.spend order (h.books.fundAbove floor xs due).2 method).2.2) := rfl
+  rw [is]
+  dsimp only
+  refine ⟨(moved₁.trans moved₂).congr (by omega) (by omega), by omega, facts₂, heirs₂, holding₂.trans holding₁⟩
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- Spending from the income first, in the order, changes no record, no register and no share, and
+touches no account the order does not list. -/
+theorem spendFrom_books (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) :
+    let spent := h.spendFrom order floor sources due
+    spent.1.books.records = h.books.records ∧ spent.1.books.holdings.lots = h.books.holdings.lots ∧
+      spent.1.register = h.register ∧
+      ∀ account ∉ order.accounts, spent.1.books.holdings.cash account = h.books.holdings.cash account := by
+  intro spent
+  set xs := sources.filter fun account => decide (account ∈ order.accounts) with xs_def
+  obtain ⟨after, ran, lots, records, kept, -⟩ := h.books.run_fundAbove floor xs (once.filter _) due
+  let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
+    { h with books := ((h.books.run (h.books.fundAbove floor xs due).1).map (·.1)).getD h.books }
+  have books : income.books = after := by simp [income, ran]
+  obtain ⟨funded, ran₂, lots₂, records₂, kept₂, -⟩ :=
+    Books.run_fund income.books order.accounts order.once (h.books.fundAbove floor xs due).2
+  have spent_books : spent.1.books = funded := by simp [spent, spendFrom, Household.spend, Books.fundBy, ran₂, income, xs]
+  refine ⟨?_, ?_, rfl, fun account out => ?_⟩
+  · rw [spent_books, records₂, books, records]
+  · rw [spent_books, lots₂, books, lots]
+  · rw [spent_books, kept₂ account out, books, kept account (fun found => out (by
+      have := (List.mem_filter.mp found).2
+      simpa using this))]
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- Spending from the income first, by any method, touches no account the order does not list. -/
+theorem spendFrom_reserved (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (floor : Account → ℕ) (sources : List Account) (once : sources.Nodup) (due : ℕ) (method : FundingMethod) :
+    ∀ account ∉ order.accounts, (h.spendFrom order floor sources due method).1.books.holdings.cash account =
+      h.books.holdings.cash account := by
+  intro account out
+  set xs := sources.filter fun account => decide (account ∈ order.accounts) with xs_def
+  obtain ⟨after, ran, -, -, kept, -⟩ := h.books.run_fundAbove floor xs (once.filter _) due
+  let income : Household Jurisdiction Person Account Security Wrapper Status Item Carry :=
+    { h with books := ((h.books.run (h.books.fundAbove floor xs due).1).map (·.1)).getD h.books }
+  have books : income.books = after := by simp [income, ran]
+  obtain ⟨funded, ran₂, kept₂, -⟩ := income.books.run_fundBy method order (h.books.fundAbove floor xs due).2
+  have spent_books : (h.spendFrom order floor sources due method).1.books = funded := by
+    simp [spendFrom, Household.spend, ran₂, income, xs]
+  rw [spent_books, kept₂ account out, books, kept account (fun found => out (by
+    have := (List.mem_filter.mp found).2
+    simpa using this))]
+
 /-- **Make the contributions `cs` on `date`**: each moves as much of its amount
 as its source holds into its plan, never refused, reported to the plan's
 owners. Gives the household after, the history, the payments and what was
@@ -1147,6 +1261,95 @@ theorem payTaxes_reserved (order : FundingOrder Account) (quote : Date → Secur
         simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
     simp only [payTaxes]
     rw [payTaxes_reserved order quote rest _ account out, deposited, spent, kept account out]
+
+/-- **Pay each of `dues` in turn, first from the month's income** (`spendFrom`), then as `payTaxes`: what
+is due is withdrawn from the accounts `sources` above `floor`, then from the order; what is left unpaid
+is reported; a balance the country refunds is deposited in the order's first account, and counts as
+that account's income if it is one of the `sources`. With no income this is `payTaxes`. -/
+def payTaxesFrom (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (order : FundingOrder Account)
+    (quote : Date → Security → ℕ) (floor : Account → ℕ) (sources : List Account) :
+    List (TaxDue Jurisdiction) →
+      Household Jurisdiction Person Account Security Wrapper Status Item Carry ×
+        List (Books.Op Jurisdiction Person Account Security) × List (Payment Person Account Item) × List (TaxPaid Jurisdiction)
+  | [] => (h, [], [], [])
+  | d :: rest =>
+    let spent := h.spendFrom order floor sources d.amount.toNat
+    let refunded := spent.1.depositIn order (-d.amount).toNat
+    let later := refunded.1.payTaxesFrom order quote floor sources rest
+    (later.1, spent.2.1 ++ refunded.2 ++ later.2.1, h.drawn (quote d.date) d.date spent.2.1 ++ later.2.2.1,
+      ⟨d, ⟨d.amount.toNat - spent.2.2, spent.2.2⟩, (refunded.2.map Books.Op.deposited).sum⟩ :: later.2.2.2)
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- **With no income, paying tax is as it was.** -/
+theorem payTaxesFrom_nil (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ) :
+    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
+      h.payTaxesFrom order quote floor [] dues = h.payTaxes order quote dues
+  | [], h => rfl
+  | d :: rest, h => by
+    simp only [payTaxesFrom, payTaxes, spendFrom_nil, payTaxesFrom_nil order quote floor rest]
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- **Paying tax from the income first moves only cash**, as `payTaxes_moved` says of paying from the
+order. -/
+theorem payTaxesFrom_moved (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
+    (sources : List Account) (once : sources.Nodup) :
+    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
+      let paid := h.payTaxesFrom order quote floor sources dues
+      Moved h paid.1 paid.2.1 (paid.2.2.2.map (·.refunded)).sum (paid.2.2.2.map (·.spent.paid)).sum ∧
+        paid.1.books.records = h.books.records ∧ paid.1.books.holdings.lots = h.books.holdings.lots ∧
+        paid.1.books.holdings.holding = h.books.holdings.holding ∧ paid.1.register = h.register ∧
+        paid.1.facts = h.facts ∧ paid.1.heirs = h.heirs ∧ paid.2.2.2.map (·.owed) = dues ∧
+        (∀ p ∈ paid.2.2.2, p.spent.due = p.owed.amount.toNat ∧
+          (order.accounts ≠ [] → p.refunded = (-p.owed.amount).toNat)) ∧
+        ∀ account ∉ order.accounts, paid.1.books.holdings.cash account = h.books.holdings.cash account
+  | [], h => ⟨Moved.refl h, rfl, rfl, rfl, rfl, rfl, rfl, rfl, by simp [payTaxesFrom], fun _ _ => rfl⟩
+  | d :: rest, h => by
+    obtain ⟨moved₁, unpaid, facts₁, heirs₁, holding₁⟩ := h.spendFrom_moved order floor sources once d.amount.toNat
+    obtain ⟨records₁, lots₁, register₁, kept₁⟩ := h.spendFrom_books order floor sources once d.amount.toNat
+    obtain ⟨moved₂, records₂, lots₂, holding₂, register₂, facts₂, heirs₂⟩ :=
+      (h.spendFrom order floor sources d.amount.toNat).1.depositIn_moved order (-d.amount).toNat
+    obtain ⟨moved₃, records₃, lots₃, holding₃, register₃, facts₃, heirs₃, owed₃, each₃, kept₃⟩ :=
+      payTaxesFrom_moved order quote floor sources once rest
+        ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1
+    have deposited : ∀ account ∉ order.accounts,
+        ((h.spendFrom order floor sources d.amount.toNat).1.depositIn order (-d.amount).toNat).1.books.holdings.cash account =
+          (h.spendFrom order floor sources d.amount.toNat).1.books.holdings.cash account := by
+      intro account out
+      cases first : order.accounts.head? with
+      | none => simp [Household.depositIn, first, Books.run]
+      | some other =>
+        have : account ≠ other := fun same => out (same ▸ List.mem_of_mem_head? first)
+        simp [Household.depositIn, first, Books.run, Books.step, Books.deposit, Holdings.deposit, this]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · refine ((moved₁.trans moved₂).trans moved₃).congr ?_ ?_ <;>
+        simp only [payTaxesFrom, List.map_cons, List.sum_cons] <;> omega
+    · simp only [payTaxesFrom]; rw [records₃, records₂, records₁]
+    · simp only [payTaxesFrom]; rw [lots₃, lots₂, lots₁]
+    · simp only [payTaxesFrom]; rw [holding₃, holding₂, holding₁]
+    · simp only [payTaxesFrom]; rw [register₃, register₂, register₁]
+    · simp only [payTaxesFrom]; rw [facts₃, facts₂, facts₁]
+    · simp only [payTaxesFrom]; rw [heirs₃, heirs₂, heirs₁]
+    · simp only [payTaxesFrom, List.map_cons, owed₃]
+    · intro p mem
+      simp only [payTaxesFrom, List.mem_cons] at mem
+      rcases mem with rfl | mem
+      · refine ⟨by simp only [Spent.due]; omega, fun named => ?_⟩
+        obtain ⟨first, others, is⟩ := List.exists_cons_of_ne_nil named
+        simp [Household.depositIn, is, Books.Op.deposited]
+      · exact each₃ p mem
+    · intro account out
+      simp only [payTaxesFrom]
+      rw [kept₃ account out, deposited account out, kept₁ account out]
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- Paying tax from the income first pays nothing in to anyone. -/
+theorem payTaxesFrom_paidIn (order : FundingOrder Account) (quote : Date → Security → ℕ) (floor : Account → ℕ)
+    (sources : List Account) :
+    ∀ (dues : List (TaxDue Jurisdiction)) (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry),
+      ((h.payTaxesFrom order quote floor sources dues).2.2.1.map Payment.paidIn).sum = 0
+  | [], h => rfl
+  | d :: rest, h => by
+    simp only [payTaxesFrom, List.map_append, List.sum_append, drawn_paidIn, payTaxesFrom_paidIn order quote floor sources rest, Nat.add_zero]
 
 omit [FinEnum Person] [FinEnum Account] in
 /-- Settling moves the books by its matches, which bring nothing in. Facts,

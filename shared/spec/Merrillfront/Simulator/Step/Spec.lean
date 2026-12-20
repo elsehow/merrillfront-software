@@ -160,12 +160,14 @@ withdrawals, on the basket's day, if it is in the month, each withdrawal only
 from a plan (`Household.makes`), what is withheld from it paid on account of
 the owners' tax; the month's income, from outside and from the shares held,
 each deposited in its account, what is dated on or before the action's day
-(`Action.day`) first; the month's tax payments, each from the funding order on
-its day, what is not paid left unpaid: first what was carried unpaid from the
+(`Action.day`) first; the month's tax payments, each on its day, paid first out of
+the income just deposited (each account it was deposited into, in the order it was paid, gives what it
+holds above what it held before it, `Household.spendFrom`) and then from the funding order, what is not
+paid left unpaid: first what was carried unpaid from the
 months before, then the fresh dues dated on or before that day, each
 country's instalments whose days are in the month (`Laws.instalments`) and
 each balance due in it (`Laws.balances`), a balance refunded deposited
-(`Laws.dues`); the spending, essentials and flexible together, what is paid
+(`Laws.dues`); the spending, essentials and flexible together, paid the same way, what is paid
 going to essentials first, on that day; the rest of the month's income, so it
 pays for the next month's spending; the rest of the month's tax payments; each life
 event; and the settling on the first day of the next month. What a payment
@@ -192,8 +194,10 @@ def step (plans : Plans Jurisdiction Wrapper) (identical : Jurisdiction → Secu
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
     let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
-    let first := income.1.payTaxes order o.quote (h.owed ++ dues.filter (early ·.date))
-    let spent := first.1.spend order (h.plan.essentials month + a.flexible) a.spending
+    let first := income.1.payTaxesFrom order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.owed ++ dues.filter (early ·.date))
+    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
     let died := second.1.liveAll law o.quote o.events
@@ -259,8 +263,10 @@ theorem step_moved :
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
     let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
-    let first := income.1.payTaxes order o.quote (h.owed ++ dues.filter (early ·.date))
-    let spent := first.1.spend order (h.plan.essentials month + a.flexible) a.spending
+    let first := income.1.payTaxesFrom order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.owed ++ dues.filter (early ·.date))
+    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
     let died := second.1.liveAll law o.quote o.events
@@ -288,9 +294,11 @@ theorem step_moved :
   obtain ⟨moved₆, net, -, paidIn, facts₆, heirs₆, holding₆⟩ :=
     Household.withdraw_moved (o.quote a.date) a.date (a.withdrawals.filter (h.makes plans month a)) given.1
   obtain ⟨moved₈, gross₈, facts₈, heirs₈, holding₈⟩ := Household.receive_moved taken.1 (o.pays.filter (early ·.date)) (o.payouts.filter (early ·.date))
-  obtain ⟨moved₇, -, -, holding₇, -, facts₇, heirs₇, owed₇, each₇⟩ :=
-    Household.payTaxes_moved order o.quote (h.owed ++ dues.filter (early ·.date)) income.1
-  obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := first.1.spend_moved order (h.plan.essentials month + a.flexible) a.spending
+  obtain ⟨moved₇, -, -, holding₇, -, facts₇, heirs₇, owed₇, each₇, -⟩ :=
+    Household.payTaxesFrom_moved order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (Household.sourcesOf_nodup _) (h.owed ++ dues.filter (early ·.date)) income.1
+  obtain ⟨moved₂, le, facts₂, heirs₂, holding₂⟩ := first.1.spendFrom_moved order taken.1.books.holdings.cash
+    (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible) a.spending
   obtain ⟨moved₃, gross, facts₃, heirs₃, holding₃⟩ := Household.receive_moved spent.1 later.1 later.2
   obtain ⟨moved₉, -, -, holding₉, -, facts₉, heirs₉, owed₉, each₉⟩ :=
     Household.payTaxes_moved order o.quote (dues.filter (!early ·.date)) received.1
@@ -414,8 +422,10 @@ theorem step_taxed :
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
     let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
-    let first := income.1.payTaxes order o.quote (h.owed ++ dues.filter (early ·.date))
-    let spent := first.1.spend order (h.plan.essentials month + a.flexible) a.spending
+    let first := income.1.payTaxesFrom order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.owed ++ dues.filter (early ·.date))
+    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
     let died := second.1.liveAll law o.quote o.events
@@ -461,7 +471,7 @@ theorem step_taxed :
       received.2.2.1 ++ second.2.2.1 := rfl
   have g0 : (given.2.2.1.map Payment.paidIn).sum = 0 :=
     (Household.contribute_moved a.date (a.contributionsIn month) basket.1).2.1
-  have f0 : (first.2.2.1.map Payment.paidIn).sum = 0 := Household.payTaxes_paidIn _ _ _ _
+  have f0 : (first.2.2.1.map Payment.paidIn).sum = 0 := Household.payTaxesFrom_paidIn _ _ _ _ _ _
   have s0 : (second.2.2.1.map Payment.paidIn).sum = 0 := Household.payTaxes_paidIn _ _ _ _
   have d0 : ((first.1.drawn (o.quote (a.day month)) (a.day month) spent.2.1).map Payment.paidIn).sum = 0 :=
     Household.drawn_paidIn _ _ _ _
@@ -729,11 +739,13 @@ theorem step_records (assess' : Assess Jurisdiction Person Account Security Wrap
   let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
   let dues' := Laws.dues month law before h.assessed known' h.taxPaid withheld h.owed
   let rest := fun (ds : List (TaxDue Jurisdiction)) =>
-    Household.afterIncome income.1 order o.quote (h.plan.essentials month + a.flexible) a.spending later.1 later.2
+    Household.afterIncome income.1 order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending later.1 later.2
       law o.events identical (month + 1).first (h.owed ++ ds.filter (early ·.date)) (ds.filter (!early ·.date))
   have e : after.books = (rest dues).books ∧ after.register = (rest dues).register := ⟨rfl, rfl⟩
   have e' : after'.books = (rest dues').books ∧ after'.register = (rest dues').register := ⟨rfl, rfl⟩
-  obtain ⟨c, books, register, -⟩ := Household.afterIncome_alike income.1 order o.quote (h.plan.essentials month + a.flexible)
+  obtain ⟨c, books, register, -⟩ := Household.afterIncome_alike income.1 order o.quote taken.1.books.holdings.cash
+    (Household.sourcesOf income.2.1) (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible)
     a.spending later.1 later.2 law o.events identical (month + 1).first (h.owed ++ dues.filter (early ·.date))
     (h.owed ++ dues'.filter (early ·.date)) (dues.filter (!early ·.date)) (dues'.filter (!early ·.date))
   have books : (rest dues').books = (rest dues).books.withCash c := books
@@ -833,8 +845,10 @@ theorem step_plans :
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
     let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
-    let first := income.1.payTaxes order o.quote (h.owed ++ dues.filter (early ·.date))
-    let spent := first.1.spend order (h.plan.essentials month + a.flexible) a.spending
+    let first := income.1.payTaxesFrom order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.owed ++ dues.filter (early ·.date))
+    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending
     let received := spent.1.receive later.1 later.2
     let second := received.1.payTaxes order o.quote (dues.filter (!early ·.date))
     (∀ account, account ∈ (h.funding plans a.funding).accounts ↔
@@ -849,12 +863,10 @@ theorem step_plans :
       have := ((FundingOrder.mem_skip _ _ _).mp mem).2
       simp_all
   refine ⟨fun account => FundingOrder.mem_skip _ _ _, fun account plan => ⟨?_, ?_, ?_⟩⟩
-  · show (income.1.payTaxes _ _ _).1.books.holdings.cash account = _
-    rw [Household.payTaxes_reserved _ _ _ _ account (out account plan)]
-  · obtain ⟨after, ran, kept, _⟩ := first.1.books.run_fundBy a.spending (h.funding plans a.funding)
-      (h.plan.essentials month + a.flexible)
-    have : spent.1.books = after := by simp [spent, Household.spend, order, ran]
-    rw [this, kept account (out account plan)]
+  · exact (Household.payTaxesFrom_moved order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (Household.sourcesOf_nodup _) (h.owed ++ dues.filter (early ·.date)) income.1).2.2.2.2.2.2.2.2.2 account (out account plan)
+  · exact Household.spendFrom_reserved first.1 order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (Household.sourcesOf_nodup _) (h.plan.essentials month + a.flexible) a.spending account (out account plan)
   · show (received.1.payTaxes _ _ _).1.books.holdings.cash account = _
     rw [Household.payTaxes_reserved _ _ _ _ account (out account plan)]
 
@@ -887,8 +899,10 @@ theorem step_spending_day :
     let later := (o.pays.filter (!early ·.date), o.payouts.filter (!early ·.date))
     let withheld := h.withheld ++ (taken.2.2.2.1 ++ income.2.2.2 ++ later.1.flatMap Pay.withholdings)
     let dues := Laws.dues month law before h.assessed known h.taxPaid withheld h.owed
-    let first := income.1.payTaxes order o.quote (h.owed ++ dues.filter (early ·.date))
-    let spent := first.1.spend order (h.plan.essentials month + a.flexible) a.spending
+    let first := income.1.payTaxesFrom order o.quote taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.owed ++ dues.filter (early ·.date))
+    let spent := first.1.spendFrom order taken.1.books.holdings.cash (Household.sourcesOf income.2.1)
+      (h.plan.essentials month + a.flexible) a.spending
     let drawn := first.1.drawn (Item := Item) (o.quote (a.day month)) (a.day month) spent.2.1
     (∀ p ∈ drawn, p.date = a.day month) ∧ (∀ p ∈ drawn, p ∈ (step plans identical assess month law before h a o).2.paid) ∧
       (a.day month).toMonth = month ∧ (a.date.toMonth = month → a.day month = a.date) := by

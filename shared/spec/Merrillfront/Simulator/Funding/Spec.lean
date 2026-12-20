@@ -293,5 +293,122 @@ theorem fund_consumed (b : Books Jurisdiction Person Account Security Wrapper) (
   have := fund_paid b order.accounts due
   exact ⟨after, ran, by omega, by omega⟩
 
+/-! ## Paying first from what came in -/
+
+/-- Pay `due` from the cash `accounts` hold above `floor`, in turn: each gives all it holds above its
+floor or what is still due, whichever is less (nothing if it holds no more than its floor). Gives the
+withdrawals, in order, and what is left unpaid. With the floor each account's cash before the month's
+income was deposited, this is the income paying first. -/
+def fundAbove (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ) :
+    List Account → ℕ → List (Op Jurisdiction Person Account Security) × ℕ
+  | [], due => ([], due)
+  | account :: rest, due =>
+    let paid := min due (b.holdings.cash account - floor account)
+    let later := b.fundAbove floor rest (due - paid)
+    (if paid = 0 then later.1 else .withdraw account paid :: later.1, later.2)
+
+omit [DecidableEq Jurisdiction] in
+/-- Funding from the cash above a floor reads only the cash of the accounts it is given. -/
+theorem fundAbove_congr (b b' : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ)
+    (accounts : List Account) (due : ℕ)
+    (same : ∀ account ∈ accounts, b.holdings.cash account = b'.holdings.cash account) :
+    b.fundAbove floor accounts due = b'.fundAbove floor accounts due := by
+  induction accounts generalizing due with
+  | nil => rfl
+  | cons first rest ih =>
+    have later := fun due => ih due fun other found => same other (List.mem_cons_of_mem _ found)
+    simp only [fundAbove, same first List.mem_cons_self, later]
+
+omit [DecidableEq Jurisdiction] in
+/-- With no account listed nothing is drawn. -/
+theorem fundAbove_nil (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ) (due : ℕ) :
+    b.fundAbove floor [] due = ([], due) := rfl
+
+omit [DecidableEq Jurisdiction] in
+/-- A funding from above a floor draws withdrawals. -/
+theorem fundAbove_withdraws (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ)
+    (accounts : List Account) (due : ℕ) :
+    ∀ op ∈ (b.fundAbove floor accounts due).1, ∃ account amount, op = .withdraw account amount := by
+  induction accounts generalizing due with
+  | nil => simp [fundAbove]
+  | cons first rest ih =>
+    intro op mem
+    simp only [fundAbove] at mem
+    split at mem
+    · exact ih _ op mem
+    · rcases List.mem_cons.mp mem with rfl | later
+      · exact ⟨_, _, rfl⟩
+      · exact ih _ op later
+
+omit [DecidableEq Jurisdiction] in
+/-- What is paid and what is left unpaid add up to what was due. -/
+theorem fundAbove_paid (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ)
+    (accounts : List Account) (due : ℕ) :
+    ((b.fundAbove floor accounts due).1.map Op.withdrawn).sum + (b.fundAbove floor accounts due).2 = due := by
+  induction accounts generalizing due with
+  | nil => simp [fundAbove]
+  | cons first rest ih =>
+    have later := ih (due - min due (b.holdings.cash first - floor first))
+    have := min_le_left due (b.holdings.cash first - floor first)
+    by_cases nothing : min due (b.holdings.cash first - floor first) = 0
+    · rw [nothing, Nat.sub_zero] at later
+      simpa [fundAbove, nothing] using later
+    · simp only [fundAbove, nothing, ite_false, List.map_cons, Op.withdrawn, List.sum_cons]
+      omega
+
+/-- What running the withdrawals of a funding from above a floor does, when each account is listed
+once: the books accept them and report nothing, no share and no record moves, an account not listed
+keeps its cash, and the household's cash falls by what they pay. -/
+theorem run_fundAbove (b : Books Jurisdiction Person Account Security Wrapper) (floor : Account → ℕ)
+    (accounts : List Account) (once : accounts.Nodup) (due : ℕ) :
+    ∃ after, b.run (b.fundAbove floor accounts due).1 = some (after, 0) ∧ after.holdings.lots = b.holdings.lots ∧
+      after.records = b.records ∧ (∀ account ∉ accounts, after.holdings.cash account = b.holdings.cash account) ∧
+      after.holdings.totalCash + ((b.fundAbove floor accounts due).1.map Op.withdrawn).sum = b.holdings.totalCash := by
+  induction accounts generalizing b due with
+  | nil => exact ⟨b, rfl, rfl, rfl, fun _ _ => rfl, by simp [fundAbove]⟩
+  | cons first rest ih =>
+    obtain ⟨first_once, rest_once⟩ := List.nodup_cons.mp once
+    by_cases nothing : min due (b.holdings.cash first - floor first) = 0
+    · obtain ⟨after, ran, lots, records, kept, total⟩ := ih b rest_once due
+      have fund_eq : b.fundAbove floor (first :: rest) due = b.fundAbove floor rest due := by
+        simp [fundAbove, nothing]
+      refine ⟨after, by rw [fund_eq]; exact ran, lots, records, ?_, by rw [fund_eq]; exact total⟩
+      intro account outside
+      exact kept account (fun found => outside (by simp [found]))
+    · set paid := min due (b.holdings.cash first - floor first) with paid_def
+      have enough : paid ≤ b.holdings.cash first := le_trans (min_le_right _ _) (Nat.sub_le _ _)
+      obtain ⟨drawn, withdrawn⟩ := Option.isSome_iff_exists.mp ((b.withdraw_isSome first paid).mpr enough)
+      have shape : drawn.holdings =
+          { b.holdings with cash := Function.update b.holdings.cash first (b.holdings.cash first - paid) } ∧
+          drawn.records = b.records := by
+        unfold withdraw at withdrawn
+        split at withdrawn
+        · cases withdrawn
+        · rename_i h' drawn'
+          cases withdrawn
+          obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ drawn'
+          exact ⟨rfl, rfl⟩
+      have drawn_other : ∀ other, other ≠ first → drawn.holdings.cash other = b.holdings.cash other := by
+        intro other ne
+        simp [shape.1, Function.update_of_ne ne]
+      have same : b.fundAbove floor rest (due - paid) = drawn.fundAbove floor rest (due - paid) :=
+        fundAbove_congr b drawn floor rest _ fun other found =>
+          (drawn_other other fun eq => first_once (eq ▸ found)).symm
+      obtain ⟨after, ran, lots, records, kept, total⟩ := ih drawn rest_once (due - paid)
+      have drawn_total := Holdings.totalCash_withdraw b.holdings drawn.holdings first paid (by
+        rw [shape.1]; simp [Holdings.withdraw, enough])
+      have fund_eq : b.fundAbove floor (first :: rest) due = (.withdraw first paid :: (drawn.fundAbove floor rest (due - paid)).1,
+          (drawn.fundAbove floor rest (due - paid)).2) := by
+        simp only [fundAbove, ← paid_def, nothing, ite_false, same]
+      refine ⟨after, ?_, by rw [lots, shape.1], by rw [records, shape.2], ?_, ?_⟩
+      · rw [fund_eq]
+        simp [run, step, withdrawn, ran, Change.zero_add']
+      · intro account outside
+        have ne : account ≠ first := fun eq => outside (by simp [eq])
+        rw [kept account (fun found => outside (by simp [found])), drawn_other account ne]
+      · rw [fund_eq]
+        simp only [List.map_cons, Op.withdrawn, List.sum_cons]
+        omega
+
 end Books
 end Merrillfront
