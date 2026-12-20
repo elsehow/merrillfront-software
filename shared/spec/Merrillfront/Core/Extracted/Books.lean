@@ -2903,6 +2903,16 @@ structure ledger.Facts where
   social_security_usd : Std.U64
   governmental_usd : Std.U64
 
+/-- [books::ledger::State]
+    Source: 'src/ledger.rs', lines 100:0-106:1
+    Visibility: public -/
+structure ledger.State where
+  cash : ledger.Cash
+  tallies : ledger.Tallies
+  who : ledger.Who
+  pay : ledger.Pay
+  annual : ledger.Annual
+
 /-- [books::year::to_u64]:
     Source: 'src/year.rs', lines 67:0-78:1 -/
 def year.to_u64 (n : Option Std.U128) : Result (Option Std.U64) := do
@@ -5779,6 +5789,199 @@ def ledger.pass
     ok ({ who with last_closed := (some month), cash_weights := weights1 },
       gains1, lots1)
 
+/-- [books::ledger::Tax]
+    Source: 'src/ledger.rs', lines 480:0-487:1
+    Visibility: public -/
+structure ledger.Tax where
+  gains : Std.I64
+  total : Std.I64
+  banks : Array (Array Std.U64 3#usize) 2#usize
+
+/-- Trait declaration: [books::ledger::Assessor]
+    Source: 'src/ledger.rs', lines 490:0-496:1
+    Visibility: public -/
+structure ledger.Assessor (Self : Type _) where
+  assess : Self → Bool → ledger.State → Array (Array Std.I64 3#usize)
+    2#usize → Std.U64 → Std.U64 → Result ledger.Tax
+
+/-- [books::ledger::Closed]
+    Source: 'src/ledger.rs', lines 500:0-509:1
+    Visibility: public -/
+structure ledger.Closed where
+  liability : Std.I64
+  due : Std.I64
+  gains : Std.I64
+  death : Option Std.I64
+
+/-- [books::year::scaled]:
+    Source: 'src/year.rs', lines 89:0-108:1 -/
+def year.scaled
+  (cents : Std.I64) (num : Std.U64) (den : Std.U64) :
+  Result (Option Std.I64)
+  := do
+  let i ←
+    if cents < 0#i64
+    then do
+         let i1 ← lift (IScalar.cast .I128 cents)
+         -. i1
+    else ok (IScalar.cast .I128 cents)
+  let size ← lift (IScalar.hcast .U64 i)
+  let o ← year.scale_u size num den
+  match o with
+  | none => ok none
+  | some q =>
+    let i1 ← lift (IScalar.hcast .U64 core.num.I64.MAX)
+    if q > i1
+    then ok none
+    else
+      if cents < 0#i64
+      then let i2 ← lift (UScalar.hcast .I64 q)
+           let i3 ← -. i2
+           ok (some i3)
+      else let i2 ← lift (UScalar.hcast .I64 q)
+           ok (some i2)
+
+/-- [books::year::inflate]:
+    Source: 'src/year.rs', lines 127:0-129:1 -/
+def year.inflate
+  (cents : Std.I64) (level : Std.U64) : Result (Option Std.I64) := do
+  let i ← lift (UScalar.cast .U64 postings.RATE)
+  year.scaled cents level i
+
+/-- [books::year::post_bill]:
+    Source: 'src/year.rs', lines 341:0-344:1
+    Visibility: public -/
+def year.post_bill
+  (bill : Std.I64) (due : Std.I64) (level : Std.U64) :
+  Result (core.result.Result Std.I64 postings.Fault)
+  := do
+  let o ← year.inflate due level
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some v =>
+    let i ← lift (IScalar.cast .I128 v)
+    let i1 ← postings.owe bill i
+    ok (core.result.Result.Ok i1)
+
+/-- [books::year::due]:
+    Source: 'src/year.rs', lines 335:0-337:1
+    Visibility: public -/
+def year.due (liability : Std.I64) (prepaid : Std.U64) : Result Std.I64 := do
+  let i ← lift (IScalar.cast .I128 liability)
+  let i1 ← lift (UScalar.hcast .I128 prepaid)
+  let i2 ← i - i1
+  year.clamp i2
+
+/-- [books::year::liability]:
+    Source: 'src/year.rs', lines 320:0-332:1
+    Visibility: public -/
+def year.liability
+  (total1 : Std.I64) (gains : Std.I64) (prepaid : Bool) (include_sales : Bool)
+  :
+  Result Std.I64
+  := do
+  if prepaid
+  then
+    if include_sales
+    then ok total1
+    else
+      let i ← lift (IScalar.cast .I128 total1)
+      let i1 ← lift (IScalar.cast .I128 gains)
+      let i2 ← i - i1
+      year.clamp i2
+  else if include_sales
+       then ok gains
+       else ok 0#i64
+
+/-- [books::year::clear]:
+    Source: 'src/year.rs', lines 169:0-173:1
+    Visibility: public -/
+def year.clear
+  (gains : Array (Array Std.I64 3#usize) 2#usize)
+  (rows : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) :
+  Result ((Array (Array Std.I64 3#usize) 2#usize) × (Array (alloc.vec.Vec
+    (Array Std.I64 2#usize)) 2#usize))
+  := do
+  let a := Array.repeat 3#usize 0#i64
+  let gains1 ← Array.update gains 0#usize a
+  let a1 := Array.repeat 3#usize 0#i64
+  let gains2 ← Array.update gains1 1#usize a1
+  ok (gains2,
+    Array.make 2#usize [
+      alloc.vec.Vec.new (Array Std.I64 2#usize), alloc.vec.Vec.new (Array
+      Std.I64 2#usize)
+      ])
+
+/-- [books::ledger::close]:
+    Source: 'src/ledger.rs', lines 520:0-568:1
+    Visibility: public -/
+def ledger.close
+  {A : Type _} (AssessorInst : ledger.Assessor A) (st : ledger.State)
+  (a : A) (month : Std.Usize) (level : Std.U64) (fx : Std.U64)
+  (include_sales : Bool) (estate_marks : Option (Array Std.I64 2#usize)) :
+  Result ((core.result.Result ledger.Closed postings.Fault) × ledger.State)
+  := do
+  let assessed ← AssessorInst.assess a false st st.tallies.gains level fx
+  let prepayments ← if st.annual.on
+                      then ok st.annual.withheld
+                      else ok 0#u64
+  let owed ←
+    year.liability assessed.total assessed.gains st.annual.on include_sales
+  let remaining ← year.due owed prepayments
+  let death ←
+    match estate_marks with
+    | none => ok none
+    | some marks =>
+      do
+      let i ← Array.index_usize marks 0#usize
+      let gains ← year.add_canadian st.tallies.gains 0#usize i
+      let i1 ← Array.index_usize marks 1#usize
+      let gains1 ← year.add_canadian gains 1#usize i1
+      let dying ← AssessorInst.assess a true st gains1 level fx
+      let dying_owed ←
+        year.liability dying.total dying.gains st.annual.on include_sales
+      let i2 ← year.due dying_owed prepayments
+      ok (some i2)
+  let r ← year.post_bill st.cash.bill remaining level
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let (b, a1, a2, i) ←
+      if st.annual.on
+      then
+        let a3 := Array.repeat 4#usize 0#u64
+        let a4 := Array.repeat 2#usize a3
+        let a5 := Array.repeat 2#usize 0#u64
+        let a6 := Array.repeat 2#usize a5
+        ok (true, a4, a6, 0#u64)
+      else
+        ok (st.annual.on, st.annual.benefits, st.annual.leave,
+          st.annual.withheld)
+    let (gains, a3) ← year.clear st.tallies.gains st.tallies.rows
+    let a4 := Array.repeat 2#usize 0#u64
+    let a5 := Array.repeat 2#usize a4
+    let a6 ←
+      if st.pay.on
+      then let a7 := Array.repeat 2#usize 0#u64
+           ok (Array.repeat 2#usize a7)
+      else ok st.pay.total
+    let i1 ← month + 1#usize
+    ok (core.result.Result.Ok
+      { liability := owed, due := remaining, gains := assessed.gains, death },
+      {
+        cash := { st.cash with bill := val },
+        tallies :=
+          { gains, rows := a3, payouts := a5, banks := assessed.banks },
+        who := { st.who with tax_month := i1 },
+        pay := { st.pay with total := a6 },
+        annual := { on := b, benefits := a1, leave := a2, withheld := i }
+      })
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        ledger.Closed (core.convert.FromSame postings.Fault) residual
+    ok (r1, st)
+
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
@@ -6237,34 +6440,6 @@ def postings.cost_of_a_share
   let i2 ← lift (UScalar.cast .U128 units)
   postings.ratio i1 i2
 
-/-- [books::year::scaled]:
-    Source: 'src/year.rs', lines 89:0-108:1 -/
-def year.scaled
-  (cents : Std.I64) (num : Std.U64) (den : Std.U64) :
-  Result (Option Std.I64)
-  := do
-  let i ←
-    if cents < 0#i64
-    then do
-         let i1 ← lift (IScalar.cast .I128 cents)
-         -. i1
-    else ok (IScalar.cast .I128 cents)
-  let size ← lift (IScalar.hcast .U64 i)
-  let o ← year.scale_u size num den
-  match o with
-  | none => ok none
-  | some q =>
-    let i1 ← lift (IScalar.hcast .U64 core.num.I64.MAX)
-    if q > i1
-    then ok none
-    else
-      if cents < 0#i64
-      then let i2 ← lift (UScalar.hcast .I64 q)
-           let i3 ← -. i2
-           ok (some i3)
-      else let i2 ← lift (UScalar.hcast .I64 q)
-           ok (some i2)
-
 /-- [books::year::deflate]:
     Source: 'src/year.rs', lines 122:0-124:1
     Visibility: public -/
@@ -6272,13 +6447,6 @@ def year.deflate
   (cents : Std.I64) (level : Std.U64) : Result (Option Std.I64) := do
   let i ← lift (UScalar.cast .U64 postings.RATE)
   year.scaled cents i level
-
-/-- [books::year::inflate]:
-    Source: 'src/year.rs', lines 127:0-129:1 -/
-def year.inflate
-  (cents : Std.I64) (level : Std.U64) : Result (Option Std.I64) := do
-  let i ← lift (UScalar.cast .U64 postings.RATE)
-  year.scaled cents level i
 
 /-- [books::year::deflate_at]:
     Source: 'src/year.rs', lines 133:0-135:1
@@ -6369,25 +6537,6 @@ def year.record
       let rows1 := index_mut_back2 v1
       ok (gains2, rows1)
     else ok (gains, rows)
-
-/-- [books::year::clear]:
-    Source: 'src/year.rs', lines 169:0-173:1
-    Visibility: public -/
-def year.clear
-  (gains : Array (Array Std.I64 3#usize) 2#usize)
-  (rows : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) :
-  Result ((Array (Array Std.I64 3#usize) 2#usize) × (Array (alloc.vec.Vec
-    (Array Std.I64 2#usize)) 2#usize))
-  := do
-  let a := Array.repeat 3#usize 0#i64
-  let gains1 ← Array.update gains 0#usize a
-  let a1 := Array.repeat 3#usize 0#i64
-  let gains2 ← Array.update gains1 1#usize a1
-  ok (gains2,
-    Array.make 2#usize [
-      alloc.vec.Vec.new (Array Std.I64 2#usize), alloc.vec.Vec.new (Array
-      Std.I64 2#usize)
-      ])
 
 /-- [books::year::whole]:
     Source: 'src/year.rs', lines 205:0-210:1
@@ -6517,51 +6666,6 @@ def year.prorate
   (cents : Std.U64) (month : Std.U32) : Result (Option Std.U64) := do
   let i ← lift (UScalar.cast .U64 month)
   year.scale_u cents i 12#u64
-
-/-- [books::year::liability]:
-    Source: 'src/year.rs', lines 320:0-332:1
-    Visibility: public -/
-def year.liability
-  (total1 : Std.I64) (gains : Std.I64) (prepaid : Bool) (include_sales : Bool)
-  :
-  Result Std.I64
-  := do
-  if prepaid
-  then
-    if include_sales
-    then ok total1
-    else
-      let i ← lift (IScalar.cast .I128 total1)
-      let i1 ← lift (IScalar.cast .I128 gains)
-      let i2 ← i - i1
-      year.clamp i2
-  else if include_sales
-       then ok gains
-       else ok 0#i64
-
-/-- [books::year::due]:
-    Source: 'src/year.rs', lines 335:0-337:1
-    Visibility: public -/
-def year.due (liability : Std.I64) (prepaid : Std.U64) : Result Std.I64 := do
-  let i ← lift (IScalar.cast .I128 liability)
-  let i1 ← lift (UScalar.hcast .I128 prepaid)
-  let i2 ← i - i1
-  year.clamp i2
-
-/-- [books::year::post_bill]:
-    Source: 'src/year.rs', lines 341:0-344:1
-    Visibility: public -/
-def year.post_bill
-  (bill : Std.I64) (due : Std.I64) (level : Std.U64) :
-  Result (core.result.Result Std.I64 postings.Fault)
-  := do
-  let o ← year.inflate due level
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range)
-  | some v =>
-    let i ← lift (IScalar.cast .I128 v)
-    let i1 ← postings.owe bill i
-    ok (core.result.Result.Ok i1)
 
 /-- [books::year::carry_us]:
     Source: 'src/year.rs', lines 349:0-351:1

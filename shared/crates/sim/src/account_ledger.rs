@@ -55,7 +55,7 @@
 //! Every rate, yield and ordering is an
 //! explicit input; nothing here describes a particular household.
 
-use books::ledger::{self, Annual, Cash, Pay, State, Tallies, Who};
+use books::ledger::{self, Annual, Assessor, Cash, Pay, State, Tallies, Tax as TaxBill, Who};
 use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
@@ -72,16 +72,6 @@ use crate::portfolio_state::proved::{to_cents, to_units};
 enum Assessment {
     Current(usize),
     Estate(usize),
-}
-
-/// What a year's return assessed, in real cents, and the losses it carries
-/// out in nominal cents.
-struct TaxBill {
-    /// The tax the gains add.
-    gains: i64,
-    /// The whole return's tax.
-    total: i64,
-    banks: Banks,
 }
 
 /// The year's sale rows as the tax engine reads them, in real US cents.
@@ -1018,6 +1008,8 @@ impl Ledger {
         sales: &SaleRows,
         payouts: &Payouts,
         banks: &Banks,
+        pay: &Pay,
+        annual: &Annual,
         level: u64,
         fx: u64,
     ) -> TaxBill {
@@ -1038,8 +1030,8 @@ impl Ledger {
                 banks: *banks,
                 level,
                 fx,
-                pay: &self.state.pay,
-                annual: &self.state.annual,
+                pay,
+                annual,
             });
         }
         let (gains, payouts, banks) = (gains[0], payouts[0], banks[0]);
@@ -1102,6 +1094,8 @@ impl Ledger {
             &self.realized_rows(fx),
             &self.state.tallies.payouts,
             &self.state.tallies.banks,
+            &self.state.pay,
+            &self.state.annual,
             self.level(),
             fx,
         );
@@ -1175,6 +1169,8 @@ impl Ledger {
                 &sales,
                 &payouts,
                 &banks,
+                &self.state.pay,
+                &self.state.annual,
                 RATE as u64,
                 fx,
             )
@@ -1195,75 +1191,78 @@ impl Ledger {
         let usd_per_cad = self.usd_per_cad * level;
         let fx = rate_of(usd_per_cad);
         let rows = self.realized_rows(fx);
-        let assessed = self.assess(
-            Assessment::Current(month),
-            &self.state.tallies.gains,
-            &rows,
-            &self.state.tallies.payouts,
-            &self.state.tallies.banks,
-            self.level(),
-            fx,
-        );
-        let prepayments = self.state.annual.on.then_some(self.state.annual.withheld);
         let include_sales = self.rules.tax_realized_gains;
-        let liability = |assessment: &TaxBill| {
-            year::liability(
-                assessment.total,
-                assessment.gains,
-                prepayments.is_some(),
-                include_sales,
-            )
-        };
-        let due = year::due(liability(&assessed), prepayments.unwrap_or_default());
-        if prepayments.is_some() {
-            self.assessed_tax += liability(&assessed) as f64 / 100.;
-        }
-        self.tax_settlements += due as f64 / 100.;
-        if include_sales {
-            self.realized_gain_tax += assessed.gains as f64 / 100.;
-        }
-        let mut estate = 0.;
-        if last {
-            let mut gains = self.state.tallies.gains;
+        let marks = if last {
             let mut remaining = [[0.; 3]; 2];
             for (book, price) in self.books.iter().zip(self.price) {
                 book.mark_canada(price, usd_per_cad, &mut remaining);
             }
-            for (owner, mark) in remaining.iter().enumerate() {
-                year::add_canadian(&mut gains, owner, view_cents(mark[2]));
-            }
-            // The death return replaces the living return for the estate
-            // quote. Both use the same reported income and prepayments.
-            let death = year::due(
-                liability(&self.assess(
-                    Assessment::Estate(month),
-                    &gains,
-                    &rows,
-                    &self.state.tallies.payouts,
-                    &self.state.tallies.banks,
-                    self.level(),
-                    fx,
-                )),
-                prepayments.unwrap_or_default(),
-            );
-            estate = (self.available() - self.pending() - death as f64 / 100.).max(0.);
+            Some([view_cents(remaining[0][2]), view_cents(remaining[1][2])])
+        } else {
+            None
+        };
+        // The estate is what is available less what is pending before the
+        // bill joins it.
+        let (available, pending) = (self.available(), self.pending());
+        let prepaid = self.state.annual.on;
+        let price_level = self.level();
+        // The engine reads the state it is given, not the ledger's.
+        let mut state = std::mem::take(&mut self.state);
+        let closed = ledger::close(
+            &mut state,
+            &Engine {
+                ledger: self,
+                month,
+                rows: &rows,
+            },
+            month,
+            price_level,
+            fx,
+            include_sales,
+            marks,
+        )
+        .expect("the bill fits");
+        self.state = state;
+        if prepaid {
+            self.assessed_tax += closed.liability as f64 / 100.;
         }
-        self.state.cash.bill =
-            year::post_bill(self.state.cash.bill, due, self.level()).expect("the bill fits");
-        self.state.tallies.banks = assessed.banks;
-        if self.state.annual.on {
-            self.state.annual = Annual {
-                on: true,
-                ..Annual::default()
-            };
+        self.tax_settlements += closed.due as f64 / 100.;
+        if include_sales {
+            self.realized_gain_tax += closed.gains as f64 / 100.;
         }
-        year::clear(&mut self.state.tallies.gains, &mut self.state.tallies.rows);
-        self.state.tallies.payouts = [[0; 2]; 2];
-        if self.state.pay.on {
-            self.state.pay.total = [[0; 2]; 2];
+        let mut estate = 0.;
+        if let Some(death) = closed.death {
+            estate = (available - pending - death as f64 / 100.).max(0.);
         }
-        self.state.who.tax_month = month + 1;
         estate
+    }
+}
+
+/// The tax engine for one year's close, behind the ledger's seam: the
+/// ledger's setting, the year's sale rows, and whatever state it is given.
+struct Engine<'a> {
+    ledger: &'a Ledger,
+    month: usize,
+    rows: &'a SaleRows,
+}
+
+impl Assessor for Engine<'_> {
+    fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> TaxBill {
+        self.ledger.assess(
+            if estate {
+                Assessment::Estate(self.month)
+            } else {
+                Assessment::Current(self.month)
+            },
+            gains,
+            self.rows,
+            &state.tallies.payouts,
+            &state.tallies.banks,
+            &state.pay,
+            &state.annual,
+            level,
+            fx,
+        )
     }
 }
 

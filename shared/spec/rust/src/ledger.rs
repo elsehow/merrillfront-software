@@ -15,8 +15,8 @@ use crate::postings::{
     Account, Fault, Lots, Rates, BOND, STOCK,
 };
 use crate::year::{
-    accrue, add_canadian, add_pay, credit, deflate_u, tally_payouts, to_usd, Banks, Gains, Payouts,
-    Rows, Weights,
+    accrue, add_canadian, add_pay, clear, credit, deflate_u, due, liability, post_bill,
+    tally_payouts, to_usd, Banks, Gains, Payouts, Rows, Weights,
 };
 
 /// The ledger's money: each account's cash and sheltered units, and the
@@ -472,4 +472,97 @@ pub fn pass<B: Bequest>(
     let mut weights = [0; 2];
     weights[1 - event.decedent] = WHOLE;
     who.cash_weights = weights;
+}
+
+/// What a year's return assessed, in real cents, and the losses it carries
+/// out in nominal cents of their country.
+#[derive(Clone, Copy, Debug)]
+pub struct Tax {
+    /// The tax the gains add.
+    pub gains: i64,
+    /// The whole return's tax.
+    pub total: i64,
+    /// The losses the return carries forward.
+    pub banks: Banks,
+}
+
+/// The tax engine, behind the ledger's seam.
+pub trait Assessor {
+    /// Assess the year from the ledger's `state` and the `gains` to count
+    /// (the state's, or the state's with a deemed disposition added), at the
+    /// price `level` and the exchange rate `fx`; `estate` asks for the
+    /// return of a death in the year instead of the living return.
+    fn assess(&self, estate: bool, state: &State, gains: &Gains, level: u64, fx: u64) -> Tax;
+}
+
+/// What a year's close came to, in real cents.
+#[derive(Clone, Copy, Debug)]
+pub struct Closed {
+    /// The tax the household owes for the year, before the prepayments.
+    pub liability: i64,
+    /// What remains due after the prepayments: a refund if negative.
+    pub due: i64,
+    /// The tax the gains add.
+    pub gains: i64,
+    /// What would remain due if the owners died this year, when asked.
+    pub death: Option<i64>,
+}
+
+/// The close of the tax year that ends in `month`, in this order: the year
+/// assessed at the price `level` and the exchange rate `fx`; its liability
+/// (`include_sales`: whether the sales are taxed) and what remains due after
+/// the prepayments, the year's withholding when the ledger records income;
+/// if `estate_marks` is given (each owner's Canadian gain on a deemed
+/// disposition, nominal Canadian cents), the return of a death in the year,
+/// with those gains added, and what remains due on it; the due amount into
+/// the bill; the carried losses; the year's income figures, gains, sales,
+/// payouts and pay cleared; and the next month the open tax balances.
+pub fn close<A: Assessor>(
+    st: &mut State,
+    a: &A,
+    month: usize,
+    level: u64,
+    fx: u64,
+    include_sales: bool,
+    estate_marks: Option<[i64; 2]>,
+) -> Result<Closed, Fault> {
+    let assessed = a.assess(false, &*st, &st.tallies.gains, level, fx);
+    let prepaid = st.annual.on;
+    let mut prepayments = 0;
+    if prepaid {
+        prepayments = st.annual.withheld;
+    }
+    let owed = liability(assessed.total, assessed.gains, prepaid, include_sales);
+    let remaining = due(owed, prepayments);
+    let mut death = None;
+    if let Some(marks) = estate_marks {
+        let mut gains = st.tallies.gains;
+        add_canadian(&mut gains, 0, marks[0]);
+        add_canadian(&mut gains, 1, marks[1]);
+        let dying = a.assess(true, &*st, &gains, level, fx);
+        let dying_owed = liability(dying.total, dying.gains, prepaid, include_sales);
+        death = Some(due(dying_owed, prepayments));
+    }
+    st.cash.bill = post_bill(st.cash.bill, remaining, level)?;
+    st.tallies.banks = assessed.banks;
+    if st.annual.on {
+        st.annual = Annual {
+            on: true,
+            benefits: [[0; 4]; 2],
+            leave: [[0; 2]; 2],
+            withheld: 0,
+        };
+    }
+    clear(&mut st.tallies.gains, &mut st.tallies.rows);
+    st.tallies.payouts = [[0; 2]; 2];
+    if st.pay.on {
+        st.pay.total = [[0; 2]; 2];
+    }
+    st.who.tax_month = month + 1;
+    Ok(Closed {
+        liability: owed,
+        due: remaining,
+        gains: assessed.gains,
+        death,
+    })
 }
