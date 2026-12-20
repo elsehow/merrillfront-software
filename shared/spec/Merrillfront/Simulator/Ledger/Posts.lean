@@ -229,7 +229,11 @@ theorem buy_sleeve_posts {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M 
           · have hcpos : 0 < cents.val := by
               by_contra h
               exact hz (UScalar.eq_of_val_eq (by simpa using (by omega : cents.val = 0)))
-            obtain ⟨date, cost, b', k, hrun, hrep', hcT, hoth'⟩ := hO1 rfl hcpos
+            have hcb : cents.val ≤ b.holdings.cash M.taxable := by
+              rw [← hTf, hcash]
+              show cents.val ≤ cashOf accounts.val a.val
+              omega
+            obtain ⟨date, cost, b', k, hrun, hrep', hcT, hoth'⟩ := hO1 rfl hcpos hcb
             apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts a ha)
             rintro ⟨a2, back⟩ ⟨ha2, hback⟩
             have ha2' : a2 = a1 := by rw [ha2]; simpa [List.getElem?_eq_getElem ha] using hx

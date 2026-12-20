@@ -1760,9 +1760,10 @@ renamed security, into a new household slot. `slotOf` is extended by the one new
 `n` (the length of its account's slots) standing for the household's new slot (the length of the taxable
 account's); every old slot keeps its household slot. The shard's account `a` is the purchase account:
 its holding's owners are the taxable account's, named alike (`hown`), and it keys the US by lot and
-Canada by pool (`hshape`). The household's cash falls by `paid`, as the shard's account's does. -/
+Canada by pool (`hshape`). The shard pays `paid` from its account's cash (none, in the real code) and the household pays `paidH`, which
+is the purchase's cents: the household's cash falls by `paidH`. -/
 theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
-    {sec : ℕ} {date : Date} {shares paid : ℕ} {cost : Fin 2 → ℕ} {c : RustSpecBooks 2 Z}
+    {sec : ℕ} {date : Date} {shares paid paidH : ℕ} {cost : Fin 2 → ℕ} {c : RustSpecBooks 2 Z}
     {ch : Fin 2 → ℕ → Change}
     (hst : (bs s i).step (.acquire a sec date shares paid cost) = some (c, ch)) (hsec : sec / 8 = i)
     (hshape : (bs s i).pools 0 ((bs s i).holdings.wrapper a) = false ∧
@@ -1770,18 +1771,19 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
     (hsmall : ∀ x ∈ ((bs s i).holdings.holding a).ownership.owners, x.1 < 2)
     (hown : Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
       ((bs s i).holdings.holding a).ownership)
-    (hpaid : paid ≤ b.holdings.cash R.taxable) :
+    (hpaid : paidH ≤ b.holdings.cash R.taxable) :
     ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.step (.acquire R.taxable (R.secOf s sec) date shares paid (R.proceeds cost)) = some (b', k') ∧
+      (b.step (.acquire R.taxable (R.secOf s sec) date shares paidH (R.proceeds cost)) = some (b', k') ∧
       R.Agree (extendSlot slotOf s i a ((bs s i).holdings.lots a).length
         (b.holdings.lots R.taxable).length) cnt (setShard bs s i c) b' ∧
       c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - paid) ∧
-      b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paid) ∧
-      ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d := by
+      b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paidH) ∧
+      ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d) ∧
+      b'.holdings.holding = b.holdings.holding ∧ c.holdings.holding = (bs s i).holdings.holding := by
   have hst' : (bs s i).acquire a sec date shares paid cost = some (c, ch) := hst
   obtain ⟨pos, pf, wd, hch, hcp, hcr, hck⟩ := Books.acquire_inv hst'
   obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ wd
-  obtain ⟨b', k', hb'⟩ := Books.acquire_of b R.taxable (R.secOf s sec) date shares paid (R.proceeds cost) pos hpaid
+  obtain ⟨b', k', hb'⟩ := Books.acquire_of b R.taxable (R.secOf s sec) date shares paidH (R.proceeds cost) pos hpaid
   obtain ⟨pos2, pf2, wd2, hbh, hbp, hbr, hbk⟩ := Books.acquire_inv hb'
   obtain ⟨-, rfl⟩ := Holdings.withdraw_accepted _ _ _ _ wd2
   have hcl : c.holdings.lots = Function.update (bs s i).holdings.lots a
@@ -1791,7 +1793,7 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
     rw [hbh]; rfl
   have hcc : c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - paid) := by
     rw [hch]; rfl
-  have hbc : b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paid) := by
+  have hbc : b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable - paidH) := by
     rw [hbh]; rfl
   have hcw : c.holdings.wrapper = (bs s i).holdings.wrapper := by rw [hch]; rfl
   have hbw : b'.holdings.wrapper = b.holdings.wrapper := by rw [hbh]; rfl
@@ -1808,7 +1810,7 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
       ((bs s i).holdings.block a sec date shares pos).owners.partOf n m.val := fun m n => by
     have := tM.partOf hf tsmall n m.2
     rwa [R.who_eq m.2] at this
-  refine ⟨b', k', by simpa [Books.step] using hb', ?_, hcc, hbc, ?_⟩
+  refine ⟨b', k', ⟨by simpa [Books.step] using hb', ?_, hcc, hbc, ?_⟩, by rw [hbh]; rfl, by rw [hch]; rfl⟩
   swap
   · intro j d hd
     rw [hbk, hck]

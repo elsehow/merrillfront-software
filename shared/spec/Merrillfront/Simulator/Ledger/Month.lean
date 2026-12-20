@@ -533,24 +533,27 @@ def DeathPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (s : MState 
         M.PassRange l1 1#usize ev.decedent ev.deemed q1
 
 /-- The contract of the lots at a death. For lots in the invariant, a sleeve and a decedent among
-the two owners, the bequest returns and keeps the invariant (`pass`); and whenever it returns
-`(gain, lots')`, every books `b` reading the lots has entries that replay on it to books `b'`
-reading `lots'` (`entries`), moving no cash, and the gain is the realized Canadian gain of those entries on the decedent. A bequest
-that returns another gain, or loses a unit the books keep, violates it. -/
+the two owners, the bequest returns and keeps the invariant (`pass`). And for the whole death as the
+ledger performs it, sleeve 0's passing and then sleeve 1's on the lots the first returns: when both
+return, every books `b` reading the lots before has entries that replay on it to books reading the lots
+after both (`death`), moving no cash, and the gain the decedent realizes in the pooling country is the
+sum of the two gains returned. Nothing is claimed of the books between the two passings. A bequest that
+returns another gain, or loses a unit the books keep, violates it. -/
 structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (canada : J)
     (person : Fin 2 → P) : Prop where
   pass : ∀ lots, M.LInv lots → ∀ (sleeve died : Usize) (deemed : Bool) (quote : U64),
     sleeve.val < 2 → died.val < 2 → M.PassRange lots sleeve died deemed quote →
     ∃ (gain : I64) (lots' : L), BI.pass lots sleeve died deemed quote = Result.ok (gain, lots') ∧
       M.LInv lots'
-  entries : ∀ lots, M.LInv lots → ∀ (sleeve died : Usize) (deemed : Bool) (quote : U64)
-    (_hs : sleeve.val < 2) (hd : died.val < 2) (_hr : M.PassRange lots sleeve died deemed quote)
-    (gain : I64) (lots' : L),
-    BI.pass lots sleeve died deemed quote = Result.ok (gain, lots') →
+  death : ∀ lots, M.LInv lots → ∀ (died : Usize) (deemed : Bool) (q0 q1 : U64) (hd : died.val < 2),
+    M.PassRange lots 0#usize died deemed q0 →
+    ∀ (g0 : I64) (l1 : L), BI.pass lots 0#usize died deemed q0 = Result.ok (g0, l1) →
+    M.PassRange l1 1#usize died deemed q1 →
+    ∀ (g1 : I64) (l2 : L), BI.pass l1 1#usize died deemed q1 = Result.ok (g1, l2) →
     ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
       ∃ (e : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : _),
-        b.run e = some (b', k) ∧ M.Rep lots' b' ∧ b'.holdings.cash = b.holdings.cash ∧
-        (k canada (person ⟨died.val, hd⟩)).gain = gain.val
+        b.run e = some (b', k) ∧ M.Rep l2 b' ∧ b'.holdings.cash = b.holdings.cash ∧
+        (k canada (person ⟨died.val, hd⟩)).gain = g0.val + g1.val
 
 /-- The death returns whenever the bequest does, and under its contract it does: the new real
 lots keep the invariant and the entries of the two sleeves land. -/
@@ -587,13 +590,10 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     simp only at hl
     subst hl
     simp only [bind_ok]
-    obtain ⟨e1, b1, k1, hr1, rep1, cash1, -⟩ := hb.entries s.lots s.inv 0#usize
-      ev.decedent ev.deemed q0 (by simp) hdl hp0 g0 l1 h0 (journal.books s.g) s.rep
-    obtain ⟨e2, b2, k2, hr2, rep2, cash2, -⟩ := hb.entries l1 i1 1#usize ev.decedent
-      ev.deemed q1 (by simp) hdl (hp1 g0 l1 h0) g1 lots' h1 b1 rep1
-    exact finish_returns s _ _ i2 (e1 ++ e2, b2)
-      ⟨⟨k1 + k2, by rw [Books.run_append, hr1]; simp [hr2]⟩,
-        withCash_eq_self _ _ (by rw [cash2, cash1]; rfl), rep2⟩
+    obtain ⟨e, b2, k, hr, rep2, cash2, -⟩ := hb.death s.lots s.inv ev.decedent ev.deemed q0 q1 hdl hp0 g0 l1 h0
+      (hp1 g0 l1 h0) g1 lots' h1 (journal.books s.g) s.rep
+    exact finish_returns s _ _ i2 (e, b2)
+      ⟨⟨k, hr⟩, withCash_eq_self _ _ (by rw [cash2]; rfl), rep2⟩
 
 /-! ## 9. The taxable lots at the journal level (definitions)
 
@@ -638,7 +638,7 @@ structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : S
     ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
       (∀ why, r = core.result.Result.Err why → M.Rep lots' b) ∧
       (r = core.result.Result.Ok () → cents.val = 0 → M.Rep lots' b) ∧
-      (r = core.result.Result.Ok () → 0 < cents.val →
+      (r = core.result.Result.Ok () → 0 < cents.val → cents.val ≤ b.holdings.cash M.taxable →
         ∃ (date : _) (cost : _) (b' : Books J P (Fin N) Sec W) (k : _),
           b.run [Books.Op.acquire M.taxable (M.sleeve ⟨s.val, hs⟩) date
               (U lots' s.val - U lots s.val) cents.val cost] = some (b', k) ∧

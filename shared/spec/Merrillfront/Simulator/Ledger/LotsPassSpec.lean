@@ -56,9 +56,9 @@ theorem retitle_frame (b : RustSpecBooks 2 W) (h : Acct → Holding ℕ) :
     (b.retitle h).holdings.lots = b.holdings.lots ∧ (b.retitle h).records = b.records ∧
       (b.retitle h).holdings.cash = b.holdings.cash := ⟨rfl, rfl, rfl⟩
 
-/-- **The end of the passing**: retitle the purchase holding to the heir, sort the tickets, refresh the
+/-- **The end of the passing**, with what it keeps: the purchase pool, and the retitled purchase holding. Retitle the purchase holding to the heir, sort the tickets, refresh the
 cache. -/
-theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+theorem passTail_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
     {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : ℕ → ℕ}
     (hD : ∑ p ∈ Finset.range index.pools.val.length, D p ≤
@@ -70,7 +70,10 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
       ∃ bm' e' k', Walk Kind out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k' i 1 died.val).gain ∧
-        (∀ i, (bm' i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
+        (∀ i, (bm' i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ∧
+        out.2.1.purchase_pool = index.purchase_pool ∧
+        (bm' (index.purchase_pool.val / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING) =
+          Holding.inCommon (sole heir.val) ⦄ := by
   unfold passTail
   have hh : heir.val < 2 := by omega
   have purchase := inv.purchase
@@ -126,7 +129,7 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
   step with refresh_all_spec { index with lots := v3 } (recs.set pi t1) _ (poolEntry bs) cache0 okfin
     (fun p hp => by rw [recsLen]; exact inv.routed p hp) fsums.1 as ⟨v4, v5, a1, i2, i3, hv4, hi2, hi3, hlen5, hcache⟩
   subst hv4 hi2 hi3
-  refine ⟨_, _, _, w, ?_, ?_, ?_, recsLen⟩
+  refine ⟨_, _, _, w, ?_, ?_, ?_, recsLen, rfl, ?_⟩
   · exact lotsInv_final inv hd hheir fits hD st _ hbm' recsLen okfin v4 hperm hsorted v5 a1 hlen5 hcache
   · have hpk : pi.val < shards.length := by rw [← st.bi.len]; exact prt
     show gain.val = ∑ i ∈ Finset.range shards.length, ((Function.update k pi.val (k pi.val + 0) i) 1 died.val).gain
@@ -141,6 +144,69 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
       exact (st.bi.frame pi.val).1
     · simp only [Function.update_of_ne hn]
       exact (st.bi.frame i).1
+  · have hpi' : pi.val = index.purchase_pool.val / 8 := by simpa using hpi
+    rw [← hpi']
+    simp [Books.retitle]
+
+/-- **The end of the passing**: retitle the purchase holding to the heir, sort the tickets, refresh the
+cache. -/
+theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
+    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : ℕ → ℕ}
+    (hD : ∑ p ∈ Finset.range index.pools.val.length, D p ≤
+      ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died.val quote.val fx.val p)
+    {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
+    {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k k0 : ℕ → Fin 2 → ℕ → Change}
+    (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k) (gain : I64)
+    (hgain : gain.val = ∑ i ∈ Finset.range shards.length, (k0 i 1 died.val).gain) :
+    passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
+      ∃ bm' e' k', Walk Kind out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
+        out.1.val = ∑ i ∈ Finset.range shards.length, (k' i 1 died.val).gain ∧
+        (∀ i, (bm' i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
+  refine WP.spec_mono (passTail_spec' inv hd hheir fits hD st gain hgain) fun out ⟨bm', e', k', w, li, hg, hc, hl, _, _⟩ => ?_
+  exact ⟨bm', e', k', w, li, hg, hc, hl⟩
+
+/-- **The death's passing of the sleeve's lots, with what it keeps** (`lots::pass`): the purchase pool is the same, and the purchase holding of its shard is held in common by the heir alone. Within the household bound `PassFits`
+states, the real shards afterwards stand for books reached from the books before the death by a script
+of specification operations (the deemed sale of the decedent's pools when `ds`, the passing of every
+lot to the heir with the step-ups the holdings call for, the retitle of the purchase holding); the
+gain returned is exactly the sum of the gains the script realized for the decedent in the pooling
+country; cash is unchanged; and the sleeve's invariant holds again. -/
+theorem pass_spec' {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) (died : Usize) (hd : died.val < 2)
+    (steps : Array (Option books.lots.Step) 3#usize) (ds : Bool) (quote fx : U64)
+    (fits : PassFits index bs died.val quote.val fx.val) :
+    books.lots.pass inheritBook poolBook index shards died steps ds quote fx ⦃ out =>
+      ∃ bm e k, Walk Kind out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
+        out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧
+        (∀ i, (bm i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ∧
+        out.2.1.purchase_pool = index.purchase_pool ∧
+        (bm (index.purchase_pool.val / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING) =
+          Holding.inCommon (sole (1 - died.val)) ⦄ := by
+  rw [pass_eq]
+  have d1 : died.val ≤ 1 := by omega
+  step as ⟨heir, hheir⟩
+  have hheir' : heir.val = 1 - died.val := by simpa using hheir
+  have hh : heir.val < 2 := by omega
+  have hne : heir.val ≠ died.val := by omega
+  cases ds
+  · simp only [Bool.false_eq_true, ↓reduceIte]
+    have bi0 := BooksInv.start_plain inv hd hh hne fits
+    step with pass_loop3_spec inv hd hheir' fits steps bi0 as
+      ⟨v, v1, a, i, i1, records1, hv1, ha, hi, hi1, bm, e, k, st⟩
+    subst hv1 ha hi hi1
+    refine WP.spec_mono (passTail_spec' inv hd hheir' fits (D := fun _ => 0) (by simp) st 0#i64 (by simp))
+      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho⟩ => ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir']⟩
+  · simp only [↓reduceIte]
+    obtain ⟨hV, hfit, hrange, hsum⟩ := PassFits.deem inv hd fits
+    step with deem_loop_frame index shards bs inv died hd quote fx _ hV hfit hrange hsum as
+      ⟨v, v1, a, i, i1, records1, gain, bk, e0, k0, wk, hlen, hhold, same, dm, hgain, hsumg, hv, hv1, ha, hi, hi1⟩
+    subst hv hv1 ha hi hi1
+    have bi0 := BooksInv.start_deemed inv hd hh hne fits wk hlen hhold same dm
+    step with pass_loop1_spec inv hd hheir' fits steps bi0 as ⟨v2, records2, bm, e, k, st⟩
+    refine WP.spec_mono (passTail_spec' inv hd hheir' fits (D := deemedAt index died.val quote.val fx.val) le_rfl st gain
+      (hgain.trans hsumg.symm))
+      fun out ⟨bm', e', k', w, li, hg, hc, hl, hp, hho⟩ => ⟨bm', e', k', w, li, hg, hc, hl, hp, by rw [hho, hheir']⟩
 
 /-- **The death's passing of the sleeve's lots** (`lots::pass`). Within the household bound `PassFits`
 states, the real shards afterwards stand for books reached from the books before the death by a script
@@ -156,27 +222,7 @@ theorem pass_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : 
       ∃ bm e k, Walk Kind out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧
         (∀ i, (bm i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
-  rw [pass_eq]
-  have d1 : died.val ≤ 1 := by omega
-  step as ⟨heir, hheir⟩
-  have hheir' : heir.val = 1 - died.val := by simpa using hheir
-  have hh : heir.val < 2 := by omega
-  have hne : heir.val ≠ died.val := by omega
-  cases ds
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    have bi0 := BooksInv.start_plain inv hd hh hne fits
-    step with pass_loop3_spec inv hd hheir' fits steps bi0 as
-      ⟨v, v1, a, i, i1, records1, hv1, ha, hi, hi1, bm, e, k, st⟩
-    subst hv1 ha hi hi1
-    exact passTail_spec inv hd hheir' fits (D := fun _ => 0) (by simp) st 0#i64 (by simp)
-  · simp only [↓reduceIte]
-    obtain ⟨hV, hfit, hrange, hsum⟩ := PassFits.deem inv hd fits
-    step with deem_loop_frame index shards bs inv died hd quote fx _ hV hfit hrange hsum as
-      ⟨v, v1, a, i, i1, records1, gain, bk, e0, k0, wk, hlen, hhold, same, dm, hgain, hsumg, hv, hv1, ha, hi, hi1⟩
-    subst hv hv1 ha hi hi1
-    have bi0 := BooksInv.start_deemed inv hd hh hne fits wk hlen hhold same dm
-    step with pass_loop1_spec inv hd hheir' fits steps bi0 as ⟨v2, records2, bm, e, k, st⟩
-    exact passTail_spec inv hd hheir' fits (D := deemedAt index died.val quote.val fx.val) le_rfl st gain
-      (hgain.trans hsumg.symm)
+  refine WP.spec_mono (pass_spec' inv died hd steps ds quote fx fits) fun out ⟨bm, e, k, w, li, hg, hc, hl, _, _⟩ => ?_
+  exact ⟨bm, e, k, w, li, hg, hc, hl⟩
 
 end Merrillfront.Simulator.Ledger.Lots
