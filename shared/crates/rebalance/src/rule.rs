@@ -381,6 +381,9 @@ struct Run<'a> {
     held: &'a [Held],
     /// Positions in `held` of each direct stock's lots, closest to cost first.
     direct: &'a BTreeMap<Symbol, Vec<usize>>,
+    /// Positions in `held` of each fund's lots (stocks that are not held
+    /// directly), in ascending order.
+    funds: &'a BTreeMap<Symbol, Vec<usize>>,
     buy: &'a Weights,
     household: Decimal,
     /// Stock dollars the band asks to sell (above the band).
@@ -494,20 +497,23 @@ impl<'a> Run<'a> {
                 .sum()
         };
         let replaced = excess_in(against);
-        let mut rates: BTreeMap<&Symbol, Decimal> = BTreeMap::new();
-        for at in self.left.keys() {
-            let symbol = &held[*at].symbol;
-            rates
-                .entry(symbol)
-                .or_insert_with(|| excess_in(&look.by_symbol[symbol]) - replaced);
-        }
+        let rate = |symbol: &Symbol| excess_in(&look.by_symbol[symbol]) - replaced;
         let floor = self.request.min_excess_share;
         let trading = self.request.trading_cost;
         let mut found = vec![];
-        for (at, shares) in &self.left {
-            let lot = &held[*at];
-            let removes = rates[&lot.symbol];
-            if lot.company.is_none() && removes >= floor {
+        // Only the lots of a fund whose rate reaches the floor are visited. No
+        // two candidates tie on the whole of `cheapest`'s order, so the order
+        // they are found in does not matter.
+        for (symbol, lots) in self.funds {
+            let removes = rate(symbol);
+            if removes < floor {
+                continue;
+            }
+            for at in lots {
+                let Some(shares) = self.left.get(at) else {
+                    continue;
+                };
+                let lot = &held[*at];
                 found.push(Candidate {
                     key: (lot.cost + trading) / removes,
                     value: *shares * lot.price,
@@ -524,7 +530,7 @@ impl<'a> Run<'a> {
                 continue;
             };
             let company = held[*first].company.expect("pieces are direct stocks");
-            let (excess, removes) = (self.gap[company], rates[symbol]);
+            let (excess, removes) = (self.gap[company], rate(symbol));
             if excess <= Decimal::ZERO || removes < floor {
                 continue;
             }
@@ -572,6 +578,7 @@ impl<'a> Run<'a> {
     /// Step 1 above the band: the cheapest excess first, then any stock lot
     /// closest to its cost.
     fn band(&mut self) {
+        let mut walk: Option<(Vec<usize>, usize)> = None;
         while self.sold < self.need {
             if let Some(candidate) = Self::cheapest(self.candidates()) {
                 let cheap = candidate.key <= self.request.max_gain_per_excess;
@@ -579,12 +586,17 @@ impl<'a> Run<'a> {
                 continue;
             }
             let held = self.held;
-            let Some(at) = self
-                .left
-                .keys()
-                .copied()
-                .min_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)))
-            else {
+            // The lots by cost, then position, once. `left` only shrinks, so the
+            // first one still unsold is the cheapest of those left.
+            let walk = walk.get_or_insert_with(|| {
+                let mut order: Vec<usize> = (0..held.len()).collect();
+                order.sort_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)));
+                (order, 0)
+            });
+            while walk.1 < walk.0.len() && !self.left.contains_key(&walk.0[walk.1]) {
+                walk.1 += 1;
+            }
+            let Some(at) = walk.0.get(walk.1).copied() else {
                 break;
             };
             let shares = shares_for(self.need - self.sold, held[at].price, self.left[&at]);
@@ -832,6 +844,12 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     for lots in direct.values_mut() {
         lots.sort_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)));
     }
+    let mut funds: BTreeMap<Symbol, Vec<usize>> = BTreeMap::new();
+    for (at, lot) in held.iter().enumerate() {
+        if lot.company.is_none() {
+            funds.entry(lot.symbol.clone()).or_default().push(at);
+        }
+    }
 
     let mut target = vec![Decimal::ZERO; look.names.len()];
     for (company, weight) in &look.target {
@@ -845,6 +863,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             look: &look,
             held: &held,
             direct: &direct,
+            funds: &funds,
             buy,
             household,
             need,
