@@ -53,7 +53,7 @@ variable (observerReady : O → Slice B → ℕ → Prop)
 sale result and its journal posting. Its state invariant describes the
 active prefix before the sale and the retained prefix after observation. -/
 def SaleObserverContract : Prop :=
-  ∀ state records after i t left (sale : books.lots.Sale R),
+  ∀ state records after i t left (sale : books.lots.Taken R),
     tickets.val[i]? = some t → ready records (i + 1) → observerReady state records (i + 1) →
     books.lots.sell_lot saleApi pricing records (select t) left full quote = .ok (some sale, after) →
     posted records after t (takeShares full left.val (volume records t)) sale.receipt →

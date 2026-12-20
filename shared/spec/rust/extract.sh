@@ -64,11 +64,12 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::SaleTicket for _}::select' \
     --start-from books::lots::receive --start-from books::lots::buy \
     --start-from books::lots::refresh --start-from books::lots::total_units \
-    --start-from books::lots::owned --start-from books::lots::worth \
+    --start-from books::lots::owned --start-from books::lots::worth --start-from books::lots::sell \
     --start-from '{books::lots::SaleBook for _}::held' --start-from '{books::lots::SaleBook for _}::sell' \
     --start-from '{books::lots::PoolBook for _}::pool_entry' \
     --start-from '{books::lots::Intake for _}::slots' --start-from '{books::lots::Intake for _}::acquire' \
     --start-from '{books::lots::Proceeds for _}::cents' \
+    --start-from '{books::lots::Observe for _}::observe' \
     --dest-file=target/books.llbc
 "$tools/aeneas" -backend lean -abort-on-error target/books.llbc -dest ../Merrillfront/Core/Extracted
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean

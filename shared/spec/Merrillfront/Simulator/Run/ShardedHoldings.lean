@@ -65,7 +65,7 @@ theorem sell_lot_journal {W Q : Type} (pricing : books.lots.Proceeds Q) (quote :
       b.holdings.cash (Acct.of selected.account) + (rounded q).val ≤ U64.max) →
     books.lots.sell_lot saleBook pricing records selected left full quote ⦃ out =>
       if take = 0 then out = (none, records) else
-        ∃ sale : books.lots.Sale books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
+        ∃ sale : books.lots.Taken books.Sale, ∃ after, ∃ closing, ∃ changes, ∃ q : U64,
           out = (some sale, records.set i after) ∧ Represents 2 after closing ∧
           after.accounts.length = records.val[i.val].accounts.length ∧ q.val = take ∧
           sale.exhausted = decide (take = held) ∧ sale.left.val = (if full then left.val else left.val - take) ∧

@@ -9,41 +9,20 @@ use crate::{
     realization::{Inheritance, date_of, is_long_term},
 };
 use books::lots::{
-    self, GROUP, Index, Intake, Observe, PoolBook, SaleBook, Scheduling, Ticket, liquidate,
-    refresh_pool_entry, shard,
+    self, GROUP, Index, Intake, PoolBook, SaleBook, Scheduling, Terms, Ticket, shard,
 };
-use books::postings::{convert, cost_of_a_share, sells_before, units_to_raise, worth};
-use books::year::{Gains, Rows, clamp, deemed, deemed_gain, gain_of, record};
+use books::postings::{cost_of_a_share, sells_before, worth};
+use books::year::{Gains, Rows, clamp, deemed, deemed_gain};
 use books::{Books, Key, Part};
 use std::sync::{Arc, OnceLock};
 
-/// What `Holdings::sell` does after each lot sold: refresh the cached pool
-/// entry and totals, and record the lot's gains in the year's rows.
-struct SaleEffects<'a> {
-    marks: &'a mut OnceLock<Arc<[Vec<Mark>; 2]>>,
-    pools: &'a mut Vec<[(u64, u64); 2]>,
-    totals: &'a mut [(u64, u64); 2],
-    date: Date,
-    fx: u64,
-    gains: &'a mut Gains,
-    rows: &'a mut Rows,
-}
+/// The sale's date, which says whether a lot acquired on a day is long term.
+#[derive(Clone, Copy)]
+struct SaleDate(Date);
 
-impl Observe<Shard, Ticket<Scheduling>, books::Sale> for SaleEffects<'_> {
-    fn observe(&mut self, records: &[Shard], t: &Ticket<Scheduling>, sold: books::Sale) {
-        let pool = t.pool;
-        self.marks.take();
-        Holdings::refresh_totals(records, &mut self.pools[pool], self.totals, pool);
-        let term = usize::from(is_long_term(date_of(t.metadata.day), self.date));
-        for part in sold.proceeds {
-            let i = part.person;
-            let us = gain_of(part.shares, books::amount_of(i, &sold.costs[US]));
-            let ca = gain_of(
-                convert(part.shares, self.fx).unwrap_or(u64::MAX),
-                books::amount_of(i, &sold.costs[CANADA]),
-            );
-            record(self.gains, self.rows, i, term, us, ca);
-        }
+impl Terms for SaleDate {
+    fn long(&self, day: u64) -> bool {
+        is_long_term(date_of(day), self.0)
     }
 }
 
@@ -56,18 +35,6 @@ fn list_order(a: &Ticket<Scheduling>, b: &Ticket<Scheduling>) -> std::cmp::Order
         std::cmp::Ordering::Less
     } else {
         std::cmp::Ordering::Equal
-    }
-}
-
-/// Keep the valid prefix of tickets even if receipt processing unwinds.
-struct ActiveLots<'a> {
-    tickets: &'a mut Vec<Ticket<Scheduling>>,
-    active: usize,
-}
-
-impl Drop for ActiveLots<'_> {
-    fn drop(&mut self) {
-        self.tickets.truncate(self.active);
     }
 }
 
@@ -253,17 +220,6 @@ impl Holdings {
         lots::refresh(&mut self.index, &self.records, pool);
     }
 
-    fn refresh_totals(
-        records: &[Shard],
-        entries: &mut [(u64, u64); 2],
-        totals: &mut [(u64, u64); 2],
-        pool: usize,
-    ) {
-        for (owner, (total, entry)) in totals.iter_mut().zip(entries).enumerate() {
-            refresh_pool_entry(records, total, entry, pool, owner);
-        }
-    }
-
     /// Buy `amount` real dollars at a dollar `price` and a real `fx`.
     #[cfg(test)]
     pub(super) fn buy_real(
@@ -358,32 +314,23 @@ impl Holdings {
         realized: (&mut Gains, &mut Rows),
     ) -> u64 {
         let (gains, rows) = realized;
-        let asked = units_to_raise(cents, quote).unwrap_or(u64::MAX);
         let held = self.total_units();
-        let active = self.index.lots.len();
-        let mut lots = ActiveLots {
-            tickets: &mut self.index.lots,
-            active,
-        };
-        let left = liquidate(
+        let paid = lots::sell(
+            &mut self.index,
             &mut self.records,
-            lots.tickets,
-            &mut lots.active,
-            asked,
+            cents,
+            quote,
+            fx,
             full,
-            &quote,
-            &mut SaleEffects {
-                marks: &mut self.marks,
-                pools: &mut self.index.pools,
-                totals: &mut self.index.totals,
-                date,
-                fx,
-                gains,
-                rows,
-            },
+            SaleDate(date),
+            gains,
+            rows,
         );
-        let sold = if full { held } else { asked - left };
-        worth(sold, quote).unwrap_or(u64::MAX)
+        // A sale that took any shares changed the totals.
+        if self.total_units() != held {
+            self.marks.take();
+        }
+        paid
     }
 
     /// Pass the decedent's lots to the heir, stepping up the US basis of those
