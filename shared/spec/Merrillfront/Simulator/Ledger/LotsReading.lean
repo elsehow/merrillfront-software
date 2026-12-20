@@ -1244,14 +1244,14 @@ theorem Block.less_some {held blk : Block ℕ ℕ} {shares : ℕ} (h : held.less
 variable [DecidableEq J] in
 /-- The household's proceeds, country by country, for a shard sale's. -/
 def proceeds (pr : Fin 2 → ℕ) : J → ℕ :=
-  fun j => if j = R.us then pr 0 else if j = R.canada then pr 1 else 0
+  fun j => if j = R.canada then pr 1 else pr 0
 
 omit [DecidableEq P] [DecidableEq Sec] in
 variable [DecidableEq J] in
 theorem proceeds_country (pr : Fin 2 → ℕ) (j : Fin 2) : R.proceeds pr (R.country j) = pr j := by
   fin_cases j
+  · simp [proceeds, country, R.us_ne_canada]
   · simp [proceeds, country]
-  · simp [proceeds, country, Ne.symm R.us_ne_canada]
 
 /-- The household's keys, for the block a shard operation names. -/
 theorem Agree.keys (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct} {slot : ℕ}
@@ -1282,7 +1282,8 @@ theorem Agree.sell (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
       R.Agree slotOf cnt (setShard bs s i c) b' ∧
       c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a + paid) ∧
       b'.holdings.cash = Function.update b.holdings.cash R.taxable (b.holdings.cash R.taxable + paid) ∧
-      ∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d := by
+      (∀ (j : Fin 2) d, d < 2 → k' (R.country j) (R.who d) = ch j d) ∧
+      b'.holdings.holding = b.holdings.holding ∧ c.holdings.holding = (bs s i).holdings.holding := by
   have hst' : (bs s i).sell a slot shares paid pr = some (c, ch) := hst
   obtain ⟨held, pos, found, enough, hcl, hcc, hcw, hch, hcp, hcrec, hcchg⟩ := Books.sell_inv hst'
   have hlt : slot < ((bs s i).holdings.lots a).length := (List.getElem?_eq_some_iff.mp found).1
@@ -1323,7 +1324,7 @@ theorem Agree.sell (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i 
         ((y.taken shares pos2).owners.weightOf mm)).getD (b.records (R.country j') mm, 0)).1 := by
     intro j' mm
     rw [hbrec, (hk j').1]
-  refine ⟨b', k', hb', ?_, hcc, hbc, ?_⟩
+  refine ⟨b', k', hb', ?_, hcc, hbc, ?_, hbh, hch⟩
   swap
   · intro j d hd
     have h1 := hbchg (R.country j) (R.who d)
@@ -2110,7 +2111,8 @@ theorem Agree.withdraw (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} {a :
     {c : RustSpecBooks 2 Z} {ch : Fin 2 → ℕ → Change}
     (hst : (bs s i).step (.withdraw a amt) = some (c, ch)) :
     R.Agree slotOf cnt (setShard bs s i c) b ∧ ch = 0 ∧
-      c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - amt) := by
+      c.holdings.cash = Function.update (bs s i).holdings.cash a ((bs s i).holdings.cash a - amt) ∧
+      c.holdings.holding = (bs s i).holdings.holding := by
   have h : ((bs s i).withdraw a amt).map (·, (0 : Fin 2 → ℕ → Change)) = some (c, ch) := hst
   obtain ⟨c0, h0, he⟩ := Option.map_eq_some_iff.mp h
   simp only [Prod.mk.injEq] at he
@@ -2129,8 +2131,9 @@ theorem Agree.withdraw (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} {a :
       exact ⟨by rw [hc], by rw [hc], hp, hr⟩
     · exact ⟨rfl, rfl, rfl, rfl⟩
   refine ⟨ag.congr (fun s' i' _ => (hsame s' i').1) (fun s' i' _ => (hsame s' i').2.1)
-    (fun s' i' _ => (hsame s' i').2.2.1) (fun s' i' _ => (hsame s' i').2.2.2) rfl rfl rfl rfl, rfl, ?_⟩
-  rw [hc]
+    (fun s' i' _ => (hsame s' i').2.2.1) (fun s' i' _ => (hsame s' i').2.2.2) rfl rfl rfl rfl, rfl, ?_, ?_⟩
+  · rw [hc]
+  · rw [hc]
 
 /-- The operations of a sale's scripts on a shard: sells, and withdrawals that sweep the cash the sells
 leave in the shard. -/
@@ -2158,11 +2161,11 @@ theorem saleReads : StepReads R slotOf cnt SaleKind saleCash (SaleQ R) (Z := Z) 
   intro bs b ag s i hi op hk c ch hst
   cases op with
   | sell a slot shares paid pr =>
-    obtain ⟨b', k', hb', ag', -, hbc, hq⟩ := ag.sell hi hst
+    obtain ⟨b', k', hb', ag', -, hbc, hq, -, -⟩ := ag.sell hi hst
     exact ⟨[.sell R.taxable (slotOf s i a slot) shares paid (R.proceeds pr)], b', k',
       by simp [Books.run, hb', Change.fun_add_zero], ag', hbc, hq⟩
   | withdraw a amt =>
-    obtain ⟨ag', rfl, -⟩ := ag.withdraw hst
+    obtain ⟨ag', rfl, -, -⟩ := ag.withdraw hst
     exact ⟨[], b, 0, rfl, ag', by simp [saleCash], fun j d _ => rfl⟩
   | deposit _ _ => exact hk.elim
   | transfer _ _ _ => exact hk.elim
@@ -2205,6 +2208,176 @@ theorem Agree.composeSale (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ �
   refine ⟨e', b', k', he, ag', hc, fun j d hd => ?_⟩
   rw [hq j d hd, sumUpTo_gain, sumUpTo_left]
   exact ⟨rfl, rfl⟩
+
+
+omit [DecidableEq P] [DecidableEq Sec] in
+variable [DecidableEq J] in
+theorem proceeds_const (p : ℕ) : R.proceeds (fun _ => p) = fun _ => p := by
+  funext j; simp [proceeds]
+
+/-- One sale of a shard, as its script has it: a sell of `shares` of the block at `slot` of the account
+`a`, paying `paid` in both countries, then the withdrawal of what it paid. -/
+structure SalePair where
+  a : Acct
+  slot : ℕ
+  shares : ℕ
+  paid : ℕ
+
+/-- The operations of one sale of a shard. -/
+def SalePair.ops (x : SalePair) : List (Books.Op (Fin 2) ℕ Acct ℕ) :=
+  [.sell x.a x.slot x.shares x.paid (fun _ => x.paid), .withdraw x.a x.paid]
+
+/-- A shard's script of sales, one after another. -/
+def pairsOps (xs : List SalePair) : List (Books.Op (Fin 2) ℕ Acct ℕ) := xs.flatMap SalePair.ops
+
+/-- The household's piece for a shard's sale: the household's slot for the shard's, the same shares and
+cents. -/
+def SalePair.piece (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (s : Fin 2) (i : ℕ) (x : SalePair) : Month.Piece :=
+  ⟨slotOf s i x.a x.slot, x.shares, x.paid⟩
+
+variable [DecidableEq J] in
+/-- **A shard's script of sales is the household's `sellOps`.** The household's script is literally
+`sellOps R.taxable` of one piece per sale, in the order sold, each sell as the household's slot for the
+shard's, the same shares and the same cents in both countries; the withdrawals are no household operation. -/
+theorem Agree.runPairs {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
+    ∀ (xs : List SalePair) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (b : Books J P (Fin N) Sec W),
+      R.Agree slotOf cnt bs b → ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change),
+      (bs s i).run (pairsOps xs) = some (c, ch) →
+      ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+        b.run (Month.sellOps R.taxable (xs.map (SalePair.piece slotOf s i))) = some (b', k') ∧
+        R.Agree slotOf cnt (setShard bs s i c) b' ∧
+        b'.holdings.cash = Function.update b.holdings.cash R.taxable
+          (b.holdings.cash R.taxable + (xs.map (·.paid)).sum) ∧
+        SaleQ R ch k' ∧ b'.holdings.holding = b.holdings.holding ∧
+        c.holdings.holding = (bs s i).holdings.holding
+  | [], bs, b, ag, c, ch, hrun => by
+    simp only [pairsOps, List.flatMap_nil, Books.run, Option.some.injEq, Prod.mk.injEq] at hrun
+    obtain ⟨rfl, rfl⟩ := hrun
+    refine ⟨b, 0, by simp [Month.sellOps, Books.run], ?_, by simp, fun j d _ => rfl, rfl, rfl⟩
+    simpa [setShard] using ag
+  | x :: xs, bs, b, ag, c, ch, hrun => by
+    have hrun' : (bs s i).run (.sell x.a x.slot x.shares x.paid (fun _ => x.paid) :: .withdraw x.a x.paid ::
+        pairsOps xs) = some (c, ch) := by simpa [pairsOps, SalePair.ops] using hrun
+    obtain ⟨⟨c1, ch1⟩, hst1, hr1⟩ := Option.bind_eq_some_iff.mp hrun'
+    obtain ⟨⟨c2, l2⟩, hr2, he2⟩ := Option.map_eq_some_iff.mp hr1
+    simp only [Prod.mk.injEq] at he2
+    obtain ⟨rfl, rfl⟩ := he2
+    obtain ⟨⟨c3, ch3⟩, hst3, hr3⟩ := Option.bind_eq_some_iff.mp hr2
+    obtain ⟨⟨c4, l4⟩, hr4, he4⟩ := Option.map_eq_some_iff.mp hr3
+    simp only [Prod.mk.injEq] at he4
+    obtain ⟨rfl, rfl⟩ := he4
+    obtain ⟨b1, k1, hb1, ag1, -, hbc1, hq1, hbh1, hch1⟩ := ag.sell hi hst1
+    have hsh : (setShard bs s i c1) s i = c1 := by simp [setShard_apply]
+    have hst3' : ((setShard bs s i c1) s i).step (.withdraw x.a x.paid) = some (c3, ch3) := by
+      rw [hsh]; exact hst3
+    obtain ⟨ag3, rfl, -, hch3⟩ := ag1.withdraw hst3'
+    have hsh2 : (setShard (setShard bs s i c1) s i c3) s i = c3 := by simp [setShard_apply]
+    have hr4' : ((setShard (setShard bs s i c1) s i c3) s i).run (pairsOps xs) = some (c4, l4) := by
+      rw [hsh2]; exact hr4
+    obtain ⟨b2, k2, he2', ag2, hc2, hq2, hh2, hch2⟩ :=
+      Agree.runPairs hi xs _ b1 ag3 c4 l4 hr4'
+    rw [setShard_setShard, setShard_setShard] at ag2
+    refine ⟨b2, k1 + k2, ?_, ag2, ?_, ?_, ?_, ?_⟩
+    · have hb1' : b.step (Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ => x.paid)) =
+          some (b1, k1) := by
+        rw [← R.proceeds_const x.paid]; exact hb1
+      have hsl : (Month.sellOps R.taxable ((x :: xs).map (SalePair.piece slotOf s i)) :
+          List (Books.Op J P (Fin N) Sec)) =
+          Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ => x.paid) ::
+            Month.sellOps R.taxable (xs.map (SalePair.piece slotOf s i)) := rfl
+      rw [hsl]
+      simp only [Books.run]
+      rw [hb1']
+      simp only [Option.bind_some]
+      rw [he2']
+      rfl
+    · rw [hc2, hbc1]
+      simp only [List.map_cons, List.sum_cons, Function.update_self]
+      rw [cash_add]
+    · intro j d hd
+      rw [Change.zero_add']
+      simp [Pi.add_apply, hq1 j d hd, hq2 j d hd]
+    · rw [hh2, hbh1]
+    · rw [hch2, hsh2, hch3, hsh, hch1]
+
+variable [DecidableEq J] in
+/-- **The scripts of sales of the first shards of a sleeve are the household's `sellOps`.** The household's
+script is literally `sellOps R.taxable` of the pieces of the shards' sales, shard 0's first, each shard's
+in the order sold. The taxable account's cash rises by what the sales paid; each owner realizes in each
+country the sum of what the shards realized; no holding's title changes, in the household or the shards. -/
+theorem Agree.composePairs (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ → RustSpecBooks 2 Z)
+    (sales : ℕ → List SalePair) (k : ℕ → Fin 2 → ℕ → Change)
+    (hrun : ∀ i, i < cnt s → (bs s i).run (pairsOps (sales i)) = some (bm i, k i)) :
+    ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.run (Month.sellOps R.taxable ((List.range (cnt s)).flatMap fun i =>
+        (sales i).map (SalePair.piece slotOf s i))) = some (b', k') ∧
+      R.Agree slotOf cnt (Function.update bs s bm) b' ∧
+      b'.holdings.cash = Function.update b.holdings.cash R.taxable
+        (b.holdings.cash R.taxable + ∑ i ∈ Finset.range (cnt s), ((sales i).map (·.paid)).sum) ∧
+      (∀ (j : Fin 2) d, d < 2 →
+        (k' (R.country j) (R.who d)).gain = ∑ i ∈ Finset.range (cnt s), (k i j d).gain ∧
+        (k' (R.country j) (R.who d)).left = ∑ i ∈ Finset.range (cnt s), (k i j d).left) ∧
+      b'.holdings.holding = b.holdings.holding ∧
+      ∀ i, i < cnt s → (bm i).holdings.holding = (bs s i).holdings.holding := by
+  have key : ∀ n, n ≤ cnt s → ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
+      b.run (Month.sellOps R.taxable ((List.range n).flatMap fun i =>
+        (sales i).map (SalePair.piece slotOf s i))) = some (b', k') ∧
+      R.Agree slotOf cnt (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b' ∧
+      b'.holdings.cash = Function.update b.holdings.cash R.taxable
+        (b.holdings.cash R.taxable + ∑ i ∈ Finset.range n, ((sales i).map (·.paid)).sum) ∧
+      SaleQ R (sumUpTo k n) k' ∧ b'.holdings.holding = b.holdings.holding ∧
+      ∀ i, i < n → (bm i).holdings.holding = (bs s i).holdings.holding := by
+    intro n
+    induction n with
+    | zero =>
+      intro _
+      refine ⟨b, 0, by simp [Month.sellOps, Books.run], ?_, by simp, fun j d _ => rfl, rfl, fun i hi => absurd hi (by omega)⟩
+      simpa using ag
+    | succ n ih =>
+      intro hn
+      obtain ⟨b1, k1, he1, ag1, hc1, hg1, hh1, hs1⟩ := ih (by omega)
+      have hrn : ((fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') s n).run (pairsOps (sales n)) =
+          some (bm n, k n) := by simpa using hrun n (by omega)
+      obtain ⟨b2, k2, he2, ag2, hc2, hg2, hh2, hs2⟩ := Agree.runPairs (R := R) (by omega : n < cnt s) (sales n)
+        (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b1 ag1 (bm n) (k n) hrn
+      have heq : setShard (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') s n (bm n) =
+          fun s' i' => if s' = s ∧ i' < n + 1 then bm i' else bs s' i' := by
+        funext s' i'
+        simp only [setShard_apply]
+        by_cases h1 : s' = s
+        · by_cases h2 : i' = n
+          · subst h1 h2; simp
+          · by_cases h3 : i' < n
+            · simp [h1, h3, show i' < n + 1 by omega]
+              intro h; omega
+            · simp [h1, h3, show ¬ i' < n + 1 by omega, h2]
+        · simp [h1]
+      rw [heq] at ag2
+      refine ⟨b2, k1 + k2, ?_, ag2, ?_, ?_, by rw [hh2, hh1], fun i hi => ?_⟩
+      · have hsa : ∀ A B : List Month.Piece, (Month.sellOps R.taxable (A ++ B) : List (Books.Op J P (Fin N) Sec)) =
+            Month.sellOps R.taxable A ++ Month.sellOps R.taxable B := fun A B => by simp [Month.sellOps]
+        rw [List.range_succ, List.flatMap_append, List.flatMap_singleton, hsa, Books.run_append, he1]
+        simp only [Option.bind_some]
+        rw [he2]
+        rfl
+      · rw [hc2, hc1]
+        simp only [Function.update_self]
+        rw [cash_add, Finset.sum_range_succ]
+      · intro j d hd
+        simp [sumUpTo, Pi.add_apply, hg1 j d hd, hg2 j d hd]
+      · by_cases hin : i = n
+        · subst hin
+          rw [hs2]
+          simp
+        · exact hs1 i (by omega)
+  obtain ⟨b', k', h1, h2, h3, h4, h5, h6⟩ := key (cnt s) le_rfl
+  refine ⟨b', k', h1, h2.of_eq (fun s' i' hi' => ?_), h3, fun j d hd => ?_, h5, fun i hi => ?_⟩
+  · by_cases h : s' = s
+    · subst h; simp [hi']
+    · simp [h]
+  · rw [h4 j d hd, sumUpTo_gain, sumUpTo_left]
+    exact ⟨rfl, rfl⟩
+  · exact h6 i hi
 
 end Reading
 
