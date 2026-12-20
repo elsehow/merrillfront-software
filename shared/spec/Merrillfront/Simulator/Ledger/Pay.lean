@@ -38,7 +38,7 @@ structure CfS where
 /-- The loop over the taken rows from account `a` on: each account's withholding is noted; an
 account with a positive gross that is pretax puts it into the figures (`distRun`), and the first
 that does not fit stops the loop, keeping what that step posted. -/
-def cfLoop (on : Bool) (level : ℕ) (pretax : List Bool) (people : List (Option Usize)) :
+def cfLoop (level : ℕ) (pretax : List Bool) (people : List (Option Usize)) :
     ℕ → List (Array U64 2#usize) → CfS → CfS
   | _, [], s => s
   | a, r :: rest, s =>
@@ -46,16 +46,16 @@ def cfLoop (on : Bool) (level : ℕ) (pretax : List Bool) (people : List (Option
     let h := r.val[1]!.val
     let s1 : CfS := { s with wh := s.wh ++ [h] }
     if 0 < g ∧ pretax[a]! = true then
-      let run := distRun on (Year.deflateU g level) (Year.deflateU h level) (people[a]!) s1.ben s1.w
-      if run.1 then cfLoop on level pretax people (a + 1) rest { s1 with ben := run.2.1, w := run.2.2 }
+      let run := distRun (Year.deflateU g level) (Year.deflateU h level) (people[a]!) s1.ben s1.w
+      if run.1 then cfLoop level pretax people (a + 1) rest { s1 with ben := run.2.1, w := run.2.2 }
       else { s1 with ben := run.2.1, w := run.2.2, ok := false }
-    else cfLoop on level pretax people (a + 1) rest s1
+    else cfLoop level pretax people (a + 1) rest s1
 
 /-- What the loop over a draw's taken rows makes of the year's figures: the whole run from account
 0, with nothing yet withheld. -/
 def cfRun (annual : books.ledger.Annual) (level : U64) (pretax : alloc.vec.Vec Bool)
     (people : alloc.vec.Vec (Option Usize)) (d : books.postings.Drawn) : CfS :=
-  cfLoop annual.on level.val pretax.val people.val 0 d.taken.val
+  cfLoop level.val pretax.val people.val 0 d.taken.val
     ⟨rowsOf annual.benefits, annual.withheld.val, [], true⟩
 
 /-- The loop's state in the Rust values. -/
@@ -70,25 +70,25 @@ theorem cashflow_loop_body_spec (pretax : alloc.vec.Vec Bool) (level : U64)
     (people : alloc.vec.Vec (Option Usize)) (drawn : books.postings.Drawn)
     (annual : books.ledger.Annual) (withheld : alloc.vec.Vec U64) (a : Usize)
     (hp : drawn.taken.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < drawn.taken.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < drawn.taken.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2)
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2)
     (hw : withheld.val.length = a.val) :
     books.ledger.cashflow_loop.body pretax level people drawn annual withheld a ⦃ r =>
       match r with
       | .cont (annual1, withheld1, a1) =>
           a.val < drawn.taken.val.length ∧ a1.val = a.val + 1 ∧ withheld1.val.length = a1.val ∧
-          annual1.on = annual.on ∧ rowsOf annual1.leave = rowsOf annual.leave ∧
-          cfLoop annual.on level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
+          rowsOf annual1.leave = rowsOf annual.leave ∧
+          cfLoop level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
               (cfS annual withheld true) =
-            cfLoop annual.on level.val pretax.val people.val a1.val (drawn.taken.val.drop a1.val)
+            cfLoop level.val pretax.val people.val a1.val (drawn.taken.val.drop a1.val)
               (cfS annual1 withheld1 true)
       | .done (annual1, unfunded, traded, withheld1, f) =>
           unfunded = drawn.unfunded ∧ traded = drawn.traded ∧
-          annual1.on = annual.on ∧ rowsOf annual1.leave = rowsOf annual.leave ∧
+          rowsOf annual1.leave = rowsOf annual.leave ∧
           ((f = none ∧ ¬ a.val < drawn.taken.val.length ∧ annual1 = annual ∧ withheld1 = withheld) ∨
            (f = some .Unfit ∧ a.val < drawn.taken.val.length ∧
-            cfLoop annual.on level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
+            cfLoop level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
               (cfS annual withheld true) = cfS annual1 withheld1 false)) ⦄ := by
   unfold books.ledger.cashflow_loop.body
   simp only [alloc.vec.Vec.len, alloc.vec.Vec.index_slice_index]
@@ -115,15 +115,15 @@ theorem cashflow_loop_body_spec (pretax : alloc.vec.Vec Bool) (level : U64)
       · rename_i hbt
         have hpb : pretax.val[a.val]! = true := by rw [bang' _ _ hpa, ← hb, hbt]
         apply WP.spec_bind (distribute_spec annual people level a gross held
-          (fun h => hpe h a.val hlt' hpb) (fun q h => hq a.val q h))
-        rintro ⟨r, annual1⟩ ⟨hr, hon, hben, hw', hleave⟩
-        simp only at hr hon hben hw' hleave
-        have hmod : cfLoop annual.on level.val pretax.val people.val a.val
+          (hpe a.val hlt' hpb) (fun q h => hq a.val q h))
+        rintro ⟨r, annual1⟩ ⟨hr, hben, hw', hleave⟩
+        simp only at hr hben hw' hleave
+        have hmod : cfLoop level.val pretax.val people.val a.val
             (drawn.taken.val.drop a.val) (cfS annual withheld true) =
-            (let run := distRun annual.on (Year.deflateU gross.val level.val)
+            (let run := distRun (Year.deflateU gross.val level.val)
               (Year.deflateU held.val level.val) (people.val[a.val]!) (rowsOf annual.benefits)
               annual.withheld.val
-             if run.1 then cfLoop annual.on level.val pretax.val people.val (a.val + 1)
+             if run.1 then cfLoop level.val pretax.val people.val (a.val + 1)
                (drawn.taken.val.drop (a.val + 1))
                ⟨run.2.1, run.2.2, withheld.val.map (·.val) ++ [held.val], true⟩
              else ⟨run.2.1, run.2.2, withheld.val.map (·.val) ++ [held.val], false⟩) := by
@@ -131,20 +131,20 @@ theorem cashflow_loop_body_spec (pretax : alloc.vec.Vec Bool) (level : U64)
           simp only [cfLoop, cfS, ← hg, ← hh, hgpos, hpb, and_self, ite_true]
         have hwm : w1.val.map (·.val) = withheld.val.map (·.val) ++ [held.val] := by
           simp [hw1]
-        by_cases hrun : (distRun annual.on (Year.deflateU gross.val level.val)
+        by_cases hrun : (distRun (Year.deflateU gross.val level.val)
             (Year.deflateU held.val level.val) (people.val[a.val]!) (rowsOf annual.benefits)
             annual.withheld.val).1 = true
         · simp only [hrun, ite_true] at hr hmod
           subst hr
           step as ⟨a2, ha2⟩
-          refine ⟨hlt', ha2, ?_, hon, hleave, ?_⟩
+          refine ⟨hlt', ha2, ?_, hleave, ?_⟩
           · rw [hw1]; simp [hw, ha2]
           · rw [hmod, ha2]
             simp only [cfS, hben, hw', hwm]
         · simp only [hrun, Bool.false_eq_true, ite_false] at hr hmod
           subst hr
           apply (WP.spec_ok _).mpr
-          refine ⟨rfl, rfl, hon, hleave, Or.inr ⟨rfl, hlt', ?_⟩⟩
+          refine ⟨rfl, rfl, hleave, Or.inr ⟨rfl, hlt', ?_⟩⟩
           rw [hmod]
           simp only [cfS, hben, hw', hwm]
       · rename_i hbf
@@ -166,7 +166,7 @@ theorem cashflow_loop_body_spec (pretax : alloc.vec.Vec Bool) (level : U64)
   · rename_i hlt
     have hlt' : ¬ a.val < drawn.taken.val.length := by simpa using hlt
     apply (WP.spec_ok _).mpr
-    exact ⟨rfl, rfl, rfl, rfl, Or.inl ⟨rfl, hlt', rfl, rfl⟩⟩
+    exact ⟨rfl, rfl, rfl, Or.inl ⟨rfl, hlt', rfl, rfl⟩⟩
 
 theorem cashflow_loop_spec (pretax : alloc.vec.Vec Bool) (level : U64)
     (people : alloc.vec.Vec (Option Usize)) (drawn : books.postings.Drawn)
@@ -174,19 +174,19 @@ theorem cashflow_loop_spec (pretax : alloc.vec.Vec Bool) (level : U64)
     ∀ (annual : books.ledger.Annual) (withheld : alloc.vec.Vec U64) (a : Usize),
       drawn.taken.val.length - a.val = n → a.val ≤ drawn.taken.val.length →
       withheld.val.length = a.val →
-      (annual.on = true → ∀ b, b < drawn.taken.val.length → pretax.val[b]! = true →
+      (∀ b, b < drawn.taken.val.length → pretax.val[b]! = true →
         b < people.val.length) →
-      (∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2) →
+      (∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2) →
       books.ledger.cashflow_loop annual pretax level people drawn withheld a ⦃ res =>
-        res.2.1 = drawn.unfunded ∧ res.2.2.1 = drawn.traded ∧ res.1.on = annual.on ∧
+        res.2.1 = drawn.unfunded ∧ res.2.2.1 = drawn.traded ∧
         rowsOf res.1.leave = rowsOf annual.leave ∧
         ((res.2.2.2.2 = none ∧ res.2.2.2.1.val.length = drawn.taken.val.length ∧
             cfS res.1 res.2.2.2.1 true =
-              cfLoop annual.on level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
+              cfLoop level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
                 (cfS annual withheld true)) ∨
           (res.2.2.2.2 = some .Unfit ∧
             cfS res.1 res.2.2.2.1 false =
-              cfLoop annual.on level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
+              cfLoop level.val pretax.val people.val a.val (drawn.taken.val.drop a.val)
                 (cfS annual withheld true))) ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
@@ -198,21 +198,20 @@ theorem cashflow_loop_spec (pretax : alloc.vec.Vec Bool) (level : U64)
     cases r with
     | cont x =>
       obtain ⟨annual1, withheld1, a1⟩ := x
-      obtain ⟨hlt, ha1, hw1, hon, hleave, hmod⟩ := hr
+      obtain ⟨hlt, ha1, hw1, hleave, hmod⟩ := hr
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
       apply WP.spec_mono (ih n' (by omega) annual1 withheld1 a1 (by omega) (by omega) hw1
-        (by rw [hon]; exact hpe) (by rw [hon]; exact hq))
-      rintro res ⟨h1, h2, h3, h4, h5⟩
-      refine ⟨h1, h2, by rw [h3, hon], by rw [h4, hleave], ?_⟩
-      rw [hon] at h5
+        hpe hq)
+      rintro res ⟨h1, h2, h4, h5⟩
+      refine ⟨h1, h2, by rw [h4, hleave], ?_⟩
       rcases h5 with ⟨e1, e2, e3⟩ | ⟨e1, e2⟩
       · exact Or.inl ⟨e1, e2, by rw [e3, hmod]⟩
       · exact Or.inr ⟨e1, by rw [e2, hmod]⟩
     | done y =>
       obtain ⟨annual1, unfunded, traded, withheld1, f⟩ := y
-      obtain ⟨hu, ht, hon, hleave, hd⟩ := hr
+      obtain ⟨hu, ht, hleave, hd⟩ := hr
       apply (WP.spec_ok _).mpr
-      refine ⟨hu, ht, hon, hleave, ?_⟩
+      refine ⟨hu, ht, hleave, ?_⟩
       rcases hd with ⟨rfl, hlt, rfl, rfl⟩ | ⟨rfl, hlt, hm⟩
       · refine Or.inl ⟨rfl, by dsimp only; omega, ?_⟩
         rw [List.drop_eq_nil_of_le (by omega)]
@@ -221,10 +220,10 @@ theorem cashflow_loop_spec (pretax : alloc.vec.Vec Bool) (level : U64)
 
 /-! ## 2. The cash flow -/
 
-/-- What an `annual` is after the loop: the same switch and leave rows, the benefit rows and the
+/-- What an `annual` is after the loop: the same leave rows, the benefit rows and the
 year's withheld of the loop's state. -/
 def AnnualIs (A A0 : books.ledger.Annual) (s : CfS) : Prop :=
-  A.on = A0.on ∧ rowsOf A.leave = rowsOf A0.leave ∧ rowsOf A.benefits = s.ben ∧
+  rowsOf A.leave = rowsOf A0.leave ∧ rowsOf A.benefits = s.ben ∧
     A.withheld.val = s.w
 
 /-- The accounts after a surplus of `c` cents was banked in account `t`: the same accounts, with
@@ -245,9 +244,9 @@ theorem cashflow_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
     (hsur : need.val ≤ 0 → -need.val ≤ (top : ℤ) → taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2) :
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2) :
     books.ledger.cashflow I cash who annual lots taxable month need order pretax withhold quote
       level people fee_rate ⦃ p =>
       p.2.2.1 = { who with tax_month := month } ∧ LInv p.2.2.2.2 ∧
@@ -378,9 +377,9 @@ theorem cashflow_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
         have hp' : d.taken.val.length ≤ pretax.val.length := by omega
         apply WP.spec_bind (cashflow_loop_spec pretax level people d hp' d.taken.val.length annual
           (alloc.vec.Vec.new U64) 0#usize (by simp) (by simp) (by simp)
-          (fun h b hb hpb => hpe h b (by omega) hpb) hq)
-        rintro ⟨annual1, i2, a, wh, failure⟩ ⟨hu, ht, hon, hleave, hres⟩
-        dsimp only at hu ht hon hleave hres
+          (fun b hb hpb => hpe b (by omega) hpb) hq)
+        rintro ⟨annual1, i2, a, wh, failure⟩ ⟨hu, ht, hleave, hres⟩
+        dsimp only at hu ht hleave hres
         subst hu ht
         have hc0 : cfS annual (alloc.vec.Vec.new U64) true =
             ⟨rowsOf annual.benefits, annual.withheld.val, [], true⟩ := by simp [cfS]
@@ -401,14 +400,14 @@ theorem cashflow_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
               fun _ => ⟨_, _, v, lots1, hnv, heq, rfl, (fun f' hf' => by cases hf'),
                 fun d' hd' => ?_⟩⟩⟩
             cases hd'
-            refine ⟨⟨hon, hleave, ?_, ?_⟩, fun _ => ⟨rfl, rfl⟩, fun h => absurd (hok ▸ h) (by simp)⟩
+            refine ⟨⟨hleave, ?_, ?_⟩, fun _ => ⟨rfl, rfl⟩, fun h => absurd (hok ▸ h) (by simp)⟩
             · rw [← hs]; rfl
             · rw [← hs]; rfl
         | none =>
           obtain ⟨-, hwl, hs⟩ := hres'.resolve_right (by rintro ⟨h, _⟩; cases h)
           have hok : (cfRun annual level pretax people d).ok = true := by rw [← hs]; rfl
           have hAn : AnnualIs annual1 annual (cfRun annual level pretax people d) :=
-            ⟨hon, hleave, by rw [← hs]; rfl, by rw [← hs]; rfl⟩
+            ⟨hleave, by rw [← hs]; rfl, by rw [← hs]; rfl⟩
           apply WP.spec_bind (fee_spec d.traded fee_rate)
           rintro r1 ⟨hc1, hf1⟩
           cases r1 with
@@ -450,49 +449,40 @@ theorem cashflow_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
 
 /-! ## 3. What a successful cash flow does, in plain terms -/
 
-/-- A figure step that went through: with the ledger off nothing is added; on, the deflated
-withholding is added to the year's withheld. -/
-theorem distRun_ok {on : Bool} {g h : Option ℕ} {q : Option Usize} {ben : List (List ℕ)} {w : ℕ}
-    (hr : (distRun on g h q ben w).1 = true) :
-    (on = false ∧ (distRun on g h q ben w).2.2 = w) ∨
-    (on = true ∧ ∃ h', h = some h' ∧ (distRun on g h q ben w).2.2 = w + h') := by
+/-- A figure step that went through: the deflated withholding is added to the year's withheld. -/
+theorem distRun_ok {g h : Option ℕ} {q : Option Usize} {ben : List (List ℕ)} {w : ℕ}
+    (hr : (distRun g h q ben w).1 = true) :
+    ∃ h', h = some h' ∧ (distRun g h q ben w).2.2 = w + h' := by
   unfold distRun at hr ⊢
-  cases on with
-  | false => simp
-  | true =>
-    simp only [ite_true] at hr ⊢
-    right
-    refine ⟨trivial, ?_⟩
-    cases g with
-    | none => simp at hr
-    | some g' =>
-    cases h with
-    | none => simp at hr
-    | some h' =>
-    cases q with
-    | none => simp at hr
-    | some q' =>
-    refine ⟨h', rfl, ?_⟩
-    cases hp : Figures.post ben q' 3#usize g' with
-    | none => simp [hp] at hr
-    | some ben' =>
-      cases hs : sumV w h' with
-      | none => simp [hp, hs] at hr
-      | some w' => simp [hp, hs, (sumV_some hs).1]
+  cases g with
+  | none => simp at hr
+  | some g' =>
+  cases h with
+  | none => simp at hr
+  | some h' =>
+  cases q with
+  | none => simp at hr
+  | some q' =>
+  refine ⟨h', rfl, ?_⟩
+  cases hp : Figures.post ben q' 3#usize g' with
+  | none => simp [hp] at hr
+  | some ben' =>
+    cases hs : sumV w h' with
+    | none => simp [hp, hs] at hr
+    | some w' => simp [hp, hs, (sumV_some hs).1]
 
-/-- A loop that did not fail: it noted each account's withholding, and, when the ledger records
-income, the year's withheld grew by the deflated withholdings of the accounts with a positive
-gross that are pretax. -/
-theorem cfLoop_ok (on : Bool) (level : ℕ) (pretax : List Bool) (people : List (Option Usize)) :
+/-- A loop that did not fail: it noted each account's withholding, and the year's withheld grew
+by the deflated withholdings of the accounts with a positive gross that are pretax. -/
+theorem cfLoop_ok (level : ℕ) (pretax : List Bool) (people : List (Option Usize)) :
     ∀ (rows : List (Array U64 2#usize)) (a : ℕ) (s : CfS),
-      (cfLoop on level pretax people a rows s).ok = true →
-      (cfLoop on level pretax people a rows s).wh = s.wh ++ rows.map (fun r => r.val[1]!.val) ∧
+      (cfLoop level pretax people a rows s).ok = true →
+      (cfLoop level pretax people a rows s).wh = s.wh ++ rows.map (fun r => r.val[1]!.val) ∧
       ∃ ds : ℕ → ℕ,
-        (on = true → ∀ i, i < rows.length → 0 < (rowOf rows i).1 → pretax[a + i]! = true →
+        (∀ i, i < rows.length → 0 < (rowOf rows i).1 → pretax[a + i]! = true →
           Year.deflateU (rowOf rows i).2 level = some (ds (a + i))) ∧
-        (cfLoop on level pretax people a rows s).w = s.w +
-          (if on then ∑ i ∈ Finset.range rows.length,
-            (if 0 < (rowOf rows i).1 ∧ pretax[a + i]! = true then ds (a + i) else 0) else 0) := by
+        (cfLoop level pretax people a rows s).w = s.w +
+          ∑ i ∈ Finset.range rows.length,
+            (if 0 < (rowOf rows i).1 ∧ pretax[a + i]! = true then ds (a + i) else 0) := by
   intro rows
   induction rows with
   | nil => intro a s h; exact ⟨by simp [cfLoop], fun _ => 0, by simp, by simp [cfLoop]⟩
@@ -504,29 +494,23 @@ theorem cfLoop_ok (on : Bool) (level : ℕ) (pretax : List Bool) (people : List 
     simp only at hok ⊢
     by_cases hq : 0 < r.val[0]!.val ∧ pretax[a]! = true
     · rw [ite_eq_left hq] at hok ⊢
-      by_cases hrun : (distRun on (Year.deflateU r.val[0]!.val level) (Year.deflateU r.val[1]!.val level)
+      by_cases hrun : (distRun (Year.deflateU r.val[0]!.val level) (Year.deflateU r.val[1]!.val level)
           (people[a]!) s.ben s.w).1 = true
       · rw [ite_eq_left hrun] at hok ⊢
         obtain ⟨hwh, ds', hd', hw'⟩ := ih (a + 1) _ hok
         have hrow : rowOf (r :: rest) 0 = (r.val[0]!.val, r.val[1]!.val) := hr0
-        rcases distRun_ok hrun with ⟨hoff, hw0⟩ | ⟨hon, h', hh', hw0⟩
-        · subst hoff
-          refine ⟨by simpa using hwh, ds', fun h => absurd h (by simp), ?_⟩
-          simp only [Bool.false_eq_true, ite_false, Nat.add_zero] at hw' ⊢
-          rw [hw']
-          exact hw0
-        · subst hon
-          refine ⟨by simpa using hwh, fun x => if x = a then h' else ds' x, ?_, ?_⟩
-          · intro _ i hi hg hp
+        obtain ⟨h', hh', hw0⟩ := distRun_ok hrun
+        · refine ⟨by simpa using hwh, fun x => if x = a then h' else ds' x, ?_, ?_⟩
+          · intro i hi hg hp
             rcases i with _ | i
             · rw [hrow] at hg ⊢
               simpa using hh'
             · rw [hrs] at hg ⊢
               have e : a + (i + 1) = a + 1 + i := by omega
               rw [e] at hp ⊢
-              have := hd' rfl i (by simpa using hi) hg hp
+              have := hd' i (by simpa using hi) hg hp
               simpa [show a + 1 + i ≠ a by omega] using this
-          · simp only [ite_true] at hw' ⊢
+          · dsimp only at hw' ⊢
             rw [hw', List.length_cons, Finset.sum_range_succ']
             have hF : ∀ i ∈ Finset.range rest.length,
                 (if 0 < (rowOf (r :: rest) (i + 1)).1 ∧ pretax[a + (i + 1)]! = true then
@@ -548,13 +532,13 @@ theorem cfLoop_ok (on : Bool) (level : ℕ) (pretax : List Bool) (people : List 
       have hq' : ¬ (0 < (rowOf (r :: rest) 0).1 ∧ pretax[a + 0]! = true) := by
         rw [hr0]; exact hq
       refine ⟨by simpa using hwh, ds', ?_, ?_⟩
-      · intro hon i hi hg hp
+      · intro i hi hg hp
         rcases i with _ | i
         · exact absurd ⟨hg, hp⟩ hq'
         · rw [hrs] at hg ⊢
           have e : a + (i + 1) = a + 1 + i := by omega
           rw [e] at hp ⊢
-          exact hd' hon i (by simpa using hi) hg hp
+          exact hd' i (by simpa using hi) hg hp
       · rw [hw', List.length_cons, Finset.sum_range_succ', ite_eq_right hq']
         have hF : ∀ i ∈ Finset.range rest.length,
             (if 0 < (rowOf (r :: rest) (i + 1)).1 ∧ pretax[a + (i + 1)]! = true then ds' (a + (i + 1))
@@ -597,9 +581,9 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
     (hsur : need.val ≤ 0 → -need.val ≤ top → taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2) :
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2) :
     books.ledger.cashflow I cash who annual lots taxable month need order pretax withhold quote
       level people fee_rate ⦃ p =>
       0 < need.val → ∀ t, p.1 = .Ok t →
@@ -632,9 +616,7 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
             (heldAt U taxable.val p.2.1.accounts.val p.2.2.2.2 x.val s) (quoteAt quote s) = some 0) ∧
         feeV (paid taxable.val 0) (paid taxable.val 1) fee_rate.val = some t.fee.val ∧
         p.2.1.bill.val = clampV (cash.bill.val + t.fee.val) ∧ p.2.1.overdue = cash.overdue ∧
-        p.2.2.2.1.on = annual.on ∧
-        (annual.on = false → p.2.2.2.1.withheld.val = annual.withheld.val) ∧
-        (annual.on = true → ∃ ds : ℕ → ℕ,
+        (∃ ds : ℕ → ℕ,
           (∀ j < cash.accounts.val.length, 0 < gross j → pretax.val[j]! = true →
             Year.deflateU t.withheld.val[j]!.val level.val = some (ds j)) ∧
           p.2.2.2.1.withheld.val = annual.withheld.val +
@@ -678,7 +660,7 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
       cases hpt
       obtain ⟨hlenA, hlenT, hrows, hunf, hnetle, hout, hlotsOut, hunits, ⟨paid, hcons, hsl, htr⟩, hempty⟩ :=
         hdl d rfl
-      obtain ⟨hwhl, ds, hds, hwv⟩ := cfLoop_ok annual.on level.val pretax.val people.val d.taken.val 0
+      obtain ⟨hwhl, ds, hds, hwv⟩ := cfLoop_ok level.val pretax.val people.val d.taken.val 0
         ⟨rowsOf annual.benefits, annual.withheld.val, [], true⟩ hs1
       have hwh' : t.withheld.val.map (·.val) = d.taken.val.map (fun r => r.val[1]!.val) := by
         rw [hwh]; exact hwhl.trans (List.nil_append _)
@@ -690,13 +672,11 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
         have := congrArg List.length hwh'
         simpa [hlenT] using this
       have hww : p.2.2.2.1.withheld.val = annual.withheld.val +
-          (if annual.on then ∑ i ∈ Finset.range d.taken.val.length,
-            (if 0 < (rowOf d.taken.val i).1 ∧ pretax.val[0 + i]! = true then ds (0 + i) else 0)
-            else 0) := by
-        rw [hAn.2.2.2]; exact hwv
+          ∑ i ∈ Finset.range d.taken.val.length,
+            (if 0 < (rowOf d.taken.val i).1 ∧ pretax.val[0 + i]! = true then ds (0 + i) else 0) := by
+        rw [hAn.2.2]; exact hwv
       refine ⟨fun j => (rowOf d.taken.val j).1, paid, htw, fun j hj => ?_, ?_, ?_, fun j hj => ?_,
-        fun j hj hno => ?_, fun j hj s hs => ?_, fun hno => ?_, fun h x hx => ?_, ?_, ?_, hov,
-        hAn.1, fun hoff => ?_, fun hon => ?_⟩
+        fun j hj hno => ?_, fun j hj s hs => ?_, fun hno => ?_, fun h x hx => ?_, ?_, ?_, hov, ?_⟩
       · rw [hrw j hj]; exact hrows j hj
       · rw [hu, hunf, hnv]
         congr 1
@@ -715,12 +695,11 @@ theorem cashflow_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → 
         exact hempty h x hx
       · rw [← htr 0 (by omega), ← htr 1 (by omega), hfee]; exact hfv
       · rw [hbill, hfee]
-      · rw [hww]; simp [hoff]
       · refine ⟨ds, fun j hj hg hp => ?_, ?_⟩
         · rw [hrw j hj]
-          simpa using hds hon j (by omega) hg (by simpa using hp)
+          simpa using hds j (by omega) hg (by simpa using hp)
         · rw [hww, hlenT]
-          simp only [hon, ite_true, Nat.zero_add]
+          simp only [Nat.zero_add]
 
 /-! ## 4. The month's payment -/
 
@@ -746,9 +725,9 @@ theorem ledger_pay_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
     (htax : taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2) :
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2) :
     books.ledger.pay I cash who annual lots taxable month income asked order pretax withhold quote
       level people fee_rate ⦃ p =>
       ∃ W : Array U64 2#usize, (∀ s < 2, W.val[s]!.val = lotsWorth (U lots s) (quoteAt quote s)) ∧
@@ -945,9 +924,9 @@ theorem ledger_pay_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
     (htax : taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2) :
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2) :
     books.ledger.pay I cash who annual lots taxable month income asked order pretax withhold quote
       level people fee_rate ⦃ p =>
       ∀ pay, p.1 = .Ok pay →

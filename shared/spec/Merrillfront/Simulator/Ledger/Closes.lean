@@ -37,13 +37,10 @@ def Closed' (st : books.ledger.State) (month : Usize) (v : I64) (banks : Array (
   st'.tallies.payouts = Array.repeat 2#usize (Array.repeat 2#usize 0#u64) ∧
   st'.who.last_closed = st.who.last_closed ∧ st'.who.cash_weights = st.who.cash_weights ∧
   st'.who.tax_month.val = month.val + 1 ∧
-  st'.pay.on = st.pay.on ∧
-  st'.pay.total = (if st.pay.on then Array.repeat 2#usize (Array.repeat 2#usize 0#u64)
-    else st.pay.total) ∧
-  st'.annual = (if st.annual.on then
-    { on := true, benefits := Array.repeat 2#usize (Array.repeat 4#usize 0#u64),
+  st'.pay.total = Array.repeat 2#usize (Array.repeat 2#usize 0#u64) ∧
+  st'.annual =
+    { benefits := Array.repeat 2#usize (Array.repeat 4#usize 0#u64),
       leave := Array.repeat 2#usize (Array.repeat 2#usize 0#u64), withheld := 0#u64 }
-    else st.annual)
 
 theorem post_bill_step (bill due : I64) (level : U64) :
     books.year.post_bill bill due level ⦃ r =>
@@ -55,19 +52,19 @@ theorem post_bill_step (bill due : I64) (level : U64) :
   | Ok v => exact Or.inl ⟨v, rfl, Year.got_ok hr⟩
   | Err e => obtain ⟨rfl, h⟩ := Year.got_err hr; exact Or.inr ⟨rfl, h⟩
 
-attribute [local step] Year.add_canadian_spec Year.liability_spec Year.due_spec post_bill_step Year.clear_spec
+attribute [local step] Year.add_canadian_spec Year.due_spec post_bill_step Year.clear_spec
 
 theorem ledger_close_spec {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64) (include_sales : Bool)
+    (a : A) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (t : books.ledger.Tax)
     (ht : AI.assess a false st st.tallies.gains level fx = Result.ok t)
     (hdeath : ∀ marks, estate_marks = some marks → ∀ g1 : Array (Array I64 3#usize) 2#usize,
       (∀ i j, Year.cell g1 i j = markedCell st.tallies.gains marks i j) →
         ∃ t' : books.ledger.Tax, AI.assess a true st g1 level fx = Result.ok t')
     (hmonth : month.val + 1 ≤ Usize.max) :
-    books.ledger.close AI st a month level fx include_sales estate_marks ⦃ p =>
-      let prepaid : ℕ := if st.annual.on then st.annual.withheld.val else 0
-      let owed := Year.liab t.total.val t.gains.val st.annual.on include_sales
+    books.ledger.close AI st a month level fx estate_marks ⦃ p =>
+      let prepaid : ℕ := st.annual.withheld.val
+      let owed : ℤ := t.total.val
       let remaining := Year.dueP owed prepaid
       match Year.postBill st.cash.bill.val remaining level.val with
       | none => p.1 = .Err .Range ∧ p.2 = st
@@ -78,88 +75,50 @@ theorem ledger_close_spec {A : Type} (AI : books.ledger.Assessor A) (st : books.
             ∃ (g1 : Array (Array I64 3#usize) 2#usize) (t' : books.ledger.Tax),
               (∀ i j, Year.cell g1 i j = markedCell st.tallies.gains marks i j) ∧
                 AI.assess a true st g1 level fx = Result.ok t' ∧
-                c.death.map (fun x : I64 => x.val) = some (Year.dueP
-                  (Year.liab t'.total.val t'.gains.val st.annual.on include_sales) prepaid)) ∧
+                c.death.map (fun x : I64 => x.val) = some (Year.dueP t'.total.val prepaid)) ∧
           ∃ b : I64, b.val = v ∧ Closed' st month b t.banks p.2 ⦄ := by
   unfold books.ledger.close
   simp only [ht, bind_ok]
   cases estate_marks with
   | none =>
-    cases hon : st.annual.on <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-    all_goals step*
+    simp only [bind_ok]
+    step*
     all_goals subst_vars
-    all_goals (rw [← owed_post, ← remaining_post])
+    all_goals (rw [← remaining_post])
     all_goals (rcases r_post with ⟨v1, rfl, hpb⟩ | ⟨rfl, hpb⟩)
     all_goals (simp only at cf_post)
     all_goals (try simp only [reduceCtorEq] at cf_post)
     · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
       subst cf_post
-      cases hp : st.pay.on
-      all_goals
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step as ⟨i1, hi1⟩
-        simp only [hpb]
-        refine ⟨_, rfl, rfl, rfl, rfl, rfl, (fun m h => by cases h), ⟨val, rfl, ?_⟩⟩
-        simp [Closed', hon, hp, gains_post, gains_post1, hi1]
-        rw [← hon]
-    · simp_all
-    · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
-      subst cf_post
-      cases hp : st.pay.on
-      all_goals
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step as ⟨i1, hi1⟩
-        simp only [hpb]
-        refine ⟨_, rfl, rfl, rfl, rfl, rfl, (fun m h => by cases h), ⟨val, rfl, ?_⟩⟩
-        simp [Closed', hon, hp, gains_post, gains_post1, hi1]
+      simp only [hpb]
+      refine ⟨_, rfl, rfl, rfl, rfl, rfl, (fun m h => by cases h), ⟨val, rfl, ?_⟩⟩
+      simp [Closed', gains_post, gains_post1, i_post]
     · simp_all
   | some marks =>
-    cases hon : st.annual.on <;> simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-    all_goals step*
-    all_goals rename_i a0 b0 e0 g0 bg0 f0 a1 b1 e1
-    all_goals
-      have hlen : marks.val.length = 2 := by simp
-      have hx : ∀ i j, Year.cell x i j = markedCell st.tallies.gains marks i j := by
-        intro i j
-        rw [x_post, e1, f0 1 2, f0 i j, e0]
-        simp [markedCell, hlen]
-      obtain ⟨t', ht'⟩ := hdeath marks rfl x hx
-      rw [ht']
-      simp only [bind_ok]
-      step*
+    step*
+    rename_i a0 b0 e0 g0 bg0 f0 a1 b1 e1
+    have hlen : marks.val.length = 2 := by simp
+    have hx : ∀ i j, Year.cell x i j = markedCell st.tallies.gains marks i j := by
+      intro i j
+      rw [x_post, e1, f0 1 2, f0 i j, e0]
+      simp [markedCell, hlen]
+    obtain ⟨t', ht'⟩ := hdeath marks rfl x hx
+    rw [ht']
+    step*
     all_goals subst_vars
-    all_goals (rw [← owed_post, ← remaining_post])
+    all_goals (rw [← remaining_post])
     all_goals (rcases r_post with ⟨v1, rfl, hpb⟩ | ⟨rfl, hpb⟩)
     all_goals (simp only at cf_post)
     all_goals (try simp only [reduceCtorEq] at cf_post)
     · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
       subst cf_post
-      cases hp : st.pay.on
-      all_goals
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step as ⟨i1, hi1⟩
-        simp only [hpb]
-        refine ⟨_, rfl, rfl, rfl, rfl, (fun h => by cases h), ?_, ⟨val, rfl, ?_⟩⟩
-        · intro m' h
-          cases h
-          refine ⟨_, t', hx, ht', ?_⟩
-          simp [*]
-        · simp [Closed', hon, hp, gains_post, gains_post1, hi1]
-          rw [← hon]
-    · simp_all
-    · simp only [core.ops.control_flow.ControlFlow.Continue.injEq] at cf_post
-      subst cf_post
-      cases hp : st.pay.on
-      all_goals
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step as ⟨i1, hi1⟩
-        simp only [hpb]
-        refine ⟨_, rfl, rfl, rfl, rfl, (fun h => by cases h), ?_, ⟨val, rfl, ?_⟩⟩
-        · intro m' h
-          cases h
-          refine ⟨_, t', hx, ht', ?_⟩
-          simp [*]
-        · simp [Closed', hon, hp, gains_post, gains_post1, hi1]
+      simp only [hpb]
+      refine ⟨_, rfl, rfl, rfl, rfl, (fun h => by cases h), ?_, ⟨val, rfl, ?_⟩⟩
+      · intro m' h
+        cases h
+        refine ⟨_, t', hx, ht', ?_⟩
+        simp [*]
+      · simp [Closed', gains_post, gains_post1, i_post]
     · simp_all
 
 
@@ -307,24 +266,20 @@ theorem ledger_pass_death_fails {B : Type} (BI : books.ledger.Bequest B) (who : 
 /-- Whatever the assessor answers, a close that returns leaves every account (cash and units)
 as it was: only the bill, the tallies, the month and the figures move. -/
 theorem ledger_close_accounts {A : Type} (AI : books.ledger.Assessor A) (st : books.ledger.State)
-    (a : A) (month : Usize) (level fx : U64) (include_sales : Bool)
+    (a : A) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) (r : core.result.Result books.ledger.Closed books.postings.Fault)
     (st' : books.ledger.State)
-    (h : books.ledger.close AI st a month level fx include_sales estate_marks = Result.ok (r, st')) :
+    (h : books.ledger.close AI st a month level fx estate_marks = Result.ok (r, st')) :
     st'.cash.accounts = st.cash.accounts := by
   unfold books.ledger.close at h
   obtain ⟨t, -, h⟩ := bind_returned h
-  obtain ⟨pp, -, h⟩ := bind_returned h
-  obtain ⟨owed, -, h⟩ := bind_returned h
   obtain ⟨rem, -, h⟩ := bind_returned h
   obtain ⟨death, -, h⟩ := bind_returned h
   obtain ⟨rr, -, h⟩ := bind_returned h
   obtain ⟨cf, -, h⟩ := bind_returned h
   cases cf with
   | Continue val =>
-    obtain ⟨⟨b, a1, a2, i⟩, -, h⟩ := bind_returned h
     obtain ⟨⟨g, a3⟩, -, h⟩ := bind_returned h
-    obtain ⟨a6, -, h⟩ := bind_returned h
     obtain ⟨i1, -, h⟩ := bind_returned h
     have := (Prod.mk.inj (Result.ok_injective h)).2
     subst this
@@ -339,11 +294,11 @@ theorem ledger_close_accounts {A : Type} (AI : books.ledger.Assessor A) (st : bo
 (cash, tallies, who, pay, annual). It posts nothing: no cash and no lot moves, the bill (outside
 the books) and the figures change. -/
 def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
-    (month : Usize) (level fx : U64) (include_sales : Bool)
+    (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
     Result (core.result.Result books.ledger.Closed books.postings.Fault × Ghost J P Sec W N) := do
   let (r, st') ← books.ledger.close AI ⟨s.cash, s.tallies, s.who, s.pay, s.annual⟩ a month level fx
-    include_sales estate_marks
+    estate_marks
   let s' : Ghost J P Sec W N :=
     { s with cash := st'.cash, tallies := st'.tallies, who := st'.who, pay := st'.pay,
              annual := st'.annual }
@@ -353,15 +308,15 @@ def _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close {A : Type} (AI : bo
 posted or refused: the accounts, the lots and the entries are as they were, so the denoted books
 are unchanged. -/
 theorem _root_.Merrillfront.Simulator.Ledger.Journal.Ghost.close_preserves [DecidableEq J] {A : Type} (AI : books.ledger.Assessor A)
-    (s : Ghost J P Sec W N) (a : A) (month : Usize) (level fx : U64) (include_sales : Bool)
+    (s : Ghost J P Sec W N) (a : A) (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize)) :
-    Preserves journal.appends s (s.close AI a month level fx include_sales estate_marks) := by
+    Preserves journal.appends s (s.close AI a month level fx estate_marks) := by
   intro value closing h
   unfold Journal.Ghost.close at h
   obtain ⟨⟨r, st'⟩, hc, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  have hacc := ledger_close_accounts AI _ a month level fx include_sales estate_marks r st' hc
+  have hacc := ledger_close_accounts AI _ a month level fx estate_marks r st' hc
   apply journal.appends_of_unchanged
   exact ⟨by simp [journal, hacc], by simp [journal]⟩
 

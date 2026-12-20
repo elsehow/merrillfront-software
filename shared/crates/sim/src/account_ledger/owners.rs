@@ -92,7 +92,6 @@ impl Ledger {
         let (filers, cash_weights) = Filers::new(opening, facts)?;
         let mut book =
             Self::open_book(opening, rules, filers, cash_weights, Some(&facts.positions))?;
-        book.start_monthly_wages();
         book.start_annual(plans, history)?;
         Ok(book)
     }

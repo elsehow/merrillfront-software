@@ -289,7 +289,6 @@ run_cmd do
   covers ``books.year.deflate_at ``Merrillfront.Simulator.Ledger.Year.deflate_at_spec
   covers ``books.year.deflate_u ``Merrillfront.Simulator.Ledger.Year.deflate_u_spec
   covers ``books.year.inflate_u ``Merrillfront.Simulator.Ledger.Year.inflate_u_spec
-  covers ``books.year.prorate ``Merrillfront.Simulator.Ledger.Year.prorate_spec
   covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_spec
   covers ``books.year.gain_of ``Merrillfront.Simulator.Ledger.Year.gain_of_exact
   covers ``books.year.record ``Merrillfront.Simulator.Ledger.Year.record_spec
@@ -309,16 +308,12 @@ run_cmd do
   covers ``books.year.to_usd ``Merrillfront.Simulator.Ledger.Year.to_usd_spec
   covers ``books.year.to_cad ``Merrillfront.Simulator.Ledger.Year.to_cad_spec
   covers ``books.year.accrue ``Merrillfront.Simulator.Ledger.Year.accrue_spec
-  covers ``books.year.liability ``Merrillfront.Simulator.Ledger.Year.liability_spec
-  covers ``books.year.liability ``Merrillfront.Simulator.Ledger.Year.liability_agrees
   covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_spec
   covers ``books.year.due ``Merrillfront.Simulator.Ledger.Year.due_agrees
   covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_spec
   covers ``books.year.post_bill ``Merrillfront.Simulator.Ledger.Year.post_bill_adds_due
   covers ``books.year.carry_us ``Merrillfront.Simulator.Ledger.Year.carry_us_spec
-  covers ``books.year.carry_canadian ``Merrillfront.Simulator.Ledger.Year.carry_canadian_spec
   covers ``books.year.real_us ``Merrillfront.Simulator.Ledger.Year.real_us_spec
-  covers ``books.year.real_canadian_in_us ``Merrillfront.Simulator.Ledger.Year.real_canadian_in_us_spec
   covers ``books.year.spread_real ``Merrillfront.Simulator.Ledger.Year.spread_real_spec
   covers ``books.year.real_row ``Merrillfront.Simulator.Ledger.Year.real_row_spec
   covers ``books.year.step_up ``Merrillfront.Simulator.Ledger.Year.step_up_spec

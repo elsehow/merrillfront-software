@@ -400,7 +400,6 @@ fn monthly_wages_are_what_the_return_reads_and_reset_at_the_year_boundary() {
     }
     assert_ne!(book.tax_on_gains_to_date(1.), without);
     book.close_tax_year(11, 1., false);
-    assert!(book.state.pay.on);
     assert_eq!(book.state.pay.total, [[0; 2]; 2]);
 }
 

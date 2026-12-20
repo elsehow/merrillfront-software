@@ -106,7 +106,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
     -- the year's close
     (∀ (s : MState M S) m lv last receipt closed g',
       s.g.close AI (C.assessor s m lv) m (C.closeArgs s m lv last).level (C.closeArgs s m lv last).fx
-        (C.closeArgs s m lv last).includeSales (C.closeArgs s m lv last).marks =
+        (C.closeArgs s m lv last).marks =
           Result.ok (core.result.Result.Ok closed, g') →
       ∃ s', (modelBook I BI AI C).assess s m lv last receipt = Result.ok (s', C.estate s closed receipt) ∧
         (mjournal (M := M) (S := S)).appends s s') := by
@@ -182,11 +182,11 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
         exact this
   · intro s m lv last receipt closed g' hr
     obtain ⟨s', hk⟩ := keep_returns s g' (C.afterClose s closed)
-      (close_keeps AI s.g _ m _ _ _ _ _ g' hr)
+      (close_keeps AI s.g _ m _ _ _ _ g' hr)
     refine ⟨s', ?_, ?_⟩
     · simp only [modelBook, hr, bind_ok]
       simp [hk]
     · rw [mjournal_appends, (keep_spec hk).1]
-      exact Ghost.close_preserves AI s.g _ _ _ _ _ _ _ _ hr
+      exact Ghost.close_preserves AI s.g _ _ _ _ _ _ _ hr
 
 end Merrillfront.Simulator.Ledger.Total

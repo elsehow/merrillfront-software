@@ -1129,7 +1129,6 @@ impl Ledger {
             month,
             price_level,
             fx,
-            true,
             marks,
         )
         .expect("the bill fits");
@@ -1360,7 +1359,6 @@ mod tests {
             },
         )?;
         let mut book = Ledger::open_book(o, rules, filers, cash_weights, None)?;
-        book.start_monthly_wages();
         book.start_annual(&pretax_plans(o, facts.filers[0]), None)?;
         Ok(book)
     }

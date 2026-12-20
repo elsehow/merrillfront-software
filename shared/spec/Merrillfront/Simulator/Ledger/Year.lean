@@ -286,15 +286,6 @@ theorem inflate_u_spec (c level : U64) :
   have := scale_u_spec c level (UScalar.cast .U64 books.postings.RATE)
   simpa [inflateU, rate64_val] using this
 
-theorem prorate_spec (c : U64) (month : U32) :
-    books.year.prorate c month ⦃ r => Same r (scaleU c.val month.val 12) ⦄ := by
-  unfold books.year.prorate
-  have h := UScalar.cast_inBounds_spec .U64 month (by scalar_tac)
-  rw [lift, WP.spec_ok] at h
-  simp only [lift, bind_ok]
-  have := scale_u_spec c (UScalar.cast .U64 month) 12#u64
-  simpa [h] using this
-
 /-! ### Sums, gains and the bill -/
 
 /-- A product that fits a `u64`. -/
@@ -414,24 +405,6 @@ theorem whole_spec (fine : U64) :
     rw [lift, WP.spec_ok] at hc
     simp [WP.spec_ok, hc, hq]
 
-/-- The tax the return makes the household owe, by what is assessed. -/
-def liab (total gains : ℤ) (prepaid includeSales : Bool) : ℤ :=
-  if prepaid then (if includeSales then total else clampV (total - gains))
-  else if includeSales then gains else 0
-
-theorem liability_spec (total gains : I64) (prepaid includeSales : Bool) :
-    books.year.liability total gains prepaid includeSales ⦃ r =>
-      r.val = liab total.val gains.val prepaid includeSales ⦄ := by
-  unfold books.year.liability
-  cases prepaid <;> cases includeSales <;> simp [liab, WP.spec_ok, lift, bind_ok]
-  have h1 := i128_of_i64 total
-  have h2 := i128_of_i64 gains
-  step with IScalar.sub_spec (x := IScalar.cast .I128 total) (y := IScalar.cast .I128 gains)
-    (by rw [h1, h2]; scalar_tac) (by rw [h1, h2]; scalar_tac) as ⟨d, hd⟩
-  apply WP.spec_mono (clamp_spec d)
-  intro r hr
-  rw [hr, hd, h1, h2]
-
 /-- What remains due after the prepayments. -/
 def dueP (liability : ℤ) (prepaid : ℕ) : ℤ := clampV (liability - prepaid)
 
@@ -472,9 +445,7 @@ theorem post_bill_spec (bill due : I64) (level : U64) :
     exact (WP.spec_ok _).mpr (got_some (by simp [postBill, ← h, hr, hv]))
 
 def carryUs (real level : ℕ) : Option ℕ := inflateU real level
-def carryCanadian (real level fx : ℕ) : Option ℕ := scaleU real level fx
 def realUs (nominal level : ℕ) : Option ℕ := deflateU nominal level
-def realCanadianInUs (nominal level fx : ℕ) : Option ℕ := scaleU nominal fx level
 def spreadReal (cents years level : ℕ) : Option ℕ := (mulP years level).bind (scaleU cents rate ·)
 
 theorem carry_us_spec (real level : U64) :
@@ -485,28 +456,10 @@ theorem carry_us_spec (real level : U64) :
   · exact (WP.spec_ok _).mpr (got_none h)
   · exact (WP.spec_ok _).mpr (got_some h)
 
-theorem carry_canadian_spec (real level fx : U64) :
-    books.year.carry_canadian real level fx ⦃ r =>
-      Got (·.val) r (carryCanadian real.val level.val fx.val) ⦄ := by
-  unfold books.year.carry_canadian
-  apply WP.spec_bind (scale_u_spec real level fx)
-  rintro (_|v) h
-  · exact (WP.spec_ok _).mpr (got_none h)
-  · exact (WP.spec_ok _).mpr (got_some h)
-
 theorem real_us_spec (nominal level : U64) :
     books.year.real_us nominal level ⦃ r => Got (·.val) r (realUs nominal.val level.val) ⦄ := by
   unfold books.year.real_us
   apply WP.spec_bind (deflate_u_spec nominal level)
-  rintro (_|v) h
-  · exact (WP.spec_ok _).mpr (got_none h)
-  · exact (WP.spec_ok _).mpr (got_some h)
-
-theorem real_canadian_in_us_spec (nominal level fx : U64) :
-    books.year.real_canadian_in_us nominal level fx ⦃ r =>
-      Got (·.val) r (realCanadianInUs nominal.val level.val fx.val) ⦄ := by
-  unfold books.year.real_canadian_in_us
-  apply WP.spec_bind (scale_u_spec nominal fx level)
   rintro (_|v) h
   · exact (WP.spec_ok _).mpr (got_none h)
   · exact (WP.spec_ok _).mpr (got_some h)
@@ -1026,23 +979,18 @@ theorem add_pay_spec (total : Array U64 2#usize) (t0 t1 : U64) (ht : total.val =
 
 /-! ### The bill against the specification of the year
 
-Correspondence with `Merrillfront.Annual`. Let `r` be the year's return with its sales and
-`r0` the same return without them (the pair `with_sales` compares). Then, in real cents,
-* `total` is `Annual.liability r`, the tax the whole return assesses;
-* `gains` is `Annual.liability r - Annual.liability r0`, the tax the sales add;
-* `prepaid` (the `u64`) is the amount `Annual.balance r prepaid` credits;
-* the flag `prepaid = true` is the household that has prepayments (the ordinary mode):
-  `include_sales = true` bills the whole return, `false` the return without its sales.
+Correspondence with `Merrillfront.Annual`. Let `r` be the year's return with its sales. In real
+cents, the ledger's liability is the tax the whole return assesses, `Annual.liability r` (the
+close bills the assessed total as it is), and `prepaid` (the `u64`) is the amount
+`Annual.balance r prepaid` credits.
 
 The ledger differs from the specification in these ways, each proved or shown below:
 1. Every amount is a signed `i64` of cents, and a result past the range is held at the edge
    (`clampV`); the specification's integers are unbounded. Agreement is proved on the range.
 2. `prepaid` is a `u64`.
-3. The modes with no prepayment (`prepaid = false`: only the tax on the sales, or nothing) have no
-   counterpart in `Annual`; they report `gains` or `0` and are proved as such.
-4. `due` is the signed balance. The split into what is paid, owed as debt and refunded
+3. `due` is the signed balance. The split into what is paid, owed as debt and refunded
    (`Annual.settle`) is not made here; the signed `due` goes to `post_bill`.
-5. `post_bill` turns real cents into nominal ones at the price level, rounding once to the nearest
+4. `post_bill` turns real cents into nominal ones at the price level, rounding once to the nearest
    cent, so the bill added to the ledger is within half a cent of the real balance times the
    level; the specification has one common unit and no such rounding. -/
 
@@ -1052,33 +1000,6 @@ theorem clampV_of_inRange {x : ℤ} (h : InRange x) : clampV x = x := by
   simp only [InRange, clampV] at *; omega
 
 variable {P A : Type}
-
-/-- The bill of a return with its sales, and of the same return without them, are those of
-`Annual.liability`, when the amounts are in range. -/
-theorem liability_agrees (r r0 : Law.Returns P A) (total gains : I64)
-    (ht : total.val = Annual.liability r)
-    (hg : gains.val = Annual.liability r - Annual.liability r0)
-    (hin : InRange (Annual.liability r0)) :
-    books.year.liability total gains true true ⦃ x => x.val = Annual.liability r ⦄ ∧
-    books.year.liability total gains true false ⦃ x => x.val = Annual.liability r0 ⦄ := by
-  constructor
-  · apply WP.spec_mono (liability_spec total gains true true)
-    intro x hx; simp [liab] at hx; omega
-  · apply WP.spec_mono (liability_spec total gains true false)
-    intro x hx
-    simp only [liab, Bool.false_eq_true, ite_true, ite_false] at hx
-    rw [hx, show total.val - gains.val = Annual.liability r0 by omega]
-    exact clampV_of_inRange hin
-
-/-- Without prepayments the ledger bills only the tax on the sales, or nothing. -/
-theorem liability_unprepaid (total gains : I64) :
-    books.year.liability total gains false true ⦃ x => x.val = gains.val ⦄ ∧
-    books.year.liability total gains false false ⦃ x => x.val = 0 ⦄ := by
-  constructor
-  · apply WP.spec_mono (liability_spec total gains false true)
-    intro x hx; simpa [liab] using hx
-  · apply WP.spec_mono (liability_spec total gains false false)
-    intro x hx; simpa [liab] using hx
 
 /-- What remains due is `Annual.balance`, when it is in range. Otherwise it is held at the
 edge of the range. -/
@@ -1092,37 +1013,6 @@ theorem due_agrees (r : Law.Returns P A) (l : I64) (hl : l.val = Annual.liabilit
     simp only [Annual.balance]; omega
   rw [dueP, e] at hx
   exact ⟨hx, fun h => hx.trans (clampV_of_inRange h)⟩
-
-/-- The two bills that `Annual.with_sales` compares: with the sales, and without them plus the
-tax on the sales, are the same balance. In the ledger's terms (everything in range): what is
-due without the sales, plus the tax on them, is what is due with them. -/
-theorem due_with_sales (r r0 : Law.Returns P A) (total gains : I64) (prepaid : U64)
-    (ht : total.val = Annual.liability r)
-    (hg : gains.val = Annual.liability r - Annual.liability r0)
-    (h0 : InRange (Annual.balance r0 prepaid.val)) (h1 : InRange (Annual.balance r prepaid.val))
-    (l0 l1 d0 d1 : I64)
-    (hl0 : books.year.liability total gains true false = .ok l0)
-    (hl1 : books.year.liability total gains true true = .ok l1)
-    (hd0 : books.year.due l0 prepaid = .ok d0) (hd1 : books.year.due l1 prepaid = .ok d1)
-    (in0 : InRange (Annual.liability r0)) :
-    d0.val + gains.val = d1.val := by
-  have s0 := liability_spec total gains true false
-  have s1 := liability_spec total gains true true
-  rw [hl0, WP.spec_ok] at s0
-  rw [hl1, WP.spec_ok] at s1
-  simp only [liab, Bool.false_eq_true, ite_true, ite_false] at s0 s1
-  have v0 : l0.val = Annual.liability r0 := by
-    rw [s0, show total.val - gains.val = Annual.liability r0 by omega]
-    exact clampV_of_inRange in0
-  have v1 : l1.val = Annual.liability r := by omega
-  have t0 := due_agrees r0 l0 v0 prepaid
-  have t1 := due_agrees r l1 v1 prepaid
-  rw [hd0, WP.spec_ok] at t0
-  rw [hd1, WP.spec_ok] at t1
-  have w := Annual.with_sales r r0 prepaid.val
-  have a0 := t0.2 h0
-  have a1 := t1.2 h1
-  omega
 
 /-- The bill added to the ledger is the real balance indexed at the level, to the nearest cent:
 `2 |added · rate − due · level| ≤ rate`; then it joins the unpaid bill, held to the range. -/

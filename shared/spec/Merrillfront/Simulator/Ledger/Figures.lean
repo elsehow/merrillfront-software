@@ -55,7 +55,7 @@ theorem record_pay_spec (pay : books.ledger.Pay) (cents : Array (Array U64 2#usi
     (hq : cents.val = [q0, q1]) (hq0 : q0.val = [u0, c0]) (hq1 : q1.val = [u1, c1]) :
     books.ledger.record_pay pay cents fx ⦃ p =>
       let run := payRun t00.val t01.val t10.val t11.val u0.val c0.val u1.val c1.val fx.val
-      Year.Done p.1 run.1 ∧ p.2.on = pay.on ∧ rowsOf p.2.total = run.2 ⦄ := by
+      Year.Done p.1 run.1 ∧ rowsOf p.2.total = run.2 ⦄ := by
   unfold books.ledger.record_pay
   simp only [im0 _ hp, ix0 _ hq, ix0 _ hq0, ix1 _ hq0, bind_ok]
   apply WP.spec_bind (Year.add_pay_spec r0 t00 t01 h0 u0 c0 fx)
@@ -77,7 +77,7 @@ theorem record_pay_spec (pay : books.ledger.Pay) (cents : Array (Array U64 2#usi
     have hv : ((pay.total.set 0#usize a2).set 1#usize a6).val = [a2, a6] := by simp [hp]
     simp only [Year.Done] at hd'
     refine (WP.spec_ok _).mpr ?_
-    refine ⟨?_, rfl, ?_⟩
+    refine ⟨?_, ?_⟩
     · simpa [payRun, hok, Year.Done] using hd'
     · simp [payRun, hok, rowsOf, hv, ha2, ha6]
 
@@ -289,16 +289,16 @@ theorem credit_step (usd cad fx : U64) :
 attribute [local step] accrue_step to_usd_step credit_step
 
 /-- What `record_facts` returns against the run of the model. -/
-def FactsOut (annual : books.ledger.Annual) (run : Bool × Figs) (c : Option ℕ)
+def FactsOut (run : Bool × Figs) (c : Option ℕ)
     (p : core.result.Result U64 books.postings.Fault × books.ledger.Annual) : Prop :=
-  Credited p.1 run.1 c ∧ p.2.on = annual.on ∧ p.2.withheld.val = run.2.w ∧
+  Credited p.1 run.1 c ∧ p.2.withheld.val = run.2.w ∧
     rowsOf p.2.leave = run.2.leave ∧ rowsOf p.2.benefits = run.2.ben
 
 set_option maxHeartbeats 600000 in
 theorem record_facts_spec (annual : books.ledger.Annual) (who : Usize) (hw : who.val < 2)
     (facts : books.ledger.Facts) (fx : U64) :
     books.ledger.record_facts annual who facts fx ⦃ p =>
-      FactsOut annual
+      FactsOut
         (factsRun ⟨annual.withheld.val, rowsOf annual.leave, rowsOf annual.benefits⟩ who
           facts.withheld_usd.val facts.withheld_cad.val facts.parental_ei_cad.val
           facts.top_up_cad.val facts.cpp_cad.val facts.oas_cad.val facts.social_security_usd.val
@@ -342,13 +342,13 @@ theorem record_income_spec (annual : books.ledger.Annual) (facts : Array books.l
               [Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val,
                 Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val]
         else p.1 = .Err .Range) ∧
-        p.2.on = annual.on ∧ p.2.withheld.val = run.2.w ∧ rowsOf p.2.leave = run.2.leave ∧
+        p.2.withheld.val = run.2.w ∧ rowsOf p.2.leave = run.2.leave ∧
         rowsOf p.2.benefits = run.2.ben ⦄ := by
   unfold books.ledger.record_income
   simp only [ix0 facts hf, ix1 facts hf, bind_ok]
   apply WP.spec_bind (record_facts_spec annual 0#usize (by simp) f0 fx)
-  rintro ⟨r, a1⟩ ⟨hc, hon, hw, hl, hb⟩
-  simp only at hon hw hl hb
+  rintro ⟨r, a1⟩ ⟨hc, hw, hl, hb⟩
+  simp only at hw hl hb
   have hc' : Credited r (runFacts ⟨annual.withheld.val, rowsOf annual.leave, rowsOf annual.benefits⟩
       0#usize f0 fx).1 (Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val) := hc
   have hw' : a1.withheld.val = (runFacts ⟨annual.withheld.val, rowsOf annual.leave,
@@ -366,15 +366,15 @@ theorem record_income_spec (annual : books.ledger.Annual) (facts : Array books.l
     subst hc'
     simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from, incomeRun, hrun, hon, hw', hl', hb']
+      core.convert.FromSame.from, incomeRun, hrun, hw', hl', hb']
   · simp only [Credited, ite_true] at hc'
     obtain ⟨v, rfl, hv⟩ := hc'
     simp [core.result.Result.Insts.CoreOpsTry.branch]
     have hg : (⟨a1.withheld.val, rowsOf a1.leave, rowsOf a1.benefits⟩ : Figs) = g1 := by
       cases g1; simp_all
     apply WP.spec_bind (record_facts_spec a1 1#usize (by simp) f1 fx)
-    rintro ⟨r1, a2⟩ ⟨hc2, hon2, hw2, hl2, hb2⟩
-    simp only at hon2 hw2 hl2 hb2
+    rintro ⟨r1, a2⟩ ⟨hc2, hw2, hl2, hb2⟩
+    simp only at hw2 hl2 hb2
     have hc2' : Credited r1 (runFacts g1 1#usize f1 fx).1
         (Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val) := by
       rw [← hg]; exact hc2
@@ -388,10 +388,10 @@ theorem record_income_spec (annual : books.ledger.Annual) (facts : Array books.l
     · simp only [Credited, Bool.false_eq_true, ite_false] at hc2'
       subst hc2'
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from, incomeRun, hrun, hrun1, hon, hon2, hw2', hl2', hb2']
+        core.convert.FromSame.from, incomeRun, hrun, hrun1, hw2', hl2', hb2']
     · simp only [Credited, ite_true] at hc2'
       obtain ⟨v1, rfl, hv1⟩ := hc2'
-      simp [incomeRun, hrun, hrun1, hon, hon2, hw2', hl2', hb2', hv, hv1]
+      simp [incomeRun, hrun, hrun1, hw2', hl2', hb2', hv, hv1]
 
 theorem bump_other (t : List (List ℕ)) (who k : Usize) (x o : ℕ) (h : o ≠ who.val) :
     (bump t who k x)[o]! = t[o]! := by
@@ -399,7 +399,7 @@ theorem bump_other (t : List (List ℕ)) (who k : Usize) (x o : ℕ) (h : o ≠ 
 
 /-- A `record_facts` that went through, in plain terms: the credit it returns, added to the year's
 withheld; the parental amount and the top-up added to the owner's leave; the CPP, OAS, Social
-Security and governmental amounts added to the owner's benefits; every other row, and `on`,
+Security and governmental amounts added to the owner's benefits; every other row
 untouched. -/
 theorem record_facts_ok (annual : books.ledger.Annual) (who : Usize) (hw : who.val < 2)
     (facts : books.ledger.Facts) (fx : U64) :
@@ -409,7 +409,7 @@ theorem record_facts_ok (annual : books.ledger.Annual) (who : Usize) (hw : who.v
         partV facts.parental_ei_cad.val fx.val = some pe ∧
         partV facts.top_up_cad.val fx.val = some tc ∧
         partV facts.cpp_cad.val fx.val = some cpp ∧ partV facts.oas_cad.val fx.val = some opp ∧
-        p.2.on = annual.on ∧ p.2.withheld.val = annual.withheld.val + c.val ∧
+        p.2.withheld.val = annual.withheld.val + c.val ∧
         rowsOf p.2.leave = bump (bump (rowsOf annual.leave) who 0#usize pe) who 1#usize tc ∧
         rowsOf p.2.benefits =
           bump (bump (bump (bump (rowsOf annual.benefits) who 0#usize cpp) who 1#usize opp) who 2#usize
@@ -417,8 +417,8 @@ theorem record_facts_ok (annual : books.ledger.Annual) (who : Usize) (hw : who.v
         (∀ o, o ≠ who.val → (rowsOf p.2.leave)[o]! = (rowsOf annual.leave)[o]! ∧
           (rowsOf p.2.benefits)[o]! = (rowsOf annual.benefits)[o]!) ⦄ := by
   apply WP.spec_mono (record_facts_spec annual who hw facts fx)
-  rintro ⟨r, a⟩ ⟨hc, hon, hw', hl, hb⟩ c hrc
-  simp only at hrc hon hw' hl hb hc
+  rintro ⟨r, a⟩ ⟨hc, hw', hl, hb⟩ c hrc
+  simp only at hrc hw' hl hb hc
   subst hrc
   have hrun : (factsRun ⟨annual.withheld.val, rowsOf annual.leave, rowsOf annual.benefits⟩ who
       facts.withheld_usd.val facts.withheld_cad.val facts.parental_ei_cad.val facts.top_up_cad.val
@@ -438,7 +438,7 @@ theorem record_facts_ok (annual : books.ledger.Annual) (who : Usize) (hw : who.v
   rw [hcr] at hcv
   have hcc : cr = c.val := (Option.some.inj hcv).symm ▸ rfl
   subst hcc
-  refine ⟨pe, tc, cpp, opp, hcr, hpe, htc, hcpp, hopp, hon, hw', hl, hb, ?_⟩
+  refine ⟨pe, tc, cpp, opp, hcr, hpe, htc, hcpp, hopp, hw', hl, hb, ?_⟩
   intro o ho
   rw [hl, hb]
   simp [bump_other _ _ _ _ _ ho]
@@ -469,7 +469,7 @@ theorem record_income_withheld (annual : books.ledger.Annual)
     books.ledger.record_income annual facts fx ⦃ p => ∀ c, p.1 = .Ok c →
       ∃ a b, c.val = [a, b] ∧ p.2.withheld.val = annual.withheld.val + a.val + b.val ⦄ := by
   apply WP.spec_mono (record_income_spec annual facts f0 f1 hf fx)
-  rintro ⟨r, a⟩ ⟨hc, -, hw, -, -⟩ c hrc
+  rintro ⟨r, a⟩ ⟨hc, hw, -, -⟩ c hrc
   simp only at hc hrc hw
   subst hrc
   have hrun : (incomeRun ⟨annual.withheld.val, rowsOf annual.leave, rowsOf annual.benefits⟩ f0 f1
@@ -499,46 +499,41 @@ theorem deflate_u_step (c level : U64) :
 attribute [local step] deflate_u_step
 
 /-- What `distribute` leaves: whether it went through, the person's benefit rows and the year's
-withheld. It does nothing when the ledger does not record income. Otherwise the deflated gross goes
+withheld. The deflated gross goes
 into the person's governmental benefits, then the deflated withholding into the year's withheld;
 it gives out (`Unfit`) when either deflation does not fit, when the account has no person, or when
 a sum passes the range, and a gross already posted stays posted when the withholding then fails. -/
-def distRun (on : Bool) (g h : Option ℕ) (q : Option Usize) (ben : List (List ℕ)) (w : ℕ) :
+def distRun (g h : Option ℕ) (q : Option Usize) (ben : List (List ℕ)) (w : ℕ) :
     Bool × List (List ℕ) × ℕ :=
-  if on then
-    match g, h, q with
-    | some g, some h, some q =>
-      match post ben q 3#usize g with
-      | none => (false, ben, w)
-      | some ben' =>
-        match sumV w h with
-        | none => (false, ben', w)
-        | some w' => (true, ben', w')
-    | _, _, _ => (false, ben, w)
-  else (true, ben, w)
+  match g, h, q with
+  | some g, some h, some q =>
+    match post ben q 3#usize g with
+    | none => (false, ben, w)
+    | some ben' =>
+      match sumV w h with
+      | none => (false, ben', w)
+      | some w' => (true, ben', w')
+  | _, _, _ => (false, ben, w)
 
 theorem distribute_spec (annual : books.ledger.Annual) (people : alloc.vec.Vec (Option Usize))
     (level : U64) (a : Usize) (gross withheld : U64)
-    (ha : annual.on = true → a.val < people.val.length)
-    (hq : ∀ q, annual.on = true → people.val[a.val]! = some q → q.val < 2) :
+    (ha : a.val < people.val.length)
+    (hq : ∀ q, people.val[a.val]! = some q → q.val < 2) :
     books.ledger.distribute annual people level a gross withheld ⦃ p =>
-      let run := distRun annual.on (Year.deflateU gross.val level.val)
+      let run := distRun (Year.deflateU gross.val level.val)
         (Year.deflateU withheld.val level.val) (people.val[a.val]!) (rowsOf annual.benefits)
         annual.withheld.val
-      (if run.1 then p.1 = .Ok () else p.1 = .Err .Unfit) ∧ p.2.on = annual.on ∧
+      (if run.1 then p.1 = .Ok () else p.1 = .Err .Unfit) ∧
         rowsOf p.2.benefits = run.2.1 ∧ p.2.withheld.val = run.2.2 ∧
         rowsOf p.2.leave = rowsOf annual.leave ⦄ := by
   unfold books.ledger.distribute
-  by_cases hon : annual.on = true
-  · have ha' := ha hon
-    have hpa : people.val[a.val]! = people.val[a.val]'ha' := by
-      simp [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem ha']
-    have hq' := hq
-    simp only [hpa] at hq' ⊢
-    step*
-    all_goals subst_vars
-    all_goals simp only [Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, or_false, false_or] at *
-    all_goals (simp_all [distRun, post, rowsOf_set, rowsOf_getElem, rowsOf_length, rowsOf_set_same])
-  · simp [hon, distRun]
+  have hpa : people.val[a.val]! = people.val[a.val]'ha := by
+    simp [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem ha]
+  have hq' := hq
+  simp only [hpa] at hq' ⊢
+  step*
+  all_goals subst_vars
+  all_goals simp only [Option.some.injEq, exists_eq_left', reduceCtorEq, false_and, or_false, false_or] at *
+  all_goals (simp_all [distRun, post, rowsOf_set, rowsOf_getElem, rowsOf_length, rowsOf_set_same])
 
 end Merrillfront.Simulator.Ledger.Figures

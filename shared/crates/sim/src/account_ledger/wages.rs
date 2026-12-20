@@ -2,7 +2,7 @@
 //! translated at the start of the month when the person earns it.
 use super::{Ledger, rate_of};
 use crate::portfolio_state::proved::to_cents;
-use books::ledger::{self, Pay};
+use books::ledger;
 use serde::Deserialize;
 
 /// Monthly real gross wages. The two fields are separate payments, not
@@ -32,14 +32,6 @@ impl Wages {
 }
 
 impl Ledger {
-    /// Take actual gross pay in filer order, every month including zeros.
-    pub(super) fn start_monthly_wages(&mut self) {
-        self.state.pay = Pay {
-            on: true,
-            total: [[0; 2]; 2],
-        };
-    }
-
     pub(crate) fn record_wages(&mut self, month: usize, level: f64, pay: Option<[Wages; 2]>) {
         let f = &self.owners;
         let pay = pay.expect("missing wages for this month");

@@ -761,9 +761,9 @@ theorem cashflow_posts (hj : LotsJournal I U M) {taxable : Usize} (htax : taxabl
     (hsur : need.val ≤ 0 → -need.val ≤ (top : ℤ) → taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2)
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2)
     (hlN : cash.accounts.val.length ≤ N) {b : Books J P (Fin N) Sec W}
     (hb : Ties M b cash.accounts lots) :
     books.ledger.cashflow I cash who annual lots taxable month need order pretax withhold quote level
@@ -839,9 +839,9 @@ theorem pay_posts (hj : LotsJournal I U M) {taxable : Usize} (htax : taxable.val
     (htl : taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : annual.on = true → ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
+    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
       b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), annual.on = true → people.val[b]! = some q → q.val < 2)
+    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2)
     (hlN : cash.accounts.val.length ≤ N) {b : Books J P (Fin N) Sec W}
     (hb : Ties M b cash.accounts lots) :
     books.ledger.pay I cash who annual lots taxable month income asked order pretax withhold quote level
@@ -866,17 +866,17 @@ variable {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W
 books' taxable account and one of the ledger's accounts; the spending order names accounts of the
 ledger, and `pretax` has an entry for each of them (both are built from the opening's account
 list: `open_book` demands that the spending order names every account once, and `pretax` is that
-list's `Treatment::Pretax` flags); when the year's figures are on, every pretax account has a
-person among the filers' two (`use_annual_tax` names the plan owners, one entry for each account,
+list's `Treatment::Pretax` flags); every pretax account has a
+person among the filers' two (the opening names the plan owners, one entry for each account,
 and `withdrawal_people` reads `1 - owner` for a survivor, still `< 2`); and the ledger has no more
 accounts than the books. -/
 def PayPre (M : Spec J P Sec W N L) {S : Type} (s : MState M S) (a : PayArgs) : Prop :=
   a.taxable.val = M.taxable.val ∧ a.taxable.val < s.g.cash.accounts.val.length ∧
   (∀ x ∈ a.order.val, x.val < s.g.cash.accounts.val.length ∧ x.val < a.pretax.val.length) ∧
   s.g.cash.accounts.val.length ≤ a.pretax.val.length ∧
-  (s.g.annual.on = true → ∀ b, b < s.g.cash.accounts.val.length → a.pretax.val[b]! = true →
+  (∀ b, b < s.g.cash.accounts.val.length → a.pretax.val[b]! = true →
     b < a.people.val.length) ∧
-  (∀ (b : ℕ) (q : Usize), s.g.annual.on = true → a.people.val[b]! = some q → q.val < 2) ∧
+  (∀ (b : ℕ) (q : Usize), a.people.val[b]! = some q → q.val < 2) ∧
   s.g.cash.accounts.val.length ≤ N
 
 /-- The payment phase returns whenever the integer payment does, and under the contracts it does:

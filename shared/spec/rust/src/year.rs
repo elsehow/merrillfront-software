@@ -308,29 +308,6 @@ pub fn accrue(total: &mut u64, more: u64) -> Result<(), Fault> {
     Ok(())
 }
 
-/// The part of a year's wage earned by the end of `month`, 1 to 12.
-pub fn prorate(cents: u64, month: u32) -> Option<u64> {
-    scale_u(cents, month as u64, 12)
-}
-
-/// The tax a year's return makes the household owe, in real cents, by what is
-/// assessed: `total` is the whole return's, `gains` the part the gains add. With
-/// prepayments the whole return is settled, less the tax on the gains if the
-/// sales are not taxed; without them only the gains' tax is due, if they are.
-pub fn liability(total: i64, gains: i64, prepaid: bool, include_sales: bool) -> i64 {
-    if prepaid {
-        if include_sales {
-            total
-        } else {
-            clamp(total as i128 - gains as i128)
-        }
-    } else if include_sales {
-        gains
-    } else {
-        0
-    }
-}
-
 /// What remains due after the prepayments, real cents.
 pub fn due(liability: i64, prepaid: u64) -> i64 {
     clamp(liability as i128 - prepaid as i128)
@@ -350,21 +327,9 @@ pub fn carry_us(real: u64, level: u64) -> Result<u64, Fault> {
     Ok(got!(inflate_u(real, level)))
 }
 
-/// A Canadian loss the engine carried out in real US cents, in nominal
-/// Canadian cents.
-pub fn carry_canadian(real_usd: u64, level: u64, fx: u64) -> Result<u64, Fault> {
-    Ok(got!(scale_u(real_usd, level, fx)))
-}
-
 /// A carried loss in real US cents.
 pub fn real_us(nominal: u64, level: u64) -> Result<u64, Fault> {
     Ok(got!(deflate_u(nominal, level)))
-}
-
-/// A Canadian loss, nominal Canadian cents, in real US cents at the exchange
-/// rate `fx`.
-pub fn real_canadian_in_us(nominal: u64, level: u64, fx: u64) -> Result<u64, Fault> {
-    Ok(got!(scale_u(nominal, fx, level)))
 }
 
 /// A carried loss in nominal cents, spread over `years` and deflated by the

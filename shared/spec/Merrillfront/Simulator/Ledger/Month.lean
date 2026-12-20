@@ -232,7 +232,6 @@ structure DeathArgs where
 structure CloseArgs where
   level : U64
   fx : U64
-  includeSales : Bool
   marks : Option (Array I64 2#usize)
 
 /-- The month's review: `ledger.review` on the real lots. -/
@@ -348,7 +347,7 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
   closes_tax_year s m := Result.ok (C.closes s m)
   assess s m lv last receipt := do
     let a := C.closeArgs s m lv last
-    let (r, g') ← Ghost.close AI s.g (C.assessor s m lv) m a.level a.fx a.includeSales a.marks
+    let (r, g') ← Ghost.close AI s.g (C.assessor s m lv) m a.level a.fx a.marks
     match r with
     | core.result.Result.Ok closed =>
       let s' ← keep s g' (C.afterClose s closed)
@@ -461,7 +460,7 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
       have := (Prod.mk.inj (Result.ok_injective h)).1
       subst this
       have hg := (keep_spec hk).1
-      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.close_preserves AI b.g _ _ _ _ _ _ _ _ hrun)
+      exact mjournal_appends.mpr (by rw [hg]; exact Ghost.close_preserves AI b.g _ _ _ _ _ _ _ hrun)
     | Err f => simp at h
 
 /-! ## 7. The phases that keep the real lots never fail
@@ -486,10 +485,10 @@ theorem recordIncome_keeps (s : Ghost J P Sec W N) (facts : Array books.ledger.F
 
 omit [DecidableEq J] in
 theorem close_keeps {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
-    (month : Usize) (level fx : U64) (include_sales : Bool)
+    (month : Usize) (level fx : U64)
     (estate_marks : Option (Array I64 2#usize))
     (r : core.result.Result books.ledger.Closed books.postings.Fault) (g' : Ghost J P Sec W N)
-    (h : s.close AI a month level fx include_sales estate_marks = Result.ok (r, g')) :
+    (h : s.close AI a month level fx estate_marks = Result.ok (r, g')) :
     g'.lots = s.lots := by
   unfold Journal.Ghost.close at h
   obtain ⟨⟨r', st'⟩, hc, hh⟩ := bind_returned h

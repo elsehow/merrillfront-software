@@ -49,10 +49,8 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::view_payouts --start-from books::year::add_pay \
     --start-from books::year::credit --start-from books::year::to_usd \
     --start-from books::year::to_cad --start-from books::year::accrue \
-    --start-from books::year::prorate --start-from books::year::liability \
     --start-from books::year::due --start-from books::year::post_bill \
-    --start-from books::year::carry_us --start-from books::year::carry_canadian \
-    --start-from books::year::real_us --start-from books::year::real_canadian_in_us \
+    --start-from books::year::carry_us --start-from books::year::real_us \
     --start-from books::year::spread_real --start-from books::year::real_row \
     --start-from books::year::step_up --start-from books::year::deemed \
     --start-from books::year::deemed_gain \

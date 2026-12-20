@@ -113,10 +113,6 @@ impl Ledger {
             .iter()
             .map(|id| id.map(|id| f.index(id)))
             .collect();
-        self.state.annual = Annual {
-            on: true,
-            ..Annual::default()
-        };
         for m in history {
             // No simulation turns have run yet. Replay just the tax reports.
             self.record_wages(0, m.level, Some(m.wages));
