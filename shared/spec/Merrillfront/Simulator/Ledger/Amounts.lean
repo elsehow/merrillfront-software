@@ -21,7 +21,6 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger
 
-open Merrillfront.Rounding (nearest)
 
 /-- Cents in one quote-unit times share-unit product. -/
 def perCent : ℕ := 10 ^ 16
@@ -892,10 +891,10 @@ theorem index_bill_spec (bill : I64) (overdue inflation : U64)
     apply WP.spec_bind (Pₘ := fun g : I128 => g.val = if bill.val - overdue.val < 0 then -(v.val : ℤ) else v.val)
     · split
       · step as ⟨n, hn⟩
-        have : fresh.val < 0 := by scalar_tac
+        have : fresh.val < 0 := by clear ho hi3 h3 hsize; scalar_tac
         simp only [show bill.val - overdue.val < 0 by omega, ↓reduceIte]
         simpa using hn
-      · have : ¬ fresh.val < 0 := by scalar_tac
+      · have : ¬ fresh.val < 0 := by clear ho hi3 h3 hsize; scalar_tac
         simp only [WP.spec_ok]
         simp only [show ¬ bill.val - overdue.val < 0 by omega, ↓reduceIte]
         simp

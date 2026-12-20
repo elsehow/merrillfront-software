@@ -18,7 +18,6 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger
 
-open Merrillfront.Rounding (nearest)
 
 /-! ## 1. Withholding -/
 

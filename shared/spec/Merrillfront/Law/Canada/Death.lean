@@ -171,15 +171,15 @@ bases immediately before the death, in books Canada alone keeps. -/
 def held (share : ℕ) : Option (Books Unit Person Unit Asset Wrapper) :=
   let opening := Books.opening (fun _ => .ordinary) (fun _ => .inCommon (.sole Person.taxpayer)) (fun _ => 0)
     (fun _ => pools)
-  (opening.run [.acquire () .share (Date.mk 2000 1 1) 1 0 (fun _ => share),
-    .acquire () .land (Date.mk 2000 1 1) 1 0 (fun _ => 300_000_00)]).map (·.1)
+  (opening.run [.acquire () .share (Date.mk 2000 1 1) Share.unit 0 (fun _ => share),
+    .acquire () .land (Date.mk 2000 1 1) Share.unit 0 (fun _ => 300_000_00)]).map (·.1)
 
 /-- The death, with no spouse, the share worth `shareValue` and the land
 $410,000: each block passes to the heir at the value Canada's rule gives it.
 Gives what the taxpayer realized and the heir's cost of the land. -/
 def dies (share shareValue : ℕ) : Option (ℤ × Option Lot) :=
   (held share).bind fun b =>
-    let price : Asset → ℕ := fun | .share => shareValue | .land => 410_000_00
+    let price : Asset → ℕ := fun | .share => shareValue * Share.unit | .land => 410_000_00 * Share.unit
     (b.run ([0, 1].map fun slot => .pass () slot .taxpayer (.sole .heir) fun _ =>
       rules.valued b () (fun _ => ⟨true, none, nonCitizenInCanada⟩) .taxpayer (fun _ => .sole .heir) price () slot)).map
       fun (after, changes) => ((changes () .taxpayer).gain, (after.records () .heir).get (.pool .land))
@@ -190,7 +190,7 @@ gains of $30,000 and $110,000, "$140,000" in all before any reduction. Step 7:
 "By virtue of paragraph 70(5)(b), the cost to the trust of the vacant land is
 equal to its FMV", $410,000. The land is the taxpayer's alone, so all of it is
 counted (70(5)(a)). -/
-example : dies 60_000_00 90_000_00 = some (30_000_00 + 110_000_00, some ⟨1, 410_000_00, by decide⟩) := by decide
+example : dies 60_000_00 90_000_00 = some (30_000_00 + 110_000_00, some ⟨Share.unit, 410_000_00, by decide⟩) := by decide
 
 /-- S6-F4-C1, Example 2: the same facts, but the share's adjusted cost base is
 $160,000, so its deemed disposition at $90,000 is a capital loss of $70,000

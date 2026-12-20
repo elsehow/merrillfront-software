@@ -81,8 +81,8 @@ def fromRrsp : Withdrawal Country Acct :=
 Ada's RRSP; in December sell 40; the essentials and every tax payment from
 checking. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 100⟩], funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
-  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 100 * Share.unit⟩], funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
+  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
   | 2 => { date := Date.mk 2027 1 4, funding := checkingOnly, contributions := [⟨.checking, .rrsp, 5_000_00⟩], elections := fun _ => {} }
   | t => { date := (november + t).first, funding := checkingOnly, elections := fun _ => {} }
 
@@ -93,11 +93,11 @@ def follow : StepExamples.Plan := fun soFar => plan soFar.past.length
 Ada's wages on November 15, $17,000 withheld toward Canada; the dividend on
 November 20. -/
 def outside : Scenario Out
-  | 0 => { quote := fun _ _ => 100_00, events := [],
+  | 0 => { quote := fun _ _ => 100_00 * Share.unit, events := [],
            pays := [{ person := .ada, date := Date.mk 2026 11 15, account := .checking, amount := 90_000_00,
                       item := .wages false false, withheld := [(.canada, 17_000_00)] }],
-           payouts := [⟨Date.mk 2026 11 20, .index, 20_00, .dividends true false true⟩] }
-  | _ => { quote := fun _ _ => 150_00, events := [] }
+           payouts := [⟨Date.mk 2026 11 20, .index, 20_00 * Share.unit, .dividends true false true⟩] }
+  | _ => { quote := fun _ _ => 150_00 * Share.unit, events := [] }
 
 /-- Month `t` of the run, as it went. -/
 abbrev month (t : ℕ) := Run.path (step plans identical engine) Outside.enact law follow november opening outside t
@@ -393,7 +393,7 @@ example : (Run.ending plans identical engine law follow november opening outside
       (fun d => (d.jurisdiction, d.year, d.date, d.balance, d.amount)) =
       [(.us, 2026, Date.mk 2027 1 1, true, 96_55), (.canada, 2026, Date.mk 2027 1 1, true, -2_198_60)] ∧
     (Run.ending plans identical engine law follow november opening outside 1).unpaid = 0 ∧
-    (now 2).resources plans (fun _ => 150_00) = 105_000_00 := by
+    (now 2).resources plans (fun _ => 150_00 * Share.unit) = 105_000_00 := by
   decide
 
 /-- The same household, had it paid nothing toward 2026 and had nothing withheld, and
@@ -405,9 +405,9 @@ $100,000 carried is not counted again. -/
 def owing : House :=
   { now 2 with taxPaid := [], withheld := [], owed := [⟨.us, 2025, Date.mk 2026 12 1, true, 100_000_00⟩] }
 
-example : (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00) (fun _ => {})).balances.map
+example : (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).balances.map
       (fun d => d.amount) = [246_55, 24_801_40] ∧
-    (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00) (fun _ => {})).unpaid = 20_047_95 := by
+    (ending engine plans december (law 2026) (law 2025) owing (fun _ => 150_00 * Share.unit) (fun _ => {})).unpaid = 20_047_95 := by
   decide
 
 /-! ## A contribution, read by the next year's return
@@ -482,7 +482,7 @@ def june : Month := (Date.mk 2026 6 1).toMonth
 def saved :=
   step plans identical (Household.assess .us .canada (fun _ law => law .us) (fun _ law => law .canada) born fun _ => true)
     june (law 2026) (law 2025) saver { date := Date.mk 2026 6 1, funding := ⟨[.checking], by decide⟩, elections := fun _ => {} }
-    { quote := fun _ _ => 100_00, events := [],
+    { quote := fun _ _ => 100_00 * Share.unit, events := [],
       pays := [{ person := .ben, date := Date.mk 2026 6 12, account := .checking, amount := 160_000_00,
                  item := .wages true false, deferral := some ⟨.k401, 40_000_00⟩, withheld := [(.us, 6_000_00)] },
                { person := .ada, date := Date.mk 2026 6 12, account := .checking, amount := 100_000_00,

@@ -16,8 +16,8 @@ amounts are in cents.
 
 * November: they buy 20 shares in the brokerage at $100.00, Ada 5 and Ben 15,
   and spend $1,000 on essentials.
-* December: they sell 10 of them at $80.00, Ada 2 and Ben 8, for losses of
-  $40 and $160, and spend $1,000.
+* December: they sell 10 of them at $80.00, Ada 2.5 and Ben 7.5, for losses of
+  $50 and $150, and spend $1,000.
 * January: Ben buys 10 back in his TFSA at $85.00, inside the losses' period,
   and they spend $1,000. Settled at the month's end, the US defers both
   spouses' losses into Ben's TFSA shares, and Canada, which shelters a TFSA,
@@ -126,19 +126,19 @@ def basket : Rebalance Acct Fund where
   date := Date.mk 2026 6 1
   sells := []
   transfers := [⟨.checking, .brokerage, 200_00⟩]
-  buys := [⟨.brokerage, .index, 2⟩]
+  buys := [⟨.brokerage, .index, 2 * Share.unit⟩]
   fee := 1_00
   funding := checkingOnly
 
-def preview := opening.rebalance law2026 identical basket.date.toMonth (fun _ _ => 100_00) policy
+def preview := opening.rebalance law2026 identical basket.date.toMonth (fun _ _ => 100_00 * Share.unit) policy
 
 example : (preview basket).map (fun r => (r.1.books.holdings.cash .checking,
     r.1.books.holdings.cash .brokerage, (r.1.books.holdings.lots .brokerage).length)) =
     some (0, 0, 1) := by decide
 
 example : (preview { basket with fee := 1_01 }).isNone := by decide
-example : (preview { basket with buys := [⟨.brokerage, .index, 3⟩] }).isNone := by decide
-example : (preview { basket with buys := [⟨.brokerage, .growth, 1⟩] }).isNone := by decide
+example : (preview { basket with buys := [⟨.brokerage, .index, 3 * Share.unit⟩] }).isNone := by decide
+example : (preview { basket with buys := [⟨.brokerage, .growth, 1 * Share.unit⟩] }).isNone := by decide
 
 /-- The same candidate through the monthly step. The rejected fee leaves
 all $201 in checking, including the proposed transfer. -/
@@ -146,7 +146,7 @@ def monthWithFee (fee : ℕ) :=
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) opening
     { date := basket.date, sells := [], transfers := basket.transfers, buys := basket.buys,
       fee, funding := checkingOnly, flexible := 0, elections := fun _ => {} }
-    { quote := fun _ _ => 100_00, events := [], permissions := policy }
+    { quote := fun _ _ => 100_00 * Share.unit, events := [], permissions := policy }
 
 example : (monthWithFee 1_00).2.fee = 1_00 ∧ (monthWithFee 1_00).2.refused.basket = false ∧
     (monthWithFee 1_00).1.books.holdings.cash .checking = 0 := by decide
@@ -161,7 +161,7 @@ def donation :=
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) initial
     { date := basket.date, funding := checkingOnly, flexible := 100_00,
       charity := 100_00, elections := fun _ => {} }
-    { quote := fun _ _ => 100_00, events := [] }
+    { quote := fun _ _ => 100_00 * Share.unit, events := [] }
 
 example :
     donation.2.essentials.paid = 151_00 ∧ donation.2.flexible.paid = 50_00 ∧
@@ -178,7 +178,7 @@ def direct (eligible : Bool) :=
   step plans identical engine basket.date.toMonth (law 2026) (law 2025) { opening with books := accounts }
     { date := basket.date, funding := checkingOnly, transfers := [⟨.rrsp, .brokerage, 300_00⟩],
       elections := fun _ => {} }
-    { quote := fun _ _ => 100_00, events := [],
+    { quote := fun _ _ => 100_00 * Share.unit, events := [],
       permissions := { rollover := fun s t => eligible && s == .rrsp && t == .brokerage } }
 
 example :
@@ -249,9 +249,9 @@ example : spendingRows.all (fun row => match row with
 /-- What the household does in month `t` of the plan: a basket, flexible
 spending, and the funding order. The essentials are the plan's. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 20⟩], funding := checkingOnly, elections := fun _ => {} }
-  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 10⟩], funding := checkingOnly, elections := fun _ => {} }
-  | 2 => { date := Date.mk 2027 1 4, buys := [⟨.tfsa, .index, 10⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 20 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 10 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 2 => { date := Date.mk 2027 1 4, buys := [⟨.tfsa, .index, 10 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
   | 3 => { date := Date.mk 2027 2 1, flexible := 500_00, funding := checkingOnly, elections := fun _ => {} }
   | 4 => { date := Date.mk 2027 3 1, flexible := 100_00, funding := checkingThenBrokerage, elections := fun _ => {} }
   | _ => { date := Date.mk 2027 4 1, funding := checkingOnly, elections := fun _ => {} }
@@ -264,14 +264,14 @@ February 10, 2027. Ben, whom she married, survives her. In March he is paid
 $4,000 of wages for work in Canada, into checking, and the index fund, a US
 company's, pays a qualified dividend of 50 cents a share on the 20th. -/
 def market : Scenario Out
-  | 0 => { quote := fun _ _ => 100_00, events := [] }
-  | 1 => { quote := fun _ _ => 80_00, events := [] }
-  | 2 => { quote := fun _ _ => 85_00, events := [] }
-  | 3 => { quote := fun _ _ => 120_00, events := [⟨.ada, Date.mk 2027 2 10, .died, by decide⟩] }
-  | 4 => { quote := fun _ _ => 120_00, events := [],
+  | 0 => { quote := fun _ _ => 100_00 * Share.unit, events := [] }
+  | 1 => { quote := fun _ _ => 80_00 * Share.unit, events := [] }
+  | 2 => { quote := fun _ _ => 85_00 * Share.unit, events := [] }
+  | 3 => { quote := fun _ _ => 120_00 * Share.unit, events := [⟨.ada, Date.mk 2027 2 10, .died, by decide⟩] }
+  | 4 => { quote := fun _ _ => 120_00 * Share.unit, events := [],
            pays := [{ person := .ben, date := Date.mk 2027 3 15, account := .checking, amount := 4_000_00, item := .wages false false }],
-           payouts := [⟨Date.mk 2027 3 20, .index, 50, .dividends true false true⟩] }
-  | _ => { quote := fun _ _ => 120_00, events := [] }
+           payouts := [⟨Date.mk 2027 3 20, .index, 50 * Share.unit, .dividends true false true⟩] }
+  | _ => { quote := fun _ _ => 120_00 * Share.unit, events := [] }
 
 /-- Month `t` of the run, as it went. -/
 abbrev month (t : ℕ) := Run.path (step plans identical engine) Outside.enact law follow november opening market t
@@ -294,25 +294,23 @@ example : (report 0).changes .us .ben = { entered := 1_500_00 } ∧ (report 0).e
     (report 0).refused.basket = false := by
   decide
 
-/-- December: the sale realizes Ada's $40 loss and Ben's $160 in both
+/-- December: the sale realizes Ada's $50 loss and Ben's $150 in both
 countries, each recorded on December 14 in the brokerage. -/
-example : (report 1).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -40_00⟩] ∧
-    (report 1).realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -160_00⟩] ∧
-    (report 1).realized .canada .ben = [⟨Date.mk 2026 12 14, .brokerage, -160_00⟩] := by
+example : (report 1).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -50_00⟩] ∧
+    (report 1).realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -150_00⟩] ∧
+    (report 1).realized .canada .ben = [⟨Date.mk 2026 12 14, .brokerage, -150_00⟩] := by
   decide
 
-/-- Rust can sell half a share. Repeat the sale in half-share units at
-half the price. Ada now sells 2½ shares and Ben 7½. The household still
-loses $200, but rounding to whole shares changes who realizes the loss. -/
+/-- Shares are counted to the hundred-millionth, so a sale can be of part of a
+share. Ada and Ben hold the 20 shares a quarter and three quarters. Selling 2½
+of them at $80.00, which cost $100.00, realizes a $50.00 loss in all, $12.50
+Ada's (0.625 of a share) and $37.50 Ben's. -/
 example :
-    let buy := { plan 0 with buys := [⟨.brokerage, .index, 40⟩] }
-    let sell := { plan 1 with sells := [⟨.brokerage, 0, 20⟩] }
-    let bought := step plans identical engine november (law _) (law _) opening buy
-      { market 0 with quote := fun _ _ => 50_00 }
-    let sold := step plans identical engine december (law _) (law _) bought.1 sell
-      { market 1 with quote := fun _ _ => 40_00 }
-    sold.2.realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -50_00⟩] ∧
-    sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -150_00⟩] := by
+    let sell := { plan 1 with sells := [⟨.brokerage, 0, 5 * Share.unit / 2⟩] }
+    let bought := step plans identical engine november (law _) (law _) opening (plan 0) (market 0)
+    let sold := step plans identical engine december (law _) (law _) bought.1 sell (market 1)
+    sold.2.realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -12_50⟩] ∧
+    sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -37_50⟩] := by
   decide
 
 /-- 2026 is assessed at the start of February 2027, the first month start by
@@ -332,30 +330,30 @@ example : (report 0).taxes = [] ∧
 /-- January: settled on February 1, each spouse's loss is matched to Ben's TFSA
 shares in both countries and realized back on December 14 in the brokerage.
 The US, which does not shelter a TFSA, adds both to Ben's TFSA cost: $850 +
-$40 + $160. Canada, which does, denies them; Ben's record there takes in
+$50 + $150. Canada, which does, denies them; Ben's record there takes in
 the TFSA's shares at their $850 cost. -/
-example : (report 2).changes .us .ada = { gain := 40_00, left := 40_00 } ∧
-    (report 2).changes .canada .ben = { gain := 160_00, denied := 160_00, entered := 850_00 } ∧
-    (report 2).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, 40_00⟩] ∧
-    ((now 3).books.records .us .ben).get (.lot .tfsa 0) = some ⟨10, 1_050_00, by decide⟩ ∧
-    ((now 3).books.records .canada .ben).get (.lot .tfsa 0) = some ⟨10, 850_00, by decide⟩ := by
+example : (report 2).changes .us .ada = { gain := 50_00, left := 50_00 } ∧
+    (report 2).changes .canada .ben = { gain := 150_00, denied := 150_00, entered := 850_00 } ∧
+    (report 2).realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, 50_00⟩] ∧
+    ((now 3).books.records .us .ben).get (.lot .tfsa 0) = some ⟨10 * Share.unit, 1_050_00, by decide⟩ ∧
+    ((now 3).books.records .canada .ben).get (.lot .tfsa 0) = some ⟨10 * Share.unit, 850_00, by decide⟩ := by
   decide
 
 /-- Claiming Canada defers the loss into the TFSA's shares, as the US does,
 fails. -/
-example : ((now 3).books.records .canada .ben).get (.lot .tfsa 0) ≠ some ⟨10, 1_050_00, by decide⟩ := by decide
+example : ((now 3).books.records .canada .ben).get (.lot .tfsa 0) ≠ some ⟨10 * Share.unit, 1_050_00, by decide⟩ := by decide
 
 /-- February: checking's $3,000 pays the essentials in full, and the $500 of
 flexible spending is left unpaid. At Ada's death the US counts half the
-brokerage's 10 shares as hers: her 3 and 2 of Ben's 7 take their value, $100
-stepped up. Canada rolls her shares over at their $300 cost and realizes
+brokerage's 10 shares as hers: her 2.5 and 2.5 of Ben's 7.5 take their value, $100
+stepped up. Canada rolls her shares over at their $250 cost and realizes
 nothing. Ben then holds
 every share and every account alone: his US basis of the block is his
-remaining $700 with $40 stepped up, and her $360. -/
+remaining $750 with $50 stepped up, and her $300. -/
 example : (report 3).essentials = ⟨3_000_00, 0⟩ ∧ (report 3).flexible = ⟨0, 500_00⟩ ∧
-    (report 3).changes .us .ada = { stepped := 60_00, entered := 0, left := 360_00 } ∧
-    (report 3).changes .canada .ada = { left := 300_00 } ∧
-    ((now 4).books.records .us .ben).get (.lot .brokerage 0) = some ⟨10, 1_100_00, by decide⟩ := by
+    (report 3).changes .us .ada = { stepped := 50_00, entered := 0, left := 300_00 } ∧
+    (report 3).changes .canada .ada = { left := 250_00 } ∧
+    ((now 4).books.records .us .ben).get (.lot .brokerage 0) = some ⟨10 * Share.unit, 1_100_00, by decide⟩ := by
   decide
 
 example : (FinEnum.toList Acct).map (now 4).books.holdings.holding = (FinEnum.toList Acct).map heldAfterAda := by
@@ -393,25 +391,25 @@ example : worth (now 4) .canada ≠ 4_100_00 := by decide
 /-- At the start of January each spouse's December loss counts against 2026 in
 both countries. Matched in January, it is realized back in December's year,
 and 2026's gain is nil. -/
-example : (law 2026 .us).taxed wrapperOf ((now 2).register.realized .us .ben) = -160_00 ∧
+example : (law 2026 .us).taxed wrapperOf ((now 2).register.realized .us .ben) = -150_00 ∧
     (law 2026 .us).taxed wrapperOf ((now 3).register.realized .us .ben) = 0 ∧
     (law 2026 .canada).taxed wrapperOf ((now 3).register.realized .canada .ada) = 0 := by
   decide
 
 /-- Claiming the loss realized back counts in 2027, when it was matched, fails. -/
-example : (law 2027 .us).taxed wrapperOf ((now 3).register.realized .us .ben) ≠ 160_00 := by decide
+example : (law 2027 .us).taxed wrapperOf ((now 3).register.realized .us .ben) ≠ 150_00 := by decide
 
 /-! ## A refused basket -/
 
 /-- In December, an order to sell 30 shares out of a block of 20 is refused. -/
 def oversold : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-  { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 30⟩], funding := checkingOnly, elections := fun _ => {} }
+  { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 30 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
 
 /-- The step reports it refused, and the month goes as it would with no basket:
 the spending is paid, and the block is still whole. -/
 example : (step plans identical engine december (law 2026) (law 2025) (now 1) oversold (market 1)).2.refused.basket = true ∧
     ((step plans identical engine december (law 2026) (law 2025) (now 1) oversold (market 1)).1.books.records .us .ben).get
-      (.lot .brokerage 0) = some ⟨15, 1_500_00, by decide⟩ := by
+      (.lot .brokerage 0) = some ⟨15 * Share.unit, 1_500_00, by decide⟩ := by
   decide
 
 /-- A basket dated in another month is refused too. -/
@@ -421,7 +419,7 @@ example : (step plans identical engine december (law 2026) (law 2025) (now 1) (p
 /-- So is one that would buy the growth fund, which the household forbids,
 though checking could pay for it: nothing of it is bought. -/
 def buysGrowth : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-  { date := Date.mk 2026 12 14, buys := [⟨.checking, .growth, 5⟩], funding := checkingOnly, elections := fun _ => {} }
+  { date := Date.mk 2026 12 14, buys := [⟨.checking, .growth, 5 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
 
 example : (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).2.refused.basket = true ∧
     (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).1.books.holdings.sharesOf
@@ -445,7 +443,7 @@ def candidates : Bool → Plan
   | true => fun soFar => { plan soFar.past.length with funding := checkingThenBrokerage }
 
 /-- The price holds at $100.00, and no one dies. -/
-def flat : Scenario Out := fun _ => { quote := fun _ _ => 100_00, events := [] }
+def flat : Scenario Out := fun _ => { quote := fun _ _ => 100_00 * Share.unit, events := [] }
 
 /-- The step, how law is enacted, the law at the opening, November 2026, the
 opening, and a scenario for each seed, fixed once for every candidate. -/

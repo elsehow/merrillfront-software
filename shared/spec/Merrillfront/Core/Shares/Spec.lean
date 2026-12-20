@@ -116,4 +116,49 @@ theorem divide_le (income total : ℕ) (le : income ≤ total) (positive : 0 < t
   exact Nat.le_of_lt_succ (Nat.lt_of_mul_lt_mul_right this)
 
 end Shares
+/-! ## One rounding, and the fine unit -/
+
+/-- **The nearest whole number to `n / d`**, half to the even one: the one
+rounding of the specification. -/
+def nearest (n d : ℕ) : ℕ :=
+  let q := n / d
+  let r := n % d
+  if 2 * r > d ∨ (2 * r = d ∧ q % 2 = 1) then q + 1 else q
+
+/-- **Rounding keeps order**: a larger amount is never rounded to a smaller whole
+number. -/
+theorem nearest_mono {d : ℕ} (positive : 0 < d) {n m : ℕ} (le : n ≤ m) : nearest n d ≤ nearest m d := by
+  have hn := Nat.div_add_mod n d
+  have hm := Nat.div_add_mod m d
+  have rn : n % d < d := Nat.mod_lt _ positive
+  have rm : m % d < d := Nat.mod_lt _ positive
+  have q : n / d ≤ m / d := Nat.div_le_div_right le
+  unfold nearest
+  generalize n / d = a at *
+  generalize m / d = b at *
+  generalize n % d = r at *
+  generalize m % d = t at *
+  rcases Nat.lt_or_eq_of_le q with lt | rfl
+  · have : d * (a + 1) ≤ d * b := Nat.mul_le_mul_left d lt
+    rw [Nat.mul_add] at this
+    dsimp only
+    split_ifs <;> omega
+  · have : r ≤ t := by omega
+    dsimp only
+    split_ifs <;> omega
+
+/-- **A share's fixed fine unit**: shares are counted in hundred-millionths of a
+share, and a price is in hundred-millionths of a cent a share. -/
+def Share.unit : ℕ := 100_000_000
+
+/-- Cents, to the nearest, of a sum of fine units times fine prices. -/
+def Share.cents (x : ℕ) : ℕ := nearest x (Share.unit * Share.unit)
+
+/-- What `units` are worth at `price`, in cents. -/
+def Share.value (units price : ℕ) : ℕ := Share.cents (units * price)
+
+/-- More shares are worth no less at the same price. -/
+theorem Share.value_mono {a b : ℕ} (le : a ≤ b) (price : ℕ) : Share.value a price ≤ Share.value b price :=
+  nearest_mono (by unfold Share.unit; decide) (Nat.mul_le_mul_right price le)
+
 end Merrillfront

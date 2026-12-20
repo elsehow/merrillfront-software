@@ -23,7 +23,6 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger
 
-open Merrillfront.Rounding (nearest)
 
 /-! ## 1. What the postings assume of the taxable lots -/
 

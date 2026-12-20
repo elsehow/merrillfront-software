@@ -11,7 +11,7 @@ The Rust module `books::year` keeps a household's tax figures for the year in wh
 gains and sale rows by owner and term, payouts divided among the owners, pay in two currencies,
 the tax bill, carried losses, and the step-up and deemed sale at a death. Every amount that is
 scaled by a price level or an exchange rate goes through one rounding to the nearest cent, ties
-to even (`Rounding.nearest`), and an amount that does not fit is refused (`none` or `Err Range`),
+to even (`nearest`), and an amount that does not fit is refused (`none` or `Err Range`),
 never wrapped.
 
 This file proves, for each translated function, what it computes and exactly when it gives no
@@ -380,12 +380,12 @@ theorem deflate_fine_spec (c level : U64) :
     simp only [Same, Option.map_some] at this
     simpa [deflateFine, ← this] using deflate_u_spec z level
 
-theorem nearest_le (n d : ℕ) : Rounding.nearest n d ≤ n / d + 1 := by
-  simp only [Rounding.nearest]; split <;> omega
+theorem nearest_le (n d : ℕ) : nearest n d ≤ n / d + 1 := by
+  simp only [nearest]; split <;> omega
 
 /-- A year's tally in whole real cents, from the fine units. It never fails. -/
 theorem whole_spec (fine : U64) :
-    books.year.whole fine ⦃ r => r.val = Rounding.nearest fine.val FINE ⦄ := by
+    books.year.whole fine ⦃ r => r.val = nearest fine.val FINE ⦄ := by
   unfold books.year.whole
   simp only [lift, bind_ok]
   have hf : (UScalar.cast .U128 books.year.FINE).val = FINE := by
@@ -546,11 +546,11 @@ theorem credit_spec (usd cad fx : U64) :
 /-! ### The step-up at a death -/
 
 /-- A part of an amount never rounds past the amount. -/
-theorem nearest_mul_le (a s D : ℕ) (hs : s ≤ D) (pos : 0 < D) : Rounding.nearest (a * s) D ≤ a := by
+theorem nearest_mul_le (a s D : ℕ) (hs : s ≤ D) (pos : 0 < D) : nearest (a * s) D ≤ a := by
   have hq : a * s / D ≤ a := Nat.div_le_of_le_mul (by nlinarith)
   have hm := Nat.mod_add_div (a * s) D
   have hr : a * s % D < D := Nat.mod_lt _ pos
-  simp only [Rounding.nearest]
+  simp only [nearest]
   split
   · rename_i h
     by_cases hlt : a * s / D < a
@@ -570,18 +570,18 @@ theorem nearest_mul_le (a s D : ℕ) (hs : s ≤ D) (pos : 0 < D) : Rounding.nea
 cent; everything moves when the share is whole. -/
 def stepUp (b v s : ℕ) : ℕ :=
   if rate ≤ s then v
-  else if b ≤ v then b + Rounding.nearest ((v - b) * s) rate
-  else b - Rounding.nearest ((b - v) * s) rate
+  else if b ≤ v then b + nearest ((v - b) * s) rate
+  else b - nearest ((b - v) * s) rate
 
-theorem ratio_some (n d : ℕ) (hd : 0 < d) (h : Rounding.nearest n d ≤ top) :
-    ratioV n d = some (Rounding.nearest n d) := by
+theorem ratio_some (n d : ℕ) (hd : 0 < d) (h : nearest n d ≤ top) :
+    ratioV n d = some (nearest n d) := by
   simp [ratioV_ne hd.ne', h]
 
 /-- One rounding is within half of the divisor, in the form used below. -/
 theorem nearest_err (n d : ℕ) (pos : 0 < d) :
-    2 * |(Rounding.nearest n d : ℤ) * d - n| ≤ d := by
+    2 * |(nearest n d : ℤ) * d - n| ≤ d := by
   have := nearest_within_half n d pos
-  rw [mul_comm (Rounding.nearest n d : ℤ)]
+  rw [mul_comm (nearest n d : ℤ)]
   omega
 
 /-- A step-up never fails: the share of the difference is at most the difference. -/
@@ -672,8 +672,8 @@ theorem scaledI_err {c : ℤ} {n d : ℕ} {z : ℤ} (h : scaledI c n d = some z)
           · simp only [hc, ↓reduceIte] at h
             rw [← h]
             have : (c.natAbs : ℤ) = -c := Int.ofNat_natAbs_of_nonpos hc.le
-            have h2 : (-(Rounding.nearest (c.natAbs * n) d : ℤ)) * d - c * n
-                = -((Rounding.nearest (c.natAbs * n) d : ℤ) * d - (c.natAbs : ℤ) * n) := by
+            have h2 : (-(nearest (c.natAbs * n) d : ℤ)) * d - c * n
+                = -((nearest (c.natAbs * n) d : ℤ) * d - (c.natAbs : ℤ) * n) := by
               rw [this]; ring
             rw [h2, abs_neg]; exact_mod_cast e
           · simp only [hc, ↓reduceIte] at h
@@ -741,7 +741,7 @@ theorem stepUp_whole (b v s : ℕ) (h : rate ≤ s) : stepUp b v s = v := by sim
 
 theorem stepUp_zero (b v : ℕ) : stepUp b v 0 = b := by
   have : ¬ rate ≤ 0 := by simp [rate]
-  have h0 : Rounding.nearest 0 rate = 0 := by simp [Rounding.nearest]
+  have h0 : nearest 0 rate = 0 := by simp [nearest]
   by_cases hb : b ≤ v <;> simp [stepUp, this, h0, hb]
 
 theorem stepUp_between (b v s : ℕ) : min b v ≤ stepUp b v s ∧ stepUp b v s ≤ max b v := by
@@ -774,18 +774,18 @@ theorem stepUp_share (b v s : ℕ) (h : s < rate) :
     have e := nearest_err ((v - b) * s) rate rpos
     have : (((v - b : ℕ) : ℤ)) = (v : ℤ) - b := by omega
     rw [← this]
-    have h2 : (((b + Rounding.nearest ((v - b) * s) rate : ℕ) : ℤ) - b) = (Rounding.nearest ((v - b) * s) rate : ℤ) := by
+    have h2 : (((b + nearest ((v - b) * s) rate : ℕ) : ℤ) - b) = (nearest ((v - b) * s) rate : ℤ) := by
       push_cast; ring
     rw [h2]; exact_mod_cast e
   · rename_i hb
     have e := nearest_err ((b - v) * s) rate rpos
     have hh : (((b - v : ℕ) : ℤ)) = (b : ℤ) - v := by omega
-    have hh2 : ((b - Rounding.nearest ((b - v) * s) rate : ℕ) : ℤ) = (b : ℤ) - Rounding.nearest ((b - v) * s) rate := by
+    have hh2 : ((b - nearest ((b - v) * s) rate : ℕ) : ℤ) = (b : ℤ) - nearest ((b - v) * s) rate := by
       have := nearest_mul_le (b - v) s rate h.le rpos
       omega
     rw [hh2]
-    have h3 : (((b : ℤ) - (Rounding.nearest ((b - v) * s) rate : ℕ)) - b) * rate - ((v : ℤ) - b) * s
-        = -(((Rounding.nearest ((b - v) * s) rate : ℤ) * rate) - ((b - v : ℕ) : ℤ) * s) := by
+    have h3 : (((b : ℤ) - (nearest ((b - v) * s) rate : ℕ)) - b) * rate - ((v : ℤ) - b) * s
+        = -(((nearest ((b - v) * s) rate : ℤ) * rate) - ((b - v : ℕ) : ℤ) * s) := by
       rw [hh]; ring
     rw [h3, abs_neg]; exact_mod_cast e
 
@@ -818,8 +818,8 @@ theorem step_up_between (basis value share : U64) :
 below it) the nearest cent of the difference times the share. -/
 theorem step_up_form (basis value share : U64) (h : share.val < rate) :
     books.year.step_up basis value share ⦃ r => ∃ x, r = some x ∧
-      (basis.val ≤ value.val → x.val = basis.val + Rounding.nearest ((value.val - basis.val) * share.val) rate) ∧
-      (value.val < basis.val → x.val = basis.val - Rounding.nearest ((basis.val - value.val) * share.val) rate) ⦄ := by
+      (basis.val ≤ value.val → x.val = basis.val + nearest ((value.val - basis.val) * share.val) rate) ∧
+      (value.val < basis.val → x.val = basis.val - nearest ((basis.val - value.val) * share.val) rate) ⦄ := by
   apply WP.spec_mono (step_up_spec basis value share)
   rintro r ⟨x, rfl, hx⟩
   refine ⟨x, rfl, fun hb => ?_, fun hb => ?_⟩

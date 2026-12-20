@@ -16,11 +16,6 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Rounding
 
-def nearest (n d : ℕ) : ℕ :=
-  let q := n / d
-  let r := n % d
-  if 2 * r > d ∨ (2 * r = d ∧ q % 2 = 1) then q + 1 else q
-
 private theorem inc (q : U128) (fits : q.val < U128.max) :
     ∃ z, q.checked_add 1#u128 = some z ∧ z.val = q.val + 1 := by
   have h := U128.checked_add_bv_spec q 1#u128

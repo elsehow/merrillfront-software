@@ -519,26 +519,115 @@ def matching (h : Household Jurisdiction Person Account Security Wrapper Status 
     Jurisdiction → Matching (Books.Holder Person Account Security) Security :=
   fun j => .ofSpouses (identical j) fun person => ((law j).view (h.facts person)).spouse
 
-/-- A basket's trades at `price`: each sale out of the block in its slot, for
-its shares at the price of the block's security; then each purchase, paid for
-at the price of its security, its cost in every country. -/
+/-- The security of the block in the slot a sale sells from, if it holds one. -/
+def sold (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (s : Sell Account) : Option Security :=
+  ((h.books.holdings.lots s.account)[s.slot]?.join).map (·.security)
+
+/-- The shares among `sells` that sell `security` from `account`. -/
+def soldOf (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (account : Account)
+    (security : Security) (sells : List (Sell Account)) : ℕ :=
+  ((sells.filter fun e => e.account = account ∧ h.sold e = some security).map (·.shares)).sum
+
+/-- What sale `s` is paid, once the `earlier` sells of its basket are made: the
+value of the shares sold of its security from its account so far, `s`'s
+included, less the value of those before it, each at the price of the security
+(`Share.value`). -/
+def sale (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
+    (earlier : List (Sell Account)) (s : Sell Account) : ℕ :=
+  match h.sold s with
+  | none => 0
+  | some security =>
+    Share.value (h.soldOf s.account security earlier + s.shares) (price security) -
+      Share.value (h.soldOf s.account security earlier) (price security)
+
+/-- What each of `sells` is paid, in order, once the `earlier` sells are made. -/
+def proceeds (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ) :
+    List (Sell Account) → List (Sell Account) → List ℕ
+  | _, [] => []
+  | earlier, s :: rest => h.sale price earlier s :: h.proceeds price (earlier ++ [s]) rest
+
+/-- A basket's trades at `price`: each sale out of the block in its slot; then
+each purchase, paid for at the price of its security, its cost in every
+country. The cash of all the sells of one security from one account is the
+value of all the shares they sell, rounded once and divided among them in
+order: each is paid what the shares sold through it are worth less what those
+sold before it were (`proceeds`). A purchase is paid the value of its
+shares. -/
 def priced (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
     (sells : List (Sell Account)) (buys : List (Buy Account Security)) : List (Books.Trade Jurisdiction Account Security) :=
-  sells.map (fun s => .sell s.account s.slot s.shares
-      (s.shares * ((h.books.holdings.lots s.account)[s.slot]?.join.elim 0 fun block => price block.security))) ++
-    buys.map fun b => .acquire b.account b.security b.shares (b.shares * price b.security) fun _ => b.shares * price b.security
+  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash) ++
+    buys.map fun b => .acquire b.account b.security b.shares (Share.value b.shares (price b.security))
+      fun _ => Share.value b.shares (price b.security)
 
-/-- What the owners of `h`'s shares are paid by `x`: each owner of each block
-of its security, `x.perShare` on each of their shares, kept in the block's
-account. -/
+omit [DecidableEq Jurisdiction] in
+theorem soldOf_append (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (account : Account)
+    (security : Security) (l m : List (Sell Account)) :
+    h.soldOf account security (l ++ m) = h.soldOf account security l + h.soldOf account security m := by
+  simp [soldOf, List.filter_append]
+
+omit [DecidableEq Jurisdiction] in
+/-- **A sale's parts add up to the value of what it sells.** Of the sells that
+sell the one security from the one account, each is paid what all sold so far
+are worth less what those before it were, so together they are paid what the
+shares of all of them are worth, less what the `earlier` ones were: the
+parts add up to the value of the total, and none is negative. -/
+theorem proceeds_sum (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
+    (account : Account) (security : Security) :
+    ∀ (earlier sells : List (Sell Account)),
+      (((sells.zip (h.proceeds price earlier sells)).filter fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
+        = Share.value (h.soldOf account security (earlier ++ sells)) (price security)
+          - Share.value (h.soldOf account security earlier) (price security)
+  | earlier, [] => by simp [proceeds]
+  | earlier, s :: rest => by
+    have ih := proceeds_sum h price account security (earlier ++ [s]) rest
+    have split : earlier ++ s :: rest = (earlier ++ [s]) ++ rest := by simp
+    have one : h.soldOf account security [s] = if s.account = account ∧ h.sold s = some security then s.shares else 0 := by
+      by_cases hs : s.account = account ∧ h.sold s = some security <;> simp [soldOf, hs]
+    rw [split]
+    by_cases hs : s.account = account ∧ h.sold s = some security
+    · have part : h.sale price earlier s =
+          Share.value (h.soldOf account security earlier + s.shares) (price security) -
+            Share.value (h.soldOf account security earlier) (price security) := by
+        unfold sale
+        rw [hs.2]
+        simp only [hs.1]
+      simp only [proceeds, List.zip_cons_cons, List.filter_cons, hs, and_self, decide_true, ite_true, List.map_cons,
+        List.sum_cons, part]
+      have n : h.soldOf account security [s] = s.shares := by rw [one]; simp [hs]
+      have e₁ : h.soldOf account security (earlier ++ [s]) = h.soldOf account security earlier + s.shares := by
+        rw [soldOf_append, n]
+      rw [soldOf_append, e₁] at ih ⊢
+      have m₁ := Share.value_mono (a := h.soldOf account security earlier)
+        (b := h.soldOf account security earlier + s.shares) (by omega) (price security)
+      have m₂ := Share.value_mono (a := h.soldOf account security earlier + s.shares)
+        (b := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega) (price security)
+      omega
+    · have part : h.soldOf account security [s] = 0 := by rw [one]; simp [hs]
+      simp only [proceeds, List.zip_cons_cons, List.filter_cons, hs, decide_false, Bool.false_eq_true, ite_false]
+      rw [soldOf_append, soldOf_append, part] at ih ⊢
+      simpa using ih
+
+/-- Who holds shares of `security` in `account`, and how many each: the
+owners of its blocks of the security, in the order they first appear, each's
+shares added up. -/
+def holders (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (account : Account)
+    (security : Security) : List (Person × ℕ) :=
+  let entries := (h.books.holdings.lots account).flatMap fun slot =>
+    slot.elim [] fun block => if block.security = security then block.owners.owners else []
+  (entries.map (·.1)).eraseDups.map fun person => (person, ((entries.filter (·.1 = person)).map (·.2)).sum)
+
+/-- What the owners of `h`'s shares are paid by `x`: in each account, what all
+its shares of the security are worth at `x.perShare` a share (`Share.value`),
+rounded once and divided among its holders by their shares, each part rounded
+down and what that loses carried into the next (`Shares.divide`); each holder
+is paid it in the account. -/
 def earnings [FinEnum Account] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (x : Payout Security Item) : List (Payment Person Account Item) :=
   (FinEnum.toList Account).flatMap fun account =>
-    (h.books.holdings.lots account).flatMap fun slot =>
-      slot.elim [] fun block =>
-        if block.security = x.security then
-          block.owners.owners.map fun owner => ⟨owner.1, x.date, account, x.perShare * owner.2, .earned x.item⟩
-        else []
+    let holders := h.holders account x.security
+    let units := (holders.map (·.2)).sum
+    (holders.zip (Shares.divide (Share.value units x.perShare) units 0 (holders.map (·.2)))).map fun (holder, cents) =>
+      ⟨holder.1, x.date, account, cents, .earned x.item⟩
 
 /-- Receive the month's income from outside, `pays`, and what each security
 pays on the shares held, `payouts`: each a deposit in its account, but for
@@ -554,12 +643,15 @@ def receive [FinEnum Account] (h : Household Jurisdiction Person Account Securit
   ({ h with books := ((h.books.run ops).map (·.1)).getD h.books }, ops, pays.map Pay.payment ++ earned,
     pays.flatMap Pay.withholdings)
 
-/-- What `account` is worth at `price`: its cash, and each of its shares at
-the price of its security. -/
+/-- What `account` is worth at `price`: its cash, and, of each security it
+holds, all its shares of it at the price of the security, rounded once
+(`Share.cents`). -/
 def worth (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
     (account : Account) : ℕ :=
+  let blocks := (h.books.holdings.lots account).filterMap id
   h.books.holdings.cash account +
-    Holdings.slotsSum (fun _ block => block.shares * price block.security) 0 (h.books.holdings.lots account)
+    ((blocks.map (·.security)).eraseDups.map fun security =>
+      Share.cents ((blocks.filter (·.security = security)).map fun block => block.shares * price security).sum).sum
 
 /-- The payments a history's withdrawals make on `date`: each withdrawal
 divided among its account's owners (`Ownership.divide`), each told what the
@@ -642,7 +734,7 @@ theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapp
     · exact ⟨rfl, rfl, fun _ => rfl, rfl, fun _ => by simp⟩
     · exact ⟨rfl, rfl, fun _ => rfl, rfl, fun _ => by simp⟩
     · simp only [List.mem_map, priced, List.mem_append] at found
-      obtain ⟨t, (⟨s, -, rfl⟩ | ⟨b, bought, rfl⟩), rfl⟩ := found
+      obtain ⟨t, (⟨⟨s, cash⟩, -, rfl⟩ | ⟨b, bought, rfl⟩), rfl⟩ := found
       · exact ⟨rfl, rfl, fun _ => by simp [Books.Op.received, Books.Trade.op], rfl, fun _ => by simp [Books.Trade.op]⟩
       · exact ⟨rfl, rfl, fun _ => by simp [Books.Op.received, Books.Trade.op],
           by simpa [Books.Trade.op, Books.Op.acquires] using allowed b bought, fun _ => by simp [Books.Trade.op]⟩

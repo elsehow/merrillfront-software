@@ -163,11 +163,11 @@ def rules : TaxTreatment 2026 Person Wrapper Status Unit :=
     replacing := ⟨30, false⟩,
     paying := ⟨[], .mk true 4 30, false⟩ }
 
-/-- The property, held as `holding`, bought as `shares` shares for `cost`, in
+/-- The property, held as `holding`, bought as `shares` whole shares for `cost`, in
 books the US alone keeps: one account, one security. -/
 def bought (holding : Holding Person) (shares cost : ℕ) : Option (Books Unit Person Unit Unit Wrapper) :=
   ((Books.opening (fun _ => .ordinary) (fun _ => holding) (fun _ => 0) (fun _ => pools)).acquire () ()
-    (Date.mk 2000 1 1) shares 0 (fun _ => cost)).map (·.1)
+    (Date.mk 2000 1 1) (shares * Share.unit) 0 (fun _ => cost)).map (·.1)
 
 /-- `died`'s death, married to `spouse` if anyone, the property worth `price` a
 share: the US's rule at the death on a survivor's shares it counts as the
@@ -178,9 +178,9 @@ def basisAfter (holding : Holding Person) (shares cost : ℕ) (died : Person) (s
   let facts : Person → Facts Person Status := fun person =>
     ⟨person ≠ died, if person = died then spouse else none, usCitizenInUS⟩
   (bought holding shares cost).bind fun b =>
-    (b.run ((rules.atDeathOn b () facts died (fun _ => successors) (fun _ => price)
+    (b.run ((rules.atDeathOn b () facts died (fun _ => successors) (fun _ => price * Share.unit)
         ((FinEnum.toList Person).filter (· ≠ died))).map (·.1) ++
-      [.pass () 0 died successors fun _ => rules.valued b () facts died (fun _ => successors) (fun _ => price) () 0])).map
+      [.pass () 0 died successors fun _ => rules.valued b () facts died (fun _ => successors) (fun _ => price * Share.unit) () 0])).map
       fun (after, _) => ((after.records () owner).get (.lot () 0)).elim 0 (·.basis)
 
 /-- IRS Pub. 551 (Rev. December 2025), "Inherited Property", "Property Held by

@@ -109,19 +109,19 @@ def outsideHeirTransfer : Option House :=
   let recipients : Ownership Person := ⟨[(.cy, 1), (.di, 3)], by decide, by decide⟩
   let death := Death.toRecipients .ada recipients (by decide)
   let day := Date.mk 2026 3 1
-  (before.books.acquire .brokerage .index (Date.mk 2026 1 5) 8 0 (fun _ => 80_00)).bind fun (b, _) =>
+  (before.books.acquire .brokerage .index (Date.mk 2026 1 5) (8 * Share.unit) 0 (fun _ => 80_00)).bind fun (b, _) =>
     let invested : House := { before with books := b }
     let passed : Option (House × List (Books.Op Country Person Acct Fund)) :=
-      invested.dieWith law2026 (fun _ => 20_00) day death
+      invested.dieWith law2026 (fun _ => 20_00 * Share.unit) day death
     passed.map Prod.fst
 
 /-- Di receives six shares and their $120.00 value in each country's basis
 record. Canada records the $80.00 deemed gain for Ada, on the day of death.
 US basis changes through inheritance without a sale. -/
 example : outsideHeirTransfer.map (fun h =>
-      ((h.books.holdings.holding .brokerage).ownership.divide 8, (h.facts .di).member,
+      ((h.books.holdings.holding .brokerage).ownership.divide (8 * Share.unit), (h.facts .di).member,
         ((h.books.records .us .di).get (.lot .brokerage 0), (h.books.records .canada .di).get (.pool .index)))) =
-    some ([(.cy, 2), (.di, 6)], false, (some ⟨6, 120_00, by decide⟩, some ⟨6, 120_00, by decide⟩)) ∧
+    some ([(.cy, 2 * Share.unit), (.di, 6 * Share.unit)], false, (some ⟨6 * Share.unit, 120_00, by decide⟩, some ⟨6 * Share.unit, 120_00, by decide⟩)) ∧
     outsideHeirTransfer.map (fun h => (h.register.realized .canada .ada, h.register.realized .us .ada)) =
       some ([⟨Date.mk 2026 3 1, .brokerage, 80_00⟩], []) := by decide
 
@@ -270,7 +270,7 @@ brokerage, 10 shares of an index fund and 20 of a bond fund, worth $90.00 and
 $75.00 a share at the death; 5 shares of a dividend fund in the RRSP, worth
 $80.00; and 8 of a growth fund in the TFSA, worth $62.50. The brokerage's
 blocks are divided by what each furnished, a quarter Ada's: of the 10 shares,
-Ada holds 2 (a quarter, rounded down, the rest Ben's) and Ben 8; of the 20,
+Ada holds 2.5 (a quarter, the rest Ben's) and Ben 7.5; of the 20,
 Ada 5 and Ben 15. The US's basis and Canada's cost are each divided by the
 shares. The same value serves both countries here: fair market value at the
 death for §1014(a)(1), and immediately before it for 70(5)(a). -/
@@ -282,17 +282,17 @@ def cost (us canada : ℕ) : Country → ℕ
 
 /-- The household `h` with its shares. -/
 def stocked (h : House) : House :=
-  { h with books := ((h.books.run [.acquire .brokerage .index (Date.mk 2020 1 2) 10 0 (cost 600_00 800_00),
-      .acquire .brokerage .bond (Date.mk 2020 1 2) 20 0 (cost 1_000_00 1_300_00),
-      .acquire .rrsp .dividend (Date.mk 2020 1 2) 5 0 (cost 200_00 250_00),
-      .acquire .tfsa .growth (Date.mk 2020 1 2) 8 0 (cost 300_00 300_00)]).map (·.1)).getD h.books }
+  { h with books := ((h.books.run [.acquire .brokerage .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 600_00 800_00),
+      .acquire .brokerage .bond (Date.mk 2020 1 2) (20 * Share.unit) 0 (cost 1_000_00 1_300_00),
+      .acquire .rrsp .dividend (Date.mk 2020 1 2) (5 * Share.unit) 0 (cost 200_00 250_00),
+      .acquire .tfsa .growth (Date.mk 2020 1 2) (8 * Share.unit) 0 (cost 300_00 300_00)]).map (·.1)).getD h.books }
 
 /-- Each fund's price a share at the deaths. -/
 def price : Fund → ℕ
-  | .index => 90_00
-  | .bond => 75_00
-  | .dividend => 80_00
-  | .growth => 62_50
+  | .index => 90_00 * Share.unit
+  | .bond => 75_00 * Share.unit
+  | .dividend => 80_00 * Share.unit
+  | .growth => 62_50 * Share.unit
 
 /-- `died`'s death on `date` in `h`, survived by the spouse its facts name, if
 they are a member. -/
@@ -315,7 +315,7 @@ def after (h : House) (died : Person) (j : Country) (member : Person)
 
 Ada dies and Ben survives her. The US counts half of each brokerage block as
 hers, so half its shares pass at their value (§1014(a)(1), (b)(9);
-§2040(b)): of the 10, her 2 and 3 of Ben's. Canada rolls her shares over to
+§2040(b)): of the 10, her 2.5 and 2.5 of Ben's. Canada rolls her shares over to
 Ben at their cost (70(6)). -/
 
 /-- The US steps up half of each brokerage block's gain, $150.00 and $250.00,
@@ -326,20 +326,20 @@ example : reported (stocked house) .ada .us = some (150_00 + 250_00, 0) ∧
 /-- Ben then holds every share. His US basis of the first block is his $300.00
 of the $600.00, plus her $450.00 of the $900.00; of the second, $500.00 plus
 $750.00. His pools in Canada hold her cost too: $800.00 and $1,300.00. -/
-example : after (stocked house) .ada .us .ben (.lot .brokerage 0) = some (some ⟨10, 300_00 + 450_00, by decide⟩) ∧
-    after (stocked house) .ada .us .ben (.lot .brokerage 1) = some (some ⟨20, 500_00 + 750_00, by decide⟩) ∧
-    after (stocked house) .ada .canada .ben (.pool .index) = some (some ⟨10, 800_00, by decide⟩) ∧
-    after (stocked house) .ada .canada .ben (.pool .bond) = some (some ⟨20, 1_300_00, by decide⟩) := by
+example : after (stocked house) .ada .us .ben (.lot .brokerage 0) = some (some ⟨10 * Share.unit, 300_00 + 450_00, by decide⟩) ∧
+    after (stocked house) .ada .us .ben (.lot .brokerage 1) = some (some ⟨20 * Share.unit, 500_00 + 750_00, by decide⟩) ∧
+    after (stocked house) .ada .canada .ben (.pool .index) = some (some ⟨10 * Share.unit, 800_00, by decide⟩) ∧
+    after (stocked house) .ada .canada .ben (.pool .bond) = some (some ⟨20 * Share.unit, 1_300_00, by decide⟩) := by
   decide
 
 /-- Stepping up the whole block, as if Ada had owned all of it, fails. -/
-example : after (stocked house) .ada .us .ben (.lot .brokerage 0) ≠ some (some ⟨10, 900_00, by decide⟩) := by
+example : after (stocked house) .ada .us .ben (.lot .brokerage 0) ≠ some (some ⟨10 * Share.unit, 900_00, by decide⟩) := by
   decide
 
 /-- The RRSP is Ada's alone, and both countries shelter it. It passes to Ben,
 and keeps its basis in the US. Under a treatment like the US's that shelters
 nothing, its 5 shares would be stepped up too, by $200.00. -/
-example : after (stocked house) .ada .us .ben (.lot .rrsp 0) = some (some ⟨5, 200_00, by decide⟩) := by
+example : after (stocked house) .ada .us .ben (.lot .rrsp 0) = some (some ⟨5 * Share.unit, 200_00, by decide⟩) := by
   decide
 
 def sheltersNothing : Laws Country Person Wrapper Status Rates 2026
@@ -359,20 +359,20 @@ example : (dies (stocked house) (Date.mk 2026 3 1) .ada).map
 /-! ### A surviving spouse who is not a US citizen
 
 Were Ben not a US citizen, §2040(b) would not apply (§2056(d)): the US would
-step up only the shares Ada furnished (§2040(a)), 2 of the 10 and 5 of the 20,
-$60.00 and $125.00. Canada would still roll them over: 70(6) asks where the
+step up only the shares Ada furnished (§2040(a)), 2.5 of the 10 and 5 of the 20,
+$75.00 and $125.00. Canada would still roll them over: 70(6) asks where the
 spouse lives, not their citizenship. -/
 
 def benNotCitizen := stocked (household (fun | .ben => nonCitizenInCanada | _ => usCitizenInCanada) held fun _ => 0)
 
-example : reported benNotCitizen .ada .us = some (60_00 + 125_00, 0) ∧
+example : reported benNotCitizen .ada .us = some (75_00 + 125_00, 0) ∧
     reported benNotCitizen .ada .canada = some (0, 0) := by decide
 
 /-! ### A spouse not resident in Canada
 
 Were Ben resident in the US, Ada's shares would not roll over to him
-(70(6)(a)). Canada would deem them sold (70(5)(a)): her 2 shares of the index
-fund for $180.00 against their $160.00 cost, and her 5 of the bond fund for
+(70(6)(a)). Canada would deem them sold (70(5)(a)): her 2.5 shares of the index
+fund for $225.00 against their $200.00 cost, and her 5 of the bond fund for
 $375.00 against $325.00. So would it were Ada resident in the US, or had her
 legal representative elected out (70(6.2)). -/
 
@@ -381,9 +381,9 @@ def adaInUS := stocked (household (fun | .ada => usCitizenInUS | _ => usCitizenI
 def adaElectsOut := stocked (household
   (fun | .ada => { usCitizenInCanada with electsOutOfRollover := true } | _ => usCitizenInCanada) held fun _ => 0)
 
-example : reported benInUS .ada .canada = some (0, 20_00 + 50_00) ∧
-    reported adaInUS .ada .canada = some (0, 20_00 + 50_00) ∧
-    reported adaElectsOut .ada .canada = some (0, 20_00 + 50_00) := by decide
+example : reported benInUS .ada .canada = some (0, 25_00 + 50_00) ∧
+    reported adaInUS .ada .canada = some (0, 25_00 + 50_00) ∧
+    reported adaElectsOut .ada .canada = some (0, 25_00 + 50_00) := by decide
 
 /-- Claiming it still rolls over fails. The US does as before. -/
 example : reported benInUS .ada .canada ≠ some (0, 0) ∧
@@ -407,31 +407,31 @@ example : reported withCy .ada .canada ≠ some (0, 0) := by decide
 
 Were checking held jointly by Ada and Cy, half each, with 10 shares of the
 index fund at a Canadian cost of $1,080.00, beside the brokerage's 10 at
-$800.00, Ada's pool would be her 2 of the brokerage's, at $160.00, and her 5
-of checking's, at $540.00: 7 shares for $700.00, $100.00 each (s. 47(1)). At
+$800.00, Ada's pool would be her 2.5 of the brokerage's, at $200.00, and her 5
+of checking's, at $540.00: 7.5 shares for $740.00, $98.67 each (s. 47(1)). At
 her death the brokerage passes to Ben alone and rolls over (70(6)); checking
 passes to Cy by survivorship, and Canada deems her 5 shares there sold at
-$450.00 (70(5)(a)), a $50.00 loss on their $500.00 of her pool's cost. Cy
+$450.00 (70(5)(a)), a $43.33 loss on their $493.33 of her pool's cost. Cy
 takes them at their value, $450.00, beside his own 5 at $540.00 (70(5)(b)).
-Ben takes her 2 at their cost to her immediately before the death, $200.00,
-her pool's average, not the brokerage's $160.00, beside his own 8 at $640.00
+Ben takes her 2.5 at their cost to her immediately before the death, $246.67,
+her pool's average, not the brokerage's $200.00, beside his own 7.5 at $600.00
 (70(6)(d)(ii)). Giving her pool's 5 their value first, and then passing its
-shares at its average, would blend the two: $464.28 to Cy and $185.72 to
+shares at its average, would blend the two: $464.44 to Cy and $232.22 to
 Ben. -/
 
 def cyInChecking : House :=
   let h := household inCanada (fun
     | .checking => .joint ⟨[(.ada, 1), (.cy, 1)], by decide, by decide⟩ (by decide)
     | account => held account) fun _ => 0
-  { h with books := ((h.books.run [.acquire .checking .index (Date.mk 2020 1 2) 10 0 (cost 900_00 1_080_00),
-      .acquire .brokerage .index (Date.mk 2020 1 2) 10 0 (cost 600_00 800_00)]).map (·.1)).getD h.books }
+  { h with books := ((h.books.run [.acquire .checking .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 900_00 1_080_00),
+      .acquire .brokerage .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 600_00 800_00)]).map (·.1)).getD h.books }
 
-example : reported cyInChecking .ada .canada = some (0, -50_00) ∧
-    after cyInChecking .ada .canada .cy (.pool .index) = some (some ⟨10, 990_00, by decide⟩) ∧
-    after cyInChecking .ada .canada .ben (.pool .index) = some (some ⟨10, 840_00, by decide⟩) := by decide
+example : reported cyInChecking .ada .canada = some (0, -43_33) ∧
+    after cyInChecking .ada .canada .cy (.pool .index) = some (some ⟨10 * Share.unit, 990_00, by decide⟩) ∧
+    after cyInChecking .ada .canada .ben (.pool .index) = some (some ⟨10 * Share.unit, 846_67, by decide⟩) := by decide
 
-example : after cyInChecking .ada .canada .cy (.pool .index) ≠ some (some ⟨10, 1_004_28, by decide⟩) ∧
-    after cyInChecking .ada .canada .ben (.pool .index) ≠ some (some ⟨10, 825_72, by decide⟩) := by decide
+example : after cyInChecking .ada .canada .cy (.pool .index) ≠ some (some ⟨10 * Share.unit, 1_004_44, by decide⟩) ∧
+    after cyInChecking .ada .canada .ben (.pool .index) ≠ some (some ⟨10 * Share.unit, 832_22, by decide⟩) := by decide
 
 /-! ### A death with no spouse, and a TFSA
 
@@ -456,8 +456,8 @@ shelter. -/
 example : reported afterAdaDied .ben .canada = some (0, 100_00 + 200_00) ∧
     reported afterAdaDied .ben .us = some (150_00 + 250_00 + 200_00, 0) := by decide
 
-example : after afterAdaDied .ben .us .cy (.lot .tfsa 0) = some (some ⟨4, 250_00, by decide⟩) ∧
-    after afterAdaDied .ben .canada .cy (.lot .tfsa 0) = some (some ⟨4, 150_00, by decide⟩) := by decide
+example : after afterAdaDied .ben .us .cy (.lot .tfsa 0) = some (some ⟨4 * Share.unit, 250_00, by decide⟩) ∧
+    after afterAdaDied .ben .canada .cy (.lot .tfsa 0) = some (some ⟨4 * Share.unit, 150_00, by decide⟩) := by decide
 
 /-- The gains join Ben's record in Canada on the day he died, in the brokerage.
 A step-up realizes nothing, so the US records nothing. Claiming the deemed
@@ -480,11 +480,11 @@ is taken, and report a $150.00 loss. -/
 
 def twoBlocks : House :=
   let h := household inCanada (fun | .brokerage => .inCommon (.sole .ben) | account => held account) (fun _ => 0) false
-  { h with books := ((h.books.run [.acquire .brokerage .index (Date.mk 2020 1 2) 10 0 (cost 800_00 800_00),
-      .acquire .brokerage .index (Date.mk 2021 1 4) 10 0 (cost 1_200_00 1_200_00)]).map (·.1)).getD h.books }
+  { h with books := ((h.books.run [.acquire .brokerage .index (Date.mk 2020 1 2) (10 * Share.unit) 0 (cost 800_00 800_00),
+      .acquire .brokerage .index (Date.mk 2021 1 4) (10 * Share.unit) 0 (cost 1_200_00 1_200_00)]).map (·.1)).getD h.books }
 
 example : reported twoBlocks .ben .canada = some (0, -200_00) ∧
-    after twoBlocks .ben .canada .cy (.pool .index) = some (some ⟨10, 900_00, by decide⟩) := by decide
+    after twoBlocks .ben .canada .cy (.pool .index) = some (some ⟨10 * Share.unit, 900_00, by decide⟩) := by decide
 
 example : reported twoBlocks .ben .canada ≠ some (0, -150_00) := by decide
 

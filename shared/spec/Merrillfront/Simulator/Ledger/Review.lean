@@ -19,7 +19,6 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger
 
-open Merrillfront.Rounding (nearest)
 
 /-! ## The filling, in plain numbers -/
 

@@ -393,8 +393,7 @@ Some choices:
 
 `Death/Examples.lean` runs the invented household of
 `../Household/Examples.lean` through its deaths, on its books: two blocks in
-the brokerage, of 10 and 20 shares, Ada holding 2 and 5 of them (her quarter,
-in whole shares), an RRSP and a TFSA. At Ada's death the US counts the
+the brokerage, of 10 and 20 shares, Ada holding 2.5 and 5 of them (her quarter), an RRSP and a TFSA. At Ada's death the US counts the
 brokerage as half each, a qualified joint interest (§2040(b)), and steps up
 half of each block, $150 and $250; Canada rolls her shares over to Ben and
 changes nothing. Ben's basis of the first block is then his $300 of its $600
@@ -569,7 +568,9 @@ household at the month's end and a report. A policy, and any optimizer that
 searches for one, stays outside what is proved.
 
 * **What comes from outside** (`Outside`): the quote of each security on each
-  day, in cents a share; the life events, in date order (`LifeEvent`); the
+  day, in hundred-millionths of a cent a share, and shares are counted in
+  hundred-millionths of a share (`Share.unit`), so a share is divisible and a
+  price exact; the life events, in date order (`LifeEvent`); the
   enactments announced (`Enactment`), in force from the next month; the
   income paid to each person from outside, such as wages, pensions and
   benefits, each into an account, what the person defers out of it before
@@ -580,7 +581,14 @@ searches for one, stays outside what is proved.
   each security pays on each share held,
   such as interest and dividends (`Payout`). What each payment is (an `Item`:
   for the US and Canada, `Law.Item`) comes with it, as a quote does. Every
-  price the step uses is a quote, so a policy cannot invent one.
+  price the step uses is a quote, so a policy cannot invent one. A trade, a
+  value or a payout rounds once to the nearest cent, half to the even one
+  (`nearest`, `Share.value`): what an account is worth, for each security;
+  what a payout pays an account, divided among its holders as an income is; and
+  what a sale pays, divided among the sells of one security from one account in
+  the basket's order, each paid what all sold through it are worth less what
+  those before it were, so the parts add up to the value of the whole
+  (`Household.proceeds_sum`).
 * **What the household chooses** (`Action`): a basket traded on one day, its
   sales by slot (`Sell`), cash transfers (`CashMove`), one fee and
   purchases by security (`Buy`). It also chooses its
@@ -948,8 +956,6 @@ What the ledger is:
 The ledger differs from the specification in these ways, each visible in
 those tests or in the ledger's own comment:
 
-* Shares are units of 1e-8 of a share, not whole shares. A quarter of 10
-  shares is 2.5, not 2.
 * One taxable account holds stock and bond lots, each with a US cost and a
   share of a Canadian identical-property cost pool. Pretax and Roth accounts
   hold balances by asset class, not lots.
@@ -966,7 +972,7 @@ The ledger's own run of the half-share example is
 purchase of $2,000 of the index fund, held a quarter by Ada and three quarters
 by Ben, and December's fall to $80.00, the rebalance toward half sells half.
 Ada sells 2½ shares and Ben 7½, realizing losses of $50 and $150 in both
-countries (the whole-share example gives $40 and $160). The ledger's share is a
+countries, as the specification does. The ledger's share is a
 dollar of cost, so Ada keeps 2.5 shares costing $250 and Ben 7.5 costing $750.
 
 ### A death
@@ -990,8 +996,7 @@ of `Death/Examples.lean` and `Core/Books/Examples.lean` (`lean_examples.rs`):
   with a quarter and three quarters, the US steps up half of each block's gain
   and Ben's pools hold 800 and 1,300.
 * `a_rollover_elected_out_deems_ada_s_shares_sold_at_their_value`: Canada deems
-  her shares sold. The spec counts whole shares and sells 2 of 10 for a gain of
-  20; the ledger sells 2.5 for a gain of 25.
+  her shares sold: 2.5 of 10 for a gain of 25, in the spec and the ledger.
 * `a_last_death_realizes_value_less_canadian_cost`: the estate is the figure
   after Canada deems each block sold, realizing 100 on the index pool and 200
   on the bond pool, with the US basis stepped up and nothing realized in the

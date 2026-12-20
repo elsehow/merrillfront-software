@@ -367,7 +367,7 @@ def valued (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jurisd
     let rule := t.passing facts died successors account
     let part := fun weigh =>
       t.reached b j facts died successors rule died (b.keyOf account slot block.security j) weigh account slot block
-    rule.valued (part fun _ => 1) (part price)
+    rule.valued (part fun _ => 1) (Share.cents (part price))
 
 /-- **What `t`, country `j`'s law, does on the books at `died`'s death to the
 shares that stay**, reading `facts` as they stand at its legal moment
@@ -393,7 +393,7 @@ def atDeathOn (t : TaxTreatment year Person Wrapper Status Rates) (b : Books Jur
         let part := t.reached b j facts died successors rule member key
         ((FinEnum.toList Account).find? fun account =>
             0 < Holdings.slotsSum (part (fun _ => 1) account) 0 (b.holdings.lots account)).bind fun account =>
-          (rule.op j member key (b.holdings.sum (part fun _ => 1)) (b.holdings.sum (part price))).map (·, account)
+          (rule.op j member key (b.holdings.sum (part fun _ => 1)) (Share.cents (b.holdings.sum (part price)))).map (·, account)
 
 /-- **A country's rule at a death is never refused.** Each of its step-ups and
 deemed sales gives some shares their value, and never more than the member
