@@ -22,22 +22,24 @@ books that read the new real lots (`Landed`). So every returned state appends to
 the substance is the other direction, proved per phase: under the lots contracts the model
 phase returns whenever the integer function does. A model phase that failed where the shell
 does not would make `BookOperations` empty for it, so `model_operations` is to be read together
-with these: `keep_returns` with `recordPay_keeps`, `recordIncome_keeps`, `grow_keeps` and
-`close_keeps` for wages, income, growth and the year close, `deathPhase_returns` for the death,
-and `reviewPhase_returns` (in `Posts.lean`) for the review. NOT YET PROVED for the payment: until
-`payPhase` has the same theorem, `model_operations` says nothing about that phase.
+with these. All seven phases have their returns theorem: `keep_returns` with `recordPay_keeps`,
+`recordIncome_keeps`, `grow_keeps` and `close_keeps` for wages, income, growth and the year close
+(here), `deathPhase_returns` for the death (here), `reviewPhase_returns` for the review (in
+`Posts.lean`) and `payPhase_returns` for the payment (in `PayPosts.lean`). `model_total` (in
+`Total.lean`) states them together, method by method, for the model book.
 
-The state keeps, next to the invariant of the real lots, two agreements with the ghost books: the
-books' taxable account reads the real lots (`Spec.Rep`), and the blocks of each sheltered account
-and sleeve sum to the account's `units` (`Sheltered`).
+The state keeps, next to the invariant of the real lots, one agreement with the ghost books: the
+books' taxable account reads the real lots (`Spec.Rep`).
 
-## Known gap: the acquisition date of a sheltered block
+## What the books hold
 
-`Books.run` never reads a block's `acquired` date. But the wash-sale and holding-period layers
-do (`Simulator/Register/Replacement.lean`, `Law/US/HoldingPeriod.lean`). Here the date of a
-sheltered block is left existential (not chosen). The stage that adds wash sales must tie the
-date of a sheltered purchase to the month. A sheltered sale takes its blocks in list order: a
-modelling convention with no tax meaning, as a sheltered wrapper's gains are not taxed.
+The journal's books hold the taxable account's lots and every account's cash, nothing else. A
+sheltered account's sleeve units are ledger state outside the books, exactly as the bill, the
+tallies and the year's figures are; what happens to them is stated by the laws of the phases
+(`trade_laws`, `draw_laws`: units against cash at the quote), not by the journal. A sheltered sale
+posts one deposit of what it paid, a sheltered purchase one withdrawal of its cents. A later
+stage that needs dated sheltered purchases (wash sales) will have to record them as real ledger
+state.
 -/
 
 @[expose] public section
@@ -54,24 +56,15 @@ variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N
 /-! ## 1. The state -/
 
 /-- What ties the real lots to the books: the invariant the real lots keep, the relation `Rep`
-("these books' taxable account is these lots"; it does not read cash), the taxable account, and
-the securities of the two sleeves. -/
+("these books' taxable account is these lots"; it does not read cash, so a deposit or a
+withdrawal in any account keeps it), the taxable account, and the securities of the two
+sleeves (the taxable purchases are of these). -/
 structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L : Type) where
   LInv : L → Prop
   Rep : L → Books J P (Fin N) Sec W → Prop
   rep_cash : ∀ lots b c, Rep lots (withCash b c) ↔ Rep lots b
   taxable : Fin N
   sleeve : Fin 2 → Sec
-
-/-- The shares of `sec` in the blocks of account `a`. -/
-def shelteredUnits (b : Books J P (Fin N) Sec W) (a : Fin N) (sec : Sec) : ℕ :=
-  ((b.holdings.lots a).map fun o => match o with
-    | some blk => if blk.security = sec then blk.shares else 0
-    | none => 0).sum
-
-/-- The blocks of each sheltered account and sleeve sum to the account's units. -/
-def Sheltered (M : Spec J P Sec W N L) (b : Books J P (Fin N) Sec W) (units : ℕ → ℕ → ℕ) : Prop :=
-  ∀ a : Fin N, a ≠ M.taxable → ∀ i : Fin 2, shelteredUnits b a (M.sleeve i) = units a.val i.val
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
 real lots `lots` the review, the payment and the death thread through, the agreements of the
@@ -82,7 +75,6 @@ structure MState (M : Spec J P Sec W N L) (S : Type) where
   lots : L
   inv : M.LInv lots
   rep : M.Rep lots (journal.books g)
-  shelter : Sheltered M (journal.books g) (unitsOf g.cash.accounts.val)
   shell : S
 
 variable {M : Spec J P Sec W N L}
@@ -110,33 +102,28 @@ theorem withCash_eq_self (b : Books J P (Fin N) Sec W) (c : Fin N → ℕ) (h : 
 /-! ## 2. Phases that keep the real lots -/
 
 open Classical in
-/-- The state after a phase that left the lots and every account's units as they were (wages,
-income, the year close, growth): the ghost `g'`, with the agreements carried over. Refuses (a
+/-- The state after a phase that left the lots as they were (wages, income, the year close,
+growth): the ghost `g'`, with the agreements carried over (`Rep` does not read cash). Refuses (a
 model failure) otherwise: the theorems below show it never does. -/
 noncomputable def keep (s : MState M S) (g' : Ghost J P Sec W N) (sh : S) : Result (MState M S) :=
-  if h : g'.lots = s.g.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.g.cash.accounts.val then
+  if h : g'.lots = s.g.lots then
     Result.ok
       { g := g', lots := s.lots, inv := s.inv
         rep := by
           have hb : journal.books g' = withCash (journal.books s.g)
               (fun a => cashOf g'.cash.accounts.val a.val) := by
-            simp [journal, h.1, withCash_withCash]
+            simp [journal, h, withCash_withCash]
           rw [hb, M.rep_cash]
           exact s.rep
-        shelter := by
-          intro a ha i
-          have := s.shelter a ha i
-          simp only [shelteredUnits, books_lots, h.1, h.2] at this ⊢
-          exact this
         shell := sh }
   else Result.fail Error.panic
 
 omit [DecidableEq J] in
 theorem keep_spec {s s' : MState M S} {g' : Ghost J P Sec W N} {sh : S}
     (h : keep s g' sh = Result.ok s') :
-    s'.g = g' ∧ g'.lots = s.g.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.g.cash.accounts.val := by
+    s'.g = g' ∧ g'.lots = s.g.lots := by
   unfold keep at h
-  by_cases hc : g'.lots = s.g.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.g.cash.accounts.val
+  by_cases hc : g'.lots = s.g.lots
   · simp only [hc] at h
     have := Result.ok_injective h
     subst this
@@ -145,23 +132,21 @@ theorem keep_spec {s s' : MState M S} {g' : Ghost J P Sec W N} {sh : S}
 
 omit [DecidableEq J] in
 theorem keep_returns (s : MState M S) (g' : Ghost J P Sec W N) (sh : S)
-    (h1 : g'.lots = s.g.lots) (h2 : unitsOf g'.cash.accounts.val = unitsOf s.g.cash.accounts.val) :
-    ∃ s', keep s g' sh = Result.ok s' := by
+    (h1 : g'.lots = s.g.lots) : ∃ s', keep s g' sh = Result.ok s' := by
   unfold keep
-  simp only [h1, h2, and_self, ↓reduceDIte]
+  simp only [h1, ↓reduceDIte]
   exact ⟨_, rfl⟩
 
 /-! ## 3. Phases that move the real lots -/
 
 /-- What lands when the integer function returned the ghost `g1` (the cash, who, ... after, the
 lots book and the entries still those before) and the real lots `lots'`: entries that replay on
-the books before to books `p.2` whose cash is the ledger's and that read the new real lots and
-the sheltered units. -/
+the books before to books `p.2` whose cash is the ledger's and that read the new real lots. -/
 def Landed (M : Spec J P Sec W N L) (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L)
     (p : List (Books.Op J P (Fin N) Sec) × Books J P (Fin N) Sec W) : Prop :=
   (∃ k, (journal.books s.g).run p.1 = some (p.2, k)) ∧
   withCash p.2 (fun a => cashOf g1.cash.accounts.val a.val) = p.2 ∧
-  M.Rep lots' p.2 ∧ Sheltered M p.2 (unitsOf g1.cash.accounts.val)
+  M.Rep lots' p.2
 
 open Classical in
 /-- The state after a phase that moved the lots: the new ghost lots book and entries are chosen
@@ -175,10 +160,7 @@ noncomputable def finish (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L) :
       { g := { g1 with lots := p.2, posted := s.g.posted ++ p.1 }, lots := lots', inv := h.1
         rep := by
           have : journal.books { g1 with lots := p.2, posted := s.g.posted ++ p.1 } = p.2 := hp.2.1
-          rw [this]; exact hp.2.2.1
-        shelter := by
-          have : journal.books { g1 with lots := p.2, posted := s.g.posted ++ p.1 } = p.2 := hp.2.1
-          rw [this]; exact hp.2.2.2
+          rw [this]; exact hp.2.2
         shell := s.shell }
   else Result.fail Error.panic
 
@@ -197,7 +179,7 @@ theorem finish_spec {s s' : MState M S} {g1 : Ghost J P Sec W N} {lots' : L}
 
 theorem finish_appends {s s' : MState M S} {g1 : Ghost J P Sec W N} {lots' : L}
     (h : finish s g1 lots' = Result.ok s') : mjournal.appends s s' := by
-  obtain ⟨-, p, ⟨⟨k, hrun⟩, hc, -, -⟩, hg, -⟩ := finish_spec h
+  obtain ⟨-, p, ⟨⟨k, hrun⟩, hc, -⟩, hg, -⟩ := finish_spec h
   refine ⟨p.1, k, ?_, ?_⟩
   · simp [mjournal, journal, hg]
   · have : (mjournal (M := M) (S := S)).books s' = p.2 := by
@@ -499,24 +481,23 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
 
 /-! ## 7. The phases that keep the real lots never fail
 
-`keep` fails when the lots or an account's units moved. They do not: wages, income and the year
-close move neither cash nor lots, and a growth that returns changes only cash. -/
+`keep` fails when the lots moved. They do not: wages, income, the year close and growth move
+neither cash into the lots nor lots. -/
 
 omit [DecidableEq J] in
 theorem recordPay_keeps (s : Ghost J P Sec W N) (cents : Array (Array U64 2#usize) 2#usize)
     (fx : U64) (r : core.result.Result Unit books.postings.Fault) (g' : Ghost J P Sec W N)
-    (h : s.recordPay cents fx = Result.ok (r, g')) :
-    g'.lots = s.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.cash.accounts.val := by
-  obtain ⟨⟨hc, -, hl, -⟩, -⟩ := Ghost.recordPay_figures s cents fx r g' h
-  exact ⟨hl, by rw [hc]⟩
+    (h : s.recordPay cents fx = Result.ok (r, g')) : g'.lots = s.lots := by
+  obtain ⟨⟨-, -, hl, -⟩, -⟩ := Ghost.recordPay_figures s cents fx r g' h
+  exact hl
 
 omit [DecidableEq J] in
 theorem recordIncome_keeps (s : Ghost J P Sec W N) (facts : Array books.ledger.Facts 2#usize)
     (fx : U64) (r : core.result.Result (Array U64 2#usize) books.postings.Fault)
     (g' : Ghost J P Sec W N) (h : s.recordIncome facts fx = Result.ok (r, g')) :
-    g'.lots = s.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.cash.accounts.val := by
-  obtain ⟨⟨hc, -, hl, -⟩, -⟩ := Ghost.recordIncome_figures s facts fx r g' h
-  exact ⟨hl, by rw [hc]⟩
+    g'.lots = s.lots := by
+  obtain ⟨⟨-, -, hl, -⟩, -⟩ := Ghost.recordIncome_figures s facts fx r g' h
+  exact hl
 
 omit [DecidableEq J] in
 theorem close_keeps {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec W N) (a : A)
@@ -524,70 +505,26 @@ theorem close_keeps {A : Type} (AI : books.ledger.Assessor A) (s : Ghost J P Sec
     (estate_marks : Option (Array I64 2#usize))
     (r : core.result.Result books.ledger.Closed books.postings.Fault) (g' : Ghost J P Sec W N)
     (h : s.close AI a month level fx include_sales estate_marks = Result.ok (r, g')) :
-    g'.lots = s.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.cash.accounts.val := by
+    g'.lots = s.lots := by
   unfold Journal.Ghost.close at h
   obtain ⟨⟨r', st'⟩, hc, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  have hacc := ledger_close_accounts AI _ a month level fx include_sales estate_marks r' st' hc
-  exact ⟨rfl, by simp only [hacc]⟩
+  rfl
 
 omit [DecidableEq J] in
-/-- A growth that returns leaves the lots and every account's units as they were. -/
+/-- A growth that returns leaves the lots as they were. -/
 theorem grow_keeps (s : Ghost J P Sec W N) (taxable : Usize) (units quote : Array U64 2#usize)
     (rates : books.postings.Rates) (weights : books.year.Weights) (before after : U64)
-    (u : Unit) (g' : Ghost J P Sec W N)
-    (h : s.grow taxable units quote rates weights before after =
-      Result.ok (core.result.Result.Ok u, g')) :
-    g'.lots = s.lots ∧ unitsOf g'.cash.accounts.val = unitsOf s.cash.accounts.val := by
+    (g' : Ghost J P Sec W N)
+    (h : ∃ r, s.grow taxable units quote rates weights before after = Result.ok (r, g')) :
+    g'.lots = s.lots := by
+  obtain ⟨r, h⟩ := h
   unfold Ghost.grow at h
-  obtain ⟨⟨r, c2, t2⟩, hlg, hh⟩ := bind_returned h
-  have hr := (Prod.mk.inj (Result.ok_injective hh)).1
+  obtain ⟨⟨r1, c2, t2⟩, -, hh⟩ := bind_returned h
   have hcl := (Prod.mk.inj (Result.ok_injective hh)).2
   subst hcl
-  refine ⟨rfl, ?_⟩
-  unfold books.ledger.grow at hlg
-  obtain ⟨⟨r0, v⟩, hg, hrest⟩ := bind_returned hlg
-  have sp := grow_books (N := N) s.cash.accounts taxable units quote rates
-  rw [hg] at sp
-  obtain ⟨k, hk, hOk, -⟩ := (WP.spec_ok _).mp sp
-  cases r0 with
-  | Ok got =>
-    obtain ⟨-, hlen, hu, -⟩ := hOk got rfl
-    simp only at hlen
-    have hv : c2.accounts = v := by
-      simp [core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] at hrest
-      obtain ⟨r1, -, hrest⟩ := bind_returned hrest
-      obtain ⟨cf1, -, hrest⟩ := bind_returned hrest
-      cases cf1 with
-      | Continue val1 =>
-        obtain ⟨⟨r2, a⟩, -, hrest⟩ := bind_returned hrest
-        have := (Prod.mk.inj (Result.ok_injective hrest)).2
-        have h2 := (Prod.mk.inj this).1
-        rw [← h2]
-      | Break residual =>
-        obtain ⟨r2, -, hrest⟩ := bind_returned hrest
-        have := (Prod.mk.inj (Result.ok_injective hrest)).2
-        have h2 := (Prod.mk.inj this).1
-        rw [← h2]
-    rw [hv]
-    funext j t
-    by_cases hj : j < s.cash.accounts.val.length
-    · obtain ⟨a, b, ha, hb, hab⟩ := hu j hj
-      simp only at hb
-      simp [unitsOf, ha, hb, unitsAt, hab]
-    · have h1 : s.cash.accounts.val[j]? = none := List.getElem?_eq_none (by omega)
-      have h2 : v.val[j]? = none := List.getElem?_eq_none (by omega)
-      simp [unitsOf, h1, h2]
-  | Err f =>
-    exfalso
-    simp [core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from] at hrest
-    rw [hr] at hrest
-    exact absurd hrest.1 (by simp)
+  rfl
 
 /-! ## 8. The death
 
@@ -606,8 +543,7 @@ def DeathPre (a : DeathArgs) : Prop :=
 /-- The contract of the lots at a death. For lots in the invariant, a sleeve and a decedent among
 the two owners, the bequest returns and keeps the invariant (`pass`); and whenever it returns
 `(gain, lots')`, every books `b` reading the lots has entries that replay on it to books `b'`
-reading `lots'` (`entries`), moving no cash and leaving the sheltered accounts' blocks as they
-were, and the gain is the realized Canadian gain of those entries on the decedent. A bequest
+reading `lots'` (`entries`), moving no cash, and the gain is the realized Canadian gain of those entries on the decedent. A bequest
 that returns another gain, or loses a unit the books keep, violates it. -/
 structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (canada : J)
     (person : Fin 2 → P) : Prop where
@@ -621,19 +557,7 @@ structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) 
     ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
       ∃ (e : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : _),
         b.run e = some (b', k) ∧ M.Rep lots' b' ∧ b'.holdings.cash = b.holdings.cash ∧
-        (∀ a, a ≠ M.taxable → b'.holdings.lots a = b.holdings.lots a) ∧
         (k canada (person ⟨died.val, hd⟩)).gain = gain.val
-
-omit [DecidableEq J] in
-theorem shelteredUnits_congr {b b' : Books J P (Fin N) Sec W} {a : Fin N}
-    (h : b'.holdings.lots a = b.holdings.lots a) (sec : Sec) :
-    shelteredUnits b' a sec = shelteredUnits b a sec := by
-  simp only [shelteredUnits, h]
-
-omit [DecidableEq J] in
-theorem sheltered_congr {b b' : Books J P (Fin N) Sec W} {u : ℕ → ℕ → ℕ}
-    (hs : Sheltered M b u) (h : ∀ a, a ≠ M.taxable → b'.holdings.lots a = b.holdings.lots a) :
-    Sheltered M b' u := fun a ha i => by rw [shelteredUnits_congr (h a ha)]; exact hs a ha i
 
 /-- The death returns whenever the bequest does, and under its contract it does: the new real
 lots keep the invariant and the entries of the two sleeves land. -/
@@ -652,7 +576,7 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     subst hl
     simp only [bind_ok]
     exact finish_returns s _ _ s.inv (([] : List (Books.Op J P (Fin N) Sec)), journal.books s.g)
-      ⟨⟨0, rfl⟩, rfl, s.rep, s.shelter⟩
+      ⟨⟨0, rfl⟩, rfl, s.rep⟩
   | some ev =>
     have hdl : ev.decedent.val < 2 := hpre ev hd
     have hlen : a.quote.val.length = 2 := by simp
@@ -669,14 +593,13 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     simp only at hl
     subst hl
     simp only [bind_ok]
-    obtain ⟨e1, b1, k1, hr1, rep1, cash1, out1, -⟩ := hb.entries s.lots s.inv 0#usize
+    obtain ⟨e1, b1, k1, hr1, rep1, cash1, -⟩ := hb.entries s.lots s.inv 0#usize
       ev.decedent ev.deemed q0 (by simp) hdl g0 l1 h0 (journal.books s.g) s.rep
-    obtain ⟨e2, b2, k2, hr2, rep2, cash2, out2, -⟩ := hb.entries l1 i1 1#usize ev.decedent
+    obtain ⟨e2, b2, k2, hr2, rep2, cash2, -⟩ := hb.entries l1 i1 1#usize ev.decedent
       ev.deemed q1 (by simp) hdl g1 lots' h1 b1 rep1
     exact finish_returns s _ _ i2 (e1 ++ e2, b2)
       ⟨⟨k1 + k2, by rw [Books.run_append, hr1]; simp [hr2]⟩,
-        withCash_eq_self _ _ (by rw [cash2, cash1]; rfl), rep2,
-        sheltered_congr (sheltered_congr s.shelter out1) out2⟩
+        withCash_eq_self _ _ (by rw [cash2, cash1]; rfl), rep2⟩
 
 /-! ## 9. The taxable lots at the journal level (definitions)
 
@@ -708,10 +631,10 @@ books `b` reading them:
 * if the sale returns `(paid, lots')`, there are pieces whose shares sum to the units sold, with a
   small residual, whose entries (one `sell` per piece, then the explicit deposit or withdrawal)
   replay on `b` to books `b'` reading `lots'`, the taxable account's cash exactly `paid` more,
-  the other accounts' cash and blocks as they were;
+  the other accounts' cash as it was;
 * if the purchase returns `(r, lots')`: a refusal or no cents leaves `b' = b`, otherwise it is one
   `acquire` of exactly the units added, paying exactly the cents, with the taxable account's cash
-  that much less and the other accounts as they were.
+  that much less and the other accounts' cash as it was.
 A lots implementation that pays a cent too much or loses a unit violates it. -/
 structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : Spec J P Sec W N L) :
     Prop extends LotsContract I U M.LInv where
@@ -724,8 +647,7 @@ structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : S
         SmallResidual pieces paid.val ∧
         b.run (sellOps M.taxable pieces paid.val) = some (b', k) ∧ M.Rep lots' b' ∧
         b'.holdings.cash M.taxable = b.holdings.cash M.taxable + paid.val ∧
-        ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a ∧
-          b'.holdings.lots a = b.holdings.lots a
+        ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
   buy_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (cents q : U64) (hs : s.val < 2)
     (r : core.result.Result Unit Str) (lots' : L),
     I.buy lots s cents q = Result.ok (r, lots') →
@@ -737,47 +659,6 @@ structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : S
           b.run [Books.Op.acquire M.taxable (M.sleeve ⟨s.val, hs⟩) date
               (U lots' s.val - U lots s.val) cents.val cost] = some (b', k) ∧
           M.Rep lots' b' ∧ b'.holdings.cash M.taxable + cents.val = b.holdings.cash M.taxable ∧
-          ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a ∧
-            b'.holdings.lots a = b.holdings.lots a)
-
-/-! ## 10. Sheltered blocks
-
-A sheltered sale takes the account's blocks in list order, a modelling convention with no tax
-meaning (a sheltered wrapper's gains are not taxed). -/
-
-/-- A sale of `need` shares from blocks `(slot, shares)` taken in list order: the pieces
-`(slot, shares taken)`. -/
-def takePieces : List (ℕ × ℕ) → ℕ → List (ℕ × ℕ)
-  | [], _ => []
-  | (slot, sh) :: rest, need =>
-    if need = 0 then [] else if sh = 0 then takePieces rest need
-    else (slot, min sh need) :: takePieces rest (need - min sh need)
-
-/-- Taken in list order, the pieces sum to the shares asked whenever the blocks hold them. -/
-theorem takePieces_sum : ∀ (blocks : List (ℕ × ℕ)) (need : ℕ),
-    need ≤ (blocks.map (·.2)).sum → ((takePieces blocks need).map (·.2)).sum = need
-  | [], need, h => by simp at h; simp [takePieces, h]
-  | (slot, sh) :: rest, need, h => by
-    simp only [takePieces]
-    split_ifs with h0 h1
-    · simp [h0]
-    · simpa using takePieces_sum rest need (by simpa [h1] using h)
-    · have := takePieces_sum rest (need - min sh need) (by simp at h; omega)
-      simp only [List.map_cons, List.sum_cons, this]
-      omega
-
-/-- Every piece takes a positive number of shares from a block that has them. -/
-theorem takePieces_pos : ∀ (blocks : List (ℕ × ℕ)) (need : ℕ),
-    ∀ p ∈ takePieces blocks need, 0 < p.2
-  | [], need => by simp [takePieces]
-  | (slot, sh) :: rest, need => by
-    intro p hp
-    simp only [takePieces] at hp
-    split_ifs at hp with h0 h1
-    · simp at hp
-    · exact takePieces_pos rest need p hp
-    · rcases List.mem_cons.mp hp with rfl | hp
-      · simp; omega
-      · exact takePieces_pos rest _ p hp
+          ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a)
 
 end Merrillfront.Simulator.Ledger.Month
