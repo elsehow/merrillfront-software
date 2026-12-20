@@ -70,7 +70,7 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     passTail heir v2 index.pools index.totals index.purchase_pool index.received recs gain ⦃ out =>
       ∃ bm' e' k', Walk out.2.2 bs bm' e' k' ∧ LotsInv out.2.1 out.2.2 bm' ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k' i 1 died.val).gain ∧
-        ∀ i, (bm' i).holdings.cash = (bs i).holdings.cash ⦄ := by
+        (∀ i, (bm' i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
   unfold passTail
   have hh : heir.val < 2 := by omega
   have purchase := inv.purchase
@@ -125,7 +125,7 @@ theorem passTail_spec {index : books.lots.Index} {shards : Slice books.Books} {b
   step with refresh_all_spec { index with lots := v3 } (recs.set pi t1) _ (poolEntry bs) cache0 okfin
     (fun p hp => by rw [recsLen]; exact inv.routed p hp) fsums.1 as ⟨v4, v5, a1, i2, i3, hv4, hi2, hi3, hlen5, hcache⟩
   subst hv4 hi2 hi3
-  refine ⟨_, _, _, w, ?_, ?_, ?_⟩
+  refine ⟨_, _, _, w, ?_, ?_, ?_, recsLen⟩
   · exact lotsInv_final inv hd hheir fits hD st _ hbm' recsLen okfin v4 hperm hsorted v5 a1 hlen5 hcache
   · have hpk : pi.val < shards.length := by rw [← st.bi.len]; exact prt
     show gain.val = ∑ i ∈ Finset.range shards.length, ((Function.update k pi.val (k pi.val + 0) i) 1 died.val).gain
@@ -154,7 +154,7 @@ theorem pass_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : 
     books.lots.pass inheritBook poolBook index shards died steps ds quote fx ⦃ out =>
       ∃ bm e k, Walk out.2.2 bs bm e k ∧ LotsInv out.2.1 out.2.2 bm ∧
         out.1.val = ∑ i ∈ Finset.range shards.length, (k i 1 died.val).gain ∧
-        ∀ i, (bm i).holdings.cash = (bs i).holdings.cash ⦄ := by
+        (∀ i, (bm i).holdings.cash = (bs i).holdings.cash) ∧ out.2.2.length = shards.length ⦄ := by
   rw [pass_eq]
   have d1 : died.val ≤ 1 := by omega
   step as ⟨heir, hheir⟩

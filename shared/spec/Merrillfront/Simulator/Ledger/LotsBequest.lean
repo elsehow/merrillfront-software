@@ -94,15 +94,18 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
         LotsInv (out.2.sleeves ⟨sleeve.val, hs⟩).index (out.2.sleeves ⟨sleeve.val, hs⟩).shards bm ∧
         out.1.val = ∑ i ∈ Finset.range (lots.sleeves ⟨sleeve.val, hs⟩).shards.length, (k i 1 died.val).gain ∧
         ((∀ i, (bm i).holdings.cash = (bs ⟨sleeve.val, hs⟩ i).holdings.cash) ∧
-        out.2.fx = lots.fx) ⦄ := by
+        out.2.fx = lots.fx ∧
+        (out.2.sleeves ⟨sleeve.val, hs⟩).shards.length =
+          (lots.sleeves ⟨sleeve.val, hs⟩).shards.length) ⦄ := by
   unfold inheritingPass
   simp only [hs, ↓reduceDIte]
   step with pass_spec (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
-    ⟨gain, index', shards', bm, e, k, w, li, hg, hc⟩
-  refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc⟩
+    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen⟩
+  refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc, ?_⟩
   · simpa using w
   · intro s hne; simp [Function.update_of_ne hne]
   · simpa using li
+  · simpa using hlen
 
 /-- **The bequest of the real lots meets its contract**, given how the household's books read the
 shards. -/
@@ -171,7 +174,7 @@ theorem deathPre_of {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableE
       exact this
   have := (hr q0 q1 hq).2 _ stand h1
   rw [Function.update_of_ne (by simp)] at this
-  rw [sl1, hc.2]
+  rw [sl1, hc.2.1]
   exact this
 
 end Merrillfront.Simulator.Ledger.Lots
