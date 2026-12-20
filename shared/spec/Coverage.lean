@@ -29,6 +29,7 @@ import Merrillfront.Simulator.Ledger.Journal
 import Merrillfront.Simulator.Ledger.Draw
 import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
+import Merrillfront.Simulator.Ledger.Closes
 
 /-!
 # Rust operations with a direct proof
@@ -179,6 +180,12 @@ run_cmd do
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_spec
   covers ``books.ledger.record_income ``Merrillfront.Simulator.Ledger.Figures.record_income_withheld
   covers ``books.ledger.distribute ``Merrillfront.Simulator.Ledger.Figures.distribute_spec
+  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_spec
+  covers ``books.ledger.close ``Merrillfront.Simulator.Ledger.Closes.ledger_close_accounts
+  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_spec
+  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_spec
+  covers ``books.ledger.pass ``Merrillfront.Simulator.Ledger.Closes.ledger_pass_death_fails
+  covers ``books.ledger.pass_loop ``Merrillfront.Simulator.Ledger.Closes.pass_loop_spec
   -- Ledger review plan: the sweep and the filling of the shift, account by account.
   covers ``books.postings.review_plan ``Merrillfront.Simulator.Ledger.review_plan_spec
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec

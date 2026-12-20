@@ -147,3 +147,4 @@ public import Merrillfront.Simulator.Run.Retrospective
 public import Merrillfront.Simulator.Ledger.Year
 public import Merrillfront.Simulator.Ledger.Journal
 public import Merrillfront.Simulator.Ledger.Figures
+public import Merrillfront.Simulator.Ledger.Closes

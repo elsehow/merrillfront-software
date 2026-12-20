@@ -43,11 +43,12 @@ theorem withCash_withCash (b : Books J P (Fin N) Sec W) (c d : Fin N → ℕ) :
 theorem withCash_self (b : Books J P (Fin N) Sec W) : withCash b b.holdings.cash = b := rfl
 
 /-- The ledger's integer state, with what the integers do not hold: a book of the
-taxable lots (its cash is ignored), the owners' pay and the year's income figures (outside the
+taxable lots (its cash is ignored), the owners' tax month and cash weights, the owners' pay and the year's income figures (outside the
 books by design), and the list of operations the phases have posted. -/
 structure Ghost (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) where
   cash : books.ledger.Cash
   tallies : books.ledger.Tallies
+  who : books.ledger.Who
   pay : books.ledger.Pay
   annual : books.ledger.Annual
   lots : Books J P (Fin N) Sec W
