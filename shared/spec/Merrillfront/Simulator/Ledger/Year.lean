@@ -124,10 +124,6 @@ theorem i64_of_u64 (x : U64) (h : x.val ≤ Ledger.hi) : (UScalar.hcast .I64 x).
   have := UScalar.hcast_inBounds_spec .I64 x (by simp only [Ledger.hi] at h; scalar_tac)
   rw [lift, WP.spec_ok] at this; exact this
 
-theorem u64_of_i128 (x : I128) (h : 0 ≤ x.val ∧ x.val ≤ top) : (IScalar.hcast .U64 x).val = x.val := by
-  have := IScalar.hcast_inBounds_spec .U64 x (by simp only [top] at h; scalar_tac)
-  rw [lift, WP.spec_ok] at this; exact this
-
 theorem i128_max : (IScalar.cast .I128 core.num.I64.MAX).val = Ledger.hi := by decide +kernel
 theorem i128_min : (IScalar.cast .I128 core.num.I64.MIN).val = Ledger.lo := by decide +kernel
 
@@ -1577,10 +1573,6 @@ theorem view_payouts_spec (stock bond interest : U64) (weights : books.year.Weig
 interest) and `c` (cash interest) are added, each sum fitting a `u64`. -/
 def rowTally (d i s b c D I : ℕ) : Prop :=
   sumV d s = some D ∧ ∃ F, sumV i b = some F ∧ sumV F c = some I
-
-theorem rows2 (o : Array (Array U64 2#usize) 2#usize) : ∃ r0 r1, o.val = [r0, r1] := by
-  obtain ⟨a, b, h⟩ := List.length_eq_two.mp (by simp : o.val.length = 2)
-  exact ⟨a, b, h⟩
 
 theorem row2 (r : Array U64 2#usize) : ∃ x y, r.val = [x, y] := by
   obtain ⟨a, b, h⟩ := List.length_eq_two.mp (by simp : r.val.length = 2)

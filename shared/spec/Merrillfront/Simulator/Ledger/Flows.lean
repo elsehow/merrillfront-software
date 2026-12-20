@@ -600,38 +600,6 @@ theorem spendable_spec (accounts : alloc.vec.Vec books.postings.Account)
     subst h1
     simp [WP.spec_ok, cents, h2]
 
-/-- What an account can pay, in plain words: its cash and each sleeve have a net at the rate,
-and together they fit `u64`; the amount is their sum. Nothing is paid when any net is missing
-(a worth or a withholding that overflows) or the sum is too large. -/
-theorem spendableOfV_some {r cash : ℕ} (hc : cash ≤ top) (vals : List (Option ℕ)) {s : ℕ} :
-    spendableOfV r cash vals = some s ↔ ∃ n ns, netV cash r = some n ∧
-      List.Forall₂ (fun v y => v.bind (netV · r) = some y) vals ns ∧
-      n + ns.sum ≤ top ∧ s = n + ns.sum := by
-  unfold spendableOfV
-  rw [Option.bind_eq_some_iff]
-  constructor
-  · rintro ⟨n, hn, h⟩
-    have nt : n ≤ top := by
-      unfold netV at hn
-      obtain ⟨w, -, hw⟩ := Option.bind_eq_some_iff.mp hn
-      split_ifs at hw; injection hw with hw; omega
-    obtain ⟨ys, h1, h2, h3⟩ := (sumAllV_some nt _).mp h
-    exact ⟨n, ys, hn, List.forall₂_map_left_iff.mp h1, h2, h3⟩
-  · rintro ⟨n, ns, hn, h1, h2, h3⟩
-    have nt : n ≤ top := by omega
-    exact ⟨n, hn, (sumAllV_some nt _).mpr ⟨ns, List.forall₂_map_left_iff.mpr h1, h2, h3⟩⟩
-
-/-- All the accounts can pay, and what they pay fits `u64`; the amount is the sum. -/
-theorem spendableV_some (accounts : List books.postings.Account) (taxable : ℕ)
-    (lots quote : Array U64 2#usize) (pretax : List Bool) (withhold : ℕ) {s : ℕ} :
-    spendableV accounts taxable lots quote pretax withhold = some s ↔
-      ∃ ys, List.Forall₂ (fun x y => x = some y)
-        (accounts.mapIdx (spendableAt taxable lots quote pretax withhold)) ys ∧
-        ys.sum ≤ top ∧ s = ys.sum := by
-  unfold spendableV
-  have : (0 : ℕ) ≤ top := Nat.zero_le _
-  simp [sumAllV_some this]
-
 /-! ## 3. The month's growth -/
 
 /-- What sleeve `s` of an account pays at the paying quotes, in cents (none on overflow). -/

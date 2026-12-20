@@ -68,37 +68,6 @@ structure LotsContract {L : Type} (I : books.postings.Lots L) (units : L → ℕ
           ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t)) ∧
       (∀ why, r = core.result.Result.Err why → ∀ t, t < 2 → units lots' t = units lots t)
 
-/-- The contract as it was before the invariant: for every lots, whatever its state. -/
-structure LotsContractTotal {L : Type} (I : books.postings.Lots L) (units : L → ℕ → ℕ) : Prop where
-  bound : ∀ lots s, s < 2 → units lots s ≤ top
-  worth : ∀ lots (s : Usize) (q : U64), s.val < 2 →
-    ∃ w, I.worth lots s q = Result.ok w ∧ w.val = lotsWorth (units lots s.val) q.val
-  sell : ∀ lots (s : Usize) (cents q : U64) (full : Bool), s.val < 2 →
-    ∃ paid lots', I.sell lots s cents q full = Result.ok (paid, lots') ∧
-      paid.val = lotsWorth (lotsSold full (units lots s.val) cents.val q.val) q.val ∧
-      units lots' s.val = units lots s.val - lotsSold full (units lots s.val) cents.val q.val ∧
-      ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t
-  buy : ∀ lots (s : Usize) (cents q : U64), s.val < 2 →
-    ∃ (r : core.result.Result Unit Str) (lots' : L), I.buy lots s cents q = Result.ok (r, lots') ∧
-      (r = core.result.Result.Ok () →
-        (cents.val = 0 ∧ ∀ t, t < 2 → units lots' t = units lots t) ∨
-        (∃ u, unitsForV cents.val q.val = some u ∧ 0 < u ∧
-          units lots' s.val = units lots s.val + u ∧
-          ∀ t, t < 2 → t ≠ s.val → units lots' t = units lots t)) ∧
-      (∀ why, r = core.result.Result.Err why → ∀ t, t < 2 → units lots' t = units lots t)
-
-/-- With the trivial invariant the contract is the old one. -/
-theorem LotsContract.of_total {L : Type} {I : books.postings.Lots L} {units : L → ℕ → ℕ}
-    (h : LotsContractTotal I units) : LotsContract I units (fun _ => True) where
-  bound lots _ := h.bound lots
-  worth lots _ := h.worth lots
-  sell lots _ s cents q full hs := by
-    obtain ⟨paid, lots', h1, h2, h3, h4⟩ := h.sell lots s cents q full hs
-    exact ⟨paid, lots', h1, trivial, h2, h3, h4⟩
-  buy lots _ s cents q hs := by
-    obtain ⟨r, lots', h1, h2, h3⟩ := h.buy lots s cents q hs
-    exact ⟨r, lots', h1, trivial, h2, h3⟩
-
 /-! ## 2. Selling a sleeve -/
 
 /-- The share units a sale of `c` cents takes from `u` units worth `v`: all when `c` reaches
@@ -700,8 +669,6 @@ theorem Frame.held_ne {tx a j s : ℕ} {m m' : MS} (h : Frame tx a m m') (hj : j
   · rename_i e; subst e; rw [(h.lots hj.symm).1]
   · rw [(h.other j hj).2.1]
 
-theorem Frame.of_eq {tx a : ℕ} {m m' : MS} (h : m' = m) : Frame tx a m m' := h ▸ Frame.refl _ _ _
-
 /-- The sum of what the first `len` rows leave once withheld. -/
 def netSum (len : ℕ) (m : MS) : ℕ := ∑ j ∈ Finset.range len, ((m.tk j).1 - (m.tk j).2)
 
@@ -1297,23 +1264,6 @@ theorem account_inv {tx : ℕ} {q : ℕ → ℕ} {len a rt : ℕ} {c0 : ℕ → 
     obtain ⟨e2, cs2⟩ := x2 hpos
     exact ⟨by rw [cs2]; exact x1 (by omega), e2⟩
 
-/-! ### An account with nothing left is left alone -/
-
-theorem cashSleeve_zero {a rt : ℕ} {m m' : MS} (hz : m.cash a = 0)
-    (h : cashSleeveM a rt m = (m', some ())) :
-    m'.cash = m.cash ∧ m'.units = m.units ∧ m'.lots = m.lots := by
-  unfold cashSleeveM at h
-  by_cases hn : 0 < m.need
-  · rw [ite_eq_left hn] at h
-    have e : cashM a rt m = (m, some (0, 0)) := by unfold cashM; simp [hz]
-    rw [e] at h
-    obtain ⟨g, w, -, -, rfl⟩ := bookM_ok h
-    exact ⟨rfl, rfl, rfl⟩
-  · rw [ite_eq_right hn] at h
-    simp only [Prod.mk.injEq, and_true] at h
-    subst h
-    exact ⟨rfl, rfl, rfl⟩
-
 theorem unitSleeve_empty {tx a rt s : ℕ} {q : ℕ → ℕ} {m m' : MS} (hbh : m.held tx a s ≤ top)
     (hE : EmptyP (decide (a = tx)) (m.held tx a s) (q s))
     (h : unitSleeveM tx q a rt s m = (m', some ())) :
@@ -1333,54 +1283,6 @@ theorem unitSleeve_empty {tx a rt s : ℕ} {q : ℕ → ℕ} {m m' : MS} (hbh : 
     · unfold EmptyP at hE
       rw [hv] at hE
       exact absurd (Option.some.inj hE) hv0
-
-theorem sleeves_empty {tx a rt : ℕ} {q : ℕ → ℕ} {m m' : MS}
-    (hbh : ∀ s, s < 2 → m.held tx a s ≤ top)
-    (hE : ∀ s, s < 2 → EmptyP (decide (a = tx)) (m.held tx a s) (q s))
-    (h : sleevesM tx q a rt m = (m', some ())) :
-    m'.cash = m.cash ∧ m'.units = m.units ∧ m'.lots = m.lots := by
-  unfold sleevesM at h
-  by_cases hn : 0 < m.need
-  · rw [ite_eq_left hn] at h
-    rcases e1 : unitSleeveM tx q a rt 1 m with ⟨m1, r1⟩
-    rw [e1] at h
-    cases r1 with
-    | none => simp at h
-    | some u =>
-      cases u
-      simp only at h
-      obtain ⟨c1, u1, l1⟩ := unitSleeve_empty (hbh 1 (by omega)) (hE 1 (by omega)) e1
-      by_cases hn1 : 0 < m1.need
-      · rw [ite_eq_left hn1] at h
-        have hh : m1.held tx a 0 = m.held tx a 0 := by simp [MS.held, u1, l1]
-        obtain ⟨c2, u2, l2⟩ := unitSleeve_empty (hh ▸ hbh 0 (by omega)) (hh ▸ hE 0 (by omega)) h
-        exact ⟨c2.trans c1, u2.trans u1, l2.trans l1⟩
-      · rw [ite_eq_right hn1] at h
-        simp only [Prod.mk.injEq, and_true] at h
-        subst h
-        exact ⟨c1, u1, l1⟩
-  · rw [ite_eq_right hn] at h
-    simp only [Prod.mk.injEq, and_true] at h
-    subst h
-    exact ⟨rfl, rfl, rfl⟩
-
-theorem account_empty {tx a rt : ℕ} {q : ℕ → ℕ} {m m' : MS} (hz : m.cash a = 0)
-    (hbh : ∀ s, s < 2 → m.held tx a s ≤ top)
-    (hE : ∀ s, s < 2 → EmptyP (decide (a = tx)) (m.held tx a s) (q s))
-    (h : accountM tx q a rt m = (m', some ())) :
-    m'.cash = m.cash ∧ m'.units = m.units ∧ m'.lots = m.lots := by
-  unfold accountM at h
-  rcases e : cashSleeveM a rt m with ⟨m1, r⟩
-  rw [e] at h
-  cases r with
-  | none => simp at h
-  | some u =>
-    cases u
-    simp only at h
-    obtain ⟨c1, u1, l1⟩ := cashSleeve_zero hz e
-    have hh : ∀ s, m1.held tx a s = m.held tx a s := fun s => by simp [MS.held, u1, l1]
-    obtain ⟨c2, u2, l2⟩ := sleeves_empty (fun s hs => (hh s) ▸ hbh s hs) (fun s hs => (hh s) ▸ hE s hs) h
-    exact ⟨c2.trans c1, u2.trans u1, l2.trans l1⟩
 
 /-- Where a draw starts: nothing taken, nothing paid. -/
 theorem Inv.start (tx : ℕ) (q : ℕ → ℕ) (len : ℕ) (m : MS) (htk : ∀ j, m.tk j = (0, 0))

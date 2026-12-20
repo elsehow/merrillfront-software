@@ -92,10 +92,6 @@ theorem mjournal_unchanged {s s' : MState M S}
   mjournal_appends.mpr (journal.appends_of_unchanged h)
 
 omit [DecidableEq J] in
-theorem books_lots (g : Ghost J P Sec W N) : (journal.books g).holdings.lots = g.lots.holdings.lots :=
-  rfl
-
-omit [DecidableEq J] in
 theorem withCash_eq_self (b : Books J P (Fin N) Sec W) (c : Fin N → ℕ) (h : b.holdings.cash = c) :
     withCash b c = b := by subst h; exact withCash_self b
 
@@ -238,17 +234,6 @@ structure CloseArgs where
   fx : U64
   includeSales : Bool
   marks : Option (Array I64 2#usize)
-
-/-- What the integer functions return, for the ghost entries to be computed from. -/
-abbrev ReviewOut (L : Type) :=
-  core.result.Result U64 books.postings.Fault × books.ledger.Cash × books.ledger.Who × L
-
-abbrev PayOut (L : Type) :=
-  core.result.Result books.ledger.Payment books.ledger.Failure × books.ledger.Cash ×
-    books.ledger.Who × books.ledger.Annual × L
-
-abbrev DeathOut (L : Type) :=
-  books.ledger.Who × Array (Array I64 3#usize) 2#usize × L
 
 /-- The month's review: `ledger.review` on the real lots. -/
 noncomputable def reviewPhase (I : books.postings.Lots L) (s : MState M S) (a : ReviewArgs) :

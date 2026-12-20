@@ -80,14 +80,6 @@ def paidOf : core.result.Result U64 books.postings.Fault → ℕ
   | .Ok v => v.val
   | .Err _ => 0
 
-theorem unitsOf_set (A : List books.postings.Account) (a : ℕ) (x : books.postings.Account)
-    (ha : a < A.length) (j t : ℕ) :
-    unitsOf (A.set a x) j t = if j = a then unitsAt x t else unitsOf A j t := by
-  unfold unitsOf
-  by_cases h : j = a
-  · subst h; simp [ha]
-  · simp [h, Ne.symm h]
-
 theorem cashOf_set (A : List books.postings.Account) (a : ℕ) (x : books.postings.Account)
     (ha : a < A.length) (j : ℕ) :
     cashOf (A.set a x) j = if j = a then x.cash.val else cashOf A j := by
@@ -95,12 +87,6 @@ theorem cashOf_set (A : List books.postings.Account) (a : ℕ) (x : books.postin
   by_cases h : j = a
   · subst h; simp [ha]
   · simp [h, Ne.symm h]
-
-theorem soldV_le {u c q n : ℕ} (h : soldV u c q = some n) : n ≤ u := by
-  unfold soldV at h
-  cases hw : worthV u q with
-  | none => simp [hw] at h
-  | some v => simp only [hw, Option.bind_some] at h; exact unitsSoldV_le h
 
 /-- `sell_sleeve`, for every outcome it returns. For books `b` that read the lots, the call returns,
 and entries replay on `b` to books `b'` that read the lots after and hold the cash the call left
@@ -166,16 +152,6 @@ theorem sell_sleeve_posts {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M
       · simp [hja]
 
 /-! ## 4. Buying a sleeve -/
-
-theorem unitsOf_set_cash (A : List books.postings.Account) (a : ℕ) (x : books.postings.Account)
-    (hx : A[a]? = some x) (c : U64) : unitsOf (A.set a { x with cash := c }) = unitsOf A := by
-  have ha : a < A.length := by
-    by_contra h; simp [List.getElem?_eq_none (by omega : A.length ≤ a)] at hx
-  funext j t
-  rw [unitsOf_set _ _ _ ha]
-  by_cases h : j = a
-  · subst h; simp [unitsOf, hx, unitsAt]
-  · simp [h]
 
 /-- The books agree with the ledger's accounts and the real lots: the lots are in the invariant, the
 books read them and hold the accounts' cash. -/

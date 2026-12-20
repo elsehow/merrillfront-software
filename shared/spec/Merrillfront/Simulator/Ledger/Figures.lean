@@ -38,14 +38,6 @@ theorem ix1 {α : Type} (x : Array α 2#usize) {a b : α} (h : x.val = [a, b]) :
     x.index_usize 1#usize = .ok b := by
   simp [Array.index_usize, h]
 
-theorem set0 {α : Type} (x : Array α 2#usize) {a b : α} (c : α) (h : x.val = [a, b]) :
-    (x.set 0#usize c).val = [c, b] := by
-  simp [h]
-
-theorem set1 {α : Type} (x : Array α 2#usize) {a b : α} (c : α) (h : x.val = [a, b]) :
-    (x.set 1#usize c).val = [a, c] := by
-  simp [h]
-
 /-- Pay of two owners, `[US, Canadian]` cents each, into the year's totals: owner 0 first. If
 owner 0's pay is refused the totals are as they were; if owner 1's is refused, owner 0's is
 posted and owner 1's is what `addPay` leaves of it. Gives whether it succeeded and the totals. -/
@@ -157,44 +149,10 @@ theorem rowsOf_set {n m : Usize} (A : Array (Array U64 n) m) (i : Usize) (R : Ar
     rowsOf (A.set i R) = (rowsOf A).set i.val (R.val.map (·.val)) := by
   simp [rowsOf, List.map_set]
 
-theorem rowsOf_get {n m : Usize} (A : Array (Array U64 n) m) (i : Usize) (h : i.val < m.val) :
-    (rowsOf A)[i.val]! = (A.val[i.val]'(by simpa using h)).val.map (·.val) := by
-  have : i.val < A.val.length := by simpa using h
-  simp [rowsOf, List.getElem?_eq_getElem this]
-
-theorem row_set {n : Usize} (R : Array U64 n) (k : Usize) (x : U64) :
-    (R.set k x).val.map (·.val) = (R.val.map (·.val)).set k.val x.val := by
-  simp [List.map_set]
-
 theorem rowsOf_length {n m : Usize} (A : Array (Array U64 n) m) :
     (rowsOf A).length = m.val := by
   have := A.property
   simp [rowsOf, this]
-
-theorem post_some {n m : Usize} (A : Array (Array U64 n) m) (who k : Usize) (hw : who.val < m.val)
-    (hk : k.val < n.val) (x : ℕ) (i : U64)
-    (h : sumV ((A.val[who.val]'(by have := A.property; omega)).val[k.val]'(by
-        have := (A.val[who.val]'(by have := A.property; omega)).property; omega)).val x
-      = some i.val) :
-    post (rowsOf A) who k x = some (rowsOf (A.set who ((A.val[who.val]'(by
-      have := A.property; omega)).set k i))) := by
-  have h1 : who.val < A.val.length := by have := A.property; omega
-  have h2 : k.val < (A.val[who.val]).val.length := by
-    have := (A.val[who.val]).property; omega
-  simp [post, rowsOf, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem h1,
-    List.getElem?_eq_getElem h2, h, List.map_set]
-
-theorem post_none {n m : Usize} (A : Array (Array U64 n) m) (who k : Usize) (hw : who.val < m.val)
-    (hk : k.val < n.val) (x : ℕ)
-    (h : sumV ((A.val[who.val]'(by have := A.property; omega)).val[k.val]'(by
-        have := (A.val[who.val]'(by have := A.property; omega)).property; omega)).val x
-      = none) :
-    post (rowsOf A) who k x = none := by
-  have h1 : who.val < A.val.length := by have := A.property; omega
-  have h2 : k.val < (A.val[who.val]).val.length := by
-    have := (A.val[who.val]).property; omega
-  simp [post, rowsOf, List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem h1,
-    List.getElem?_eq_getElem h2, h]
 
 @[simp] theorem val_length_eq {α : Type} {n : Usize} (A : Array α n) : A.val.length = n.val :=
   A.property
@@ -219,29 +177,6 @@ theorem rowsOf_set_same {n m : Usize} (A : Array (Array U64 n) m) (i : ℕ) (h :
   have h' : i < A.val.length := by have := A.property; omega
   simp only [rowsOf, ← List.map_set]
   simp [List.set_getElem_self]
-
-theorem rowsOf_getD {n m : Usize} (A : Array (Array U64 n) m) (i : ℕ) (h : i < m.val) :
-    (rowsOf A)[i]?.getD default = (A.val[i]'(by have := A.property; omega)).val.map (·.val) := by
-  have h' : i < A.val.length := by have := A.property; omega
-  simp [rowsOf, List.getElem?_eq_getElem h']
-
-theorem row_getD {n : Usize} (R : Array U64 n) (k : ℕ) (h : k < n.val) :
-    (R.val.map (·.val))[k]?.getD 0 = (R.val[k]'(by have := R.property; omega)).val := by
-  have h' : k < R.val.length := by have := R.property; omega
-  simp [List.getElem?_eq_getElem h']
-
-theorem row_get {n : Usize} (R : Array U64 n) (k : Usize) (h : k.val < n.val) :
-    (R.val.map (·.val))[k.val]! = (R.val[k.val]'(by simpa using h)).val := by
-  have : k.val < R.val.length := by simpa using h
-  simp [List.getElem?_eq_getElem this]
-
-theorem got_ok' {α β : Type} {f : α → β} {v : α} {o : Option β} :
-    Year.Got f (.Ok v) o ↔ o = some (f v) :=
-  ⟨Year.got_ok, fun h => by subst h; rfl⟩
-
-theorem got_err' {α β : Type} {f : α → β} {e : books.postings.Fault} {o : Option β} :
-    Year.Got f (.Err e) o ↔ e = .Range ∧ o = none :=
-  ⟨Year.got_err, fun ⟨h1, h2⟩ => by subst h1 h2; trivial⟩
 
 attribute [local step] Year.credit_spec Year.to_usd_spec Year.accrue_spec
 

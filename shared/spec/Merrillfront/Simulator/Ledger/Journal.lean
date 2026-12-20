@@ -91,12 +91,6 @@ theorem totalCash_faithful (s : Ghost J P Sec W N) :
 def lotUnits (h : Holdings P (Fin N) Sec W) (taxable : Fin N) (sec : Sec) : ℕ :=
   h.sum fun a _ b => if a = taxable ∧ b.security = sec then b.shares else 0
 
-/-- The seam of the taxable lots: the units the ledger is given for the sleeves are what the
-lots book holds of the two securities `sleeve`. -/
-def UnitsAre (s : Ghost J P Sec W N) (taxable : Fin N) (sleeve : Fin 2 → Sec)
-    (units : Array U64 2#usize) : Prop :=
-  ∀ i : Fin 2, (units.val[i.val]!).val = lotUnits (journal.books s).holdings taxable (sleeve i)
-
 /-! ## 2. Running deposits -/
 
 theorem deposit_eq_withCash (b : Books J P (Fin N) Sec W) (a : Fin N) (n : ℕ) :
@@ -448,19 +442,6 @@ def GrowPost (N : ℕ) (cash : books.ledger.Cash) (tallies : books.ledger.Tallie
     (∃ k, GrewTo N cash.accounts.val p.2.1.accounts.val taxable.val units rates quote k) ∧
     GrowErr cash tallies rates p.2.1 p.2.2)
 
-theorem fits_of_inflation {bill : I64} {overdue inflation : U64} (h : inflation.val ≤ 2 ^ 63) :
-    (bill.val - overdue.val).natAbs * inflation.val ≤ U128.max := by
-  have b1 : -2 ^ 63 ≤ bill.val := by scalar_tac
-  have b2 : bill.val < 2 ^ 63 := by scalar_tac
-  have o2 : overdue.val < 2 ^ 64 := by scalar_tac
-  have o1 : 0 ≤ overdue.val := by scalar_tac
-  have hn : (bill.val - overdue.val).natAbs ≤ 2 ^ 64 + 2 ^ 63 := by omega
-  have : U128.max = 2 ^ 128 - 1 := by simp [U128.max_def, U128.numBits_def]
-  rw [this]
-  calc (bill.val - overdue.val).natAbs * inflation.val
-      ≤ (2 ^ 64 + 2 ^ 63) * 2 ^ 63 := Nat.mul_le_mul hn h
-    _ ≤ 2 ^ 128 - 1 := by norm_num
-
 /-- A total specification gives the value the computation returns. -/
 theorem ok_of_spec {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p ⦄) : ∃ v, m = .ok v ∧ p v := by
   cases hm : m with
@@ -675,29 +656,6 @@ theorem Ghost.grow_appends [DecidableEq J] (s s' : Ghost J P Sec W N) (taxable :
     journal.appends s s' :=
   Ghost.grow_preserves s taxable units quote rates weights before after _ _ ran
 
-/-- The seam of the taxable lots. When the units the ledger is given are what the lots book
-holds of the two securities, the taxable account's receipts are computed from the lots book's
-shares: the payouts deposited for it are those of the books' own blocks. -/
-theorem receipt_taxable_of_lots [DecidableEq J] (s : Ghost J P Sec W N) (taxable : Fin N)
-    (sleeve : Fin 2 → Sec) (units quote : Array U64 2#usize) (rates : books.postings.Rates)
-    (acct : books.postings.Account) (found : s.cash.accounts.val[taxable.val]? = some acct)
-    (seam : UnitsAre s taxable sleeve units) :
-    receiptAt s.cash.accounts.val taxable.val units rates quote taxable.val =
-      match payingAt rates quote 0, payingAt rates quote 1 with
-      | some q0, some q1 =>
-        (growV acct.cash.val rates.interest.val
-          [worthV (lotUnits (journal.books s).holdings taxable (sleeve 0)) q0,
-           worthV (lotUnits (journal.books s).holdings taxable (sleeve 1)) q1]).map fun r =>
-          (r.2, (worthV (lotUnits (journal.books s).holdings taxable (sleeve 0)) q0).getD 0,
-            (worthV (lotUnits (journal.books s).holdings taxable (sleeve 1)) q1).getD 0)
-      | _, _ => none := by
-  have h0 := seam 0
-  have h1 := seam 1
-  simp only [Fin.val_zero, Fin.val_one] at h0 h1
-  unfold receiptAt
-  rw [found]
-  cases payingAt rates quote 0 <;> cases payingAt rates quote 1 <;> simp only [ite_true, h0, h1]
-
 /-! ## 7. At the types the proved books use
 
 The books of the proved crate (`RustSpecBooks`) name accounts by `Acct`, people and securities
@@ -709,13 +667,6 @@ abbrev RustGhost (W : Type) := Ghost (Fin 2) ℕ ℕ W (Usize.max + 1)
 
 /-- The lots book of a `RustGhost` is a `RustSpecBooks 2 W`. -/
 example (W : Type) (s : RustGhost W) : RustSpecBooks 2 W := s.lots
-
-/-- The growth contract at the types of the proved books. -/
-theorem rust_grow_preserves {W : Type} (s : RustGhost W) (taxable : Usize)
-    (units quote : Array U64 2#usize) (rates : books.postings.Rates) (weights : books.year.Weights)
-    (before after : U64) :
-    Preserves journal.appends s (s.grow taxable units quote rates weights before after) :=
-  Ghost.grow_preserves s taxable units quote rates weights before after
 
 /-! ## 8. Wages and income: phases that post nothing -/
 
