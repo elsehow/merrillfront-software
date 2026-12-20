@@ -45,7 +45,7 @@ impl Ledger {
             .owners
             .as_mut()
             .ok_or("monthly wages require named filers")?;
-        if f.last_closed.is_some() || self.tax_month != 0 || f.monthly.is_some() {
+        if f.last_closed.is_some() || self.state.who.tax_month != 0 || f.monthly.is_some() {
             return Err("select monthly wages once at opening".into());
         }
         f.monthly = Some([[0; 2]; 2]);

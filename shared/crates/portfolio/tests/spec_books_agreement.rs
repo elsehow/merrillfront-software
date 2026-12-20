@@ -38,6 +38,7 @@ fn the_proof_is_about_these_books() {
             "src/basket.rs",
             "src/postings.rs",
             "src/year.rs",
+            "src/ledger.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );

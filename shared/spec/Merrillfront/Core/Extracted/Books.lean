@@ -2842,6 +2842,610 @@ def broker_cash.remaining
   | none => ok none
   | some total1 => ok (U64.checked_sub power total1)
 
+/-- [books::postings::Account]
+    Source: 'src/postings.rs', lines 51:0-54:1
+    Visibility: public -/
+structure postings.Account where
+  cash : Std.U64
+  units : Array Std.U64 2#usize
+
+/-- [books::ledger::Cash]
+    Source: 'src/ledger.rs', lines 19:0-28:1
+    Visibility: public -/
+structure ledger.Cash where
+  accounts : alloc.vec.Vec postings.Account
+  bill : Std.I64
+  overdue : Std.U64
+
+/-- [books::ledger::Tallies]
+    Source: 'src/ledger.rs', lines 32:0-41:1
+    Visibility: public -/
+structure ledger.Tallies where
+  gains : Array (Array Std.I64 3#usize) 2#usize
+  rows : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize
+  payouts : Array (Array Std.U64 2#usize) 2#usize
+  banks : Array (Array Std.U64 3#usize) 2#usize
+
+/-- [books::year::to_u64]:
+    Source: 'src/year.rs', lines 67:0-78:1 -/
+def year.to_u64 (n : Option Std.U128) : Result (Option Std.U64) := do
+  match n with
+  | none => ok none
+  | some q =>
+    let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
+    if q <= i
+    then let i1 ← lift (UScalar.cast .U64 q)
+         ok (some i1)
+    else ok none
+
+/-- [books::year::scale_u]:
+    Source: 'src/year.rs', lines 81:0-86:1 -/
+def year.scale_u
+  (cents : Std.U64) (num : Std.U64) (den : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  let i ← lift (UScalar.cast .U128 cents)
+  let i1 ← lift (UScalar.cast .U128 num)
+  let o ← lift (U128.checked_mul i i1)
+  match o with
+  | none => ok none
+  | some product =>
+    let i2 ← lift (UScalar.cast .U128 den)
+    let o1 ← rounding.nearest product i2
+    year.to_u64 o1
+
+/-- [books::postings::RATE]
+    Source: 'src/postings.rs', lines 33:0-33:41
+    Visibility: public -/
+@[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
+
+/-- [books::year::deflate_u]:
+    Source: 'src/year.rs', lines 138:0-140:1
+    Visibility: public -/
+def year.deflate_u
+  (cents : Std.U64) (level : Std.U64) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U64 postings.RATE)
+  year.scale_u cents i level
+
+/-- [books::year::FINE]
+    Source: 'src/year.rs', lines 44:0-44:29
+    Visibility: public -/
+@[global_simps, irreducible] def year.FINE : Std.U64 := 10000#u64
+
+/-- [books::year::deflate_fine]:
+    Source: 'src/year.rs', lines 197:0-202:1 -/
+def year.deflate_fine
+  (cents : Std.U64) (level : Std.U64) : Result (Option Std.U64) := do
+  let o ← lift (U64.checked_mul cents year.FINE)
+  match o with
+  | none => ok none
+  | some fine => year.deflate_u fine level
+
+/-- [books::postings::Fault]
+    Source: 'src/postings.rs', lines 39:0-46:1
+    Visibility: public -/
+@[discriminant isize]
+inductive postings.Fault where
+| Range : postings.Fault
+| Quantity : postings.Fault
+| Lots : Str → postings.Fault
+
+/-- [books::year::add]:
+    Source: 'src/year.rs', lines 189:0-194:1 -/
+def year.add
+  (total1 : Std.U64) (more : Std.U64) :
+  Result (core.result.Result Std.U64 postings.Fault)
+  := do
+  let o ← lift (U64.checked_add total1 more)
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some s => ok (core.result.Result.Ok s)
+
+/-- [books::year::divide]:
+    Source: 'src/year.rs', lines 177:0-187:1 -/
+def year.divide
+  (amount : Std.U64) (weights : Array Std.U64 2#usize) :
+  Result (core.result.Result (Array Std.U64 2#usize) postings.Fault)
+  := do
+  if amount = 0#u64
+  then let a := Array.repeat 2#usize 0#u64
+       ok (core.result.Result.Ok a)
+  else
+    let i ← Array.index_usize weights 0#usize
+    let i1 ← lift (UScalar.cast .U128 i)
+    let i2 ← Array.index_usize weights 1#usize
+    let i3 ← lift (UScalar.cast .U128 i2)
+    let s ← lift (Array.to_slice (Array.make 2#usize [ i1, i3 ]))
+    let o ← rounding.split amount s
+    match o with
+    | none => ok (core.result.Result.Err postings.Fault.Range)
+    | some v =>
+      let i4 := alloc.vec.Vec.len v
+      if i4 != 2#usize
+      then ok (core.result.Result.Err postings.Fault.Range)
+      else
+        let i5 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) v
+            0#usize
+        let i6 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) v
+            1#usize
+        ok (core.result.Result.Ok (Array.make 2#usize [ i5, i6 ]))
+
+/-- [books::year::Weights]
+    Source: 'src/year.rs', lines 52:0-56:1
+    Visibility: public -/
+structure year.Weights where
+  stock : Array Std.U64 2#usize
+  bond : Array Std.U64 2#usize
+  cash : Array Std.U64 2#usize
+
+/-- [books::postings::Got]
+    Source: 'src/postings.rs', lines 936:0-940:1
+    Visibility: public -/
+structure postings.Got where
+  stock : Std.U64
+  bond : Std.U64
+  interest : Std.U64
+
+/-- [books::year::tally_payouts]: loop body 0:
+    Source: 'src/year.rs', lines 232:4-251:5
+    Visibility: public -/
+@[rust_loop_body]
+def year.tally_payouts_loop.body
+  (stock : Array Std.U64 2#usize) (bond : Array Std.U64 2#usize)
+  (cash : Array Std.U64 2#usize)
+  (payouts : Array (Array Std.U64 2#usize) 2#usize) (i : Std.Usize) :
+  Result (ControlFlow ((Array (Array Std.U64 2#usize) 2#usize) × Std.Usize)
+    ((Array (Array Std.U64 2#usize) 2#usize) × (Option postings.Fault)))
+  := do
+  if i < 2#usize
+  then
+    let a ← Array.index_usize payouts i
+    let i1 ← Array.index_usize a 0#usize
+    let i2 ← Array.index_usize stock i
+    let dividends ← year.add i1 i2
+    let i3 ← Array.index_usize a 1#usize
+    let i4 ← Array.index_usize bond i
+    let first ← year.add i3 i4
+    match dividends with
+    | core.result.Result.Ok d =>
+      match first with
+      | core.result.Result.Ok f =>
+        let i5 ← Array.index_usize cash i
+        let r ← year.add f i5
+        match r with
+        | core.result.Result.Ok interest =>
+          let a1 ←
+            Array.update payouts i (Array.make 2#usize [ d, interest ] : Array
+              Std.U64 2#usize)
+          let i6 ← i + 1#usize
+          ok (cont (a1, i6))
+        | core.result.Result.Err e => ok (done (payouts, some e))
+      | core.result.Result.Err _ =>
+        ok (done (payouts, some postings.Fault.Range))
+    | core.result.Result.Err _ =>
+      ok (done (payouts, some postings.Fault.Range))
+  else ok (done (payouts, none))
+
+/-- [books::year::tally_payouts]: loop 0:
+    Source: 'src/year.rs', lines 232:4-251:5
+    Visibility: public -/
+@[rust_loop]
+def year.tally_payouts_loop
+  (payouts : Array (Array Std.U64 2#usize) 2#usize)
+  (stock : Array Std.U64 2#usize) (bond : Array Std.U64 2#usize)
+  (cash : Array Std.U64 2#usize) (i : Std.Usize) :
+  Result ((Array (Array Std.U64 2#usize) 2#usize) × (Option postings.Fault))
+  := do
+  loop
+    (fun (payouts1, i1) => year.tally_payouts_loop.body stock bond cash
+      payouts1 i1)
+    (payouts, i)
+
+/-- [books::year::tally_payouts]:
+    Source: 'src/year.rs', lines 217:0-256:1
+    Visibility: public -/
+def year.tally_payouts
+  (payouts : Array (Array Std.U64 2#usize) 2#usize) (got : postings.Got)
+  (weights : year.Weights) (after : Std.U64) (before : Std.U64) :
+  Result ((core.result.Result Unit postings.Fault) × (Array (Array Std.U64
+    2#usize) 2#usize))
+  := do
+  let o ← year.deflate_fine got.stock after
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
+  | some v =>
+    let o1 ← year.deflate_fine got.bond after
+    match o1 with
+    | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
+    | some v1 =>
+      let o2 ← year.deflate_fine got.interest before
+      match o2 with
+      | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
+      | some v2 =>
+        let r ← year.divide v weights.stock
+        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+        match cf with
+        | core.ops.control_flow.ControlFlow.Continue val =>
+          let r1 ← year.divide v1 weights.bond
+          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+          match cf1 with
+          | core.ops.control_flow.ControlFlow.Continue val1 =>
+            let r2 ← year.divide v2 weights.cash
+            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+            match cf2 with
+            | core.ops.control_flow.ControlFlow.Continue val2 =>
+              let (payouts1, fault) ←
+                year.tally_payouts_loop payouts val val1 val2 0#usize
+              match fault with
+              | none => ok (core.result.Result.Ok (), payouts1)
+              | some f => ok (core.result.Result.Err f, payouts1)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r3 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame postings.Fault) residual
+              ok (r3, payouts)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r2 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame postings.Fault) residual
+            ok (r2, payouts)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r1 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame postings.Fault) residual
+          ok (r1, payouts)
+
+/-- [books::postings::Grown]
+    Source: 'src/postings.rs', lines 997:0-1001:1 -/
+structure postings.Grown where
+  cash : Std.U64
+  interest : Std.U64
+  paid : Array Std.U64 2#usize
+
+/-- [books::postings::sum]:
+    Source: 'src/postings.rs', lines 302:0-307:1 -/
+def postings.sum
+  (a : Std.U64) (b : Std.U64) :
+  Result (core.result.Result Std.U64 postings.Fault)
+  := do
+  let o ← lift (U64.checked_add a b)
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some s => ok (core.result.Result.Ok s)
+
+/-- [books::postings::to_u64]:
+    Source: 'src/postings.rs', lines 97:0-103:1 -/
+def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
+  if n <= i
+  then let i1 ← lift (UScalar.cast .U64 n)
+       ok (some i1)
+  else ok none
+
+/-- [books::postings::ratio]:
+    Source: 'src/postings.rs', lines 105:0-110:1 -/
+def postings.ratio
+  (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
+  let o ← rounding.nearest n d
+  match o with
+  | none => ok none
+  | some q => postings.to_u64 q
+
+/-- [books::postings::part]:
+    Source: 'src/postings.rs', lines 172:0-174:1 -/
+def postings.part
+  (amount : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U128 amount)
+  let i1 ← lift (UScalar.cast .U128 rate)
+  let i2 ← i * i1
+  postings.ratio i2 postings.RATE
+
+/-- [books::postings::PER_CENT]
+    Source: 'src/postings.rs', lines 36:0-36:46 -/
+@[global_simps, irreducible]
+def postings.PER_CENT : Std.U128 := 10000000000000000#u128
+
+/-- [books::postings::worth]:
+    Source: 'src/postings.rs', lines 157:0-159:1
+    Visibility: public -/
+def postings.worth
+  (units : Std.U64) (quote : Std.U64) : Result (Option Std.U64) := do
+  let i ← lift (UScalar.cast .U128 units)
+  let i1 ← lift (UScalar.cast .U128 quote)
+  let i2 ← i * i1
+  postings.ratio i2 postings.PER_CENT
+
+/-- [books::postings::grown_cash]: loop body 0:
+    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
+@[rust_loop_body]
+def postings.grown_cash_loop.body
+  (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
+  (grown : Std.U64) (paid : Array Std.U64 2#usize) (s : Std.Usize) :
+  Result (ControlFlow (Std.U64 × (Array Std.U64 2#usize) × Std.Usize)
+    (Std.U64 × (Array Std.U64 2#usize) × (Option postings.Fault)))
+  := do
+  if s < 2#usize
+  then
+    let i ← Array.index_usize units s
+    let i1 ← Array.index_usize paying s
+    let o ← postings.worth i i1
+    match o with
+    | none => ok (done (grown, paid, some postings.Fault.Range))
+    | some v =>
+      let paid1 ← Array.update paid s v
+      let i2 ← Array.index_usize paid1 s
+      let r ← postings.sum grown i2
+      match r with
+      | core.result.Result.Ok v1 =>
+        let s1 ← s + 1#usize
+        ok (cont (v1, paid1, s1))
+      | core.result.Result.Err f => ok (done (grown, paid1, some f))
+  else ok (done (grown, paid, none))
+
+/-- [books::postings::grown_cash]: loop 0:
+    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
+@[rust_loop]
+def postings.grown_cash_loop
+  (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
+  (grown : Std.U64) (paid : Array Std.U64 2#usize) (s : Std.Usize) :
+  Result (Std.U64 × (Array Std.U64 2#usize) × (Option postings.Fault))
+  := do
+  loop
+    (fun (grown1, paid1, s1) => postings.grown_cash_loop.body units paying
+      grown1 paid1 s1)
+    (grown, paid, s)
+
+/-- [books::postings::grown_cash]:
+    Source: 'src/postings.rs', lines 1004:0-1021:1 -/
+def postings.grown_cash
+  (cash : Std.U64) (units : Array Std.U64 2#usize) (interest : Std.U64)
+  (paying : Array Std.U64 2#usize) :
+  Result (core.result.Result postings.Grown postings.Fault)
+  := do
+  let o ← postings.part cash interest
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some v =>
+    let r ← postings.sum cash v
+    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+    match cf with
+    | core.ops.control_flow.ControlFlow.Continue val =>
+      let paid := Array.repeat 2#usize 0#u64
+      let (grown, paid1, fault) ←
+        postings.grown_cash_loop units paying val paid 0#usize
+      match fault with
+      | none =>
+        ok (core.result.Result.Ok
+          { cash := grown, interest := v, paid := paid1 })
+      | some f => ok (core.result.Result.Err f)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        postings.Grown (core.convert.FromSame postings.Fault) residual
+
+/-- [books::postings::Rates]
+    Source: 'src/postings.rs', lines 70:0-74:1
+    Visibility: public -/
+structure postings.Rates where
+  inflation : Std.U64
+  interest : Std.U64
+  payout : Array Std.U64 2#usize
+
+/-- [books::postings::BOND]
+    Source: 'src/postings.rs', lines 29:0-29:26
+    Visibility: public -/
+@[global_simps, irreducible] def postings.BOND : Std.Usize := 1#usize
+
+/-- [books::postings::STOCK]
+    Source: 'src/postings.rs', lines 28:0-28:27
+    Visibility: public -/
+@[global_simps, irreducible] def postings.STOCK : Std.Usize := 0#usize
+
+/-- [books::postings::grow]: loop body 0:
+    Source: 'src/postings.rs', lines 956:4-963:5
+    Visibility: public -/
+@[rust_loop_body]
+def postings.grow_loop0.body
+  (quote : Array Std.U64 2#usize) (rates : postings.Rates)
+  (paying : Array Std.U64 2#usize) (s : Std.Usize) :
+  Result (ControlFlow ((Array Std.U64 2#usize) × Std.Usize) (postings.Rates ×
+    (Array Std.U64 2#usize) × (Option postings.Fault)))
+  := do
+  if s < 2#usize
+  then
+    let i ← Array.index_usize rates.payout s
+    let i1 ← lift (UScalar.cast .U128 i)
+    let i2 ← lift (UScalar.cast .U128 rates.inflation)
+    let i3 ← i1 * i2
+    let o ← postings.ratio i3 postings.RATE
+    match o with
+    | none => ok (done (rates, paying, some postings.Fault.Range))
+    | some v =>
+      let i4 ← Array.index_usize quote s
+      let i5 ← lift (UScalar.cast .U128 i4)
+      let i6 ← lift (UScalar.cast .U128 v)
+      let i7 ← i5 * i6
+      let o1 ← postings.ratio i7 postings.RATE
+      match o1 with
+      | none => ok (done (rates, paying, some postings.Fault.Range))
+      | some v1 =>
+        let a ← Array.update paying s v1
+        let s1 ← s + 1#usize
+        ok (cont (a, s1))
+  else ok (done (rates, paying, none))
+
+/-- [books::postings::grow]: loop 0:
+    Source: 'src/postings.rs', lines 956:4-963:5
+    Visibility: public -/
+@[rust_loop]
+def postings.grow_loop0
+  (quote : Array Std.U64 2#usize) (rates : postings.Rates)
+  (paying : Array Std.U64 2#usize) (s : Std.Usize) :
+  Result (postings.Rates × (Array Std.U64 2#usize) × (Option postings.Fault))
+  := do
+  loop
+    (fun (paying1, s1) => postings.grow_loop0.body quote rates paying1 s1)
+    (paying, s)
+
+/-- [books::postings::grow]: loop body 1:
+    Source: 'src/postings.rs', lines 971:4-990:5
+    Visibility: public -/
+@[rust_loop_body]
+def postings.grow_loop1.body
+  (taxable : Std.Usize) (lots : Array Std.U64 2#usize) (rates : postings.Rates)
+  (paying : Array Std.U64 2#usize) (accounts : alloc.vec.Vec postings.Account)
+  (i : Std.U64) (i1 : Std.U64) (i2 : Std.U64) (a : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec postings.Account) × Std.U64 × Std.U64
+    × Std.U64 × Std.Usize) ((alloc.vec.Vec postings.Account) × (Option
+    postings.Fault) × Std.U64 × Std.U64 × Std.U64))
+  := do
+  let i3 := alloc.vec.Vec.len accounts
+  if a < i3
+  then
+    let units ←
+      if a = taxable
+      then ok lots
+      else
+        do
+        let a1 ←
+          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+            postings.Account) accounts a
+        ok a1.units
+    let a1 ←
+      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+        postings.Account) accounts a
+    let r ← postings.grown_cash a1.cash units rates.interest paying
+    match r with
+    | core.result.Result.Ok v =>
+      let (a2, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          postings.Account) accounts a
+      let (accounts1, i4, i5, i6) ←
+        if a = taxable
+        then
+          do
+          let i7 ← Array.index_usize v.paid postings.STOCK
+          let i8 ← Array.index_usize v.paid postings.BOND
+          let accounts2 := index_mut_back { a2 with cash := v.cash }
+          ok (accounts2, i7, i8, v.interest)
+        else
+          let accounts2 := index_mut_back { a2 with cash := v.cash }
+          ok (accounts2, i, i1, i2)
+      let a3 ← a + 1#usize
+      ok (cont (accounts1, i4, i5, i6, a3))
+    | core.result.Result.Err f => ok (done (accounts, some f, i, i1, i2))
+  else ok (done (accounts, none, i, i1, i2))
+
+/-- [books::postings::grow]: loop 1:
+    Source: 'src/postings.rs', lines 971:4-990:5
+    Visibility: public -/
+@[rust_loop]
+def postings.grow_loop1
+  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
+  (lots : Array Std.U64 2#usize) (rates : postings.Rates)
+  (paying : Array Std.U64 2#usize) (i : Std.U64) (i1 : Std.U64) (i2 : Std.U64)
+  (a : Std.Usize) :
+  Result ((alloc.vec.Vec postings.Account) × (Option postings.Fault) ×
+    Std.U64 × Std.U64 × Std.U64)
+  := do
+  loop
+    (fun (accounts1, i3, i4, i5, a1) => postings.grow_loop1.body taxable lots
+      rates paying accounts1 i3 i4 i5 a1)
+    (accounts, i, i1, i2, a)
+
+/-- [books::postings::grow]:
+    Source: 'src/postings.rs', lines 946:0-993:1
+    Visibility: public -/
+def postings.grow
+  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
+  (lots : Array Std.U64 2#usize) (quote : Array Std.U64 2#usize)
+  (rates : postings.Rates) :
+  Result ((core.result.Result postings.Got postings.Fault) × (alloc.vec.Vec
+    postings.Account))
+  := do
+  let paying := Array.repeat 2#usize 0#u64
+  let (rates1, paying1, fault) ←
+    postings.grow_loop0 quote rates paying 0#usize
+  match fault with
+  | none =>
+    let (accounts1, fault1, i, i1, i2) ←
+      postings.grow_loop1 accounts taxable lots rates1 paying1 0#u64 0#u64
+        0#u64 0#usize
+    match fault1 with
+    | none =>
+      ok (core.result.Result.Ok { stock := i, bond := i1, interest := i2 },
+        accounts1)
+    | some f => ok (core.result.Result.Err f, accounts1)
+  | some f => ok (core.result.Result.Err f, accounts)
+
+/-- [books::postings::narrow]:
+    Source: 'src/postings.rs', lines 309:0-315:1 -/
+def postings.narrow
+  (x : Std.I128) : Result (core.result.Result Std.I64 postings.Fault) := do
+  let i ← lift (IScalar.cast .I128 core.num.I64.MIN)
+  if x >= i
+  then
+    let i1 ← lift (IScalar.cast .I128 core.num.I64.MAX)
+    if x <= i1
+    then let i2 ← lift (IScalar.cast .I64 x)
+         ok (core.result.Result.Ok i2)
+    else ok (core.result.Result.Err postings.Fault.Range)
+  else ok (core.result.Result.Err postings.Fault.Range)
+
+/-- [books::postings::index_bill]:
+    Source: 'src/postings.rs', lines 927:0-932:1
+    Visibility: public -/
+def postings.index_bill
+  (bill : Std.I64) (overdue : Std.U64) (inflation : Std.U64) :
+  Result (core.result.Result Std.I64 postings.Fault)
+  := do
+  let i ← lift (IScalar.cast .I128 bill)
+  let i1 ← lift (UScalar.hcast .I128 overdue)
+  let fresh ← i - i1
+  let fresh1 ← if fresh < 0#i128
+                 then -. fresh
+                 else ok fresh
+  let size ← lift (IScalar.hcast .U128 fresh1)
+  let i2 ← lift (UScalar.cast .U128 inflation)
+  let i3 ← size * i2
+  let o ← postings.ratio i3 postings.RATE
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range)
+  | some v =>
+    let grown ← lift (UScalar.hcast .I128 v)
+    let i4 ← lift (UScalar.hcast .I128 overdue)
+    let grown1 ← if fresh < 0#i128
+                   then -. grown
+                   else ok grown
+    let i5 ← i4 + grown1
+    postings.narrow i5
+
+/-- [books::ledger::grow]:
+    Source: 'src/ledger.rs', lines 65:0-87:1
+    Visibility: public -/
+def ledger.grow
+  (cash : ledger.Cash) (tallies : ledger.Tallies) (taxable : Std.Usize)
+  (units : Array Std.U64 2#usize) (quote : Array Std.U64 2#usize)
+  (rates : postings.Rates) (weights : year.Weights) (before : Std.U64)
+  (after : Std.U64) :
+  Result ((core.result.Result Unit postings.Fault) × ledger.Cash ×
+    ledger.Tallies)
+  := do
+  let (r, v) ← postings.grow cash.accounts taxable units quote rates
+  match r with
+  | core.result.Result.Ok g =>
+    let r1 ← postings.index_bill cash.bill cash.overdue rates.inflation
+    match r1 with
+    | core.result.Result.Ok b =>
+      let (r2, a) ← year.tally_payouts tallies.payouts g weights after before
+      ok (r2, { cash with accounts := v, bill := b },
+        { tallies with payouts := a })
+    | core.result.Result.Err f =>
+      ok (core.result.Result.Err f, { cash with accounts := v }, tallies)
+  | core.result.Result.Err f =>
+    ok (core.result.Result.Err f, { cash with accounts := v }, tallies)
+
 /-- [books::amount_of]: loop body 0:
     Source: 'src/lib.rs', lines 132:4-137:5
     Visibility: public -/
@@ -3270,42 +3874,6 @@ def Books.sell_and_sweep
     ok (sale, self2)
   else ok (sale, self1)
 
-/-- [books::postings::STOCK]
-    Source: 'src/postings.rs', lines 28:0-28:27
-    Visibility: public -/
-@[global_simps, irreducible] def postings.STOCK : Std.Usize := 0#usize
-
-/-- [books::postings::BOND]
-    Source: 'src/postings.rs', lines 29:0-29:26
-    Visibility: public -/
-@[global_simps, irreducible] def postings.BOND : Std.Usize := 1#usize
-
-/-- [books::postings::RATE]
-    Source: 'src/postings.rs', lines 33:0-33:41
-    Visibility: public -/
-@[global_simps, irreducible] def postings.RATE : Std.U128 := 1000000000000#u128
-
-/-- [books::postings::PER_CENT]
-    Source: 'src/postings.rs', lines 36:0-36:46 -/
-@[global_simps, irreducible]
-def postings.PER_CENT : Std.U128 := 10000000000000000#u128
-
-/-- [books::postings::Fault]
-    Source: 'src/postings.rs', lines 39:0-46:1
-    Visibility: public -/
-@[discriminant isize]
-inductive postings.Fault where
-| Range : postings.Fault
-| Quantity : postings.Fault
-| Lots : Str → postings.Fault
-
-/-- [books::postings::Account]
-    Source: 'src/postings.rs', lines 51:0-54:1
-    Visibility: public -/
-structure postings.Account where
-  cash : Std.U64
-  units : Array Std.U64 2#usize
-
 /-- Trait declaration: [books::postings::Lots]
     Source: 'src/postings.rs', lines 57:0-65:1
     Visibility: public -/
@@ -3315,14 +3883,6 @@ structure postings.Lots (Self : Type _) where
     (Std.U64 × Self)
   buy : Self → Std.Usize → Std.U64 → Std.U64 → Result
     ((core.result.Result Unit Str) × Self)
-
-/-- [books::postings::Rates]
-    Source: 'src/postings.rs', lines 70:0-74:1
-    Visibility: public -/
-structure postings.Rates where
-  inflation : Std.U64
-  interest : Std.U64
-  payout : Array Std.U64 2#usize
 
 /-- [books::postings::Payments]
     Source: 'src/postings.rs', lines 79:0-84:1
@@ -3340,24 +3900,6 @@ structure postings.Drawn where
   unfunded : Std.U64
   traded : Array Std.U64 2#usize
   taken : alloc.vec.Vec (Array Std.U64 2#usize)
-
-/-- [books::postings::to_u64]:
-    Source: 'src/postings.rs', lines 97:0-103:1 -/
-def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
-  if n <= i
-  then let i1 ← lift (UScalar.cast .U64 n)
-       ok (some i1)
-  else ok none
-
-/-- [books::postings::ratio]:
-    Source: 'src/postings.rs', lines 105:0-110:1 -/
-def postings.ratio
-  (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
-  let o ← rounding.nearest n d
-  match o with
-  | none => ok none
-  | some q => postings.to_u64 q
 
 /-- [books::postings::ratio_up]:
     Source: 'src/postings.rs', lines 112:0-125:1 -/
@@ -3406,16 +3948,6 @@ def postings.cost_of_a_share
   let i2 ← lift (UScalar.cast .U128 units)
   postings.ratio i1 i2
 
-/-- [books::postings::worth]:
-    Source: 'src/postings.rs', lines 157:0-159:1
-    Visibility: public -/
-def postings.worth
-  (units : Std.U64) (quote : Std.U64) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U128 units)
-  let i1 ← lift (UScalar.cast .U128 quote)
-  let i2 ← i * i1
-  postings.ratio i2 postings.PER_CENT
-
 /-- [books::postings::units_to_raise]:
     Source: 'src/postings.rs', lines 162:0-164:1
     Visibility: public -/
@@ -3435,15 +3967,6 @@ def postings.units_for
   let i1 ← i * postings.PER_CENT
   let i2 ← lift (UScalar.cast .U128 quote)
   postings.ratio i1 i2
-
-/-- [books::postings::part]:
-    Source: 'src/postings.rs', lines 172:0-174:1 -/
-def postings.part
-  (amount : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U128 amount)
-  let i1 ← lift (UScalar.cast .U128 rate)
-  let i2 ← i * i1
-  postings.ratio i2 postings.RATE
 
 /-- [books::postings::convert]:
     Source: 'src/postings.rs', lines 177:0-179:1
@@ -3574,31 +4097,6 @@ def postings.owe (bill : Std.I64) (cents : Std.I128) : Result Std.I64 := do
     if owed < i2
     then ok core.num.I64.MIN
     else ok (IScalar.cast .I64 owed)
-
-/-- [books::postings::sum]:
-    Source: 'src/postings.rs', lines 302:0-307:1 -/
-def postings.sum
-  (a : Std.U64) (b : Std.U64) :
-  Result (core.result.Result Std.U64 postings.Fault)
-  := do
-  let o ← lift (U64.checked_add a b)
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range)
-  | some s => ok (core.result.Result.Ok s)
-
-/-- [books::postings::narrow]:
-    Source: 'src/postings.rs', lines 309:0-315:1 -/
-def postings.narrow
-  (x : Std.I128) : Result (core.result.Result Std.I64 postings.Fault) := do
-  let i ← lift (IScalar.cast .I128 core.num.I64.MIN)
-  if x >= i
-  then
-    let i1 ← lift (IScalar.cast .I128 core.num.I64.MAX)
-    if x <= i1
-    then let i2 ← lift (IScalar.cast .I64 x)
-         ok (core.result.Result.Ok i2)
-    else ok (core.result.Result.Err postings.Fault.Range)
-  else ok (core.result.Result.Err postings.Fault.Range)
 
 /-- [books::postings::value_of]:
     Source: 'src/postings.rs', lines 319:0-332:1 -/
@@ -4894,294 +5392,6 @@ def postings.carry
         Std.U64 (core.convert.FromSame postings.Fault) residual
     ok (r1, bill, overdue)
 
-/-- [books::postings::index_bill]:
-    Source: 'src/postings.rs', lines 927:0-932:1
-    Visibility: public -/
-def postings.index_bill
-  (bill : Std.I64) (overdue : Std.U64) (inflation : Std.U64) :
-  Result (core.result.Result Std.I64 postings.Fault)
-  := do
-  let i ← lift (IScalar.cast .I128 bill)
-  let i1 ← lift (UScalar.hcast .I128 overdue)
-  let fresh ← i - i1
-  let fresh1 ← if fresh < 0#i128
-                 then -. fresh
-                 else ok fresh
-  let size ← lift (IScalar.hcast .U128 fresh1)
-  let i2 ← lift (UScalar.cast .U128 inflation)
-  let i3 ← size * i2
-  let o ← postings.ratio i3 postings.RATE
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range)
-  | some v =>
-    let grown ← lift (UScalar.hcast .I128 v)
-    let i4 ← lift (UScalar.hcast .I128 overdue)
-    let grown1 ← if fresh < 0#i128
-                   then -. grown
-                   else ok grown
-    let i5 ← i4 + grown1
-    postings.narrow i5
-
-/-- [books::postings::Got]
-    Source: 'src/postings.rs', lines 936:0-940:1
-    Visibility: public -/
-structure postings.Got where
-  stock : Std.U64
-  bond : Std.U64
-  interest : Std.U64
-
-/-- [books::postings::Grown]
-    Source: 'src/postings.rs', lines 997:0-1001:1 -/
-structure postings.Grown where
-  cash : Std.U64
-  interest : Std.U64
-  paid : Array Std.U64 2#usize
-
-/-- [books::postings::grown_cash]: loop body 0:
-    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
-@[rust_loop_body]
-def postings.grown_cash_loop.body
-  (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
-  (grown : Std.U64) (paid : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (ControlFlow (Std.U64 × (Array Std.U64 2#usize) × Std.Usize)
-    (Std.U64 × (Array Std.U64 2#usize) × (Option postings.Fault)))
-  := do
-  if s < 2#usize
-  then
-    let i ← Array.index_usize units s
-    let i1 ← Array.index_usize paying s
-    let o ← postings.worth i i1
-    match o with
-    | none => ok (done (grown, paid, some postings.Fault.Range))
-    | some v =>
-      let paid1 ← Array.update paid s v
-      let i2 ← Array.index_usize paid1 s
-      let r ← postings.sum grown i2
-      match r with
-      | core.result.Result.Ok v1 =>
-        let s1 ← s + 1#usize
-        ok (cont (v1, paid1, s1))
-      | core.result.Result.Err f => ok (done (grown, paid1, some f))
-  else ok (done (grown, paid, none))
-
-/-- [books::postings::grown_cash]: loop 0:
-    Source: 'src/postings.rs', lines 1010:4-1014:5 -/
-@[rust_loop]
-def postings.grown_cash_loop
-  (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
-  (grown : Std.U64) (paid : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (Std.U64 × (Array Std.U64 2#usize) × (Option postings.Fault))
-  := do
-  loop
-    (fun (grown1, paid1, s1) => postings.grown_cash_loop.body units paying
-      grown1 paid1 s1)
-    (grown, paid, s)
-
-/-- [books::postings::grown_cash]:
-    Source: 'src/postings.rs', lines 1004:0-1021:1 -/
-def postings.grown_cash
-  (cash : Std.U64) (units : Array Std.U64 2#usize) (interest : Std.U64)
-  (paying : Array Std.U64 2#usize) :
-  Result (core.result.Result postings.Grown postings.Fault)
-  := do
-  let o ← postings.part cash interest
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range)
-  | some v =>
-    let r ← postings.sum cash v
-    let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-    match cf with
-    | core.ops.control_flow.ControlFlow.Continue val =>
-      let paid := Array.repeat 2#usize 0#u64
-      let (grown, paid1, fault) ←
-        postings.grown_cash_loop units paying val paid 0#usize
-      match fault with
-      | none =>
-        ok (core.result.Result.Ok
-          { cash := grown, interest := v, paid := paid1 })
-      | some f => ok (core.result.Result.Err f)
-    | core.ops.control_flow.ControlFlow.Break residual =>
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        postings.Grown (core.convert.FromSame postings.Fault) residual
-
-/-- [books::postings::grow]: loop body 0:
-    Source: 'src/postings.rs', lines 956:4-963:5
-    Visibility: public -/
-@[rust_loop_body]
-def postings.grow_loop0.body
-  (quote : Array Std.U64 2#usize) (rates : postings.Rates)
-  (paying : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (ControlFlow ((Array Std.U64 2#usize) × Std.Usize) (postings.Rates ×
-    (Array Std.U64 2#usize) × (Option postings.Fault)))
-  := do
-  if s < 2#usize
-  then
-    let i ← Array.index_usize rates.payout s
-    let i1 ← lift (UScalar.cast .U128 i)
-    let i2 ← lift (UScalar.cast .U128 rates.inflation)
-    let i3 ← i1 * i2
-    let o ← postings.ratio i3 postings.RATE
-    match o with
-    | none => ok (done (rates, paying, some postings.Fault.Range))
-    | some v =>
-      let i4 ← Array.index_usize quote s
-      let i5 ← lift (UScalar.cast .U128 i4)
-      let i6 ← lift (UScalar.cast .U128 v)
-      let i7 ← i5 * i6
-      let o1 ← postings.ratio i7 postings.RATE
-      match o1 with
-      | none => ok (done (rates, paying, some postings.Fault.Range))
-      | some v1 =>
-        let a ← Array.update paying s v1
-        let s1 ← s + 1#usize
-        ok (cont (a, s1))
-  else ok (done (rates, paying, none))
-
-/-- [books::postings::grow]: loop 0:
-    Source: 'src/postings.rs', lines 956:4-963:5
-    Visibility: public -/
-@[rust_loop]
-def postings.grow_loop0
-  (quote : Array Std.U64 2#usize) (rates : postings.Rates)
-  (paying : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (postings.Rates × (Array Std.U64 2#usize) × (Option postings.Fault))
-  := do
-  loop
-    (fun (paying1, s1) => postings.grow_loop0.body quote rates paying1 s1)
-    (paying, s)
-
-/-- [books::postings::grow]: loop body 1:
-    Source: 'src/postings.rs', lines 971:4-990:5
-    Visibility: public -/
-@[rust_loop_body]
-def postings.grow_loop1.body
-  (taxable : Std.Usize) (lots : Array Std.U64 2#usize) (rates : postings.Rates)
-  (paying : Array Std.U64 2#usize) (accounts : alloc.vec.Vec postings.Account)
-  (i : Std.U64) (i1 : Std.U64) (i2 : Std.U64) (a : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec postings.Account) × Std.U64 × Std.U64
-    × Std.U64 × Std.Usize) ((alloc.vec.Vec postings.Account) × (Option
-    postings.Fault) × Std.U64 × Std.U64 × Std.U64))
-  := do
-  let i3 := alloc.vec.Vec.len accounts
-  if a < i3
-  then
-    let units ←
-      if a = taxable
-      then ok lots
-      else
-        do
-        let a1 ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-            postings.Account) accounts a
-        ok a1.units
-    let a1 ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        postings.Account) accounts a
-    let r ← postings.grown_cash a1.cash units rates.interest paying
-    match r with
-    | core.result.Result.Ok v =>
-      let (a2, index_mut_back) ←
-        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-          postings.Account) accounts a
-      let (accounts1, i4, i5, i6) ←
-        if a = taxable
-        then
-          do
-          let i7 ← Array.index_usize v.paid postings.STOCK
-          let i8 ← Array.index_usize v.paid postings.BOND
-          let accounts2 := index_mut_back { a2 with cash := v.cash }
-          ok (accounts2, i7, i8, v.interest)
-        else
-          let accounts2 := index_mut_back { a2 with cash := v.cash }
-          ok (accounts2, i, i1, i2)
-      let a3 ← a + 1#usize
-      ok (cont (accounts1, i4, i5, i6, a3))
-    | core.result.Result.Err f => ok (done (accounts, some f, i, i1, i2))
-  else ok (done (accounts, none, i, i1, i2))
-
-/-- [books::postings::grow]: loop 1:
-    Source: 'src/postings.rs', lines 971:4-990:5
-    Visibility: public -/
-@[rust_loop]
-def postings.grow_loop1
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
-  (lots : Array Std.U64 2#usize) (rates : postings.Rates)
-  (paying : Array Std.U64 2#usize) (i : Std.U64) (i1 : Std.U64) (i2 : Std.U64)
-  (a : Std.Usize) :
-  Result ((alloc.vec.Vec postings.Account) × (Option postings.Fault) ×
-    Std.U64 × Std.U64 × Std.U64)
-  := do
-  loop
-    (fun (accounts1, i3, i4, i5, a1) => postings.grow_loop1.body taxable lots
-      rates paying accounts1 i3 i4 i5 a1)
-    (accounts, i, i1, i2, a)
-
-/-- [books::postings::grow]:
-    Source: 'src/postings.rs', lines 946:0-993:1
-    Visibility: public -/
-def postings.grow
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
-  (lots : Array Std.U64 2#usize) (quote : Array Std.U64 2#usize)
-  (rates : postings.Rates) :
-  Result ((core.result.Result postings.Got postings.Fault) × (alloc.vec.Vec
-    postings.Account))
-  := do
-  let paying := Array.repeat 2#usize 0#u64
-  let (rates1, paying1, fault) ←
-    postings.grow_loop0 quote rates paying 0#usize
-  match fault with
-  | none =>
-    let (accounts1, fault1, i, i1, i2) ←
-      postings.grow_loop1 accounts taxable lots rates1 paying1 0#u64 0#u64
-        0#u64 0#usize
-    match fault1 with
-    | none =>
-      ok (core.result.Result.Ok { stock := i, bond := i1, interest := i2 },
-        accounts1)
-    | some f => ok (core.result.Result.Err f, accounts1)
-  | some f => ok (core.result.Result.Err f, accounts)
-
-/-- [books::year::FINE]
-    Source: 'src/year.rs', lines 44:0-44:29
-    Visibility: public -/
-@[global_simps, irreducible] def year.FINE : Std.U64 := 10000#u64
-
-/-- [books::year::Weights]
-    Source: 'src/year.rs', lines 52:0-56:1
-    Visibility: public -/
-structure year.Weights where
-  stock : Array Std.U64 2#usize
-  bond : Array Std.U64 2#usize
-  cash : Array Std.U64 2#usize
-
-/-- [books::year::to_u64]:
-    Source: 'src/year.rs', lines 67:0-78:1 -/
-def year.to_u64 (n : Option Std.U128) : Result (Option Std.U64) := do
-  match n with
-  | none => ok none
-  | some q =>
-    let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
-    if q <= i
-    then let i1 ← lift (UScalar.cast .U64 q)
-         ok (some i1)
-    else ok none
-
-/-- [books::year::scale_u]:
-    Source: 'src/year.rs', lines 81:0-86:1 -/
-def year.scale_u
-  (cents : Std.U64) (num : Std.U64) (den : Std.U64) :
-  Result (Option Std.U64)
-  := do
-  let i ← lift (UScalar.cast .U128 cents)
-  let i1 ← lift (UScalar.cast .U128 num)
-  let o ← lift (U128.checked_mul i i1)
-  match o with
-  | none => ok none
-  | some product =>
-    let i2 ← lift (UScalar.cast .U128 den)
-    let o1 ← rounding.nearest product i2
-    year.to_u64 o1
-
 /-- [books::year::scaled]:
     Source: 'src/year.rs', lines 89:0-108:1 -/
 def year.scaled
@@ -5246,14 +5456,6 @@ def year.deflate_at
   Result (Option Std.I64)
   := do
   year.scaled cents rate level
-
-/-- [books::year::deflate_u]:
-    Source: 'src/year.rs', lines 138:0-140:1
-    Visibility: public -/
-def year.deflate_u
-  (cents : Std.U64) (level : Std.U64) : Result (Option Std.U64) := do
-  let i ← lift (UScalar.cast .U64 postings.RATE)
-  year.scale_u cents i level
 
 /-- [books::year::inflate_u]:
     Source: 'src/year.rs', lines 143:0-145:1 -/
@@ -5373,57 +5575,6 @@ def year.clear
       Std.I64 2#usize)
       ])
 
-/-- [books::year::divide]:
-    Source: 'src/year.rs', lines 177:0-187:1 -/
-def year.divide
-  (amount : Std.U64) (weights : Array Std.U64 2#usize) :
-  Result (core.result.Result (Array Std.U64 2#usize) postings.Fault)
-  := do
-  if amount = 0#u64
-  then let a := Array.repeat 2#usize 0#u64
-       ok (core.result.Result.Ok a)
-  else
-    let i ← Array.index_usize weights 0#usize
-    let i1 ← lift (UScalar.cast .U128 i)
-    let i2 ← Array.index_usize weights 1#usize
-    let i3 ← lift (UScalar.cast .U128 i2)
-    let s ← lift (Array.to_slice (Array.make 2#usize [ i1, i3 ]))
-    let o ← rounding.split amount s
-    match o with
-    | none => ok (core.result.Result.Err postings.Fault.Range)
-    | some v =>
-      let i4 := alloc.vec.Vec.len v
-      if i4 != 2#usize
-      then ok (core.result.Result.Err postings.Fault.Range)
-      else
-        let i5 ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) v
-            0#usize
-        let i6 ←
-          alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.U64) v
-            1#usize
-        ok (core.result.Result.Ok (Array.make 2#usize [ i5, i6 ]))
-
-/-- [books::year::add]:
-    Source: 'src/year.rs', lines 189:0-194:1 -/
-def year.add
-  (total1 : Std.U64) (more : Std.U64) :
-  Result (core.result.Result Std.U64 postings.Fault)
-  := do
-  let o ← lift (U64.checked_add total1 more)
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range)
-  | some s => ok (core.result.Result.Ok s)
-
-/-- [books::year::deflate_fine]:
-    Source: 'src/year.rs', lines 197:0-202:1 -/
-def year.deflate_fine
-  (cents : Std.U64) (level : Std.U64) : Result (Option Std.U64) := do
-  let o ← lift (U64.checked_mul cents year.FINE)
-  match o with
-  | none => ok none
-  | some fine => year.deflate_u fine level
-
 /-- [books::year::whole]:
     Source: 'src/year.rs', lines 205:0-210:1
     Visibility: public -/
@@ -5434,115 +5585,6 @@ def year.whole (fine : Std.U64) : Result Std.U64 := do
   match o with
   | none => ok 0#u64
   | some q => ok (UScalar.cast .U64 q)
-
-/-- [books::year::tally_payouts]: loop body 0:
-    Source: 'src/year.rs', lines 232:4-251:5
-    Visibility: public -/
-@[rust_loop_body]
-def year.tally_payouts_loop.body
-  (stock : Array Std.U64 2#usize) (bond : Array Std.U64 2#usize)
-  (cash : Array Std.U64 2#usize)
-  (payouts : Array (Array Std.U64 2#usize) 2#usize) (i : Std.Usize) :
-  Result (ControlFlow ((Array (Array Std.U64 2#usize) 2#usize) × Std.Usize)
-    ((Array (Array Std.U64 2#usize) 2#usize) × (Option postings.Fault)))
-  := do
-  if i < 2#usize
-  then
-    let a ← Array.index_usize payouts i
-    let i1 ← Array.index_usize a 0#usize
-    let i2 ← Array.index_usize stock i
-    let dividends ← year.add i1 i2
-    let i3 ← Array.index_usize a 1#usize
-    let i4 ← Array.index_usize bond i
-    let first ← year.add i3 i4
-    match dividends with
-    | core.result.Result.Ok d =>
-      match first with
-      | core.result.Result.Ok f =>
-        let i5 ← Array.index_usize cash i
-        let r ← year.add f i5
-        match r with
-        | core.result.Result.Ok interest =>
-          let a1 ←
-            Array.update payouts i (Array.make 2#usize [ d, interest ] : Array
-              Std.U64 2#usize)
-          let i6 ← i + 1#usize
-          ok (cont (a1, i6))
-        | core.result.Result.Err e => ok (done (payouts, some e))
-      | core.result.Result.Err _ =>
-        ok (done (payouts, some postings.Fault.Range))
-    | core.result.Result.Err _ =>
-      ok (done (payouts, some postings.Fault.Range))
-  else ok (done (payouts, none))
-
-/-- [books::year::tally_payouts]: loop 0:
-    Source: 'src/year.rs', lines 232:4-251:5
-    Visibility: public -/
-@[rust_loop]
-def year.tally_payouts_loop
-  (payouts : Array (Array Std.U64 2#usize) 2#usize)
-  (stock : Array Std.U64 2#usize) (bond : Array Std.U64 2#usize)
-  (cash : Array Std.U64 2#usize) (i : Std.Usize) :
-  Result ((Array (Array Std.U64 2#usize) 2#usize) × (Option postings.Fault))
-  := do
-  loop
-    (fun (payouts1, i1) => year.tally_payouts_loop.body stock bond cash
-      payouts1 i1)
-    (payouts, i)
-
-/-- [books::year::tally_payouts]:
-    Source: 'src/year.rs', lines 217:0-256:1
-    Visibility: public -/
-def year.tally_payouts
-  (payouts : Array (Array Std.U64 2#usize) 2#usize) (got : postings.Got)
-  (weights : year.Weights) (after : Std.U64) (before : Std.U64) :
-  Result ((core.result.Result Unit postings.Fault) × (Array (Array Std.U64
-    2#usize) 2#usize))
-  := do
-  let o ← year.deflate_fine got.stock after
-  match o with
-  | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
-  | some v =>
-    let o1 ← year.deflate_fine got.bond after
-    match o1 with
-    | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
-    | some v1 =>
-      let o2 ← year.deflate_fine got.interest before
-      match o2 with
-      | none => ok (core.result.Result.Err postings.Fault.Range, payouts)
-      | some v2 =>
-        let r ← year.divide v weights.stock
-        let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-        match cf with
-        | core.ops.control_flow.ControlFlow.Continue val =>
-          let r1 ← year.divide v1 weights.bond
-          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-          match cf1 with
-          | core.ops.control_flow.ControlFlow.Continue val1 =>
-            let r2 ← year.divide v2 weights.cash
-            let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
-            match cf2 with
-            | core.ops.control_flow.ControlFlow.Continue val2 =>
-              let (payouts1, fault) ←
-                year.tally_payouts_loop payouts val val1 val2 0#usize
-              match fault with
-              | none => ok (core.result.Result.Ok (), payouts1)
-              | some f => ok (core.result.Result.Err f, payouts1)
-            | core.ops.control_flow.ControlFlow.Break residual =>
-              let r3 ←
-                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                  Unit (core.convert.FromSame postings.Fault) residual
-              ok (r3, payouts)
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r2 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                Unit (core.convert.FromSame postings.Fault) residual
-            ok (r2, payouts)
-        | core.ops.control_flow.ControlFlow.Break residual =>
-          let r1 ←
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-              Unit (core.convert.FromSame postings.Fault) residual
-          ok (r1, payouts)
 
 /-- [books::year::view_payouts]: loop body 0:
     Source: 'src/year.rs', lines 271:4-276:1

@@ -1,8 +1,9 @@
 # SHA-256 of the proved Rust and of its translation, written by rust/extract.sh.
-"src/lib.rs" = "1762f9ffaf9b230bb9c7c2492942051f555e4f6f15bbe385375fd109356b9bce"
+"src/lib.rs" = "b54f0fed366144cd100639f9f75ac501e58dbba554493638163f6ba0df7d6027"
 "src/broker_cash.rs" = "777e8a79d86105b237bf05baefadcb114087dd5600ccc1936ee039bafa10a482"
 "src/rounding.rs" = "0430267e2f785181a531e63d449ea87e2769b0518004c444f1e1470047ef20f2"
 "src/basket.rs" = "bca94f39c5484d60d2dcd3af796552d6758d9735d6deaa34d050e3f4fb81fa48"
 "src/postings.rs" = "97788bdfb05d9e6bdc84ae7b37b708a2995e155844a8d6c86649479a1394a432"
 "src/year.rs" = "a772b3a390034591bf35d718d760c7ae3145c0a97870cb7acd664ccf487c34b1"
-"../Merrillfront/Core/Extracted/Books.lean" = "a513e44497e8f5e18b8ad79482d098954e00247936aee17b34747828b2048fa4"
+"src/ledger.rs" = "1a126caf44286b4cff476dca51b075fb33c1319cb9254fab05548137892b559e"
+"../Merrillfront/Core/Extracted/Books.lean" = "f4f1e44bf96114b2d33c74ea78d496b3e005392d4c06ba23d206e9980188c8e2"

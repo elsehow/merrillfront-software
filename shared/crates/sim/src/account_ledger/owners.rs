@@ -145,7 +145,7 @@ impl Ledger {
                 return Err("first death must name a joint filer".into());
             }
             if filers.died.is_some()
-                || event.month < self.tax_month
+                || event.month < self.state.who.tax_month
                 || filers.last_closed.is_some_and(|last| event.month <= last)
             {
                 return Err("first death cannot change a period already modeled".into());
@@ -195,7 +195,7 @@ impl Ledger {
         let fx = rate_of(self.usd_per_cad * level);
         for (book, price) in self.books.iter_mut().zip(self.price) {
             let gain = book.pass(decedent, &inheritances, deemed, quote_of(price), fx);
-            add_canadian(&mut self.gains, decedent, gain);
+            add_canadian(&mut self.state.tallies.gains, decedent, gain);
         }
         let mut cash = [0; 2];
         cash[survivor] = SHARE_UNITS as u64;

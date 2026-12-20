@@ -95,7 +95,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
     // The death month's income, divided before the transfer, stays theirs.
     near(book.payouts()[0][0], 22.5);
     near(book.payouts()[1][0], 67.5);
-    book.payouts = [[0; 2]; 2];
+    book.state.tallies.payouts = [[0; 2]; 2];
     book.grow([0.01, 0.]);
     assert_eq!(book.payouts()[0], [0., 0.]);
     // Ben's, all of it: 1% of the $8,190 of stock left.

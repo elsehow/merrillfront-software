@@ -205,7 +205,7 @@ fn scheduled_observer_refusal_keeps_the_closed_year_without_starting_january() {
         },
     );
     assert_eq!(result, Err(RunError::Policy("observer refusal")));
-    assert_eq!(b.tax_month, 12);
+    assert_eq!(b.state.who.tax_month, 12);
     assert_eq!(b.balances()[0], [0., 0., 6.]);
 }
 

@@ -754,6 +754,7 @@ impl Books {
 
 pub mod basket;
 pub mod broker_cash;
+pub mod ledger;
 pub mod postings;
 pub mod rounding;
 pub mod year;

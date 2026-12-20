@@ -130,7 +130,7 @@ impl Ledger {
         if f.monthly.is_none()
             || f.income.is_some()
             || f.last_closed.is_some()
-            || self.tax_month != 0
+            || self.state.who.tax_month != 0
         {
             return Err("select annual tax once at opening after monthly wages".into());
         }

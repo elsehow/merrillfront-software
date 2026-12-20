@@ -357,9 +357,9 @@ fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     let before = book.gains();
     // Payouts are whole cents already shared by the owners' units: a death
     // leaves them as they are.
-    book.payouts = [[1, 0], [2, 0]];
+    book.state.tallies.payouts = [[1, 0], [2, 0]];
     book.pass_at_death(5, 1.);
-    assert_eq!(book.payouts, [[1, 0], [2, 0]]);
+    assert_eq!(book.state.tallies.payouts, [[1, 0], [2, 0]]);
     assert_eq!(book.gains(), before);
 }
 
@@ -440,8 +440,8 @@ fn monthly_wages_replace_the_annual_estimate_and_reset_at_the_year_boundary() {
         cad: 0.,
     };
     let off = Wages::default();
-    book.gains[0] = [8_000_000, 0, 0];
-    annual.gains = book.gains;
+    book.state.tallies.gains[0] = [8_000_000, 0, 0];
+    annual.state.tallies.gains = book.state.tallies.gains;
     assert_ne!(
         book.tax_on_gains_to_date(1.),
         annual.tax_on_gains_to_date(1.)
