@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     portfolio_state::proved::{CANADA, SHARE_UNITS, US, day, to_cents, to_units},
-    realization::{Inheritance, is_long_term},
+    realization::{Inheritance, date_of, is_long_term},
 };
 use books::postings::{
     LotKey, convert, cost_of_a_share, sells_before, units_for, units_to_raise, worth,
@@ -22,12 +22,14 @@ use std::sync::{Arc, OnceLock};
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Scheduling {
-    pub(super) date: Date,
+    /// The day the lot was acquired, as `day` counts it (the date a step-up
+    /// may move); `date_of` gives the date back.
+    pub(super) day: u64,
     /// A sale takes the lot with the highest US cost of a share first: the
     /// price it was bought at, or stepped up to at a death, or for a lot held
     /// at the start its cost divided by its units, rounded to 1e-8 of a cent
     /// (`cost`, in the units of a quote). At an equal cost it takes the lot
-    /// acquired later (the `date` the ticket carries, which a step-up may
+    /// acquired later (the `day` the ticket carries, which a step-up may
     /// move), then the one `entered` later. No floating point; no Lean
     /// statement of the rule exists yet. The cost is set on receipt or at a
     /// step-up and a partial sale leaves it. The list is kept ascending by
@@ -42,7 +44,7 @@ impl Scheduling {
     fn key(&self) -> LotKey {
         LotKey {
             cost: self.cost,
-            day: day(self.date),
+            day: self.day,
             entered: self.entered,
         }
     }
@@ -229,14 +231,15 @@ impl Holdings {
         }
         let r = Arc::make_mut(&mut self.records[shard(pool)]);
         let slot = r.slots(holding);
-        assert!(r.acquire(holding, pool, day(date), q, 0, &basis.to_vec()));
+        let day = day(date);
+        assert!(r.acquire(holding, pool, day, q, 0, &basis.to_vec()));
         self.refresh(pool);
         let ticket = Ticket {
             holding,
             slot,
             pool,
             metadata: Scheduling {
-                date,
+                day,
                 cost,
                 entered: self.received,
             },
@@ -408,7 +411,7 @@ impl Holdings {
                 let pool = t.pool;
                 self.marks.take();
                 Self::refresh_totals(records, &mut self.pools[pool], &mut self.totals, pool);
-                let term = usize::from(is_long_term(t.metadata.date, date));
+                let term = usize::from(is_long_term(date_of(t.metadata.day), date));
                 for part in sold.proceeds {
                     let i = part.person;
                     let us = gain_of(part.shares, books::amount_of(i, &sold.costs[US]));
@@ -473,7 +476,7 @@ impl Holdings {
                 // The new key: the cost of a share moves toward the quote by
                 // the share, as the basis moves toward the value.
                 t.metadata.cost = step.basis(t.metadata.cost, quote).unwrap_or(u64::MAX);
-                step.date(&mut t.metadata.date);
+                step.start(&mut t.metadata.day);
                 r.rebase(US, heir, key, q, basis).expect("inherited lot");
             }
         }
@@ -780,7 +783,7 @@ mod tests {
         let mut h = Holdings::new(1, 0, &DEFAULT_SHARES);
         h.buy_real(1003., 0.9, 1., ymd(2026, 1, 1)).unwrap();
         h.buy_real(1005., 0.9, 1., ymd(2028, 1, 1)).unwrap();
-        assert_eq!(h.lots.last().unwrap().metadata.date, ymd(2028, 1, 1));
+        assert_eq!(h.lots.last().unwrap().metadata.day, day(ymd(2028, 1, 1)));
         assert_eq!(h.lots[0].metadata.cost, h.lots[1].metadata.cost);
     }
 
@@ -789,7 +792,7 @@ mod tests {
         h.lots
             .iter()
             .rev()
-            .map(|t| (t.metadata.cost, day(t.metadata.date), t.metadata.entered))
+            .map(|t| (t.metadata.cost, t.metadata.day, t.metadata.entered))
             .collect()
     }
 
