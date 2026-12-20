@@ -32,16 +32,20 @@ what has happened so far (`SoFar`), and chooses the actions.
   each kind of spending, paid and left unpaid (`Spent`); whether the
   basket was refused; each payment, each tax payment and each amount
   withheld at source (`Withheld`).
-* `step`: within the month, the basket first, through the books and the
+* `step`: within the month, the year before's assessment first, if every loss
+  of it is decided by the month's start, on the household as the month
+  begins; then the basket, through the books and the
   register beside them (`Household.trade`); then the contributions and the
   withdrawals, net of what is withheld (`Household.contribute`,
-  `Household.withdraw`); then the spending (`Household.spend`); then the
-  income, net of what is deferred and withheld (`Household.receive`); then
-  each life event, in date order (`Household.liveAll`); then the settling of
-  the matches whose period has closed, on the first day of the next month
-  (`Household.settle`); then the year before's assessment,
-  if every loss of it is now decided; then the month's tax payments, each
-  country's instalments and each balance due in it (`Household.payTaxes`).
+  `Household.withdraw`); then the income dated on or before the spending's
+  day, net of what is deferred and withheld (`Household.receive`); then the
+  tax carried unpaid from the months before and the tax due by that day, each
+  country's instalments and each balance (`Household.payTaxes`); then the
+  spending (`Household.spend`); then the rest of the income; then the rest of
+  the month's tax; then each life event, in date order (`Household.liveAll`);
+  then the settling of the matches whose period has closed, on the first day
+  of the next month (`Household.settle`). What a payment leaves unpaid is
+  carried, and demanded again first the next month.
 
 The step is never refused. A basket dated outside its month, or one the books
 refuse, is refused as a whole: it changes nothing, and the report says so.
@@ -389,7 +393,9 @@ spending, each paid and left unpaid; what of the action was refused
 (`Refused`); each payment to or from each person (`Payment`): income from outside, what each
 account earned on their shares, and each withdrawal, with its date, account
 and what it is; each payment toward each country's tax (`TaxPaid`): an
-instalment or a year's balance, what was due, paid, left unpaid and refunded;
+instalment or a year's balance, what was due, paid, left unpaid and refunded,
+the month's fresh dues in `taxes`, and in `arrears` each payment of what was
+carried unpaid from the months before;
 what the household contributed to its plans and withdrew from them, gross, in
 all; and each amount withheld at source toward each country's tax
 (`Withheld`), from pay and from withdrawals. A payment is the same in every country, so it is reported once, and each
@@ -407,6 +413,7 @@ structure Reported (Jurisdiction Person Account Item : Type) where
   withdrawn : ℕ
   fee : ℕ
   withheld : List (Withheld Jurisdiction Person)
+  arrears : List (TaxPaid Jurisdiction)
 
 namespace Reported
 
@@ -414,10 +421,10 @@ variable {Jurisdiction Person Account Item : Type} (r : Reported Jurisdiction Pe
 
 /-- The tax a month paid, toward every country: its tax payments, and what
 was withheld at source, which left the household with its payer. -/
-def taxPaid : ℕ := (r.taxes.map (·.spent.paid)).sum + (r.withheld.map (·.amount)).sum
+def taxPaid : ℕ := ((r.arrears ++ r.taxes).map (·.spent.paid)).sum + (r.withheld.map (·.amount)).sum
 
 /-- The tax a month had refunded, by every country. -/
-def refunded : ℕ := (r.taxes.map (·.refunded)).sum
+def refunded : ℕ := ((r.arrears ++ r.taxes).map (·.refunded)).sum
 
 /-- What a month moved country `j`'s cash plus cost by, as reported: what it
 stepped up and realized and the income paid in, gross, less what it denied

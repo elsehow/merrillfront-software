@@ -107,6 +107,17 @@ def TaxPaid.onAccount {Jurisdiction : Type} [DecidableEq Jurisdiction] (ps : Lis
     (j : Jurisdiction) (year : TaxYear) : ℕ :=
   ((ps.filter fun p => p.owed.jurisdiction = j ∧ p.owed.year = year ∧ p.owed.balance = false).map (·.spent.paid)).sum
 
+/-- **What is still owed on account of country `j`'s tax for `year`**, of
+the payments `owed`: the instalments carried. -/
+def TaxDue.onAccount {Jurisdiction : Type} [DecidableEq Jurisdiction] (owed : List (TaxDue Jurisdiction))
+    (j : Jurisdiction) (year : TaxYear) : ℕ :=
+  ((owed.filter fun d => d.jurisdiction = j ∧ d.year = year ∧ d.balance = false).map (·.amount.toNat)).sum
+
+/-- What of a payment is still owed once made: what was left unpaid of it,
+due again on `next`. -/
+def TaxPaid.left {Jurisdiction : Type} (next : Date) (p : TaxPaid Jurisdiction) : Option (TaxDue Jurisdiction) :=
+  if p.spent.unpaid = 0 then none else some { p.owed with amount := p.spent.unpaid, date := next }
+
 /-- **Tax withheld at source** from a payment to `person` on `date`, `amount`
 cents paid by the payer toward country `jurisdiction`'s tax for the year of
 the date, on account of it. -/
@@ -165,6 +176,10 @@ structure Household (Jurisdiction Person Account Security Wrapper Status Item Ca
   assessed : Jurisdiction → TaxYear → Option Assessment := fun _ _ => none
   /-- Every payment toward each country's tax, in the order made. -/
   taxPaid : List (TaxPaid Jurisdiction) := []
+  /-- Each payment toward a country's tax that fell due and is still owed,
+  what is left of it, in the order left: demanded again, first, the next month,
+  each dated the first day of the month in which it is demanded again. -/
+  owed : List (TaxDue Jurisdiction) := []
   /-- Every amount withheld at source toward each country's tax, in the order
   withheld. -/
   withheld : List (Withheld Jurisdiction Person) := []

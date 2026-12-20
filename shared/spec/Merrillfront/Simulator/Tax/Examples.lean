@@ -348,15 +348,15 @@ $46.55 + $2,198.60, holds $69,032.45. The engine assessed what the returns
 owe, and each person carries what they say, Ada her net tax owing. -/
 example : (report 0).taxes = [] ∧ (report 1).taxes = [instalment .canada (Date.mk 2026 12 15) 2_000_00] ∧
     (report 2).taxes = [instalment .us (Date.mk 2027 1 15) 50_00] ∧
-    (now 3).assessed .us 2026 = some ⟨246_55, 0, 246_55⟩ ∧ (now 3).assessed .canada 2026 = some ⟨24_801_40, 0, 31_88⟩ ∧
+    (now 4).assessed .us 2026 = some ⟨246_55, 0, 246_55⟩ ∧ (now 4).assessed .canada 2026 = some ⟨24_801_40, 0, 31_88⟩ ∧
     returns2026.due = 246_55 + 24_801_40 ∧ returns2026.refund = 0 ∧ (report 3).taxes = [] ∧
-    ((now 3).carried .ada).owing = 31_88 ∧
+    ((now 4).carried .ada).owing = 31_88 ∧
     (report 4).taxes = [⟨⟨.canada, 2027, Date.mk 2027 3 15, false, 7_97⟩, ⟨7_97, 0⟩, 0⟩] ∧
     (report 5).taxes = [⟨⟨.us, 2027, Date.mk 2027 4 15, false, 61_63⟩, ⟨61_63, 0⟩, 0⟩,
       ⟨⟨.us, 2026, Date.mk 2027 4 15, true, 46_55⟩, ⟨46_55, 0⟩, 0⟩,
       ⟨⟨.canada, 2026, Date.mk 2027 4 30, true, -2_198_60⟩, ⟨0, 0⟩, 2_198_60⟩] ∧
     (now 6).books.holdings.cash .checking = 69_032_45 ∧
-    (((now 3).carried .ada).foreign .general .canada).left = ((returns2026.carried .ada).foreign .general .canada).left := by
+    (((now 4).carried .ada).foreign .general .canada).left = ((returns2026.carried .ada).foreign .general .canada).left := by
   decide
 
 /-- Had Ada's 2025 net tax owing been $3,000 or less too, no Canadian
@@ -490,11 +490,13 @@ example :
 have been withheld by June 15, and the instalment would be the whole
 quarter, $11,000; the withholding then counts toward September's. -/
 example : (Laws.instalments june (law 2026) (law 2025) saver.assessed saver.taxPaid
-      ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))).map (·.amount) =
+      ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))
+      []).map (·.amount) =
       [11_000_00, 0] ∧
     (Laws.instalments (Date.mk 2026 9 1).toMonth (law 2026) (law 2025) saver.assessed
       (saver.taxPaid ++ [⟨⟨.us, 2026, Date.mk 2026 6 15, false, 11_000_00⟩, ⟨11_000_00, 0⟩, 0⟩])
-      ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))).map (·.amount) =
+      ([⟨.ben, .us, Date.mk 2026 6 30, 6_000_00⟩, ⟨.ada, .us, Date.mk 2026 6 30, 4_000_00⟩] : List (Withheld Country Person))
+      []).map (·.amount) =
       [1_000_00, 0] := by
   decide
 

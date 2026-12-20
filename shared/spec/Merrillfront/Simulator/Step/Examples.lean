@@ -315,17 +315,18 @@ example :
     sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -150_00⟩] := by
   decide
 
-/-- 2026 is assessed in January 2027, whose settling on February 1 is the first
-by which every 2026 loss is decided, their 30-day periods ending by January
-30: its returns owe nothing, as the household had only its losses. No tax was
+/-- 2026 is assessed at the start of February 2027, the first month start by
+which every 2026 loss is decided, their 30-day periods ending by January 30:
+its returns owe nothing, as the household had only its losses. No tax was
 assessed for 2025, so 2026's instalments, Canada's on December 15 and the
 US's on January 15, are nil, and nothing is paid in November, December or
 January. -/
 example : (report 0).taxes = [] ∧
     (report 1).taxes = [⟨⟨.canada, 2026, Date.mk 2026 12 15, false, 0⟩, ⟨0, 0⟩, 0⟩] ∧
     (report 2).taxes = [⟨⟨.us, 2026, Date.mk 2027 1 15, false, 0⟩, ⟨0, 0⟩, 0⟩] ∧
-    (now 3).assessed .us 2026 = some ⟨0, 0, 0⟩ ∧ (now 3).assessed .canada 2026 = some ⟨0, 0, 0⟩ ∧
-    Laws.assessing (Date.mk 2027 1 1).toMonth (law 2026) = true ∧ Laws.assessing december (law 2025) = false := by
+    (now 4).assessed .us 2026 = some ⟨0, 0, 0⟩ ∧ (now 4).assessed .canada 2026 = some ⟨0, 0, 0⟩ ∧
+    Laws.assessing (Date.mk 2027 2 1).toMonth (law 2026) = true ∧
+    Laws.assessing (Date.mk 2027 1 1).toMonth (law 2026) = false ∧ Laws.assessing december (law 2025) = false := by
   decide
 
 /-- January: settled on February 1, each spouse's loss is matched to Ben's TFSA

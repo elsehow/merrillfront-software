@@ -136,6 +136,7 @@ public import Merrillfront.Simulator.Ledger.Flows
 public import Merrillfront.Simulator.Ledger.Review
 public import Merrillfront.Simulator.Run.Examples
 public import Merrillfront.Simulator.Step.Parts
+public import Merrillfront.Simulator.Step.Passenger
 public import Merrillfront.Simulator.Step.Rebalance
 public import Merrillfront.Simulator.Step.Review
 public import Merrillfront.Simulator.Step.Spec

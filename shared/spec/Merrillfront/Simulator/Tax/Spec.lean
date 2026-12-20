@@ -27,7 +27,7 @@ What is proved, for any policy and any scenario:
 
 The step pays what the engine assesses, by what was withheld at source,
 instalments and a balance on the days each country's law says, or reports
-it unpaid (`step_tax`, `step_balance`), and paying it changes no record,
+it unpaid and carried (`step_tax`, `step_balance`, `step_owed`), and paying it changes no record,
 whatever the household elects (`step_records`). The engine also gives each
 country's base for the next year's instalments, from the year's returns and
 what was withheld.
