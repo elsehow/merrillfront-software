@@ -368,6 +368,10 @@ pub fn receive<S: Intake + PoolBook>(
     {
         return Err("scheduled holdings exceed the book range");
     }
+    // The lots received can no longer be counted, or no longer have room.
+    if index.received >= usize::MAX as u64 {
+        return Err("scheduled lots exceed the book range");
+    }
     let slot = records[shard(pool)].slots(holding);
     records[shard(pool)].acquire(holding, pool, day, q, basis);
     refresh(index, records, pool);

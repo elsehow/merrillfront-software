@@ -153,3 +153,5 @@ public import Merrillfront.Simulator.Ledger.Month
 public import Merrillfront.Simulator.Ledger.Posts
 public import Merrillfront.Simulator.Ledger.PayPosts
 public import Merrillfront.Simulator.Ledger.Total
+public import Merrillfront.Simulator.Ledger.Lots
+public import Merrillfront.Simulator.Ledger.LotsSale
