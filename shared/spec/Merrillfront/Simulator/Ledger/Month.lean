@@ -65,6 +65,9 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   rep_cash : ∀ lots b c, Rep lots (withCash b c) ↔ Rep lots b
   taxable : Fin N
   sleeve : Fin 2 → Sec
+  /-- The household bound a sleeve's passing at a death is proved for: the real lots `lots`, passing
+  the sleeve `sleeve` from the decedent `died`, with a deemed sale when `deemed`, at `quote`. -/
+  PassRange : L → Usize → Usize → Bool → U64 → Prop
 
 /-- The ledger's ghost state (cash, tallies, who, pay, annual, the lots book and the entries), the
 real lots `lots` the review, the payment and the death thread through, the agreements of the
@@ -521,8 +524,13 @@ and the gain the bequest returns is the Canadian gain the entries realize on the
 /-- What the death needs of its arguments: a decedent is one of the two owners. The shell's
 `decedent` is `filers.index(event.died)` among two filers (`owners.rs`), and `1 - decedent`
 would otherwise panic in its own code. -/
-def DeathPre (a : DeathArgs) : Prop :=
-  ∀ ev, a.death = some ev → ev.decedent.val < 2
+def DeathPre (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (s : MState M S) (a : DeathArgs) :
+    Prop :=
+  ∀ ev, a.death = some ev → ev.decedent.val < 2 ∧
+    ∀ q0 q1, a.quote.val = [q0, q1] →
+      M.PassRange s.lots 0#usize ev.decedent ev.deemed q0 ∧
+      ∀ g0 l1, BI.pass s.lots 0#usize ev.decedent ev.deemed q0 = Result.ok (g0, l1) →
+        M.PassRange l1 1#usize ev.decedent ev.deemed q1
 
 /-- The contract of the lots at a death. For lots in the invariant, a sleeve and a decedent among
 the two owners, the bequest returns and keeps the invariant (`pass`); and whenever it returns
@@ -532,11 +540,12 @@ that returns another gain, or loses a unit the books keep, violates it. -/
 structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) (canada : J)
     (person : Fin 2 → P) : Prop where
   pass : ∀ lots, M.LInv lots → ∀ (sleeve died : Usize) (deemed : Bool) (quote : U64),
-    sleeve.val < 2 → died.val < 2 →
+    sleeve.val < 2 → died.val < 2 → M.PassRange lots sleeve died deemed quote →
     ∃ (gain : I64) (lots' : L), BI.pass lots sleeve died deemed quote = Result.ok (gain, lots') ∧
       M.LInv lots'
   entries : ∀ lots, M.LInv lots → ∀ (sleeve died : Usize) (deemed : Bool) (quote : U64)
-    (_hs : sleeve.val < 2) (hd : died.val < 2) (gain : I64) (lots' : L),
+    (_hs : sleeve.val < 2) (hd : died.val < 2) (_hr : M.PassRange lots sleeve died deemed quote)
+    (gain : I64) (lots' : L),
     BI.pass lots sleeve died deemed quote = Result.ok (gain, lots') →
     ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
       ∃ (e : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : _),
@@ -546,7 +555,7 @@ structure BequestJournal (BI : books.ledger.Bequest L) (M : Spec J P Sec W N L) 
 /-- The death returns whenever the bequest does, and under its contract it does: the new real
 lots keep the invariant and the entries of the two sleeves land. -/
 theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledger.Bequest L)
-    (hb : BequestJournal BI M canada person) (s : MState M S) (a : DeathArgs) (hpre : DeathPre a) :
+    (hb : BequestJournal BI M canada person) (s : MState M S) (a : DeathArgs) (hpre : DeathPre BI M s a) :
     ∃ s', deathPhase BI s a = Result.ok s' := by
   unfold deathPhase
   cases hd : a.death with
@@ -562,13 +571,14 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     exact finish_returns s _ _ s.inv (([] : List (Books.Op J P (Fin N) Sec)), journal.books s.g)
       ⟨⟨0, rfl⟩, rfl, s.rep⟩
   | some ev =>
-    have hdl : ev.decedent.val < 2 := hpre ev hd
+    obtain ⟨hdl, hrange⟩ := hpre ev hd
     have hlen : a.quote.val.length = 2 := by simp
     obtain ⟨q0, q1, hq⟩ : ∃ q0 q1, a.quote.val = [q0, q1] := by
       rcases hv : a.quote.val with _ | ⟨q0, _ | ⟨q1, _ | ⟨x, t⟩⟩⟩ <;> simp [hv] at hlen
       exact ⟨q0, q1, rfl⟩
-    obtain ⟨g0, l1, h0, i1⟩ := hb.pass s.lots s.inv 0#usize ev.decedent ev.deemed q0 (by simp) hdl
-    obtain ⟨g1, l2, h1, i2⟩ := hb.pass l1 i1 1#usize ev.decedent ev.deemed q1 (by simp) hdl
+    obtain ⟨hp0, hp1⟩ := hrange q0 q1 hq
+    obtain ⟨g0, l1, h0, i1⟩ := hb.pass s.lots s.inv 0#usize ev.decedent ev.deemed q0 (by simp) hdl hp0
+    obtain ⟨g1, l2, h1, i2⟩ := hb.pass l1 i1 1#usize ev.decedent ev.deemed q1 (by simp) hdl (hp1 g0 l1 h0)
     obtain ⟨out, hout, hpost⟩ := spec_ok_val (ledger_pass_death_spec BI s.g.who s.g.tallies.gains
       s.lots a.month ev a.quote hdl q0 q1 hq g0 g1 l1 l2 h0 h1)
     rw [hout]
@@ -578,9 +588,9 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
     subst hl
     simp only [bind_ok]
     obtain ⟨e1, b1, k1, hr1, rep1, cash1, -⟩ := hb.entries s.lots s.inv 0#usize
-      ev.decedent ev.deemed q0 (by simp) hdl g0 l1 h0 (journal.books s.g) s.rep
+      ev.decedent ev.deemed q0 (by simp) hdl hp0 g0 l1 h0 (journal.books s.g) s.rep
     obtain ⟨e2, b2, k2, hr2, rep2, cash2, -⟩ := hb.entries l1 i1 1#usize ev.decedent
-      ev.deemed q1 (by simp) hdl g1 lots' h1 b1 rep1
+      ev.deemed q1 (by simp) hdl (hp1 g0 l1 h0) g1 lots' h1 b1 rep1
     exact finish_returns s _ _ i2 (e1 ++ e2, b2)
       ⟨⟨k1 + k2, by rw [Books.run_append, hr1]; simp [hr2]⟩,
         withCash_eq_self _ _ (by rw [cash2, cash1]; rfl), rep2⟩

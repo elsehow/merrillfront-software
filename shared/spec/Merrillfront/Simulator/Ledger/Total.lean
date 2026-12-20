@@ -39,7 +39,7 @@ The seven clauses, in the form each method really has:
   refusal or a payment returns and appends; the one outcome that does not is `Failure::Unfit`
   (a pretax withdrawal that does not fit the year's figures), which is `fail` in the model and a
   panic in the shell. The clause says so: `Unfit` is `fail`, every other outcome returns.
-* `pass_at_death`: no death returns the state itself; a death satisfying `DeathPre` returns.
+* `pass_at_death`: no death returns the state itself; a death satisfying `DeathPre` (a decedent among two owners, and the lots' passing in range) returns.
 
 What remains assumed, and nothing else:
 * `LotsJournal I U M` and `BequestJournal BI M canada person`: what the real taxable lot code
@@ -100,7 +100,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
     -- the death
     (∀ (s : MState M S) m lv d, C.death s m lv = Result.ok d →
       (d = none → (modelBook I BI AI C).pass_at_death s m lv = Result.ok s) ∧
-      ∀ a, d = some a → DeathPre a →
+      ∀ a, d = some a → DeathPre BI M s a →
         ∃ s', (modelBook I BI AI C).pass_at_death s m lv = Result.ok s' ∧
           (mjournal (M := M) (S := S)).appends s s') ∧
     -- the year's close
