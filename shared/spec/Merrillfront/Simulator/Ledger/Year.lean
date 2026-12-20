@@ -1163,11 +1163,12 @@ theorem arr_set (a : Array I64 3#usize) (t : Usize) (y : I64) (ht : t.val < 3) (
   · subst h; simp [Array.set_val_eq, ht]
   · simp [Array.set_val_eq, h, Ne.symm h]
 
-/-- The common body of `record`: a sale with a gain joins the tallies and its row is kept. -/
-theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
+/-- The common body of `record`: a sale with a gain joins the tallies and its row is kept. It needs
+room for one more row only in the rows of the owner it records for. -/
+theorem record_core_owner (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
     (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 3)
-    (room : ∀ v ∈ rows.val, v.length < Usize.max) :
+    (room : (rowsOf rows owner.val).length < Usize.max) :
     (do
       let a ← Array.index_usize gains owner
       let i ← Array.index_usize a term
@@ -1197,6 +1198,9 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
       (∀ k, rowsOf r.2 k = if k = owner.val then rowsOf rows k ++ [[us.val, ca.val]]
         else rowsOf rows k) ⦄ := by
   have hg : gains.val.length = 2 := by simp
+  have hrows : rows.val.length = 2 := by simp
+  have room' : (rows.val[owner.val]'(by omega)).val.length < Usize.max := by
+    simpa [rowsOf, List.getElem?_eq_getElem (show owner.val < rows.val.length by omega)] using room
   have hrow : ((gains.val)[owner.val]).val.length = 3 := by simp
   step as ⟨a, ha⟩
   step as ⟨x, hx⟩
@@ -1221,7 +1225,7 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
   step as ⟨a4, back1, h4, h5⟩
   step as ⟨a5, ha5⟩
   step as ⟨v, back2, h6, h7⟩
-  step with alloc.vec.Vec.push_spec v (Array.make 2#usize [us, ca]) (by rw [h6]; exact room _ (List.getElem_mem _)) as ⟨v1, hv1⟩
+  step with alloc.vec.Vec.push_spec v (Array.make 2#usize [us, ca]) (by rw [h6]; exact room') as ⟨v1, hv1⟩
   refine ⟨fun i j => ?_, fun k => ?_⟩
   · have cx : x.val = cell gains owner.val term.val := by
       subst hx ha
@@ -1261,7 +1265,43 @@ theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
       simp [rowsOf, Array.set_val_eq, hv1, ho, hr]
     · simp [rowsOf, Array.set_val_eq, hk, Ne.symm hk]
 
-
+/-- The common body of `record`, when every owner's rows have room for one more. -/
+theorem record_core (gains : Array (Array I64 3#usize) 2#usize)
+    (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
+    (owner term : Usize) (us ca : I64) (ho : owner.val < 2) (ht : term.val < 3)
+    (room : ∀ v ∈ rows.val, v.length < Usize.max) :
+    (do
+      let a ← Array.index_usize gains owner
+      let i ← Array.index_usize a term
+      let i1 ← lift (IScalar.cast .I128 i)
+      let i2 ← lift (IScalar.cast .I128 us)
+      let i3 ← i1 + i2
+      let i4 ← books.year.clamp i3
+      let (a1, index_mut_back) ← Array.index_mut_usize gains owner
+      let a2 ← Array.update a1 term i4
+      let gains1 := index_mut_back a2
+      let a3 ← Array.index_usize gains1 owner
+      let i5 ← Array.index_usize a3 2#usize
+      let i6 ← lift (IScalar.cast .I128 i5)
+      let i7 ← lift (IScalar.cast .I128 ca)
+      let i8 ← i6 + i7
+      let i9 ← books.year.clamp i8
+      let (a4, index_mut_back1) ← Array.index_mut_usize gains1 owner
+      let a5 ← Array.update a4 2#usize i9
+      let (v, index_mut_back2) ← Array.index_mut_usize rows owner
+      let v1 ←
+        alloc.vec.Vec.push v (Array.make 2#usize [ us, ca ] : Array I64 2#usize)
+      let gains2 := index_mut_back1 a5
+      let rows1 := index_mut_back2 v1
+      Result.ok (gains2, rows1) : Result ((Array (Array I64 3#usize) 2#usize) ×
+        (Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize))) ⦃ r =>
+      (∀ i j, cell r.1 i j = recordCells (cell gains) owner.val term.val us.val ca.val i j) ∧
+      (∀ k, rowsOf r.2 k = if k = owner.val then rowsOf rows k ++ [[us.val, ca.val]]
+        else rowsOf rows k) ⦄ := by
+  have hrows : rows.val.length = 2 := by simp
+  have at_owner := room _ (List.getElem_mem (show owner.val < rows.val.length by omega))
+  exact record_core_owner gains rows owner term us ca ho ht (by
+    simpa [rowsOf, List.getElem?_eq_getElem (show owner.val < rows.val.length by omega)] using at_owner)
 
 theorem record_spec (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)

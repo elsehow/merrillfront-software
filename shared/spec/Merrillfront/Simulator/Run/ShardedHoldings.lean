@@ -29,7 +29,7 @@ def saleBook : books.lots.SaleBook books.Books books.Sale where
     | none => .fail .panic
     | some receipt => .ok (receipt, after)
 
-private theorem choose_shares (full : Bool) (left held : U64) :
+theorem choose_shares (full : Bool) (left held : U64) :
     (if full then .ok held else if left >= held then .ok held else .ok left : Result U64)
       ⦃ qty => qty.val = if full then held.val else min left.val held.val ⦄ := by
   cases full
@@ -39,7 +39,7 @@ private theorem choose_shares (full : Bool) (left held : U64) :
     · simp [Nat.min_eq_left (show left.val ≤ held.val by scalar_tac)]
   · simp
 
-private theorem left_after (full : Bool) (left take : U64) (enough : full = false → take.val ≤ left.val) :
+theorem left_after (full : Bool) (left take : U64) (enough : full = false → take.val ≤ left.val) :
     (if full then .ok left else left - take : Result U64)
       ⦃ out => out.val = if full then left.val else left.val - take.val ⦄ := by
   cases full

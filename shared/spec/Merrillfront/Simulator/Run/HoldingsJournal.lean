@@ -15,7 +15,7 @@ open Aeneas Aeneas.Std RustBooks
 variable {W : Type} {r : books.Books} {b : RustSpecBooks 2 W}
 
 /-- The matching sweep is available and restores the account cash balances. -/
-private theorem sweep_cash (a : Acct) (slot shares proceeds : ℕ)
+theorem sweep_cash (a : Acct) (slot shares proceeds : ℕ)
     {sold : RustSpecBooks 2 W} {changes : Fin 2 → ℕ → Change}
     (accepted : b.sell a slot shares proceeds (fun _ => proceeds) = some (sold, changes)) :
     ∃ closing, sold.withdraw a proceeds = some closing ∧ closing.holdings.cash = b.holdings.cash := by
