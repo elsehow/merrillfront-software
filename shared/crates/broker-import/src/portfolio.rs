@@ -11,7 +11,6 @@ use regex::Regex;
 use rust_decimal::Decimal;
 use serde::Serialize;
 use serde_json::Value;
-use tax::us::cap_gains::{GainCharacter, classify_holding_period};
 
 use crate::flex::{self, add, sub, sum};
 use crate::{decimal, position_evidence, report_day, sha256};
@@ -52,20 +51,6 @@ pub struct RealizedTrade {
     pub broker_tax_character: Option<String>,
 }
 
-impl RealizedTrade {
-    fn long_term(&self) -> bool {
-        self.broker_tax_character.as_deref().map_or_else(
-            || {
-                classify_holding_period(
-                    self.holding_period_date.unwrap_or(self.open_date),
-                    self.trade_date,
-                ) == GainCharacter::LongTerm
-            },
-            |character| character == "LT",
-        )
-    }
-}
-
 #[derive(Debug, Serialize)]
 pub struct DividendPayment {
     pub symbol: String,
@@ -80,7 +65,6 @@ pub struct WashAdjustment {
     pub symbol: String,
     pub date: NaiveDate,
     pub amount: Decimal,
-    pub long_term: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -374,7 +358,6 @@ fn realized(
     let mut trades = Vec::<RealizedTrade>::new();
     let mut dividends = Vec::new();
     let mut wash = Vec::new();
-    let mut implicit_wash = Vec::new();
     for cells in rows {
         match cells.get(0) {
             Some("Symbol" | "AccountId" | "AccountID") => {
@@ -455,7 +438,6 @@ fn realized(
                 symbol: symbol.to_owned(),
                 date: report_day(row.need("TradeDate")?)?,
                 amount: row.amount("FifoPnlRealized")?,
-                long_term: character == Some("LT"),
             });
             continue;
         }
@@ -466,11 +448,11 @@ fn realized(
             {
                 let amount = row.amount("FifoPnlRealized")?;
                 if !amount.is_zero() {
-                    implicit_wash.push((
-                        symbol.to_owned(),
-                        report_day(row.need("TradeDate")?)?,
+                    wash.push(WashAdjustment {
+                        symbol: symbol.to_owned(),
+                        date: report_day(row.need("TradeDate")?)?,
                         amount,
-                    ));
+                    });
                 }
             }
             continue;
@@ -490,23 +472,6 @@ fn realized(
                 .then(|| report_day(adjusted))
                 .transpose()?,
             broker_tax_character: character.map(str::to_owned),
-        });
-    }
-    for (symbol, date, amount) in implicit_wash {
-        let long_term = trades
-            .iter()
-            .filter(|trade| {
-                trade.symbol == symbol
-                    && trade.realized_pnl < Decimal::ZERO
-                    && (trade.trade_date - date).num_days().abs() <= 30
-            })
-            .min_by_key(|trade| trade.realized_pnl)
-            .is_some_and(RealizedTrade::long_term);
-        wash.push(WashAdjustment {
-            symbol,
-            date,
-            amount,
-            long_term,
         });
     }
     Ok((trades, dividends, wash))

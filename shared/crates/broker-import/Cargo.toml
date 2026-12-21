@@ -18,7 +18,6 @@ serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 serde_yaml = "0.9"
 sha2.workspace = true
-tax = { path = "../tax" }
 
 [dev-dependencies]
 tempfile.workspace = true

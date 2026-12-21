@@ -133,14 +133,12 @@ class WashAdjustment:
     against the replacement purchase. The loss is not deductible this
     year — it lives in the replacement lot's basis instead (the positions
     export already shows that lot with the stepped-up basis and tacked
-    holding period) — so the YTD tax position must add it back. Character
-    follows the loss sale it reverses.
+    holding period) — so the YTD tax position must add it back.
     """
 
     symbol: str
     date: date
     amount: Decimal  # positive: the disallowed loss added back
-    long_term: bool
 
 
 @dataclass(frozen=True)
