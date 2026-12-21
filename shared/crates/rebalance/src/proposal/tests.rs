@@ -36,7 +36,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
         },
         "stock_buy": {"mark": stock_mark, "asset_class": "US", "exposure": us},
         "bond_buy": {"mark": bond_mark, "asset_class": "US", "exposure": us},
-        "recent_losses": {},
+        "realized_trades": [],
         "non_tradable": [],
         "sheltered": [],
         "composition": {
@@ -125,7 +125,7 @@ fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_bars_it_from_the_p
         ("OTHER", "2026-11-01", None),
     ] {
         let mut value = request("100.45", "100", "41.1237", "31.5695");
-        value["recent_losses"] = json!({symbol: [day]});
+        value["realized_trades"] = json!([{"symbol": symbol, "date": day, "result_usd": "-1"}]);
         let proposed = proposed(value.clone()).unwrap();
         assert!(
             proposed
@@ -153,7 +153,8 @@ fn a_loss_realized_on_a_purchase_fund_in_the_last_thirty_days_bars_it_from_the_p
 fn a_loss_on_a_security_that_lists_a_purchase_fund_bars_it_one_way_only() {
     let with = |replacements: Value| {
         let mut value = request("100.45", "100", "41.1237", "31.5695");
-        value["recent_losses"] = json!({"OTHER": ["2026-11-01"]});
+        value["realized_trades"] =
+            json!([{"symbol": "OTHER", "date": "2026-11-01", "result_usd": "-0.01"}]);
         value["rebalancing_rule"]["replacements"] = replacements;
         barred(value)
     };
@@ -476,11 +477,11 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
 }
 
 #[test]
-fn the_wire_operation_replies_with_the_basket_and_the_receipt_alone() {
+fn the_wire_operation_replies_with_the_basket_its_totals_and_the_receipt_alone() {
     let reply = run(&request("100.45", "100", "41.1237", "31.5695")).unwrap();
     let mut keys: Vec<_> = reply.as_object().unwrap().keys().cloned().collect();
     keys.sort();
-    assert_eq!(keys, ["basket", "receipt"]);
+    assert_eq!(keys, ["basket", "realized", "receipt"]);
     assert!(
         reply["basket"]["buys"]
             .as_array()
@@ -706,7 +707,8 @@ fn the_sheltered_accounts_are_required_and_their_exchanges_reach_the_books() {
     // A recent loss on NOTES bars the RRSP's purchase: the RRSP exchanges
     // nothing, and the proposal names the fund and the day it frees.
     let mut value = with_rrsp();
-    value["recent_losses"] = json!({"NOTES": ["2026-11-01"]});
+    value["realized_trades"] =
+        json!([{"symbol": "NOTES", "date": "2026-11-01", "result_usd": "-40"}]);
     let reply = run(&value).unwrap();
     assert_eq!(
         reply["basket"]["barred"],
@@ -854,13 +856,63 @@ fn offered_by_the_courier(request: &Request) -> Vec<(usize, bool)> {
     rows
 }
 
-/// `propose`'s reply when the courier chose the lots: the rule's view with the
-/// courier's offer, then the books.
-fn proposed_as_before(value: &Value) -> Result<Value, String> {
+/// The recent losses as the courier derived them before the rule did: for each
+/// realized trade at a loss, its day under its symbol, in the trades' order.
+fn losses_by_the_courier(value: &Value) -> BTreeMap<String, Vec<NaiveDate>> {
+    let mut losses = BTreeMap::<String, Vec<NaiveDate>>::new();
+    for trade in value["realized_trades"].as_array().unwrap() {
+        let result: Decimal = trade["result_usd"].as_str().unwrap().parse().unwrap();
+        if result < Decimal::ZERO {
+            let day = trade["date"].as_str().unwrap().parse().unwrap();
+            let symbol = trade["symbol"].as_str().unwrap().to_string();
+            losses.entry(symbol).or_default().push(day);
+        }
+    }
+    losses
+}
+
+/// `propose`'s reply when the courier chose the lots and derived the recent
+/// losses: the rule's view with the courier's offer and losses, then the
+/// books; and the totals the courier summed from the basket's sales.
+fn proposed_as_before(value: &Value) -> Result<(Value, [Decimal; 2]), String> {
     let request: Request = serde_json::from_value(value.clone()).unwrap();
-    let basket = rule::propose(offering(&request, &offered_by_the_courier(&request)))?;
-    let receipt = verify::finalize(verifier_request(request, &basket)?)?;
-    Ok(serde_json::to_value(Proposed { basket, receipt }).unwrap())
+    let mut facts = offering(&request, &offered_by_the_courier(&request));
+    facts.recent_losses = losses_by_the_courier(value);
+    let basket = rule::propose(facts)?;
+    let mut books = verifier_request(request, &basket)?;
+    books.recent_losses = losses_by_the_courier(value);
+    let receipt = verify::finalize(books)?;
+    let gain = |sale: &rule::Sale| sale.gain_usd;
+    let totals = [
+        basket
+            .sells
+            .iter()
+            .map(|s| (-gain(s)).max(Decimal::ZERO))
+            .sum(),
+        basket
+            .sells
+            .iter()
+            .map(|s| gain(s).max(Decimal::ZERO))
+            .sum(),
+    ];
+    let reply = json!({"basket": basket, "receipt": receipt});
+    Ok((reply, totals))
+}
+
+/// Realized trades of the invented symbols, at gains, at losses and at none,
+/// near the order or long before it.
+fn realized_trades(rng: &mut Rng) -> Value {
+    let symbols = ["AAA", "BBB", "CCC", "WORLD", "BONDS", "NOTES"];
+    let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
+    let trades: Vec<Value> = (0..rng.between(0, 4))
+        .map(|_| {
+            let day = as_of - chrono::Duration::days(rng.between(0, 90) as i64);
+            let result = ["-120.5", "-0.01", "0", "0.01", "75"][rng.between(0, 4) as usize];
+            json!({"symbol": symbols[rng.between(0, 5) as usize], "date": day.to_string(),
+                   "result_usd": result})
+        })
+        .collect();
+    json!(trades)
 }
 
 /// `invented_book` with lots the courier and the rule leave out: a lot with no
@@ -924,27 +976,98 @@ fn for_lots_of_whole_shares_propose_answers_as_when_the_courier_chose_them() {
         }
     }
     let named = fixtures.len();
-    let (mut rng, mut other) = (Rng(41), Rng(53));
+    let (mut rng, mut other, mut trades) = (Rng(41), Rng(53), Rng(59));
     for _ in 0..2_000 {
         fixtures.push(invented_book(&mut rng));
         fixtures.push(with_lots_left_out(&mut other));
     }
-    let (mut answered, mut left_out) = (0, 0);
+    for value in &mut fixtures[named..] {
+        value["realized_trades"] = realized_trades(&mut trades);
+    }
+    let (mut answered, mut left_out, mut losses, mut harvested) = (0, 0, 0, 0);
     for (case, value) in fixtures.iter().enumerate() {
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         assert!(request.lots.iter().all(|lot| lot.quantity >= Decimal::ONE));
         let before = proposed_as_before(value);
-        let now = proposed(value.clone()).map(|p| serde_json::to_value(p).unwrap());
-        assert_eq!(before, now, "case {case}: {value}");
-        if now.is_err() {
-            continue;
-        }
+        let now = proposed(value.clone());
+        let (before, now) = match (before, now) {
+            (Err(before), Err(now)) => {
+                assert_eq!(before, now, "case {case}: {value}");
+                continue;
+            }
+            (Ok(before), Ok(now)) => (before, now),
+            (before, now) => panic!("case {case}: {:?} {:?}: {value}", before.err(), now.err()),
+        };
+        let (reply, [lost, gained]) = before;
+        let totals = [now.realized.losses_usd, now.realized.gains_usd];
+        assert_eq!([lost, gained], totals, "case {case}: {value}");
+        let mut now = serde_json::to_value(now).unwrap();
+        now.as_object_mut().unwrap().remove("realized");
+        assert_eq!(reply, now, "case {case}: {value}");
         answered += 1;
         left_out += usize::from(offered(&request).unwrap().len() < request.lots.len());
+        losses += usize::from(!recent_losses(&request).is_empty());
+        harvested += usize::from(lost > Decimal::ZERO);
     }
     println!(
-        "{} requests ({named} named), {answered} answered, {left_out} of them leaving lots out",
+        "{} requests ({named} named), {answered} answered: {left_out} leaving lots out, \
+         {losses} with recent losses, {harvested} harvesting losses",
         fixtures.len()
     );
-    assert!(answered > 1_000 && left_out > 500, "{answered} {left_out}");
+    assert!(
+        answered > 1_000 && left_out > 500 && losses > 300 && harvested > 100,
+        "{answered} {left_out} {losses} {harvested}"
+    );
+}
+
+#[test]
+fn the_recent_losses_are_the_realized_trades_at_a_loss() {
+    let mut value = request("100.45", "100", "41.1237", "31.5695");
+    value["realized_trades"] = json!([
+        {"symbol": "AAA", "date": "2026-11-03", "result_usd": "-1"},
+        {"symbol": "WORLD", "date": "2026-11-02", "result_usd": "0"},
+        {"symbol": "AAA", "date": "2026-10-01", "result_usd": "-2"},
+        {"symbol": "WORLD", "date": "2026-11-04", "result_usd": "3"},
+        {"symbol": "BBB", "date": "2026-11-05", "result_usd": "-0.01"}]);
+    let request: Request = serde_json::from_value(value.clone()).unwrap();
+    let day = |text: &str| text.parse::<NaiveDate>().unwrap();
+    assert_eq!(
+        recent_losses(&request),
+        BTreeMap::from([
+            (
+                "AAA".to_string(),
+                vec![day("2026-11-03"), day("2026-10-01")]
+            ),
+            ("BBB".to_string(), vec![day("2026-11-05")]),
+        ])
+    );
+    // A gain or a result of nothing on a fund does not bar it.
+    assert!(barred(value.clone()).is_empty());
+    value["realized_trades"][1]["result_usd"] = json!("-0.01");
+    assert_eq!(barred(value), [("WORLD".into(), "2026-12-03".into())]);
+}
+
+#[test]
+fn the_reply_totals_the_gains_and_the_losses_of_the_sales() {
+    // Cash for 8,000 sells lot 1 at a loss, the closer to its cost, then
+    // some of lot 0 at a gain.
+    let mut value = request("100.45", "100", "41.1237", "31.5695");
+    value["lots"][1]["basis_usd"] = json!("4600");
+    value["cash_needed_usd"] = json!("8000");
+    value["review"] = json!(false);
+    let result = proposed(value).unwrap();
+    let gains: Vec<Decimal> = result.basket.sells.iter().map(|s| s.gain_usd).collect();
+    assert!(
+        gains.iter().any(|g| *g > Decimal::ZERO) && gains.iter().any(|g| *g < Decimal::ZERO),
+        "{gains:?}"
+    );
+    let total =
+        |sign: Decimal| -> Decimal { gains.iter().map(|g| (sign * g).max(Decimal::ZERO)).sum() };
+    assert_eq!(
+        result.realized,
+        Realized {
+            gains_usd: total(Decimal::ONE),
+            losses_usd: total(Decimal::NEGATIVE_ONE),
+        }
+    );
 }

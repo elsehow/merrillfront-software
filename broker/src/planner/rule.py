@@ -55,10 +55,6 @@ def propose(inputs, prices, quote_dates):
         raise ValueError('Frozen composition evidence differs from the source portfolio')
     symbols = {lot.symbol for lot in portfolio.lots} | {stock, bond}
     exposures = {symbol: mapping.get_exposure(symbol) for symbol in symbols}
-    recent_losses = {}
-    for trade in portfolio.realized_trades:
-        if trade.realized_pnl < 0:
-            recent_losses.setdefault(trade.symbol, []).append(trade.trade_date.isoformat())
     cash = portfolio.cash
     request = _wire(dict(
         schema_version=1, as_of=today.isoformat(),
@@ -78,7 +74,9 @@ def propose(inputs, prices, quote_dates):
                        exposure=exposures[stock]),
         bond_buy=dict(mark=prices[bond], asset_class=primary_class(bond, mapping),
                       exposure=exposures[bond]),
-        recent_losses=recent_losses,
+        # The rule takes the recent losses from these.
+        realized_trades=[dict(symbol=trade.symbol, date=trade.trade_date.isoformat(), result_usd=trade.realized_pnl)
+                         for trade in portfolio.realized_trades],
         non_tradable=sorted(NON_TRADABLE),
         # No sheltered account is stated, so the rule exchanges none and the
         # configuration's cash order names the taxable account alone.
@@ -86,7 +84,7 @@ def propose(inputs, prices, quote_dates):
         composition=packet['request'],
         tax=_tax_context(inputs.joint_tax, portfolio, [stock, bond]) if inputs.joint_tax is not None else None))
     reply = invoke('propose', request)
-    basket, receipt = reply['basket'], reply['receipt']
+    basket, realized, receipt = reply['basket'], reply['realized'], reply['receipt']
     if basket['rebalancing_rule_sha256'] != config.rebalancing_rule_sha256:
         raise ValueError('The rule ran a different rebalancing rule section than the configuration states')
     _check_receipt_status(receipt)
@@ -112,8 +110,8 @@ def propose(inputs, prices, quote_dates):
     plan = TradePlan(
         sells=tuple(sells), buys=buys,
         post_trade_allocation={k: float(v) for k, v in receipt['allocation'].items()},
-        total_losses_harvested=sum(max(-s.pnl, 0.0) for s in sells),
-        total_gains_realized=sum(max(s.pnl, 0.0) for s in sells),
+        total_losses_harvested=float(Decimal(realized['losses_usd'])),
+        total_gains_realized=float(Decimal(realized['gains_usd'])),
         transaction_cost=float(receipt['booking']['transaction_cost']),
         solver_status='rule', rule=dict(measures=basket['measures'], below_minimum=basket['below_minimum'],
                                         outside_company_limit=basket['outside_company_limit'],

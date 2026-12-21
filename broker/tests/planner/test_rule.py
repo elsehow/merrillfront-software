@@ -11,7 +11,7 @@ import pytest
 from src.planner import rule
 from tests.planner.composition_case import BOND, DAY
 from src.planner.composition_workflow import readiness
-from src.planner.types import TaxLot
+from src.planner.types import RealizedTrade, TaxLot
 from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
 OLD = date(2023, 1, 1)
@@ -50,6 +50,17 @@ def test_the_request_states_every_lot_and_the_rule_chooses_which_it_may_sell(cas
                                                      for s in ('INVENTED_A', 'INVENTED_B', *BUYS)}
 
 
+def test_the_request_states_the_realized_trades_as_read(case, monkeypatch):
+    # The rule takes the recent losses from them (`proposal::tests`).
+    trades = (RealizedTrade('INVENTED_A', DAY - timedelta(days=3), D(2), D('-4.5'), D(25), OLD),
+              RealizedTrade('VT', DAY - timedelta(days=9), D(1), D(3), D(7), OLD))
+    request = sent(case, monkeypatch, portfolio=replace(case.portfolio, realized_trades=trades))
+    assert 'recent_losses' not in request
+    assert request['realized_trades'] == [
+        dict(symbol='INVENTED_A', date='2026-10-25', result_usd='-4.5'),
+        dict(symbol='VT', date='2026-10-19', result_usd='3')]
+
+
 def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_review(case):
     prices = {s: D(10) for s in case.composition_policy.security_classes}
     dates = {s: DAY.isoformat() for s in prices}
@@ -62,6 +73,8 @@ def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_r
     assert [(o.symbol, o.shares) for o in orders] == [('VT', 59)]
     # The buy's value is the booked whole-cent amount at the mark.
     assert [b.dollars for b in plan.buys] == [590.0]
+    # The rule totals the sales' gains and losses: the sixty shares at 10 cost 300.
+    assert (plan.total_gains_realized, plan.total_losses_harvested) == (300.0, 0.0)
     # The basket is booked in the same call: the plan carries the verifier's receipt and the company review of it.
     assert plan.verification_receipt['status'] == 'limited' and not plan.verification_receipt['violations']
     assert plan.composition_review['result']['within_band']

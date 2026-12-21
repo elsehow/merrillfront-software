@@ -21,6 +21,16 @@ use crate::verify::{self, Receipt, TaxContext, Weights};
 #[cfg(test)]
 pub(crate) mod tests;
 
+/// A trade the broker reports as realized: its symbol, its date and its result
+/// in US dollars, a loss when negative.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RealizedTrade {
+    symbol: String,
+    date: NaiveDate,
+    result_usd: Decimal,
+}
+
 /// A fund the rule may buy, with its mark and how the books classify it.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -51,7 +61,8 @@ pub struct Request {
     /// The marks and classes of the rule's two funds.
     stock_buy: Fund,
     bond_buy: Fund,
-    recent_losses: BTreeMap<String, Vec<NaiveDate>>,
+    /// The trades the broker reports as realized, as read.
+    realized_trades: Vec<RealizedTrade>,
     non_tradable: BTreeSet<String>,
     /// Every sheltered account of the household, as the rule reads it.
     sheltered: Vec<rule::ShelteredAccount>,
@@ -62,7 +73,45 @@ pub struct Request {
 #[derive(Serialize)]
 pub struct Proposed {
     pub basket: Basket,
+    pub realized: Realized,
     pub receipt: Receipt,
+}
+
+/// The basket's sales in all, in US dollars: the gains they realize and the
+/// losses they harvest, each sale's result counted in one of them.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Realized {
+    pub gains_usd: Decimal,
+    pub losses_usd: Decimal,
+}
+
+impl Realized {
+    fn of(basket: &Basket) -> Self {
+        let (mut gains_usd, mut losses_usd) = (Decimal::ZERO, Decimal::ZERO);
+        for sale in &basket.sells {
+            gains_usd += sale.gain_usd.max(Decimal::ZERO);
+            losses_usd += (-sale.gain_usd).max(Decimal::ZERO);
+        }
+        Self {
+            gains_usd,
+            losses_usd,
+        }
+    }
+}
+
+/// The days of the losses realized, by symbol: each trade whose result is
+/// below zero, in the order the trades are stated.
+fn recent_losses(request: &Request) -> BTreeMap<String, Vec<NaiveDate>> {
+    let mut losses = BTreeMap::<String, Vec<NaiveDate>>::new();
+    for trade in &request.realized_trades {
+        if trade.result_usd < Decimal::ZERO {
+            losses
+                .entry(trade.symbol.clone())
+                .or_default()
+                .push(trade.date);
+        }
+    }
+    losses
 }
 
 /// Whether a sale of lot `at` at its mark is a loss in Canadian dollars
@@ -193,7 +242,7 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
         projection: request.composition.projection.clone(),
         lots,
         other_acquisitions,
-        recent_losses: request.recent_losses.clone(),
+        recent_losses: recent_losses(request),
         non_tradable: request.non_tradable.clone(),
         sheltered: request.sheltered.clone(),
         rebalancing_rule: request.rebalancing_rule.clone(),
@@ -223,14 +272,11 @@ pub(crate) fn verifier_request(
     basket: &Basket,
 ) -> Result<verify::Request, String> {
     let mut sells = Vec::with_capacity(basket.sells.len());
-    let (mut gains, mut losses) = (Decimal::ZERO, Decimal::ZERO);
     for sale in &basket.sells {
         let lot = request
             .lots
             .get(sale.lot)
             .ok_or_else(|| format!("the basket sells lot {}, which is not a lot", sale.lot))?;
-        gains += sale.gain_usd.max(Decimal::ZERO);
-        losses += (-sale.gain_usd).max(Decimal::ZERO);
         sells.push(verify::Sell {
             lot: sale.lot,
             lot_id: lot.lot_id.clone(),
@@ -302,6 +348,8 @@ pub(crate) fn verifier_request(
             }
         }
     }
+    let realized = Realized::of(basket);
+    let recent_losses = recent_losses(&request);
     let mut sheltered_acquisitions = vec![];
     for account in &request.sheltered {
         let last = &account.last_bought;
@@ -333,10 +381,10 @@ pub(crate) fn verifier_request(
         frozen_marks: Some(marks),
         fees: request.rebalancing_rule.fees.clone(),
         reported: verify::Reported {
-            gross_gains: gains,
-            gross_losses: losses,
+            gross_gains: realized.gains_usd,
+            gross_losses: realized.losses_usd,
         },
-        recent_losses: request.recent_losses,
+        recent_losses,
         sheltered_trades,
         sheltered_acquisitions,
         withdrawals: basket
@@ -361,5 +409,10 @@ pub(crate) fn verifier_request(
 pub fn propose(request: Request) -> Result<Proposed, String> {
     let basket = rule::propose(rule_request(&request)?)?;
     let receipt = verify::finalize(verifier_request(request, &basket)?)?;
-    Ok(Proposed { basket, receipt })
+    let realized = Realized::of(&basket);
+    Ok(Proposed {
+        basket,
+        realized,
+        receipt,
+    })
 }

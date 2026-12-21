@@ -228,7 +228,9 @@ will not sell (an index out of range is refused); the policy's
 reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
 `sheltered`, `cash_order` and `replacements`; every field is required and an unknown one is
 refused); the two purchase funds as `{mark, asset_class, exposure}`;
-`recent_losses` and `non_tradable`; the sheltered accounts (`sheltered`, above);
+`realized_trades`, the trades the broker reports as realized, each
+`{symbol, date, result_usd}` (one whose result is below zero is a loss realized
+on its date); `non_tradable`; the sheltered accounts (`sheltered`, above);
 the company evidence (`composition`, whose projection is the
 rule's household, whose instruments class every symbol and whose limit is the
 rule's company limit); and the tax context or null. The rule may sell every lot
@@ -239,7 +241,9 @@ one order, that has an identical twin (same symbol, reference, dates, quantity
 and cost). A bond lot is one classed as a bond. The lots it may not sell are
 other acquisitions, so their securities are never exited. The basket lists sales with their reason, purchases, stocks
 held back for the long-term rate, companies still outside the limit and symbols
-below the minimum order, and measures before and after. The receipt is the
+below the minimum order, and measures before and after. The reply's `realized`
+totals the basket's sales: `gains_usd`, the gains they realize, and
+`losses_usd`, the losses they harvest. The receipt is the
 review below, of the sales and purchases the basket lists, at the funds' marks.
 A rejected receipt is returned with the basket; the caller decides what to do
 with it. The basket carries `rebalancing_rule_sha256`, the digest of the section it
