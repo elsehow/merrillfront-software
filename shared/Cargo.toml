@@ -34,7 +34,6 @@ rand_chacha  = "0.3"
 toml         = "0.8"
 sha2         = "0.10"
 anyhow       = "1"
-csv          = "1"
 
 [profile.release]
 lto = "thin"
