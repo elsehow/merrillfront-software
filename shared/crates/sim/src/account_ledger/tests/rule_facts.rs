@@ -430,7 +430,8 @@ fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
     );
 }
 
-/// The basket for the full list, and for windows of `first` lots.
+/// The basket for the full list, and for windows of `first` lots of each
+/// sleeve, widened as the ledger widens them.
 fn both(
     l: &Ledger,
     stated: &Stated,
@@ -438,9 +439,9 @@ fn both(
     ask: (Decimal, Decimal, bool, bool),
 ) -> (Result<Basket, String>, (Result<Basket, String>, Windowing)) {
     let (month_target, cash_needed, review, invest_cash) = ask;
-    let mut sorted = [None, None];
-    let mut household = |offer: Offer| {
-        let facts = l.rule_facts(2, 1., stated, offer, &mut sorted)?;
+    let sorted = std::cell::RefCell::new([None, None]);
+    let household = |offer: Offer| {
+        let facts = l.rule_facts(2, 1., stated, offer, &mut sorted.borrow_mut())?;
         Ok(facts.household(
             section("750", invest_cash),
             Decimal::ONE,
@@ -451,7 +452,9 @@ fn both(
     };
     let full =
         household(Offer::ALL).and_then(|(h, _)| rule::propose(rule::Request::single_company(h)?));
-    (full, propose_windowed(first, l.lot_counts(), household))
+    let reach = |k, from, dollars| l.reach(k, &mut sorted.borrow_mut(), from, dollars);
+    let windowed = propose_windowed(l.lot_counts(), [first; 2], household, reach);
+    (full, windowed)
 }
 
 #[test]
@@ -495,7 +498,7 @@ fn a_windowed_basket_is_the_full_lists_basket() {
             let cash_needed = Decimal::new(draws.pick(800_000) as i64, 2);
             let review = draws.pick(2) == 0;
             let invest_cash = draws.pick(3) == 0;
-            for first in [2, FIRST_WINDOW] {
+            for first in [0, 2, FIRST_WINDOW] {
                 let (full, (windowed, how)) = both(
                     &l,
                     &stated,
@@ -512,11 +515,11 @@ fn a_windowed_basket_is_the_full_lists_basket() {
             }
         }
     }
-    // The test bites: windows that stood at once, widened windows, windows
-    // that reached every lot, barred funds, and baskets that sell.
+    // The test bites: windows that stood at once, widened windows, requests
+    // that offered every lot, barred funds, and baskets that sell.
     let seen = format!(
         "{cases} cases: {traded} trade, {at_first} at the first window, {widened} widened, \
-         {fallbacks} widened to every lot, {barred} with a fund barred"
+         {fallbacks} offered every lot, {barred} with a fund barred"
     );
     println!("{seen}");
     assert!(
@@ -692,14 +695,14 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
         return;
     }
     let target = d("0.6");
-    let mut sorted = [None, None];
-    let mut ask = |offer: Offer| {
-        let facts = l.rule_facts(month, 1., &l.stated, offer, &mut sorted)?;
-        Ok(facts.household(section.clone(), price_level, target, needed, review))
-    };
-    let full =
-        ask(Offer::ALL).and_then(|(h, _)| rule::propose_held(rule::Request::single_company(h)?));
-    let (windowed, how) = propose_windowed(FIRST_WINDOW, l.lot_counts(), ask);
+    let household =
+        |facts: Facts| facts.household(section.clone(), price_level, target, needed, review);
+    let full = l
+        .rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
+        .map(household)
+        .and_then(|(h, _)| rule::propose_held(rule::Request::single_company(h)?));
+    let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
+    let (windowed, how) = l.propose_month(month, 1., raise, household);
     let rounds = full
         .as_ref()
         .is_ok_and(|(_, held)| !held.in_rounds.is_empty());
@@ -860,6 +863,341 @@ fn timing_of_a_life_on_a_book_of_three_thousand_lots() {
     }
 }
 
+/// A household shaped like a real one: 2,800 taxable lots, all but five of
+/// stock in 270 pools at prices from 8 to 400 dollars, lots worth 15 to 1,500
+/// dollars with many small, one in seven with a part of a share and one in
+/// twenty under a share; five bond lots of the bond fund; four sheltered
+/// accounts; a narrow band. With `all_exchange` every sheltered account
+/// exchanges and a month's cash is raised from dozens of stock lots; without,
+/// only a small plan does and a review's band trade takes hundreds.
+fn shaped_book(draws: &mut Draws, invest_cash: bool, all_exchange: bool) -> Ledger {
+    let share_price_usd = [110., 70.];
+    let mut section = section("750", invest_cash);
+    let names = ["taxable", "plan", "plan2", "roth", "roth2"].map(String::from);
+    let exchanging = if all_exchange {
+        names[1..].to_vec()
+    } else {
+        vec![names[1].clone()]
+    };
+    section.sheltered.buy_stock_order = exchanging.clone();
+    section.sheltered.sell_stock_order = exchanging;
+    section.cash_order = names.to_vec();
+    section.band = serde_json::from_value(serde_json::json!({
+        "lower_trigger": "0.58", "lower_destination": "0.59",
+        "upper_destination": "0.61", "upper_trigger": "0.62"}))
+    .unwrap();
+    let mut positions = vec![held(0, Asset::Cash, 20_000.)];
+    for account in 1..5 {
+        let scale = if account == 1 && !all_exchange {
+            0.15
+        } else {
+            1.
+        };
+        positions.push(held(
+            account,
+            Asset::Stock,
+            scale * draws.real(100_000., 250_000.),
+        ));
+        positions.push(held(
+            account,
+            Asset::Bond,
+            scale * draws.real(40_000., 100_000.),
+        ));
+        positions.push(held(account, Asset::Cash, draws.real(0., 2_000.)));
+    }
+    let pools = 270;
+    let prices: Vec<f64> = (0..pools)
+        .map(|_| (draws.real(8., 400.) * 1e4).round() / 1e4)
+        .collect();
+    for i in 0..2_800i32 {
+        let (pool, price) = if i < 5 {
+            ("BONDS".to_string(), share_price_usd[BOND])
+        } else {
+            match draws.pick(pools as u64) {
+                0 => ("STOCKS".to_string(), share_price_usd[STOCK]),
+                p => (format!("POOL{p:03}"), prices[p as usize]),
+            }
+        };
+        let u = draws.real(0., 1.);
+        let value = if i < 5 {
+            draws.real(300., 900.)
+        } else {
+            15. * 100f64.powf(u * u)
+        };
+        let shares = match draws.pick(20) {
+            0 => Decimal::new(draws.pick(9_999) as i64 + 1, 4),
+            1..=3 => Decimal::from_f64_retain(value / price)
+                .unwrap()
+                .round_dp(4)
+                .max(d("0.0001")),
+            _ => Decimal::from((value / price).round().max(1.) as u64),
+        };
+        let acquired = Date::from_ymd(2005 + i % 25, 1 + draws.pick(12) as u32, 1).unwrap();
+        let cost = rust_decimal::prelude::ToPrimitive::to_f64(&shares).unwrap()
+            * price
+            * draws.real(0.5, 1.6);
+        let canadian = cost * draws.real(0.85, 1.15);
+        positions.push(lot_of(&pool, shares, price, cost, canadian, acquired));
+    }
+    let mut o = opening(positions);
+    o.share_price_usd = share_price_usd;
+    o.accounts = vec![
+        Treatment::Taxable,
+        Treatment::Pretax,
+        Treatment::Pretax,
+        Treatment::Roth,
+        Treatment::Roth,
+    ];
+    o.account_names = names.to_vec();
+    let funds = Some(["WORLD".to_string(), "AGG".to_string()]);
+    o.account_funds = vec![None, funds.clone(), funds.clone(), funds.clone(), funds];
+    o.dates_of_birth = vec![
+        Date::from_ymd(1960, 3, 1).unwrap(),
+        Date::from_ymd(1961, 3, 1).unwrap(),
+    ];
+    let rules = Rules {
+        stock_payout_yield: 0.018,
+        bond_payout_yield: 0.031,
+        cash_interest: 0.012,
+        inflation: 0.021,
+        ..rules_with(section)
+    };
+    household(&o, &rules).unwrap()
+}
+
+/// What a retired household's months need: spending, and a smaller income.
+fn retired_month(draws: &mut Draws) -> ([f64; 3], f64) {
+    let spending = [
+        draws.real(5_000., 9_000.),
+        draws.real(0., 3_000.),
+        draws.real(0., 1_000.),
+    ];
+    (spending, draws.real(1_000., 2_000.))
+}
+
+/// A month's windowed basket, how its windows went, and the full list's.
+type Decided = (
+    Result<Basket, String>,
+    Windowing,
+    Option<Result<Basket, String>>,
+);
+
+/// The month's rule decision on `l` as the order asks for it, and the full
+/// list's when `full`; `None` when the rule is not asked.
+fn month_decision(
+    l: &Ledger,
+    month: usize,
+    spending: [f64; 3],
+    income: f64,
+    full: bool,
+) -> Option<Decided> {
+    let needed = l.cash_needed(spending, income);
+    let review = l.reviews(month);
+    let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
+    let section = l.rules.rebalancing_rule.clone();
+    let cash = Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
+    let at_level = section.clone().at_price_level(price_level).unwrap();
+    if rule::idle(&at_level, cash, needed, review) {
+        return None;
+    }
+    let household =
+        |facts: Facts| facts.household(section.clone(), price_level, d("0.6"), needed, review);
+    let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
+    let (windowed, how) = l.propose_month(month, 1., raise, household);
+    let full = full.then(|| {
+        l.rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
+            .map(household)
+            .and_then(|(h, _)| rule::propose(rule::Request::single_company(h)?))
+    });
+    Some((windowed, how, full))
+}
+
+/// A retired household's `months` on `l`, the rule's way or main's, timed;
+/// with `each` called before each month the rule is asked.
+fn live_retired(
+    l: &mut Ledger,
+    seed: u64,
+    months: usize,
+    main_way: bool,
+    mut each: impl FnMut(&Ledger, usize, [f64; 3], f64),
+) -> f64 {
+    let mut draws = Draws(seed);
+    let mut secs = 0.;
+    for month in 0..months {
+        let (spending, income) = retired_month(&mut draws);
+        each(l, month, spending, income);
+        let start = std::time::Instant::now();
+        if main_way {
+            if l.reviews(month) {
+                let shift = l.nominal((0.6 - l.stock_share()) * l.total());
+                let quote = l.quotes();
+                let mut lots = Taxable {
+                    fx: rate_of(l.usd_per_cad),
+                    date: l.date(month),
+                    books: &mut l.books,
+                    gains: &mut l.state.tallies.gains,
+                    sales: &mut l.state.tallies.rows,
+                };
+                books::ledger::review(
+                    &mut l.state.cash,
+                    &mut l.state.who,
+                    &mut lots,
+                    l.taxable,
+                    month,
+                    quote,
+                    0,
+                    shift,
+                    &vec![1, 2, 3, 4],
+                    &vec![1, 2, 3, 4],
+                    0,
+                )
+                .unwrap();
+            }
+            l.cashflow(spending.iter().sum::<f64>() - income, 1., month)
+                .unwrap();
+        } else {
+            l.trade(month, 1., 0.6, spending, income).unwrap();
+            l.pay(month, income, spending[0], spending[1], spending[2])
+                .unwrap();
+        }
+        l.grow([draws.real(-0.05, 0.065), draws.real(-0.012, 0.016)]);
+        if l.closes_tax_year(month) {
+            l.close_tax_year(month, 1., false);
+        }
+        secs += start.elapsed().as_secs_f64();
+    }
+    secs
+}
+
+#[test]
+fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
+    // Two years of each real-shaped household: every month the rule is asked,
+    // the windowed basket is the full list's, mostly at the first request.
+    let (mut months, mut requests, mut fallbacks, mut sold) = (0, 0, 0, 0);
+    for all_exchange in [true, false] {
+        let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
+        live_retired(
+            &mut l,
+            0x5A9E_5EED,
+            24,
+            false,
+            |l, month, spending, income| {
+                if let Some((windowed, how, full)) =
+                    month_decision(l, month, spending, income, true)
+                {
+                    assert_eq!(full.unwrap(), windowed, "month {month}: {how:?}");
+                    months += 1;
+                    requests += how.calls;
+                    fallbacks += u32::from(how.fallback);
+                    sold += windowed.map_or(0, |b| b.sells.len());
+                }
+            },
+        );
+    }
+    let seen = format!("{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales");
+    println!("{seen}");
+    assert!(
+        months > 40 && sold > 1_000 && f64::from(requests) < 1.3 * f64::from(months),
+        "{seen}"
+    );
+}
+
+#[test]
+#[ignore = "a timing, run on its own"]
+fn timing_of_a_real_shaped_life() {
+    // Ten years of each real-shaped household, the rule's way and main's: the
+    // life's time, the requests and lots a called month, and where a
+    // request's time goes.
+    use std::time::Instant;
+    let months = 120;
+    for (all_exchange, invest_cash) in [(true, false), (true, true), (false, false), (false, true)]
+    {
+        let book = shaped_book(&mut Draws(0x5A9E_0001), invest_cash, all_exchange);
+        let mut main = book.clone();
+        let main_secs = live_retired(&mut main, 0x5A9E_5EED, months, true, |_, _, _, _| {});
+        let mut l = book.clone();
+        let secs = live_retired(&mut l, 0x5A9E_5EED, months, false, |_, _, _, _| {});
+        let t = &l.rule;
+        println!(
+            "all exchange {all_exchange}, invest_cash {invest_cash}: {:.1} ms a life, main's way \
+             {:.1} ms ({:.1}x); {} called, {:.2} requests and {:.2} widenings a called month, \
+             fallbacks in {:.1}%, {} refused, lots {:?} at the end",
+            1e3 * secs,
+            1e3 * main_secs,
+            secs / main_secs,
+            t.calls,
+            f64::from(t.requests) / f64::from(t.calls.max(1)),
+            f64::from(t.widened) / f64::from(t.calls.max(1)),
+            100. * f64::from(t.fallbacks) / f64::from(t.calls.max(1)),
+            t.refusals.values().sum::<u32>(),
+            l.lot_counts(),
+        );
+        // Each called month's last request again, in parts.
+        let (mut parts, mut offered, mut called) = ([0.; 3], [0usize; 2], 0);
+        let mut l = book;
+        live_retired(
+            &mut l,
+            0x5A9E_5EED,
+            months,
+            false,
+            |l, month, spending, income| {
+                let needed = l.cash_needed(spending, income);
+                let review = l.reviews(month);
+                let section = l.rules.rebalancing_rule.clone();
+                let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
+                let cash = Decimal::from_i128_with_scale(
+                    i128::from(l.state.cash.accounts[l.taxable].cash),
+                    2,
+                );
+                let at_level = section.clone().at_price_level(price_level).unwrap();
+                if rule::idle(&at_level, cash, needed, review) {
+                    return;
+                }
+                let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
+                let household = |facts: Facts| {
+                    facts.household(section.clone(), price_level, d("0.6"), needed, review)
+                };
+                // The offer of the month's last request.
+                let last = std::cell::Cell::new(Offer::ALL);
+                let _ = l.propose_month(month, 1., raise, |facts| {
+                    last.set(Offer([false, true].map(|bond| {
+                        Some(facts.lots.iter().filter(|lot| lot.bond == bond).count())
+                    })));
+                    household(facts)
+                });
+                let offer = last.get();
+                let start = Instant::now();
+                let facts = l
+                    .rule_facts(month, 1., &l.stated, offer, &mut [None, None])
+                    .unwrap();
+                for lot in &facts.lots {
+                    offered[usize::from(lot.bond)] += 1;
+                }
+                let (household, _) = household(facts);
+                let built = Instant::now();
+                let request = rule::Request::single_company(household).unwrap();
+                let asked = Instant::now();
+                let _ = rule::propose_held(request);
+                let done = Instant::now();
+                parts[0] += (built - start).as_secs_f64();
+                parts[1] += (asked - built).as_secs_f64();
+                parts[2] += (done - asked).as_secs_f64();
+                called += 1;
+            },
+        );
+        let n = f64::from(called.max(1));
+        println!(
+            "  a request, ms: facts {:.3}, request {:.3}, rule {:.3}; {:.0} stock and {:.1} bond \
+             lots offered",
+            1e3 * parts[0] / n,
+            1e3 * parts[1] / n,
+            1e3 * parts[2] / n,
+            offered[0] as f64 / n,
+            offered[1] as f64 / n,
+        );
+    }
+}
+
 #[test]
 #[ignore = "a timing, run on its own"]
 fn timing_on_a_book_of_three_thousand_lots() {
@@ -871,16 +1209,23 @@ fn timing_on_a_book_of_three_thousand_lots() {
     for (review, needed) in [(true, Decimal::ZERO), (false, Decimal::from(9_000))] {
         let ask = |offer: Offer, sorted: &mut Sorted| {
             let facts = l.rule_facts(2, 1., &l.stated, offer, sorted)?;
-            Ok(facts.household(section("750", false), price_level, d("0.6"), needed, review))
+            Ok::<_, String>(facts.household(
+                section("750", false),
+                price_level,
+                d("0.6"),
+                needed,
+                review,
+            ))
         };
         let start = Instant::now();
         let mut how = Windowing::default();
+        let raise = f64::try_from(needed).unwrap();
         for _ in 0..runs {
-            let mut sorted = [None, None];
-            how = propose_windowed(FIRST_WINDOW, l.lot_counts(), |offer| {
-                ask(offer, &mut sorted)
-            })
-            .1;
+            how = l
+                .propose_month(2, 1., raise, |facts| {
+                    facts.household(section("750", false), price_level, d("0.6"), needed, review)
+                })
+                .1;
         }
         let window = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
         let start = Instant::now();
@@ -1051,15 +1396,16 @@ fn behave(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> Behaviour
             let needed = l.cash_needed(spending, income);
             let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
             let section = l.rules.rebalancing_rule.clone();
-            let mut sorted = [None, None];
-            let mut acquired = BTreeMap::new();
-            let (basket, _) = propose_windowed(FIRST_WINDOW, l.lot_counts(), |offer| {
-                let facts = l.rule_facts(month, 1., &l.stated, offer, &mut sorted)?;
+            let acquired = std::cell::RefCell::new(BTreeMap::new());
+            let (basket, _) = l.propose_month(month, 1., 0., |facts| {
                 for lot in &facts.lots {
-                    acquired.insert(lot.lot, (lot.acquired, lot.bond));
+                    acquired
+                        .borrow_mut()
+                        .insert(lot.lot, (lot.acquired, lot.bond));
                 }
-                Ok(facts.household(section.clone(), price_level, d("0.6"), needed, review))
+                facts.household(section.clone(), price_level, d("0.6"), needed, review)
             });
+            let acquired = acquired.into_inner();
             let today = l.date(month);
             let today = NaiveDate::from_ymd_opt(today.year(), today.month(), today.day()).unwrap();
             let real = |usd: Decimal| usd.to_f64().unwrap() / level;

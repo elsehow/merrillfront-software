@@ -52,10 +52,17 @@
 //! stopped over every lot, before any lot outside the window, so each round's
 //! basket, and what the gate refused of it, is the full list's.
 //!
-//! The first request offers no taxable lot. A sleeve whose window does not
-//! stand is offered its nearest [`FIRST_WINDOW`] lots, then twice as many each
-//! time it does not stand again; after a refusal the request is asked again
-//! with every lot. Each sleeve's lots are put in order of their distance once
+//! The first request offers the nearest lots whose whole shares are worth half
+//! again the cash the month needs beyond the taxable account's cash: of the
+//! bond lots, which the rule sells for cash first, and of the stock lots, for
+//! what all the bond lots would not raise; at least [`FIRST_WINDOW`] of them,
+//! and none of a sleeve that need raise nothing.
+//! A sleeve whose window does not stand is offered, beyond its window, the
+//! next lots whose whole shares are worth half again the most a walk over it
+//! still wanted when it ran out, and never fewer than twice as many lots as
+//! before; after a refusal the request is asked again with every lot. Only a
+//! sleeve that does not stand is widened: one offered whole stands. Each
+//! sleeve's lots are put in order of their distance once
 //! a month, the first time a window needs them.
 use super::holdings::LotView;
 use super::{BOND, Date, Ledger, Opening, STOCK, Treatment, rate_of};
@@ -69,6 +76,7 @@ use rebalance::rule::{
     ShelteredAccount,
 };
 use rust_decimal::Decimal;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The decimal places of a lot's share count.
@@ -170,11 +178,13 @@ pub(crate) fn place_of(reference: usize) -> (usize, usize) {
     (reference % 2, reference / 2)
 }
 
-/// A taxable lot as it stands, and its distance.
+/// A taxable lot as it stands, its distance, and its whole shares' worth in
+/// dollars at the quote.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Near {
     view: LotView,
     distance: f64,
+    whole_usd: f64,
 }
 
 /// Each sleeve's lots, nearest first and then by place, made the first time a
@@ -260,8 +270,9 @@ impl Facts {
 }
 
 /// How a windowed proposal went: the requests decided, the windows widened,
-/// whether a sleeve's window was widened to every lot, and whether a refused
-/// windowed request was asked again with every lot.
+/// whether a request offered every lot of a household holding more than a
+/// first window of them, and whether a refused windowed request was asked
+/// again with every lot.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Windowing {
     pub(crate) calls: u32,
@@ -270,28 +281,35 @@ pub(crate) struct Windowing {
     pub(crate) refused: bool,
 }
 
-/// The lots a sleeve is first offered when its walk runs out with none.
+/// The fewest lots a window offers when it offers any.
 pub(crate) const FIRST_WINDOW: usize = 16;
 
+/// A window covers half again the dollars it is sized for.
+const MARGIN: f64 = 1.5;
+
 /// The rule's basket for the household `ask` gives for an offer: first with
-/// no taxable lot, then with the nearest `first` lots of each sleeve whose
-/// window did not stand, doubled each time it does not stand again, and with
+/// the `first` nearest lots of each sleeve, then, for each sleeve whose window
+/// did not stand, with as many as `reach` gives for it, its lots offered and
+/// the most a walk over it still wanted, and at least twice as many, and with
 /// every lot after a refusal. `lots` is each sleeve's number of lots; a window
 /// that reaches it is the full list.
 pub(crate) fn propose_windowed(
-    first: usize,
     lots: [usize; 2],
+    first: [usize; 2],
     mut ask: impl FnMut(Offer) -> Result<(PooledHousehold, Window), String>,
+    mut reach: impl FnMut(usize, usize, f64) -> usize,
 ) -> (Result<Basket, String>, Windowing) {
     let mut how = Windowing::default();
+    let many = lots[STOCK] + lots[BOND] > FIRST_WINDOW;
     let mut decide = |offer: Offer, how: &mut Windowing| {
         how.calls += 1;
+        how.fallback |= many && offer == Offer::ALL;
         let (household, window) = ask(offer)?;
         let (basket, held) = rule::propose_held(rule::Request::single_company(household)?)?;
         Ok::<_, String>((basket, held, window))
     };
     let whole = |n: usize, k: usize| (n < lots[k]).then_some(n);
-    let mut sizes = [whole(0, STOCK), whole(0, BOND)];
+    let mut sizes = [whole(first[STOCK], STOCK), whole(first[BOND], BOND)];
     loop {
         let offer = Offer(sizes);
         let (basket, held, window) = match decide(offer, &mut how) {
@@ -308,11 +326,14 @@ pub(crate) fn propose_windowed(
             return (Ok(basket), how);
         }
         how.widened += 1;
+        let wanted = [basket.exhausted.stock_usd, basket.exhausted.bonds_usd];
         for k in [STOCK, BOND] {
             if !holds[k] {
-                sizes[k] = sizes[k]
-                    .and_then(|n| whole(if n == 0 { first } else { n.saturating_mul(2) }, k));
-                how.fallback |= sizes[k].is_none();
+                sizes[k] = sizes[k].and_then(|n| {
+                    let wanted = f64::try_from(wanted[k]).unwrap_or(f64::INFINITY);
+                    let more = reach(k, n, wanted);
+                    whole(more.max(n.saturating_mul(2)).max(FIRST_WINDOW), k)
+                });
             }
         }
     }
@@ -332,6 +353,85 @@ fn scaled(a: u64, b: u64, c: u64) -> u128 {
 }
 
 impl Ledger {
+    /// The rule's basket for `month` at the exchange level `level`, offered
+    /// windows of the taxable lots as [`propose_windowed`] widens them, the
+    /// first sized for `raise` dollars of sales, with `household` making the
+    /// request of each offer's facts.
+    pub(crate) fn propose_month(
+        &self,
+        month: usize,
+        level: f64,
+        raise: f64,
+        household: impl Fn(Facts) -> (PooledHousehold, Window),
+    ) -> (Result<Basket, String>, Windowing) {
+        let sorted: RefCell<Sorted> = RefCell::new([None, None]);
+        let reach = |k: usize, from: usize, dollars: f64| {
+            self.reach(k, &mut sorted.borrow_mut(), from, dollars)
+        };
+        // The rule raises cash from the bond lots first, then from stock.
+        let bonds = self.whole_worth(BOND, &mut sorted.borrow_mut());
+        let first = [(STOCK, raise - bonds), (BOND, raise)].map(|(k, dollars)| {
+            if dollars > 0. {
+                reach(k, 0, dollars).max(FIRST_WINDOW)
+            } else {
+                0
+            }
+        });
+        let ask = |offer: Offer| {
+            let facts =
+                self.rule_facts(month, level, &self.stated, offer, &mut sorted.borrow_mut())?;
+            Ok(household(facts))
+        };
+        propose_windowed(self.lot_counts(), first, ask, reach)
+    }
+
+    /// The number of `k`'s nearest lots that reach, beyond the first `from`,
+    /// lots whose whole shares are worth half again `dollars`, or all of them.
+    pub(crate) fn reach(&self, k: usize, sorted: &mut Sorted, from: usize, dollars: f64) -> usize {
+        if dollars <= 0. {
+            return from;
+        }
+        let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
+        let (mut n, mut worth) = (from, 0.);
+        while n < near.len() && worth < MARGIN * dollars {
+            worth += near[n].whole_usd;
+            n += 1;
+        }
+        n
+    }
+
+    /// The worth in dollars of the whole shares of a sleeve's lots.
+    fn whole_worth(&self, k: usize, sorted: &mut Sorted) -> f64 {
+        let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
+        near.iter().map(|lot| lot.whole_usd).sum()
+    }
+
+    /// A sleeve's lots, nearest their cost first and then by place.
+    fn near_lots(&self, k: usize) -> Vec<Near> {
+        let quote = self.quotes()[k];
+        // The sleeve's price, in cents per share unit.
+        let price = quote as f64 / 1e16;
+        let mut all: Vec<Near> = self.books[k]
+            .lot_views()
+            .map(|view| {
+                let units = view.units[0] + view.units[1];
+                let cost = (view.basis[0] + view.basis[1]) as f64 / units as f64;
+                let share = self.share_ticks[view.pool] * super::UNITS_PER_TICK;
+                Near {
+                    distance: (cost - price).abs(),
+                    whole_usd: (units - units % share) as f64 * price / 100.,
+                    view,
+                }
+            })
+            .collect();
+        all.sort_by(|a, b| {
+            a.distance
+                .total_cmp(&b.distance)
+                .then(a.view.place.cmp(&b.view.place))
+        });
+        all
+    }
+
     /// The price of a share of `pool` at its sleeve's `quote`, exact.
     fn pool_price(&self, quote: u64, pool: usize) -> Decimal {
         let scaled = i128::from(quote) * i128::from(self.share_ticks[pool]);
@@ -380,26 +480,7 @@ impl Ledger {
                 None => (book.lot_views().collect(), None),
                 Some(0) => (vec![], Some(f64::NEG_INFINITY)),
                 Some(n) => {
-                    let near = sorted[k].get_or_insert_with(|| {
-                        let distance = |v: &LotView| {
-                            let cost =
-                                (v.basis[0] + v.basis[1]) as f64 / (v.units[0] + v.units[1]) as f64;
-                            (cost - price).abs()
-                        };
-                        let mut all: Vec<Near> = book
-                            .lot_views()
-                            .map(|view| Near {
-                                distance: distance(&view),
-                                view,
-                            })
-                            .collect();
-                        all.sort_by(|a, b| {
-                            a.distance
-                                .total_cmp(&b.distance)
-                                .then(a.view.place.cmp(&b.view.place))
-                        });
-                        all
-                    });
+                    let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
                     // Offered every lot, the sleeve is whole.
                     if n >= near.len() {
                         (near.iter().map(|lot| lot.view).collect(), None)

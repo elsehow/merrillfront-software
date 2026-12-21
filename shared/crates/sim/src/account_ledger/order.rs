@@ -23,7 +23,7 @@
 //!   purchase's cost at the mark, every sheltered account's change of cash,
 //!   and every withdrawal's withholding and net. A difference is an error
 //!   that ends the path, not a month without trade.
-use super::rule_facts::{FIRST_WINDOW, Sorted, place_of, propose_windowed};
+use super::rule_facts::place_of;
 use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
 use books::ledger::{self, Executed, Order};
 use books::lots::Pick;
@@ -42,8 +42,9 @@ pub struct RuleMonth {
     /// The rule's reason, when it refused; nothing traded.
     pub refusal: Option<String>,
     /// Requests the rule decided, windows of lots it was asked again with
-    /// because a window did not stand, whether a window grew to every lot,
-    /// and whether a refused window was asked again with every lot.
+    /// because a window did not stand, whether a request offered every lot
+    /// of a household holding more than a first window of them, and whether
+    /// a refused window was asked again with every lot.
     pub requests: u32,
     pub widened: u32,
     pub fallback: bool,
@@ -172,10 +173,10 @@ impl Ledger {
         if !rule::idle(&at_level, cash, needed, review) {
             record.called = true;
             let month_target = Decimal::from_i128_with_scale((target * 1e6).round() as i128, 6);
-            let mut sorted: Sorted = [None, None];
-            let (basket, how) = propose_windowed(FIRST_WINDOW, self.lot_counts(), |offer| {
-                let facts = self.rule_facts(month, level, &self.stated, offer, &mut sorted)?;
-                Ok(facts.household(section.clone(), price_level, month_target, needed, review))
+            // The cash the month needs from sales, beyond the taxable cash.
+            let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap_or(0.);
+            let (basket, how) = self.propose_month(month, level, raise, |facts| {
+                facts.household(section.clone(), price_level, month_target, needed, review)
             });
             record.requests = how.calls;
             record.widened = how.widened;
