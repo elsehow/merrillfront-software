@@ -1316,9 +1316,10 @@ fn small_lots(l: &Ledger) -> (f64, usize, f64) {
     for k in [STOCK, BOND] {
         for v in l.books[k].lot_views() {
             let units = v.units[0] + v.units[1];
-            let part = units % books::ledger::WHOLE;
+            let share = l.share_ticks[v.pool] * super::UNITS_PER_TICK;
+            let part = units % share;
             fractions += l.real(worth(part, quotes[k]).unwrap() as i64);
-            if units < books::ledger::WHOLE {
+            if units < share {
                 value += l.real(worth(units, quotes[k]).unwrap() as i64);
                 count += 1;
             }
