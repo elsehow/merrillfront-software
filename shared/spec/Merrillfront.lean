@@ -179,6 +179,8 @@ public import Merrillfront.Simulator.Ledger.TieDeathSpec
 public import Merrillfront.Simulator.Ledger.TieDeathHome
 public import Merrillfront.Simulator.Ledger.TieDeathMatch
 public import Merrillfront.Simulator.Ledger.TieDeathLift
+public import Merrillfront.Simulator.Ledger.TieDeathLaw
+public import Merrillfront.Simulator.Ledger.TieDeathAll
 public import Merrillfront.Simulator.Ledger.TieDeathStepUp
 public import Merrillfront.Simulator.Ledger.LotsOpen
 public import Merrillfront.Simulator.Ledger.Corr
@@ -205,4 +207,5 @@ public import Merrillfront.Simulator.Ledger.TieIncome
 public import Merrillfront.Simulator.Ledger.TieGrow
 public import Merrillfront.Simulator.Ledger.TieState
 public import Merrillfront.Simulator.Ledger.TieMonth
+public import Merrillfront.Simulator.Ledger.TieDeathMonth
 public import Merrillfront.Simulator.Ledger.TieOpen
