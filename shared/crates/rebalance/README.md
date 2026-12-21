@@ -222,8 +222,7 @@ The request carries `schema_version`, `as_of`, the account's USD cash
 (`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
 null); the cash needed beyond the reserve (`cash_needed_usd`) and whether the
 run is a review (`review`); every lot of the account, in the
-caller's order (`lots`); `blocked`, the indices in `lots` of lots the caller
-will not sell (an index out of range is refused); the policy's
+caller's order (`lots`); the policy's
 `rebalancing_rule` section (the target, the band, the review months, the
 reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
 `sheltered`, `cash_order` and `replacements`; every field is required and an unknown one is
@@ -234,7 +233,7 @@ on its date); `non_tradable`; the sheltered accounts (`sheltered`, above);
 the company evidence (`composition`, whose projection is the
 rule's household, whose instruments class every symbol and whose limit is the
 rule's company limit); and the tax context or null. The rule may sell every lot
-but one of a non-tradable symbol, one blocked, one whose price is not above
+but one of a non-tradable symbol, one whose price is not above
 zero, one whose symbol the instruments do not class as stock, REIT or bond, and
 one with no broker lot reference, or a reference shared by the lots split from
 one order, that has an identical twin (same symbol, reference, dates, quantity

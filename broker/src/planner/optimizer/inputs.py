@@ -22,5 +22,4 @@ class OptimizerInputs:
     config: Config
     ytd: YtdTaxPosition | None = None
     joint_tax: JointTaxModel | None = None
-    blocked_sales: frozenset[int] = frozenset()
     composition_policy: CompositionPolicy | None = None

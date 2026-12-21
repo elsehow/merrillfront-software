@@ -54,8 +54,6 @@ pub struct Request {
     review: bool,
     /// Every lot of the account, in the caller's order.
     lots: Vec<verify::Lot>,
-    /// The lots the caller will not sell, as indices into `lots`.
-    blocked: BTreeSet<usize>,
     /// The policy's rebalancing rule, embedded as stated.
     rebalancing_rule: RebalancingRule,
     /// The marks and classes of the rule's two funds.
@@ -139,16 +137,13 @@ fn pool(request: &Request, at: usize) -> Option<String> {
 
 /// The lots the rule may sell, as each lot's index and whether it is a bond,
 /// in the request's order. Left out, and so other acquisitions: a lot of a
-/// symbol that is not tradable, a lot the caller blocked, a lot whose price is
+/// symbol that is not tradable, a lot whose price is
 /// not above zero, a lot whose symbol the composition does not class as stock,
 /// REIT or bond, and a lot the books cannot tell from another (no broker lot
 /// reference, or a reference it shares with the lots split from one order,
 /// and an identical twin). A lot of less than one share is offered: the rule
 /// sells it only when it exits the security.
-fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
-    if let Some(at) = request.blocked.iter().find(|at| **at >= request.lots.len()) {
-        return Err(format!("blocked lot {at} is not one of the lots"));
-    }
+fn offered(request: &Request) -> Vec<(usize, bool)> {
     let mut twins = BTreeMap::<_, usize>::new();
     for lot in &request.lots {
         *twins.entry(verify::identity(lot)).or_default() += 1;
@@ -156,7 +151,6 @@ fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
     let offered = (request.lots.iter().enumerate()).filter_map(|(at, lot)| {
         let class = request.composition.asset_class(&lot.symbol)?;
         let sellable = !request.non_tradable.contains(&lot.symbol)
-            && !request.blocked.contains(&at)
             && lot.price_usd > Decimal::ZERO
             && matches!(
                 class,
@@ -166,14 +160,14 @@ fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
         let told_apart = referenced || twins[&verify::identity(lot)] == 1;
         (sellable && told_apart).then_some((at, class == AssetClass::Bond))
     });
-    Ok(offered.collect())
+    offered.collect()
 }
 
 /// The rule's view of the request: the lots it may sell and the quotes, and
 /// the facts its wash-sale gate reads (every lot's symbol, Canadian pool and
 /// day of acquisition, the recent losses and what may not be bought).
-pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
-    Ok(offering(request, &offered(request)?))
+pub(crate) fn rule_request(request: &Request) -> rule::Request {
+    offering(request, &offered(request))
 }
 
 /// The rule's view of the request with `offered` the lots it may sell, each a
@@ -386,7 +380,7 @@ pub(crate) fn verifier_request(
 /// Choose the basket by rule, then book it and check it. A basket the books
 /// reject is still returned, with the receipt that names why.
 pub fn propose(request: Request) -> Result<Proposed, String> {
-    let basket = rule::propose(rule_request(&request)?)?;
+    let basket = rule::propose(rule_request(&request))?;
     let receipt = verify::finalize(verifier_request(request, &basket)?)?;
     let realized = Realized::of(&basket);
     Ok(Proposed {

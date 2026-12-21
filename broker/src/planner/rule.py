@@ -68,7 +68,6 @@ def propose(inputs, prices, quote_dates):
                    acquired=lot.open_date.isoformat(), holding_started=lot.holding_period_date.isoformat(),
                    exposure=exposures[lot.symbol]) for lot in portfolio.lots],
         # The rule decides which lots it may sell, from these facts and the classes in `composition`.
-        blocked=sorted(inputs.blocked_sales),
         rebalancing_rule=settings,
         stock_buy=dict(mark=prices[stock], asset_class=primary_class(stock, mapping),
                        exposure=exposures[stock]),

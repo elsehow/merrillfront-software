@@ -38,11 +38,10 @@ def sent(case, monkeypatch, **changes):
 
 def test_the_request_states_every_lot_and_the_rule_chooses_which_it_may_sell(case, monkeypatch):
     # Which lots may be sold is the rule's choice in Rust (`proposal::tests`): the courier sends every lot
-    # with what it read, the lots the caller blocked, the symbols that cannot be traded and the classes.
+    # with what it read, the symbols that cannot be traded and the classes.
     lots = [lot(lot_id='a'), lot(lot_id='b', quantity='.5'), lot('INVENTED_B', price=0, lot_id='c'), lot(), lot()]
-    request = sent(case, monkeypatch, portfolio=replace(case.portfolio, lots=tuple(lots)),
-                   blocked_sales=frozenset({3, 0}))
-    assert 'offered' not in request and request['blocked'] == [0, 3]
+    request = sent(case, monkeypatch, portfolio=replace(case.portfolio, lots=tuple(lots)))
+    assert 'offered' not in request and 'blocked' not in request
     assert [(row['lot_id'], row['quantity'], row['price_usd']) for row in request['lots']] == [
         ('a', '10', '10'), ('b', '0.5', '10'), ('c', '10', '0'), (None, '10', '10'), (None, '10', '10')]
     assert request['non_tradable'] == ['HOLX.CVR']

@@ -838,7 +838,7 @@ fn proposal_request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &str
 /// basket, both built by the production code.
 fn rule_basket(request: &Value) -> crate::rule::Basket {
     let request: crate::proposal::Request = serde_json::from_value(request.clone()).unwrap();
-    crate::rule::propose(crate::proposal::rule_request(&request).unwrap()).unwrap()
+    crate::rule::propose(crate::proposal::rule_request(&request)).unwrap()
 }
 
 fn verifier_request(request: &Value, basket: &crate::rule::Basket) -> Request {
