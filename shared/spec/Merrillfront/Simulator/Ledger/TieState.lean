@@ -6,8 +6,8 @@ public import Merrillfront.Simulator.Ledger.TiePayCash
 /-!
 # The month's phases on the model state, against the specification
 
-`TieIncome.income_slice` and `TieGrow.grow_slice` tie the ledger's integer functions to parts of the
-specification's month. Here the same is said of the phases the month proof runs on the model state
+`TiePayCash.pay_cash_slice` and `TieGrow.grow_slice` tie the ledger's integer functions to parts of
+the specification's month. Here the same is said of the phases the month proof runs on the model state
 (`MState`, the model book of `Month.lean`), so that the statements speak of `Corr` itself:
 
 * `income_phases`: the model book's `record_wages`, `record_income` and `pay` (the payment from cash),
@@ -30,9 +30,9 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.TieState
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.PayCash
-  Merrillfront.Simulator.Ledger.TieLedger Merrillfront.Simulator.Ledger.Tie
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
+  Merrillfront.Simulator.Ledger.PayCash Merrillfront.Simulator.Ledger.Tie
   Merrillfront.Simulator.Ledger.Figures Merrillfront.Simulator.Ledger.TieIncome
   Merrillfront.Simulator.Ledger.TieGrow
 

@@ -39,11 +39,11 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.TieMonth
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.PayPosts
-  Merrillfront.Simulator.Ledger.TieLedger Merrillfront.Simulator.Ledger.Tie
-  Merrillfront.Simulator.Ledger.Figures Merrillfront.Simulator.Ledger.TieIncome
-  Merrillfront.Simulator.Ledger.TieGrow Merrillfront.Simulator.Ledger.TieState
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
+  Merrillfront.Simulator.Ledger.Tie Merrillfront.Simulator.Ledger.Figures
+  Merrillfront.Simulator.Ledger.TieIncome Merrillfront.Simulator.Ledger.TieGrow
+  Merrillfront.Simulator.Ledger.TieState
 
 variable {J P Sec W Status Item Carry Election : Type} {Rates : J → Type} {N : ℕ} {L S : Type}
   {Level Spending Market Paid Receipt E A : Type}

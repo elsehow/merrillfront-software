@@ -50,7 +50,7 @@ fn the_us_counts_half_but_canada_counts_the_quarter_contributed() {
         assert_eq!(book.total(), 1_000_000.);
         book.close_tax_year(11, 0.5, false);
         assert_eq!(book.pending() > 0., elects_out);
-        book.cashflow(1_000_000., 0.5, 12).unwrap();
+        book.spend(1_000_000., 0.5, 12).unwrap();
         assert!((book.gains()[1][1] - 400_000.).abs() < 1e-6);
         assert_eq!(book.gains()[1][2], 1_600_000. - deemed);
     }
@@ -66,7 +66,7 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
     f.taxable = TaxAttribution::SoleOwner(f.filers[0]);
     let o = opening(vec![lot(Asset::Stock, 1_000_000., 200_000., 400_000.)]);
     let mut book = attributed(&o, &rules(), &f).unwrap();
-    book.cashflow(400_000., 1., 0).unwrap();
+    book.spend(400_000., 1., 0).unwrap();
     book.set_payouts(0, [4000., 3000.]);
     book.pass_at_death(5, 1.);
     book.close_tax_year(11, 1., false);
@@ -74,7 +74,7 @@ fn the_survivor_of_a_sole_owner_is_assessed_as_one_filer_by_the_annual_engine() 
     // All remaining lots pass at market in the US. Canada rolls over. The
     // survivor's year is a single return on what the lot realizes.
     book.set_pending(0.);
-    book.cashflow(500_000., 1., 12).unwrap();
+    book.spend(500_000., 1., 12).unwrap();
     let quote = book.tax_on_gains_to_date(1.);
     let cents = |dollars: f64| Decimal::new((dollars * 100.).round() as i64, 2);
     let [short, long, canada] = book.gains()[1].map(cents);
@@ -110,9 +110,9 @@ fn only_survivor_losses_remain_after_the_final_joint_return() {
     let f = joint();
     let o = opening(vec![lot(Asset::Stock, 500_000., 500_000., 1_500_000.)]);
     let mut book = attributed(&o, &rules(), &f).unwrap();
-    book.cashflow(200_000., 1., 0).unwrap();
+    book.spend(200_000., 1., 0).unwrap();
     book.pass_at_death(5, 1.);
-    book.cashflow(100_000., 1., 8).unwrap();
+    book.spend(100_000., 1., 8).unwrap();
     book.close_tax_year(11, 1., false);
     // Survivor contributed 75% before death and owns 100% after.
     // 0.5 * (0.75 * 400k + 200k) = 250k of Canadian net losses.
@@ -149,20 +149,24 @@ fn near(got: f64, expected: f64) {
 }
 
 #[test]
-fn highest_us_cost_lots_sell_first_and_canadian_cost_pools_by_filer() {
-    let mut recent = lot(Asset::Stock, 100., 80., 200.);
-    recent.acquired = Some(Date::from_ymd(2029, 12, 1).unwrap());
+fn lots_closest_to_their_cost_sell_first_and_canadian_cost_pools_by_filer() {
+    // Three stock lots of $100, all held more than a year: the first two the
+    // first filer's at US costs 20 and 40, the third the second filer's at 80
+    // (a Canadian loss of 100). $150 is raised from the lots closest to their
+    // US cost: all of the third, then half of the second.
+    let mut third = lot(Asset::Stock, 100., 80., 200.);
+    third.acquired = Some(Date::from_ymd(2028, 12, 1).unwrap());
     let o = opening(vec![
         lot(Asset::Stock, 100., 20., 10.),
         lot(Asset::Stock, 100., 40., 50.),
-        recent,
+        third,
     ]);
     let facts = owner_opening(&[Some(0), Some(0), Some(1)]);
     let mut book = configured(&o, &rules(), &facts).unwrap();
-    assert_eq!(book.cashflow(150., 1., 0).unwrap(), 0.);
+    assert_eq!(book.spend(150., 1., 0).unwrap(), 0.);
     near(book.gains()[0][1], 30.);
     near(book.gains()[0][2], 35.);
-    near(book.gains()[1][0], 20.);
+    near(book.gains()[1][1], 20.);
     near(book.gains()[1][2], -100.);
     near(book.books[STOCK].canadian_cost(0), 45.);
     near(book.books[STOCK].canadian_cost(1), 0.);
@@ -207,7 +211,7 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     near(book.books[BOND].owned_units(1), cash * 0.75);
     near(book.books[BOND].canadian_cost(0), 100. + cash * 0.25);
     near(book.books[BOND].canadian_cost(1), cash * 0.75);
-    assert_eq!(book.cashflow(200., 1., 1).unwrap(), 0.);
+    assert_eq!(book.spend(200., 1., 1).unwrap(), 0.);
     // The first owner takes $50 of proceeds and $40.08 of pooled
     // basis. The remaining fraction of a cent stays with the pool.
     near(book.gains()[0][2], 9.92);
@@ -229,7 +233,7 @@ fn wages_and_opening_losses_affect_the_assessment_of_the_named_filer() {
         let pay = wages.map(|w| Wages { usd: w, cad: w });
         book.record_wages(0, 1., Some(pay));
         let deferred = book.deferred_gain_tax(0, 1., 1);
-        book.cashflow(300_000., 1., 0).unwrap();
+        book.spend(300_000., 1., 0).unwrap();
         assert_eq!(deferred, book.tax_on_gains_to_date(1.));
         book.close_tax_year(11, 1., false);
         // The bill is the whole return; the gain tax is what the sale adds.
@@ -281,7 +285,7 @@ fn the_first_death_preserves_the_survivors_us_basis_and_merges_canadian_pools() 
     assert_eq!(book.books[STOCK].canadian_cost(0), 0.);
     assert_eq!(book.books[STOCK].canadian_cost(1), 270.);
     assert_eq!(book.gains(), [[0., 0., 150.], [0.; 3]]);
-    assert_eq!(book.cashflow(100., 0.5, 6).unwrap(), 0.);
+    assert_eq!(book.spend(100., 0.5, 6).unwrap(), 0.);
     // The inherited lot now sells first by US basis. Canada uses the
     // survivor's pooled cost over both lots after the transfer.
     assert_eq!(book.gains()[0], [0., 0., 150.]);
@@ -317,12 +321,16 @@ fn explicit_opening_rejects_missing_ownership_and_inconsistent_wages() {
 fn a_joint_payout_and_loss_keep_their_last_cent_at_transfer() {
     // At 50/50 the first owner receives 49 cents, the other 50.
     // Both give up 50 cents of basis. Dividing the combined loss again
-    // would move the first owner's loss to the second.
-    let o = opening(vec![lot(Asset::Stock, 0.99, 1., 1.)]);
+    // would move the first owner's loss to the second. The lot is 99 shares
+    // of a cent, all of them sold.
+    let mut cents = lot(Asset::Stock, 0.99, 1., 1.);
+    cents.shares = Some(rust_decimal::Decimal::from(99));
+    let mut o = opening(vec![cents]);
+    o.share_price_usd = [0.01, 1.];
     let mut facts = joint();
     facts.taxable = TaxAttribution::joint_and_several(facts.filers.into_iter().collect()).unwrap();
     let mut book = attributed(&o, &rules(), &facts).unwrap();
-    assert_eq!(book.cashflow(0.99, 1., 0).unwrap(), 0.);
+    assert_eq!(book.spend(0.99, 1., 0).unwrap(), 0.);
     assert_eq!(book.rows()[0], [[-0.01, -0.01]]);
     assert_eq!(book.gains()[0][2], -0.01);
     let before = book.gains();

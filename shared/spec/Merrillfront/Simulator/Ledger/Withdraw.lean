@@ -1,6 +1,7 @@
 module
 
-public import Merrillfront.Simulator.Ledger.PayPosts
+public import Merrillfront.Simulator.Ledger.Posts
+public import Merrillfront.Simulator.Ledger.Figures
 
 /-!
 # One withdrawal
@@ -27,9 +28,9 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.Withdraw
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Posts
-  Merrillfront.Simulator.Ledger.PayPosts Merrillfront.Simulator.Ledger.Figures
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
+  Merrillfront.Simulator.Ledger.Posts Merrillfront.Simulator.Ledger.Figures
 
 variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {L : Type}
 

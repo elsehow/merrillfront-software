@@ -714,7 +714,6 @@ dependencies = [
  "books",
  "domain",
  "rust_decimal",
- "serde",
  "sha2",
 ]
 

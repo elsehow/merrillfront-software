@@ -38,13 +38,18 @@ open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfron
   Merrillfront.Simulator.Ledger.Tie Merrillfront.Simulator.Ledger.Figures
   Merrillfront.Simulator.Ledger.TieIncome
 
+theorem partV_zero_units (r : ℕ) : partV 0 r = some 0 := by
+  unfold partV
+  rw [Nat.zero_mul, ratioV_ne (by unfold rate; omega)]
+  simp [nearest]
+
 /-- **A bill that is all overdue is left by the month's indexing.** -/
 theorem index_overdue {bill : ℤ} {overdue inflation : ℕ} {x : ℤ} (all : bill = overdue)
     (h : indexV bill overdue inflation = some x) : x = bill := by
   subst all
   have part : partV (((overdue : ℤ) - overdue).natAbs) inflation = some 0 := by
     rw [sub_self, Int.natAbs_zero]
-    exact TieLedger.partV_zero_units inflation
+    exact partV_zero_units inflation
   unfold indexV at h
   rw [part] at h
   simp at h

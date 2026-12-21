@@ -7,9 +7,9 @@ public import Merrillfront.Simulator.Ledger.Amounts
 
 What the ledger lets a household take out and what a month adds. Withholding takes
 a part of a withdrawal, and `gross_for` finds the least withdrawal that still covers
-what is needed. What can be spent is the net of every account's cash and sleeves,
-withheld at the account's rate when it is a pretax one. A month's growth adds interest
-to every account's cash and the payout of each sleeve's units, and leaves the units alone.
+what is needed. An account's value is its cash and what its two sleeves hold. A month's
+growth adds interest to every account's cash and the payout of each sleeve's units, and
+leaves the units alone.
 -/
 
 @[expose] public section
@@ -64,26 +64,6 @@ theorem netN_succ {g r : ℕ} (hr : r ≤ rate) : netN g r ≤ netN (g + 1) r :=
   unfold netN
   rw [show (g + 1) * r = g * r + r by ring]
   omega
-
-/-- One more cent of gross leaves at most one more cent of net (the withholding never falls). -/
-theorem netN_succ_le {g r : ℕ} (hr : r ≤ rate) : netN (g + 1) r ≤ netN g r + 1 := by
-  have a := nearest_mono rate rate_pos (show g * r ≤ (g + 1) * r by nlinarith)
-  have b : nearest (g * r) rate ≤ g := by
-    have := nearest_mono rate rate_pos (show g * r ≤ g * rate from Nat.mul_le_mul_left g hr)
-    rwa [nearest_mul _ _ rate_pos] at this
-  unfold netN
-  omega
-
-/-- The least gross whose net covers a need has exactly that net: the net rises by at most a cent
-for each cent of gross. -/
-theorem netN_exact {g r need : ℕ} (hr : r ≤ rate) (hc : need ≤ netN g r)
-    (hl : ∀ h < g, netN h r < need) : netN g r = need := by
-  rcases g with _ | g
-  · have : netN 0 r = 0 := by simp [netN, nearest, rate]
-    omega
-  · have := hl g (by omega)
-    have := netN_succ_le (g := g) hr
-    omega
 
 theorem netN_mono {g g' r : ℕ} (hr : r ≤ rate) (h : g ≤ g') : netN g r ≤ netN g' r := by
   induction g', h using Nat.le_induction with
@@ -276,15 +256,12 @@ theorem gross_for_guess_overflow :
   · unfold ratioUpV top rate; decide +kernel
   · unfold netN top rate nearest; decide +kernel
 
-/-! ## 2. What can be spent -/
+/-! ## 2. What an account holds -/
 
 /-- The cents a sleeve of an account holds: for the taxable account what its lots would pay,
 for another account its units at the quote. -/
 def sleeveV (taxable : Bool) (lots units quote : ℕ) : Option ℕ :=
   if taxable then some lots else worthV units quote
-
-/-- The rate withheld on an account: the withholding rate when it is pretax, none otherwise. -/
-def rateV (pretax : Bool) (withhold : ℕ) : ℕ := if pretax then withhold else 0
 
 /-- Add a list of possibly missing amounts to a running total, each sum held to `u64`. -/
 def sumAllV (t : ℕ) : List (Option ℕ) → Option ℕ
@@ -364,240 +341,9 @@ theorem value_of_spec (accounts : alloc.vec.Vec books.postings.Account) (taxable
     rw [bang _ _ hu, bang _ _ hq]
     simp [sleeveV, *]
 
-theorem rate_of_spec (pretax : alloc.vec.Vec Bool) (a : Usize) (withhold : U64)
-    (ha : a.val < pretax.val.length) :
-    books.postings.rate_of pretax a withhold ⦃ r =>
-      r.val = rateV pretax.val[a.val]! withhold.val ⦄ := by
-  unfold books.postings.rate_of
-  simp only [alloc.vec.Vec.index_slice_index]
-  step with alloc.vec.Vec.index_usize_spec pretax a ha as ⟨b, hb⟩
-  rw [bang _ _ ha, ← hb]
-  split <;> simp_all [rateV]
-
 /-- What sleeve `s` of an account holds, in cents (none when its worth overflows). -/
 def sleeveAt (taxable : Bool) (lots units quote : Array U64 2#usize) (s : ℕ) : Option ℕ :=
   sleeveV taxable lots.val[s]!.val units.val[s]!.val quote.val[s]!.val
-
-/-- What the two sleeves of an account hold. -/
-def sleevesOf (taxable : Bool) (lots units quote : Array U64 2#usize) : List (Option ℕ) :=
-  [sleeveAt taxable lots units quote 0, sleeveAt taxable lots units quote 1]
-
-/-- What an account can pay once `r` is withheld: the net of its cash and of each sleeve,
-added up (none when one is missing or the sum does not fit `u64`). -/
-def spendableOfV (r cash : ℕ) (vals : List (Option ℕ)) : Option ℕ :=
-  (netV cash r).bind fun t => sumAllV t (vals.map fun v => v.bind (netV · r))
-
-private theorem drop_sleeves (F : Option ℕ → Option ℕ) (tx : Bool) (lots units quote : Array U64 2#usize)
-    (s : ℕ) (hs : s < 2) :
-    ((sleevesOf tx lots units quote).map F).drop s =
-      F (sleeveAt tx lots units quote s) :: ((sleevesOf tx lots units quote).map F).drop (s + 1) := by
-  have : s = 0 ∨ s = 1 := by omega
-  rcases this with rfl | rfl <;> simp [sleevesOf]
-
-theorem spendable_of_loop_spec (accounts : alloc.vec.Vec books.postings.Account)
-    (taxable : Usize) (lots quote : Array U64 2#usize) (a : Usize) (rt : U64)
-    (acct : books.postings.Account) (hacct : accounts.val[a.val]? = some acct) (t : U64) :
-    books.postings.spendable_of_loop accounts taxable lots quote a rt t 0#usize ⦃ p =>
-      let xs := (sleevesOf (decide (a.val = taxable.val)) lots acct.units quote).map
-        fun v => v.bind (netV · rt.val)
-      (p.2 = none ∧ sumAllV t.val xs = some p.1.val) ∨
-      (p.2 = some .Range ∧ sumAllV t.val xs = none) ⦄ := by
-  unfold books.postings.spendable_of_loop
-  set tx := decide (a.val = taxable.val)
-  set xs := (sleevesOf tx lots acct.units quote).map fun v => v.bind (netV · rt.val) with hxs
-  apply loop.spec_decr_nat (measure := fun (x : U64 × Usize) => 2 - x.2.val)
-    (inv := fun (x : U64 × Usize) => x.2.val ≤ 2 ∧ sumAllV x.1.val (xs.drop x.2.val) = sumAllV t.val xs)
-  · rintro ⟨total, s⟩ ⟨le, tgt⟩
-    simp only [books.postings.spendable_of_loop.body]
-    split
-    · rename_i lt
-      have hs : s.val < 2 := by scalar_tac
-      rw [hxs, drop_sleeves _ tx lots acct.units quote s.val hs] at tgt
-      apply WP.spec_bind (value_of_spec accounts taxable lots quote a s acct hacct hs)
-      intro o ho
-      change o.map (·.val) = sleeveAt tx lots acct.units quote s.val at ho
-      rw [← ho] at tgt
-      cases o with
-      | none =>
-        simp only [WP.spec_ok]
-        right
-        simp [sumAllV] at tgt
-        simp [hxs, ← tgt]
-      | some v =>
-        simp only
-        apply WP.spec_bind (net_of_spec v rt)
-        intro o1 ho1
-        simp only [Option.map_some, Option.bind_some] at tgt
-        cases o1 with
-        | none =>
-          simp only [WP.spec_ok]
-          right
-          simp only [Option.map_none] at ho1
-          simp [sumAllV, ← ho1] at tgt
-          simp [hxs, ← tgt]
-        | some v1 =>
-          simp only [Option.map_some] at ho1
-          simp only
-          apply WP.spec_bind (sum_spec total v1)
-          rintro r ⟨hr, hf⟩
-          cases r with
-          | Ok v2 =>
-            simp only [cents] at hr
-            step as ⟨s1, hs1⟩
-            refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-            rw [← tgt, hs1, ← ho1]
-            simp [sumAllV, ← hr, hxs]
-          | Err f =>
-            simp only [WP.spec_ok]
-            right
-            refine ⟨by rw [hf f rfl], ?_⟩
-            simp only [cents] at hr
-            rw [← tgt, ← ho1]
-            simp [sumAllV, ← hr]
-    · have : s.val = 2 := by scalar_tac
-      simp only [WP.spec_ok]
-      left
-      refine ⟨by simp, ?_⟩
-      rw [← tgt, this]
-      simp [hxs, sleevesOf, sumAllV]
-  · refine ⟨by simp, ?_⟩
-    simp
-
-theorem spendable_of_spec (accounts : alloc.vec.Vec books.postings.Account)
-    (taxable : Usize) (lots quote : Array U64 2#usize) (a : Usize) (rt : U64)
-    (acct : books.postings.Account) (hacct : accounts.val[a.val]? = some acct) :
-    books.postings.spendable_of accounts taxable lots quote a rt ⦃ r =>
-      cents r = spendableOfV rt.val acct.cash.val
-        (sleevesOf (decide (a.val = taxable.val)) lots acct.units quote) ∧
-      ∀ f, r = .Err f → f = .Range ⦄ := by
-  have ha : a.val < accounts.val.length := by
-    by_contra h
-    have := List.getElem?_eq_none_iff.mpr (show accounts.val.length ≤ a.val by omega)
-    simp_all
-  unfold books.postings.spendable_of
-  simp only [alloc.vec.Vec.index_slice_index]
-  step with alloc.vec.Vec.index_usize_spec accounts a ha as ⟨ac, hac⟩
-  have : ac = acct := by rw [hac]; simpa [List.getElem?_eq_getElem ha] using hacct
-  subst this
-  apply WP.spec_bind (net_of_spec ac.cash rt)
-  intro o ho
-  cases o with
-  | none =>
-    simp only [WP.spec_ok]
-    simp only [Option.map_none] at ho
-    simp [cents, spendableOfV, ← ho]
-  | some n =>
-    simp only [Option.map_some] at ho
-    simp only
-    apply WP.spec_bind (spendable_of_loop_spec accounts taxable lots quote a rt ac hacct n)
-    rintro ⟨total, fault⟩ post
-    simp only [spendableOfV, ← ho, Option.bind_some]
-    rcases post with ⟨h1, h2⟩ | ⟨h1, h2⟩
-    · simp only at h1 h2
-      subst h1
-      simp [WP.spec_ok, cents, h2]
-    · simp only at h1 h2
-      subst h1
-      simp [WP.spec_ok, cents, h2]
-
-/-- What account `a` of the list can pay: its cash and sleeves net of the rate withheld on it. -/
-def spendableAt (taxable : ℕ) (lots quote : Array U64 2#usize) (pretax : List Bool)
-    (withhold : ℕ) (a : ℕ) (acct : books.postings.Account) : Option ℕ :=
-  spendableOfV (rateV pretax[a]! withhold) acct.cash.val
-    (sleevesOf (decide (a = taxable)) lots acct.units quote)
-
-/-- What the accounts can pay: the sum over the accounts, in order, of what each can pay. -/
-def spendableV (accounts : List books.postings.Account) (taxable : ℕ)
-    (lots quote : Array U64 2#usize) (pretax : List Bool) (withhold : ℕ) : Option ℕ :=
-  sumAllV 0 (accounts.mapIdx (spendableAt taxable lots quote pretax withhold))
-
-private theorem drop_accounts {α β : Type _} (f : ℕ → α → β) (l : List α) (a : ℕ) (h : a < l.length) :
-    (l.mapIdx f).drop a = f a l[a] :: (l.mapIdx f).drop (a + 1) := by
-  rw [List.drop_eq_getElem_cons (by simpa using h)]
-  simp
-
-theorem spendable_loop_spec (accounts : alloc.vec.Vec books.postings.Account)
-    (taxable : Usize) (lots quote : Array U64 2#usize) (pretax : alloc.vec.Vec Bool)
-    (withhold : U64) (hp : accounts.val.length ≤ pretax.val.length) :
-    books.postings.spendable_loop accounts taxable lots quote pretax withhold 0#u64 0#usize ⦃ p =>
-      (p.2 = none ∧ spendableV accounts.val taxable.val lots quote pretax.val withhold.val
-        = some p.1.val) ∨
-      (p.2 = some .Range ∧ spendableV accounts.val taxable.val lots quote pretax.val withhold.val
-        = none) ⦄ := by
-  unfold books.postings.spendable_loop
-  set xs := accounts.val.mapIdx (spendableAt taxable.val lots quote pretax.val withhold.val) with hxs
-  apply loop.spec_decr_nat (measure := fun (x : U64 × Usize) => accounts.val.length - x.2.val)
-    (inv := fun (x : U64 × Usize) => x.2.val ≤ accounts.val.length ∧
-      sumAllV x.1.val (xs.drop x.2.val) = spendableV accounts.val taxable.val lots quote pretax.val withhold.val)
-  · rintro ⟨total, a⟩ ⟨le, tgt⟩
-    replace le : a.val ≤ accounts.val.length := le
-    simp only [books.postings.spendable_loop.body]
-    split
-    · rename_i lt
-      have ha : a.val < accounts.val.length := by simpa using lt
-      have hap : a.val < pretax.val.length := by omega
-      rw [hxs, drop_accounts _ _ _ ha] at tgt
-      apply WP.spec_bind (rate_of_spec pretax a withhold hap)
-      intro rt hrt
-      apply WP.spec_bind (spendable_of_spec accounts taxable lots quote a rt accounts.val[a.val]
-        (List.getElem?_eq_getElem ha))
-      rintro r ⟨hr, hf⟩
-      have hx : spendableAt taxable.val lots quote pretax.val withhold.val a.val accounts.val[a.val]
-          = cents r := by
-        rw [hr, hrt]; rfl
-      rw [hx] at tgt
-      cases r with
-      | Ok v =>
-        simp only [cents, sumAllV, Option.bind_some] at tgt
-        simp only
-        apply WP.spec_bind (sum_spec total v)
-        rintro r1 ⟨hr1, hf1⟩
-        cases r1 with
-        | Ok v1 =>
-          simp only [cents] at hr1
-          step as ⟨a1, ha1⟩
-          refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-          rw [← tgt, ha1, ← hr1]
-          simp [hxs]
-        | Err f =>
-          simp only [cents] at hr1
-          simp [WP.spec_ok]
-          refine ⟨hf1 f rfl, ?_⟩
-          rw [← tgt, ← hr1]
-          simp
-      | Err f =>
-        simp only [cents, sumAllV, Option.bind_none] at tgt
-        simp only [WP.spec_ok]
-        right
-        exact ⟨by rw [hf f rfl], tgt.symm⟩
-    · rename_i nlt
-      have : a.val = accounts.val.length := by
-        have : ¬ a.val < accounts.val.length := fun h => nlt (by simpa using h)
-        omega
-      simp only [WP.spec_ok]
-      left
-      refine ⟨by simp, ?_⟩
-      rw [← tgt, this]
-      simp [hxs, sumAllV]
-  · refine ⟨by simp, ?_⟩
-    simp [spendableV, hxs]
-
-theorem spendable_spec (accounts : alloc.vec.Vec books.postings.Account)
-    (taxable : Usize) (lots quote : Array U64 2#usize) (pretax : alloc.vec.Vec Bool)
-    (withhold : U64) (hp : accounts.val.length ≤ pretax.val.length) :
-    books.postings.spendable accounts taxable lots quote pretax withhold ⦃ r =>
-      cents r = spendableV accounts.val taxable.val lots quote pretax.val withhold.val ∧
-      ∀ f, r = .Err f → f = .Range ⦄ := by
-  unfold books.postings.spendable
-  apply WP.spec_bind (spendable_loop_spec accounts taxable lots quote pretax withhold hp)
-  rintro ⟨total, fault⟩ post
-  rcases post with ⟨h1, h2⟩ | ⟨h1, h2⟩
-  · simp only at h1 h2
-    subst h1
-    simp [WP.spec_ok, cents, h2]
-  · simp only at h1 h2
-    subst h1
-    simp [WP.spec_ok, cents, h2]
 
 /-! ## 3. The month's growth -/
 

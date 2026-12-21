@@ -9,7 +9,6 @@ publish.workspace      = true
 [dependencies]
 domain       = { path = "../domain" }
 rust_decimal = { workspace = true }
-serde        = { workspace = true }
 # The books proved against the Lean specification in `shared/spec`.
 books        = { path = "../../spec/rust" }
 

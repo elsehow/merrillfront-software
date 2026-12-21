@@ -1,15 +1,14 @@
 module
 
-public import Merrillfront.Simulator.Ledger.Draw
+public import Merrillfront.Simulator.Ledger.Amounts
 
 /-!
-# The draw takes the accounts in the order given
+# The greedy draw on cash
 
-`draw_laws` states the totals of a draw and that every listed account is empty if something is left
-unfunded. It does not say which account pays what. For accounts that hold nothing to sell and are not
-pretax, the draw is the greedy one: each listed account in turn gives all its cash or what is still
-needed, whichever is less. That is `draw_greedy` here, by induction on the loop, and it also says the
-loop does not fail.
+Accounts that hold only cash are drawn in the order given: each account in turn gives all its cash
+or what is still needed, whichever is less (`greedyCash`). The payment from cash takes the bill
+and the spending this way (`PayCash.lean`), and the specification spends from cash the same way
+(`TieFund.lean`).
 -/
 
 @[expose] public section
@@ -102,160 +101,5 @@ theorem greedyCash_seq {α : Type} [DecidableEq α] (l : List α) (once : l.Nodu
       have e : n1 + n2 - c a = (n1 - c a) + n2 := by omega
       rw [e]
       exact ⟨i1, i2⟩
-
-/-! ## One account's step, for an account with nothing to sell -/
-
-theorem bookM_zero {a : ℕ} {m : MS} (h1 : (m.tk a).1 ≤ top) (h2 : (m.tk a).2 ≤ top) :
-    bookM a 0 0 m = (m, some ()) := by
-  unfold bookM
-  have s1 : sumV (m.tk a).1 0 = some (m.tk a).1 := by simp [sumV, h1]
-  have s2 : sumV (m.tk a).2 0 = some (m.tk a).2 := by simp [sumV, h2]
-  rw [s1]
-  simp only [s2]
-  have : (if 0 - 0 < m.need then m.need - (0 - 0) else 0) = m.need := by
-    split_ifs with h <;> omega
-  simp only [this]
-  simp
-
-theorem unitSleeve_zero {tx a rt s : ℕ} {q : ℕ → ℕ} {m : MS}
-    (hE : EmptyP (decide (a = tx)) (m.held tx a s) (q s))
-    (h1 : (m.tk a).1 ≤ top) (h2 : (m.tk a).2 ≤ top) :
-    unitSleeveM tx q a rt s m = (m, some ()) := by
-  unfold unitSleeveM unitsM
-  unfold EmptyP at hE
-  rw [hE]
-  simp only [↓reduceIte]
-  have : { m with trd := Function.update m.trd s (m.trd s) } = m := by simp
-  rw [this]
-  exact bookM_zero h1 h2
-
-theorem sleeves_zero {tx a rt : ℕ} {q : ℕ → ℕ} {m : MS}
-    (hE : ∀ s, s < 2 → EmptyP (decide (a = tx)) (m.held tx a s) (q s))
-    (h1 : (m.tk a).1 ≤ top) (h2 : (m.tk a).2 ≤ top) :
-    sleevesM tx q a rt m = (m, some ()) := by
-  unfold sleevesM
-  by_cases hn : 0 < m.need
-  · rw [ite_eq_left hn, unitSleeve_zero (hE 1 (by omega)) h1 h2]
-    simp only
-    by_cases hn1 : 0 < m.need
-    · rw [ite_eq_left hn1, unitSleeve_zero (hE 0 (by omega)) h1 h2]
-    · exact absurd hn hn1
-  · rw [ite_eq_right hn]
-
-theorem nearest_zero_rate : nearest (0 : ℕ) rate = 0 := by simp [nearest]
-
-theorem partV_zero (g : ℕ) : partV g 0 = some 0 := by
-  unfold partV
-  rw [Nat.mul_zero, ratioV_ne (by unfold rate; omega)]
-  simp [nearest_zero_rate]
-
-theorem netN_zero (g : ℕ) : netN g 0 = g := by simp [netN, nearest_zero_rate]
-
-theorem grossOfV_zero {value need : ℕ} (hv : value ≤ top) (hn : need ≤ top) :
-    grossOfV value 0 need = some (min need value) := by
-  unfold grossOfV
-  rw [netV_eq (by unfold rate; omega) hv, netN_zero]
-  simp only [Option.bind_some]
-  by_cases hle : value ≤ need
-  · rw [ite_eq_left hle, Nat.min_eq_right hle]
-  · rw [ite_eq_right hle, Nat.min_eq_left (by omega)]
-    apply grossForV_some (by unfold rate; omega)
-    · rw [Nat.sub_zero, ratioUpV_ne (by unfold rate; omega)]
-      have : (need * rate + rate - 1) / rate = need := by
-        apply Nat.div_eq_of_lt_le <;> unfold rate <;> omega
-      rw [this]; simp [hn]
-    · exact hn
-    · rw [netN_zero]
-    · intro h hh; rw [netN_zero]; exact hh
-
-/-- The draw's state after account `a` gives `g` cents of cash: its cash, the need and its row. -/
-def _root_.Merrillfront.Simulator.Ledger.MS.takeCash (m : MS) (a g : ℕ) : MS :=
-  { m with
-    cash := Function.update m.cash a (m.cash a - g)
-    need := m.need - g
-    tk := Function.update m.tk a ((m.tk a).1 + g, (m.tk a).2) }
-
-/-- What the cash step of an account with nothing withheld does: it gives all its cash or what is
-needed, whichever is less, and books that. -/
-theorem cashSleeve_exact {a : ℕ} {m : MS} (hK : m.cash a ≤ top) (hn : m.need ≤ top)
-    (h1 : (m.tk a).1 + min m.need (m.cash a) ≤ top) (h2 : (m.tk a).2 ≤ top) :
-    cashSleeveM a 0 m = (m.takeCash a (min m.need (m.cash a)), some ()) := by
-  unfold cashSleeveM
-  by_cases hpos : 0 < m.need
-  · rw [ite_eq_left hpos]
-    have h1' : (m.tk a).1 ≤ top := by omega
-    unfold cashM
-    by_cases hz : m.cash a = 0
-    · simp only [hz, ite_true]
-      rw [bookM_zero h1' h2]
-      have hc : Function.update m.cash a 0 = m.cash := Function.update_eq_self_iff.mpr hz.symm
-      simp [hz, hc, MS.takeCash]
-    · simp only [hz, ite_false]
-      rw [grossOfV_zero hK hn]
-      simp only [partV_zero]
-      unfold bookM
-      have s1 : sumV (m.tk a).1 (min m.need (m.cash a)) = some ((m.tk a).1 + min m.need (m.cash a)) := by
-        simp [sumV, h1]
-      have s2 : sumV (m.tk a).2 0 = some (m.tk a).2 := by simp [sumV, h2]
-      simp only [setCash_tk, s1, s2]
-      simp only [MS.setCash, MS.takeCash, Nat.sub_zero]
-      by_cases hlt : min m.need (m.cash a) < m.need
-      · simp only [hlt, ↓reduceIte, Function.update_idem]
-      · have e0 : m.need - min m.need (m.cash a) = 0 := by omega
-        simp only [hlt, ↓reduceIte, e0, Function.update_idem]
-  · rw [ite_eq_right hpos]
-    have h0 : m.need = 0 := by omega
-    cases m
-    simp_all [MS.takeCash]
-
-/-- **The draw takes the accounts in the order given.** When the listed accounts are each listed
-once, hold nothing to sell, are not pretax and have no row booked yet, and the need and the cash fit,
-the draw does not fail and is the greedy one: each account in turn gives all its cash or what is still
-needed, whichever is less. The units, the lots and the traded units do not move. -/
-theorem draw_greedy {tx : ℕ} {q : ℕ → ℕ} {rt : ℕ → ℕ} :
-    ∀ (l : List ℕ) (m : MS), l.Nodup → CashOk m → m.need ≤ top → (∀ a ∈ l, rt a = 0) →
-      (∀ a ∈ l, ∀ s, s < 2 → EmptyP (decide (a = tx)) (m.held tx a s) (q s)) →
-      (∀ a ∈ l, m.tk a = (0, 0)) →
-      ∃ m', drawM tx q rt l m = (m', some ()) ∧
-        m'.cash = (greedyCash m.cash l m.need).1 ∧ m'.need = (greedyCash m.cash l m.need).2 ∧
-        m'.units = m.units ∧ m'.lots = m.lots ∧ m'.trd = m.trd := by
-  intro l
-  induction l with
-  | nil =>
-    intro m _ _ _ _ _ _
-    exact ⟨m, by simp [drawM], by simp [greedyCash]⟩
-  | cons a rest ih =>
-    intro m once hK hn hrt hE htk
-    obtain ⟨ha, once'⟩ := List.nodup_cons.mp once
-    have ha0 : rt a = 0 := hrt a (List.mem_cons_self ..)
-    have hta : m.tk a = (0, 0) := htk a (List.mem_cons_self ..)
-    have hg : min m.need (m.cash a) ≤ m.need := Nat.min_le_left _ _
-    have e1 := cashSleeve_exact (a := a) (m := m) (hK a) hn (by rw [hta]; show 0 + _ ≤ top; omega) (by rw [hta]; simp [top])
-    set m1 := m.takeCash a (min m.need (m.cash a)) with hm1
-    have hk1 : CashOk m1 := fun j => by
-      by_cases hj : j = a
-      · subst hj; simp only [hm1, MS.takeCash, Function.update_self]; exact (Nat.sub_le _ _).trans (hK j)
-      · simp only [hm1, MS.takeCash, Function.update_of_ne hj]; exact hK j
-    have hs : sleevesM tx q a (rt a) m1 = (m1, some ()) := by
-      apply sleeves_zero
-      · intro s hs; exact hE a (List.mem_cons_self ..) s hs
-      · simp only [hm1, MS.takeCash, Function.update_self, hta]; show 0 + _ ≤ top; omega
-      · simp only [hm1, MS.takeCash, Function.update_self, hta]; show 0 ≤ top; omega
-    have hacc : accountM tx q a (rt a) m = (m1, some ()) := by
-      unfold accountM
-      rw [ha0, e1]
-      simp only
-      rw [← ha0, hs]
-    obtain ⟨m', hd, c', n', u', l', t'⟩ := ih m1 once' hk1 (by simp only [hm1, MS.takeCash]; omega)
-      (fun b hb => hrt b (List.mem_cons_of_mem _ hb))
-      (fun b hb s hs => hE b (List.mem_cons_of_mem _ hb) s hs)
-      (fun b hb => by
-        have hba : b ≠ a := fun e => ha (e ▸ hb)
-        simp only [hm1, MS.takeCash, Function.update_of_ne hba]
-        exact htk b (List.mem_cons_of_mem _ hb))
-    refine ⟨m', ?_, ?_, ?_, u', l', t'⟩
-    · unfold drawM; rw [hacc]; exact hd
-    · rw [c']; rfl
-    · rw [n']; rfl
 
 end Merrillfront.Simulator.Ledger

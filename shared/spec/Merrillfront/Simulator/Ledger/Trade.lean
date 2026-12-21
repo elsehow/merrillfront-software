@@ -1,15 +1,15 @@
 module
 
-public import Merrillfront.Simulator.Ledger.Draw
+public import Merrillfront.Simulator.Ledger.Sleeves
 public import Merrillfront.Simulator.Ledger.Review
 
 /-!
-# The review's trades
+# A plan's trades
 
-A review posts a plan of cents to move between each account's stock sleeve (0) and bond sleeve
-(1): the sales of the negative entries first, each joining the account's cash, then the
+`postings.trade` posts a plan of cents to move between each account's stock sleeve (0) and bond
+sleeve (1) (the month's order carries the sheltered accounts' plan out by it): the sales of the negative entries first, each joining the account's cash, then the
 purchases of the positive entries, each spending the planned cents or the cash there is. The
-steps are written below on the state `MS` of `Draw.lean` (cash and units of each account, the
+steps are written below on the state `MS` of `Sleeves.lean` (cash and units of each account, the
 lots' units, `trd` the cents the taxable lots traded by sleeve, `pay` the cents each account's
 sleeve sales paid), with one more reading: in a trade `tk j` is the pair of cents account `j`
 spent on purchases of stocks and of bonds. A taxable purchase is left to the lots, so a
@@ -1733,36 +1733,13 @@ theorem trade_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ
     rw [hh1 j s hja hs, hh0 j s hja hs]
     exact (row j hj s hs).1
 
-/-! ## The review -/
+/-! ## What a run returns -/
 
 theorem spec_ok_val {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p ⦄) : ∃ v, m = .ok v ∧ p v := by
   cases hm : m with
   | ret v => exact ⟨v, rfl, by rw [hm] at h; exact (WP.spec_ok _).mp h⟩
   | vis e k => rw [hm] at h; simp [WP.spec_vis] at h
   | div => rw [hm] at h; simp at h
-
-/-- The plan the review's `review_plan` gives, when it gives one: from the worth `W` of the lots'
-sleeves, the order of the accounts and the shift (see `review_plan_spec`). -/
-def PlanOk (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (W quote : Array U64 2#usize) (floor : U64) (shift : I64) (buy sell : alloc.vec.Vec Usize)
-    (plan : alloc.vec.Vec (Array I64 2#usize)) : Prop :=
-  ∃ es rem, fillV shift.val ((ordNat (reviewOrder shift buy sell)).map
-      (entryAt accounts.val taxable.val W quote (wOf accounts.val taxable.val floor.val))) =
-      some (es, rem) ∧ plan.val.length = accounts.val.length ∧
-    ∀ j < accounts.val.length, ∃ arr r0 r1, plan.val[j]? = some arr ∧
-      arr.val = [r0, r1] ∧
-      r0.val = exchangeFor j (ordNat (reviewOrder shift buy sell)) es ∧
-      r1.val = wOf accounts.val taxable.val floor.val j -
-        exchangeFor j (ordNat (reviewOrder shift buy sell)) es
-
-/-- Why `review_plan` gives no plan: an account's spare cash is out of range, or the shift
-cannot be filled. -/
-def PlanFault (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (W quote : Array U64 2#usize) (floor : U64) (shift : I64) (buy sell : alloc.vec.Vec Usize) : Prop :=
-  (∃ j < accounts.val.length, ∃ acct, accounts.val[j]? = some acct ∧
-      hi < (spareAt floor.val taxable.val j acct : ℤ)) ∨
-    fillV shift.val ((ordNat (reviewOrder shift buy sell)).map
-      (entryAt accounts.val taxable.val W quote (wOf accounts.val taxable.val floor.val))) = none
 
 theorem hcast128' (x : U64) : (UScalar.hcast .I128 x).val = (x.val : ℤ) := by
   simp only [UScalar.hcast_val_eq]
@@ -1774,152 +1751,5 @@ theorem spec_eq {α : Type} {m : Result α} {p : α → Prop} (h : m ⦃ p ⦄) 
   obtain ⟨v, hv, hp⟩ := spec_ok_val h
   rw [hv]
   exact (WP.spec_ok _).mpr ⟨hp, rfl⟩
-
-theorem ledger_review_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (cash : books.ledger.Cash) (who : books.ledger.Who)
-    (lots : L) (hLI : LInv lots)
-    (taxable month : Usize) (quote : Array U64 2#usize) (floor : U64) (shift : I64)
-    (buy sell : alloc.vec.Vec Usize)
-    (fee_rate : U64)
-    (hord : ∀ a ∈ ordNat (reviewOrder shift buy sell), a < cash.accounts.val.length)
-    (hnd : (ordNat (reviewOrder shift buy sell)).Nodup) :
-    books.ledger.review I cash who lots taxable month quote floor shift buy sell fee_rate ⦃ p =>
-      LInv p.2.2.2 ∧ p.2.2.1 = { who with tax_month := month } ∧
-      ∃ W : Array U64 2#usize, (∀ s < 2, W.val[s]!.val = lotsWorth (U lots s) (quoteAt quote s)) ∧
-        ((p.1 = .Err .Range ∧ p.2.1 = cash ∧ p.2.2.2 = lots ∧
-            PlanFault cash.accounts taxable W quote floor shift buy sell) ∨
-          ∃ plan, PlanOk cash.accounts taxable W quote floor shift buy sell plan ∧
-            ((∃ g A' lots', books.postings.trade I cash.accounts taxable lots quote plan =
-                .ok (.Err g, A', lots') ∧ p.1 = .Err g ∧ p.2.1 = { cash with accounts := A' } ∧
-                p.2.2.2 = lots') ∨
-             (∃ t A' lots', books.postings.trade I cash.accounts taxable lots quote plan =
-                .ok (.Ok t, A', lots') ∧
-                TradeOk U taxable cash.accounts lots quote plan A' lots' t ∧ p.2.2.2 = lots' ∧
-                ((feeV t.val[0]!.val t.val[1]!.val fee_rate.val = none ∧ p.1 = .Err .Range ∧
-                    p.2.1 = { cash with accounts := A' }) ∨
-                  ∃ c : U64, feeV t.val[0]!.val t.val[1]!.val fee_rate.val = some c.val ∧
-                    p.1 = .Ok c ∧ p.2.1.accounts = A' ∧ p.2.1.overdue = cash.overdue ∧
-                    p.2.1.bill.val = clampV (cash.bill.val + c.val))))) ⦄ := by
-  unfold books.ledger.review
-  step with Array.index_usize_spec quote books.postings.STOCK (by simp [stock_val]) as ⟨i, hi⟩
-  obtain ⟨i1, hi1, hi1v⟩ := hc.worth lots hLI books.postings.STOCK i (by simp [stock_val])
-  rw [hi1]; simp only [bind_ok]
-  step with Array.index_usize_spec quote books.postings.BOND (by simp [bond_val]) as ⟨i2, hi2⟩
-  obtain ⟨i3, hi3, hi3v⟩ := hc.worth lots hLI books.postings.BOND i2 (by simp [bond_val])
-  rw [hi3]; simp only [bind_ok]
-  have hW : ∀ s < 2, (Array.make 2#usize [i1, i3]).val[s]!.val = lotsWorth (U lots s) (quoteAt quote s) := by
-    intro s hs
-    rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl
-    · simp [Array.make, hi1v, stock_val, hi, quoteAt]
-    · simp [Array.make, hi3v, bond_val, hi2, quoteAt]
-  apply WP.spec_bind (review_plan_spec cash.accounts taxable (Array.make 2#usize [i1, i3]) quote floor
-    shift buy sell hord hnd)
-  intro r hr
-  rcases hr with ⟨plan, es, rem, rfl, hfill, hlen, rows⟩ | ⟨rfl, hflt⟩
-  · simp only [branch_Ok', bind_ok]
-    apply WP.spec_bind (spec_eq (trade_laws I U hc cash.accounts taxable lots hLI quote plan (by omega)))
-    rintro ⟨r1, v, lots1⟩ ⟨hpost, heq⟩
-    apply WP.spec_bind (core.result.Result.Insts.CoreOpsTry.branch.step_spec _)
-    intro cf hcf
-    cases r1 with
-    | Err g =>
-      dsimp only at hcf
-      subst hcf
-      dsimp only
-      simp only [from_residual_same, bind_ok]
-      apply (WP.spec_ok _).mpr
-      exact ⟨hpost.1, rfl, Array.make 2#usize [i1, i3], hW, Or.inr ⟨plan, ⟨es, rem, hfill, hlen, rows⟩,
-        Or.inl ⟨g, v, lots1, heq, rfl, rfl, rfl⟩⟩⟩
-    | Ok t =>
-      dsimp only at hcf
-      subst hcf
-      dsimp only
-      have hT := hpost.2 t rfl
-      apply WP.spec_bind (fee_spec t fee_rate)
-      intro fo hfp
-      apply WP.spec_bind (core.result.Result.Insts.CoreOpsTry.branch.step_spec _)
-      intro cf2 hcf2
-      cases fo with
-      | Err f =>
-        have hf := hfp.2 f rfl
-        dsimp only at hcf2
-        subst hf hcf2
-        dsimp only
-        simp only [from_residual_same, bind_ok]
-        apply (WP.spec_ok _).mpr
-        refine ⟨hpost.1, rfl, Array.make 2#usize [i1, i3], hW, Or.inr ⟨plan, ⟨es, rem, hfill, hlen, rows⟩,
-          Or.inr ⟨t, v, lots1, heq, hT, rfl, Or.inl ⟨?_, rfl, rfl⟩⟩⟩⟩
-        have := hfp.1
-        simpa [Ledger.cents] using this.symm
-      | Ok c =>
-        dsimp only at hcf2
-        subst hcf2
-        dsimp only
-        step as ⟨i4, hi4⟩
-        have hcb := c.hBounds
-        have hbb := cash.bill.hBounds
-        have hi4' : i4.val = c.val := by rw [hi4]; exact hcast128' c
-        step with owe_spec cash.bill i4 (by
-          have := i4.hBounds
-          constructor <;> scalar_tac) as ⟨b, hb⟩
-        refine ⟨hpost.1, Array.make 2#usize [i1, i3], hW, Or.inr ⟨plan, ⟨es, rem, hfill, hlen, rows⟩,
-          Or.inr ⟨t, v, lots1, heq, hT, rfl, Or.inr ⟨c, ?_, rfl, rfl, ?_⟩⟩⟩⟩
-        · have := hfp.1
-          simpa [Ledger.cents] using this.symm
-        · simp only [hb, hi4']
-  · simp only [branch_Err', bind_ok, from_residual_same]
-    apply (WP.spec_ok _).mpr
-    exact ⟨hLI, rfl, Array.make 2#usize [i1, i3], hW, Or.inl ⟨rfl, rfl, rfl, hflt⟩⟩
-
-/-- A review that succeeds, in full: the plan `review_plan` produced (from the lots' worth `W`),
-the trade of that plan with its accounts, lots and traded cents `t`, with the very `paid` and
-`spent` that `TradeOkWith` speaks of, the fee `c` that `fee` computes from `t`, and the bill grown
-by it (as `owe` clamps it). As a consequence of those same `paid` and `spent`, the accounts'
-cash after, plus what the purchases spent, is their cash before, plus what the sales paid: no
-money moves in or out of the accounts but through the lots, and the fee goes to the bill, not to
-any account. -/
-theorem ledger_review_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (cash : books.ledger.Cash) (who : books.ledger.Who)
-    (lots : L) (hLI : LInv lots) (taxable month : Usize) (quote : Array U64 2#usize) (floor : U64)
-    (shift : I64) (buy sell : alloc.vec.Vec Usize) (fee_rate : U64)
-    (hord : ∀ a ∈ ordNat (reviewOrder shift buy sell), a < cash.accounts.val.length)
-    (hnd : (ordNat (reviewOrder shift buy sell)).Nodup) :
-    books.ledger.review I cash who lots taxable month quote floor shift buy sell fee_rate ⦃ p =>
-      LInv p.2.2.2 ∧ ∀ c, p.1 = .Ok c →
-        p.2.2.1.tax_month = month ∧
-        ∃ W : Array U64 2#usize, (∀ s < 2, W.val[s]!.val = lotsWorth (U lots s) (quoteAt quote s)) ∧
-        ∃ plan t A' lots' paid spent,
-          PlanOk cash.accounts taxable W quote floor shift buy sell plan ∧
-          books.postings.trade I cash.accounts taxable lots quote plan = .ok (.Ok t, A', lots') ∧
-          TradeOkWith U taxable cash.accounts lots quote plan A' lots' t paid spent ∧
-          p.2.2.2 = lots' ∧ p.2.1.accounts = A' ∧ p.2.1.overdue = cash.overdue ∧
-          feeV t.val[0]!.val t.val[1]!.val fee_rate.val = some c.val ∧
-          p.2.1.bill.val = clampV (cash.bill.val + c.val) ∧
-          (∑ j ∈ Finset.range cash.accounts.val.length, cashAt A'.val j) +
-              ∑ j ∈ Finset.range cash.accounts.val.length, (spent j 0 + spent j 1) =
-            (∑ j ∈ Finset.range cash.accounts.val.length, cashAt cash.accounts.val j) +
-              ∑ j ∈ Finset.range cash.accounts.val.length, (paid j 0 + paid j 1) ⦄ := by
-  apply WP.spec_mono (ledger_review_spec I U hc cash who lots hLI taxable month quote floor shift buy sell
-    fee_rate hord hnd)
-  rintro ⟨r, cash', who', lots'⟩ ⟨hinv, hw, W, hW, hcase⟩
-  refine ⟨hinv, fun c hr => ?_⟩
-  simp only at hw hr hcase ⊢
-  rcases hcase with ⟨h1, -⟩ | ⟨plan, hplan, hcase⟩
-  · rw [h1] at hr; cases hr
-  · obtain ⟨es, rem, hfill, hlen, rows⟩ := hplan
-    rcases hcase with ⟨g, A', lots'', -, h1, -⟩ | ⟨t, A', lots'', heq, ⟨paid, spent, hT⟩, hl, hf⟩
-    · rw [h1] at hr; cases hr
-    · rcases hf with ⟨-, h1, -⟩ | ⟨c', hfee, h1, hacc, hod, hbill⟩
-      · rw [h1] at hr; cases hr
-      · rw [h1] at hr
-        injection hr with hr
-        subst hr
-        refine ⟨by rw [hw], W, hW, plan, t, A', lots'', paid, spent, ⟨es, rem, hfill, hlen, rows⟩, heq, hT,
-          hl, hacc, hod, hfee, hbill, ?_⟩
-        have hca := hT.2.2.2.1
-        have := Finset.sum_congr rfl (fun j (hj : j ∈ Finset.range cash.accounts.val.length) =>
-          hca j (by rw [hlen]; exact Finset.mem_range.1 hj))
-        rw [hacc] at *
-        simpa only [Finset.sum_add_distrib] using this
 
 end Merrillfront.Simulator.Ledger

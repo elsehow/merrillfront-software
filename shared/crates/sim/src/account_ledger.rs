@@ -890,43 +890,23 @@ impl Ledger {
         }
     }
 
-    /// Take `net_need` real dollars from the accounts in the cash order, cash
-    /// before bonds before stocks, by the proved crate's old draw at no
-    /// trading cost. Returns what they could not supply. Only the tests of a
-    /// taxable sale's gains and tax use it, until the old draw is deleted.
+    /// Spend `net_need` real dollars as a month outside a review does: the
+    /// rule raises what the taxable account's cash lacks (its lots closest to
+    /// their cost, then the accounts of the cash order) and the cash leaves the
+    /// taxable account. Returns what could not be raised. For the tests of a
+    /// sale's gains and tax.
     #[cfg(test)]
-    fn cashflow(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
-        let need = self.nominal(net_need) as i128;
-        let (quote, deflator) = (self.quotes(), self.level());
-        let people = self.withdrawal_people();
-        let mut lots = Taxable {
-            fx: rate_of(self.usd_per_cad * level),
-            date: self.date(month),
-            books: &mut self.books,
-            gains: &mut self.state.tallies.gains,
-            sales: &mut self.state.tallies.rows,
-        };
-        let taken = ledger::cashflow(
-            &mut self.state.cash,
-            &mut self.state.who,
-            &mut self.state.annual,
-            &mut lots,
-            self.taxable,
-            month,
-            need,
-            &self.cash_order,
-            &self.pretax,
-            self.withholding,
-            quote,
-            deflator,
-            &people,
-            0,
-        )
-        .map_err(Self::failed)?;
-        for &cents in &taken.withheld {
-            self.pretax_withdrawal_tax += self.real(cents as i64);
+    fn spend(&mut self, net_need: f64, level: f64, month: usize) -> Result<f64, String> {
+        let cents = self.nominal(net_need).max(0);
+        let needed = Decimal::new(cents, 2);
+        self.order(month, level, self.stock_share(), needed, false)?;
+        if let Some(reason) = self.rule_month.refusal.clone() {
+            return Err(reason);
         }
-        Ok(self.real(taken.unfunded as i64))
+        let cash = &mut self.state.cash.accounts[self.taxable].cash;
+        let taken = (*cash).min(cents as u64);
+        *cash -= taken;
+        Ok(self.real(cents - taken as i64))
     }
 
     /// Settle the tax already assessed, then pay this month's spending in
@@ -1568,7 +1548,7 @@ mod tests {
     }
 
     #[test]
-    fn spending_draws_cash_then_bonds_then_stocks_then_later_accounts() {
+    fn a_raise_takes_cash_then_bonds_then_stocks_then_later_accounts() {
         let mut l = ledger(vec![
             held(0, Asset::Cash, 10.),
             lot(Asset::Bond, 20., 20., 20.),
@@ -1576,23 +1556,16 @@ mod tests {
             held(1, Asset::Bond, 100.),
             held(2, Asset::Stock, 50.),
         ]);
-        assert_eq!(l.cashflow(25., 1., 0).unwrap(), 0.);
+        assert_eq!(l.spend(25., 1., 0).unwrap(), 0.);
         assert_eq!(l.balances()[0], [30., 5., 0.]);
         // The rest of the taxable account, then pretax dollars worth 75 cents each.
-        assert_eq!(l.cashflow(35. + 30., 1., 0).unwrap(), 0.);
+        assert_eq!(l.spend(35. + 30., 1., 0).unwrap(), 0.);
         assert_eq!(l.balances()[0], [0.; 3]);
         assert_eq!(l.balances()[1], [0., 60., 0.]);
         assert_eq!(l.pretax_withdrawal_tax, 10.);
         // Roth last, at face value; an unmet remainder is reported.
-        assert_eq!(l.cashflow(45. + 50. + 7., 1., 0).unwrap(), 7.);
+        assert_eq!(l.spend(45. + 50. + 7., 1., 0).unwrap(), 7.);
         assert_eq!(l.total(), 0.);
-    }
-
-    #[test]
-    fn a_surplus_is_banked_as_taxable_cash() {
-        let mut l = ledger(vec![held(0, Asset::Cash, 1.)]);
-        assert_eq!(l.cashflow(-4., 1., 0).unwrap(), 0.);
-        assert_eq!(l.balances()[0][CASH], 5.);
     }
 
     #[test]
@@ -1607,17 +1580,17 @@ mod tests {
     }
 
     #[test]
-    fn a_sale_takes_the_highest_us_cost_first_and_pools_the_canadian_cost() {
+    fn a_raise_takes_the_lot_closest_to_its_cost_first_and_pools_the_canadian_cost() {
         // Two equal lots: one bought at 100, one at 20. Canadian pool cost 120 on 200 units.
         let mut l = ledger(vec![
             lot(Asset::Stock, 100., 20., 20.),
             lot(Asset::Stock, 100., 100., 100.),
         ]);
-        assert_eq!(l.cashflow(100., 1., 0).unwrap(), 0.);
+        assert_eq!(l.spend(100., 1., 0).unwrap(), 0.);
         // The lot bought at 100 leaves first: no US gain. Canada pools the cost at 60 per 100.
         assert!(l.gains()[0][0].abs() < 1e-9 && l.gains()[0][1].abs() < 1e-9);
         assert!((l.gains()[0][2] - 40.).abs() < 1e-9);
-        assert_eq!(l.cashflow(100., 1., 0).unwrap(), 0.);
+        assert_eq!(l.spend(100., 1., 0).unwrap(), 0.);
         assert!((l.gains()[0][1] - 80.).abs() < 1e-9);
         assert!((l.gains()[0][2] - 80.).abs() < 1e-9);
     }
@@ -1650,7 +1623,7 @@ mod tests {
             lot(Asset::Stock, 700_000., 0., 0.),
             held(0, Asset::Cash, 100.),
         ]);
-        assert_eq!(l.cashflow(500_100., 1., 0).unwrap(), 0.);
+        assert_eq!(l.spend(500_100., 1., 0).unwrap(), 0.);
         assert_eq!(l.pending(), 0.);
         assert!(!l.closes_tax_year(10) && l.closes_tax_year(11));
         assert_eq!(l.close_tax_year(11, 1., false), 0.);
@@ -1792,7 +1765,7 @@ mod tests {
     #[test]
     fn a_sale_at_cost_is_not_taxed() {
         let mut l = ledger(vec![lot(Asset::Stock, 100_000., 100_000., 100_000.)]);
-        l.cashflow(50_000., 1., 0).unwrap();
+        l.spend(50_000., 1., 0).unwrap();
         l.close_tax_year(11, 1., false);
         assert!(l.pending().abs() < 1e-6);
     }
@@ -1811,7 +1784,7 @@ mod tests {
         }
         // Real value unchanged, nominal price up about 2.6 times.
         assert!((l.total() - 200_000.).abs() < 1e-3);
-        l.cashflow(100_000., 1., 120).unwrap();
+        l.spend(100_000., 1., 120).unwrap();
         assert!(l.gains()[0][1] > 100_000.);
         l.close_tax_year(131, 1., false);
         assert!(l.pending() > 0.);
@@ -1823,7 +1796,7 @@ mod tests {
             let mut stock = lot(Asset::Stock, 100_000., 0., 100_000.);
             stock.acquired = Some(acquired);
             let mut l = ledger(vec![stock]);
-            l.cashflow(100_000., 1., 0).unwrap();
+            l.spend(100_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
             l.pending()
         };
@@ -1842,7 +1815,7 @@ mod tests {
             o.us_long_term_loss_carryforward = us;
             o.canadian_net_capital_loss = ca;
             let mut l = household(&o, &rules()).unwrap();
-            l.cashflow(400_000., 1., 0).unwrap();
+            l.spend(400_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
             l.pending()
         };
@@ -1869,7 +1842,7 @@ mod tests {
         };
         book.record_wages(0, 1., Some([wages, Wages::default()]));
         book.close_tax_year(11, 1., false);
-        book.cashflow(200_000., 1., 12).unwrap();
+        book.spend(200_000., 1., 12).unwrap();
         book.set_payouts(0, [10_000., 30_000.]);
         let quote = book.tax_on_gains_to_date(1.);
         book.close_tax_year(23, 1., false);
@@ -1889,7 +1862,7 @@ mod tests {
                 cad: wage,
             };
             l.record_wages(0, 1., Some([wages, Wages::default()]));
-            l.cashflow(200_000., 1., 0).unwrap();
+            l.spend(200_000., 1., 0).unwrap();
             l.close_tax_year(11, 1., false);
             l.realized_gain_tax
         };

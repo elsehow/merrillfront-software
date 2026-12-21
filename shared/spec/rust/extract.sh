@@ -36,10 +36,9 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::postings::sells_before --start-from books::postings::cost_of_a_share \
     --start-from books::postings::worth --start-from books::postings::units_to_raise \
     --start-from books::postings::units_for --start-from books::postings::convert \
-    --start-from books::postings::owe --start-from books::postings::spendable \
+    --start-from books::postings::owe \
     --start-from books::postings::review_plan --start-from books::postings::trade \
-    --start-from books::postings::fee --start-from books::postings::payments \
-    --start-from books::postings::draw --start-from books::postings::carry \
+    --start-from books::postings::payments --start-from books::postings::carry \
     --start-from books::postings::gross_for \
     --start-from books::postings::index_bill --start-from books::postings::grow \
     --start-from books::year::clamp --start-from books::year::deflate \
@@ -56,9 +55,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::step_up --start-from books::year::deemed \
     --start-from books::year::deemed_gain \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
-    --start-from books::ledger::record_income --start-from books::ledger::review \
-    --start-from books::ledger::execute \
-    --start-from books::ledger::cashflow --start-from books::ledger::pay \
+    --start-from books::ledger::record_income --start-from books::ledger::execute \
     --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::lots::liquidate --start-from books::lots::refresh_pool_entry \

@@ -744,7 +744,7 @@ fn a_lifes_windowed_baskets_are_the_full_lists() {
             .map(|pool| (pool, ["WORLD".to_string(), "AGG".to_string()].into()))
             .collect();
         let mut checked = Checked::default();
-        live_checked(&mut l, 0x11FE_5EE1 + life, 400, false, Some(&mut checked));
+        live_checked(&mut l, 0x11FE_5EE1 + life, 400, Some(&mut checked));
         seen.push(checked);
     }
     println!("{seen:?}");
@@ -753,12 +753,11 @@ fn a_lifes_windowed_baskets_are_the_full_lists() {
     assert!(rounds > 5, "{seen:?}");
 }
 
-/// A lifetime of `months` months on `l`: each month's order and payment, or
-/// with `main_way` what main did instead (the old review's band trade in the
-/// review months and the old draw of the month's spending), then a month's
-/// returns and, in December, the tax year's close. Returns the seconds taken.
-fn live(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> f64 {
-    live_checked(l, seed, months, main_way, None)
+/// A lifetime of `months` months on `l`: each month's order and payment,
+/// then a month's returns and, in December, the tax year's close. Returns the
+/// seconds taken.
+fn live(l: &mut Ledger, seed: u64, months: usize) -> f64 {
+    live_checked(l, seed, months, None)
 }
 
 /// What a life's check of its windows saw: months decided, months whose
@@ -773,13 +772,7 @@ struct Checked {
 
 /// [`live`], and with `check` each month the rule is asked, before it
 /// trades: the windowed basket is the full list's.
-fn live_checked(
-    l: &mut Ledger,
-    seed: u64,
-    months: usize,
-    main_way: bool,
-    mut check: Option<&mut Checked>,
-) -> f64 {
+fn live_checked(l: &mut Ledger, seed: u64, months: usize, mut check: Option<&mut Checked>) -> f64 {
     let mut draws = Draws(seed);
     let start = std::time::Instant::now();
     for month in 0..months {
@@ -793,42 +786,12 @@ fn live_checked(
         } else {
             draws.real(1_500., 3_500.)
         };
-        if main_way {
-            if l.reviews(month) {
-                let shift = l.nominal((0.6 - l.stock_share()) * l.total());
-                let quote = l.quotes();
-                let mut lots = Taxable {
-                    fx: rate_of(l.usd_per_cad),
-                    date: l.date(month),
-                    books: &mut l.books,
-                    gains: &mut l.state.tallies.gains,
-                    sales: &mut l.state.tallies.rows,
-                };
-                books::ledger::review(
-                    &mut l.state.cash,
-                    &mut l.state.who,
-                    &mut lots,
-                    l.taxable,
-                    month,
-                    quote,
-                    0,
-                    shift,
-                    &vec![1, 2, 3, 4],
-                    &vec![1, 2, 3, 4],
-                    0,
-                )
-                .unwrap();
-            }
-            l.cashflow(spending.iter().sum::<f64>() - income, 1., month)
-                .unwrap();
-        } else {
-            if let Some(checked) = check.as_deref_mut() {
-                check_month(l, month, spending, income, checked);
-            }
-            l.trade(month, 1., 0.6, spending, income).unwrap();
-            l.pay(month, income, spending[0], spending[1], spending[2])
-                .unwrap();
+        if let Some(checked) = check.as_deref_mut() {
+            check_month(l, month, spending, income, checked);
         }
+        l.trade(month, 1., 0.6, spending, income).unwrap();
+        l.pay(month, income, spending[0], spending[1], spending[2])
+            .unwrap();
         l.grow([draws.real(-0.05, 0.065), draws.real(-0.012, 0.016)]);
         if l.closes_tax_year(month) {
             l.close_tax_year(month, 1., false);
@@ -842,18 +805,14 @@ fn live_checked(
 fn timing_of_a_life_on_a_book_of_three_thousand_lots() {
     let months = 792;
     for invest_cash in [false, true] {
-        let book = life_book(&mut Draws(0x11FE_0003), 3_000, 270, invest_cash);
-        let mut main = book.clone();
-        let main_secs = live(&mut main, 0x11FE_5EED, months, true);
-        let mut l = book;
-        let secs = live(&mut l, 0x11FE_5EED, months, false);
+        let mut l = life_book(&mut Draws(0x11FE_0003), 3_000, 270, invest_cash);
+        let secs = live(&mut l, 0x11FE_5EED, months);
         let t = &l.rule;
         let refused: u32 = t.refusals.values().sum();
         println!(
-            "invest_cash {invest_cash}: {secs:.2} s a life, main's way {main_secs:.2} s ({:.1}x); \
+            "invest_cash {invest_cash}: {secs:.2} s a life; \
              {} months, {} called, {:.2} requests a called month, {} widened, \
              fallbacks in {:.1}% of called months, {refused} refused, {} lots at the end",
-            secs / main_secs,
             t.months,
             t.calls,
             f64::from(t.requests) / f64::from(t.calls.max(1)),
@@ -1013,13 +972,12 @@ fn month_decision(
     Some((windowed, how, full))
 }
 
-/// A retired household's `months` on `l`, the rule's way or main's, timed;
-/// with `each` called before each month the rule is asked.
+/// A retired household's `months` on `l`, the rule's way, timed; with `each`
+/// called before each month the rule is asked.
 fn live_retired(
     l: &mut Ledger,
     seed: u64,
     months: usize,
-    main_way: bool,
     mut each: impl FnMut(&mut Ledger, usize, [f64; 3], f64),
 ) -> f64 {
     let mut draws = Draws(seed);
@@ -1028,39 +986,9 @@ fn live_retired(
         let (spending, income) = retired_month(&mut draws);
         each(l, month, spending, income);
         let start = std::time::Instant::now();
-        if main_way {
-            if l.reviews(month) {
-                let shift = l.nominal((0.6 - l.stock_share()) * l.total());
-                let quote = l.quotes();
-                let mut lots = Taxable {
-                    fx: rate_of(l.usd_per_cad),
-                    date: l.date(month),
-                    books: &mut l.books,
-                    gains: &mut l.state.tallies.gains,
-                    sales: &mut l.state.tallies.rows,
-                };
-                books::ledger::review(
-                    &mut l.state.cash,
-                    &mut l.state.who,
-                    &mut lots,
-                    l.taxable,
-                    month,
-                    quote,
-                    0,
-                    shift,
-                    &vec![1, 2, 3, 4],
-                    &vec![1, 2, 3, 4],
-                    0,
-                )
-                .unwrap();
-            }
-            l.cashflow(spending.iter().sum::<f64>() - income, 1., month)
-                .unwrap();
-        } else {
-            l.trade(month, 1., 0.6, spending, income).unwrap();
-            l.pay(month, income, spending[0], spending[1], spending[2])
-                .unwrap();
-        }
+        l.trade(month, 1., 0.6, spending, income).unwrap();
+        l.pay(month, income, spending[0], spending[1], spending[2])
+            .unwrap();
         l.grow([draws.real(-0.05, 0.065), draws.real(-0.012, 0.016)]);
         if l.closes_tax_year(month) {
             l.close_tax_year(month, 1., false);
@@ -1077,23 +1005,15 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
     let (mut months, mut requests, mut fallbacks, mut sold) = (0, 0, 0, 0);
     for all_exchange in [true, false] {
         let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
-        live_retired(
-            &mut l,
-            0x5A9E_5EED,
-            24,
-            false,
-            |l, month, spending, income| {
-                if let Some((windowed, how, full)) =
-                    month_decision(l, month, spending, income, true)
-                {
-                    assert_eq!(full.unwrap(), windowed, "month {month}: {how:?}");
-                    months += 1;
-                    requests += how.calls;
-                    fallbacks += u32::from(how.fallback);
-                    sold += windowed.map_or(0, |b| b.sells.len());
-                }
-            },
-        );
+        live_retired(&mut l, 0x5A9E_5EED, 24, |l, month, spending, income| {
+            if let Some((windowed, how, full)) = month_decision(l, month, spending, income, true) {
+                assert_eq!(full.unwrap(), windowed, "month {month}: {how:?}");
+                months += 1;
+                requests += how.calls;
+                fallbacks += u32::from(how.fallback);
+                sold += windowed.map_or(0, |b| b.sells.len());
+            }
+        });
     }
     let seen = format!("{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales");
     println!("{seen}");
@@ -1106,8 +1026,7 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
 #[test]
 #[ignore = "a timing, run on its own"]
 fn timing_of_a_real_shaped_life() {
-    // Ten years of each real-shaped household, the rule's way and main's: the
-    // life's time, the requests and lots a called month, and where a
+    // Ten years of each real-shaped household: the life's time, the requests and lots a called month, and where a
     // request's time goes. Spare cash is invested never, only in a review
     // (the section's `invest_cash` set in the review months alone), or on
     // every call.
@@ -1128,20 +1047,16 @@ fn timing_of_a_real_shaped_life() {
             }
         };
         let book = shaped_book(&mut Draws(0x5A9E_0001), invest_cash, all_exchange);
-        let mut main = book.clone();
-        let main_secs = live_retired(&mut main, 0x5A9E_5EED, months, true, |_, _, _, _| {});
         let mut l = book.clone();
-        let secs = live_retired(&mut l, 0x5A9E_5EED, months, false, |l, month, _, _| {
+        let secs = live_retired(&mut l, 0x5A9E_5EED, months, |l, month, _, _| {
             toggle(l, month)
         });
         let t = &l.rule;
         println!(
-            "all exchange {all_exchange}, invest {way}: {:.1} ms a life, main's way {:.1} ms \
-             ({:.1}x); {} called, {} idle, {:.2} requests and {:.2} widenings a called month, \
-             fallbacks in {:.1}%, {} refused, lots {:?} at the end",
+            "all exchange {all_exchange}, invest {way}: {:.1} ms a life; {} called, {} idle, \
+             {:.2} requests and {:.2} widenings a called month, fallbacks in {:.1}%, \
+             {} refused, lots {:?} at the end",
             1e3 * secs,
-            1e3 * main_secs,
-            secs / main_secs,
             t.calls,
             t.idle,
             f64::from(t.requests) / f64::from(t.calls.max(1)),
@@ -1153,57 +1068,49 @@ fn timing_of_a_real_shaped_life() {
         // Each called month's last request again, in parts.
         let (mut parts, mut offered, mut called) = ([0.; 3], [0usize; 2], 0);
         let mut l = book;
-        live_retired(
-            &mut l,
-            0x5A9E_5EED,
-            months,
-            false,
-            |l, month, spending, income| {
-                toggle(l, month);
-                let needed = l.cash_needed(spending, income);
-                let review = l.reviews(month);
-                let section = l.rules.rebalancing_rule.clone();
-                let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
-                let cash = Decimal::from_i128_with_scale(
-                    i128::from(l.state.cash.accounts[l.taxable].cash),
-                    2,
-                );
-                let at_level = section.clone().at_price_level(price_level).unwrap();
-                if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
-                    return;
-                }
-                let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
-                let household = |facts: Facts| {
-                    facts.household(section.clone(), price_level, d("0.6"), needed, review)
-                };
-                // The offer of the month's last request.
-                let last = std::cell::Cell::new(Offer::ALL);
-                let _ = l.propose_month(month, 1., raise, |facts| {
-                    last.set(Offer([false, true].map(|bond| {
-                        Some(facts.lots.iter().filter(|lot| lot.bond == bond).count())
-                    })));
-                    household(facts)
-                });
-                let offer = last.get();
-                let start = Instant::now();
-                let facts = l
-                    .rule_facts(month, 1., &l.stated, offer, &mut [None, None])
-                    .unwrap();
-                for lot in &facts.lots {
-                    offered[usize::from(lot.bond)] += 1;
-                }
-                let (household, _) = household(facts);
-                let built = Instant::now();
-                let request = rule::Request::single_company(household).unwrap();
-                let asked = Instant::now();
-                let _ = rule::propose_held(request);
-                let done = Instant::now();
-                parts[0] += (built - start).as_secs_f64();
-                parts[1] += (asked - built).as_secs_f64();
-                parts[2] += (done - asked).as_secs_f64();
-                called += 1;
-            },
-        );
+        live_retired(&mut l, 0x5A9E_5EED, months, |l, month, spending, income| {
+            toggle(l, month);
+            let needed = l.cash_needed(spending, income);
+            let review = l.reviews(month);
+            let section = l.rules.rebalancing_rule.clone();
+            let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
+            let cash =
+                Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
+            let at_level = section.clone().at_price_level(price_level).unwrap();
+            if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
+                return;
+            }
+            let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
+            let household = |facts: Facts| {
+                facts.household(section.clone(), price_level, d("0.6"), needed, review)
+            };
+            // The offer of the month's last request.
+            let last = std::cell::Cell::new(Offer::ALL);
+            let _ = l.propose_month(month, 1., raise, |facts| {
+                last.set(Offer([false, true].map(|bond| {
+                    Some(facts.lots.iter().filter(|lot| lot.bond == bond).count())
+                })));
+                household(facts)
+            });
+            let offer = last.get();
+            let start = Instant::now();
+            let facts = l
+                .rule_facts(month, 1., &l.stated, offer, &mut [None, None])
+                .unwrap();
+            for lot in &facts.lots {
+                offered[usize::from(lot.bond)] += 1;
+            }
+            let (household, _) = household(facts);
+            let built = Instant::now();
+            let request = rule::Request::single_company(household).unwrap();
+            let asked = Instant::now();
+            let _ = rule::propose_held(request);
+            let done = Instant::now();
+            parts[0] += (built - start).as_secs_f64();
+            parts[1] += (asked - built).as_secs_f64();
+            parts[2] += (done - asked).as_secs_f64();
+            called += 1;
+        });
         let n = f64::from(called.max(1));
         println!(
             "  a request, ms: facts {:.3}, request {:.3}, rule {:.3}; {:.0} stock and {:.1} bond \
@@ -1257,50 +1164,6 @@ fn timing_on_a_book_of_three_thousand_lots() {
             "review {review}: window {window:.2} ms ({how:?}), all lots {all:.2} ms a month's decision"
         );
     }
-    // What main does in a month on the same book: the old review's band
-    // trade, and the old payment's draw of a month's spending.
-    let start = Instant::now();
-    for _ in 0..runs {
-        let mut book = l.clone();
-        let shift = book.nominal((0.6 - book.stock_share()) * book.total());
-        let quote = book.quotes();
-        let mut lots = Taxable {
-            fx: rate_of(book.usd_per_cad),
-            date: book.date(2),
-            books: &mut book.books,
-            gains: &mut book.state.tallies.gains,
-            sales: &mut book.state.tallies.rows,
-        };
-        books::ledger::review(
-            &mut book.state.cash,
-            &mut book.state.who,
-            &mut lots,
-            book.taxable,
-            2,
-            quote,
-            0,
-            shift,
-            &vec![1],
-            &vec![1],
-            0,
-        )
-        .unwrap();
-    }
-    let review = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
-    let start = Instant::now();
-    for _ in 0..runs {
-        let mut book = l.clone();
-        book.cashflow(9_000., 1., 2).unwrap();
-    }
-    let draw = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
-    let start = Instant::now();
-    for _ in 0..runs {
-        let _ = l.clone();
-    }
-    let clone = start.elapsed().as_secs_f64() * 1e3 / f64::from(runs);
-    println!(
-        "main's way: review {review:.2} ms, draw {draw:.2} ms, each with a clone of {clone:.2} ms"
-    );
 }
 
 /// What a life's trades did, in real dollars: the gains each step realized in
@@ -1350,8 +1213,8 @@ fn rows_since(l: &Ledger, before: [usize; 2]) -> (f64, f64) {
     (gain, loss)
 }
 
-/// One life of `months`, main's way or the rule's, tallied.
-fn behave(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> Behaviour {
+/// One life of `months` by the rule, tallied.
+fn behave(l: &mut Ledger, seed: u64, months: usize) -> Behaviour {
     use rust_decimal::prelude::ToPrimitive;
     use std::collections::BTreeMap;
     let mut b = Behaviour::default();
@@ -1368,48 +1231,10 @@ fn behave(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> Behaviour
         } else {
             draws.real(1_500., 3_500.)
         };
-        let rows = l.state.tallies.rows.each_ref().map(Vec::len);
         let short = |l: &Ledger| l.state.tallies.gains.iter().map(|g| g[0]).sum::<i64>();
         let short_before = short(l);
         let review = l.reviews(month);
-        if main_way {
-            if review {
-                let shift = l.nominal((0.6 - l.stock_share()) * l.total());
-                let quote = l.quotes();
-                let mut lots = Taxable {
-                    fx: rate_of(l.usd_per_cad),
-                    date: l.date(month),
-                    books: &mut l.books,
-                    gains: &mut l.state.tallies.gains,
-                    sales: &mut l.state.tallies.rows,
-                };
-                books::ledger::review(
-                    &mut l.state.cash,
-                    &mut l.state.who,
-                    &mut lots,
-                    l.taxable,
-                    month,
-                    quote,
-                    0,
-                    shift,
-                    &vec![1, 2, 3, 4],
-                    &vec![1, 2, 3, 4],
-                    0,
-                )
-                .unwrap();
-                let (gain, loss) = rows_since(l, rows);
-                b.review_gain += gain;
-                b.review_loss += loss;
-                b.review_months_selling_stock += u32::from(gain > 0. || loss < 0.);
-            }
-            let rows = l.state.tallies.rows.each_ref().map(Vec::len);
-            l.cashflow(spending.iter().sum::<f64>() - income, 1., month)
-                .unwrap();
-            let (gain, loss) = rows_since(l, rows);
-            b.cash_gain += gain;
-            b.cash_loss += loss;
-            b.cash_months += u32::from(gain > 0. || loss < 0.);
-        } else {
+        {
             let above = l.stock_share() > 0.6;
             let level = l.price_level;
             let needed = l.cash_needed(spending, income);
@@ -1554,21 +1379,17 @@ fn behave(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> Behaviour
 #[ignore = "an analysis, run on its own"]
 fn what_the_rule_does_over_invented_lives() {
     // Three invented lives of 792 months on a book of 1,000 lots in 100
-    // pools, spare cash invested and not, main's way (the old review in the
-    // review months and the old draw) and the rule's. It prints, for each
-    // month the rule raises cash by selling stock, why its bonds did not.
+    // pools, spare cash invested and not. It prints, for each month the rule
+    // raises cash by selling stock, why its bonds did not.
     for invest_cash in [false, true] {
-        for main_way in [true, false] {
-            let mut total = vec![];
-            for seed in 0..3u64 {
-                let mut l = life_book(&mut Draws(0x11FE_0003 + seed), 1_000, 100, invest_cash);
-                total.push(behave(&mut l, 0x11FE_5EED + seed, 792, main_way));
-            }
-            let way = if main_way { "main" } else { "switch" };
-            println!("invest_cash {invest_cash} {way}:");
-            for b in &total {
-                println!("  {b:?}");
-            }
+        let mut total = vec![];
+        for seed in 0..3u64 {
+            let mut l = life_book(&mut Draws(0x11FE_0003 + seed), 1_000, 100, invest_cash);
+            total.push(behave(&mut l, 0x11FE_5EED + seed, 792));
+        }
+        println!("invest_cash {invest_cash}:");
+        for b in &total {
+            println!("  {b:?}");
         }
     }
 }
@@ -1576,104 +1397,12 @@ fn what_the_rule_does_over_invented_lives() {
 /// How a life's month is run in the cash-drag analysis.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Month {
-    /// Main's month: the old review in the review months (the cash above the
-    /// floor and every sheltered account's cash swept into bonds, then the
-    /// band's shift), then the old payment, which draws cash, then bonds, then
-    /// stock, account by account.
-    Main,
     /// The rule's month.
     Switch,
     /// The rule's month, with spare cash invested only in a review: the
     /// section's `invest_cash` is set in the review months and cleared in the
     /// others.
     SwitchAtReviews,
-}
-
-/// Main's month on `l`, as main's ledger ran it, with the floor and the
-/// band of the section and its trading cost.
-fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) -> u64 {
-    let order: Vec<usize> = (0..l.state.cash.accounts.len()).collect();
-    // The sheltered accounts the section's orders name, then the taxable
-    // account, as main's exchange orders listed them.
-    let names = ["taxable", "plan", "plan2", "roth", "roth2"];
-    let named = &l.rules.rebalancing_rule.sheltered.buy_stock_order;
-    let exchange: Vec<usize> = named
-        .iter()
-        .map(|name| names.iter().position(|n| n == name).unwrap())
-        .chain([0])
-        .collect();
-    let fee_rate = rate_of(0.0012);
-    if l.reviews(month) {
-        let share = l.stock_share();
-        let desired = if share < 0.5 {
-            0.55
-        } else if share > 0.7 {
-            0.65
-        } else {
-            share
-        };
-        let shift = l.nominal((desired - share) * l.total());
-        let floor = l.nominal(750.).max(0) as u64;
-        let quote = l.quotes();
-        let mut lots = Taxable {
-            fx: rate_of(l.usd_per_cad),
-            date: l.date(month),
-            books: &mut l.books,
-            gains: &mut l.state.tallies.gains,
-            sales: &mut l.state.tallies.rows,
-        };
-        let fee = books::ledger::review(
-            &mut l.state.cash,
-            &mut l.state.who,
-            &mut lots,
-            l.taxable,
-            month,
-            quote,
-            floor,
-            shift,
-            &exchange,
-            &exchange,
-            fee_rate,
-        )
-        .unwrap();
-        l.trading_costs += l.real(fee as i64);
-    }
-    let quote = l.quotes();
-    let cents = |real: f64| l.nominal(real).max(0) as u64;
-    let asked = spending.map(cents);
-    let income = l.nominal(income);
-    let (level, people, withholding) = (l.level(), l.withdrawal_people(), l.withholding);
-    let pretax = l.pretax.clone();
-    let mut lots = Taxable {
-        fx: rate_of(l.usd_per_cad),
-        date: l.date(month),
-        books: &mut l.books,
-        gains: &mut l.state.tallies.gains,
-        sales: &mut l.state.tallies.rows,
-    };
-    let paid = books::ledger::pay(
-        &mut l.state.cash,
-        &mut l.state.who,
-        &mut l.state.annual,
-        &mut lots,
-        l.taxable,
-        month,
-        income,
-        asked,
-        &order,
-        &pretax,
-        withholding,
-        quote,
-        level,
-        &people,
-        fee_rate,
-    )
-    .unwrap();
-    for &cents in &paid.withheld {
-        l.pretax_withdrawal_tax += l.real(cents as i64);
-    }
-    l.trading_costs += l.real(paid.fee as i64);
-    asked.iter().sum::<u64>() - (paid.essential + paid.flexible + paid.extra)
 }
 
 /// The real taxable value in lots of less than one share, their number, and
@@ -1744,7 +1473,6 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
         };
         let review = l.reviews(month);
         let unpaid = match way {
-            Month::Main => main_month(l, month, spending, income),
             Month::Switch | Month::SwitchAtReviews => {
                 if matches!(way, Month::SwitchAtReviews) {
                     l.rules.rebalancing_rule.invest_cash = review;
@@ -1817,18 +1545,17 @@ fn investing_every_call_against_at_reviews() {
 
 fn cash_drag(named: &[&str], related: bool, per_account: bool) {
     // Invented lives of 60 years with payouts on, wages above spending for
-    // 30 years, then retirement: main's month against the rule's, spare cash
-    // invested on every call, at reviews only, or never. Prints each way's
-    // mean wealth and cash by year and per account, its gains and taxes, the
-    // spending it missed and what its lots hold in parts of a share, and how
-    // much of the wealth gap the cash the rule holds beyond main's explains at
-    // the bond return. With `related`, each stock pool is related to the
+    // 30 years, then retirement: the rule's month with spare cash invested on
+    // every call, at reviews only, or never. Prints each way's mean wealth and
+    // cash by year and per account, its gains and taxes, the spending it
+    // missed and what its lots hold in parts of a share, and how much of each
+    // way's wealth gap to investing every call the cash it holds beyond that
+    // way's explains at the bond return. With `related`, each stock pool is related to the
     // sheltered accounts' stock fund and the bond pool to their bond fund, so
     // a sheltered purchase holds back a taxable loss beside it.
     let months = 720;
     let lives = 6u64;
     let ways = [
-        ("main", Month::Main, false),
         ("switch, invest every call", Month::Switch, true),
         ("switch, invest at reviews", Month::SwitchAtReviews, true),
         ("switch, never invest", Month::Switch, false),
@@ -1928,39 +1655,28 @@ fn cash_drag(named: &[&str], related: bool, per_account: bool) {
         if w == 0 {
             continue;
         }
-        if w == 1 {
-            let mut line = "  year: wealth of investing every call above at reviews %:".to_string();
-            for year in [1usize, 2, 5, 10, 20, 30, 31, 40, 50, 60] {
-                let end = year * 12 - 1;
-                let gap: f64 = all[1]
-                    .iter()
-                    .zip(&all[2])
-                    .map(|(every, reviews)| {
-                        (every.totals[end] - reviews.totals[end]) / reviews.totals[end] / n
-                    })
-                    .sum();
-                line += &format!("  {year}: {:.3}%", 100. * gap);
-            }
-            println!("{line}");
-        }
-        // The cash the switch holds beyond main's, carried at the bond return
-        // against the cash return: what it would have earned in bonds.
-        println!("  year: wealth gap to main %, explained by extra taxable / sheltered cash %");
+        // The cash this way holds beyond investing every call, carried at the
+        // bond return against the cash return: what it would have earned in
+        // bonds.
+        println!(
+            "  year: wealth gap to investing every call %, explained by extra taxable / \
+             sheltered cash %"
+        );
         let mut line = String::new();
         for year in [1usize, 2, 5, 10, 20, 30, 31, 40, 50, 60] {
             let end = year * 12 - 1;
             let mut gap = 0.;
             let mut explained = [0.; 2];
-            for (main, switch) in all[0].iter().zip(&all[w]) {
-                gap += (main.totals[end] - switch.totals[end]) / main.totals[end] / n;
+            for (every, this) in all[0].iter().zip(&all[w]) {
+                gap += (every.totals[end] - this.totals[end]) / every.totals[end] / n;
                 for (k, explained) in explained.iter_mut().enumerate() {
                     let mut drag = 0.;
                     for t in 0..=end {
-                        let extra = switch.cash[t][k] - main.cash[t][k];
-                        let r = main.returns[t][BOND];
+                        let extra = this.cash[t][k] - every.cash[t][k];
+                        let r = every.returns[t][BOND];
                         drag = drag * (1. + r) + extra * (r - cash_real);
                     }
-                    *explained += drag / main.totals[end] / n;
+                    *explained += drag / every.totals[end] / n;
                 }
             }
             line += &format!(

@@ -46,7 +46,7 @@ fn ada_dies_in_month_five(elects_out_of_rollover: bool) -> Option<FirstDeath> {
 fn gain_of_a_sale(holding: TaxAttribution) -> [[f64; 3]; 2] {
     let o = opening(vec![lot(Asset::Stock, 30_000., 0., 0.)]);
     let mut book = attributed(&o, &rules(), &owned_by(holding)).unwrap();
-    assert_eq!(book.cashflow(9_000., 1., 0).unwrap(), 0.);
+    assert_eq!(book.spend(9_000., 1., 0).unwrap(), 0.);
     book.gains()
 }
 
@@ -88,7 +88,7 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
     near(book.payouts()[0][0], 22.5);
     near(book.payouts()[1][0], 67.5);
     // The month's payout is cash, which spending takes first: $810 is sold.
-    assert_eq!(book.cashflow(900., 1., 4).unwrap(), 0.);
+    assert_eq!(book.spend(900., 1., 4).unwrap(), 0.);
     near(book.gains()[0][1], 810. / 4.);
     near(book.gains()[1][1], 810. * 3. / 4.);
 
@@ -102,12 +102,14 @@ fn after_a_death_no_income_is_divided_to_the_dead_person() {
     // Ben's, all of it: 1% of the $8,190 of stock left.
     near(book.payouts()[1][0], 81.9);
     let before = book.gains()[0];
-    assert_eq!(book.cashflow(900., 1., 6).unwrap(), 0.);
+    assert_eq!(book.spend(900., 1., 6).unwrap(), 0.);
     assert_eq!(book.gains()[0], before);
-    // Canada rolls Ada's shares over at their cost; the US stepped half of
-    // each lot up, so only half the proceeds are a US gain.
-    near(book.gains()[1][2], 810. * 3. / 4. + (900. - 81.9));
-    near(book.gains()[1][1], 810. * 3. / 4. + (900. - 81.9) / 2.);
+    // The $81.90 of cash goes first, and the rest is raised in whole shares
+    // of a dollar: 819 of them. Canada rolls Ada's shares over at their cost;
+    // the US stepped half of each lot up, so only half the proceeds are a US
+    // gain.
+    near(book.gains()[1][2], 810. * 3. / 4. + 819.);
+    near(book.gains()[1][1], 810. * 3. / 4. + 819. / 2.);
 }
 
 // --- Basis: Core/Books and Simulator/Death ----------------------------------
@@ -223,7 +225,7 @@ fn a_last_death_realizes_value_less_canadian_cost() {
     let mut deemed = ledger(lots(600., 1_000.));
     let estate = deemed.close_tax_year(11, 1., true);
     let mut sold = ledger(lots(900., 1_500.));
-    assert_eq!(sold.cashflow(2_400. * k, 1., 0).unwrap(), 0.);
+    assert_eq!(sold.spend(2_400. * k, 1., 0).unwrap(), 0.);
     near(sold.gains()[0][2], (100. + 200.) * k);
     near(sold.gains()[0][0] + sold.gains()[0][1], 0.);
     sold.close_tax_year(11, 1., false);
@@ -295,7 +297,7 @@ fn a_gain_counts_in_the_tax_year_of_its_date() {
     for k in [1., 1_000.] {
         let mut december = bought_in_january(k);
         assert!(december.closes_tax_year(11) && !december.closes_tax_year(12));
-        assert_eq!(december.cashflow(1_400. * k, 1., 11).unwrap(), 0.);
+        assert_eq!(december.spend(1_400. * k, 1., 11).unwrap(), 0.);
         near(december.gains()[0][0], 400. * k);
         near(december.gains()[0][2], 400. * k);
         let quote = december.tax_on_gains_to_date(1.);
@@ -311,7 +313,7 @@ fn a_gain_counts_in_the_tax_year_of_its_date() {
         // 2026 closes with nothing realized.
         january.close_tax_year(11, 1., false);
         assert_eq!(january.pending(), 0.);
-        assert_eq!(january.cashflow(1_400. * k, 1., 12).unwrap(), 0.);
+        assert_eq!(january.spend(1_400. * k, 1., 12).unwrap(), 0.);
         near(january.gains()[0][0], 400. * k);
         near(january.gains()[0][2], 400. * k);
         january.close_tax_year(23, 1., false);

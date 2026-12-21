@@ -1,6 +1,6 @@
 module
 
-public import Merrillfront.Simulator.Ledger.TiePayOne
+public import Merrillfront.Simulator.Ledger.TiePayCash
 public import Merrillfront.Simulator.Tax.Wages
 
 /-!
@@ -8,14 +8,17 @@ public import Merrillfront.Simulator.Tax.Wages
 
 The ledger takes a month's pay and income in three steps. `record_pay` adds each owner's gross pay to
 the year's pay totals and `record_income` adds what was withheld, the leave pay and the benefits to the
-year's figures; neither moves cash. Then `pay` is handed the income as one amount, banks it in the
-taxable account and pays the bill and the spending from it. The specification does it in one place:
+year's figures; neither moves cash. Then the payment from cash (`pay_cash`) is handed the income as one
+amount, banks it in the taxable account and pays the bill and the spending from it. The specification does it in one place:
 `receive` deposits each pay, less what is withheld from it, in its account, and `step` keeps a record of
 each payment and of each amount withheld; the tax and the spending are then paid from that income first
 (`payTaxesFrom`, `spendFrom`).
 
-`income_slice` ties the three steps, as one unit (`recordThenPay`), to `receive` followed by the first
-tax payment and the spending: from a ledger whose cash and whose figures stand for the household
+Here are the parts of the tie: what the two records add to the year's figures (`record_pay_adds`,
+`record_income_adds`), what the specification's records of a month add (`month_figure`,
+`month_received`), and the household after the receipt, the first tax payment and the spending
+(`afterPayment`). `TieState.income_phases` puts them together with the payment from cash
+(`TiePayCash.pay_cash_slice`): from a ledger whose cash and whose figures stand for the household
 (`CashCorr`, `FigureCorr`) and from inputs that correspond, the three steps return, and the cash and the
 figures after stand for the household after, with the month's records kept as `step` keeps them.
 
@@ -42,8 +45,8 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.TieIncome
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.TieLedger Merrillfront.Simulator.Ledger.Tie
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Tie
   Merrillfront.Simulator.Ledger.Figures
 
 /-! ## 1. The ledger's two records, when they go through -/
@@ -519,31 +522,6 @@ structure FiguresFit (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (
 
 /-! ## 5. The three steps as one unit -/
 
-/-- **The month's pay and income recorded, then the payment**, in the month's order. The two records
-move no cash and the payment is handed the income; a record that is refused stops the month, as in the
-model book. Gives the pay totals, the credits the income record returns, and what the payment
-returns. -/
-def recordThenPay {L : Type} (I : books.postings.Lots L) (cash : books.ledger.Cash) (who : books.ledger.Who)
-    (pay : books.ledger.Pay) (annual : books.ledger.Annual) (lots : L) (taxable month : Usize)
-    (income : I64) (asked : Array U64 3#usize) (order : alloc.vec.Vec Usize) (pretax : alloc.vec.Vec Bool)
-    (withhold : U64) (quote : Array U64 2#usize) (level : U64) (people : alloc.vec.Vec (Option Usize))
-    (fee_rate : U64) (cents : Array (Array U64 2#usize) 2#usize) (facts : Array books.ledger.Facts 2#usize)
-    (fx : U64) :
-    Result (books.ledger.Pay × Array U64 2#usize ×
-      (core.result.Result books.ledger.Payment books.ledger.Failure × books.ledger.Cash × books.ledger.Who ×
-        books.ledger.Annual × L)) := do
-  let (r, pay') ← books.ledger.record_pay pay cents fx
-  match r with
-  | core.result.Result.Err _ => Result.fail Error.panic
-  | core.result.Result.Ok _ =>
-    let (c, annual') ← books.ledger.record_income annual facts fx
-    match c with
-    | core.result.Result.Err _ => Result.fail Error.panic
-    | core.result.Result.Ok credits =>
-      let p ← books.ledger.pay I cash who annual' lots taxable month income asked order pretax withhold quote
-        level people fee_rate
-      Result.ok (pay', credits, p)
-
 /-- **The household after the month's receipt, first tax payment and spending**: `h` after `receive`,
 `payTaxesFrom` and `spendFrom`, owing what the tax payments left unpaid (each due again on `next`), with
 the records `step` keeps of this part of the month: the payments received, those of the tax payments and
@@ -563,147 +541,5 @@ def afterPayment (h : Household J P (Fin N) Sec W Status Item Carry) (pays : Lis
       first.1.drawn (priced day) day spent.2.1 ++ first.1.cashGifts day E gift spent.2.1)
     withheld := h.withheld ++ (h.receive pays payouts).2.2.2
     taxPaid := h.taxPaid ++ first.2.2.2 }
-
-/-- **The month's income recorded and the payment made, tied to the specification's receipt, first tax
-payment and spending.** The ledger's cash stands for the household `h` with the dues `dues` (`CashCorr`)
-and its pay and income figures for `h`'s records of the year (`FigureCorr`). The ledger is told each
-owner's pay (`u0`, `c0`; `u1`, `c1`), the income facts (`f0`, `f1`), the rate `fx` and the income to
-bank, and the specification the pays `pays`; they correspond: the receipt deposits the ledger's income in
-the taxable account (`hrec`), and each owner's amounts are what the readings make of the pays (`in0`,
-`in1`, `inw`). Then the two records and the payment return, and:
-
-* everything `TiePayOne.pay_slice` says of the payment holds: the lots, no fee, what was paid of the
-  essentials and of the flexible spending, what is unfunded;
-* the ledger's cash after stands for the household after;
-* the ledger's figures after are the figures of the household after: the month's pays are in each
-  owner's totals and the month's withholding in the year's;
-* the credits the income record returns are each owner's withholding in US cents.
-
-The household after is `afterPayment`: `h` after `receive`, `payTaxesFrom` and `spendFrom`, owing what
-the tax payments left unpaid, with the records `step` keeps of this part of the month. -/
-theorem income_slice {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) {LInv : L → Prop}
-    (hc : LotsContract I U LInv) (X : Fin N) (sleeve : Fin 2 → Sec)
-    (cash : books.ledger.Cash) (who : books.ledger.Who) (pay : books.ledger.Pay)
-    (annual : books.ledger.Annual) (lots : L) (hI : LInv lots) (taxable month : Usize)
-    (income : I64) (asked : Array U64 3#usize) (order : alloc.vec.Vec Usize)
-    (pretax : alloc.vec.Vec Bool) (withhold : U64) (quote : Array U64 2#usize) (level : U64)
-    (people : alloc.vec.Vec (Option Usize)) (fee_rate : U64)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64)
-    (htax : taxable.val < cash.accounts.val.length)
-    (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
-    (hpre : cash.accounts.val.length ≤ pretax.val.length)
-    (hpe : ∀ b, b < cash.accounts.val.length → pretax.val[b]! = true →
-      b < people.val.length)
-    (hq : ∀ (b : ℕ) (q : Usize), people.val[b]! = some q → q.val < 2)
-    (hav : ∀ W : Array U64 2#usize, (∀ s < 2, W.val[s]!.val = lotsWorth (U lots s) (quoteAt quote s)) →
-      ∃ avail, spendableV cash.accounts.val taxable.val W quote pretax.val withhold.val = some avail)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (corr : CashCorr X sleeve cash h dues) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount)
-    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
-    (fig : FigureCorr person year R pay annual h)
-    (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
-    (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (E F : ℕ) (next day : Date) (gift : ℕ)
-    (hX : taxable.val = X.val) (hXo : X ∈ specOrder.accounts)
-    (hasked : asked.val[0]!.val = E ∧ asked.val[1]!.val = F ∧ asked.val[2]!.val = 0)
-    (hsrc : X ∈ Household.sourcesOf (h.receive pays payouts).2.1)
-    (hI0 : 0 ≤ income.val)
-    (hrec : ∀ j, (h.receive pays payouts).1.books.holdings.cash j =
-      h.books.holdings.cash j + if j = X then income.val.toNat else 0)
-    (hfit : cash.bill.val + ((E + F : ℕ) : ℤ) ≤ income.val →
-      (cashAt cash.accounts.val taxable.val : ℤ) + income.val - cash.bill.val ≤ top)
-    (hnp : income.val < cash.bill.val + ((E + F : ℕ) : ℤ) →
-      ∀ b, b < cash.accounts.val.length → pretax.val[b]! = false)
-    (hnone : income.val < cash.bill.val + ((E + F : ℕ) : ℤ) →
-      ∀ j, j < cash.accounts.val.length → ∀ s, s < 2 →
-        heldAt U taxable.val cash.accounts.val lots j s = 0)
-    (hperm : income.val < cash.bill.val + ((E + F : ℕ) : ℤ) →
-      (order.val.map (·.val)).Perm (List.range cash.accounts.val.length))
-    (hlink : income.val < cash.bill.val + ((E + F : ℕ) : ℤ) →
-      specOrder.accounts.map Fin.val = order.val.map (·.val))
-    (in0 : OwnerIn R year (person 0) u0 c0 f0 fx (pays.map Pay.payment))
-    (in1 : OwnerIn R year (person 1) u1 c1 f1 fx (pays.map Pay.payment))
-    (inw : ∃ w0 w1, Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val = some w0 ∧
-      Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val = some w1 ∧
-      w0 + w1 = withheldFigure R.withheld year (pays.flatMap Pay.withholdings))
-    (fits : FiguresFit person year R (h.paid ++ pays.map Pay.payment)
-      (h.withheld ++ pays.flatMap Pay.withholdings)) :
-    let inc := (h.receive pays payouts).1
-    let sources := Household.sourcesOf (h.receive pays payouts).2.1
-    let first := inc.payTaxesFrom specOrder priced h.books.holdings.cash sources dues
-    let spent := first.1.spendFrom specOrder h.books.holdings.cash sources (E + F)
-    let after := afterPayment h pays payouts specOrder priced dues E F next day gift
-    recordThenPay I cash who pay annual lots taxable month income asked order pretax withhold quote
-        level people fee_rate
-        (Array.make 2#usize [Array.make 2#usize [u0, c0], Array.make 2#usize [u1, c1]])
-        (Array.make 2#usize [f0, f1]) fx ⦃ q =>
-      ∃ paid, q.2.2.1 = .Ok paid ∧ LInv q.2.2.2.2.2.2 ∧ (∀ s, s < 2 → U q.2.2.2.2.2.2 s = U lots s) ∧
-        paid.fee.val = 0 ∧ paid.extra.val = 0 ∧
-        paid.essential.val = min E (E + F - spent.2.2) ∧
-        paid.flexible.val = E + F - spent.2.2 - min E (E + F - spent.2.2) ∧
-        paid.unfunded.val = (first.2.2.2.map (·.spent.unpaid)).sum -
-          olderV cash.bill.val cash.overdue.val (first.2.2.2.map (·.spent.unpaid)).sum ∧
-        CashCorr X sleeve q.2.2.2.1 after (first.2.2.2.filterMap (TaxPaid.left next)) ∧
-        FigureCorr person year R q.1 q.2.2.2.2.2.1 after ∧
-        ∃ w0 w1 : U64, q.2.1.val = [w0, w1] ∧
-          Year.credit f0.withheld_usd.val f0.withheld_cad.val fx.val = some w0.val ∧
-          Year.credit f1.withheld_usd.val f1.withheld_cad.val fx.val = some w1.val ⦄ := by
-  intro inc sources first spent after
-  obtain ⟨w0, w1, hw0, hw1, hw⟩ := inw
-  have fitPay : ∀ i k : Fin 2, figureAt pay.total i.val k.val +
-      paidFigure (R.pay k) year (person i) (pays.map Pay.payment) ≤ top := fun i k => by
-    rw [fig.pay i k, ← paidFigure_append]
-    exact fits.pay i k
-  have fitLeave : ∀ i k : Fin 2, figureAt annual.leave i.val k.val +
-      paidFigure (R.leave k) year (person i) (pays.map Pay.payment) ≤ top := fun i k => by
-    rw [fig.leave i k, ← paidFigure_append]
-    exact fits.leave i k
-  have fitBen : ∀ (i : Fin 2) (k : Fin 4), figureAt annual.benefits i.val k.val +
-      paidFigure (R.benefit k) year (person i) (pays.map Pay.payment) ≤ top := fun i k => by
-    rw [fig.benefits i k, ← paidFigure_append]
-    exact fits.benefits i k
-  have fitW : annual.withheld.val + (w0 + w1) ≤ top := by
-    rw [fig.withheld, hw, ← withheldFigure_append]
-    exact fits.withheld
-  unfold recordThenPay
-  apply WP.spec_bind (record_pay_adds pay u0 c0 u1 c1 fx
-    (fun i k => paidFigure (R.pay k) year (person i) (pays.map Pay.payment))
-    in0.us in0.canadian in1.us in1.canadian fitPay)
-  rintro ⟨r, pay'⟩ ⟨hr, hpay⟩
-  simp only at hr hpay
-  subst hr
-  apply WP.spec_bind (record_income_adds annual f0 f1 fx
-    (fun i k => paidFigure (R.leave k) year (person i) (pays.map Pay.payment))
-    (fun i k => paidFigure (R.benefit k) year (person i) (pays.map Pay.payment)) w0 w1 hw0 hw1
-    in0.parental in0.top_up in0.cpp in0.oas in0.social_security in0.governmental
-    in1.parental in1.top_up in1.cpp in1.oas in1.social_security in1.governmental fitW fitLeave fitBen)
-  rintro ⟨c, annual'⟩ ⟨⟨credits, hcr, hcv⟩, hwa, hla, hba⟩
-  simp only at hcr hwa hla hba
-  subst hcr
-  apply WP.spec_bind (TiePayOne.pay_slice I U hc X sleeve cash who annual' lots hI taxable month income asked
-    order pretax withhold quote level people fee_rate htax hord hpre hpe hq hav h dues corr nonneg pays
-    payouts specOrder priced E F next hX hXo hasked hsrc hI0 hrec hfit hnp hnone hperm hlink)
-  rintro p ⟨paid, hp1, hLI, hlu, hfee, hext, hess, hflex, hunf, hcorr, hwp, hlp, hbp⟩
-  apply (WP.spec_ok _).mpr
-  refine ⟨paid, hp1, hLI, hlu, hfee, hext, hess, hflex, hunf, cashCorr_records hcorr rfl rfl, ?_, ?_⟩
-  · refine ⟨fun i k => ?_, fun i k => ?_, fun i k => ?_, ?_⟩
-    · rw [hpay i k, fig.pay i k]
-      exact (month_figure (R.pay k) year (person i) h inc pays payouts specOrder priced
-        h.books.holdings.cash sources dues (priced day) day E gift spent.2.1 h.paid).symm
-    · have same : figureAt p.2.2.2.1.leave i.val k.val = figureAt annual'.leave i.val k.val := by
-        unfold figureAt; rw [hlp]
-      rw [same, hla i k, fig.leave i k]
-      exact (month_figure (R.leave k) year (person i) h inc pays payouts specOrder priced
-        h.books.holdings.cash sources dues (priced day) day E gift spent.2.1 h.paid).symm
-    · have same : figureAt p.2.2.2.1.benefits i.val k.val = figureAt annual'.benefits i.val k.val := by
-        unfold figureAt; rw [hbp]
-      rw [same, hba i k, fig.benefits i k]
-      exact (month_figure (R.benefit k) year (person i) h inc pays payouts specOrder priced
-        h.books.holdings.cash sources dues (priced day) day E gift spent.2.1 h.paid).symm
-    · show p.2.2.2.1.withheld.val = withheldFigure R.withheld year (h.withheld ++ pays.flatMap Pay.withholdings)
-      rw [hwp, hwa, fig.withheld, hw, withheldFigure_append]
-  · obtain ⟨a, b, hab⟩ := Year.row2 credits
-    rw [hab] at hcv
-    simp only [List.map_cons, List.map_nil, List.cons.injEq, and_true] at hcv
-    exact ⟨a, b, hab, by rw [hcv.1]; exact hw0, by rw [hcv.2]; exact hw1⟩
 
 end Merrillfront.Simulator.Ledger.TieIncome

@@ -1,34 +1,10 @@
 //! The month's payment from cash (`ledger::pay_cash`) and one pretax
-//! withdrawal (`ledger::withdraw`), on invented books. Where no account holds
-//! units and none is pretax, and the spending order lists every account once,
-//! the payment from cash returns and leaves what `ledger::pay` does.
+//! withdrawal (`ledger::withdraw`), on invented books.
 
 #![allow(clippy::inconsistent_digit_grouping, clippy::useless_vec)]
 
-use books::ledger::{pay, pay_cash, withdraw, Annual, Cash, Failure, Who};
-use books::lots::Pick;
-use books::postings::{gross_for, Account, Fault, Lots, RATE};
-
-/// Taxable lots that hold nothing.
-struct NoLots;
-
-impl Lots for NoLots {
-    fn worth(&self, _sleeve: usize, _quote: u64) -> u64 {
-        0
-    }
-    fn sell(&mut self, _sleeve: usize, _cents: u64, _quote: u64, _full: bool) -> u64 {
-        panic!("nothing to sell")
-    }
-    fn buy(&mut self, _sleeve: usize, _cents: u64, _quote: u64) -> Result<(), &'static str> {
-        Err("no purchases")
-    }
-    fn sell_listed(&mut self, _sleeve: usize, _picks: &[Pick], _quote: u64) -> Option<u64> {
-        None
-    }
-    fn buy_units(&mut self, _sleeve: usize, _units: u64, _quote: u64) -> Result<(), &'static str> {
-        Err("no purchases")
-    }
-}
+use books::ledger::{pay_cash, withdraw, Annual, Cash, Failure, Who};
+use books::postings::{gross_for, Account, Fault, RATE};
 
 /// A small deterministic generator of invented amounts.
 struct Draws(u64);
@@ -43,24 +19,6 @@ impl Draws {
     }
     fn below(&mut self, n: u64) -> u64 {
         self.next() % n
-    }
-    /// Mostly small cents, now and then zero or near the top of the range.
-    fn cents(&mut self) -> u64 {
-        match self.below(10) {
-            0 => 0,
-            1 => u64::MAX - self.below(1_000),
-            2 => i64::MAX as u64 - self.below(1_000),
-            _ => self.below(5_000_00),
-        }
-    }
-    fn signed(&mut self) -> i64 {
-        match self.below(10) {
-            0 => 0,
-            1 => i64::MAX - self.below(1_000) as i64,
-            2 => i64::MIN + self.below(1_000) as i64,
-            3 => -(self.below(5_000_00) as i64),
-            _ => self.below(5_000_00) as i64,
-        }
     }
 }
 
@@ -78,144 +36,106 @@ fn cash_of(accounts: &[u64], bill: i64, overdue: u64) -> Cash {
     }
 }
 
-fn same_cash(a: &Cash, b: &Cash) -> bool {
-    a.bill == b.bill
-        && a.overdue == b.overdue
-        && a.accounts.len() == b.accounts.len()
-        && a.accounts
-            .iter()
-            .zip(&b.accounts)
-            .all(|(x, y)| x.cash == y.cash && x.units == y.units)
-}
-
-fn same_who(a: &Who, b: &Who) -> bool {
-    a.tax_month == b.tax_month && a.last_closed == b.last_closed && a.cash_weights == b.cash_weights
-}
-
 fn same_annual(a: &Annual, b: &Annual) -> bool {
     a.benefits == b.benefits && a.leave == b.leave && a.withheld == b.withheld
 }
 
 /// One invented book through both payments; panics where they differ.
-fn compare(
+/// Pay from cash on invented books: what it paid and left unpaid, then each
+/// account's cash, the bill and what is overdue; or why it refused.
+fn paid(
     accounts: &[u64],
     bill: i64,
     overdue: u64,
     income: i64,
     asked: [u64; 3],
     order: &[usize],
-) {
-    let n = accounts.len();
-    let order = order.to_vec();
-    let pretax = vec![false; n];
-    let people = vec![None; n];
-    let taxable = order[0];
-    let who = Who {
-        tax_month: 3,
-        last_closed: Some(2),
-        cash_weights: [60_000_000, 40_000_000],
-    };
-    let annual = Annual {
-        benefits: [[1, 2, 3, 4], [5, 6, 7, 8]],
-        leave: [[9, 10], [11, 12]],
-        withheld: 13,
-    };
-    let mut cash1 = cash_of(accounts, bill, overdue);
-    let mut who1 = who.clone();
-    let mut annual1 = annual.clone();
-    let paid = pay(
-        &mut cash1,
-        &mut who1,
-        &mut annual1,
-        &mut NoLots,
-        taxable,
+) -> Result<([u64; 4], Vec<u64>, i64, u64), Fault> {
+    let pretax = vec![false; accounts.len()];
+    let mut cash = cash_of(accounts, bill, overdue);
+    let mut who = Who::default();
+    let spent = pay_cash(
+        &mut cash,
+        &mut who,
+        order[0],
         7,
         income,
         asked,
-        &order,
+        &order.to_vec(),
         &pretax,
-        250_000_000_000,
-        [100_000_000_000, 200_000_000_000],
-        RATE as u64,
-        &people,
-        5_000_000_000,
-    );
-    let mut cash2 = cash_of(accounts, bill, overdue);
-    let mut who2 = who.clone();
-    let spent = pay_cash(
-        &mut cash2, &mut who2, taxable, 7, income, asked, &order, &pretax,
-    );
-    let case = format!("{accounts:?} bill {bill} overdue {overdue} income {income} asked {asked:?} order {order:?}");
-    match (paid, spent) {
-        (Ok(p), Ok(s)) => {
-            assert_eq!(
-                (p.essential, p.flexible, p.extra, p.unfunded),
-                (s.essential, s.flexible, s.extra, s.unfunded),
-                "{case}"
-            );
-            assert_eq!(p.fee, 0, "{case}");
-            assert!(p.withheld.iter().all(|&w| w == 0), "{case}");
-        }
-        (Err(Failure::Refused(f)), Err(g)) => assert_eq!(f, g, "{case}"),
-        (p, s) => panic!("{case}: pay {p:?}, pay_cash {s:?}"),
-    }
-    assert!(same_cash(&cash1, &cash2), "{case}: {cash1:?} {cash2:?}");
-    assert!(same_who(&who1, &who2), "{case}");
-    assert!(same_annual(&annual1, &annual), "{case}");
+    )?;
+    assert_eq!(who.tax_month, 7);
+    Ok((
+        [spent.essential, spent.flexible, spent.extra, spent.unfunded],
+        cash.accounts.iter().map(|a| a.cash).collect(),
+        cash.bill,
+        cash.overdue,
+    ))
 }
 
 #[test]
-fn with_cash_alone_paying_from_cash_is_paying() {
-    // Income covers it all; a surplus is banked in the taxable account.
-    compare(
-        &[100_00, 50_00],
-        20_00,
-        0,
-        500_00,
-        [100_00, 50_00, 25_00],
-        &[0, 1],
-    );
-    // The accounts make up what income does not, in the spending order.
-    compare(
-        &[100_00, 50_00, 70_00],
-        30_00,
-        0,
-        40_00,
-        [60_00, 40_00, 0],
-        &[2, 0, 1],
-    );
-    // Not enough: the bill first, then essentials; the bill's unpaid part carried.
-    compare(
-        &[10_00, 5_00],
-        80_00,
-        30_00,
-        20_00,
-        [50_00, 10_00, 5_00],
-        &[1, 0],
-    );
-    // A refund (negative bill) is spendable.
-    compare(&[0, 0], -40_00, 0, 0, [30_00, 20_00, 0], &[0, 1]);
-    // Cash that does not add up is refused.
-    compare(&[u64::MAX, 1], 0, 0, 0, [1, 0, 0], &[0, 1]);
-    // A surplus that does not fit the taxable account is refused.
-    compare(&[u64::MAX - 5, 0], 0, 0, 10, [0, 0, 0], &[0, 1]);
-}
-
-#[test]
-fn on_invented_books_paying_from_cash_is_paying() {
-    let mut d = Draws(2026_12_21);
-    for _ in 0..20_000 {
-        let n = 1 + d.below(4) as usize;
-        let accounts: Vec<u64> = (0..n).map(|_| d.cents()).collect();
-        let mut order: Vec<usize> = (0..n).collect();
-        for i in (1..n).rev() {
-            order.swap(i, d.below(i as u64 + 1) as usize);
-        }
-        let bill = d.signed();
-        let overdue = if d.below(2) == 0 { 0 } else { d.cents() };
-        let income = d.signed();
-        let asked = [d.cents(), d.cents(), d.cents()];
-        compare(&accounts, bill, overdue, income, asked, &order);
+fn paying_from_cash_pays_in_priority_and_carries_the_unpaid_bill() {
+    type Case<'a> = (&'a [u64], i64, u64, i64, [u64; 3], &'a [usize]);
+    type Paid = Result<([u64; 4], Vec<u64>, i64, u64), Fault>;
+    let cases: [(Case, Paid); 6] = [
+        // Income covers it all; a surplus is banked in the taxable account.
+        (
+            (
+                &[100_00, 50_00],
+                20_00,
+                0,
+                500_00,
+                [100_00, 50_00, 25_00],
+                &[0, 1],
+            ),
+            Ok(([100_00, 50_00, 25_00, 0], vec![405_00, 50_00], 0, 0)),
+        ),
+        // The accounts make up what income does not, in the spending order.
+        (
+            (
+                &[100_00, 50_00, 70_00],
+                30_00,
+                0,
+                40_00,
+                [60_00, 40_00, 0],
+                &[2, 0, 1],
+            ),
+            Ok(([60_00, 40_00, 0, 0], vec![80_00, 50_00, 0], 0, 0)),
+        ),
+        // Not enough: the bill first, then essentials; the bill's unpaid part carried.
+        (
+            (
+                &[10_00, 5_00],
+                80_00,
+                30_00,
+                20_00,
+                [50_00, 10_00, 5_00],
+                &[1, 0],
+            ),
+            Ok(([0, 0, 0, 45_00], vec![0, 0], 45_00, 45_00)),
+        ),
+        // A refund (negative bill) is spendable.
+        (
+            (&[0, 0], -40_00, 0, 0, [30_00, 20_00, 0], &[0, 1]),
+            Ok(([30_00, 10_00, 0, 0], vec![0, 0], 0, 0)),
+        ),
+        // Cash that does not add up is refused.
+        (
+            (&[u64::MAX, 1], 0, 0, 0, [1, 0, 0], &[0, 1]),
+            Err(Fault::Range),
+        ),
+        // A surplus that does not fit the taxable account is refused.
+        (
+            (&[u64::MAX - 5, 0], 0, 0, 10, [0, 0, 0], &[0, 1]),
+            Err(Fault::Range),
+        ),
+    ];
+    for ((accounts, bill, overdue, income, asked, order), expected) in cases {
+        let got = paid(accounts, bill, overdue, income, asked, order);
+        assert_eq!(
+            got, expected,
+            "{accounts:?} bill {bill} overdue {overdue} income {income}"
+        );
     }
 }
 

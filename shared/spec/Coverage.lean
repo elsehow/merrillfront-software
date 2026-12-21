@@ -26,11 +26,10 @@ import Merrillfront.Simulator.Ledger.Year
 import Merrillfront.Simulator.Ledger.Flows
 import Merrillfront.Simulator.Ledger.Review
 import Merrillfront.Simulator.Ledger.Journal
-import Merrillfront.Simulator.Ledger.Draw
+import Merrillfront.Simulator.Ledger.Sleeves
 import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
-import Merrillfront.Simulator.Ledger.Pay
 import Merrillfront.Simulator.Ledger.Withdraw
 import Merrillfront.Simulator.Ledger.PayCash
 import Merrillfront.Simulator.Ledger.TiePayCash
@@ -159,7 +158,6 @@ run_cmd do
   covers ``books.postings.convert ``Merrillfront.Simulator.Ledger.convert_spec
   covers ``books.postings.sum ``Merrillfront.Simulator.Ledger.sum_spec
   covers ``books.postings.narrow ``Merrillfront.Simulator.Ledger.narrow_spec
-  covers ``books.postings.fee ``Merrillfront.Simulator.Ledger.fee_spec
   covers ``books.postings.owe ``Merrillfront.Simulator.Ledger.owe_spec
   covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_spec
   covers ``books.postings.payments ``Merrillfront.Simulator.Ledger.payments_properties
@@ -172,9 +170,6 @@ run_cmd do
   covers ``books.postings.net_of ``Merrillfront.Simulator.Ledger.net_of_spec
   covers ``books.postings.gross_for ``Merrillfront.Simulator.Ledger.gross_for_spec
   covers ``books.postings.value_of ``Merrillfront.Simulator.Ledger.value_of_spec
-  covers ``books.postings.rate_of ``Merrillfront.Simulator.Ledger.rate_of_spec
-  covers ``books.postings.spendable_of ``Merrillfront.Simulator.Ledger.spendable_of_spec
-  covers ``books.postings.spendable ``Merrillfront.Simulator.Ledger.spendable_spec
   covers ``books.postings.grown_cash ``Merrillfront.Simulator.Ledger.grown_cash_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_spec
   covers ``books.postings.grow ``Merrillfront.Simulator.Ledger.grow_laws
@@ -201,23 +196,6 @@ run_cmd do
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_sheltered
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_taxable
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_rep
-  covers ``books.postings.gross_of ``Merrillfront.Simulator.Ledger.gross_of_spec
-  covers ``books.postings.units_value ``Merrillfront.Simulator.Ledger.units_value_spec
-  covers ``books.postings.traded_after ``Merrillfront.Simulator.Ledger.traded_after_spec
-  covers ``books.postings.draw_cash ``Merrillfront.Simulator.Ledger.draw_cash_spec
-  covers ``books.postings.book ``Merrillfront.Simulator.Ledger.book_spec
-  covers ``books.postings.draw_units ``Merrillfront.Simulator.Ledger.draw_units_spec
-  covers ``books.postings.draw_cash_sleeve ``Merrillfront.Simulator.Ledger.draw_cash_sleeve_spec
-  covers ``books.postings.draw_unit_sleeve ``Merrillfront.Simulator.Ledger.draw_unit_sleeve_spec
-  covers ``books.postings.draw_unit_sleeves_loop.body ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_body_spec
-  covers ``books.postings.draw_unit_sleeves_loop ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_loop_spec
-  covers ``books.postings.draw_unit_sleeves ``Merrillfront.Simulator.Ledger.draw_unit_sleeves_spec
-  covers ``books.postings.draw_account ``Merrillfront.Simulator.Ledger.draw_account_spec
-  covers ``books.postings.draw_loop0 ``Merrillfront.Simulator.Ledger.draw_loop0_spec
-  covers ``books.postings.draw_loop1.body ``Merrillfront.Simulator.Ledger.draw_loop1_body_spec
-  covers ``books.postings.draw_loop1 ``Merrillfront.Simulator.Ledger.draw_loop1_spec
-  covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_spec
-  covers ``books.postings.draw ``Merrillfront.Simulator.Ledger.draw_laws
   -- The review's trades.
   covers ``books.postings.buy_sleeve ``Merrillfront.Simulator.Ledger.buy_sleeve_spec
   covers ``books.postings.trade_account_loop0.body ``Merrillfront.Simulator.Ledger.trade_account_loop0_body_spec
@@ -230,18 +208,10 @@ run_cmd do
   covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_spec
   covers ``books.postings.trade ``Merrillfront.Simulator.Ledger.trade_laws
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_gen
-  covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_spec
-  covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_laws
   -- The listed order: its sales, its purchases, and the whole order under the lots' contract.
   covers ``books.ledger.sell_picks ``Merrillfront.Simulator.Ledger.Execute.sell_picks_spec
   covers ``books.ledger.buy_whole ``Merrillfront.Simulator.Ledger.Execute.buy_whole_spec
   covers ``books.ledger.execute ``Merrillfront.Simulator.Ledger.Execute.execute_spec
-  covers ``books.ledger.cashflow_loop.body ``Merrillfront.Simulator.Ledger.cashflow_loop_body_spec
-  covers ``books.ledger.cashflow_loop ``Merrillfront.Simulator.Ledger.cashflow_loop_spec
-  covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_spec
-  covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_laws
-  covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_spec
-  covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_laws
   -- A plan's withdrawal and the month's payment from cash: each call, its laws, its journal form,
   -- and the payment tied to the specification's tax and spending.
   covers ``books.ledger.move_cash ``Merrillfront.Simulator.Ledger.Withdraw.move_cash_spec

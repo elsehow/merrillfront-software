@@ -23,11 +23,42 @@ built on it returns and appends to the journal.
 
 open Aeneas Aeneas.Std
 
+namespace Merrillfront.Simulator.Ledger
+
+/-- What a month pays, in the order essential, flexible, extra, from what the accounts can spend
+(`avail`), the income, the bill taken for settlement and the amounts asked. -/
+def PaidOf (avail : ℕ) (income settlement : ℤ) (asked : Array U64 3#usize) : ℕ × ℕ × ℕ :=
+  paidV (cashV avail income settlement) asked.val[0]!.val asked.val[1]!.val asked.val[2]!.val
+
+/-- What the accounts must supply (negative: what is left over): the settlement and what is
+paid, less the income. -/
+def NeedOf (P : ℕ × ℕ × ℕ) (income settlement : ℤ) : ℤ :=
+  settlement + ((P.1 + P.2.1 + P.2.2 : ℕ) : ℤ) - income
+
+
+/-- `carry_laws`, as a statement. -/
+def CarryLaws (settlement : ℤ) (overdue unfunded : ℕ) : Prop :=
+  unpaidV settlement unfunded ≤ unfunded ∧
+    unpaidV settlement unfunded ≤ settlement.toNat ∧
+    (settlement ≤ 0 → unpaidV settlement unfunded = 0 ∧
+      unfunded - olderV settlement overdue unfunded = unfunded) ∧
+    olderV settlement overdue unfunded ≤ unpaidV settlement unfunded ∧
+    unfunded - olderV settlement overdue unfunded =
+      (unfunded - unpaidV settlement unfunded) +
+        min (unpaidV settlement unfunded) (freshV settlement overdue) ∧
+    (settlement ≤ overdue → unfunded - olderV settlement overdue unfunded
+      = unfunded - unpaidV settlement unfunded)
+
+theorem carryLaws (settlement : ℤ) (overdue unfunded : ℕ) : CarryLaws settlement overdue unfunded :=
+  carry_laws settlement overdue unfunded
+
+end Merrillfront.Simulator.Ledger
+
 namespace Merrillfront.Simulator.Ledger.PayCash
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Posts
-  Merrillfront.Simulator.Ledger.PayPosts Merrillfront.Simulator.Ledger.Withdraw
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
+  Merrillfront.Simulator.Ledger.Posts Merrillfront.Simulator.Ledger.Withdraw
 
 variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ} {L : Type}
 
@@ -927,9 +958,8 @@ def PayCashPre (M : Spec J P Sec W N L) {S : Type} (s : MState M S) (a : PayCash
   s.g.cash.accounts.val.length ≤ N
 
 /-- **The payment phase from cash returns** whenever its arguments are in range, every outcome a
-refusal included, and appends its entries to the journal (`pay_cash_posts`). It replaces
-`PayPosts.payPhase_returns`: it needs no contract of the lots, which it does not touch, and no
-`Failure::Unfit`, which it cannot return. -/
+refusal included, and appends its entries to the journal (`pay_cash_posts`). It needs no contract
+of the lots, which it does not touch, and no `Failure::Unfit`, which it cannot return. -/
 theorem payCashPhase_returns {S : Type} (s : MState M S) (a : PayCashArgs) (hpre : PayCashPre M s a) :
     ∃ r s', payCashPhase s a = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s' := by
   unfold payCashPhase

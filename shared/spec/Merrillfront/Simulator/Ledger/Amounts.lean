@@ -531,54 +531,6 @@ theorem sum_spec (a b : U64) :
     have : a.val + b.val ≤ top := by rw [top_eq]; have := z.hBounds; scalar_tac
     simp [this, h2]
 
-/-- The fee on what was traded, sleeve by sleeve. -/
-def feeV (stock bond r : ℕ) : Option ℕ :=
-  (partV stock r).bind fun a => (partV bond r).bind fun b => sumV a b
-
-private theorem stock_val : books.postings.STOCK.val = 0 := by
-  simp [books.postings.STOCK]
-
-private theorem bond_val : books.postings.BOND.val = 1 := by
-  simp [books.postings.BOND]
-
-theorem fee_spec (traded : Array U64 2#usize) (r : U64) :
-    books.postings.fee traded r ⦃ o => cents o = feeV traded.val[0]! traded.val[1]! r.val ∧
-      ∀ f, o = .Err f → f = .Range ⦄ := by
-  unfold books.postings.fee
-  have len : traded.val.length = 2 := traded.property
-  step with Array.index_usize_spec traded books.postings.STOCK (by simp [stock_val, len]) as ⟨x, hx⟩
-  have hx0 : traded.val[0]!.val = x.val := by
-    rw [hx]; simp [stock_val, len]
-  apply WP.spec_bind (part_spec x r)
-  intro a ha
-  cases a with
-  | none =>
-    simp only [WP.spec_ok]
-    simp only [Option.map_none] at ha
-    simp only [cents, feeV, hx0, ← ha]
-    simp
-  | some a =>
-    simp only
-    step with Array.index_usize_spec traded books.postings.BOND (by simp [bond_val, len]) as ⟨y, hy⟩
-    have hy0 : traded.val[1]!.val = y.val := by
-      rw [hy]; simp [bond_val, len]
-    apply WP.spec_bind (part_spec y r)
-    intro b hb
-    cases b with
-    | none =>
-      simp only [WP.spec_ok]
-      simp only [Option.map_none] at hb
-      simp only [cents, feeV, hx0, hy0, ← hb, ← ha]
-      simp [Option.bind]
-    | some b =>
-      simp only
-      apply WP.spec_mono (sum_spec a b)
-      rintro o ⟨h1, h2⟩
-      refine ⟨?_, h2⟩
-      simp only [Option.map_some] at ha hb
-      simp only [feeV, hx0, hy0, ← ha, ← hb, h1]
-      simp
-
 /-- The smallest and the largest `i64`. -/
 def lo : ℤ := -2 ^ 63
 def hi : ℤ := 2 ^ 63 - 1

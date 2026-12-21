@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.LotsBequest
-public import Merrillfront.Simulator.Ledger.Draw
+public import Merrillfront.Simulator.Ledger.Sleeves
 
 /-!
 # The taxable lots' units, worth and purchases, for the real sleeves

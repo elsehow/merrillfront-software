@@ -12,8 +12,8 @@
 
 use crate::lots::Pick;
 use crate::postings::{
-    carry, draw, fee, grow as pay_out, index_bill, owe, part, payments, review_plan, spendable,
-    trade, worth, Account, Fault, Lots, Rates, BOND, STOCK,
+    carry, grow as pay_out, index_bill, part, payments, trade, worth, Account, Fault, Lots, Rates,
+    BOND, STOCK,
 };
 use crate::year::{
     accrue, add_canadian, add_pay, clear, credit, deflate_u, due, post_bill, tally_payouts, to_usd,
@@ -158,47 +158,6 @@ pub fn record_income(annual: &mut Annual, facts: [Facts; 2], fx: u64) -> Result<
     let first = record_facts(annual, 0, facts[0], fx)?;
     let second = record_facts(annual, 1, facts[1], fx)?;
     Ok([first, second])
-}
-
-/// A month's review of the allocation, in this order: the month of the open
-/// tax balances is `month`; the review's plan, from the accounts and what the
-/// taxable lots would pay at `quote` (`shift` cents of exchange toward stocks,
-/// the cash above `floor` swept into bonds, filled in `buy_order` or
-/// `sell_order`); the plan's trades; and the trading fee at `fee_rate` on what
-/// the lots traded, added to the bill. Gives the fee in cents. An earlier
-/// step's changes stay when a later one gives out.
-pub fn review<L: Lots>(
-    cash: &mut Cash,
-    who: &mut Who,
-    lots: &mut L,
-    taxable: usize,
-    month: usize,
-    quote: [u64; 2],
-    floor: u64,
-    shift: i64,
-    buy_order: &Vec<usize>,
-    sell_order: &Vec<usize>,
-    fee_rate: u64,
-) -> Result<u64, Fault> {
-    who.tax_month = month;
-    let worth = [
-        lots.worth(STOCK, quote[STOCK]),
-        lots.worth(BOND, quote[BOND]),
-    ];
-    let plan = review_plan(
-        &cash.accounts,
-        taxable,
-        worth,
-        quote,
-        floor,
-        shift,
-        buy_order,
-        sell_order,
-    )?;
-    let traded = trade(&mut cash.accounts, taxable, lots, quote, &plan)?;
-    let cost = fee(traded, fee_rate)?;
-    cash.bill = owe(cash.bill, cost as i128);
-    Ok(cost)
 }
 
 /// A review's order, as the household's rebalancing rule gives it.
@@ -353,32 +312,6 @@ pub enum Failure {
     Unfit,
 }
 
-/// What taking cash from the accounts did.
-#[derive(Clone, Debug)]
-pub struct Taken {
-    /// Cents the accounts could not supply.
-    pub unfunded: u64,
-    /// What was withheld from each account's withdrawal, in nominal cents,
-    /// in account order; empty when a surplus was banked.
-    pub withheld: Vec<u64>,
-    /// The trading fee in nominal cents, added to the bill.
-    pub fee: u64,
-}
-
-/// What a month's payment did.
-#[derive(Clone, Debug)]
-pub struct Payment {
-    pub essential: u64,
-    pub flexible: u64,
-    pub extra: u64,
-    /// Cents unpaid, once the arrears are counted.
-    pub unfunded: u64,
-    /// What was withheld from each account's withdrawal, in account order.
-    pub withheld: Vec<u64>,
-    /// The trading fee in nominal cents.
-    pub fee: u64,
-}
-
 /// One pretax withdrawal into the year's income figures, in real cents: the
 /// gross into the person's governmental benefits, the withholding into the
 /// year's.
@@ -410,152 +343,6 @@ fn distribute(
         Ok(()) => Ok(()),
         Err(_) => Err(Failure::Unfit),
     }
-}
-
-/// Take `need` cents from the accounts, or bank a surplus (`need` not
-/// positive) as the taxable account's cash, in this order: the month of the
-/// open tax balances is `month`; the surplus banked, or the need drawn
-/// (`postings::draw` in `order`, withholding `withhold` from a pretax account
-/// `pretax`); each pretax withdrawal into the year's income figures, at the
-/// price `level`, under the person `people` names for the account; and the
-/// trading fee at `fee_rate` on what the lots traded, added
-/// to the bill. An earlier step's changes stay when a later one gives out.
-pub fn cashflow<L: Lots>(
-    cash: &mut Cash,
-    who: &mut Who,
-    annual: &mut Annual,
-    lots: &mut L,
-    taxable: usize,
-    month: usize,
-    need: i128,
-    order: &Vec<usize>,
-    pretax: &Vec<bool>,
-    withhold: u64,
-    quote: [u64; 2],
-    level: u64,
-    people: &Vec<Option<usize>>,
-    fee_rate: u64,
-) -> Result<Taken, Failure> {
-    who.tax_month = month;
-    if need <= 0 {
-        let surplus = -need;
-        if surplus > u64::MAX as i128 {
-            return Err(Failure::Refused(Fault::Range));
-        }
-        match cash.accounts[taxable].cash.checked_add(surplus as u64) {
-            Some(v) => cash.accounts[taxable].cash = v,
-            None => return Err(Failure::Refused(Fault::Range)),
-        }
-        return Ok(Taken {
-            unfunded: 0,
-            withheld: Vec::new(),
-            fee: 0,
-        });
-    }
-    if need > u64::MAX as i128 {
-        return Err(Failure::Refused(Fault::Range));
-    }
-    let drawn = match draw(
-        &mut cash.accounts,
-        taxable,
-        lots,
-        order,
-        pretax,
-        withhold,
-        quote,
-        need as u64,
-    ) {
-        Ok(d) => d,
-        Err(f) => return Err(Failure::Refused(f)),
-    };
-    let mut withheld: Vec<u64> = Vec::new();
-    let mut failure: Option<Failure> = None;
-    let mut a = 0;
-    while a < drawn.taken.len() {
-        let gross = drawn.taken[a][0];
-        let held = drawn.taken[a][1];
-        withheld.push(held);
-        if gross > 0 && pretax[a] {
-            match distribute(annual, people, level, a, gross, held) {
-                Ok(()) => {}
-                Err(f) => {
-                    failure = Some(f);
-                    break;
-                }
-            }
-        }
-        a += 1;
-    }
-    if let Some(f) = failure {
-        return Err(f);
-    }
-    let cost = match fee(drawn.traded, fee_rate) {
-        Ok(c) => c,
-        Err(f) => return Err(Failure::Refused(f)),
-    };
-    cash.bill = owe(cash.bill, cost as i128);
-    Ok(Taken {
-        unfunded: drawn.unfunded,
-        withheld,
-        fee: cost,
-    })
-}
-
-/// A month's payment, in this order: the bill taken for settlement; what the
-/// accounts can spend (the lots at `quote`); the payments in priority, from
-/// that and `income`, of the bill and the `asked` essential, flexible and
-/// extra spending; the cash taken (see [`cashflow`]); and the unpaid part of
-/// the bill carried as arrears. An earlier step's changes stay when a later
-/// one gives out.
-pub fn pay<L: Lots>(
-    cash: &mut Cash,
-    who: &mut Who,
-    annual: &mut Annual,
-    lots: &mut L,
-    taxable: usize,
-    month: usize,
-    income: i64,
-    asked: [u64; 3],
-    order: &Vec<usize>,
-    pretax: &Vec<bool>,
-    withhold: u64,
-    quote: [u64; 2],
-    level: u64,
-    people: &Vec<Option<usize>>,
-    fee_rate: u64,
-) -> Result<Payment, Failure> {
-    let settlement = cash.bill;
-    cash.bill = 0;
-    let worth = [
-        lots.worth(STOCK, quote[STOCK]),
-        lots.worth(BOND, quote[BOND]),
-    ];
-    let available = match spendable(&cash.accounts, taxable, worth, quote, pretax, withhold) {
-        Ok(v) => v,
-        Err(f) => return Err(Failure::Refused(f)),
-    };
-    let paid = payments(available, income, settlement, asked[0], asked[1], asked[2]);
-    let taken = cashflow(
-        cash, who, annual, lots, taxable, month, paid.need, order, pretax, withhold, quote, level,
-        people, fee_rate,
-    )?;
-    let unfunded = match carry(
-        &mut cash.bill,
-        &mut cash.overdue,
-        settlement,
-        taken.unfunded,
-    ) {
-        Ok(v) => v,
-        Err(f) => return Err(Failure::Refused(f)),
-    };
-    Ok(Payment {
-        essential: paid.essential,
-        flexible: paid.flexible,
-        extra: paid.extra,
-        unfunded,
-        withheld: taken.withheld,
-        fee: taken.fee,
-    })
 }
 
 /// One withdrawal the household orders from the account `plan`, in this order:

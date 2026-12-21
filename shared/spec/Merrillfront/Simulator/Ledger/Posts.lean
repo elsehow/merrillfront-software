@@ -177,6 +177,14 @@ theorem posted_refl {M : Spec J P Sec W N L} {b : Books J P (Fin N) Sec W}
     Posted M b accounts accounts lots :=
   ⟨[], b, 0, by simp [Books.run], h, rfl⟩
 
+/-- A step posted after a step posted. -/
+theorem Posted.trans {M : Spec J P Sec W N L} {b : Books J P (Fin N) Sec W}
+    {A A1 A2 : alloc.vec.Vec books.postings.Account} {lots1 lots2 : L} (h1 : Posted M b A A1 lots1)
+    (h2 : ∀ b1, Ties M b1 A1 lots1 → Posted M b1 A1 A2 lots2) : Posted M b A A2 lots2 := by
+  obtain ⟨e1, b1, k1, hr1, hT1, hl1⟩ := h1
+  obtain ⟨e2, b2, k2, hr2, hT2, hl2⟩ := h2 b1 hT1
+  exact ⟨e1 ++ e2, b2, k1 + k2, run_comp hr1 hr2, hT2, by rw [hl2, hl1]⟩
+
 theorem buy_noop {M : Spec J P Sec W N L} {b : Books J P (Fin N) Sec W}
     {accounts : alloc.vec.Vec books.postings.Account} {lots : L} (hI : M.LInv lots)
     (hrep : M.Rep lots b) (hcash : b.holdings.cash = fun j => cashOf accounts.val j.val) (r) :
@@ -675,75 +683,6 @@ theorem trade_posts (hj : LotsJournal I U M) (taxable : Usize) (htax : taxable.v
   | none => apply (WP.spec_ok _).mpr; exact hP
   | some f => apply (WP.spec_ok _).mpr; exact hP
 
-/-- A review, for every outcome it returns: it returns (`ledger_review_spec`) and entries replay on
-`b` to books that agree with the accounts and the real lots it leaves. The plan only reads, and
-the fee goes to the bill, outside the books, so only the trade posts. -/
-theorem review_posts (hj : LotsJournal I U M) (taxable : Usize) (htax : taxable.val = M.taxable.val)
-    (cash : books.ledger.Cash) (who : books.ledger.Who) (lots : L)
-    (month : Usize) (quote : Array U64 2#usize) (floor : U64) (shift : I64)
-    (buy sell : alloc.vec.Vec Usize) (fee_rate : U64)
-    (hord : ∀ a ∈ ordNat (reviewOrder shift buy sell), a < cash.accounts.val.length)
-    (hnd : (ordNat (reviewOrder shift buy sell)).Nodup) (hlN : cash.accounts.val.length ≤ N)
-    (b : Books J P (Fin N) Sec W) (hb : Ties M b cash.accounts lots) :
-    books.ledger.review I cash who lots taxable month quote floor shift buy sell fee_rate ⦃ p =>
-      M.LInv p.2.2.2 ∧ p.2.2.1 = { who with tax_month := month } ∧
-        Posted M b cash.accounts p.2.1.accounts p.2.2.2 ⦄ := by
-  apply WP.spec_mono (ledger_review_spec I U hj.toLotsContract cash who lots hb.1 taxable month quote floor
-    shift buy sell fee_rate hord hnd)
-  rintro ⟨r, cash', who', lots'⟩ ⟨hinv, hw, W, hW, hcase⟩
-  simp only at hinv hw hcase ⊢
-  refine ⟨hinv, hw, ?_⟩
-  rcases hcase with ⟨-, h2, h3, -⟩ | ⟨plan, hplan, hcase⟩
-  · rw [h2, h3]; exact posted_refl hb
-  · obtain ⟨es, rem, hfill, hlen, rows⟩ := hplan
-    have hT : ∀ (rr : core.result.Result (Array U64 2#usize) books.postings.Fault) A' lots1,
-        books.postings.trade I cash.accounts taxable lots quote plan = .ok (rr, A', lots1) →
-        Posted M b cash.accounts A' lots1 := by
-      intro rr A' lots1 heq
-      obtain ⟨v, hv, hpv⟩ := spec_ok_val (trade_posts hj taxable htax cash.accounts lots quote
-        plan (by omega) hlN b hb)
-      rw [heq] at hv
-      have := Result.ok_injective hv
-      subst this
-      exact hpv
-    rcases hcase with ⟨g, A', lots1, heq, -, h2, h3⟩ | ⟨t, A', lots1, heq, -, h3, hf⟩
-    · rw [h2, h3]; exact hT _ _ _ heq
-    · rw [h3]
-      rcases hf with ⟨-, -, h2⟩ | ⟨c, -, -, h2, -⟩
-      · rw [h2]; exact hT _ _ _ heq
-      · rw [h2]; exact hT _ _ _ heq
-
 end Trade
-
-/-! ## 6. The review phase -/
-
-/-- What the review needs of its arguments: the orders name accounts of the list, each once (the
-shell checks it at opening), the list is no longer than the books' accounts, and the taxable
-index is the books' taxable account. -/
-def ReviewPre (M : Spec J P Sec W N L) {S : Type} (s : MState M S) (a : ReviewArgs) : Prop :=
-  (∀ x ∈ ordNat (reviewOrder a.shift a.buy a.sell), x < s.g.cash.accounts.val.length) ∧
-  (ordNat (reviewOrder a.shift a.buy a.sell)).Nodup ∧ s.g.cash.accounts.val.length ≤ N ∧
-  a.taxable.val = M.taxable.val
-
-/-- The review phase returns whenever the integer review does, and under the contracts it does:
-the new real lots keep the invariant and the entries of the trades land. -/
-theorem reviewPhase_returns {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
-    (hj : LotsJournal I U M)
-    {S : Type} (s : MState M S) (a : ReviewArgs) (hpre : ReviewPre M s a) :
-    ∃ r s', reviewPhase I s a = Result.ok (r, s') ∧ (mjournal (M := M) (S := S)).appends s s' := by
-  unfold reviewPhase
-  obtain ⟨out, hout, hpost⟩ := spec_ok_val (review_posts hj a.taxable hpre.2.2.2 
-    s.g.cash s.g.who s.lots a.month a.quote a.floor a.shift a.buy a.sell a.fee hpre.1 hpre.2.1
-    hpre.2.2.1 (journal.books s.g) ⟨s.inv, s.rep, rfl⟩)
-  rw [hout]
-  obtain ⟨r, cash', who', lots'⟩ := out
-  obtain ⟨hinv, -, e, b', k, hrun, ⟨-, hrep, hcash⟩, -⟩ := hpost
-  simp only at hinv hrep hcash hrun
-  have hfin := finish_returns s { s.g with cash := cash', who := who' } lots' hinv (e, b')
-    ⟨⟨k, hrun⟩, withCash_eq_self _ _ hcash, hrep⟩
-  obtain ⟨s', hs'⟩ := hfin
-  refine ⟨r, s', ?_, finish_appends hs'⟩
-  simp only [bind_ok]
-  simp [hs']
 
 end Merrillfront.Simulator.Ledger.Posts

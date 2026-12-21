@@ -1,7 +1,8 @@
 module
 
 public import Merrillfront.Simulator.Ledger.PayCash
-public import Merrillfront.Simulator.Ledger.TiePayOne
+public import Merrillfront.Simulator.Ledger.TieBridge
+public import Merrillfront.Simulator.Ledger.TieSpec
 
 /-!
 # The payment from cash against the specification
@@ -19,11 +20,119 @@ and pretax accounts may be present, since neither side touches them.
 
 open Aeneas Aeneas.Std
 
+namespace Merrillfront.Household
+
+open Merrillfront Merrillfront.Simulator.Ledger
+
+variable {Jurisdiction Person Account Security Wrapper Status Item Carry : Type}
+  [DecidableEq Person] [DecidableEq Account] [DecidableEq Security] [Fintype Account] [DecidableEq Jurisdiction]
+  [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account]
+
+omit [FinEnum Jurisdiction] [FinEnum Person] [FinEnum Account] in
+/-- **Paying the tax and then the spending, out of an income paid into `X`, when the income does not
+cover them**: each account's cash after is the greedy draw, over the order, of what the income leaves
+unpaid, from what the accounts held before the income; what is left unpaid of the tax and of the
+spending add up to what the draw leaves unpaid. -/
+theorem pay_funded (order : FundingOrder Account) (quote : Date → Security → ℕ)
+    (sources : List Account) (once : sources.Nodup) (X : Account) (hXo : X ∈ order.accounts)
+    (hXs : X ∈ sources)
+    (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
+    (c0 : Account → ℕ) (In : ℕ)
+    (hrec : ∀ j, h.books.holdings.cash j = c0 j + if j = X then In else 0)
+    (dues : List (TaxDue Jurisdiction)) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount) (S : ℕ)
+    (hshort : In ≤ (dues.map (·.amount.toNat)).sum + S) :
+    let first := h.payTaxesFrom order quote c0 sources dues
+    let spent := first.1.spendFrom order c0 sources S
+    (∀ a, spent.1.books.holdings.cash a =
+        (greedyCash c0 order.accounts ((dues.map (·.amount.toNat)).sum + S - In)).1 a) ∧
+      (first.2.2.2.map (·.spent.unpaid)).sum = ((dues.map (·.amount.toNat)).sum - In) - (order.accounts.map c0).sum ∧
+      spent.2.2 + (first.2.2.2.map (·.spent.unpaid)).sum =
+        ((dues.map (·.amount.toNat)).sum + S - In) - (order.accounts.map c0).sum := by
+  intro first spent
+  have hc1 : h.books.holdings.cash = Function.update c0 X (c0 X + In) := by
+    funext j
+    rw [hrec j]
+    by_cases hj : j = X
+    · subst hj; simp
+    · rw [Function.update_of_ne hj, ite_eq_right hj, Nat.add_zero]
+  have zero : ∀ j, j ≠ X → h.books.holdings.cash j - c0 j = 0 := fun j ne => by
+    rw [hrec j]; simp [ne]
+  have hX0 : h.books.holdings.cash X - c0 X = In := by rw [hrec X]; simp
+  obtain ⟨cash₁, unpaid₁⟩ := payTaxesFrom_greedy order quote c0 sources once X hXo hXs dues h nonneg zero
+  have zero₂ : ∀ j, j ≠ X → first.1.books.holdings.cash j - c0 j = 0 := fun j ne => by
+    rw [cash₁]
+    have := spendCash_le X (c0 X) order.accounts h.books.holdings.cash
+      (dues.map (·.amount.toNat)).sum j
+    have := zero j ne
+    omega
+  obtain ⟨cash₂, unpaid₂⟩ := spendFrom_greedy first.1 order c0 sources once X hXo hXs zero₂ S
+  obtain ⟨sq1, sq2⟩ := spendCash_seq X (c0 X) order.accounts order.once h.books.holdings.cash
+    (dues.map (·.amount.toNat)).sum S
+  rw [← cash₁] at sq1
+  have hc1' : spendCash X (c0 X) order.accounts h.books.holdings.cash
+      ((dues.map (·.amount.toNat)).sum + S) = greedyCash c0 order.accounts
+        ((dues.map (·.amount.toNat)).sum + S - In) := by
+    rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).1 hshort
+  refine ⟨fun a => ?_, ?_, ?_⟩
+  · show spent.1.books.holdings.cash a = _
+    rw [cash₂, sq1, hc1']
+  · rw [unpaid₁, hc1]
+    exact (spendCash_income X order.accounts order.once c0 In _).2
+  · have e1 : (spendCash X (c0 X) order.accounts h.books.holdings.cash (dues.map (·.amount.toNat)).sum).2 =
+        ((dues.map (·.amount.toNat)).sum - In) - (order.accounts.map c0).sum := by
+      rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).2
+    have e2 : (spendCash X (c0 X) order.accounts h.books.holdings.cash
+        ((dues.map (·.amount.toNat)).sum + S)).2 =
+        ((dues.map (·.amount.toNat)).sum + S - In) - (order.accounts.map c0).sum := by
+      rw [hc1]; exact (spendCash_income X order.accounts order.once c0 In _).2
+    show spent.2.2 + _ = _
+    rw [unpaid₂, unpaid₁, cash₁]
+    omega
+
+end Merrillfront.Household
+
 namespace Merrillfront.Simulator.Ledger.TiePayCash
 
 open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.PayCash Merrillfront.Simulator.Ledger.TiePayOne
-  Merrillfront.Simulator.Ledger.TiePayDraw Merrillfront.Simulator.Ledger.Tie
+  Merrillfront.Simulator.Ledger.PayCash Merrillfront.Simulator.Ledger.Tie
+
+/-- **Essentials first.** When the essentials paid are within what was due of them, and anything
+flexible is paid only once every essential is, the essentials paid are the first `E` of all that was
+paid, and the flexible spending paid is the rest. -/
+theorem essentials_first (E ess flex : ℕ) (within : ess ≤ E) (order : flex ≠ 0 → ess = E) :
+    min E (ess + flex) = ess ∧ ess + flex - min E (ess + flex) = flex := by
+  by_cases none : flex = 0
+  · subst none
+    omega
+  · have := order none
+    omega
+
+
+/-- Payments that leave nothing unpaid leave, together, nothing unpaid. -/
+theorem unpaid_none {J : Type} (l : List (TaxPaid J)) (paid : ∀ q ∈ l, q.spent.unpaid = 0) :
+    (l.map (·.spent.unpaid)).sum = 0 := by
+  refine List.sum_eq_zero fun x mem => ?_
+  obtain ⟨q, found, rfl⟩ := List.mem_map.mp mem
+  exact paid q found
+
+/-- The figures of a payment the accounts fund: what the ledger draws and what the specification does
+not pay agree. -/
+theorem funded_arith (A T In E F cv m1 m' ut us : ℕ) (income : ℤ) (hIn : (In : ℤ) = income)
+    (hshort : income < T + (E + F : ℕ)) (hcv : cv = (A + income - T).toNat)
+    (hm1 : m1 = (T + (min (E + F) cv : ℕ) - income).toNat) (hm' : m' = T + (E + F) - In)
+    (hut : ut = (T - In) - A) (hus : us + ut = (T + (E + F) - In) - A) :
+    (m1 ≠ m' → A ≤ m1 ∧ A ≤ m') ∧ m1 - A = ut ∧ min (E + F) cv + us = E + F ∧ min (m1 - A) T = ut := by
+  refine ⟨fun hne => ?_, ?_, ?_, ?_⟩ <;> omega
+
+theorem owed_sum {J : Type} (next : Date) :
+    ∀ l : List (TaxPaid J), (((l.filterMap (TaxPaid.left next)).map (·.amount)).sum : ℤ) =
+      (((l.map (·.spent.unpaid)).sum : ℕ) : ℤ)
+  | [] => by simp
+  | p :: rest => by
+    have := owed_sum next rest
+    by_cases h0 : p.spent.unpaid = 0
+    · simp [TaxPaid.left, h0, this]
+    · simp [TaxPaid.left, h0, this]
 
 /-- An account's cash fits a `u64`. -/
 theorem cashAt_le (A : List books.postings.Account) (j : ℕ) : cashAt A j ≤ top := by

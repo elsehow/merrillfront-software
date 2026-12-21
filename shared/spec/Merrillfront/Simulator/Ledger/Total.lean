@@ -17,9 +17,9 @@ open Aeneas Aeneas.Std
 
 namespace Merrillfront.Simulator.Ledger.Total
 
-open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger Merrillfront.Simulator.Ledger.Journal
-  Merrillfront.Simulator.Ledger.Month Merrillfront.Simulator.Ledger.Posts
-  Merrillfront.Simulator.Ledger.PayPosts Merrillfront.Simulator.Ledger.PayCash
+open Merrillfront Merrillfront.Monthly Merrillfront.Simulator.Ledger
+  Merrillfront.Simulator.Ledger.Journal Merrillfront.Simulator.Ledger.Month
+  Merrillfront.Simulator.Ledger.Posts Merrillfront.Simulator.Ledger.PayCash
   Merrillfront.Simulator.Ledger.Withdraw Merrillfront.Simulator.Ledger.Execute
   Merrillfront.Monthly.Scheduled monthly.scheduled
 

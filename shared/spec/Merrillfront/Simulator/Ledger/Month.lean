@@ -1,7 +1,7 @@
 module
 
 public import Merrillfront.Simulator.Ledger.Closes
-public import Merrillfront.Simulator.Ledger.Draw
+public import Merrillfront.Simulator.Ledger.Sleeves
 public import Merrillfront.Simulator.Ledger.Trade
 public import Merrillfront.Simulator.Run.Scheduled
 
@@ -30,9 +30,7 @@ withdrawals (in `Withdraw.lean`) and `payCashPhase_returns` for the payment (in 
 `model_total` (in `Total.lean`) states them together, method by method, for the model book.
 
 The month's order is decided by the household's rebalancing rule, shell code outside the proved
-crate: `Conv.order` is arbitrary, `none` when the rule is not asked or refuses. `reviewPhase` and
-`payPhase`, on the old `ledger.review` and `ledger.pay`, are no longer methods of the model book;
-they and their theorems stay until those functions are deleted.
+crate: `Conv.order` is arbitrary, `none` when the rule is not asked or refuses.
 
 The state keeps, next to the invariant of the real lots, one agreement with the ghost books: the
 books' taxable account reads the real lots (`Spec.Rep`).
@@ -42,7 +40,7 @@ books' taxable account reads the real lots (`Spec.Rep`).
 The journal's books hold the taxable account's lots and every account's cash, nothing else. A
 sheltered account's sleeve units are ledger state outside the books, exactly as the bill, the
 tallies and the year's figures are; what happens to them is stated by the laws of the phases
-(`trade_laws`, `draw_laws`: units against cash at the quote), not by the journal. A sheltered sale
+(`trade_laws`, `withdraw_laws`: units against cash at the quote), not by the journal. A sheltered sale
 posts one deposit of what it paid, a sheltered purchase one withdrawal of its cents. A later
 stage that needs dated sheltered purchases (wash sales) will have to record them as real ledger
 state.
@@ -201,29 +199,6 @@ theorem finish_returns (s : MState M S) (g1 : Ghost J P Sec W N) (lots' : L)
   exact ⟨_, rfl⟩
 /-! ## 2. The arguments of the integer functions -/
 
-structure ReviewArgs where
-  taxable : Usize
-  month : Usize
-  quote : Array U64 2#usize
-  floor : U64
-  shift : I64
-  buy : alloc.vec.Vec Usize
-  sell : alloc.vec.Vec Usize
-  fee : U64
-
-structure PayArgs where
-  taxable : Usize
-  month : Usize
-  income : I64
-  asked : Array U64 3#usize
-  order : alloc.vec.Vec Usize
-  pretax : alloc.vec.Vec Bool
-  withhold : U64
-  quote : Array U64 2#usize
-  level : U64
-  people : alloc.vec.Vec (Option Usize)
-  fee : U64
-
 /-- One withdrawal of the rule's order: `ledger.withdraw` of `gross` from the account `plan` into
 the taxable account. -/
 structure DrawArgs where
@@ -272,24 +247,6 @@ structure PayCashArgs where
   asked : Array U64 3#usize
   order : alloc.vec.Vec Usize
   pretax : alloc.vec.Vec Bool
-
-/-- The old review: `ledger.review` on the real lots. The model book no longer calls it. -/
-noncomputable def reviewPhase (I : books.postings.Lots L) (s : MState M S) (a : ReviewArgs) :
-    Result (core.result.Result U64 books.postings.Fault × MState M S) := do
-  let out ← books.ledger.review I s.g.cash s.g.who s.lots a.taxable a.month a.quote a.floor
-    a.shift a.buy a.sell a.fee
-  let (r, cash', who', lots') := out
-  let s' ← finish s { s.g with cash := cash', who := who' } lots'
-  Result.ok (r, s')
-
-/-- The old payment: `ledger.pay` on the real lots. The model book no longer calls it. -/
-noncomputable def payPhase (I : books.postings.Lots L) (s : MState M S) (a : PayArgs) :
-    Result (core.result.Result books.ledger.Payment books.ledger.Failure × MState M S) := do
-  let out ← books.ledger.pay I s.g.cash s.g.who s.g.annual s.lots a.taxable a.month a.income
-    a.asked a.order a.pretax a.withhold a.quote a.level a.people a.fee
-  let (r, cash', who', annual', lots') := out
-  let s' ← finish s { s.g with cash := cash', who := who', annual := annual' } lots'
-  Result.ok (r, s')
 
 /-- The month's order carried out: `ledger.execute` on the real lots. -/
 noncomputable def executePhase (I : books.postings.Lots L) (s : MState M S) (taxable month : Usize)
