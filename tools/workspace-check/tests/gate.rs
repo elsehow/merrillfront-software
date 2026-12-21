@@ -1,10 +1,8 @@
 #![cfg(unix)]
 
-use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -14,34 +12,6 @@ if [ "$1" = --version ]; then
     echo "cargo 1.95.0"
 else
     printf '%s|%s\n' "$PWD" "$*" >> "$HOME/cargo.log"
-fi
-"#;
-
-const DEMO_CREATION: &str = r#"#!/bin/sh
-if [ "${1##*/}" = create.py ]; then
-    set -eu
-    test "$2" = --destination
-    test "$3" = "$PWD/demo"
-    test "$4" = --app-root
-    test "$5" = "$HOME/checkout/shared"
-    test "$6" = --binaries
-    test "$7" = "$HOME/checkout/shared/target/debug"
-    test "$8" = --python
-    test "$9" = "$HOME/checkout/shared/.venv/bin/python"
-    shift 9
-    test "$1" = --broker-root
-    test "$2" = "$HOME/checkout/broker"
-    test "$3" = --broker-python
-    test "$4" = "$HOME/checkout/broker/.venv/bin/python"
-    test -z "${MERRILLFRONT_PLAN-}${IBKR_FLEX_TOKEN-}${AWS_SECRET_ACCESS_KEY-}${PYTHONPATH-}"
-    test "$PYTHONDONTWRITEBYTECODE" = 1
-    test "$RAYON_NUM_THREADS" = 2
-    test "$OPENBLAS_NUM_THREADS" = 2
-    test "$OMP_NUM_THREADS" = 2
-    /bin/mkdir "$PWD/demo"
-    printf '%s\n' "$PWD" > "$HOME/broker-scratch"
-    printf '{"schema_version":1,"environment":{"MERRILLFRONT_MODE":"demo","MERRILLFRONT_PLAN":"%s/demo/plan.yaml"}}\n' "$PWD" > "$PWD/demo/runtime.json"
-    exit 0
 fi
 "#;
 
@@ -74,9 +44,6 @@ impl Checkout {
         checkout.executable("bin/cargo", CARGO);
         checkout.executable("bin/git", "#!/bin/sh\nexit 0\n");
         checkout.executable("bin/lake", "#!/bin/sh\necho 'Lake (Lean version 4.36.0)'\n");
-        fs::create_dir_all(checkout.root.join("shared/target/debug")).unwrap();
-        checkout.shared_python("#!/bin/sh\nexit 0\n");
-        checkout.executable("broker/.venv/bin/python", "#!/bin/sh\nexit 0\n");
         checkout
     }
 
@@ -91,11 +58,6 @@ impl Checkout {
         let path = self.write(relative, contents);
         fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
         path
-    }
-
-    fn shared_python(&self, script: &str) {
-        let body = script.strip_prefix("#!/bin/sh\n").unwrap();
-        self.executable("shared/.venv/bin/python", &format!("{DEMO_CREATION}{body}"));
     }
 
     fn command(&self) -> Command {
@@ -158,21 +120,18 @@ else
 fi
 "#,
     );
-    checkout.shared_python("#!/bin/sh\nprintf '%s|%s\n' \"$PWD\" \"$*\" >> \"$HOME/shared.log\"\n");
-    checkout.executable("broker/.venv/bin/python", "#!/bin/sh\nexit 5\n");
 
     let output = run(&mut checkout.command(), 1);
     let diagnostics: Vec<_> = lines(&output.stderr).collect();
-    assert_eq!(diagnostics.len(), 4);
+    assert_eq!(diagnostics.len(), 3);
     assert_eq!(
         diagnostics[0],
         "FAILED: publish boundary (git ls-files -z: invented git error)"
     );
-    for (diagnostic, (command, code)) in diagnostics[1..].iter().zip([
-        ("lake --wfail build", 4),
-        ("cargo fmt --all --check", 6),
-        ("broker/.venv/bin/python -m pytest --no-cov -q", 5),
-    ]) {
+    for (diagnostic, (command, code)) in diagnostics[1..]
+        .iter()
+        .zip([("lake --wfail build", 4), ("cargo fmt --all --check", 6)])
+    {
         assert!(diagnostic.starts_with("FAILED: "), "{diagnostic}");
         assert!(diagnostic.contains(command), "{diagnostic}");
         assert!(
@@ -189,105 +148,62 @@ fi
             checkout.root.join("shared/spec").display()
         )
     );
-    assert!(checkout.home.join("shared.log").is_file());
     assert!(checkout.cargo_log().contains("|test --locked --workspace "));
 }
 
-fn contains_python_test(directory: &Path) -> bool {
-    fs::read_dir(directory).unwrap().any(|entry| {
-        let entry = entry.unwrap();
-        let kind = entry.file_type().unwrap();
-        if kind.is_dir() {
-            contains_python_test(&entry.path())
-        } else {
-            kind.is_file() && python_test_file(&entry.file_name())
-        }
-    })
-}
-
-fn python_test_file(name: &OsStr) -> bool {
-    name.to_str()
-        .is_some_and(|name| name.starts_with("test_") && name.ends_with(".py"))
-}
-
 #[test]
-fn each_shared_python_test_directory_runs_in_its_own_process() {
-    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shared/tools");
-    let expected: BTreeSet<_> = fs::read_dir(tools)
-        .unwrap()
-        .filter_map(|entry| {
-            let entry = entry.unwrap();
-            let kind = entry.file_type().unwrap();
-            if kind.is_file() && python_test_file(&entry.file_name()) {
-                Some("tools".into())
-            } else {
-                (kind.is_dir() && contains_python_test(&entry.path()))
-                    .then(|| format!("tools/{}", entry.file_name().to_str().unwrap()))
-            }
-        })
-        .collect();
-    assert!(!expected.is_empty());
-
+fn the_checker_tests_run_first_against_the_locked_manifest() {
     let checkout = Checkout::new();
-    checkout.shared_python("#!/bin/sh\nprintf '%s|%s\n' \"$PWD\" \"$*\" >> \"$HOME/python.log\"\n");
     let output = run(&mut checkout.command(), 0);
     assert!(output.stderr.is_empty());
-    let log = fs::read_to_string(checkout.home.join("python.log")).unwrap();
-    let prefix = format!(
-        "{}|-m pytest --import-mode=importlib -q ",
-        checkout.root.join("shared").display()
-    );
-    let shared: Vec<_> = log
-        .lines()
-        .filter_map(|line| line.strip_prefix(&prefix))
-        .collect();
-    assert_eq!(shared.len(), expected.len());
-    assert_eq!(log.lines().count(), expected.len() + 1);
+    let log = checkout.cargo_log();
     assert_eq!(
         log.lines().next().unwrap(),
         format!(
-            "{0}|-m pytest --import-mode=importlib -q {0}/tools",
+            "{0}/shared|test --locked --offline --manifest-path {0}/tools/workspace-check/Cargo.toml --target-dir {0}/shared/target/workspace-check",
             checkout.root.display()
         )
     );
-    assert_eq!(
-        shared
-            .into_iter()
-            .map(str::to_owned)
-            .collect::<BTreeSet<_>>(),
-        expected
-    );
-    assert!(checkout.cargo_log().contains(&format!(
-        "|test --locked --offline --manifest-path {0}/tools/workspace-check/Cargo.toml --target-dir {0}/shared/target/workspace-check\n",
-        checkout.root.display()
-    )));
+    // The shared stages follow, in the checker's fixed order.
+    let shared = checkout.root.join("shared");
+    let expected = [
+        "fmt --all --check",
+        "clippy --locked --workspace --all-targets --features market/synthetic-data -- -D warnings",
+        "test --locked --workspace --features market/synthetic-data -- --test-threads=2",
+        "test --locked --manifest-path spec/rust/Cargo.toml",
+        "test --locked --manifest-path spec/taxes/Cargo.toml",
+    ];
+    let shared_stages: Vec<_> = log
+        .lines()
+        .skip(1)
+        .filter_map(|line| line.strip_prefix(&format!("{}|", shared.display())))
+        .collect();
+    assert_eq!(shared_stages, expected);
 }
 
 #[test]
-fn shared_stages_use_invented_state_and_an_allowlisted_environment() {
+fn shared_stages_use_an_allowlisted_environment() {
     let checkout = Checkout::new();
-    checkout.shared_python(
+    checkout.executable(
+        "bin/cargo",
         r#"#!/bin/sh
-set -eu
-test "$CARGO_NET_OFFLINE" = true
-test -z "${MERRILLFRONT_PLAN-}${IBKR_FLEX_TOKEN-}${LM_API_KEY-}${AWS_SECRET_ACCESS_KEY-}${PYTHONPATH-}"
-if [ "$PWD" = "$HOME/checkout/shared" ]; then
-    test "$MERRILLFRONT_MODE" = demo
-    test "$MERRILLFRONT_APP_ROOT" = "$PWD"
-    test "$MERRILLFRONT_BIN_DIR" = "$PWD/target/debug"
-    test "$PATH" = "$PWD/.venv/bin:$HOME/checkout/bin"
-    printf '%s\n' "$MERRILLFRONT_STATE_DIR" > "$HOME/state-path"
+if [ "$1" = --version ]; then
+    echo "cargo 1.95.0"
+else
+    printf '%s|%s\n' "$PWD" "$*" >> "$HOME/cargo.log"
+    if [ "$PWD" = "$HOME/checkout/shared" ] && [ "$1" = clippy ]; then
+        for name in MERRILLFRONT_PLAN MERRILLFRONT_MODE IBKR_FLEX_TOKEN LM_API_KEY \
+            AWS_SECRET_ACCESS_KEY PYTHONPATH CARGO_NET_OFFLINE RUST_TEST_THREADS PATH; do
+            eval "printf '%s=%s\\n' $name \"\${$name-unset}\"" >> "$HOME/clippy-env"
+        done
+    fi
 fi
 "#,
     );
-    let previous = checkout.home.join("state");
     let output = run(
         checkout.command().envs([
             ("MERRILLFRONT_PLAN", "/invented/plan.yaml"),
             ("MERRILLFRONT_MODE", "private"),
-            ("MERRILLFRONT_APP_ROOT", "/invented/app"),
-            ("MERRILLFRONT_BIN_DIR", "/invented/bin"),
-            ("MERRILLFRONT_STATE_DIR", previous.to_str().unwrap()),
             ("IBKR_FLEX_TOKEN", "invented-token"),
             ("LM_API_KEY", "invented-key"),
             ("AWS_SECRET_ACCESS_KEY", "invented-aws-key"),
@@ -296,15 +212,27 @@ fi
         0,
     );
     assert!(output.stderr.is_empty());
-    let path = fs::read_to_string(checkout.home.join("state-path")).unwrap();
-    let state = Path::new(path.trim_end());
-    let scratch = state.parent().unwrap();
-    assert_eq!(state.file_name().unwrap(), "state");
-    assert_eq!(scratch.parent().unwrap(), checkout.home);
-    assert!(
-        !scratch.exists(),
-        "scratch directory remained after the run"
-    );
+    let seen = fs::read_to_string(checkout.home.join("clippy-env")).unwrap();
+    for name in [
+        "MERRILLFRONT_PLAN",
+        "MERRILLFRONT_MODE",
+        "IBKR_FLEX_TOKEN",
+        "LM_API_KEY",
+        "AWS_SECRET_ACCESS_KEY",
+        "PYTHONPATH",
+    ] {
+        assert!(
+            seen.lines().any(|seen| seen == format!("{name}=unset")),
+            "{name} reached a stage"
+        );
+    }
+    for line in [
+        "CARGO_NET_OFFLINE=true".to_owned(),
+        "RUST_TEST_THREADS=2".to_owned(),
+        format!("PATH={}", checkout.root.join("bin").display()),
+    ] {
+        assert!(seen.lines().any(|seen| seen == line), "{line}");
+    }
 
     let log = checkout.cargo_log();
     let denied = run(checkout.command().env("IBKR_PRIVATE_VALIDATION", "1"), 2);
@@ -322,18 +250,11 @@ fi
 #[test]
 fn missing_prerequisites_are_reported_before_running_any_check() {
     let checkout = Checkout::new();
-    for component in ["shared", "broker"] {
-        fs::remove_file(checkout.root.join(component).join(".venv/bin/python")).unwrap();
-    }
     checkout.executable("bin/cargo", "#!/bin/sh\necho 'cargo 1.85.0'\n");
     let output = run(&mut checkout.command(), 2);
     assert!(output.stdout.is_empty());
     let stderr = String::from_utf8(output.stderr).unwrap();
-    for fix in [
-        "uv sync --locked --project shared",
-        "uv sync --locked --project broker",
-        "rustup toolchain install 1.95 --component rustfmt,clippy",
-    ] {
+    for fix in ["rustup toolchain install 1.95 --component rustfmt,clippy"] {
         assert!(stderr.contains(&format!("fix: {fix}")), "{stderr}");
     }
     assert!(!checkout.home.join("cargo.log").exists());
@@ -432,9 +353,6 @@ fn shell_entry_lists_other_missing_tools_if_cargo_cannot_start() {
     checkout.executable("tools/check", include_str!("../../check"));
     checkout.executable("bin/cargo", "#!/bin/sh\nexit 127\n");
     checkout.executable("bin/lake", "#!/bin/sh\nexit 127\n");
-    for component in ["shared", "broker"] {
-        fs::remove_file(checkout.root.join(component).join(".venv/bin/python")).unwrap();
-    }
     let path = std::env::join_paths([
         checkout.root.join("bin"),
         PathBuf::from("/usr/bin"),
@@ -452,73 +370,10 @@ fn shell_entry_lists_other_missing_tools_if_cargo_cannot_start() {
     let error = String::from_utf8_lossy(&result.stderr);
     for fix in [
         "rustup toolchain install 1.95 --component rustfmt,clippy",
-        "uv sync --locked --project shared",
-        "uv sync --locked --project broker",
         "elan toolchain install leanprover/lean4:v4.36.0",
     ] {
         assert!(error.contains(fix), "{error}");
     }
     assert!(result.stdout.is_empty());
     assert!(!checkout.home.join("cargo.log").exists());
-}
-
-#[test]
-fn broker_tests_use_only_the_fresh_demo_configuration_and_cleanup_on_failure() {
-    let checkout = Checkout::new();
-    checkout.executable(
-        "broker/.venv/bin/python",
-        r#"#!/bin/sh
-set -eu
-test "$PWD" = "$HOME/checkout/broker"
-test "$*" = '-m pytest --no-cov -q'
-read -r demo_scratch < "$HOME/broker-scratch"
-test "$MERRILLFRONT_MODE" = demo
-test "$MERRILLFRONT_PLAN" = "$demo_scratch/demo/plan.yaml"
-test -z "${IBKR_FLEX_TOKEN-}${AWS_SECRET_ACCESS_KEY-}${PYTHONPATH-}${CARGO_HOME-}${LD_LIBRARY_PATH-}"
-test "$PYTHONDONTWRITEBYTECODE" = 1
-test "$RAYON_NUM_THREADS" = 2
-test "$OPENBLAS_NUM_THREADS" = 2
-test "$OMP_NUM_THREADS" = 2
-echo 'invented broker test reached' > "$HOME/broker-reached"
-exit 5
-"#,
-    );
-    let result = run(
-        checkout.command().envs([
-            ("MERRILLFRONT_MODE", "private"),
-            ("MERRILLFRONT_PLAN", "/invented/plan.yaml"),
-            ("IBKR_FLEX_TOKEN", "invented-token"),
-            ("AWS_SECRET_ACCESS_KEY", "invented-secret"),
-            ("PYTHONPATH", "/invented/modules"),
-            ("CARGO_HOME", "/invented/cargo"),
-            ("LD_LIBRARY_PATH", "/invented/lib"),
-        ]),
-        1,
-    );
-    assert!(
-        lines(&result.stderr).any(|line| line.ends_with("-m pytest --no-cov -q (exit status: 5)"))
-    );
-    assert!(checkout.home.join("broker-reached").is_file());
-    let path = fs::read_to_string(checkout.home.join("broker-scratch")).unwrap();
-    assert!(!Path::new(path.trim()).exists());
-}
-
-#[test]
-fn broker_tests_do_not_run_when_demo_creation_fails_or_supplies_an_invalid_setting() {
-    let checkout = Checkout::new();
-    checkout.executable(
-        "broker/.venv/bin/python",
-        "#!/bin/sh\necho 'unexpected invocation' > \"$HOME/broker-reached\"\n",
-    );
-    for script in [
-        DEMO_CREATION.replace("/bin/mkdir \"$PWD/demo\"", "exit 7"),
-        DEMO_CREATION.replace(
-            "\"MERRILLFRONT_MODE\":\"demo\"",
-            "\"MERRILLFRONT_MODE\":\"demo\",\"IBKR_FLEX_TOKEN\":\"invented\"",
-        ),
-    ] {
-        checkout.executable("shared/.venv/bin/python", &format!("{script}\nexit 0\n"));
-        run(&mut checkout.command(), 1);
-        assert!(!checkout.home.join("broker-reached").exists());
-    }
 }

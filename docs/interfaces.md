@@ -24,11 +24,9 @@ examples only, in tests and in the demo.
 
 - **The Rust crates.** Their boundaries move with the proofs. A caller that links
   a crate depends on internals and breaks without notice.
-- **The Python packages under `broker/` and `shared/tools/` and `mf-broker-import`.**
-  They read one broker's reports, format its orders and prepare fund data. That is
-  a caller's business and they are being moved out of this repository. They call
-  `finplan-tax`, `finplan-rebalance` and `mf-broker-import`, and no other
-  program; `mf-broker-import` itself depends on no other crate in this workspace.
+- **Anything that reads one broker's reports, formats its orders or prepares
+  fund data.** That is a caller's business and lives in the caller's repository,
+  which calls `finplan-tax` and `finplan-rebalance` and no other program.
 
 ## Rules for what may live here
 

@@ -3,10 +3,9 @@
 For the benchmark input, deployment selection, warnings and the abstract API, see
 [rebalance-api-and-warnings.md](rebalance-api-and-warnings.md).
 
-The broker's rebalancing rule (`rule.propose`, reached through
-`composition_workflow.propose` and `portfolio rebalance`) takes a
-`CompositionPolicy` assembled from the workspace's pinned records. No sources,
-quotes or identifiers are refreshed by this path.
+The rebalancing rule (`finplan-rebalance`, operation `propose`) takes a
+composition policy that the caller assembles from its own pinned records. No
+sources, quotes or identifiers are refreshed by this path.
 
 `target_fund` identifies the benchmark. The pinned bundle must include its dated
 composition even if it is unheld, or preparation rejects the request. Choosing a
@@ -15,9 +14,8 @@ benchmark does not make it an eligible or mandatory purchase.
 The packet embeds `bundle`, `direct_rows`, `allocation`, `security_classes`,
 `max_company_drift_weight`, `target_basis` (`published_stock_only_v1`) and
 `identity_basis` (`identifiers_only_v1`), plus `target_fund` and
-`additional_holdings` (default empty). The installed
-`MERRILLFRONT_BIN_DIR/finplan-rebalance` and the evaluation date come from the
-application; the JSON cannot select an executable or override today's date.
+`additional_holdings` (default empty). The caller supplies the evaluation date;
+the JSON cannot select an executable.
 
 An invented test policy uses allocation
 `{"equity":"0.9","bond":"0","reit":"0","cash":"0.1"}` and
@@ -46,10 +44,10 @@ whole-share relaxation. The optimization constraints use the exact authored band
 The rule fits whole-share purchases itself. The same native call then books the
 basket and checks the native company constraints alongside allocation,
 limit-price funding, commission and bond-floor checks. The receipt rejects a
-basket that leaves a company outside the band instead of silently widening it. Retained orders, downloads and the
-web cache bind the policy, frozen facts, source portfolio, trades, evaluation
-date and executable identity. Plan details show before/after company drift;
-the JSON download retains all rows and evidence.
+basket that leaves a company outside the band instead of silently widening it.
+A caller that retains a proposal should bind to it the policy, frozen facts,
+source portfolio, trades, evaluation date and executable identity; the result
+carries every row and its evidence.
 
 ## Coverage and remaining limits
 
@@ -58,7 +56,7 @@ the issuer relationship. By default complete coverage is required for holdings,
 the target and every buy candidate, including reported unweighted and non-stock
 flags. Actual fund weights are never normalized to hide gaps. Incomplete held
 funds, unknown candidates, mixed equity/bond/cash instruments and conflicting
-classifications fail closed. Bond classification is explicit; the adapter does
+classifications fail closed. Bond classification is explicit; the rule does
 not infer a fund's bond exposure from its name.
 
 The policy can be infeasible alongside the allocation, tax, cash or whole-share
@@ -67,7 +65,6 @@ proposal. Order export gates still apply. The composition review always reports
 `recommendation_eligible: false`.
 
 Bounded regression examples live in
-`broker/tests/planner/test_composition_optimizer.py` and
 `shared/crates/tax-optimize/tests/composition_optimizer.rs`.
 
 ## Explicit unidentified-stock budget
@@ -87,8 +84,8 @@ coefficients constrain the existing dollar optimizer and whole-share fitter.
 Native emitted-trade review reports these intervals and before/after bounds on
 maximum absolute company drift. It certifies strict improvement only when the
 post-trade worst-case bound is below the pre-trade best-case bound. Unknown actual
-and target exposures never cancel by assumption. Plan details display unknown
-dollars and possible proposed drift; downloads retain every interval.
+and target exposures never cancel by assumption. The result retains every
+interval.
 
 No real-account uncertainty tolerance is selected here.
 
@@ -122,5 +119,4 @@ admitted only under `max_unidentified_weight` and widen every drift interval.
 Any other unsourced holding remains a missing source. Listed in
 `Coverage.unsourced_symbols`; warning `unsourced_accepted`.
 
-The guided broker workflow records both in the owner's mandate
-(`broker/docs/rebalance-cli.md`).
+A caller records both in the mandate it sends.

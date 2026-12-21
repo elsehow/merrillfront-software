@@ -1,10 +1,9 @@
 //! The combined workspace development check runner.
 
-mod broker;
-mod publish;
-mod shared;
 #[cfg(test)]
 mod program_layers;
+mod publish;
+mod shared;
 #[cfg(test)]
 mod spec_layers;
 
@@ -126,7 +125,6 @@ fn stage_environment(ambient: &Environment) -> GateResult<Environment> {
     let path = env::join_paths(paths).map_err(|error| format!("assembling tool PATH: {error}"))?;
     env.insert("PATH".into(), path);
     env.insert("CARGO_NET_OFFLINE".into(), "true".into());
-    env.insert("PYTHONDONTWRITEBYTECODE".into(), "1".into());
     Ok(env)
 }
 
@@ -181,14 +179,6 @@ fn missing_prerequisites(root: &Path, env: &Environment) -> GateResult<Vec<(Stri
     let record =
         path_record(env).unwrap_or_else(|| PathBuf::from("~/.local/merrillfront-tools/path.txt"));
     let mut missing = Vec::new();
-    for component in ["shared", "broker"] {
-        if !root.join(component).join(".venv/bin/python").is_file() {
-            missing.push((
-                format!("{component}/.venv"),
-                format!("uv sync --locked --project {component}"),
-            ));
-        }
-    }
     let shared = root.join("shared");
     let channel = rust_channel(&shared.join("rust-toolchain.toml"))?;
     let expected = format!("cargo {channel}.");
@@ -230,9 +220,7 @@ fn missing_prerequisites(root: &Path, env: &Environment) -> GateResult<Vec<(Stri
 
 fn stages(root: &Path) -> Vec<Stage> {
     let shared = root.join("shared");
-    let shared_python = shared.join(".venv/bin/python");
-    let tools = root.join("tools");
-    let checker = tools.join("workspace-check");
+    let checker = root.join("tools/workspace-check");
     let mut steps = vec![
         Stage::new(
             &shared,
@@ -245,17 +233,6 @@ fn stages(root: &Path) -> Vec<Stage> {
                 checker.join("Cargo.toml").as_os_str(),
                 OsStr::new("--target-dir"),
                 shared.join("target/workspace-check").as_os_str(),
-            ],
-        ),
-        Stage::new(
-            root,
-            [
-                shared_python.as_os_str(),
-                OsStr::new("-m"),
-                OsStr::new("pytest"),
-                OsStr::new("--import-mode=importlib"),
-                OsStr::new("-q"),
-                tools.as_os_str(),
             ],
         ),
         Stage::new(&shared.join("spec"), ["lake", "--wfail", "build"]),
@@ -281,8 +258,7 @@ fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
         );
     }
     let stages = stages(root);
-    let scratch = shared::Scratch::new()?;
-    let shared_env = shared::environment(&shared, &env, &scratch)?;
+    let shared_env = shared::environment(&env);
     let mut failed = Vec::new();
     println!("Checking: publish boundary");
     match check_publish_boundary(root, &env, false) {
@@ -298,9 +274,6 @@ fn run(root: &Path, ambient: &Environment) -> GateResult<u8> {
         if let Err(error) = stage.run(stage_env) {
             failed.push(error);
         }
-    }
-    if let Err(error) = broker::run(root, &env) {
-        failed.push(error);
     }
     for stage in &failed {
         eprintln!("FAILED: {stage}");

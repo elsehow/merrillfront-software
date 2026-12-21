@@ -1,6 +1,6 @@
 # Rebalance rule and order review
 
-The broker passes policy, lots, quotes and reference data to
+The caller passes policy, lots, quotes and reference data to
 `finplan-rebalance` over standard input. Each request contains an
 `operation` (`propose`, `review`, `rebalancing_rule`, or one of the composition
 operations `composition_project`, `composition_optimizer`, `composition_review`,
@@ -251,8 +251,7 @@ with it. The basket carries `rebalancing_rule_sha256`, the digest of the section
 ran under. The operation `rebalancing_rule` takes a section alone and replies with
 the validated section and its digest. `invest_cash: true` needs a `target` that is a
 whole number of millionths; the mandate's target and benchmark fund
-must equal the section's `target` and `stock_fund`. The broker's settings are
-described in `broker/docs/rebalance-cli.md`.
+must equal the section's `target` and `stock_fund`.
 
 ## Review
 

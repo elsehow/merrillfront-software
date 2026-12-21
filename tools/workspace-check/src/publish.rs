@@ -13,7 +13,7 @@ const ROOT_FILES: &[&str] = &[
     "README.md",
     "source-manifest.json",
 ];
-const COMPONENTS: &[&str] = &["shared", "broker", "docs", "tools"];
+const COMPONENTS: &[&str] = &["shared", "docs", "tools"];
 const SOURCE_SUFFIXES: &[&str] = &["rs", "py", "sh", "toml", "md", "lock", "lean"];
 const SOURCE_NAMES: &[&str] = &[
     ".gitignore",
@@ -31,7 +31,7 @@ const INPUT_DIRECTORIES: &[&str] = &["data", "examples", "fixtures", "tests"];
 fn violation(name: &str) -> Option<String> {
     let Some((component, _)) = name.split_once('/') else {
         return (!ROOT_FILES.contains(&name)).then(|| format!(
-            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, broker/, docs/ or tools/ if it is reviewed software",
+            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, docs/ or tools/ if it is reviewed software",
             ROOT_FILES.join(", ")
         ));
     };
@@ -171,7 +171,7 @@ mod tests {
             "shared/spec/Merrillfront/Core/Account.lean",
             "shared/spec/lean-toolchain",
             "shared/spec/lake-manifest.json",
-            "broker/tests/planner/fixtures/positions.csv",
+            "shared/crates/rebalance/tests/fixtures/positions.csv",
             "tools/check",
             "docs/remote-development.md",
         ] {
@@ -183,15 +183,15 @@ mod tests {
             "resume.md",
             "household-notes.md",
             ".setup/tool/archive.tar.gz",
-            "broker/src/planner/holdings.csv",
-            "shared/tools/facts/flex-report.xml",
+            "shared/crates/rebalance/src/holdings.csv",
+            "shared/tools/report.xml",
             "docs/statement.pdf",
-            "broker/static/screenshot.png",
+            "shared/static/screenshot.png",
             "shared/state/selection.json",
             "private/notes.md",
             "shared/data/check",
-            "broker/package.json",
-            "broker/static/app.js",
+            "shared/package.json",
+            "shared/static/app.js",
         ] {
             assert!(
                 violation(name).unwrap().contains(PRIVATE_DIRECTORY),

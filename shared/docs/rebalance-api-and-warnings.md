@@ -1,6 +1,6 @@
 # Rebalancer contract, deployment data and warnings
 
-The broker and shared commands use the same rebalancing rule.
+`finplan-rebalance` applies the rebalancing rule to the request it is given.
 
 ## The benchmark target is an input
 
@@ -19,25 +19,18 @@ selection and eligible purchases are separate inputs; choosing VT as a target
 does not itself require buying VT. Set `target_fund` explicitly in saved policies
 so the intended benchmark is visible rather than relying on the default.
 
-## Deployment selects data explicitly
+## The caller selects data explicitly
 
-The broker planner builds its composition policy from the rebalance workspace:
-the confirmed mandate and the frozen composition bundle. The policy embeds the
-pinned bundle, direct-security observations, classifications, allocation and
-matching tolerance, and it may select an unknown-stock budget. Each saved proposal includes it as
-`composition-policy.json`.
+The caller builds the composition policy from its confirmed mandate and a frozen
+composition bundle. The policy embeds the pinned bundle, direct-security
+observations, classifications, allocation and matching tolerance, and it may
+select an unknown-stock budget.
 
-There is no workspace download discovery or fallback to the demonstration data
-in this path. Public research captures and fictional analyses remain outside Git
-and the installed application. Public downloaded facts can be imported into
-deployment only through explicit registration, receipts, policy selection and validation;
-fictional portfolios, bases and prices must never become deployment account data.
-
-Composition maintenance has its own explicitly selected catalog/store. A deployment
-can refresh registered sources automatically through that workflow; explicit
-selection does not mean manually uploading every future update. Planning consumes
-a pinned bundle and does not silently fetch or switch sources. Provider holdings
-dates, refresh dates, hashes and policy thresholds remain separate.
+There is no download discovery or fallback to demonstration data in this path.
+Public research captures and fictional analyses remain outside Git. Fictional
+portfolios, bases and prices must never become account data. The rule consumes a
+pinned bundle and does not fetch or switch sources. Provider holdings dates,
+refresh dates, hashes and policy thresholds remain separate.
 
 ## Abstract API
 
@@ -64,14 +57,11 @@ struct RebalanceProposal {
 
 ```
 
-These are explanatory types. The literal Python API is
-`composition_workflow.propose(OptimizerInputs, prices=..., quote_dates=...)`, with
-invalid inputs raising exceptions. It wraps explicit readiness, the rule's basket
-and frozen quotes. `rule.propose` makes one `finplan-rebalance propose` call,
-which chooses the basket, books its whole-share orders and revalidates the
-emitted trades. The result carries specific-lot sales, whole-share buy orders,
-allocation and cost metrics, the rounded verification receipt and composition
-evidence. `review_plan` adds the broker execution checks. A proposal is not order
+These are explanatory types. The literal interface is one `finplan-rebalance`
+call with operation `propose`, which chooses the basket, books its whole-share
+orders and revalidates the emitted trades. The result carries specific-lot
+sales, whole-share buy orders, allocation and cost metrics, the rounded
+verification receipt and composition evidence. A proposal is not order
 authority.
 
 ## Sheltered accounts
@@ -88,7 +78,7 @@ A review exchanges inside those accounts before any taxable trade, by the proved
 shift. A consequence: an exchangeable account's cash is always invested, in its
 stock fund as far as the band asks and otherwise in its bond fund. The basket
 lists the exchanges for the household to carry out (`exchanges`, with
-`measures.sheltered_usd`); the broker cannot make them. They are purchases and
+`measures.sheltered_usd`); the rule cannot make them. They are purchases and
 acquisitions to the wash-sale checks of the rule and of the review, so the
 policy's `replacements` must relate each sheltered fund to the taxable
 securities it replaces. Sheltered purchases the household does not report, such
@@ -144,20 +134,12 @@ conditional bounds are not statistical confidence intervals. Missing quantities
 remain absent/unassessed, never silently zero. Different scopes/evidence survive
 deduplication; output ordering is stable.
 
-`finplan-rebalance` operation `rebalance_warnings` accepts an evaluation
-date, optional native projection or review, source facts, identity basis,
-analysis assumptions and external typed findings. Rust owns freshness comparisons
-and quantitative warning generation, reusing native accounting results. Python
-only transports source metadata and wraps findings from existing gates. Final
-plan display reuses the retained native warning report; it does not invoke a
-solver or binary merely to display legacy review findings.
-
-The vector is exposed in projection wrappers, readiness reports and retained
-`composition_review.warnings`. The existing plan-review payload exposes it as
-`structured_warnings`, with `warning_assessment` for the full report. Its old
-string `warnings` and `export_blockers` fields remain for compatibility. New
-consumers should use the structured vector; they must continue respecting export
-gates.
+`finplan-rebalance` operation `rebalance_warnings` accepts an evaluation date, optional
+native projection or review, source facts, identity basis, analysis assumptions
+and external typed findings. Rust owns freshness comparisons and quantitative
+warning generation, reusing native accounting results. A caller transports
+source metadata and wraps findings from its own gates. Consumers should use the
+structured vector and keep respecting export gates.
 
 ## User-relevant warning inventory
 
@@ -189,24 +171,7 @@ code rather than guessed from message text. The assessor explicitly leaves
 household scope, full tax completeness, execution/settlement and total error bounds
 unassessed; missing composition inputs add further unassessed domains.
 
-## Proposed deployment workflow
-
-```text
-IBKR exports -> Portfolio (lots, cash, realized trades)
-Registered fund sources -> FundCompositions + IdentityEvidence
-Chosen benchmark and sleeve allocation -> Target
-Tax documents + reviewed extraction -> TaxContext
-Frozen quote file -> MarketSnapshot
-User preferences + broker/account constraints + data rules -> Policy
-
-All inputs -> ReadinessReport { warnings, unmet_requirements }
-           -> Rebalancer -> RebalanceProposal
-           -> Share sizing + emitted-trade checks
-           -> CLI review
-           -> Broker checks on the reviewed rebalance and settled cash
-           -> IBKR basket CSV + specific-lot instructions
-           -> Submit, reconcile fills, reimport
-```
+## What the caller supplies
 
 Fund data supplies the exposure model, not the user's investment target. A VT
 equity target does not require liquidating the intended bond/cash sleeves.
@@ -215,20 +180,10 @@ Policy sources are explicit:
 
 - User choices: matching tolerance, acceptable uncertainty, objective, reserve,
   eligible purchases, prohibited sales, and any authored tax/turnover constraints.
-- Broker/account facts: allowed quantities, fees, trading and settlement limits.
+- Account facts: allowed quantities, fees, trading and settlement limits.
 - Data rules: holdings/check ages and which missing evidence prevents a proposal.
 
-Named defaults can be offered, but their selection and effective values must be
-visible and pinned to the proposal. Some of these policy controls are existing
-configuration fields; the guided selection workflow remains application work.
 The system must not silently choose an uncertainty tolerance or infer household
-restrictions from a missing field.
-
-Tax-document extraction is a proposed private-environment workflow with review
-and provenance, not a capability implemented by this change. Automated market
-and source acquisition likewise belongs upstream of a pinned rebalance request.
-It must not silently update an already-reviewed proposal.
-
-Use the rebalance commands and their output packets to inspect an executable
-proposal and its warnings. The guided input and policy selection workflow
-described above remains application work.
+restrictions from a missing field. Acquiring tax documents, market data and
+fund sources belongs upstream of a pinned rebalance request and must not silently
+update an already-reviewed proposal.

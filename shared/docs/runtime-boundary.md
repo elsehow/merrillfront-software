@@ -1,35 +1,25 @@
 # Runtime and development boundary
 
 Merrillfront owns financial state transitions, tax accounting, market sampling,
-policy execution and scoring. The broker adapter creates executable proposals
-and consumes the same installed engine and input identities. Planning,
-evaluation, and trade commands share that policy and accounting machinery.
+policy execution and scoring, behind the three programs in
+[the interfaces](../../docs/interfaces.md). A caller keeps its household, broker
+and configuration in its own repository and calls those programs.
 
 ## Separate locations
 
-An installation contains software, native binaries, Python dependencies,
-and reviewed resources. A selected plan and its evidence live outside
-that installation. Writable jobs, caches and saved selections have a separate
-state directory. Connector credentials have a separate, explicitly selected file.
-Neither a missing plan nor a changed working directory selects another checkout.
-
-Relative plan references retain their plan-relative meaning. Broker consumers
-receive the same plan, compatible shared modules and native tax binary.
-
-Demo mode refuses live broker transport. Process-level configuration is
-supplemented by operating-system file and network restrictions.
+An installation contains software, native binaries and reviewed resources. A
+caller's plan and its evidence live outside that installation, and so do any
+writable jobs, caches and saved selections. Neither a missing plan nor a changed
+working directory selects another checkout.
 
 ## Stable evaluations
 
-Freeze the complete installation before preparing an evaluation: executable,
-coordinator source, resource files and dependency environments. Preserve its
-identities alongside input and policy identities. Leave it unchanged through
-publication and evaluation. Rebuilding only the executable, or copying it
-while editing coordinator modules, does not freeze an installation.
-
-A changed input, policy or engine invalidates old publication. Archived studies
-remain unchanged; moved files do not justify rewriting frozen manifests. Cache
-hits must reproduce the modeled result while retaining truthful cache metadata.
+Freeze the complete installation before preparing an evaluation: executables and
+resource files. Preserve their identities alongside input and policy identities,
+and leave them unchanged through publication and evaluation. A changed input,
+policy or engine invalidates old publication. Archived studies remain unchanged;
+moved files do not justify rewriting frozen manifests. Cache hits must reproduce
+the modeled result while retaining truthful cache metadata.
 
 ## Development distribution
 

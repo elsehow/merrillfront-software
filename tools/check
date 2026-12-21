@@ -25,12 +25,6 @@ blocked_without_runner() {
     echo 'The development gate cannot start, so nothing was checked:' >&2
     printf '  %s\n' "$@" >&2
     if [ "$gate" = yes ]; then
-        for component in shared broker; do
-            if [ ! -f "$root/$component/.venv/bin/python" ]; then
-                printf '  missing: %s/.venv\n      fix: uv sync --locked --project %s\n' \
-                    "$component" "$component" >&2
-            fi
-        done
         pin=$(cat "$root/shared/spec/lean-toolchain")
         lake=$(cd "$root/shared/spec" && build_env lake --version 2>/dev/null) || lake=
         case "$lake" in

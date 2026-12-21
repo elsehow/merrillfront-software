@@ -153,7 +153,7 @@ echo "Invented development gate passed"
                 (".gitignore", "**/target/\n"),
                 ("README.md", "# Invented\n"),
                 ("shared/notes.md", "invented\n"),
-                ("broker/README.md", "# Invented\n"),
+                ("docs/README.md", "# Invented\n"),
             ],
             "base",
         );

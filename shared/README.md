@@ -1,9 +1,8 @@
 # Merrillfront
 
 Merrillfront evaluates household plans and proposed opening trades with a shared
-native simulator. Evaluation and trade commands consume the same published
-allocation, continuation policy, accounting inputs, and evidence identities.
-The broker adapter proposes executable baskets with the shared simulator.
+native simulator. The three programs a caller may use are in
+[the interfaces](../docs/interfaces.md).
 
 Development uses reviewed software and independently invented inputs. Original
 household inputs, historical studies, and licensed datasets remain in a separate
@@ -13,18 +12,13 @@ the location contract and the remaining operational migration checks.
 ## Architecture
 
 The Rust workspace owns typed financial state, events, cashflows, tax settlement,
-policy execution and the scheduled account ledger.
+policy execution and the scheduled account ledger. The rebalancer and the
+forecaster use the same accounting, simulation and scoring code.
 
-The Python tools prepare and bind inputs, schedule native evaluations of
-selected-life policies, and check the retained evidence. They own no alternative
-tax or welfare formula. A saved Plan selection is revoked when household facts,
-choices, market inputs, or engine identities change, and no receipt authorizes
-order execution.
-
-The command-line tools are `finplan-tax`, `finplan-rebalance` (which also does
+The command-line programs are `finplan-tax`, `finplan-rebalance` (which also does
 security classification, composition projection and review, and rebalance
-warnings), `mf-broker-import` and `finplan-tpaw-preview tpaw-preview`
-for approximate strategy comparisons.
+warnings) and `finplan-tpaw-preview tpaw-preview` (approximate strategy comparisons). Each
+reads one JSON request and prints one JSON result.
 
 Software, source inputs, writable state, and credentials have separate locations.
 The [runtime boundary](docs/runtime-boundary.md)
@@ -32,12 +26,7 @@ records the contract and remaining migration checks.
 
 ## Development dependencies
 
-Use the versions in `rust-toolchain.toml`, `.python-version`, `Cargo.lock`,
-and `uv.lock`. The companion broker checkout has its own Python lock and environment.
-
-```sh
-uv sync --locked
-```
+Use the versions in `rust-toolchain.toml` and `Cargo.lock`.
 
 ## Synthetic build and gates
 
@@ -48,72 +37,30 @@ These observations exercise software behavior and cannot support investment
 recommendations.
 
 ```sh
-MERRILLFRONT_MODE=demo CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
-  cargo build --locked -p cli \
+CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 \
+  cargo build --locked -p cli -p rebalance \
   --features market/synthetic-data \
-  --bin finplan-tax --bin finplan-tpaw-preview
+  --bin finplan-tax --bin finplan-tpaw-preview --bin finplan-rebalance
 ```
 
-From the repository root of an approved clean export, run both components'
-development checks:
+From the repository root of an approved clean export, run the development checks:
 
 ```sh
 python3 tools/check.py
 ```
 
-The native gate runs formatting, clippy, Rust tests, and Python contract tests. It
-supplies explicit application resources, limits build/test concurrency, and
-rejects a checkout containing `config/household.yaml`. Export review is separate.
+The native gate runs formatting, clippy, the Rust tests, the proved Rust crates'
+tests and the Lean build. It limits build/test concurrency and rejects a checkout
+containing `config/household.yaml`. Export review is separate.
 
-## Invented planning demo
-
-Create inputs and writable state outside both software installations. Supply the
-companion broker's installed source and Python environment explicitly. Use new
-output directories for each evaluation attempt; never substitute reserved
-study futures.
-
-```sh
-uv run --locked python tools/demo/create.py \
-  --destination /absolute/new/demo \
-  --app-root /absolute/merrillfront \
-  --binaries /absolute/merrillfront/target/debug \
-  --python /absolute/merrillfront/.venv/bin/python \
-  --broker-root /absolute/ibkr-transition \
-  --broker-python /absolute/ibkr-transition/.venv/bin/python
-```
-
-Input creation writes `runtime.json` and prepares the demo for offline commands.
-The programs read JSON on standard input; see `docs/interfaces.md`. Keep the selected
-inputs and executable stable until publication. Freeze the complete installation,
-including coordinator modules, resources, dependencies and executables, before
-rebuilding in parallel with a study. The demo uses invented observations.
-
-## Installed private runtime
-
-A runtime configuration for CLI work is a JSON file that contains
-`schema_version: 1` and an `environment` object. Core settings are:
-
-| Setting | Location |
-| --- | --- |
-| `MERRILLFRONT_APP_ROOT` | Installed Python modules and reviewed resources |
-| `MERRILLFRONT_BIN_DIR` | Compatible native executables |
-| `MERRILLFRONT_PYTHON` | Installed Python environment's executable |
-| `MERRILLFRONT_PLAN` | Selected plan outside software and writable state |
-| `MERRILLFRONT_STATE_DIR` | Writable caches, jobs, receipts, and results |
-| `MERRILLFRONT_MODE` | `private` or explicitly selected `demo` |
-| `MERRILLFRONT_ENV_FILE` | Optional external connector credentials |
-
-Lifecycle templates, observation mappings, native
-search/evaluation settings, and broker configuration are explicit additional
-inputs. Both consumers must select the same plan and report bundle. Mortality,
-disability, and unemployment resources resolve from the selected installation or
-explicit overrides, never from the binary's former build directory.
+## Private market data
 
 Private market builds require external `MERRILLFRONT_LICENSED_GFD_DIR` and
 `MERRILLFRONT_MARKET_DATA_DIR`. Licensed data
 and resulting restricted build artifacts stay in the private environment.
-Synthetic binaries
-refuse private mode.
+Mortality, disability, and unemployment resources resolve from the selected
+installation or explicit overrides, never from the binary's former build
+directory.
 
 Development also uses independently authored disability termination observations.
 The restricted actuarial termination table stays external; a private installation

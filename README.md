@@ -1,10 +1,9 @@
 # Merrillfront software
 
 Reviewed software for private, non-commercial development with invented data.
-The shared native engine is in `shared/`; the executable broker adapter is in
-`broker/`. Both belong to this repository so a release binds compatible versions.
-[The interfaces](docs/interfaces.md) are the three programs a caller may use;
-everything else is internal.
+The native engine is in `shared/`. [The interfaces](docs/interfaces.md) are the
+three programs a caller may use (tax, rebalancer and forecaster); everything else
+is internal. Broker adapters and household workflow live with their callers.
 
 The imported source has an exact per-component `export-receipt.json`. Those
 receipts describe the initial import, not arbitrary later commits. New releases
@@ -31,19 +30,17 @@ and [composition policy configuration](shared/docs/composition-optimizer.md).
 
 ### Setup and checks
 
-Use the pinned Rust and Python toolchains in `shared/`. Install both Python
-environments from their locks. Install elan for the pinned Lean toolchain
-and fetch the Mathlib cache once as described in [the spec](shared/spec/README.md).
+Use the pinned Rust toolchain in `shared/` (`tools/bootstrap_linux.sh` installs
+it). Install elan for the pinned Lean toolchain and fetch the Mathlib cache once
+as described in [the spec](shared/spec/README.md).
 
 ```sh
-uv sync --locked --project shared
-uv sync --locked --project broker
 python3 tools/check.py
 ```
 
 The check command builds a dependency-free Rust runner with pinned Cargo. The
 runner uses locked, offline Cargo builds with the local dependency cache. It
-reports failures from both components in one run. You can also launch it directly
+reports every failing stage in one run. You can also launch it directly
 from the repository root after building it:
 
 ```sh
@@ -52,11 +49,11 @@ shared/target/workspace-check/debug/mf-workspace-check --root "$PWD"
 ```
 
 Work on a feature branch. Commit reviewed changes, then run `tools/land` to
-rebase on the latest main, run both components’ gates, and fast-forward push.
+rebase on the latest main, run the gates, and fast-forward push.
 Landing software does not select or activate a private release.
 
 All checks use independently generated market observations and invented
-households. Read `shared/README.md` for the bounded native demo, and
+households. Read `shared/README.md` for the synthetic build, and
 `shared/docs/runtime-boundary.md` for input/state separation. Synthetic results
 exercise implementation and are not investment forecasts.
 
