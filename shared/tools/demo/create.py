@@ -37,7 +37,7 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     inputs = destination/'inputs'
     inputs.mkdir(parents=True)
     env = Settings()
-    plan, source = household(inputs, env)
+    plan, source = household(inputs)
     # Start with the independent schema example, then add a fully replayable
     # invented broker report. No balances or relationships come from a user plan.
     def shift_calendar(node):
@@ -124,22 +124,13 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
     for name, value in [('config.yaml',config), ('symbol_mapping.yaml',dict(EXAMPLE=dict(US=1),VTI=dict(US=1),VGSH=dict(Bonds=1))),
                          ('tax_profile.yaml',dict(filing_status='married_filing_jointly'))]:
         (broker/name).write_text(yaml.safe_dump(value))
-    (inputs/'spending.json').write_text(json.dumps(dict(schema_version=1,invented=True,
-        as_of=as_of+'T00:00:00Z',window_start='2026-01-01',window_end='2026-09-30',
-        accounts=[dict(label='Invented checking',primary_currency='USD',
-            categories=[dict(id=1,name='Example groceries'),dict(id=2,name='Example salary',is_income=True)],
-            transactions=[dict(category_id=1,amount='3000',to_base=3000),
-                          dict(category_id=2,amount='-36000',to_base=-36000)])])))
     (destination/'state').mkdir()
-    (destination/'state/lm_mapping.json').write_text(json.dumps({'Example groceries':'essential',
-        'Example salary':{'income':'example_salary'}}))
     env.values.update(MERRILLFRONT_MODE='demo', MERRILLFRONT_APP_ROOT=str(app_root.resolve()),
         MERRILLFRONT_BIN_DIR=str(binaries.resolve()),MERRILLFRONT_PYTHON=str(python.absolute()),
         MERRILLFRONT_PLAN=str(plan),MERRILLFRONT_STATE_DIR=str(destination/'state'),
-        MERRILLFRONT_DEMO_SPENDING=str(inputs/'spending.json'),LM_CAD_USD='0.7',
         IBKR_TRANSITION_CONFIG=str(broker/'config.yaml'),IBKR_TRANSITION_APP_ROOT=str(broker_root.resolve()),
         IBKR_TRANSITION_PYTHON=str(broker_python.absolute()),
-        RAYON_NUM_THREADS='2',MERRILLFRONT_WORKERS='1')
+        RAYON_NUM_THREADS='2')
     config_path = destination/'runtime.json' 
     config_path.write_text(json.dumps(dict(schema_version=1,environment=env.values),indent=2)+'\n')
     return config_path

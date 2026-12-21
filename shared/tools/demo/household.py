@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 
-def create(root, monkeypatch):
+def create(root):
     root.mkdir(parents=True,exist_ok=True)
     cohort=[dict(birth_year=2036,sex='female'),dict(birth_year=2038,sex='male')]
     def expense(name,amount,start=2034,end=2070):
@@ -41,6 +41,4 @@ def create(root, monkeypatch):
             ('gift_base_premium','flexible',2000,30,30),('gift_stretch_premium','flexible',3000,30,30)]]
     (root/'children.yaml').write_text(yaml.safe_dump(dict(streams=streams)))
     plan=root/'plan.yaml';plan.write_text(yaml.safe_dump(source,sort_keys=False))
-    lifecycle=root/'lifecycle.yaml';lifecycle.write_text('career_start_age: 22\ngift_per_donor_per_recipient_real: 0\n')
-    monkeypatch.setenv('MERRILLFRONT_DESCENDANT_TEMPLATE',str(lifecycle))
     return plan,source
