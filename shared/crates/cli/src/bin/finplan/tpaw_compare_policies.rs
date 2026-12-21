@@ -62,7 +62,8 @@ struct AnnualTax {
 }
 
 /// The household's accounts on the first month. Spending is drawn from them
-/// and sales are taxed; `opening_wealth` must equal their sum.
+/// and sales are taxed; `opening_wealth` must equal their sum, within a
+/// dollar, with each taxable lot worth its shares at its pool's one price.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Accounts {
@@ -756,9 +757,12 @@ mod tests {
                "us_filing_status": "MarriedJoint", "dates_of_birth": ["1970-03-01", "1972-03-01"],
                "wage_usd": 0., "wage_cad": 0., "working_months": 0})
     }
+    /// A lot of the fund the rule buys, at its share price of 50 or 20 dollars.
     fn lot(asset: &str, value: f64, cost: f64) -> Value {
+        let price = if asset == "stock" { 50. } else { 20. };
         json!({"account": 0, "asset": asset, "value": value, "us_cost": cost, "ca_cost": cost,
-               "pool": if asset == "stock" { "STOCKS" } else { "BONDS" }, "acquired": "2015-06-01"})
+               "pool": if asset == "stock" { "STOCKS" } else { "BONDS" },
+               "shares": (value / price).to_string(), "acquired": "2015-06-01"})
     }
     /// The accounts as the household's request writes them: the first filer owns every
     /// taxable stock and bond lot and every pretax plan, and `months` months of pay and
