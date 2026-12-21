@@ -17,12 +17,12 @@ spending (no draw).
 * Section 2: the ledger's real lots through a settlement whose income covers it: unchanged
   (`settle_lots_covered`).
 * Section 3: the ledger's close with a death and no year's close (`close_death`).
-* Section 4: what the month is told on the two sides (`SettleIn`, the clauses shared with a quiet month,
-  and `DeathIn`), and the month (`death_month`): the state after stands for the household `step` gives,
-  cash and taxable lots (`CorrAll`).
+* Section 4: what the month is told on the two sides (`DeathIn`, extending `TieMonth.SettleIn`, the
+  clauses shared with a quiet month), and the month (`death_month`): the state after stands for the
+  household `step` gives, cash and taxable lots (`CorrAll`).
 * Section 5: a quiet month whose income covers it keeps the lots' clause of `CorrAll` too
-  (`quiet_month_lots`, beside `quiet_month`). Not proved: the lots' clause at the opening (`TieOpen`
-  establishes `Corr` only), and across a month with a draw.
+  (`quiet_month_lots`, beside `quiet_month`). The lots' clause at the opening is `TieOpen.opening_corrAll`;
+  not proved: across a month with a draw.
 
 The taxable lots are carried as the specification's household with only its cash changed
 (`Household.CashOnly`, for the quiet part of `step`), read by lots the settlement leaves; the death's own
@@ -307,42 +307,6 @@ theorem close_death [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec 
   simp [monthly.scheduled.settlement.close, modelBook, dies, hs', open_]
 
 /-! ## 4. The month -/
-
-/-- **What the month's review and settlement are told on the two sides, and that they correspond**: the
-clauses of `MonthIn` but the two on the close and the events (`quiet_close`, `no_events`), with the same
-meaning. -/
-structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
-    {M : Spec J P Sec W N L} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (BI : books.ledger.Bequest L)
-    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
-    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
-    (plans : Plans J W) (month : Month) (law : Laws J P W Status Rates month.taxYear)
-    (before : Laws J P W Status Rates month.taxYear.before)
-    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
-    (o : Outside J P (Fin N) Sec W Status Rates Item)
-    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs) : Prop where
-  no_review : C.reviews s m = false
-  not_assessing : Laws.assessing month before = false
-  no_fresh_dues : Laws.dues month law before h.assessed h.assessed h.taxPaid
-    (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = []
-  no_sells : a.sells = []
-  no_buys : a.buys = []
-  no_transfers : a.transfers = []
-  no_fee : a.fee = 0
-  no_contributions : a.contributions = []
-  no_withdrawals : a.withdrawals = []
-  ordered : a.spending = FundingMethod.ordered
-  pays_early : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days
-  payouts_late : ∀ p ∈ o.payouts, (a.day month).days < p.date.days
-  income : IncomeIn I U BI AI C s m lv sp person year R h h.owed o.pays [] (h.funding plans a.funding)
-    (h.plan.essentials month) a.flexible u0 c0 u1 c1 f0 f1 fx pa
-  growth : ∀ (s1 s2 : MState M S) (r : core.result.Result Paid E) (s3 : MState M S),
-    (modelBook I BI AI C).record_wages s m lv sp = Result.ok s1 →
-    (modelBook I BI AI C).record_income s1 lv sp = Result.ok s2 →
-    (modelBook I BI AI C).pay s2 m lv sp = Result.ok (r, s3) →
-    GrowIn C s3 sp mk person year R
-      (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
-        a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) [] o.payouts
 
 /-- **What a month with a death is told on the two sides, and that they correspond.** The ledger's lots
 are the real sleeves (`inheritingSpec Rl pool`, the bequest `inheritingBI`); `da` is the death's

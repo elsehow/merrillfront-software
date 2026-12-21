@@ -20,10 +20,10 @@ the whole of the specification's `step`.
   of the payouts (`step_quiet_household`), and reports the spending paid and no fee
   (`step_quiet_spending`, `step_quiet_fee`).
 * Section 3: the driver's three phases on the model book, when no review, death or close is due.
-* Section 4: what the month is told on the two sides, as one definition (`MonthIn`), and the month
-  (`quiet_month`).
+* Section 4: what the month is told on the two sides (`MonthIn`, extending `SettleIn`, the clauses a
+  month with a death shares), and the month (`quiet_month`).
 
-**Where the two months differ.** `MonthIn.no_fresh_dues` asks that the law demand nothing fresh in the
+**Where the two months differ.** `SettleIn.no_fresh_dues` asks that the law demand nothing fresh in the
 month, and the correspondence going in (`Corr` with the dues `h.owed`) that the ledger's bill be what the
 household carries unpaid. Neither is a matter of scope alone: the specification dates a year's tax by the
 law's calendar (`Laws.dues`: instalments on the law's days, the balance on its due day once the year is
@@ -383,23 +383,22 @@ theorem corr_passengers [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : S
   ⟨⟨corr.1.accounts, corr.1.cash, corr.1.units, corr.1.bill, corr.1.overdue, corr.1.carried_first⟩,
     ⟨corr.2.1.pay, corr.2.1.leave, corr.2.1.benefits, corr.2.1.withheld⟩, ⟨corr.2.2.payouts⟩⟩
 
-/-- **What a quiet month is told on the two sides, and that they correspond**: what `Outside`, the action
-and the laws must be for the ledger's month inputs. The ledger's side is the shell's conversions `C` at
-the month `m`, the level `lv` (and `closing` at the close), the spending `sp` and the market `mk`; the
-specification's is the month `month`, its laws, the action `a` and what comes from outside, `o`.
+/-- **What a month's review and settlement are told on the two sides, and that they correspond**: what
+`Outside`, the action and the laws must be for the ledger's month inputs, the close and the life events
+aside. The ledger's side is the shell's conversions `C` at the month `m`, the level `lv`, the spending `sp`
+and the market `mk`; the specification's is the month `month`, its laws, the action `a` and what comes
+from outside, `o`.
 
-The ledger's month is quiet:
+The ledger's month:
 * `no_review`: no review is due.
-* `quiet_close`: at the state the settlement returns, no death is passed and the tax year does not close.
 
-The specification's month is quiet:
+The specification's month:
 * `not_assessing`: the month assesses no year.
 * `no_fresh_dues`: the law demands nothing fresh in the month, instalment or balance; what is paid is
   what the household carries unpaid.
 * `no_sells`, `no_buys`, `no_transfers`, `no_fee`: the action's basket is of nothing.
 * `no_contributions`, `no_withdrawals`: it contributes nothing and withdraws nothing from a plan.
 * `ordered`: the spending is paid from the funding order in turn.
-* `no_events`: no life event comes from outside.
 
 The month's parts correspond:
 * `pays_early`, `payouts_late`: every pay is dated on or before the action's day, where the ledger
@@ -410,10 +409,10 @@ The month's parts correspond:
   spending, with what is carried unpaid as the dues.
 * `growth`: at the state the payment returns, the growth corresponds (`GrowIn`), the specification's
   side being the month's payouts. -/
-structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
+structure SettleIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
     {M : Spec J P Sec W N L} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (BI : books.ledger.Bequest L)
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
-    (s : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (s : MState M S) (m : Usize) (lv : Level) (sp : Spending) (mk : Market)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (plans : Plans J W) (month : Month) (law : Laws J P W Status Rates month.taxYear)
     (before : Laws J P W Status Rates month.taxYear.before)
@@ -421,9 +420,6 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
     (o : Outside J P (Fin N) Sec W Status Rates Item)
     (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs) : Prop where
   no_review : C.reviews s m = false
-  quiet_close : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
-    monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s4) →
-    C.death s4 m closing = Result.ok none ∧ C.closes s4 m = false
   not_assessing : Laws.assessing month before = false
   no_fresh_dues : Laws.dues month law before h.assessed h.assessed h.taxPaid
     (h.withheld ++ o.pays.flatMap Pay.withholdings) h.owed = []
@@ -434,7 +430,6 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
   no_contributions : a.contributions = []
   no_withdrawals : a.withdrawals = []
   ordered : a.spending = FundingMethod.ordered
-  no_events : o.events = []
   pays_early : ∀ p ∈ o.pays, p.date.days ≤ (a.day month).days
   payouts_late : ∀ p ∈ o.payouts, (a.day month).days < p.date.days
   income : IncomeIn I U BI AI C s m lv sp person year R h h.owed o.pays [] (h.funding plans a.funding)
@@ -446,6 +441,27 @@ structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] 
     GrowIn C s3 sp mk person year R
       (afterPayment h o.pays [] (h.funding plans a.funding) o.quote h.owed (h.plan.essentials month)
         a.flexible (month + 1).first (a.day month) (min a.charity a.flexible)) [] o.payouts
+
+/-- **What a quiet month is told on the two sides, and that they correspond**: the review and settlement's
+inputs (`SettleIn`), and the month is quiet at the close (`closing` is the level there) and in its events:
+* `quiet_close`: at the state the settlement returns, no death is passed and the tax year does not close.
+* `no_events`: no life event comes from outside. -/
+structure MonthIn [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J] [FinEnum P]
+    {M : Spec J P Sec W N L} (I : books.postings.Lots L) (U : L → ℕ → ℕ) (BI : books.ledger.Bequest L)
+    (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A)
+    (s : MState M S) (m : Usize) (lv closing : Level) (sp : Spending) (mk : Market)
+    (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
+    (plans : Plans J W) (month : Month) (law : Laws J P W Status Rates month.taxYear)
+    (before : Laws J P W Status Rates month.taxYear.before)
+    (h : Household J P (Fin N) Sec W Status Item Carry) (a : Action J (Fin N) Sec Election)
+    (o : Outside J P (Fin N) Sec W Status Rates Item)
+    (u0 c0 u1 c1 : U64) (f0 f1 : books.ledger.Facts) (fx : U64) (pa : PayArgs) : Prop
+    extends SettleIn I U BI AI C s m lv sp mk person year R plans month law before h a o
+      u0 c0 u1 c1 f0 f1 fx pa where
+  quiet_close : ∀ (r : core.result.Result Receipt E) (s4 : MState M S),
+    monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk = Result.ok (r, s4) →
+    C.death s4 m closing = Result.ok none ∧ C.closes s4 m = false
+  no_events : o.events = []
 
 /-- **One quiet month of the ledger against the specification's `step`.** From a state that stands for
 a household the ledger covers, whose bill is what the household carries unpaid (`Corr` with the dues

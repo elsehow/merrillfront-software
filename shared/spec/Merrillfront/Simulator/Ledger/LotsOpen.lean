@@ -367,17 +367,36 @@ omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
 theorem namedOwners_maps (R : Reading J P Sec N) (o : Ownership ℕ) (small : ∀ e ∈ o.owners, e.1 < 2) :
     Ownership.MapsTo R.who (namedOwners R o small) o := rfl
 
+omit [DecidableEq J] [DecidableEq P] [DecidableEq Sec] in
+/-- Two ownerships with the same owners are the same. -/
+theorem Ownership.eq_of_owners {c d : Ownership P} (h : c.owners = d.owners) : c = d := by
+  cases c; cases d; cases h; rfl
+
+/-- **The specification's operations for one opening lot**: the taxable account retitled to the owners `c`
+of the holding the lot goes into, every other account held as `base` holds it, then the lot's units of the
+pool's security acquired into it for nothing, at the lot's basis in each country. -/
+def lotOps (R : Reading J P Sec N) (base : Fin N → Holding P) (c : Ownership P) (o : OpenLot) :
+    List (Books.Op J P (Fin N) Sec) :=
+  [Books.Op.retitle (Function.update base R.taxable (Holding.inCommon c)),
+    Books.Op.acquire R.taxable (R.secOf o.sleeve o.pool.val) o.acquired o.q.val 0
+      (R.proceeds fun j => (o.basis.val[j.val]!).val)]
+
 /-- **One opening lot, received.** If the receipt of the opening lot `o` is accepted, the real lots still
-stand for books, and the household's books, retitled to the owners of the holding the lot goes into and
-then acquiring the lot's units of the pool's security for nothing, read them. -/
+stand for books, and the household's books after the lot's operations (`lotOps`: retitled to `c`, the
+owners of the holding the lot goes into named by the persons, every other account held as `base` holds
+it, and then acquiring the lot's units of the pool's security for nothing) read them. -/
 theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
     (st : lots.Stand bs) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (b : Books J P (Fin N) Sec W)
     (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b) (o : OpenLot) (ok : o.Ok lots)
+    (base : Fin N → Holding P) (hbase : ∀ a, a ≠ R.taxable → b.holdings.holding a = base a)
+    (c : Ownership P)
+    (hc : Ownership.MapsTo R.who c ((bs o.sleeve (o.pool.val / 8)).holdings.holding (Acct.of o.holding)).ownership)
     (lots' : Inheriting) (hr : lots.receiveLot o = Result.ok (core.result.Result.Ok (), lots')) :
     ∃ (bs' : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf' : Fin 2 → ℕ → Acct → ℕ → ℕ)
-      (ops : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+      (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
       lots'.Stand bs' ∧ R.Agree slotOf' (fun s => (lots'.sleeves s).shards.length) bs' b' ∧
-      b.run ops = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
+      b.run (lotOps R base c o) = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
+      (∀ a, a ≠ R.taxable → b'.holdings.holding a = base a) ∧
       (∀ s i, (bs' s i).holdings.holding = (bs s i).holdings.holding) ∧
       ∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool := by
   have st0 := st o.sleeve
@@ -423,10 +442,7 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
     refine ⟨Function.update bs o.sleeve (Function.update (bs o.sleeve) (o.pool.val / 8) closing),
       Reading.extendSlot slotOf o.sleeve (o.pool.val / 8) (Acct.of o.holding)
         ((bs o.sleeve (o.pool.val / 8)).holdings.lots (Acct.of o.holding)).length
-        (b.holdings.lots R.taxable).length,
-      [Books.Op.retitle (Function.update b.holdings.holding R.taxable (Holding.inCommon H)),
-      Books.Op.acquire R.taxable (R.secOf o.sleeve o.pool.val) o.acquired o.q.val 0
-        (R.proceeds fun j => (o.basis.val[j.val]!).val)], b', 0 + (k' + 0), ?_, ?_, ?_, ?_, ?_, ?_⟩
+        (b.holdings.lots R.taxable).length, b', 0 + (k' + 0), ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro t
       by_cases ht : t = o.sleeve
       · subst ht
@@ -434,7 +450,14 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
         simpa using linv
       · rw [Function.update_of_ne ht, hn t ht]; exact st t
     · rw [hcnt]; exact ag'
-    · simp only [Books.run]
+    · have hHc : c = H := Ownership.eq_of_owners hc
+      have hup : Function.update base R.taxable (Holding.inCommon c) =
+          Function.update b.holdings.holding R.taxable (Holding.inCommon H) := by
+        funext a
+        by_cases ha : a = R.taxable
+        · subst ha; simp [hHc]
+        · simp only [Function.update_of_ne ha]; exact (hbase a ha).symm
+      simp only [lotOps, hup, Books.run]
       have h1 : b.step (Books.Op.retitle (Function.update b.holdings.holding R.taxable (Holding.inCommon H))) =
           some (b1, 0) := rfl
       rw [h1]
@@ -446,6 +469,11 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
       by_cases hj : j = R.taxable
       · subst hj; simp only [Function.update_self, Nat.sub_zero]; rfl
       · simp only [Function.update_of_ne hj]; rfl
+    · intro a ha
+      rw [hbhold]
+      show Function.update b.holdings.holding R.taxable (Holding.inCommon H) a = base a
+      rw [Function.update_of_ne ha]
+      exact hbase a ha
     · intro s' i'
       show (Reading.setShard bs o.sleeve (o.pool.val / 8) closing s' i').holdings.holding = _
       rw [Reading.setShard_apply]
@@ -485,46 +513,62 @@ section All
 
 variable {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
 
+/-- **The specification's operations for the opening lots**: each lot's (`lotOps`), in order, the taxable
+account retitled to `title i` for a lot into the `i`th holding. -/
+def openOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
+    (os : List OpenLot) : List (Books.Op J P (Fin N) Sec) :=
+  os.flatMap fun o => lotOps R base (title o.holding.val) o
+
 /-- **The opening lots, received.** If the shell's opening lots are all accepted, the real lots still stand
-for books, and the household's books after a history of operations read them. -/
-theorem open_all (R : Reading J P Sec N) (os : List OpenLot) :
+for books, and the household's books after the lots' operations (`openOps`) read them, `title i` being the
+owners of the `i`th holding named by the persons. -/
+theorem open_all (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
+    (os : List OpenLot) :
     ∀ (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (_ : lots.Stand bs)
       (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (b : Books J P (Fin N) Sec W)
       (_ : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
+      (_ : ∀ a, a ≠ R.taxable → b.holdings.holding a = base a)
+      (_ : ∀ s i (a : Acct), a.val < 3 →
+        Ownership.MapsTo R.who (title a.val) ((bs s i).holdings.holding a).ownership)
       (_ : ∀ o ∈ os, o.holding.val < 3) (_ : ∀ o ∈ os, o.day.val = o.acquired.days)
       (_ : ∀ o ∈ os, o.pool.val < (lots.sleeves o.sleeve).index.pools.val.length) (lots' : Inheriting),
       lots.openLots os = Result.ok (core.result.Result.Ok (), lots') →
       ∃ (bs' : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf' : Fin 2 → ℕ → Acct → ℕ → ℕ)
-        (ops : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+        (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
         lots'.Stand bs' ∧ R.Agree slotOf' (fun s => (lots'.sleeves s).shards.length) bs' b' ∧
-        b.run ops = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
+        b.run (openOps R base title os) = some (b', k) ∧ b'.holdings.cash = b.holdings.cash ∧
+        (∀ a, a ≠ R.taxable → b'.holdings.holding a = base a) ∧
         (∀ s i, (bs' s i).holdings.holding = (bs s i).holdings.holding) ∧
         ∀ t, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool := by
   induction os with
   | nil =>
-    intro lots bs st slotOf b ag _ _ _ lots' h
+    intro lots bs st slotOf b ag hbase _ _ _ _ lots' h
     simp only [Inheriting.openLots, Result.ok.injEq, Prod.mk.injEq] at h
     obtain ⟨-, rfl⟩ := h
-    exact ⟨bs, slotOf, [], b, 0, st, ag, rfl, rfl, fun _ _ => rfl, fun _ => rfl⟩
+    exact ⟨bs, slotOf, b, 0, st, ag, rfl, rfl, hbase, fun _ _ => rfl, fun _ => rfl⟩
   | cons o rest ih =>
-    intro lots bs st slotOf b ag hold hday inside lots' h
+    intro lots bs st slotOf b ag hbase titled hold hday inside lots' h
     unfold Inheriting.openLots at h
     obtain ⟨⟨r1, lots1⟩, hr, h⟩ := bind_eq_ok' h
     cases r1 with
     | Err why => cases Prod.mk.inj (Result.ok_injective h) |>.1
     | Ok u =>
       cases u
-      obtain ⟨bs1, slot1, ops1, b1, k1, st1, ag1, hrun1, hc1, hh1, hp1⟩ := open_step R lots bs st slotOf b ag o
-        ⟨hold o (List.mem_cons_self ..), inside o (List.mem_cons_self ..), hday o (List.mem_cons_self ..)⟩
-        lots1 hr
-      obtain ⟨bs2, slot2, ops2, b2, k2, st2, ag2, hrun2, hc2, hh2, hp2⟩ := ih lots1 bs1 st1 slot1 b1 ag1
+      have ho := hold o (List.mem_cons_self ..)
+      obtain ⟨bs1, slot1, b1, k1, st1, ag1, hrun1, hc1, hb1, hh1, hp1⟩ := open_step R lots bs st slotOf b ag o
+        ⟨ho, inside o (List.mem_cons_self ..), hday o (List.mem_cons_self ..)⟩ base hbase
+        (title o.holding.val) (titled _ _ (Acct.of o.holding) (by simpa [Acct.of] using ho)) lots1 hr
+      obtain ⟨bs2, slot2, b2, k2, st2, ag2, hrun2, hc2, hb2, hh2, hp2⟩ := ih lots1 bs1 st1 slot1 b1 ag1 hb1
+        (fun s i a ha => by rw [hh1 s i]; exact titled s i a ha)
         (fun x hx => hold x (List.mem_cons_of_mem _ hx)) (fun x hx => hday x (List.mem_cons_of_mem _ hx))
         (fun x hx => by
           rw [receiveLot_pools lots o _ lots1 hr]
           exact inside x (List.mem_cons_of_mem _ hx)) lots' h
-      refine ⟨bs2, slot2, ops1 ++ ops2, b2, k1 + k2, st2, ag2, ?_, by rw [hc2, hc1],
+      refine ⟨bs2, slot2, b2, k1 + k2, st2, ag2, ?_, by rw [hc2, hc1], hb2,
         fun s i => (hh2 s i).trans (hh1 s i), fun t => (hp2 t).trans (hp1 t)⟩
-      rw [Books.run_append, hrun1]
+      have e : openOps R base title (o :: rest) = lotOps R base (title o.holding.val) o ++ openOps R base title rest := by
+        simp [openOps]
+      rw [e, Books.run_append, hrun1]
       simp [hrun2]
 
 end All
@@ -542,14 +586,21 @@ structure ShellOpening (lots0 : Inheriting) (s : Fin 2) (units : Array (Array U6
     books.lots.open pools purchase units = Result.ok (some (raw, k, (lots0.sleeves s).index)) ∧
     (lots0.sleeves s).shards.val = List.replicate k.val raw
 
+/-- **The specification's operations of the opening**: the opening lots' (`openOps`), then the taxable
+account retitled to `title 2`, the owners of the purchase holding named by the persons. -/
+def openingOps (R : Reading J P Sec N) (base : Fin N → Holding P) (title : ℕ → Ownership P)
+    (os : List OpenLot) : List (Books.Op J P (Fin N) Sec) :=
+  openOps R base title os ++ [Books.Op.retitle (Function.update base R.taxable (Holding.inCommon (title 2)))]
+
 /-- **The opening.** For the opening the shell performs and accepts, the real lots are in the invariant
 (`LInv`: both sleeves stand for books, each sleeve's purchase pool is the household's `pool s`) and the
-household's books after the opening's history (each lot's holding's owners, then the purchase holding's)
-read them (`Rep`). The shell facts it takes: each sleeve is what the constructor `lots::open` returned
-for the same units of the three holdings, its shard copied as `ShellOpening` says; the purchase pool of
-sleeve `s` is `pool s`; the household's books are empty, their taxable account keyed by lot in the US
-and pooled in Canada; every opening lot is named to a holding of the three and a pool of its sleeve's,
-dated by its day. -/
+household's books after the opening's operations (`openingOps`: each lot's holding's owners, then the
+purchase holding's, `title i` naming the owners of the `i`th holding by the persons) read them (`Rep`). The
+shell facts it takes: each sleeve is what the constructor `lots::open` returned for the same units of the
+three holdings, its shard copied as `ShellOpening` says; the purchase pool of sleeve `s` is `pool s`; the
+household's books are empty, their taxable account keyed by lot in the US and pooled in Canada; every
+opening lot is named to a holding of the three and a pool of its sleeve's, dated by its day; and the
+owners `title i` are the `i`th holding's units, named by the persons. -/
 theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : Inheriting)
     (units : Array (Array U64 2#usize) 3#usize) (sh : ∀ s, ShellOpening lots0 s units)
     (hpool : ∀ s, (lots0.sleeves s).index.purchase_pool.val = pool s)
@@ -557,53 +608,55 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
     (hus : b0.pools R.us (b0.holdings.wrapper R.taxable) = false)
     (hca : b0.pools R.canada (b0.holdings.wrapper R.taxable) = true)
     (hbr : b0.records = fun _ _ => Record.empty)
+    (title : ℕ → Ownership P)
+    (titled : ∀ i, i < 3 → (title i).owners = (titleOf (units.val[i]!)).map fun e => (R.who e.1, e.2))
     (os : List OpenLot) (hold : ∀ o ∈ os, o.holding.val < 3) (hday : ∀ o ∈ os, o.day.val = o.acquired.days)
     (inside : ∀ o ∈ os, o.pool.val < (lots0.sleeves o.sleeve).index.pools.val.length) (lots' : Inheriting)
     (h : lots0.openLots os = Result.ok (core.result.Result.Ok (), lots')) :
     (inheritingSpec (W := W) (Z := Acct) R pool).LInv lots' ∧
-    ∃ (ops : List (Books.Op J P (Fin N) Sec)) (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
-      b0.run ops = some (b', k) ∧ (inheritingSpec (W := W) (Z := Acct) R pool).Rep lots' b' := by
+    ∃ (b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+      b0.run (openingOps R b0.holdings.holding title os) = some (b', k) ∧
+      (inheritingSpec (W := W) (Z := Acct) R pool).Rep lots' b' := by
   have small2 : (Acct.of books.lots.PURCHASE_HOLDING).val = 2 := by rw [purchase_eq]; simp [Acct.of]
   have each : ∀ s : Fin 2, ∃ b : RustSpecBooks 2 Acct, LotsInv (lots0.sleeves s).index (lots0.sleeves s).shards
       (fun _ => b) ∧ (∀ a, b.holdings.lots a = []) ∧ b.records = (fun _ _ => Record.empty) ∧
-      (b.holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners = titleOf (units.val[2]!) ∧
-      ∀ x ∈ (b.holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners, x.1 < 2 := by
+      ∀ a : Acct, a.val < 3 → (b.holdings.holding a).ownership.owners = titleOf (units.val[a.val]!) := by
     intro s
     obtain ⟨pools, purchase, raw, k, built, copies⟩ := (sh s).opened
     obtain ⟨out, hout, post⟩ := spec_ok_val (open_spec pools purchase units)
     rw [built] at hout
     obtain rfl := Result.ok_injective hout
-    obtain ⟨b, hok, hemp, hrec, htit, -, -, -, -, -, -, -, linv⟩ := post raw k _ rfl
-    have e2 := htit (Acct.of books.lots.PURCHASE_HOLDING) (by omega)
-    rw [small2] at e2
-    exact ⟨b, linv _ copies, hemp, hrec, e2, hok.owned _ (by omega)⟩
-  choose bsh linv hemp hrec hown hsmall using each
+    obtain ⟨b, -, hemp, hrec, htit, -, -, -, -, -, -, -, linv⟩ := post raw k _ rfl
+    exact ⟨b, linv _ copies, hemp, hrec, htit⟩
+  choose bsh linv hemp hrec hown using each
   have st : lots0.Stand (fun s _ => bsh s) := fun s => linv s
   have ag : R.Agree (fun _ _ _ _ => 0) (fun s => (lots0.sleeves s).shards.length) (fun s _ => bsh s) b0 :=
     agree_empty R _ _ _ b0 (fun s _ a => hemp s a) (fun s _ => hrec s) hus hca hbr
-  obtain ⟨bs', slotOf', ops, b1, k, st', ag', hrun, -, hh, hp⟩ :=
-    open_all R os lots0 _ st _ b0 ag hold hday inside lots' h
+  have maps : ∀ s (a : Acct), a.val < 3 →
+      Ownership.MapsTo R.who (title a.val) ((bsh s).holdings.holding a).ownership := fun s a ha => by
+    unfold Ownership.MapsTo
+    rw [titled _ ha, hown s a ha]
+  obtain ⟨bs', slotOf', b1, k, st', ag', hrun, -, -, hh, hp⟩ :=
+    open_all R b0.holdings.holding title os lots0 _ st _ b0 ag (fun _ _ => rfl) (fun s _ => maps s)
+      hold hday inside lots' h
   have hpool' : ∀ s, (lots'.sleeves s).index.purchase_pool.val = pool s := fun s => by rw [hp s]; exact hpool s
-  let H : Holding P := Holding.inCommon (namedOwners R (((bsh 0).holdings.holding
-    (Acct.of books.lots.PURCHASE_HOLDING)).ownership) (hsmall 0))
-  let b2 := b1.retitle (Function.update b1.holdings.holding R.taxable H)
-  have run2 : b1.run [Books.Op.retitle (Function.update b1.holdings.holding R.taxable H)] = some (b2, 0 + 0) := by
+  let b2 := b1.retitle (Function.update b0.holdings.holding R.taxable (Holding.inCommon (title 2)))
+  have run2 : b1.run [Books.Op.retitle (Function.update b0.holdings.holding R.taxable (Holding.inCommon (title 2)))] =
+      some (b2, 0 + 0) := by
     simp [Books.run, Books.step, b2, change_add_zero]
-  refine ⟨⟨bs', st', hpool'⟩, ops ++ [Books.Op.retitle (Function.update b1.holdings.holding R.taxable H)], b2,
-    k + (0 + 0), ?_, ⟨bs', slotOf', st', ?_, ?_⟩⟩
-  · rw [Books.run_append, hrun]
+  refine ⟨⟨bs', st', hpool'⟩, b2, k + (0 + 0), ?_, ⟨bs', slotOf', st', ?_, ?_⟩⟩
+  · rw [openingOps, Books.run_append, hrun]
     simp [run2]
   · exact ag'.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl rfl rfl rfl
   · intro s
-    have e1 : (b2.holdings.holding R.taxable) = H := by simp [b2, Books.retitle]
+    have e1 : (b2.holdings.holding R.taxable) = Holding.inCommon (title 2) := by simp [b2, Books.retitle]
     rw [e1]
     refine Ownership.MapsTo.parts ?_
-    show (namedOwners R _ (hsmall 0)).owners = _
+    show Ownership.MapsTo R.who (title 2) ((bs' s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership
+    have m := maps s (Acct.of books.lots.PURCHASE_HOLDING) (by omega)
+    rw [small2] at m
     rw [hh s]
-    show _ = ((bsh s).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners.map _
-    unfold namedOwners
-    simp only []
-    rw [hown 0, hown s]
+    exact m
 
 end Opening
 
