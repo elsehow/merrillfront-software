@@ -68,10 +68,11 @@
 //! it needs on hand beyond it (`cash_needed_usd`): the cash to keep. No
 //! purchase is paid out of it.
 //!
-//! - With more cash than that and `invest_cash` set, the spare cash is
-//!   invested: below the band it buys the benchmark fund before any bond lot is
-//!   sold, then it buys the benchmark fund up to the policy's target, and the
-//!   rest buys the bond fund.
+//! - With more cash than that and `invest_cash` set, a review invests the
+//!   spare cash: below the band it buys the benchmark fund before any bond lot
+//!   is sold, then it buys the benchmark fund up to the policy's target, and
+//!   the rest buys the bond fund. A run that is not a review leaves it cash, so
+//!   no purchase falls within the wash-sale window of the months' cash sales.
 //! - With less, the basket raises the difference and does not reinvest it,
 //!   whether the cash is short of the reserve alone or of what is needed
 //!   beyond it. Above the band the stock the band sells for bonds counts
@@ -94,11 +95,10 @@
 //! still sells stock above it and the proceeds stay cash, as does spare cash
 //! the rule would put in it.
 //!
-//! A run that is not a review (`review` false) skips the three steps: it sells
-//! only to raise cash and buys only with spare cash. A run that can buy
-//! nothing (not a review, and no spare cash to invest) has no purchase for the
-//! gate to protect: no fund refuses it, and a loss lot is held back only for
-//! an acquisition already made near the order.
+//! A run that is not a review (`review` false) skips the three steps and
+//! invests no spare cash: it sells only to raise cash and buys nothing. So it
+//! has no purchase for the gate to protect: no fund refuses it, and a loss lot
+//! is held back only for an acquisition already made near the order.
 //!
 //! A Rust caller whose household holds its stock as one pooled sleeve builds
 //! its request with `Request::single_company` from typed facts: the request the
@@ -363,7 +363,8 @@ pub struct Measures {
     /// cash takes no part in.
     pub sheltered_usd: Decimal,
     /// Spare cash, beyond the cash to keep, that the rule set out to spend on
-    /// the benchmark fund and on the bond fund. Zero unless `invest_cash`.
+    /// the benchmark fund and on the bond fund. Zero unless `invest_cash`, and
+    /// in a review.
     pub cash_to_stock_usd: Decimal,
     pub cash_to_bond_usd: Decimal,
     /// When the account opens with less than the cash to keep: how far its
@@ -1420,27 +1421,13 @@ fn cash_to_keep(
         .ok_or("the cash to keep exceeds the cent book")
 }
 
-/// Whether the run can buy at all: a review can, and so can a run with cash
-/// beyond the cash to keep that the section says to invest.
-fn can_buy(
-    section: &RebalancingRule,
-    cash_usd: Decimal,
-    cash_needed_usd: Decimal,
-    review: bool,
-) -> bool {
-    review
-        || (section.invest_cash
-            && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd > keep))
-}
-
 /// Whether a run on these facts can trade nothing, checked without the lots or
-/// the look-through: it is not a review, it can buy nothing (no cash beyond the
-/// cash to keep that `invest_cash` would spend) and its cash is at least the
-/// cash to keep. Then `propose` on a request with the same section, cash,
-/// cash needed and `review` sells nothing, buys nothing and exchanges nothing:
-/// a run that is not a review runs no sheltered step and no band, company limit
-/// or excess step, and sells only when its cash is below the cash to keep; with
-/// no sale and nothing it can buy, it buys nothing.
+/// the look-through: it is not a review, and its cash is at least the cash to
+/// keep. Then `propose` on a request with the same section, cash, cash needed
+/// and `review` sells nothing, buys nothing and exchanges nothing: a run that
+/// is not a review runs no sheltered step and no band, company limit or
+/// excess step, invests no spare cash, and sells only when its cash is below
+/// the cash to keep; with no sale it buys nothing.
 ///
 /// It does not check the request: one `propose` refuses is not made valid by
 /// being idle. False is not a promise of a trade.
@@ -1450,8 +1437,7 @@ pub fn idle(
     cash_needed_usd: Decimal,
     review: bool,
 ) -> bool {
-    !can_buy(section, cash_usd, cash_needed_usd, review)
-        && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
+    !review && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd >= keep)
 }
 
 /// A purchase the gate protects: what the checks read, the fund, and the
@@ -1536,12 +1522,7 @@ impl Screen {
         }
         let losses = Losses::new(request.as_of, lots.values().copied().chain(others), related);
         let mut buyable = vec![];
-        if can_buy(
-            section,
-            request.cash_usd,
-            request.cash_needed_usd,
-            request.review,
-        ) {
+        if request.review {
             for (bought, symbol) in funds
                 .into_iter()
                 .zip([&section.stock_fund, &section.bond_fund])
@@ -1931,10 +1912,10 @@ fn choose(
     };
 
     // The cash to keep, and the spare cash beyond it in whole cents. Spare
-    // cash is invested only when the section says so.
+    // cash is invested only in a review, and when the section says so.
     let thresholds = Opening::new(request.cash_usd, keep)?;
     let short_of_keep = request.cash_usd < keep;
-    let spare = if section.invest_cash {
+    let spare = if section.invest_cash && request.review {
         thresholds.opening.saturating_sub(thresholds.protected())
     } else {
         0

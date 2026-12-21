@@ -548,8 +548,9 @@ fn timing() {
 }
 
 #[test]
-fn idle_is_a_run_that_is_not_a_review_with_the_cash_to_keep_and_nothing_to_invest() {
-    // 1,250 of reserve and 2,700 needed: 3,950 to keep.
+fn idle_is_a_run_that_is_not_a_review_with_the_cash_to_keep() {
+    // 1,250 of reserve and 2,700 needed: 3,950 to keep. Spare cash beyond it
+    // is invested only in a review, so it leaves a run that is not one idle.
     let keep = d("3950");
     let cent = Decimal::new(1, 2);
     for invest_cash in [false, true] {
@@ -557,7 +558,8 @@ fn idle_is_a_run_that_is_not_a_review_with_the_cash_to_keep_and_nothing_to_inves
         assert!(idle(&rule, keep, d("2700"), false));
         assert!(!idle(&rule, keep - cent, d("2700"), false));
         assert!(!idle(&rule, keep, d("2700"), true));
-        assert_eq!(idle(&rule, keep + cent, d("2700"), false), !invest_cash);
+        assert!(idle(&rule, keep + cent, d("2700"), false));
+        assert!(!idle(&rule, keep + cent, d("2700"), true));
     }
 }
 

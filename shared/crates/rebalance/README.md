@@ -33,7 +33,7 @@ The cash to keep is the section's `min_cash_reserve` plus the request's
 The request's `review` says whether the run reviews the mix. Both are required.
 
 - Spare cash (more than the cash to keep) is left alone unless `invest_cash` is
-  true. Then, below the band, it buys the benchmark fund before any bond lot is
+  true and the run is a review. Then, below the band, it buys the benchmark fund before any bond lot is
   sold; what is left buys the benchmark fund while stock, at the marks after the
   three steps, is under the target (the proved `outside`), and the rest buys the
   bond fund. Each fund still has one purchase, sized by the same proved cent
@@ -69,14 +69,14 @@ The request's `review` says whether the run reviews the mix. Both are required.
   whole cents as the books hold it, and the cash to keep is rounded up to the
   cent. A basket whose sales leave less cash than the account opened with is
   still refused.
-- With `review` false the band, the company limit and the excess do not run.
-  The only sales are those that raise cash, and the only purchases those of
-  spare cash under `invest_cash`.
-- A run that can buy nothing (`review` false, and no cash beyond the cash to
-  keep that `invest_cash` would spend) has no purchases for the wash-sale gate
-  below to protect. No fund refuses it, and a lot at a loss is held back only
-  for an acquisition already made near the order. A run that can buy is held
-  to both funds, as before.
+- With `review` false the band, the company limit and the excess do not run,
+  and spare cash is not invested, `invest_cash` or not: a purchase each month
+  would fall within the wash-sale window of nearly every later sale. The only
+  sales are those that raise cash, and nothing is bought.
+- So a run with `review` false has no purchases for the wash-sale gate below to
+  protect. No fund refuses it, and a lot at a loss is held back only for an
+  acquisition already made near the order. A review is held to both funds, as
+  before.
 
 The review below holds the basket to the same cash to keep.
 
@@ -119,8 +119,8 @@ could have been sold.
   symbol is stated non-tradable.
 
 `rule::idle(section, cash_usd, cash_needed_usd, review)` is true only when such
-a run can trade nothing: it is not a review, it has no cash beyond the cash to
-keep for `invest_cash` to spend, and its cash is at least the cash to keep.
+a run can trade nothing: it is not a review and its cash is at least the cash
+to keep.
 `propose` on the same facts then sells, buys and exchanges nothing, so a caller
 can skip the call. It reads no lot and runs no look-through. It does not check
 the request: `propose` still refuses a malformed one.
