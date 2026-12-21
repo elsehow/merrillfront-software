@@ -52,6 +52,8 @@ pub struct RuleMonth {
     pub fee: u64,
     /// Stocks whose gain lots all wait for the long-term rate.
     pub held_back: u32,
+    /// Funds a recent loss barred from purchase: the rule bought none of them.
+    pub barred: u32,
     /// Spending asked this month and not paid.
     pub unpaid: u64,
 }
@@ -72,6 +74,7 @@ pub struct RuleTally {
     pub cash_short: u64,
     pub fees: u64,
     pub held_back: u32,
+    pub barred: u32,
     pub unpaid: u64,
 }
 
@@ -96,6 +99,7 @@ impl RuleTally {
         self.cash_short = self.cash_short.saturating_add(month.cash_short);
         self.fees = self.fees.saturating_add(month.fee);
         self.held_back += month.held_back;
+        self.barred += month.barred;
     }
 }
 
@@ -255,6 +259,7 @@ impl Ledger {
         record.cash_short = u64::try_from(whole_cents(basket.measures.cash_short_usd)?)
             .map_err(|_| "the rule's cash short is negative")?;
         record.held_back = basket.held_back.len() as u32;
+        record.barred = basket.barred.len() as u32;
         let trades = order.fee > 0
             || order.buys != [0; 2]
             || order.sales.iter().any(|picks| !picks.is_empty())

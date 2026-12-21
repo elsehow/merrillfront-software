@@ -402,12 +402,12 @@ fn both(
 fn a_windowed_basket_is_the_full_lists_basket() {
     let mut draws = Draws(0x005E_ED0F_1075);
     let (mut cases, mut traded, mut at_first, mut widened) = (0, 0, 0, 0);
-    let (mut fallbacks, mut refusals) = (0, 0);
+    let (mut fallbacks, mut barred) = (0, 0);
     for _ in 0..12 {
         let mut l = many_lots(&mut draws, 260, &rules());
         // A loss sold this month on a stock pool, so its loss lots and the
         // purchases the gate sees meet a recent loss: on the stock fund's
-        // own pool, a run that can buy the fund is refused.
+        // own pool, a run that can buy the fund finds it barred.
         if draws.pick(2) == 0 {
             let pool = ["STOCKS2", "STOCKS"][draws.pick(2) as usize];
             let quote = l.quotes()[STOCK];
@@ -452,19 +452,19 @@ fn a_windowed_basket_is_the_full_lists_basket() {
                 at_first += usize::from(how.calls == 1 && how.widened == 0);
                 widened += usize::from(how.widened > 0 && !how.fallback);
                 fallbacks += usize::from(how.fallback);
-                refusals += usize::from(how.refused);
+                barred += usize::from(full.as_ref().is_ok_and(|b| !b.barred.is_empty()));
             }
         }
     }
     // The test bites: windows that stood at once, widened windows, windows
-    // that reached every lot, refusals, and baskets that sell.
+    // that reached every lot, barred funds, and baskets that sell.
     let seen = format!(
         "{cases} cases: {traded} trade, {at_first} at the first window, {widened} widened, \
-         {fallbacks} widened to every lot, {refusals} refused"
+         {fallbacks} widened to every lot, {barred} with a fund barred"
     );
     println!("{seen}");
     assert!(
-        traded > cases / 4 && at_first > 0 && widened > 0 && fallbacks > 0 && refusals > 0,
+        traded > cases / 4 && at_first > 0 && widened > 0 && fallbacks > 0 && barred > 0,
         "{seen}"
     );
 }
