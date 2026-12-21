@@ -14,10 +14,10 @@ VARIABLE = 'MERRILLFRONT_MODE'
 READERS = {
     'broker/src/planner/runtime.py': 'stated_mode() from src.planner.runtime',
 }
-PYTHON = ('shared/tools', 'broker/src', 'broker/tools')
+PYTHON = ('shared/tools', 'broker/src')
 RUST = ('shared/crates',)
 RUST_READ = re.compile(r'\bvar(_os)?\(\s*"' + VARIABLE + r'"\s*\)')
-SKIPPED = {'.venv', 'node_modules', 'target', 'tests'}
+SKIPPED = {'.venv', 'target', 'tests'}
 
 
 def python_reads(source):

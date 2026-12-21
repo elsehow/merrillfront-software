@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCES = ('shared/tools', 'broker/src', 'broker/tools', 'broker/tests')
+SOURCES = ('shared/tools', 'broker/src', 'broker/tests')
 BASES = {'target_basis', 'identity_basis'}
 OPTIONS = {'--target-basis', '--identity-basis'}
 FIX = ('remove the default and have the caller state it; the allowed values are '
@@ -48,7 +48,7 @@ def violations(root):
     return [f'{path.relative_to(root)}:{line}: {name} has a default; {FIX}'
             for directory in SOURCES
             for path in sorted((root / directory).rglob('*.py'))
-            if not {'.venv', 'node_modules'} & set(path.parts)
+            if '.venv' not in path.parts
             for line, name in defaults(path.read_text())]
 
 

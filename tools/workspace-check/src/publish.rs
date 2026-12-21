@@ -14,33 +14,19 @@ const ROOT_FILES: &[&str] = &[
     "source-manifest.json",
 ];
 const COMPONENTS: &[&str] = &["shared", "broker", "docs", "tools"];
-const SOURCE_SUFFIXES: &[&str] = &[
-    "rs", "py", "js", "jsx", "mjs", "ts", "tsx", "css", "html", "sh", "toml", "md", "lock", "lean",
-];
+const SOURCE_SUFFIXES: &[&str] = &["rs", "py", "sh", "toml", "md", "lock", "lean"];
 const SOURCE_NAMES: &[&str] = &[
     ".gitignore",
-    ".node-version",
     ".python-version",
     "land",
-    "package.json",
-    "package-lock.json",
-    "tsconfig.json",
     "export-receipt.json",
-    "node_toolchain.json",
     "lean-toolchain",
     "lake-manifest.json",
     "THIRD_PARTY_NOTICES.txt",
     "NOTICE.txt",
 ];
 const INPUT_SUFFIXES: &[&str] = &["csv", "json", "jsonl", "yaml", "proptest-regressions"];
-const INPUT_DIRECTORIES: &[&str] = &[
-    "data",
-    "examples",
-    "fixtures",
-    "golden_fixtures",
-    "kaplan_fixtures",
-    "tests",
-];
+const INPUT_DIRECTORIES: &[&str] = &["data", "examples", "fixtures", "tests"];
 
 fn violation(name: &str) -> Option<String> {
     let Some((component, _)) = name.split_once('/') else {

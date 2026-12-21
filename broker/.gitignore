@@ -58,10 +58,6 @@ trades.json
 .env
 .env.local
 
-node_modules/
-
-# Vite build output
-static/dist/
 .hypothesis/
 
 # macOS finder metadata
