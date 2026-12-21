@@ -72,7 +72,7 @@ def test_assessed_year_is_not_debited_twice():
         def net_for_year(self, year):
             return sum(self.yearly[year])
     assert bank_before_year(D(100000), History(), 2026, 2024) == D(95000)
-    with pytest.raises(ValueError, match='assessment year'):
+    with pytest.raises(ValueError, match='assessment year is missing'):
         bank_before_year(D(100000), History(), 2026, None)
 
 

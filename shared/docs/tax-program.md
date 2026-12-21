@@ -8,6 +8,14 @@ A request the program refuses prints an error and no result.
 Operations: `canadian_pools`, `canadian_opening_basis`, `canadian_loss_bank`
 (Canadian cost questions about imported positions) and `year`.
 
+`canadian_loss_bank` carries the net capital loss balance to a plan year:
+`opening` (the balance, dollars), `year`, `assessed_through` (the year the
+balance was assessed through; default none) and `dated` (a list of
+`{year, net}`, a year's net capital gain, a loss negative). It replays, oldest
+first, the dated years after `assessed_through` and before `year`, and returns
+`{"balance": ...}` in whole cents (the opening balance as given when none is
+replayed). A balance above zero with no `assessed_through` is refused.
+
 ## `year`
 
 What the proved engine assesses of one year, for a household of one or two US

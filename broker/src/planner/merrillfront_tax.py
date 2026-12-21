@@ -97,15 +97,23 @@ def _canadian_result(binary, mtime, size, operation, payload):
                 or response['scope'] != operation or not isinstance(response['result'], dict)):
             raise ValueError('Unsupported Merrillfront Canadian cost protocol')
         return json.dumps(response['result'])
+    except subprocess.CalledProcessError as error:
+        # The program refused the request: its own reason is the message.
+        reason = (error.stderr or '').strip().removeprefix('Error:').strip()
+        raise TaxEngineUnavailable(f'finplan-tax: {reason}' if reason else _CANADIAN_COST_UNAVAILABLE) from error
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
         raise TaxEngineUnavailable(_CANADIAN_COST_UNAVAILABLE) from error
 
 
-def canadian_loss_bank(opening, years):
-    """The Canadian net capital loss balance (after the inclusion rate) once
-    ``years`` have passed, oldest first, each the year's net capital gain or,
-    negative, loss in whole cents; the proved functions carry it, in cents."""
-    result = _canadian('canadian_loss_bank', {'opening': opening, 'years': list(years)})
+def canadian_loss_bank(opening, year, assessed_through, nets):
+    """The Canadian net capital loss balance (after the inclusion rate) carried
+    to ``year``: ``opening`` is the balance assessed through ``assessed_through``
+    and ``nets`` maps each year to its net capital gain or, negative, loss in
+    whole cents. The program decides which years are replayed, and refuses a
+    balance with no assessed year."""
+    result = _canadian('canadian_loss_bank', {
+        'opening': opening, 'year': year, 'assessed_through': assessed_through,
+        'dated': [{'year': y, 'net': nets[y]} for y in sorted(nets)]})
     try:
         raw = json.loads(result)['balance']
         balance = Decimal(raw)
