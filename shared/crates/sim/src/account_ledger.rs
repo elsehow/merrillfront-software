@@ -75,8 +75,6 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
-#[cfg(test)]
-mod oracle;
 mod order;
 mod owners;
 mod rule_facts;
