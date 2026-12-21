@@ -27,6 +27,7 @@ fn section(reserve: &str, invest_cash: bool, order: &[&str]) -> RebalancingRule 
         "trading_cost": "0.0015", "min_order_usd": "500",
         "invest_cash": invest_cash,
         "sheltered": {"buy_stock_order": order, "sell_stock_order": order},
+        "cash_order": ["taxable"],
         "replacements": {"POOL": ["SAFE"]}
     }))
     .unwrap()
@@ -64,6 +65,7 @@ fn account(reference: usize, name: &str, stock: &str, bond: &str, cash: &str) ->
             stock: Some(day("2026-02-11")),
             bond: None,
         },
+        withholding_rate: Decimal::ZERO,
     }
 }
 
@@ -150,7 +152,8 @@ fn household_json(band: [&str; 4], target: &str, review: bool) -> Value {
                        "stock": {"symbol": "POOL", "value_usd": "6000"},
                        "bond": {"symbol": "SAFE", "value_usd": "3000"},
                        "cash_usd": "600",
-                       "last_bought": {"stock": "2026-02-11", "bond": null}}],
+                       "last_bought": {"stock": "2026-02-11", "bond": null},
+                       "withholding_rate": "0"}],
         "rebalancing_rule": section,
         "max_company_drift_weight": null,
         "stock_buy": {"mark": "125", "pool": "POOL"},
@@ -703,4 +706,105 @@ fn a_month_target_of_all_bonds_or_all_stock_is_answered_review_or_not() {
         }
     }
     assert!(baskets > 1_900, "{baskets}");
+}
+
+#[test]
+fn every_cash_order_gives_within_each_account_and_idle_stays_exact() {
+    use crate::policy::TAXABLE;
+    let (mut rng, mut orders) = (Rng(113), Rng(127));
+    let (mut idle_runs, mut drawn, mut first, mut capped, mut bought_beside) = (0, 0, 0, 0, 0);
+    for case in 0..6_000 {
+        let mut facts = facts(&mut rng, 40);
+        // A cash order of the taxable account and some of the sheltered
+        // accounts, in any order, each with its own withholding rate.
+        let mut order = vec![TAXABLE.to_string()];
+        for account in facts.sheltered.iter_mut() {
+            account.withholding_rate = ["0", "0.15", "0.3", "0.2345", "0.99"]
+                [orders.between(0, 4) as usize]
+                .parse()
+                .unwrap();
+            if orders.between(0, 2) > 0 {
+                let at = orders.between(0, order.len() as u64) as usize;
+                order.insert(at, account.name.clone());
+            }
+        }
+        facts.rebalancing_rule.cash_order = order.clone();
+        let request = Request::single_company(facts).unwrap();
+        let is_idle = idle(
+            &request.rebalancing_rule,
+            request.cash_usd,
+            request.cash_needed_usd,
+            request.review,
+        );
+        let keep = request.rebalancing_rule.min_cash_reserve + request.cash_needed_usd;
+        let short = keep - request.cash_usd;
+        let held: Vec<(String, Decimal)> = request
+            .sheltered
+            .iter()
+            .map(|a| {
+                (
+                    a.name.clone(),
+                    a.cash_usd + a.stock.value_usd + a.bond.value_usd,
+                )
+            })
+            .collect();
+        let value = serde_json::to_value(&request).unwrap();
+        let Ok(basket) = propose(request) else {
+            continue;
+        };
+        if is_idle {
+            idle_runs += 1;
+            assert!(
+                basket.sells.is_empty()
+                    && basket.buys.is_empty()
+                    && basket.exchanges.is_empty()
+                    && basket.withdrawals.is_empty(),
+                "case {case}: {value}"
+            );
+        }
+        let measures = &basket.measures;
+        if short > Decimal::ZERO {
+            assert!(
+                measures.cash_raised_usd + measures.cash_short_usd >= short,
+                "case {case}: {value}"
+            );
+        } else {
+            assert!(basket.withdrawals.is_empty(), "case {case}: {value}");
+        }
+        let mut net = Decimal::ZERO;
+        for w in &basket.withdrawals {
+            drawn += 1;
+            let place = order
+                .iter()
+                .position(|name| *name == w.name)
+                .expect("named");
+            first += usize::from(place < order.iter().position(|n| n == TAXABLE).unwrap());
+            let (_, all) = held.iter().find(|(name, _)| *name == w.name).unwrap();
+            assert!(
+                w.gross_usd <= *all + Decimal::new(1, 2),
+                "case {case}: {value}"
+            );
+            capped += usize::from(w.gross_usd >= *all - Decimal::new(1, 2));
+            assert_eq!(w.withheld_usd + w.net_usd, w.gross_usd, "case {case}");
+            assert!(w.withheld_usd <= w.gross_usd * d("0.99") + Decimal::new(1, 2));
+            net += w.net_usd;
+        }
+        assert!(net <= measures.cash_raised_usd, "case {case}: {value}");
+        // No purchase is paid with what is withdrawn: when anything is, the
+        // purchases cost no more than the taxable account's sales bring.
+        if !basket.withdrawals.is_empty() {
+            let brought: Decimal = basket.sells.iter().map(|sale| sale.value_usd).sum();
+            let cost: Decimal = basket.buys.iter().map(|buy| buy.limit_value_usd).sum();
+            assert!(cost <= brought, "case {case}: {value}");
+            bought_beside += usize::from(!basket.buys.is_empty());
+        }
+    }
+    println!(
+        "{idle_runs} idle, {drawn} withdrawals, {first} before the taxable turn, {capped} of all \
+         held, {bought_beside} buying beside them"
+    );
+    assert!(
+        idle_runs > 800 && drawn > 500 && first > 200 && capped > 20,
+        "{idle_runs} {drawn} {first} {capped}"
+    );
 }

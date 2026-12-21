@@ -119,7 +119,8 @@ def create(destination, *, app_root, binaries, python, broker_root, broker_pytho
             review_months=[6,12],min_cash_reserve='50',stock_fund='VT',bond_fund='VGSH',
             fees=dict(commission_per_share='.0035',min_commission='.35',spread_rate='.0001',limit_buffer='.03'),
             max_gain_per_excess='.25',min_excess_share='.4',trading_cost='.002',min_order_usd='100',
-            invest_cash=False,sheltered=dict(buy_stock_order=[],sell_stock_order=[]),replacements={}))
+            invest_cash=False,sheltered=dict(buy_stock_order=[],sell_stock_order=[]),cash_order=['taxable'],
+            replacements={}))
     for name, value in [('config.yaml',config), ('symbol_mapping.yaml',dict(EXAMPLE=dict(US=1),VTI=dict(US=1),VGSH=dict(Bonds=1))),
                          ('tax_profile.yaml',dict(filing_status='married_filing_jointly'))]:
         (broker/name).write_text(yaml.safe_dump(value))

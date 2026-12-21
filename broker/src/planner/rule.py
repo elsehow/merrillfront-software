@@ -107,7 +107,8 @@ def propose(inputs, prices, quote_dates):
                       exposure=exposures[bond]),
         recent_losses=recent_losses,
         non_tradable=sorted(NON_TRADABLE),
-        # No sheltered account is stated, so the rule exchanges none.
+        # No sheltered account is stated, so the rule exchanges none and the
+        # configuration's cash order names the taxable account alone.
         sheltered=[],
         composition=packet['request'],
         tax=_tax_context(inputs.joint_tax, portfolio, [stock, bond]) if inputs.joint_tax is not None else None))

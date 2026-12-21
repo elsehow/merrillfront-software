@@ -59,10 +59,13 @@ The request's `review` says whether the run reviews the mix. Both are required.
   destination. Sales made only for cash have the reason `cash`; a lot also sold
   by a step keeps that step's reason. A lot the wash-sale gate holds back, or
   that waits for the long-term rate, is not sold. If the offered lots cannot
-  raise it all, the basket sells what it can and buys nothing. `measures.cash_raised_usd` is how far the cash
-  rises from the opening to the close at the limit prices, and
-  `measures.cash_short_usd` how far that close is below the cash to keep; both
-  are zero for an account that does not open short. The opening cash is in
+  raise it all, the basket sells what it can and buys nothing; the cash order
+  (below, under sheltered accounts) may name sheltered accounts that give the
+  rest. `measures.cash_raised_usd` is how far the cash rises from the opening
+  to the close at the limit prices, with the net of every withdrawal, and
+  `measures.cash_short_usd` how far that close is below the cash to keep, what
+  no account could give; both are zero for an account that does not open
+  short. The opening cash is in
   whole cents as the books hold it, and the cash to keep is rounded up to the
   cent. A basket whose sales leave less cash than the account opened with is
   still refused.
@@ -113,9 +116,12 @@ the request: `propose` still refuses a malformed one.
 
 Sheltered accounts. The request's `sheltered` lists every sheltered account of
 the household as `{account, name, stock: {symbol, value_usd}, bond: {symbol,
-value_usd}, cash_usd, last_bought: {stock, bond}}`: one stock fund, one bond
-fund and cash, at the marks, and the day the account last bought each fund (or
-null when it bought none; both are required, so an omission is stated).
+value_usd}, cash_usd, last_bought: {stock, bond}, withholding_rate}`: one
+stock fund, one bond fund and cash, at the marks, the day the account last
+bought each fund (or null when it bought none; both are required, so an
+omission is stated), and the share of a withdrawal from it that is withheld
+(0 for an account whose withdrawals are not taxed, at most 0.99, in whole
+trillionths, the proved postings' rate unit).
 `account` is the caller's reference and is returned unchanged. The section's
 `sheltered` orders name the accounts the rule may exchange:
 `sell_stock_order` is used above the band and `buy_stock_order` below it; an
@@ -146,12 +152,39 @@ default, nothing is exchanged.
   broker cannot. `measures.sheltered_usd` is the stock they move, negative when
   out of stock. `measures.band_usd` is still the band's whole shift.
 - A run with `review` false exchanges nothing.
+- The section's `cash_order` lists, in turn, the accounts that give the cash to
+  keep when the taxable account opens short of it: the reserved name `taxable`
+  exactly once, and sheltered accounts by name. A sheltered account it does not
+  name gives nothing; `[taxable]` is the taxable account alone. The accounts
+  before `taxable` give first, for all that is short; the taxable account's
+  turn is the cash step above, gate and all, on what they leave; the accounts
+  after it give what is still short. In a review the sheltered step exchanges
+  first, and each turn acts on what the exchange left. A sheltered account's
+  turn uses its cash, then sells its bond fund, then its stock fund, and
+  withdraws the smallest gross whose net, after withholding at its rate, covers
+  what is still needed (by the proved `postings::gross_for`), or all it holds
+  when that is less. Nothing is exchanged again after a withdrawal.
+- A withdrawal counts only toward the cash to keep: it pays for no purchase,
+  and spare cash is the taxable account's own before any withdrawal. A
+  sheltered sale for cash is in dollars, not a lot, so it is no wash-sale loss,
+  buys nothing and leaves `last_bought` as stated.
+- `basket.withdrawals` lists each as `{account, name, gross_usd, withheld_usd,
+  net_usd}` in the order's turn; an account's sales for it are in its
+  `exchanges` row, with its cash change. `measures.stock_after_usd` and the
+  company figures after leave out the stock sheltered accounts sell for cash;
+  `measures.sheltered_usd` is still the exchange step's alone. The receipt
+  lists the withdrawals as stated; the taxable account's books hold only its
+  own trades, and the review refuses a withdrawal whose gross is not its
+  withheld and net.
 - The request is refused when a sheltered fund is not among the projection's
   holdings at least at the value the accounts state (as stock for the stock
   fund, not as stock for the bond fund), when the accounts' cash is more than
   the projection's cash, when an order names an account the request does not
-  state or names one twice, when an account's name or reference is given twice,
-  and when a last purchase is dated after the order.
+  state or names one twice, when an account's name or reference is given twice
+  or its name is `taxable`, when a withholding rate is outside 0 to 0.99 or not
+  in whole trillionths, when the cash order does not name `taxable` exactly once,
+  names an account twice or names one the request does not state, and when a
+  last purchase is dated after the order.
 
 The request carries `schema_version`, `as_of`, the account's USD cash
 (`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
@@ -162,7 +195,7 @@ rule may sell by their index in `lots` (the caller has left out lots that may
 not be sold; an index out of range or repeated is refused); the policy's
 `rebalancing_rule` section (the target, the band, the review months, the
 reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
-`sheltered` and `replacements`; every field is required and an unknown one is
+`sheltered`, `cash_order` and `replacements`; every field is required and an unknown one is
 refused); the two purchase funds as `{mark, asset_class, exposure}`;
 `recent_losses` and `non_tradable`; the sheltered accounts (`sheltered`, above);
 the company evidence (`composition`, whose projection is the

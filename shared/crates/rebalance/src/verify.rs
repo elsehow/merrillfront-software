@@ -44,6 +44,10 @@ pub struct Request {
     /// Each sheltered account's last purchase of each fund: acquisitions the
     /// loss check counts.
     pub(crate) sheltered_acquisitions: Vec<Acquired>,
+    /// The rule's withdrawals from sheltered accounts to the taxable account.
+    /// The receipt lists them; the taxable account's books here hold only its
+    /// own cash, sales and purchases.
+    pub(crate) withdrawals: Vec<Withdrawn>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) non_tradable: BTreeSet<String>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
@@ -106,6 +110,17 @@ pub(crate) struct ShelteredTrade {
     pub(crate) delta_usd: Decimal,
 }
 
+/// A withdrawal to the taxable account: the account's name, the gross taken
+/// from its cash, what is withheld and the net received.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Withdrawn {
+    pub name: String,
+    pub gross_usd: Decimal,
+    pub withheld_usd: Decimal,
+    pub net_usd: Decimal,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Acquired {
@@ -149,6 +164,8 @@ pub struct Receipt {
     pub allocation: Weights,
     pub composition: Option<composition::CompanyReview>,
     pub tax: Option<reprice::TaxReceipt>,
+    /// The basket's withdrawals to the taxable account, as stated.
+    pub withdrawals: Vec<Withdrawn>,
 }
 
 impl Receipt {
@@ -263,6 +280,14 @@ fn check_domain(r: &Request) -> Result<(), String> {
         || r.sheltered_acquisitions
             .iter()
             .any(|a| a.symbol.is_empty() || !valid_date(a.acquired) || a.acquired > r.as_of)
+        || r.withdrawals.len() > 10_000
+        || r.withdrawals.iter().any(|w| {
+            w.name.is_empty()
+                || ![w.gross_usd, w.withheld_usd, w.net_usd]
+                    .iter()
+                    .all(|v| nonnegative(*v) && money(*v))
+                || w.withheld_usd.checked_add(w.net_usd) != Some(w.gross_usd)
+        })
     {
         return Err("invalid amount, share count or exposure in the emitted basket".into());
     }
@@ -285,6 +310,7 @@ pub(crate) fn finalize(r: Request) -> Result<Receipt, String> {
         allocation: Weights::new(),
         composition: None,
         tax: None,
+        withdrawals: r.withdrawals.clone(),
     };
     if r.sells.iter().any(|s| {
         r.lots

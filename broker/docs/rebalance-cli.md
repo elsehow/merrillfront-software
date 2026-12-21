@@ -283,11 +283,14 @@ rebalancing_rule:
   min_order_usd: 100         # smallest sale worth an order, per symbol
   invest_cash: false         # true: cash beyond the cash to keep buys the two funds
   sheltered: {buy_stock_order: [], sell_stock_order: []}
+  cash_order: [taxable]      # the accounts that give the cash to keep, in turn
   replacements: {}           # securities the wash-sale checks treat as one, e.g. {VTI: [ITOT]}
 ```
 
 `stock_fund` must be classified as stock and `bond_fund` as bonds. Both
-need a frozen quote and are added to the purchase candidates. The proposal's
+need a frozen quote and are added to the purchase candidates. The planner
+states no sheltered account, so `cash_order` names the taxable account alone:
+`[taxable]`. The proposal's
 `rule` field records the rule's measures, the companies it could not bring to
 the limit and those below the minimum order. The company review still decides
 whether the whole-share basket is inside the band. The receipt rejects a basket

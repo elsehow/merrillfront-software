@@ -20,6 +20,7 @@ fn example() -> Value {
         "recent_losses": {},
         "sheltered_trades": [],
         "sheltered_acquisitions": [],
+        "withdrawals": [],
         "replacement_groups": {},
         "non_tradable": [],
         "composition": null,

@@ -291,6 +291,16 @@ pub(crate) fn verifier_request(
         recent_losses: request.recent_losses,
         sheltered_trades,
         sheltered_acquisitions,
+        withdrawals: basket
+            .withdrawals
+            .iter()
+            .map(|w| verify::Withdrawn {
+                name: w.name.clone(),
+                gross_usd: w.gross_usd,
+                withheld_usd: w.withheld_usd,
+                net_usd: w.net_usd,
+            })
+            .collect(),
         replacement_groups: request.rebalancing_rule.replacements,
         non_tradable: request.non_tradable,
         composition: Some(request.composition),

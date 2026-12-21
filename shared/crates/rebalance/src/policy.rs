@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The name the cash order gives the taxable account. No sheltered account
+/// may have it.
+pub const TAXABLE: &str = "taxable";
+
 /// The quote of one share that the proved postings read when a share unit is
 /// a cent: `postings::worth(n, PAR)` is `n`. The sheltered step hands the proved
 /// `postings::review_plan` cents at this quote, so its plan is in cents.
@@ -152,6 +156,12 @@ pub struct RebalancingRule {
     pub invest_cash: bool,
     /// The sheltered accounts the rule may exchange, and in what order.
     pub sheltered: Sheltered,
+    /// The accounts, by name and in order, that give the cash to keep when
+    /// the taxable account opens short of it, the taxable account among them
+    /// as `TAXABLE`, once. Its turn sells its lots; a sheltered account's turn
+    /// uses its cash, then sells its bonds, then its stock, and withdraws to
+    /// the taxable account. A sheltered account not named gives nothing.
+    pub cash_order: Vec<String>,
     /// Securities the wash-sale checks treat as one, read one way: a loss on
     /// the key is held back when a listed security was acquired near the order
     /// or is bought, and a loss realized on the key refuses a purchase of a
@@ -233,6 +243,14 @@ impl RebalancingRule {
                 "a sheltered order names an account twice or an unnamed one",
             )?;
         }
+        let mut seen = BTreeSet::new();
+        refuse(
+            self.cash_order
+                .iter()
+                .all(|name| !name.is_empty() && seen.insert(name))
+                && seen.iter().any(|name| *name == TAXABLE),
+            "the cash order must name \"taxable\" and each account once, none unnamed",
+        )?;
         refuse(
             self.replacements
                 .iter()
@@ -373,6 +391,7 @@ mod tests {
                 "trading_cost": "0.002", "min_order_usd": "40",
                 "invest_cash": false,
                 "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+                "cash_order": ["taxable"],
                 "replacements": {}
             }))
             .unwrap();
@@ -402,6 +421,7 @@ mod tests {
             "trading_cost": "0.0025", "min_order_usd": "120",
             "invest_cash": true,
             "sheltered": {"buy_stock_order": ["TFSA"], "sell_stock_order": []},
+            "cash_order": ["taxable"],
             "replacements": {"GLOBE": ["NOTES"]}
         }))
         .unwrap();

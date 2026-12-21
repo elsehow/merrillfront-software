@@ -84,6 +84,7 @@ rebalancing_rule:
   min_order_usd: 100
   invest_cash: false
   sheltered: {buy_stock_order: [], sell_stock_order: []}
+  cash_order: [taxable]
   replacements: {}
 """
 

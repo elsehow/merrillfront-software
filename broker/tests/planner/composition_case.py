@@ -25,7 +25,8 @@ def rule_section(*, target, band, limits, bond_fund, min_cash_reserve, fees, rep
         schema_version=1, target=target, band=dict(zip(keys, band)), review_months=[6, 12],
         min_cash_reserve=min_cash_reserve, stock_fund=stock_fund, bond_fund=bond_fund,
         fees=dict(zip(('commission_per_share', 'min_commission', 'spread_rate', 'limit_buffer'), fees)),
-        invest_cash=False, sheltered=dict(buy_stock_order=[], sell_stock_order=[]), replacements=replacements or {},
+        invest_cash=False, sheltered=dict(buy_stock_order=[], sell_stock_order=[]), cash_order=['taxable'],
+        replacements=replacements or {},
         **dict(zip(('max_gain_per_excess', 'min_excess_share', 'trading_cost', 'min_order_usd'), limits)))
     checked = invoke('rebalancing_rule', _wire(section))
     return dict(rebalancing_rule=checked['rebalancing_rule'], rebalancing_rule_sha256=checked['rebalancing_rule_sha256'])

@@ -91,7 +91,7 @@
 //! trade nothing, so the caller can leave the request unbuilt.
 use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, sale_rows};
 use crate::gate::{self, Index, Losses, Purchases};
-use crate::policy::{PAR, RebalancingRule};
+use crate::policy::{PAR, RebalancingRule, TAXABLE};
 use books::basket::{Bought, HeldLot, MILLION, REPLACEMENT_DAYS, outside};
 use books::broker_cash as cash;
 use books::postings;
@@ -206,6 +206,10 @@ pub struct ShelteredAccount {
     /// The account's USD cash.
     pub cash_usd: Decimal,
     pub last_bought: LastBought,
+    /// The share of a withdrawal to the taxable account that is withheld:
+    /// from 0, for an account whose withdrawals are not taxed, to 0.99, in
+    /// whole trillionths (the proved postings' rate unit).
+    pub withholding_rate: Decimal,
 }
 
 #[derive(Deserialize)]
@@ -283,9 +287,11 @@ pub struct Purchase {
     pub spread_usd: Decimal,
 }
 
-/// What the sheltered step does in one account, in signed dollars: the stock
-/// fund bought (negative: sold), the bond fund bought (negative: sold), and the
-/// change in its cash, which is all invested.
+/// What the rule trades in one sheltered account, in signed dollars: the
+/// stock fund bought (negative: sold), the bond fund bought (negative: sold),
+/// and the change in its cash those trades make. The sheltered step invests
+/// all of the account's cash; a turn in the cash order sells into it, and its
+/// withdrawal is listed apart.
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Exchange {
     pub account: usize,
@@ -293,6 +299,18 @@ pub struct Exchange {
     pub stock_usd: Decimal,
     pub bond_usd: Decimal,
     pub cash_usd: Decimal,
+}
+
+/// A withdrawal from a sheltered account to the taxable account, in a turn of
+/// the cash order: the gross taken from the account's cash, what is withheld
+/// from it, and the net the taxable account receives.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Withdrawal {
+    pub account: usize,
+    pub name: String,
+    pub gross_usd: Decimal,
+    pub withheld_usd: Decimal,
+    pub net_usd: Decimal,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -332,9 +350,10 @@ pub struct Measures {
     pub cash_to_bond_usd: Decimal,
     /// When the account opens with less than the cash to keep: how far its
     /// cash rises from the opening to the close at the purchases' limit
-    /// prices, after every fee, and how far that close is still below the
-    /// cash to keep. The opening is in whole cents as the books hold it and
-    /// the cash to keep is rounded up to the cent. Zero otherwise.
+    /// prices, after every fee and with the net of every withdrawal, and how
+    /// far that close is still below the cash to keep: what no account in the
+    /// cash order could give. The opening is in whole cents as the books hold
+    /// it and the cash to keep is rounded up to the cent. Zero otherwise.
     pub cash_raised_usd: Decimal,
     pub cash_short_usd: Decimal,
     pub sold_usd: Decimal,
@@ -350,9 +369,12 @@ pub struct Basket {
     pub rebalancing_rule_sha256: String,
     pub sells: Vec<Sale>,
     pub buys: Vec<Purchase>,
-    /// The sheltered step's exchanges, one for each account it changes. The
-    /// household carries them out; the broker cannot.
+    /// The trades in the sheltered accounts, one row for each account the
+    /// sheltered step or the cash order changes. The household carries them
+    /// out; the broker cannot.
     pub exchanges: Vec<Exchange>,
+    /// The withdrawals to the taxable account, in the cash order's order.
+    pub withdrawals: Vec<Withdrawal>,
     pub measures: Measures,
     /// Symbols whose excess sales fell short of the minimum and were left out.
     pub below_minimum: Vec<String>,
@@ -970,10 +992,13 @@ fn validate_sheltered(request: &Request) -> Result<(), String> {
     for account in &request.sheltered {
         require(
             !account.name.is_empty()
+                && account.name != TAXABLE
                 && names.insert(account.name.as_str())
                 && references.insert(account.account),
-            "a sheltered account is unnamed, or its name or reference is given twice",
+            "a sheltered account is unnamed or named \"taxable\", or its name or reference is \
+             given twice",
         )?;
+        withholding(account)?;
         require(
             !account.stock.symbol.is_empty()
                 && !account.bond.symbol.is_empty()
@@ -1006,6 +1031,14 @@ fn validate_sheltered(request: &Request) -> Result<(), String> {
             .chain(&order.sell_stock_order)
             .all(|name| names.contains(name.as_str())),
         "a sheltered order names an account the request does not state",
+    )?;
+    require(
+        request
+            .rebalancing_rule
+            .cash_order
+            .iter()
+            .all(|name| name == TAXABLE || names.contains(name.as_str())),
+        "the cash order names an account the request does not state",
     )?;
     let holdings = &request.projection.holdings;
     let covered = |symbol: &str, stock: bool| -> Decimal {
@@ -1115,6 +1148,130 @@ pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String>
         }
     }
     Ok(plan)
+}
+
+/// The decimal places of the proved postings' rate unit: `postings::RATE` is
+/// one in units of 10^-12.
+const RATE_PLACES: u32 = 12;
+
+/// The highest withholding rate, 99 percent, in the proved postings' rate
+/// unit. `postings::gross_for` steps a cent at a time from its first estimate,
+/// and the steps grow as the rate nears one (about half a cent over one less
+/// the rate), so a rate nearer one could hold the rule for hours.
+const MOST_WITHHELD: u64 = 990_000_000_000;
+
+/// A sheltered account's withholding rate in the proved postings' rate unit,
+/// or why it cannot be used.
+fn withholding(account: &ShelteredAccount) -> Result<u64, String> {
+    exact_units(account.withholding_rate, RATE_PLACES)
+        .filter(|rate| *rate <= MOST_WITHHELD)
+        .ok_or_else(|| {
+            "a sheltered account's withholding rate is not from 0 to 0.99 in whole \
+             trillionths"
+                .into()
+        })
+}
+
+/// The places in `request.sheltered` of the accounts the cash order names
+/// before the taxable account, and of those it names after it.
+fn cash_turns(request: &Request) -> (Vec<usize>, Vec<usize>) {
+    let (mut first, mut last, mut past) = (vec![], vec![], false);
+    for name in &request.rebalancing_rule.cash_order {
+        if name == TAXABLE {
+            past = true;
+        } else if let Some(at) = request.sheltered.iter().position(|a| a.name == *name) {
+            if past { &mut last } else { &mut first }.push(at);
+        }
+    }
+    (first, last)
+}
+
+/// What the sheltered account at `at` holds once the sheltered step has
+/// exchanged in it, in cents: its cash, its bond fund and its stock fund.
+fn after_exchange(request: &Request, plan: &ShelteredPlan, at: usize) -> Result<[u64; 3], String> {
+    let account = &request.sheltered[at];
+    let mut held = [
+        cents(account.cash_usd)?,
+        cents(account.bond.value_usd)?,
+        cents(account.stock.value_usd)?,
+    ];
+    if let Some((_, row, invested)) = plan.rows.iter().find(|(place, _, _)| *place == at) {
+        held = [
+            held[0].checked_sub(*invested).ok_or(RANGE)?,
+            held[1].checked_add_signed(row[1]).ok_or(RANGE)?,
+            held[2].checked_add_signed(row[0]).ok_or(RANGE)?,
+        ];
+    }
+    Ok(held)
+}
+
+/// What a gross withdrawal withheld at `rate` leaves: the most cents whose
+/// smallest gross, by the proved `postings::gross_for`, is no more than it.
+/// The net of a gross is at most the gross, and grows by at most a cent with
+/// each cent of gross, so it is that most and `gross_for` of it is the gross
+/// when the gross is a `gross_for`.
+fn net_of(gross: u64, rate: u64) -> u64 {
+    let (mut low, mut high) = (0, gross);
+    while low < high {
+        let middle = low + (high - low).div_ceil(2);
+        if postings::gross_for(middle, rate).is_some_and(|least| least <= gross) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    low
+}
+
+/// A sheltered account's turn in the cash order, in cents: its place in
+/// `request.sheltered`; what it gives from its cash, from selling its bond
+/// fund and from selling its stock fund; and the gross withdrawal and its net.
+struct Turn {
+    at: usize,
+    from: [u64; 3],
+    gross: u64,
+    net: u64,
+}
+
+/// The turns of the sheltered accounts at `places`, in order, on what the
+/// sheltered step left in each. Each withdraws the smallest gross whose net
+/// covers what is `still` needed, or all it holds when that is less: first its
+/// cash, then its bond fund sold, then its stock fund sold, in cents as the
+/// sheltered step trades. `still` is left at what they could not give.
+fn turns(
+    request: &Request,
+    plan: &ShelteredPlan,
+    places: &[usize],
+    still: &mut u64,
+) -> Result<Vec<Turn>, String> {
+    let mut found = vec![];
+    for at in places {
+        if *still == 0 {
+            break;
+        }
+        let held = after_exchange(request, plan, *at)?;
+        let rate = withholding(&request.sheltered[*at])?;
+        let wanted = postings::gross_for(*still, rate).ok_or(RANGE)?;
+        let all = held
+            .iter()
+            .try_fold(0u64, |sum, part| sum.checked_add(*part))
+            .ok_or(RANGE)?;
+        let gross = wanted.min(all);
+        if gross == 0 {
+            continue;
+        }
+        let cash = held[0].min(gross);
+        let bond = held[1].min(gross - cash);
+        let net = net_of(gross, rate);
+        *still = still.saturating_sub(net);
+        found.push(Turn {
+            at: *at,
+            from: [cash, bond, gross - cash - bond],
+            gross,
+            net,
+        });
+    }
+    Ok(found)
 }
 
 /// The cash to keep: the section's reserve and what the household needs on
@@ -1480,8 +1637,9 @@ fn choose(
     let drift_before = drift(&gap);
     let largest_before = largest(&gap, &look.names);
     // The sheltered exchanges move each company by its weight in the account's
-    // stock fund, and the household's stock by what they move.
-    let mut exchanges = vec![];
+    // stock fund, and the household's stock by what they move. Each account's
+    // trades are kept in cents (stock, bonds, cash) by its place.
+    let mut traded: Vec<(usize, [i64; 3])> = vec![];
     for (at, row, cash) in &plan.rows {
         let account = &request.sheltered[*at];
         let moved = signed(row[0]);
@@ -1492,20 +1650,53 @@ fn choose(
             gap[*company] -= moved * weight;
         }
         let cash = i64::try_from(*cash).map_err(|_| RANGE)?;
-        exchanges.push(Exchange {
-            account: account.account,
-            name: account.name.clone(),
-            stock_usd: moved,
-            bond_usd: signed(row[1]),
-            cash_usd: signed(-cash),
-        });
+        traded.push((*at, [row[0], row[1], -cash]));
     }
     let sheltered = signed(plan.moved);
+    // Stock a turn of the cash order sells leaves the household's stock.
+    let sell_sheltered_stock = |gap: &mut [Decimal], turn: &Turn| {
+        let value = from_cents(turn.from[2]);
+        let symbol = Symbol::new(request.sheltered[turn.at].stock.symbol.as_str());
+        for (company, weight) in &look.by_symbol[&symbol] {
+            gap[*company] -= value * weight;
+        }
+        for (company, weight) in &look.target {
+            gap[*company] += value * weight;
+        }
+    };
+
+    // The cash order. When the taxable account opens short of the cash to
+    // keep, the accounts named before it give first, for all it is short of;
+    // its own turn below raises what they leave missing; the accounts named
+    // after it give what is still missing after that.
+    let section = &request.rebalancing_rule;
+    let keep = cash_to_keep(section, request.cash_needed_usd)?;
+    let (first, last) = cash_turns(request);
+    let opened = Opening::new(request.cash_usd, keep)?;
+    let mut still = if request.cash_usd < keep {
+        opened.reserve_ceiling.saturating_sub(opened.opening)
+    } else {
+        0
+    };
+    let mut drawn = turns(request, plan, &first, &mut still)?;
+    let mut stock_drawn = 0u64;
+    for turn in &drawn {
+        sell_sheltered_stock(&mut gap, turn);
+        stock_drawn += turn.from[2];
+    }
+    let net_first: u64 = drawn.iter().map(|turn| turn.net).sum();
+    // The taxable account's turn keeps what they left of the cash to keep.
+    // What is withdrawn counts only toward the cash to keep and pays for no
+    // purchase: an account that opens short has no spare cash, and its
+    // purchases are paid only with what its sales raise beyond what it keeps.
+    let keep = if net_first > 0 {
+        keep - from_cents(net_first)
+    } else {
+        keep
+    };
 
     // The cash to keep, and the spare cash beyond it in whole cents. Spare
     // cash is invested only when the section says so.
-    let section = &request.rebalancing_rule;
-    let keep = cash_to_keep(section, request.cash_needed_usd)?;
     let thresholds = Opening::new(request.cash_usd, keep)?;
     let short_of_keep = request.cash_usd < keep;
     let spare = if section.invest_cash {
@@ -1633,7 +1824,9 @@ fn choose(
             need,
             gap: gap.clone(),
             target: &target,
-            above_policy: stock + sheltered + into_stock - equity * household,
+            above_policy: stock + sheltered + into_stock
+                - from_cents(stock_drawn)
+                - equity * household,
             sold: Decimal::ZERO,
             raised: Decimal::ZERO,
             left: unsold(held, &skipped),
@@ -1904,6 +2097,51 @@ fn choose(
     } else {
         (0, 0)
     };
+    // The accounts after the taxable account in the cash order give what is
+    // still missing. Every net withdrawn counts as cash raised.
+    let mut still = cash_short;
+    for turn in turns(request, plan, &last, &mut still)? {
+        sell_sheltered_stock(&mut run.gap, &turn);
+        stock_drawn += turn.from[2];
+        drawn.push(turn);
+    }
+    let net: u64 = drawn.iter().map(|turn| turn.net).sum();
+    let (cash_raised, cash_short) = (cash_raised.checked_add(net).ok_or(RANGE)?, still);
+    let mut withdrawals = Vec::with_capacity(drawn.len());
+    for turn in &drawn {
+        let account = &request.sheltered[turn.at];
+        let sold = i64::try_from(turn.from[1] + turn.from[2]).map_err(|_| RANGE)?;
+        let row = match traded.iter().position(|(at, _)| *at == turn.at) {
+            Some(place) => &mut traded[place].1,
+            None => {
+                traded.push((turn.at, [0; 3]));
+                &mut traded.last_mut().expect("just pushed").1
+            }
+        };
+        row[0] -= i64::try_from(turn.from[2]).map_err(|_| RANGE)?;
+        row[1] -= i64::try_from(turn.from[1]).map_err(|_| RANGE)?;
+        row[2] += sold;
+        withdrawals.push(Withdrawal {
+            account: account.account,
+            name: account.name.clone(),
+            gross_usd: from_cents(turn.gross),
+            withheld_usd: from_cents(turn.gross - turn.net),
+            net_usd: from_cents(turn.net),
+        });
+    }
+    let exchanges: Vec<Exchange> = traded
+        .iter()
+        .map(|(at, row)| {
+            let account = &request.sheltered[*at];
+            Exchange {
+                account: account.account,
+                name: account.name.clone(),
+                stock_usd: signed(row[0]),
+                bond_usd: signed(row[1]),
+                cash_usd: signed(row[2]),
+            }
+        })
+        .collect();
     let fees = dollars(fees_cents);
     let outside_company_limit = run
         .unreachable
@@ -1917,8 +2155,11 @@ fn choose(
             .filter(|g| (*g > Decimal::ZERO) == positive)
             .sum()
     };
-    let stock_after =
+    let mut stock_after =
         stock + sheltered - stock_sold - run_raised + stock_shares * request.stock_buy.mark;
+    if stock_drawn > 0 {
+        stock_after -= from_cents(stock_drawn);
+    }
     let [
         lower_trigger,
         lower_destination,
@@ -1960,6 +2201,7 @@ fn choose(
         sells,
         buys,
         exchanges,
+        withdrawals,
         measures,
         below_minimum: skipped.iter().map(|s| s.as_str().into()).collect(),
         outside_company_limit,

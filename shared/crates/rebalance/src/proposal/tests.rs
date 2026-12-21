@@ -31,6 +31,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
             "trading_cost": "0.001", "min_order_usd": "0",
             "invest_cash": false,
             "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+            "cash_order": ["taxable"],
             "replacements": {}
         },
         "stock_buy": {"mark": stock_mark, "asset_class": "US", "exposure": us},
@@ -617,7 +618,8 @@ fn with_rrsp() -> Value {
     value["sheltered"] = json!([{"account": 4, "name": "RRSP",
         "stock": {"symbol": "WORLD", "value_usd": "1500"},
         "bond": {"symbol": "NOTES", "value_usd": "2000"},
-        "cash_usd": "400", "last_bought": {"stock": null, "bond": "2026-09-01"}}]);
+        "cash_usd": "400", "last_bought": {"stock": null, "bond": "2026-09-01"},
+        "withholding_rate": "0"}]);
     let composition = &mut value["composition"];
     composition["instruments"]["NOTES"] = json!("Bond");
     composition["projection"]["allocation"] =
@@ -696,5 +698,45 @@ fn the_sheltered_accounts_are_required_and_their_exchanges_reach_the_books() {
     assert!(
         error.starts_with("NOTES in RRSP cannot be bought before 2026-12-02"),
         "{error}"
+    );
+}
+
+#[test]
+fn a_withdrawal_reaches_the_reply_and_the_receipt_lists_it() {
+    // The household needs 500 beside its reserve of 100 and has 100.45: the
+    // RRSP, first in the cash order and withheld at a quarter, gives the
+    // 499.55 short: a gross of 666.07, of which 166.52 is withheld. The
+    // exchange first puts its WORLD and cash into NOTES; its turn then sells
+    // 666.07 of NOTES, and its row carries both.
+    let mut value = with_rrsp();
+    value["cash_needed_usd"] = json!("500");
+    value["sheltered"][0]["withholding_rate"] = json!("0.25");
+    value["rebalancing_rule"]["cash_order"] = json!(["RRSP", "taxable"]);
+    let reply = run(&value).unwrap();
+    let wanted = json!([{"account": 4, "name": "RRSP", "gross_usd": "666.07",
+                         "withheld_usd": "166.52", "net_usd": "499.55"}]);
+    assert_eq!(reply["basket"]["withdrawals"], wanted);
+    assert_eq!(
+        reply["basket"]["exchanges"],
+        json!([{"account": 4, "name": "RRSP", "stock_usd": "-1500",
+                "bond_usd": "1233.93", "cash_usd": "266.07"}])
+    );
+    assert_eq!(
+        reply["basket"]["measures"]["cash_raised_usd"],
+        json!("499.55")
+    );
+    assert_eq!(reply["basket"]["measures"]["cash_short_usd"], json!("0"));
+    let receipt = &reply["receipt"];
+    assert_ne!(receipt["status"], json!("rejected"), "{receipt}");
+    let mut listed = wanted.clone();
+    listed[0].as_object_mut().unwrap().remove("account");
+    assert_eq!(receipt["withdrawals"], listed);
+    // A withdrawal whose parts do not add up is refused by the books.
+    let basket = proposed(value.clone()).unwrap().basket;
+    let mut books = verifier_request(serde_json::from_value(value).unwrap(), &basket).unwrap();
+    books.withdrawals[0].withheld_usd += Decimal::new(1, 2);
+    assert_eq!(
+        crate::verify::finalize(books).err().as_deref(),
+        Some("invalid amount, share count or exposure in the emitted basket")
     );
 }

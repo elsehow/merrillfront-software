@@ -43,6 +43,7 @@ fn request(holdings: Value, lots: Value) -> Value {
             "trading_cost": "0.001", "min_order_usd": "0",
             "invest_cash": false,
             "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+            "cash_order": ["taxable"],
             "replacements": {}
         },
         "stock_buy": {"mark": "50"},
@@ -2207,7 +2208,8 @@ fn account(
     json!({"account": reference, "name": name,
            "stock": {"symbol": stock.0, "value_usd": stock.1},
            "bond": {"symbol": bond.0, "value_usd": bond.1},
-           "cash_usd": cash, "last_bought": {"stock": null, "bond": null}})
+           "cash_usd": cash, "last_bought": {"stock": null, "bond": null},
+           "withholding_rate": "0"})
 }
 
 /// The household's holdings: the taxable account's rows and every sheltered
@@ -2970,4 +2972,295 @@ fn a_run_idle_says_cannot_trade_gets_no_sale_purchase_or_exchange() {
     }
     println!("{idle_runs} idle of {cash_runs} runs that are not reviews");
     assert!(idle_runs > 500, "{idle_runs} idle of {cash_runs}");
+}
+
+/// A household under the sixty-percent policy, inside its band: in the
+/// taxable account WORLD 4,000 and BONDS 2,500, one bond lot of 20 shares at
+/// 25 on offer, and 100 of cash; an RRSP of WORLD 900, NOTES 400 and 150 of
+/// cash, whose withdrawals are withheld at 30 percent; and a TFSA of WORLD
+/// 600, NOTES 200 and 50 of cash, whose withdrawals are not taxed. There is no
+/// reserve; the household needs `needed`, and its cash order is `order`.
+fn ordered(needed: &str, order: &[&str]) -> Value {
+    let mut accounts = json!([
+        account(3, "RRSP", ("WORLD", "900"), ("NOTES", "400"), "150"),
+        account(5, "TFSA", ("WORLD", "600"), ("NOTES", "200"), "50")
+    ]);
+    accounts[0]["withholding_rate"] = json!("0.3");
+    let mut value = sheltered(
+        &[("WORLD", "Equity", "4000"), ("BONDS", "Bond", "2500")],
+        json!([bond(0, "20", "480")]),
+        accounts,
+        &["RRSP", "TFSA"],
+        &["RRSP", "TFSA"],
+    );
+    value["cash_usd"] = json!("100");
+    value["cash_needed_usd"] = json!(needed);
+    value["review"] = json!(false);
+    value["rebalancing_rule"]["cash_order"] = json!(order);
+    value
+}
+
+fn withdrawn(basket: &Basket) -> Vec<(&str, Decimal, Decimal, Decimal)> {
+    basket
+        .withdrawals
+        .iter()
+        .map(|w| (w.name.as_str(), w.gross_usd, w.withheld_usd, w.net_usd))
+        .collect()
+}
+
+#[test]
+fn a_cash_order_of_the_taxable_account_alone_raises_from_its_lots_alone() {
+    // 100 of cash against 1,000 needed: the bond lot raises 500 and 400 is
+    // still short. The sheltered accounts give nothing.
+    let basket = run(ordered("1000", &["taxable"]));
+    assert_eq!(sold(&basket), [(0, d("20"), Reason::Cash)]);
+    assert_eq!(cash(&basket), (d("500"), d("400")));
+    assert!(basket.withdrawals.is_empty() && basket.exchanges.is_empty());
+}
+
+#[test]
+fn an_account_after_the_taxable_one_gives_what_its_lots_leave_short() {
+    // The RRSP's turn: 400 still needed, withheld at 30 percent, is a gross of
+    // 571.43, of which 171.43 is withheld. It gives its 150 of cash, sells its
+    // 400 of NOTES and 21.43 of WORLD. The TFSA after it is not reached.
+    let basket = run(ordered("1000", &["taxable", "RRSP", "TFSA"]));
+    assert_eq!(sold(&basket), [(0, d("20"), Reason::Cash)]);
+    assert_eq!(
+        withdrawn(&basket),
+        [("RRSP", d("571.43"), d("171.43"), d("400"))]
+    );
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("-21.43"), d("-400"), d("421.43"))]
+    );
+    assert_eq!(cash(&basket), (d("900"), Decimal::ZERO));
+    // The stock the RRSP sold leaves the household's stock; it buys nothing.
+    assert_eq!(basket.measures.stock_after_usd, d("5478.57"));
+    assert!(basket.buys.is_empty());
+}
+
+#[test]
+fn an_account_before_the_taxable_one_gives_first_for_all_that_is_short() {
+    // The RRSP gives the whole 900: a gross of 1,285.71, 385.71 withheld. The
+    // taxable account then has the cash to keep and sells nothing.
+    let basket = run(ordered("1000", &["RRSP", "taxable", "TFSA"]));
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(
+        withdrawn(&basket),
+        [("RRSP", d("1285.71"), d("385.71"), d("900"))]
+    );
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("-735.71"), d("-400"), d("1135.71"))]
+    );
+    assert_eq!(cash(&basket), (d("900"), Decimal::ZERO));
+    // When the first account cannot give it all, the taxable account's turn
+    // raises the rest, and the account after it what is still missing. Of the
+    // 1,500 short, the TFSA gives all it holds, 850, and withholds nothing;
+    // the bond lot raises 500; the RRSP gives the last 150.
+    let basket = run(ordered("1600", &["TFSA", "taxable", "RRSP"]));
+    assert_eq!(sold(&basket), [(0, d("20"), Reason::Cash)]);
+    assert_eq!(
+        withdrawn(&basket),
+        [
+            ("TFSA", d("850"), Decimal::ZERO, d("850")),
+            ("RRSP", d("214.28"), d("64.28"), d("150"))
+        ]
+    );
+    assert_eq!(cash(&basket), (d("1500"), Decimal::ZERO));
+}
+
+#[test]
+fn an_untaxed_account_withholds_nothing_and_no_account_gives_more_than_it_holds() {
+    // The TFSA withholds nothing: its row says so. It gives its 50 of cash,
+    // sells its 200 of NOTES and 150 of WORLD.
+    let basket = run(ordered("1000", &["taxable", "TFSA"]));
+    assert_eq!(
+        withdrawn(&basket),
+        [("TFSA", d("400"), Decimal::ZERO, d("400"))]
+    );
+    assert_eq!(
+        exchanged(&basket),
+        [(5, "TFSA", d("-150"), d("-200"), d("350"))]
+    );
+    // 3,000 needed: the TFSA gives all it holds, 850; the RRSP is not named,
+    // so it gives nothing; 1,550 is still short.
+    let basket = run(ordered("3000", &["TFSA", "taxable"]));
+    assert_eq!(
+        withdrawn(&basket),
+        [("TFSA", d("850"), Decimal::ZERO, d("850"))]
+    );
+    assert_eq!(cash(&basket), (d("1350"), d("1550")));
+    // With both, the RRSP gives all its 1,450 and keeps 435 of it.
+    let basket = run(ordered("3000", &["TFSA", "taxable", "RRSP"]));
+    assert_eq!(
+        withdrawn(&basket),
+        [
+            ("TFSA", d("850"), Decimal::ZERO, d("850")),
+            ("RRSP", d("1450"), d("435"), d("1015"))
+        ]
+    );
+    assert_eq!(cash(&basket), (d("2365"), d("535")));
+    // An account opening with the cash to keep draws nothing.
+    let basket = run(ordered("100", &["RRSP", "taxable", "TFSA"]));
+    assert!(basket.withdrawals.is_empty() && basket.sells.is_empty());
+}
+
+#[test]
+fn in_a_review_the_raise_acts_on_what_the_exchanges_leave() {
+    // Inside the band the sheltered step sweeps each account's cash into its
+    // NOTES; the RRSP's turn then sells NOTES (now 550) and WORLD, and its row
+    // carries both: 150 of cash into NOTES, then 550 of NOTES and 21.43 of
+    // WORLD sold into its cash. Nothing is exchanged again after it.
+    let mut value = ordered("1000", &["taxable", "RRSP"]);
+    value["review"] = json!(true);
+    let basket = run(value.clone());
+    assert_eq!(
+        withdrawn(&basket),
+        [("RRSP", d("571.43"), d("171.43"), d("400"))]
+    );
+    assert_eq!(
+        exchanged(&basket),
+        [
+            (3, "RRSP", d("-21.43"), d("-400"), d("421.43")),
+            (5, "TFSA", Decimal::ZERO, d("50"), d("-50"))
+        ]
+    );
+    assert_eq!(cash(&basket), (d("900"), Decimal::ZERO));
+    let request: Request = serde_json::from_value(value).unwrap();
+    assert_eq!(proved_checks(&request, &basket), ((0, 0), (0, 0)));
+}
+
+#[test]
+fn a_sheltered_sale_for_cash_is_no_wash_sale_loss_and_buys_nothing() {
+    // The RRSP last bought NOTES five days ago and holds it at a loss to no
+    // one's knowledge: its sale is in dollars, not a lot, and the gate does
+    // not see it. A loss realized on NOTES refuses nothing the run buys.
+    let mut value = ordered("1000", &["taxable", "RRSP"]);
+    value["sheltered"][0]["last_bought"]["bond"] = json!("2026-06-25");
+    value["recent_losses"] = json!({"NOTES": ["2026-06-20"]});
+    let basket = run(value);
+    assert_eq!(withdrawn(&basket).len(), 1);
+    assert!(basket.buys.is_empty());
+}
+
+#[test]
+fn the_cash_order_and_the_withholding_rates_are_stated_and_checked() {
+    let refused = |change: &dyn Fn(&mut Value)| {
+        let mut value = ordered("1000", &["taxable", "RRSP"]);
+        change(&mut value);
+        match serde_json::from_value::<Request>(value) {
+            Err(error) => Some(error.to_string()),
+            Ok(request) => propose(request).err(),
+        }
+    };
+    assert_eq!(refused(&|_| {}), None);
+    let order = "the cash order must name \"taxable\" and each account once, none unnamed";
+    for wrong in [
+        json!(["RRSP"]),
+        json!(["taxable", "taxable"]),
+        json!(["taxable", ""]),
+        json!(["taxable", "RRSP", "RRSP"]),
+        json!([]),
+    ] {
+        assert_eq!(
+            refused(&|v| v["rebalancing_rule"]["cash_order"] = wrong.clone()).as_deref(),
+            Some(order),
+            "{wrong}"
+        );
+    }
+    assert_eq!(
+        refused(&|v| v["rebalancing_rule"]["cash_order"] = json!(["taxable", "LIRA"])).as_deref(),
+        Some("the cash order names an account the request does not state")
+    );
+    assert!(
+        refused(&|v| {
+            v["rebalancing_rule"]
+                .as_object_mut()
+                .unwrap()
+                .remove("cash_order");
+        })
+        .unwrap()
+        .contains("missing field `cash_order`")
+    );
+    // A sheltered account may not take the taxable account's name.
+    assert!(
+        refused(&|v| v["sheltered"][1]["name"] = json!("taxable"))
+            .unwrap()
+            .contains("named \"taxable\"")
+    );
+    // A rate is stated for every account, from 0 to 0.99 in trillionths.
+    assert!(
+        refused(&|v| {
+            v["sheltered"][1]
+                .as_object_mut()
+                .unwrap()
+                .remove("withholding_rate");
+        })
+        .unwrap()
+        .contains("missing field `withholding_rate`")
+    );
+    let rate = "a sheltered account's withholding rate is not from 0 to 0.99 in whole \
+                trillionths";
+    for wrong in ["1", "-0.05", "0.3000000000001", "0.990000000001", "1.5"] {
+        assert_eq!(
+            refused(&|v| v["sheltered"][1]["withholding_rate"] = json!(wrong)).as_deref(),
+            Some(rate),
+            "{wrong}"
+        );
+    }
+    assert_eq!(
+        refused(&|v| v["sheltered"][1]["withholding_rate"] = json!("0.99")),
+        None
+    );
+}
+
+#[test]
+fn the_net_of_a_gross_is_what_the_proved_withdrawal_leaves_and_gross_for_meets_it() {
+    use books::ledger::{Annual, Cash, withdraw};
+    let mut rng = Rng(83);
+    for case in 0..20_000 {
+        let gross = rng.between(0, 5_000_000);
+        let rate = match case % 4 {
+            0 => 0,
+            1 => rng.between(0, MOST_WITHHELD),
+            2 => rng.between(1, 999) * 1_000_000_000,
+            _ => MOST_WITHHELD,
+        };
+        let mut books = Cash {
+            accounts: vec![
+                postings::Account {
+                    cash: 0,
+                    units: [0, 0],
+                },
+                postings::Account {
+                    cash: gross,
+                    units: [0, 0],
+                },
+            ],
+            bill: 0,
+            overdue: 0,
+        };
+        let withheld = withdraw(
+            &mut books,
+            &mut Annual::default(),
+            0,
+            1,
+            gross,
+            &vec![false, true],
+            rate,
+            postings::RATE as u64,
+            &vec![None, Some(0)],
+        )
+        .unwrap()
+        .unwrap();
+        let net = net_of(gross, rate);
+        assert_eq!(net + withheld, gross, "case {case}: {gross} {rate}");
+        assert_eq!(books.accounts[0].cash, net, "case {case}");
+        // The smallest gross whose net covers a need nets the need itself.
+        let need = rng.between(0, 3_000_000);
+        let least = postings::gross_for(need, rate).unwrap();
+        assert_eq!(net_of(least, rate), need, "case {case}: {need} {rate}");
+    }
+    assert_eq!(10u128.pow(RATE_PLACES), postings::RATE);
 }

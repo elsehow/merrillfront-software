@@ -94,6 +94,23 @@ policy's `replacements` must relate each sheltered fund to the taxable
 securities it replaces. Sheltered purchases the household does not report, such
 as payroll contributions, are not seen.
 
+Each sheltered account also states `withholding_rate`, the share of a withdrawal
+from it that is withheld (0 when its withdrawals are not taxed, at most 0.99).
+The policy's `rebalancing_rule.cash_order` lists, in turn, the accounts that
+give the cash to keep when the taxable account opens short of it: the reserved
+name `taxable` exactly once, and sheltered accounts by name; an account it does
+not name gives nothing, and `[taxable]` is the taxable account alone. Accounts
+before `taxable` give first; the taxable account's turn raises what they leave;
+accounts after it give what is still short. In a review each turn acts on what
+the exchange left. A sheltered account's turn uses its cash, then sells its
+bonds, then its stock, and withdraws the smallest gross whose net covers what is
+still needed (or all it holds). The basket lists `withdrawals` (`account`,
+`name`, `gross_usd`, `withheld_usd`, `net_usd`), the sales in the account's
+`exchanges` row, and counts the net in `measures.cash_raised_usd`;
+`measures.cash_short_usd` is what no account could give. A withdrawal never pays
+for a purchase, and a sheltered sale for cash is not a wash-sale loss. The
+receipt lists the withdrawals as stated.
+
 Tax context is richer than a jurisdiction enum. The joint US/Canadian adapter
 reports country effects before credits and retains assumptions; it is not a
 complete household tax validation.
