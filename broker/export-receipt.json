@@ -1,0 +1,844 @@
+{
+  "schema_version": 1,
+  "kind": "reviewed_software_export",
+  "review_sha256": "9e3f8200fc539109d7a498c53cebae02bff36562264f10362037eaf1f59b39ee",
+  "git_history_included": false,
+  "files": {
+    ".gitignore": {
+      "sha256": "d892d77d72b1a7125851b99b842fceaf32707e8776c14f1bbc374c70d1e0c05d",
+      "classification": "software"
+    },
+    ".node-version": {
+      "sha256": "a1c56e968c358e10872d64220b3ae759ffe7feaffc4da95fae425dbcca43fe44",
+      "classification": "software"
+    },
+    ".python-version": {
+      "sha256": "f01d748a75eb195e6fd73201279bfb23f09036ddd360eb3e9ff40ef042acbc8a",
+      "classification": "software"
+    },
+    "README.md": {
+      "sha256": "afd459afc7888b6703f92b2d853f8ca8f01a3c234a75bc76fd93acb0ce443af9",
+      "classification": "reviewed_documentation"
+    },
+    "index.html": {
+      "sha256": "1c80401f383bb35acc716df586f4d6e19c0ce480c99fa389661a714f35593c18",
+      "classification": "software"
+    },
+    "package-lock.json": {
+      "sha256": "b53f616849c6d5af92d522e764402c45661c58d919632d21947a244ff26f05c8",
+      "classification": "software"
+    },
+    "package.json": {
+      "sha256": "190ee2e73ad176bda28f05dbc93f2d95c5d1b31ea3bdfc66f6f3f38226840e1e",
+      "classification": "software"
+    },
+    "pyproject.toml": {
+      "sha256": "25a7fbe2b93f7cb376c9f9f8803109f832702c8049aa74b69f82a84807358cb5",
+      "classification": "software"
+    },
+    "src/app.jsx": {
+      "sha256": "394d6def89d3bc3a0d743abdfc38c89c0d2607f0ca4ab2c66e0e994e287807d0",
+      "classification": "software"
+    },
+    "src/components/AllocationTable.jsx": {
+      "sha256": "2e93ab3ba9c79a57ceb984a2d9049fbd6ce554a0a24f9be48f97111f16cf39f7",
+      "classification": "software"
+    },
+    "src/components/ErrorBoundary.jsx": {
+      "sha256": "80159d319c61388afcedea5fdc0319d0984602b75397dc6ea2c8ff6b73e27a54",
+      "classification": "software"
+    },
+    "src/components/HouseholdComparison.jsx": {
+      "sha256": "c0c589add756ec5d838f2c7a9f58fdbcbb06609d9778084bc0780b5eb887906a",
+      "classification": "software"
+    },
+    "src/components/TopControls.jsx": {
+      "sha256": "1cd6fc658b7e6ad4a532ac52ddf6e44c4c1601a9880569b46105c3b414eb94f8",
+      "classification": "software"
+    },
+    "src/components/TradesList.jsx": {
+      "sha256": "3e67b14245d36f4217d332848995ba98645933d4fcebb18de63d1b8081cd4205",
+      "classification": "software"
+    },
+    "src/components/Verdict.jsx": {
+      "sha256": "91ce95a4513a62ce42584083b53a5e007c246bbbc3eb67b08a04e7af9fc4da85",
+      "classification": "software"
+    },
+    "src/components/rebalance/PlanDetails.jsx": {
+      "sha256": "f99dadda88774d86884a7deec02602c16d5c1698eb1f509cc09e5b088c3dba61",
+      "classification": "software"
+    },
+    "src/components/rebalance/RebalanceView.jsx": {
+      "sha256": "44f13b9a428398eac514fa12a0c1c3fc28f2ff68cba5542de7d6478cb4e1d926",
+      "classification": "software"
+    },
+    "src/components/rebalance/household.css": {
+      "sha256": "d4748ea71032ee8086d67919478ccbade824b87406e5830f81367051e31687dc",
+      "classification": "software"
+    },
+    "src/components/shared/PlotlyChart.jsx": {
+      "sha256": "06485ec4e4527c8653f0dbca170f091da9b30a5b497baa4d5bad99ee2c39c724",
+      "classification": "software"
+    },
+    "src/components/shared/Table.jsx": {
+      "sha256": "795b2d06bdb61781955756de2a15a055e93fd20733fc59f2aa7010c0bf9315c5",
+      "classification": "software"
+    },
+    "src/components/shared/Tooltip.jsx": {
+      "sha256": "099e14584716487d4548428dca4d88f9e5ac3ae49b11721e9340268c6d17dbdc",
+      "classification": "software"
+    },
+    "src/lib/charts.js": {
+      "sha256": "81539edd3edb5bfd235739e7bda21e8101a6d3449c3490e27dba07a6730a76d1",
+      "classification": "software"
+    },
+    "src/lib/format.js": {
+      "sha256": "4ea82a2533b40544456dc85085b572772abb1d57d7163f3723e5b0515e9117ff",
+      "classification": "software"
+    },
+    "src/lib/gainsBudget.js": {
+      "sha256": "4bfa8861282e31b23447a1ec8dd78bf830bc6b6bd2e69c1bd6ca3f8342108934",
+      "classification": "software"
+    },
+    "src/lib/queryClient.js": {
+      "sha256": "a5c4ce93cc764ee49ccdce25b56948bf5bc01dac8417948284877bab1cffbd9d",
+      "classification": "software"
+    },
+    "src/lib/queryPersistence.js": {
+      "sha256": "f4878bd078a4c109848084976ab3de132c42a5a004986c69e316f7b5efbdd4dd",
+      "classification": "software"
+    },
+    "src/lib/theme.js": {
+      "sha256": "c7a9610aa50cbb0f04fc8346d480e32896fab00a2ed00932633e8fd106f33fe2",
+      "classification": "software"
+    },
+    "src/lib/url.js": {
+      "sha256": "14ad4a8bd80020581a8c26d54a5368b1eae3d39a40efa472895620ce05445485",
+      "classification": "software"
+    },
+    "src/main.jsx": {
+      "sha256": "a4918a7b662dbd201dc91129dc057431430e2ca534e08b007b48c080f80b9a15",
+      "classification": "software"
+    },
+    "src/planner/__init__.py": {
+      "sha256": "340e56029187c755d2b665acf546faf3f43eee9f68c9454a74e5bea5c75ea131",
+      "classification": "software"
+    },
+    "src/planner/__main__.py": {
+      "sha256": "4ee8e2276a778ed23d8480b49d269ee1c8d26910563d1e454b8f3cf7c417de5c",
+      "classification": "software"
+    },
+    "src/planner/acb_reset.py": {
+      "sha256": "dabb03d5afcca1a355d597eedd457edb457e90bb1e134ebe2727e1de804bf656",
+      "classification": "software"
+    },
+    "src/planner/activity_source.py": {
+      "sha256": "80393cb3f424a57610f4de91e14261a2cf3836336917e5946d0b15b599c42b2a",
+      "classification": "software"
+    },
+    "src/planner/allocation.py": {
+      "sha256": "563e6859f882c258a8645f0163b3c006974f9150685e842ee2b4ecb40273fa45",
+      "classification": "software"
+    },
+    "src/planner/ca_ledger.py": {
+      "sha256": "925234537fe869dfe3304f90b3ad230b885384651750e644899da889865188b9",
+      "classification": "software"
+    },
+    "src/planner/canadian_tax.py": {
+      "sha256": "de768a0579d7eec28f5cd26b54754c75ed5f8122c3f6d56be265b78ce042f158",
+      "classification": "software"
+    },
+    "src/planner/cli.py": {
+      "sha256": "f8e2dae0f36d1674c133b92f798f3102728ab59aede6f30260df7439224a7610",
+      "classification": "software"
+    },
+    "src/planner/clock.py": {
+      "sha256": "9543680584b113a8d7a99ed1d9e4471f2c61e5ab8201f6e9f6e4853e9bb3094c",
+      "classification": "software"
+    },
+    "src/planner/config.py": {
+      "sha256": "55ed91631d1d41abb8a1ccb392bfbe61ddbe0e49d37ee18f7561f82ad1c896a2",
+      "classification": "software"
+    },
+    "src/planner/consolidation.py": {
+      "sha256": "b1d8830699a008daf7b99b997cfae97d8e8a652b4e6d284a5117c5684d2a2669",
+      "classification": "software"
+    },
+    "src/planner/constants.py": {
+      "sha256": "d30d39b4972b0155d7845bc5ada73ecc79a283b78f9de4c0da1e2e357e8bd5b2",
+      "classification": "software"
+    },
+    "src/planner/corporate_actions.py": {
+      "sha256": "9d40a6f519cdadd47a731e715ed6c8272950e3d4930146e192c262e6dee4c772",
+      "classification": "software"
+    },
+    "src/planner/dashboard_data.py": {
+      "sha256": "1ee38e90fa0442ae5863811b49cdf254d701aa2786fa18671e514e6f27c15892",
+      "classification": "software"
+    },
+    "src/planner/exit_tax.py": {
+      "sha256": "c72ed61fac076070f4ad39c72e3e4f8eea5f592568303a42a55dc1e07045847f",
+      "classification": "software"
+    },
+    "src/planner/exposure.py": {
+      "sha256": "a423ad65ce08a765114cfdd7efb1a82d686fbc3a73347bf21bdddd617bd431d7",
+      "classification": "software"
+    },
+    "src/planner/facts.py": {
+      "sha256": "7e24603ada8102b9ca49088e4b0b95445f80ab09adacb9b84d9407196e5f3822",
+      "classification": "software"
+    },
+    "src/planner/filters.py": {
+      "sha256": "89ff6cb07ee083266b62b621c1edfb4bb4f02c1556dd18f8df45abf68c650585",
+      "classification": "software"
+    },
+    "src/planner/household_scoring.py": {
+      "sha256": "c7110e437517ffe264807abbdbd7f2e275ac6a9f60a1d982b55512753328f944",
+      "classification": "software"
+    },
+    "src/planner/household_search.py": {
+      "sha256": "d0631ed407e346886b4e7900ff8f46727e98ae3fd368e2b21f2e14e2866a2c4f",
+      "classification": "software"
+    },
+    "src/planner/instruments.py": {
+      "sha256": "fbb829f7462de7c24ebd1a656b94374efcac220685774197cd4b0f679aeb89f5",
+      "classification": "software"
+    },
+    "src/planner/joint_proposals.py": {
+      "sha256": "d584e66ecf2fec2cd6036df166db039fc4226ebe3e8557561bdc4ab7e0e7fc5d",
+      "classification": "software"
+    },
+    "src/planner/joint_store.py": {
+      "sha256": "89642746fc413f91fda9dd2cce9bcef492e50e44969e7027d909185f21b75f5b",
+      "classification": "software"
+    },
+    "src/planner/loader.py": {
+      "sha256": "1e96592865c98298eda627967cd6e1f27cfcb31fb4995177cfcf602534e595f5",
+      "classification": "software"
+    },
+    "src/planner/merrillfront_facts.py": {
+      "sha256": "5272b976da0ba48949fd2cf7b15d5898af1dc0dd460ea6024fb51bb21fa7389f",
+      "classification": "software"
+    },
+    "src/planner/merrillfront_tax.py": {
+      "sha256": "43a36c0ee091903fd4df51f851b35b5bc5606f683591f988d8a9524429c19d62",
+      "classification": "software"
+    },
+    "src/planner/merrillfront_trades.py": {
+      "sha256": "d1f1279231625e0c476442bad67a8f7bf72a84b59727f6adcaccd292e5386ff6",
+      "classification": "software"
+    },
+    "src/planner/offline.py": {
+      "sha256": "56ae1561b7aa6b219039615d0bac9e4a51db04d58b99ef07a11e22e3d23dd7d4",
+      "classification": "software"
+    },
+    "src/planner/optimizer/__init__.py": {
+      "sha256": "7ac94a05957166b11f45c0aa0602d5c61cceb5e440f5edd63b402777ecc0a4ff",
+      "classification": "software"
+    },
+    "src/planner/optimizer/cashflow_reserve.py": {
+      "sha256": "2f4668a6ab623ae7f5344fee73ac8c40221f1b79d0e9db3980c1f13bb1c971b1",
+      "classification": "software"
+    },
+    "src/planner/optimizer/classify.py": {
+      "sha256": "ab324192e274442fa43c46300997fb17d9a38277e145fc6ffb988a3e5bed21f5",
+      "classification": "software"
+    },
+    "src/planner/optimizer/constraints.py": {
+      "sha256": "3d905778791fb7a41fe3941039bfc3a06493e78b7a1c6dd48ac744c79d5cd8a3",
+      "classification": "software"
+    },
+    "src/planner/optimizer/costs.py": {
+      "sha256": "ea07b9745cd1dc7856ac72c8ffb552a895ee84005d3b504001e4073ad2ec684c",
+      "classification": "software"
+    },
+    "src/planner/optimizer/direction.py": {
+      "sha256": "df716dbc61fb097cdc16c99c916c941991928032e6f2379ac55ab85dd0fdcabb",
+      "classification": "software"
+    },
+    "src/planner/optimizer/drift_linearization.py": {
+      "sha256": "aca8f10be37894fcf19006ab9ffc82ecdfa7d1ed9d4307b2f3a2c197f009007a",
+      "classification": "software"
+    },
+    "src/planner/optimizer/errors.py": {
+      "sha256": "8b9bca80e45b4017313cbf8b010559984241b7b579c5cd008de40e36cd4f416e",
+      "classification": "software"
+    },
+    "src/planner/optimizer/helpers.py": {
+      "sha256": "916136f1481ae8f41176e5ea2b12846768a00d2313b42959e4d6dc5d684e8d83",
+      "classification": "software"
+    },
+    "src/planner/optimizer/joint_tax.py": {
+      "sha256": "daf2f2dbefd02a8fe81f11a6a48102c3702fdab5cfcfc0ba3f0fbba2b8a58af0",
+      "classification": "software"
+    },
+    "src/planner/optimizer/market_state.py": {
+      "sha256": "dd4468c384b9f290ef871ec489b5352978b7aa461e9f300ca57cec5725c5d0bb",
+      "classification": "software"
+    },
+    "src/planner/optimizer/objective.py": {
+      "sha256": "0594f10348ace24c898f559c2dc748e70a080be1488c010594ca09c90c8af28c",
+      "classification": "software"
+    },
+    "src/planner/optimizer/orchestrator.py": {
+      "sha256": "d8b727e7652eef1d9b091e0a5c14e98ef1bdba1c06f8c852c82b3239adb49ee7",
+      "classification": "software"
+    },
+    "src/planner/optimizer/solver.py": {
+      "sha256": "e7f3044d3f4ede0c3ad3c564869b8ea61b11442f7fe05881d20715b3ce182488",
+      "classification": "software"
+    },
+    "src/planner/optimizer/stages.py": {
+      "sha256": "b8d9aa22d66893961e23d0abbfbf2325948be4606fa09329e22cc320de7641a1",
+      "classification": "software"
+    },
+    "src/planner/optimizer/trade_plan.py": {
+      "sha256": "2bbb44221dfbde605b0a3d66335f73a479bfb8cdf83b56eeb8e8c703aab9dd0a",
+      "classification": "software"
+    },
+    "src/planner/optimizer/types.py": {
+      "sha256": "76fa936268f71a261357ac2596a20640c12cb7df360227d0ca6aa8d5d1aabedd",
+      "classification": "software"
+    },
+    "src/planner/optimizer/validate.py": {
+      "sha256": "05e16f66b842d684668d9870cdde4cafbe30874274e927edb41a1c74bc5e4248",
+      "classification": "software"
+    },
+    "src/planner/plan_allocation.py": {
+      "sha256": "f7bf6ade80dc9ed99f4d5763c23ae2f5c783ad349659be7c7bbd9aeef748bb4f",
+      "classification": "software"
+    },
+    "src/planner/plan_review.py": {
+      "sha256": "497e8dd43ca17fbe5c68937c6f558128cdaf8bd63900f7aa9b84fc97a18895e5",
+      "classification": "software"
+    },
+    "src/planner/prices.py": {
+      "sha256": "185710e79d794a83f1bfc1c7f922bd04a236911efa90e80730807a2308c686dc",
+      "classification": "software"
+    },
+    "src/planner/realized_reconciliation.py": {
+      "sha256": "b0436d6b191daabfda90a416512450c49a6fde33c0214d98233f99e413c5cada",
+      "classification": "software"
+    },
+    "src/planner/reserve.py": {
+      "sha256": "38be3a38b4cee078d9bd48859482adb3e710136f67f94c122315a5214e8d1091",
+      "classification": "software"
+    },
+    "src/planner/runtime.py": {
+      "sha256": "4a555ddc0f00a40153a0aab640f844cb8d12933e6a61e9b1299f86e725d05249",
+      "classification": "software"
+    },
+    "src/planner/shared_basis.py": {
+      "sha256": "5c8d25ef1746ca367a32db00829fe22fd3c99ac24d0ce0da6e5362bf3108c376",
+      "classification": "software"
+    },
+    "src/planner/source_evidence.py": {
+      "sha256": "aa5a874c3e0b7fe607162ce9aad3674919ef9c62fe646ca62304332460afeaa3",
+      "classification": "software"
+    },
+    "src/planner/tax.py": {
+      "sha256": "2da7935ebfacd546103faddc431093b96a179554c9c5ae4c2bd7cdb58422c074",
+      "classification": "software"
+    },
+    "src/planner/tax_engine.py": {
+      "sha256": "48e4f48029a8364edb951f19e2504c801de331012e79d3da5c6d984ee7316eb0",
+      "classification": "software"
+    },
+    "src/planner/tax_math.py": {
+      "sha256": "6a7e32d4d79198805be82b26a6d2c202afca0b0456d52a253eab6ff078a1feb8",
+      "classification": "software"
+    },
+    "src/planner/trade_history.py": {
+      "sha256": "abc911052387beeac0e1414881ad96e6a72dd719dd32f55dc857f1790ce4756b",
+      "classification": "software"
+    },
+    "src/planner/transition.py": {
+      "sha256": "479a861b731820e1f2dc5e82773c0976ede5894b4026a8b802c74518fcc5d17c",
+      "classification": "software"
+    },
+    "src/planner/types.py": {
+      "sha256": "c856cca9e93132db30700daf470f7baf60b02c6714fb480cf79e4c562a5eaef9",
+      "classification": "software"
+    },
+    "src/planner/views.py": {
+      "sha256": "ab7f8c187f80caf88a8190e7ffbc41f5c4b06c92f7a452938c7aefe85d2ad482",
+      "classification": "software"
+    },
+    "src/planner/wash.py": {
+      "sha256": "8632fe5b758c6e058a21d98798964024a94e5687070d0b56fc9b2df8832fa15b",
+      "classification": "software"
+    },
+    "src/queries/_fetch.js": {
+      "sha256": "619470d393de02ae53a0a69eaf18438570b0abea0c00434abdab978a4f864dd1",
+      "classification": "software"
+    },
+    "src/queries/useConfig.js": {
+      "sha256": "c018b272f91cf46b1fb0cb7377c4942524940ec2cc136d284f28c4b8797c2aa1",
+      "classification": "software"
+    },
+    "src/queries/usePortfolio.js": {
+      "sha256": "be7a503241872f5ea7d6504f6835a2b944475356f623b3f41e6c56bac03152dd",
+      "classification": "software"
+    },
+    "src/queries/useRebalance.js": {
+      "sha256": "32d508e1a9a98245097cb58bda1ffc74634d7216f828d0d0eff81800520d9a88",
+      "classification": "software"
+    },
+    "src/queries/useRefreshPrices.js": {
+      "sha256": "965a6e371ccd23681d2f63f7d80a793d9588c0e5491fada98e331fe72374f3e5",
+      "classification": "software"
+    },
+    "src/types/generated/api.d.ts": {
+      "sha256": "a21c81d28c4f064058854f8be0f1a2c971db354fb61ae8dc9adf6ec0c4f5fda8",
+      "classification": "software"
+    },
+    "src/types/globals.d.ts": {
+      "sha256": "7febb6eaf7c921a9942080aba7cc4ee41e2defd1660c6beddd883d53b9ac00b7",
+      "classification": "software"
+    },
+    "static/style.css": {
+      "sha256": "4218b1e8cbd7acbb0e6adce7da9ffd7825fdeee165e2b31b6181ddb6e7e140ae",
+      "classification": "software"
+    },
+    "tests/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "classification": "software"
+    },
+    "tests/planner/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "classification": "software"
+    },
+    "tests/planner/conftest.py": {
+      "sha256": "e31461a3b50149107e4efa4251f7742154ed1b11cdd95d7fddcd447df9457827",
+      "classification": "software"
+    },
+    "tests/planner/fixtures/positions.csv": {
+      "sha256": "9e49208d5f841327ba4370c5f3eabfda4f0883f1e5201753ee01a24cb42eaab8",
+      "classification": "invented_fixture"
+    },
+    "tests/planner/fixtures/realized.csv": {
+      "sha256": "5a88f2a58bc6bd6c978bdfb21769b8d4761637d921e01377ddc15a7a54b6c041",
+      "classification": "invented_fixture"
+    },
+    "tests/planner/optimizer/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "classification": "software"
+    },
+    "tests/planner/test_acb_exact_replay.py": {
+      "sha256": "539abcc61e730b4a26e6b4076e586da5ace4bbcb427ef4ee0957a0dabf5c8849",
+      "classification": "software"
+    },
+    "tests/planner/test_acb_reset.py": {
+      "sha256": "e381e45ed98e2f4c21b40814e3333c30b8a18c01a3a1994a4b1fd752cb0acddc",
+      "classification": "software"
+    },
+    "tests/planner/test_activity_source.py": {
+      "sha256": "60ef7f32c2e00631e8d83f14d2adf4d5a7855ff16249a1ff80529e65532a1f63",
+      "classification": "software"
+    },
+    "tests/planner/test_allocation.py": {
+      "sha256": "55997da571b34247c32bd6ee12bc54d7ee20baeaee565362895cd00aba848122",
+      "classification": "software"
+    },
+    "tests/planner/test_bond_order_sizing.py": {
+      "sha256": "7099c52fb66ba7190eaa5649c2e4c9be42a8a314e2398bec55369ddaa9e79126",
+      "classification": "software"
+    },
+    "tests/planner/test_budget_consol_proceeds.py": {
+      "sha256": "7cb4e0b6f38e7528f725cfc44ccd579bb964c5cabe7d372aca5d10a98fadc0be",
+      "classification": "software"
+    },
+    "tests/planner/test_budget_harvest_proceeds.py": {
+      "sha256": "d85b0d05db8fd6243324a5992b1c0f82ffc2f01fc20bc866fa660cef16a3d26a",
+      "classification": "software"
+    },
+    "tests/planner/test_ca_ledger.py": {
+      "sha256": "a7f5fad24db70bcbe5e7129f6001b4e91e199660809765ef5d31dd91af42ebe4",
+      "classification": "software"
+    },
+    "tests/planner/test_canadian_tax.py": {
+      "sha256": "88221d0ee8985b21e403e9dcfb5ee4acd7511336ffefb070e1ac176d637eb55a",
+      "classification": "software"
+    },
+    "tests/planner/test_cashflow_bond_cap.py": {
+      "sha256": "2ebf23dc8e430ae38599bd56b79cbc16adce3a8bc5e20ddfdf602f5852d1cffa",
+      "classification": "software"
+    },
+    "tests/planner/test_cashflow_reserve.py": {
+      "sha256": "c1f1d9523e6cd1f00bd9fd7e856e8f867eaa6c5f5c59054b03c48f45638ef08b",
+      "classification": "software"
+    },
+    "tests/planner/test_characterization.py": {
+      "sha256": "d230641ad9cdbc53ed41fe863a74175d38ebea8b1dfc53573fc8dbdd9520e271",
+      "classification": "software"
+    },
+    "tests/planner/test_cli.py": {
+      "sha256": "0b376b7e82df8219a82390605009f6dac1c46231251b768a0bb051a31d4fde73",
+      "classification": "software"
+    },
+    "tests/planner/test_clock.py": {
+      "sha256": "7e18f41129fc75a97e7d9e53fb3f05713d44742148b0f23ed9fdbfe0196a9542",
+      "classification": "software"
+    },
+    "tests/planner/test_config.py": {
+      "sha256": "fb404790f0660e05c71156cd671845353fade943969acb8f224966255f709dba",
+      "classification": "software"
+    },
+    "tests/planner/test_consolidation.py": {
+      "sha256": "77733fcf17020070fb94fcdc17f7eb2ebdfa12246948455998ff0503d25d85d8",
+      "classification": "software"
+    },
+    "tests/planner/test_corporate_actions.py": {
+      "sha256": "fc661049369506432737235e6e7b031305c27f4a29a8c71b176c87b71ff29efa",
+      "classification": "software"
+    },
+    "tests/planner/test_dashboard_data.py": {
+      "sha256": "62c0964bd61115ecf0ab58b57ec34380f117c2bdc75ca0b027434b7d91695f01",
+      "classification": "software"
+    },
+    "tests/planner/test_direction.py": {
+      "sha256": "819e71bc8cd1a03f7170b68bd8f6817731a513bcd745907dd7971f834e845283",
+      "classification": "software"
+    },
+    "tests/planner/test_drift_linearization.py": {
+      "sha256": "25ef4962d0cacfcbe4888bce038c4be160f58b96641bd6f5849e70edc6c65cee",
+      "classification": "software"
+    },
+    "tests/planner/test_drift_penalty_covariance.py": {
+      "sha256": "bbc68ec842988474facae631ade0bddf3a2ca223f2e91a151b47a8586ae2a0a2",
+      "classification": "software"
+    },
+    "tests/planner/test_exposure.py": {
+      "sha256": "1c1ad6801c58e9d273a1f5e89412693ac3aa805e6e8d4a26d34edabf3f0016b7",
+      "classification": "software"
+    },
+    "tests/planner/test_facts_brackets.py": {
+      "sha256": "51d338b75a22d429d45d2c1d9b887e0c031a082044a856ac173c845160ec4b2d",
+      "classification": "software"
+    },
+    "tests/planner/test_facts_income.py": {
+      "sha256": "a748d3da4b83023d239aab1ef48da987ecf37139770e60b74a33fa52a7d901c5",
+      "classification": "software"
+    },
+    "tests/planner/test_filters.py": {
+      "sha256": "ba44c3baa4995e98269da2f2635f22c2087feb64334cccdb926197dafc29494d",
+      "classification": "software"
+    },
+    "tests/planner/test_financial_corrections.py": {
+      "sha256": "97b03162d1c83ca50580e24a52af5e518a3622d195d47162704e07e9fb95abd9",
+      "classification": "software"
+    },
+    "tests/planner/test_fx_band.py": {
+      "sha256": "97d04d4de7a57542ae8f25ef4be042773a74ad7ca59d9a7138accd188b29de30",
+      "classification": "software"
+    },
+    "tests/planner/test_gain_deferral_credit.py": {
+      "sha256": "15e1a39d72a163674ad7198c4763a2e0ad8c0c651a55264e25ff2f62d2a4143a",
+      "classification": "software"
+    },
+    "tests/planner/test_history_location.py": {
+      "sha256": "a63176ffd7777e45c34777c0b67bc2266b16a388db0b479b09aa670214b822d8",
+      "classification": "software"
+    },
+    "tests/planner/test_household_scoring.py": {
+      "sha256": "1664a991d606279778fc5aa989054dee21579d9ba92d75b0dd516eba39121c0c",
+      "classification": "software"
+    },
+    "tests/planner/test_household_search.py": {
+      "sha256": "fbf5d02755feaa648f16250e38eeefe52cb6ed3ecd2131c819a228d5c9737715",
+      "classification": "software"
+    },
+    "tests/planner/test_input_preflight.py": {
+      "sha256": "d72279687526eecc614a6eef602958e273eec6f23889b8dec90b41eeb9d83106",
+      "classification": "software"
+    },
+    "tests/planner/test_integration.py": {
+      "sha256": "767c930b39d4a28ef27a182bce90a1db2cf98dce677e2b14f395979638361c3d",
+      "classification": "software"
+    },
+    "tests/planner/test_joint_buy_and_absorption.py": {
+      "sha256": "16e5237a4da39ffe2fa5b65e23b50e90f4d7bbda3ebd3b0152a7a1f782f1ebb0",
+      "classification": "software"
+    },
+    "tests/planner/test_joint_proposals.py": {
+      "sha256": "223426213c9860f05fb46435efdd76dc1336f90777116b57c88766dd5f94e080",
+      "classification": "software"
+    },
+    "tests/planner/test_joint_store.py": {
+      "sha256": "fb8446becd3d3e56439f84789218a1fb09e73ae4948eb110206dd1a4ca689a27",
+      "classification": "software"
+    },
+    "tests/planner/test_joint_tax_model.py": {
+      "sha256": "6ab39d93838fc40758f36abc215743eff325f6ed58e9bea023cea59313191501",
+      "classification": "software"
+    },
+    "tests/planner/test_loader.py": {
+      "sha256": "77b5844e2d7707656905639e5b13360623aa11fbd11063bf284a849d9d971c7d",
+      "classification": "software"
+    },
+    "tests/planner/test_loader_integration.py": {
+      "sha256": "279bba81e8221598afc521d78500bd31d65e34d07688967d5a565c628704fc0a",
+      "classification": "software"
+    },
+    "tests/planner/test_loss_bank_provenance.py": {
+      "sha256": "6bc599e7fbb7d9bf81da19c244d36184ac923291e890d71e2ff721cd14c9153b",
+      "classification": "software"
+    },
+    "tests/planner/test_market_state.py": {
+      "sha256": "1f536585285c7cb4ba034d7a6307d5eb0bef304b2e3c8b225ae93ad1c9756312",
+      "classification": "software"
+    },
+    "tests/planner/test_merrillfront_tax.py": {
+      "sha256": "49976e63c20de0b3fa4af722ad9fccba2fd987f4486a55cfb853e13b1e541c4f",
+      "classification": "software"
+    },
+    "tests/planner/test_offline_adapter.py": {
+      "sha256": "10d675631e4203ecf0725b0a7c0398b3e35013b59b4555605ae1fb53a94034e5",
+      "classification": "software"
+    },
+    "tests/planner/test_optimizer.py": {
+      "sha256": "5869949026e9a1b78a29f1acd4067ce94a9b42291c7244089b289aba0d47e41d",
+      "classification": "software"
+    },
+    "tests/planner/test_optimizer_helpers.py": {
+      "sha256": "5e40110ff7ec83a98e7147ce84d63543d3c723816fa3b88ae002936105f723fc",
+      "classification": "software"
+    },
+    "tests/planner/test_optimizer_postconditions.py": {
+      "sha256": "c00b0db2177dee2de3d2e299748e74c5aacbe9b8eaf9aaa9bec43e1913797e13",
+      "classification": "software"
+    },
+    "tests/planner/test_optimizer_stages.py": {
+      "sha256": "de1b63a2ee9a9680bce4064f2e661504ca87400df4525123ff49760c13bbc441",
+      "classification": "software"
+    },
+    "tests/planner/test_plan_review.py": {
+      "sha256": "c42d0a8a7f441fc62d1378945a83ae1e111e58d37e24cee7fec179c303af88f6",
+      "classification": "software"
+    },
+    "tests/planner/test_prices.py": {
+      "sha256": "f567d779acc03153c4b754ac05adaa425d19847e6da5ca9e3808a271de245a47",
+      "classification": "software"
+    },
+    "tests/planner/test_rebal_gain_absorption.py": {
+      "sha256": "2ce3bc8c6e0c2a58702a5f1117fd799dad73c7359564d9f32ed1c6190feae691",
+      "classification": "software"
+    },
+    "tests/planner/test_reserve.py": {
+      "sha256": "b4db8206ba689eb860892ba423d65bebd841e676f2e167e50679ee434fec04cf",
+      "classification": "software"
+    },
+    "tests/planner/test_runtime_locations.py": {
+      "sha256": "7bdd6dbad0f0cf2104d279d81b4d6e03f47f198755bc969d7a9e06c135d88246",
+      "classification": "software"
+    },
+    "tests/planner/test_single_report.py": {
+      "sha256": "21bfb660c67ab926175f79cb03e726ec535cd44439da42b072a46d0d4c99e259",
+      "classification": "software"
+    },
+    "tests/planner/test_solver_dominance.py": {
+      "sha256": "e57f410a69dd433a98a8db6332af62157c277ab22ec8ac2af6287917a61aa403",
+      "classification": "software"
+    },
+    "tests/planner/test_source_evidence.py": {
+      "sha256": "46c1be408edc417d0418f9893960909f7fbcd13a7cc5cc698360952fc0786226",
+      "classification": "software"
+    },
+    "tests/planner/test_symbol_level_buys.py": {
+      "sha256": "0edeb32efd4e95f01379c15875afcacfe097b77fd9bd278f78bb954ad62d34d6",
+      "classification": "software"
+    },
+    "tests/planner/test_tax.py": {
+      "sha256": "24e96384b43c4604aec6a1b59aad95f37d5d9491b279842da1e028c551db4ee3",
+      "classification": "software"
+    },
+    "tests/planner/test_tax_math.py": {
+      "sha256": "5f21a3f84e4d4c849e37acca7d0cf1ced59a76b325e0552b08c11703f290314a",
+      "classification": "software"
+    },
+    "tests/planner/test_tax_math_properties.py": {
+      "sha256": "faf0d9a532e4be000cd329f42df5a23c2e241120f631deac145e2f06566afc73",
+      "classification": "software"
+    },
+    "tests/planner/test_tiny_lot_filter.py": {
+      "sha256": "4af6563e5883eea89660499cfd46b08c05838d2e2982461aa844016609f3f5e4",
+      "classification": "software"
+    },
+    "tests/planner/test_trade_plan.py": {
+      "sha256": "15fe0180e570235fba9f62df2153c5a993dd798ea0f9c1a11d68f8080bb9b39e",
+      "classification": "software"
+    },
+    "tests/planner/test_transition_allocation.py": {
+      "sha256": "b66c1d14b210be463f6bb0563923d147b30bbe5722fe8adcdb49c20a81c158d7",
+      "classification": "software"
+    },
+    "tests/planner/test_txn_costs.py": {
+      "sha256": "8728b5bf27cf72103871ff1c4e1e496c118c0bc647850ef60547bee379e4817b",
+      "classification": "software"
+    },
+    "tests/planner/test_types.py": {
+      "sha256": "a0e92869a7e405027c3379a51830223cc390dbd9668c26d248835635eb1c14f2",
+      "classification": "software"
+    },
+    "tests/planner/test_validate.py": {
+      "sha256": "68291d7eb4d516a4da14f923ca787704f5d1942c3849d4dbc8f75fef6170bb9d",
+      "classification": "software"
+    },
+    "tests/planner/test_views.py": {
+      "sha256": "cb231e320a04e10daf4ecb4e53fe2f33b32db31644e9fdeee6d2bbe3f8db49c0",
+      "classification": "software"
+    },
+    "tests/planner/test_vt_country_weights.py": {
+      "sha256": "3e6db092205f79c6daba6ce964bb4298437d37bb7bc82d9d8c72112ad50a16a7",
+      "classification": "software"
+    },
+    "tests/planner/test_warning_resolution.py": {
+      "sha256": "529a231684bce0a7af4bc15a54d0eccef369ae4fc71cbf99d49cf22f1d4b22c4",
+      "classification": "software"
+    },
+    "tests/planner/test_wash.py": {
+      "sha256": "acc3f6ddf939cf46dbdd89ee4be0560af31a042a47b1c48a8d8c507596092c5b",
+      "classification": "software"
+    },
+    "tests/planner/test_wash_after_window.py": {
+      "sha256": "35415cc7732874209b31115419eab0e8b68019b5d256150db9a0fc6fc15a8395",
+      "classification": "software"
+    },
+    "tests/static/HouseholdComparison.test.jsx": {
+      "sha256": "a27e5022c4955dda39c81142aeb8dbd677e9f788728b35df1908d9f6dd7a7336",
+      "classification": "software"
+    },
+    "tests/static/PlanDetails.test.jsx": {
+      "sha256": "a55d9b33738141cf87f5b32581768c273c0ca7e1af2f14eea2fc70842ab3c48e",
+      "classification": "software"
+    },
+    "tests/static/RebalanceNavigation.test.jsx": {
+      "sha256": "3ce7e48fde985996ad76fccef0d39e1747c7c86abbdfb7a5c0259421faf11bed",
+      "classification": "software"
+    },
+    "tests/static/Verdict.test.jsx": {
+      "sha256": "aab72d3486f4268ad997483aea8b36efd9d2e380a0686ad8823a062f3bd70a7b",
+      "classification": "software"
+    },
+    "tests/static/_helpers.jsx": {
+      "sha256": "d4c80bcf32654f4e1d645c848e5b4dce26505a199e7ad56cc30e9e584e1fa0c5",
+      "classification": "software"
+    },
+    "tests/static/charts.test.js": {
+      "sha256": "d76e59e375d11108b074093caf7e07b2ff95b8a16251bcbde4dbcf0ca771518e",
+      "classification": "software"
+    },
+    "tests/static/format.test.js": {
+      "sha256": "966881137860ca0e204a7a332d5984baead30acbad55a31954c76e151297dd2f",
+      "classification": "software"
+    },
+    "tests/static/gainsBudget.test.js": {
+      "sha256": "2217aee137a0a8d5d784236dcc12bd1018ab1772297c90f4da20ce7af65321d3",
+      "classification": "software"
+    },
+    "tests/test_typegen.py": {
+      "sha256": "4efd8c9511ae61ea99fb25e3c2f143343888123046842d7a9a47b31a8c49f9a9",
+      "classification": "software"
+    },
+    "tests/types/queries.types.js": {
+      "sha256": "04956ee63d25924b06ee83fd7b0953f393a2540ac8d1a7be60c02330a7db1615",
+      "classification": "software"
+    },
+    "tests/web/test_exports.py": {
+      "sha256": "5d2623467987f9cbc498737d06a5299894f9fd06bf576fbae6d2907db9fbf3a6",
+      "classification": "software"
+    },
+    "tests/web/test_household_comparison.py": {
+      "sha256": "6f74ef2944ce835f12427a06a0569988b4cb03260f1e0da53e0b118a774fe8d2",
+      "classification": "software"
+    },
+    "tests/web/test_joint_proposals.py": {
+      "sha256": "ed8892628fa368c0159c026796cf0576cd8654394fd09051746fdfca01b89129",
+      "classification": "software"
+    },
+    "tests/web/test_joint_publication.py": {
+      "sha256": "2cb3ceb5d921d8c0f1ba6fed808065b27d0220305d97f79234fcf4efcd3945d6",
+      "classification": "software"
+    },
+    "tests/web/test_planning.py": {
+      "sha256": "d08f4efa87d6baa3e9ff4bafe6e8ca250d0d3223f9b262a45b260fdb475128ce",
+      "classification": "software"
+    },
+    "tests/web/test_state.py": {
+      "sha256": "f561922909afb14b9fe649d6fd20d841c2ab8d59a3d449a60c4234cab335d6e9",
+      "classification": "software"
+    },
+    "tools/development_gate.py": {
+      "sha256": "e7ff18bebb2a404bc76c51f04b1b0c6e826452f735dcaa96f1a61846dbfc48c5",
+      "classification": "software"
+    },
+    "tools/offline_broker.py": {
+      "sha256": "99329fdc6b369e0eeea2a41eebff595ef0707512ade50b25ba05e8097b1409c1",
+      "classification": "software"
+    },
+    "tsconfig.json": {
+      "sha256": "6b7ada9ba88bbc29d0c90f9b32dfbac779b9215aee8523d89355449c59f43238",
+      "classification": "software"
+    },
+    "uv.lock": {
+      "sha256": "8814a8d57694c50affa1cfdd1af6ec604cb406a7bb4105f5ad31af2c38cef735",
+      "classification": "software"
+    },
+    "vite.config.js": {
+      "sha256": "92ee9ed762b3b40db24449122fb44e4c31ff4452b25ff194baac3168327595f5",
+      "classification": "software"
+    },
+    "vitest.config.js": {
+      "sha256": "aa67437affe0637e7bfbccc65e49c113e6bdd273edc59bd3776d8c096cbb2de7",
+      "classification": "software"
+    },
+    "web/__init__.py": {
+      "sha256": "9e4ed178a17dc36062cb9541b3c165f8d92cf65824a24d96c13b9b946c0cf469",
+      "classification": "software"
+    },
+    "web/joint.py": {
+      "sha256": "a5091b03fe273671e6d804999d4f794d1e9b196d383c5349298a49e99fb2feb2",
+      "classification": "software"
+    },
+    "web/routes/__init__.py": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "classification": "software"
+    },
+    "web/routes/misc.py": {
+      "sha256": "94b2cd5ff947c5774ffb35794b2d24136ffdcd659ea3f211574daa8f920c5fa2",
+      "classification": "software"
+    },
+    "web/routes/planning.py": {
+      "sha256": "d92e377032d9ac2f0f3c113ab2a2b20cd07f3cd74990f070a715f8ca41fb4a88",
+      "classification": "software"
+    },
+    "web/routes/portfolio.py": {
+      "sha256": "758f7145a7764f7ba6556dd62581973ade335a934f88571ef58d519d9e359909",
+      "classification": "software"
+    },
+    "web/routes/refresh.py": {
+      "sha256": "0549adbd09e11959791a830b5a8d569d8896a647a0f7864449bffa157c8405be",
+      "classification": "software"
+    },
+    "web/schemas/__init__.py": {
+      "sha256": "772b980a9845fa6b986a5eeba91eba419d9947965bec2cde176bb43d460be776",
+      "classification": "software"
+    },
+    "web/schemas/misc.py": {
+      "sha256": "9c96292d4b799fe146cabb32342c0628ad029b8bbf726f741c4c38e073f6792d",
+      "classification": "software"
+    },
+    "web/state.py": {
+      "sha256": "e7e1f7afd389f6ca8c8eed2cf2d7fc7c495bbe76a5253d03042c6c4ee866f021",
+      "classification": "software"
+    },
+    "web/typegen.py": {
+      "sha256": "8ff1a6ba40d73fff880a7f69a8de90f2ab8c0ba3a807fdf830f7c6c6a27064c7",
+      "classification": "software"
+    },
+    "wsgi.py": {
+      "sha256": "b188d00f5271169aea102254f3d424a100390ea2e9ef533a26b5304d7885a668",
+      "classification": "software"
+    }
+  }
+}

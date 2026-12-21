@@ -13,7 +13,8 @@ const ROOT_FILES: &[&str] = &[
     "README.md",
     "source-manifest.json",
 ];
-const COMPONENTS: &[&str] = &["shared", "docs", "tools"];
+// `broker/` holds only its original import receipt, which stays unchanged.
+const COMPONENTS: &[&str] = &["shared", "broker", "docs", "tools"];
 const SOURCE_SUFFIXES: &[&str] = &["rs", "py", "sh", "toml", "md", "lock", "lean"];
 const SOURCE_NAMES: &[&str] = &[
     ".gitignore",
@@ -31,7 +32,7 @@ const INPUT_DIRECTORIES: &[&str] = &["data", "examples", "fixtures", "tests"];
 fn violation(name: &str) -> Option<String> {
     let Some((component, _)) = name.split_once('/') else {
         return (!ROOT_FILES.contains(&name)).then(|| format!(
-            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, docs/ or tools/ if it is reviewed software",
+            "only {} live at the repository root; move it to {PRIVATE_DIRECTORY}, or into shared/, broker/, docs/ or tools/ if it is reviewed software",
             ROOT_FILES.join(", ")
         ));
     };
