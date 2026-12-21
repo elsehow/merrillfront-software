@@ -8084,7 +8084,7 @@ def year.step_up
                      ok (some i2)
 
 /-- [books::lots::pass]: loop body 0:
-    Source: 'src/lots.rs', lines 812:8-823:9
+    Source: 'src/lots.rs', lines 813:8-824:9
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop0.body
@@ -8130,7 +8130,7 @@ def lots.pass_loop0.body
       index.received, records, gain))
 
 /-- [books::lots::pass]: loop 0:
-    Source: 'src/lots.rs', lines 812:8-823:9
+    Source: 'src/lots.rs', lines 813:8-824:9
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop0
@@ -8147,182 +8147,106 @@ def lots.pass_loop0
     (records, gain, pool)
 
 /-- [books::lots::pass]: loop body 1:
-    Source: 'src/lots.rs', lines 826:4-866:5
+    Source: 'src/lots.rs', lines 827:4-860:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop1.body
-  {S : Type _} (InheritInst : lots.Inherit S)
-  (v : alloc.vec.Vec (Array (Std.U64 × Std.U64) 2#usize)) (died : Std.Usize)
+  {S : Type _} (InheritInst : lots.Inherit S) (died : Std.Usize)
   (steps : Array (Option lots.Step) 3#usize) (quote : Std.U64)
-  (heir : Std.Usize) (v1 : alloc.vec.Vec (lots.Ticket lots.Scheduling))
+  (heir : Std.Usize) (v : alloc.vec.Vec (lots.Ticket lots.Scheduling))
   (records : Slice S) (i : Std.Usize) :
   Result (ControlFlow ((alloc.vec.Vec (lots.Ticket lots.Scheduling)) × (Slice
     S) × Std.Usize) ((alloc.vec.Vec (lots.Ticket lots.Scheduling)) × (Slice
     S)))
   := do
-  let i1 := alloc.vec.Vec.len v1
+  let i1 := alloc.vec.Vec.len v
   if i < i1
   then
     let t ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-        lots.Scheduling)) v1 i
+        lots.Scheduling)) v i
     let step ← Array.index_usize steps t.holding
-    let unstepped ← match step with
-                      | none => ok true
-                      | some _ => ok false
-    let a ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array
-        (Std.U64 × Std.U64) 2#usize)) v t.pool
-    let (i2, _) ← Array.index_usize a died
-    let (v2, records1) ←
-      if i2 = 0#u64
-      then
-        if unstepped
-        then ok (v1, records)
-        else
-          do
-          let i3 ← lots.shard t.pool
-          let (t1, index_mut_back) ← Slice.index_mut_usize records i3
-          let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
-          match step with
-          | none => let s := index_mut_back t2
-                    ok (v1, s)
-          | some step1 =>
-            let records2 := index_mut_back t2
-            let t3 ← Slice.index_usize records2 i3
-            let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
-            let o ← postings.worth q quote
-            let value ←
-              match o with
-              | none => ok core.num.U64.MAX
-              | some value1 => ok value1
-            let o1 ← year.step_up cost value step1.share
-            let basis ←
-              match o1 with
-              | none => ok core.num.U64.MAX
-              | some basis1 => ok basis1
-            let o2 ← year.step_up t.metadata.cost quote step1.share
-            let cost1 ←
-              match o2 with
-              | none => ok core.num.U64.MAX
-              | some cost2 => ok cost2
-            let (t4, index_mut_back1) ←
-              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                (lots.Ticket lots.Scheduling)) v1 i
-            let i4 ← lift (UScalar.cast .U128 step1.share)
-            let v3 ←
-              if i4 >= postings.RATE
-              then
-                if step1.start_day < t.metadata.day
-                then
-                  do
-                  let v4 :=
-                    index_mut_back1
-                      { t4 with metadata := { t4.metadata with cost := cost1 }
-                      }
-                  let (t5, index_mut_back2) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-                      lots.Scheduling)) v4 i
-                  ok (index_mut_back2
-                    {
-                      t5
-                        with
-                        metadata := { t5.metadata with day := step1.start_day }
-                    })
-                else
-                  ok (index_mut_back1
-                    { t4 with metadata := { t4.metadata with cost := cost1 } })
-              else
-                ok (index_mut_back1
-                  { t4 with metadata := { t4.metadata with cost := cost1 } })
-            let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i3
-            let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
-            let s := index_mut_back2 t6
-            ok (v3, s)
-      else
+    let i2 ← lots.shard t.pool
+    let (t1, index_mut_back) ← Slice.index_mut_usize records i2
+    let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
+    let (v1, records1) ←
+      match step with
+      | none => let s := index_mut_back t2
+                ok (v, s)
+      | some step1 =>
         do
-        let i3 ← lots.shard t.pool
-        let (t1, index_mut_back) ← Slice.index_mut_usize records i3
-        let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
-        match step with
-        | none => let s := index_mut_back t2
-                  ok (v1, s)
-        | some step1 =>
-          let records2 := index_mut_back t2
-          let t3 ← Slice.index_usize records2 i3
-          let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
-          let o ← postings.worth q quote
-          let value ←
-            match o with
-            | none => ok core.num.U64.MAX
-            | some value1 => ok value1
-          let o1 ← year.step_up cost value step1.share
-          let basis ←
-            match o1 with
-            | none => ok core.num.U64.MAX
-            | some basis1 => ok basis1
-          let o2 ← year.step_up t.metadata.cost quote step1.share
-          let cost1 ←
-            match o2 with
-            | none => ok core.num.U64.MAX
-            | some cost2 => ok cost2
-          let (t4, index_mut_back1) ←
-            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-              (lots.Ticket lots.Scheduling)) v1 i
-          let i4 ← lift (UScalar.cast .U128 step1.share)
-          let v3 ←
-            if i4 >= postings.RATE
+        let records2 := index_mut_back t2
+        let t3 ← Slice.index_usize records2 i2
+        let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
+        let o ← postings.worth q quote
+        let value ←
+          match o with
+          | none => ok core.num.U64.MAX
+          | some value1 => ok value1
+        let o1 ← year.step_up cost value step1.share
+        let basis ←
+          match o1 with
+          | none => ok core.num.U64.MAX
+          | some basis1 => ok basis1
+        let o2 ← year.step_up t.metadata.cost quote step1.share
+        let cost1 ←
+          match o2 with
+          | none => ok core.num.U64.MAX
+          | some cost2 => ok cost2
+        let (t4, index_mut_back1) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            (lots.Ticket lots.Scheduling)) v i
+        let i3 ← lift (UScalar.cast .U128 step1.share)
+        let v2 ←
+          if i3 >= postings.RATE
+          then
+            if step1.start_day < t.metadata.day
             then
-              if step1.start_day < t.metadata.day
-              then
-                do
-                let v4 :=
-                  index_mut_back1
-                    { t4 with metadata := { t4.metadata with cost := cost1 } }
-                let (t5, index_mut_back2) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-                    lots.Scheduling)) v4 i
-                ok (index_mut_back2
-                  {
-                    t5
-                      with
-                      metadata := { t5.metadata with day := step1.start_day }
-                  })
-              else
-                ok (index_mut_back1
-                  { t4 with metadata := { t4.metadata with cost := cost1 } })
+              do
+              let v3 :=
+                index_mut_back1
+                  { t4 with metadata := { t4.metadata with cost := cost1 } }
+              let (t5, index_mut_back2) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  (lots.Ticket lots.Scheduling)) v3 i
+              ok (index_mut_back2
+                {
+                  t5
+                    with
+                    metadata := { t5.metadata with day := step1.start_day }
+                })
             else
               ok (index_mut_back1
                 { t4 with metadata := { t4.metadata with cost := cost1 } })
-          let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i3
-          let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
-          let s := index_mut_back2 t6
-          ok (v3, s)
+          else
+            ok (index_mut_back1
+              { t4 with metadata := { t4.metadata with cost := cost1 } })
+        let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i2
+        let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
+        let s := index_mut_back2 t6
+        ok (v2, s)
     let i3 ← i + 1#usize
-    ok (cont (v2, records1, i3))
-  else ok (done (v1, records))
+    ok (cont (v1, records1, i3))
+  else ok (done (v, records))
 
 /-- [books::lots::pass]: loop 1:
-    Source: 'src/lots.rs', lines 826:4-866:5
+    Source: 'src/lots.rs', lines 827:4-860:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop1
   {S : Type _} (InheritInst : lots.Inherit S)
-  (v : alloc.vec.Vec (lots.Ticket lots.Scheduling))
-  (v1 : alloc.vec.Vec (Array (Std.U64 × Std.U64) 2#usize)) (records : Slice S)
+  (v : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (records : Slice S)
   (died : Std.Usize) (steps : Array (Option lots.Step) 3#usize)
   (quote : Std.U64) (heir : Std.Usize) (i : Std.Usize) :
   Result ((alloc.vec.Vec (lots.Ticket lots.Scheduling)) × (Slice S))
   := do
   loop
-    (fun (v2, records1, i1) => lots.pass_loop1.body InheritInst v1 died steps
-      quote heir v2 records1 i1)
+    (fun (v1, records1, i1) => lots.pass_loop1.body InheritInst died steps
+      quote heir v1 records1 i1)
     (v, records, i)
 
 /-- [books::lots::pass]: loop body 2:
-    Source: 'src/lots.rs', lines 871:4-874:5
+    Source: 'src/lots.rs', lines 865:4-868:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop2.body
@@ -8343,7 +8267,7 @@ def lots.pass_loop2.body
       index.received))
 
 /-- [books::lots::pass]: loop 2:
-    Source: 'src/lots.rs', lines 871:4-874:5
+    Source: 'src/lots.rs', lines 865:4-868:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop2
@@ -8359,7 +8283,7 @@ def lots.pass_loop2
     (index, pool)
 
 /-- [books::lots::pass]: loop body 3:
-    Source: 'src/lots.rs', lines 826:4-866:5
+    Source: 'src/lots.rs', lines 827:4-860:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop3.body
@@ -8378,139 +8302,65 @@ def lots.pass_loop3.body
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
         lots.Scheduling)) index.lots i
     let step ← Array.index_usize steps t.holding
-    let unstepped ← match step with
-                      | none => ok true
-                      | some _ => ok false
-    let a ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array
-        (Std.U64 × Std.U64) 2#usize)) index.pools t.pool
-    let (i2, _) ← Array.index_usize a died
+    let i2 ← lots.shard t.pool
+    let (t1, index_mut_back) ← Slice.index_mut_usize records i2
+    let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
     let (v, records1) ←
-      if i2 = 0#u64
-      then
-        if unstepped
-        then ok (index.lots, records)
-        else
-          do
-          let i3 ← lots.shard t.pool
-          let (t1, index_mut_back) ← Slice.index_mut_usize records i3
-          let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
-          match step with
-          | none => let s := index_mut_back t2
-                    ok (index.lots, s)
-          | some step1 =>
-            let records2 := index_mut_back t2
-            let t3 ← Slice.index_usize records2 i3
-            let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
-            let o ← postings.worth q quote
-            let value ←
-              match o with
-              | none => ok core.num.U64.MAX
-              | some value1 => ok value1
-            let o1 ← year.step_up cost value step1.share
-            let basis ←
-              match o1 with
-              | none => ok core.num.U64.MAX
-              | some basis1 => ok basis1
-            let o2 ← year.step_up t.metadata.cost quote step1.share
-            let cost1 ←
-              match o2 with
-              | none => ok core.num.U64.MAX
-              | some cost2 => ok cost2
-            let (t4, index_mut_back1) ←
-              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                (lots.Ticket lots.Scheduling)) index.lots i
-            let i4 ← lift (UScalar.cast .U128 step1.share)
-            let v1 ←
-              if i4 >= postings.RATE
-              then
-                if step1.start_day < t.metadata.day
-                then
-                  do
-                  let v2 :=
-                    index_mut_back1
-                      { t4 with metadata := { t4.metadata with cost := cost1 }
-                      }
-                  let (t5, index_mut_back2) ←
-                    alloc.vec.Vec.index_mut
-                      (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-                      lots.Scheduling)) v2 i
-                  ok (index_mut_back2
-                    {
-                      t5
-                        with
-                        metadata := { t5.metadata with day := step1.start_day }
-                    })
-                else
-                  ok (index_mut_back1
-                    { t4 with metadata := { t4.metadata with cost := cost1 } })
-              else
-                ok (index_mut_back1
-                  { t4 with metadata := { t4.metadata with cost := cost1 } })
-            let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i3
-            let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
-            let s := index_mut_back2 t6
-            ok (v1, s)
-      else
+      match step with
+      | none => let s := index_mut_back t2
+                ok (index.lots, s)
+      | some step1 =>
         do
-        let i3 ← lots.shard t.pool
-        let (t1, index_mut_back) ← Slice.index_mut_usize records i3
-        let t2 ← InheritInst.pass_lot t1 t.holding t.slot died heir
-        match step with
-        | none => let s := index_mut_back t2
-                  ok (index.lots, s)
-        | some step1 =>
-          let records2 := index_mut_back t2
-          let t3 ← Slice.index_usize records2 i3
-          let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
-          let o ← postings.worth q quote
-          let value ←
-            match o with
-            | none => ok core.num.U64.MAX
-            | some value1 => ok value1
-          let o1 ← year.step_up cost value step1.share
-          let basis ←
-            match o1 with
-            | none => ok core.num.U64.MAX
-            | some basis1 => ok basis1
-          let o2 ← year.step_up t.metadata.cost quote step1.share
-          let cost1 ←
-            match o2 with
-            | none => ok core.num.U64.MAX
-            | some cost2 => ok cost2
-          let (t4, index_mut_back1) ←
-            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-              (lots.Ticket lots.Scheduling)) index.lots i
-          let i4 ← lift (UScalar.cast .U128 step1.share)
-          let v1 ←
-            if i4 >= postings.RATE
+        let records2 := index_mut_back t2
+        let t3 ← Slice.index_usize records2 i2
+        let (q, cost) ← InheritInst.lot_entry t3 heir t.holding t.slot
+        let o ← postings.worth q quote
+        let value ←
+          match o with
+          | none => ok core.num.U64.MAX
+          | some value1 => ok value1
+        let o1 ← year.step_up cost value step1.share
+        let basis ←
+          match o1 with
+          | none => ok core.num.U64.MAX
+          | some basis1 => ok basis1
+        let o2 ← year.step_up t.metadata.cost quote step1.share
+        let cost1 ←
+          match o2 with
+          | none => ok core.num.U64.MAX
+          | some cost2 => ok cost2
+        let (t4, index_mut_back1) ←
+          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+            (lots.Ticket lots.Scheduling)) index.lots i
+        let i3 ← lift (UScalar.cast .U128 step1.share)
+        let v1 ←
+          if i3 >= postings.RATE
+          then
+            if step1.start_day < t.metadata.day
             then
-              if step1.start_day < t.metadata.day
-              then
-                do
-                let v2 :=
-                  index_mut_back1
-                    { t4 with metadata := { t4.metadata with cost := cost1 } }
-                let (t5, index_mut_back2) ←
-                  alloc.vec.Vec.index_mut
-                    (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-                    lots.Scheduling)) v2 i
-                ok (index_mut_back2
-                  {
-                    t5
-                      with
-                      metadata := { t5.metadata with day := step1.start_day }
-                  })
-              else
-                ok (index_mut_back1
-                  { t4 with metadata := { t4.metadata with cost := cost1 } })
+              do
+              let v2 :=
+                index_mut_back1
+                  { t4 with metadata := { t4.metadata with cost := cost1 } }
+              let (t5, index_mut_back2) ←
+                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                  (lots.Ticket lots.Scheduling)) v2 i
+              ok (index_mut_back2
+                {
+                  t5
+                    with
+                    metadata := { t5.metadata with day := step1.start_day }
+                })
             else
               ok (index_mut_back1
                 { t4 with metadata := { t4.metadata with cost := cost1 } })
-          let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i3
-          let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
-          let s := index_mut_back2 t6
-          ok (v1, s)
+          else
+            ok (index_mut_back1
+              { t4 with metadata := { t4.metadata with cost := cost1 } })
+        let (t5, index_mut_back2) ← Slice.index_mut_usize records2 i2
+        let t6 ← InheritInst.step_lot t5 heir t.holding t.slot q basis
+        let s := index_mut_back2 t6
+        ok (v1, s)
     let i3 ← i + 1#usize
     ok (cont ({ index with lots := v }, records1, i3))
   else
@@ -8518,7 +8368,7 @@ def lots.pass_loop3.body
       index.received, records))
 
 /-- [books::lots::pass]: loop 3:
-    Source: 'src/lots.rs', lines 826:4-866:5
+    Source: 'src/lots.rs', lines 827:4-860:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop3
@@ -8536,7 +8386,7 @@ def lots.pass_loop3
     (index, records, i)
 
 /-- [books::lots::pass]: loop body 4:
-    Source: 'src/lots.rs', lines 871:4-874:5
+    Source: 'src/lots.rs', lines 865:4-868:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop4.body
@@ -8557,7 +8407,7 @@ def lots.pass_loop4.body
       index.received))
 
 /-- [books::lots::pass]: loop 4:
-    Source: 'src/lots.rs', lines 871:4-874:5
+    Source: 'src/lots.rs', lines 865:4-868:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop4
@@ -8573,7 +8423,7 @@ def lots.pass_loop4
     (index, pool)
 
 /-- [books::lots::pass]:
-    Source: 'src/lots.rs', lines 798:0-876:1
+    Source: 'src/lots.rs', lines 799:0-870:1
     Visibility: public -/
 def lots.pass
   {S : Type _} (InheritInst : lots.Inherit S) (PoolBookInst : lots.PoolBook S)
@@ -8588,7 +8438,7 @@ def lots.pass
     let (v, v1, a, i, i1, records1, gain) ←
       lots.pass_loop0 InheritInst index records died quote fx 0#i64 0#usize
     let (v2, records2) ←
-      lots.pass_loop1 InheritInst v v1 records1 died steps quote heir 0#usize
+      lots.pass_loop1 InheritInst v records1 died steps quote heir 0#usize
     let purchase ← lots.shard i
     let (t, index_mut_back) ← Slice.index_mut_usize records2 purchase
     let t1 ← InheritInst.retitle_to t lots.PURCHASE_HOLDING heir

@@ -5,11 +5,11 @@ public import Merrillfront.Simulator.Ledger.LotsPassBooks
 /-!
 # The walk over a death's lots
 
-`lots::pass` visits every ticket twice over (the code is generated with the same body in two
-loops, and the pass-then-maybe-step-up tail twice in each). The pieces here restate that body once:
-`passBranch` is what a ticket does when the decedent holds some of its pool, `tickBody` is one
-visit. `body_eq_tickBody` and `body3_eq_tickBody` say, by `rfl`, that the generated loop bodies
-are that, so one specification serves both loops.
+`lots::pass` visits every ticket, and passes every lot (the code is generated with the same body
+in two loops). The pieces here restate that body once: `passBranch` is the pass of a ticket's lot
+and the step-up its holding may have, `tickBody` is one visit. `body_eq_tickBody` and
+`body3_eq_tickBody` say that the generated loop bodies are that, so one specification serves both
+loops.
 -/
 
 @[expose] public section
@@ -18,7 +18,7 @@ namespace Merrillfront.Simulator.Ledger.Lots
 
 open Aeneas Aeneas.Std Aeneas.Std.Result Merrillfront Merrillfront.RustBooks Merrillfront.Monthly.Scheduled
 
-/-- What a ticket does when its pool has some of the decedent's units, or its holding is stepped. -/
+/-- What a ticket does: its lot is passed, and stepped up if its holding is. -/
 def passBranch (died : Usize) (_steps : Array (Option books.lots.Step) 3#usize) (quote : U64)
     (heir : Usize) (v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (records : Slice books.Books)
     (i : Usize) (t : books.lots.Ticket books.lots.Scheduling) (step : Option books.lots.Step) :
@@ -83,42 +83,36 @@ def passBranch (died : Usize) (_steps : Array (Option books.lots.Step) 3#usize) 
     ok (v3, s)
 
 /-- One visit to the ticket `t` at position `i` of `v1`. -/
-def tickBody (v : alloc.vec.Vec (Array (U64 × U64) 2#usize)) (died : Usize)
+def tickBody (died : Usize)
     (steps : Array (Option books.lots.Step) 3#usize) (quote : U64) (heir : Usize)
     (v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (records : Slice books.Books) (i : Usize)
     (t : books.lots.Ticket books.lots.Scheduling) :
     Result (alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling) × Slice books.Books) := do
   let step ← Array.index_usize steps t.holding
-  let unstepped ← match step with
-                    | none => ok true
-                    | some _ => ok false
-  let a ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (Array
-      (U64 × U64) 2#usize)) v t.pool
-  let (i2, _) ← Array.index_usize a died
-  if i2 = 0#u64
-  then
-    if unstepped
-    then ok (v1, records)
-    else passBranch died steps quote heir v1 records i t step
-  else passBranch died steps quote heir v1 records i t step
+  passBranch died steps quote heir v1 records i t step
 
-theorem body_eq_tickBody (v : alloc.vec.Vec (Array (U64 × U64) 2#usize)) (died : Usize)
+theorem body_eq_tickBody (died : Usize)
     (steps : Array (Option books.lots.Step) 3#usize) (quote : U64) (heir : Usize)
     (v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (records : Slice books.Books) (i : Usize) :
-    books.lots.pass_loop1.body inheritBook v died steps quote heir v1 records i = (do
+    books.lots.pass_loop1.body inheritBook died steps quote heir v1 records i = (do
       let i1 := alloc.vec.Vec.len v1
       if i < i1
       then
         let t ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (books.lots.Ticket
           books.lots.Scheduling)) v1 i
-        let (v2, records1) ← tickBody v died steps quote heir v1 records i t
+        let (v2, records1) ← tickBody died steps quote heir v1 records i t
         let i3 ← i + 1#usize
         ok (ControlFlow.cont (v2, records1, i3))
       else ok (ControlFlow.done (v1, records))) := by
   unfold books.lots.pass_loop1.body tickBody passBranch
   simp only [Aeneas.Std.bind_assoc]
-  rfl
+  congr 1
+  congr 1; funext t
+  congr 1; funext step
+  congr 1; funext i2
+  congr 1; funext x
+  obtain ⟨t1, back⟩ := x
+  exact (Aeneas.Std.bind_assoc ..).symm
 
 theorem body3_eq_tickBody (died : Usize)
     (steps : Array (Option books.lots.Step) 3#usize) (quote : U64) (heir : Usize)
@@ -129,7 +123,7 @@ theorem body3_eq_tickBody (died : Usize)
       then
         let t ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (books.lots.Ticket
           books.lots.Scheduling)) index.lots i
-        let (v, records1) ← tickBody index.pools died steps quote heir index.lots records i t
+        let (v, records1) ← tickBody died steps quote heir index.lots records i t
         let i3 ← i + 1#usize
         ok (ControlFlow.cont ({ index with lots := v }, records1, i3))
       else
@@ -137,7 +131,13 @@ theorem body3_eq_tickBody (died : Usize)
           index.received, records))) := by
   unfold books.lots.pass_loop3.body tickBody passBranch
   simp only [Aeneas.Std.bind_assoc]
-  rfl
+  congr 1
+  congr 1; funext t
+  congr 1; funext step
+  congr 1; funext i2
+  congr 1; funext x
+  obtain ⟨t1, back⟩ := x
+  exact (Aeneas.Std.bind_assoc ..).symm
 
 /-! ## What stays true while the lots are passed -/
 
@@ -623,34 +623,13 @@ theorem tickBody_spec {index : books.lots.Index} {shards : Slice books.Books} {b
     (v1 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (i : Usize)
     (t : books.lots.Ticket books.lots.Scheduling) (hv : v1.val[i.val]? = some t) (ht : t ∈ index.lots.val)
     (hT : (t.pool.val / 8, Acct.of t.holding, t.slot.val) ∉ T) :
-    tickBody index.pools died steps quote heir v1 recs i t ⦃ out =>
+    tickBody died steps quote heir v1 recs i t ⦃ out =>
       ∃ bm' e' k', BooksInv shards bs died.val heir.val index.pools.val.length D
           (insert (t.pool.val / 8, Acct.of t.holding, t.slot.val) T) out.2 bm' e' k' ∧
         (∀ n, (k' n 1 died.val).gain = (k n 1 died.val).gain) ∧ VecOk v1 out.1 i.val t ⦄ := by
-  obtain ⟨tshard, thold⟩ := inv.ticketShard t ht
-  obtain ⟨blk, hblk, hsec, hpool⟩ := inv.live t ht
+  obtain ⟨-, thold⟩ := inv.ticketShard t ht
   unfold tickBody
   step with Array.index_usize_spec steps t.holding (by simpa using thold) as ⟨step, hstep⟩
-  have hpass := passBranch_spec inv hd hheir fits steps bi v1 i t hv ht hT step
-  cases step with
-  | none =>
-    simp only [bind_ok]
-    step with alloc.vec.Vec.index_usize_spec index.pools t.pool (by simpa using hpool) as ⟨a, ha⟩
-    step with Array.index_usize_spec a died (by simpa using hd) as ⟨i2, c2, hi2⟩
-    by_cases h0 : i2 = 0#u64
-    · simp only [h0, ↓reduceIte]
-      exact (WP.spec_ok _).mpr ⟨bm, e, k, bi.mono (Set.subset_insert _ _), fun _ => rfl,
-        rfl, fun _ _ => rfl, t, hv, rfl, rfl, rfl, rfl⟩
-    · simp only [h0, ↓reduceIte]
-      exact hpass
-  | some s =>
-    simp only [bind_ok]
-    step with alloc.vec.Vec.index_usize_spec index.pools t.pool (by simpa using hpool) as ⟨a, ha⟩
-    step with Array.index_usize_spec a died (by simpa using hd) as ⟨i2, c2, hi2⟩
-    by_cases h0 : i2 = 0#u64
-    · simp only [h0, ↓reduceIte, Bool.false_eq_true]
-      exact hpass
-    · simp only [h0, ↓reduceIte]
-      exact hpass
+  exact passBranch_spec inv hd hheir fits steps bi v1 i t hv ht hT step
 
 end Merrillfront.Simulator.Ledger.Lots

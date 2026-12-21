@@ -417,9 +417,6 @@ impl Holdings {
         }
         let carry = vec![0, 0];
         for t in &mut self.lots {
-            if self.pools[t.pool][died].0 == 0 && inheritances[t.holding].is_none() {
-                continue;
-            }
             let r = Arc::make_mut(&mut self.records[shard(t.pool)].0);
             r.pass(t.holding, t.slot, died, &successors, &carry, &carry);
             // The US fraction counted for spouses can differ from either

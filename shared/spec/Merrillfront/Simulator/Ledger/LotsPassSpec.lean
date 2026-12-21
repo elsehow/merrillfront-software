@@ -42,7 +42,7 @@ theorem pass_eq (index : books.lots.Index) (records : Slice books.Books) (died :
       if ds then do
         let (v, v1, a, i, i1, records1, gain) ←
           books.lots.pass_loop0 inheritBook index records died quote fx 0#i64 0#usize
-        let (v2, records2) ← books.lots.pass_loop1 inheritBook v v1 records1 died steps quote heir 0#usize
+        let (v2, records2) ← books.lots.pass_loop1 inheritBook v records1 died steps quote heir 0#usize
         passTail heir v2 v1 a i i1 records2 gain
       else do
         let (v, v1, a, i, i1, records1) ←

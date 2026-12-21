@@ -793,8 +793,9 @@ fn sort_lots(list: &mut Vec<Ticket<Scheduling>>) {
 /// holdings `steps` name, and, when `deemed_sale`, sell the decedent's
 /// Canadian pools to the heir at the sleeve's integer `quote`, the exchange
 /// rate `fx`. Gives the Canadian gain of the deemed sale, in nominal
-/// Canadian cents. The pool cache is read as it stood before the death and
-/// refreshed only at the end.
+/// Canadian cents. Every lot is passed: one the decedent holds none of keeps
+/// its shares and costs and lists the decedent no more. The pool cache is
+/// read as it stood before the death and refreshed only at the end.
 pub fn pass<S: Inherit + PoolBook>(
     index: &mut Index,
     records: &mut [S],
@@ -826,41 +827,34 @@ pub fn pass<S: Inherit + PoolBook>(
     while i < index.lots.len() {
         let t = index.lots[i];
         let step = steps[t.holding];
-        let unstepped = match step {
-            Some(_) => false,
-            None => true,
-        };
-        if !(index.pools[t.pool][died].0 == 0 && unstepped) {
-            records[shard(t.pool)].pass_lot(t.holding, t.slot, died, heir);
-            // The US fraction counted for spouses can differ from either
-            // owner's contributions. Apply it to the combined lot basis.
-            match step {
-                Some(step) => {
-                    let (q, cost) = records[shard(t.pool)].lot_entry(heir, t.holding, t.slot);
-                    let value = match postings::worth(q, quote) {
-                        Some(value) => value,
-                        None => u64::MAX,
-                    };
-                    let basis = match step_up(cost, value, step.share) {
-                        Some(basis) => basis,
-                        None => u64::MAX,
-                    };
-                    // The new key: the cost of a share moves toward the quote by
-                    // the share, as the basis moves toward the value.
-                    index.lots[i].metadata.cost = match step_up(t.metadata.cost, quote, step.share)
-                    {
-                        Some(cost) => cost,
-                        None => u64::MAX,
-                    };
-                    // A whole step-up restarts the holding period at the inherited
-                    // start; the earlier of two days is the earlier of two dates.
-                    if step.share as u128 >= RATE && step.start_day < t.metadata.day {
-                        index.lots[i].metadata.day = step.start_day;
-                    }
-                    records[shard(t.pool)].step_lot(heir, t.holding, t.slot, q, basis);
+        records[shard(t.pool)].pass_lot(t.holding, t.slot, died, heir);
+        // The US fraction counted for spouses can differ from either
+        // owner's contributions. Apply it to the combined lot basis.
+        match step {
+            Some(step) => {
+                let (q, cost) = records[shard(t.pool)].lot_entry(heir, t.holding, t.slot);
+                let value = match postings::worth(q, quote) {
+                    Some(value) => value,
+                    None => u64::MAX,
+                };
+                let basis = match step_up(cost, value, step.share) {
+                    Some(basis) => basis,
+                    None => u64::MAX,
+                };
+                // The new key: the cost of a share moves toward the quote by
+                // the share, as the basis moves toward the value.
+                index.lots[i].metadata.cost = match step_up(t.metadata.cost, quote, step.share) {
+                    Some(cost) => cost,
+                    None => u64::MAX,
+                };
+                // A whole step-up restarts the holding period at the inherited
+                // start; the earlier of two days is the earlier of two dates.
+                if step.share as u128 >= RATE && step.start_day < t.metadata.day {
+                    index.lots[i].metadata.day = step.start_day;
                 }
-                None => {}
+                records[shard(t.pool)].step_lot(heir, t.holding, t.slot, q, basis);
             }
+            None => {}
         }
         i += 1;
     }

@@ -76,7 +76,7 @@ theorem tick_step {index : books.lots.Index} {shards : Slice books.Books} {bs : 
     {k k0 : ℕ → Fin 2 → ℕ → Change} {i : Usize}
     (st : TickState index shards bs died heir D v2 recs i.val k0 bm e k) (hi : i.val < index.lots.val.length)
     {t : books.lots.Ticket books.lots.Scheduling} (hv : v2.val[i.val]? = some t) :
-    tickBody index.pools died steps quote heir v2 recs i t ⦃ out =>
+    tickBody died steps quote heir v2 recs i t ⦃ out =>
       ∃ bm' e' k', TickState index shards bs died heir D out.1 out.2 (i.val + 1) k0 bm' e' k' ⦄ := by
   have ht : index.lots.val[i.val]? = some t := by rw [← st.rest i.val le_rfl]; exact hv
   have ht' : t ∈ index.lots.val := List.mem_of_getElem? ht
@@ -106,15 +106,14 @@ theorem TickState.start {index : books.lots.Index} {shards : Slice books.Books} 
   ⟨bi.mono (Set.empty_subset _), Nat.zero_le _, rfl, fun _ _ => rfl,
     fun _ t h => ⟨t, h, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
 
-/-- **The first loop over the tickets** (after a deemed sale: the tickets and the cache are the
-index's). -/
+/-- **The first loop over the tickets** (after a deemed sale: the tickets are the index's). -/
 theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
     {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize) {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (bi : BooksInv shards bs died.val heir.val index.pools.val.length D ∅ recs bm e k) :
-    books.lots.pass_loop1 inheritBook index.lots index.pools recs died steps quote heir 0#usize ⦃ out =>
+    books.lots.pass_loop1 inheritBook index.lots recs died steps quote heir 0#usize ⦃ out =>
       ∃ bm' e' k', TickState index shards bs died heir D out.1 out.2 index.lots.val.length k bm' e' k' ⦄ := by
   unfold books.lots.pass_loop1
   apply loop.spec_decr_nat

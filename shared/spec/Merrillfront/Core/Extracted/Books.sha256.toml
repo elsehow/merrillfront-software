@@ -6,5 +6,5 @@
 "src/postings.rs" = "aada7bf95ccd2555761085379741a3e18fda1a233f3ca7c4d17da8424621f846"
 "src/year.rs" = "8ead56a7b3f08b77491fc0a8c3f1eb580d6e1f3253a2b5c762f21a1d708952d1"
 "src/ledger.rs" = "d65b1e8f0b70d0c9f5c675e2d4a6f98c3a51d808fe7093e949ae2cc0d678320b"
-"src/lots.rs" = "81cfd1f58d2e663affed0cb917dc371fbc72cd5471d0386552a89a27b2abfde8"
-"../Merrillfront/Core/Extracted/Books.lean" = "0fec4881f43a4100d32865257c2e246053ec68f5aa6d9401bfda7a6fecd9828b"
+"src/lots.rs" = "0ca6d8bda330e2fe973a90a20fd1b7de5c5fbb7a4d8034d805051d5b6478d15c"
+"../Merrillfront/Core/Extracted/Books.lean" = "8334b5147a07c14632bfb7e65e6ff4f3987928d2df19caac47e79c13af35498b"
