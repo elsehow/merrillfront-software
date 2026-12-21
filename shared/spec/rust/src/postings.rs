@@ -23,6 +23,7 @@
     clippy::implicit_saturating_sub
 )]
 
+use crate::lots::Pick;
 use crate::rounding::nearest;
 
 pub const STOCK: usize = 0;
@@ -62,6 +63,12 @@ pub trait Lots {
     /// and give the cash of the trade: `worth` of the units sold.
     fn sell(&mut self, sleeve: usize, cents: u64, quote: u64, full: bool) -> u64;
     fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str>;
+    /// Sell the listed lots of a sleeve at `quote`, each a sale of its own, and
+    /// give the cash of the trades: each lot's `worth` of the units it gave,
+    /// added up. `None` if the list was not met as given; the sales made stay.
+    fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64>;
+    /// Buy `units` of a sleeve at `quote`, for the cents they are `worth`.
+    fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str>;
 }
 
 /// The rates one month's growth reads, over `RATE`: one plus the month's

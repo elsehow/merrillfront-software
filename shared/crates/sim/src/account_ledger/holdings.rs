@@ -8,7 +8,7 @@ use crate::{
     portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
     realization::{Inheritance, date_of, is_long_term},
 };
-use books::lots::{self, Index, Inherit, Intake, PoolBook, SaleBook, Terms, shard};
+use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, Terms, shard};
 #[cfg(test)]
 use books::lots::{Scheduling, Ticket};
 use books::postings::cost_of_a_share;
@@ -206,6 +206,30 @@ impl Holdings {
         bought
     }
 
+    /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
+    /// worth, its Canadian cost at the integer exchange rate `fx`, as one lot
+    /// of the purchase holding.
+    pub(super) fn buy_units(
+        &mut self,
+        units: u64,
+        quote: u64,
+        fx: u64,
+        date: Date,
+    ) -> Result<(), &'static str> {
+        let bought = lots::buy_units(
+            &mut self.index,
+            &mut self.records,
+            units,
+            quote,
+            fx,
+            day(date),
+        );
+        if bought.is_ok() {
+            self.marks.take();
+        }
+        bought
+    }
+
     /// Buy `amount` real dollars at a dollar `price` and a real `fx`.
     #[cfg(test)]
     pub(super) fn buy_real(
@@ -307,6 +331,37 @@ impl Holdings {
             quote,
             fx,
             full,
+            SaleDate(date),
+            gains,
+            rows,
+        );
+        // A sale that took any shares changed the totals.
+        if self.total_units() != held {
+            self.marks.take();
+        }
+        paid
+    }
+
+    /// Sell the listed lots at an integer `quote`, each a sale of its own paid
+    /// the worth of the units it gives, with the Canadian proceeds at the
+    /// integer exchange rate `fx`. Gives the cash of the trades, or `None` if
+    /// the list was not met as given; the sales made stay.
+    pub(super) fn sell_listed(
+        &mut self,
+        picks: &[Pick],
+        quote: u64,
+        fx: u64,
+        date: Date,
+        realized: (&mut Gains, &mut Rows),
+    ) -> Option<u64> {
+        let (gains, rows) = realized;
+        let held = self.total_units();
+        let paid = lots::sell_listed(
+            &mut self.index,
+            &mut self.records,
+            picks,
+            quote,
+            fx,
             SaleDate(date),
             gains,
             rows,
@@ -478,6 +533,43 @@ mod tests {
         assert_eq!(fork.index.totals, [(0, 0); 2]);
         check_marks(&opening);
         assert_eq!(opening.index.lots.len(), 84);
+    }
+
+    #[test]
+    fn a_listed_sale_and_a_purchase_by_units_keep_the_marks_current() {
+        let d = ymd(2026, 1, 1);
+        let mut h = Holdings::new(21, 8, &[[1., 0.], [0., 1.], [0.2, 0.8]]).unwrap();
+        for i in 0..12 {
+            h.acquire(i % 3, i % 21, d, 13. + i as f64, [i as f64, 10.])
+                .unwrap();
+        }
+        check_marks(&h);
+        let held = h.total_units();
+        let fifth = h.index.lots[5];
+        let whole = h.records[shard(fifth.pool)]
+            .0
+            .shares(fifth.holding, fifth.slot);
+        let picks = [
+            Pick { place: 0, units: 1 },
+            Pick {
+                place: 5,
+                units: whole,
+            },
+        ];
+        let quote = quote_of(1.25);
+        let (mut gains, mut sales) = (Gains::default(), Rows::default());
+        let paid = h.sell_listed(&picks, quote, rate_of(0.71), d, (&mut gains, &mut sales));
+        assert_eq!(
+            paid,
+            Some(worth(1, quote).unwrap() + worth(whole, quote).unwrap())
+        );
+        assert_eq!(h.index.lots.len(), 11);
+        assert_eq!(h.total_units(), held - 1 - whole);
+        check_marks(&h);
+        h.buy_units(whole / 3, quote, rate_of(0.73), d).unwrap();
+        assert_eq!(h.index.lots.len(), 12);
+        assert_eq!(h.total_units(), held - 1 - whole + whole / 3);
+        check_marks(&h);
     }
 
     fn us_basis_of_lots(h: &Holdings) -> i64 {

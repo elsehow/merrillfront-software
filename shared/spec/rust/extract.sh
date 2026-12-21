@@ -56,6 +56,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::year::deemed_gain \
     --start-from books::ledger::grow --start-from books::ledger::record_pay \
     --start-from books::ledger::record_income --start-from books::ledger::review \
+    --start-from books::ledger::execute \
     --start-from books::ledger::cashflow --start-from books::ledger::pay \
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::lots::liquidate --start-from books::lots::refresh_pool_entry \
@@ -67,6 +68,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from '{books::lots::PoolBook for _}::pool_entry' \
     --start-from '{books::lots::Intake for _}::slots' --start-from '{books::lots::Intake for _}::acquire' \
     --start-from books::lots::pass --start-from books::lots::open \
+    --start-from books::lots::sell_listed --start-from books::lots::buy_units \
     --start-from '{books::lots::Inherit for _}::deem' --start-from '{books::lots::Inherit for _}::pass_lot' \
     --start-from '{books::lots::Inherit for _}::lot_entry' --start-from '{books::lots::Inherit for _}::step_lot' \
     --start-from '{books::lots::Inherit for _}::retitle_to' \

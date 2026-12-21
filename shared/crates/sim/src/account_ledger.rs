@@ -58,7 +58,7 @@
 //! explicit input; nothing here describes a particular household.
 
 use books::ledger::{self, Annual, Assessor, Cash, Pay, State, Tallies, Tax as TaxBill, Who};
-use books::lots::PURCHASE_HOLDING;
+use books::lots::{PURCHASE_HOLDING, Pick};
 use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
@@ -156,6 +156,20 @@ impl Lots for Taxable<'_> {
 
     fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str> {
         self.books[sleeve].buy(cents, quote, self.fx, self.date)
+    }
+
+    fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64> {
+        self.books[sleeve].sell_listed(
+            picks,
+            quote,
+            self.fx,
+            self.date,
+            (&mut *self.gains, &mut *self.sales),
+        )
+    }
+
+    fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str> {
+        self.books[sleeve].buy_units(units, quote, self.fx, self.date)
     }
 }
 

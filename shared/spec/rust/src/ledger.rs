@@ -10,9 +10,10 @@
 //! iterator adapters; a fault leaves a function by `?`, never from a loop.
 #![allow(clippy::too_many_arguments)]
 
+use crate::lots::Pick;
 use crate::postings::{
     carry, draw, fee, grow as pay_out, index_bill, owe, payments, review_plan, spendable, trade,
-    Account, Fault, Lots, Rates, BOND, STOCK,
+    worth, Account, Fault, Lots, Rates, BOND, STOCK,
 };
 use crate::year::{
     accrue, add_canadian, add_pay, clear, credit, deflate_u, due, post_bill, tally_payouts, to_usd,
@@ -198,6 +199,147 @@ pub fn review<L: Lots>(
     let cost = fee(traded, fee_rate)?;
     cash.bill = owe(cash.bill, cost as i128);
     Ok(cost)
+}
+
+/// A review's order, as the household's rebalancing rule gives it.
+#[derive(Clone, Debug, Default)]
+pub struct Order {
+    /// The net cents each sheltered account's stock and bond sleeves change,
+    /// by account. The taxable account's row is zero.
+    pub plan: Vec<[i64; 2]>,
+    /// The taxable lots to sell, by sleeve: places in the sleeve's list, rising.
+    pub sales: [Vec<Pick>; 2],
+    /// The trading fee in nominal cents, paid from the taxable account's cash.
+    pub fee: u64,
+    /// The share units the taxable account buys, by sleeve.
+    pub buys: [u64; 2],
+}
+
+/// What the taxable lots traded when an order was executed, in cents by sleeve.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Executed {
+    pub sold: [u64; 2],
+    pub bought: [u64; 2],
+}
+
+/// Sell a sleeve's listed lots into the taxable account's cash, and give the
+/// cents they paid. (The lots are `sleeves` here: beside a `Pick` the
+/// translation would read a parameter `lots` as the module.)
+fn sell_picks<L: Lots>(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    sleeves: &mut L,
+    sleeve: usize,
+    picks: &[Pick],
+    quote: u64,
+) -> Result<u64, Fault> {
+    let paid = match sleeves.sell_listed(sleeve, picks, quote) {
+        Some(paid) => paid,
+        None => return Err(Fault::Range),
+    };
+    match accounts[taxable].cash.checked_add(paid) {
+        Some(v) => accounts[taxable].cash = v,
+        None => return Err(Fault::Range),
+    }
+    Ok(paid)
+}
+
+/// Buy `units` of a sleeve from the taxable account's cash, and give the
+/// cents they cost: what they are `worth` at `quote`.
+fn buy_whole<L: Lots>(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    lots: &mut L,
+    sleeve: usize,
+    units: u64,
+    quote: u64,
+) -> Result<u64, Fault> {
+    if units == 0 {
+        return Ok(0);
+    }
+    let cost = match worth(units, quote) {
+        Some(cost) => cost,
+        None => return Err(Fault::Range),
+    };
+    if accounts[taxable].cash < cost {
+        return Err(Fault::Range);
+    }
+    match lots.buy_units(sleeve, units, quote) {
+        Ok(()) => {}
+        Err(why) => return Err(Fault::Lots(why)),
+    }
+    accounts[taxable].cash -= cost;
+    Ok(cost)
+}
+
+/// A month's review of the allocation, executing the `order` the rebalancing
+/// rule gave, in this order: the month of the open tax balances is `month`; a
+/// plan longer than the accounts, or one that trades in the taxable account,
+/// is refused; the plan's trades in the sheltered accounts; the listed lots
+/// sold at `quote`, the stock's before the bond's, their cash joining the
+/// taxable account's; the fee taken from that cash; and the units bought from
+/// it, the bond's before the stock's, each costing what it is worth at
+/// `quote`. Cash that falls short of the fee or of a purchase is refused. An
+/// earlier step's changes stay when a later one gives out.
+pub fn execute<L: Lots>(
+    cash: &mut Cash,
+    who: &mut Who,
+    lots: &mut L,
+    taxable: usize,
+    month: usize,
+    quote: [u64; 2],
+    order: &Order,
+) -> Result<Executed, Fault> {
+    who.tax_month = month;
+    if order.plan.len() > cash.accounts.len() {
+        return Err(Fault::Range);
+    }
+    if taxable < order.plan.len()
+        && (order.plan[taxable][STOCK] != 0 || order.plan[taxable][BOND] != 0)
+    {
+        return Err(Fault::Range);
+    }
+    trade(&mut cash.accounts, taxable, lots, quote, &order.plan)?;
+    let stock_sold = sell_picks(
+        &mut cash.accounts,
+        taxable,
+        lots,
+        STOCK,
+        &order.sales[STOCK],
+        quote[STOCK],
+    )?;
+    let bond_sold = sell_picks(
+        &mut cash.accounts,
+        taxable,
+        lots,
+        BOND,
+        &order.sales[BOND],
+        quote[BOND],
+    )?;
+    if cash.accounts[taxable].cash < order.fee {
+        return Err(Fault::Range);
+    }
+    cash.accounts[taxable].cash -= order.fee;
+    let bond_bought = buy_whole(
+        &mut cash.accounts,
+        taxable,
+        lots,
+        BOND,
+        order.buys[BOND],
+        quote[BOND],
+    )?;
+    let stock_bought = buy_whole(
+        &mut cash.accounts,
+        taxable,
+        lots,
+        STOCK,
+        order.buys[STOCK],
+        quote[STOCK],
+    )?;
+    Ok(Executed {
+        sold: [stock_sold, bond_sold],
+        bought: [stock_bought, bond_bought],
+    })
 }
 
 /// Why a payment gave out.

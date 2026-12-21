@@ -535,6 +535,39 @@ pub fn buy<S: Intake + PoolBook>(
     )
 }
 
+/// Buy `units` of a sleeve at an integer `quote`, for the cents they are
+/// `worth`, its Canadian cost at the integer exchange rate `fx`, as one lot of
+/// the purchase holding.
+pub fn buy_units<S: Intake + PoolBook>(
+    index: &mut Index,
+    records: &mut [S],
+    units: u64,
+    quote: u64,
+    fx: u64,
+    day: u64,
+) -> Result<(), &'static str> {
+    if units == 0 {
+        return Ok(());
+    }
+    let Some(cents) = postings::worth(units, quote) else {
+        return Err("unrepresentable scheduled lot cost");
+    };
+    let Some(canadian) = convert(cents, fx) else {
+        return Err("unrepresentable scheduled lot cost");
+    };
+    let pool = index.purchase_pool;
+    receive(
+        index,
+        records,
+        PURCHASE_HOLDING,
+        pool,
+        day,
+        units,
+        [cents, canadian],
+        quote,
+    )
+}
+
 /// Whole share units held by both owners.
 pub fn total_units(index: &Index) -> u64 {
     index.totals[0].0 + index.totals[1].0
@@ -652,6 +685,84 @@ pub fn sell<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     match postings::worth(sold, quote) {
         Some(cents) => cents,
         None => u64::MAX,
+    }
+}
+
+/// One lot of a listed sale: its place in the sleeve's list (`Index::lots`,
+/// ascending in the sale order) and the share units to sell from it.
+#[derive(Clone, Copy, Debug)]
+pub struct Pick {
+    pub place: usize,
+    pub units: u64,
+}
+
+/// Sell the listed lots at an integer `quote`, with the Canadian proceeds at
+/// the integer exchange rate `fx`, recording each lot's gains. One pass over
+/// the sleeve's list: a pick sells its units from the lot at its place, and the
+/// picks are read in order, so their places must rise. Each lot is a sale of
+/// its own, paid `worth` of the units it gives; the cash is those amounts
+/// added up. A lot sold out leaves the list and the others keep their order.
+/// `None` if the list was not met as given: a place out of order or past the
+/// end, a pick of no units or of more than its lot holds, or cash that does
+/// not fit. The sales made stay.
+pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
+    index: &mut Index,
+    records: &mut [S],
+    picks: &[Pick],
+    quote: u64,
+    fx: u64,
+    terms: T,
+    gains: &mut Gains,
+    rows: &mut Rows,
+) -> Option<u64> {
+    let mut effects = Effects {
+        pools: core::mem::replace(&mut index.pools, Vec::new()),
+        totals: index.totals,
+        fx,
+        terms,
+        gains: *gains,
+        rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
+    };
+    let mut kept = Vec::with_capacity(index.lots.len());
+    let mut paid: u64 = 0;
+    let mut met = true;
+    let mut next: usize = 0;
+    let mut i: usize = 0;
+    while i < index.lots.len() {
+        let ticket = index.lots[i];
+        let mut gone = false;
+        if next < picks.len() && picks[next].place == i {
+            let units = picks[next].units;
+            next += 1;
+            match sell_lot(records, ticket.select(), 0, units, false, &quote) {
+                Some(sale) => {
+                    effects.observe(records, &ticket, sale.receipt);
+                    match paid.checked_add(quote.cents(0, sale.take)) {
+                        Some(sum) => paid = sum,
+                        None => met = false,
+                    }
+                    if sale.left != 0 {
+                        met = false;
+                    }
+                    gone = sale.exhausted;
+                }
+                None => met = false,
+            }
+        }
+        if !gone {
+            kept.push(ticket);
+        }
+        i += 1;
+    }
+    index.lots = kept;
+    index.pools = effects.pools;
+    index.totals = effects.totals;
+    *gains = effects.gains;
+    *rows = effects.rows;
+    if met && next == picks.len() {
+        Some(paid)
+    } else {
+        None
     }
 }
 

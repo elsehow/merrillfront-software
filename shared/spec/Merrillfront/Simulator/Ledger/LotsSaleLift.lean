@@ -262,10 +262,10 @@ else (`bound`, `worth`, the purchase, the sale's contract and entries) is proved
 theorem inheritingJournal_real {T : Type} {TI : books.lots.Terms T} {terms : T}
     {gains0 : Array (Array I64 3#usize) 2#usize}
     (hlong : ∀ day, ∃ b, TI.long terms day = Result.ok b)
-    (R : Reading J P Sec N) (pool : Fin 2 → ℕ) :
-    LotsJournal (inheritingLots (inheritingSell TI terms gains0)) inheritingUnits
+    (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (listed) :
+    LotsJournal (inheritingLots (inheritingSell TI terms gains0) listed) inheritingUnits
       (inheritingSpec (W := W) (Z := Z) R pool) :=
-  inheritingJournal R pool (inheritingSell TI terms gains0)
+  inheritingJournal R pool (inheritingSell TI terms gains0) listed
     (inheriting_sell hlong R pool) (inheriting_sell_entries hlong R pool)
 
 end SaleLift
