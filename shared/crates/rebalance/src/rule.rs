@@ -419,10 +419,65 @@ pub struct Basket {
 /// lots below the band or in the cash step. A lot with no whole share, held
 /// back by the gate or waiting for the long-term rate is passed over, not an
 /// end. A walk that stops because it has what it wants has not run out.
+///
+/// With each, the most dollars of sales a walk over that sleeve still wanted
+/// when it ran out, none when none ran out. The amounts tell a caller that
+/// offered only some lots how many more would do; they are not part of the
+/// basket's statement.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Exhausted {
     pub stock: bool,
     pub bonds: bool,
+    #[serde(skip)]
+    pub stock_usd: Decimal,
+    #[serde(skip)]
+    pub bonds_usd: Decimal,
+}
+
+/// Whether a walk over a sleeve's offered lots ran out, and the most dollars
+/// of sales one still wanted then.
+#[derive(Clone, Copy, Debug, Default)]
+struct Short {
+    ran_out: bool,
+    usd: Decimal,
+}
+
+impl Short {
+    /// A walk ran out still wanting `usd` dollars of sales.
+    fn wanted(&mut self, usd: Decimal) {
+        self.ran_out = true;
+        self.usd = self.usd.max(usd);
+    }
+
+    fn join(&mut self, other: Short) {
+        if other.ran_out {
+            self.wanted(other.usd);
+        }
+    }
+}
+
+impl Exhausted {
+    fn of(stock: Short, bonds: Short) -> Self {
+        Exhausted {
+            stock: stock.ran_out,
+            bonds: bonds.ran_out,
+            stock_usd: stock.usd,
+            bonds_usd: bonds.usd,
+        }
+    }
+
+    fn sleeves(self) -> [Short; 2] {
+        [
+            Short {
+                ran_out: self.stock,
+                usd: self.stock_usd,
+            },
+            Short {
+                ran_out: self.bonds,
+                usd: self.bonds_usd,
+            },
+        ]
+    }
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -635,8 +690,9 @@ struct Run<'a> {
     /// Whether the benchmark fund can be bought: when not, no stock is sold
     /// to buy it.
     exchange: bool,
-    /// Whether a walk of `closest` ran out of lots while it still wanted one.
-    ran_out: bool,
+    /// Whether a walk of `closest` ran out of lots while it still wanted one,
+    /// and what it still wanted.
+    ran_out: Short,
 }
 
 enum Pick {
@@ -832,7 +888,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             let Some(at) = self.closest(&mut walk) else {
-                self.ran_out = true;
+                self.ran_out.wanted(self.need - self.sold);
                 break;
             };
             let shares = shares_for(self.need - self.sold, self.held[at].price, self.left[&at]);
@@ -861,11 +917,11 @@ impl<'a> Run<'a> {
     fn raise(&mut self, wanted: Decimal) -> Decimal {
         let (mut walk, before) = (None, self.raised);
         while self.raised - before < wanted {
+            let still = wanted - (self.raised - before);
             let Some(at) = self.closest(&mut walk) else {
-                self.ran_out = true;
+                self.ran_out.wanted(still);
                 break;
             };
-            let still = wanted - (self.raised - before);
             let shares = shares_for(still, self.held[at].price, self.left[&at]);
             self.sell(at, shares, Reason::Cash);
         }
@@ -943,14 +999,15 @@ impl<'a> Run<'a> {
 
 /// Sell bond lots in the order given, each up to the whole shares in `left`:
 /// the least whole shares that cover `wanted` dollars. Returns the dollars
-/// sold, and sets `ran_out` when the lots end before they cover it.
+/// sold, and notes in `ran_out` what was still wanted when the lots end
+/// before they cover it.
 fn sell_bonds(
     bonds: &[&Lot],
     left: &mut [Decimal],
     wanted: Decimal,
     reason: Reason,
     sales: &mut Vec<Sale>,
-    ran_out: &mut bool,
+    ran_out: &mut Short,
 ) -> Decimal {
     let mut sold = Decimal::ZERO;
     for (lot, left) in bonds.iter().zip(left) {
@@ -973,7 +1030,9 @@ fn sell_bonds(
             reason,
         });
     }
-    *ran_out |= sold < wanted;
+    if sold < wanted {
+        ran_out.wanted(wanted - sold);
+    }
     sold
 }
 
@@ -1794,7 +1853,7 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
         at_marks: screen.held_back(&request),
         ..HeldByGate::default()
     };
-    let mut ran_out = Exhausted::default();
+    let mut ran_out = [Short::default(); 2];
     request.lots.retain(|lot| !held.at_marks.contains(&lot.lot));
     // A lot whose sale in the finished basket the loss check refuses is held
     // back too, and the basket is chosen again without it. Each round holds
@@ -1806,15 +1865,18 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
             .retain(|lot| !held.in_rounds.contains(&lot.lot));
         match choose(&request, &plan, &screen, &barred)? {
             Ok(mut basket) => {
-                basket.exhausted.stock |= ran_out.stock;
-                basket.exhausted.bonds |= ran_out.bonds;
+                let [mut stock, mut bonds] = basket.exhausted.sleeves();
+                stock.join(ran_out[0]);
+                bonds.join(ran_out[1]);
+                basket.exhausted = Exhausted::of(stock, bonds);
                 return Ok((basket, held));
             }
             Err(refused) => {
                 held.in_rounds.extend(refused.lots);
                 held.sold_in_rounds.extend(refused.sold);
-                ran_out.stock |= refused.exhausted.stock;
-                ran_out.bonds |= refused.exhausted.bonds;
+                let [stock, bonds] = refused.exhausted.sleeves();
+                ran_out[0].join(stock);
+                ran_out[1].join(bonds);
             }
         }
     }
@@ -2008,7 +2070,7 @@ fn choose(
     // keys tie.
     bonds.sort_by_cached_key(|lot| (unsigned(lot), lot.lot));
     let mut bonds_left: Vec<Decimal> = bonds.iter().map(|lot| lot.quantity.floor()).collect();
-    let mut bonds_ran_out = false;
+    let mut bonds_ran_out = Short::default();
     let bonds_sold = sell_bonds(
         &bonds,
         &mut bonds_left,
@@ -2112,7 +2174,7 @@ fn choose(
             sales: vec![],
             unreachable: BTreeSet::new(),
             exchange: buy_stock_fund,
-            ran_out: false,
+            ran_out: Short::default(),
         };
         if !request.review {
             break run;
@@ -2374,10 +2436,7 @@ fn choose(
         return Ok(Err(Refused {
             lots: refused,
             sold: sells.iter().map(|sale| sale.lot).collect(),
-            exhausted: Exhausted {
-                stock: run.ran_out,
-                bonds: bonds_ran_out,
-            },
+            exhausted: Exhausted::of(run.ran_out, bonds_ran_out),
         }));
     }
     screen.purchases_pass(request, &buys)?;
@@ -2507,9 +2566,6 @@ fn choose(
         outside_company_limit,
         held_back,
         barred: barred.to_vec(),
-        exhausted: Exhausted {
-            stock: run.ran_out,
-            bonds: bonds_ran_out,
-        },
+        exhausted: Exhausted::of(run.ran_out, bonds_ran_out),
     }))
 }

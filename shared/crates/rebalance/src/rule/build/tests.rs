@@ -787,15 +787,10 @@ fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
     // 3,550 is raised from the bond lot, which holds 9,025.
     let basket = propose(Request::single_company(household("0.65", false)).unwrap()).unwrap();
     assert!(basket.sells.iter().all(|sale| sale.lot == 7));
-    assert_eq!(
-        basket.exhausted,
-        Exhausted {
-            stock: false,
-            bonds: false
-        }
-    );
-    // With only 40 bond shares (2,000) the bonds run out and stock is sold
-    // for the rest; with no stock lot offered either, both run out.
+    assert_eq!(basket.exhausted, Exhausted::default());
+    // With only 40 bond shares (2,000) the bonds run out 1,550 short and
+    // stock is sold for the rest; with no stock lot offered either, both run
+    // out, the second time with the bond sale's commission still to raise.
     let mut facts = household("0.65", false);
     facts.lots[1].quantity = d("40");
     let basket = propose(Request::single_company(facts).unwrap()).unwrap();
@@ -804,7 +799,9 @@ fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
         basket.exhausted,
         Exhausted {
             stock: false,
-            bonds: true
+            bonds: true,
+            stock_usd: d("0"),
+            bonds_usd: d("1550")
         }
     );
     let mut facts = household("0.65", false);
@@ -815,7 +812,9 @@ fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
         basket.exhausted,
         Exhausted {
             stock: true,
-            bonds: true
+            bonds: true,
+            stock_usd: d("1551.9"),
+            bonds_usd: d("1551.9")
         }
     );
     assert!(basket.measures.cash_short_usd > Decimal::ZERO);
@@ -896,11 +895,11 @@ fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
                 else {
                     continue;
                 };
-                let exhausted = if bond {
-                    basket.exhausted.bonds
-                } else {
-                    basket.exhausted.stock
-                };
+                // A walk that ran out still wanted some sales; none that did not.
+                let ran = basket.exhausted;
+                assert_eq!(ran.stock, ran.stock_usd > Decimal::ZERO, "case {case}");
+                assert_eq!(ran.bonds, ran.bonds_usd > Decimal::ZERO, "case {case}");
+                let exhausted = if bond { ran.bonds } else { ran.stock };
                 let inside = basket
                     .sells
                     .iter()

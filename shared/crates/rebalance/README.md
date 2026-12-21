@@ -98,7 +98,10 @@ basket or in a basket the gate refused before it; a lot with no whole share,
 or held back by the gate, is passed over. `rule::propose_held` also names every
 lot a refused basket sold (`HeldByGate::sold_in_rounds`). A caller that offers
 only the lots nearest their cost learns from the two when lots it did not offer
-could have been sold.
+could have been sold. With each sleeve, `exhausted` carries the most dollars of
+sales a walk over it still wanted when it ran out (`stock_usd`, `bonds_usd`), so
+such a caller can offer enough more at once; the basket's JSON does not state
+them.
 
 - The section's settings in dollars (`min_cash_reserve`, `min_order_usd`,
   `fees.min_commission` and `fees.commission_per_share`) are multiplied by the

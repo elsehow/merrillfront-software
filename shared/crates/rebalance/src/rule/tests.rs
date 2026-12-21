@@ -1513,8 +1513,20 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
         };
         let refused = refused.lots;
         rounds += 1;
-        let whole = propose(serde_json::from_value(value.clone()).unwrap());
-        let without = propose(serde_json::from_value(not_offered(&value, &refused)).unwrap());
+        // The same basket, but for what the refused round's walks still
+        // wanted, which the caller's sizing hints count and the basket does
+        // not state.
+        let stated = |basket: Result<Basket, String>| {
+            basket.map(|mut basket| {
+                basket.exhausted.stock_usd = Decimal::ZERO;
+                basket.exhausted.bonds_usd = Decimal::ZERO;
+                basket
+            })
+        };
+        let whole = stated(propose(serde_json::from_value(value.clone()).unwrap()));
+        let without = stated(propose(
+            serde_json::from_value(not_offered(&value, &refused)).unwrap(),
+        ));
         assert_eq!(whole, without, "case {case}: {value}");
         if let Ok(basket) = whole {
             baskets += 1;
