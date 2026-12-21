@@ -563,6 +563,51 @@ fn whole_shares_that_leave_stock_short_of_the_destination_are_measured_exactly()
     assert_eq!(basket.measures.band_shortfall_usd, d("100"));
 }
 
+#[test]
+fn the_band_triggers_and_stops_to_the_cent() {
+    let asked = |stock: &str, bonds: &str| {
+        run(request(
+            holdings(&[("WORLD", "Equity", stock), ("BONDS", "Bond", bonds)]),
+            json!([]),
+        ))
+        .measures
+        .band_usd
+    };
+    // Of 10,000.00 the triggers are 7,800.00 and 8,200.00 and the destinations
+    // 7,900.00 and 8,100.00. Stock at a trigger stays; a cent past it goes to
+    // the destination.
+    assert_eq!(asked("8200.00", "1800.00"), Decimal::ZERO);
+    assert_eq!(asked("8200.01", "1799.99"), d("100.01"));
+    assert_eq!(asked("7800.00", "2200.00"), Decimal::ZERO);
+    assert_eq!(asked("7799.99", "2200.01"), d("100.01"));
+    // Of 10,000.01 the destinations are 7,900.0079 and 8,100.0081: the band
+    // asks for the next whole cent, 200.01 for a distance of 200.0019 above and
+    // of 200.0079 below.
+    assert_eq!(asked("8300.01", "1700.00"), d("200.01"));
+    assert_eq!(asked("7700.00", "2300.01"), d("200.01"));
+    // The household and its stock are read to the nearest cent: 8,200.004 of
+    // 10,000.004 is at the trigger, and 8,200.006 of 10,000.006 a cent past it.
+    assert_eq!(asked("8200.004", "1800.00"), Decimal::ZERO);
+    assert_eq!(asked("8200.006", "1800.00"), d("100.01"));
+}
+
+#[test]
+fn the_band_sells_whole_shares_that_cover_the_cents_it_asks() {
+    // Stock is 8,300.01 of 10,000.01, and the band asks 200.01. A share at
+    // 100.003 covers 100.003 of it: two shares are 200.006, short of the whole
+    // cent, so three are sold.
+    let basket = run(request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "4300.01"),
+            ("BONDS", "Bond", "1700"),
+        ]),
+        json!([lot(0, "EAST", "40", "100.003", "2000")]),
+    ));
+    assert_eq!(basket.measures.band_usd, d("200.01"));
+    assert_eq!(sold(&basket), [(0, d("3"), Reason::Band)]);
+}
+
 /// A small deterministic generator (SplitMix64), so that the property tests
 /// need no new dependency and replay the same cases every run.
 struct Rng(u64);

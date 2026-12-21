@@ -3,6 +3,7 @@
 //!
 //! One parser (`validated`) and one digest (`sha256`) serve every caller, so a
 //! program that records the digest can show another ran the same section.
+use books::basket::{MILLION, outside};
 use portfolio::units::exact_units;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,52 @@ impl Band {
             bound(self.upper_destination)?,
             bound(self.upper_trigger)?,
         ])
+    }
+
+    /// The cents of stock the band asks to sell and to buy, in that order, for
+    /// a household and its stock in whole cents; none when a bound is not a
+    /// whole number of millionths. This is the only band test.
+    ///
+    /// Stock above the upper trigger sells the least whole cents that bring it
+    /// to the upper destination or below; stock below the lower trigger buys
+    /// the least that bring it to the lower destination or above. Stock at a
+    /// trigger trades nothing. For bounds in order at most one of the two is
+    /// positive, and the shift into stock is `buy - sell`.
+    pub fn trade(&self, household_cents: u64, stock_cents: u64) -> Option<(u64, u64)> {
+        let [
+            lower_trigger,
+            lower_destination,
+            upper_destination,
+            upper_trigger,
+        ] = self.millionths()?;
+        let sell = if outside(household_cents, stock_cents, 0, upper_trigger) > 0 {
+            outside(household_cents, stock_cents, 0, upper_destination)
+        } else {
+            0
+        };
+        let buy = if outside(household_cents, stock_cents, lower_trigger, MILLION) > 0 {
+            outside(household_cents, stock_cents, lower_destination, MILLION)
+        } else {
+            0
+        };
+        Some((sell, buy))
+    }
+
+    /// The band for a month whose target is not the policy's: every bound
+    /// keeps its distance from the target, and is held within 0 to 1.
+    pub fn around(&self, policy_target: Decimal, month_target: Decimal) -> Band {
+        let moved = |bound: Decimal| {
+            bound
+                .saturating_sub(policy_target)
+                .saturating_add(month_target)
+                .clamp(Decimal::ZERO, Decimal::ONE)
+        };
+        Band {
+            lower_trigger: moved(self.lower_trigger),
+            lower_destination: moved(self.lower_destination),
+            upper_destination: moved(self.upper_destination),
+            upper_trigger: moved(self.upper_trigger),
+        }
     }
 }
 
@@ -208,4 +255,133 @@ pub fn check(rule: RebalancingRule) -> Result<Checked, String> {
         rebalancing_rule: rule,
         rebalancing_rule_sha256,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn d(text: &str) -> Decimal {
+        text.parse().unwrap()
+    }
+
+    fn band(bounds: [&str; 4]) -> Band {
+        Band {
+            lower_trigger: d(bounds[0]),
+            lower_destination: d(bounds[1]),
+            upper_destination: d(bounds[2]),
+            upper_trigger: d(bounds[3]),
+        }
+    }
+
+    fn bounds(band: &Band) -> [Decimal; 4] {
+        [
+            band.lower_trigger,
+            band.lower_destination,
+            band.upper_destination,
+            band.upper_trigger,
+        ]
+    }
+
+    #[test]
+    fn the_band_trades_past_a_trigger_and_to_the_destination_to_the_cent() {
+        let band = band(["0.78", "0.79", "0.81", "0.82"]);
+        // A household of 10,000.00: the triggers are 7,800.00 and 8,200.00, the
+        // destinations 7,900.00 and 8,100.00. Stock at a trigger stays.
+        assert_eq!(band.trade(1_000_000, 820_000), Some((0, 0)));
+        assert_eq!(band.trade(1_000_000, 820_001), Some((10_001, 0)));
+        assert_eq!(band.trade(1_000_000, 780_000), Some((0, 0)));
+        assert_eq!(band.trade(1_000_000, 779_999), Some((0, 10_001)));
+        assert_eq!(band.trade(1_000_000, 800_000), Some((0, 0)));
+        // A household of 10,000.01: the triggers are 7,800.0078 and 8,200.0082,
+        // the destinations 7,900.0079 and 8,100.0081. From 8,200.01 the distance
+        // down is 100.0019, and from 7,800.00 the distance up is 100.0079: each
+        // trade is the next whole cent.
+        assert_eq!(band.trade(1_000_001, 820_000), Some((0, 0)));
+        assert_eq!(band.trade(1_000_001, 820_001), Some((10_001, 0)));
+        assert_eq!(band.trade(1_000_001, 780_001), Some((0, 0)));
+        assert_eq!(band.trade(1_000_001, 780_000), Some((0, 10_001)));
+        // Nothing held, all stock and no stock.
+        assert_eq!(band.trade(0, 0), Some((0, 0)));
+        assert_eq!(band.trade(1_000_000, 1_000_000), Some((190_000, 0)));
+        assert_eq!(band.trade(1_000_000, 0), Some((0, 790_000)));
+    }
+
+    #[test]
+    fn the_trade_is_the_least_whole_cents_that_reach_the_destination() {
+        let band = band(["0.780001", "0.79", "0.8125", "0.823457"]);
+        let [
+            lower_trigger,
+            lower_destination,
+            upper_destination,
+            upper_trigger,
+        ] = bounds(&band);
+        for household in [
+            1_u64,
+            99,
+            100,
+            12_345,
+            1_000_000,
+            1_000_001,
+            987_654_321,
+            10_000_000_000_007,
+        ] {
+            let all = Decimal::from(household);
+            for bound in bounds(&band) {
+                let near = u64::try_from((bound * all).floor()).unwrap();
+                for stock in near.saturating_sub(3)..=(near + 3).min(household) {
+                    let held = Decimal::from(stock);
+                    let (sell, buy) = band.trade(household, stock).unwrap();
+                    assert_eq!(sell > 0, held > upper_trigger * all);
+                    assert_eq!(buy > 0, held < lower_trigger * all);
+                    if sell > 0 {
+                        assert_eq!(Decimal::from(sell), (held - upper_destination * all).ceil());
+                    }
+                    if buy > 0 {
+                        assert_eq!(Decimal::from(buy), (lower_destination * all - held).ceil());
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_bound_that_is_not_a_whole_number_of_millionths_has_no_trade() {
+        let band = band(["0.7800001", "0.79", "0.81", "0.82"]);
+        assert_eq!(band.trade(1_000_000, 900_000), None);
+    }
+
+    #[test]
+    fn a_band_around_another_target_keeps_its_distances_within_zero_to_one() {
+        let band = band(["0.78", "0.79", "0.81", "0.82"]);
+        let policy = d("0.8");
+        assert_eq!(bounds(&band.around(policy, policy)), bounds(&band));
+        let lower = band.around(policy, d("0.6"));
+        assert_eq!(bounds(&lower), [d("0.58"), d("0.59"), d("0.61"), d("0.62")]);
+        // The moved band is tested like any other: 6,200.01 of 10,000.00 is a
+        // cent above its upper trigger, 100.01 above its upper destination.
+        assert_eq!(lower.trade(1_000_000, 620_000), Some((0, 0)));
+        assert_eq!(lower.trade(1_000_000, 620_001), Some((10_001, 0)));
+        // A bound that would pass one or zero stops there, so a household that
+        // is all stock, or holds none, is inside.
+        let high = band.around(policy, d("0.995"));
+        assert_eq!(
+            bounds(&high),
+            [d("0.975"), d("0.985"), Decimal::ONE, Decimal::ONE]
+        );
+        assert_eq!(high.trade(1_000_000, 1_000_000), Some((0, 0)));
+        let low = band.around(policy, d("0.015"));
+        assert_eq!(
+            bounds(&low),
+            [Decimal::ZERO, d("0.005"), d("0.025"), d("0.035")]
+        );
+        assert_eq!(low.trade(1_000_000, 0), Some((0, 0)));
+        // A month's target with a fraction of a millionth leaves bounds the
+        // band cannot test.
+        assert_eq!(
+            band.around(policy, d("0.6000001"))
+                .trade(1_000_000, 620_001),
+            None
+        );
+    }
 }

@@ -111,6 +111,13 @@ was realized in the last 30 days`. Both windows come from
 [`books::basket`](../../spec/rust/src/basket.rs), proved equal to the 30 days of
 IRC section 1091 and ITA section 54 (and one more day).
 
+The band is tested in one place, `Band::trade`, by the proved `outside` of
+[`books::basket`](../../spec/rust/src/basket.rs), on the household and its stock
+rounded to whole cents. Stock above the upper trigger sells the least whole cents
+that bring it to the upper destination or below; stock below the lower trigger
+buys the least that bring it to the lower destination or above; stock at a
+trigger trades nothing. `measures.band_usd` is that amount.
+
 `measures.band_shortfall_usd` is a proved measure
 ([band measure proof](../../spec/Merrillfront/Household/BrokerBandMeasure.lean)):
 how far stock ends outside the band that applies after trading, in dollars. The

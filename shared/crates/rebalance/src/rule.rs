@@ -49,6 +49,7 @@ use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 mod tests;
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
+const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
 
 /// Company weights of one dollar, by company index.
 type Weights = Vec<(usize, Decimal)>;
@@ -147,7 +148,9 @@ pub struct Measures {
     pub drift_after_usd: Decimal,
     pub largest_excess_before: Option<Excess>,
     pub largest_excess_after: Option<Excess>,
-    /// Dollars the band asked to move.
+    /// Dollars the band asked to move: with the household and its stock
+    /// rounded to whole cents, the least whole cents that bring stock to the
+    /// destination.
     pub band_usd: Decimal,
     /// How far stock ends outside the band that applies after trading, in
     /// dollars: the destinations when stock opened outside the triggers, the
@@ -701,17 +704,15 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     let drift_before = drift(&gap);
     let largest_before = largest(&gap, &look.names);
 
-    let band = &request.rebalancing_rule.band;
-    let need = if stock > band.upper_trigger * household {
-        stock - band.upper_destination * household
-    } else {
-        Decimal::ZERO
-    };
-    let short = if stock < band.lower_trigger * household {
-        band.lower_destination * household - stock
-    } else {
-        Decimal::ZERO
-    };
+    // The band reads the household and its stock in whole cents, and asks for
+    // whole cents.
+    let (household_cents, stock_cents) = (cents(household)?, cents(stock)?);
+    let (sell, buy_stock) = request
+        .rebalancing_rule
+        .band
+        .trade(household_cents, stock_cents)
+        .ok_or(MILLIONTHS)?;
+    let (need, short) = (from_cents(sell), from_cents(buy_stock));
 
     // Step 1 below the band: bonds closest to their cost pay for the benchmark fund.
     let mut bond_sales = vec![];
@@ -966,10 +967,10 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         .rebalancing_rule
         .band
         .millionths()
-        .ok_or("a band bound is not a whole number of millionths")?;
+        .ok_or(MILLIONTHS)?;
     let band_shortfall = books::basket::band_shortfall(
-        cents(household)?,
-        cents(stock)?,
+        household_cents,
+        stock_cents,
         cents(stock_after)?,
         lower_trigger,
         lower_destination,
