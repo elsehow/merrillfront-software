@@ -679,9 +679,9 @@ fn a_lifes_windowed_baskets_are_the_full_lists() {
     for (life, invest_cash) in (0..4).flat_map(|life| [(life, false), (life, true)]) {
         let mut l = life_book(&mut Draws(0x11FE_0601 + life), 600, 60, invest_cash);
         // The Roths are in neither order, so each review buys their funds
-        // with their cash, and a loss on any pool lists their fund of the
-        // same sleeve: a review's sale of a lot at a gain at the marks and a
-        // loss after its commission is refused beside that purchase.
+        // with their cash, and a loss on any pool lists both their funds: a
+        // review's sale of a lot at a gain at the marks and a loss after its
+        // commission is refused beside that purchase.
         let pools = l.pool_names.clone();
         let section = &mut l.rules.rebalancing_rule;
         // A narrow band, so most reviews trade.
@@ -693,10 +693,7 @@ fn a_lifes_windowed_baskets_are_the_full_lists() {
         section.sheltered.sell_stock_order = section.sheltered.buy_stock_order.clone();
         section.replacements = pools
             .into_iter()
-            .map(|pool| {
-                let fund = if pool == "BONDS" { "AGG" } else { "WORLD" };
-                (pool, [fund.to_string()].into())
-            })
+            .map(|pool| (pool, ["WORLD".to_string(), "AGG".to_string()].into()))
             .collect();
         let mut checked = Checked::default();
         live_checked(&mut l, 0x11FE_5EE1 + life, 400, false, Some(&mut checked));
