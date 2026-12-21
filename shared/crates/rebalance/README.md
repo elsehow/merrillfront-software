@@ -77,6 +77,48 @@ The request's `review` says whether the run reviews the mix. Both are required.
 
 The review below holds the basket to the same cash to keep.
 
+Sheltered accounts. The request's `sheltered` lists every sheltered account of
+the household as `{account, name, stock: {symbol, value_usd}, bond: {symbol,
+value_usd}, cash_usd, last_bought: {stock, bond}}`: one stock fund, one bond
+fund and cash, at the marks, and the day the account last bought each fund (or
+null when it bought none; both are required, so an omission is stated).
+`account` is the caller's reference and is returned unchanged. The section's
+`sheltered` orders name the accounts the rule may exchange:
+`sell_stock_order` is used above the band and `buy_stock_order` below it; an
+account may be in both, and the taxable account is always last and not listed.
+Accounts in neither order are only counted. With both orders empty, the
+default, nothing is exchanged.
+
+- A review first runs the sheltered step, before any taxable trade: the proved
+  `postings::review_plan` of the [specification's
+  postings](../../spec/rust/src/postings.rs) on the exchangeable accounts in
+  whole cents (at the quote `PAR`, which makes a share unit a cent), with no
+  taxable row and no floor, for the band's whole shift. Each account's cash is
+  swept into its bond fund, then the shift is filled account by account in the
+  order's sequence, each as far as its stock (above the band) or its bonds and
+  cash (below) reach. Proved of that plan: no exchange passes what the account
+  holds, every exchange has the shift's sign, an account gets any only when
+  every one before it is filled, and what is left is no larger than the shift.
+- So an exchangeable account's cash is always invested: in its stock fund as
+  far as the band asks, otherwise in its bond fund. Inside the band, and in an
+  account the active order does not name, it all goes to the bond fund.
+- The taxable band then acts only on what is left of the shift. Each company
+  moves by its weight in the exchanging account's stock fund, and the
+  household's stock by the stock exchanged, for the company limit, the excess,
+  spare cash and the measures.
+- `basket.exchanges` lists each account the step changes as `{account, name,
+  stock_usd, bond_usd, cash_usd}`, signed: the stock fund and bond fund bought
+  (negative: sold) and the change in cash. The household carries them out; the
+  broker cannot. `measures.sheltered_usd` is the stock they move, negative when
+  out of stock. `measures.band_usd` is still the band's whole shift.
+- A run with `review` false exchanges nothing.
+- The request is refused when a sheltered fund is not among the projection's
+  holdings at least at the value the accounts state (as stock for the stock
+  fund, not as stock for the bond fund), when the accounts' cash is more than
+  the projection's cash, when an order names an account the request does not
+  state or names one twice, when an account's name or reference is given twice,
+  and when a last purchase is dated after the order.
+
 The request carries `schema_version`, `as_of`, the account's USD cash
 (`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
 null); the cash needed beyond the reserve (`cash_needed_usd`) and whether the
@@ -88,7 +130,8 @@ not be sold; an index out of range or repeated is refused); the policy's
 reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
 `sheltered` and `replacements`; every field is required and an unknown one is
 refused); the two purchase funds as `{mark, asset_class, exposure}`;
-`recent_losses` and `non_tradable`; the company evidence (`composition`, whose projection is the
+`recent_losses` and `non_tradable`; the sheltered accounts (`sheltered`, above);
+the company evidence (`composition`, whose projection is the
 rule's household and whose limit is the rule's company limit); and the tax
 context or null. The basket lists sales with their reason, purchases, stocks
 held back for the long-term rate, companies still outside the limit and symbols
@@ -97,9 +140,8 @@ review below, of the sales and purchases the basket lists, at the funds' marks.
 A rejected receipt is returned with the basket; the caller decides what to do
 with it. The basket carries `rebalancing_rule_sha256`, the digest of the section it
 ran under. The operation `rebalancing_rule` takes a section alone and replies with
-the validated section and its digest. Any `sheltered` account is refused until the
-rule supports it, and `invest_cash: true` needs a `target` that is a whole number of
-millionths; the mandate's target and benchmark fund
+the validated section and its digest. `invest_cash: true` needs a `target` that is a
+whole number of millionths; the mandate's target and benchmark fund
 must equal the section's `target` and `stock_fund`. The broker's settings are
 described in `broker/docs/rebalance-cli.md`.
 
@@ -155,26 +197,38 @@ or, for a Canadian loss, of its pool.
 
 The rule runs the same checks itself, through one set of conversions
 ([`gate.rs`](src/gate.rs)) that the review uses too, so no caller has a basket
-without them:
+without them. The purchases are the two funds and every fund the sheltered step
+buys (a positive entry of its plan), each security once and none in a Canadian
+pool; the acquisitions include each sheltered account's `last_bought`. So
+`replacements` must relate each sheltered fund to the taxable securities it
+replaces.
 
-1. A fund the rule can buy in this run that the purchase check refuses stops the rule:
+1. A fund the rule can buy in this run, or that the sheltered step buys, that
+   the purchase check refuses stops the rule:
    `<symbol> cannot be bought: it is not tradable` for one in `non_tradable`, and
    `<symbol> cannot be bought before <day>: ...` for one with a loss, on it or on
    a security that lists it under `replacements`, realized in the last 30 days.
-   The day is the first on which the check accepts it.
+   The day is the first on which the check accepts it. A sheltered purchase is
+   named `<symbol> in <account>`.
 2. An offered lot is held back when the loss check refuses a sale of it alone at
-   the marks beside both funds (beside no fund, in a run that can buy nothing):
+   the marks beside both funds and the sheltered purchases (beside those
+   purchases alone, in a run that can buy nothing):
    it is at a loss in US dollars at the marks, or
    in Canadian dollars at the marks against any of its three Canadian costs, and
    its symbol, a symbol `replacements` lists under it or (for a Canadian loss)
    its Canadian pool is a fund the run can buy or was acquired by any lot of the
-   account within the 31-day screening window of the order (tested by the proved
-   `near`).
+   account, or last bought by a sheltered account, within the 31-day screening
+   window of the order (tested by the proved `near`).
 3. The finished basket is checked on the rule's own cents (each sale's gross
    and commission as the books post them and its share of the lot's cost)
-   beside what it buys. A basket the checks refuse is not returned: the
+   beside what it buys and what the sheltered step buys. A basket the checks refuse is not returned: the
    proposal stops with `no basket: the sale of <symbol> lot <n> is at a loss
    after its commission, and ...`.
+
+The review is given the same sheltered facts: `propose` passes each exchange as
+signed dollars of each fund, and each sheltered account's last purchases, so its
+purchase and loss checks count them as the rule did, and its company review
+takes the exchanges in as trades.
 
 Both windows come from
 [`books::basket`](../../spec/rust/src/basket.rs), proved equal to the 30 days of

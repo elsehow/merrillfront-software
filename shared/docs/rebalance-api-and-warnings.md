@@ -74,6 +74,26 @@ allocation and cost metrics, the rounded verification receipt and composition
 evidence. `review_plan` adds the broker execution checks. A proposal is not order
 authority.
 
+## Sheltered accounts
+
+The request states every sheltered account in `sheltered`: one stock fund and
+one bond fund with their values, cash, and the day each fund was last bought (or
+null; both are required). The policy's `rebalancing_rule.sheltered` names, in
+order, the accounts the rule may exchange: `sell_stock_order` above the band,
+`buy_stock_order` below. Both empty, the default, exchanges nothing; accounts
+in neither order are only counted.
+
+A review exchanges inside those accounts before any taxable trade, by the proved
+`postings::review_plan`, and the taxable steps act on what is left of the band's
+shift. A consequence: an exchangeable account's cash is always invested, in its
+stock fund as far as the band asks and otherwise in its bond fund. The basket
+lists the exchanges for the household to carry out (`exchanges`, with
+`measures.sheltered_usd`); the broker cannot make them. They are purchases and
+acquisitions to the wash-sale checks of the rule and of the review, so the
+policy's `replacements` must relate each sheltered fund to the taxable
+securities it replaces. Sheltered purchases the household does not report, such
+as payroll contributions, are not seen.
+
 Tax context is richer than a jurisdiction enum. The joint US/Canadian adapter
 reports country effects before credits and retains assumptions; it is not a
 complete household tax validation.

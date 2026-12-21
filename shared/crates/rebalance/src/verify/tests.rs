@@ -18,6 +18,8 @@ fn example() -> Value {
         "fees": {"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.01", "limit_buffer": "0.01"},
         "reported": {"gross_gains": "0", "gross_losses": "50"},
         "recent_losses": {},
+        "sheltered_trades": [],
+        "sheltered_acquisitions": [],
         "replacement_groups": {},
         "non_tradable": [],
         "composition": null,
@@ -516,6 +518,73 @@ fn a_recent_loss_on_a_security_that_lists_the_purchase_bars_it_one_way_only() {
     assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
     let r = with_group(json!({}));
     assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+}
+
+#[test]
+fn the_review_counts_the_sheltered_purchases_and_last_purchases() {
+    // The basket sells OLD at a loss and buys ALT; a sheltered account trades too.
+    let with = |trades: Value, acquisitions: Value| {
+        let mut v = example();
+        v["sheltered_trades"] = trades;
+        v["sheltered_acquisitions"] = acquisitions;
+        check(v)
+    };
+    let r = with(json!([]), json!([]));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // A sheltered purchase of OLD stands beside the loss; a sale of it does not.
+    let r = with(json!([{"symbol": "OLD", "delta_usd": "300"}]), json!([]));
+    assert!(
+        r.violations
+            .iter()
+            .any(|v| v.message == "OLD is both loss-sold and bought"),
+        "{:?}",
+        r.violations
+    );
+    let r = with(json!([{"symbol": "OLD", "delta_usd": "-300"}]), json!([]));
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // A sheltered purchase of a symbol OLD lists is barred the same way.
+    let mut v = example();
+    v["sheltered_trades"] = json!([{"symbol": "KIN", "delta_usd": "45.5"}]);
+    v["replacement_groups"] = json!({"OLD": ["KIN"]});
+    assert!(violation(&check(v), "wash_sale"));
+    // A sheltered account's last purchase of OLD ten days ago bars the loss;
+    // one two months ago does not.
+    let r = with(
+        json!([]),
+        json!([{"symbol": "OLD", "acquired": "2026-11-05"}]),
+    );
+    assert!(
+        r.violations
+            .iter()
+            .any(|v| v.message
+                == "Known recent purchases restrict a loss sale of OLD (source lot 0)"),
+        "{:?}",
+        r.violations
+    );
+    let r = with(
+        json!([]),
+        json!([{"symbol": "OLD", "acquired": "2026-09-15"}]),
+    );
+    assert!(!violation(&r, "wash_sale"), "{:?}", r.violations);
+    // A recent loss on KIN refuses a sheltered purchase of it, named as such;
+    // ALT bought by the basket and the account is one purchase.
+    let mut v = example();
+    v["recent_losses"] = json!({"KIN": ["2026-11-01"]});
+    v["sheltered_trades"] =
+        json!([{"symbol": "ALT", "delta_usd": "12"}, {"symbol": "KIN", "delta_usd": "45.5"}]);
+    let r = check(v);
+    assert!(
+        r.violations
+            .iter()
+            .any(|v| v.message == "Recent loss sale restricts buying KIN"),
+        "{:?}",
+        r.violations
+    );
+    assert!(!violation(&r, "order_match"), "{:?}", r.violations);
+    // A sheltered purchase dated after the order is refused as input.
+    let mut v = example();
+    v["sheltered_acquisitions"] = json!([{"symbol": "OLD", "acquired": "2026-11-16"}]);
+    assert!(finalize(serde_json::from_value(v).unwrap()).is_err());
 }
 
 #[test]

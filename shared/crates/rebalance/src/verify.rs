@@ -37,6 +37,13 @@ pub struct Request {
     pub(crate) fees: Fees,
     pub(crate) reported: Reported,
     pub(crate) recent_losses: BTreeMap<String, Vec<NaiveDate>>,
+    /// The rule's sheltered exchanges, as signed dollars of each fund. A
+    /// positive one is a purchase the wash-sale checks count; all of them join
+    /// the company review.
+    pub(crate) sheltered_trades: Vec<ShelteredTrade>,
+    /// Each sheltered account's last purchase of each fund: acquisitions the
+    /// loss check counts.
+    pub(crate) sheltered_acquisitions: Vec<Acquired>,
     pub(crate) replacement_groups: BTreeMap<String, BTreeSet<String>>,
     pub(crate) non_tradable: BTreeSet<String>,
     pub(crate) composition: Option<composition::OptimizerRequest>,
@@ -90,6 +97,20 @@ pub(crate) struct Order {
     pub(crate) limit: Decimal,
     pub(crate) limit_value: Decimal,
     pub(crate) exposure: Weights,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ShelteredTrade {
+    pub(crate) symbol: String,
+    pub(crate) delta_usd: Decimal,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Acquired {
+    pub(crate) symbol: String,
+    pub(crate) acquired: NaiveDate,
 }
 
 #[derive(Deserialize)]
@@ -234,6 +255,14 @@ fn check_domain(r: &Request) -> Result<(), String> {
     }) || [r.reported.gross_gains, r.reported.gross_losses]
         .iter()
         .any(|v| !nonnegative(*v))
+        || r.sheltered_trades.len() > 10_000
+        || r.sheltered_acquisitions.len() > 10_000
+        || r.sheltered_trades
+            .iter()
+            .any(|t| t.symbol.is_empty() || !money(t.delta_usd))
+        || r.sheltered_acquisitions
+            .iter()
+            .any(|a| a.symbol.is_empty() || !valid_date(a.acquired) || a.acquired > r.as_of)
     {
         return Err("invalid amount, share count or exposure in the emitted basket".into());
     }
@@ -528,6 +557,7 @@ fn check_composition(r: &Request, cost: Decimal, out: &mut Receipt) {
                 .iter()
                 .map(|o| (&o.symbol, o.mark * Decimal::from(o.shares))),
         )
+        .chain(r.sheltered_trades.iter().map(|t| (&t.symbol, t.delta_usd)))
         .map(|(symbol, delta_usd)| composition::Trade {
             symbol: domain::symbol::Symbol::new(symbol.as_str()),
             delta_usd,

@@ -254,8 +254,9 @@ The Rust parser (`finplan-rebalance`, operation `rebalancing_rule`) reads it, re
 an unknown or missing key, and returns it with its SHA-256; Python keeps that mapping
 and sends it unchanged, so the broker holds no copy of a setting. There are no
 defaults. The mandate must state the same `target` and benchmark fund as the section.
-`sheltered` is not yet supported: the parser refuses any account in either
-`sheltered` order. `invest_cash: true` needs a `target` that is a whole number of
+The two `sheltered` orders name the accounts that exchange stock and bonds before
+the taxable account trades; this command gives the rule no sheltered accounts, so
+leave both orders empty here. `invest_cash: true` needs a `target` that is a whole number of
 millionths.
 
 ```yaml

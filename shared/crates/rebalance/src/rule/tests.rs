@@ -30,6 +30,7 @@ fn request(holdings: Value, lots: Value) -> Value {
         "other_acquisitions": [],
         "recent_losses": {},
         "non_tradable": [],
+        "sheltered": [],
         "rebalancing_rule": {
             "schema_version": 1, "target": "0.8",
             "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
@@ -459,7 +460,7 @@ fn malformed_requests_are_refused() {
     assert!(refuse(
         &|v| v["rebalancing_rule"]["stock_fund"] = json!("EAST")
     ));
-    // A setting with no behaviour yet cannot be switched on.
+    // An order names only a sheltered account the request states.
     assert!(refuse(
         &|v| v["rebalancing_rule"]["sheltered"]["buy_stock_order"] = json!(["IRA"])
     ));
@@ -1127,8 +1128,9 @@ fn screened(rng: &mut Rng) -> Value {
 }
 
 /// The two proved checks of a basket, with every integer made here from the
-/// request and the basket: all the lots, whenever acquired, and nothing of
-/// the gate's own conversions.
+/// request and the basket: all the lots, whenever acquired, each sheltered
+/// account's last purchases, the purchases of the basket and of its
+/// exchanges, and nothing of the gate's own conversions.
 fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize)) {
     use crate::cash_rows::{Schedule, Sold, sale_rows};
     use books::basket::{
@@ -1177,6 +1179,21 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
         pool: pool(&other.pool),
         day: day(other.acquired),
     }));
+    for account in &request.sheltered {
+        let last = &account.last_bought;
+        for (symbol, acquired) in [
+            (&account.stock.symbol, last.stock),
+            (&account.bond.symbol, last.bond),
+        ] {
+            if let Some(acquired) = acquired {
+                lots.push(HeldLot {
+                    security: security(symbol),
+                    pool: pool(&None),
+                    day: day(acquired),
+                });
+            }
+        }
+    }
     let schedule = Schedule {
         min_commission: section.fees.min_commission,
         commission_per_share: section.fees.commission_per_share,
@@ -1224,7 +1241,7 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
             }
         })
         .collect();
-    let buys: Vec<Bought> = basket
+    let mut buys: Vec<Bought> = basket
         .buys
         .iter()
         .map(|buy| {
@@ -1261,8 +1278,32 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
             }
         }
     }
+    for exchange in &basket.exchanges {
+        let account = request
+            .sheltered
+            .iter()
+            .find(|account| account.account == exchange.account)
+            .unwrap();
+        for (symbol, delta) in [
+            (&account.stock.symbol, exchange.stock_usd),
+            (&account.bond.symbol, exchange.bond_usd),
+        ] {
+            if delta > Decimal::ZERO {
+                buys.push(Bought {
+                    security: security(symbol),
+                    pool: pool(&None),
+                });
+            }
+        }
+    }
     let barred: Vec<usize> = request.non_tradable.iter().map(|s| security(s)).collect();
-    let bought: Vec<usize> = buys.iter().map(|buy| buy.security).collect();
+    // A security bought in two accounts is one purchase to the purchase check.
+    let mut bought: Vec<usize> = vec![];
+    for buy in &buys {
+        if !bought.contains(&buy.security) {
+            bought.push(buy.security);
+        }
+    }
     let today = day(request.as_of);
     (
         check_losses(&sales, &lots, &buys, &related, today, SCREENING_DAYS),
@@ -1278,7 +1319,8 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
     for case in 0..4_000 {
         let value = screened(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
-        held += usize::from(!Screen::new(&request).held_back(&request).is_empty());
+        let plan = sheltered_plan(&request).unwrap();
+        held += usize::from(!Screen::new(&request, &plan).held_back(&request).is_empty());
         match propose(serde_json::from_value(value.clone()).unwrap()) {
             Ok(basket) => {
                 baskets += 1;
@@ -2015,7 +2057,8 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
         // could sell has been sold.
         if measures.cash_short_usd > Decimal::ZERO {
             let mut rest: Request = serde_json::from_value(value.clone()).unwrap();
-            let kept_back = Screen::new(&rest).held_back(&rest);
+            let plan = sheltered_plan(&rest).unwrap();
+            let kept_back = Screen::new(&rest, &plan).held_back(&rest);
             rest.lots.retain(|lot| !kept_back.contains(&lot.lot));
             let (wait, _) = waiting(&rest).unwrap();
             for lot in rest.lots.iter().filter(|lot| !wait.contains(&lot.lot)) {
@@ -2066,4 +2109,743 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
         invested > 500 && cash_runs > 1_000 && cash_run_purchases > 150,
         "{invested} invested, {cash_runs} cash runs of which {cash_run_purchases} bought"
     );
+}
+
+/// A sheltered account: its stock fund and bond fund with their values, and
+/// its cash, with no purchase on record.
+fn account(
+    reference: usize,
+    name: &str,
+    stock: (&str, &str),
+    bond: (&str, &str),
+    cash: &str,
+) -> Value {
+    json!({"account": reference, "name": name,
+           "stock": {"symbol": stock.0, "value_usd": stock.1},
+           "bond": {"symbol": bond.0, "value_usd": bond.1},
+           "cash_usd": cash, "last_bought": {"stock": null, "bond": null}})
+}
+
+/// The household's holdings: the taxable account's rows and every sheltered
+/// account's funds and cash, one row a symbol and class.
+fn household(taxable: &[(&str, &str, &str)], accounts: &Value) -> Value {
+    let mut rows: Vec<(String, String, Decimal)> = vec![];
+    let mut add = |symbol: &str, class: &str, value: Decimal| match rows
+        .iter_mut()
+        .find(|row| row.0 == symbol && row.1 == class)
+    {
+        Some(row) => row.2 += value,
+        None => rows.push((symbol.into(), class.into(), value)),
+    };
+    for (symbol, class, value) in taxable {
+        add(symbol, class, d(value));
+    }
+    for account in accounts.as_array().unwrap() {
+        let figure = |value: &Value| d(value.as_str().unwrap());
+        add(
+            account["stock"]["symbol"].as_str().unwrap(),
+            "Equity",
+            figure(&account["stock"]["value_usd"]),
+        );
+        add(
+            account["bond"]["symbol"].as_str().unwrap(),
+            "Bond",
+            figure(&account["bond"]["value_usd"]),
+        );
+        add("USD", "Cash", figure(&account["cash_usd"]));
+    }
+    rows.iter()
+        .filter(|row| row.2 > Decimal::ZERO || row.1 != "Cash")
+        .map(|(symbol, class, value)| json!({"symbol": symbol, "asset_class": class, "value_usd": value.to_string()}))
+        .collect()
+}
+
+/// An invented policy of 60 percent stock, traded below 55 percent to 57 and
+/// above 66 percent to 63, with its own sale prices.
+fn sixty(value: &mut Value) {
+    value["projection"]["allocation"] =
+        json!({"equity": "0.6", "bond": "0.4", "reit": "0", "cash": "0"});
+    let section = &mut value["rebalancing_rule"];
+    section["target"] = json!("0.6");
+    section["band"] = json!({"lower_trigger": "0.55", "lower_destination": "0.57",
+                             "upper_destination": "0.63", "upper_trigger": "0.66"});
+    section["max_gain_per_excess"] = json!("0.3");
+    section["min_excess_share"] = json!("0.15");
+}
+
+/// A household under the sixty-percent policy with these taxable holdings and
+/// lots, these sheltered accounts and these orders.
+fn sheltered(
+    taxable: &[(&str, &str, &str)],
+    lots: Value,
+    accounts: Value,
+    buy: &[&str],
+    sell: &[&str],
+) -> Value {
+    let mut value = request(household(taxable, &accounts), lots);
+    sixty(&mut value);
+    value["sheltered"] = accounts;
+    value["rebalancing_rule"]["sheltered"] =
+        json!({"buy_stock_order": buy, "sell_stock_order": sell});
+    value
+}
+
+fn exchanged(basket: &Basket) -> Vec<(usize, &str, Decimal, Decimal, Decimal)> {
+    basket
+        .exchanges
+        .iter()
+        .map(|e| {
+            (
+                e.account,
+                e.name.as_str(),
+                e.stock_usd,
+                e.bond_usd,
+                e.cash_usd,
+            )
+        })
+        .collect()
+}
+
+/// Stock is 8,500 of 11,500 (about 73.9 percent): above the upper trigger of
+/// 66 percent, the band sells 1,255 to reach 63 percent, 7,245. The RRSP holds
+/// EAST, all company c; the TFSA holds the benchmark WORLD.
+fn above(world: &str, tfsa_world: &str, tfsa_notes: &str, sell: &[&str]) -> Value {
+    sheltered(
+        &[("WORLD", "Equity", world), ("BONDS", "Bond", "1000")],
+        json!([lot(
+            0,
+            "WORLD",
+            &(d(world) / d("50")).to_string(),
+            "50",
+            "4000"
+        )]),
+        json!([
+            account(3, "RRSP", ("EAST", "2000"), ("NOTES", "1000"), "500"),
+            account(8, "TFSA", ("WORLD", tfsa_world), ("NOTES", tfsa_notes), "0")
+        ]),
+        &[],
+        sell,
+    )
+}
+
+#[test]
+fn above_the_band_the_sheltered_accounts_sell_stock_first_in_their_order() {
+    // The TFSA first: it holds 1,500 of stock, enough for the whole 1,255, and
+    // the RRSP only sweeps its 500 of cash into its bond fund. Nothing is left
+    // for the taxable account.
+    let basket = run(above("5000", "1500", "500", &["TFSA", "RRSP"]));
+    assert_eq!(
+        exchanged(&basket),
+        [
+            (3, "RRSP", Decimal::ZERO, d("500"), d("-500")),
+            (8, "TFSA", d("-1255"), d("1255"), Decimal::ZERO)
+        ]
+    );
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    let measures = &basket.measures;
+    assert_eq!(
+        (measures.band_usd, measures.sheltered_usd),
+        (d("1255"), d("-1255"))
+    );
+    assert_eq!(measures.stock_after_usd, d("7245"));
+    assert_eq!(measures.band_shortfall_usd, Decimal::ZERO);
+    // The benchmark leaves every company where it was against its target:
+    // company c is still 1,600 above.
+    assert_eq!(measures.drift_before_usd, d("1600"));
+    assert_eq!(measures.drift_after_usd, d("1600"));
+    // The RRSP first: its EAST is sold, and its cash and the proceeds buy NOTES.
+    // Company c falls by the 1,255 sold and rises by its fifth of the 1,255
+    // less in stock: 1,600 - 1,255 + 251.
+    let basket = run(above("5000", "1500", "500", &["RRSP", "TFSA"]));
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("-1255"), d("1755"), d("-500"))]
+    );
+    assert_eq!(basket.measures.drift_after_usd, d("596"));
+    assert_eq!(
+        basket.measures.largest_excess_after,
+        Some(Excess {
+            company: "co:c".into(),
+            usd: d("596")
+        })
+    );
+}
+
+#[test]
+fn the_taxable_band_acts_only_on_what_the_sheltered_accounts_leave() {
+    // The TFSA holds 700 of stock: the taxable account sells the other 555, in
+    // 12 whole shares of WORLD at 50. With no order it sells all 1,255, in 26.
+    let basket = run(above("5800", "700", "500", &["TFSA"]));
+    assert_eq!(
+        exchanged(&basket),
+        [(8, "TFSA", d("-700"), d("700"), Decimal::ZERO)]
+    );
+    assert_eq!(sold(&basket), [(0, d("12"), Reason::Band)]);
+    assert_eq!(basket.measures.sheltered_usd, d("-700"));
+    assert_eq!(basket.measures.band_usd, d("1255"));
+    // The bond purchase is the 555 the band still asked for: 22 shares at 25,
+    // and the other 50 of the 600 buys one share of WORLD.
+    assert_eq!(bought(&basket), [("BONDS", d("22")), ("WORLD", d("1"))]);
+    let alone = run(above("5800", "700", "500", &[]));
+    assert!(alone.exchanges.is_empty());
+    assert_eq!(alone.measures.sheltered_usd, Decimal::ZERO);
+    assert_eq!(sold(&alone), [(0, d("26"), Reason::Band)]);
+}
+
+/// Stock is 5,000 of 11,000 (about 45.5 percent): below the lower trigger of
+/// 55 percent, the band buys 1,270 to reach 57 percent, 6,270.
+fn below(buy: &[&str]) -> Value {
+    sheltered(
+        &[("WORLD", "Equity", "3000"), ("BONDS", "Bond", "3000")],
+        json!([bond(0, "120", "3000")]),
+        json!([
+            account(3, "RRSP", ("EAST", "1000"), ("NOTES", "1500"), "500"),
+            account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "1000"), "0")
+        ]),
+        buy,
+        &[],
+    )
+}
+
+#[test]
+fn below_the_band_the_sheltered_accounts_buy_stock_with_cash_and_bonds_in_their_order() {
+    // The RRSP's 500 of cash and 770 of its bonds buy the whole 1,270 of EAST.
+    let basket = run(below(&["RRSP", "TFSA"]));
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("1270"), d("-770"), d("-500"))]
+    );
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(basket.measures.stock_after_usd, d("6270"));
+    // The TFSA first: all 1,000 of its bonds, then 270 of the RRSP's; the
+    // RRSP's other 230 of cash buys its bond fund.
+    let basket = run(below(&["TFSA", "RRSP"]));
+    assert_eq!(
+        exchanged(&basket),
+        [
+            (3, "RRSP", d("270"), d("230"), d("-500")),
+            (8, "TFSA", d("1000"), d("-1000"), Decimal::ZERO)
+        ]
+    );
+    // An account named in an order only for the other direction is not
+    // exchanged, but its cash is still invested.
+    let basket = run(sheltered(
+        &[("WORLD", "Equity", "3000"), ("BONDS", "Bond", "3000")],
+        json!([bond(0, "120", "3000")]),
+        json!([
+            account(3, "RRSP", ("EAST", "1000"), ("NOTES", "1500"), "500"),
+            account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "1000"), "0")
+        ]),
+        &["TFSA"],
+        &["RRSP"],
+    ));
+    assert_eq!(
+        exchanged(&basket),
+        [
+            (3, "RRSP", Decimal::ZERO, d("500"), d("-500")),
+            (8, "TFSA", d("1000"), d("-1000"), Decimal::ZERO)
+        ]
+    );
+    // The taxable bonds pay for the other 270, in 11 shares at 25, and buy
+    // WORLD, which the TFSA buys too: the gate checks it once.
+    assert_eq!(sold(&basket), [(0, d("11"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("WORLD", d("5"))]);
+}
+
+#[test]
+fn inside_the_band_an_exchangeable_account_only_invests_its_cash_in_its_bond_fund() {
+    // Stock is 7,000 of 11,000 (about 63.6 percent), inside the band.
+    let basket = run(sheltered(
+        &[("WORLD", "Equity", "4000"), ("BONDS", "Bond", "2000")],
+        json!([]),
+        json!([
+            account(3, "RRSP", ("EAST", "2000"), ("NOTES", "1000"), "500"),
+            account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "500"), "0")
+        ]),
+        &["RRSP"],
+        &["RRSP", "TFSA"],
+    ));
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", Decimal::ZERO, d("500"), d("-500"))]
+    );
+    assert_eq!(basket.measures.band_usd, Decimal::ZERO);
+    assert_eq!(basket.measures.sheltered_usd, Decimal::ZERO);
+    // A run that is not a review does not exchange.
+    let mut value = above("5000", "1500", "500", &["TFSA", "RRSP"]);
+    value["review"] = json!(false);
+    assert!(run(value).exchanges.is_empty());
+}
+
+/// An invented household under the sixty-percent policy with up to three
+/// sheltered accounts, each in an order or not, with or without purchases on
+/// record, and the lots, relations and losses `screened` makes, some of them
+/// on the sheltered funds.
+fn sheltered_book(rng: &mut Rng) -> Value {
+    let mut value = screened(rng);
+    let pick = |rng: &mut Rng, from: &[&str]| {
+        from[rng.between(0, from.len() as u64 - 1) as usize].to_string()
+    };
+    let as_of = NaiveDate::from_ymd_opt(2026, 6, 30).unwrap();
+    let money = |rng: &mut Rng, ceiling: u64| {
+        Decimal::new(rng.between(0, ceiling * 100) as i64, 2).to_string()
+    };
+    let names = ["RRSP", "TFSA", "LIRA"];
+    let mut accounts = vec![];
+    for (at, name) in names.iter().enumerate().take(rng.between(0, 3) as usize) {
+        let mut row = account(
+            at + 1,
+            name,
+            (&pick(rng, &["WORLD", "EAST"]), &money(rng, 4_000)),
+            (&pick(rng, &["BONDS", "NOTES"]), &money(rng, 4_000)),
+            &if rng.between(0, 1) == 0 {
+                "0".to_string()
+            } else {
+                money(rng, 900)
+            },
+        );
+        for fund in ["stock", "bond"] {
+            if rng.between(0, 2) == 0 {
+                row["last_bought"][fund] =
+                    json!((as_of - chrono::Duration::days(rng.between(0, 60) as i64)).to_string());
+            }
+        }
+        accounts.push(row);
+    }
+    let accounts = json!(accounts);
+    let taxable = [
+        ("WORLD", money(rng, 6_000)),
+        ("EAST", money(rng, 2_500)),
+        ("AAA", money(rng, 1_200)),
+    ];
+    let bonds = money(rng, 6_000);
+    let mut rows: Vec<(&str, &str, &str)> = taxable
+        .iter()
+        .map(|(symbol, value)| (*symbol, "Equity", value.as_str()))
+        .collect();
+    rows.push(("BONDS", "Bond", &bonds));
+    value["projection"]["holdings"] = household(&rows, &accounts);
+    sixty(&mut value);
+    let order = |rng: &mut Rng| -> Vec<&str> {
+        let mut chosen: Vec<&str> = names
+            .iter()
+            .take(accounts.as_array().unwrap().len())
+            .copied()
+            .filter(|_| rng.between(0, 2) > 0)
+            .collect();
+        if chosen.len() > 1 && rng.between(0, 1) == 0 {
+            chosen.reverse();
+        }
+        chosen
+    };
+    value["rebalancing_rule"]["sheltered"] =
+        json!({"buy_stock_order": order(rng), "sell_stock_order": order(rng)});
+    value["sheltered"] = accounts;
+    if rng.between(0, 1) == 0 {
+        let key = pick(rng, &["EAST", "WORLD", "AAA", "BONDS", "NOTES"]);
+        let listed = pick(rng, &["EAST", "WORLD", "BONDS", "NOTES"]);
+        value["rebalancing_rule"]["replacements"][key] = json!([listed]);
+    }
+    if rng.between(0, 9) == 0 {
+        let day = (as_of - chrono::Duration::days(rng.between(0, 40) as i64)).to_string();
+        value["recent_losses"] = json!({pick(rng, &["EAST", "NOTES", "AAA"]): [day]});
+    }
+    value
+}
+
+#[test]
+fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_laws() {
+    use books::postings::{Account, review_plan};
+    use portfolio::units::cents;
+    let mut rng = Rng(61);
+    let (mut planned, mut moved, mut short_of_bound, mut remainders) = (0, 0, 0, 0);
+    for case in 0..6_000 {
+        let value = sheltered_book(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        if validate(&request).is_err() {
+            continue;
+        }
+        let plan = sheltered_plan(&request).unwrap();
+        // The same figures, made here: the exchangeable accounts in the
+        // request's order, in cents, and the band's shift on the household.
+        let order = &request.rebalancing_rule.sheltered;
+        let exchangeable: Vec<usize> = (0..request.sheltered.len())
+            .filter(|at| {
+                let name = &request.sheltered[*at].name;
+                order.buy_stock_order.contains(name) || order.sell_stock_order.contains(name)
+            })
+            .collect();
+        if exchangeable.is_empty() {
+            assert!(plan.rows.is_empty() && plan.moved == 0, "case {case}");
+            continue;
+        }
+        planned += 1;
+        let accounts: Vec<Account> = exchangeable
+            .iter()
+            .map(|at| {
+                let a = &request.sheltered[*at];
+                Account {
+                    cash: cents(a.cash_usd).unwrap(),
+                    units: [
+                        cents(a.stock.value_usd).unwrap(),
+                        cents(a.bond.value_usd).unwrap(),
+                    ],
+                }
+            })
+            .collect();
+        let (mut household, mut stock) = (Decimal::ZERO, Decimal::ZERO);
+        for holding in &request.projection.holdings {
+            household += holding.value_usd.amount();
+            if holding.asset_class == AssetClass::Equity {
+                stock += holding.value_usd.amount();
+            }
+        }
+        let (sell, buy) = request
+            .rebalancing_rule
+            .band
+            .trade(cents(household).unwrap(), cents(stock).unwrap())
+            .unwrap();
+        let shift = buy as i64 - sell as i64;
+        let place = |names: &[String]| -> Vec<usize> {
+            names
+                .iter()
+                .map(|name| {
+                    exchangeable
+                        .iter()
+                        .position(|at| request.sheltered[*at].name == *name)
+                        .unwrap()
+                })
+                .collect()
+        };
+        let (buys, sells) = (
+            place(&order.buy_stock_order),
+            place(&order.sell_stock_order),
+        );
+        let rows = review_plan(
+            &accounts,
+            accounts.len(),
+            [0, 0],
+            [crate::policy::PAR; 2],
+            0,
+            shift,
+            &buys,
+            &sells,
+        )
+        .unwrap();
+        let expected: Vec<(usize, [i64; 2], u64)> = exchangeable
+            .iter()
+            .zip(&rows)
+            .zip(&accounts)
+            .filter(|((_, row), _)| **row != [0, 0])
+            .map(|((at, row), account)| (*at, *row, account.cash))
+            .collect();
+        assert_eq!(plan.rows, expected, "case {case}: {value}");
+        // The proved laws, read off the plan: every cent of cash is invested,
+        // no exchange passes what the account holds or goes against the shift,
+        // and an account gets any only when every one before it is filled.
+        let active = if shift > 0 { &buys } else { &sells };
+        let bound = |j: usize| -> i64 {
+            let a = &accounts[j];
+            if shift > 0 {
+                (a.units[1] + a.cash) as i64
+            } else {
+                -(a.units[0] as i64)
+            }
+        };
+        let mut total = 0;
+        for (j, row) in rows.iter().enumerate() {
+            let a = &accounts[j];
+            let e = row[0];
+            assert_eq!(row[0] + row[1], a.cash as i64, "case {case}: {value}");
+            assert!(
+                -(a.units[0] as i64) <= e && e <= (a.units[1] + a.cash) as i64,
+                "case {case}"
+            );
+            assert!(e == 0 || (e > 0) == (shift > 0), "case {case}: {value}");
+            assert!(e == 0 || active.contains(&j), "case {case}: {value}");
+            total += e;
+        }
+        for (position, j) in active.iter().enumerate() {
+            if rows[*j][0] != 0 {
+                for earlier in &active[..position] {
+                    assert_eq!(rows[*earlier][0], bound(*earlier), "case {case}: {value}");
+                }
+            }
+        }
+        let rest = shift - total;
+        assert_eq!(plan.moved, total, "case {case}");
+        assert!(
+            rest == 0 || (rest > 0) == (shift > 0),
+            "case {case}: {value}"
+        );
+        assert!(rest.abs() <= shift.abs(), "case {case}: {value}");
+        if rest != 0 {
+            remainders += 1;
+            for j in active {
+                assert_eq!(rows[*j][0], bound(*j), "case {case}: {value}");
+            }
+        }
+        moved += usize::from(total != 0);
+        short_of_bound += usize::from(rest == 0 && total != 0);
+        // The basket reports the plan, and leaves the remainder to the taxable band.
+        if let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) {
+            let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
+                .rows
+                .iter()
+                .map(|(at, row, cash)| {
+                    (
+                        request.sheltered[*at].account,
+                        signed(row[0]),
+                        signed(row[1]),
+                        -from_cents(*cash),
+                    )
+                })
+                .collect();
+            let listed: Vec<_> = basket
+                .exchanges
+                .iter()
+                .map(|e| (e.account, e.stock_usd, e.bond_usd, e.cash_usd))
+                .collect();
+            assert_eq!(listed, reported, "case {case}: {value}");
+            assert_eq!(basket.measures.sheltered_usd, signed(total), "case {case}");
+            assert_eq!(
+                basket.measures.band_usd,
+                from_cents(sell + buy),
+                "case {case}"
+            );
+            if rest == 0 {
+                assert!(
+                    basket.sells.iter().all(|s| s.reason != Reason::Band),
+                    "case {case}: {value}"
+                );
+            }
+        }
+    }
+    println!(
+        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder"
+    );
+    assert!(
+        planned > 2_000 && moved > 1_000 && short_of_bound > 300 && remainders > 300,
+        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder"
+    );
+}
+
+/// The household above its band with one EAST lot at a loss on offer in the
+/// taxable account, beside WORLD at a gain. Stock is 8,500 of 12,300; the band
+/// sells 751, of which the TFSA's 700 of WORLD, when it is in the order, pay
+/// for 700 of NOTES. The RRSP is never in an order.
+fn loss_beside(sell: &[&str], replacements: Value, rrsp_bought_notes: Option<&str>) -> Value {
+    let mut rrsp = account(3, "RRSP", ("EAST", "2000"), ("NOTES", "1000"), "500");
+    rrsp["last_bought"]["bond"] = json!(rrsp_bought_notes);
+    let mut value = sheltered(
+        &[
+            ("WORLD", "Equity", "4500"),
+            ("EAST", "Equity", "1300"),
+            ("BONDS", "Bond", "1000"),
+        ],
+        json!([
+            lot(0, "EAST", "26", "50", "1600"),
+            lot(1, "WORLD", "90", "50", "4000")
+        ]),
+        json!([
+            rrsp,
+            account(8, "TFSA", ("WORLD", "700"), ("NOTES", "1300"), "0")
+        ]),
+        &[],
+        sell,
+    );
+    value["rebalancing_rule"]["replacements"] = replacements;
+    value
+}
+
+fn sells_lot(value: Value, at: usize) -> bool {
+    run(value).sells.iter().any(|sale| sale.lot == at)
+}
+
+#[test]
+fn a_taxable_loss_beside_a_related_sheltered_purchase_or_recent_one_is_held_back() {
+    let related = || json!({"EAST": ["NOTES"]});
+    // The EAST lot is the cheapest excess: with nothing related it is sold.
+    assert!(sells_lot(loss_beside(&["TFSA"], json!({}), None), 0));
+    // The TFSA buys NOTES in this plan, which EAST lists: the loss is held
+    // back, and the band's last 51 come from WORLD.
+    let basket = run(loss_beside(&["TFSA"], related(), None));
+    assert_eq!(sold(&basket), [(1, d("2"), Reason::Band)]);
+    assert_eq!(
+        exchanged(&basket),
+        [(8, "TFSA", d("-700"), d("700"), Decimal::ZERO)]
+    );
+    // With no order nothing is bought in a sheltered account, and it is sold.
+    assert!(sells_lot(loss_beside(&[], related(), None), 0));
+    // An account that is only counted bought NOTES ten days before the order:
+    // held back. Forty-one days before is outside the window.
+    assert!(!sells_lot(
+        loss_beside(&[], related(), Some("2026-06-20")),
+        0
+    ));
+    assert!(sells_lot(
+        loss_beside(&[], related(), Some("2026-05-20")),
+        0
+    ));
+    // The relation is read from the loss's listing only.
+    assert!(sells_lot(
+        loss_beside(&["TFSA"], json!({"NOTES": ["EAST"]}), None),
+        0
+    ));
+}
+
+#[test]
+fn a_sheltered_purchase_after_a_related_recent_loss_refuses_the_basket_naming_the_day_it_frees() {
+    let because = "a loss on it, or on a security that lists it as a replacement, \
+                   was realized in the last 30 days";
+    // A loss on EAST, which lists NOTES, was realized twelve days before the order.
+    let lost = |sell: &[&str]| {
+        let mut value = loss_beside(sell, json!({"EAST": ["NOTES"]}), None);
+        value["recent_losses"] = json!({"EAST": ["2026-06-18"]});
+        value
+    };
+    assert_eq!(
+        refusal(lost(&["TFSA"])),
+        Some(format!(
+            "NOTES in TFSA cannot be bought before 2026-07-19: {because}"
+        ))
+    );
+    // On that day it may be bought.
+    let mut value = lost(&["TFSA"]);
+    value["as_of"] = json!("2026-07-19");
+    assert_eq!(refusal(value), None);
+    // With no sheltered purchase there is nothing to refuse.
+    assert_eq!(refusal(lost(&[])), None);
+    // A fund that may not be bought is refused in a sheltered account too.
+    let mut value = loss_beside(&["TFSA"], json!({}), None);
+    value["non_tradable"] = json!(["NOTES"]);
+    assert_eq!(
+        refusal(value),
+        Some("NOTES in TFSA cannot be bought: it is not tradable".into())
+    );
+}
+
+#[test]
+fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_purchases() {
+    let mut rng = Rng(67);
+    let (mut baskets, mut exchanging, mut bought_sheltered) = (0, 0, 0);
+    let (mut held, mut refused_in_account) = (0, 0);
+    for case in 0..6_000 {
+        let value = sheltered_book(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        if validate(&request).is_ok() {
+            let plan = sheltered_plan(&request).unwrap();
+            let with = Screen::new(&request, &plan).held_back(&request).len();
+            let without = Screen::new(&request, &ShelteredPlan::default())
+                .held_back(&request)
+                .len();
+            held += usize::from(with > without);
+        }
+        match propose(serde_json::from_value(value.clone()).unwrap()) {
+            Ok(basket) => {
+                baskets += 1;
+                exchanging += usize::from(!basket.exchanges.is_empty());
+                bought_sheltered += usize::from(
+                    basket
+                        .exchanges
+                        .iter()
+                        .any(|e| e.stock_usd > Decimal::ZERO || e.bond_usd > Decimal::ZERO),
+                );
+                assert_eq!(
+                    proved_checks(&request, &basket),
+                    ((0, 0), (0, 0)),
+                    "case {case}: {value}"
+                );
+            }
+            Err(error) if error.contains(" in ") && error.contains("cannot be bought") => {
+                refused_in_account += 1
+            }
+            Err(_) => {}
+        }
+    }
+    println!(
+        "{baskets} baskets, {exchanging} exchanging, {bought_sheltered} buying in a sheltered account, \
+         {held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account"
+    );
+    assert!(
+        baskets > 2_500 && exchanging > 1_000 && bought_sheltered > 1_000,
+        "{baskets} baskets, {exchanging} exchanging, {bought_sheltered} buying in a sheltered account"
+    );
+    assert!(
+        held > 50 && refused_in_account > 20,
+        "{held} with a lot held back for a sheltered purchase, {refused_in_account} refused in an account"
+    );
+}
+
+#[test]
+fn malformed_sheltered_accounts_and_orders_are_refused() {
+    let good = || above("5000", "1500", "500", &["TFSA", "RRSP"]);
+    let refused = |change: &dyn Fn(&mut Value)| {
+        let mut value = good();
+        change(&mut value);
+        serde_json::from_value::<Request>(value)
+            .map_err(|e| e.to_string())
+            .and_then(propose)
+            .err()
+    };
+    assert_eq!(refused(&|_| {}), None);
+    let uncovered = "a sheltered holding is not among the household's holdings: each fund must be \
+                     held at least at its value, as stock or not as it is, and the cash as cash";
+    // More of a fund than the household holds, a fund it does not hold, a
+    // stock fund it holds as bonds, or cash beyond the household's.
+    let changes: [&dyn Fn(&mut Value); 4] = [
+        &|v| v["sheltered"][0]["stock"]["value_usd"] = json!("2000.01"),
+        &|v| v["sheltered"][1]["bond"]["symbol"] = json!("GILTS"),
+        &|v| v["sheltered"][1]["stock"]["symbol"] = json!("BONDS"),
+        &|v| v["sheltered"][0]["cash_usd"] = json!("500.01"),
+    ];
+    for change in changes {
+        assert_eq!(refused(change).as_deref(), Some(uncovered));
+    }
+    // An order naming an account the request does not state.
+    let unknown = "a sheltered order names an account the request does not state";
+    assert_eq!(
+        refused(&|v| v["rebalancing_rule"]["sheltered"]["buy_stock_order"] = json!(["LIRA"]))
+            .as_deref(),
+        Some(unknown)
+    );
+    // An account in both orders is fine; one named twice in an order is not.
+    assert_eq!(
+        refused(
+            &|v| v["rebalancing_rule"]["sheltered"]["buy_stock_order"] = json!(["RRSP", "TFSA"])
+        ),
+        None
+    );
+    assert_eq!(
+        refused(
+            &|v| v["rebalancing_rule"]["sheltered"]["sell_stock_order"] = json!(["TFSA", "TFSA"])
+        )
+        .as_deref(),
+        Some("a sheltered order names an account twice or an unnamed one")
+    );
+    // Accounts are named once each; figures are not negative; purchases are
+    // on record up to the order's day; and both days are stated, if null.
+    assert!(refused(&|v| v["sheltered"][1]["name"] = json!("RRSP")).is_some());
+    assert!(refused(&|v| v["sheltered"][1]["account"] = json!(3)).is_some());
+    assert!(refused(&|v| v["sheltered"][1]["bond"]["value_usd"] = json!("-1")).is_some());
+    assert!(
+        refused(&|v| v["sheltered"][0]["last_bought"]["stock"] = json!("2026-07-01")).is_some()
+    );
+    assert_eq!(
+        refused(&|v| v["sheltered"][0]["last_bought"]["stock"] = json!("2026-06-30")),
+        None
+    );
+    let missing = refused(&|v| {
+        v["sheltered"][0]["last_bought"]
+            .as_object_mut()
+            .unwrap()
+            .remove("bond");
+    })
+    .unwrap();
+    assert!(missing.contains("bond"), "{missing}");
+    let missing = refused(&|v| {
+        v.as_object_mut().unwrap().remove("sheltered");
+    })
+    .unwrap();
+    assert!(missing.contains("sheltered"), "{missing}");
 }

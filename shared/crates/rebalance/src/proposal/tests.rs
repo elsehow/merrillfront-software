@@ -37,6 +37,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
         "bond_buy": {"mark": bond_mark, "asset_class": "US", "exposure": us},
         "recent_losses": {},
         "non_tradable": [],
+        "sheltered": [],
         "composition": {
             "projection": {
                 "schema_version": 2, "composition_id": "a".repeat(64),
@@ -159,7 +160,8 @@ fn a_loss_on_a_security_that_lists_a_purchase_fund_stops_the_proposal_one_way_on
 fn rule_lots(value: Value) -> Vec<usize> {
     let request: Request = serde_json::from_value(value).unwrap();
     let request = rule_request(&request).unwrap();
-    let held = rule::Screen::new(&request).held_back(&request);
+    let plan = rule::sheltered_plan(&request).unwrap();
+    let held = rule::Screen::new(&request, &plan).held_back(&request);
     request
         .lots
         .iter()
@@ -407,7 +409,8 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         let value = invented_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let facts = rule_request(&request).unwrap();
-        let held = rule::Screen::new(&facts).held_back(&facts);
+        let plan = rule::sheltered_plan(&facts).unwrap();
+        let held = rule::Screen::new(&facts, &plan).held_back(&facts);
         for offer in &request.offered {
             let at = offer.lot;
             let (was, is) = (held_before(&request, at), held.contains(&at));
@@ -596,5 +599,102 @@ fn the_books_close_with_the_cash_the_rule_says_it_raised_or_is_short() {
     assert!(
         booked > 1_000 && raised > 200 && still_short > 200 && invested > 100,
         "{booked} booked, {raised} raised, {still_short} still short, {invested} invested"
+    );
+}
+
+/// The invented account under a policy of 60 percent stock, traded above 66
+/// percent to 63, beside a sheltered RRSP of WORLD, NOTES and 400 of cash that
+/// last bought NOTES on 2026-09-01 and is first to sell stock.
+fn with_rrsp() -> Value {
+    let mut value = request("100.45", "100", "41.1237", "31.5695");
+    let section = &mut value["rebalancing_rule"];
+    section["target"] = json!("0.6");
+    section["band"] = json!({"lower_trigger": "0.55", "lower_destination": "0.57",
+                             "upper_destination": "0.63", "upper_trigger": "0.66"});
+    section["max_gain_per_excess"] = json!("0.3");
+    section["min_excess_share"] = json!("0.15");
+    section["sheltered"]["sell_stock_order"] = json!(["RRSP"]);
+    value["sheltered"] = json!([{"account": 4, "name": "RRSP",
+        "stock": {"symbol": "WORLD", "value_usd": "1500"},
+        "bond": {"symbol": "NOTES", "value_usd": "2000"},
+        "cash_usd": "400", "last_bought": {"stock": null, "bond": "2026-09-01"}}]);
+    let composition = &mut value["composition"];
+    composition["instruments"]["NOTES"] = json!("Bond");
+    composition["projection"]["allocation"] =
+        json!({"equity": "0.6", "bond": "0.4", "reit": "0", "cash": "0"});
+    composition["projection"]["holdings"] = json!([
+        {"symbol": "AAA", "asset_class": "Equity", "value_usd": "9000"},
+        {"symbol": "WORLD", "asset_class": "Equity", "value_usd": "1500"},
+        {"symbol": "BONDS", "asset_class": "Bond", "value_usd": "1000"},
+        {"symbol": "NOTES", "asset_class": "Bond", "value_usd": "2000"},
+        {"symbol": "USD", "asset_class": "Cash", "value_usd": "500.45"}]);
+    value
+}
+
+#[test]
+fn the_sheltered_accounts_are_required_and_their_exchanges_reach_the_books() {
+    let mut value = request("100", "100", "41.1237", "31.5695");
+    value.as_object_mut().unwrap().remove("sheltered");
+    let error = run(&value).unwrap_err();
+    assert!(error.contains("sheltered"), "{error}");
+    // Stock is 10,500 of 14,000.45. The band sells 1,679.72; the RRSP's 1,500
+    // of WORLD go first, with its 400 of cash, into NOTES, and the taxable
+    // account sells the other 179.72 of AAA.
+    let result = proposed(with_rrsp()).unwrap();
+    let basket = &result.basket;
+    let exchanges: Vec<_> = basket
+        .exchanges
+        .iter()
+        .map(|e| {
+            (
+                e.account,
+                e.name.as_str(),
+                e.stock_usd,
+                e.bond_usd,
+                e.cash_usd,
+            )
+        })
+        .collect();
+    let d = |text: &str| text.parse::<Decimal>().unwrap();
+    assert_eq!(exchanges, [(4, "RRSP", d("-1500"), d("1900"), d("-400"))]);
+    assert_eq!(basket.measures.band_usd, d("1679.72"));
+    assert_eq!(basket.measures.sheltered_usd, d("-1500"));
+    // The band's sales cover the 179.72: AAA is the cheapest excess, so its
+    // piece is taken whole, as without a sheltered account.
+    let for_band: Decimal = basket
+        .sells
+        .iter()
+        .filter(|s| s.reason == rule::Reason::Band)
+        .map(|s| s.value_usd)
+        .sum();
+    assert!(for_band >= d("179.72"), "{for_band}");
+    // The books see the exchanges as trades of each fund and the RRSP's last
+    // purchase, and the company review takes them in.
+    assert_ne!(
+        result.receipt.status, "rejected",
+        "{:?}",
+        result.receipt.violations
+    );
+    let request: Request = serde_json::from_value(with_rrsp()).unwrap();
+    let books = verifier_request(request, basket).unwrap();
+    let trades: Vec<_> = books
+        .sheltered_trades
+        .iter()
+        .map(|t| (t.symbol.as_str(), t.delta_usd))
+        .collect();
+    assert_eq!(trades, [("WORLD", d("-1500")), ("NOTES", d("1900"))]);
+    let acquired: Vec<_> = books
+        .sheltered_acquisitions
+        .iter()
+        .map(|a| (a.symbol.as_str(), a.acquired.to_string()))
+        .collect();
+    assert_eq!(acquired, [("NOTES", "2026-09-01".to_string())]);
+    // A recent loss on NOTES refuses the proposal for the RRSP's purchase.
+    let mut value = with_rrsp();
+    value["recent_losses"] = json!({"NOTES": ["2026-11-01"]});
+    let error = run(&value).unwrap_err();
+    assert!(
+        error.starts_with("NOTES in RRSP cannot be bought before 2026-12-02"),
+        "{error}"
     );
 }

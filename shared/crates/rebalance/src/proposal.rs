@@ -59,6 +59,8 @@ pub struct Request {
     bond_buy: Fund,
     recent_losses: BTreeMap<String, Vec<NaiveDate>>,
     non_tradable: BTreeSet<String>,
+    /// Every sheltered account of the household, as the rule reads it.
+    sheltered: Vec<rule::ShelteredAccount>,
     composition: OptimizerRequest,
     tax: Option<TaxContext>,
 }
@@ -145,6 +147,7 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
         other_acquisitions,
         recent_losses: request.recent_losses.clone(),
         non_tradable: request.non_tradable.clone(),
+        sheltered: request.sheltered.clone(),
         rebalancing_rule: request.rebalancing_rule.clone(),
         max_company_drift_weight: Some(request.composition.max_company_drift_weight()),
         stock_buy: quote(&request.rebalancing_rule.stock_fund, &request.stock_buy),
@@ -164,7 +167,9 @@ fn funds(request: &Request) -> [(&String, &Fund); 2] {
 }
 
 /// The verifier's view of the request and a basket: every sale and purchase
-/// as the basket states it, at the marks the rule used.
+/// as the basket states it, at the marks the rule used, with the sheltered
+/// exchanges as signed dollars of each fund and each sheltered account's last
+/// purchases.
 pub(crate) fn verifier_request(
     request: Request,
     basket: &Basket,
@@ -225,6 +230,42 @@ pub(crate) fn verifier_request(
     for (symbol, fund) in funds(&request) {
         marks.insert(symbol.clone(), fund.mark);
     }
+    let mut sheltered_trades = vec![];
+    for exchange in &basket.exchanges {
+        let account = request
+            .sheltered
+            .iter()
+            .find(|account| account.name == exchange.name)
+            .ok_or_else(|| {
+                format!(
+                    "the basket exchanges in {}, which is not stated",
+                    exchange.name
+                )
+            })?;
+        for (position, delta_usd) in [
+            (&account.stock, exchange.stock_usd),
+            (&account.bond, exchange.bond_usd),
+        ] {
+            if !delta_usd.is_zero() {
+                sheltered_trades.push(verify::ShelteredTrade {
+                    symbol: position.symbol.clone(),
+                    delta_usd,
+                });
+            }
+        }
+    }
+    let mut sheltered_acquisitions = vec![];
+    for account in &request.sheltered {
+        let last = &account.last_bought;
+        for (position, day) in [(&account.stock, last.stock), (&account.bond, last.bond)] {
+            if let Some(acquired) = day {
+                sheltered_acquisitions.push(verify::Acquired {
+                    symbol: position.symbol.clone(),
+                    acquired,
+                });
+            }
+        }
+    }
     Ok(verify::Request {
         schema_version: request.schema_version,
         as_of: request.as_of,
@@ -248,6 +289,8 @@ pub(crate) fn verifier_request(
             gross_losses: losses,
         },
         recent_losses: request.recent_losses,
+        sheltered_trades,
+        sheltered_acquisitions,
         replacement_groups: request.rebalancing_rule.replacements,
         non_tradable: request.non_tradable,
         composition: Some(request.composition),

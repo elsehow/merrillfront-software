@@ -10,6 +10,11 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// The quote of one share that the proved postings read when a share unit is
+/// a cent: `postings::worth(n, PAR)` is `n`. The sheltered step hands the proved
+/// `postings::review_plan` cents at this quote, so its plan is in cents.
+pub const PAR: u64 = 10_000_000_000_000_000;
+
 /// Stock as a share of the household: trade when outside the triggers, to the
 /// nearer destination.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -104,8 +109,11 @@ pub struct Fees {
     pub limit_buffer: Decimal,
 }
 
-/// The accounts, in order, that take part in the sheltered step. Both orders
-/// empty means the step is off.
+/// The sheltered accounts, by name and in order, that the sheltered step may
+/// exchange: those that sell stock first when stock is above the band, and
+/// those that buy stock first when it is below. An account may be in both. The
+/// taxable account is always last and is not listed. Both orders empty means
+/// the step is off.
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sheltered {
@@ -142,7 +150,7 @@ pub struct RebalancingRule {
     /// Whether cash beyond the cash to keep is invested: in the benchmark
     /// fund up to the target, then in the bond fund.
     pub invest_cash: bool,
-    /// Not yet supported: both orders must be empty.
+    /// The sheltered accounts the rule may exchange, and in what order.
     pub sheltered: Sheltered,
     /// Securities the wash-sale checks treat as one, read one way: a loss on
     /// the key is held back when a listed security was acquired near the order
@@ -207,10 +215,18 @@ impl RebalancingRule {
             !self.invest_cash || exact_units(self.target, 6).is_some(),
             "invest_cash needs a target that is a whole number of millionths",
         )?;
-        refuse(
-            self.sheltered.buy_stock_order.is_empty() && self.sheltered.sell_stock_order.is_empty(),
-            "the sheltered step is not yet supported: both account orders must be empty",
-        )?;
+        for order in [
+            &self.sheltered.buy_stock_order,
+            &self.sheltered.sell_stock_order,
+        ] {
+            let mut seen = BTreeSet::new();
+            refuse(
+                order
+                    .iter()
+                    .all(|name| !name.is_empty() && seen.insert(name)),
+                "a sheltered order names an account twice or an unnamed one",
+            )?;
+        }
         refuse(
             self.replacements
                 .iter()
@@ -294,6 +310,46 @@ mod tests {
             band.upper_destination,
             band.upper_trigger,
         ]
+    }
+
+    #[test]
+    fn at_par_a_share_unit_is_worth_a_cent() {
+        use books::postings::{units_for, units_to_raise, worth};
+        for n in [0, 1, 2, 99, 12_345, 987_654_321_012, u64::MAX / 3, u64::MAX] {
+            assert_eq!(worth(n, PAR), Some(n), "{n}");
+            assert_eq!(units_for(n, PAR), Some(n), "{n}");
+            assert_eq!(units_to_raise(n, PAR), Some(n), "{n}");
+        }
+    }
+
+    #[test]
+    fn a_sheltered_order_may_not_name_an_account_twice() {
+        let section = |buy: &[&str], sell: &[&str]| {
+            let mut rule: RebalancingRule = serde_json::from_value(serde_json::json!({
+                "schema_version": 1, "target": "0.6",
+                "band": {"lower_trigger": "0.55", "lower_destination": "0.57",
+                         "upper_destination": "0.63", "upper_trigger": "0.66"},
+                "review_months": [3, 9], "min_cash_reserve": "350",
+                "stock_fund": "GLOBE", "bond_fund": "NOTES",
+                "fees": {"commission_per_share": "0", "min_commission": "0",
+                         "spread_rate": "0", "limit_buffer": "0.03"},
+                "max_gain_per_excess": "0.3", "min_excess_share": "0.15",
+                "trading_cost": "0.002", "min_order_usd": "40",
+                "invest_cash": false,
+                "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+                "replacements": {}
+            }))
+            .unwrap();
+            rule.sheltered.buy_stock_order = buy.iter().map(|s| s.to_string()).collect();
+            rule.sheltered.sell_stock_order = sell.iter().map(|s| s.to_string()).collect();
+            rule.validated()
+        };
+        assert!(section(&[], &[]).is_ok());
+        assert!(section(&["RRSP", "TFSA"], &["TFSA"]).is_ok());
+        let twice = "a sheltered order names an account twice or an unnamed one";
+        assert_eq!(section(&["RRSP", "RRSP"], &[]).unwrap_err(), twice);
+        assert_eq!(section(&[], &["TFSA", "RRSP", "TFSA"]).unwrap_err(), twice);
+        assert_eq!(section(&[""], &[]).unwrap_err(), twice);
     }
 
     #[test]

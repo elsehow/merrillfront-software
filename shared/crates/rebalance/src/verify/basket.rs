@@ -74,11 +74,20 @@ pub(super) fn sales(r: &Request, out: &mut Receipt) -> Result<(), String> {
 }
 
 /// No purchase is of a barred security, of one with a loss realized in the
-/// window on it or on a security that lists it, or of one already bought. Stops
-/// at the first purchase that is not.
+/// window on it or on a security that lists it, or of one already bought. The
+/// purchases are the basket's, then each fund the sheltered exchanges buy that
+/// the basket does not. Stops at the first purchase that is not.
 pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
     let mut index = Index::default();
-    let bought: Vec<usize> = r.buys.iter().map(|b| index.security(&b.symbol)).collect();
+    let mut bought: Vec<usize> = r.buys.iter().map(|b| index.security(&b.symbol)).collect();
+    let mut names: Vec<&str> = r.buys.iter().map(|b| b.symbol.as_str()).collect();
+    for symbol in sheltered_buys(r) {
+        let security = index.security(symbol);
+        if !bought.contains(&security) {
+            bought.push(security);
+            names.push(symbol);
+        }
+    }
     let related = index.related(&r.replacement_groups);
     let (reason, at) = Purchases::new(
         &mut index,
@@ -91,11 +100,9 @@ pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
     if reason == 0 {
         return Ok(());
     }
-    let symbol = &r
-        .buys
+    let symbol = names
         .get(at)
-        .ok_or("The purchase check refused a purchase that does not exist")?
-        .symbol;
+        .ok_or("The purchase check refused a purchase that does not exist")?;
     match reason {
         1 => out.reject(
             "buy_eligibility",
@@ -114,14 +121,16 @@ pub(super) fn buys(r: &Request, out: &mut Receipt) -> Result<(), String> {
 /// security (or, for a Canadian loss, of its pool) or beside a lot acquired within
 /// the screening window of the order that is of its security, of a related one or
 /// (for a Canadian loss) of its pool. The sales are the booked ones, after
-/// commission. Stops at the first sale that is not.
+/// commission. The purchases include the sheltered exchanges', and the
+/// acquisitions each sheltered account's last purchases, none in a Canadian
+/// pool. Stops at the first sale that is not.
 pub(super) fn losses(
     r: &Request,
     booked: &[ledger::SoldLot],
     out: &mut Receipt,
 ) -> Result<(), String> {
     let mut index = Index::default();
-    let lots: Vec<_> = r
+    let mut lots: Vec<_> = r
         .lots
         .iter()
         .enumerate()
@@ -130,7 +139,11 @@ pub(super) fn losses(
             index.lot(&lot.symbol, basis.map(|b| b.pool.as_str()), lot.acquired)
         })
         .collect();
-    let buys: Vec<_> = r
+    // After the account's own, so a sale's lot keeps its place.
+    for acquisition in &r.sheltered_acquisitions {
+        lots.push(index.lot(&acquisition.symbol, None, acquisition.acquired));
+    }
+    let mut buys: Vec<_> = r
         .buys
         .iter()
         .map(|buy| {
@@ -138,6 +151,9 @@ pub(super) fn losses(
             index.bought(&buy.symbol, pool)
         })
         .collect();
+    for symbol in sheltered_buys(r) {
+        buys.push(index.bought(symbol, None));
+    }
     let related = index.related(&r.replacement_groups);
     let sales = booked.iter().map(sold).collect::<Result<Vec<_>, _>>()?;
     let (reason, at) = check_losses(&sales, &lots, &buys, &related, day(r.as_of), SCREENING_DAYS);
@@ -167,6 +183,17 @@ pub(super) fn losses(
         _ => return Err("The loss check refused a sale that names no lot".into()),
     }
     Ok(())
+}
+
+/// The funds the sheltered exchanges buy, in order, once each.
+fn sheltered_buys(r: &Request) -> Vec<&str> {
+    let mut symbols: Vec<&str> = vec![];
+    for trade in &r.sheltered_trades {
+        if trade.delta_usd > Decimal::ZERO && !symbols.contains(&trade.symbol.as_str()) {
+            symbols.push(&trade.symbol);
+        }
+    }
+    symbols
 }
 
 /// A booked sale in cents. The Canadian proceeds are below zero or a number of cents.
