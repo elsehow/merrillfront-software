@@ -6,13 +6,15 @@ through the interfaces on this page. Nothing here knows its caller.
 
 ## The three programs
 
-Each program reads a JSON request and prints a JSON result. Each one may use the
-ones above it in this list and never the ones below.
+Each program reads a JSON request on standard input and prints a JSON result.
+The rebalancer takes `{"operation": ..., "request": {...}}`; the tax program takes
+the request with `operation` inside it. Each may use the ones above it in this
+list and never the ones below.
 
-| Program | What it answers | Operations today |
+| Program | What it answers | Operations |
 |---|---|---|
 | `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `canadian_loss_bank`, `year` (see `shared/docs/tax-program.md`) |
-| `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, and the review of a basket. | `propose`, `rebalancing_rule`, and `review` with `kind: "income"` |
+| `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, the review of a basket, and the company-drift views that feed its company limit. | `propose`, `rebalancing_rule`, `review` with `kind: "income"`, `composition_project`, `composition_optimizer`, `composition_review`, `rebalance_warnings`, `classify_securities` (`{"symbols": [...]}`) |
 | `finplan-tpaw-preview` | A lifetime forecast for a policy. | `tpaw-preview compare-policies --request FILE` |
 
 The settings a request carries are the caller's. The repository holds invented
@@ -22,10 +24,11 @@ examples only, in tests and in the demo.
 
 - **The Rust crates.** Their boundaries move with the proofs. A caller that links
   a crate depends on internals and breaks without notice.
-- **The Python packages under `broker/` and `shared/tools/`, the `finplan` helper
-  commands and `mf-broker-import`.** They read one broker's reports, format its
-  orders and prepare fund data. That is a caller's business. They are being moved
-  out of this repository; nothing new should depend on them.
+- **The Python packages under `broker/` and `shared/tools/` and `mf-broker-import`.**
+  They read one broker's reports, format its orders and prepare fund data. That is
+  a caller's business and they are being moved out of this repository. They call
+  `finplan-tax`, `finplan-rebalance` and `mf-broker-import`, and no other
+  program; `mf-broker-import` itself depends on no other crate in this workspace.
 
 ## Rules for what may live here
 
