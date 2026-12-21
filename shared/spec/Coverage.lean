@@ -31,6 +31,9 @@ import Merrillfront.Simulator.Ledger.Figures
 import Merrillfront.Simulator.Ledger.Trade
 import Merrillfront.Simulator.Ledger.Closes
 import Merrillfront.Simulator.Ledger.Pay
+import Merrillfront.Simulator.Ledger.Withdraw
+import Merrillfront.Simulator.Ledger.PayCash
+import Merrillfront.Simulator.Ledger.TiePayCash
 import Merrillfront.Simulator.Ledger.LotsSale
 import Merrillfront.Simulator.Ledger.LotsOpen
 import Merrillfront.Simulator.Ledger.Execute
@@ -240,6 +243,23 @@ run_cmd do
   covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_laws
   covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_spec
   covers ``books.ledger.pay ``Merrillfront.Simulator.Ledger.ledger_pay_laws
+  -- A plan's withdrawal and the month's payment from cash: each call, its laws, its journal form,
+  -- and the payment tied to the specification's tax and spending.
+  covers ``books.ledger.move_cash ``Merrillfront.Simulator.Ledger.Withdraw.move_cash_spec
+  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_spec
+  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_laws
+  covers ``books.ledger.withdraw ``Merrillfront.Simulator.Ledger.Withdraw.withdraw_posts
+  covers ``books.ledger.cash_in_loop.body ``Merrillfront.Simulator.Ledger.PayCash.cash_in_loop_body_spec
+  covers ``books.ledger.cash_in_loop ``Merrillfront.Simulator.Ledger.PayCash.cash_in_loop_spec
+  covers ``books.ledger.cash_in ``Merrillfront.Simulator.Ledger.PayCash.cash_in_spec
+  covers ``books.ledger.take_cash_loop.body ``Merrillfront.Simulator.Ledger.PayCash.take_cash_loop_body_spec
+  covers ``books.ledger.take_cash_loop ``Merrillfront.Simulator.Ledger.PayCash.take_cash_loop_spec
+  covers ``books.ledger.take_cash ``Merrillfront.Simulator.Ledger.PayCash.take_cash_spec
+  covers ``books.ledger.bank_or_take ``Merrillfront.Simulator.Ledger.PayCash.bank_or_take_spec
+  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_spec
+  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_laws
+  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.PayCash.pay_cash_posts
+  covers ``books.ledger.pay_cash ``Merrillfront.Simulator.Ledger.TiePayCash.pay_cash_slice
   covers ``books.broker_cash.price_group ``Merrillfront.BrokerCash.Native.price_group_spec
   covers ``books.broker_cash.assemble_sales ``Merrillfront.BrokerCash.Native.assemble_sales_spec
   covers ``books.rounding.split ``Merrillfront.Rounding.split_spec

@@ -193,8 +193,8 @@ fn net_of(gross: u64, rate: u64) -> Option<u64> {
     }
 }
 
-/// The smallest gross withdrawal whose net meets `need`.
-fn gross_for(need: u64, rate: u64) -> Option<u64> {
+/// The smallest gross withdrawal whose net meets `need`, withheld at `rate`.
+pub fn gross_for(need: u64, rate: u64) -> Option<u64> {
     if rate as u128 >= RATE {
         return None;
     }

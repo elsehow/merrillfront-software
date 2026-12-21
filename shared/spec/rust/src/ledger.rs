@@ -12,8 +12,8 @@
 
 use crate::lots::Pick;
 use crate::postings::{
-    carry, draw, fee, grow as pay_out, index_bill, owe, payments, review_plan, spendable, trade,
-    worth, Account, Fault, Lots, Rates, BOND, STOCK,
+    carry, draw, fee, grow as pay_out, index_bill, owe, part, payments, review_plan, spendable,
+    trade, worth, Account, Fault, Lots, Rates, BOND, STOCK,
 };
 use crate::year::{
     accrue, add_canadian, add_pay, clear, credit, deflate_u, due, post_bill, tally_payouts, to_usd,
@@ -555,6 +555,185 @@ pub fn pay<L: Lots>(
         unfunded,
         withheld: taken.withheld,
         fee: taken.fee,
+    })
+}
+
+/// One withdrawal the household orders from the account `plan`, in this order:
+/// skipped, with nothing changed, unless the account holds the `gross` in cash
+/// (the specification makes a withdrawal only from an account that can pay its
+/// gross in full); from a pretax account, what is withheld from the gross at
+/// `withhold` worked out, from any other account nothing; refused if that is
+/// more than the gross; the gross taken from the account's cash; the rest, the
+/// net, added to the taxable account's cash; and, from a pretax account only,
+/// the withdrawal into the year's income figures, as a payment's withdrawals
+/// are, at the price `level` under the person `people` names for the plan.
+/// From any other account it is a plain move of cash. Gives what was withheld,
+/// or nothing if the withdrawal was skipped. An earlier step's changes stay
+/// when a later one gives out.
+pub fn withdraw(
+    cash: &mut Cash,
+    annual: &mut Annual,
+    taxable: usize,
+    plan: usize,
+    gross: u64,
+    pretax: &Vec<bool>,
+    withhold: u64,
+    level: u64,
+    people: &Vec<Option<usize>>,
+) -> Result<Option<u64>, Failure> {
+    if cash.accounts[plan].cash < gross {
+        return Ok(None);
+    }
+    if !pretax[plan] {
+        return match move_cash(cash, taxable, plan, gross, gross) {
+            Ok(()) => Ok(Some(0)),
+            Err(fault) => Err(Failure::Refused(fault)),
+        };
+    }
+    let withheld = match part(gross, withhold) {
+        Some(cents) => cents,
+        None => return Err(Failure::Refused(Fault::Range)),
+    };
+    if withheld > gross {
+        return Err(Failure::Refused(Fault::Range));
+    }
+    if let Err(fault) = move_cash(cash, taxable, plan, gross, gross - withheld) {
+        return Err(Failure::Refused(fault));
+    }
+    distribute(annual, people, level, plan, gross, withheld)?;
+    Ok(Some(withheld))
+}
+
+/// The `gross` taken from the cash of the account `from`, which holds it, and
+/// `net` added to the cash of the account `to`; refused if that does not fit,
+/// the gross gone.
+fn move_cash(cash: &mut Cash, to: usize, from: usize, gross: u64, net: u64) -> Result<(), Fault> {
+    cash.accounts[from].cash -= gross;
+    match cash.accounts[to].cash.checked_add(net) {
+        Some(v) => {
+            cash.accounts[to].cash = v;
+            Ok(())
+        }
+        None => Err(Fault::Range),
+    }
+}
+
+/// What a month's payment from cash did, in cents.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Spent {
+    pub essential: u64,
+    pub flexible: u64,
+    pub extra: u64,
+    /// Cents unpaid, once the arrears are counted.
+    pub unfunded: u64,
+}
+
+/// The cash of the accounts `order` lists that are not pretax, added up.
+fn cash_in(accounts: &Vec<Account>, order: &Vec<usize>, pretax: &Vec<bool>) -> Result<u64, Fault> {
+    let mut total = 0u64;
+    let mut fault: Option<Fault> = None;
+    let mut i = 0;
+    while i < order.len() {
+        let a = order[i];
+        if !pretax[a] {
+            match total.checked_add(accounts[a].cash) {
+                Some(v) => total = v,
+                None => {
+                    fault = Some(Fault::Range);
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    if let Some(f) = fault {
+        return Err(f);
+    }
+    Ok(total)
+}
+
+/// Take `need` cents from the cash of the accounts `order` lists, but for the
+/// pretax ones: each in turn gives all its cash or what is still needed,
+/// whichever is less. Gives what is still needed.
+fn take_cash(
+    accounts: &mut Vec<Account>,
+    order: &Vec<usize>,
+    pretax: &Vec<bool>,
+    need: u64,
+) -> u64 {
+    let mut need = need;
+    let mut i = 0;
+    while i < order.len() {
+        let a = order[i];
+        if !pretax[a] {
+            let held = accounts[a].cash;
+            let take = if held < need { held } else { need };
+            accounts[a].cash = held - take;
+            need -= take;
+        }
+        i += 1;
+    }
+    need
+}
+
+/// Bank a surplus (`need` not positive) as the taxable account's cash, or take
+/// `need` cents from the cash of the accounts `order` lists that are not
+/// pretax (see [`take_cash`]). Gives the cents still needed.
+fn bank_or_take(
+    accounts: &mut Vec<Account>,
+    taxable: usize,
+    need: i128,
+    order: &Vec<usize>,
+    pretax: &Vec<bool>,
+) -> Result<u64, Fault> {
+    if need <= 0 {
+        let surplus = -need;
+        if surplus > u64::MAX as i128 {
+            return Err(Fault::Range);
+        }
+        match accounts[taxable].cash.checked_add(surplus as u64) {
+            Some(v) => accounts[taxable].cash = v,
+            None => return Err(Fault::Range),
+        }
+        return Ok(0);
+    }
+    if need > u64::MAX as i128 {
+        return Err(Fault::Range);
+    }
+    Ok(take_cash(accounts, order, pretax, need as u64))
+}
+
+/// A month's payment from cash alone, in this order: the bill taken for
+/// settlement; what can be spent, the cash of the accounts in the spending
+/// `order` that are not pretax; the payments in priority, from that and
+/// `income`, of the bill and the `asked` essential, flexible and extra
+/// spending; the month of the open tax balances is `month`; a surplus banked
+/// as the taxable account's cash, or what is needed taken from the accounts'
+/// cash in the `order`, the pretax ones skipped (see [`bank_or_take`]); and the
+/// unpaid part of the bill carried as arrears. Nothing is sold, charged or
+/// withheld. An earlier step's changes stay when a later one gives out.
+pub fn pay_cash(
+    cash: &mut Cash,
+    who: &mut Who,
+    taxable: usize,
+    month: usize,
+    income: i64,
+    asked: [u64; 3],
+    order: &Vec<usize>,
+    pretax: &Vec<bool>,
+) -> Result<Spent, Fault> {
+    let settlement = cash.bill;
+    cash.bill = 0;
+    let available = cash_in(&cash.accounts, order, pretax)?;
+    let paid = payments(available, income, settlement, asked[0], asked[1], asked[2]);
+    who.tax_month = month;
+    let short = bank_or_take(&mut cash.accounts, taxable, paid.need, order, pretax)?;
+    let unfunded = carry(&mut cash.bill, &mut cash.overdue, settlement, short)?;
+    Ok(Spent {
+        essential: paid.essential,
+        flexible: paid.flexible,
+        extra: paid.extra,
+        unfunded,
     })
 }
 

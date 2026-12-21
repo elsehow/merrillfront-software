@@ -40,6 +40,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::postings::review_plan --start-from books::postings::trade \
     --start-from books::postings::fee --start-from books::postings::payments \
     --start-from books::postings::draw --start-from books::postings::carry \
+    --start-from books::postings::gross_for \
     --start-from books::postings::index_bill --start-from books::postings::grow \
     --start-from books::year::clamp --start-from books::year::deflate \
     --start-from books::year::deflate_at --start-from books::year::deflate_u \
@@ -58,6 +59,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::ledger::record_income --start-from books::ledger::review \
     --start-from books::ledger::execute \
     --start-from books::ledger::cashflow --start-from books::ledger::pay \
+    --start-from books::ledger::withdraw --start-from books::ledger::pay_cash \
     --start-from books::ledger::pass --start-from books::ledger::close \
     --start-from books::lots::liquidate --start-from books::lots::refresh_pool_entry \
     --start-from '{books::lots::SaleTicket for _}::select' \
