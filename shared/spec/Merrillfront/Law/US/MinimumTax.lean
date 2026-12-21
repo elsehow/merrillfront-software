@@ -130,26 +130,36 @@ theorem tentative_mono (m : Schedule) {c : Schedule} (rising : Rising c) {excess
 
 /-- The 2025 exemptions, from the Form 6251 instructions (2025), "Line 5": $88,100
 single, $137,000 joint and $68,500 separate, phasing out at 25% above
-$626,350, $1,252,700 and $626,350. -/
-def single2025 : Exemption := ⟨8810000, 62635000⟩
-def joint2025 : Exemption := ⟨13700000, 125270000⟩
-def separate2025 : Exemption := ⟨6850000, 62635000⟩
+$626,350, $1,252,700 and $626,350: the figures of `rates2025`. -/
+example :
+    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    r.exemption .other = ⟨8810000, 62635000⟩ ∧ r.exemption .joint = ⟨13700000, 125270000⟩ ∧
+      r.exemption .separate = ⟨6850000, 62635000⟩ ∧ r.phaseOut.millionths = 250000 := by
+  decide
 
 /-- Exemption Worksheet, Note: "If Form 6251, line 4, is equal to or more than
 $978,750 if single ..., $1,800,700 if married filing jointly ..., or $900,350
 if married filing separately, your exemption is zero"; a dollar less and it is
 25 cents. -/
-example : single2025.allowed (pct 25) 97875000 = 0 ∧ single2025.allowed (pct 25) 97874900 = 25 ∧
-    joint2025.allowed (pct 25) 180070000 = 0 ∧ separate2025.allowed (pct 25) 90035000 = 0 ∧
-    single2025.nilFrom (pct 25) = 97875000 ∧ joint2025.nilFrom (pct 25) = 180070000 ∧
-    separate2025.nilFrom (pct 25) = 90035000 := by decide
+example :
+    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    (r.exemption .other).allowed r.phaseOut 97875000 = 0 ∧ (r.exemption .other).allowed r.phaseOut 97874900 = 25 ∧
+      (r.exemption .joint).allowed r.phaseOut 180070000 = 0 ∧
+      (r.exemption .separate).allowed r.phaseOut 90035000 = 0 ∧
+      (r.exemption .other).nilFrom r.phaseOut = 97875000 ∧ (r.exemption .joint).nilFrom r.phaseOut = 180070000 ∧
+      (r.exemption .separate).nilFrom r.phaseOut = 90035000 := by
+  decide
 
 /-- "Line 4—Alternative Minimum Taxable Income": on a separate return, "if the
 amount on line 4 is $920,350, enter $925,350 instead—the additional $5,000 is
 25% of $20,000"; "If line 4 is $1,174,350 or more, include an additional
 $68,500." -/
-example : separate2025.separate (pct 25) 92035000 = 500000 ∧ separate2025.separate (pct 25) 117435000 = 6850000 ∧
-    separate2025.separate (pct 25) 117434900 = 6849975 := by decide
+example :
+    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    (r.exemption .separate).separate r.phaseOut 92035000 = 500000 ∧
+      (r.exemption .separate).separate r.phaseOut 117435000 = 6850000 ∧
+      (r.exemption .separate).separate r.phaseOut 117434900 = 6849975 := by
+  decide
 
 /-- Rev. Proc. 2025-32, §4.10, for 2026: at 50%, the exemptions of $140,200,
 $90,100 and $70,100, phasing out above $1,000,000, $500,000 and $500,000, are

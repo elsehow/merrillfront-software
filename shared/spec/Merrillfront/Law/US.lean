@@ -11,7 +11,7 @@ public import Merrillfront.Law.US.Paying
 /-!
 # The US
 
-The US's treatment for each tax year written down: only 2026, put together
+The US's treatment for each tax year written down: 2025 and 2026, put together
 from its statute modules (`US/Taxpayers.lean`, from Pub. 54 and the treaty;
 `US/Shelters.lean`, our reading; `US/Basis.lean`,
 from Pub. 550; `US/Death.lean`,
@@ -50,5 +50,26 @@ example : ((y2026 (Person := Unit)).assume 2028 "2026 rules continue").rates.sen
   decide
 
 example : (y2026 (Person := Unit)).standing = .enacted ∧ (y2026 (Person := Unit)).rates = rates2026 := ⟨rfl, rfl⟩
+
+/-- **The US for the 2025 tax year**, a year already past, assessed on its own
+figures (`rates2025`). Its supplied sources do not state all its retirement
+limits, which are a parameter; nothing it assesses reads them. -/
+def y2025 {Person : Type} [DecidableEq Person] (limits : Limits) :
+    TaxTreatment 2025 Person Wrapper Status Rates where
+  standing := .enacted
+  rates := rates2025 limits
+  view := view
+  moment := moment
+  shelters := shelters
+  pools := pools
+  counts := counts
+  atDeath := atDeath
+  replacing := replacing
+  paying := paying
+  lapse := Rates.inForce
+
+/-- 2025 keeps §151(d)(5)(C)'s $6,000 for seniors, which took effect with it. -/
+example (limits : Limits) : (y2025 (Person := Unit) limits).standing = .enacted ∧
+    (y2025 (Person := Unit) limits).rates.senior = 600000 := ⟨rfl, rfl⟩
 
 end Merrillfront.Law.US

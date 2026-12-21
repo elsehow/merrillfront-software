@@ -309,7 +309,7 @@ def load_brackets(
 ) -> Brackets:
     """The newest bracket year at or before ``today``, all three jurisdictions.
 
-    merrillfront compiles one year in (``include_str!``); this tool picks by
+    merrillfront compiles its years in (``include_str!``); this tool picks by
     the clock so that adding ``brackets_2027.yaml`` over there rolls this
     tool over on Jan 1 with no edit here. A year present for one
     jurisdiction but not all three is an error, not a mix.

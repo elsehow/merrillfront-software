@@ -198,4 +198,33 @@ example :
     p.enhanced.tax 8740000 = 73200 + 42800 := by
   decide
 
+/-! ## 2025
+
+The CRA's pages for 2025 state the basic exemption, $3,500, the first
+ceiling, $71,300, the base and first additional rates together, 5.95%, EI's
+maximum insurable earnings, $65,700, and its rate, 1.64%. They do not state
+how the 5.95% divides between the base and the first additional
+contribution, nor CPP2's band and rate for 2025: those are the parameters of
+`payroll2025`. -/
+
+-- Begin payroll figures from data/tax/ca/cpp_ei_2025.yaml
+def payroll2025 (additional : ℕ) (first : Rate) (second : Rate) : Payroll where
+  exemption := 350000
+  contributory := 7130000 - 350000
+  additional := additional
+  insurable := 6570000
+  base := ⟨59500 - first.millionths, by omega⟩
+  first := first
+  second := second
+  ei := ⟨16400, by decide⟩
+-- End payroll figures
+
+/-- The CRA's 2025 maxima that do not depend on the parameters: EI, $1,077.48
+(the T1's line 31200 maximum), and the base and first additional
+contributions together on the first ceiling, 5.95% of $67,800, $4,034.10. -/
+example :
+    (payroll2025 0 nil nil).premium.tax 6570000 = 107748 ∧
+      (payroll2025 0 nil nil).baseCpp.tax 7130000 = 403410 := by
+  decide
+
 end Merrillfront.Law.Canada

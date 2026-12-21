@@ -11,7 +11,7 @@ public import Merrillfront.Law.Canada.Paying
 /-!
 # Canada
 
-Canada's treatment for each tax year written down: only 2026, put together
+Canada's treatment for each tax year written down: 2025 and 2026, put together
 from its statute modules (`Canada/Taxpayers.lean`, from Folio S5-F2-C1 and
 the treaty; `Canada/Shelters.lean`, our reading;
 `Canada/IdenticalProperties.lean`, from ITA s. 47; `Canada/Death.lean`, from ITA
@@ -57,5 +57,23 @@ theorem assumed_base (year : TaxYear) (after : 2027 ≤ year.year) :
   simp [TaxTreatment.assume, y2026, Rates.inForce, Payroll.inForce, after]
 
 example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 := by decide
+
+/-- Canada for 2025, a year already past, assessed on its own figures
+(`rates2025`). What its supplied sources leave unstated is a parameter: the
+federal gift credit's rate and first tier, the RRSP dollar limit, the
+instalment threshold and the contributions' split (`payroll2025`). -/
+def y2025 {Person : Type} [DecidableEq Person] (rrspLimit instalmentThreshold giftFirst : ℕ)
+    (giftRate : Rate) (payroll : Payroll) : TaxTreatment 2025 Person Wrapper Status Rates where
+  standing := .enacted
+  rates := rates2025 rrspLimit instalmentThreshold giftFirst giftRate payroll
+  view := view
+  moment := moment
+  shelters := shelters
+  pools := pools
+  counts := counts
+  atDeath := atDeath
+  replacing := replacing
+  paying := paying
+  lapse := Rates.inForce
 
 end Merrillfront.Law.Canada

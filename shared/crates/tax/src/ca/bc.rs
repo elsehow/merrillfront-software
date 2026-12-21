@@ -1,5 +1,5 @@
-//! The 2026 BC bracket table (BC Income Tax Act § 4(2)), parsed once from the
-//! vendored `data/tax/bc/brackets_2026.yaml`.
+//! The 2025 and 2026 BC bracket tables (BC Income Tax Act § 4(2)), parsed once
+//! from the vendored `data/tax/bc/brackets_2025.yaml` and `brackets_2026.yaml`.
 
 use crate::brackets::{BracketTable, parse_bracket_sequence};
 use domain::currency::CAD;
@@ -34,9 +34,34 @@ static BRACKETS_2026: LazyLock<BracketTable<CAD>> = LazyLock::new(|| {
         .expect("vendored data/tax/bc/brackets_2026.yaml has malformed `brackets`")
 });
 
-pub(crate) fn load_brackets(tax_year: i32) -> Result<&'static BracketTable<CAD>, CaTaxError> {
-    if tax_year != 2026 {
-        return Err(CaTaxError::NoBracketData(tax_year));
+/// Parsed `data/tax/bc/brackets_2025.yaml`, embedded and parsed once like
+/// [`brackets_doc_2026`].
+pub(crate) fn brackets_doc_2025() -> &'static serde_yaml::Value {
+    static DOC: LazyLock<serde_yaml::Value> = LazyLock::new(|| {
+        const RAW: &str = include_str!("../../../../data/tax/bc/brackets_2025.yaml");
+        serde_yaml::from_str(RAW).expect("vendored data/tax/bc/brackets_2025.yaml is malformed")
+    });
+    &DOC
+}
+
+/// The BC table vendored for `year`, if any.
+pub(crate) fn brackets_doc(year: i32) -> Result<&'static serde_yaml::Value, CaTaxError> {
+    match year {
+        2025 => Ok(brackets_doc_2025()),
+        2026 => Ok(brackets_doc_2026()),
+        _ => Err(CaTaxError::NoBracketData(year)),
     }
-    Ok(&BRACKETS_2026)
+}
+
+static BRACKETS_2025: LazyLock<BracketTable<CAD>> = LazyLock::new(|| {
+    parse_bracket_sequence::<CAD>(brackets_doc_2025(), 2025)
+        .expect("vendored data/tax/bc/brackets_2025.yaml has malformed `brackets`")
+});
+
+pub(crate) fn load_brackets(tax_year: i32) -> Result<&'static BracketTable<CAD>, CaTaxError> {
+    match tax_year {
+        2025 => Ok(&BRACKETS_2025),
+        2026 => Ok(&BRACKETS_2026),
+        _ => Err(CaTaxError::NoBracketData(tax_year)),
+    }
 }

@@ -19,7 +19,7 @@ impl CaPolicy {
         use crate::ca::{self, bc, federal};
         let f = federal::load_brackets(year)?;
         let b = bc::load_brackets(year)?;
-        let bpa = &ca::brackets_doc_2026()["basic_personal_amount"];
+        let bpa = &ca::brackets_doc(year)?["basic_personal_amount"];
         let read = |v: &serde_yaml::Value| {
             v.as_i64()
                 .map(Decimal::from)
@@ -40,7 +40,7 @@ impl CaPolicy {
             bpa_min: read(&bpa["min"])?,
             bpa_start: read(&bpa["phaseout_start"])?,
             bpa_end: read(&bpa["phaseout_end"])?,
-            bc_bpa: read(&bc::brackets_doc_2026()["basic_personal_amount"])?,
+            bc_bpa: read(&bc::brackets_doc(year)?["basic_personal_amount"])?,
         })
     }
 }

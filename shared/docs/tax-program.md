@@ -17,7 +17,7 @@ once each country has credited the other's. The request is the engine's
 
 Request fields:
 
-- `year`: the tax year.
+- `year`: the tax year, 2025 or 2026 (see "Years" below).
 - `usd_per_cad`: US dollars to the Canadian dollar for the year; it must be
   positive.
 - `joint`: whether the household files a joint US return. A joint return needs
@@ -61,13 +61,47 @@ gives
 {"engine":"merrillfront-tax","result":{"canada":[{"before_credits":"26924.78","losses":"4000.00"},{"before_credits":"0","losses":"0.00"}],"tax":"24071.57","us_before_credits":"6224.00","us_credit":"6019.26","us_losses":["0.00","0.00"],"us_minimum":"0.00","us_niit":"0.00","us_regular":"6224.00"},"schema_version":1,"scope":"year"}
 ```
 
+### Years
+
+Each year is assessed on its own rate tables (`shared/data/tax`: US, federal
+Canada and British Columbia, and CPP and EI), never on another year's. Tables
+exist for tax years 2025 and 2026; a request for any other year is refused,
+and assessing another earlier return or amendment needs that year's tables
+added first.
+
+The 2025 tables hold only what the public 2025 documents they were read from
+state (Rev. Proc. 2024-40, the 2025 Form 1040 and Form 6251 instructions, the
+CRA's 2025 return for British Columbia, its federal worksheet, Form BC428,
+Form T691 and the CRA's CPP and EI pages; `shared/data/tax/PROVENANCE.toml`).
+Those documents do not state some figures, so a 2025 request is refused when
+it needs one:
+
+- a charitable gift, in either country's list: the federal gift credit's
+  rate and first tier for 2025 are unstated (T1 Schedule 9), and the
+  federal top-up tax credit depends on them;
+- Canadian wages (`EmploymentSalary`, `SelfEmploymentNet`) above the CPP
+  basic exemption, $3,500: how 2025's 5.95% CPP rate divides into the base
+  and first additional rates, and CPP2's ceiling and rate, are unstated.
+  Wages up to $3,500 pay only EI, which is stated.
+
+What else 2025 lacks is never read by this operation: the IRA limit, its
+catch-up and the Roth catch-up wage threshold (no contribution is made), the
+RRSP dollar limit and the instalment threshold (only what a year carries
+out reads them), and the last year of the seniors' deduction (a 2025 return
+is never projected to a later year). The federal top-up tax credit is nil on
+every 2025 return assessed without gifts and is not computed.
+
+The forms round each line to the cent; the engine applies the Acts' amounts
+exactly and rounds once, so a result can differ from a filed return by a cent
+or so. Below $100,000 of US taxable income the IRS Tax Table, in $50 steps,
+gives a few dollars' difference from the exact schedule the engine applies.
+At an exchange rate other than 1 the Canadian return is assessed in US cents
+and converted back, which can move it by a few cents more.
+
 ### What it is not
 
 - It gives the totals the proved engine assesses for US citizens resident in
-  Canada, under the rate tables the repository carries. Those exist for tax
-  year 2026 only (`shared/data/tax`: US, federal Canada and British Columbia,
-  and CPP and EI). A request for any other year is refused: assessing an
-  earlier return or an amendment needs that year's tables added first.
+  Canada, under the rate tables the repository carries (see "Years").
 - It does not fill in forms, name form lines or check a filed return.
 - It reads only the facets the engine reads. Others are accepted and taxed in
   neither country. The engine reads these facets: `EmploymentSalary`,

@@ -23,3 +23,23 @@ fn us_lean_figures_match_the_assessment_inputs() {
         "Regenerate the marked block with tax_schedules us:\n{expected}"
     );
 }
+
+#[test]
+fn canadian_2025_lean_figures_match_the_assessment_inputs() {
+    let source = include_str!("../../../spec/Merrillfront/Law/Canada/Rates.lean");
+    let expected = schedules::canada_of(2025);
+    assert!(
+        source.contains(&expected),
+        "Regenerate the marked block with tax_schedules canada 2025:\n{expected}"
+    );
+}
+
+#[test]
+fn us_2025_lean_figures_match_the_assessment_inputs() {
+    let source = include_str!("../../../spec/Merrillfront/Law/US/Rates.lean");
+    let expected = schedules::us_of(2025);
+    assert!(
+        source.contains(&expected),
+        "Regenerate the marked block with tax_schedules us 2025:\n{expected}"
+    );
+}

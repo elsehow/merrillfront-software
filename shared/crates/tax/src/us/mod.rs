@@ -30,6 +30,27 @@ pub(crate) fn brackets_doc_2026() -> &'static serde_yaml::Value {
     &DOC
 }
 
+/// Parsed `data/tax/us/brackets_2025.yaml`: the joint table for tax year
+/// 2025, embedded and parsed once like [`brackets_doc_2026`].
+pub(crate) fn brackets_doc_2025() -> &'static serde_yaml::Value {
+    static DOC: LazyLock<serde_yaml::Value> = LazyLock::new(|| {
+        const RAW: &str = include_str!("../../../../data/tax/us/brackets_2025.yaml");
+        serde_yaml::from_str(RAW).expect("vendored data/tax/us/brackets_2025.yaml is malformed")
+    });
+    &DOC
+}
+
+/// Parsed `data/tax/us/brackets_single_2025.yaml`: the Single table for tax
+/// year 2025, embedded and parsed once like [`brackets_doc_2026`].
+pub(crate) fn brackets_doc_single_2025() -> &'static serde_yaml::Value {
+    static DOC: LazyLock<serde_yaml::Value> = LazyLock::new(|| {
+        const RAW: &str = include_str!("../../../../data/tax/us/brackets_single_2025.yaml");
+        serde_yaml::from_str(RAW)
+            .expect("vendored data/tax/us/brackets_single_2025.yaml is malformed")
+    });
+    &DOC
+}
+
 /// Parsed `data/tax/us/brackets_single_2026.yaml` (ADR 0097): the Single-filer
 /// 2026 ordinary brackets + standard deduction, read for the survivor phase
 /// after the first death (MFJ -> QSS==MFJ -> Single). Embedded + parsed once,

@@ -14,6 +14,16 @@ fn the_lean_inputs_match_the_employee_schedule() {
 }
 
 #[test]
+fn the_2025_lean_inputs_match_that_year_s_row() {
+    let source = include_str!("../../../spec/Merrillfront/Law/Canada/Payroll.lean");
+    let expected = payroll::lean_of(2025);
+    assert!(
+        source.contains(&expected),
+        "Regenerate the marked block with payroll_schedule --lean 2025:\n{expected}"
+    );
+}
+
+#[test]
 fn standard_ei_claims_round_at_half_dollars() {
     // EI Act ss. 6(2), 14. $10 per week × 55% is exactly $5.50.
     let p = projected(2026);

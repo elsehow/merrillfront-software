@@ -21,9 +21,65 @@ use taxes::us::{Exemption, Figures, Limits, PerFiling};
 
 mod inputs;
 
-/// The only tax year production vendors data for. Its figures are projected
-/// to the simulated year subject to enacted end dates (US.Rates.inForce).
-pub const YEAR: i32 = 2026;
+/// The tax years whose tables production vendors, oldest first. A year with
+/// a table is assessed on its own figures; nothing reads another year's.
+pub const YEARS: [i32; 2] = [2025, 2026];
+
+/// The newest vendored year. Its figures are projected to a later simulated
+/// year subject to enacted end dates (US.Rates.inForce).
+pub const YEAR: i32 = YEARS[YEARS.len() - 1];
+
+/// The vendored year whose tables assess `year`: its own, or the newest for a
+/// later year. A year before the first vendored one has none.
+pub fn table_year(year: i32) -> Result<i32, EngineError> {
+    YEARS
+        .iter()
+        .rev()
+        .copied()
+        .find(|table| *table <= year)
+        .ok_or(EngineError::NoTables(year))
+}
+
+/// What a year's supplied sources leave unstated. The engine's figures hold
+/// nil in its place: the year's own assessment refuses a return that would
+/// read it (`engine::input`), and every other caller refuses the year.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Unstated {
+    /// IRC §§ 219(b)(5), 402(g), 414(v): read only for contributions and
+    /// deferrals, which a year's assessment never makes.
+    pub retirement_limits: bool,
+    /// ITA s. 118.1(3); BC ITA s. 4.4(2): a part's gift credit rate and first
+    /// tier, read for any gift.
+    pub gifts: bool,
+    /// CPP ss. 8(1.1), (1.2): the CPP rate's split and CPP2's ceiling and
+    /// rate, read for wages above the basic exemption.
+    pub cpp_enhancement: bool,
+    /// ITA s. 146(1): the RRSP dollar limit, read only for the room carried
+    /// out.
+    pub rrsp_limit: bool,
+    /// ITA s. 156.1(1): the instalment threshold, read only for the next
+    /// year's instalments.
+    pub instalment_threshold: bool,
+}
+
+impl Unstated {
+    /// What is unstated, named for a refusal.
+    pub fn names(&self) -> Vec<&'static str> {
+        [
+            (self.retirement_limits, "the retirement limits"),
+            (self.gifts, "the gift credit's rate and first tier"),
+            (
+                self.cpp_enhancement,
+                "the CPP rate's split and CPP2's ceiling and rate",
+            ),
+            (self.rrsp_limit, "the RRSP dollar limit"),
+            (self.instalment_threshold, "the instalment threshold"),
+        ]
+        .into_iter()
+        .filter_map(|(unstated, name)| unstated.then_some(name))
+        .collect()
+    }
+}
 
 /// Whole cents of `dollars`, rounded to the nearest cent; nothing below zero.
 pub fn cents(dollars: Decimal) -> u128 {
@@ -125,44 +181,72 @@ fn published<T>(
     Ok(cell.get_or_init(|| value))
 }
 
-/// The last tax year with the senior deduction under IRC §151(d)(5)(C)(i).
+/// The last tax year with the senior deduction under IRC §151(d)(5)(C)(i),
+/// from the newest table.
 pub fn senior_deduction_through() -> Result<i32, EngineError> {
-    Ok(inputs::us_common()?.senior_deduction.through_year)
+    inputs::us_common(YEAR)?
+        .senior_deduction
+        .through_year
+        .ok_or_else(|| EngineError::Data(format!("the {YEAR} table has no senior deduction end")))
 }
 
-/// The US's figures for the frozen year, with indexed amounts multiplied by
-/// `index`. The senior deduction is a nominal amount with an enacted end.
+/// The US's figures for `year` with indexed amounts multiplied by `index`,
+/// refusing a year whose tables leave any unstated (`us_stated`).
 pub fn us_figures(year: i32, index: Decimal) -> Result<Figures, EngineError> {
-    let common = inputs::us_common()?;
-    let senior = if year <= common.senior_deduction.through_year {
-        u128::from(common.senior_deduction.amount) * 100
-    } else {
-        0
-    };
-    if index != Decimal::ONE {
-        return indexed_us(index, senior, common);
+    let (figures, limits_unstated) = us_stated(year, index)?;
+    if limits_unstated {
+        return Err(EngineError::Unstated(year, "the retirement limits".into()));
     }
-    static WITH_SENIOR: OnceLock<Figures> = OnceLock::new();
-    static WITHOUT_SENIOR: OnceLock<Figures> = OnceLock::new();
-    let cell = if senior == 0 {
+    Ok(figures)
+}
+
+/// The US's figures for `year`, from its table (`table_year`), with indexed
+/// amounts multiplied by `index`, and whether the table leaves the retirement
+/// limits unstated (then nil). The senior deduction is a nominal amount with
+/// an enacted end.
+pub fn us_stated(year: i32, index: Decimal) -> Result<(Figures, bool), EngineError> {
+    let table = table_year(year)?;
+    let common = inputs::us_common(table)?;
+    let amount = u128::from(common.senior_deduction.amount) * 100;
+    let senior = match common.senior_deduction.through_year {
+        Some(last) if year > last => 0,
+        Some(_) => amount,
+        None if year == table => amount,
+        None => {
+            return Err(EngineError::Data(format!(
+                "the {table} table does not say when the senior deduction ends"
+            )));
+        }
+    };
+    let limits_unstated = common.retirement_limits.is_none();
+    if index != Decimal::ONE {
+        return Ok((indexed_us(table, index, senior, common)?, limits_unstated));
+    }
+    static WITH_SENIOR: inputs::PerYear<Figures> = [const { OnceLock::new() }; YEARS.len()];
+    static WITHOUT_SENIOR: inputs::PerYear<Figures> = [const { OnceLock::new() }; YEARS.len()];
+    let cells = if senior == 0 {
         &WITHOUT_SENIOR
     } else {
         &WITH_SENIOR
     };
-    published(cell, || indexed_us(index, senior, common)).cloned()
+    let figures = published(inputs::cell(cells, table), || {
+        indexed_us(table, index, senior, common)
+    })?;
+    Ok((figures.clone(), limits_unstated))
 }
 
 fn indexed_us(
+    table: i32,
     index: Decimal,
     senior: u128,
     common: &inputs::UsCommon,
 ) -> Result<Figures, EngineError> {
     use crate::us::{cap_gains, federal};
-    let docs = inputs::us_documents();
-    let supplemental = inputs::us_filing()?;
+    let docs = inputs::us_documents(table);
+    let supplemental = inputs::us_filing(table)?;
     let ordinary = |doc| -> Result<Schedule, EngineError> {
-        let table = federal::parse_ordinary_brackets(doc, YEAR)?;
-        let brackets: Vec<_> = table
+        let parsed = federal::parse_ordinary_brackets(doc, table)?;
+        let brackets: Vec<_> = parsed
             .brackets()
             .iter()
             .map(|b| (b.threshold.amount(), b.marginal_rate.value()))
@@ -170,7 +254,7 @@ fn indexed_us(
         schedule(&brackets, index)
     };
     let gains = |doc| -> Result<Schedule, EngineError> {
-        schedule(&cap_gains::ltcg_brackets_from_doc(doc, YEAR)?, index)
+        schedule(&cap_gains::ltcg_brackets_from_doc(doc, table)?, index)
     };
     let deduction = |doc| -> Result<u128, EngineError> {
         Ok(cents(
@@ -190,7 +274,24 @@ fn indexed_us(
         }],
         top: 280_000,
     };
-    let limits = &common.retirement_limits;
+    let limits = match &common.retirement_limits {
+        Some(limits) => Limits {
+            deferral: s(limits.deferral),
+            catch_up: s(limits.catch_up),
+            catch_up_at60: s(limits.catch_up_at_60),
+            roth_catch_up: s(limits.roth_catch_up),
+            ira: s(limits.ira),
+            ira_catch_up: s(limits.ira_catch_up),
+        },
+        None => Limits {
+            deferral: 0,
+            catch_up: 0,
+            catch_up_at60: 0,
+            roth_catch_up: 0,
+            ira: 0,
+            ira_catch_up: 0,
+        },
+    };
     Ok(Figures {
         ordinary: PerFiling {
             joint: ordinary(docs.joint)?,
@@ -224,14 +325,7 @@ fn indexed_us(
             separate: minimum(&supplemental.separate.minimum_tax),
             other: minimum(&supplemental.other.minimum_tax),
         },
-        limits: Limits {
-            deferral: s(limits.deferral),
-            catch_up: s(limits.catch_up),
-            catch_up_at60: s(limits.catch_up_at_60),
-            roth_catch_up: s(limits.roth_catch_up),
-            ira: s(limits.ira),
-            ira_catch_up: s(limits.ira_catch_up),
-        },
+        limits,
     })
 }
 
@@ -253,29 +347,57 @@ fn fraction(input: &inputs::Ratio) -> Result<Fraction, EngineError> {
     })
 }
 
-/// Canada's and BC's figures for the frozen year, in US cents at
+/// Canada's and BC's figures for the newest year, in US cents at
 /// `usd_per_cad`, the federal amounts indexed by `indices.ca` and BC's by
 /// `indices.bc_index()`. The statutes' nominal amounts are only converted.
 pub fn canada_rates(
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<canada::Rates, EngineError> {
-    canada_rates_for(YEAR, indices, usd_per_cad)
+    let (rates, unstated) = canada_stated(YEAR, indices, usd_per_cad)?;
+    if unstated != Unstated::default() {
+        return Err(EngineError::Unstated(YEAR, unstated.names().join(", ")));
+    }
+    Ok(rates)
 }
 
-fn canada_rates_for(
+/// Canada's and BC's figures for `year`, from its tables (`table_year`), as
+/// [`canada_rates`] converts and indexes them, and what of them the tables
+/// leave unstated (then nil). Its payroll row is the year's own or the
+/// latest before it, continued.
+pub fn canada_stated(
     year: i32,
     indices: TableIndices,
     usd_per_cad: Decimal,
-) -> Result<canada::Rates, EngineError> {
+) -> Result<(canada::Rates, Unstated), EngineError> {
+    let table = table_year(year)?;
     let fed = indices.ca.value() * usd_per_cad;
     let prov = indices.bc_index().value() * usd_per_cad;
-    static POLICY: OnceLock<crate::income::CaPolicy> = OnceLock::new();
-    let policy = published(&POLICY, || Ok(crate::income::CaPolicy::load(YEAR)?))?;
-    let (ca, bc) = inputs::canada()?;
+    static POLICY: inputs::PerYear<crate::income::CaPolicy> =
+        [const { OnceLock::new() }; YEARS.len()];
+    let policy = published(inputs::cell(&POLICY, table), || {
+        Ok(crate::income::CaPolicy::load(table)?)
+    })?;
+    let (ca, bc) = inputs::canada(table)?;
     let ca_part = &ca.part;
     let bc_part = &bc.part;
+    let mut unstated = Unstated::default();
     let c = |dollars: Decimal, scale: Decimal| cents(dollars * scale);
+    // s. 118.1(3), B, and BC ITA s. 4.4(2), B: $200, not indexed.
+    let mut gift = |part: &inputs::CanadaPart| -> Result<(u128, u128), EngineError> {
+        match (
+            part.charitable_credit_mid_rate,
+            part.charitable_credit_first_tier_threshold,
+        ) {
+            (Some(rate), Some(first)) => Ok((millionths(rate)?, scaled(first, usd_per_cad))),
+            _ => {
+                unstated.gifts = true;
+                Ok((0, 0))
+            }
+        }
+    };
+    let (federal_gift_rate, federal_gift_first) = gift(ca_part)?;
+    let (bc_gift_rate, bc_gift_first) = gift(bc_part)?;
     let federal = Part {
         schedule: schedule(&policy.federal, fed)?,
         basic: c(policy.bpa_max, fed),
@@ -293,9 +415,8 @@ fn canada_rates_for(
         },
         other_credit: fraction(&ca_part.dividend_credit_on_gross_up.non_eligible)?,
         eligible_credit: fraction(&ca_part.dividend_credit_on_gross_up.eligible)?,
-        gift_rate: millionths(ca_part.charitable_credit_mid_rate)?,
-        // s. 118.1(3), B: $200, not indexed.
-        gift_first: scaled(ca_part.charitable_credit_first_tier_threshold, usd_per_cad),
+        gift_rate: federal_gift_rate,
+        gift_first: federal_gift_first,
     };
     let province = Part {
         schedule: schedule(&policy.bc, prov)?,
@@ -307,48 +428,94 @@ fn canada_rates_for(
         pension: scaled(bc_part.pension_amount, usd_per_cad),
         employment: 0,
         reduction: tapered(&bc.tax_reduction, prov)?,
-        gift_rate: millionths(bc_part.charitable_credit_mid_rate)?,
+        gift_rate: bc_gift_rate,
         other_credit: fraction(&bc_part.dividend_credit_on_gross_up.non_eligible)?,
         eligible_credit: fraction(&bc_part.dividend_credit_on_gross_up.eligible)?,
-        // BC ITA s. 4.4(2), B: $200, not indexed.
-        gift_first: scaled(bc_part.charitable_credit_first_tier_threshold, usd_per_cad),
+        gift_first: bc_gift_first,
     };
-    let p = crate::ca::payroll::projected(year);
+    let p = crate::ca::payroll::in_force(year).ok_or(EngineError::NoTables(year))?;
     // CPP s. 19. The exemption is nominal, the ceilings are indexed.
     let exemption = c(p.exemption.into(), usd_per_cad);
     let first_ceiling = c(p.ympe.into(), fed);
+    let (additional, base, first, second) = match (p.yampe, p.first_ppm, p.cpp2_ppm) {
+        (Some(yampe), Some(first), Some(second)) => (
+            c(yampe.into(), fed) - first_ceiling,
+            (p.cpp_ppm - first).into(),
+            first.into(),
+            second.into(),
+        ),
+        _ => {
+            unstated.cpp_enhancement = true;
+            (0, 0, 0, 0)
+        }
+    };
     let payroll = Payroll {
         exemption,
         contributory: first_ceiling - exemption,
-        additional: c(p.yampe.into(), fed) - first_ceiling,
+        additional,
         insurable: c(p.insurable.into(), fed),
-        base: (p.cpp_ppm - p.first_ppm).into(),
-        first: p.first_ppm.into(),
-        second: p.cpp2_ppm.into(),
+        base,
+        first,
+        second,
         ei: p.ei_ppm.into(),
     };
-    Ok(canada::Rates {
-        rrsp_limit: scaled(ca.rrsp_dollar_limit, fed),
+    let rrsp_limit = ca.rrsp_dollar_limit.map(|limit| scaled(limit, fed));
+    // s. 156.1(1), "instalment threshold", (b): $3,000, not indexed.
+    let instalment_threshold = ca
+        .instalment_threshold
+        .map(|threshold| scaled(threshold, usd_per_cad));
+    unstated.rrsp_limit = rrsp_limit.is_none();
+    unstated.instalment_threshold = instalment_threshold.is_none();
+    let rates = canada::Rates {
+        rrsp_limit: rrsp_limit.unwrap_or(0),
         federal,
         province,
         payroll,
         oas_threshold: scaled(ca.oas_recovery_threshold, fed),
         minimum_exemption: scaled(ca.minimum_tax_exemption, fed),
-        // s. 156.1(1), "instalment threshold", (b): $3,000, not indexed.
-        instalment_threshold: scaled(ca.instalment_threshold, usd_per_cad),
+        instalment_threshold: instalment_threshold.unwrap_or(0),
+    };
+    Ok((rates, unstated))
+}
+
+/// A year's figures for both countries and what of them its tables leave
+/// unstated.
+#[derive(Clone, Debug)]
+pub struct Stated {
+    pub us: Figures,
+    pub canada: canada::Rates,
+    pub unstated: Unstated,
+}
+
+/// Both countries' figures for `year` (`us_stated`, `canada_stated`).
+pub fn stated(
+    year: i32,
+    indices: TableIndices,
+    usd_per_cad: Decimal,
+) -> Result<Stated, EngineError> {
+    let (us, retirement_limits) = us_stated(year, indices.us.value())?;
+    let (canada, mut unstated) = canada_stated(year, indices, usd_per_cad)?;
+    unstated.retirement_limits = retirement_limits;
+    Ok(Stated {
+        us,
+        canada,
+        unstated,
     })
 }
 
 /// Both countries' figures: the US's at `indices.us`, Canada's at its
-/// indices and `usd_per_cad`.
+/// indices and `usd_per_cad`. A year whose tables leave a figure unstated is
+/// refused: only its own assessment (`engine::input`) may read it.
 pub fn figures(
     year: i32,
     indices: TableIndices,
     usd_per_cad: Decimal,
 ) -> Result<(Figures, canada::Rates), EngineError> {
-    let us = us_figures(year, indices.us.value())?;
-    let ca = canada_rates_for(year, indices, usd_per_cad)?;
-    Ok((us, ca))
+    let s = stated(year, indices, usd_per_cad)?;
+    if s.unstated != Unstated::default() {
+        return Err(EngineError::Unstated(year, s.unstated.names().join(", ")));
+    }
+    Ok((s.us, s.canada))
 }
 
 #[cfg(test)]

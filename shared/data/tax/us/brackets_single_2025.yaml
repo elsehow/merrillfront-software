@@ -1,0 +1,44 @@
+# US federal income tax — tax year 2025, filing status: Single
+#
+# Sources: IRS Rev. Proc. 2024-40 §§ 2.01 Table 3, 2.03, 2.11 and 2.15(3); the
+# 2025 Form 1040 instructions (standard deduction as amended in 2025, $15,750
+# in place of the Rev. Proc.'s $15,000; the $2,000 additional amount for an
+# unmarried filer, Standard Deduction Worksheet for Dependents, line 4b; Tax
+# Computation Worksheet, Section A; Qualified Dividends and Capital Gain Tax
+# Worksheet, lines 6 and 13); the 2025 Form 6251 instructions (Exemption
+# Worksheet; line 7's $239,100).
+#
+# All thresholds are in 2025 nominal USD.
+base_year: 2025
+filing_status: single
+
+standard_deduction: 15750
+aged_deduction: 2000
+minimum_tax:
+  exemption: 88100
+  phaseout_start: 626350
+  breakpoint: 239100
+
+brackets:
+  - threshold: 0
+    marginal_rate: 0.10
+  - threshold: 11925
+    marginal_rate: 0.12
+  - threshold: 48475
+    marginal_rate: 0.22
+  - threshold: 103350
+    marginal_rate: 0.24
+  - threshold: 197300
+    marginal_rate: 0.32
+  - threshold: 250525
+    marginal_rate: 0.35
+  - threshold: 626350
+    marginal_rate: 0.37
+
+ltcg_brackets:
+  - threshold: 0
+    marginal_rate: 0.00
+  - threshold: 48350
+    marginal_rate: 0.15
+  - threshold: 533400
+    marginal_rate: 0.20

@@ -266,4 +266,82 @@ example :
     x.income.received = 5000000 ∧ payroll2026.credited 2000000 1000000 = 81675 + 16300 ∧
       x.taxable rates2026 = 5000000 - 16500 := by decide
 
+/-! ## 2025
+
+The figures for 2025, as the CRA's 2025 return for British Columbia
+(5010-R), its federal worksheet (5000-D1), Form BC428 and its worksheet
+(5010-C, 5010-D) and Form T691 state them. They leave unstated the federal
+gift credit's rate and first tier (Schedule 9 was not among them), the RRSP
+dollar limit, the instalment threshold and part of the contributions on
+wages (`payroll2025`): those are the parameters of `rates2025`. -/
+
+-- Begin figures from data/tax/{ca,bc}/brackets_2025.yaml
+def federal2025Schedule : Schedule :=
+  ⟨[⟨5737500, pct 1450⟩,
+    ⟨11475000 - 5737500, pct 2050⟩,
+    ⟨17788200 - 11475000, pct 2600⟩,
+    ⟨25341400 - 17788200, pct 2900⟩], pct 3300⟩
+
+def federal2025 (giftRate : Rate) (giftFirst : ℕ) : Part where
+  schedule := federal2025Schedule
+  basic := 1612900
+  basicCut := 159100
+  basicFrom := 17788200
+  basicWidth := 25341400 - 17788200
+  age := ⟨902800, 4552200, pct 1500⟩
+  pension := 200000
+  employment := 147100
+  reduction := ⟨0, 0, pct 0⟩
+  otherCredit := ⟨9, 13, by decide⟩
+  eligibleCredit := ⟨6, 11, by decide⟩
+  giftRate := giftRate
+  giftFirst := giftFirst
+
+def bc2025Schedule : Schedule :=
+  ⟨[⟨4927900, pct 506⟩,
+    ⟨9856000 - 4927900, pct 770⟩,
+    ⟨11315800 - 9856000, pct 1050⟩,
+    ⟨13740700 - 11315800, pct 1229⟩,
+    ⟨18630600 - 13740700, pct 1470⟩,
+    ⟨25982900 - 18630600, pct 1680⟩], pct 2050⟩
+
+def bc2025 : Part where
+  schedule := bc2025Schedule
+  basic := 1293200
+  basicCut := 0
+  basicFrom := 0
+  basicWidth := 0
+  age := ⟨579900, 4316900, pct 1500⟩
+  pension := 100000
+  employment := 0
+  reduction := ⟨56200, 2502000, pct 356⟩
+  otherCredit := ⟨15, 100, by decide⟩
+  eligibleCredit := ⟨828, 1900, by decide⟩
+  giftRate := pct 1680
+  giftFirst := 20000
+
+def rates2025 (rrspLimit instalmentThreshold giftFirst : ℕ) (giftRate : Rate) (payroll : Payroll) : Rates where
+  rrspLimit := rrspLimit
+  federal := federal2025 giftRate giftFirst
+  province := bc2025
+  payroll := payroll
+  oasThreshold := 9345400
+  minimumExemption := 17788200
+  instalmentThreshold := instalmentThreshold
+-- End Canadian figures
+
+/-- The 2025 return: the lowest rates are 14.5% (5010-R line 114) and 5.06%
+(BC428 line 55), and BC's minimum tax is 34.9% of the federal (BC428 lines 66
+and 69: "× 34.9%"). The basic personal amount is $16,129 up to $177,882 of net
+income and $14,538 from $253,414 (line 30000). The tax on the first bracket,
+14.5% of $57,375, is $8,319.375, the figure the federal worksheet's line 34990
+subtracts. -/
+example :
+    let r := rates2025 0 0 0 (pct 0) (payroll2025 0 nil nil)
+    r.federal.lowest.millionths = 145000 ∧ r.province.lowest.millionths = 50600 ∧
+      Return.provincialShare r = 349 ∧
+      r.federal.basicAmount 17788200 = 1612900 ∧ r.federal.basicAmount 25341400 = 1453800 ∧
+      r.federal.owed 5737500 = 831937500000 := by
+  decide
+
 end Merrillfront.Law.Canada

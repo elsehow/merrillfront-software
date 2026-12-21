@@ -1,16 +1,19 @@
 //! `year`: what the proved engine assesses of a year's returns in both
 //! countries. Parse, call, print: the tax is the engine's.
-use tax::engine::figures::YEAR;
+use tax::engine::figures::YEARS;
 use tax::engine::trial::{Trial, TrialYear, trial_with_sales};
 
-/// The engine's tables are one year's. A return for another year would be
-/// assessed under the wrong law, so it is refused here; a forecast may assume
-/// today's law for later years, a return may not.
+/// Each vendored year is assessed on its own tables. A return for any other
+/// year would be assessed under the wrong law, so it is refused here; a
+/// forecast may assume today's law for later years, a return may not. A year's
+/// tables may leave a figure unstated, and a return that needs it is refused
+/// by the engine.
 pub fn evaluate(request: Trial) -> anyhow::Result<TrialYear> {
     anyhow::ensure!(
-        request.year == YEAR,
-        "only {YEAR} can be assessed: the rate tables are that year's and {} has none",
-        request.year
+        YEARS.contains(&request.year),
+        "{} cannot be assessed: it has no rate tables (the years with tables are {})",
+        request.year,
+        YEARS.map(|y| y.to_string()).join(" and ")
     );
     Ok(trial_with_sales(&request, &[])?.0)
 }
@@ -119,8 +122,24 @@ mod tests {
     }
 
     #[test]
+    fn a_2025_return_is_assessed_on_its_own_tables() {
+        // Invented: $150,000 of wages, less the 2025 standard deduction of
+        // $15,750, is $134,250; the 2025 Tax Computation Worksheet, Section
+        // A: × 24% less $7,153.00 is $25,067.
+        let mut request = single("150000");
+        request["year"] = json!(2025);
+        let got = evaluate(trial(request.clone()).unwrap()).unwrap();
+        assert!(same(&got, &direct(request)));
+        assert_eq!(got.us_regular, rust_decimal::Decimal::from(25_067));
+        let now = evaluate(trial(single("150000")).unwrap()).unwrap();
+        assert_ne!(now.us_regular, got.us_regular);
+    }
+
+    #[test]
     fn a_year_without_tables_is_refused() {
-        for year in [YEAR - 1, YEAR + 1] {
+        let first = YEARS[0];
+        let last = YEARS[YEARS.len() - 1];
+        for year in [first - 1, last + 1] {
             let mut request = single("50000");
             request["year"] = json!(year);
             let error = evaluate(trial(request).unwrap()).unwrap_err().to_string();

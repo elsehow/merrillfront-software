@@ -166,3 +166,138 @@ without an explicit override.
 BC has no provincial surtax above the top bracket (BC ITA § 4.7 was repealed
 when the 20.5% top bracket was introduced).
 """
+
+# Tax year 2025. Every figure below was read from public documents supplied
+# for this work and recorded on 2026-12-21; nothing was fetched, indexed or
+# inferred. A figure none of them states is listed as unstated, and the
+# program refuses a 2025 return that would need it.
+
+[us.annual_assessment_2025]
+source = "IRS Rev. Proc. 2024-40 (2025 inflation adjustments); 2025 Instructions for Form 1040; 2025 Instructions for Form 6251"
+supplied_at = "2026-12-21"
+form_6251_url = "IRS.gov/Form6251"
+filing_status = "MFJ, MFS, Single"
+authority = "Rev. Proc. 2024-40 §§ 2.01 Tables 1, 3, 4; 2.03; 2.11; 2.15(3); IRC §§ 1(h), 1(j), 55, 63, 151(d)(5)(C)"
+notes = """
+Files: us/brackets_2025.yaml (MFJ), us/brackets_separate_2025.yaml (MFS),
+us/brackets_single_2025.yaml (Single).
+
+Rate brackets: Rev. Proc. § 2.01 Table 1 (MFJ: 23,850 / 96,950 / 206,700 /
+394,600 / 501,050 / 751,600), Table 3 (Single: 11,925 / 48,475 / 103,350 /
+197,300 / 250,525 / 626,350) and Table 4 (MFS: as Single to 250,525, then
+375,800); 10% to 37%. The 2025 Form 1040 instructions' Tax Computation
+Worksheet, Sections A to C, gives the same schedules.
+
+Long-term gain breakpoints: Rev. Proc. § 2.03 (MFJ 96,700 / 600,050; MFS
+48,350 / 300,000; Single 48,350 / 533,400); the same as the Form 1040
+instructions' Qualified Dividends and Capital Gain Tax Worksheet, lines 6
+and 13.
+
+Standard deduction: the Form 1040 instructions, not the Rev. Proc. Rev.
+Proc. § 2.15(1) gives $30,000 (MFJ) and $15,000 (Single, MFS); the 2025
+Form 1040 instructions (What's New, "Standard deduction amount increased";
+Standard Deduction Worksheet for Dependents, line 3) give $31,500 and
+$15,750, the amounts as amended by Pub. L. 119-21. The instructions are used.
+
+Additional deduction for the aged: $1,600 (married), $2,000 (unmarried):
+Rev. Proc. § 2.15(3); the Form 1040 instructions' worksheet line 4b and the
+standard deduction chart (MFJ both 65 or older $34,700; Single $17,750).
+
+Alternative minimum tax: exemptions 137,000 (MFJ), 88,100 (Single), 68,500
+(MFS); phase-out from 1,252,700 (MFJ) and 626,350 (Single, MFS); 28% from
+239,100 (119,550 MFS): Rev. Proc. § 2.11; the Form 6251 instructions'
+What's New, Exemption Worksheet lines 1 and 3, and line 7 ("subtract $4,782
+($2,391 if married filing separately)"). Phase-out rate 25%: Form 6251
+instructions, Exemption Worksheet, line 5 ("Multiply line 4 by 25% (0.25)"),
+and line 4's separate-return increase (25% of the excess over $900,350, at
+most $68,500).
+
+Enhanced deduction for seniors: $6,000 per person, reduced above $150,000
+(MFJ) or $75,000 of MAGI: Form 1040 instructions, Schedule 1-A, Part V
+("The maximum amount of the enhanced deduction for seniors is $6,000 per
+person"); What's New lists it among "four new deductions that take effect
+beginning in 2025". The supplied documents do not state its last year, so
+the 2025 table records none and is never projected forward.
+
+Unstated for 2025 (absent from the YAML): the IRA limit and its catch-up and
+the Roth catch-up wage threshold (the Form 1040 instructions state only the
+$23,500 deferral limit, the $7,500 catch-up and the $11,250 catch-up at 60
+to 63). The year assessment makes no contribution or deferral, so it never
+reads them; every other use of the 2025 figures is refused.
+"""
+
+[ca.annual_assessment_2025]
+source = "CRA 2025 Income Tax and Benefit Return, British Columbia (5010-R); 2025 Federal Worksheet (5000-D1); 2025 Form T691"
+supplied_at = "2026-12-21"
+authority = "ITA §§ 117(2), 118(1.1), (2), (3), (10), 121, 127.51"
+notes = """
+File: ca/brackets_2025.yaml.
+
+Brackets: 5010-R Step 5, Part A, lines 70 to 76: 57,375 / 114,750 / 177,882
+/ 253,414; 14.5% / 20.5% / 26% / 29% / 33%. Credit rate 14.5%: line 114.
+Basic personal amount: line 30000 ($16,129 to $177,882 of net income,
+$14,538 from $253,414) and the Federal Worksheet, line 30000. Age amount:
+Federal Worksheet, line 30100 ($9,028, less 15% of net income over
+$45,522). Pension amount: line 31400, maximum $2,000. Canada employment
+amount: line 31260, $1,471. OAS recovery base: Federal Worksheet, line
+23500, line 16, $93,454. Minimum tax exemption: T691 line 94, $177,882; its
+rate, 20.5%, credits at 50% and gift credits at 80% (lines 96 to 99) are the
+proved code's. Dividend gross-ups 138% and 115% (Federal Worksheet lines
+12000 and 12010) and credits 15.0198% and 9.0301% (line 40425), which are
+6/11 and 9/13 of the gross-up to the four places printed.
+
+Top-up tax credit (Federal Worksheet, line 34990): (line 33800 + Schedule 9
+line 22 − $8,319.38) × 3.45%. Not encoded: without gifts it is nil for every
+return the engine assesses (line 33500 is at most $33,739.58, and 14.5% of
+it is under $8,319.38), and gifts are refused.
+
+Unstated for 2025 (absent from the YAML): the federal gift credit's rate and
+first tier (T1 Schedule 9 was not supplied); the RRSP dollar limit; the
+instalment threshold. A 2025 return with a gift is refused; the RRSP limit
+and instalment threshold are read only for what a year carries out, which
+the year assessment does not report.
+"""
+
+[bc.provincial_2025]
+source = "CRA Form BC428, British Columbia Tax (5010-C), 2025; Worksheet BC428 (5010-D), 2025"
+supplied_at = "2026-12-21"
+authority = "BC Income Tax Act §§ 4.1, 4.3, 4.31, 4.32, 4.301, 4.4, 4.69, 4.8"
+notes = """
+File: bc/brackets_2025.yaml.
+
+Brackets: BC428 Part A, lines 1 to 15: 49,279 / 98,560 / 113,158 / 137,407
+/ 186,306 / 259,829; 5.06% / 7.7% / 10.5% / 12.29% / 14.7% / 16.8% / 20.5%.
+Basic personal amount: line 58040, $12,932. Credit rate: line 55, 5.06%. Age
+amount: line 58080 (maximum $5,799) and Worksheet BC428 ($43,169, 15%).
+Pension amount: line 58360, maximum $1,000. BC tax reduction: lines 73 to 79
+($562; base $25,020; 3.56%; nil from $40,807 of net income). Gifts:
+Worksheet BC428, line 58969 ($200 at 5.06%, 20.5% on income above $259,829,
+16.8% on the rest). Dividend credits: Worksheet BC428, line 61520 (12%
+eligible, 1.96% other, of the grossed-up amount).
+
+Minimum tax: BC428 lines 66 and 69 take 34.9% of the federal amounts. The
+engine derives this share from the lowest rates (BC ITA s. 4.8(2)):
+(2000 × 50,600 + 145,000) / (2 × 145,000), rounded down, is 349
+thousandths, the form's 34.9%.
+"""
+
+[ca.social_insurance_2025]
+source = "CRA 'CPP contribution rates, maximums and exemptions' (date modified 2026-11-09), 2025 row; CRA 'EI premium rates and maximums' (date modified 2025-09-16), 2025 row"
+supplied_at = "2026-12-21"
+authority = "CPP §§ 11.1, 11.2, 16, 17, 19, 20; Employment Insurance Act §§ 4, 67, 82; ITA § 118.7"
+notes = """
+File: ca/cpp_ei_2025.yaml.
+
+CPP: maximum pensionable earnings $71,300; basic exemption $3,500;
+employee contribution rate 5.95%; maximum employee contribution $4,034.10.
+EI (outside Quebec): maximum insurable earnings $65,700; employee rate
+1.64%; maximum employee premium $1,077.48 (also the T1's line 31200
+maximum).
+
+Unstated for 2025 (absent from the YAML): how the 5.95% divides into the
+base and first additional rates; CPP2's ceiling (YAMPE) and rate; EI's
+standard benefit rate. The T1's line 22215 states only the enhanced
+deduction's $1,074.00 maximum. A 2025 return with Canadian wages above the
+$3,500 basic exemption, which would need the split, is refused; wages up to
+it pay only EI, which is stated.
+"""

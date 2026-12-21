@@ -309,4 +309,84 @@ example :
       l.rothCatchUp = 15000000 ∧ l.iraAt 49 = 750000 ∧ l.iraAt 50 = 750000 + 110000 := by
   decide
 
+/-! ## 2025
+
+The figures for 2025: Rev. Proc. 2024-40, §§2.01, 2.03, 2.11 and 2.15(3),
+except the standard deduction, which the 2025 Form 1040 instructions give as
+amended by Pub. L. 119-21, $31,500 jointly and $15,750 otherwise, for the Rev.
+Proc.'s $30,000 and $15,000; the deduction for seniors, $6,000, from the same
+instructions; and the minimum tax's phase-out rate, 25%, from the 2025 Form
+6251 instructions. None of the supplied documents states all of 2025's
+retirement limits, so they are the parameter of `rates2025`; nor do they say
+when the deduction for seniors ends, which only `rates2026`'s `seniorThrough`
+does. -/
+
+-- Begin figures from data/tax/us/brackets*_2025.yaml
+def joint2025 : Schedule :=
+  ⟨[⟨2385000, pct 10⟩,
+    ⟨9695000 - 2385000, pct 12⟩,
+    ⟨20670000 - 9695000, pct 22⟩,
+    ⟨39460000 - 20670000, pct 24⟩,
+    ⟨50105000 - 39460000, pct 32⟩,
+    ⟨75160000 - 50105000, pct 35⟩], pct 37⟩
+
+def separate2025 : Schedule :=
+  ⟨[⟨1192500, pct 10⟩,
+    ⟨4847500 - 1192500, pct 12⟩,
+    ⟨10335000 - 4847500, pct 22⟩,
+    ⟨19730000 - 10335000, pct 24⟩,
+    ⟨25052500 - 19730000, pct 32⟩,
+    ⟨37580000 - 25052500, pct 35⟩], pct 37⟩
+
+def single2025 : Schedule :=
+  ⟨[⟨1192500, pct 10⟩,
+    ⟨4847500 - 1192500, pct 12⟩,
+    ⟨10335000 - 4847500, pct 22⟩,
+    ⟨19730000 - 10335000, pct 24⟩,
+    ⟨25052500 - 19730000, pct 32⟩,
+    ⟨62635000 - 25052500, pct 35⟩], pct 37⟩
+
+def rates2025 (limits : Limits) : Rates where
+  ordinary | .joint => joint2025 | .separate => separate2025 | .other => single2025
+  capitalGains
+    | .joint => capitalGainRates 9670000 (60005000 - 9670000)
+    | .separate => capitalGainRates 4835000 (30000000 - 4835000)
+    | .other => capitalGainRates 4835000 (53340000 - 4835000)
+  rising f := by cases f <;> exact capitalGainRates_rising _ _
+  basicDeduction
+    | .joint => 3150000
+    | .separate => 1575000
+    | .other => 1575000
+  agedDeduction
+    | .joint => 160000
+    | .separate => 160000
+    | .other => 200000
+  senior := 600000
+  exemption
+    | .joint => ⟨13700000, 125270000⟩
+    | .separate => ⟨6850000, 62635000⟩
+    | .other => ⟨8810000, 62635000⟩
+  phaseOut := pct 25
+  minimum
+    | .joint => minimumRates 23910000
+    | .separate => minimumRates 11955000
+    | .other => minimumRates 23910000
+  limits := limits
+-- End US figures
+
+/-- Rev. Proc. 2024-40, Table 1: the joint tax is $2,385 at $23,850, $11,157
+at $96,950, $35,302 at $206,700, $80,398 at $394,600, $114,462 at $501,050
+and $202,154.50 at $751,600, "plus 37% of the excess". Table 3: $40,199 at
+$197,300, $57,231 at $250,525 and $188,769.75 at $626,350. Table 4: $101,077.25
+at $375,800. -/
+example :
+    let r := rates2025 ⟨0, 0, 0, 0, 0, 0⟩
+    (r.ordinary .joint).tax 2385000 = 238500 ∧ (r.ordinary .joint).tax 9695000 = 1115700 ∧
+      (r.ordinary .joint).tax 20670000 = 3530200 ∧ (r.ordinary .joint).tax 39460000 = 8039800 ∧
+      (r.ordinary .joint).tax 50105000 = 11446200 ∧ (r.ordinary .joint).tax 75160000 = 20215450 ∧
+      (r.ordinary .joint).tax 75260000 = 20215450 + 37000 ∧
+      (r.ordinary .other).tax 19730000 = 4019900 ∧ (r.ordinary .other).tax 25052500 = 5723100 ∧
+      (r.ordinary .other).tax 62635000 = 18876975 ∧ (r.ordinary .separate).tax 37580000 = 10107725 := by
+  decide
+
 end Merrillfront.Law.US
