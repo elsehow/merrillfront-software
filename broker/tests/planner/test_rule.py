@@ -1,4 +1,4 @@
-"""The courier for the rebalancing rule: which lots it offers, what it returns, how its settings are read.
+"""The courier for the rebalancing rule: what it sends, what it returns, how its settings are read.
 
 All inputs are invented; the shares, prices and basis come from the composition demo.
 """
@@ -22,43 +22,32 @@ def lot(symbol='INVENTED_A', quantity=10, basis=50, price=10, opened=OLD, **kwar
     return TaxLot(symbol, D(quantity), D(basis), opened, D(price), opened, **kwargs)
 
 
-def offered(case, lots, classes=None, **changes):
-    policy = replace(case.composition_policy, security_classes={**case.composition_policy.security_classes, **(classes or {})})
-    inputs = replace(case, portfolio=replace(case.portfolio, lots=tuple(lots)), composition_policy=policy, **changes)
-    return [row['lot'] for row in rule.sellable_lots(inputs)]
+class Sent(Exception):
+    """The courier's request, stopped before the rule answers."""
 
 
-def test_positions_that_cannot_be_traded_are_not_offered(case):
-    lots = [lot(), lot('HOLX.CVR'), lot('UNCLASSIFIED'), lot(quantity='.5'), lot('INVENTED_B', price=0)]
-    assert offered(case, lots, classes={'HOLX.CVR': 'Equity'}) == [0]
+def sent(case, monkeypatch, **changes):
+    def courier(operation, request):
+        raise Sent(request)
+
+    monkeypatch.setattr(rule, 'invoke', courier)
+    with pytest.raises(Sent) as stopped:
+        rule.propose(replace(case, **changes), {s: D(10) for s in BUYS}, {})
+    return stopped.value.args[0]
 
 
-def test_a_lot_the_caller_blocked_is_not_offered(case):
-    lots = [lot(lot_id='a'), lot(lot_id='b')]
-    assert offered(case, lots, blocked_sales=frozenset({1})) == [0]
-
-
-def test_loss_lots_are_offered_and_the_rule_holds_back_those_the_replacement_rules_bar(case):
-    # A recent purchase of the symbol or an equivalent, or a fund about to be bought, would hold a loss lot
-    # back; the rule decides that in Rust (`proposal::tests`), so the courier offers every sellable lot.
-    recent = DAY - timedelta(days=5)
-    lots = [lot(basis=200, lot_id='loss'), lot(basis=50, opened=recent, lot_id='new'),
-            lot('VT', basis=200, lot_id='fund loss'), lot('INVENTED_B', basis=50, lot_id='gain')]
-    assert offered(case, lots) == [0, 1, 2, 3]
-
-
-def test_identical_twins_without_a_broker_lot_reference_are_not_offered(case):
-    twins = [lot(), lot()]
-    assert offered(case, twins) == []
-    assert offered(case, twins + [lot(basis=40)]) == [2]
-    assert offered(case, [lot(lot_id='a'), lot(lot_id='b')]) == [0, 1]
-    # Lots split from one order share a broker reference and cannot be told apart by it.
-    assert offered(case, [lot(lot_id='a', originating_reference=True)] * 2) == []
-
-
-def test_rows_name_the_lot_and_whether_it_is_a_bond(case):
-    [row] = rule.sellable_lots(replace(case, portfolio=replace(case.portfolio, lots=(lot(lot_id='a'),))))
-    assert row == dict(lot=0, bond=False)
+def test_the_request_states_every_lot_and_the_rule_chooses_which_it_may_sell(case, monkeypatch):
+    # Which lots may be sold is the rule's choice in Rust (`proposal::tests`): the courier sends every lot
+    # with what it read, the lots the caller blocked, the symbols that cannot be traded and the classes.
+    lots = [lot(lot_id='a'), lot(lot_id='b', quantity='.5'), lot('INVENTED_B', price=0, lot_id='c'), lot(), lot()]
+    request = sent(case, monkeypatch, portfolio=replace(case.portfolio, lots=tuple(lots)),
+                   blocked_sales=frozenset({3, 0}))
+    assert 'offered' not in request and request['blocked'] == [0, 3]
+    assert [(row['lot_id'], row['quantity'], row['price_usd']) for row in request['lots']] == [
+        ('a', '10', '10'), ('b', '0.5', '10'), ('c', '10', '0'), (None, '10', '10'), (None, '10', '10')]
+    assert request['non_tradable'] == ['HOLX.CVR']
+    assert request['composition']['instruments'] == {s: case.composition_policy.security_classes[s]
+                                                     for s in ('INVENTED_A', 'INVENTED_B', *BUYS)}
 
 
 def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_review(case):

@@ -208,10 +208,13 @@ never exited. It runs three steps:
 A directly held stock waits for the long-term rate: a gain lot that is not yet
 long-term is not sold, and none is sold while the stock's last gain lot turns
 long-term by December 31. Funds do not wait. Held-back stocks appear in
-`deferred_consolidations`. The rule offers no lot that cannot be sold: a
-non-tradable or unclassified position, a lot of less than one share, and a lot
-indistinguishable from an identical twin that has no broker lot reference. The
-rule itself, in Rust, also holds back a lot at a loss in either country whose
+`deferred_consolidations`. The planner sends every lot with what it read, and
+the rule, in Rust, offers no lot that cannot be sold: a non-tradable position,
+a lot the caller blocked, a lot with no price, a symbol the policy's
+`security_classes` does not class as stock, REIT or bond, and a lot
+indistinguishable from an identical twin that has no broker lot reference (or
+one shared by the lots split from one order). A lot of less than one share is
+offered; the rule sells it only in a full exit. The rule also holds back a lot at a loss in either country whose
 symbol, an equivalent or (for a Canadian loss) Canadian pool was acquired inside
 the replacement window or is about to be bought. A loss realized in the last 30
 days on the benchmark or bond fund, or on a security that lists one as a

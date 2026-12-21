@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::NaiveDate;
+use domain::AssetClass;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -19,14 +20,6 @@ use crate::verify::{self, Receipt, TaxContext, Weights};
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-/// A lot the rule may sell: an index into the request's lots.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Offered {
-    lot: usize,
-    bond: bool,
-}
 
 /// A fund the rule may buy, with its mark and how the books classify it.
 #[derive(Deserialize)]
@@ -51,7 +44,8 @@ pub struct Request {
     review: bool,
     /// Every lot of the account, in the caller's order.
     lots: Vec<verify::Lot>,
-    offered: Vec<Offered>,
+    /// The lots the caller will not sell, as indices into `lots`.
+    blocked: BTreeSet<usize>,
     /// The policy's rebalancing rule, embedded as stated.
     rebalancing_rule: RebalancingRule,
     /// The marks and classes of the rule's two funds.
@@ -94,33 +88,87 @@ fn pool(request: &Request, at: usize) -> Option<String> {
     Some(basis.pool.clone())
 }
 
-/// The rule's view of the request: the offered lots and the quotes, and the
-/// facts its wash-sale gate reads (every lot's symbol, Canadian pool and day of
-/// acquisition, the recent losses and what may not be bought).
-pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
-    let mut seen = BTreeSet::new();
-    let mut lots = Vec::with_capacity(request.offered.len());
-    for offer in &request.offered {
-        let lot = request
-            .lots
-            .get(offer.lot)
-            .ok_or_else(|| format!("offered lot {} is not one of the lots", offer.lot))?;
-        if !seen.insert(offer.lot) {
-            return Err(format!("lot {} is offered twice", offer.lot));
-        }
-        lots.push(rule::Lot {
-            lot: offer.lot,
-            symbol: lot.symbol.clone(),
-            quantity: lot.quantity,
-            price_usd: lot.price_usd,
-            basis_usd: lot.basis_usd,
-            holding_started: lot.holding_started,
-            acquired: lot.acquired,
-            pool: pool(request, offer.lot),
-            canadian_loss: canadian_loss(request, offer.lot),
-            bond: offer.bond,
-        });
+/// What tells a lot from another without its broker reference.
+type Identity<'a> = (
+    &'a str,
+    Option<&'a str>,
+    NaiveDate,
+    NaiveDate,
+    Decimal,
+    Decimal,
+);
+
+fn identity(lot: &verify::Lot) -> Identity<'_> {
+    (
+        &lot.symbol,
+        lot.lot_id.as_deref(),
+        lot.acquired,
+        lot.holding_started,
+        lot.quantity,
+        lot.basis_usd,
+    )
+}
+
+/// The lots the rule may sell, as each lot's index and whether it is a bond,
+/// in the request's order. Left out, and so other acquisitions: a lot of a
+/// symbol that is not tradable, a lot the caller blocked, a lot whose price is
+/// not above zero, a lot whose symbol the composition does not class as stock,
+/// REIT or bond, and a lot the books cannot tell from another (no broker lot
+/// reference, or a reference it shares with the lots split from one order,
+/// and an identical twin). A lot of less than one share is offered: the rule
+/// sells it only when it exits the security.
+fn offered(request: &Request) -> Result<Vec<(usize, bool)>, String> {
+    if let Some(at) = request.blocked.iter().find(|at| **at >= request.lots.len()) {
+        return Err(format!("blocked lot {at} is not one of the lots"));
     }
+    let mut twins = BTreeMap::<_, usize>::new();
+    for lot in &request.lots {
+        *twins.entry(identity(lot)).or_default() += 1;
+    }
+    let offered = (request.lots.iter().enumerate()).filter_map(|(at, lot)| {
+        let class = request.composition.asset_class(&lot.symbol)?;
+        let sellable = !request.non_tradable.contains(&lot.symbol)
+            && !request.blocked.contains(&at)
+            && lot.price_usd > Decimal::ZERO
+            && matches!(
+                class,
+                AssetClass::Equity | AssetClass::Reit | AssetClass::Bond
+            );
+        let referenced = lot.lot_id.is_some() && !lot.originating_reference;
+        let told_apart = referenced || twins[&identity(lot)] == 1;
+        (sellable && told_apart).then_some((at, class == AssetClass::Bond))
+    });
+    Ok(offered.collect())
+}
+
+/// The rule's view of the request: the lots it may sell and the quotes, and
+/// the facts its wash-sale gate reads (every lot's symbol, Canadian pool and
+/// day of acquisition, the recent losses and what may not be bought).
+pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
+    Ok(offering(request, &offered(request)?))
+}
+
+/// The rule's view of the request with `offered` the lots it may sell, each a
+/// lot's index and whether it is a bond.
+fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
+    let seen: BTreeSet<usize> = offered.iter().map(|(at, _)| *at).collect();
+    let lots = (offered.iter())
+        .map(|&(at, bond)| {
+            let lot = &request.lots[at];
+            rule::Lot {
+                lot: at,
+                symbol: lot.symbol.clone(),
+                quantity: lot.quantity,
+                price_usd: lot.price_usd,
+                basis_usd: lot.basis_usd,
+                holding_started: lot.holding_started,
+                acquired: lot.acquired,
+                pool: pool(request, at),
+                canadian_loss: canadian_loss(request, at),
+                bond,
+            }
+        })
+        .collect();
     let other_acquisitions = request
         .lots
         .iter()
@@ -139,7 +187,7 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
             .as_ref()
             .map(|tax| tax.buy_pool(symbol).to_string()),
     };
-    Ok(rule::Request {
+    rule::Request {
         schema_version: request.schema_version,
         as_of: request.as_of,
         projection: request.composition.projection.clone(),
@@ -155,7 +203,7 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
         cash_usd: request.cash_usd,
         cash_needed_usd: request.cash_needed_usd,
         review: request.review,
-    })
+    }
 }
 
 /// The rule's two funds by symbol, with their marks and classes.

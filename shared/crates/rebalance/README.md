@@ -222,17 +222,22 @@ The request carries `schema_version`, `as_of`, the account's USD cash
 (`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
 null); the cash needed beyond the reserve (`cash_needed_usd`) and whether the
 run is a review (`review`); every lot of the account, in the
-caller's order (`lots`); `offered`, rows of `{lot, bond}` naming the lots the
-rule may sell by their index in `lots` (the caller has left out lots that may
-not be sold; an index out of range or repeated is refused); the policy's
+caller's order (`lots`); `blocked`, the indices in `lots` of lots the caller
+will not sell (an index out of range is refused); the policy's
 `rebalancing_rule` section (the target, the band, the review months, the
 reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
 `sheltered`, `cash_order` and `replacements`; every field is required and an unknown one is
 refused); the two purchase funds as `{mark, asset_class, exposure}`;
 `recent_losses` and `non_tradable`; the sheltered accounts (`sheltered`, above);
 the company evidence (`composition`, whose projection is the
-rule's household and whose limit is the rule's company limit); and the tax
-context or null. The basket lists sales with their reason, purchases, stocks
+rule's household, whose instruments class every symbol and whose limit is the
+rule's company limit); and the tax context or null. The rule may sell every lot
+but one of a non-tradable symbol, one blocked, one whose price is not above
+zero, one whose symbol the instruments do not class as stock, REIT or bond, and
+one with no broker lot reference, or a reference shared by the lots split from
+one order, that has an identical twin (same symbol, reference, dates, quantity
+and cost). A bond lot is one classed as a bond. The lots it may not sell are
+other acquisitions, so their securities are never exited. The basket lists sales with their reason, purchases, stocks
 held back for the long-term rate, companies still outside the limit and symbols
 below the minimum order, and measures before and after. The receipt is the
 review below, of the sales and purchases the basket lists, at the funds' marks.

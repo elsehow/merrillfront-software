@@ -8,7 +8,6 @@ chooses the basket, books it on the proved books, reviews its companies and
 prices its tax, and returns the basket with the receipt. This module returns
 them as a trade plan and the whole-share orders.
 """
-from collections import Counter
 from dataclasses import asdict, replace
 from decimal import Decimal
 from types import SimpleNamespace
@@ -32,33 +31,6 @@ def funds(inputs):
     if policy.security_classes.get(stock) != 'Equity' or policy.security_classes.get(bond) != 'Bond':
         raise ValueError('The benchmark fund must be classified as stock and the bond fund as bonds')
     return stock, bond
-
-
-def sellable_lots(inputs):
-    """The lots the rule may sell, as `{lot, bond}` rows of its request.
-
-    Left out: positions that cannot be traded or have no class, lots the caller
-    blocked, lots of less than one share, and a lot the books could not tell
-    from another (no broker lot reference and an identical twin). The rule
-    holds back a lot at a loss that the replacement rules bar, and which stock
-    lots wait for the long-term rate.
-    """
-    portfolio, policy = inputs.portfolio, inputs.composition_policy
-
-    def identity(lot):
-        return (lot.symbol, lot.lot_id, lot.open_date, lot.holding_period_date, lot.quantity, lot.cost_basis)
-
-    twins = Counter(identity(lot) for lot in portfolio.lots)
-    rows = []
-    for i, lot in enumerate(portfolio.lots):
-        asset_class = policy.security_classes.get(lot.symbol)
-        if (lot.symbol in NON_TRADABLE or i in inputs.blocked_sales or lot.quantity < 1
-                or lot.market_price <= 0 or asset_class not in ('Equity', 'Reit', 'Bond')):
-            continue
-        if (not lot.lot_id or getattr(lot, 'originating_reference', False)) and twins[identity(lot)] > 1:
-            continue
-        rows.append(dict(lot=i, bond=asset_class == 'Bond'))
-    return rows
 
 
 def propose(inputs, prices, quote_dates):
@@ -99,7 +71,8 @@ def propose(inputs, prices, quote_dates):
                    quantity=lot.quantity, basis_usd=lot.cost_basis, price_usd=lot.market_price,
                    acquired=lot.open_date.isoformat(), holding_started=lot.holding_period_date.isoformat(),
                    exposure=exposures[lot.symbol]) for lot in portfolio.lots],
-        offered=sellable_lots(inputs),
+        # The rule decides which lots it may sell, from these facts and the classes in `composition`.
+        blocked=sorted(inputs.blocked_sales),
         rebalancing_rule=settings,
         stock_buy=dict(mark=prices[stock], asset_class=primary_class(stock, mapping),
                        exposure=exposures[stock]),

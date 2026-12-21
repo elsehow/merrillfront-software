@@ -33,6 +33,11 @@ impl OptimizerRequest {
     pub fn max_company_drift_weight(&self) -> Decimal {
         self.max_company_drift_weight
     }
+
+    /// The class the request states for `symbol`, when it states one.
+    pub fn asset_class(&self, symbol: &str) -> Option<AssetClass> {
+        self.instruments.get(&Symbol::new(symbol)).copied()
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]

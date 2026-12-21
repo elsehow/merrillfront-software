@@ -17,7 +17,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
             {"symbol": "AAA", "lot_id": "invented-1", "quantity": "45",
              "basis_usd": "4000", "price_usd": "99.9951", "acquired": "2020-01-02",
              "holding_started": "2020-01-02", "exposure": us}],
-        "offered": [{"lot": 0, "bond": false}, {"lot": 1, "bond": false}],
+        "blocked": [],
         "rebalancing_rule": {
             "schema_version": 1, "target": "0.8",
             "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
@@ -96,15 +96,11 @@ fn a_combined_request_returns_a_basket_and_the_receipt_that_books_it() {
 }
 
 #[test]
-fn an_offered_lot_outside_the_lots_or_offered_twice_is_refused() {
+fn a_blocked_lot_outside_the_lots_is_refused() {
     let mut outside = request("100", "100", "41.1237", "31.5695");
-    outside["offered"][1]["lot"] = json!(2);
+    outside["blocked"] = json!([2]);
     let error = proposed(outside).err().unwrap();
-    assert!(error.contains("not one of the lots"), "{error}");
-    let mut repeated = request("100", "100", "41.1237", "31.5695");
-    repeated["offered"][1]["lot"] = json!(0);
-    let error = proposed(repeated).err().unwrap();
-    assert!(error.contains("offered twice"), "{error}");
+    assert_eq!(error, "blocked lot 2 is not one of the lots");
 }
 
 /// The funds the proposal's basket names as barred, each with the day it frees.
@@ -184,7 +180,7 @@ fn rule_lots(value: Value) -> Vec<usize> {
 }
 
 /// The request with lot 0 at a loss in US dollars, lot 1 at a gain, and a third
-/// lot, of `BBB`, acquired on `acquired`, that is not offered.
+/// lot, of `BBB`, acquired on `acquired`, that the caller blocked.
 fn replacement_request(acquired: &str) -> Value {
     let mut value = request("100.45", "100", "41.1237", "31.5695");
     value["lots"][0]["basis_usd"] = json!("5000");
@@ -194,6 +190,7 @@ fn replacement_request(acquired: &str) -> Value {
         "price_usd": "1", "acquired": acquired, "holding_started": acquired,
         "exposure": {"US": "1"}}));
     value["rebalancing_rule"]["replacements"] = json!({"AAA": ["BBB"]});
+    value["blocked"] = json!([2]);
     value
 }
 
@@ -346,8 +343,8 @@ fn the_gate_is_stricter_only_for_a_canadian_loss_at_another_cost_or_beside_its_p
 }
 
 /// An invented account: lots of five symbols at gains, at losses and at cost,
-/// acquired long ago or near the order, offered or not, with or without
-/// Canadian costs and pools, and invented one-way relations.
+/// acquired long ago or near the order, blocked by the caller or not, with or
+/// without Canadian costs and pools, and invented one-way relations.
 fn invented_book(rng: &mut Rng) -> Value {
     let symbols = ["AAA", "BBB", "CCC", "WORLD", "BONDS"];
     let pick = |rng: &mut Rng, from: &[&str]| {
@@ -355,7 +352,7 @@ fn invented_book(rng: &mut Rng) -> Value {
     };
     let as_of = NaiveDate::from_ymd_opt(2026, 11, 15).unwrap();
     let mut value = request("100.45", "100", "41.1237", "31.5695");
-    let (mut lots, mut offered) = (vec![], vec![]);
+    let (mut lots, mut blocked) = (vec![], vec![]);
     let mut native = serde_json::Map::new();
     for at in 0..rng.between(2, 7) as usize {
         let symbol = pick(rng, &symbols);
@@ -375,8 +372,8 @@ fn invented_book(rng: &mut Rng) -> Value {
             "quantity": quantity.to_string(), "price_usd": price.to_string(),
             "basis_usd": (market * factor).round_dp(2).to_string(),
             "acquired": acquired, "holding_started": acquired, "exposure": {"US": "1"}}));
-        if rng.between(0, 3) > 0 {
-            offered.push(json!({"lot": at, "bond": symbol == "BONDS"}));
+        if rng.between(0, 3) == 0 {
+            blocked.push(at);
         }
         if rng.between(0, 4) > 0 {
             let costs: Vec<String> = (0..3)
@@ -394,7 +391,11 @@ fn invented_book(rng: &mut Rng) -> Value {
         }
     }
     value["lots"] = json!(lots);
-    value["offered"] = json!(offered);
+    value["blocked"] = json!(blocked);
+    // Every symbol is classed, as the courier's composition states it.
+    for symbol in ["BBB", "CCC"] {
+        value["composition"]["instruments"][symbol] = json!("Equity");
+    }
     let mut replacements = serde_json::Map::new();
     for _ in 0..rng.between(0, 2) {
         replacements.insert(pick(rng, &symbols), json!([pick(rng, &symbols)]));
@@ -424,8 +425,7 @@ fn every_lot_held_back_before_is_held_back_by_the_gate() {
         let facts = rule_request(&request).unwrap();
         let plan = rule::sheltered_plan(&facts).unwrap();
         let held = rule::Screen::new(&facts, &plan).held_back(&facts);
-        for offer in &request.offered {
-            let at = offer.lot;
+        for (at, _) in offered(&request).unwrap() {
             let (was, is) = (held_before(&request, at), held.contains(&at));
             assert!(
                 !was || is,
@@ -753,4 +753,198 @@ fn a_withdrawal_reaches_the_reply_and_the_receipt_lists_it() {
         crate::verify::finalize(books).err().as_deref(),
         Some("invalid amount, share count or exposure in the emitted basket")
     );
+}
+
+#[test]
+fn the_rule_offers_every_lot_it_may_sell_and_names_the_others() {
+    let mut value = request("100.45", "100", "41.1237", "31.5695");
+    let lot = |symbol: &str, lot_id: Value, quantity: &str, price: &str| {
+        json!({"symbol": symbol, "lot_id": lot_id, "quantity": quantity,
+               "basis_usd": "300", "price_usd": price, "acquired": "2021-03-04",
+               "holding_started": "2021-03-04", "exposure": {"US": "1"}})
+    };
+    let mut split = lot("AAA", json!("order-7"), "3", "100");
+    split["originating_reference"] = json!(true);
+    let lots = value["lots"].as_array_mut().unwrap();
+    lots.extend([
+        // 2, 3: twins with no broker reference.
+        lot("AAA", Value::Null, "3", "100"),
+        lot("AAA", Value::Null, "3", "100"),
+        // 4, 5: twins split from one order.
+        split.clone(),
+        split,
+        // 6: a symbol that is not tradable; 7: no price; 8: no class.
+        lot("OLD", json!("old"), "3", "100"),
+        lot("AAA", json!("unpriced"), "3", "0"),
+        lot("UNCLASSED", json!("u"), "3", "100"),
+        // 9: under one share; 10: a bond; 11: blocked.
+        lot("AAA", json!("half"), "0.5", "100"),
+        lot("BONDS", json!("b"), "3", "100"),
+        lot("AAA", json!("kept"), "3", "100"),
+    ]);
+    // A lot that differs from its twin is told apart from it.
+    let mut apart = lot("AAA", Value::Null, "3", "100");
+    apart["basis_usd"] = json!("301");
+    lots.push(apart);
+    value["non_tradable"] = json!(["OLD"]);
+    value["composition"]["instruments"]["OLD"] = json!("Equity");
+    value["blocked"] = json!([11]);
+    let request: Request = serde_json::from_value(value).unwrap();
+    let offer = offered(&request).unwrap();
+    assert_eq!(
+        offer,
+        [(0, false), (1, false), (9, false), (10, true), (12, false)]
+    );
+    // What the courier offered differs only by the lot under one share.
+    let before = offered_by_the_courier(&request);
+    assert_eq!(before, [(0, false), (1, false), (10, true), (12, false)]);
+    // Every lot not offered is another acquisition, so its security is not
+    // exited.
+    let facts = rule_request(&request).unwrap();
+    let others: Vec<_> = (facts.other_acquisitions.iter())
+        .map(|a| a.symbol.as_str())
+        .collect();
+    assert_eq!(
+        others,
+        ["AAA", "AAA", "AAA", "AAA", "OLD", "AAA", "UNCLASSED", "AAA"]
+    );
+}
+
+/// The lots the courier offered before the rule chose them (`sellable_lots` of
+/// the planner's `rule.py`), kept here only to compare: every lot except one of
+/// a symbol not tradable, one the caller blocked, one of less than one share,
+/// one with no price above zero, one whose symbol is not classed as stock, REIT
+/// or bond, and one with no broker lot reference, or a reference shared by the
+/// lots split from one order, that has an identical twin.
+fn offered_by_the_courier(request: &Request) -> Vec<(usize, bool)> {
+    let key = |lot: &verify::Lot| {
+        format!(
+            "{} {:?} {} {} {} {}",
+            lot.symbol,
+            lot.lot_id,
+            lot.acquired,
+            lot.holding_started,
+            lot.quantity.normalize(),
+            lot.basis_usd.normalize()
+        )
+    };
+    let mut twins = BTreeMap::<String, usize>::new();
+    for lot in &request.lots {
+        *twins.entry(key(lot)).or_default() += 1;
+    }
+    let mut rows = vec![];
+    for (i, lot) in request.lots.iter().enumerate() {
+        let class = request.composition.asset_class(&lot.symbol);
+        if request.non_tradable.contains(&lot.symbol)
+            || request.blocked.contains(&i)
+            || lot.quantity < Decimal::ONE
+            || lot.price_usd <= Decimal::ZERO
+            || !matches!(
+                class,
+                Some(AssetClass::Equity | AssetClass::Reit | AssetClass::Bond)
+            )
+        {
+            continue;
+        }
+        if (lot.lot_id.is_none() || lot.originating_reference) && twins[&key(lot)] > 1 {
+            continue;
+        }
+        rows.push((i, class == Some(AssetClass::Bond)));
+    }
+    rows
+}
+
+/// `propose`'s reply when the courier chose the lots: the rule's view with the
+/// courier's offer, then the books.
+fn proposed_as_before(value: &Value) -> Result<Value, String> {
+    let request: Request = serde_json::from_value(value.clone()).unwrap();
+    let basket = rule::propose(offering(&request, &offered_by_the_courier(&request)))?;
+    let receipt = verify::finalize(verifier_request(request, &basket)?)?;
+    Ok(serde_json::to_value(Proposed { basket, receipt }).unwrap())
+}
+
+/// `invented_book` with lots the courier and the rule leave out: a lot with no
+/// broker reference beside its twin, one of two split from one order, a lot of
+/// a symbol not tradable, one with no price and one of a symbol with no class.
+fn with_lots_left_out(rng: &mut Rng) -> Value {
+    let mut value = invented_book(rng);
+    let lots = value["lots"].as_array_mut().unwrap();
+    let n = lots.len();
+    for at in 0..n {
+        match rng.between(0, 9) {
+            0 => {
+                lots[at]["lot_id"] = Value::Null;
+                let twin = lots[at].clone();
+                lots.push(twin);
+            }
+            1 => {
+                lots[at]["originating_reference"] = json!(true);
+                let twin = lots[at].clone();
+                lots.push(twin);
+            }
+            2 => lots[at]["lot_id"] = Value::Null,
+            3 => lots[at]["price_usd"] = json!("0"),
+            4 => lots[at]["symbol"] = json!("UNCLASSED"),
+            _ => {}
+        }
+    }
+    if rng.between(0, 2) == 0 {
+        value["non_tradable"] = json!(["CCC"]);
+    }
+    value
+}
+
+#[test]
+fn for_lots_of_whole_shares_propose_answers_as_when_the_courier_chose_them() {
+    let mut fixtures = vec![
+        request("100.45", "100", "41.1237", "31.5695"),
+        request("100", "100", "41.1237", "31.5695"),
+        with_rrsp(),
+    ];
+    let mut needing = request("100", "100", "41.1237", "31.5695");
+    needing["cash_needed_usd"] = json!("500");
+    fixtures.push(needing.clone());
+    needing["review"] = json!(false);
+    fixtures.push(needing);
+    let mut withdrawing = with_rrsp();
+    withdrawing["cash_needed_usd"] = json!("500");
+    withdrawing["sheltered"][0]["withholding_rate"] = json!("0.25");
+    withdrawing["rebalancing_rule"]["cash_order"] = json!(["RRSP", "taxable"]);
+    fixtures.push(withdrawing);
+    for acquired in ["2026-11-10", "2026-10-14", "2026-12-17", "2026-01-01"] {
+        let mut value = replacement_request(acquired);
+        fixtures.push(value.clone());
+        value["lots"][0]["basis_usd"] = json!("3000");
+        for (pools, costs) in [
+            (["AAA", "AAA", "BBB"], ["1", "5625.28", "1"]),
+            (["P", "AAA", "P"], ["5625.28", "1", "1"]),
+        ] {
+            value["tax"] = tax(pools, costs, json!({"WORLD": "P"}));
+            fixtures.push(value.clone());
+        }
+    }
+    let named = fixtures.len();
+    let (mut rng, mut other) = (Rng(41), Rng(53));
+    for _ in 0..2_000 {
+        fixtures.push(invented_book(&mut rng));
+        fixtures.push(with_lots_left_out(&mut other));
+    }
+    let (mut answered, mut left_out) = (0, 0);
+    for (case, value) in fixtures.iter().enumerate() {
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        assert!(request.lots.iter().all(|lot| lot.quantity >= Decimal::ONE));
+        let before = proposed_as_before(value);
+        let now = proposed(value.clone()).map(|p| serde_json::to_value(p).unwrap());
+        assert_eq!(before, now, "case {case}: {value}");
+        if now.is_err() {
+            continue;
+        }
+        answered += 1;
+        left_out += usize::from(offered(&request).unwrap().len() < request.lots.len());
+    }
+    println!(
+        "{} requests ({named} named), {answered} answered, {left_out} of them leaving lots out",
+        fixtures.len()
+    );
+    assert!(answered > 1_000 && left_out > 500, "{answered} {left_out}");
 }
