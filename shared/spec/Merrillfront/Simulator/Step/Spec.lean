@@ -795,20 +795,23 @@ theorem step_refused_unchanged :
   refine ⟨fun refused => ?_, ?_⟩
   swap
   · have same : ∀ x : Action Jurisdiction Account Security Election, x.date = a.date → x.sells = a.sells → x.buys = a.buys →
-        x.transfers = a.transfers → x.fee = a.fee → x.spending = a.spending → x.charity = a.charity →
+        x.transfers = a.transfers → x.fee = a.fee → x.commissions = a.commissions →
+        x.spending = a.spending → x.charity = a.charity →
         x.flexible = a.flexible → x.funding = a.funding → x.elections = a.elections →
         x.contributionsIn month = a.contributionsIn month →
         x.withdrawals.filter (h.makes plans month x) = a.withdrawals.filter (h.makes plans month a) →
         (step plans identical assess month law before h x o).1 = (step plans identical assess month law before h a o).1 ∧
           { (step plans identical assess month law before h x o).2 with refused := ⟨false, [], []⟩ } =
             { (step plans identical assess month law before h a o).2 with refused := ⟨false, [], []⟩ } := by
-      intro x date sells buys transfers fee spending charity flexible funding elections contributions withdrawals
+      intro x date sells buys transfers fee commissions spending charity flexible funding elections contributions
+        withdrawals
       have day : x.day month = a.day month := by simp only [Action.day, date]
-      simp only [step, contributions, withdrawals, day, date, sells, buys, transfers, fee, spending, charity, Household.executeBasket, flexible, funding, elections]
+      simp only [step, contributions, withdrawals, day, date, sells, buys, transfers, fee, commissions, spending,
+        charity, Household.executeBasket, flexible, funding, elections]
       exact ⟨trivial, rfl⟩
     obtain ⟨household, report⟩ := same
       { a with contributions := a.contributionsIn month, withdrawals := a.withdrawals.filter (h.makes plans month a) }
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by by_cases dated : a.date.toMonth = month <;> simp [Action.contributionsIn, dated])
+      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (by by_cases dated : a.date.toMonth = month <;> simp [Action.contributionsIn, dated])
       (by rw [List.filter_filter]; exact List.filter_congr fun w _ => by simp [Household.makes])
     have field := fun {β : Type} (f : Reported Jurisdiction Person Account Item → β) => (congrArg f report).symm
     exact ⟨household.symm, field (·.changes), field (·.realized), field (·.essentials), field (·.flexible),

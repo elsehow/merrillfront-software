@@ -170,8 +170,10 @@ pub struct Order {
     pub sales: [Vec<Pick>; 2],
     /// The trading fee in nominal cents, paid from the taxable account's cash.
     pub fee: u64,
-    /// The share units the taxable account buys, by sleeve.
+    /// The share units the taxable account buys, by sleeve, and the broker's
+    /// commission on each purchase in cents.
     pub buys: [u64; 2],
+    pub commissions: [u64; 2],
 }
 
 /// What the taxable lots traded when an order was executed, in cents by sleeve.
@@ -204,7 +206,7 @@ fn sell_picks<L: Lots>(
 }
 
 /// Buy `units` of a sleeve from the taxable account's cash, and give the
-/// cents they cost: what they are `worth` at `quote`.
+/// cents they cost: what they are `worth` at `quote` and the `commission`.
 fn buy_whole<L: Lots>(
     accounts: &mut Vec<Account>,
     taxable: usize,
@@ -212,18 +214,22 @@ fn buy_whole<L: Lots>(
     sleeve: usize,
     units: u64,
     quote: u64,
+    commission: u64,
 ) -> Result<u64, Fault> {
     if units == 0 {
         return Ok(0);
     }
     let cost = match worth(units, quote) {
-        Some(cost) => cost,
+        Some(worth) => match worth.checked_add(commission) {
+            Some(cost) => cost,
+            None => return Err(Fault::Range),
+        },
         None => return Err(Fault::Range),
     };
     if accounts[taxable].cash < cost {
         return Err(Fault::Range);
     }
-    match lots.buy_units(sleeve, units, quote) {
+    match lots.buy_units(sleeve, units, quote, commission) {
         Ok(()) => {}
         Err(why) => return Err(Fault::Lots(why)),
     }
@@ -236,9 +242,9 @@ fn buy_whole<L: Lots>(
 /// plan longer than the accounts, or one that trades in the taxable account,
 /// is refused; the plan's trades in the sheltered accounts; the listed lots
 /// sold at `quote`, the stock's before the bond's, their cash joining the
-/// taxable account's; the fee taken from that cash; and the units bought from
-/// it, the bond's before the stock's, each costing what it is worth at
-/// `quote`. Cash that falls short of the fee or of a purchase is refused. An
+/// taxable account's, each pool's less its commission; the fee taken from that
+/// cash; and the units bought from it, the bond's before the stock's, each
+/// costing what it is worth at `quote` and its commission. Cash that falls short of the fee or of a purchase is refused. An
 /// earlier step's changes stay when a later one gives out.
 pub fn execute<L: Lots>(
     cash: &mut Cash,
@@ -286,6 +292,7 @@ pub fn execute<L: Lots>(
         BOND,
         order.buys[BOND],
         quote[BOND],
+        order.commissions[BOND],
     )?;
     let stock_bought = buy_whole(
         &mut cash.accounts,
@@ -294,6 +301,7 @@ pub fn execute<L: Lots>(
         STOCK,
         order.buys[STOCK],
         quote[STOCK],
+        order.commissions[STOCK],
     )?;
     Ok(Executed {
         sold: [stock_sold, bond_sold],

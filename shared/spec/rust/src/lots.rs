@@ -231,6 +231,56 @@ impl Proceeds for u64 {
     }
 }
 
+/// One pool's order of a listed sale: its integer `quote`, the broker's
+/// `commission` on the whole order in cents, and the order's `units`.
+#[derive(Clone, Copy, Debug)]
+pub struct Order {
+    pub quote: u64,
+    pub commission: u64,
+    pub units: u64,
+}
+
+/// The cents of an order's commission a part of it bears once `before` units
+/// of it are sold: the commission is spread over the order by the running
+/// total of what it is worth, rounded down once (the commission times the
+/// worth sold through the part over the order's worth, less the same before
+/// it), so the parts bear the whole commission and none bears more than it is
+/// worth while the commission is at most the order's worth. None when the
+/// order is worth nothing; the largest amount when a figure does not fit.
+pub fn commission_part(order: &Order, before: u64, take: u64) -> u64 {
+    let (Some(all), Some(through), Some(earlier)) = (
+        postings::worth(order.units, order.quote),
+        postings::worth(through(before, take), order.quote),
+        postings::worth(before, order.quote),
+    ) else {
+        return u64::MAX;
+    };
+    if all == 0 {
+        return 0;
+    }
+    let c = order.commission as u128;
+    let after = c * through as u128 / all as u128;
+    let prior = c * earlier as u128 / all as u128;
+    if after < prior {
+        return u64::MAX;
+    }
+    match postings::to_u64(after - prior) {
+        Some(part) => part,
+        None => u64::MAX,
+    }
+}
+
+/// A part of an order is paid what its units are worth (`u64` as `Proceeds`)
+/// less the part of the commission it bears, and nothing when the commission
+/// is larger: what the broker pays after its commission.
+impl Proceeds for Order {
+    fn cents(&self, before: u64, take: u64) -> u64 {
+        self.quote
+            .cents(before, take)
+            .saturating_sub(commission_part(self, before, take))
+    }
+}
+
 /// The units of `pool` the sale has sold so far: none for a pool past the
 /// running totals.
 fn sold_of(sold: &[u64], pool: usize) -> u64 {
@@ -478,20 +528,24 @@ pub fn receive<S: Intake + PoolBook>(
 }
 
 /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
-/// `worth`, its Canadian cost at the integer exchange rate `fx`, as one lot of
-/// the purchase holding.
+/// `worth` and the broker's `commission`, its Canadian cost that cost at the
+/// integer exchange rate `fx`, as one lot of the purchase holding.
 pub fn buy_units<S: Intake + PoolBook>(
     index: &mut Index,
     records: &mut [S],
     units: u64,
     quote: u64,
+    commission: u64,
     fx: u64,
     day: u64,
 ) -> Result<(), &'static str> {
     if units == 0 {
         return Ok(());
     }
-    let Some(cents) = postings::worth(units, quote) else {
+    let Some(worth) = postings::worth(units, quote) else {
+        return Err("unrepresentable scheduled lot cost");
+    };
+    let Some(cents) = worth.checked_add(commission) else {
         return Err("unrepresentable scheduled lot cost");
     };
     let Some(canadian) = convert(cents, fx) else {
@@ -609,6 +663,10 @@ fn note_loss(lost: [bool; 2], pool: usize, losses: &mut Vec<usize>) {
 pub struct Pick {
     pub place: usize,
     pub units: u64,
+    /// The broker's commission on the order of the lot's pool, in cents, and
+    /// that order's units.
+    pub commission: u64,
+    pub order: u64,
 }
 
 /// Sell the listed lots at an integer `quote`, with the Canadian proceeds at
@@ -616,9 +674,10 @@ pub struct Pick {
 /// the sleeve's list: a pick sells its units from the lot at its place, and the
 /// picks are read in order, so their places must rise. The lots of one pool
 /// are one order, valued once: each lot is paid what the pool's units sold
-/// through it are worth less what those sold before it were
-/// (`Proceeds::cents`), so a pool's lots are paid the worth of all its units
-/// sold, rounded once; the cash is those amounts added up. A lot sold out leaves the list and the others keep their order.
+/// through it are worth less what those sold before it were, less the part of
+/// the order's commission it bears (`Order` as `Proceeds`), so a pool's lots are
+/// paid the worth of all its units sold, rounded once, less the commission
+/// while it is at most that; the cash is those amounts added up. A lot sold out leaves the list and the others keep their order.
 /// `None` if the list was not met as given: a place out of order or past the
 /// end, a pick of no units or of more than its lot holds, or cash that does
 /// not fit. The sales made stay. Each lot sold adds to `flags` whether its
@@ -658,9 +717,14 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         let mut gone = false;
         if next < picks.len() && picks[next].place == i {
             let units = picks[next].units;
+            let order = Order {
+                quote,
+                commission: picks[next].commission,
+                units: picks[next].order,
+            };
             next += 1;
             let before = sold_of(&sold, ticket.pool);
-            match sell_lot(records, ticket.select(), before, units, false, &quote) {
+            match sell_lot(records, ticket.select(), before, units, false, &order) {
                 Some(sale) => {
                     let lost = losses_of(&sale.receipt, fx);
                     effects.observe(records, &ticket, sale.receipt);
@@ -668,7 +732,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
                     if flags.len() < usize::MAX {
                         flags.push(lost);
                     }
-                    match paid.checked_add(quote.cents(before, sale.take)) {
+                    match paid.checked_add(order.cents(before, sale.take)) {
                         Some(sum) => paid = sum,
                         None => met = false,
                     }

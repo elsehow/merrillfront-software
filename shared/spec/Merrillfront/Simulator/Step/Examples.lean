@@ -126,7 +126,7 @@ def basket : Rebalance Acct Fund where
   date := Date.mk 2026 6 1
   sells := []
   transfers := [⟨.checking, .brokerage, 200_00⟩]
-  buys := [⟨.brokerage, .index, 2 * Share.unit⟩]
+  buys := [{ account := .brokerage, security := .index, shares := 2 * Share.unit }]
   fee := 1_00
   funding := checkingOnly
 
@@ -138,8 +138,20 @@ example : (preview basket).map (fun r => (r.1.books.holdings.cash .checking,
     some (0, 0, 1) := by decide
 
 example : (preview { basket with fee := 1_01 }).isNone := by decide
-example : (preview { basket with buys := [⟨.brokerage, .index, 3 * Share.unit⟩] }).isNone := by decide
-example : (preview { basket with buys := [⟨.brokerage, .growth, 1 * Share.unit⟩] }).isNone := by decide
+
+/-- A commission is part of what a purchase costs: the last dollar pays the
+broker's commission on the two shares instead of the fee, and one cent more
+is refused. -/
+def boughtWith (commission : ℕ) : Rebalance Acct Fund :=
+  { basket with fee := 0, transfers := [⟨.checking, .brokerage, 201_00⟩],
+                buys := [{ account := .brokerage, security := .index, shares := 2 * Share.unit, commission }] }
+
+example : (preview (boughtWith 1_00)).map (fun r => (r.1.books.holdings.cash .checking,
+    r.1.books.holdings.cash .brokerage, (r.1.books.holdings.lots .brokerage).length)) =
+    some (0, 0, 1) := by decide
+example : (preview (boughtWith 1_01)).isNone := by decide
+example : (preview { basket with buys := [{ account := .brokerage, security := .index, shares := 3 * Share.unit }] }).isNone := by decide
+example : (preview { basket with buys := [{ account := .brokerage, security := .growth, shares := 1 * Share.unit }] }).isNone := by decide
 
 /-- The same candidate through the monthly step. The rejected fee leaves
 all $201 in checking, including the proposed transfer. -/
@@ -250,9 +262,9 @@ example : spendingRows.all (fun row => match row with
 /-- What the household does in month `t` of the plan: a basket, flexible
 spending, and the funding order. The essentials are the plan's. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 20 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit }], funding := checkingOnly, elections := fun _ => {} }
   | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 10 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
-  | 2 => { date := Date.mk 2027 1 4, buys := [⟨.tfsa, .index, 10 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
+  | 2 => { date := Date.mk 2027 1 4, buys := [{ account := .tfsa, security := .index, shares := 10 * Share.unit }], funding := checkingOnly, elections := fun _ => {} }
   | 3 => { date := Date.mk 2027 2 1, flexible := 500_00, funding := checkingOnly, elections := fun _ => {} }
   | 4 => { date := Date.mk 2027 3 1, flexible := 100_00, funding := checkingThenBrokerage, elections := fun _ => {} }
   | _ => { date := Date.mk 2027 4 1, funding := checkingOnly, elections := fun _ => {} }
@@ -314,6 +326,23 @@ example :
     sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -37_50⟩] := by
   decide
 
+/-- A commission is part of the trade. Bought with a $10.00 commission, the
+20 shares cost $2,010.00, Ben's three quarters $1,507.50. Bought without one
+and sold 2½ of them at $80.00 with a $5.00 commission, the sale is paid
+$195.00, and realizes a loss of the cost less that: $13.75 Ada's and $41.25
+Ben's. -/
+example :
+    let buy := { plan 0 with
+      buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit, commission := 10_00 }] }
+    let sell := { plan 1 with sells := [⟨.brokerage, 0, 5 * Share.unit / 2⟩], commissions := fun _ _ => 5_00 }
+    let bought := step plans identical engine november (law _) (law _) opening buy (market 0)
+    let sold := step plans identical engine december (law _) (law _)
+      (step plans identical engine november (law _) (law _) opening (plan 0) (market 0)).1 sell (market 1)
+    bought.2.changes .us .ben = { entered := 1_507_50 } ∧
+    sold.2.realized .us .ada = [⟨Date.mk 2026 12 14, .brokerage, -13_75⟩] ∧
+    sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -41_25⟩] := by
+  decide
+
 /-- Each country counts a purchase's cost and a sale's proceeds in its own
 currency, at the rate of the trade's day. Ada and Ben buy 10 shares for $1,000
 in November, when a US dollar fetches 1.25 Canadian dollars (a Canadian dollar
@@ -328,7 +357,7 @@ example :
     let rate : Date → (j : Country) → Quote (Currency := Option Country) none (some j) := fun d j =>
       if j = .canada then (if d.month = 11 then ⟨5, 4, by decide, by decide⟩ else ⟨10, 9, by decide, by decide⟩)
       else ⟨1, 1, by decide, by decide⟩
-    let buy := { plan 0 with buys := [⟨.brokerage, .index, 10 * Share.unit⟩] }
+    let buy := { plan 0 with buys := [{ account := .brokerage, security := .index, shares := 10 * Share.unit }] }
     let sell := { plan 1 with sells := [⟨.brokerage, 0, 10 * Share.unit⟩] }
     let bought := step plans identical engine november (law _) (law _) opening buy
       { market 0 with exchange := rate }
@@ -447,7 +476,7 @@ example : (step plans identical engine december (law 2026) (law 2025) (now 1) (p
 /-- So is one that would buy the growth fund, which the household forbids,
 though checking could pay for it: nothing of it is bought. -/
 def buysGrowth : Action Country Acct Fund (Person → Canada.GiftClaim Person) :=
-  { date := Date.mk 2026 12 14, buys := [⟨.checking, .growth, 5 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
+  { date := Date.mk 2026 12 14, buys := [{ account := .checking, security := .growth, shares := 5 * Share.unit }], funding := checkingOnly, elections := fun _ => {} }
 
 example : (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).2.refused.basket = true ∧
     (step plans identical engine december (law 2026) (law 2025) (now 1) buysGrowth (market 1)).1.books.holdings.sharesOf

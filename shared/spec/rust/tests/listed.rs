@@ -81,6 +81,17 @@ fn us_cost(s: &Sleeve, tickets: &Index) -> u64 {
     cost
 }
 
+/// A pick of `units` from the lot at `place`, its pool's order bearing no
+/// commission.
+fn pick(place: usize, units: u64) -> Pick {
+    Pick {
+        place,
+        units,
+        commission: 0,
+        order: 0,
+    }
+}
+
 fn listed(s: &mut Sleeve, picks: &[Pick], quote: u64, rows: &mut Rows) -> Option<u64> {
     listed_losses(s, picks, quote, rows, &mut vec![], &mut vec![])
 }
@@ -147,17 +158,7 @@ fn a_listed_sale_leaves_the_index_rebuilt_from_what_remains() {
     let before = s.index.clone();
     let held: Vec<u64> = (0..5).map(|place| units_at(&s, place)).collect();
     // The first lot in part, the third whole, the last in part.
-    let picks = [
-        Pick {
-            place: 0,
-            units: SHARE / 3,
-        },
-        Pick {
-            place: 2,
-            units: held[2],
-        },
-        Pick { place: 4, units: 1 },
-    ];
+    let picks = [pick(0, SHARE / 3), pick(2, held[2]), pick(4, 1)];
     let cost_before = us_cost(&s, &before);
     let mut rows = Rows::default();
     let paid = listed(&mut s, &picks, QUOTE[STOCK], &mut rows);
@@ -192,10 +193,7 @@ fn each_lot_sold_at_a_loss_names_its_pool_in_the_order_sold() {
     for quote in [QUOTE[STOCK], QUOTE[BOND], QUOTE[STOCK] / 2, 2 * QUOTE[BOND]] {
         let s = five_lots();
         let picks: Vec<Pick> = (0..5)
-            .map(|place| Pick {
-                place,
-                units: units_at(&s, place) / 2,
-            })
+            .map(|place| pick(place, units_at(&s, place) / 2))
             .collect();
         // Sold alone, a lot names its pool exactly when a row it records has
         // a figure below zero, and flags each country one of its rows does.
@@ -245,10 +243,7 @@ fn selling_every_lot_listed_empties_the_sleeve() {
     let mut s = five_lots();
     let before = s.index.clone();
     let picks: Vec<Pick> = (0..5)
-        .map(|place| Pick {
-            place,
-            units: units_at(&s, place),
-        })
+        .map(|place| pick(place, units_at(&s, place)))
         .collect();
     let each: u64 = picks
         .iter()
@@ -274,15 +269,56 @@ fn the_lots_of_one_pool_are_one_order_valued_once() {
     ]);
     let quote = 100_040_000_000;
     assert_eq!(worth(SHARE, quote), Some(1000));
-    let picks: Vec<Pick> = (0..3)
-        .map(|place| Pick {
-            place,
-            units: SHARE,
-        })
-        .collect();
+    let picks: Vec<Pick> = (0..3).map(|place| pick(place, SHARE)).collect();
     let mut rows = Rows::default();
     assert_eq!(listed(&mut s, &picks, quote, &mut rows), Some(3001));
     assert!(s.index.lots.is_empty());
+}
+
+#[test]
+fn each_pool_bears_its_commission_by_the_running_total() {
+    // The same sale, pool 0's order bearing a commission of 7 cents and pool
+    // 3's of 5. Pool 0's order is worth $20.01: its first lot, worth $10.00,
+    // bears 7 x 1000 / 2001 = 3 cents rounded down, and the second the other
+    // 4. Pool 3's lot bears all 5. The cash is $30.01 less 12 cents.
+    let mut s = sleeve(&[
+        (0, 0, SHARE, 900, 40),
+        (1, 3, SHARE, 900, 30),
+        (2, 0, SHARE, 900, 20),
+    ]);
+    let quote = 100_040_000_000;
+    let order = |place: usize, commission: u64, order: u64| Pick {
+        place,
+        units: SHARE,
+        commission,
+        order,
+    };
+    let picks = [
+        order(0, 7, 2 * SHARE),
+        order(1, 5, SHARE),
+        order(2, 7, 2 * SHARE),
+    ];
+    let mut rows = Rows::default();
+    assert_eq!(listed(&mut s, &picks, quote, &mut rows), Some(2989));
+    let o = lots::Order {
+        quote,
+        commission: 7,
+        units: 2 * SHARE,
+    };
+    assert_eq!(
+        (
+            lots::commission_part(&o, 0, SHARE),
+            lots::commission_part(&o, SHARE, SHARE)
+        ),
+        (3, 4)
+    );
+    // A commission larger than the order is worth leaves the lot nothing.
+    let mut s = sleeve(&[(0, 3, SHARE, 900, 30)]);
+    let mut rows = Rows::default();
+    assert_eq!(
+        listed(&mut s, &[order(0, 2_000, SHARE)], quote, &mut rows),
+        Some(0)
+    );
 }
 
 #[test]
@@ -300,21 +336,15 @@ fn an_empty_list_sells_nothing() {
 fn a_list_that_is_not_met_is_refused_and_the_index_still_reads_the_books() {
     let lists: [&[Pick]; 5] = [
         // Places that do not rise.
-        &[Pick { place: 3, units: 1 }, Pick { place: 1, units: 1 }],
+        &[pick(3, 1), pick(1, 1)],
         // The same place twice.
-        &[Pick { place: 2, units: 1 }, Pick { place: 2, units: 1 }],
+        &[pick(2, 1), pick(2, 1)],
         // A place past the end.
-        &[Pick { place: 0, units: 1 }, Pick { place: 5, units: 1 }],
+        &[pick(0, 1), pick(5, 1)],
         // No units.
-        &[Pick { place: 1, units: 0 }],
+        &[pick(1, 0)],
         // More than the lot holds.
-        &[
-            Pick { place: 0, units: 1 },
-            Pick {
-                place: 1,
-                units: 100 * SHARE,
-            },
-        ],
+        &[pick(0, 1), pick(1, 100 * SHARE)],
     ];
     for picks in lists {
         let mut s = five_lots();
@@ -334,6 +364,7 @@ fn a_purchase_by_units_costs_what_they_are_worth() {
         &mut s.records,
         units,
         QUOTE[STOCK],
+        0,
         RATE as u64,
         9,
     )
@@ -365,6 +396,7 @@ fn a_purchase_by_units_costs_what_they_are_worth() {
         &mut s.records,
         0,
         QUOTE[STOCK],
+        0,
         RATE as u64,
         9,
     )
@@ -396,9 +428,23 @@ impl Lots for Taxable {
         )
     }
 
-    fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str> {
+    fn buy_units(
+        &mut self,
+        sleeve: usize,
+        units: u64,
+        quote: u64,
+        commission: u64,
+    ) -> Result<(), &'static str> {
         let s = &mut self.sleeves[sleeve];
-        lots::buy_units(&mut s.index, &mut s.records, units, quote, RATE as u64, 9)
+        lots::buy_units(
+            &mut s.index,
+            &mut s.records,
+            units,
+            quote,
+            commission,
+            RATE as u64,
+            9,
+        )
     }
 }
 
@@ -444,23 +490,12 @@ fn an_order_conserves_cash_and_trades_what_it_lists() {
         // The first sheltered account exchanges $50.00 of stock for bonds.
         plan: vec![[-5_000, 5_000], [0, 0]],
         sales: [
-            vec![
-                Pick {
-                    place: 1,
-                    units: SHARE,
-                },
-                Pick {
-                    place: 3,
-                    units: SHARE / 4,
-                },
-            ],
-            vec![Pick {
-                place: 0,
-                units: SHARE / 2,
-            }],
+            vec![pick(1, SHARE), pick(3, SHARE / 4)],
+            vec![pick(0, SHARE / 2)],
         ],
         fee: 7,
         buys: [3 * SHARE / 2, SHARE / 8],
+        commissions: [0, 0],
     };
     let sold = [
         worth(SHARE, QUOTE[STOCK]).unwrap() + worth(SHARE / 4, QUOTE[STOCK]).unwrap(),
@@ -529,11 +564,11 @@ fn an_order_that_cannot_be_executed_is_refused_as_out_of_range() {
         },
         // A list of sales the lots do not meet.
         Order {
-            sales: [vec![Pick { place: 5, units: 1 }], Vec::new()],
+            sales: [vec![pick(5, 1)], Vec::new()],
             ..nothing.clone()
         },
         Order {
-            sales: [Vec::new(), vec![Pick { place: 0, units: 0 }]],
+            sales: [Vec::new(), vec![pick(0, 0)]],
             ..nothing.clone()
         },
         // A fee the cash does not cover.
@@ -545,15 +580,18 @@ fn an_order_that_cannot_be_executed_is_refused_as_out_of_range() {
         // after the bond's took its part.
         Order {
             buys: [0, 11 * SHARE],
+            commissions: [0, 0],
             ..nothing.clone()
         },
         Order {
             buys: [6 * SHARE, 5 * SHARE],
+            commissions: [0, 0],
             ..nothing.clone()
         },
         // Units whose worth does not fit.
         Order {
             buys: [u64::MAX, 0],
+            commissions: [0, 0],
             ..nothing.clone()
         },
     ];
@@ -568,9 +606,10 @@ fn an_order_that_cannot_be_executed_is_refused_as_out_of_range() {
         let (mut cash, mut who, mut lots) = household(1_000);
         let order = Order {
             plan,
-            sales: [vec![Pick { place: 0, units: 1 }], Vec::new()],
+            sales: [vec![pick(0, 1)], Vec::new()],
             fee: 3,
             buys: [SHARE, SHARE],
+            commissions: [0, 0],
         };
         let held = units_held(&lots);
         assert_eq!(
@@ -589,6 +628,7 @@ fn a_purchase_the_lots_refuse_is_reported_as_theirs() {
     let (mut cash, mut who, mut lots) = household(10_000);
     let order = Order {
         buys: [u64::MAX - 1, 0],
+        commissions: [0, 0],
         ..Order::default()
     };
     let done = execute(&mut cash, &mut who, &mut lots, TAXABLE, 5, [1, 1], &order);
@@ -617,4 +657,20 @@ fn an_empty_order_changes_only_the_month() {
     assert_eq!(cash.accounts[TAXABLE].cash, 1_000);
     assert_eq!(units_held(&lots), held);
     assert!(lots.rows[0].is_empty() && lots.rows[1].is_empty());
+}
+
+#[test]
+fn a_purchase_costs_its_worth_and_its_commission() {
+    let (mut cash, mut who, mut lots) = household(100_000);
+    let held = units_held(&lots);
+    let order = Order {
+        buys: [SHARE, 0],
+        commissions: [250, 0],
+        ..Order::default()
+    };
+    let done = execute(&mut cash, &mut who, &mut lots, TAXABLE, 8, QUOTE, &order).unwrap();
+    let cost = worth(SHARE, QUOTE[STOCK]).unwrap() + 250;
+    assert_eq!(done.bought, [cost, 0]);
+    assert_eq!(cash.accounts[TAXABLE].cash, 100_000 - cost);
+    assert_eq!(units_held(&lots), [held[STOCK] + SHARE, held[BOND]]);
 }

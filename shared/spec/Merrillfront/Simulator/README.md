@@ -601,11 +601,15 @@ searches for one, stays outside what is proved.
   what a payout pays an account, divided among its holders as an income is; and
   what a sale pays, divided among the sells of one security from one account in
   the basket's order, each paid what all sold through it are worth less what
-  those before it were, so the parts add up to the value of the whole
-  (`Household.proceeds_sum`).
+  those before it were, less its part of the broker's commission on the
+  order, divided the same way by what the shares are worth (`Household.borne`),
+  so the parts add up to the value of the whole less the commission
+  (`Household.proceeds_sum`, `Household.order_paid`).
 * **What the household chooses** (`Action`): a basket traded on one day, its
-  sales by slot (`Sell`), cash transfers (`CashMove`), one fee and
-  purchases by security (`Buy`). It also chooses its
+  sales by slot (`Sell`), the broker's commission on each order of them, cash
+  transfers (`CashMove`), one fee and purchases by security (`Buy`), each
+  with its commission. A commission is part of the trade: a sale is paid what
+  the broker pays after it, and a purchase costs it too, in both countries. It also chooses its
   contributions to its plans (`Contribution`); its withdrawals from them
   (`Withdrawal`), each with the amounts the payer is to withhold toward each
   country's tax, given as the household elects them (Form W-4R, or what it
@@ -1068,9 +1072,9 @@ The ledger taxes investment payouts in its taxable account only.
   still relies on the action to include sales in the basket.
 * **Whether a basket is a good one.** Nothing says it moves the household
   toward a target, or what it costs in tax. Accepted is not optimal.
-* **Trade costs and routes.** The step accepts a single cash fee.
-  Account fees, spreads and the tax treatment of trade-specific commissions
-  remain separate. The cash-route permissions are given. Transfers that
+* **Trade costs and routes.** Commissions are part of the trades; the step
+  accepts one cash fee for the rest, including a commission's part beyond
+  what its order is worth. Account fees and spreads remain in that fee. The cash-route permissions are given. Transfers that
   change beneficial ownership need their own legal treatment.
 * **Settlement.** A sale's proceeds can pay for a purchase at once. Nothing
   waits for cash to settle.

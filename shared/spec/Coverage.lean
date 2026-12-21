@@ -275,6 +275,10 @@ run_cmd do
   -- A pool's lots are one order: the running totals of the units sold, and each lot's part.
   covers ``books.lots.sold_of ``Merrillfront.Simulator.Ledger.Lots.sold_of_spec
   covers ``books.lots.add_sold ``Merrillfront.Simulator.Ledger.Lots.add_sold_spec
+  -- An order's commission: each lot's part of it by the order's running worth, rounded once, and
+  -- what the lot is paid after it.
+  covers ``books.lots.commission_part ``Merrillfront.Simulator.Ledger.Lots.commission_part_spec
+  covers ``books.lots.Order.Insts.BooksLotsProceeds.cents ``Merrillfront.Simulator.Ledger.Lots.order_cents_spec
   covers ``books.lots.title ``Merrillfront.Simulator.Ledger.Lots.title_spec
   covers ``books.lots.pooled ``Merrillfront.Simulator.Ledger.Lots.pooled_spec
   covers ``books.lots.open ``Merrillfront.Simulator.Ledger.Lots.open_spec

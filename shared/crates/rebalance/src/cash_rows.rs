@@ -133,7 +133,8 @@ fn grosses(sold: &[Sold]) -> Result<Vec<u64>, &'static str> {
 }
 
 /// Whole-cent sale rows: each lot's gross (`grosses`), and one commission
-/// for each symbol's order shared across its lots in proportion to their marks.
+/// for each symbol's order shared across its lots, in slot order, by the
+/// running total of their gross, rounded down once.
 pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'static str> {
     let gross = grosses(sold)?;
     let mut groups = BTreeMap::<&str, Vec<usize>>::new();
@@ -153,16 +154,27 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
     }
     let mut spread_allowance = Decimal::ZERO;
     let mut cost = Decimal::ZERO;
-    for indices in groups.values() {
-        let weights: Vec<_> = indices.iter().map(|&i| marks[i]).collect();
+    for indices in groups.values_mut() {
+        // The ledger's order: the lots of one symbol by slot.
+        indices.sort_by_key(|&i| sold[i].slot);
+        let marked: Vec<_> = indices.iter().map(|&i| marks[i]).collect();
         let quantity: Decimal = indices.iter().map(|&i| sold[i].quantity).sum();
         let commission =
             crate::costs::commission(fees.min_commission, fees.commission_per_share, quantity);
-        let spread = crate::costs::spread(fees.spread_rate, weights.iter().sum());
+        let spread = crate::costs::spread(fees.spread_rate, marked.iter().sum());
         spread_allowance += round_cents(spread);
         cost += commission + spread;
         let offers: Vec<_> = indices.iter().map(|&i| by_position[i].0).collect();
-        let weights = common_weights(&weights).ok_or("Sale weights exceed the book's capacity")?;
+        // The commission is spread by the running total of what the lots are
+        // paid, rounded down once, as the ledger spreads it
+        // (`lots::commission_part`); by their marks when they are paid
+        // nothing.
+        let paid: Vec<u128> = indices.iter().map(|&i| u128::from(gross[i])).collect();
+        let weights = if paid.iter().any(|&p| p > 0) {
+            paid
+        } else {
+            common_weights(&marked).ok_or("Sale weights exceed the book's capacity")?
+        };
         let rows = cash::price_group(&offers, &weights, cents(commission)?)
             .ok_or("Sale fee cannot be attributed to source lots")?;
         for (&idx, row) in indices.iter().zip(rows) {
@@ -176,6 +188,15 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
         spread: spread_allowance,
         cost,
     })
+}
+
+/// The broker's commission in cents on one order selling `shares` shares.
+pub(crate) fn order_commission(fees: &Schedule, shares: Decimal) -> Result<u64, &'static str> {
+    cents(crate::costs::commission(
+        fees.min_commission,
+        fees.commission_per_share,
+        shares,
+    ))
 }
 
 /// The opening cash in whole cents and the two thresholds, each rounded up

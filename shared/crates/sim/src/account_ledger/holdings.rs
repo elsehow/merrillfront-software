@@ -217,12 +217,13 @@ impl Holdings {
     }
 
     /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
-    /// worth, its Canadian cost at the integer exchange rate `fx`, as one lot
-    /// of the purchase holding.
+    /// worth and the broker's `commission`, its Canadian cost at the integer
+    /// exchange rate `fx`, as one lot of the purchase holding.
     pub(super) fn buy_units(
         &mut self,
         units: u64,
         quote: u64,
+        commission: u64,
         fx: u64,
         date: Date,
     ) -> Result<(), &'static str> {
@@ -231,6 +232,7 @@ impl Holdings {
             &mut self.records,
             units,
             quote,
+            commission,
             fx,
             day(date),
         );
@@ -253,7 +255,7 @@ impl Holdings {
         use super::{quote_of, rate_of};
         let quote = quote_of(price);
         let units = books::postings::units_for(to_cents(amount), quote).ok_or("no units")?;
-        self.buy_units(units, quote, rate_of(fx), date)
+        self.buy_units(units, quote, 0, rate_of(fx), date)
     }
 
     /// Sell about `amount` real dollars at a dollar `price` and a real `fx`,
@@ -304,7 +306,12 @@ impl Holdings {
             }
             let held = self.records[shard(t.pool)].0.shares(t.holding, t.slot);
             let units = held.min(left);
-            picks.push(Pick { place, units });
+            picks.push(Pick {
+                place,
+                units,
+                commission: 0,
+                order: 0,
+            });
             left -= units;
         }
         picks.reverse();
@@ -619,10 +626,17 @@ mod tests {
             .0
             .shares(fifth.holding, fifth.slot);
         let picks = [
-            Pick { place: 0, units: 1 },
+            Pick {
+                place: 0,
+                units: 1,
+                commission: 0,
+                order: 0,
+            },
             Pick {
                 place: 5,
                 units: whole,
+                commission: 0,
+                order: 0,
             },
         ];
         let quote = quote_of(1.25);
@@ -635,7 +649,7 @@ mod tests {
         assert_eq!(h.index.lots.len(), 11);
         assert_eq!(h.total_units(), held - 1 - whole);
         check_marks(&h);
-        h.buy_units(whole / 3, quote, rate_of(0.73), d).unwrap();
+        h.buy_units(whole / 3, quote, 0, rate_of(0.73), d).unwrap();
         assert_eq!(h.index.lots.len(), 12);
         assert_eq!(h.total_units(), held - 1 - whole + whole / 3);
         check_marks(&h);

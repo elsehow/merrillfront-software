@@ -156,8 +156,14 @@ impl Lots for Taxable<'_> {
         )
     }
 
-    fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str> {
-        self.books[sleeve].buy_units(units, quote, self.fx, self.date)
+    fn buy_units(
+        &mut self,
+        sleeve: usize,
+        units: u64,
+        quote: u64,
+        commission: u64,
+    ) -> Result<(), &'static str> {
+        self.books[sleeve].buy_units(units, quote, commission, self.fx, self.date)
     }
 }
 

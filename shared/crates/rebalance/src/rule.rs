@@ -1705,6 +1705,18 @@ fn can_buy(
             && cash_to_keep(section, cash_needed_usd).is_ok_and(|keep| cash_usd > keep))
 }
 
+/// The broker's commission in cents on one order that sells `shares`
+/// shares of one fund, under `section` at the run's price level: what the
+/// rule's sale rows for that order bear together.
+pub fn sale_commission(section: &RebalancingRule, shares: Decimal) -> Result<u64, String> {
+    let schedule = Schedule {
+        min_commission: section.fees.min_commission,
+        commission_per_share: section.fees.commission_per_share,
+        spread_rate: section.fees.spread_rate,
+    };
+    Ok(cash_rows::order_commission(&schedule, shares)?)
+}
+
 /// Whether a run on these facts can trade nothing, checked without the lots or
 /// the look-through: it has nothing to pay and no cash to invest. It is not a
 /// review, its cash is at least the cash to keep, and under `invest_cash` it

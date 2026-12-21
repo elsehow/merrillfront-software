@@ -81,7 +81,7 @@ def fromRrsp : Withdrawal Country Acct :=
 Ada's RRSP; in December sell 40; the essentials and every tax payment from
 checking. -/
 def plan : ℕ → Action Country Acct Fund (Person → Canada.GiftClaim Person)
-  | 0 => { date := Date.mk 2026 11 2, buys := [⟨.brokerage, .index, 100 * Share.unit⟩], funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
+  | 0 => { date := Date.mk 2026 11 2, buys := [{ account := .brokerage, security := .index, shares := 100 * Share.unit }], funding := checkingOnly, withdrawals := [fromRrsp], elections := fun _ => {} }
   | 1 => { date := Date.mk 2026 12 14, sells := [⟨.brokerage, 0, 40 * Share.unit⟩], funding := checkingOnly, elections := fun _ => {} }
   | 2 => { date := Date.mk 2027 1 4, funding := checkingOnly, contributions := [⟨.checking, .rrsp, 5_000_00⟩], elections := fun _ => {} }
   | t => { date := (november + t).first, funding := checkingOnly, elections := fun _ => {} }

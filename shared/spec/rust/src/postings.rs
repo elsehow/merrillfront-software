@@ -58,10 +58,17 @@ pub struct Account {
 pub trait Lots {
     /// Sell the listed lots of a sleeve at `quote`, each pool's lots one order
     /// valued once, and give the cash of the trades: each pool's `worth` of
-    /// the units it gave, added up. `None` if the list was not met as given; the sales made stay.
+    /// the units it gave less its commission, added up. `None` if the list was not met as given; the sales made stay.
     fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64>;
-    /// Buy `units` of a sleeve at `quote`, for the cents they are `worth`.
-    fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str>;
+    /// Buy `units` of a sleeve at `quote`, for the cents they are `worth` and
+    /// the broker's `commission`.
+    fn buy_units(
+        &mut self,
+        sleeve: usize,
+        units: u64,
+        quote: u64,
+        commission: u64,
+    ) -> Result<(), &'static str>;
 }
 
 /// The rates one month's growth reads, over `RATE`: one plus the month's
@@ -83,7 +90,7 @@ pub struct Payments {
     pub need: i128,
 }
 
-fn to_u64(n: u128) -> Option<u64> {
+pub(crate) fn to_u64(n: u128) -> Option<u64> {
     if n <= u64::MAX as u128 {
         Some(n as u64)
     } else {

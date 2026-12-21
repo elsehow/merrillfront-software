@@ -12,15 +12,21 @@
 //!   section's dollar settings at the month's price level.
 //! - A refusal is no trade that month, recorded with its reason.
 //! - Otherwise the basket becomes one [`ledger::Order`]: each sale a pick of
-//!   its lot's units, each sheltered account's exchange a row of the plan in
-//!   cents, each purchase its whole shares in units, and the fee in cents. A
+//!   its lot's units, with its pool's order and the broker's commission on
+//!   it, each sheltered account's exchange a row of the plan in cents, each
+//!   purchase its whole shares in units and its commission, and the fee in
+//!   cents: what the trades do not bear of the rule's estimated fees. A
 //!   share of a pool is its opening price in ticks times `UNITS_PER_TICK`
 //!   units.
 //!   [`ledger::execute`] carries it out, then [`ledger::withdraw`] each
 //!   withdrawal, in the rule's order. An order that trades nothing is not
 //!   executed.
+//! - A commission is part of the trade: a sale is paid what the broker pays
+//!   after its commission, and a purchase costs its commission too, in the
+//!   books of both countries.
 //! - The ledger's cents must be the rule's: every pool's sale proceeds, its
-//!   lots valued once as one order, every purchase's cost at the mark, every
+//!   lots valued once as one order, less its commission, every purchase's
+//!   cost at the mark with its commission, every
 //!   sheltered account's change of cash, and every withdrawal's withholding
 //!   and net. A difference is an error
 //!   that ends the path, not a month without trade.
@@ -56,7 +62,7 @@ pub struct RuleMonth {
     pub retried: bool,
     /// The cash to keep the rule could not raise.
     pub cash_short: u64,
-    /// The fee paid.
+    /// The fees paid: the commissions the trades bore and the fee from cash.
     pub fee: u64,
     /// Stocks whose gain lots all wait for the long-term rate.
     pub held_back: u32,
@@ -224,20 +230,48 @@ impl Ledger {
             .sum()
     }
 
-    /// The ledger's order for a basket.
+    /// The broker's commission on one order of a fund's shares, under the
+    /// section at the month's price level, as the rule charges it
+    /// (`rule::sale_commission`).
+    fn commission(&self) -> Result<impl Fn(Decimal) -> Result<u64, String> + use<>, String> {
+        let price_level = Decimal::from_i128_with_scale(i128::from(self.level()), 12);
+        let section = (self.rules.rebalancing_rule.clone()).at_price_level(price_level)?;
+        Ok(move |shares: Decimal| rule::sale_commission(&section, shares))
+    }
+
+    /// The ledger's order for a basket. Each pool's sales bear the broker's
+    /// commission on its order and each purchase its own; the fee paid from
+    /// the taxable cash is the rest of the rule's estimated fees: the spread
+    /// allowances and the part of a commission larger than its order is worth.
     fn order_of(&self, basket: &Basket) -> Result<Order, String> {
         let section = &self.rules.rebalancing_rule;
         let units = |shares: Decimal, pool: usize| units_of(&self.share_ticks, shares, pool);
         let sold: Vec<(usize, Decimal)> = (basket.sells.iter())
             .map(|sale| (sale.lot, sale.shares))
             .collect();
-        let sales = picks_of(&self.books, &self.share_ticks, &sold)?.map(|picks| {
+        let commission = self.commission()?;
+        let sales = picks_of(&self.books, &self.share_ticks, &sold, &commission)?.map(|picks| {
             picks
                 .into_iter()
                 .map(|(_, pick)| pick)
                 .collect::<Vec<Pick>>()
         });
+        let quotes = self.quotes();
+        let mut borne = 0u64;
+        for (sleeve, picks) in sales.iter().enumerate() {
+            let mut orders = BTreeMap::new();
+            for pick in picks {
+                let pool = self.books[sleeve].index.lots[pick.place].pool;
+                orders.insert(pool, (pick.commission, pick.order));
+            }
+            for (commission, order) in orders.into_values() {
+                let worth =
+                    worth(order, quotes[sleeve]).ok_or("the rule's sales are out of range")?;
+                borne += commission.min(worth);
+            }
+        }
         let mut buys = [0u64; 2];
+        let mut commissions = [0u64; 2];
         for purchase in &basket.buys {
             let sleeve = if purchase.symbol == section.stock_fund {
                 STOCK
@@ -253,6 +287,10 @@ impl Ledger {
             buys[sleeve] = buys[sleeve]
                 .checked_add(units(purchase.shares, pool)?)
                 .ok_or("the rule's purchases are out of range")?;
+            let charged = u64::try_from(whole_cents(purchase.commission_usd)?)
+                .map_err(|_| "the rule's commission is negative")?;
+            commissions[sleeve] += charged;
+            borne += charged;
         }
         let mut plan = vec![[0i64; 2]; self.state.cash.accounts.len()];
         for exchange in &basket.exchanges {
@@ -266,12 +304,15 @@ impl Ledger {
             ];
         }
         let fee = u64::try_from(whole_cents(basket.measures.estimated_fees_usd)?)
-            .map_err(|_| "the rule's fee is negative")?;
+            .ok()
+            .and_then(|fees| fees.checked_sub(borne))
+            .ok_or("the rule's fee is less than the commissions its trades bear")?;
         Ok(Order {
             plan,
             sales,
             fee,
             buys,
+            commissions,
         })
     }
 
@@ -285,9 +326,11 @@ impl Ledger {
         let quotes = self.quotes();
         let fx = rate_of(self.usd_per_cad * level);
         let date = self.date(month);
+        let commission = self.commission();
         Arc::new(move |sold: &[(usize, Decimal)]| {
+            let commission = commission.as_ref().map_err(Clone::clone)?;
             let mut recorded = vec![[false; 2]; sold.len()];
-            for (sleeve, picks) in picks_of(&books, &share_ticks, sold)?
+            for (sleeve, picks) in picks_of(&books, &share_ticks, sold, commission)?
                 .into_iter()
                 .enumerate()
             {
@@ -343,8 +386,11 @@ impl Ledger {
             )
             .map_err(|fault| format!("the ledger refused the rule's order: {}", refused(fault)))?;
             self.agree(basket, &executed, &cash_before)?;
-            self.trading_costs += self.real(order.fee as i64);
-            record.fee = order.fee;
+            // The fees the household paid: the commissions its trades bore
+            // and the fee from the taxable cash.
+            let fees = whole_cents(basket.measures.estimated_fees_usd)?;
+            self.trading_costs += self.real(fees);
+            record.fee = fees as u64;
             self.note_purchases(&before, month);
         }
         for row in &basket.withdrawals {
@@ -364,16 +410,22 @@ impl Ledger {
     ) -> Result<(), String> {
         let section = &self.rules.rebalancing_rule;
         let (mut sold, mut bought) = ([0i64; 2], [0i64; 2]);
-        // A pool's lots are one order, valued once: its shares at its price.
-        let mut orders: BTreeMap<&str, (usize, Decimal)> = BTreeMap::new();
+        // A pool's lots are one order, valued once: its shares at its price,
+        // less the broker's commission on it, while that is less.
+        let commission = self.commission()?;
+        let mut orders: BTreeMap<&str, (usize, Decimal, Decimal)> = BTreeMap::new();
         for sale in &basket.sells {
-            let order = orders
-                .entry(sale.symbol.as_str())
-                .or_insert((place_of(sale.lot).0, Decimal::ZERO));
+            let order = orders.entry(sale.symbol.as_str()).or_insert((
+                place_of(sale.lot).0,
+                Decimal::ZERO,
+                Decimal::ZERO,
+            ));
             order.1 += sale.value_usd;
+            order.2 += sale.shares;
         }
-        for (sleeve, value) in orders.into_values() {
-            sold[sleeve] += nearest_cents(value)?;
+        for (sleeve, value, shares) in orders.into_values() {
+            let worth = nearest_cents(value)?;
+            sold[sleeve] += worth - worth.min(commission(shares)? as i64);
         }
         for purchase in &basket.buys {
             let sleeve = if purchase.symbol == section.stock_fund {
@@ -381,7 +433,8 @@ impl Ledger {
             } else {
                 BOND
             };
-            bought[sleeve] += whole_cents(purchase.mark_value_usd)?;
+            bought[sleeve] +=
+                whole_cents(purchase.mark_value_usd)? + whole_cents(purchase.commission_usd)?;
         }
         let ledger_cents = |cents: [u64; 2]| cents.map(|c| c as i64);
         if ledger_cents(executed.sold) != sold || ledger_cents(executed.bought) != bought {
@@ -451,13 +504,18 @@ fn units_of(share_ticks: &[u64], shares: Decimal, pool: usize) -> Result<u64, St
 
 /// The ledger's listed sales for the rule's sales `sold`, each (lot, shares):
 /// for each sleeve, the picks in the order of their lots' places, each with
-/// the index in `sold` it is for.
+/// the index in `sold` it is for. Each pool's sales are one order: each of
+/// its picks carries the order's units and the broker's commission on it,
+/// `commission` of the order's shares.
 fn picks_of(
     books: &[Holdings; 2],
     share_ticks: &[u64],
     sold: &[(usize, Decimal)],
+    commission: &dyn Fn(Decimal) -> Result<u64, String>,
 ) -> Result<[Vec<(usize, Pick)>; 2], String> {
     let mut sales: [Vec<(usize, Pick)>; 2] = [vec![], vec![]];
+    let mut orders: BTreeMap<(usize, usize), (Decimal, u64)> = BTreeMap::new();
+    let mut pools: [Vec<usize>; 2] = [vec![], vec![]];
     for (at, &(lot, shares)) in sold.iter().enumerate() {
         let (sleeve, place) = place_of(lot);
         let pool = books[sleeve]
@@ -466,15 +524,30 @@ fn picks_of(
             .get(place)
             .ok_or("the rule sold a lot the ledger does not hold")?
             .pool;
+        let units = units_of(share_ticks, shares, pool)?;
+        let order = orders.entry((sleeve, pool)).or_default();
+        order.0 += shares;
+        order.1 = order
+            .1
+            .checked_add(units)
+            .ok_or("the rule's sales are out of range")?;
+        pools[sleeve].push(pool);
         sales[sleeve].push((
             at,
             Pick {
                 place,
-                units: units_of(share_ticks, shares, pool)?,
+                units,
+                commission: 0,
+                order: 0,
             },
         ));
     }
-    for picks in &mut sales {
+    for (sleeve, picks) in sales.iter_mut().enumerate() {
+        for ((_, pick), pool) in picks.iter_mut().zip(&pools[sleeve]) {
+            let (shares, units) = orders[&(sleeve, *pool)];
+            pick.commission = commission(shares)?;
+            pick.order = units;
+        }
         picks.sort_by_key(|(_, pick)| pick.place);
     }
     Ok(sales)

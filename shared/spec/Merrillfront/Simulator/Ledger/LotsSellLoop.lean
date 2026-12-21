@@ -30,7 +30,7 @@ books' sale changed. -/
 structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
     (records : Slice books.Books) (kept : List (books.lots.Ticket books.lots.Scheduling))
     (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
-    (t : books.lots.Ticket books.lots.Scheduling) (before left quote : U64) (full : Bool)
+    (t : books.lots.Ticket books.lots.Scheduling) (before left : U64) (o : books.lots.Order) (full : Bool)
     (sale : books.lots.Taken books.Sale) (after : Slice books.Books) (bm' : ℕ → RustSpecBooks 2 W)
     (changes : Fin 2 → ℕ → Change) : Prop where
   /-- The units taken: all the lot holds, or no more than what is left to sell. -/
@@ -42,7 +42,8 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
   /-- The books after: the lot's entries go last in the scripts, and a lot sold out drops its ticket. -/
   state : ∀ long : Bool,
     SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
-      (sold ++ [⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, long, changes⟩])
+      (sold ++ [⟨t, sale.take.val, orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val,
+        long, changes⟩])
   /-- The entries of every other pool are as they were. -/
   same : ∀ q o, q ≠ t.pool.val → poolEntry bm' q o = poolEntry bm q o
   /-- The receipt reports what the sale changed. -/
@@ -56,19 +57,19 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
 
 /-- **The sale of one lot.** With the books as `SaleBooks` says and `t` a ticket kept, the sale of
 its lot returns. The lot holds some units. If none is to be taken, nothing changes; otherwise the
-sale is as `LotSold` says, paid as the part of the sale after `before` units. -/
+sale is as `LotSold` says, paid as the part of the order `o` after `before` units, less the part of its commission. -/
 theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {records : Slice books.Books}
     {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
     {sold : List Sold} (st : SaleBooks index shards bs records kept bm sold)
     {t : books.lots.Ticket books.lots.Scheduling} (found : t ∈ kept)
-    (before left quote : U64) (full : Bool) :
-    books.lots.sell_lot saleBook books.U64.Insts.BooksLotsProceeds records (ticketSelection t) before left full
-        quote ⦃ out =>
+    (before left : U64) (o : books.lots.Order) (full : Bool) :
+    books.lots.sell_lot saleBook books.lots.Order.Insts.BooksLotsProceeds records (ticketSelection t) before left
+        full o ⦃ out =>
       0 < indexedVolume records t ∧
         (if takeShares full left.val (indexedVolume records t) = 0 then out = (none, records) else
           ∃ sale bm' changes, out.1 = some sale ∧
-            LotSold index shards bs records kept bm sold t before left quote full sale out.2 bm' changes) ⦄ := by
+            LotSold index shards bs records kept bm sold t before left o full sale out.2 bm' changes) ⦄ := by
   obtain ⟨inside, small, -⟩ := st.routed inv (st.sub.subset found)
   obtain ⟨blk, here, -⟩ := st.live t found
   -- the ticket's shard, and the books it stands for
@@ -91,18 +92,18 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
   have volume : indexedVolume records t = blk.shares :=
     (indexed_volume_at got shard.represents account).trans heldEq
   -- the price of the units taken, and the room for it
-  have priced : ∀ q : U64, ∃ c : U64, books.U64.Insts.BooksLotsProceeds.cents quote before q = .ok c ∧
-      c.val = partPaid quote.val before.val q.val :=
-    fun q => WP.spec_exists (spec_with_result (cents_spec quote before q))
+  have priced : ∀ q : U64, ∃ c : U64, books.lots.Order.Insts.BooksLotsProceeds.cents o before q = .ok c ∧
+      c.val = orderPaid o.quote.val o.commission.val o.units.val before.val q.val :=
+    fun q => WP.spec_exists (spec_with_result (order_cents_spec o before q))
   choose rounded priced value using priced
   have cash : ∀ q : U64,
       (bm (t.pool.val / 8)).holdings.cash (Acct.of t.holding) + (rounded q).val ≤ U64.max := fun q => by
     rw [shard.cash]
     scalar_tac
-  have journal := sell_lot_journal books.U64.Insts.BooksLotsProceeds quote records (ticketSelection t) before
+  have journal := sell_lot_journal books.lots.Order.Insts.BooksLotsProceeds o records (ticketSelection t) before
     left full i route bound (bm (t.pool.val / 8)) shard.represents account rounded (fun q _ => priced q)
     (fun q _ => cash q)
-  have named := sell_lot_people books.U64.Insts.BooksLotsProceeds quote records (ticketSelection t) before
+  have named := sell_lot_people books.lots.Order.Insts.BooksLotsProceeds o records (ticketSelection t) before
     left full i route bound (bm (t.pool.val / 8)) shard.represents account rounded (fun q _ => priced q)
     (fun q _ => cash q)
   simp only [ticketSelection, heldEq] at journal named
@@ -157,8 +158,8 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 
 /-- **One round of the loop.** The sale of the lot of a ticket kept returned `sale` and the shards
 `after`. Then the observer's call returns, and after it the shards stand for books reached by one
-more lot's entries, the lot paid its part of the sale after `before` units, and the observer's state
-reads those books and holds the lot's rows. A lot sold out drops its ticket. The receipt gives an
+more lot's entries, the lot paid its part of the order after `before` units less its part of the
+commission, and the observer's state reads those books and holds the lot's rows. A lot sold out drops its ticket. The receipt gives an
 owner a gain below zero in a country exactly when the lot's changes do (`partsBelow`, `lostIn`). -/
 theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {terms : T}
@@ -170,14 +171,14 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     (st : SaleBooks index shards bs records kept bm sold)
     (ef : SaleEff TermsInst index fx terms gains rows bm sold eff)
     {t : books.lots.Ticket books.lots.Scheduling}
-    (found : t ∈ kept) (before left quote : U64) (full : Bool)
+    (found : t ∈ kept) (before left : U64) (o : books.lots.Order) (full : Bool)
     {sale : books.lots.Taken books.Sale} {after : Slice books.Books}
-    (sell : books.lots.sell_lot saleBook books.U64.Insts.BooksLotsProceeds records (ticketSelection t) before
-      left full quote = .ok (some sale, after)) :
+    (sell : books.lots.sell_lot saleBook books.lots.Order.Insts.BooksLotsProceeds records (ticketSelection t)
+      before left full o = .ok (some sale, after)) :
     books.lots.Effects.observe
         TermsInst saleBook poolBook eff after t sale.receipt ⦃ eff' =>
       ∃ (bm' : ℕ → RustSpecBooks 2 W) (s : Sold), s.ticket = t ∧ s.shares = sale.take.val ∧
-        s.proceeds = partPaid quote.val before.val sale.take.val ∧
+        s.proceeds = orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val ∧
         sale.exhausted = decide (sale.take.val = indexedVolume records t) ∧
         sale.take.val = takeShares full left.val (indexedVolume records t) ∧
         (sale.left.val = if full then left.val else left.val - sale.take.val) ∧
@@ -186,7 +187,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
         SaleEff TermsInst index fx terms gains rows bm' (sold ++ [s]) eff' ∧
         (fx.val ≠ 0 → ∀ f : ℤ × ℤ → ℤ, f (0, 0) = 0 →
           partsBelow fx.val sale.receipt f (parts sale.receipt.proceeds) = lostIn fx.val s.changes f) ⦄ := by
-  obtain ⟨-, posting⟩ := spec_of_eq (lot_sale inv st found before left quote full) sell
+  obtain ⟨-, posting⟩ := spec_of_eq (lot_sale inv st found before left o full) sell
   by_cases zero : takeShares full left.val (indexedVolume records t) = 0
   · rw [ite_eq_left zero] at posting
     cases posting
@@ -205,7 +206,8 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     obtain rfl : held = held' := by
       rw [ef.test, answer] at answer'
       exact Result.ok_injective answer'
-    exact ⟨bm', ⟨t, sale.take.val, partPaid quote.val before.val sale.take.val, held, changes⟩, rfl, rfl,
+    exact ⟨bm', ⟨t, sale.take.val, orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val,
+      held, changes⟩, rfl, rfl,
       rfl, lot.exhausted, lot.take, lot.remains, st',
         { rate := rate.trans ef.rate
           test := test.trans ef.test

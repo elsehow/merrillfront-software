@@ -260,11 +260,12 @@ structure Sell (Account : Type) where
   shares : ℕ
 
 /-- A purchase a household orders: `shares` of `security`, in a new block of
-`account`. -/
+`account`, and the broker's `commission` on it, part of what it costs. -/
 structure Buy (Account Security : Type) where
   account : Account
   security : Security
   shares : ℕ
+  commission : ℕ := 0
 
 /-- A contribution a household orders: `amount` cents out of `source` into
 `plan`, by the plan's owners: a premium to an RRSP, a contribution to an
@@ -365,6 +366,9 @@ structure Action (Jurisdiction Account Security Election : Type) where
   elections : Election
   transfers : List (CashMove Account) := []
   fee : ℕ := 0
+  /-- The broker's commission on each order of the sells: those of one security from one
+  account. -/
+  commissions : Account → Security → ℕ := fun _ _ => 0
   spending : FundingMethod := .ordered
   /-- First dollars of paid flexible spending given to a qualified charity. -/
   charity : ℕ := 0
@@ -554,38 +558,57 @@ def soldOf (h : Household Jurisdiction Person Account Security Wrapper Status It
     (security : Security) (sells : List (Sell Account)) : ℕ :=
   ((sells.filter fun e => e.account = account ∧ h.sold e = some security).map (·.shares)).sum
 
-/-- What sale `s` is paid, once the `earlier` sells of its basket are made: the
-value of the shares sold of its security from its account so far, `s`'s
+/-- The part of a commission `c` on an order of `n` shares at `price` that its
+first `x` shares bear: the commission times what they are worth over what the
+order is worth, rounded down; nothing of an order worth nothing. -/
+def borne (c n x price : ℕ) : ℕ :=
+  if Share.value n price = 0 then 0 else c * Share.value x price / Share.value n price
+
+/-- What sale `s` is paid, once the `earlier` sells of its basket are made, the
+whole basket selling `sells` and the broker charging `commission` on each order:
+the value of the shares sold of its security from its account so far, `s`'s
 included, less the value of those before it, each at the price of the security
-(`Share.value`). -/
+(`Share.value`), less the part of the order's commission its shares bear, and
+nothing when that part is more. -/
 def sale (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (earlier : List (Sell Account)) (s : Sell Account) : ℕ :=
+    (commission : Account → Security → ℕ) (sells earlier : List (Sell Account)) (s : Sell Account) : ℕ :=
   match h.sold s with
   | none => 0
   | some security =>
-    Share.value (h.soldOf s.account security earlier + s.shares) (price security) -
-      Share.value (h.soldOf s.account security earlier) (price security)
+    let before := h.soldOf s.account security earlier
+    let order := h.soldOf s.account security sells
+    let c := commission s.account security
+    (Share.value (before + s.shares) (price security) - Share.value before (price security)) -
+      (borne c order (before + s.shares) (price security) - borne c order before (price security))
 
-/-- What each of `sells` is paid, in order, once the `earlier` sells are made. -/
-def proceeds (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ) :
+/-- What each of `sells` is paid, in order, once the `earlier` sells are made,
+the whole basket selling `all`. -/
+def proceeds (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
+    (commission : Account → Security → ℕ) (all : List (Sell Account)) :
     List (Sell Account) → List (Sell Account) → List ℕ
   | _, [] => []
-  | earlier, s :: rest => h.sale price earlier s :: h.proceeds price (earlier ++ [s]) rest
+  | earlier, s :: rest => h.sale price commission all earlier s :: h.proceeds price commission all (earlier ++ [s]) rest
 
 /-- A basket's trades at `price`: each sale out of the block in its slot; then
 each purchase, paid for at the price of its security. Each country counts a
 sale's proceeds and a purchase's cost in its own currency, the cash converted
-at its rate (`exchange`). The cash of all the sells of one security from one account is the
-value of all the shares they sell, rounded once and divided among them in
-order: each is paid what the shares sold through it are worth less what those
-sold before it were (`proceeds`). A purchase is paid the value of its
-shares. -/
+at its rate (`exchange`). A commission is part of the trade: a sale is paid
+what the broker pays after its commission, and a purchase costs its commission
+too. The sells of one security from one account are one order. Its cash is the
+value of all the shares they sell, rounded once, less the broker's commission
+on it (`commission`), divided among them in order: each is paid what the shares
+sold through it are worth less what those sold before it were, less the part of
+the commission it bears, which is divided the same way by what the shares are
+worth (`borne`, `proceeds`). A commission more than its order is worth leaves
+every sale paid nothing; the rest of it is part of the basket's fee. A purchase
+is paid the value of its shares and its commission. -/
 def priced (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (exchange : Jurisdiction → ℕ → ℕ) (sells : List (Sell Account)) (buys : List (Buy Account Security)) :
-    List (Books.Trade Jurisdiction Account Security) :=
-  (sells.zip (h.proceeds price [] sells)).map (fun (s, cash) => .sell s.account s.slot s.shares cash exchange) ++
-    buys.map fun b => .acquire b.account b.security b.shares (Share.value b.shares (price b.security))
-      fun j => exchange j (Share.value b.shares (price b.security))
+    (commission : Account → Security → ℕ) (exchange : Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
+    (buys : List (Buy Account Security)) : List (Books.Trade Jurisdiction Account Security) :=
+  (sells.zip (h.proceeds price commission sells [] sells)).map
+      (fun (s, cash) => .sell s.account s.slot s.shares cash exchange) ++
+    buys.map fun b => .acquire b.account b.security b.shares (Share.value b.shares (price b.security) + b.commission)
+      fun j => exchange j (Share.value b.shares (price b.security) + b.commission)
 
 omit [DecidableEq Jurisdiction] in
 theorem soldOf_append (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (account : Account)
@@ -593,29 +616,67 @@ theorem soldOf_append (h : Household Jurisdiction Person Account Security Wrappe
     h.soldOf account security (l ++ m) = h.soldOf account security l + h.soldOf account security m := by
   simp [soldOf, List.filter_append]
 
+/-- More shares bear no less of a commission. -/
+theorem borne_mono (c n : ℕ) {x y : ℕ} (le : x ≤ y) (price : ℕ) : borne c n x price ≤ borne c n y price := by
+  unfold borne
+  split
+  · exact le_rfl
+  · exact Nat.div_le_div_right (Nat.mul_le_mul_left c (Share.value_mono le price))
+
+/-- **No sale bears more of a commission than it is worth**, while the commission is no more than
+its order is worth: the commission's part of shares grows by no more than their value. -/
+theorem borne_step {c n x y price : ℕ} (fits : c ≤ Share.value n price) (le : x ≤ y) :
+    borne c n y price - borne c n x price ≤ Share.value y price - Share.value x price := by
+  unfold borne
+  split
+  · omega
+  · rename_i ne
+    have pos : 0 < Share.value n price := Nat.pos_of_ne_zero ne
+    have vle := Share.value_mono le price
+    have bound : c * Share.value y price ≤
+        c * Share.value x price + Share.value n price * (Share.value y price - Share.value x price) := by
+      have : c * (Share.value y price - Share.value x price) ≤
+          Share.value n price * (Share.value y price - Share.value x price) := Nat.mul_le_mul_right _ fits
+      rw [Nat.mul_sub] at this
+      have : c * Share.value x price ≤ c * Share.value y price := Nat.mul_le_mul_left c vle
+      omega
+    have := Nat.div_le_div_right (c := Share.value n price) bound
+    rw [Nat.add_mul_div_left _ _ pos] at this
+    omega
+
 omit [DecidableEq Jurisdiction] in
-/-- **A sale's parts add up to the value of what it sells.** Of the sells that
-sell the one security from the one account, each is paid what all sold so far
-are worth less what those before it were, so together they are paid what the
-shares of all of them are worth, less what the `earlier` ones were: the
-parts add up to the value of the total, and none is negative. -/
+/-- **A sale's parts add up to the value of what it sells, less its part of the commission.** Of
+the sells that sell the one security from the one account, each is paid what all sold so far are
+worth less what those before it were, less its part of the commission; while the commission is no
+more than the order is worth, no part is cut off, so together they are paid what the shares of all
+of them are worth less what the `earlier` ones were, less their part of the commission. -/
 theorem proceeds_sum (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
-    (account : Account) (security : Security) :
+    (commission : Account → Security → ℕ) (all : List (Sell Account)) (account : Account) (security : Security)
+    (fits : commission account security ≤ Share.value (h.soldOf account security all) (price security)) :
     ∀ (earlier sells : List (Sell Account)),
-      (((sells.zip (h.proceeds price earlier sells)).filter fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
-        = Share.value (h.soldOf account security (earlier ++ sells)) (price security)
-          - Share.value (h.soldOf account security earlier) (price security)
+      (((sells.zip (h.proceeds price commission all earlier sells)).filter
+          fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
+        = (Share.value (h.soldOf account security (earlier ++ sells)) (price security)
+            - Share.value (h.soldOf account security earlier) (price security))
+          - (borne (commission account security) (h.soldOf account security all)
+              (h.soldOf account security (earlier ++ sells)) (price security)
+            - borne (commission account security) (h.soldOf account security all)
+              (h.soldOf account security earlier) (price security))
   | earlier, [] => by simp [proceeds]
   | earlier, s :: rest => by
-    have ih := proceeds_sum h price account security (earlier ++ [s]) rest
+    have ih := proceeds_sum h price commission all account security fits (earlier ++ [s]) rest
     have split : earlier ++ s :: rest = (earlier ++ [s]) ++ rest := by simp
     have one : h.soldOf account security [s] = if s.account = account ∧ h.sold s = some security then s.shares else 0 := by
       by_cases hs : s.account = account ∧ h.sold s = some security <;> simp [soldOf, hs]
     rw [split]
     by_cases hs : s.account = account ∧ h.sold s = some security
-    · have part : h.sale price earlier s =
-          Share.value (h.soldOf account security earlier + s.shares) (price security) -
-            Share.value (h.soldOf account security earlier) (price security) := by
+    · have part : h.sale price commission all earlier s =
+          (Share.value (h.soldOf account security earlier + s.shares) (price security) -
+            Share.value (h.soldOf account security earlier) (price security)) -
+          (borne (commission account security) (h.soldOf account security all)
+              (h.soldOf account security earlier + s.shares) (price security) -
+            borne (commission account security) (h.soldOf account security all)
+              (h.soldOf account security earlier) (price security)) := by
         unfold sale
         rw [hs.2]
         simp only [hs.1]
@@ -629,11 +690,43 @@ theorem proceeds_sum (h : Household Jurisdiction Person Account Security Wrapper
         (b := h.soldOf account security earlier + s.shares) (by omega) (price security)
       have m₂ := Share.value_mono (a := h.soldOf account security earlier + s.shares)
         (b := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega) (price security)
+      have b₁ := borne_mono (commission account security) (h.soldOf account security all)
+        (x := h.soldOf account security earlier) (y := h.soldOf account security earlier + s.shares) (by omega)
+        (price security)
+      have b₂ := borne_mono (commission account security) (h.soldOf account security all)
+        (x := h.soldOf account security earlier + s.shares)
+        (y := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega)
+        (price security)
+      have s₁ := borne_step fits (x := h.soldOf account security earlier)
+        (y := h.soldOf account security earlier + s.shares) (by omega)
+      have s₂ := borne_step fits (x := h.soldOf account security earlier + s.shares)
+        (y := h.soldOf account security earlier + s.shares + h.soldOf account security rest) (by omega)
       omega
     · have part : h.soldOf account security [s] = 0 := by rw [one]; simp [hs]
       simp only [proceeds, List.zip_cons_cons, List.filter_cons, hs, decide_false, Bool.false_eq_true, ite_false]
       rw [soldOf_append, soldOf_append, part] at ih ⊢
       simpa using ih
+
+omit [DecidableEq Jurisdiction] in
+/-- **An order is paid what it is worth less its commission**, while the commission is no more than
+that: the cash of the sells of one security from one account adds up to the value of all the shares
+they sell, less the broker's commission on them. -/
+theorem order_paid (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry) (price : Security → ℕ)
+    (commission : Account → Security → ℕ) (sells : List (Sell Account)) (account : Account) (security : Security)
+    (fits : commission account security ≤ Share.value (h.soldOf account security sells) (price security)) :
+    (((sells.zip (h.proceeds price commission sells [] sells)).filter
+        fun p => p.1.account = account ∧ h.sold p.1 = some security).map (·.2)).sum
+      = Share.value (h.soldOf account security sells) (price security) - commission account security := by
+  rw [proceeds_sum h price commission sells account security fits [] sells]
+  have zero : h.soldOf account security [] = 0 := by simp [soldOf]
+  have v0 : Share.value 0 (price security) = 0 := by simp [Share.value, Share.cents, nearest]
+  simp only [List.nil_append, zero, v0]
+  unfold borne
+  split
+  · omega
+  · rename_i ne
+    rw [Nat.mul_div_cancel _ (Nat.pos_of_ne_zero ne)]
+    simp [v0]
 
 /-- Who holds shares of `security` in `account`, and how many each: the
 owners of its blocks of the security, in the order they first appear, each's
@@ -691,18 +784,20 @@ def drawn (h : Household Jurisdiction Person Account Security Wrapper Status Ite
         ⟨owner.1, date, account, owner.2, .withdrawn (h.worth price account)⟩
     | _ => []
 
-/-- Trade a basket on `date` under `law`, at `price`: its trades as one dated
-history on the books, settling before each (`Books.runTrades`). Refused if it
+/-- Trade a basket on `date` under `law`, at `price`, the broker charging
+`commission` on each order of the sells: its trades as one dated history on
+the books, settling before each (`Books.runTrades`). Refused if it
 would acquire a security the household forbids, or the books refuse any
 trade. -/
 def trade [FinEnum Jurisdiction] (h : Household Jurisdiction Person Account Security Wrapper Status Item Carry)
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (identical : Jurisdiction → Security → Security → Bool) (date : Date)
     (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
-    (buys : List (Buy Account Security)) :
+    (commission : Account → Security → ℕ) (buys : List (Buy Account Security)) :
     Option (Household Jurisdiction Person Account Security Wrapper Status Item Carry × List (Books.Op Jurisdiction Person Account Security)) :=
   if buys.any fun b => h.plan.forbidden b.security then none else
-  (Books.runTrades law (h.matching law identical) ((h.priced price (exchange date) sells buys).map (date, ·)) h.books h.register).map
+  (Books.runTrades law (h.matching law identical)
+      ((h.priced price commission (exchange date) sells buys).map (date, ·)) h.books h.register).map
     fun (books, register, ops) => ({ h with books, register }, ops)
 
 /-- Pay `due` from the accounts `order` lists, in turn (`Books.fund`). Never
@@ -745,8 +840,9 @@ theorem trade_moved (h h' : Household Jurisdiction Person Account Security Wrapp
     (law : Laws Jurisdiction Person Wrapper Status Rates year)
     (identical : Jurisdiction → Security → Security → Bool) (date : Date)
     (price : Security → ℕ) (exchange : Date → Jurisdiction → ℕ → ℕ) (sells : List (Sell Account))
-    (buys : List (Buy Account Security))
-    (ops : List (Books.Op Jurisdiction Person Account Security)) (traded : h.trade law identical date price exchange sells buys = some (h', ops)) :
+    (commission : Account → Security → ℕ) (buys : List (Buy Account Security))
+    (ops : List (Books.Op Jurisdiction Person Account Security))
+    (traded : h.trade law identical date price exchange sells commission buys = some (h', ops)) :
     Moved h h' ops 0 0 ∧ h'.facts = h.facts ∧ h'.heirs = h.heirs ∧ h'.books.holdings.holding = h.books.holdings.holding := by
   unfold trade at traded
   split at traded
