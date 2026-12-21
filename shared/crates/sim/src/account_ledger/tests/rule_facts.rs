@@ -1175,10 +1175,8 @@ enum Month {
     /// band's shift), then the old payment, which draws cash, then bonds, then
     /// stock, account by account.
     Main,
-    /// The rule's month with `invest_cash` as the section says.
+    /// The rule's month.
     Switch,
-    /// The rule's month with `invest_cash` only at a review.
-    ReviewOnly,
 }
 
 /// Main's month on `l`, as main's ledger ran it, with the floor and the
@@ -1272,6 +1270,9 @@ fn main_month(l: &mut Ledger, month: usize, spending: [f64; 3], income: f64) {
 /// month's end, the month's real returns, and the fees, taxes and
 /// withholding at the end.
 struct Lived {
+    seconds: f64,
+    /// The rule's months, calls, idle months and requests.
+    calls: [u32; 4],
     /// After each review's trade: the taxable cash, and whether a fund was
     /// barred.
     reviewed: Vec<(f64, bool)>,
@@ -1285,6 +1286,7 @@ struct Lived {
 
 fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
     let mut draws = Draws(seed);
+    let start = std::time::Instant::now();
     let (mut years, mut cash, mut returns, mut totals) = (vec![], vec![], vec![], vec![]);
     let (mut reviewed, mut shares) = (vec![], vec![]);
     let accounts = l.state.cash.accounts.len();
@@ -1305,13 +1307,8 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
             Month::Main => {
                 main_month(l, month, spending, income);
             }
-            Month::Switch | Month::ReviewOnly => {
-                let invest = l.rules.rebalancing_rule.invest_cash;
-                if way == Month::ReviewOnly {
-                    l.rules.rebalancing_rule.invest_cash = l.reviews(month);
-                }
+            Month::Switch => {
                 l.trade(month, 1., 0.6, spending, income).unwrap();
-                l.rules.rebalancing_rule.invest_cash = invest;
                 assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
                 if review {
                     reviewed.push((l.row(l.taxable)[2], l.rule_month.barred > 0));
@@ -1340,7 +1337,10 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
             years.push(rows);
         }
     }
+    let t = &l.rule;
     Lived {
+        seconds: start.elapsed().as_secs_f64(),
+        calls: [t.months, t.calls, t.idle, t.requests],
         reviewed,
         shares,
         years,
@@ -1371,8 +1371,7 @@ fn cash_drag(named: &[&str], per_account: bool) {
     let lives = 6u64;
     let ways = [
         ("main", Month::Main, false),
-        ("switch, invest every month", Month::Switch, true),
-        ("switch, invest at reviews", Month::ReviewOnly, true),
+        ("switch, invest at reviews", Month::Switch, true),
         ("switch, never invest", Month::Switch, false),
     ];
     let mut all: Vec<Vec<Lived>> = vec![];
@@ -1422,6 +1421,16 @@ fn cash_drag(named: &[&str], per_account: bool) {
             let b: Vec<f64> = l.reviewed.iter().filter(|r| r.1).map(|r| r.0).collect();
             b.iter().sum::<f64>() / b.len().max(1) as f64
         });
+        let call = |i: usize| mean(w, &|l: &Lived| f64::from(l.calls[i]));
+        println!(
+            "  {:.3} s a life; {:.0} months, {:.0} called, {:.0} idle ({:.1}%), {:.2} requests a called month",
+            mean(w, &|l: &Lived| l.seconds),
+            call(0),
+            call(1),
+            call(2),
+            100. * call(2) / call(0),
+            call(3) / call(1).max(1.),
+        );
         println!(
             "  mean stock share {share:.4}; {reviews:.0} reviews, {barred:.1} with a fund barred; \
              taxable cash after a review {after:.0}, after a barred one {after_barred:.0}"
