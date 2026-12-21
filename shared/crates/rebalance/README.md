@@ -337,9 +337,7 @@ passed with explicit missing evidence or assumptions. `verified` means
 all checks passed without those limitations. The result
 never grants trading authority.
 
-[Lean review](../../spec/Merrillfront/Simulator/Step/Review.lean)
-characterizes acceptance after executing the basket on the opening
-household. The Rust adapter and its units remain outside that proof. The
+The Rust adapter and its units remain outside any Lean proof. The
 gate exercises them with invented cases.
 
 ## Income summary

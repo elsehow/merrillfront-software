@@ -44,8 +44,7 @@ not.
 is taken as a transfer as a consequence of the death, and as vesting it
 indefeasibly in time. s. 248(8)(a) makes one under a will or on an intestacy
 such a transfer; it does not name survivorship, which is taken as one too. The
-rollover to a spouse trust (70(6)(b)) has a separate property calculation
-in `SpouseTrust.lean`.
+rollover to a spouse trust (70(6)(b)) is not encoded.
 s. 70(6.2) lets the legal representative elect for "any property" of the
 deceased, and Folio S6-F4-C1 ¶1.5 says the election is made property by
 property, never on a fraction of one. The encoding takes it for all of the

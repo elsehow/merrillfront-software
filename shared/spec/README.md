@@ -169,11 +169,7 @@ to choose the next caller to check.
 5. **Rebalancing.** [Execution](Merrillfront/Simulator/Step/Rebalance.lean)
    checks the date, permissions, sales, transfers, fee and purchases. The
    basket succeeds as a whole or leaves the opening unchanged. Feasibility
-   depends on order. [Review](Merrillfront/Simulator/Step/Review.lean)
-   accepts exactly those executions whose closing books satisfy every
-   supplied interval. The cost theorem requires an independent lower
-   bound and an allowance for every approximation, including rounding.
-   Neither theorem establishes solver correctness or policy suitability.
+   depends on order.
 6. **Shelters and death.** The step uses the country's treatment of each
    wrapper. Separate Canadian calculations cover
    [an RRSP death benefit](Merrillfront/Law/Canada/RRSPDeath.lean) and
@@ -186,16 +182,14 @@ to choose the next caller to check.
    choices remain interpretations. Options, short sales, straddles and
    PFIC calculations are outside the model.
 8. **Time.** Policies see only the past. Births, deaths, marriages and status
-   changes are dated. [An amendment](Merrillfront/Simulator/Run/Retrospective.lean)
-   can change an earlier year's tax while leaving actions before announcement
-   unchanged. Other changes in law and additional native
+   changes are dated. Changes in law and additional native
    payments remain open. A status change supplies the effective facts
    for residence, naturalization and elections. Part-year income and
    departure sales still need to run at the event.
 9. **Replaced losses and holding periods.** The register matches losses
    by taxpayer and sale year. [US holding periods](Merrillfront/Law/US/HoldingPeriod.lean)
    cover the calendar boundary, inheritance and tacking.
-   [Settlement](Merrillfront/Simulator/Register/Replacement.lean) partitions
+   Settlement partitions
    each US owner's block across several matches, carries the adjusted
    holding periods and supports selling a chosen part. Canada retains its
    pool. The generic Lean step
@@ -262,8 +256,7 @@ statistics across scenarios stay outside the spec.
     departure's deemed sale is specified on the books in
     [Canada/Departure](Merrillfront/Law/Canada/Departure.lean).
 15. **Other taxpayers.** Resolved succession can include outside heirs.
-    The [spouse trust](Merrillfront/Law/Canada/SpouseTrust.lean) has a distinct
-    record and a property-specific election. The [estate](Merrillfront/Law/Canada/Estate.lean)
+    The [estate](Merrillfront/Law/Canada/Estate.lean)
     has its own retained investment income, federal tax before credits and
     filing date. `finplan-tax` assesses this federal estate case for 2026.
     General trust and estate returns, distributions, provincial

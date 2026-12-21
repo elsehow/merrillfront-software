@@ -813,13 +813,8 @@ What adding the rest would take:
   Each receipt follows the ownership of the paying account. The return
   reads the gift and applies its own limits. It creates no cash inflow.
 * **Other actions** still include gifts in kind and employment decisions.
-  The effective facts of a move can change through a status event. The
-  property election for a qualifying spouse trust is separate from the
-  household's ordinary per-person succession choice.
-* **Retrospective amendments** use the year of the law and the month of
-  announcement separately. `Run/Retrospective.lean` recomputes the worked
-  return with the same income and an invented change to the prior year's
-  rates. Other changes to tax law, amended filing and additional
+  The effective facts of a move can change through a status event.
+* **Changes in tax law**, amended filing and additional
   native-currency payment evidence remain open.
 
 `Step/Examples.lean` runs the invented household of
@@ -1082,10 +1077,8 @@ The ledger taxes investment payouts in its taxable account only.
 * **The register over a run.** Each history of trades keeps each country's
   register accounted for (`runTrades_accountedFor`), but the step does not
   report its matches, so the claim is not carried over a whole run.
-* **Holding periods in the generic monthly step.** The settlement in
-  `Register/Replacement.lean` gives each US part its adjusted start, and a
-  selected sale uses that start and passes its evidence to another match.
-  The generic monthly step still sells accounting slots and has no field
+* **Holding periods in the generic monthly step.** The
+  generic monthly step still sells accounting slots and has no field
   for the per-owner sublots.
 * **Losses before the plan, options, short sales and straddles.** A register
   opens with no loss; a sale is of shares held.

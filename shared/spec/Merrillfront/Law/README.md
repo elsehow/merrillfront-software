@@ -22,7 +22,6 @@ examples of its own, each marked with where it comes from.
 | `US/HoldingPeriod.lean` | Short- and long-term character for a dated sale, including an eligible inheritance and wash-sale replacement. IRC §§1222 and 1223, Treas. Reg. §1.1223-1(d), and Pub. 550. |
 | `US.lean` | The US for 2026 (`US.y2026`), put together from its statute modules. |
 | `Canada/Death.lean` | What a death does in Canada: ITA s. 70(5), 70(6) and 70(6.2). From the statute text, checked on the CRA folio's worked examples. |
-| `Canada/SpouseTrust.lean` | Canadian testamentary spouse-trust eligibility, basis and gain for each non-depreciable capital property, including the s. 70(6.2) election. |
 | `Canada/Shelters.lean` | Which accounts Canada shelters. Our reading, with a CRA passage that agrees; a US 401(k), 403(b) or governmental §457(b) plan by the election of treaty Art. XVIII(7), each a qualifying retirement plan by the General Note's ¶10(b). |
 | `Canada/SuperficialLoss.lean` | How Canada matches a loss: ITA s. 54 "superficial loss", with s. 40(2)(g)(i) and 53(1)(f). From the statute text. |
 | `Canada/IdenticalProperties.lean` | A taxpayer's identical properties as one pool, in every account Canada does not shelter: ITA s. 47(1). From the statute text, checked on T4037's examples. Which lot a sale takes does not change Canada's gain. |
@@ -428,16 +427,8 @@ interests); 70(7) (untainting a spouse trust). The treaty's
 rules at a death (Art. XXIX B) are not encoded. Pub. 551, 559 and 550 state §1014(e), §1014(f)
 and §1223(9) in words, with no numbers.
 
-`SpouseTrustEvidence.passing` reads the transfer to a Canadian testamentary
-spouse or common-law partner trust under s. 70(6)(b). It uses the will,
-residence immediately after vesting, the spouse or partner's income and
-exclusive-use rights, and timely proof of indefeasible vesting. A qualifying
-property carries at adjusted cost base under s. 70(6)(d)(ii), unless the
-legal representative makes the s. 70(6.2) election for that property.
-`basis_and_gain` proves that the book valuation carries either cost with
-zero gain or fair market value with the decedent's gain or loss. The
-invented example elects on one of two properties and books each to the
-trust's own record. [Income Tax Act s. 70, consolidation of November 13, 2026](https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html).
+The spouse-trust rollover under s. 70(6)(b) is not encoded.
+[Income Tax Act s. 70, consolidation of November 13, 2026](https://laws-lois.justice.gc.ca/eng/acts/I-3.3/section-70.html).
 [CRA Folio S6-F4-C1, effective March 17, 2023, ¶¶1.3–1.5](https://www.canada.ca/en/revenue-agency/services/tax/technical-information/income-tax/income-tax-folios-index/series-6-trusts/folio-4-testamentary-trusts/income-tax-folio-s6-f4-c1-testamentary-spouse-common-law-partner-trusts.html).
 
 Nothing was adapted from the archived Lexifina model; its §1014 encoding
@@ -1783,13 +1774,6 @@ with every figure checked by hand.
   recapture accounts, high-tax reclassification and preferential rate
   adjustments to these weights. The separate `US.counted` rule is not
   applied by the annual assembler.
-* [Loss accounts](US/LossAccounts.lean) treats the subsequent ordering in
-  isolation. For one current foreign loss category and three foreign
-  baskets, it allocates current losses before recapturing overall foreign,
-  separate limitation and overall domestic losses in order. The examples
-  include offsetting accounts. The proofs cover conservation and both
-  ordinary recapture caps. A filing calculation would still need the
-  opening accounts, adjusted income by category and any elections.
 * The translated Rust proofs in [Treaty](Engine/Proof/Treaty.lean) cover
   both source tests, the domestic-loss reduction and the proportional share.
   [Sales](Engine/Proof/Sales.lean) connects the reported and estimated
