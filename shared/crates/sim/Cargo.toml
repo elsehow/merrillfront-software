@@ -20,6 +20,8 @@ toml         = { workspace = true }
 sha2         = "0.10"
 # Shared custody and basis for scheduled and event-driven simulation.
 books        = { path = "../../spec/rust" }
+# The household's one rebalancing rule, which the month's order runs.
+rebalance    = { path = "../rebalance" }
 
 [dev-dependencies]
 serde_json   = { workspace = true }

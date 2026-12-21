@@ -67,7 +67,7 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
 
-use crate::portfolio_state::proved::{to_cents, to_units};
+use crate::portfolio_state::proved::{day, to_cents, to_units};
 
 enum Assessment {
     Current(usize),
@@ -79,9 +79,12 @@ type SaleRows = [Vec<tax::engine::Sale>; 2];
 
 mod holdings;
 mod income;
+// Read by the month's order at the switch; until then only by its tests.
 #[cfg(test)]
 mod oracle;
 mod owners;
+#[cfg_attr(not(test), allow(dead_code))]
+mod rule_facts;
 mod wages;
 pub(crate) use books::postings::RATE;
 pub use income::{IncomeTax, PriorIncome};
@@ -323,6 +326,13 @@ pub struct Ledger {
     /// open tax balances.
     state: State,
     books: [Holdings; 2],
+    /// The name of each Canadian pool, by the index the books give it.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pool_names: Vec<String>,
+    /// The last day, as `day` counts it, on which each account bought each of
+    /// its stock and bond sleeves: a rise in its share units after a trade.
+    /// Only the sheltered accounts' are kept.
+    last_bought: Vec<[Option<u64>; 2]>,
     owners: owners::Filers,
     /// Nominal price of one stock and one bond unit.
     price: [f64; 2],
@@ -558,6 +568,8 @@ impl Ledger {
                 annual: Annual::default(),
             },
             books,
+            pool_names: pools.keys().map(|name| name.to_string()).collect(),
+            last_bought: vec![[None; 2]; n],
             owners,
             price: [1.; 2],
             price_level: 1.,
@@ -790,6 +802,7 @@ impl Ledger {
         let shift = self.nominal((desired - share) * self.total());
         let floor = self.nominal(self.rules.cash_floor).max(0) as u64;
         let quote = self.quotes();
+        let before = self.sheltered_units();
         let mut lots = Taxable {
             fx: rate_of(self.usd_per_cad * level),
             date: self.date(month),
@@ -812,7 +825,27 @@ impl Ledger {
         )
         .map_err(refused)?;
         self.trading_costs += self.real(fee as i64);
+        self.note_purchases(&before, month);
         Ok(())
+    }
+
+    /// Each account's stock and bond share units; the taxable account's are
+    /// its lots, so its row is zero.
+    fn sheltered_units(&self) -> Vec<[u64; 2]> {
+        self.state.cash.accounts.iter().map(|a| a.units).collect()
+    }
+
+    /// Date each sheltered sleeve whose share units rose since `before` as
+    /// bought in `month`.
+    fn note_purchases(&mut self, before: &[[u64; 2]], month: usize) {
+        let today = day(self.date(month));
+        for (a, units) in before.iter().enumerate() {
+            for k in [STOCK, BOND] {
+                if a != self.taxable && self.state.cash.accounts[a].units[k] > units[k] {
+                    self.last_bought[a][k] = Some(today);
+                }
+            }
+        }
     }
 
     /// The person each account's pretax withdrawals are the income of.
@@ -1198,6 +1231,7 @@ mod tests {
     mod ownership;
     mod receipts;
     mod reconciliation;
+    mod rule_facts;
     mod scheduled;
 
     fn rules() -> Rules {

@@ -8,12 +8,13 @@ use crate::{
     portfolio_state::proved::{SHARE_UNITS, US, day, to_cents, to_units},
     realization::{Inheritance, date_of, is_long_term},
 };
-use books::lots::{self, Index, Inherit, Intake, Pick, PoolBook, SaleBook, Terms, shard};
+use books::lots::{self, CANADA, Index, Inherit, Intake, Pick, PoolBook, SaleBook, Terms, shard};
 #[cfg(test)]
 use books::lots::{Scheduling, Ticket};
-use books::postings::cost_of_a_share;
-use books::year::{Gains, Rows};
+use books::postings::{convert, cost_of_a_share};
+use books::year::{Gains, Rows, gain_of};
 use books::{Books, Key};
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
 /// The sale's date, which says whether a lot acquired on a day is long term.
@@ -93,6 +94,61 @@ impl Inherit for Shard {
     }
 }
 
+/// A shard as a listed sale reaches it, noting each lot it sells at a loss
+/// in either country, as the sale's own receipt states it.
+struct Noting<'a> {
+    shard: &'a mut Shard,
+    /// The exchange rate the sale's Canadian proceeds are converted at.
+    fx: u64,
+    /// The holding and slot of each lot sold at a loss.
+    noted: Vec<(usize, usize)>,
+}
+
+impl SaleBook for Noting<'_> {
+    type Receipt = books::Sale;
+
+    fn held(&self, account: usize, slot: usize) -> u64 {
+        SaleBook::held(&*self.shard, account, slot)
+    }
+
+    fn sell(&mut self, account: usize, slot: usize, take: u64, proceeds: u64) -> Self::Receipt {
+        let sale = SaleBook::sell(&mut *self.shard, account, slot, take, proceeds);
+        if at_a_loss(&sale, self.fx) {
+            self.noted.push((account, slot));
+        }
+        sale
+    }
+}
+
+impl PoolBook for Noting<'_> {
+    fn pool_entry(&self, pool: usize, owner: usize) -> (u64, u64) {
+        PoolBook::pool_entry(&*self.shard, pool, owner)
+    }
+}
+
+/// Whether a sale's receipt gives some owner a US or a Canadian loss: the
+/// gains the books record of it (`books::lots`' `observe`), read the same way.
+fn at_a_loss(sale: &books::Sale, fx: u64) -> bool {
+    sale.proceeds.iter().any(|part| {
+        let cost = |country: usize| books::amount_of(part.person, &sale.costs[country]);
+        let canadian = convert(part.shares, fx).unwrap_or(u64::MAX);
+        gain_of(part.shares, cost(US)) < 0 || gain_of(canadian, cost(CANADA)) < 0
+    })
+}
+
+/// One lot of a sleeve as it stands: its place in the sale order, its
+/// Canadian pool, the day it was acquired as `day` counts it (the date a
+/// step-up may move), and each owner's share units and US cost in cents.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) struct LotView {
+    pub(super) place: usize,
+    pub(super) pool: usize,
+    pub(super) day: u64,
+    pub(super) units: [u64; 2],
+    pub(super) basis: [u64; 2],
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct Holdings {
     /// All owners and lots of an identical property stay together. No
@@ -102,6 +158,9 @@ pub(super) struct Holdings {
     /// The lots in sale order and the cached pool entries and totals.
     pub(super) index: Index,
     marks: OnceLock<Arc<[Vec<Mark>; 2]>>,
+    /// The last day, as `day` counts it, on which a listed sale realized a
+    /// loss in either country on each pool, by pool.
+    losses: BTreeMap<usize, u64>,
 }
 
 fn units(q: u64) -> f64 {
@@ -133,6 +192,7 @@ impl Holdings {
             records: vec![Shard(Arc::new(shard)); shards],
             index,
             marks: OnceLock::new(),
+            losses: BTreeMap::new(),
         })
     }
 
@@ -345,7 +405,8 @@ impl Holdings {
     /// Sell the listed lots at an integer `quote`, each a sale of its own paid
     /// the worth of the units it gives, with the Canadian proceeds at the
     /// integer exchange rate `fx`. Gives the cash of the trades, or `None` if
-    /// the list was not met as given; the sales made stay.
+    /// the list was not met as given; the sales made stay. Each pool a sale
+    /// realized a loss on, in either country, has `date` as its last loss.
     pub(super) fn sell_listed(
         &mut self,
         picks: &[Pick],
@@ -356,9 +417,25 @@ impl Holdings {
     ) -> Option<u64> {
         let (gains, rows) = realized;
         let held = self.total_units();
+        // The lots the picks name, by shard, holding and slot, read before the
+        // sale takes any of them off the list.
+        let named: Vec<(usize, usize, usize, usize)> = picks
+            .iter()
+            .filter_map(|pick| self.index.lots.get(pick.place))
+            .map(|t| (shard(t.pool), t.holding, t.slot, t.pool))
+            .collect();
+        let mut noting: Vec<Noting> = self
+            .records
+            .iter_mut()
+            .map(|shard| Noting {
+                shard,
+                fx,
+                noted: vec![],
+            })
+            .collect();
         let paid = lots::sell_listed(
             &mut self.index,
-            &mut self.records,
+            &mut noting,
             picks,
             quote,
             fx,
@@ -366,6 +443,16 @@ impl Holdings {
             gains,
             rows,
         );
+        for (at, shard) in noting.iter().enumerate() {
+            for &(holding, slot) in &shard.noted {
+                if let Some(&(.., pool)) = named
+                    .iter()
+                    .find(|n| (n.0, n.1, n.2) == (at, holding, slot))
+                {
+                    self.losses.insert(pool, day(date));
+                }
+            }
+        }
         // A sale that took any shares changed the totals.
         if self.total_units() != held {
             self.marks.take();
@@ -450,6 +537,42 @@ impl Holdings {
             let (held, cost) = self.index.totals[i];
             owner[2] += units(held) * price / fx - dollars(cost);
         }
+    }
+}
+
+/// What the rule is told of the lots: read by the month's order at the
+/// switch, until then only by its tests.
+#[cfg_attr(not(test), allow(dead_code))]
+impl Holdings {
+    /// Each lot in the sale order, as it stands.
+    pub(super) fn lot_views(&self) -> impl Iterator<Item = LotView> + '_ {
+        self.index.lots.iter().enumerate().map(|(place, t)| {
+            let records = &self.records[shard(t.pool)].0;
+            let entry = |owner: usize| records.entry(US, owner, Key::Lot(t.holding, t.slot));
+            let (first, second) = (entry(0), entry(1));
+            LotView {
+                place,
+                pool: t.pool,
+                day: t.metadata.day,
+                units: [first.0, second.0],
+                basis: [first.1, second.1],
+            }
+        })
+    }
+
+    /// Each owner's share units and Canadian cost, in cents, of a pool.
+    pub(super) fn pool_entries(&self, pool: usize) -> [(u64, u64); 2] {
+        self.index.pools[pool]
+    }
+
+    /// The pool later purchases join.
+    pub(super) fn purchase_pool(&self) -> usize {
+        self.index.purchase_pool
+    }
+
+    /// Each pool a listed sale has realized a loss on, with the last day it did.
+    pub(super) fn last_losses(&self) -> impl Iterator<Item = (usize, u64)> + '_ {
+        self.losses.iter().map(|(pool, day)| (*pool, *day))
     }
 }
 
