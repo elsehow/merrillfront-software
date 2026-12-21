@@ -33,6 +33,7 @@ import Merrillfront.Simulator.Ledger.Closes
 import Merrillfront.Simulator.Ledger.Pay
 import Merrillfront.Simulator.Ledger.LotsSale
 import Merrillfront.Simulator.Ledger.LotsOpen
+import Merrillfront.Simulator.Ledger.Execute
 
 /-!
 # Rust operations with a direct proof
@@ -228,6 +229,10 @@ run_cmd do
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_gen
   covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_spec
   covers ``books.ledger.review ``Merrillfront.Simulator.Ledger.ledger_review_laws
+  -- The listed order: its sales, its purchases, and the whole order under the lots' contract.
+  covers ``books.ledger.sell_picks ``Merrillfront.Simulator.Ledger.Execute.sell_picks_spec
+  covers ``books.ledger.buy_whole ``Merrillfront.Simulator.Ledger.Execute.buy_whole_spec
+  covers ``books.ledger.execute ``Merrillfront.Simulator.Ledger.Execute.execute_spec
   covers ``books.ledger.cashflow_loop.body ``Merrillfront.Simulator.Ledger.cashflow_loop_body_spec
   covers ``books.ledger.cashflow_loop ``Merrillfront.Simulator.Ledger.cashflow_loop_spec
   covers ``books.ledger.cashflow ``Merrillfront.Simulator.Ledger.cashflow_spec
