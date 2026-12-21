@@ -29,6 +29,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::broker_cash::size --start-from books::broker_cash::remaining \
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
+    --start-from books::rounding::part_cents \
     --start-from books::basket::check_sales --start-from books::basket::check_buys \
     --start-from books::basket::check_losses --start-from books::basket::outside \
     --start-from books::basket::band_shortfall \

@@ -217,21 +217,34 @@ pub fn refresh_pool_entry<B: PoolBook>(
     refresh_entry(total, cached, current);
 }
 
-/// The cents `units` are worth at `quote`: the largest amount when they do not fit.
-fn worth_of(units: u64, quote: u64) -> u64 {
-    match postings::worth(units, quote) {
-        Some(cents) => cents,
-        None => u64::MAX,
-    }
-}
-
 /// An integer quote: hundred-millionths of a cent a share. A part of a sale is
 /// paid what the units sold through it are worth less what those sold before
 /// it were, so the parts add up to the worth of all the units sold, rounded
-/// once.
+/// once (`postings::part_worth`); the largest amount when a figure does not
+/// fit.
 impl Proceeds for u64 {
     fn cents(&self, before: u64, take: u64) -> u64 {
-        worth_of(through(before, take), *self) - worth_of(before, *self)
+        match postings::part_worth(*self, before, take) {
+            Some(cents) => cents,
+            None => u64::MAX,
+        }
+    }
+}
+
+/// The units of `pool` the sale has sold so far: none for a pool past the
+/// running totals.
+fn sold_of(sold: &[u64], pool: usize) -> u64 {
+    if pool < sold.len() {
+        sold[pool]
+    } else {
+        0
+    }
+}
+
+/// `take` more units of `pool` sold, at most the largest count.
+fn add_sold(sold: &mut [u64], pool: usize, take: u64) {
+    if pool < sold.len() {
+        sold[pool] = through(sold[pool], take);
     }
 }
 
@@ -582,9 +595,11 @@ pub struct Pick {
 /// Sell the listed lots at an integer `quote`, with the Canadian proceeds at
 /// the integer exchange rate `fx`, recording each lot's gains. One pass over
 /// the sleeve's list: a pick sells its units from the lot at its place, and the
-/// picks are read in order, so their places must rise. Each lot is a sale of
-/// its own, paid `worth` of the units it gives; the cash is those amounts
-/// added up. A lot sold out leaves the list and the others keep their order.
+/// picks are read in order, so their places must rise. The lots of one pool
+/// are one order, valued once: each lot is paid what the pool's units sold
+/// through it are worth less what those sold before it were
+/// (`Proceeds::cents`), so a pool's lots are paid the worth of all its units
+/// sold, rounded once; the cash is those amounts added up. A lot sold out leaves the list and the others keep their order.
 /// `None` if the list was not met as given: a place out of order or past the
 /// end, a pick of no units or of more than its lot holds, or cash that does
 /// not fit. The sales made stay. The pool of each lot sold whose recorded
@@ -612,6 +627,8 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         lost: false,
     };
     let mut kept = Vec::with_capacity(index.lots.len());
+    // The units of each pool sold so far: one order a pool, valued once.
+    let mut sold = vec![0u64; effects.pools.len()];
     let mut paid: u64 = 0;
     let mut met = true;
     let mut next: usize = 0;
@@ -622,14 +639,16 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         if next < picks.len() && picks[next].place == i {
             let units = picks[next].units;
             next += 1;
-            match sell_lot(records, ticket.select(), 0, units, false, &quote) {
+            let before = sold_of(&sold, ticket.pool);
+            match sell_lot(records, ticket.select(), before, units, false, &quote) {
                 Some(sale) => {
                     effects.observe(records, &ticket, sale.receipt);
                     note_loss(&effects, ticket.pool, losses);
-                    match paid.checked_add(quote.cents(0, sale.take)) {
+                    match paid.checked_add(quote.cents(before, sale.take)) {
                         Some(sum) => paid = sum,
                         None => met = false,
                     }
+                    add_sold(&mut sold, ticket.pool, sale.take);
                     if sale.left != 0 {
                         met = false;
                     }

@@ -19,9 +19,10 @@
 //!   [`ledger::execute`] carries it out, then [`ledger::withdraw`] each
 //!   withdrawal, in the rule's order. An order that trades nothing is not
 //!   executed.
-//! - The ledger's cents must be the rule's: every sale's proceeds, every
-//!   purchase's cost at the mark, every sheltered account's change of cash,
-//!   and every withdrawal's withholding and net. A difference is an error
+//! - The ledger's cents must be the rule's: every pool's sale proceeds, its
+//!   lots valued once as one order, every purchase's cost at the mark, every
+//!   sheltered account's change of cash, and every withdrawal's withholding
+//!   and net. A difference is an error
 //!   that ends the path, not a month without trade.
 use super::rule_facts::place_of;
 use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
@@ -349,8 +350,16 @@ impl Ledger {
     ) -> Result<(), String> {
         let section = &self.rules.rebalancing_rule;
         let (mut sold, mut bought) = ([0i64; 2], [0i64; 2]);
+        // A pool's lots are one order, valued once: its shares at its price.
+        let mut orders: BTreeMap<&str, (usize, Decimal)> = BTreeMap::new();
         for sale in &basket.sells {
-            sold[place_of(sale.lot).0] += nearest_cents(sale.value_usd)?;
+            let order = orders
+                .entry(sale.symbol.as_str())
+                .or_insert((place_of(sale.lot).0, Decimal::ZERO));
+            order.1 += sale.value_usd;
+        }
+        for (sleeve, value) in orders.into_values() {
+            sold[sleeve] += nearest_cents(value)?;
         }
         for purchase in &basket.buys {
             let sleeve = if purchase.symbol == section.stock_fund {

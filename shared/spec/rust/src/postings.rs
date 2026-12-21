@@ -24,7 +24,7 @@
 )]
 
 use crate::lots::Pick;
-use crate::rounding::nearest;
+use crate::rounding::{nearest, part_cents};
 
 pub const STOCK: usize = 0;
 pub const BOND: usize = 1;
@@ -56,9 +56,9 @@ pub struct Account {
 
 /// The taxable account's lots, one book for each of the stock and bond sleeves.
 pub trait Lots {
-    /// Sell the listed lots of a sleeve at `quote`, each a sale of its own, and
-    /// give the cash of the trades: each lot's `worth` of the units it gave,
-    /// added up. `None` if the list was not met as given; the sales made stay.
+    /// Sell the listed lots of a sleeve at `quote`, each pool's lots one order
+    /// valued once, and give the cash of the trades: each pool's `worth` of
+    /// the units it gave, added up. `None` if the list was not met as given; the sales made stay.
     fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64>;
     /// Buy `units` of a sleeve at `quote`, for the cents they are `worth`.
     fn buy_units(&mut self, sleeve: usize, units: u64, quote: u64) -> Result<(), &'static str>;
@@ -145,6 +145,16 @@ pub fn cost_of_a_share(cents: u64, units: u64) -> Option<u64> {
 /// The cents `units` are worth at `quote`.
 pub fn worth(units: u64, quote: u64) -> Option<u64> {
     ratio(units as u128 * quote as u128, PER_CENT)
+}
+
+/// The cents `take` units of one order are paid at `quote` after `before`
+/// units of it: the order's units valued once (`rounding::part_cents`).
+pub fn part_worth(quote: u64, before: u64, take: u64) -> Option<u64> {
+    let quote = quote as u128;
+    match part_cents(before as u128 * quote, take as u128 * quote, PER_CENT) {
+        Some(cents) => to_u64(cents),
+        None => None,
+    }
 }
 
 /// The share units that raise `cents` at `quote`, rounded up.

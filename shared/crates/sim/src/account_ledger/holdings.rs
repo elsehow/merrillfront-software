@@ -346,8 +346,8 @@ impl Holdings {
         )
     }
 
-    /// Sell the listed lots at an integer `quote`, each a sale of its own paid
-    /// the worth of the units it gives, with the Canadian proceeds at the
+    /// Sell the listed lots at an integer `quote`, each pool's lots one order
+    /// valued once (`lots::sell_listed`), with the Canadian proceeds at the
     /// integer exchange rate `fx`. Gives the cash of the trades, or `None` if
     /// the list was not met as given; the sales made stay. Each pool a sale
     /// realized a loss on, in either country, has `date` as its last loss.

@@ -243,4 +243,42 @@ theorem units_spec (m : U128) (scale places : U32) (strict : Bool) :
           simp [hq, Nat.div_mul_cancel (Nat.dvd_of_mod_eq_zero (hr.symm.trans hz))]
         · simp
 
+/-- **The part of an order** (`part_cents`): `take` after `before`, both numerators over `d`, is
+paid the order's value through it rounded to the nearest once, less its value before it rounded the
+same way; nothing only when the value through it does not fit. So the parts of an order taken in
+turn add up to its value rounded once. -/
+theorem part_cents_spec (before take d : U128) (pos : 0 < d.val) :
+    books.rounding.part_cents before take d ⦃ r =>
+      r.map (·.val) = if before.val + take.val ≤ U128.max then
+        some (nearest (before.val + take.val) d.val - nearest before.val d.val) else none ⦄ := by
+  unfold books.rounding.part_cents
+  simp only [lift, bind_ok]
+  have added := U128.checked_add_bv_spec before take
+  cases h : before.checked_add take with
+  | none =>
+    rw [h] at added
+    simp only [WP.spec_ok]
+    simp at added
+    simp [show ¬ before.val + take.val ≤ U128.max by omega]
+  | some t =>
+    have ht := plus h
+    simp only
+    apply WP.spec_bind (nearest_spec t d pos)
+    rintro _ ⟨all, rfl, hall⟩
+    simp only
+    apply WP.spec_bind (nearest_spec before d pos)
+    rintro _ ⟨earlier, rfl, hearlier⟩
+    simp only [WP.spec_ok]
+    have le : earlier.val ≤ all.val := by
+      rw [hearlier, hall, ht]; exact nearest_mono pos (Nat.le_add_right _ _)
+    have sub := U128.checked_sub_bv_spec all earlier
+    have fits : before.val + take.val ≤ U128.max := by rw [← ht]; scalar_tac
+    cases e : all.checked_sub earlier with
+    | none => rw [e] at sub; simp at sub; omega
+    | some c =>
+      rw [e] at sub
+      simp only [Option.map_some, fits, ↓reduceIte, Option.some.injEq]
+      rw [← ht, ← hall, ← hearlier]
+      omega
+
 end Merrillfront.Rounding

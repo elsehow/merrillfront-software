@@ -159,7 +159,8 @@ fn a_listed_sale_leaves_the_index_rebuilt_from_what_remains() {
     let cost_before = us_cost(&s, &before);
     let mut rows = Rows::default();
     let paid = listed(&mut s, &picks, QUOTE[STOCK], &mut rows);
-    // Each lot is paid the worth of its own units.
+    // The quote values every quarter share in whole cents, so each lot is
+    // paid the worth of its own units.
     let each: Vec<u64> = picks
         .iter()
         .map(|p| worth(p.units, QUOTE[STOCK]).unwrap())
@@ -236,6 +237,30 @@ fn selling_every_lot_listed_empties_the_sleeve() {
     assert!(s.index.lots.is_empty());
     assert_eq!(lots::total_units(&s.index), 0);
     assert_rebuilt(&s, &before);
+}
+
+#[test]
+fn the_lots_of_one_pool_are_one_order_valued_once() {
+    // Two lots of pool 0 and one of pool 3, one share each, at $10.004 a
+    // share. Each pool is one order: pool 0's two shares are worth $20.008,
+    // $20.01 once rounded, paid $10.00 and then $10.01; pool 3's share is
+    // paid $10.00. Valued lot by lot, pool 0 would bring $20.00.
+    let mut s = sleeve(&[
+        (0, 0, SHARE, 900, 40),
+        (1, 3, SHARE, 900, 30),
+        (2, 0, SHARE, 900, 20),
+    ]);
+    let quote = 100_040_000_000;
+    assert_eq!(worth(SHARE, quote), Some(1000));
+    let picks: Vec<Pick> = (0..3)
+        .map(|place| Pick {
+            place,
+            units: SHARE,
+        })
+        .collect();
+    let mut rows = Rows::default();
+    assert_eq!(listed(&mut s, &picks, quote, &mut rows), Some(3001));
+    assert!(s.index.lots.is_empty());
 }
 
 #[test]

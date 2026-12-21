@@ -17,6 +17,25 @@ pub fn nearest(n: u128, d: u128) -> Option<u128> {
     }
 }
 
+/// What one part of an order is paid, in cents: the part is worth `take`
+/// and the parts before it `before`, each a numerator over `den` cents. The
+/// order's value through the part is rounded to the nearest cent once, less
+/// its value before the part rounded the same way, so the parts of one order
+/// taken in turn add up to the order's value rounded once: what a broker pays
+/// for one order. None when `den` is zero or a figure overflows.
+pub fn part_cents(before: u128, take: u128, den: u128) -> Option<u128> {
+    let Some(through) = before.checked_add(take) else {
+        return None;
+    };
+    let Some(all) = nearest(through, den) else {
+        return None;
+    };
+    let Some(earlier) = nearest(before, den) else {
+        return None;
+    };
+    all.checked_sub(earlier)
+}
+
 fn sum(weights: &[u128]) -> Option<u128> {
     let mut total = 0u128;
     let mut i = 0;

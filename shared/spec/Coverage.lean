@@ -143,12 +143,15 @@ run_cmd do
   -- Cent rounding, proportional commissions and execution of rounded orders.
   covers ``books.rounding.nearest ``Merrillfront.Rounding.nearest_spec
   covers ``books.rounding.units ``Merrillfront.Rounding.units_spec
+  -- One part of an order: the order's value through it rounded once, less its value before it.
+  covers ``books.rounding.part_cents ``Merrillfront.Rounding.part_cents_spec
 
   -- Ledger amounts, payments, the bill and the sale order of lots.
   covers ``books.postings.to_u64 ``Merrillfront.Simulator.Ledger.to_u64_spec
   covers ``books.postings.ratio ``Merrillfront.Simulator.Ledger.ratio_spec
   covers ``books.postings.ratio_up ``Merrillfront.Simulator.Ledger.ratio_up_spec
   covers ``books.postings.worth ``Merrillfront.Simulator.Ledger.worth_spec
+  covers ``books.postings.part_worth ``Merrillfront.Simulator.Ledger.part_worth_spec
   covers ``books.postings.cost_of_a_share ``Merrillfront.Simulator.Ledger.cost_of_a_share_spec
   covers ``books.postings.units_for ``Merrillfront.Simulator.Ledger.units_for_spec
   covers ``books.postings.units_to_raise ``Merrillfront.Simulator.Ledger.units_to_raise_spec
@@ -265,7 +268,9 @@ run_cmd do
   covers ``books.basket.band_shortfall ``Merrillfront.BrokerCash.Native.band_shortfall_spec
   covers ``books.lots.sell_lot ``Merrillfront.Monthly.Scheduled.sell_lot_journal
   covers ``books.lots.through ``Merrillfront.Monthly.Scheduled.through_spec
-  covers ``books.lots.worth_of ``Merrillfront.Simulator.Ledger.Lots.worth_of_spec
+  -- A pool's lots are one order: the running totals of the units sold, and each lot's part.
+  covers ``books.lots.sold_of ``Merrillfront.Simulator.Ledger.Lots.sold_of_spec
+  covers ``books.lots.add_sold ``Merrillfront.Simulator.Ledger.Lots.add_sold_spec
   covers ``books.lots.title ``Merrillfront.Simulator.Ledger.Lots.title_spec
   covers ``books.lots.pooled ``Merrillfront.Simulator.Ledger.Lots.pooled_spec
   covers ``books.lots.open ``Merrillfront.Simulator.Ledger.Lots.open_spec

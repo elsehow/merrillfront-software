@@ -42,6 +42,13 @@ def ratioUpV (n d : ℕ) : Option ℕ :=
 /-- What `units` are worth at `quote`, in cents. -/
 def worthV (units quote : ℕ) : Option ℕ := ratioV (units * quote) perCent
 
+/-- What `take` units of one order are paid at `quote` after `before` of its units: the order's
+worth through them rounded once less its worth before them, if the worth through them fits a `u128`
+and what they are paid a `u64`. -/
+def partWorthV (quote before take : ℕ) : Option ℕ :=
+  let c := nearest (before * quote + take * quote) perCent - nearest (before * quote) perCent
+  if before * quote + take * quote ≤ U128.max ∧ c ≤ top then some c else none
+
 /-- The share units that raise `cents` at `quote`, rounded up. -/
 def unitsToRaiseV (cents quote : ℕ) : Option ℕ := ratioUpV (cents * perCent) quote
 
@@ -205,6 +212,50 @@ theorem worth_spec (units quote : U64) :
   apply WP.spec_mono (ratio_spec p _)
   intro r hr
   simp [hr, hp, worthV, per_cent_val]
+
+theorem part_worth_spec (quote before take : U64) :
+    books.postings.part_worth quote before take ⦃ r =>
+      r.map (·.val) = partWorthV quote.val before.val take.val ⦄ := by
+  unfold books.postings.part_worth
+  simp only [lift, bind_ok]
+  have small (x y : U64) : (UScalar.cast .U128 x).val * (UScalar.cast .U128 y).val ≤ U128.max := by
+    simp only [U64.cast_U128_val_eq]
+    have hx : x.val ≤ 2 ^ 64 - 1 := by scalar_tac
+    have hy : y.val ≤ 2 ^ 64 - 1 := by scalar_tac
+    have := Nat.mul_le_mul hx hy
+    have : (2 ^ 64 - 1) * (2 ^ 64 - 1) ≤ U128.max := by scalar_tac
+    omega
+  step with U128.mul_spec (small before quote) as ⟨b, hb⟩
+  step with U128.mul_spec (small take quote) as ⟨t, ht⟩
+  have pos : 0 < books.postings.PER_CENT.val := by rw [per_cent_val]; unfold perCent; decide
+  apply WP.spec_bind (Merrillfront.Rounding.part_cents_spec b t _ pos)
+  intro o ho
+  simp only [U64.cast_U128_val_eq] at hb ht
+  rw [hb, ht, per_cent_val] at ho
+  cases o with
+  | none =>
+    simp only [WP.spec_ok, Option.map_none]
+    simp only [Option.map_none] at ho
+    unfold partWorthV
+    split at ho
+    · simp at ho
+    · simp_all
+  | some c =>
+    simp only
+    apply WP.spec_mono (to_u64_spec c)
+    intro r hr
+    rw [hr]
+    simp only [Option.map_some] at ho
+    unfold partWorthV
+    split at ho
+    · rename_i fits
+      simp only [Option.some.injEq] at ho
+      rw [ho]
+      by_cases f : nearest (before.val * quote.val + take.val * quote.val) perCent -
+          nearest (before.val * quote.val) perCent ≤ top
+      · simp [f, fits]
+      · simp [f]
+    · simp at ho
 
 private theorem scaled_fits (c : U64) {k : ℕ} (hk : k ≤ perCent) :
     (UScalar.cast .U128 c).val * k ≤ U128.max := by

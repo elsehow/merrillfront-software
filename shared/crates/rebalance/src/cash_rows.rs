@@ -91,9 +91,51 @@ pub(crate) struct SaleBook {
     pub cost: Decimal,
 }
 
-/// Whole-cent sale rows: each lot's gross at its mark, and one commission
+/// Each lot's gross: a symbol's lots are one order, valued once. In the
+/// order of their slots, each lot is paid what the order's shares through it
+/// are worth at their marks, rounded to the nearest cent, less what those
+/// before it were (`rounding::part_cents`, the function the ledger's sale
+/// uses), so a symbol's lots are paid the worth of all its shares sold,
+/// rounded once.
+fn grosses(sold: &[Sold]) -> Result<Vec<u64>, &'static str> {
+    let mut groups = BTreeMap::<&str, Vec<usize>>::new();
+    for (i, s) in sold.iter().enumerate() {
+        groups.entry(s.symbol).or_default().push(i);
+    }
+    let mut gross = vec![0; sold.len()];
+    for mut indices in groups.into_values() {
+        indices.sort_by_key(|&i| sold[i].slot);
+        // Each lot's worth as a numerator over 10^(scale + 7) cents: its book
+        // share units (over 10^9) times its mark (dollars at `scale`).
+        let scale = indices.iter().map(|&i| sold[i].price.scale()).max();
+        let scale = scale.unwrap_or(0);
+        let den = 10u128
+            .checked_pow(scale + 7)
+            .ok_or("A price is finer than the cent book")?;
+        let mut before = 0u128;
+        for i in indices {
+            let (mantissa, at) = magnitude(sold[i].price)?;
+            let mark = books::rounding::units(mantissa, at, scale, true)
+                .ok_or("A price exceeds the cent book")?;
+            let take = u128::from(shares(sold[i].quantity)?)
+                .checked_mul(mark)
+                .ok_or("USD/CAD value exceeds the cent book")?;
+            let cents = books::rounding::part_cents(before, take, den)
+                .and_then(|c| u64::try_from(c).ok())
+                .ok_or("USD/CAD value exceeds the cent book")?;
+            gross[i] = cents;
+            before = before
+                .checked_add(take)
+                .ok_or("USD/CAD value exceeds the cent book")?;
+        }
+    }
+    Ok(gross)
+}
+
+/// Whole-cent sale rows: each lot's gross (`grosses`), and one commission
 /// for each symbol's order shared across its lots in proportion to their marks.
 pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'static str> {
+    let gross = grosses(sold)?;
     let mut groups = BTreeMap::<&str, Vec<usize>>::new();
     let mut by_position = Vec::with_capacity(sold.len());
     let mut marks = Vec::with_capacity(sold.len());
@@ -103,7 +145,7 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
             slot: s.slot,
             held: shares(s.held)?,
             shares: shares(s.quantity)?,
-            gross: cents(mark)?,
+            gross: gross[i],
         };
         groups.entry(s.symbol).or_default().push(i);
         by_position.push((offer, None));
@@ -171,4 +213,33 @@ pub(crate) fn dollars(amount: u64) -> Decimal {
     let mut d = from_cents(amount);
     d.rescale(2);
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_symbols_lots_are_one_order_valued_once_in_the_order_of_their_slots() {
+        // Two lots of one symbol and one of another, one share each at
+        // $10.004: the symbol's two shares are worth $20.008, $20.01 once
+        // rounded, paid $10.00 to the lower slot and $10.01 to the higher,
+        // whatever order the sales are given in.
+        let sale = |slot, symbol| Sold {
+            slot,
+            symbol,
+            held: Decimal::ONE,
+            quantity: Decimal::ONE,
+            price: Decimal::new(10_004, 3),
+        };
+        let fees = Schedule {
+            min_commission: Decimal::ZERO,
+            commission_per_share: Decimal::ZERO,
+            spread_rate: Decimal::ZERO,
+        };
+        let sold = [sale(7, "A"), sale(5, "B"), sale(2, "A")];
+        let rows = sale_rows(&sold, &fees).unwrap().rows;
+        let gross: Vec<(usize, u64)> = rows.iter().map(|r| (r.slot, r.gross)).collect();
+        assert_eq!(gross, [(7, 1001), (5, 1000), (2, 1000)]);
+    }
 }
