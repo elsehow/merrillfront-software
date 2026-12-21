@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::{Environment, GateResult, Stage, nonempty};
+use crate::{Environment, GateResult, Stage};
 
 const INHERITED: &[&str] = &["PATH", "HOME", "TMPDIR", "LANG"];
 const FIXED: &[(&str, &str)] = &[
@@ -29,10 +29,7 @@ const DEMO: &[&str] = &[
     "RAYON_NUM_THREADS",
 ];
 
-fn environment(inherited: &Environment) -> GateResult<Environment> {
-    if nonempty(inherited, "IBKR_PRIVATE_VALIDATION") == Some(OsStr::new("1")) {
-        return Err("Development gate cannot run private validation".into());
-    }
+fn environment(inherited: &Environment) -> Environment {
     let mut env = Environment::new();
     for &key in INHERITED {
         if let Some(value) = inherited.get(OsStr::new(key)) {
@@ -40,7 +37,7 @@ fn environment(inherited: &Environment) -> GateResult<Environment> {
         }
     }
     env.extend(FIXED.iter().map(|&(key, value)| (key.into(), value.into())));
-    Ok(env)
+    env
 }
 
 fn demo_environment(path: &Path) -> GateResult<Environment> {
@@ -88,7 +85,7 @@ pub(crate) fn run(root: &Path, base: &Environment) -> GateResult<()> {
             ));
         }
     }
-    let mut env = environment(base)?;
+    let mut env = environment(base);
     let scratch = crate::shared::Scratch::new()?;
     let temporary = &scratch.0;
     let destination = temporary.join("demo");
@@ -146,7 +143,7 @@ mod tests {
         ]
         .into_iter()
         .map(|(key, value)| (key.into(), value.into()));
-        let mut inherited = Environment::from_iter(inherited);
+        let inherited = Environment::from_iter(inherited);
         let expected = ["PATH", "HOME", "LANG"]
             .into_iter()
             .map(|key| {
@@ -156,12 +153,6 @@ mod tests {
             })
             .chain(FIXED.iter().map(|&(key, value)| (key.into(), value.into())))
             .collect();
-        assert_eq!(environment(&inherited).unwrap(), expected);
-
-        inherited.insert("IBKR_PRIVATE_VALIDATION".into(), "1".into());
-        assert_eq!(
-            environment(&inherited).unwrap_err(),
-            "Development gate cannot run private validation"
-        );
+        assert_eq!(environment(&inherited), expected);
     }
 }

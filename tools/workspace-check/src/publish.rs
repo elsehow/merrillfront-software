@@ -171,7 +171,6 @@ mod tests {
             "shared/spec/Merrillfront/Core/Account.lean",
             "shared/spec/lean-toolchain",
             "shared/spec/lake-manifest.json",
-            "broker/package.json",
             "broker/tests/planner/fixtures/positions.csv",
             "tools/check",
             "docs/remote-development.md",
@@ -191,6 +190,8 @@ mod tests {
             "shared/state/selection.json",
             "private/notes.md",
             "shared/data/check",
+            "broker/package.json",
+            "broker/static/app.js",
         ] {
             assert!(
                 violation(name).unwrap().contains(PRIVATE_DIRECTORY),
