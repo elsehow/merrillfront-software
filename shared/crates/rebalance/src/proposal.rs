@@ -45,6 +45,10 @@ pub struct Request {
     cash_usd: Decimal,
     valued_cash_usd: Decimal,
     settled_cash_usd: Option<Decimal>,
+    /// Cash the household must have on hand beyond the section's reserve.
+    cash_needed_usd: Decimal,
+    /// Whether this run reviews the mix; when false it only raises or invests cash.
+    review: bool,
     /// Every lot of the account, in the caller's order.
     lots: Vec<verify::Lot>,
     offered: Vec<Offered>,
@@ -146,6 +150,8 @@ pub(crate) fn rule_request(request: &Request) -> Result<rule::Request, String> {
         stock_buy: quote(&request.rebalancing_rule.stock_fund, &request.stock_buy),
         bond_buy: quote(&request.rebalancing_rule.bond_fund, &request.bond_buy),
         cash_usd: request.cash_usd,
+        cash_needed_usd: request.cash_needed_usd,
+        review: request.review,
     })
 }
 
@@ -225,7 +231,12 @@ pub(crate) fn verifier_request(
         cash_usd: request.cash_usd,
         valued_cash_usd: request.valued_cash_usd,
         settled_cash_usd: request.settled_cash_usd,
-        min_cash_reserve: request.rebalancing_rule.min_cash_reserve,
+        // The verifier's reserve is the cash to keep.
+        min_cash_reserve: request
+            .rebalancing_rule
+            .min_cash_reserve
+            .checked_add(request.cash_needed_usd)
+            .ok_or(rule::RANGE)?,
         lots: request.lots,
         sells,
         buys,

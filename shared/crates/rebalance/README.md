@@ -26,11 +26,61 @@ its company's excess, and only when the piece is worth an order. A directly
 held stock waits for the long-term rate. Purchases are the benchmark fund and
 the bond fund only, in whole shares. They are sized in whole cents from the rows
 the books post, so that at their limit prices, with every order's fees, the cash
-that closes is no less than the reserve (or the opening cash, if that is lower).
+that closes is no less than the cash to keep (or the opening cash, if that is lower).
+
+The cash to keep is the section's `min_cash_reserve` plus the request's
+`cash_needed_usd`, the cash the household must have on hand beyond the reserve.
+The request's `review` says whether the run reviews the mix. Both are required.
+
+- Spare cash (more than the cash to keep) is left alone unless `invest_cash` is
+  true. Then, below the band, it buys the benchmark fund before any bond lot is
+  sold; what is left buys the benchmark fund while stock, at the marks after the
+  three steps, is under the target (the proved `outside`), and the rest buys the
+  bond fund. Each fund still has one purchase, sized by the same proved cent
+  arithmetic, so about `limit_buffer` of the spare cash stays uninvested.
+  `measures.cash_to_stock_usd` and `measures.cash_to_bond_usd` are the spare
+  cash set out for each fund.
+- An account that opens with less than the cash to keep raises the difference
+  and does not reinvest it: the purchases are sized on what the sales bring
+  beyond the cash to keep. This holds with nothing needed too: cash below
+  `min_cash_reserve` is raised to the reserve. Above the band the stock the
+  band sells for bonds counts first, so only the bond purchase is smaller and
+  stock still ends at its destination. Nothing else the three steps sell counts
+  toward the raise. Below the band the raise is added to the band's bond sale,
+  and stock that the company limit or the excess sells is still exchanged for
+  the benchmark fund: what those sales bring after the steps' own fees stays for
+  the purchase of stock, which is not made smaller, so the mix is left where
+  the band put it. While the cash after the sales' own
+  commissions and spread is still short, the rule sells bond lots, closest to
+  their cost first, in the least whole shares that cover what is missing. When
+  the bond lots run out the cash comes before the purchase of stock, and
+  stock lots, closest to their cost first, are sold only for the cash to keep
+  itself; `measures.band_shortfall_usd` says how far stock ends from its
+  destination. Sales made only for cash have the reason `cash`; a lot also sold
+  by a step keeps that step's reason. A lot the wash-sale gate holds back, or
+  that waits for the long-term rate, is not sold. If the offered lots cannot
+  raise it all, the basket sells what it can and buys nothing. `measures.cash_raised_usd` is how far the cash
+  rises from the opening to the close at the limit prices, and
+  `measures.cash_short_usd` how far that close is below the cash to keep; both
+  are zero for an account that does not open short. The opening cash is in
+  whole cents as the books hold it, and the cash to keep is rounded up to the
+  cent. A basket whose sales leave less cash than the account opened with is
+  still refused.
+- With `review` false the band, the company limit and the excess do not run.
+  The only sales are those that raise cash, and the only purchases those of
+  spare cash under `invest_cash`.
+- A run that can buy nothing (`review` false, and no cash beyond the cash to
+  keep that `invest_cash` would spend) has no purchases for the wash-sale gate
+  below to protect. No fund refuses it, and a lot at a loss is held back only
+  for an acquisition already made near the order. A run that can buy is held
+  to both funds, as before.
+
+The review below holds the basket to the same cash to keep.
 
 The request carries `schema_version`, `as_of`, the account's USD cash
 (`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
-null); every lot of the account, in the
+null); the cash needed beyond the reserve (`cash_needed_usd`) and whether the
+run is a review (`review`); every lot of the account, in the
 caller's order (`lots`); `offered`, rows of `{lot, bond}` naming the lots the
 rule may sell by their index in `lots` (the caller has left out lots that may
 not be sold; an index out of range or repeated is refused); the policy's
@@ -47,8 +97,9 @@ review below, of the sales and purchases the basket lists, at the funds' marks.
 A rejected receipt is returned with the basket; the caller decides what to do
 with it. The basket carries `rebalancing_rule_sha256`, the digest of the section it
 ran under. The operation `rebalancing_rule` takes a section alone and replies with
-the validated section and its digest. `invest_cash: true` and any `sheltered` account
-are refused until the rule supports them; the mandate's target and benchmark fund
+the validated section and its digest. Any `sheltered` account is refused until the
+rule supports it, and `invest_cash: true` needs a `target` that is a whole number of
+millionths; the mandate's target and benchmark fund
 must equal the section's `target` and `stock_fund`. The broker's settings are
 described in `broker/docs/rebalance-cli.md`.
 
@@ -62,7 +113,8 @@ the original book and final orders.
 
 The marked allocation includes the value of all currencies. Only the USD
 account can fund purchases. At the order limits it must retain at least
-the smaller of opening USD cash and the requested reserve. The
+the smaller of opening USD cash and the requested reserve (for `propose`, the
+cash to keep). The
 [reserve proof](../../spec/Merrillfront/Household/BrokerCashProof.lean)
 relates that test to the sum of purchases, fees and protected cash after
 the ledger reconciles. The adapter supplies the thresholds rounded up to
@@ -105,16 +157,17 @@ The rule runs the same checks itself, through one set of conversions
 ([`gate.rs`](src/gate.rs)) that the review uses too, so no caller has a basket
 without them:
 
-1. A fund the rule buys that the purchase check refuses stops the rule:
+1. A fund the rule can buy in this run that the purchase check refuses stops the rule:
    `<symbol> cannot be bought: it is not tradable` for one in `non_tradable`, and
    `<symbol> cannot be bought before <day>: ...` for one with a loss, on it or on
    a security that lists it under `replacements`, realized in the last 30 days.
    The day is the first on which the check accepts it.
 2. An offered lot is held back when the loss check refuses a sale of it alone at
-   the marks beside both funds: it is at a loss in US dollars at the marks, or
+   the marks beside both funds (beside no fund, in a run that can buy nothing):
+   it is at a loss in US dollars at the marks, or
    in Canadian dollars at the marks against any of its three Canadian costs, and
    its symbol, a symbol `replacements` lists under it or (for a Canadian loss)
-   its Canadian pool is a fund the rule buys or was acquired by any lot of the
+   its Canadian pool is a fund the run can buy or was acquired by any lot of the
    account within the 31-day screening window of the order (tested by the proved
    `near`).
 3. The finished basket is checked on the rule's own cents (each sale's gross

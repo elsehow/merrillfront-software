@@ -46,7 +46,9 @@ fn request(holdings: Value, lots: Value) -> Value {
         },
         "stock_buy": {"mark": "50"},
         "bond_buy": {"mark": "25"},
-        "cash_usd": "1000"
+        "cash_usd": "1000",
+        "cash_needed_usd": "0",
+        "review": true
     })
 }
 
@@ -86,12 +88,13 @@ fn a_household_on_target_inside_the_band_trades_nothing() {
 #[test]
 fn with_nothing_to_sell_a_fraction_of_a_cent_of_cash_is_no_shortfall() {
     // 100.004 is booked as 100.00 and protected as 100.01: no trade, no refusal.
+    // The reserve is the cash itself: a lower cash is raised to the reserve.
     let mut value = request(
         holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
         json!([lot(0, "WORLD", "160", "50", "6000")]),
     );
     value["cash_usd"] = json!("100.004");
-    value["rebalancing_rule"]["min_cash_reserve"] = json!("500");
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("100.004");
     let basket = run(value);
     assert!(basket.sells.is_empty() && basket.buys.is_empty());
     assert_eq!(basket.measures.estimated_fees_usd, Decimal::ZERO);
@@ -456,13 +459,31 @@ fn malformed_requests_are_refused() {
     assert!(refuse(
         &|v| v["rebalancing_rule"]["stock_fund"] = json!("EAST")
     ));
-    // Settings with no behaviour yet cannot be switched on.
-    assert!(refuse(
-        &|v| v["rebalancing_rule"]["invest_cash"] = json!(true)
-    ));
+    // A setting with no behaviour yet cannot be switched on.
     assert!(refuse(
         &|v| v["rebalancing_rule"]["sheltered"]["buy_stock_order"] = json!(["IRA"])
     ));
+    // Spare cash is invested toward a target in whole millionths.
+    assert!(!refuse(
+        &|v| v["rebalancing_rule"]["invest_cash"] = json!(true)
+    ));
+    let odd_target = |invest: bool| {
+        refuse(&|v| {
+            v["rebalancing_rule"]["invest_cash"] = json!(invest);
+            v["rebalancing_rule"]["target"] = json!("0.8000001");
+            v["projection"]["allocation"] =
+                json!({"equity": "0.8000001", "bond": "0.1999999", "reit": "0", "cash": "0"});
+        })
+    };
+    assert!(odd_target(true) && !odd_target(false));
+    // The two cash facts have no defaults, and the cash needed is not negative.
+    assert!(refuse(&|v| {
+        v.as_object_mut().unwrap().remove("cash_needed_usd");
+    }));
+    assert!(refuse(&|v| {
+        v.as_object_mut().unwrap().remove("review");
+    }));
+    assert!(refuse(&|v| v["cash_needed_usd"] = json!("-0.01")));
     assert!(refuse(
         &|v| v["rebalancing_rule"]["review_months"] = json!([12, 6])
     ));
@@ -1279,5 +1300,768 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
     assert!(
         held > 300 && fund_refused > 50 && basket_refused > 10,
         "{held} with a lot held back, {fund_refused} funds refused, {basket_refused} baskets refused"
+    );
+}
+
+/// A household on target inside its band (8,000 of stock and 2,000 of bonds)
+/// with 1,000 of cash, the reserve and the cash needed given, and these lots.
+fn steady(reserve: &str, needed: &str, lots: Value) -> Value {
+    let mut value = request(
+        holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
+        lots,
+    );
+    value["rebalancing_rule"]["min_cash_reserve"] = json!(reserve);
+    value["cash_needed_usd"] = json!(needed);
+    value
+}
+
+/// A lot of the bond fund at 25 a share.
+fn bond(at: usize, quantity: &str, basis: &str) -> Value {
+    let mut row = lot(at, "BONDS", quantity, "25", basis);
+    row["bond"] = json!(true);
+    row
+}
+
+/// What the basket raised and what it is still short of, in dollars.
+fn cash(basket: &Basket) -> (Decimal, Decimal) {
+    (
+        basket.measures.cash_raised_usd,
+        basket.measures.cash_short_usd,
+    )
+}
+
+fn bought(basket: &Basket) -> Vec<(&str, Decimal)> {
+    basket
+        .buys
+        .iter()
+        .map(|b| (b.symbol.as_str(), b.shares))
+        .collect()
+}
+
+#[test]
+fn cash_at_the_cash_to_keep_trades_nothing_and_a_cent_short_sells_one_share() {
+    let lots = || json!([bond(0, "60", "1500"), lot(1, "WORLD", "160", "50", "8000")]);
+    for review in [true, false] {
+        // The reserve of 400 and the 600 needed are the 1,000 on hand.
+        let mut exact = steady("400", "600", lots());
+        exact["review"] = json!(review);
+        let basket = run(exact);
+        assert!(basket.sells.is_empty() && basket.buys.is_empty());
+        assert_eq!(cash(&basket), (Decimal::ZERO, Decimal::ZERO));
+        // A cent more is needed: one bond share is the least that covers it.
+        let mut short = steady("400", "600.01", lots());
+        short["review"] = json!(review);
+        let basket = run(short);
+        assert_eq!(sold(&basket), [(0, d("1"), Reason::Cash)]);
+        assert!(basket.buys.is_empty());
+        assert_eq!(cash(&basket), (d("25"), Decimal::ZERO));
+    }
+}
+
+#[test]
+fn cash_below_the_reserve_alone_is_raised_to_it() {
+    // Nothing is needed beyond the reserve of 1,400, and 1,000 is on hand.
+    let basket = run(steady(
+        "1400",
+        "0",
+        json!([lot(0, "WORLD", "160", "50", "8000")]),
+    ));
+    assert_eq!(sold(&basket), [(0, d("8"), Reason::Cash)]);
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("400"), Decimal::ZERO));
+}
+
+#[test]
+fn a_raise_is_met_by_bonds_closest_to_cost_in_the_least_whole_shares() {
+    let lots = || {
+        json!([
+            bond(0, "60", "1400"),
+            bond(1, "60", "1500"),
+            lot(2, "WORLD", "160", "50", "8000")
+        ])
+    };
+    // 900 short of 1,900. The bond lot at cost goes before the one with a gain,
+    // and before any stock.
+    let basket = run(steady("100", "1800", lots()));
+    assert_eq!(sold(&basket), [(1, d("36"), Reason::Cash)]);
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("900"), Decimal::ZERO));
+    assert_eq!(basket.measures.sold_usd, d("900"));
+    assert_eq!(basket.measures.stock_after_usd, d("8000"));
+    // A cent more takes one more share.
+    let basket = run(steady("100", "1800.01", lots()));
+    assert_eq!(sold(&basket), [(1, d("37"), Reason::Cash)]);
+    assert_eq!(cash(&basket), (d("925"), Decimal::ZERO));
+    // More than the first lot holds goes on to the next bond lot.
+    let basket = run(steady("100", "2500", lots()));
+    assert_eq!(
+        sold(&basket),
+        [(1, d("60"), Reason::Cash), (0, d("4"), Reason::Cash)]
+    );
+    assert_eq!(cash(&basket), (d("1600"), Decimal::ZERO));
+}
+
+#[test]
+fn a_raise_covers_the_fees_of_its_own_sales() {
+    let mut value = steady(
+        "100",
+        "1800",
+        json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+    );
+    value["rebalancing_rule"]["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
+    // 36 shares bring 900.00 and cost 1.00 and 0.90, so one more is sold: 925.00
+    // less 1.00 and 0.92 (0.925 to the even cent).
+    let basket = run(value);
+    assert_eq!(sold(&basket), [(1, d("37"), Reason::Cash)]);
+    assert_eq!(basket.measures.estimated_fees_usd, d("1.92"));
+    assert_eq!(cash(&basket), (d("923.08"), Decimal::ZERO));
+}
+
+#[test]
+fn a_raise_bonds_cannot_meet_takes_stock_closest_to_cost() {
+    let basket = run(steady(
+        "100",
+        "1800",
+        json!([
+            bond(0, "20", "500"),
+            lot(1, "WORLD", "80", "50", "2000"),
+            lot(2, "WORLD", "80", "50", "3900")
+        ]),
+    ));
+    // The bonds bring 500; eight shares of the stock lot nearer its cost the other 400.
+    assert_eq!(
+        sold(&basket),
+        [(0, d("20"), Reason::Cash), (2, d("8"), Reason::Cash)]
+    );
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("900"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7600"));
+    assert_eq!(basket.measures.sold_usd, d("900"));
+}
+
+#[test]
+fn a_loss_lot_the_gate_bars_is_passed_over_for_the_next_lot() {
+    // Bond lot 0 is nearest its cost, at a loss of 10; the bond fund is one the
+    // rule buys, so the gate holds the lot back and the next one is sold.
+    let basket = run(steady(
+        "100",
+        "1800",
+        json!([bond(0, "60", "1510"), bond(1, "60", "1400")]),
+    ));
+    assert_eq!(sold(&basket), [(1, d("36"), Reason::Cash)]);
+    // A stock lot at a loss goes first, unless it was acquired near the order.
+    let stock = |acquired: &str| {
+        let mut value = request(
+            holdings(&[
+                ("WORLD", "Equity", "6000"),
+                ("EAST", "Equity", "2000"),
+                ("BONDS", "Bond", "2000"),
+            ]),
+            json!([
+                lot(0, "EAST", "20", "100", "2010"),
+                lot(1, "EAST", "20", "100", "1500")
+            ]),
+        );
+        value["lots"][0]["acquired"] = json!(acquired);
+        value["cash_needed_usd"] = json!("1900");
+        value["review"] = json!(false);
+        run(value)
+    };
+    assert_eq!(sold(&stock("2020-01-02")), [(0, d("9"), Reason::Cash)]);
+    let barred = stock("2026-06-20");
+    assert_eq!(sold(&barred), [(1, d("9"), Reason::Cash)]);
+    assert_eq!(cash(&barred), (d("900"), Decimal::ZERO));
+}
+
+#[test]
+fn what_the_offered_lots_cannot_raise_is_reported_and_not_refused() {
+    let basket = run(steady("100", "1800", json!([bond(0, "20.5", "512.5")])));
+    assert_eq!(sold(&basket), [(0, d("20"), Reason::Cash)]);
+    assert_eq!(cash(&basket), (d("500"), d("400")));
+    // With nothing on offer nothing is raised.
+    let basket = run(steady("100", "1800", json!([])));
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(cash(&basket), (Decimal::ZERO, d("900")));
+    // A lot the gate holds back is not on offer.
+    let basket = run(steady("100", "1800", json!([bond(0, "60", "1510")])));
+    assert!(basket.sells.is_empty());
+    assert_eq!(cash(&basket), (Decimal::ZERO, d("900")));
+}
+
+#[test]
+fn a_run_that_is_not_a_review_sells_only_for_cash() {
+    // Stock is 9,000 of 10,000 and the lot is at its cost: a review sells it.
+    assert!(sells(east("5000")));
+    let mut value = east("5000");
+    value["review"] = json!(false);
+    let basket = run(value.clone());
+    assert!(basket.sells.is_empty() && basket.buys.is_empty());
+    assert_eq!(basket.measures.band_usd, Decimal::ZERO);
+    assert_eq!(basket.measures.band_shortfall_usd, d("900"));
+    // 250 more than the 1,000 on hand is needed: three shares, and no purchase.
+    value["cash_needed_usd"] = json!("1250");
+    let basket = run(value);
+    assert_eq!(sold(&basket), [(0, d("3"), Reason::Cash)]);
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("300"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("8700"));
+}
+
+#[test]
+fn above_the_band_the_stock_sold_counts_toward_the_raise_and_the_bond_purchase_shrinks() {
+    // The band sells nine shares, 900, of a lot that is not cheap.
+    let mut value = request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "5000"),
+            ("BONDS", "Bond", "1000"),
+        ]),
+        json!([lot(0, "EAST", "50", "100", "2500")]),
+    );
+    assert_eq!(bought(&run(value.clone())), [("BONDS", d("36"))]);
+    // 300 more than the 1,000 on hand is needed: nothing more is sold, and 600
+    // buys 23 bond shares at their limit of 25.50.
+    value["cash_needed_usd"] = json!("1300");
+    let basket = run(value.clone());
+    assert_eq!(sold(&basket), [(0, d("9"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("BONDS", d("23"))]);
+    assert_eq!(cash(&basket), (d("313.5"), Decimal::ZERO));
+    // The raise moves 300 from bonds-to-be to cash and leaves the household
+    // at 10,000: stock ends at 8,100, the destination of that household.
+    assert_eq!(basket.measures.household_usd, d("10000"));
+    assert_eq!(basket.measures.stock_after_usd, d("8100"));
+    assert_eq!(basket.measures.band_shortfall_usd, Decimal::ZERO);
+    // A raise the band's sale cannot meet, with no bond lot on offer, sells
+    // six more shares of the lot, which stays one row, and nothing is bought.
+    // Stock ends 400 under the lower destination of 7,900.
+    value["cash_needed_usd"] = json!("2500");
+    let basket = run(value.clone());
+    assert_eq!(sold(&basket), [(0, d("15"), Reason::Band)]);
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("1500"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7500"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("400"));
+    // With a bond lot on offer the rest comes from bonds, and stock stays at
+    // its destination.
+    value["lots"] = json!([lot(0, "EAST", "50", "100", "2500"), bond(1, "40", "1000")]);
+    let basket = run(value);
+    assert_eq!(
+        sold(&basket),
+        [(0, d("9"), Reason::Band), (1, d("24"), Reason::Cash)]
+    );
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("1500"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("8100"));
+    assert_eq!(basket.measures.band_shortfall_usd, Decimal::ZERO);
+}
+
+#[test]
+fn below_the_band_the_raise_is_added_to_the_bond_sale_and_the_stock_purchase_is_not_smaller() {
+    // Stock is 7,000 of 10,000, and the band sells 900 of bonds for stock.
+    let below = |cash: &str, needed: &str, lots: Value| {
+        let mut value = request(
+            holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+            lots,
+        );
+        value["cash_usd"] = json!(cash);
+        value["cash_needed_usd"] = json!(needed);
+        run(value)
+    };
+    let two = || json!([bond(0, "60", "1400"), bond(1, "60", "1500")]);
+    // With the 1,300 to keep on hand, 900 buys 17 shares at their limit of 51.
+    let at_keep = below("1300", "1300", two());
+    assert_eq!(sold(&at_keep), [(1, d("36"), Reason::Band)]);
+    assert_eq!(bought(&at_keep), [("WORLD", d("17"))]);
+    // With 300 of it missing, twelve more bond shares are sold, and the same
+    // stock is bought: it ends where it does with the cash on hand.
+    let basket = below("1000", "1300", two());
+    assert_eq!(sold(&basket), [(1, d("48"), Reason::Band)]);
+    assert_eq!(bought(&basket), bought(&at_keep));
+    assert_eq!(cash(&basket), (d("333"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7850"));
+    assert_eq!(
+        basket.measures.band_shortfall_usd,
+        at_keep.measures.band_shortfall_usd
+    );
+    // The first lot runs out and the next bond lot is sold for the rest.
+    let basket = below("1000", "1700", two());
+    assert_eq!(
+        sold(&basket),
+        [(1, d("60"), Reason::Band), (0, d("4"), Reason::Cash)]
+    );
+    assert_eq!(bought(&basket), bought(&at_keep));
+    // The raise pays its own fees: the band's 36 shares bring 898.10 after
+    // 1.00 and 0.90, and 49 shares bring 300.00 more (1,225.00 less 1.00 and
+    // 1.22 (1.225 to the even cent) is 1,222.78; 48 shares would bring 299.70).
+    let fees = |cash: &str| {
+        let mut value = request(
+            holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+            two(),
+        );
+        value["cash_usd"] = json!(cash);
+        value["cash_needed_usd"] = json!("1300");
+        value["rebalancing_rule"]["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
+        run(value)
+    };
+    let (at_keep, raised) = (fees("1300"), fees("1000"));
+    assert_eq!(sold(&at_keep), [(1, d("36"), Reason::Band)]);
+    assert_eq!(sold(&raised), [(1, d("49"), Reason::Band)]);
+    // The purchase is no smaller. The 49th share leaves 922.78 for it, which
+    // an 18th share of the 900 the band asked for fits: 918.00, 1.00 and 0.90.
+    assert_eq!(bought(&at_keep), [("WORLD", d("17"))]);
+    assert_eq!(bought(&raised), [("WORLD", d("18"))]);
+    assert_eq!(raised.measures.cash_short_usd, Decimal::ZERO);
+}
+
+#[test]
+fn below_the_band_when_the_bonds_run_out_the_cash_comes_before_the_stock_purchase() {
+    // Stock is 7,000 of 10,000 and the band asks for 900 of stock, but only
+    // 40 bond shares, 1,000, are on offer, beside a stock lot at its cost.
+    let below = |needed: &str| {
+        let mut value = request(
+            holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+            json!([bond(0, "40", "1000"), lot(1, "EAST", "30", "100", "3000")]),
+        );
+        value["cash_needed_usd"] = json!(needed);
+        run(value)
+    };
+    // 300 is missing: it is kept from the 1,000, and 700 buys 13 shares at 51.
+    // No stock is sold to buy stock. Stock ends 250 short of its destination.
+    let basket = below("1300");
+    assert_eq!(sold(&basket), [(0, d("40"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("WORLD", d("13"))]);
+    assert_eq!(cash(&basket), (d("337"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7650"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("250"));
+    // 1,500 is missing: all the bonds and five shares of stock are sold for
+    // it, and nothing is bought.
+    let basket = below("2500");
+    assert_eq!(
+        sold(&basket),
+        [(0, d("40"), Reason::Band), (1, d("5"), Reason::Cash)]
+    );
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("1500"), Decimal::ZERO));
+    assert_eq!(basket.measures.band_shortfall_usd, d("1400"));
+    // 5,000 is missing and the lots bring 4,000: the rest is reported.
+    let basket = below("6000");
+    assert!(basket.buys.is_empty());
+    assert_eq!(cash(&basket), (d("4000"), d("1000")));
+}
+
+#[test]
+fn an_excess_sale_still_buys_the_benchmark_fund_and_bonds_cover_the_raise() {
+    // Inside the band, 2,000 of EAST at its cost is excess and is exchanged
+    // for the benchmark fund.
+    let excess = |cash: &str, bonds: &str| {
+        let mut value = request(
+            holdings(&[
+                ("WORLD", "Equity", "6000"),
+                ("EAST", "Equity", "2000"),
+                ("BONDS", "Bond", "2000"),
+            ]),
+            json!([lot(0, "EAST", "20", "100", "2000"), bond(1, bonds, "1500")]),
+        );
+        value["lots"][1]["basis_usd"] = json!((d(bonds) * d("25")).to_string());
+        value["cash_usd"] = json!(cash);
+        value["cash_needed_usd"] = json!("1300");
+        run(value)
+    };
+    // With the 1,300 to keep on hand, the 2,000 buys 39 shares at their limit of 51.
+    let at_keep = excess("1300", "60");
+    assert_eq!(sold(&at_keep), [(0, d("20"), Reason::Excess)]);
+    assert_eq!(bought(&at_keep), [("WORLD", d("39"))]);
+    assert_eq!(at_keep.measures.stock_after_usd, d("7950"));
+    // With 300 of it missing, twelve bond shares are sold for the cash and the
+    // same stock is bought.
+    let basket = excess("1000", "60");
+    assert_eq!(
+        sold(&basket),
+        [(0, d("20"), Reason::Excess), (1, d("12"), Reason::Cash)]
+    );
+    assert_eq!(bought(&basket), bought(&at_keep));
+    assert_eq!(cash(&basket), (d("311"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7950"));
+    assert_eq!(basket.measures.band_shortfall_usd, Decimal::ZERO);
+    // Only four bond shares, 100, are on offer: the cash comes first, and
+    // 1,800 buys 35 shares. Stock ends at 7,750, 50 under its lower trigger.
+    let basket = excess("1000", "4");
+    assert_eq!(
+        sold(&basket),
+        [(0, d("20"), Reason::Excess), (1, d("4"), Reason::Cash)]
+    );
+    assert_eq!(bought(&basket), [("WORLD", d("35"))]);
+    assert_eq!(cash(&basket), (d("315"), Decimal::ZERO));
+    assert_eq!(basket.measures.stock_after_usd, d("7750"));
+    assert_eq!(basket.measures.band_shortfall_usd, d("50"));
+}
+
+#[test]
+fn above_the_band_the_raise_takes_the_bond_purchase_and_not_the_excess_exchange() {
+    // The band sells a lot at its cost whole, 2,000 against the 900 it needs,
+    // and the excess sells 3,000 more: 900 is for bonds and 4,100 for stock.
+    let above = |cash: &str| {
+        let mut value = request(
+            holdings(&[
+                ("WORLD", "Equity", "4000"),
+                ("EAST", "Equity", "5000"),
+                ("BONDS", "Bond", "1000"),
+            ]),
+            json!([
+                lot(0, "EAST", "30", "100", "2900"),
+                lot(1, "EAST", "20", "100", "2000"),
+            ]),
+        );
+        value["cash_usd"] = json!(cash);
+        value["cash_needed_usd"] = json!("1300");
+        run(value)
+    };
+    let at_keep = above("1300");
+    assert_eq!(bought(&at_keep), [("BONDS", d("36")), ("WORLD", d("80"))]);
+    // With 300 missing nothing more is sold: 600 buys 23 bond shares, and the
+    // same stock is bought.
+    let basket = above("1000");
+    assert_eq!(sold(&basket), sold(&at_keep));
+    assert_eq!(bought(&basket), [("BONDS", d("23")), ("WORLD", d("80"))]);
+    assert_eq!(basket.measures.cash_short_usd, Decimal::ZERO);
+    assert_eq!(
+        basket.measures.stock_after_usd,
+        at_keep.measures.stock_after_usd
+    );
+}
+
+#[test]
+fn a_run_that_can_buy_nothing_is_not_held_to_purchases_it_will_not_make() {
+    // 900 is missing, and the one bond lot is at a loss of 10 with nothing
+    // acquired near the order.
+    let short = |review: bool| {
+        let mut value = steady("100", "1800", json!([bond(0, "60", "1510")]));
+        value["review"] = json!(review);
+        value
+    };
+    // A review can buy the bond fund, so the lot is held back.
+    let review = run(short(true));
+    assert!(review.sells.is_empty());
+    assert_eq!(cash(&review), (Decimal::ZERO, d("900")));
+    // A run that only raises cash buys nothing, and sells it.
+    let cash_run = run(short(false));
+    assert_eq!(sold(&cash_run), [(0, d("36"), Reason::Cash)]);
+    assert!(cash_run.buys.is_empty());
+    assert_eq!(cash(&cash_run), (d("900"), Decimal::ZERO));
+    // An acquisition of the fund ten days before the order still holds it back.
+    let mut near = short(false);
+    near["other_acquisitions"] =
+        json!([{"symbol": "BONDS", "pool": null, "acquired": "2026-06-20"}]);
+    assert!(run(near).sells.is_empty());
+    // A loss realized on a fund ten days ago, or a fund that is not tradable,
+    // refuses a review and does not refuse the cash run.
+    for (fact, symbols, refusal) in [
+        (
+            "recent_losses",
+            json!({"WORLD": ["2026-06-20"]}),
+            "WORLD cannot be bought before 2026-07-21",
+        ),
+        (
+            "non_tradable",
+            json!(["WORLD"]),
+            "WORLD cannot be bought: it is not tradable",
+        ),
+    ] {
+        let mut value = short(true);
+        value[fact] = symbols;
+        let error = propose(serde_json::from_value(value.clone()).unwrap()).unwrap_err();
+        assert!(error.starts_with(refusal), "{error}");
+        value["review"] = json!(false);
+        assert_eq!(sold(&run(value)), [(0, d("36"), Reason::Cash)]);
+    }
+    // Spare cash the section says to invest is a purchase: the run is refused
+    // again, and with invest_cash off it is not.
+    let mut spare = steady("0", "0", json!([]));
+    spare["review"] = json!(false);
+    spare["recent_losses"] = json!({"BONDS": ["2026-06-20"]});
+    assert!(run(spare.clone()).buys.is_empty());
+    spare["rebalancing_rule"]["invest_cash"] = json!(true);
+    let error = propose(serde_json::from_value(spare).unwrap()).unwrap_err();
+    assert!(
+        error.starts_with("BONDS cannot be bought before 2026-07-21"),
+        "{error}"
+    );
+}
+
+fn invested(mut value: Value) -> Basket {
+    value["rebalancing_rule"]["invest_cash"] = json!(true);
+    run(value)
+}
+
+fn to_funds(basket: &Basket) -> (Decimal, Decimal) {
+    (
+        basket.measures.cash_to_stock_usd,
+        basket.measures.cash_to_bond_usd,
+    )
+}
+
+#[test]
+fn spare_cash_buys_the_benchmark_fund_up_to_the_target_and_then_the_bond_fund() {
+    // On target with 1,000 of cash and nothing to keep. Left alone unless the
+    // section says to invest it; then all of it is for bonds, and 39 shares fit
+    // at their limit of 25.50.
+    let on_target = steady("0", "0", json!([]));
+    let off = run(on_target.clone());
+    assert!(off.buys.is_empty());
+    assert_eq!(to_funds(&off), (Decimal::ZERO, Decimal::ZERO));
+    for review in [true, false] {
+        let mut value = on_target.clone();
+        value["review"] = json!(review);
+        let basket = invested(value);
+        assert!(basket.sells.is_empty());
+        assert_eq!(bought(&basket), [("BONDS", d("39"))]);
+        assert_eq!(to_funds(&basket), (Decimal::ZERO, d("1000")));
+        assert_eq!(cash(&basket), (Decimal::ZERO, Decimal::ZERO));
+    }
+    // Stock is 7,900 of 10,000, inside the band and 100 under the target: 100
+    // is for stock and 900 for bonds. Bonds are sized first, at 918.00, and the
+    // 82.00 left buys one share of stock at its limit of 51.
+    let basket = invested(request(
+        holdings(&[("WORLD", "Equity", "7900"), ("BONDS", "Bond", "2100")]),
+        json!([]),
+    ));
+    assert_eq!(to_funds(&basket), (d("100"), d("900")));
+    assert_eq!(bought(&basket), [("BONDS", d("36")), ("WORLD", d("1"))]);
+    assert_eq!(basket.measures.stock_after_usd, d("7950"));
+    // A reserve of 300 and 200 needed leave 500 spare: 19 bond shares, 484.50.
+    let basket = invested(steady("300", "200", json!([])));
+    assert_eq!(to_funds(&basket), (Decimal::ZERO, d("500")));
+    assert_eq!(bought(&basket), [("BONDS", d("19"))]);
+}
+
+#[test]
+fn below_the_band_spare_cash_buys_stock_before_any_bond_lot_is_sold() {
+    // Stock is 7,000 of 10,000: the band asks for 900 of stock.
+    let below = |cash: &str| {
+        let mut value = request(
+            holdings(&[("WORLD", "Equity", "7000"), ("BONDS", "Bond", "3000")]),
+            json!([bond(0, "60", "1400"), bond(1, "60", "1500")]),
+        );
+        value["cash_usd"] = json!(cash);
+        value
+    };
+    assert_eq!(sold(&run(below("1000"))), [(1, d("36"), Reason::Band)]);
+    // 1,000 spare covers the band's 900 and the 100 up to the target: no bond
+    // is sold, and 19 shares fit at their limit of 51.
+    let basket = invested(below("1000"));
+    assert!(basket.sells.is_empty());
+    assert_eq!(bought(&basket), [("WORLD", d("19"))]);
+    assert_eq!(to_funds(&basket), (d("1000"), Decimal::ZERO));
+    assert_eq!(basket.measures.band_usd, d("900"));
+    assert_eq!(basket.measures.stock_after_usd, d("7950"));
+    assert_eq!(basket.measures.band_shortfall_usd, Decimal::ZERO);
+    // 500 spare leaves 400 for the bonds to pay.
+    let basket = invested(below("500"));
+    assert_eq!(sold(&basket), [(1, d("16"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("WORLD", d("17"))]);
+    assert_eq!(to_funds(&basket), (d("500"), Decimal::ZERO));
+    assert_eq!(basket.measures.band_usd, d("900"));
+}
+
+/// The cash at the close in whole cents, at the limit prices and at the
+/// marks, booked by the proved plan from the basket's own rows.
+fn closing_cash(request: &Request, basket: &Basket) -> (u64, u64) {
+    use crate::cash_rows::{Schedule, Sold, cents, quote, sale_rows};
+    use portfolio::units::to_cents;
+
+    let fees = &request.rebalancing_rule.fees;
+    let schedule = Schedule {
+        min_commission: fees.min_commission,
+        commission_per_share: fees.commission_per_share,
+        spread_rate: fees.spread_rate,
+    };
+    let offered = |reference: usize| {
+        request
+            .lots
+            .iter()
+            .find(|lot| lot.lot == reference)
+            .unwrap()
+    };
+    let sold: Vec<_> = basket
+        .sells
+        .iter()
+        .map(|sale| Sold {
+            slot: sale.lot,
+            symbol: &offered(sale.lot).symbol,
+            held: offered(sale.lot).quantity,
+            quantity: sale.shares,
+            price: offered(sale.lot).price_usd,
+        })
+        .collect();
+    let book = sale_rows(&sold, &schedule).unwrap();
+    let mut spread = to_cents(book.spread).unwrap();
+    let mut buys = vec![];
+    for buy in &basket.buys {
+        let shares = buy.shares.to_u64().unwrap();
+        let (row, extra) = cash::price(
+            &quote(
+                buys.len() + 1,
+                buy.mark,
+                to_cents(buy.limit).unwrap(),
+                shares,
+            )
+            .unwrap(),
+            &schedule.charges().unwrap(),
+            shares,
+        )
+        .unwrap();
+        spread += extra;
+        buys.push(row);
+    }
+    let plan = cash::plan(0, 1, 1, &book.rows, &buys, spread).unwrap();
+    let after_sales = cents(request.cash_usd).unwrap() + plan.gross - plan.commissions - spread;
+    (after_sales - plan.limits, after_sales - plan.marked)
+}
+
+/// An invented household as `screened` makes them, with a reserve, cash needed
+/// beyond it, and the review and the investing of spare cash on or off. Every
+/// amount of cash is in whole cents.
+fn cash_book(rng: &mut Rng) -> Value {
+    let mut value = screened(rng);
+    let cents = |rng: &mut Rng, ceiling: u64| Decimal::new(rng.between(0, ceiling * 100) as i64, 2);
+    value["cash_usd"] = json!(cents(rng, 3_000).to_string());
+    value["rebalancing_rule"]["min_cash_reserve"] = json!(cents(rng, 1_500).to_string());
+    value["cash_needed_usd"] = json!(
+        match rng.between(0, 3) {
+            0 => Decimal::ZERO,
+            1 => cents(rng, 800),
+            _ => cents(rng, 4_000),
+        }
+        .to_string()
+    );
+    value["review"] = json!(rng.between(0, 2) > 0);
+    value["rebalancing_rule"]["invest_cash"] = json!(rng.between(0, 1) == 1);
+    value
+}
+
+#[test]
+fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
+    use crate::cash_rows::cents;
+
+    let mut rng = Rng(41);
+    let (mut baskets, mut raised, mut still_short, mut counted_first) = (0, 0, 0, 0);
+    let (mut invested, mut cash_runs, mut cash_run_purchases) = (0, 0, 0);
+    for case in 0..8_000 {
+        let value = cash_book(&mut rng);
+        let request: Request = serde_json::from_value(value.clone()).unwrap();
+        let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) else {
+            continue;
+        };
+        baskets += 1;
+        let section = &request.rebalancing_rule;
+        let keep = section.min_cash_reserve + request.cash_needed_usd;
+        let (keep_cents, opening) = (cents(keep).unwrap(), cents(request.cash_usd).unwrap());
+        let (short, spare) = (request.cash_usd < keep, request.cash_usd > keep);
+        let measures = &basket.measures;
+        let (at_limits, at_marks) = closing_cash(&request, &basket);
+        let for_cash = basket
+            .sells
+            .iter()
+            .filter(|sale| sale.reason == Reason::Cash)
+            .count();
+
+        // The cash that closes, at the limit prices, is at least the cash to
+        // keep whenever nothing is reported short.
+        if measures.cash_short_usd == Decimal::ZERO {
+            assert!(at_limits >= keep_cents, "case {case}: {value}");
+        }
+        // No purchase is paid out of the cash to keep, in either cash view.
+        if !basket.buys.is_empty() {
+            assert!(
+                at_limits >= keep_cents && at_marks >= keep_cents,
+                "case {case}: {value}"
+            );
+        }
+        assert!(at_limits >= opening.min(keep_cents), "case {case}: {value}");
+        // The two measures are the booked figures, and together cover what
+        // the account opened short of.
+        if short {
+            assert_eq!(
+                measures.cash_raised_usd,
+                from_cents(at_limits - opening),
+                "case {case}: {value}"
+            );
+            assert_eq!(
+                measures.cash_short_usd,
+                from_cents(keep_cents.saturating_sub(at_limits)),
+                "case {case}: {value}"
+            );
+            assert!(
+                measures.cash_raised_usd + measures.cash_short_usd >= keep - request.cash_usd,
+                "case {case}: {value}"
+            );
+        } else {
+            assert_eq!(
+                (measures.cash_raised_usd, measures.cash_short_usd, for_cash),
+                (Decimal::ZERO, Decimal::ZERO, 0),
+                "case {case}: {value}"
+            );
+        }
+        // Spare cash is spent only when the section says so.
+        let to_funds = measures.cash_to_stock_usd + measures.cash_to_bond_usd;
+        if section.invest_cash && spare {
+            assert_eq!(to_funds, request.cash_usd - keep, "case {case}: {value}");
+        } else {
+            assert_eq!(to_funds, Decimal::ZERO, "case {case}: {value}");
+        }
+        // What is still short is short of lots: every whole share the rule
+        // could sell has been sold.
+        if measures.cash_short_usd > Decimal::ZERO {
+            let mut rest: Request = serde_json::from_value(value.clone()).unwrap();
+            let kept_back = Screen::new(&rest).held_back(&rest);
+            rest.lots.retain(|lot| !kept_back.contains(&lot.lot));
+            let (wait, _) = waiting(&rest).unwrap();
+            for lot in rest.lots.iter().filter(|lot| !wait.contains(&lot.lot)) {
+                let shares: Decimal = basket
+                    .sells
+                    .iter()
+                    .filter(|sale| sale.lot == lot.lot)
+                    .map(|sale| sale.shares)
+                    .sum();
+                assert_eq!(shares, lot.quantity.floor(), "case {case}: {value}");
+            }
+            assert!(basket.buys.is_empty(), "case {case}: {value}");
+        }
+        // A run that is not a review sells only for cash, and buys only with
+        // spare cash the section says to invest.
+        if !request.review {
+            cash_runs += 1;
+            assert_eq!(for_cash, basket.sells.len(), "case {case}: {value}");
+            assert!(
+                basket.buys.is_empty() || (section.invest_cash && spare),
+                "case {case}: {value}"
+            );
+            assert_eq!(measures.band_usd, Decimal::ZERO, "case {case}: {value}");
+            cash_run_purchases += usize::from(!basket.buys.is_empty());
+        }
+        // The wash-sale gate's two proved checks pass.
+        assert_eq!(
+            proved_checks(&request, &basket),
+            ((0, 0), (0, 0)),
+            "case {case}: {value}"
+        );
+        raised += usize::from(for_cash > 0 && measures.cash_short_usd == Decimal::ZERO);
+        still_short += usize::from(measures.cash_short_usd > Decimal::ZERO);
+        counted_first += usize::from(short && for_cash == 0 && !basket.sells.is_empty());
+        invested += usize::from(to_funds > Decimal::ZERO && !basket.buys.is_empty());
+    }
+    println!(
+        "{baskets} baskets, {raised} raised, {still_short} still short, {counted_first} short with no sale for \
+         cash alone, {invested} invested, {cash_runs} cash runs of which \
+         {cash_run_purchases} bought"
+    );
+    assert!(
+        baskets > 4_000 && raised > 500 && still_short > 300 && counted_first > 100,
+        "{baskets} baskets, {raised} raised, {still_short} still short, {counted_first} short with no sale for \
+         cash alone"
+    );
+    assert!(
+        invested > 500 && cash_runs > 1_000 && cash_run_purchases > 150,
+        "{invested} invested, {cash_runs} cash runs of which {cash_run_purchases} bought"
     );
 }

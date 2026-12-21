@@ -211,13 +211,52 @@ the replacement window or is about to be bought. A loss realized in the last 30
 days on the benchmark or bond fund, or on a security that lists one as a
 replacement, stops the proposal with the fund and the first day it may be bought.
 
+Cash. The household keeps `min_cash_reserve` and whatever the request says it
+needs on hand beyond that (`cash_needed_usd`: bills due and the month's spending
+less the income expected). Together they are the cash to keep, and no purchase
+is paid out of it. The request also says whether the run is a review of the mix
+(`review`). `propose` sends no cash needed and a review.
+
+- More cash than that is spare. It stays where it is unless `invest_cash` is
+  true. Then, below the band, it buys the benchmark fund before any bond lot is
+  sold; what is left buys the benchmark fund until stock reaches the target, and
+  the rest buys the bond fund. The purchases are sized at their limit prices, so
+  about `limit_buffer` of the spare cash stays uninvested.
+- With less cash than that, the basket raises the difference and does not
+  reinvest it. This holds with nothing needed too: cash below
+  `min_cash_reserve` is raised to the reserve, so a proposal can sell only to
+  restore it. Above the band the stock the band sells for bonds counts first,
+  so only the bond purchase is smaller and stock still ends at its destination.
+  Nothing else the three steps sell counts: below the band the raise is added to
+  the band's bond sale, and stock sold for the company limit or the excess still
+  buys the benchmark fund, so that purchase is not made smaller. For what is still missing the rule sells
+  bond lots, closest to their cost first, and then stock lots, closest to their
+  cost first, in the least whole shares that cover it after the sales' own
+  fees. When the bond lots run out, the cash comes before the purchase of
+  stock, and `measures.band_shortfall_usd` says how far stock ends from its
+  destination. Sales made only for cash have the reason `cash`. A lot held back
+  for a loss or for the long-term rate is not sold. If the offered lots cannot
+  raise it all, the basket sells what it can and `measures.cash_short_usd` says
+  how much is missing; the proposal is not refused for that.
+- A run that is not a review skips the three steps: it sells only to raise
+  cash, and buys only with spare cash when `invest_cash` is true. When it can
+  buy nothing (not a review, and no spare cash to invest), a recent loss on a
+  fund does not stop it, and a lot at a loss is held back only for an
+  acquisition already made inside the replacement window, not for a purchase
+  that will not happen.
+
+`measures.cash_raised_usd` is how far the cash rises from the opening to the
+close at the limit prices when the account opens short. `measures.cash_to_stock_usd`
+and `measures.cash_to_bond_usd` are the spare cash set out for each fund.
+
 The owner states the settings in the `rebalancing_rule:` section of `config.yaml`.
 The Rust parser (`finplan-rebalance`, operation `rebalancing_rule`) reads it, refuses
 an unknown or missing key, and returns it with its SHA-256; Python keeps that mapping
 and sends it unchanged, so the broker holds no copy of a setting. There are no
 defaults. The mandate must state the same `target` and benchmark fund as the section.
-`invest_cash` and `sheltered` are not yet supported: the parser refuses `invest_cash:
-true` and any account in either `sheltered` order.
+`sheltered` is not yet supported: the parser refuses any account in either
+`sheltered` order. `invest_cash: true` needs a `target` that is a whole number of
+millionths.
 
 ```yaml
 rebalancing_rule:
@@ -229,7 +268,7 @@ rebalancing_rule:
     upper_destination: 0.82  # share it trades to from above
     upper_trigger: 0.85      # stock share above which the band trades
   review_months: [6, 12]
-  min_cash_reserve: 50       # USD cash the household keeps
+  min_cash_reserve: 50       # USD cash the household keeps; cash below it is raised
   stock_fund: VTI            # the benchmark fund the rule buys
   bond_fund: VGSH            # the bond fund the rule buys
   fees:
@@ -241,7 +280,7 @@ rebalancing_rule:
   min_excess_share: 0.5      # least share of each dollar sold that must be excess
   trading_cost: 0.002        # allowance per dollar sold for spread and commission
   min_order_usd: 100         # smallest sale worth an order, per symbol
-  invest_cash: false
+  invest_cash: false         # true: cash beyond the cash to keep buys the two funds
   sheltered: {buy_stock_order: [], sell_stock_order: []}
   replacements: {}           # securities the wash-sale checks treat as one, e.g. {VTI: [ITOT]}
 ```

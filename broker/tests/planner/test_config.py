@@ -292,7 +292,9 @@ class TestConfigFacts:
         config = load_config(config_file)
         assert config.rebalancing_rule["target"] == "0.8" and config.rebalancing_rule["bond_fund"] == "BND"
         assert len(config.rebalancing_rule_sha256) == 64
-        for bad in (RULE_SECTION.replace("invest_cash: false", "invest_cash: true"),
+        config_file.write_text(MINIMAL_CONFIG + RULE_SECTION.replace("invest_cash: false", "invest_cash: true"))
+        assert load_config(config_file).rebalancing_rule["invest_cash"] is True
+        for bad in (RULE_SECTION.replace("buy_stock_order: []", "buy_stock_order: [IRA]"),
                     RULE_SECTION.replace("  trading_cost: 0.002\n", ""),
                     RULE_SECTION.replace("  target: 0.8\n", "  target: 0.8\n  surprise: 1\n")):
             config_file.write_text(MINIMAL_CONFIG + bad)

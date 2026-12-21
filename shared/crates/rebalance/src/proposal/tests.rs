@@ -9,6 +9,7 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
     json!({
         "schema_version": 1, "as_of": "2026-11-15",
         "cash_usd": cash, "valued_cash_usd": cash, "settled_cash_usd": null,
+        "cash_needed_usd": "0", "review": true,
         "lots": [
             {"symbol": "AAA", "lot_id": "invented-0", "quantity": "45",
              "basis_usd": "3000", "price_usd": "100.0049", "acquired": "2020-01-02",
@@ -473,4 +474,127 @@ fn the_wire_operation_replies_with_the_basket_and_the_receipt_alone() {
     let refused =
         crate::run(&serde_json::to_vec(&json!({"operation": "finalize", "request": {}})).unwrap());
     assert!(refused.is_err());
+}
+
+#[test]
+fn the_two_cash_facts_are_required_and_reach_the_rule_and_the_books() {
+    // Neither fact has a default.
+    for fact in ["cash_needed_usd", "review"] {
+        let mut value = request("100", "100", "41.1237", "31.5695");
+        value.as_object_mut().unwrap().remove(fact);
+        let error = run(&value).unwrap_err();
+        assert!(error.contains(fact), "{error}");
+    }
+    // 500 is needed beyond the reserve of 100, which is all the cash there is.
+    // The band's sale of stock counts toward it: the purchase is smaller, and
+    // the books close with the 600 at the limit prices.
+    let mut value = request("100", "100", "41.1237", "31.5695");
+    let plain = proposed(value.clone()).unwrap();
+    value["cash_needed_usd"] = json!("500");
+    let raised = proposed(value.clone()).unwrap();
+    assert_ne!(
+        raised.receipt.status, "rejected",
+        "{:?}",
+        raised.receipt.violations
+    );
+    assert_eq!(raised.basket.sells, plain.basket.sells);
+    let limits = |result: &Proposed| -> Decimal {
+        result.basket.buys.iter().map(|b| b.limit_value_usd).sum()
+    };
+    assert!(limits(&raised) < limits(&plain));
+    let booking = raised.receipt.booking.as_ref().unwrap();
+    assert!(booking.closing_usd_at_limits >= Decimal::from(600));
+    assert_eq!(booking.usable_cash_reserve_usd, Decimal::from(100));
+    assert_eq!(raised.basket.measures.cash_short_usd, Decimal::ZERO);
+    assert_eq!(
+        raised.basket.measures.cash_raised_usd,
+        booking.closing_usd_at_limits - Decimal::from(100)
+    );
+    // A run that is not a review sells for the cash alone, and buys nothing.
+    value["review"] = json!(false);
+    let cash_run = proposed(value).unwrap();
+    assert_ne!(
+        cash_run.receipt.status, "rejected",
+        "{:?}",
+        cash_run.receipt.violations
+    );
+    assert!(!cash_run.basket.sells.is_empty() && cash_run.basket.buys.is_empty());
+    assert!(
+        cash_run
+            .basket
+            .sells
+            .iter()
+            .all(|sale| sale.reason == rule::Reason::Cash)
+    );
+    let booking = cash_run.receipt.booking.as_ref().unwrap();
+    assert!(booking.closing_usd_at_limits >= Decimal::from(600));
+    // Less than one share more than the 600 is raised.
+    assert!(booking.closing_usd_at_limits < Decimal::from(701));
+}
+
+#[test]
+fn the_books_close_with_the_cash_the_rule_says_it_raised_or_is_short() {
+    let mut rng = Rng(53);
+    let (mut booked, mut raised, mut still_short, mut invested) = (0, 0, 0, 0);
+    for case in 0..8_000 {
+        let mut value = invented_book(&mut rng);
+        let reserve = ["0", "50", "100", "100.45"][rng.between(0, 3) as usize];
+        let needed = if rng.between(0, 2) == 0 {
+            Decimal::ZERO
+        } else {
+            Decimal::new(rng.between(0, 300_000) as i64, 2)
+        };
+        value["rebalancing_rule"]["min_cash_reserve"] = json!(reserve);
+        value["cash_needed_usd"] = json!(needed.to_string());
+        value["review"] = json!(rng.between(0, 2) > 0);
+        value["rebalancing_rule"]["invest_cash"] = json!(rng.between(0, 1) == 1);
+        let Ok(result) = proposed(value.clone()) else {
+            continue;
+        };
+        let Some(booking) = &result.receipt.booking else {
+            continue;
+        };
+        booked += 1;
+        assert!(
+            result.receipt.violations.iter().all(|v| v.kind != "budget"),
+            "case {case}: {:?}: {value}",
+            result.receipt.violations
+        );
+        let (cash, keep) = (
+            "100.45".parse::<Decimal>().unwrap(),
+            reserve.parse::<Decimal>().unwrap() + needed,
+        );
+        let measures = &result.basket.measures;
+        let closing = booking.closing_usd_at_limits;
+        if measures.cash_short_usd == Decimal::ZERO {
+            assert!(closing >= keep, "case {case}: {value}");
+        }
+        if !result.basket.buys.is_empty() {
+            assert!(
+                closing >= keep && booking.closing_usd_at_marks >= keep,
+                "case {case}: {value}"
+            );
+        }
+        if cash < keep {
+            assert_eq!(
+                measures.cash_raised_usd,
+                closing - cash,
+                "case {case}: {value}"
+            );
+            assert_eq!(
+                measures.cash_short_usd,
+                (keep - closing).max(Decimal::ZERO),
+                "case {case}: {value}"
+            );
+            raised += usize::from(measures.cash_short_usd == Decimal::ZERO);
+            still_short += usize::from(measures.cash_short_usd > Decimal::ZERO);
+        }
+        invested +=
+            usize::from(measures.cash_to_stock_usd + measures.cash_to_bond_usd > Decimal::ZERO);
+    }
+    println!("{booked} booked, {raised} raised, {still_short} still short, {invested} invested");
+    assert!(
+        booked > 1_000 && raised > 200 && still_short > 200 && invested > 100,
+        "{booked} booked, {raised} raised, {still_short} still short, {invested} invested"
+    );
 }

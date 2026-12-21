@@ -92,6 +92,8 @@ def propose(inputs, prices, quote_dates):
         schema_version=1, as_of=today.isoformat(),
         cash_usd=cash.usd_balance, valued_cash_usd=cash.amount,
         settled_cash_usd=dict(cash.settled_balances).get('USD'),
+        # A review of the mix, with no cash needed beyond the section's reserve.
+        cash_needed_usd=Decimal(0), review=True,
         lots=[dict(symbol=lot.symbol, lot_id=lot.lot_id or None,
                    originating_reference=getattr(lot, 'originating_reference', False),
                    quantity=lot.quantity, basis_usd=lot.cost_basis, price_usd=lot.market_price,
@@ -140,7 +142,7 @@ def propose(inputs, prices, quote_dates):
         solver_status='rule', rule=dict(measures=basket['measures'], below_minimum=basket['below_minimum'],
                                         outside_company_limit=basket['outside_company_limit'],
                                         funds=[stock, bond],
-                                        # Why each lot is sold: band, company_limit or excess.
+                                        # Why each lot is sold: band, company_limit, excess or cash.
                                         reasons={str(row['lot']): row['reason'] for row in basket['sells']}),
         deferred_for_lt=tuple((row['symbol'], row['long_term_on']) for row in basket['held_back']))
     receipt['request_sha256'] = _request_id(request)

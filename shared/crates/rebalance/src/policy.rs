@@ -139,7 +139,8 @@ pub struct RebalancingRule {
     pub trading_cost: Decimal,
     /// Least dollars of one symbol an excess sale may total.
     pub min_order_usd: Decimal,
-    /// Not yet supported: must be false.
+    /// Whether cash beyond the cash to keep is invested: in the benchmark
+    /// fund up to the target, then in the bond fund.
     pub invest_cash: bool,
     /// Not yet supported: both orders must be empty.
     pub sheltered: Sheltered,
@@ -203,8 +204,8 @@ impl RebalancingRule {
             "the stock and bond purchases are the same symbol",
         )?;
         refuse(
-            !self.invest_cash,
-            "invest_cash is not yet supported: it must be false",
+            !self.invest_cash || exact_units(self.target, 6).is_some(),
+            "invest_cash needs a target that is a whole number of millionths",
         )?;
         refuse(
             self.sheltered.buy_stock_order.is_empty() && self.sheltered.sell_stock_order.is_empty(),

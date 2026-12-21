@@ -80,6 +80,23 @@ def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_r
     assert all(o.shares == int(o.shares) for o in orders)
 
 
+def test_the_request_states_a_review_with_no_cash_needed_beyond_the_reserve(case, monkeypatch):
+    sent, native = {}, rule.invoke
+
+    def courier(operation, request):
+        sent.update(request)
+        return native(operation, request)
+
+    monkeypatch.setattr(rule, 'invoke', courier)
+    prices = {s: D(10) for s in BUYS}
+    plan, _ = rule.propose(case, prices, {s: DAY.isoformat() for s in prices})
+    assert sent['cash_needed_usd'] == '0' and sent['review'] is True
+    # The cash is above the reserve and the section does not invest it: the cash step does nothing.
+    measures = plan.rule['measures']
+    assert {measures[k] for k in ('cash_to_stock_usd', 'cash_to_bond_usd', 'cash_raised_usd', 'cash_short_usd')} == {'0'}
+    assert set(plan.rule['reasons'].values()) <= {'band', 'company_limit', 'excess'}
+
+
 def test_propose_without_the_rule_or_with_wrong_fund_classes_is_refused(case):
     prices = {s: D(10) for s in BUYS}
     with pytest.raises(ValueError, match='State the rebalancing rule'):
