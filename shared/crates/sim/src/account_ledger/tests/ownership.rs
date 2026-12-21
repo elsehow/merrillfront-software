@@ -195,11 +195,12 @@ fn each_payout_uses_its_source_owner_and_later_purchases_follow_explicit_shares(
     near(book.payouts()[1][0], 3.);
     near(book.payouts()[0][1], 1.);
     near(book.payouts()[1][1], 12.);
-    // The rule invests the whole dollars of cash in bonds, at a target of
-    // no stock, in a month that is not a review.
+    // A review invests the whole dollars of cash in bonds, at a target just
+    // under the stock share, inside the band, so nothing else trades.
     let cash = book.balances()[0][CASH];
     assert_eq!(cash.fract(), 0.);
-    book.order(1, 1., 0., rust_decimal::Decimal::ZERO, false)
+    let target = book.stock_share() - 0.001;
+    book.order(1, 1., target, rust_decimal::Decimal::ZERO, true)
         .unwrap();
     assert_eq!(book.balances()[0][CASH], 0.);
     near(book.books[BOND].owned_units(0), 200. + cash * 0.25);

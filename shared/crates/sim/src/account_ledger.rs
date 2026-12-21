@@ -1875,14 +1875,15 @@ mod tests {
             held(1, Asset::Cash, 10.),
         ];
         let mut l = household(&opening(positions), &investing).unwrap();
-        // Not a review: only the taxable account's spare cash is spent, in
-        // whole shares of the stock fund below the target, then of bonds.
+        // Not a review: no spare cash is spent.
         trade(&mut l, 1, 0.6);
+        assert_eq!(l.balances()[0][CASH], 100.);
+        assert_eq!(l.balances()[1], [0., 0., 10.]);
+        // A review spends the taxable account's spare cash in whole shares,
+        // and exchanges the plan's cash too.
+        trade(&mut l, 6, 0.6);
         let cash = l.balances()[0][CASH];
         assert!((30. ..31.).contains(&cash), "{cash}");
-        assert_eq!(l.balances()[1], [0., 0., 10.]);
-        // A review exchanges the plan's cash too.
-        trade(&mut l, 6, 0.6);
         assert_eq!(l.balances()[1][CASH], 0.);
     }
 
