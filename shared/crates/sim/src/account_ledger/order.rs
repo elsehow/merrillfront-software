@@ -27,6 +27,7 @@ use super::rule_facts::place_of;
 use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
 use books::ledger::{self, Executed, Order};
 use books::lots::Pick;
+use books::postings::worth;
 use rebalance::rule::{self, Basket, Withdrawal};
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
@@ -37,7 +38,8 @@ pub(super) const MOST_WITHHELD: u64 = 990_000_000_000;
 /// What one month's order did. Cents are the month's nominal cents.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RuleMonth {
-    /// Whether the rule was asked; when not, `rule::idle` held.
+    /// Whether the rule was asked; when not, the household held nothing or
+    /// `rule::idle` held.
     pub called: bool,
     /// The rule's reason, when it refused; nothing traded.
     pub refusal: Option<String>,
@@ -170,7 +172,9 @@ impl Ledger {
         let section = self.rules.rebalancing_rule.clone();
         let cash = dollars(i128::from(self.state.cash.accounts[self.taxable].cash));
         let at_level = section.clone().at_price_level(price_level)?;
-        if !rule::idle(&at_level, cash, needed, self.sheltered_cash(), review) {
+        if !self.holds_nothing()
+            && !rule::idle(&at_level, cash, needed, self.sheltered_cash(), review)
+        {
             record.called = true;
             let month_target = Decimal::from_i128_with_scale((target * 1e6).round() as i128, 6);
             // The cash the month needs from sales, beyond the taxable cash.
@@ -190,6 +194,23 @@ impl Ledger {
         self.rule.add(self.calendar_month(month), &record);
         self.rule_month = record;
         Ok(())
+    }
+
+    /// Whether the household holds nothing: no account has cash and every
+    /// holding is worth nothing at the month's quotes, the figures the rule's
+    /// request states. The rule refuses such a household and would do nothing,
+    /// so its month is idle.
+    fn holds_nothing(&self) -> bool {
+        let quotes = self.quotes();
+        let worthless = |units: [u64; 2]| {
+            [STOCK, BOND]
+                .into_iter()
+                .all(|k| worth(units[k], quotes[k]) == Some(0))
+        };
+        worthless(self.lots())
+            && (self.state.cash.accounts.iter().enumerate()).all(|(a, account)| {
+                account.cash == 0 && (a == self.taxable || worthless(account.units))
+            })
     }
 
     /// The cash of the sheltered accounts, in all.

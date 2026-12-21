@@ -1902,6 +1902,25 @@ mod tests {
     }
 
     #[test]
+    fn a_household_that_holds_nothing_is_idle() {
+        let mut l = ledger(vec![held(0, Asset::Cash, 37.)]);
+        // The month asks the rule, which has nothing to sell, and the payment
+        // takes every cent.
+        l.trade(1, 1., 0.6, [52., 0., 0.], 0.).unwrap();
+        assert!(l.rule_month.called);
+        l.pay(1, 0., 52., 0., 0.).unwrap();
+        assert_eq!(l.total(), 0.);
+        // Then a review, and a month with spending to raise, are idle: the
+        // rule is not asked and nothing is refused.
+        for month in [6, 7] {
+            l.trade(month, 1., 0.6, [52., 0., 0.], 0.).unwrap();
+            assert!(!l.rule_month.called && l.rule_month.refusal.is_none());
+        }
+        assert_eq!((l.rule.calls, l.rule.idle), (1, 2));
+        assert!(l.rule.refusals.is_empty(), "{:?}", l.rule.refusals);
+    }
+
+    #[test]
     fn spare_cash_above_the_reserve_is_invested_when_the_section_says_so() {
         let mut investing = rules();
         investing.rebalancing_rule.invest_cash = true;
