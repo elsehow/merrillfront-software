@@ -5,9 +5,7 @@ import Merrillfront.Core.Books.Proof.Accounts
 import Merrillfront.Simulator.Run.Scheduled
 import Merrillfront.Simulator.Run.HoldingsJournal
 import Merrillfront.Simulator.Run.ShardedHoldings
-import Merrillfront.Simulator.Run.Liquidation
-import Merrillfront.Simulator.Run.IndexedLiquidation
-import Merrillfront.Simulator.Run.LiveLiquidation
+import Merrillfront.Simulator.Run.Tickets
 import Merrillfront.Household.BrokerExecution
 import Merrillfront.Household.BrokerRounding
 import Merrillfront.Household.BrokerSaleRows
@@ -193,8 +191,7 @@ run_cmd do
   covers ``books.postings.review_plan_loop1 ``Merrillfront.Simulator.Ledger.review_plan_loop1_spec
   -- The draw for spending: the steps proved so far.
   covers ``books.postings.units_sold ``Merrillfront.Simulator.Ledger.units_sold_spec
-  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_sheltered
-  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_taxable
+  covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_spec
   covers ``books.postings.sell_sleeve ``Merrillfront.Simulator.Ledger.sell_sleeve_rep
   -- The review's trades.
   covers ``books.postings.buy_sleeve ``Merrillfront.Simulator.Ledger.buy_sleeve_spec
@@ -275,10 +272,7 @@ run_cmd do
   covers ``books.lots.shard ``Merrillfront.Monthly.Scheduled.shard_spec
   covers ``books.lots.refresh_entry ``Merrillfront.Monthly.Scheduled.refresh_entry_spec
   covers ``books.lots.refresh_pool_entry ``Merrillfront.Monthly.Scheduled.refresh_pool_entry_spec
-  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.liquidate_replays
-  covers ``books.lots.Ticket.Insts.BooksLotsSaleTicket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
-  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.indexed_liquidation_replays
-  covers ``books.lots.liquidate ``Merrillfront.Monthly.Scheduled.live_liquidation_replays
+  covers ``books.lots.Ticket.select ``Merrillfront.Monthly.Scheduled.ticket_selection_spec
   -- The two calls of a listed order on a sleeve's lots.
   covers ``books.lots.sell_listed_loop ``Merrillfront.Simulator.Ledger.Lots.sell_listed_loop_spec
   covers ``books.lots.sell_listed ``Merrillfront.Simulator.Ledger.Lots.sell_listed_spec

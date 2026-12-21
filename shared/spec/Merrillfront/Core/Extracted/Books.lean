@@ -3026,7 +3026,7 @@ structure year.Weights where
   cash : Array Std.U64 2#usize
 
 /-- [books::postings::Got]
-    Source: 'src/postings.rs', lines 606:0-610:1
+    Source: 'src/postings.rs', lines 561:0-565:1
     Visibility: public -/
 structure postings.Got where
   stock : Std.U64
@@ -3143,14 +3143,14 @@ def year.tally_payouts
           ok (r1, payouts)
 
 /-- [books::postings::Grown]
-    Source: 'src/postings.rs', lines 667:0-671:1 -/
+    Source: 'src/postings.rs', lines 622:0-626:1 -/
 structure postings.Grown where
   cash : Std.U64
   interest : Std.U64
   paid : Array Std.U64 2#usize
 
 /-- [books::postings::sum]:
-    Source: 'src/postings.rs', lines 298:0-303:1 -/
+    Source: 'src/postings.rs', lines 291:0-296:1 -/
 def postings.sum
   (a : Std.U64) (b : Std.U64) :
   Result (core.result.Result Std.U64 postings.Fault)
@@ -3161,7 +3161,7 @@ def postings.sum
   | some s => ok (core.result.Result.Ok s)
 
 /-- [books::postings::to_u64]:
-    Source: 'src/postings.rs', lines 93:0-99:1 -/
+    Source: 'src/postings.rs', lines 86:0-92:1 -/
 def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
   let i ← lift (UScalar.cast .U128 core.num.U64.MAX)
   if n <= i
@@ -3170,7 +3170,7 @@ def postings.to_u64 (n : Std.U128) : Result (Option Std.U64) := do
   else ok none
 
 /-- [books::postings::ratio]:
-    Source: 'src/postings.rs', lines 101:0-106:1 -/
+    Source: 'src/postings.rs', lines 94:0-99:1 -/
 def postings.ratio
   (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
   let o ← rounding.nearest n d
@@ -3179,7 +3179,7 @@ def postings.ratio
   | some q => postings.to_u64 q
 
 /-- [books::postings::part]:
-    Source: 'src/postings.rs', lines 168:0-170:1 -/
+    Source: 'src/postings.rs', lines 161:0-163:1 -/
 def postings.part
   (amount : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
   let i ← lift (UScalar.cast .U128 amount)
@@ -3193,7 +3193,7 @@ def postings.part
 def postings.PER_CENT : Std.U128 := 10000000000000000#u128
 
 /-- [books::postings::worth]:
-    Source: 'src/postings.rs', lines 153:0-155:1
+    Source: 'src/postings.rs', lines 146:0-148:1
     Visibility: public -/
 def postings.worth
   (units : Std.U64) (quote : Std.U64) : Result (Option Std.U64) := do
@@ -3203,7 +3203,7 @@ def postings.worth
   postings.ratio i2 postings.PER_CENT
 
 /-- [books::postings::grown_cash]: loop body 0:
-    Source: 'src/postings.rs', lines 680:4-684:5 -/
+    Source: 'src/postings.rs', lines 635:4-639:5 -/
 @[rust_loop_body]
 def postings.grown_cash_loop.body
   (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
@@ -3230,7 +3230,7 @@ def postings.grown_cash_loop.body
   else ok (done (grown, paid, none))
 
 /-- [books::postings::grown_cash]: loop 0:
-    Source: 'src/postings.rs', lines 680:4-684:5 -/
+    Source: 'src/postings.rs', lines 635:4-639:5 -/
 @[rust_loop]
 def postings.grown_cash_loop
   (units : Array Std.U64 2#usize) (paying : Array Std.U64 2#usize)
@@ -3243,7 +3243,7 @@ def postings.grown_cash_loop
     (grown, paid, s)
 
 /-- [books::postings::grown_cash]:
-    Source: 'src/postings.rs', lines 674:0-691:1 -/
+    Source: 'src/postings.rs', lines 629:0-646:1 -/
 def postings.grown_cash
   (cash : Std.U64) (units : Array Std.U64 2#usize) (interest : Std.U64)
   (paying : Array Std.U64 2#usize) :
@@ -3270,7 +3270,7 @@ def postings.grown_cash
         postings.Grown (core.convert.FromSame postings.Fault) residual
 
 /-- [books::postings::Rates]
-    Source: 'src/postings.rs', lines 77:0-81:1
+    Source: 'src/postings.rs', lines 70:0-74:1
     Visibility: public -/
 structure postings.Rates where
   inflation : Std.U64
@@ -3288,7 +3288,7 @@ structure postings.Rates where
 @[global_simps, irreducible] def postings.STOCK : Std.Usize := 0#usize
 
 /-- [books::postings::grow]: loop body 0:
-    Source: 'src/postings.rs', lines 626:4-633:5
+    Source: 'src/postings.rs', lines 581:4-588:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.grow_loop0.body
@@ -3321,7 +3321,7 @@ def postings.grow_loop0.body
   else ok (done (rates, paying, none))
 
 /-- [books::postings::grow]: loop 0:
-    Source: 'src/postings.rs', lines 626:4-633:5
+    Source: 'src/postings.rs', lines 581:4-588:5
     Visibility: public -/
 @[rust_loop]
 def postings.grow_loop0
@@ -3334,7 +3334,7 @@ def postings.grow_loop0
     (paying, s)
 
 /-- [books::postings::grow]: loop body 1:
-    Source: 'src/postings.rs', lines 641:4-660:5
+    Source: 'src/postings.rs', lines 596:4-615:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.grow_loop1.body
@@ -3383,7 +3383,7 @@ def postings.grow_loop1.body
   else ok (done (accounts, none, i, i1, i2))
 
 /-- [books::postings::grow]: loop 1:
-    Source: 'src/postings.rs', lines 641:4-660:5
+    Source: 'src/postings.rs', lines 596:4-615:5
     Visibility: public -/
 @[rust_loop]
 def postings.grow_loop1
@@ -3400,7 +3400,7 @@ def postings.grow_loop1
     (accounts, i, i1, i2, a)
 
 /-- [books::postings::grow]:
-    Source: 'src/postings.rs', lines 616:0-663:1
+    Source: 'src/postings.rs', lines 571:0-618:1
     Visibility: public -/
 def postings.grow
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
@@ -3425,7 +3425,7 @@ def postings.grow
   | some f => ok (core.result.Result.Err f, accounts)
 
 /-- [books::postings::narrow]:
-    Source: 'src/postings.rs', lines 305:0-311:1 -/
+    Source: 'src/postings.rs', lines 298:0-304:1 -/
 def postings.narrow
   (x : Std.I128) : Result (core.result.Result Std.I64 postings.Fault) := do
   let i ← lift (IScalar.cast .I128 core.num.I64.MIN)
@@ -3439,7 +3439,7 @@ def postings.narrow
   else ok (core.result.Result.Err postings.Fault.Range)
 
 /-- [books::postings::index_bill]:
-    Source: 'src/postings.rs', lines 597:0-602:1
+    Source: 'src/postings.rs', lines 552:0-557:1
     Visibility: public -/
 def postings.index_bill
   (bill : Std.I64) (overdue : Std.U64) (inflation : Std.U64) :
@@ -3501,7 +3501,7 @@ def ledger.grow
     ok (r1, { cash with accounts := v }, tallies)
 
 /-- [books::postings::convert]:
-    Source: 'src/postings.rs', lines 173:0-175:1
+    Source: 'src/postings.rs', lines 166:0-168:1
     Visibility: public -/
 def postings.convert
   (cents : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
@@ -3858,7 +3858,7 @@ def ledger.record_income
     ok (r1, annual1)
 
 /-- [books::lots::Pick]
-    Source: 'src/lots.rs', lines 711:0-714:1
+    Source: 'src/lots.rs', lines 577:0-580:1
     Visibility: public -/
 structure lots.Pick where
   place : Std.Usize
@@ -3881,14 +3881,9 @@ structure ledger.Executed where
   bought : Array Std.U64 2#usize
 
 /-- Trait declaration: [books::postings::Lots]
-    Source: 'src/postings.rs', lines 58:0-72:1
+    Source: 'src/postings.rs', lines 58:0-65:1
     Visibility: public -/
 structure postings.Lots (Self : Type _) where
-  worth : Self → Std.Usize → Std.U64 → Result Std.U64
-  sell : Self → Std.Usize → Std.U64 → Std.U64 → Bool → Result
-    (Std.U64 × Self)
-  buy : Self → Std.Usize → Std.U64 → Std.U64 → Result
-    ((core.result.Result Unit Str) × Self)
   sell_listed : Self → Std.Usize → Slice lots.Pick → Std.U64 → Result
     ((Option Std.U64) × Self)
   buy_units : Self → Std.Usize → Std.U64 → Std.U64 → Result
@@ -3959,7 +3954,7 @@ def ledger.buy_whole
             lots1)
 
 /-- [books::postings::units_for]:
-    Source: 'src/postings.rs', lines 163:0-165:1
+    Source: 'src/postings.rs', lines 156:0-158:1
     Visibility: public -/
 def postings.units_for
   (cents : Std.U64) (quote : Std.U64) : Result (Option Std.U64) := do
@@ -3969,68 +3964,49 @@ def postings.units_for
   postings.ratio i1 i2
 
 /-- [books::postings::buy_sleeve]:
-    Source: 'src/postings.rs', lines 372:0-407:1 -/
+    Source: 'src/postings.rs', lines 356:0-382:1 -/
 def postings.buy_sleeve
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (a : Std.Usize) (sleeve : Std.Usize) (cents : Std.U64) (quote : Std.U64) :
+  (accounts : alloc.vec.Vec postings.Account) (a : Std.Usize)
+  (sleeve : Std.Usize) (cents : Std.U64) (quote : Std.U64) :
   Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
-    postings.Account) × L)
+    postings.Account))
   := do
   if cents = 0#u64
-  then ok (core.result.Result.Ok (), accounts, lots)
+  then ok (core.result.Result.Ok (), accounts)
   else
     let a1 ←
       alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
         postings.Account) accounts a
     if a1.cash < cents
-    then ok (core.result.Result.Err postings.Fault.Range, accounts, lots)
+    then ok (core.result.Result.Err postings.Fault.Range, accounts)
     else
-      if a = taxable
-      then
-        let (r, lots1) ← LotsInst.buy lots sleeve cents quote
-        match r with
-        | core.result.Result.Ok _ =>
-          let (a2, index_mut_back) ←
-            alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-              postings.Account) accounts a
-          let i ← a2.cash - cents
-          let accounts1 := index_mut_back { a2 with cash := i }
-          ok (core.result.Result.Ok (), accounts1, lots1)
-        | core.result.Result.Err why =>
-          ok (core.result.Result.Err (postings.Fault.Lots why), accounts,
-            lots1)
-      else
-        let o ← postings.units_for cents quote
-        match o with
-        | none =>
-          ok (core.result.Result.Err postings.Fault.Quantity, accounts, lots)
-        | some u =>
-          if u = 0#u64
-          then
-            ok (core.result.Result.Err postings.Fault.Quantity, accounts, lots)
-          else
-            let i ← Array.index_usize a1.units sleeve
-            let o1 ← lift (U64.checked_add i u)
-            match o1 with
-            | none =>
-              ok (core.result.Result.Err postings.Fault.Quantity, accounts,
-                lots)
-            | some u1 =>
-              let (a2, index_mut_back) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts a
-              let a3 ← Array.update a2.units sleeve u1
-              let accounts1 := index_mut_back { a2 with units := a3 }
-              let (a4, index_mut_back1) ←
-                alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-                  postings.Account) accounts1 a
-              let i1 ← a4.cash - cents
-              let accounts2 := index_mut_back1 { a4 with cash := i1 }
-              ok (core.result.Result.Ok (), accounts2, lots)
+      let o ← postings.units_for cents quote
+      match o with
+      | none => ok (core.result.Result.Err postings.Fault.Quantity, accounts)
+      | some u =>
+        if u = 0#u64
+        then ok (core.result.Result.Err postings.Fault.Quantity, accounts)
+        else
+          let i ← Array.index_usize a1.units sleeve
+          let o1 ← lift (U64.checked_add i u)
+          match o1 with
+          | none =>
+            ok (core.result.Result.Err postings.Fault.Quantity, accounts)
+          | some u1 =>
+            let (a2, index_mut_back) ←
+              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                postings.Account) accounts a
+            let a3 ← Array.update a2.units sleeve u1
+            let accounts1 := index_mut_back { a2 with units := a3 }
+            let (a4, index_mut_back1) ←
+              alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+                postings.Account) accounts1 a
+            let i1 ← a4.cash - cents
+            let accounts2 := index_mut_back1 { a4 with cash := i1 }
+            ok (core.result.Result.Ok (), accounts2)
 
 /-- [books::postings::ratio_up]:
-    Source: 'src/postings.rs', lines 108:0-121:1 -/
+    Source: 'src/postings.rs', lines 101:0-114:1 -/
 def postings.ratio_up
   (n : Std.U128) (d : Std.U128) : Result (Option Std.U64) := do
   if d = 0#u128
@@ -4047,7 +4023,7 @@ def postings.ratio_up
       | some up => postings.to_u64 up
 
 /-- [books::postings::units_to_raise]:
-    Source: 'src/postings.rs', lines 158:0-160:1
+    Source: 'src/postings.rs', lines 151:0-153:1
     Visibility: public -/
 def postings.units_to_raise
   (cents : Std.U64) (quote : Std.U64) : Result (Option Std.U64) := do
@@ -4057,7 +4033,7 @@ def postings.units_to_raise
   postings.ratio_up i1 i2
 
 /-- [books::postings::units_sold]:
-    Source: 'src/postings.rs', lines 357:0-369:1 -/
+    Source: 'src/postings.rs', lines 341:0-353:1 -/
 def postings.units_sold
   (units : Std.U64) (value : Std.U64) (cents : Std.U64) (quote : Std.U64) :
   Result (Option Std.U64)
@@ -4073,61 +4049,50 @@ def postings.units_sold
                     else ok (some units)
 
 /-- [books::postings::sell_sleeve]:
-    Source: 'src/postings.rs', lines 332:0-353:1 -/
+    Source: 'src/postings.rs', lines 325:0-337:1 -/
 def postings.sell_sleeve
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (a : Std.Usize) (sleeve : Std.Usize) (cents : Std.U64) (quote : Std.U64) :
+  (accounts : alloc.vec.Vec postings.Account) (a : Std.Usize)
+  (sleeve : Std.Usize) (cents : Std.U64) (quote : Std.U64) :
   Result ((core.result.Result Std.U64 postings.Fault) × (alloc.vec.Vec
-    postings.Account) × L)
+    postings.Account))
   := do
   let a1 ←
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
       postings.Account) accounts a
   let units ← Array.index_usize a1.units sleeve
-  if a = taxable
-  then
-    let value ← LotsInst.worth lots sleeve quote
-    let (i, lots1) ← LotsInst.sell lots sleeve cents quote (cents >= value)
-    ok (core.result.Result.Ok i, accounts, lots1)
-  else
-    let o ← postings.worth units quote
-    match o with
-    | none => ok (core.result.Result.Err postings.Fault.Range, accounts, lots)
-    | some v =>
-      let o1 ← postings.units_sold units v cents quote
-      match o1 with
+  let o ← postings.worth units quote
+  match o with
+  | none => ok (core.result.Result.Err postings.Fault.Range, accounts)
+  | some v =>
+    let o1 ← postings.units_sold units v cents quote
+    match o1 with
+    | none => ok (core.result.Result.Err postings.Fault.Range, accounts)
+    | some v1 =>
+      let i ← units - v1
+      let (a2, index_mut_back) ←
+        alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
+          postings.Account) accounts a
+      let (_, index_mut_back1) ← Array.index_mut_usize a2.units sleeve
+      let o2 ← postings.worth v1 quote
+      match o2 with
       | none =>
-        ok (core.result.Result.Err postings.Fault.Range, accounts, lots)
-      | some v1 =>
-        let i ← units - v1
-        let (a2, index_mut_back) ←
-          alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
-            postings.Account) accounts a
-        let (_, index_mut_back1) ← Array.index_mut_usize a2.units sleeve
-        let o2 ← postings.worth v1 quote
-        match o2 with
-        | none =>
-          let a3 := index_mut_back1 i
-          let accounts1 := index_mut_back { a2 with units := a3 }
-          ok (core.result.Result.Err postings.Fault.Range, accounts1, lots)
-        | some v2 =>
-          let a3 := index_mut_back1 i
-          let accounts1 := index_mut_back { a2 with units := a3 }
-          ok (core.result.Result.Ok v2, accounts1, lots)
+        let a3 := index_mut_back1 i
+        let accounts1 := index_mut_back { a2 with units := a3 }
+        ok (core.result.Result.Err postings.Fault.Range, accounts1)
+      | some v2 =>
+        let a3 := index_mut_back1 i
+        let accounts1 := index_mut_back { a2 with units := a3 }
+        ok (core.result.Result.Ok v2, accounts1)
 
 /-- [books::postings::trade_account]: loop body 0:
-    Source: 'src/postings.rs', lines 496:4-509:5 -/
+    Source: 'src/postings.rs', lines 463:4-470:5 -/
 @[rust_loop_body]
 def postings.trade_account_loop0.body
-  {L : Type _} (LotsInst : postings.Lots L) (taxable : Std.Usize)
   (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize)
-  (accounts : alloc.vec.Vec postings.Account) (lots : L)
-  (traded : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec postings.Account) × L × (Array Std.U64
-    2#usize) × Std.Usize) ((alloc.vec.Vec postings.Account) × L × (Array
-    Std.U64 2#usize) × (Option postings.Fault)))
+  (accounts : alloc.vec.Vec postings.Account) (s : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec postings.Account) × Std.Usize)
+    ((alloc.vec.Vec postings.Account) × (Option postings.Fault)))
   := do
   if s < 2#usize
   then
@@ -4142,8 +4107,7 @@ def postings.trade_account_loop0.body
       let i3 ← -. i2
       let cents ← lift (IScalar.hcast .U64 i3)
       let i4 ← Array.index_usize quote s
-      let (r, accounts1, lots1) ←
-        postings.sell_sleeve LotsInst accounts taxable lots a s cents i4
+      let (r, accounts1) ← postings.sell_sleeve accounts a s cents i4
       match r with
       | core.result.Result.Ok v =>
         let a2 ←
@@ -4155,60 +4119,38 @@ def postings.trade_account_loop0.body
           let (a3, index_mut_back) ←
             alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
               postings.Account) accounts1 a
-          if a = taxable
-          then
-            let i5 ← Array.index_usize traded s
-            let r2 ← postings.sum i5 v
-            match r2 with
-            | core.result.Result.Ok v2 =>
-              let a4 ← Array.update traded s v2
-              let s1 ← s + 1#usize
-              let accounts2 := index_mut_back { a3 with cash := v1 }
-              ok (cont (accounts2, lots1, a4, s1))
-            | core.result.Result.Err f =>
-              let accounts2 := index_mut_back { a3 with cash := v1 }
-              ok (done (accounts2, lots1, traded, some f))
-          else
-            let s1 ← s + 1#usize
-            let accounts2 := index_mut_back { a3 with cash := v1 }
-            ok (cont (accounts2, lots1, traded, s1))
-        | core.result.Result.Err f =>
-          ok (done (accounts1, lots1, traded, some f))
-      | core.result.Result.Err f =>
-        ok (done (accounts1, lots1, traded, some f))
+          let s1 ← s + 1#usize
+          let accounts2 := index_mut_back { a3 with cash := v1 }
+          ok (cont (accounts2, s1))
+        | core.result.Result.Err f => ok (done (accounts1, some f))
+      | core.result.Result.Err f => ok (done (accounts1, some f))
     else let s1 ← s + 1#usize
-         ok (cont (accounts, lots, traded, s1))
-  else ok (done (accounts, lots, traded, none))
+         ok (cont (accounts, s1))
+  else ok (done (accounts, none))
 
 /-- [books::postings::trade_account]: loop 0:
-    Source: 'src/postings.rs', lines 496:4-509:5 -/
+    Source: 'src/postings.rs', lines 463:4-470:5 -/
 @[rust_loop]
 def postings.trade_account_loop0
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (quote : Array Std.U64 2#usize)
+  (accounts : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize)
-  (traded : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result ((alloc.vec.Vec postings.Account) × L × (Array Std.U64 2#usize) ×
-    (Option postings.Fault))
+  (s : Std.Usize) :
+  Result ((alloc.vec.Vec postings.Account) × (Option postings.Fault))
   := do
   loop
-    (fun (accounts1, lots1, traded1, s1) => postings.trade_account_loop0.body
-      LotsInst taxable quote plan a accounts1 lots1 traded1 s1)
-    (accounts, lots, traded, s)
+    (fun (accounts1, s1) => postings.trade_account_loop0.body quote plan a
+      accounts1 s1)
+    (accounts, s)
 
 /-- [books::postings::trade_account]: loop body 1:
-    Source: 'src/postings.rs', lines 512:4-531:5 -/
+    Source: 'src/postings.rs', lines 473:4-486:5 -/
 @[rust_loop_body]
 def postings.trade_account_loop1.body
-  {L : Type _} (LotsInst : postings.Lots L) (taxable : Std.Usize)
   (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize)
-  (accounts : alloc.vec.Vec postings.Account) (lots : L)
-  (traded : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec postings.Account) × L × (Array Std.U64
-    2#usize) × Std.Usize) ((alloc.vec.Vec postings.Account) × L × (Array
-    Std.U64 2#usize) × (Option postings.Fault)))
+  (accounts : alloc.vec.Vec postings.Account) (s : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec postings.Account) × Std.Usize)
+    ((alloc.vec.Vec postings.Account) × (Option postings.Fault)))
   := do
   if s < 2#usize
   then
@@ -4227,132 +4169,97 @@ def postings.trade_account_loop1.body
                     then ok planned
                     else ok a2.cash
       let i2 ← Array.index_usize quote s
-      let (r, accounts1, lots1) ←
-        postings.buy_sleeve LotsInst accounts taxable lots a s cents i2
+      let (r, accounts1) ← postings.buy_sleeve accounts a s cents i2
       match r with
       | core.result.Result.Ok _ =>
-        if a = taxable
-        then
-          let i3 ← Array.index_usize traded s
-          let r1 ← postings.sum i3 cents
-          match r1 with
-          | core.result.Result.Ok v =>
-            let a3 ← Array.update traded s v
-            let s1 ← s + 1#usize
-            ok (cont (accounts1, lots1, a3, s1))
-          | core.result.Result.Err f =>
-            ok (done (accounts1, lots1, traded, some f))
-        else let s1 ← s + 1#usize
-             ok (cont (accounts1, lots1, traded, s1))
-      | core.result.Result.Err f =>
-        ok (done (accounts1, lots1, traded, some f))
+        let s1 ← s + 1#usize
+        ok (cont (accounts1, s1))
+      | core.result.Result.Err f => ok (done (accounts1, some f))
     else let s1 ← s + 1#usize
-         ok (cont (accounts, lots, traded, s1))
-  else ok (done (accounts, lots, traded, none))
+         ok (cont (accounts, s1))
+  else ok (done (accounts, none))
 
 /-- [books::postings::trade_account]: loop 1:
-    Source: 'src/postings.rs', lines 512:4-531:5 -/
+    Source: 'src/postings.rs', lines 473:4-486:5 -/
 @[rust_loop]
 def postings.trade_account_loop1
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (quote : Array Std.U64 2#usize)
+  (accounts : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize)
-  (traded : Array Std.U64 2#usize) (s : Std.Usize) :
-  Result ((alloc.vec.Vec postings.Account) × L × (Array Std.U64 2#usize) ×
-    (Option postings.Fault))
+  (s : Std.Usize) :
+  Result ((alloc.vec.Vec postings.Account) × (Option postings.Fault))
   := do
   loop
-    (fun (accounts1, lots1, traded1, s1) => postings.trade_account_loop1.body
-      LotsInst taxable quote plan a accounts1 lots1 traded1 s1)
-    (accounts, lots, traded, s)
+    (fun (accounts1, s1) => postings.trade_account_loop1.body quote plan a
+      accounts1 s1)
+    (accounts, s)
 
 /-- [books::postings::trade_account]:
-    Source: 'src/postings.rs', lines 485:0-534:1 -/
+    Source: 'src/postings.rs', lines 455:0-489:1 -/
 def postings.trade_account
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (quote : Array Std.U64 2#usize)
-  (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize)
-  (traded : Array Std.U64 2#usize) :
+  (accounts : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
+  (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize) :
   Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
-    postings.Account) × L × (Array Std.U64 2#usize))
+    postings.Account))
   := do
-  let (accounts1, lots1, traded1, fault) ←
-    postings.trade_account_loop0 LotsInst accounts taxable lots quote plan a
-      traded 0#usize
+  let (accounts1, fault) ←
+    postings.trade_account_loop0 accounts quote plan a 0#usize
   match fault with
   | none =>
-    let (accounts2, lots2, traded2, fault1) ←
-      postings.trade_account_loop1 LotsInst accounts1 taxable lots1 quote plan
-        a traded1 0#usize
+    let (accounts2, fault1) ←
+      postings.trade_account_loop1 accounts1 quote plan a 0#usize
     match fault1 with
-    | none => ok (core.result.Result.Ok (), accounts2, lots2, traded2)
-    | some f => ok (core.result.Result.Err f, accounts2, lots2, traded2)
-  | some f => ok (core.result.Result.Err f, accounts1, lots1, traded1)
+    | none => ok (core.result.Result.Ok (), accounts2)
+    | some f => ok (core.result.Result.Err f, accounts2)
+  | some f => ok (core.result.Result.Err f, accounts1)
 
 /-- [books::postings::trade]: loop body 0:
-    Source: 'src/postings.rs', lines 473:4-479:5
+    Source: 'src/postings.rs', lines 446:4-449:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.trade_loop.body
-  {L : Type _} (LotsInst : postings.Lots L) (taxable : Std.Usize)
   (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize))
-  (accounts : alloc.vec.Vec postings.Account) (lots : L)
-  (traded : Array Std.U64 2#usize) (a : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec postings.Account) × L × (Array Std.U64
-    2#usize) × Std.Usize) ((alloc.vec.Vec postings.Account) × L × (Array
-    Std.U64 2#usize) × (Option postings.Fault)))
+  (accounts : alloc.vec.Vec postings.Account) (a : Std.Usize) :
+  Result (ControlFlow ((alloc.vec.Vec postings.Account) × Std.Usize)
+    ((alloc.vec.Vec postings.Account) × (Option postings.Fault)))
   := do
   let i := alloc.vec.Vec.len plan
   if a < i
   then
-    let (r, accounts1, lots1, traded1) ←
-      postings.trade_account LotsInst accounts taxable lots quote plan a traded
+    let (r, accounts1) ← postings.trade_account accounts quote plan a
     match r with
     | core.result.Result.Ok _ =>
       let a1 ← a + 1#usize
-      ok (cont (accounts1, lots1, traded1, a1))
-    | core.result.Result.Err f => ok (done (accounts1, lots1, traded1, some f))
-  else ok (done (accounts, lots, traded, none))
+      ok (cont (accounts1, a1))
+    | core.result.Result.Err f => ok (done (accounts1, some f))
+  else ok (done (accounts, none))
 
 /-- [books::postings::trade]: loop 0:
-    Source: 'src/postings.rs', lines 473:4-479:5
+    Source: 'src/postings.rs', lines 446:4-449:5
     Visibility: public -/
 @[rust_loop]
 def postings.trade_loop
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (quote : Array Std.U64 2#usize)
-  (plan : alloc.vec.Vec (Array Std.I64 2#usize))
-  (traded : Array Std.U64 2#usize) (a : Std.Usize) :
-  Result ((alloc.vec.Vec postings.Account) × L × (Array Std.U64 2#usize) ×
-    (Option postings.Fault))
+  (accounts : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
+  (plan : alloc.vec.Vec (Array Std.I64 2#usize)) (a : Std.Usize) :
+  Result ((alloc.vec.Vec postings.Account) × (Option postings.Fault))
   := do
   loop
-    (fun (accounts1, lots1, traded1, a1) => postings.trade_loop.body LotsInst
-      taxable quote plan accounts1 lots1 traded1 a1)
-    (accounts, lots, traded, a)
+    (fun (accounts1, a1) => postings.trade_loop.body quote plan accounts1 a1)
+    (accounts, a)
 
 /-- [books::postings::trade]:
-    Source: 'src/postings.rs', lines 463:0-482:1
+    Source: 'src/postings.rs', lines 439:0-452:1
     Visibility: public -/
 def postings.trade
-  {L : Type _} (LotsInst : postings.Lots L)
-  (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize) (lots : L)
-  (quote : Array Std.U64 2#usize)
+  (accounts : alloc.vec.Vec postings.Account) (quote : Array Std.U64 2#usize)
   (plan : alloc.vec.Vec (Array Std.I64 2#usize)) :
-  Result ((core.result.Result (Array Std.U64 2#usize) postings.Fault) ×
-    (alloc.vec.Vec postings.Account) × L)
+  Result ((core.result.Result Unit postings.Fault) × (alloc.vec.Vec
+    postings.Account))
   := do
-  let traded := Array.repeat 2#usize 0#u64
-  let (accounts1, lots1, traded1, fault) ←
-    postings.trade_loop LotsInst accounts taxable lots quote plan traded
-      0#usize
+  let (accounts1, fault) ← postings.trade_loop accounts quote plan 0#usize
   match fault with
-  | none => ok (core.result.Result.Ok traded1, accounts1, lots1)
-  | some f => ok (core.result.Result.Err f, accounts1, lots1)
+  | none => ok (core.result.Result.Ok (), accounts1)
+  | some f => ok (core.result.Result.Err f, accounts1)
 
 /-- [books::ledger::execute]:
     Source: 'src/ledger.rs', lines 243:0-302:1
@@ -4389,17 +4296,15 @@ def ledger.execute
           ok (core.result.Result.Err postings.Fault.Range, cash,
             { who with tax_month := month }, lots)
         else
-          let (r, v, lots1) ←
-            postings.trade postingsLotsInst cash.accounts taxable lots quote
-              order.plan
+          let (r, v) ← postings.trade cash.accounts quote order.plan
           let cf ← core.result.Result.Insts.CoreOpsTry.branch r
           match cf with
           | core.ops.control_flow.ControlFlow.Continue _ =>
             let v1 ← Array.index_usize order.sales postings.STOCK
             let s := alloc.vec.Vec.deref v1
             let i5 ← Array.index_usize quote postings.STOCK
-            let (r1, v2, lots2) ←
-              ledger.sell_picks postingsLotsInst v taxable lots1 postings.STOCK
+            let (r1, v2, lots1) ←
+              ledger.sell_picks postingsLotsInst v taxable lots postings.STOCK
                 s i5
             let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
             match cf1 with
@@ -4407,8 +4312,8 @@ def ledger.execute
               let v3 ← Array.index_usize order.sales postings.BOND
               let s1 := alloc.vec.Vec.deref v3
               let i6 ← Array.index_usize quote postings.BOND
-              let (r2, v4, lots3) ←
-                ledger.sell_picks postingsLotsInst v2 taxable lots2
+              let (r2, v4, lots2) ←
+                ledger.sell_picks postingsLotsInst v2 taxable lots1
                   postings.BOND s1 i6
               let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
               match cf2 with
@@ -4420,7 +4325,7 @@ def ledger.execute
                 then
                   ok (core.result.Result.Err postings.Fault.Range,
                     { cash with accounts := v4 },
-                    { who with tax_month := month }, lots3)
+                    { who with tax_month := month }, lots2)
                 else
                   let (a2, index_mut_back) ←
                     alloc.vec.Vec.index_mut
@@ -4429,15 +4334,15 @@ def ledger.execute
                   let i7 ← a2.cash - order.fee
                   let v5 := index_mut_back { a2 with cash := i7 }
                   let i8 ← Array.index_usize order.buys postings.BOND
-                  let (r3, v6, lots4) ←
-                    ledger.buy_whole postingsLotsInst v5 taxable lots3
+                  let (r3, v6, lots3) ←
+                    ledger.buy_whole postingsLotsInst v5 taxable lots2
                       postings.BOND i8 i6
                   let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
                   match cf3 with
                   | core.ops.control_flow.ControlFlow.Continue val2 =>
                     let i9 ← Array.index_usize order.buys postings.STOCK
-                    let (r4, v7, lots5) ←
-                      ledger.buy_whole postingsLotsInst v6 taxable lots4
+                    let (r4, v7, lots4) ←
+                      ledger.buy_whole postingsLotsInst v6 taxable lots3
                         postings.STOCK i9 i5
                     let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
                     match cf4 with
@@ -4447,62 +4352,59 @@ def ledger.execute
                           sold := (Array.make 2#usize [ val, val1 ]),
                           bought := (Array.make 2#usize [ val3, val2 ])
                         }, { cash with accounts := v7 },
-                        { who with tax_month := month }, lots5)
+                        { who with tax_month := month }, lots4)
                     | core.ops.control_flow.ControlFlow.Break residual =>
                       let r5 ←
                         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                           ledger.Executed (core.convert.FromSame
                           postings.Fault) residual
                       ok (r5, { cash with accounts := v7 },
-                        { who with tax_month := month }, lots5)
+                        { who with tax_month := month }, lots4)
                   | core.ops.control_flow.ControlFlow.Break residual =>
                     let r4 ←
                       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                         ledger.Executed (core.convert.FromSame postings.Fault)
                         residual
                     ok (r4, { cash with accounts := v6 },
-                      { who with tax_month := month }, lots4)
+                      { who with tax_month := month }, lots3)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r3 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     ledger.Executed (core.convert.FromSame postings.Fault)
                     residual
                 ok (r3, { cash with accounts := v4 },
-                  { who with tax_month := month }, lots3)
+                  { who with tax_month := month }, lots2)
             | core.ops.control_flow.ControlFlow.Break residual =>
               let r2 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   ledger.Executed (core.convert.FromSame postings.Fault)
                   residual
               ok (r2, { cash with accounts := v2 },
-                { who with tax_month := month }, lots2)
+                { who with tax_month := month }, lots1)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r1 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 ledger.Executed (core.convert.FromSame postings.Fault) residual
             ok (r1, { cash with accounts := v },
-              { who with tax_month := month }, lots1)
+              { who with tax_month := month }, lots)
     else
-      let (r, v, lots1) ←
-        postings.trade postingsLotsInst cash.accounts taxable lots quote
-          order.plan
+      let (r, v) ← postings.trade cash.accounts quote order.plan
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue _ =>
         let v1 ← Array.index_usize order.sales postings.STOCK
         let s := alloc.vec.Vec.deref v1
         let i3 ← Array.index_usize quote postings.STOCK
-        let (r1, v2, lots2) ←
-          ledger.sell_picks postingsLotsInst v taxable lots1 postings.STOCK s
-            i3
+        let (r1, v2, lots1) ←
+          ledger.sell_picks postingsLotsInst v taxable lots postings.STOCK s i3
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue val =>
           let v3 ← Array.index_usize order.sales postings.BOND
           let s1 := alloc.vec.Vec.deref v3
           let i4 ← Array.index_usize quote postings.BOND
-          let (r2, v4, lots3) ←
-            ledger.sell_picks postingsLotsInst v2 taxable lots2 postings.BOND
+          let (r2, v4, lots2) ←
+            ledger.sell_picks postingsLotsInst v2 taxable lots1 postings.BOND
               s1 i4
           let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
           match cf2 with
@@ -4514,7 +4416,7 @@ def ledger.execute
             then
               ok (core.result.Result.Err postings.Fault.Range,
                 { cash with accounts := v4 }, { who with tax_month := month },
-                lots3)
+                lots2)
             else
               let (a1, index_mut_back) ←
                 alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice
@@ -4522,15 +4424,15 @@ def ledger.execute
               let i5 ← a1.cash - order.fee
               let v5 := index_mut_back { a1 with cash := i5 }
               let i6 ← Array.index_usize order.buys postings.BOND
-              let (r3, v6, lots4) ←
-                ledger.buy_whole postingsLotsInst v5 taxable lots3
+              let (r3, v6, lots3) ←
+                ledger.buy_whole postingsLotsInst v5 taxable lots2
                   postings.BOND i6 i4
               let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
               match cf3 with
               | core.ops.control_flow.ControlFlow.Continue val2 =>
                 let i7 ← Array.index_usize order.buys postings.STOCK
-                let (r4, v7, lots5) ←
-                  ledger.buy_whole postingsLotsInst v6 taxable lots4
+                let (r4, v7, lots4) ←
+                  ledger.buy_whole postingsLotsInst v6 taxable lots3
                     postings.STOCK i7 i3
                 let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r4
                 match cf4 with
@@ -4540,39 +4442,39 @@ def ledger.execute
                       sold := (Array.make 2#usize [ val, val1 ]),
                       bought := (Array.make 2#usize [ val3, val2 ])
                     }, { cash with accounts := v7 },
-                    { who with tax_month := month }, lots5)
+                    { who with tax_month := month }, lots4)
                 | core.ops.control_flow.ControlFlow.Break residual =>
                   let r5 ←
                     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                       ledger.Executed (core.convert.FromSame postings.Fault)
                       residual
                   ok (r5, { cash with accounts := v7 },
-                    { who with tax_month := month }, lots5)
+                    { who with tax_month := month }, lots4)
               | core.ops.control_flow.ControlFlow.Break residual =>
                 let r4 ←
                   core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                     ledger.Executed (core.convert.FromSame postings.Fault)
                     residual
                 ok (r4, { cash with accounts := v6 },
-                  { who with tax_month := month }, lots4)
+                  { who with tax_month := month }, lots3)
           | core.ops.control_flow.ControlFlow.Break residual =>
             let r3 ←
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                 ledger.Executed (core.convert.FromSame postings.Fault) residual
             ok (r3, { cash with accounts := v4 },
-              { who with tax_month := month }, lots3)
+              { who with tax_month := month }, lots2)
         | core.ops.control_flow.ControlFlow.Break residual =>
           let r2 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               ledger.Executed (core.convert.FromSame postings.Fault) residual
           ok (r2, { cash with accounts := v2 },
-            { who with tax_month := month }, lots2)
+            { who with tax_month := month }, lots1)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r1 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             ledger.Executed (core.convert.FromSame postings.Fault) residual
         ok (r1, { cash with accounts := v }, { who with tax_month := month },
-          lots1)
+          lots)
 
 /-- [books::ledger::Failure]
     Source: 'src/ledger.rs', lines 306:0-313:1
@@ -4883,7 +4785,7 @@ def ledger.bank_or_take
       ok (core.result.Result.Ok i2, accounts1)
 
 /-- [books::postings::carry]:
-    Source: 'src/postings.rs', lines 577:0-594:1
+    Source: 'src/postings.rs', lines 532:0-549:1
     Visibility: public -/
 def postings.carry
   (bill : Std.I64) (overdue : Std.U64) (settlement : Std.I64)
@@ -4927,7 +4829,7 @@ def postings.carry
     ok (r1, bill, overdue)
 
 /-- [books::postings::Payments]
-    Source: 'src/postings.rs', lines 86:0-91:1
+    Source: 'src/postings.rs', lines 79:0-84:1
     Visibility: public -/
 structure postings.Payments where
   essential : Std.U64
@@ -4936,7 +4838,7 @@ structure postings.Payments where
   need : Std.I128
 
 /-- [books::postings::payments]:
-    Source: 'src/postings.rs', lines 539:0-572:1
+    Source: 'src/postings.rs', lines 494:0-527:1
     Visibility: public -/
 def postings.payments
   (available : Std.U64) (income : Std.I64) (settlement : Std.I64)
@@ -5200,7 +5102,7 @@ def year.inflate
   year.scaled cents level i
 
 /-- [books::postings::owe]:
-    Source: 'src/postings.rs', lines 287:0-296:1
+    Source: 'src/postings.rs', lines 280:0-289:1
     Visibility: public -/
 def postings.owe (bill : Std.I64) (cents : Std.I128) : Result Std.I64 := do
   let i ← lift (IScalar.cast .I128 bill)
@@ -5928,14 +5830,8 @@ structure lots.Selection where
   account : Std.Usize
   slot : Std.Usize
 
-/-- Trait declaration: [books::lots::SaleTicket]
-    Source: 'src/lots.rs', lines 139:0-141:1
-    Visibility: public -/
-structure lots.SaleTicket (Self : Type _) where
-  select : Self → Result lots.Selection
-
 /-- [books::lots::Ticket]
-    Source: 'src/lots.rs', lines 145:0-150:1
+    Source: 'src/lots.rs', lines 141:0-146:1
     Visibility: public -/
 structure lots.Ticket (M : Type _) where
   holding : Std.Usize
@@ -5943,23 +5839,15 @@ structure lots.Ticket (M : Type _) where
   pool : Std.Usize
   metadata : M
 
-/-- [books::lots::{impl books::lots::SaleTicket for books::lots::Ticket<M>}::select]:
-    Source: 'src/lots.rs', lines 153:4-159:5
+/-- [books::lots::{books::lots::Ticket<M>}::select]:
+    Source: 'src/lots.rs', lines 150:4-156:5
     Visibility: public -/
-def lots.Ticket.Insts.BooksLotsSaleTicket.select
+def lots.Ticket.select
   {M : Type _} (self : lots.Ticket M) : Result lots.Selection := do
   ok { pool := self.pool, account := self.holding, slot := self.slot }
 
-/-- Trait implementation: [books::lots::{impl books::lots::SaleTicket for books::lots::Ticket<M>}]
-    Source: 'src/lots.rs', lines 152:0-160:1 -/
-@[reducible]
-def lots.Ticket.Insts.BooksLotsSaleTicket (M : Type _) : lots.SaleTicket
-  (lots.Ticket M) := {
-  select := lots.Ticket.Insts.BooksLotsSaleTicket.select
-}
-
 /-- [books::lots::Taken]
-    Source: 'src/lots.rs', lines 164:0-169:1
+    Source: 'src/lots.rs', lines 161:0-166:1
     Visibility: public -/
 structure lots.Taken (R : Type _) where
   take : Std.U64
@@ -5968,7 +5856,7 @@ structure lots.Taken (R : Type _) where
   receipt : R
 
 /-- [books::lots::sell_lot]:
-    Source: 'src/lots.rs', lines 173:0-195:1
+    Source: 'src/lots.rs', lines 170:0-192:1
     Visibility: public -/
 def lots.sell_lot
   {B : Type _} {T1 : Type _} {Clause0_Receipt : Type _} (SaleBookInst :
@@ -6001,94 +5889,16 @@ def lots.sell_lot
       { take := take1, left := i1, exhausted := (take1 = held), receipt },
       records1)
 
-/-- Trait declaration: [books::lots::Observe]
-    Source: 'src/lots.rs', lines 199:0-201:1
-    Visibility: public -/
-structure lots.Observe (Self : Type _) (B : Type _) (T : Type _) (R : Type _)
-  (Self_Clause0_Receipt : Type _) where
-  SaleBookInst : lots.SaleBook B Self_Clause0_Receipt
-  observe : Self → Slice B → T → R → Result Self
-
 /-- [books::lots::through]:
-    Source: 'src/lots.rs', lines 204:0-209:1 -/
+    Source: 'src/lots.rs', lines 195:0-200:1 -/
 def lots.through (before : Std.U64) (take1 : Std.U64) : Result Std.U64 := do
   let o ← lift (U64.checked_add before take1)
   match o with
   | none => ok core.num.U64.MAX
   | some units => ok units
 
-/-- [books::lots::liquidate]: loop body 0:
-    Source: 'src/lots.rs', lines 224:4-237:5
-    Visibility: public -/
-@[rust_loop_body]
-def lots.liquidate_loop.body
-  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
-  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
-  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
-  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
-  lots.Proceeds T3) (tickets : Slice T) (full : Bool) (quote : T3)
-  (records : Slice B) (active : Std.Usize) (left : Std.U64) (observe : O)
-  (sold : Std.U64) :
-  Result (ControlFlow ((Slice B) × Std.Usize × Std.U64 × O × Std.U64)
-    (Std.U64 × (Slice B) × Std.Usize × O))
-  := do
-  if active > 0#usize
-  then
-    let last ← active - 1#usize
-    let ticket ← Slice.index_usize tickets last
-    let s ← SaleTicketInst.select ticket
-    let (o, records1) ←
-      lots.sell_lot SaleBookInst ProceedsInst records s sold left full quote
-    match o with
-    | none => ok (done (left, records1, active, observe))
-    | some sale =>
-      let observe1 ← ObserveInst.observe observe records1 ticket sale.receipt
-      if sale.exhausted
-      then
-        let sold1 ← lots.through sold sale.take
-        ok (cont (records1, last, sale.left, observe1, sold1))
-      else ok (done (sale.left, records1, active, observe1))
-  else ok (done (left, records, active, observe))
-
-/-- [books::lots::liquidate]: loop 0:
-    Source: 'src/lots.rs', lines 224:4-237:5
-    Visibility: public -/
-@[rust_loop]
-def lots.liquidate_loop
-  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
-  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
-  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
-  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
-  lots.Proceeds T3) (records : Slice B) (tickets : Slice T)
-  (active : Std.Usize) (left : Std.U64) (full : Bool) (quote : T3)
-  (observe : O) (sold : Std.U64) :
-  Result (Std.U64 × (Slice B) × Std.Usize × O)
-  := do
-  loop
-    (fun (records1, active1, left1, observe1, sold1) =>
-      lots.liquidate_loop.body SaleBookInst SaleTicketInst ObserveInst
-      ProceedsInst tickets full quote records1 active1 left1 observe1 sold1)
-    (records, active, left, observe, sold)
-
-/-- [books::lots::liquidate]:
-    Source: 'src/lots.rs', lines 214:0-239:1
-    Visibility: public -/
-@[reducible]
-def lots.liquidate
-  {B : Type _} {T : Type _} {O : Type _} {T3 : Type _} {Clause0_Receipt :
-  Type _} {Clause2_Clause0_Receipt : Type _} (SaleBookInst : lots.SaleBook B
-  Clause0_Receipt) (SaleTicketInst : lots.SaleTicket T) (ObserveInst :
-  lots.Observe O B T Clause0_Receipt Clause2_Clause0_Receipt) (ProceedsInst :
-  lots.Proceeds T3) (records : Slice B) (tickets : Slice T)
-  (active : Std.Usize) (left : Std.U64) (full : Bool) (quote : T3)
-  (observe : O) :
-  Result (Std.U64 × (Slice B) × Std.Usize × O)
-  := do
-  lots.liquidate_loop SaleBookInst SaleTicketInst ObserveInst ProceedsInst
-    records tickets active left full quote observe 0#u64
-
 /-- [books::lots::refresh_entry]:
-    Source: 'src/lots.rs', lines 242:0-246:1 -/
+    Source: 'src/lots.rs', lines 203:0-207:1 -/
 def lots.refresh_entry
   (total1 : (Std.U64 × Std.U64)) (cached : (Std.U64 × Std.U64))
   (current : (Std.U64 × Std.U64)) :
@@ -6104,7 +5914,7 @@ def lots.refresh_entry
   ok ((i7, i9), current)
 
 /-- [books::lots::refresh_pool_entry]:
-    Source: 'src/lots.rs', lines 248:0-257:1
+    Source: 'src/lots.rs', lines 209:0-218:1
     Visibility: public -/
 def lots.refresh_pool_entry
   {B : Type _} (PoolBookInst : lots.PoolBook B) (records : Slice B)
@@ -6118,7 +5928,7 @@ def lots.refresh_pool_entry
   lots.refresh_entry total1 cached current
 
 /-- [books::lots::worth_of]:
-    Source: 'src/lots.rs', lines 260:0-265:1 -/
+    Source: 'src/lots.rs', lines 221:0-226:1 -/
 def lots.worth_of (units : Std.U64) (quote : Std.U64) : Result Std.U64 := do
   let o ← postings.worth units quote
   match o with
@@ -6126,7 +5936,7 @@ def lots.worth_of (units : Std.U64) (quote : Std.U64) : Result Std.U64 := do
   | some cents => ok cents
 
 /-- [books::lots::{impl books::lots::Proceeds for u64}::cents]:
-    Source: 'src/lots.rs', lines 272:4-274:5
+    Source: 'src/lots.rs', lines 233:4-235:5
     Visibility: public -/
 def U64.Insts.BooksLotsProceeds.cents
   (self : Std.U64) (before : Std.U64) (take1 : Std.U64) : Result Std.U64 := do
@@ -6136,19 +5946,19 @@ def U64.Insts.BooksLotsProceeds.cents
   i1 - i2
 
 /-- Trait implementation: [books::lots::{impl books::lots::Proceeds for u64}]
-    Source: 'src/lots.rs', lines 271:0-275:1 -/
+    Source: 'src/lots.rs', lines 232:0-236:1 -/
 @[reducible]
 def U64.Insts.BooksLotsProceeds : lots.Proceeds Std.U64 := {
   cents := U64.Insts.BooksLotsProceeds.cents
 }
 
 /-- [books::lots::PURCHASE_HOLDING]
-    Source: 'src/lots.rs', lines 278:0-278:38
+    Source: 'src/lots.rs', lines 239:0-239:38
     Visibility: public -/
 @[global_simps, irreducible] def lots.PURCHASE_HOLDING : Std.Usize := 2#usize
 
 /-- [books::lots::Scheduling]
-    Source: 'src/lots.rs', lines 282:0-299:1
+    Source: 'src/lots.rs', lines 243:0-260:1
     Visibility: public -/
 structure lots.Scheduling where
   day : Std.U64
@@ -6156,7 +5966,7 @@ structure lots.Scheduling where
   entered : Std.U64
 
 /-- [books::postings::LotKey]
-    Source: 'src/postings.rs', lines 127:0-131:1
+    Source: 'src/postings.rs', lines 120:0-124:1
     Visibility: public -/
 structure postings.LotKey where
   cost : Std.U64
@@ -6164,13 +5974,13 @@ structure postings.LotKey where
   entered : Std.U64
 
 /-- [books::lots::{books::lots::Scheduling}::key]:
-    Source: 'src/lots.rs', lines 302:4-308:5
+    Source: 'src/lots.rs', lines 263:4-269:5
     Visibility: public -/
 def lots.Scheduling.key (self : lots.Scheduling) : Result postings.LotKey := do
   ok { cost := self.cost, day := self.day, entered := self.entered }
 
 /-- [books::lots::Index]
-    Source: 'src/lots.rs', lines 314:0-323:1
+    Source: 'src/lots.rs', lines 275:0-284:1
     Visibility: public -/
 structure lots.Index where
   lots : alloc.vec.Vec (lots.Ticket lots.Scheduling)
@@ -6180,7 +5990,7 @@ structure lots.Index where
   received : Std.U64
 
 /-- [books::lots::fits]:
-    Source: 'src/lots.rs', lines 327:0-335:1 -/
+    Source: 'src/lots.rs', lines 288:0-296:1 -/
 def lots.fits (a : Std.U64) (b : Std.U64) (extra : Std.U64) : Result Bool := do
   let o ← lift (U64.checked_add a b)
   match o with
@@ -6192,7 +6002,7 @@ def lots.fits (a : Std.U64) (b : Std.U64) (extra : Std.U64) : Result Bool := do
     | some _ => ok true
 
 /-- [books::lots::title]:
-    Source: 'src/lots.rs', lines 340:0-363:1 -/
+    Source: 'src/lots.rs', lines 301:0-324:1 -/
 def lots.title
   (units : Array Std.U64 2#usize) : Result (Option (alloc.vec.Vec Part)) := do
   let i ← Array.index_usize units 0#usize
@@ -6219,13 +6029,13 @@ def lots.title
       else ok (some owners)
 
 /-- [books::lots::pooled]:
-    Source: 'src/lots.rs', lines 366:0-371:1 -/
+    Source: 'src/lots.rs', lines 327:0-332:1 -/
 def lots.pooled : Result (alloc.vec.Vec Bool) := do
   let flags ← alloc.vec.Vec.push (alloc.vec.Vec.new Bool) false
   alloc.vec.Vec.push flags true
 
 /-- [books::lots::open]: loop body 0:
-    Source: 'src/lots.rs', lines 402:4-405:5
+    Source: 'src/lots.rs', lines 363:4-366:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.open_loop.body
@@ -6244,7 +6054,7 @@ def lots.open_loop.body
   else ok (done cache)
 
 /-- [books::lots::open]: loop 0:
-    Source: 'src/lots.rs', lines 402:4-405:5
+    Source: 'src/lots.rs', lines 363:4-366:5
     Visibility: public -/
 @[rust_loop]
 def lots.open_loop
@@ -6258,7 +6068,7 @@ def lots.open_loop
     (cache, pool)
 
 /-- [books::lots::open]:
-    Source: 'src/lots.rs', lines 379:0-415:1
+    Source: 'src/lots.rs', lines 340:0-376:1
     Visibility: public -/
 def lots.open
   (pools : Std.Usize) (purchase_pool : Std.Usize)
@@ -6309,7 +6119,7 @@ def lots.open
             }))
 
 /-- [books::postings::sells_before]:
-    Source: 'src/postings.rs', lines 136:0-144:1
+    Source: 'src/postings.rs', lines 129:0-137:1
     Visibility: public -/
 def postings.sells_before
   (a : postings.LotKey) (b : postings.LotKey) : Result Bool := do
@@ -6321,7 +6131,7 @@ def postings.sells_before
     else ok (a.entered > b.entered)
 
 /-- [books::lots::insertion_point]: loop body 0:
-    Source: 'src/lots.rs', lines 424:4-431:5 -/
+    Source: 'src/lots.rs', lines 385:4-392:5 -/
 @[rust_loop_body]
 def lots.insertion_point_loop.body
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
@@ -6345,7 +6155,7 @@ def lots.insertion_point_loop.body
   else ok (done lo)
 
 /-- [books::lots::insertion_point]: loop 0:
-    Source: 'src/lots.rs', lines 424:4-431:5 -/
+    Source: 'src/lots.rs', lines 385:4-392:5 -/
 @[rust_loop]
 def lots.insertion_point_loop
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
@@ -6357,7 +6167,7 @@ def lots.insertion_point_loop
     (lo, hi)
 
 /-- [books::lots::insertion_point]:
-    Source: 'src/lots.rs', lines 421:0-433:1 -/
+    Source: 'src/lots.rs', lines 382:0-394:1 -/
 def lots.insertion_point
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (key : postings.LotKey)
   :
@@ -6367,7 +6177,7 @@ def lots.insertion_point
   lots.insertion_point_loop list key 0#usize hi
 
 /-- [books::lots::refresh_totals]:
-    Source: 'src/lots.rs', lines 437:0-445:1 -/
+    Source: 'src/lots.rs', lines 398:0-406:1 -/
 def lots.refresh_totals
   {S : Type _} (PoolBookInst : lots.PoolBook S) (records : Slice S)
   (entries : Array (Std.U64 × Std.U64) 2#usize)
@@ -6390,7 +6200,7 @@ def lots.refresh_totals
   ok (entries2, totals2)
 
 /-- [books::lots::refresh]:
-    Source: 'src/lots.rs', lines 447:0-449:1
+    Source: 'src/lots.rs', lines 408:0-410:1
     Visibility: public -/
 def lots.refresh
   {S : Type _} (PoolBookInst : lots.PoolBook S) (index : lots.Index)
@@ -6405,7 +6215,7 @@ def lots.refresh
   ok { index with pools := v, totals := a2 }
 
 /-- [books::lots::receive]:
-    Source: 'src/lots.rs', lines 453:0-504:1
+    Source: 'src/lots.rs', lines 414:0-465:1
     Visibility: public -/
 def lots.receive
   {S : Type _} (IntakeInst : lots.Intake S) (PoolBookInst : lots.PoolBook S)
@@ -6493,36 +6303,8 @@ def lots.receive
             ok (core.result.Result.Err (toStr
               "scheduled holdings exceed the book range"), index, records)
 
-/-- [books::lots::buy]:
-    Source: 'src/lots.rs', lines 508:0-536:1
-    Visibility: public -/
-def lots.buy
-  {S : Type _} (IntakeInst : lots.Intake S) (PoolBookInst : lots.PoolBook S)
-  (index : lots.Index) (records : Slice S) (cents : Std.U64) (quote : Std.U64)
-  (fx : Std.U64) (day : Std.U64) :
-  Result ((core.result.Result Unit Str) × lots.Index × (Slice S))
-  := do
-  if cents = 0#u64
-  then ok (core.result.Result.Ok (), index, records)
-  else
-    let o ← postings.units_for cents quote
-    match o with
-    | none =>
-      ok (core.result.Result.Err (toStr
-        "unrepresentable scheduled lot quantity"), index, records)
-    | some q =>
-      let o1 ← postings.convert cents fx
-      match o1 with
-      | none =>
-        ok (core.result.Result.Err (toStr
-          "unrepresentable scheduled lot cost"), index, records)
-      | some canadian =>
-        lots.receive IntakeInst PoolBookInst index records
-          lots.PURCHASE_HOLDING index.purchase_pool day q
-          (Array.make 2#usize [ cents, canadian ]) quote
-
 /-- [books::lots::buy_units]:
-    Source: 'src/lots.rs', lines 541:0-569:1
+    Source: 'src/lots.rs', lines 470:0-498:1
     Visibility: public -/
 def lots.buy_units
   {S : Type _} (IntakeInst : lots.Intake S) (PoolBookInst : lots.PoolBook S)
@@ -6550,7 +6332,7 @@ def lots.buy_units
           (Array.make 2#usize [ cents, canadian ]) quote
 
 /-- [books::lots::total_units]:
-    Source: 'src/lots.rs', lines 572:0-574:1
+    Source: 'src/lots.rs', lines 501:0-503:1
     Visibility: public -/
 def lots.total_units (index : lots.Index) : Result Std.U64 := do
   let (i, _) ← Array.index_usize index.totals 0#usize
@@ -6558,31 +6340,21 @@ def lots.total_units (index : lots.Index) : Result Std.U64 := do
   i + i1
 
 /-- [books::lots::owned]:
-    Source: 'src/lots.rs', lines 577:0-579:1
+    Source: 'src/lots.rs', lines 506:0-508:1
     Visibility: public -/
 def lots.owned (index : lots.Index) : Result (Array Std.U64 2#usize) := do
   let (i, _) ← Array.index_usize index.totals 0#usize
   let (i1, _) ← Array.index_usize index.totals 1#usize
   ok (Array.make 2#usize [ i, i1 ])
 
-/-- [books::lots::worth]:
-    Source: 'src/lots.rs', lines 583:0-588:1
-    Visibility: public -/
-def lots.worth (index : lots.Index) (quote : Std.U64) : Result Std.U64 := do
-  let i ← lots.total_units index
-  let o ← postings.worth i quote
-  match o with
-  | none => ok core.num.U64.MAX
-  | some cents => ok cents
-
 /-- Trait declaration: [books::lots::Terms]
-    Source: 'src/lots.rs', lines 591:0-593:1
+    Source: 'src/lots.rs', lines 511:0-513:1
     Visibility: public -/
 structure lots.Terms (Self : Type _) where
   long : Self → Std.U64 → Result Bool
 
 /-- [books::lots::Effects]
-    Source: 'src/lots.rs', lines 599:0-609:1 -/
+    Source: 'src/lots.rs', lines 519:0-529:1 -/
 structure lots.Effects (T : Type _) where
   pools : alloc.vec.Vec (Array (Std.U64 × Std.U64) 2#usize)
   totals : Array (Std.U64 × Std.U64) 2#usize
@@ -6684,12 +6456,10 @@ def year.gain_of (proceeds : Std.U64) (cost : Std.U64) : Result Std.I64 := do
   let i2 ← i - i1
   year.clamp i2
 
-/-- [books::lots::{impl books::lots::Observe<S, books::lots::Ticket<books::lots::Scheduling>, books::Sale, Clause0_Receipt> for books::lots::Effects<T>}::observe]: loop body 0:
-    Source: 'src/lots.rs', lines 622:8-636:9
-    Visibility: public -/
+/-- [books::lots::{books::lots::Effects<T>}::observe]: loop body 0:
+    Source: 'src/lots.rs', lines 548:8-562:9 -/
 @[rust_loop_body]
-def
-  lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop.body
+def lots.Effects.observe_loop.body
   (i : Std.U64) (sold : Sale) (term : Std.Usize)
   (a : Array (Array Std.I64 3#usize) 2#usize)
   (a1 : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) (b : Bool)
@@ -6731,12 +6501,10 @@ def
     ok (cont (a2, a3, b1, k1))
   else ok (done (a, a1, b))
 
-/-- [books::lots::{impl books::lots::Observe<S, books::lots::Ticket<books::lots::Scheduling>, books::Sale, Clause0_Receipt> for books::lots::Effects<T>}::observe]: loop 0:
-    Source: 'src/lots.rs', lines 622:8-636:9
-    Visibility: public -/
+/-- [books::lots::{books::lots::Effects<T>}::observe]: loop 0:
+    Source: 'src/lots.rs', lines 548:8-562:9 -/
 @[rust_loop]
-def
-  lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
+def lots.Effects.observe_loop
   (i : Std.U64) (a : Array (Array Std.I64 3#usize) 2#usize)
   (a1 : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) (b : Bool)
   (sold : Sale) (term : Std.Usize) (k : Std.Usize) :
@@ -6744,19 +6512,16 @@ def
     (Array Std.I64 2#usize)) 2#usize) × Bool)
   := do
   loop
-    (fun (a2, a3, b1, k1) =>
-      lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop.body
-      i sold term a2 a3 b1 k1)
+    (fun (a2, a3, b1, k1) => lots.Effects.observe_loop.body i sold term a2 a3
+      b1 k1)
     (a, a1, b, k)
 
-/-- [books::lots::{impl books::lots::Observe<S, books::lots::Ticket<books::lots::Scheduling>, books::Sale, Clause0_Receipt> for books::lots::Effects<T>}::observe]:
-    Source: 'src/lots.rs', lines 612:4-637:5
-    Visibility: public -/
-def
-  lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
-  {S : Type _} {T : Type _} {Clause0_Receipt : Type _} (SaleBookInst :
-  lots.SaleBook S Clause0_Receipt) (PoolBookInst : lots.PoolBook S) (TermsInst
-  : lots.Terms T) (self : lots.Effects T) (records : Slice S)
+/-- [books::lots::{books::lots::Effects<T>}::observe]:
+    Source: 'src/lots.rs', lines 533:4-563:5 -/
+def lots.Effects.observe
+  {T : Type _} {S : Type _} {Clause1_Receipt : Type _} (TermsInst : lots.Terms
+  T) (SaleBookInst : lots.SaleBook S Clause1_Receipt) (PoolBookInst :
+  lots.PoolBook S) (self : lots.Effects T) (records : Slice S)
   (t : lots.Ticket lots.Scheduling) (sold : Sale) :
   Result (lots.Effects T)
   := do
@@ -6773,145 +6538,13 @@ def
     else let v1 := index_mut_back a1
          ok (v1, 0#usize)
   let (a3, a4, b1) ←
-    lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
-      self.fx self.gains self.rows false sold term 0#usize
+    lots.Effects.observe_loop self.fx self.gains self.rows false sold term
+      0#usize
   ok
     { self with pools := v, totals := a2, gains := a3, rows := a4, lost := b1 }
 
-/-- Trait implementation: [books::lots::{impl books::lots::Observe<S, books::lots::Ticket<books::lots::Scheduling>, books::Sale, Clause0_Receipt> for books::lots::Effects<T>}]
-    Source: 'src/lots.rs', lines 611:0-638:1 -/
-@[reducible]
-def lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt {S
-  : Type _} {T : Type _} {Clause0_Receipt : Type _} (SaleBookInst1 :
-  lots.SaleBook S Clause0_Receipt) (PoolBookInst : lots.PoolBook S) (TermsInst
-  : lots.Terms T) : lots.Observe (lots.Effects T) S (lots.Ticket
-  lots.Scheduling) Sale Clause0_Receipt := {
-  SaleBookInst := SaleBookInst1
-  observe :=
-    lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
-    SaleBookInst1 PoolBookInst TermsInst
-}
-
-/-- [books::lots::sell]: loop body 0:
-    Source: 'src/lots.rs', lines 687:8-690:9
-    Visibility: public -/
-@[rust_loop_body]
-def lots.sell_loop.body
-  (v : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (active : Std.Usize)
-  (kept : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
-  Result (ControlFlow ((alloc.vec.Vec (lots.Ticket lots.Scheduling)) ×
-    Std.Usize) (alloc.vec.Vec (lots.Ticket lots.Scheduling)))
-  := do
-  if i < active
-  then
-    let t ←
-      alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice (lots.Ticket
-        lots.Scheduling)) v i
-    let kept1 ← alloc.vec.Vec.push kept t
-    let i1 ← i + 1#usize
-    ok (cont (kept1, i1))
-  else ok (done kept)
-
-/-- [books::lots::sell]: loop 0:
-    Source: 'src/lots.rs', lines 687:8-690:9
-    Visibility: public -/
-@[rust_loop]
-def lots.sell_loop
-  (v : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (active : Std.Usize)
-  (kept : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
-  Result (alloc.vec.Vec (lots.Ticket lots.Scheduling))
-  := do
-  loop
-    (fun (kept1, i1) => lots.sell_loop.body v active kept1 i1)
-    (kept, i)
-
-/-- [books::lots::sell]:
-    Source: 'src/lots.rs', lines 644:0-698:1
-    Visibility: public -/
-def lots.sell
-  {S : Type _} {T : Type _} (SaleBookSSaleInst : lots.SaleBook S Sale)
-  (PoolBookInst : lots.PoolBook S) (TermsInst : lots.Terms T)
-  (index : lots.Index) (records : Slice S) (cents : Std.U64) (quote : Std.U64)
-  (fx : Std.U64) (full : Bool) (terms : T)
-  (gains : Array (Array Std.I64 3#usize) 2#usize)
-  (rows : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize) :
-  Result (Std.U64 × lots.Index × (Slice S) × (Array (Array Std.I64 3#usize)
-    2#usize) × (Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize))
-  := do
-  let o ← postings.units_to_raise cents quote
-  let asked ←
-    match o with
-    | none => ok core.num.U64.MAX
-    | some units => ok units
-  let held ← lots.total_units index
-  let active := alloc.vec.Vec.len index.lots
-  let (v, _) :=
-    core.mem.replace index.pools (alloc.vec.Vec.new (Array (Std.U64 × Std.U64)
-      2#usize))
-  let (a, _) :=
-    core.mem.replace rows
-      (Array.make 2#usize [
-         alloc.vec.Vec.new (Array Std.I64 2#usize), alloc.vec.Vec.new (Array
-         Std.I64 2#usize)
-         ] : Array (alloc.vec.Vec (Array Std.I64 2#usize)) 2#usize)
-  let s := alloc.vec.Vec.deref index.lots
-  let (left, records1, active1, effects) ←
-    lots.liquidate SaleBookSSaleInst (lots.Ticket.Insts.BooksLotsSaleTicket
-      lots.Scheduling)
-      (lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt
-      SaleBookSSaleInst PoolBookInst TermsInst) U64.Insts.BooksLotsProceeds
-      records s active asked full quote
-      {
-        pools := v,
-        totals := index.totals,
-        fx,
-        terms,
-        gains,
-        rows := a,
-        lost := false
-      }
-  let i := alloc.vec.Vec.len index.lots
-  if active1 < i
-  then
-    let kept :=
-      alloc.vec.Vec.with_capacity (lots.Ticket lots.Scheduling) active1
-    let kept1 ← lots.sell_loop index.lots active1 kept 0#usize
-    let sold ← if full
-                 then ok held
-                 else asked - left
-    let o1 ← postings.worth sold quote
-    match o1 with
-    | none =>
-      ok (core.num.U64.MAX,
-        {
-          index
-            with
-            lots := kept1, pools := effects.pools, totals := effects.totals
-        }, records1, effects.gains, effects.rows)
-    | some cents1 =>
-      ok (cents1,
-        {
-          index
-            with
-            lots := kept1, pools := effects.pools, totals := effects.totals
-        }, records1, effects.gains, effects.rows)
-  else
-    let sold ← if full
-                 then ok held
-                 else asked - left
-    let o1 ← postings.worth sold quote
-    match o1 with
-    | none =>
-      ok (core.num.U64.MAX,
-        { index with pools := effects.pools, totals := effects.totals },
-        records1, effects.gains, effects.rows)
-    | some cents1 =>
-      ok (cents1,
-        { index with pools := effects.pools, totals := effects.totals },
-        records1, effects.gains, effects.rows)
-
 /-- [books::lots::note_loss]:
-    Source: 'src/lots.rs', lines 702:0-706:1 -/
+    Source: 'src/lots.rs', lines 568:0-572:1 -/
 def lots.note_loss
   {T : Type _} (TermsInst : lots.Terms T) (effects : lots.Effects T)
   (pool : Std.Usize) (losses : alloc.vec.Vec Std.Usize) :
@@ -6926,7 +6559,7 @@ def lots.note_loss
   else ok losses
 
 /-- [books::lots::sell_listed]: loop body 0:
-    Source: 'src/lots.rs', lines 753:4-779:5
+    Source: 'src/lots.rs', lines 619:4-645:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.sell_listed_loop.body
@@ -6958,7 +6591,7 @@ def lots.sell_listed_loop.body
         if p.place = i
         then
           let next2 ← next + 1#usize
-          let s ← lots.Ticket.Insts.BooksLotsSaleTicket.select ticket
+          let s ← lots.Ticket.select ticket
           let (o, records2) ←
             lots.sell_lot SaleBookSSaleInst U64.Insts.BooksLotsProceeds records
               s 0#u64 p.units false quote
@@ -6968,9 +6601,8 @@ def lots.sell_listed_loop.body
             | some sale =>
               do
               let effects2 ←
-                lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
-                  SaleBookSSaleInst PoolBookInst TermsInst effects records2
-                  ticket sale.receipt
+                lots.Effects.observe TermsInst SaleBookSSaleInst PoolBookInst
+                  effects records2 ticket sale.receipt
               let losses2 ←
                 lots.note_loss TermsInst effects2 ticket.pool losses
               let i4 ←
@@ -6995,7 +6627,7 @@ def lots.sell_listed_loop.body
   else ok (done (records, losses, effects, kept, paid, met, next))
 
 /-- [books::lots::sell_listed]: loop 0:
-    Source: 'src/lots.rs', lines 753:4-779:5
+    Source: 'src/lots.rs', lines 619:4-645:5
     Visibility: public -/
 @[rust_loop]
 def lots.sell_listed_loop
@@ -7017,7 +6649,7 @@ def lots.sell_listed_loop
     (records, losses, effects, kept, paid, met, next, i)
 
 /-- [books::lots::sell_listed]:
-    Source: 'src/lots.rs', lines 728:0-790:1
+    Source: 'src/lots.rs', lines 594:0-656:1
     Visibility: public -/
 def lots.sell_listed
   {S : Type _} {T : Type _} (SaleBookSSaleInst : lots.SaleBook S Sale)
@@ -7081,14 +6713,14 @@ def lots.sell_listed
       }, records1, effects.gains, effects.rows, losses1)
 
 /-- [books::lots::Step]
-    Source: 'src/lots.rs', lines 795:0-798:1
+    Source: 'src/lots.rs', lines 661:0-664:1
     Visibility: public -/
 structure lots.Step where
   share : Std.U64
   start_day : Std.U64
 
 /-- [books::lots::sort_lots]: loop body 1:
-    Source: 'src/lots.rs', lines 807:8-810:9 -/
+    Source: 'src/lots.rs', lines 673:8-676:9 -/
 @[rust_loop_body]
 def lots.sort_lots_loop0_loop0.body
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (j : Std.Usize) :
@@ -7117,7 +6749,7 @@ def lots.sort_lots_loop0_loop0.body
   else ok (done list)
 
 /-- [books::lots::sort_lots]: loop 1:
-    Source: 'src/lots.rs', lines 807:8-810:9 -/
+    Source: 'src/lots.rs', lines 673:8-676:9 -/
 @[rust_loop]
 def lots.sort_lots_loop0_loop0
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (j : Std.Usize) :
@@ -7128,7 +6760,7 @@ def lots.sort_lots_loop0_loop0
     (list, j)
 
 /-- [books::lots::sort_lots]: loop body 0:
-    Source: 'src/lots.rs', lines 805:4-812:5 -/
+    Source: 'src/lots.rs', lines 671:4-678:5 -/
 @[rust_loop_body]
 def lots.sort_lots_loop0.body
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
@@ -7144,7 +6776,7 @@ def lots.sort_lots_loop0.body
   else ok (done list)
 
 /-- [books::lots::sort_lots]: loop 0:
-    Source: 'src/lots.rs', lines 805:4-812:5 -/
+    Source: 'src/lots.rs', lines 671:4-678:5 -/
 @[rust_loop]
 def lots.sort_lots_loop0
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) (i : Std.Usize) :
@@ -7155,7 +6787,7 @@ def lots.sort_lots_loop0
     (list, i)
 
 /-- [books::lots::sort_lots]:
-    Source: 'src/lots.rs', lines 803:0-813:1 -/
+    Source: 'src/lots.rs', lines 669:0-679:1 -/
 @[reducible]
 def lots.sort_lots
   (list : alloc.vec.Vec (lots.Ticket lots.Scheduling)) :
@@ -7208,7 +6840,7 @@ def year.step_up
                      ok (some i2)
 
 /-- [books::lots::pass]: loop body 0:
-    Source: 'src/lots.rs', lines 836:8-847:9
+    Source: 'src/lots.rs', lines 702:8-713:9
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop0.body
@@ -7254,7 +6886,7 @@ def lots.pass_loop0.body
       index.received, records, gain))
 
 /-- [books::lots::pass]: loop 0:
-    Source: 'src/lots.rs', lines 836:8-847:9
+    Source: 'src/lots.rs', lines 702:8-713:9
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop0
@@ -7271,7 +6903,7 @@ def lots.pass_loop0
     (records, gain, pool)
 
 /-- [books::lots::pass]: loop body 1:
-    Source: 'src/lots.rs', lines 850:4-883:5
+    Source: 'src/lots.rs', lines 716:4-749:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop1.body
@@ -7354,7 +6986,7 @@ def lots.pass_loop1.body
   else ok (done (v, records))
 
 /-- [books::lots::pass]: loop 1:
-    Source: 'src/lots.rs', lines 850:4-883:5
+    Source: 'src/lots.rs', lines 716:4-749:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop1
@@ -7370,7 +7002,7 @@ def lots.pass_loop1
     (v, records, i)
 
 /-- [books::lots::pass]: loop body 2:
-    Source: 'src/lots.rs', lines 888:4-891:5
+    Source: 'src/lots.rs', lines 754:4-757:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop2.body
@@ -7391,7 +7023,7 @@ def lots.pass_loop2.body
       index.received))
 
 /-- [books::lots::pass]: loop 2:
-    Source: 'src/lots.rs', lines 888:4-891:5
+    Source: 'src/lots.rs', lines 754:4-757:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop2
@@ -7407,7 +7039,7 @@ def lots.pass_loop2
     (index, pool)
 
 /-- [books::lots::pass]: loop body 3:
-    Source: 'src/lots.rs', lines 850:4-883:5
+    Source: 'src/lots.rs', lines 716:4-749:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop3.body
@@ -7492,7 +7124,7 @@ def lots.pass_loop3.body
       index.received, records))
 
 /-- [books::lots::pass]: loop 3:
-    Source: 'src/lots.rs', lines 850:4-883:5
+    Source: 'src/lots.rs', lines 716:4-749:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop3
@@ -7510,7 +7142,7 @@ def lots.pass_loop3
     (index, records, i)
 
 /-- [books::lots::pass]: loop body 4:
-    Source: 'src/lots.rs', lines 888:4-891:5
+    Source: 'src/lots.rs', lines 754:4-757:5
     Visibility: public -/
 @[rust_loop_body]
 def lots.pass_loop4.body
@@ -7531,7 +7163,7 @@ def lots.pass_loop4.body
       index.received))
 
 /-- [books::lots::pass]: loop 4:
-    Source: 'src/lots.rs', lines 888:4-891:5
+    Source: 'src/lots.rs', lines 754:4-757:5
     Visibility: public -/
 @[rust_loop]
 def lots.pass_loop4
@@ -7547,7 +7179,7 @@ def lots.pass_loop4
     (index, pool)
 
 /-- [books::lots::pass]:
-    Source: 'src/lots.rs', lines 822:0-893:1
+    Source: 'src/lots.rs', lines 688:0-759:1
     Visibility: public -/
 def lots.pass
   {S : Type _} (InheritInst : lots.Inherit S) (PoolBookInst : lots.PoolBook S)
@@ -7612,7 +7244,7 @@ def lots.pass
       }, s)
 
 /-- [books::postings::cost_of_a_share]:
-    Source: 'src/postings.rs', lines 148:0-150:1
+    Source: 'src/postings.rs', lines 141:0-143:1
     Visibility: public -/
 def postings.cost_of_a_share
   (cents : Std.U64) (units : Std.U64) : Result (Option Std.U64) := do
@@ -7622,7 +7254,7 @@ def postings.cost_of_a_share
   postings.ratio i1 i2
 
 /-- [books::postings::net_of]:
-    Source: 'src/postings.rs', lines 178:0-183:1 -/
+    Source: 'src/postings.rs', lines 171:0-176:1 -/
 def postings.net_of
   (gross : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
   let o ← postings.part gross rate
@@ -7631,7 +7263,7 @@ def postings.net_of
   | some withheld => ok (U64.checked_sub gross withheld)
 
 /-- [books::postings::gross_for]: loop body 0:
-    Source: 'src/postings.rs', lines 196:4-210:5
+    Source: 'src/postings.rs', lines 189:4-203:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.gross_for_loop0.body
@@ -7654,7 +7286,7 @@ def postings.gross_for_loop0.body
   else ok (done (gross, false))
 
 /-- [books::postings::gross_for]: loop 0:
-    Source: 'src/postings.rs', lines 196:4-210:5
+    Source: 'src/postings.rs', lines 189:4-203:5
     Visibility: public -/
 @[rust_loop]
 def postings.gross_for_loop0
@@ -7667,7 +7299,7 @@ def postings.gross_for_loop0
     (gross, lowering)
 
 /-- [books::postings::gross_for]: loop body 1:
-    Source: 'src/postings.rs', lines 215:4-235:5
+    Source: 'src/postings.rs', lines 208:4-228:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.gross_for_loop1.body
@@ -7691,7 +7323,7 @@ def postings.gross_for_loop1.body
   else ok (done (gross, failed))
 
 /-- [books::postings::gross_for]: loop 1:
-    Source: 'src/postings.rs', lines 215:4-235:5
+    Source: 'src/postings.rs', lines 208:4-228:5
     Visibility: public -/
 @[rust_loop]
 def postings.gross_for_loop1
@@ -7705,7 +7337,7 @@ def postings.gross_for_loop1
     (gross, raising)
 
 /-- [books::postings::gross_for]:
-    Source: 'src/postings.rs', lines 186:0-240:1
+    Source: 'src/postings.rs', lines 179:0-233:1
     Visibility: public -/
 def postings.gross_for
   (need : Std.U64) (rate : Std.U64) : Result (Option Std.U64) := do
@@ -7732,7 +7364,7 @@ def postings.gross_for
         else ok (some gross1)
 
 /-- [books::postings::value_of]:
-    Source: 'src/postings.rs', lines 315:0-328:1 -/
+    Source: 'src/postings.rs', lines 308:0-321:1 -/
 def postings.value_of
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)
   (lots : Array Std.U64 2#usize) (quote : Array Std.U64 2#usize)
@@ -7751,7 +7383,7 @@ def postings.value_of
     postings.worth i i1
 
 /-- [books::postings::review_plan]: loop body 0:
-    Source: 'src/postings.rs', lines 427:4-434:5
+    Source: 'src/postings.rs', lines 402:4-409:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.review_plan_loop0.body
@@ -7786,7 +7418,7 @@ def postings.review_plan_loop0.body
   else ok (done (plan, none))
 
 /-- [books::postings::review_plan]: loop 0:
-    Source: 'src/postings.rs', lines 427:4-434:5
+    Source: 'src/postings.rs', lines 402:4-409:5
     Visibility: public -/
 @[rust_loop]
 def postings.review_plan_loop0
@@ -7801,7 +7433,7 @@ def postings.review_plan_loop0
     (plan, a)
 
 /-- [books::postings::review_plan]: loop body 1:
-    Source: 'src/postings.rs', lines 439:4-455:5
+    Source: 'src/postings.rs', lines 414:4-430:5
     Visibility: public -/
 @[rust_loop_body]
 def postings.review_plan_loop1.body
@@ -7876,7 +7508,7 @@ def postings.review_plan_loop1.body
   else ok (done (plan, none))
 
 /-- [books::postings::review_plan]: loop 1:
-    Source: 'src/postings.rs', lines 439:4-455:5
+    Source: 'src/postings.rs', lines 414:4-430:5
     Visibility: public -/
 @[rust_loop]
 def postings.review_plan_loop1
@@ -7892,7 +7524,7 @@ def postings.review_plan_loop1
     (plan, left, i)
 
 /-- [books::postings::review_plan]:
-    Source: 'src/postings.rs', lines 414:0-458:1
+    Source: 'src/postings.rs', lines 389:0-433:1
     Visibility: public -/
 def postings.review_plan
   (accounts : alloc.vec.Vec postings.Account) (taxable : Std.Usize)

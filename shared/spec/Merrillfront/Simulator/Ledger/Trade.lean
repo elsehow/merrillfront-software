@@ -7,13 +7,12 @@ public import Merrillfront.Simulator.Ledger.Review
 # A plan's trades
 
 `postings.trade` posts a plan of cents to move between each account's stock sleeve (0) and bond
-sleeve (1) (the month's order carries the sheltered accounts' plan out by it): the sales of the negative entries first, each joining the account's cash, then the
-purchases of the positive entries, each spending the planned cents or the cash there is. The
-steps are written below on the state `MS` of `Sleeves.lean` (cash and units of each account, the
-lots' units, `trd` the cents the taxable lots traded by sleeve, `pay` the cents each account's
-sleeve sales paid), with one more reading: in a trade `tk j` is the pair of cents account `j`
-spent on purchases of stocks and of bonds. A taxable purchase is left to the lots, so a
-purchase is a relation, not a function.
+sleeve (1) (the month's order carries the sheltered accounts' plan out by it): the sales of the
+negative entries first, each joining the account's cash, then the purchases of the positive
+entries, each spending the planned cents or the cash there is. The steps are written below on the
+state `MS` of `Sleeves.lean` (cash and units of each account, `pay` the cents each account's sleeve
+sales paid), with one more reading: in a trade `tk j` is the pair of cents account `j` spent on
+purchases of stocks and of bonds.
 -/
 
 @[expose] public section
@@ -35,69 +34,51 @@ def MS.addSpent (m : MS) (a s c : ℕ) : MS :=
 
 /-- What a purchase of `u` units for `cents` leaves: the sleeve holds `u` more, the account's
 cash `cents` less, the row of what was spent `cents` more. -/
-def MS.bought (tx : ℕ) (m : MS) (a s cents u : ℕ) : MS :=
-  (((m.setHeld tx a s (m.held tx a s + u)).setCash a (m.cash a - cents)).addSpent a s cents)
+def MS.bought (m : MS) (a s cents u : ℕ) : MS :=
+  (((m.setUnits a s (m.units a s + u)).setCash a (m.cash a - cents)).addSpent a s cents)
 
 /-- What `buy_sleeve` does of `cents` in sleeve `s` of account `a`: nothing for no cents; a
-`Range` fault when the cash is short; for the taxable account the lots buy (and refuse with a
-`Lots` fault, changing nothing, or add the units the cents buy); else `Quantity` when the
-cents buy no units, the count does not fit or the sleeve would overflow. A fault changes
-nothing. -/
-def BuyR (tx : ℕ) (q : ℕ → ℕ) (a s cents : ℕ) (m m' : MS) (f : Option books.postings.Fault) : Prop :=
+`Range` fault when the cash is short; else `Quantity` when the cents buy no units, the count does
+not fit or the sleeve would overflow. A fault changes nothing. -/
+def BuyR (q : ℕ → ℕ) (a s cents : ℕ) (m m' : MS) (f : Option books.postings.Fault) : Prop :=
   (cents = 0 ∧ m' = m ∧ f = none) ∨
   (cents ≠ 0 ∧ m.cash a < cents ∧ m' = m ∧ f = some .Range) ∨
-  (cents ≠ 0 ∧ cents ≤ m.cash a ∧ a = tx ∧
-    ((∃ u, unitsForV cents (q s) = some u ∧ 0 < u ∧ m' = m.bought tx a s cents u ∧ f = none) ∨
-     (∃ why, m' = m ∧ f = some (.Lots why)))) ∨
-  (cents ≠ 0 ∧ cents ≤ m.cash a ∧ a ≠ tx ∧
+  (cents ≠ 0 ∧ cents ≤ m.cash a ∧
     ((unitsForV cents (q s) = none ∧ m' = m ∧ f = some .Quantity) ∨
      (unitsForV cents (q s) = some 0 ∧ m' = m ∧ f = some .Quantity) ∨
      (∃ u, unitsForV cents (q s) = some u ∧ 0 < u ∧ top < m.units a s + u ∧ m' = m ∧
         f = some .Quantity) ∨
      (∃ u, unitsForV cents (q s) = some u ∧ 0 < u ∧ m.units a s + u ≤ top ∧
-        m' = m.bought tx a s cents u ∧ f = none)))
+        m' = m.bought a s cents u ∧ f = none)))
 
 @[simp] theorem addSpent_cash (m : MS) (a s c : ℕ) : (m.addSpent a s c).cash = m.cash := rfl
 @[simp] theorem addSpent_units (m : MS) (a s c : ℕ) : (m.addSpent a s c).units = m.units := rfl
-@[simp] theorem addSpent_lots (m : MS) (a s c : ℕ) : (m.addSpent a s c).lots = m.lots := rfl
-@[simp] theorem addSpent_trd (m : MS) (a s c : ℕ) : (m.addSpent a s c).trd = m.trd := rfl
-@[simp] theorem addSpent_need (m : MS) (a s c : ℕ) : (m.addSpent a s c).need = m.need := rfl
 @[simp] theorem addSpent_pay (m : MS) (a s c : ℕ) : (m.addSpent a s c).pay = m.pay := rfl
 
-@[simp] theorem held_addSpent (tx : ℕ) (m : MS) (a s c j t : ℕ) :
-    (m.addSpent a s c).held tx j t = m.held tx j t := rfl
+theorem bought_units (m : MS) (a s cents u j t : ℕ) :
+    (m.bought a s cents u).units j t =
+      if j = a ∧ t = s then m.units a s + u else m.units j t := rfl
 
-theorem held_bought (tx : ℕ) (m : MS) (a s cents u j t : ℕ) :
-    (m.bought tx a s cents u).held tx j t =
-      if j = a ∧ t = s then m.held tx a s + u else m.held tx j t := by
-  simp [MS.bought, held_setHeld]
-
-theorem bought_cash (tx : ℕ) (m : MS) (a s cents u j : ℕ) :
-    (m.bought tx a s cents u).cash j = if j = a then m.cash a - cents else m.cash j := by
+theorem bought_cash (m : MS) (a s cents u j : ℕ) :
+    (m.bought a s cents u).cash j = if j = a then m.cash a - cents else m.cash j := by
   simp [MS.bought, setCash_cash]
 
-@[simp] theorem bought_trd (tx : ℕ) (m : MS) (a s cents u : ℕ) :
-    (m.bought tx a s cents u).trd = m.trd := by simp [MS.bought]
-@[simp] theorem bought_need (tx : ℕ) (m : MS) (a s cents u : ℕ) :
-    (m.bought tx a s cents u).need = m.need := by simp [MS.bought]
-@[simp] theorem bought_pay (tx : ℕ) (m : MS) (a s cents u : ℕ) :
-    (m.bought tx a s cents u).pay = m.pay := by simp [MS.bought]
+@[simp] theorem bought_pay (m : MS) (a s cents u : ℕ) :
+    (m.bought a s cents u).pay = m.pay := rfl
 
-theorem buy_sleeve_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots : L) (a sleeve : Usize) (cents quote : U64) (m : MS) (q : ℕ → ℕ)
+theorem buy_sleeve_spec (accounts : alloc.vec.Vec books.postings.Account)
+    (a sleeve : Usize) (cents quote : U64) (m : MS) (q : ℕ → ℕ)
     (hq : quote.val = q sleeve.val) (ha : a.val < accounts.val.length) (hs : sleeve.val < 2)
-    (hA : AccRep accounts.val m) (hL : LotsRep U LInv lots m) :
-    books.postings.buy_sleeve I accounts taxable lots a sleeve cents quote ⦃ p =>
-      ∃ m1 f, BuyR taxable.val q a.val sleeve.val cents.val m m1 f ∧ p.1 = FRes f ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2 m1 ∧
-        m1.trd = m.trd ∧ m1.need = m.need ∧ m1.pay = m.pay ⦄ := by
+    (hA : AccRep accounts.val m) :
+    books.postings.buy_sleeve accounts a sleeve cents quote ⦃ p =>
+      ∃ m1 f, BuyR q a.val sleeve.val cents.val m m1 f ∧ p.1 = FRes f ∧
+        AccRep p.2.val m1 ∧ p.2.val.length = accounts.val.length ∧ m1.pay = m.pay ⦄ := by
   unfold books.postings.buy_sleeve
   split
   · rename_i hz
     have hz' : cents.val = 0 := by simp [hz]
     apply (WP.spec_ok _).mpr
-    exact ⟨m, none, Or.inl ⟨hz', rfl, rfl⟩, rfl, hA, rfl, hL, rfl, rfl, rfl⟩
+    exact ⟨m, none, Or.inl ⟨hz', rfl, rfl⟩, rfl, hA, rfl, rfl⟩
   · rename_i hz
     have hz' : cents.val ≠ 0 := fun h => hz (UScalar.eq_of_val_eq (by simpa using h))
     simp only [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_mut_slice_index]
@@ -111,312 +92,206 @@ theorem buy_sleeve_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
       have hlt' : a1.cash.val < cents.val := (UScalar.lt_equiv _ _).1 hlt
       apply (WP.spec_ok _).mpr
       exact ⟨m, some .Range, Or.inr (Or.inl ⟨hz', by rw [← hcm]; exact hlt', rfl, rfl⟩), rfl, hA, rfl,
-        hL, rfl, rfl, rfl⟩
+        rfl⟩
     · rename_i hle
       have hle' : cents.val ≤ m.cash a.val := by
         rw [← hcm]; by_contra h; exact hle ((UScalar.lt_equiv _ _).2 (by omega))
-      split
-      · rename_i hT
-        have hT' : a.val = taxable.val := by simp [hT]
-        obtain ⟨r, lots', hb, hinv, hOk, hErr⟩ := hc.buy lots hL.inv sleeve cents quote hs
-        rw [hb]
-        simp only [bind_ok]
-        cases r with
-        | Err why =>
+      apply WP.spec_bind (units_for_spec cents quote)
+      intro o ho
+      rw [hq] at ho
+      cases o with
+      | none =>
+        apply (WP.spec_ok _).mpr
+        simp only [Option.map_none] at ho
+        exact ⟨m, some .Quantity, Or.inr (Or.inr ⟨hz', hle', Or.inl ⟨ho.symm, rfl, rfl⟩⟩),
+          rfl, hA, rfl, rfl⟩
+      | some u =>
+        simp only [Option.map_some] at ho
+        dsimp only
+        split
+        · rename_i hu0
+          have hu0' : u.val = 0 := by simp [hu0]
           apply (WP.spec_ok _).mpr
-          exact ⟨m, some (.Lots why), Or.inr (Or.inr (Or.inl ⟨hz', hle', hT', Or.inr ⟨why, rfl, rfl⟩⟩)),
-            rfl, hA, rfl, ⟨hinv, fun t ht => by rw [hErr why rfl t ht]; exact hL t ht⟩, rfl, rfl, rfl⟩
-        | Ok u0 =>
-          rcases hOk rfl with ⟨hc0, -⟩ | ⟨u, hu, hu0, hup, hoth⟩
-          · exact absurd hc0 hz'
-          · rw [hq] at hu
+          exact ⟨m, some .Quantity, Or.inr (Or.inr ⟨hz', hle', Or.inr (Or.inl
+            ⟨by rw [← ho, hu0'], rfl, rfl⟩)⟩), rfl, hA, rfl, rfl⟩
+        · rename_i hu0
+          have hu0' : 0 < u.val := by
+            rcases Nat.eq_zero_or_pos u.val with h | h
+            · exact absurd (UScalar.eq_of_val_eq (by simpa using h)) hu0
+            · exact h
+          step with Array.index_usize_spec a1.units sleeve (by simp; omega) as ⟨i, hi⟩
+          have hi' : i.val = m.units a.val sleeve.val := by
+            rw [← hux sleeve.val hs, hi]
+            simp [unitsAt, List.getElem!_eq_getElem?_getD,
+              List.getElem?_eq_getElem (show sleeve.val < a1.units.val.length by simp; omega)]
+          simp only [lift, bind_ok]
+          have h := U64.checked_add_bv_spec i u
+          cases eq : i.checked_add u with
+          | none =>
+            rw [eq] at h
+            apply (WP.spec_ok _).mpr
+            have : top < m.units a.val sleeve.val + u.val := by
+              rw [top_eq, ← hi']; simp at h; omega
+            exact ⟨m, some .Quantity, Or.inr (Or.inr ⟨hz', hle', Or.inr (Or.inr
+              (Or.inl ⟨u.val, ho.symm, hu0', this, rfl, rfl⟩))⟩), rfl, hA, rfl, rfl⟩
+          | some u1 =>
+            rw [eq] at h
+            have h2 := h.2.1
+            have hfit : m.units a.val sleeve.val + u.val ≤ top := by
+              rw [top_eq, ← hi']; have := u1.hBounds; scalar_tac
             apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts a ha)
             rintro ⟨a2, back⟩ ⟨ha2, hback⟩
             have ha2' : a2 = a1 := by rw [ha2]; simpa [List.getElem?_eq_getElem ha] using hx
             subst ha2'
-            have hcle : cents.val ≤ a2.cash.val := by rw [hcm]; exact hle'
-            step as ⟨i, hi⟩
-            have hset : (back { a2 with cash := i }).val =
-                accounts.val.set a.val { a2 with cash := i } := by
+            step as ⟨a3, ha3⟩
+            have hlen1 : (back { a2 with units := a3 }).val =
+                accounts.val.set a.val { a2 with units := a3 } := by
               rw [hback]; simp [alloc.vec.Vec.set_val_eq]
-            refine ⟨m.bought taxable.val a.val sleeve.val cents.val u, none,
-              Or.inr (Or.inr (Or.inl ⟨hz', hle', hT', Or.inl ⟨u, hu, hu0, rfl, rfl⟩⟩)), rfl, ?_, ?_, ?_,
-              by simp, by simp, by simp⟩
-            · rw [hset]
+            have hl1 : a.val < (back { a2 with units := a3 }).val.length := by
+              rw [hlen1]; simpa using ha
+            apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec (back { a2 with units := a3 }) a hl1)
+            rintro ⟨a4, back1⟩ ⟨ha4, hback1⟩
+            have ha4' : a4 = { a2 with units := a3 } := by simp [ha4, hlen1]
+            subst ha4'
+            have hcle : cents.val ≤ a2.cash.val := by rw [hcm]; exact hle'
+            step as ⟨i1, hi1⟩
+            have hfin : (back1 { cash := i1, units := a3 }).val =
+                accounts.val.set a.val { cash := i1, units := a3 } := by
+              rw [hback1]; simp [alloc.vec.Vec.set_val_eq, hlen1, List.set_set]
+            refine ⟨m.bought a.val sleeve.val cents.val u.val, none,
+              Or.inr (Or.inr ⟨hz', hle', Or.inr (Or.inr (Or.inr
+                ⟨u.val, ho.symm, hu0', hfit, rfl, rfl⟩))⟩), rfl, ?_, ?_, by simp⟩
+            · rw [hfin]
               apply hA.set ha
               · intro j hj; rw [bought_cash, ite_eq_right hj]
-              · intro j hj; simp [MS.bought, setHeld_units, hT']
-              · rw [bought_cash, ite_eq_left rfl]; rw [hi, hcm]
+              · intro j hj; funext t; simp [bought_units, hj]
+              · rw [bought_cash, ite_eq_left rfl, hi1, hcm]
               · intro t ht
-                have := hux t ht
-                rw [hT'] at this
-                show unitsAt a2 t = _
-                rw [this]; simp [MS.bought, setHeld_units, hT']
-            · rw [hset]; simp
-            · refine ⟨hinv, fun t ht => ?_⟩
-              simp only [MS.bought, addSpent_lots, setCash_lots, setHeld_lots,
-                MS.held, hT']
-              by_cases hts : t = sleeve.val
-              · subst hts
-                simp [hup, hL _ ht]
-              · simp [hts, hoth t ht hts, hL t ht]
-      · rename_i hT
-        have hT' : a.val ≠ taxable.val := fun h => hT (UScalar.eq_of_val_eq h)
-        apply WP.spec_bind (units_for_spec cents quote)
-        intro o ho
-        rw [hq] at ho
-        cases o with
-        | none =>
-          apply (WP.spec_ok _).mpr
-          simp only [Option.map_none] at ho
-          exact ⟨m, some .Quantity, Or.inr (Or.inr (Or.inr ⟨hz', hle', hT', Or.inl ⟨ho.symm, rfl, rfl⟩⟩)),
-            rfl, hA, rfl, hL, rfl, rfl, rfl⟩
-        | some u =>
-          simp only [Option.map_some] at ho
-          dsimp only
-          split
-          · rename_i hu0
-            have hu0' : u.val = 0 := by simp [hu0]
-            apply (WP.spec_ok _).mpr
-            exact ⟨m, some .Quantity, Or.inr (Or.inr (Or.inr ⟨hz', hle', hT', Or.inr (Or.inl
-              ⟨by rw [← ho, hu0'], rfl, rfl⟩)⟩)), rfl, hA, rfl, hL, rfl, rfl, rfl⟩
-          · rename_i hu0
-            have hu0' : 0 < u.val := by
-              rcases Nat.eq_zero_or_pos u.val with h | h
-              · exact absurd (UScalar.eq_of_val_eq (by simpa using h)) hu0
-              · exact h
-            step with Array.index_usize_spec a1.units sleeve (by simp; omega) as ⟨i, hi⟩
-            have hi' : i.val = m.units a.val sleeve.val := by
-              rw [← hux sleeve.val hs, hi]
-              simp [unitsAt, List.getElem!_eq_getElem?_getD,
-                List.getElem?_eq_getElem (show sleeve.val < a1.units.val.length by simp; omega)]
-            simp only [lift, bind_ok]
-            have h := U64.checked_add_bv_spec i u
-            cases eq : i.checked_add u with
-            | none =>
-              rw [eq] at h
-              apply (WP.spec_ok _).mpr
-              have : top < m.units a.val sleeve.val + u.val := by
-                rw [top_eq, ← hi']; simp at h; omega
-              exact ⟨m, some .Quantity, Or.inr (Or.inr (Or.inr ⟨hz', hle', hT', Or.inr (Or.inr
-                (Or.inl ⟨u.val, ho.symm, hu0', this, rfl, rfl⟩))⟩)), rfl, hA, rfl, hL, rfl, rfl, rfl⟩
-            | some u1 =>
-              rw [eq] at h
-              have h2 := h.2.1
-              have hfit : m.units a.val sleeve.val + u.val ≤ top := by
-                rw [top_eq, ← hi']; have := u1.hBounds; scalar_tac
-              apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec accounts a ha)
-              rintro ⟨a2, back⟩ ⟨ha2, hback⟩
-              have ha2' : a2 = a1 := by rw [ha2]; simpa [List.getElem?_eq_getElem ha] using hx
-              subst ha2'
-              step as ⟨a3, ha3⟩
-              have hlen1 : (back { a2 with units := a3 }).val =
-                  accounts.val.set a.val { a2 with units := a3 } := by
-                rw [hback]; simp [alloc.vec.Vec.set_val_eq]
-              have hl1 : a.val < (back { a2 with units := a3 }).val.length := by
-                rw [hlen1]; simpa using ha
-              apply WP.spec_bind (alloc.vec.Vec.index_mut_usize_spec (back { a2 with units := a3 }) a hl1)
-              rintro ⟨a4, back1⟩ ⟨ha4, hback1⟩
-              have ha4' : a4 = { a2 with units := a3 } := by simp [ha4, hlen1]
-              subst ha4'
-              have hcle : cents.val ≤ a2.cash.val := by rw [hcm]; exact hle'
-              step as ⟨i1, hi1⟩
-              have hfin : (back1 { cash := i1, units := a3 }).val =
-                  accounts.val.set a.val { cash := i1, units := a3 } := by
-                rw [hback1]; simp [alloc.vec.Vec.set_val_eq, hlen1, List.set_set]
-              refine ⟨m.bought taxable.val a.val sleeve.val cents.val u.val, none,
-                Or.inr (Or.inr (Or.inr ⟨hz', hle', hT', Or.inr (Or.inr (Or.inr
-                  ⟨u.val, ho.symm, hu0', hfit, rfl, rfl⟩))⟩)), rfl, ?_, ?_, ?_, by simp, by simp, by simp⟩
-              · rw [hfin]
-                apply hA.set ha
-                · intro j hj; rw [bought_cash, ite_eq_right hj]
-                · intro j hj; funext t; simp [MS.bought, setHeld_units, hT', hj]
-                · rw [bought_cash, ite_eq_left rfl, hi1, hcm]
-                · intro t ht
-                  have := unitsAt_set a2 sleeve u1 hs t
-                  rw [← ha3] at this
-                  show unitsAt { a2 with units := a3 } t = _
-                  rw [this]
-                  by_cases hts : t = sleeve.val
-                  · subst hts
-                    simp [MS.bought, setHeld_units, hT', MS.held, h2, hi']
-                  · simp [MS.bought, setHeld_units, hT', hts, hux t ht]
-              · rw [hfin]; simp
-              · refine ⟨hL.inv, fun t ht => ?_⟩
-                simp [MS.bought, setHeld_lots, hT']
-                exact hL t ht
+                have := unitsAt_set a2 sleeve u1 hs t
+                rw [← ha3] at this
+                show unitsAt { a2 with units := a3 } t = _
+                rw [this]
+                by_cases hts : t = sleeve.val
+                · subst hts
+                  simp [bought_units, h2, hi']
+                · simp [bought_units, hts, hux t ht]
+            · rw [hfin]; simp
 
 /-! ## Selling a sleeve, with every fault -/
 
-/-- What `sell_sleeve` of `c` cents does to sleeve `s` of account `a` and what it pays: for the
-taxable account the lots' answer, never a fault; for another, the units that raise the cents
-(a `Range` fault if the worth or the count does not fit; the units stay as they were), then,
-with the units gone, a `Range` fault if their worth does not fit. -/
-def sellM (tx : ℕ) (q : ℕ → ℕ) (a s c : ℕ) (m : MS) : MS × Option ℕ :=
-  if a = tx then
-    ((m.setHeld tx a s (m.held tx a s - soldT (m.held tx a s) c (q s))).addPay a s
-      (lotsWorth (soldT (m.held tx a s) c (q s)) (q s)), some (lotsWorth (soldT (m.held tx a s) c (q s)) (q s)))
-  else match soldV (m.units a s) c (q s) with
-    | none => (m, none)
-    | some n =>
-      match worthV n (q s) with
-      | none => (m.setHeld tx a s (m.units a s - n), none)
-      | some p => ((m.setHeld tx a s (m.units a s - n)).addPay a s p, some p)
+/-- What `sell_sleeve` of `c` cents does to sleeve `s` of account `a` and what it pays: the units
+that raise the cents (a `Range` fault if the worth or the count does not fit; the units stay as they
+were), then, with the units gone, a `Range` fault if their worth does not fit. -/
+def sellM (q : ℕ → ℕ) (a s c : ℕ) (m : MS) : MS × Option ℕ :=
+  match soldV (m.units a s) c (q s) with
+  | none => (m, none)
+  | some n =>
+    match worthV n (q s) with
+    | none => (m.setUnits a s (m.units a s - n), none)
+    | some p => ((m.setUnits a s (m.units a s - n)).addPay a s p, some p)
 
-theorem sell_sleeve_gen {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots : L) (a s : Usize) (c quote : U64) (m : MS) (q : ℕ → ℕ) (hq : quote.val = q s.val)
-    (ha : a.val < accounts.val.length) (hs : s.val < 2) (hA : AccRep accounts.val m)
-    (hL : LotsRep U LInv lots m) :
-    books.postings.sell_sleeve I accounts taxable lots a s c quote ⦃ p =>
-      ∃ m1 r', sellM taxable.val q a.val s.val c.val m = (m1, r') ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2 m1 ∧
-        m1.cash = m.cash ∧ m1.trd = m.trd ∧ m1.need = m.need ∧ m1.tk = m.tk ∧
+theorem sell_sleeve_gen (accounts : alloc.vec.Vec books.postings.Account)
+    (a s : Usize) (c quote : U64) (m : MS) (q : ℕ → ℕ) (hq : quote.val = q s.val)
+    (ha : a.val < accounts.val.length) (hs : s.val < 2) (hA : AccRep accounts.val m) :
+    books.postings.sell_sleeve accounts a s c quote ⦃ p =>
+      ∃ m1 r', sellM q a.val s.val c.val m = (m1, r') ∧
+        AccRep p.2.val m1 ∧ p.2.val.length = accounts.val.length ∧
+        m1.cash = m.cash ∧ m1.tk = m.tk ∧
         Corr p.1 r' (fun x y => x.val = y) ⦄ := by
   obtain ⟨x, hx, hcx, hux⟩ := accRep_get hA ha
-  by_cases hT : a.val = taxable.val
-  · apply WP.spec_mono (sell_sleeve_taxable I U hc accounts taxable lots hL.inv a s c quote ha hs hT)
-    rintro ⟨r, acc1, lots1⟩ ⟨h1, paid, lots', h2, h3, hinv, h4, h5, h6⟩
-    simp only at h1 h2 h3 hinv h4 h5 h6
-    subst h1 h2 h3
-    have hh : m.held taxable.val a.val s.val = U lots s.val := by
-      simp [MS.held, hT, hL s.val hs]
-    rw [hq] at h4 h5
-    have hsm : sellM taxable.val q a.val s.val c.val m =
-        ((m.setHeld taxable.val a.val s.val (U lots s.val - soldT (U lots s.val) c.val (q s.val))).addPay
-          a.val s.val (lotsWorth (soldT (U lots s.val) c.val (q s.val)) (q s.val)),
-          some (lotsWorth (soldT (U lots s.val) c.val (q s.val)) (q s.val))) := by
-      unfold sellM
-      rw [ite_eq_left hT, hh]
-    refine ⟨_, _, hsm, hA.congr (by simp) (by simp [setHeld_units, hT]), rfl, ?_,
-      by simp, by simp, by simp, by simp, fun x hx => ?_, fun f hf => by cases hf⟩
-    · refine ⟨hinv, fun t ht => ?_⟩
-      simp only [setHeld_lots, ite_eq_left hT, addPay_lots]
+  have hx' : accounts.val[a.val]? = some x := by rw [List.getElem?_eq_getElem ha, hx]
+  apply WP.spec_mono (sell_sleeve_spec accounts a s c quote x hx' hs)
+  rintro ⟨r, acc1⟩ ⟨after, h2, h3, h4, h5, h6, h7, h8⟩
+  simp only at h2 h3 h4 h5 h6 h7 h8
+  rw [hq] at h5 h6 h7
+  have hu : unitsAt x s.val = m.units a.val s.val := hux s.val hs
+  have hrep : ∀ m1 : MS, m1.cash = m.cash →
+      (∀ j, j ≠ a.val → m1.units j = m.units j) → (∀ t, t < 2 → unitsAt after t = m1.units a.val t) →
+      AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length := by
+    intro m1 e1 e3 e4
+    refine ⟨?_, by rw [h2]; simp⟩
+    rw [h2]
+    exact hA.set ha after (fun j _ => by rw [e1]) e3 (by rw [e1, ← hcx, h3]) e4
+  rw [hu] at h5 h6 h7
+  cases hsv : soldV (m.units a.val s.val) c.val (q s.val) with
+  | none =>
+    rw [hsv] at h6
+    simp only [saleV, hsv, Option.bind_none, Option.map_none] at h7
+    have h6' := h6 rfl
+    obtain ⟨r1, r2⟩ := hrep m rfl (fun _ _ => rfl) (fun t ht => by
       by_cases hts : t = s.val
-      · subst hts; simp [Function.update, h5]
-      · simp [Function.update, hts, h6 t ht hts, hL t ht]
-    · injection hx with hx; subst hx; exact ⟨_, rfl, h4⟩
-  · have hx' : accounts.val[a.val]? = some x := by rw [List.getElem?_eq_getElem ha, hx]
-    apply WP.spec_mono (sell_sleeve_sheltered I accounts taxable lots a s c quote x hx' hs hT)
-    rintro ⟨r, acc1, lots1⟩ ⟨h1, after, h2, h3, h4, h5, h6, h7, h8⟩
-    simp only at h1 h2 h3 h4 h5 h6 h7 h8
-    subst h1
-    rw [hq] at h5 h6 h7
-    have hu : unitsAt x s.val = m.units a.val s.val := hux s.val hs
-    have hheld : m.held taxable.val a.val s.val = m.units a.val s.val := by simp [MS.held, hT]
-    have hrep : ∀ m1 : MS, m1.cash = m.cash → m1.lots = m.lots →
-        (∀ j, j ≠ a.val → m1.units j = m.units j) → (∀ t, t < 2 → unitsAt after t = m1.units a.val t) →
-        AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length ∧ LotsRep U LInv lots1 m1 := by
-      intro m1 e1 e2 e3 e4
-      refine ⟨?_, by rw [h2]; simp, ⟨hL.inv, fun t ht => by rw [e2]; exact hL t ht⟩⟩
-      rw [h2]
-      exact hA.set ha after (fun j _ => by rw [e1]) e3 (by rw [e1, ← hcx, h3]) e4
-    rw [hu] at h5 h6 h7 
-    cases hsv : soldV (m.units a.val s.val) c.val (q s.val) with
+      · subst hts; exact h6'
+      · rw [h4 t ht hts, hux t ht])
+    refine ⟨m, none, by unfold sellM; simp [hsv], r1, r2, rfl, rfl, ?_, ?_⟩
+    · intro y hy
+      cases r with
+      | Ok y' => simp [Ledger.cents] at h7
+      | Err f => cases hy
+    · intro f hf; exact ⟨h8 f hf, rfl⟩
+  | some n =>
+    rw [hsv] at h5
+    have h5' := h5 n rfl
+    have hm1u : ∀ (m1 : MS), m1.units = (m.setUnits a.val s.val (m.units a.val s.val - n)).units →
+        ∀ t, t < 2 → unitsAt after t = m1.units a.val t := by
+      intro m1 e t ht
+      rw [e]
+      by_cases hts : t = s.val
+      · subst hts; simp [setUnits_units, h5']
+      · simp [setUnits_units, hts, h4 t ht hts, hux t ht]
+    have hm1o : ∀ (m1 : MS), m1.units = (m.setUnits a.val s.val (m.units a.val s.val - n)).units →
+        ∀ j, j ≠ a.val → m1.units j = m.units j := by
+      intro m1 e j hj
+      rw [e]; funext t; simp [setUnits_units, hj]
+    cases hwn : worthV n (q s.val) with
     | none =>
-      rw [hsv] at h6
-      simp only [saleV, hsv, Option.bind_none, Option.map_none] at h7
-      have h6' := h6 rfl
-      obtain ⟨r1, r2, r3⟩ := hrep m rfl rfl (fun _ _ => rfl) (fun t ht => by
-        by_cases hts : t = s.val
-        · subst hts; exact h6'
-        · rw [h4 t ht hts, hux t ht])
-      refine ⟨m, none, by unfold sellM; simp [hT, hsv], r1, r2, r3, rfl, rfl, rfl, rfl, ?_, ?_⟩
+      obtain ⟨r1, r2⟩ := hrep (m.setUnits a.val s.val (m.units a.val s.val - n))
+        (by simp) (hm1o _ rfl) (hm1u _ rfl)
+      refine ⟨_, none, by unfold sellM; simp [hsv, hwn], r1, r2, by simp, by simp, ?_, ?_⟩
       · intro y hy
         cases r with
-        | Ok y' => simp [Ledger.cents] at h7
+        | Ok y' => simp [saleV, hsv, hwn, Ledger.cents] at h7
         | Err f => cases hy
       · intro f hf; exact ⟨h8 f hf, rfl⟩
-    | some n =>
-      rw [hsv] at h5
-      have h5' := h5 n rfl
-      have hm1u : ∀ (m1 : MS), m1.units = (m.setHeld taxable.val a.val s.val (m.units a.val s.val - n)).units →
-          ∀ t, t < 2 → unitsAt after t = m1.units a.val t := by
-        intro m1 e t ht
-        rw [e]
-        by_cases hts : t = s.val
-        · subst hts; simp [setHeld_units, hT, h5']
-        · simp [setHeld_units, hT, hts, h4 t ht hts, hux t ht]
-      have hm1o : ∀ (m1 : MS), m1.units = (m.setHeld taxable.val a.val s.val (m.units a.val s.val - n)).units →
-          ∀ j, j ≠ a.val → m1.units j = m.units j := by
-        intro m1 e j hj
-        rw [e]; funext t; simp [setHeld_units, hT, hj]
-      cases hwn : worthV n (q s.val) with
-      | none =>
-        obtain ⟨r1, r2, r3⟩ := hrep (m.setHeld taxable.val a.val s.val (m.units a.val s.val - n))
-          (by simp) (by simp [setHeld_lots, hT]) (hm1o _ rfl) (hm1u _ rfl)
-        refine ⟨_, none, by unfold sellM; simp [hT, hsv, hwn], r1, r2, r3, by simp, by simp,
-          by simp, by simp, ?_, ?_⟩
-        · intro y hy
-          cases r with
-          | Ok y' => simp [saleV, hsv, hwn, Ledger.cents] at h7
-          | Err f => cases hy
-        · intro f hf; exact ⟨h8 f hf, rfl⟩
-      | some p =>
-        obtain ⟨r1, r2, r3⟩ := hrep ((m.setHeld taxable.val a.val s.val (m.units a.val s.val - n)).addPay a.val s.val p)
-          (by simp) (by simp [setHeld_lots, hT]) (hm1o _ (by simp)) (hm1u _ (by simp))
-        refine ⟨_, some p, by unfold sellM; simp [hT, hsv, hwn], r1, r2, r3, by simp, by simp,
-          by simp, by simp, ?_, ?_⟩
-        · intro y hy
-          cases r with
-          | Ok y' =>
-            simp [saleV, hsv, hwn, Ledger.cents] at h7
-            injection hy with hy; subst hy
-            exact ⟨p, rfl, h7⟩
-          | Err f => cases hy
-        · intro f hf; cases r with
-          | Ok y' => cases hf
-          | Err f' => simp [saleV, hsv, hwn, Ledger.cents] at h7
+    | some p =>
+      obtain ⟨r1, r2⟩ := hrep ((m.setUnits a.val s.val (m.units a.val s.val - n)).addPay a.val s.val p)
+        (by simp) (hm1o _ (by simp)) (hm1u _ (by simp))
+      refine ⟨_, some p, by unfold sellM; simp [hsv, hwn], r1, r2, by simp, by simp, ?_, ?_⟩
+      · intro y hy
+        cases r with
+        | Ok y' =>
+          simp [saleV, hsv, hwn, Ledger.cents] at h7
+          injection hy with hy; subst hy
+          exact ⟨p, rfl, h7⟩
+        | Err f => cases hy
+      · intro f hf; cases r with
+        | Ok y' => cases hf
+        | Err f' => simp [saleV, hsv, hwn, Ledger.cents] at h7
 
 /-! ## One account's trades -/
 
-/-- The cents the taxable lots traded in sleeve `s` become `t`. -/
-def MS.setTrd (m : MS) (s t : ℕ) : MS := { m with trd := Function.update m.trd s t }
-
-@[simp] theorem setTrd_cash (m : MS) (s t : ℕ) : (m.setTrd s t).cash = m.cash := rfl
-@[simp] theorem setTrd_units (m : MS) (s t : ℕ) : (m.setTrd s t).units = m.units := rfl
-@[simp] theorem setTrd_lots (m : MS) (s t : ℕ) : (m.setTrd s t).lots = m.lots := rfl
-@[simp] theorem setTrd_tk (m : MS) (s t : ℕ) : (m.setTrd s t).tk = m.tk := rfl
-@[simp] theorem setTrd_pay (m : MS) (s t : ℕ) : (m.setTrd s t).pay = m.pay := rfl
-@[simp] theorem setTrd_need (m : MS) (s t : ℕ) : (m.setTrd s t).need = m.need := rfl
-theorem setTrd_trd (m : MS) (s t j : ℕ) : (m.setTrd s t).trd j = if j = s then t else m.trd j := by
-  simp [MS.setTrd, Function.update]
-
 /-- One iteration of the sales: sleeve `s` of account `a` is sold if the plan's entry is
-negative (the cents are its size); the sale's pay joins the account's cash and, for the taxable
-account, the cents traded. The fault, if any, is always `Range`; `none` goes on to the next
-sleeve. A fault after the sale leaves the sale standing. -/
-def saleStep (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a s : ℕ) (m : MS) : MS × Option books.postings.Fault :=
+negative (the cents are its size); the sale's pay joins the account's cash. The fault, if any, is
+always `Range`; `none` goes on to the next sleeve. -/
+def saleStep (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a s : ℕ) (m : MS) : MS × Option books.postings.Fault :=
   if pl a s < 0 then
-    match sellM tx q a s (-(pl a s)).toNat m with
+    match sellM q a s (-(pl a s)).toNat m with
     | (m1, none) => (m1, some .Range)
     | (m1, some p) =>
       match sumV (m1.cash a) p with
       | none => (m1, some .Range)
-      | some cs =>
-        if a = tx then
-          match sumV (m1.trd s) p with
-          | none => (m1.setCash a cs, some .Range)
-          | some t => ((m1.setCash a cs).setTrd s t, none)
-        else (m1.setCash a cs, none)
+      | some cs => (m1.setCash a cs, none)
   else (m, none)
 
 /-- The sales of sleeves `s`, `s + 1`, ... below two, with `n` the number left; the first fault
 stops them. -/
-def salesN (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) : ℕ → ℕ → MS → MS × Option books.postings.Fault
+def salesN (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) : ℕ → ℕ → MS → MS × Option books.postings.Fault
   | 0, _, m => (m, none)
   | n + 1, s, m =>
     if s < 2 then
-      match saleStep tx q pl a s m with
-      | (m1, none) => salesN tx q pl a n (s + 1) m1
+      match saleStep q pl a s m with
+      | (m1, none) => salesN q pl a n (s + 1) m1
       | (m1, some f) => (m1, some f)
     else (m, none)
-
-/-- What the Rust state of a trade says about the model's: the accounts, the lots and the cents
-traded by sleeve. -/
-def TRep {L : Type} (U : L → ℕ → ℕ) (LInv : L → Prop) (accts : List books.postings.Account) (lots : L)
-    (traded : Array U64 2#usize) (m : MS) : Prop :=
-  AccRep accts m ∧ LotsRep U LInv lots m ∧ TrRep traded m
 
 theorem accRep_cash_update {A : List books.postings.Account} {m : MS} (hA : AccRep A m) {a : ℕ}
     (ha : a < A.length) (x : books.postings.Account) (hx : A[a] = x) (v : U64) :
@@ -430,25 +305,23 @@ theorem accRep_cash_update {A : List books.postings.Account} {m : MS} (hA : AccR
   · rw [setCash_cash, ite_eq_left rfl]
   · intro t ht; exact hux t ht
 
-theorem trade_account_loop0_body_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_account_loop0_body_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ s, s < 2 → plan.val[a.val]!.val[s]!.val = pl a.val s)
     (hap : a.val < plan.val.length)
-    (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
+    (accounts : alloc.vec.Vec books.postings.Account)
     (s : Usize) (m : MS) (ha : a.val < accounts.val.length)
-    (hrep : TRep U LInv accounts.val lots traded m) :
-    books.postings.trade_account_loop0.body I taxable quote plan a accounts lots traded s ⦃ r =>
+    (hrep : AccRep accounts.val m) :
+    books.postings.trade_account_loop0.body quote plan a accounts s ⦃ r =>
       match r with
-      | .cont (acc1, lots1, tr1, s1) =>
-          ∃ m1, s.val < 2 ∧ saleStep taxable.val q pl a.val s.val m = (m1, none) ∧
-            s1.val = s.val + 1 ∧ TRep U LInv acc1.val lots1 tr1 m1 ∧
-            acc1.val.length = accounts.val.length
-      | .done (acc1, lots1, tr1, f) =>
-          ∃ m1, ((s.val < 2 ∧ ∃ g, saleStep taxable.val q pl a.val s.val m = (m1, some g) ∧
+      | .cont (acc1, s1) =>
+          ∃ m1, s.val < 2 ∧ saleStep q pl a.val s.val m = (m1, none) ∧
+            s1.val = s.val + 1 ∧ AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length
+      | .done (acc1, f) =>
+          ∃ m1, ((s.val < 2 ∧ ∃ g, saleStep q pl a.val s.val m = (m1, some g) ∧
               f = some g) ∨ (¬ s.val < 2 ∧ m1 = m ∧ f = none)) ∧
-            TRep U LInv acc1.val lots1 tr1 m1 ∧ acc1.val.length = accounts.val.length ⦄ := by
+            AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length ⦄ := by
   unfold books.postings.trade_account_loop0.body
   split
   · rename_i hs
@@ -481,17 +354,16 @@ theorem trade_account_loop0_body_spec {L : Type} (I : books.postings.Lots L) (U 
         have hl : s.val < quote.val.length := by simp; omega
         rw [hi4]; have := hq s.val hs'
         simpa [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl] using this
-      apply WP.spec_bind (sell_sleeve_gen I U hc accounts taxable lots a s cents i4 m q hi4' ha hs' hrep.1 hrep.2.1)
-      rintro ⟨r, acc1, lots1⟩ ⟨m1, r', hm1, hA1, hlen1, hL1, hc1, ht1, hn1, hk1, hcr⟩
+      apply WP.spec_bind (sell_sleeve_gen accounts a s cents i4 m q hi4' ha hs' hrep)
+      rintro ⟨r, acc1⟩ ⟨m1, r', hm1, hA1, hlen1, hc1, hk1, hcr⟩
       rw [hc64] at hm1
-      have hTr1 : TrRep traded m1 := fun t ht => by rw [ht1]; exact hrep.2.2 t ht
       have ha1' : a.val < acc1.val.length := by rw [hlen1]; exact ha
       cases r with
       | Err f =>
         obtain ⟨hf, hr'⟩ := hcr.2 f rfl
         subst hf
         apply (WP.spec_ok _).mpr
-        exact ⟨m1, Or.inl ⟨hs', .Range, by simp [saleStep, hneg', hm1, hr'], rfl⟩, ⟨hA1, hL1, hTr1⟩, hlen1⟩
+        exact ⟨m1, Or.inl ⟨hs', .Range, by simp [saleStep, hneg', hm1, hr'], rfl⟩, hA1, hlen1⟩
       | Ok v =>
         obtain ⟨y, hy, hyv⟩ := hcr.1 v rfl
         apply WP.spec_bind (alloc.vec.Vec.index_usize_spec acc1 a ha1')
@@ -510,7 +382,7 @@ theorem trade_account_loop0_body_spec {L : Type} (I : books.postings.Lots L) (U 
           apply (WP.spec_ok _).mpr
           simp only [Ledger.cents] at hr1
           exact ⟨m1, Or.inl ⟨hs', .Range, by simp [saleStep, hneg', hm1, hy, ← hr1], rfl⟩,
-            ⟨hA1, hL1, hTr1⟩, hlen1⟩
+            hA1, hlen1⟩
         | Ok v1 =>
           simp only [Ledger.cents] at hr1
           dsimp only
@@ -524,48 +396,10 @@ theorem trade_account_loop0_body_spec {L : Type} (I : books.postings.Lots L) (U 
           have hA2 := accRep_cash_update hA1 ha1' a3 hx v1
           have hlen2 : (back { cash := v1, units := a3.units }).val.length = accounts.val.length := by
             rw [hset]; simp [hlen1]
-          split
-          · rename_i hT
-            have hT' : a.val = taxable.val := by simp [hT]
-            have hl5 : s.val < traded.val.length := by simp; omega
-            apply WP.spec_bind (Array.index_usize_spec traded s hl5)
-            intro i5 hi5
-            have hi5' : i5.val = m1.trd s.val := by
-              rw [ht1, hi5]; have := hrep.2.2 s.val hs'
-              simpa [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl5] using this
-            apply WP.spec_bind (sum_spec i5 v)
-            rintro r2 ⟨hr2, hr2f⟩
-            rw [hi5', hyv] at hr2
-            cases r2 with
-            | Err f =>
-              have hf := hr2f f rfl
-              subst hf
-              simp only [Ledger.cents] at hr2
-              apply (WP.spec_ok _).mpr
-              refine ⟨m1.setCash a.val v1.val, Or.inl ⟨hs', .Range, ?_, rfl⟩, ⟨?_, ?_, ?_⟩, hlen2⟩
-              · unfold saleStep; rw [ite_eq_left hneg', hm1, hy]; dsimp only; rw [← hr1]; dsimp only; rw [ite_eq_left hT', ← hr2]
-              · rw [hset]; exact hA2
-              · exact hL1.congr (by simp)
-              · intro t ht; simpa using hTr1 t ht
-            | Ok v2 =>
-              simp only [Ledger.cents] at hr2
-              step with Array.update_spec traded s v2 hl5 as ⟨a4, ha4⟩
-              step as ⟨s1, hs1⟩
-              refine ⟨(m1.setCash a.val v1.val).setTrd s.val v2.val, hs', ?_, by simp [hs1], ⟨?_, ?_, ?_⟩, hlen2⟩
-              · unfold saleStep; rw [ite_eq_left hneg', hm1, hy]; dsimp only; rw [← hr1]; dsimp only; rw [ite_eq_left hT', ← hr2]
-              · rw [hset]; exact hA2.congr (by simp) (by simp)
-              · exact hL1.congr (by simp)
-              · rw [ha4]; apply TrRep.set hTr1 s hs' v2
-                · intro j _ hj; simp [setTrd_trd, hj]
-                · simp [setTrd_trd]
-          · rename_i hT
-            have hT' : ¬ a.val = taxable.val := fun h => hT (UScalar.eq_of_val_eq h)
-            step as ⟨s1, hs1⟩
-            refine ⟨m1.setCash a.val v1.val, hs', ?_, by simp [hs1], ⟨?_, ?_, ?_⟩, hlen2⟩
-            · simp [saleStep, hneg', hm1, hy, ← hr1, hT']
-            · rw [hset]; exact hA2
-            · exact hL1.congr (by simp)
-            · intro t ht; simpa using hTr1 t ht
+          step as ⟨s1, hs1⟩
+          refine ⟨m1.setCash a.val v1.val, hs', ?_, by simp [hs1], ?_, hlen2⟩
+          · simp [saleStep, hneg', hm1, hy, ← hr1]
+          · rw [hset]; exact hA2
     · rename_i hneg
       have hneg' : ¬ pl a.val s.val < 0 := by rw [← hi']; simpa using hneg
       step as ⟨s1, hs1⟩
@@ -575,38 +409,35 @@ theorem trade_account_loop0_body_spec {L : Type} (I : books.postings.Lots L) (U 
     apply (WP.spec_ok _).mpr
     exact ⟨m, Or.inr ⟨hs', rfl, rfl⟩, hrep, rfl⟩
 
-theorem trade_account_loop0_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_account_loop0_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ s, s < 2 → plan.val[a.val]!.val[s]!.val = pl a.val s)
     (hap : a.val < plan.val.length) (n : ℕ) :
-    ∀ (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
-      (s : Usize) (m : MS), 2 - s.val = n → a.val < accounts.val.length →
-      TRep U LInv accounts.val lots traded m →
-      books.postings.trade_account_loop0 I accounts taxable lots quote plan a traded s ⦃ res =>
-        ∃ m1, salesN taxable.val q pl a.val n s.val m = (m1, res.2.2.2) ∧
-          TRep U LInv res.1.val res.2.1 res.2.2.1 m1 ∧ res.1.val.length = accounts.val.length ⦄ := by
+    ∀ (accounts : alloc.vec.Vec books.postings.Account) (s : Usize) (m : MS),
+      2 - s.val = n → a.val < accounts.val.length → AccRep accounts.val m →
+      books.postings.trade_account_loop0 accounts quote plan a s ⦃ res =>
+        ∃ m1, salesN q pl a.val n s.val m = (m1, res.2) ∧
+          AccRep res.1.val m1 ∧ res.1.val.length = accounts.val.length ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-    intro accounts lots traded s m hn ha hrep
+    intro accounts s m hn ha hrep
     unfold books.postings.trade_account_loop0
     rw [loop]
-    apply WP.spec_bind (trade_account_loop0_body_spec I U hc taxable quote plan a q pl hq hpl hap
-      accounts lots traded s m ha hrep)
+    apply WP.spec_bind (trade_account_loop0_body_spec quote plan a q pl hq hpl hap accounts s m ha hrep)
     intro r hr
     cases r with
     | cont x =>
-      obtain ⟨acc1, lots1, tr1, s1⟩ := x
+      obtain ⟨acc1, s1⟩ := x
       obtain ⟨m1, hs, hst, hs1, hrep1, hlen1⟩ := hr
       have ha1 : a.val < acc1.val.length := by rw [hlen1]; exact ha
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
-      apply WP.spec_mono (ih n' (by omega) acc1 lots1 tr1 s1 m1 (by omega) ha1 hrep1)
+      apply WP.spec_mono (ih n' (by omega) acc1 s1 m1 (by omega) ha1 hrep1)
       rintro res ⟨m2, hm, hrep2, hlen2⟩
       refine ⟨m2, ?_, hrep2, by rw [hlen2, hlen1]⟩
       rw [salesN, ite_eq_left hs, hst]; dsimp only; rw [← hs1]; exact hm
     | done y =>
-      obtain ⟨acc1, lots1, tr1, f⟩ := y
+      obtain ⟨acc1, f⟩ := y
       obtain ⟨m1, hd, hrep1, hlen1⟩ := hr
       dsimp only
       apply (WP.spec_ok _).mpr
@@ -620,56 +451,43 @@ theorem trade_account_loop0_spec {L : Type} (I : books.postings.Lots L) (U : L �
 /-! ## Purchases -/
 
 /-- One iteration of the purchases: sleeve `s` of account `a` is bought if the plan's entry is
-positive, for the entry's cents or the account's cash at that moment, whichever is less; for
-the taxable account the cents join the cents traded (a `Range` fault there leaves the purchase
-standing). -/
-def buyStepR (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a s : ℕ) (m m' : MS)
+positive, for the entry's cents or the account's cash at that moment, whichever is less. -/
+def buyStepR (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a s : ℕ) (m m' : MS)
     (f : Option books.postings.Fault) : Prop :=
-  if 0 < pl a s then
-    ∃ m1 g, BuyR tx q a s (min (pl a s).toNat (m.cash a)) m m1 g ∧
-      match g with
-      | some g' => m' = m1 ∧ f = some g'
-      | none =>
-        if a = tx then
-          match sumV (m1.trd s) (min (pl a s).toNat (m.cash a)) with
-          | none => m' = m1 ∧ f = some .Range
-          | some t => m' = m1.setTrd s t ∧ f = none
-        else m' = m1 ∧ f = none
+  if 0 < pl a s then BuyR q a s (min (pl a s).toNat (m.cash a)) m m' f
   else m' = m ∧ f = none
 
 /-- The purchases of sleeves `s`, `s + 1`, ... below two, with `n` the number left; the first
 fault stops them. -/
-def purchN (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) :
+def purchN (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) :
     ℕ → ℕ → MS → MS → Option books.postings.Fault → Prop
   | 0, _, m, m', f => m' = m ∧ f = none
   | n + 1, s, m, m', f =>
     if s < 2 then
-      ∃ m1 g, buyStepR tx q pl a s m m1 g ∧
+      ∃ m1 g, buyStepR q pl a s m m1 g ∧
         match g with
-        | none => purchN tx q pl a n (s + 1) m1 m' f
+        | none => purchN q pl a n (s + 1) m1 m' f
         | some g' => m' = m1 ∧ f = some g'
     else m' = m ∧ f = none
 
-theorem trade_account_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_account_loop1_body_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ s, s < 2 → plan.val[a.val]!.val[s]!.val = pl a.val s)
     (hap : a.val < plan.val.length)
-    (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
+    (accounts : alloc.vec.Vec books.postings.Account)
     (s : Usize) (m : MS) (ha : a.val < accounts.val.length)
-    (hrep : TRep U LInv accounts.val lots traded m) :
-    books.postings.trade_account_loop1.body I taxable quote plan a accounts lots traded s ⦃ r =>
+    (hrep : AccRep accounts.val m) :
+    books.postings.trade_account_loop1.body quote plan a accounts s ⦃ r =>
       match r with
-      | .cont (acc1, lots1, tr1, s1) =>
-          ∃ m1, s.val < 2 ∧ buyStepR taxable.val q pl a.val s.val m m1 none ∧
-            s1.val = s.val + 1 ∧ TRep U LInv acc1.val lots1 tr1 m1 ∧
-            acc1.val.length = accounts.val.length ∧ m1.need = m.need ∧ m1.pay = m.pay
-      | .done (acc1, lots1, tr1, f) =>
-          ∃ m1, ((s.val < 2 ∧ ∃ g, buyStepR taxable.val q pl a.val s.val m m1 (some g) ∧
+      | .cont (acc1, s1) =>
+          ∃ m1, s.val < 2 ∧ buyStepR q pl a.val s.val m m1 none ∧
+            s1.val = s.val + 1 ∧ AccRep acc1.val m1 ∧
+            acc1.val.length = accounts.val.length ∧ m1.pay = m.pay
+      | .done (acc1, f) =>
+          ∃ m1, ((s.val < 2 ∧ ∃ g, buyStepR q pl a.val s.val m m1 (some g) ∧
               f = some g) ∨ (¬ s.val < 2 ∧ m1 = m ∧ f = none)) ∧
-            TRep U LInv acc1.val lots1 tr1 m1 ∧ acc1.val.length = accounts.val.length ∧
-            m1.need = m.need ∧ m1.pay = m.pay ⦄ := by
+            AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length ∧ m1.pay = m.pay ⦄ := by
   unfold books.postings.trade_account_loop1.body
   split
   · rename_i hs
@@ -693,10 +511,9 @@ theorem trade_account_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U 
       have hpv : planned.val = (pl a.val s.val).toNat := by
         have := i1.hBounds
         scalar_tac
-      have ha' : a.val < accounts.val.length := ha
       apply WP.spec_bind (alloc.vec.Vec.index_usize_spec accounts a ha)
       intro a2 ha2
-      obtain ⟨x, hx, hcx, hux⟩ := accRep_get hrep.1 ha
+      obtain ⟨x, hx, hcx, hux⟩ := accRep_get hrep ha
       have ha2x : a2 = x := by rw [ha2]; exact hx
       subst ha2x
       obtain ⟨cents, hcv, hceq⟩ : ∃ cents : U64, cents.val = min (pl a.val s.val).toNat (m.cash a.val) ∧
@@ -716,116 +533,65 @@ theorem trade_account_loop1_body_spec {L : Type} (I : books.postings.Lots L) (U 
       have hi2' : i2.val = q s.val := by
         rw [hi2]; have := hq s.val hs'
         simpa [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl] using this
-      apply WP.spec_bind (buy_sleeve_spec I U hc accounts taxable lots a s cents i2 m q hi2' ha hs' hrep.1 hrep.2.1)
-      rintro ⟨r, acc1, lots1⟩ ⟨m1, g, hbuy, hr, hA1, hlen1, hL1, ht1, hn1, hp1⟩
-      have hbuy' : BuyR taxable.val q a.val s.val (min (pl a.val s.val).toNat (m.cash a.val)) m m1 g := by
+      apply WP.spec_bind (buy_sleeve_spec accounts a s cents i2 m q hi2' ha hs' hrep)
+      rintro ⟨r, acc1⟩ ⟨m1, g, hbuy, hr, hA1, hlen1, hp1⟩
+      have hbuy' : BuyR q a.val s.val (min (pl a.val s.val).toNat (m.cash a.val)) m m1 g := by
         rw [← hcv]; exact hbuy
-      have hTr1 : TrRep traded m1 := fun t ht => by rw [ht1]; exact hrep.2.2 t ht
+      have hstep : buyStepR q pl a.val s.val m m1 g := by
+        unfold buyStepR; rw [ite_eq_left hpos']; exact hbuy'
       cases g with
       | some g' =>
         subst hr
         apply (WP.spec_ok _).mpr
-        refine ⟨m1, Or.inl ⟨hs', g', ?_, rfl⟩, ⟨hA1, hL1, hTr1⟩, hlen1, hn1, hp1⟩
-        unfold buyStepR; rw [ite_eq_left hpos']
-        exact ⟨m1, some g', hbuy', rfl, rfl⟩
+        exact ⟨m1, Or.inl ⟨hs', g', hstep, rfl⟩, hA1, hlen1, hp1⟩
       | none =>
         subst hr
         simp only [FRes]
-        split
-        · rename_i hT
-          have hT' : a.val = taxable.val := by simp [hT]
-          have hl5 : s.val < traded.val.length := by simp; omega
-          apply WP.spec_bind (Array.index_usize_spec traded s hl5)
-          intro i3 hi3
-          have hi3' : i3.val = m1.trd s.val := by
-            rw [ht1, hi3]; have := hrep.2.2 s.val hs'
-            simpa [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hl5] using this
-          apply WP.spec_bind (sum_spec i3 cents)
-          rintro r1 ⟨hr1, hr1f⟩
-          rw [hi3', hcv] at hr1
-          cases r1 with
-          | Err f =>
-            have hf := hr1f f rfl
-            subst hf
-            simp only [Ledger.cents] at hr1
-            apply (WP.spec_ok _).mpr
-            refine ⟨m1, Or.inl ⟨hs', .Range, ?_, rfl⟩, ⟨hA1, hL1, hTr1⟩, hlen1, hn1, hp1⟩
-            unfold buyStepR; rw [ite_eq_left hpos']
-            refine ⟨m1, none, hbuy', ?_⟩
-            dsimp only
-            rw [ite_eq_left hT', ← hr1]
-            exact ⟨rfl, rfl⟩
-          | Ok v =>
-            simp only [Ledger.cents] at hr1
-            step with Array.update_spec traded s v hl5 as ⟨a4, ha4⟩
-            step as ⟨s1, hs1⟩
-            refine ⟨m1.setTrd s.val v.val, hs', ?_, by simp [hs1], ⟨?_, ?_, ?_⟩, hlen1, by simp [hn1], by simp [hp1]⟩
-            · unfold buyStepR; rw [ite_eq_left hpos']
-              refine ⟨m1, none, hbuy', ?_⟩
-              dsimp only
-              rw [ite_eq_left hT', ← hr1]
-              exact ⟨rfl, rfl⟩
-            · exact hA1.congr (by simp) (by simp)
-            · exact hL1.congr (by simp)
-            · rw [ha4]; apply TrRep.set hTr1 s hs' v
-              · intro j _ hj; simp [setTrd_trd, hj]
-              · simp [setTrd_trd]
-        · rename_i hT
-          have hT' : ¬ a.val = taxable.val := fun h => hT (UScalar.eq_of_val_eq h)
-          step as ⟨s1, hs1⟩
-          refine ⟨m1, hs', ?_, by simp [hs1], ⟨hA1, hL1, hTr1⟩, hlen1, hn1, hp1⟩
-          unfold buyStepR; rw [ite_eq_left hpos']
-          refine ⟨m1, none, hbuy', ?_⟩
-          dsimp only
-          rw [ite_eq_right hT']
-          exact ⟨rfl, rfl⟩
+        step as ⟨s1, hs1⟩
+        exact ⟨m1, hs', hstep, by simp [hs1], hA1, hlen1, hp1⟩
     · rename_i hpos
       have hpos' : ¬ 0 < pl a.val s.val := by rw [← hi']; simpa using hpos
       step as ⟨s1, hs1⟩
-      refine ⟨m, hs', by simp [buyStepR, hpos'], by simp [hs1], hrep, rfl, rfl⟩
+      refine ⟨m, hs', by simp [buyStepR, hpos'], by simp [hs1], hrep, rfl⟩
   · rename_i hs
     have hs' : ¬ s.val < 2 := by simpa using hs
     apply (WP.spec_ok _).mpr
-    exact ⟨m, Or.inr ⟨hs', rfl, rfl⟩, hrep, rfl, rfl, rfl⟩
+    exact ⟨m, Or.inr ⟨hs', rfl, rfl⟩, hrep, rfl, rfl⟩
 
-theorem trade_account_loop1_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_account_loop1_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ s, s < 2 → plan.val[a.val]!.val[s]!.val = pl a.val s)
     (hap : a.val < plan.val.length) (n : ℕ) :
-    ∀ (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
-      (s : Usize) (m : MS), 2 - s.val = n → a.val < accounts.val.length →
-      TRep U LInv accounts.val lots traded m →
-      books.postings.trade_account_loop1 I accounts taxable lots quote plan a traded s ⦃ res =>
-        ∃ m1, purchN taxable.val q pl a.val n s.val m m1 res.2.2.2 ∧
-          TRep U LInv res.1.val res.2.1 res.2.2.1 m1 ∧ res.1.val.length = accounts.val.length ∧
-          m1.need = m.need ∧ m1.pay = m.pay ⦄ := by
+    ∀ (accounts : alloc.vec.Vec books.postings.Account) (s : Usize) (m : MS),
+      2 - s.val = n → a.val < accounts.val.length → AccRep accounts.val m →
+      books.postings.trade_account_loop1 accounts quote plan a s ⦃ res =>
+        ∃ m1, purchN q pl a.val n s.val m m1 res.2 ∧
+          AccRep res.1.val m1 ∧ res.1.val.length = accounts.val.length ∧ m1.pay = m.pay ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-    intro accounts lots traded s m hn ha hrep
+    intro accounts s m hn ha hrep
     unfold books.postings.trade_account_loop1
     rw [loop]
-    apply WP.spec_bind (trade_account_loop1_body_spec I U hc taxable quote plan a q pl hq hpl hap
-      accounts lots traded s m ha hrep)
+    apply WP.spec_bind (trade_account_loop1_body_spec quote plan a q pl hq hpl hap accounts s m ha hrep)
     intro r hr
     cases r with
     | cont x =>
-      obtain ⟨acc1, lots1, tr1, s1⟩ := x
-      obtain ⟨m1, hs, hst, hs1, hrep1, hlen1, hn1, hp1⟩ := hr
+      obtain ⟨acc1, s1⟩ := x
+      obtain ⟨m1, hs, hst, hs1, hrep1, hlen1, hp1⟩ := hr
       have ha1 : a.val < acc1.val.length := by rw [hlen1]; exact ha
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
-      apply WP.spec_mono (ih n' (by omega) acc1 lots1 tr1 s1 m1 (by omega) ha1 hrep1)
-      rintro res ⟨m2, hm, hrep2, hlen2, hn2, hp2⟩
-      refine ⟨m2, ?_, hrep2, by rw [hlen2, hlen1], by rw [hn2, hn1], by rw [hp2, hp1]⟩
+      apply WP.spec_mono (ih n' (by omega) acc1 s1 m1 (by omega) ha1 hrep1)
+      rintro res ⟨m2, hm, hrep2, hlen2, hp2⟩
+      refine ⟨m2, ?_, hrep2, by rw [hlen2, hlen1], by rw [hp2, hp1]⟩
       rw [purchN, ite_eq_left hs]
       refine ⟨m1, none, hst, ?_⟩
       rw [← hs1]; exact hm
     | done y =>
-      obtain ⟨acc1, lots1, tr1, f⟩ := y
-      obtain ⟨m1, hd, hrep1, hlen1, hn1, hp1⟩ := hr
+      obtain ⟨acc1, f⟩ := y
+      obtain ⟨m1, hd, hrep1, hlen1, hp1⟩ := hr
       apply (WP.spec_ok _).mpr
-      refine ⟨m1, ?_, hrep1, hlen1, hn1, hp1⟩
+      refine ⟨m1, ?_, hrep1, hlen1, hp1⟩
       rcases hd with ⟨hs, g, hst, rfl⟩ | ⟨hs, rfl, rfl⟩
       · obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
         rw [purchN, ite_eq_left hs]
@@ -834,34 +600,33 @@ theorem trade_account_loop1_spec {L : Type} (I : books.postings.Lots L) (U : L �
         subst this; exact ⟨rfl, rfl⟩
 
 /-- One account's trades: the sales, and if none faulted the purchases. -/
-def tradeAccR (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) (m m' : MS)
+def tradeAccR (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (a : ℕ) (m m' : MS)
     (f : Option books.postings.Fault) : Prop :=
-  match salesN tx q pl a 2 0 m with
+  match salesN q pl a 2 0 m with
   | (m1, some g) => m' = m1 ∧ f = some g
-  | (m1, none) => purchN tx q pl a 2 0 m1 m' f
+  | (m1, none) => purchN q pl a 2 0 m1 m' f
 
-theorem trade_account_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots : L) (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize)
-    (traded : Array U64 2#usize) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m : MS)
+theorem trade_account_spec (accounts : alloc.vec.Vec books.postings.Account)
+    (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize)) (a : Usize)
+    (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m : MS)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ s, s < 2 → plan.val[a.val]!.val[s]!.val = pl a.val s)
     (hap : a.val < plan.val.length) (ha : a.val < accounts.val.length)
-    (hrep : TRep U LInv accounts.val lots traded m) :
-    books.postings.trade_account I accounts taxable lots quote plan a traded ⦃ p =>
-      ∃ m1 f, tradeAccR taxable.val q pl a.val m m1 f ∧ p.1 = FRes f ∧
-        TRep U LInv p.2.1.val p.2.2.1 p.2.2.2 m1 ∧ p.2.1.val.length = accounts.val.length ⦄ := by
+    (hrep : AccRep accounts.val m) :
+    books.postings.trade_account accounts quote plan a ⦃ p =>
+      ∃ m1 f, tradeAccR q pl a.val m m1 f ∧ p.1 = FRes f ∧
+        AccRep p.2.val m1 ∧ p.2.val.length = accounts.val.length ⦄ := by
   unfold books.postings.trade_account
-  apply WP.spec_bind (trade_account_loop0_spec I U hc taxable quote plan a q pl hq hpl hap (2 - 0#usize.val)
-    accounts lots traded 0#usize m rfl ha hrep)
-  rintro ⟨acc1, lots1, tr1, fault⟩ ⟨m1, hm, hrep1, hlen1⟩
+  apply WP.spec_bind (trade_account_loop0_spec quote plan a q pl hq hpl hap (2 - 0#usize.val)
+    accounts 0#usize m rfl ha hrep)
+  rintro ⟨acc1, fault⟩ ⟨m1, hm, hrep1, hlen1⟩
   have ha1 : a.val < acc1.val.length := by rw [hlen1]; exact ha
   cases fault with
   | none =>
     simp only at hm
-    apply WP.spec_bind (trade_account_loop1_spec I U hc taxable quote plan a q pl hq hpl hap (2 - 0#usize.val)
-      acc1 lots1 tr1 0#usize m1 rfl ha1 hrep1)
-    rintro ⟨acc2, lots2, tr2, fault1⟩ ⟨m2, hm2, hrep2, hlen2, -, -⟩
+    apply WP.spec_bind (trade_account_loop1_spec quote plan a q pl hq hpl hap (2 - 0#usize.val)
+      acc1 0#usize m1 rfl ha1 hrep1)
+    rintro ⟨acc2, fault1⟩ ⟨m2, hm2, hrep2, hlen2, -⟩
     simp only at hm2 hrep2 hlen2
     cases fault1 with
     | none =>
@@ -882,41 +647,39 @@ theorem trade_account_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ
 
 /-- The trades of accounts `a`, `a + 1`, ... of the plan, `n` of them left, in index order; the
 first fault stops them. -/
-def tradeFrom (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) :
+def tradeFrom (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) :
     ℕ → ℕ → MS → MS → Option books.postings.Fault → Prop
   | 0, _, m, m', f => m' = m ∧ f = none
   | n + 1, a, m, m', f =>
-    ∃ m1 g, tradeAccR tx q pl a m m1 g ∧
+    ∃ m1 g, tradeAccR q pl a m m1 g ∧
       match g with
-      | none => tradeFrom tx q pl n (a + 1) m1 m' f
+      | none => tradeFrom q pl n (a + 1) m1 m' f
       | some g' => m' = m1 ∧ f = some g'
 
-theorem trade_loop_body_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_loop_body_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ a s, a < plan.val.length → s < 2 → plan.val[a]!.val[s]!.val = pl a s)
-    (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
+    (accounts : alloc.vec.Vec books.postings.Account)
     (a : Usize) (m : MS) (hle : plan.val.length ≤ accounts.val.length)
-    (hrep : TRep U LInv accounts.val lots traded m) :
-    books.postings.trade_loop.body I taxable quote plan accounts lots traded a ⦃ r =>
+    (hrep : AccRep accounts.val m) :
+    books.postings.trade_loop.body quote plan accounts a ⦃ r =>
       match r with
-      | .cont (acc1, lots1, tr1, a1) =>
-          ∃ m1, a.val < plan.val.length ∧ tradeAccR taxable.val q pl a.val m m1 none ∧
-            a1.val = a.val + 1 ∧ TRep U LInv acc1.val lots1 tr1 m1 ∧
-            acc1.val.length = accounts.val.length
-      | .done (acc1, lots1, tr1, f) =>
-          ∃ m1, ((a.val < plan.val.length ∧ ∃ g, tradeAccR taxable.val q pl a.val m m1 (some g) ∧
+      | .cont (acc1, a1) =>
+          ∃ m1, a.val < plan.val.length ∧ tradeAccR q pl a.val m m1 none ∧
+            a1.val = a.val + 1 ∧ AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length
+      | .done (acc1, f) =>
+          ∃ m1, ((a.val < plan.val.length ∧ ∃ g, tradeAccR q pl a.val m m1 (some g) ∧
               f = some g) ∨ (¬ a.val < plan.val.length ∧ m1 = m ∧ f = none)) ∧
-            TRep U LInv acc1.val lots1 tr1 m1 ∧ acc1.val.length = accounts.val.length ⦄ := by
+            AccRep acc1.val m1 ∧ acc1.val.length = accounts.val.length ⦄ := by
   unfold books.postings.trade_loop.body
   simp only [alloc.vec.Vec.len]
   split
   · rename_i hlt
     have hlt' : a.val < plan.val.length := by simpa [alloc.vec.Vec.len] using hlt
-    apply WP.spec_bind (trade_account_spec I U hc accounts taxable lots quote plan a traded q pl m hq
+    apply WP.spec_bind (trade_account_spec accounts quote plan a q pl m hq
       (fun s hs => hpl a.val s hlt' hs) hlt' (by omega) hrep)
-    rintro ⟨r, acc1, lots1, tr1⟩ ⟨m1, f, hm, hr, hrep1, hlen1⟩
+    rintro ⟨r, acc1⟩ ⟨m1, f, hm, hr, hrep1, hlen1⟩
     cases f with
     | none =>
       simp only [FRes] at hr
@@ -933,38 +696,36 @@ theorem trade_loop_body_spec {L : Type} (I : books.postings.Lots L) (U : L → �
     apply (WP.spec_ok _).mpr
     exact ⟨m, Or.inr ⟨hlt', rfl, rfl⟩, hrep, rfl⟩
 
-theorem trade_loop_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (taxable : Usize) (quote : Array U64 2#usize)
+theorem trade_loop_spec (quote : Array U64 2#usize)
     (plan : alloc.vec.Vec (Array I64 2#usize)) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ a s, a < plan.val.length → s < 2 → plan.val[a]!.val[s]!.val = pl a s)
     (n : ℕ) :
-    ∀ (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (traded : Array U64 2#usize)
-      (a : Usize) (m : MS), plan.val.length - a.val = n → plan.val.length ≤ accounts.val.length →
-      TRep U LInv accounts.val lots traded m →
-      books.postings.trade_loop I accounts taxable lots quote plan traded a ⦃ res =>
-        ∃ m1, tradeFrom taxable.val q pl n a.val m m1 res.2.2.2 ∧
-          TRep U LInv res.1.val res.2.1 res.2.2.1 m1 ∧ res.1.val.length = accounts.val.length ⦄ := by
+    ∀ (accounts : alloc.vec.Vec books.postings.Account) (a : Usize) (m : MS),
+      plan.val.length - a.val = n → plan.val.length ≤ accounts.val.length →
+      AccRep accounts.val m →
+      books.postings.trade_loop accounts quote plan a ⦃ res =>
+        ∃ m1, tradeFrom q pl n a.val m m1 res.2 ∧
+          AccRep res.1.val m1 ∧ res.1.val.length = accounts.val.length ⦄ := by
   induction n using Nat.strong_induction_on with
   | _ n ih =>
-    intro accounts lots traded a m hn hle hrep
+    intro accounts a m hn hle hrep
     unfold books.postings.trade_loop
     rw [loop]
-    apply WP.spec_bind (trade_loop_body_spec I U hc taxable quote plan q pl hq hpl accounts lots traded
-      a m hle hrep)
+    apply WP.spec_bind (trade_loop_body_spec quote plan q pl hq hpl accounts a m hle hrep)
     intro r hr
     cases r with
     | cont x =>
-      obtain ⟨acc1, lots1, tr1, a1⟩ := x
+      obtain ⟨acc1, a1⟩ := x
       obtain ⟨m1, hlt, hst, ha1, hrep1, hlen1⟩ := hr
       obtain ⟨n', rfl⟩ : ∃ n', n = n' + 1 := ⟨n - 1, by omega⟩
-      apply WP.spec_mono (ih n' (by omega) acc1 lots1 tr1 a1 m1 (by omega) (by rw [hlen1]; exact hle) hrep1)
+      apply WP.spec_mono (ih n' (by omega) acc1 a1 m1 (by omega) (by rw [hlen1]; exact hle) hrep1)
       rintro res ⟨m2, hm, hrep2, hlen2⟩
       refine ⟨m2, ?_, hrep2, by rw [hlen2, hlen1]⟩
       refine ⟨m1, none, hst, ?_⟩
       rw [← ha1]; exact hm
     | done y =>
-      obtain ⟨acc1, lots1, tr1, f⟩ := y
+      obtain ⟨acc1, f⟩ := y
       obtain ⟨m1, hd, hrep1, hlen1⟩ := hr
       apply (WP.spec_ok _).mpr
       refine ⟨m1, ?_, hrep1, hlen1⟩
@@ -976,128 +737,89 @@ theorem trade_loop_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ �
 
 /-- The trades of a plan (`trade`): the accounts' trades in index order; the first fault stops
 them and what was done stands. `hle` is what the Rust needs, the plan not longer than the
-accounts. The cents traded start at nothing, so the model's `trd` starts at zero. -/
-theorem trade_spec {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ)
-    {LInv : L → Prop} (hc : LotsContract I U LInv) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots : L) (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize))
+accounts. -/
+theorem trade_spec (accounts : alloc.vec.Vec books.postings.Account)
+    (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize))
     (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m : MS)
     (hq : ∀ s, s < 2 → quote.val[s]!.val = q s)
     (hpl : ∀ a s, a < plan.val.length → s < 2 → plan.val[a]!.val[s]!.val = pl a s)
-    (hle : plan.val.length ≤ accounts.val.length) (hA : AccRep accounts.val m)
-    (hL : LotsRep U LInv lots m) (h0 : ∀ s, s < 2 → m.trd s = 0) :
-    books.postings.trade I accounts taxable lots quote plan ⦃ p =>
-      ∃ m1 f, tradeFrom taxable.val q pl plan.val.length 0 m m1 f ∧
-        (∀ t, p.1 = .Ok t → f = none ∧ TrRep t m1) ∧ (∀ g, p.1 = .Err g → f = some g) ∧
-        AccRep p.2.1.val m1 ∧ p.2.1.val.length = accounts.val.length ∧ LotsRep U LInv p.2.2 m1 ⦄ := by
+    (hle : plan.val.length ≤ accounts.val.length) (hA : AccRep accounts.val m) :
+    books.postings.trade accounts quote plan ⦃ p =>
+      ∃ m1 f, tradeFrom q pl plan.val.length 0 m m1 f ∧ p.1 = FRes f ∧
+        AccRep p.2.val m1 ∧ p.2.val.length = accounts.val.length ⦄ := by
   unfold books.postings.trade
-  have hz : TrRep (Array.repeat 2#usize 0#u64) m := by
-    intro s hs
-    rw [h0 s hs]
-    have : s = 0 ∨ s = 1 := by omega
-    rcases this with rfl | rfl <;> simp [Array.repeat_val]
-  apply WP.spec_bind (trade_loop_spec I U hc taxable quote plan q pl hq hpl plan.val.length accounts
-    lots (Array.repeat 2#usize 0#u64) 0#usize m (by simp) hle ⟨hA, hL, hz⟩)
-  rintro ⟨acc1, lots1, tr1, fault⟩ ⟨m1, hm, ⟨hA1, hL1, hT1⟩, hlen1⟩
-  simp only at hm hA1 hL1 hT1 hlen1
+  apply WP.spec_bind (trade_loop_spec quote plan q pl hq hpl plan.val.length accounts
+    0#usize m (by simp) hle hA)
+  rintro ⟨acc1, fault⟩ ⟨m1, hm, hA1, hlen1⟩
+  simp only at hm hA1 hlen1
   cases fault with
   | none =>
     apply (WP.spec_ok _).mpr
-    refine ⟨m1, none, by simpa using hm, ?_, fun g hg => (by cases hg), hA1, hlen1, hL1⟩
-    intro t ht
-    injection ht with ht; subst ht
-    exact ⟨rfl, hT1⟩
+    exact ⟨m1, none, by simpa using hm, rfl, hA1, hlen1⟩
   | some f =>
     apply (WP.spec_ok _).mpr
-    refine ⟨m1, some f, by simpa using hm, fun t ht => (by cases ht), ?_, hA1, hlen1, hL1⟩
-    intro g hg
-    injection hg with hg; subst hg; rfl
+    exact ⟨m1, some f, by simpa using hm, rfl, hA1, hlen1⟩
 
 /-! ## What the trades do, step by step -/
 
-theorem soldT_le (h c q : ℕ) : soldT h c q ≤ h := by
-  unfold soldT lotsSold
-  split
-  · exact le_rfl
-  · exact Nat.min_le_left _ _
-
 /-- What a sale of the sleeve leaves, when it pays: some units no more than were held went for
-`p`, paid as the account is paid. -/
-theorem sellM_some {tx : ℕ} {q : ℕ → ℕ} {a s c : ℕ} {m m' : MS} {p : ℕ}
-    (h : sellM tx q a s c m = (m', some p)) :
-    ∃ n, n ≤ m.held tx a s ∧ PayP (decide (a = tx)) n (q s) p ∧
-      m' = (m.setHeld tx a s (m.held tx a s - n)).addPay a s p := by
+`p`, their worth. -/
+theorem sellM_some {q : ℕ → ℕ} {a s c : ℕ} {m m' : MS} {p : ℕ}
+    (h : sellM q a s c m = (m', some p)) :
+    ∃ n, n ≤ m.units a s ∧ worthV n (q s) = some p ∧
+      m' = (m.setUnits a s (m.units a s - n)).addPay a s p := by
   unfold sellM at h
-  by_cases hT : a = tx
-  · rw [ite_eq_left hT] at h
-    injection h with h1 h2
-    injection h2 with h2
-    subst h2
-    refine ⟨soldT (m.held tx a s) c (q s), soldT_le _ _ _, ?_, h1.symm⟩
-    simp [PayP, hT]
-  · rw [ite_eq_right hT] at h
-    have hh : m.held tx a s = m.units a s := by simp [MS.held, hT]
-    rw [hh]
-    cases hsv : soldV (m.units a s) c (q s) with
-    | none => simp only [hsv] at h; simp at h
-    | some n =>
-      cases hw : worthV n (q s) with
-      | none => simp only [hsv, hw] at h; simp at h
-      | some p' =>
-        simp only [hsv, hw] at h
-        injection h with h1 h2
-        injection h2 with h2
-        subst h2
-        refine ⟨n, ?_, ?_, ?_⟩
-        · unfold soldV at hsv
-          cases hv : worthV (m.units a s) (q s) with
-          | none => rw [hv] at hsv; simp at hsv
-          | some v => rw [hv] at hsv; exact unitsSoldV_le hsv
-        · simp [PayP, hT, hw]
-        · exact h1.symm
-
-@[simp] theorem held_setTrd (tx : ℕ) (m : MS) (s t j u : ℕ) : (m.setTrd s t).held tx j u = m.held tx j u := rfl
+  cases hsv : soldV (m.units a s) c (q s) with
+  | none => simp only [hsv] at h; simp at h
+  | some n =>
+    cases hw : worthV n (q s) with
+    | none => simp only [hsv, hw] at h; simp at h
+    | some p' =>
+      simp only [hsv, hw] at h
+      injection h with h1 h2
+      injection h2 with h2
+      subst h2
+      refine ⟨n, ?_, hw, h1.symm⟩
+      unfold soldV at hsv
+      cases hv : worthV (m.units a s) (q s) with
+      | none => rw [hv] at hsv; simp at hsv
+      | some v => rw [hv] at hsv; exact unitsSoldV_le hsv
 
 /-- What one sleeve's step leaves of the units held: nothing, or a sale of no more than were
-held, paid as the account is paid, or a purchase of the units that its cents buy. -/
-def SleeveEff (taxed : Bool) (qs h h' p c : ℕ) : Prop :=
-  (h' = h ∧ p = 0 ∧ c = 0) ∨ (h' ≤ h ∧ PayP taxed (h - h') qs p ∧ c = 0) ∨
+held, paid their worth, or a purchase of the units that its cents buy. -/
+def SleeveEff (qs h h' p c : ℕ) : Prop :=
+  (h' = h ∧ p = 0 ∧ c = 0) ∨ (h' ≤ h ∧ worthV (h - h') qs = some p ∧ c = 0) ∨
     (h < h' ∧ p = 0 ∧ 0 < c ∧ unitsForV c qs = some (h' - h))
 
 /-- A step on sleeve `s` of account `a`, that was paid `p` for a sale and spent `c` on a purchase:
-the account's cash, the payments, the row of what was spent, the cents traded, and what stays. -/
-structure Eff (tx a s : ℕ) (m m1 : MS) (p c : ℕ) : Prop where
+the account's cash, the payments, the row of what was spent, and what stays. -/
+structure Eff (a s : ℕ) (m m1 : MS) (p c : ℕ) : Prop where
   cash : ∀ j, m1.cash j = if j = a then m.cash a + p - c else m.cash j
   fit : c ≤ m.cash a + p
   pay : ∀ j t, m1.pay j t = if j = a ∧ t = s then m.pay j t + p else m.pay j t
   tk : ∀ j, m1.tk j = if j = a then (if s = 0 then ((m.tk a).1 + c, (m.tk a).2)
     else ((m.tk a).1, (m.tk a).2 + c)) else m.tk j
-  trd : ∀ t, m1.trd t = if a = tx ∧ t = s then m.trd t + p + c else m.trd t
-  held : ∀ j t, ¬ (j = a ∧ t = s) → m1.held tx j t = m.held tx j t
+  held : ∀ j t, ¬ (j = a ∧ t = s) → m1.units j t = m.units j t
   units : ∀ j, j ≠ a → m1.units j = m.units j
-  lots : a ≠ tx → m1.lots = m.lots
-  need : m1.need = m.need
 
-theorem Eff.refl (tx a s : ℕ) (m : MS) : Eff tx a s m m 0 0 where
+theorem Eff.refl (a s : ℕ) (m : MS) : Eff a s m m 0 0 where
   cash j := by split <;> simp_all
   fit := by omega
   pay j t := by split <;> simp_all
   tk j := by split <;> simp_all
-  trd t := by split <;> simp_all
   held _ _ _ := rfl
   units _ _ := rfl
-  lots _ := rfl
-  need := rfl
 
-theorem saleStep_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
-    (h : saleStep tx q pl a s m = (m1, none)) :
-    (¬ pl a s < 0 ∧ m1 = m) ∨ (pl a s < 0 ∧ ∃ p, Eff tx a s m m1 p 0 ∧
-      SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m1.held tx a s) p 0) := by
+theorem saleStep_eff {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
+    (h : saleStep q pl a s m = (m1, none)) :
+    (¬ pl a s < 0 ∧ m1 = m) ∨ (pl a s < 0 ∧ ∃ p, Eff a s m m1 p 0 ∧
+      SleeveEff (q s) (m.units a s) (m1.units a s) p 0) := by
   unfold saleStep at h
   by_cases hneg : pl a s < 0
   · rw [ite_eq_left hneg] at h
     right
     refine ⟨hneg, ?_⟩
-    generalize hr : sellM tx q a s (-(pl a s)).toNat m = r at h
+    generalize hr : sellM q a s (-(pl a s)).toNat m = r at h
     obtain ⟨m', r'⟩ := r
     cases r' with
     | none => simp at h
@@ -1112,228 +834,138 @@ theorem saleStep_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a 
         have hc' : m'.cash = m.cash := by rw [hm']; simp
         have hcs' : cs = m.cash a + p := by rw [hcs, hc']
         subst hm'
-        have hsl : SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m.held tx a s - n) p 0 :=
+        have hsl : SleeveEff (q s) (m.units a s) (m.units a s - n) p 0 :=
           Or.inr (Or.inl ⟨Nat.sub_le _ _, by rwa [Nat.sub_sub_self hn], rfl⟩)
-        by_cases hT : a = tx
-        · rw [ite_eq_left hT] at h
-          have etrd : ((m.setHeld tx a s (m.held tx a s - n)).addPay a s p).trd = m.trd := by simp
-          rw [etrd] at h
-          cases hst : sumV (m.trd s) p with
-          | none => simp [hst] at h
-          | some t =>
-            rw [hst] at h
-            obtain ⟨ht, -⟩ := sumV_some hst
-            injection h with h1
-            subst h1
-            refine ⟨p, ⟨?_, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-            · intro j; simp only [setTrd_cash, setCash_cash, hcs']; simp [MS.addPay]
-            · intro j t'; simp [MS.addPay, MS.setCash, MS.setTrd]
-            · intro j; by_cases hj : j = a <;> simp [hj, MS.addPay, MS.setCash, MS.setTrd]
-            · intro t'
-              by_cases hts : t' = s
-              · subst hts; simp [setTrd_trd, hT, ht]
-              · simp [setTrd_trd, hts]
-            · intro j t' hjt; simp [held_setHeld, hjt]
-            · intro j hj; simp [setHeld_units, hT]
-            · intro hne; exact absurd hT hne
-            · simp
-            · simpa [held_setHeld] using hsl
-        · rw [ite_eq_right hT] at h
-          injection h with h1
-          subst h1
-          refine ⟨p, ⟨?_, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
-          · intro j; simp only [setCash_cash, hcs']; simp [MS.addPay]
-          · intro j t'; simp [MS.addPay, MS.setCash]
-          · intro j; by_cases hj : j = a <;> simp [hj, MS.addPay, MS.setCash]
-          · intro t'; simp [hT]
-          · intro j t' hjt; simp [held_setHeld, hjt]
-          · intro j hj; simp [setHeld_units, hT, hj]
-          · intro _; simp [setHeld_lots, hT]
-          · simp
-          · simpa [held_setHeld] using hsl
+        injection h with h1
+        subst h1
+        refine ⟨p, ⟨?_, by omega, ?_, ?_, ?_, ?_⟩, ?_⟩
+        · intro j; simp only [setCash_cash, hcs']; simp [MS.addPay]
+        · intro j t'; simp [MS.addPay, MS.setCash]
+        · intro j; by_cases hj : j = a <;> simp [hj, MS.addPay, MS.setCash]
+        · intro j t' hjt; simp [setUnits_units, hjt]
+        · intro j hj; funext t'; simp [setUnits_units, hj]
+        · simpa [setUnits_units] using hsl
   · rw [ite_eq_right hneg] at h
     left
     exact ⟨hneg, by injection h with h; exact h.symm⟩
 
-/-- A purchase's own effect, before the taxable account's cents traded are counted. -/
-structure EffB (tx a s : ℕ) (m m1 : MS) (c : ℕ) : Prop where
+/-- A purchase's own effect. -/
+structure EffB (a s : ℕ) (m m1 : MS) (c : ℕ) : Prop where
   cash : ∀ j, m1.cash j = if j = a then m.cash a - c else m.cash j
   fit : c ≤ m.cash a
   pay : m1.pay = m.pay
   tk : ∀ j, m1.tk j = if j = a then (if s = 0 then ((m.tk a).1 + c, (m.tk a).2)
     else ((m.tk a).1, (m.tk a).2 + c)) else m.tk j
-  trd : m1.trd = m.trd
-  held : ∀ j t, ¬ (j = a ∧ t = s) → m1.held tx j t = m.held tx j t
+  held : ∀ j t, ¬ (j = a ∧ t = s) → m1.units j t = m.units j t
   units : ∀ j, j ≠ a → m1.units j = m.units j
-  lots : a ≠ tx → m1.lots = m.lots
-  need : m1.need = m.need
 
-theorem EffB.eff_of_ne {tx a s : ℕ} {m m1 : MS} {c : ℕ} (h : EffB tx a s m m1 c) (hne : a ≠ tx) :
-    Eff tx a s m m1 0 c where
+theorem EffB.eff {a s : ℕ} {m m1 : MS} {c : ℕ} (h : EffB a s m m1 c) : Eff a s m m1 0 c where
   cash j := by rw [h.cash]; simp
   fit := by have := h.fit; omega
   pay j t := by rw [h.pay]; simp
   tk := h.tk
-  trd t := by rw [h.trd]; simp [hne]
   held := h.held
   units := h.units
-  lots := h.lots
-  need := h.need
 
-theorem EffB.eff_of_tx {tx a s : ℕ} {m m1 : MS} {c : ℕ} (h : EffB tx a s m m1 c) (hT : a = tx)
-    {t : ℕ} (ht : t = m1.trd s + c) : Eff tx a s m (m1.setTrd s t) 0 c where
-  cash j := by simp [h.cash]
-  fit := by have := h.fit; omega
-  pay j t := by simp [h.pay]
-  tk j := by simp [h.tk]
-  trd u := by
-    by_cases hu : u = s
-    · subst hu; simp [setTrd_trd, h.trd, hT, ht]
-    · simp [setTrd_trd, h.trd, hu]
-  held j u hju := by simp [h.held j u hju]
-  units j hj := by simp [h.units j hj]
-  lots hne := absurd hT hne
-  need := by simp [h.need]
-
-theorem EffB.refl (tx a s : ℕ) (m : MS) : EffB tx a s m m 0 where
+theorem EffB.refl (a s : ℕ) (m : MS) : EffB a s m m 0 where
   cash j := by split <;> simp_all
   fit := by omega
   pay := rfl
   tk j := by split <;> simp_all
-  trd := rfl
   held _ _ _ := rfl
   units _ _ := rfl
-  lots _ := rfl
-  need := rfl
 
-theorem bought_effB {tx a s : ℕ} {m : MS} {c u : ℕ} (hc : c ≤ m.cash a) :
-    EffB tx a s m (m.bought tx a s c u) c where
+theorem bought_effB {a s : ℕ} {m : MS} {c u : ℕ} (hc : c ≤ m.cash a) :
+    EffB a s m (m.bought a s c u) c where
   cash j := by simp [bought_cash]
   fit := hc
   pay := by simp
   tk j := by
     by_cases hj : j = a <;> by_cases hs : s = 0 <;> simp [MS.bought, MS.addSpent, hj, hs]
-  trd := by simp
-  held j t hjt := by simp [held_bought, hjt]
-  units j hj := by
-    simp only [MS.bought, addSpent_units, setCash_units, setHeld_units]
-    split
-    · rfl
-    · simp [hj]
-  lots hne := by simp [MS.bought, setHeld_lots, hne]
-  need := by simp
+  held j t hjt := by simp [bought_units, hjt]
+  units j hj := by funext t; simp [bought_units, hj]
 
-theorem buyStep_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
-    (h : buyStepR tx q pl a s m m1 none) :
-    (¬ 0 < pl a s ∧ m1 = m) ∨ (0 < pl a s ∧ ∃ c, Eff tx a s m m1 0 c ∧ c ≤ (pl a s).toNat ∧
+theorem buyStep_eff {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
+    (h : buyStepR q pl a s m m1 none) :
+    (¬ 0 < pl a s ∧ m1 = m) ∨ (0 < pl a s ∧ ∃ c, Eff a s m m1 0 c ∧ c ≤ (pl a s).toNat ∧
       (c < (pl a s).toNat → c = m.cash a) ∧
-      SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m1.held tx a s) 0 c ∧
-      m.held tx a s ≤ m1.held tx a s) := by
+      SleeveEff (q s) (m.units a s) (m1.units a s) 0 c ∧
+      m.units a s ≤ m1.units a s) := by
   unfold buyStepR at h
   by_cases hpos : 0 < pl a s
   · rw [ite_eq_left hpos] at h
     right
     refine ⟨hpos, ?_⟩
-    obtain ⟨m2, g, hbuy, hrest⟩ := h
-    cases g with
-    | some g' => simp at hrest
-    | none =>
-      dsimp only at hrest
-      generalize hcc : min (pl a s).toNat (m.cash a) = c at hbuy hrest
-      have hcle : c ≤ (pl a s).toNat := by rw [← hcc]; exact Nat.min_le_left _ _
-      have hcle2 : c ≤ m.cash a := by rw [← hcc]; exact Nat.min_le_right _ _
-      have hcex : c < (pl a s).toNat → c = m.cash a := by
-        intro hlt; rw [← hcc] at hlt ⊢; omega
-      -- the purchase itself
-      have hB : EffB tx a s m m2 c ∧ SleeveEff (decide (a = tx)) (q s) (m.held tx a s)
-          (m2.held tx a s) 0 c ∧ m.held tx a s ≤ m2.held tx a s := by
-        rcases hbuy with ⟨hz, rfl, -⟩ | ⟨-, -, -, hf⟩ | ⟨hz, hle, hT, ⟨u, hu, hu0, rfl, -⟩ | ⟨why, -, hf⟩⟩ |
-          ⟨hz, hle, hT, ⟨hn, -, hf⟩ | ⟨hn, -, hf⟩ | ⟨u, hu, hu0, htop, -, hf⟩ | ⟨u, hu, hu0, hfit, rfl, -⟩⟩
-        · subst hz
-          exact ⟨EffB.refl _ _ _ _, Or.inl ⟨rfl, rfl, rfl⟩, le_rfl⟩
-        · cases hf
-        · refine ⟨bought_effB hle, Or.inr (Or.inr ⟨?_, rfl, Nat.pos_of_ne_zero hz, ?_⟩), ?_⟩
-          · simpa [held_bought] using hu0
-          · simpa [held_bought] using hu
-          · simp [held_bought]
-        · cases hf
-        · cases hf
-        · cases hf
-        · cases hf
-        · refine ⟨bought_effB hle, Or.inr (Or.inr ⟨?_, rfl, Nat.pos_of_ne_zero hz, ?_⟩), ?_⟩
-          · simpa [held_bought] using hu0
-          · simpa [held_bought] using hu
-          · simp [held_bought]
-      obtain ⟨hB, hS, hM⟩ := hB
-      by_cases hT : a = tx
-      · rw [ite_eq_left hT] at hrest
-        cases hst : sumV (m2.trd s) c with
-        | none => rw [hst] at hrest; simp at hrest
-        | some t =>
-          rw [hst] at hrest
-          obtain ⟨ht, -⟩ := sumV_some hst
-          obtain ⟨rfl, -⟩ := hrest
-          exact ⟨c, hB.eff_of_tx hT ht, hcle, hcex, by simpa using hS, by simpa using hM⟩
-      · rw [ite_eq_right hT] at hrest
-        obtain ⟨rfl, -⟩ := hrest
-        exact ⟨c, hB.eff_of_ne hT, hcle, hcex, hS, hM⟩
+    generalize hcc : min (pl a s).toNat (m.cash a) = c at h
+    have hcle : c ≤ (pl a s).toNat := by rw [← hcc]; exact Nat.min_le_left _ _
+    have hcex : c < (pl a s).toNat → c = m.cash a := by
+      intro hlt; rw [← hcc] at hlt ⊢; omega
+    rcases h with ⟨hz, rfl, -⟩ | ⟨-, -, -, hf⟩ |
+        ⟨hz, hle, ⟨hn, -, hf⟩ | ⟨hn, -, hf⟩ | ⟨u, hu, hu0, htop, -, hf⟩ | ⟨u, hu, hu0, hfit, rfl, -⟩⟩
+    · subst hz
+      exact ⟨0, (EffB.refl _ _ _).eff, hcle, hcex, Or.inl ⟨rfl, rfl, rfl⟩, le_rfl⟩
+    · cases hf
+    · cases hf
+    · cases hf
+    · cases hf
+    · refine ⟨c, (bought_effB hle).eff, hcle, hcex, Or.inr (Or.inr ⟨?_, rfl, Nat.pos_of_ne_zero hz, ?_⟩), ?_⟩
+      · simpa [bought_units] using hu0
+      · simpa [bought_units] using hu
+      · simp [bought_units]
   · rw [ite_eq_right hpos] at h
     left
     exact ⟨hpos, h.1⟩
 
-theorem saleStep_eff' {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
-    (h : saleStep tx q pl a s m = (m1, none)) :
-    ∃ p, Eff tx a s m m1 p 0 ∧
-      SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m1.held tx a s) p 0 ∧
+theorem saleStep_eff' {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
+    (h : saleStep q pl a s m = (m1, none)) :
+    ∃ p, Eff a s m m1 p 0 ∧
+      SleeveEff (q s) (m.units a s) (m1.units a s) p 0 ∧
       (¬ pl a s < 0 → p = 0 ∧ m1 = m) := by
   rcases saleStep_eff h with ⟨hn, rfl⟩ | ⟨hn, p, hE, hS⟩
-  · exact ⟨0, Eff.refl _ _ _ _, Or.inl ⟨rfl, rfl, rfl⟩, fun _ => ⟨rfl, rfl⟩⟩
+  · exact ⟨0, Eff.refl _ _ _, Or.inl ⟨rfl, rfl, rfl⟩, fun _ => ⟨rfl, rfl⟩⟩
   · exact ⟨p, hE, hS, fun h' => absurd hn h'⟩
 
-theorem buyStep_eff' {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
-    (h : buyStepR tx q pl a s m m1 none) :
-    ∃ c, Eff tx a s m m1 0 c ∧
-      SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m1.held tx a s) 0 c ∧
+theorem buyStep_eff' {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a s : ℕ} {m m1 : MS}
+    (h : buyStepR q pl a s m m1 none) :
+    ∃ c, Eff a s m m1 0 c ∧
+      SleeveEff (q s) (m.units a s) (m1.units a s) 0 c ∧
       c ≤ (pl a s).toNat ∧ (c < (pl a s).toNat → c = m.cash a) ∧
-      (¬ 0 < pl a s → c = 0 ∧ m1 = m) ∧ m.held tx a s ≤ m1.held tx a s := by
+      (¬ 0 < pl a s → c = 0 ∧ m1 = m) ∧ m.units a s ≤ m1.units a s := by
   rcases buyStep_eff h with ⟨hn, rfl⟩ | ⟨hn, c, hE, hc1, hc2, hS, hM⟩
-  · exact ⟨0, Eff.refl _ _ _ _, Or.inl ⟨rfl, rfl, rfl⟩, Nat.zero_le _, fun h => absurd h (by omega),
+  · exact ⟨0, Eff.refl _ _ _, Or.inl ⟨rfl, rfl, rfl⟩, Nat.zero_le _, fun h => absurd h (by omega),
       fun _ => ⟨rfl, rfl⟩, le_rfl⟩
   · exact ⟨c, hE, hS, hc1, hc2, fun h' => absurd hn h', hM⟩
 
 /-- Everything one account's trades (with no fault) did, as numbers: what the sale of each
 sleeve paid (`p0`, `p1`), what the purchase of each spent (`c0`, `c1`). -/
-def AccEff (tx a : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m m' : MS) : Prop :=
+def AccEff (a : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m m' : MS) : Prop :=
   ∃ p0 p1 c0 c1 : ℕ,
     (∀ j, m'.cash j = if j = a then m.cash a + (p0 + p1) - (c0 + c1) else m.cash j) ∧
     c0 + c1 ≤ m.cash a + (p0 + p1) ∧
     (∀ j t, m'.pay j t = if j = a then m.pay j t + (if t = 0 then p0 else if t = 1 then p1 else 0)
       else m.pay j t) ∧
     (∀ j, m'.tk j = if j = a then ((m.tk a).1 + c0, (m.tk a).2 + c1) else m.tk j) ∧
-    (∀ t, m'.trd t = m.trd t + if a = tx then
-      (if t = 0 then p0 + c0 else if t = 1 then p1 + c1 else 0) else 0) ∧
-    (∀ j t, j ≠ a → m'.held tx j t = m.held tx j t) ∧
-    (∀ j, j ≠ a → m'.units j = m.units j) ∧ (a ≠ tx → m'.lots = m.lots) ∧
+    (∀ j, j ≠ a → m'.units j = m.units j) ∧
     (∀ s, s < 2 →
-      SleeveEff (decide (a = tx)) (q s) (m.held tx a s) (m'.held tx a s)
+      SleeveEff (q s) (m.units a s) (m'.units a s)
         (if s = 0 then p0 else p1) (if s = 0 then c0 else c1) ∧
-      (0 ≤ pl a s → (if s = 0 then p0 else p1) = 0 ∧ m.held tx a s ≤ m'.held tx a s) ∧
+      (0 ≤ pl a s → (if s = 0 then p0 else p1) = 0 ∧ m.units a s ≤ m'.units a s) ∧
       (pl a s ≤ 0 → (if s = 0 then c0 else c1) = 0) ∧
       (if s = 0 then c0 else c1) ≤ (pl a s).toNat ∧
       ((if s = 0 then c0 else c1) < (pl a s).toNat → m'.cash a = 0))
 
-theorem salesN_two {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
-    (h : salesN tx q pl a 2 0 m = (m', none)) :
-    ∃ mA, saleStep tx q pl a 0 m = (mA, none) ∧ saleStep tx q pl a 1 mA = (m', none) := by
+theorem salesN_two {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
+    (h : salesN q pl a 2 0 m = (m', none)) :
+    ∃ mA, saleStep q pl a 0 m = (mA, none) ∧ saleStep q pl a 1 mA = (m', none) := by
   simp only [salesN, show (0 : ℕ) < 2 from by omega, show (1 : ℕ) < 2 from by omega, ite_true] at h
-  generalize hsa : saleStep tx q pl a 0 m = r at h
+  generalize hsa : saleStep q pl a 0 m = r at h
   obtain ⟨mA, f⟩ := r
   cases f with
   | some g => simp at h
   | none =>
     refine ⟨mA, rfl, ?_⟩
     dsimp only at h
-    generalize hsb : saleStep tx q pl a 1 mA = r2 at h
+    generalize hsb : saleStep q pl a 1 mA = r2 at h
     obtain ⟨mB, f2⟩ := r2
     cases f2 with
     | some g => simp at h
@@ -1342,9 +974,9 @@ theorem salesN_two {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : 
       simp at h
       rw [← h]
 
-theorem purchN_two {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
-    (h : purchN tx q pl a 2 0 m m' none) :
-    ∃ mC, buyStepR tx q pl a 0 m mC none ∧ buyStepR tx q pl a 1 mC m' none := by
+theorem purchN_two {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
+    (h : purchN q pl a 2 0 m m' none) :
+    ∃ mC, buyStepR q pl a 0 m mC none ∧ buyStepR q pl a 1 mC m' none := by
   simp only [purchN, show (0 : ℕ) < 2 from by omega, show (1 : ℕ) < 2 from by omega, ite_true] at h
   obtain ⟨mC, g, hb, h⟩ := h
   cases g with
@@ -1360,10 +992,10 @@ theorem purchN_two {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : 
       simp at h2
       rw [h2]; exact hb2
 
-theorem tradeAcc_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
-    (h : tradeAccR tx q pl a m m' none) : AccEff tx a q pl m m' := by
+theorem tradeAcc_eff {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a : ℕ} {m m' : MS}
+    (h : tradeAccR q pl a m m' none) : AccEff a q pl m m' := by
   unfold tradeAccR at h
-  generalize hsl : salesN tx q pl a 2 0 m = r at h
+  generalize hsl : salesN q pl a 2 0 m = r at h
   obtain ⟨mB, f⟩ := r
   cases f with
   | some g => simp at h
@@ -1384,7 +1016,7 @@ theorem tradeAcc_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a 
     have cD : m'.cash a = m.cash a + p0 + p1 - c0 - c1 := by simp [E3.cash, cC]
     have f3' : c1 ≤ m.cash a + p0 + p1 - c0 := by rw [← cC]; simpa using E3.fit
     have f2' : c0 ≤ m.cash a + p0 + p1 := by rw [← cB]; simpa using E2.fit
-    refine ⟨p0, p1, c0, c1, ?_, by omega, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨p0, p1, c0, c1, ?_, by omega, ?_, ?_, ?_, ?_⟩
     · intro j
       by_cases hj : j = a
       · subst hj; rw [cD]; simp; omega
@@ -1396,21 +1028,13 @@ theorem tradeAcc_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a 
       by_cases hj : j = a
       · subst hj; simp [E3.tk, E2.tk, E1.tk, E0.tk]
       · simp [E3.tk, E2.tk, E1.tk, E0.tk, hj]
-    · intro t
-      by_cases hT : a = tx <;> by_cases ht0 : t = 0 <;> by_cases ht1 : t = 1 <;>
-        simp [E3.trd, E2.trd, E1.trd, E0.trd, hT, ht0, ht1] <;> omega
-    · intro j t hj
-      rw [E3.held j t (by simp [hj]), E2.held j t (by simp [hj]), E1.held j t (by simp [hj]),
-        E0.held j t (by simp [hj])]
     · intro j hj
       rw [E3.units j hj, E2.units j hj, E1.units j hj, E0.units j hj]
-    · intro hne
-      rw [E3.lots hne, E2.lots hne, E1.lots hne, E0.lots hne]
     · intro s hs
       have hcase : s = 0 ∨ s = 1 := by omega
       rcases hcase with rfl | rfl
-      · have hh : m'.held tx a 0 = mC.held tx a 0 := E3.held a 0 (by simp)
-        have hh2 : mB.held tx a 0 = mA.held tx a 0 := E1.held a 0 (by simp)
+      · have hh : m'.units a 0 = mC.units a 0 := E3.held a 0 (by simp)
+        have hh2 : mB.units a 0 = mA.units a 0 := E1.held a 0 (by simp)
         simp only [↓reduceIte]
         rcases lt_trichotomy (pl a 0) 0 with hl | hl | hl
         · obtain ⟨hc0, hCB⟩ := z2 (by omega)
@@ -1428,9 +1052,8 @@ theorem tradeAcc_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a 
           refine ⟨?_, fun _ => ⟨rfl, by rw [hh]; rw [hh2] at M2; exact M2⟩, fun h => by omega, k2, fun hlt => ?_⟩
           · rw [hh]; rw [hh2] at S2; exact S2
           · have := x2 hlt; omega
-      · have hh : m'.held tx a 1 = mC.held tx a 1 ∨ True := Or.inr trivial
-        have hh2 : mC.held tx a 1 = mB.held tx a 1 := E2.held a 1 (by simp)
-        have hh0 : mA.held tx a 1 = m.held tx a 1 := E0.held a 1 (by simp)
+      · have hh2 : mC.units a 1 = mB.units a 1 := E2.held a 1 (by simp)
+        have hh0 : mA.units a 1 = m.units a 1 := E0.held a 1 (by simp)
         have n10 : ¬ (1 : ℕ) = 0 := by omega
         simp only [n10, ↓reduceIte]
         rcases lt_trichotomy (pl a 1) 0 with hl | hl | hl
@@ -1454,50 +1077,38 @@ theorem tradeAcc_eff {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {a 
 
 /-- What account `j` did, from the start `m0` to `m`: the sales paid `p0`, `p1`, the purchases
 spent `c0`, `c1`. -/
-def RowL (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m0 m : MS) (j : ℕ) : Prop :=
+def RowL (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m0 m : MS) (j : ℕ) : Prop :=
   ∃ p0 p1 c0 c1 : ℕ,
     m.cash j + (c0 + c1) = m0.cash j + (p0 + p1) ∧ c0 + c1 ≤ m0.cash j + (p0 + p1) ∧
     m.pay j 0 = p0 ∧ m.pay j 1 = p1 ∧ m.tk j = (c0, c1) ∧
     ∀ s, s < 2 →
-      SleeveEff (decide (j = tx)) (q s) (m0.held tx j s) (m.held tx j s)
+      SleeveEff (q s) (m0.units j s) (m.units j s)
         (if s = 0 then p0 else p1) (if s = 0 then c0 else c1) ∧
-      (0 ≤ pl j s → (if s = 0 then p0 else p1) = 0 ∧ m0.held tx j s ≤ m.held tx j s) ∧
+      (0 ≤ pl j s → (if s = 0 then p0 else p1) = 0 ∧ m0.units j s ≤ m.units j s) ∧
       (pl j s ≤ 0 → (if s = 0 then c0 else c1) = 0) ∧
       (if s = 0 then c0 else c1) ≤ (pl j s).toNat ∧
       ((if s = 0 then c0 else c1) < (pl j s).toNat → m.cash j = 0)
 
 /-- The state after the first `k` accounts' trades. -/
-structure TI (tx : ℕ) (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m0 : MS) (k : ℕ) (m : MS) : Prop where
+structure TI (q : ℕ → ℕ) (pl : ℕ → ℕ → ℤ) (m0 : MS) (k : ℕ) (m : MS) : Prop where
   rest : ∀ j, k ≤ j → m.cash j = m0.cash j ∧ m.units j = m0.units j ∧ m.pay j = m0.pay j ∧
     m.tk j = m0.tk j
-  rows : ∀ j, j < k → RowL tx q pl m0 m j
-  lots : tx ≥ k → m.lots = m0.lots ∧ m.trd = m0.trd
-  trd : ∀ t, t < 2 → m.trd t = m.pay tx t + (if t = 0 then (m.tk tx).1 else (m.tk tx).2)
+  rows : ∀ j, j < k → RowL q pl m0 m j
 
-theorem TI.start {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} (hp : ∀ j t, m0.pay j t = 0)
-    (hk : ∀ j, m0.tk j = (0, 0)) (ht : ∀ t, m0.trd t = 0) : TI tx q pl m0 0 m0 where
+theorem TI.start {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} : TI q pl m0 0 m0 where
   rest _ _ := ⟨rfl, rfl, rfl, rfl⟩
   rows j hj := absurd hj (by omega)
-  lots _ := ⟨rfl, rfl⟩
-  trd t _ := by rw [ht, hp, hk]; split <;> rfl
 
-theorem TI.step {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} (hp : ∀ j t, m0.pay j t = 0)
-    (hk : ∀ j, m0.tk j = (0, 0)) {k : ℕ} {m m' : MS} (hI : TI tx q pl m0 k m)
-    (h : tradeAccR tx q pl k m m' none) : TI tx q pl m0 (k + 1) m' := by
-  obtain ⟨p0, p1, c0, c1, hcash, hfit, hpay, htk, htrd, hheld, hunits, hlots, hsl⟩ := tradeAcc_eff h
+theorem TI.step {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} (hp : ∀ j t, m0.pay j t = 0)
+    (hk : ∀ j, m0.tk j = (0, 0)) {k : ℕ} {m m' : MS} (hI : TI q pl m0 k m)
+    (h : tradeAccR q pl k m m' none) : TI q pl m0 (k + 1) m' := by
+  obtain ⟨p0, p1, c0, c1, hcash, hfit, hpay, htk, hunits, hsl⟩ := tradeAcc_eff h
   obtain ⟨r1, r2, r3, r4⟩ := hI.rest k le_rfl
   have hpk : ∀ t, m.pay k t = 0 := fun t => by rw [r3, hp]
   have htk0 : m.tk k = (0, 0) := by rw [r4, hk]
   have hcm : m.cash k = m0.cash k := r1
-  have hheld0 : ∀ s, s < 2 → m.held tx k s = m0.held tx k s := by
-    intro s hs
-    unfold MS.held
-    by_cases hT : k = tx
-    · simp only [hT, ite_true]
-      exact (hI.lots (by omega)).1 ▸ rfl
-    · simp only [hT, ite_false]
-      rw [r2]
-  refine ⟨?_, ?_, ?_, ?_⟩
+  have hheld0 : ∀ s, m.units k s = m0.units k s := fun s => by rw [r2]
+  refine ⟨?_, ?_⟩
   · intro j hj
     have hjk : j ≠ k := by omega
     obtain ⟨e1, e2, e3, e4⟩ := hI.rest j (by omega)
@@ -1517,7 +1128,7 @@ theorem TI.step {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS
       · rw [htk j]; simp [htk0]
       · intro s hs
         have := hsl s hs
-        rw [hheld0 s hs] at this
+        rw [hheld0 s] at this
         exact this
     · obtain ⟨q0, q1, d0, d1, g1, g2, g3, g4, g5, g6⟩ := hI.rows j (by omega)
       refine ⟨q0, q1, d0, d1, ?_, g2, ?_, ?_, ?_, ?_⟩
@@ -1527,31 +1138,15 @@ theorem TI.step {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS
       · rw [htk j, ite_eq_right hjk]; exact g5
       · intro s hs
         obtain ⟨u1, u2, u3, u4, u5⟩ := g6 s hs
-        refine ⟨?_, fun h0 => ⟨(u2 h0).1, by rw [hheld j s hjk]; exact (u2 h0).2⟩, u3, u4, ?_⟩
-        · rw [hheld j s hjk]; exact u1
+        have hu : m'.units j s = m.units j s := by rw [hunits j hjk]
+        refine ⟨?_, fun h0 => ⟨(u2 h0).1, by rw [hu]; exact (u2 h0).2⟩, u3, u4, ?_⟩
+        · rw [hu]; exact u1
         · intro hlt; rw [hcash j, ite_eq_right hjk]; exact u5 hlt
-  · intro hT
-    have hne : k ≠ tx := by omega
-    obtain ⟨l1, l2⟩ := hI.lots (by omega)
-    refine ⟨?_, ?_⟩
-    · rw [hlots hne, l1]
-    · funext t; rw [htrd t, l2]; simp [hne]
-  · intro t ht
-    rw [htrd t, hpay tx t, htk tx]
-    have := hI.trd t ht
-    by_cases hT : k = tx
-    · subst hT
-      rcases (by omega : t = 0 ∨ t = 1) with rfl | rfl
-      · simp at this ⊢; omega
-      · simp at this ⊢; omega
-    · have hT' : ¬ tx = k := fun h => hT h.symm
-      simp only [hT', ite_false, hT]
-      simpa using this
 
-theorem tradeFrom_ti {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} (hp : ∀ j t, m0.pay j t = 0)
+theorem tradeFrom_ti {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0 : MS} (hp : ∀ j t, m0.pay j t = 0)
     (hk : ∀ j, m0.tk j = (0, 0)) :
-    ∀ (n k : ℕ) (m m' : MS), TI tx q pl m0 k m → tradeFrom tx q pl n k m m' none →
-      TI tx q pl m0 (k + n) m' := by
+    ∀ (n k : ℕ) (m m' : MS), TI q pl m0 k m → tradeFrom q pl n k m m' none →
+      TI q pl m0 (k + n) m' := by
   intro n
   induction n with
   | zero =>
@@ -1570,17 +1165,14 @@ theorem tradeFrom_ti {tx : ℕ} {q : ℕ → ℕ} {pl : ℕ → ℕ → ℤ} {m0
 /-- The plan's entry for sleeve `s` of account `j`. -/
 def planAt (plan : alloc.vec.Vec (Array I64 2#usize)) (j s : ℕ) : ℤ := plan.val[j]!.val[s]!.val
 
-/-- What a successful `trade` does (see `trade_laws`), for the accounts `A'`, the lots `lots'` and the
-cents traded `t` it returned. -/
-def TradeOkWith {L : Type} (U : L → ℕ → ℕ) (taxable : Usize)
-    (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (quote : Array U64 2#usize)
-    (plan : alloc.vec.Vec (Array I64 2#usize)) (A' : alloc.vec.Vec books.postings.Account) (lots' : L)
-    (t : Array U64 2#usize) (paid spent : ℕ → ℕ → ℕ) : Prop :=
+/-- What a successful `trade` does (see `trade_laws`), for the accounts `A'` it returned. -/
+def TradeOkWith (accounts : alloc.vec.Vec books.postings.Account) (quote : Array U64 2#usize)
+    (plan : alloc.vec.Vec (Array I64 2#usize)) (A' : alloc.vec.Vec books.postings.Account)
+    (paid spent : ℕ → ℕ → ℕ) : Prop :=
   A'.val.length = accounts.val.length ∧
       (∀ j, plan.val.length ≤ j → j < accounts.val.length →
         cashAt A'.val j = cashAt accounts.val j ∧
         ∀ s < 2, unitsOf A'.val j s = unitsOf accounts.val j s) ∧
-      (plan.val.length ≤ taxable.val → ∀ s < 2, U lots' s = U lots s) ∧
       (∀ j < plan.val.length, cashAt A'.val j + (spent j 0 + spent j 1) =
           cashAt accounts.val j + (paid j 0 + paid j 1)) ∧
         (∀ j < plan.val.length, ∀ s < 2,
@@ -1591,28 +1183,21 @@ def TradeOkWith {L : Type} (U : L → ℕ → ℕ) (taxable : Usize)
           cashAt accounts.val j ≤ cashAt A'.val j) ∧
         (∀ j < plan.val.length, planAt plan j 0 = 0 → planAt plan j 1 = 0 →
           cashAt A'.val j = cashAt accounts.val j ∧ ∀ s < 2,
-            heldAt U taxable.val A'.val lots' j s = heldAt U taxable.val accounts.val lots j s) ∧
-        (∀ s < 2, t.val[s]!.val =
-          if taxable.val < plan.val.length then paid taxable.val s + spent taxable.val s else 0) ∧
+            unitsOf A'.val j s = unitsOf accounts.val j s) ∧
         (∀ j < plan.val.length, ∀ s < 2,
-          (heldAt U taxable.val A'.val lots' j s = heldAt U taxable.val accounts.val lots j s ∧
-              paid j s = 0 ∧ spent j s = 0) ∨
-          (heldAt U taxable.val A'.val lots' j s ≤ heldAt U taxable.val accounts.val lots j s ∧
-              PayP (decide (j = taxable.val))
-                (heldAt U taxable.val accounts.val lots j s - heldAt U taxable.val A'.val lots' j s)
-                (quoteAt quote s) (paid j s) ∧ spent j s = 0) ∨
-          (heldAt U taxable.val accounts.val lots j s < heldAt U taxable.val A'.val lots' j s ∧
+          (unitsOf A'.val j s = unitsOf accounts.val j s ∧ paid j s = 0 ∧ spent j s = 0) ∨
+          (unitsOf A'.val j s ≤ unitsOf accounts.val j s ∧
+              worthV (unitsOf accounts.val j s - unitsOf A'.val j s) (quoteAt quote s) =
+                some (paid j s) ∧ spent j s = 0) ∨
+          (unitsOf accounts.val j s < unitsOf A'.val j s ∧
               paid j s = 0 ∧ 0 < spent j s ∧
               unitsForV (spent j s) (quoteAt quote s) =
-                some (heldAt U taxable.val A'.val lots' j s -
-                  heldAt U taxable.val accounts.val lots j s)))
+                some (unitsOf A'.val j s - unitsOf accounts.val j s)))
 
 /-- `TradeOkWith` for some `paid` and `spent`. -/
-def TradeOk {L : Type} (U : L → ℕ → ℕ) (taxable : Usize)
-    (accounts : alloc.vec.Vec books.postings.Account) (lots : L) (quote : Array U64 2#usize)
-    (plan : alloc.vec.Vec (Array I64 2#usize)) (A' : alloc.vec.Vec books.postings.Account) (lots' : L)
-    (t : Array U64 2#usize) : Prop :=
-  ∃ paid spent : ℕ → ℕ → ℕ, TradeOkWith U taxable accounts lots quote plan A' lots' t paid spent
+def TradeOk (accounts : alloc.vec.Vec books.postings.Account) (quote : Array U64 2#usize)
+    (plan : alloc.vec.Vec (Array I64 2#usize)) (A' : alloc.vec.Vec books.postings.Account) : Prop :=
+  ∃ paid spent : ℕ → ℕ → ℕ, TradeOkWith accounts quote plan A' paid spent
 
 /-- What a successful `trade` does, in plain terms. The accounts are indexed as the plan is; for
 each account in the plan there are the cents `paid j s` its sale of sleeve `s` paid (nothing
@@ -1621,57 +1206,54 @@ the entry is positive):
 * (a) the cash after, plus what the purchases spent, is the cash before plus what the sales paid;
 * (b) a purchase spends no more than its planned cents, and less only when no cash is left; with
   no purchase planned the cash does not fall;
-* (c) an account whose row is zero is untouched, cash and shares;
-* (d) the cents traded are the taxable account's sales paid and purchases spent, sleeve by
-  sleeve (none when the taxable account is not in the plan);
-* (e) a sleeve's shares are as they were; or fewer, by the shares the sale paid for, as the
-  account is paid for them; or more, by the shares the purchase's cents buy.
-The accounts beyond the plan, and the lots when the taxable account is beyond it, are untouched. -/
-theorem trade_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ) {LInv : L → Prop} (hc : LotsContract I U LInv)
-    (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize) (lots : L) (hLI : LInv lots)
+* (c) an account whose row is zero is untouched, cash and units;
+* (d) a sleeve's units are as they were; or fewer, by the units the sale paid the worth of; or
+  more, by the units the purchase's cents buy.
+The accounts beyond the plan are untouched. -/
+theorem trade_laws (accounts : alloc.vec.Vec books.postings.Account)
     (quote : Array U64 2#usize) (plan : alloc.vec.Vec (Array I64 2#usize))
     (hle : plan.val.length ≤ accounts.val.length) :
-    books.postings.trade I accounts taxable lots quote plan ⦃ p => LInv p.2.2 ∧ ∀ t, p.1 = .Ok t →
-      TradeOk U taxable accounts lots quote plan p.2.1 p.2.2 t ⦄ := by
+    books.postings.trade accounts quote plan ⦃ p => p.1 = .Ok () →
+      TradeOk accounts quote plan p.2 ⦄ := by
   unfold TradeOk TradeOkWith
-  have hA0 := mStart_accRep U accounts.val lots 0
-  have hL0 := mStart_lotsRep U accounts.val lots hLI 0
-  apply WP.spec_mono (trade_spec I U hc accounts taxable lots quote plan (quoteAt quote) (planAt plan)
-    (mStart U accounts.val lots 0) (fun s _ => rfl) (fun a s _ _ => rfl) hle hA0 hL0 (fun s _ => rfl))
-  rintro ⟨r, A', lots'⟩ ⟨m1, f, hm, hT, -, hA, hlen, hL⟩
-  refine ⟨hL.inv, fun t ht => ?_⟩
-  obtain ⟨hf, hTr⟩ := hT t ht
+  have hA0 := mStart_accRep accounts.val
+  apply WP.spec_mono (trade_spec accounts quote plan (quoteAt quote) (planAt plan)
+    (mStart accounts.val) (fun s _ => rfl) (fun a s _ _ => rfl) hle hA0)
+  rintro ⟨r, A'⟩ ⟨m1, f, hm, hr, hA, hlen⟩ hok
+  have hf : f = none := by
+    simp only at hr hok
+    rw [hr] at hok
+    cases f with
+    | none => rfl
+    | some g => simp [FRes] at hok
   subst hf
-  have hTI : TI taxable.val (quoteAt quote) (planAt plan) (mStart U accounts.val lots 0)
-      (0 + plan.val.length) m1 :=
-    tradeFrom_ti (fun _ _ => rfl) (fun _ => rfl) plan.val.length 0 _ m1
-      (TI.start (fun _ _ => rfl) (fun _ => rfl) (fun _ => rfl)) hm
+  have hTI : TI (quoteAt quote) (planAt plan) (mStart accounts.val) (0 + plan.val.length) m1 :=
+    tradeFrom_ti (fun _ _ => rfl) (fun _ => rfl) plan.val.length 0 _ m1 TI.start hm
   rw [Nat.zero_add] at hTI
   have hc1 : ∀ j, j < accounts.val.length → cashAt A'.val j = m1.cash j := fun j hj =>
     cashAt_rep hA (by rw [hlen]; exact hj)
-  have hc0 : ∀ j, j < accounts.val.length → cashAt accounts.val j = (mStart U accounts.val lots 0).cash j :=
+  have hc0 : ∀ j, j < accounts.val.length → cashAt accounts.val j = (mStart accounts.val).cash j :=
     fun j hj => cashAt_rep hA0 hj
-  have hh1 : ∀ j s, j < accounts.val.length → s < 2 →
-      heldAt U taxable.val A'.val lots' j s = m1.held taxable.val j s := fun j s hj hs =>
-    (heldAt_rep hA hL (by rw [hlen]; exact hj) hs).symm
+  have hh1 : ∀ j s, j < accounts.val.length → s < 2 → unitsOf A'.val j s = m1.units j s :=
+    fun j s hj hs => unitsOf_rep hA (by rw [hlen]; exact hj) hs
   have hh0 : ∀ j s, j < accounts.val.length → s < 2 →
-      heldAt U taxable.val accounts.val lots j s = (mStart U accounts.val lots 0).held taxable.val j s :=
-    fun j s _ hs => (heldAt_start U _ _ _ _ _ _ hs).symm
+      unitsOf accounts.val j s = (mStart accounts.val).units j s :=
+    fun j s hj hs => unitsOf_rep hA0 hj hs
   obtain ⟨paid, hpaid⟩ : ∃ paid : ℕ → ℕ → ℕ, ∀ j s, paid j s = if s = 0 then m1.pay j 0 else m1.pay j 1 :=
     ⟨_, fun _ _ => rfl⟩
   obtain ⟨spent, hspent⟩ : ∃ spent : ℕ → ℕ → ℕ,
       ∀ j s, spent j s = if s = 0 then (m1.tk j).1 else (m1.tk j).2 := ⟨_, fun _ _ => rfl⟩
   have hcash : ∀ j, j < plan.val.length →
-      m1.cash j + (spent j 0 + spent j 1) = (mStart U accounts.val lots 0).cash j + (paid j 0 + paid j 1) := by
+      m1.cash j + (spent j 0 + spent j 1) = (mStart accounts.val).cash j + (paid j 0 + paid j 1) := by
     intro j hj
     obtain ⟨p0, p1, c0, c1, e1, e2, e3, e4, e5, e6⟩ := hTI.rows j hj
     simp only [hpaid, hspent, ↓reduceIte, e3, e4, e5, show (1 : ℕ) ≠ 0 from by omega]
     omega
   have row : ∀ j, j < plan.val.length → ∀ s, s < 2 →
-      SleeveEff (decide (j = taxable.val)) (quoteAt quote s) ((mStart U accounts.val lots 0).held taxable.val j s)
-        (m1.held taxable.val j s) (paid j s) (spent j s) ∧
+      SleeveEff (quoteAt quote s) ((mStart accounts.val).units j s)
+        (m1.units j s) (paid j s) (spent j s) ∧
       (0 ≤ planAt plan j s → paid j s = 0 ∧
-        (mStart U accounts.val lots 0).held taxable.val j s ≤ m1.held taxable.val j s) ∧
+        (mStart accounts.val).units j s ≤ m1.units j s) ∧
       (planAt plan j s ≤ 0 → spent j s = 0) ∧ spent j s ≤ (planAt plan j s).toNat ∧
       (spent j s < (planAt plan j s).toNat → m1.cash j = 0) := by
     intro j hj s hs
@@ -1680,15 +1262,11 @@ theorem trade_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ
     rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl
     · simpa [hpaid, hspent, e3, e4, e5] using this
     · simpa [hpaid, hspent, e3, e4, e5] using this
-  refine ⟨paid, spent, hlen, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨paid, spent, hlen, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro j hj hja
     obtain ⟨e1, e2, -, -⟩ := hTI.rest j hj
     refine ⟨by rw [hc1 j hja, hc0 j hja, e1], fun s hs => ?_⟩
-    rw [unitsOf_rep hA (by rw [hlen]; exact hja) hs, unitsOf_rep hA0 hja hs, e2]
-  · intro hj s hs
-    obtain ⟨e1, e2⟩ := hTI.lots hj
-    rw [hL s hs, e1]
-    exact (hL0 s hs).symm
+    rw [hh1 j s hja hs, hh0 j s hja hs, e2]
   · intro j hj
     have hja : j < accounts.val.length := by omega
     rw [hc1 j hja, hc0 j hja]; exact hcash j hj
@@ -1720,14 +1298,6 @@ theorem trade_laws {L : Type} (I : books.postings.Lots L) (U : L → ℕ → ℕ
     · exact k
     · exact (le_antisymm k k2')
     · omega
-  · intro s hs
-    by_cases hT : taxable.val < plan.val.length
-    · simp only [hT, ite_true]
-      rw [hTr s hs, hTI.trd s hs, hpaid, hspent]
-      rcases (by omega : s = 0 ∨ s = 1) with rfl | rfl <;> simp
-    · simp only [hT, ite_false]
-      obtain ⟨e1, e2⟩ := hTI.lots (by omega)
-      rw [hTr s hs, e2]; rfl
   · intro j hj s hs
     have hja : j < accounts.val.length := by omega
     rw [hh1 j s hja hs, hh0 j s hja hs]

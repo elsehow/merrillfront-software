@@ -56,13 +56,6 @@ pub struct Account {
 
 /// The taxable account's lots, one book for each of the stock and bond sleeves.
 pub trait Lots {
-    /// The cents a sale of the whole sleeve at `quote` pays: `worth` of all the
-    /// units it holds, rounded once.
-    fn worth(&self, sleeve: usize, quote: u64) -> u64;
-    /// Sell about `cents` of a sleeve at `quote`, or all of it when `full`,
-    /// and give the cash of the trade: `worth` of the units sold.
-    fn sell(&mut self, sleeve: usize, cents: u64, quote: u64, full: bool) -> u64;
-    fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str>;
     /// Sell the listed lots of a sleeve at `quote`, each a sale of its own, and
     /// give the cash of the trades: each lot's `worth` of the units it gave,
     /// added up. `None` if the list was not met as given; the sales made stay.
@@ -329,23 +322,14 @@ fn value_of(
 /// Sell about `cents` of one sleeve and give the cents it paid, at least
 /// `cents` unless the sleeve ran out. All of it goes when `cents` reach its
 /// value.
-fn sell_sleeve<L: Lots>(
+fn sell_sleeve(
     accounts: &mut Vec<Account>,
-    taxable: usize,
-    lots: &mut L,
     a: usize,
     sleeve: usize,
     cents: u64,
     quote: u64,
 ) -> Result<u64, Fault> {
     let units = accounts[a].units[sleeve];
-    if a == taxable {
-        // One trade: it pays `worth` of the units sold, rounded once, and the
-        // units that raise `cents` round up, so it pays at least `cents`
-        // unless the sleeve ran out. No second sale is needed.
-        let value = lots.worth(sleeve, quote);
-        return Ok(lots.sell(sleeve, cents, quote, cents >= value));
-    }
     let value = got!(worth(units, quote));
     let sold = got!(units_sold(units, value, cents, quote));
     accounts[a].units[sleeve] = units - sold;
@@ -369,10 +353,8 @@ fn units_sold(units: u64, value: u64, cents: u64, quote: u64) -> Option<u64> {
 }
 
 /// Buy a sleeve with exactly `cents` of the account's cash.
-fn buy_sleeve<L: Lots>(
+fn buy_sleeve(
     accounts: &mut Vec<Account>,
-    taxable: usize,
-    lots: &mut L,
     a: usize,
     sleeve: usize,
     cents: u64,
@@ -384,24 +366,17 @@ fn buy_sleeve<L: Lots>(
     if accounts[a].cash < cents {
         return Err(Fault::Range);
     }
-    if a == taxable {
-        match lots.buy(sleeve, cents, quote) {
-            Ok(()) => {}
-            Err(why) => return Err(Fault::Lots(why)),
-        }
-    } else {
-        let bought = match units_for(cents, quote) {
-            Some(u) => u,
-            None => return Err(Fault::Quantity),
-        };
-        if bought == 0 {
-            return Err(Fault::Quantity);
-        }
-        accounts[a].units[sleeve] = match accounts[a].units[sleeve].checked_add(bought) {
-            Some(u) => u,
-            None => return Err(Fault::Quantity),
-        };
+    let bought = match units_for(cents, quote) {
+        Some(u) => u,
+        None => return Err(Fault::Quantity),
+    };
+    if bought == 0 {
+        return Err(Fault::Quantity);
     }
+    accounts[a].units[sleeve] = match accounts[a].units[sleeve].checked_add(bought) {
+        Some(u) => u,
+        None => return Err(Fault::Quantity),
+    };
     accounts[a].cash -= cents;
     Ok(())
 }
@@ -457,53 +432,39 @@ pub fn review_plan(
     Ok(plan)
 }
 
-/// Post a review's plan: in each account the sales first, their proceeds
-/// joining its cash, then the purchases, each spending exactly its cents.
-/// Gives the cents the taxable lots traded, by sleeve.
-pub fn trade<L: Lots>(
+/// Post a plan of the sheltered accounts' units: in each account the sales
+/// first, their proceeds joining its cash, then the purchases, each spending
+/// exactly its cents. The taxable account's units stay zero in its account
+/// (its lots are elsewhere), so a plan names it with nothing to trade.
+pub fn trade(
     accounts: &mut Vec<Account>,
-    taxable: usize,
-    lots: &mut L,
     quote: [u64; 2],
     plan: &Vec<[i64; 2]>,
-) -> Result<[u64; 2], Fault> {
-    let mut traded = [0u64; 2];
+) -> Result<(), Fault> {
     let mut fault: Option<Fault> = None;
     let mut a = 0;
     while a < plan.len() {
-        step!(
-            trade_account(accounts, taxable, lots, quote, plan, a, &mut traded),
-            fault
-        );
+        step!(trade_account(accounts, quote, plan, a), fault);
         a += 1;
     }
     settle!(fault);
-    Ok(traded)
+    Ok(())
 }
 
-/// Post one account's plan, adding what the taxable lots traded to `traded`.
-fn trade_account<L: Lots>(
+/// Post one account's plan.
+fn trade_account(
     accounts: &mut Vec<Account>,
-    taxable: usize,
-    lots: &mut L,
     quote: [u64; 2],
     plan: &Vec<[i64; 2]>,
     a: usize,
-    traded: &mut [u64; 2],
 ) -> Result<(), Fault> {
     let mut fault: Option<Fault> = None;
     let mut s = 0;
     while s < 2 {
         if plan[a][s] < 0 {
             let cents = (-(plan[a][s] as i128)) as u64;
-            let paid = step!(
-                sell_sleeve(accounts, taxable, lots, a, s, cents, quote[s]),
-                fault
-            );
+            let paid = step!(sell_sleeve(accounts, a, s, cents, quote[s]), fault);
             accounts[a].cash = step!(sum(accounts[a].cash, paid), fault);
-            if a == taxable {
-                traded[s] = step!(sum(traded[s], paid), fault);
-            }
         }
         s += 1;
     }
@@ -519,13 +480,7 @@ fn trade_account<L: Lots>(
             } else {
                 accounts[a].cash
             };
-            step!(
-                buy_sleeve(accounts, taxable, lots, a, s, cents, quote[s]),
-                fault
-            );
-            if a == taxable {
-                traded[s] = step!(sum(traded[s], cents), fault);
-            }
+            step!(buy_sleeve(accounts, a, s, cents, quote[s]), fault);
         }
         s += 1;
     }

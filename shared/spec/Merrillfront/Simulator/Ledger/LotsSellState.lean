@@ -78,24 +78,6 @@ theorem changesOf_append (sold : List Sold) (s : Sold) (i : ℕ) :
   · simp [h]
   · simp [h]
 
-/-- Counted shard by shard, the lots sold add up to what they add up to in the order sold: so do the
-cash the scripts' sales pay and the units they take. -/
-theorem sold_by_shard (sold : List Sold) (n : ℕ) (f : Sold → ℕ)
-    (inside : ∀ s ∈ sold, s.ticket.pool.val / 8 < n) :
-    ∑ i ∈ Finset.range n, ((sold.filter fun s => s.ticket.pool.val / 8 = i).map f).sum =
-      (sold.map f).sum := by
-  induction sold with
-  | nil => simp
-  | cons s rest ih =>
-    have here := inside s List.mem_cons_self
-    rw [List.map_cons, List.sum_cons, ← ih fun t mem => inside t (List.mem_cons_of_mem _ mem)]
-    have one : ∀ i, (((s :: rest).filter fun s => s.ticket.pool.val / 8 = i).map f).sum =
-        (if s.ticket.pool.val / 8 = i then f s else 0) +
-          ((rest.filter fun s => s.ticket.pool.val / 8 = i).map f).sum := by
-      intro i
-      by_cases same : s.ticket.pool.val / 8 = i <;> simp [same]
-    simp only [one, Finset.sum_add_distrib, Finset.sum_ite_eq, Finset.mem_range, here, ↓reduceIte]
-
 open Classical in
 /-- The tickets kept once the ticket `t` is dropped. -/
 noncomputable def dropTicket (kept : List (books.lots.Ticket books.lots.Scheduling))
@@ -172,26 +154,6 @@ theorem tickets_nodup {index : books.lots.Index} {shards : Slice books.Books}
   inv.distinct.imp fun apart same => by
     subst same
     rcases apart with h | h | h <;> exact h rfl
-
-/-- A sale from the end of the list: dropping the last of the first `n + 1` tickets leaves the first
-`n`. -/
-theorem dropTicket_last {index : books.lots.Index} {shards : Slice books.Books}
-    {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {n : ℕ}
-    {t : books.lots.Ticket books.lots.Scheduling} (found : index.lots.val[n]? = some t) :
-    dropTicket (index.lots.val.take (n + 1)) t = index.lots.val.take n := by
-  have kept : index.lots.val.take (n + 1) = index.lots.val.take n ++ [t] := by
-    rw [List.take_add_one, found, Option.toList_some]
-  have nodup : (index.lots.val.take (n + 1)).Nodup := (tickets_nodup inv).sublist (List.take_sublist _ _)
-  rw [kept] at nodup ⊢
-  have out : t ∉ index.lots.val.take n := fun mem =>
-    (List.nodup_append.mp nodup).2.2 t mem t (List.mem_singleton.mpr rfl) rfl
-  rw [dropTicket_middle out List.not_mem_nil, List.append_nil]
-
-/-- The ticket at place `n` is among the first `n + 1`. -/
-theorem last_kept {index : books.lots.Index} {n : ℕ} {t : books.lots.Ticket books.lots.Scheduling}
-    (found : index.lots.val[n]? = some t) : t ∈ index.lots.val.take (n + 1) := by
-  rw [List.take_add_one, found, Option.toList_some]
-  exact List.mem_append_right _ (List.mem_singleton.mpr rfl)
 
 /-- Another ticket of the list names another slot: another shard, another holding, or another slot
 of the holding. -/

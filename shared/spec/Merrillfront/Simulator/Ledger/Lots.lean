@@ -313,24 +313,6 @@ theorem get2 {α : Type} [Inhabited α] (a : Array α 2#usize) (i : ℕ) (h : i 
     a.val[i]! = a.val[i]'(by simp [a.property, h]) :=
   getElem!_pos a.val i (by simp [a.property, h])
 
-/-- The units of both owners, as the books hold them. -/
-theorem total_units_spec (inv : LotsInv index shards bs) :
-    books.lots.total_units index ⦃ t => t.val = sleeveTotal bs shards.length ⦄ := by
-  have h0 := totals_units inv 0 (by omega)
-  have h1 := totals_units inv 1 (by omega)
-  have fits := inv.fits.1
-  have eq := sleeveTotal_eq inv
-  rw [get2 index.totals 0 (by omega)] at h0 fits
-  rw [get2 index.totals 1 (by omega)] at h1 fits
-  unfold books.lots.total_units
-  step with Array.index_usize_spec index.totals 0#usize (by simp) as ⟨e0, he0, q0⟩
-  step with Array.index_usize_spec index.totals 1#usize (by simp) as ⟨e1, he1, q1⟩
-  rw [← q0] at h0 fits
-  rw [← q1] at h1 fits
-  simp only at h0 h1 fits
-  step as ⟨t, ht⟩
-  · scalar_tac
-
 /-- The units each owner holds, as the books hold them. -/
 theorem owned_spec (inv : LotsInv index shards bs) :
     books.lots.owned index ⦃ r => ∀ o, o < 2 → (r.val[o]!).val = sleeveUnits bs shards.length o ⦄ := by
@@ -347,21 +329,6 @@ theorem owned_spec (inv : LotsInv index shards bs) :
   intro o ho
   have : (Array.make 2#usize [e0, e1] (by simp)).val = [e0, e1] := rfl
   rcases (by omega : o = 0 ∨ o = 1) with rfl | rfl <;> simp [this, h0, h1]
-
-/-- What selling every unit pays, from the totals: the worth of the sleeve's units, or the
-largest amount when the product does not fit (`LotsContract.worth`). -/
-theorem worth_spec (inv : LotsInv index shards bs) (quote : U64) :
-    books.lots.worth index quote ⦃ w => w.val = lotsWorth (sleeveTotal bs shards.length) quote.val ⦄ := by
-  unfold books.lots.worth
-  step with total_units_spec inv as ⟨u, hu⟩
-  step with Merrillfront.Simulator.Ledger.worth_spec u quote as ⟨o, ho⟩
-  cases o with
-  | none =>
-    simp only [Option.map_none] at ho
-    simp [WP.spec_ok, lotsWorth, ← hu, ← ho, top, U64.rMax]
-  | some c =>
-    simp only [Option.map_some] at ho
-    simp [WP.spec_ok, lotsWorth, ← hu, ← ho]
 
 /-! ## Where a new lot goes -/
 
@@ -1629,52 +1596,6 @@ theorem receive_spec (inv : LotsInv index shards bs) (holding pool : Usize) (acq
 
 theorem purchase_eq : books.lots.PURCHASE_HOLDING = 2#usize := by
   unfold books.lots.PURCHASE_HOLDING; rfl
-
-/-- **`buy`**, in the shape of `LotsContract.buy`. No cents changes nothing; an unrepresentable
-quantity or cost is refused and changes nothing; otherwise it is one `receive` into the purchase
-pool, at the holding the purchases use, of `unitsForV` units. -/
-theorem buy_spec (inv : LotsInv index shards bs) (cents quote fx day : U64)
-    :
-    books.lots.buy intake poolBook index shards cents quote fx day ⦃ out =>
-      (cents.val = 0 ∧ out = (.Ok (), index, shards)) ∨
-      (cents.val ≠ 0 ∧ unitsForV cents.val quote.val = none ∧
-        ∃ why, out = (.Err why, index, shards)) ∨
-      (cents.val ≠ 0 ∧ (∃ u, unitsForV cents.val quote.val = some u) ∧ convertV cents.val fx.val = none ∧
-        ∃ why, out = (.Err why, index, shards)) ∨
-      (cents.val ≠ 0 ∧ ∃ (q canadian : U64) (acquired : Date), unitsForV cents.val quote.val = some q.val ∧
-        convertV cents.val fx.val = some canadian.val ∧ acquired.days = day.val ∧
-        ReceivePost index shards bs 2#usize index.purchase_pool acquired q
-          (Std.Array.make 2#usize [cents, canadian]) out) ⦄ := by
-  unfold books.lots.buy
-  split
-  · rename_i h
-    simp only [WP.spec_ok]
-    exact Or.inl ⟨by rw [h]; rfl, trivial⟩
-  rename_i h
-  have hc : cents.val ≠ 0 := fun e => h (UScalar.eq_of_val_eq (by simpa using e))
-  step with units_for_spec cents quote as ⟨o, ho⟩
-  cases o with
-  | none =>
-    simp only [WP.spec_ok]
-    refine Or.inr (Or.inl ⟨hc, ?_, _, rfl⟩)
-    simpa using ho.symm
-  | some q =>
-    simp only [Option.map_some] at ho
-    step with convert_spec cents fx as ⟨o1, ho1⟩
-    cases o1 with
-    | none =>
-      simp only [WP.spec_ok]
-      refine Or.inr (Or.inr (Or.inl ⟨hc, ⟨q.val, ho.symm⟩, ?_, _, rfl⟩))
-      simpa using ho1.symm
-    | some canadian =>
-      simp only [Option.map_some] at ho1
-      obtain ⟨acquired, acquiredEq⟩ := exists_date day.val
-      rw [purchase_eq]
-      have := receive_spec inv 2#usize index.purchase_pool acquired day q quote (Std.Array.make 2#usize [cents, canadian])
-        (by simp) inv.purchase acquiredEq.symm
-      apply WP.spec_mono this
-      intro out post
-      exact Or.inr (Or.inr (Or.inr ⟨hc, q, canadian, acquired, ho.symm, ho1.symm, acquiredEq, post⟩))
 
 /-! ## The opening state
 

@@ -48,7 +48,7 @@ theorem left_after (full : Bool) (left take : U64) (enough : full = false → ta
     exact value
   · simp
 
-/-- The units a sale has sold once `take` follow `before`, as the liquidation counts them: at
+/-- The units a sale has sold once `take` follow `before`, as the sale counts them: at
 most the largest count. -/
 def soldThrough (before take : ℕ) : ℕ := min (before + take) U64.max
 

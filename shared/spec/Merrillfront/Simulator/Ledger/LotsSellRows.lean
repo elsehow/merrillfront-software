@@ -142,14 +142,14 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
     (ht : term.val < 2) (two : sold.costs.val.length = 2)
     (people : ∀ x ∈ parts sold.proceeds, x.1 < 2)
     (once : ∀ c ∈ sold.costs.val, ((parts c).map (·.1)).Nodup) :
-    books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
+    books.lots.Effects.observe_loop
         fx gains rows lost sold term 0#usize ⦃ out =>
       (∀ i j, cell out.1 i j = recordParts fx.val term.val sold (cell gains) (parts sold.proceeds) i j) ∧
       (∀ k, rowsOf out.2.1 k = (rowsOf rows k ++
         (((parts sold.proceeds).filter fun x => x.1 = k ∧ partRow fx.val sold x ≠ (0, 0)).map
           fun x => [(partRow fx.val sold x).1, (partRow fx.val sold x).2])).take Usize.max) ∧
       out.2.2 = (lost || partsLost fx.val sold (parts sold.proceeds)) ⦄ := by
-  unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
+  unfold books.lots.Effects.observe_loop
   apply loop.spec_decr_nat (measure := fun (_, _, _, k) => sold.proceeds.length - k.val)
     (inv := fun (g, r, b, k) => k.val ≤ sold.proceeds.length ∧
       recordParts fx.val term.val sold (cell g) ((parts sold.proceeds).drop k.val) =
@@ -163,7 +163,7 @@ theorem observe_loop_spec (fx : U64) (gains : Array (Array I64 3#usize) 2#usize)
       b = (lost || partsLost fx.val sold ((parts sold.proceeds).take k.val)))
   · rintro ⟨g, r, b, k⟩ ⟨le, cells, rws, flag⟩
     simp only
-    unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop.body
+    unfold books.lots.Effects.observe_loop.body
     dsimp only
     split
     · have lt : k.val < sold.proceeds.length := by scalar_tac

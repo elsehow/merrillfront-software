@@ -7,8 +7,8 @@ public import Merrillfront.Simulator.Ledger.LotsRefresh
 /-!
 # The observer's side of a sale's state
 
-`lots::sell` returns whenever the caller's test of long holding answers. While it runs, its observer
-keeps the cache of the index reading the books as the sales leave them, and collects the rows and
+A sale of the lots returns whenever the caller's test of long holding answers. While it runs, its
+observer keeps the cache of the index reading the books as the sales leave them, and collects the rows and
 tallies of the lots sold. The rows ask for no room: an owner's rows are the caller's with those of the
 lots sold, cut at what a vector holds, which no machine reaches.
 -/

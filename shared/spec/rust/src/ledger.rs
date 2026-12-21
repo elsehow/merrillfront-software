@@ -258,7 +258,7 @@ pub fn execute<L: Lots>(
     {
         return Err(Fault::Range);
     }
-    trade(&mut cash.accounts, taxable, lots, quote, &order.plan)?;
+    trade(&mut cash.accounts, quote, &order.plan)?;
     let stock_sold = sell_picks(
         &mut cash.accounts,
         taxable,

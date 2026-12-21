@@ -27,17 +27,17 @@ receipt. -/
 theorem observe_eq {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.Index)
     (eff : books.lots.Effects T) (records : Slice books.Books) (t : books.lots.Ticket books.lots.Scheduling)
     (sold : books.Sale) :
-    books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
-        saleBook poolBook TermsInst eff records t sold = (do
+    books.lots.Effects.observe
+        TermsInst saleBook poolBook eff records t sold = (do
       let cached ←
         books.lots.refresh poolBook { index with pools := eff.pools, totals := eff.totals } records t.pool
       let b ← TermsInst.long eff.terms t.metadata.day
       let (gains, rows, lost) ←
-        books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe_loop
+        books.lots.Effects.observe_loop
           eff.fx eff.gains eff.rows false sold (if b then 1#usize else 0#usize) 0#usize
       ok { eff with
         pools := cached.pools, totals := cached.totals, gains := gains, rows := rows, lost := lost }) := by
-  unfold books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe books.lots.refresh
+  unfold books.lots.Effects.observe books.lots.refresh
   rw [Aeneas.Std.bind_assoc]
   refine congrArg _ (funext ?_)
   rintro ⟨entries, back⟩
@@ -72,8 +72,8 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     (once : ((parts receipt.proceeds).map (·.1)).Nodup)
     (people : ∀ x ∈ parts receipt.proceeds, x.1 < 2)
     (samePeople : ∀ c ∈ receipt.costs.val, (parts c).map (·.1) = (parts receipt.proceeds).map (·.1)) :
-    books.lots.Effects.Insts.BooksLotsObserveSTicketSchedulingSaleClause0_Receipt.observe
-        saleBook poolBook TermsInst eff after t receipt ⦃ eff' =>
+    books.lots.Effects.observe
+        TermsInst saleBook poolBook eff after t receipt ⦃ eff' =>
       eff'.fx = eff.fx ∧ eff'.terms = eff.terms ∧ eff'.pools.val.length = eff.pools.val.length ∧
       CacheAt { index with pools := eff'.pools, totals := eff'.totals } (poolEntry bm') ∧
       ∃ b, TermsInst.long eff.terms t.metadata.day = .ok b ∧

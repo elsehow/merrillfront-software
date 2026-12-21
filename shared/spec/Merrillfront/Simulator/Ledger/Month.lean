@@ -735,8 +735,7 @@ theorem deathPhase_returns {canada : J} {person : Fin 2 → P} (BI : books.ledge
 
 /-! ## 9. The taxable lots at the journal level (definitions)
 
-`LotsContract` says what a sale and a purchase do to the share units. The journal needs the
-entries they post. The contract is relational and for every books `b` that reads the lots. -/
+The listed sale of the taxable lots posts one `sell` per piece of a lot it sold. -/
 
 /-- One piece of a sale: the block's slot, the shares taken from it, and the proceeds booked. -/
 structure Piece where
@@ -747,40 +746,5 @@ structure Piece where
 /-- The entries of a sale in the account `account`: one `sell` per piece. -/
 def sellOps (account : Fin N) (pieces : List Piece) : List (Books.Op J P (Fin N) Sec) :=
   pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ => p.proceeds)
-
-/-- The contract of the taxable lots at the journal level. For lots in the invariant and any
-books `b` reading them:
-* if the sale returns `(paid, lots')`, there are pieces whose shares sum to the units sold and
-  whose proceeds sum to exactly `paid`, whose entries (one `sell` per piece) replay on `b` to
-  books `b'` reading `lots'`, the taxable account's cash exactly `paid` more, the other accounts'
-  cash as it was;
-* if the purchase returns `(r, lots')`: a refusal or no cents leaves `b' = b`, otherwise it is one
-  `acquire` of exactly the units added, paying exactly the cents, with the taxable account's cash
-  that much less and the other accounts' cash as it was.
-A lots implementation that pays a cent too much or loses a unit violates it. -/
-structure LotsJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M : Spec J P Sec W N L) :
-    Prop extends LotsContract I U M.LInv where
-  sell_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (cents q : U64) (full : Bool),
-    s.val < 2 → ∀ (paid : U64) (lots' : L),
-    I.sell lots s cents q full = Result.ok (paid, lots') →
-    ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
-      ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
-        (pieces.map (·.shares)).sum = U lots s.val - U lots' s.val ∧
-        (pieces.map (·.proceeds)).sum = paid.val ∧
-        b.run (sellOps M.taxable pieces) = some (b', k) ∧ M.Rep lots' b' ∧
-        b'.holdings.cash M.taxable = b.holdings.cash M.taxable + paid.val ∧
-        ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
-  buy_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (cents q : U64) (hs : s.val < 2)
-    (r : core.result.Result Unit Str) (lots' : L),
-    I.buy lots s cents q = Result.ok (r, lots') →
-    ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
-      (∀ why, r = core.result.Result.Err why → M.Rep lots' b) ∧
-      (r = core.result.Result.Ok () → cents.val = 0 → M.Rep lots' b) ∧
-      (r = core.result.Result.Ok () → 0 < cents.val → cents.val ≤ b.holdings.cash M.taxable →
-        ∃ (date : _) (cost : _) (b' : Books J P (Fin N) Sec W) (k : _),
-          b.run [Books.Op.acquire M.taxable (M.sleeve ⟨s.val, hs⟩) date
-              (U lots' s.val - U lots s.val) cents.val cost] = some (b', k) ∧
-          M.Rep lots' b' ∧ b'.holdings.cash M.taxable + cents.val = b.holdings.cash M.taxable ∧
-          ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a)
 
 end Merrillfront.Simulator.Ledger.Month

@@ -146,25 +146,6 @@ struct Taxable<'a> {
 }
 
 impl Lots for Taxable<'_> {
-    fn worth(&self, sleeve: usize, quote: u64) -> u64 {
-        self.books[sleeve].worth(quote)
-    }
-
-    fn sell(&mut self, sleeve: usize, cents: u64, quote: u64, full: bool) -> u64 {
-        self.books[sleeve].sell(
-            cents,
-            quote,
-            self.fx,
-            self.date,
-            full,
-            (&mut *self.gains, &mut *self.sales),
-        )
-    }
-
-    fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str> {
-        self.books[sleeve].buy(cents, quote, self.fx, self.date)
-    }
-
     fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64> {
         self.books[sleeve].sell_listed(
             picks,

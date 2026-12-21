@@ -1,6 +1,6 @@
 //! Integer lot selection and pool indexing for scheduled holdings.
 
-use crate::postings::{self, convert, sells_before, units_for, units_to_raise, LotKey, RATE};
+use crate::postings::{self, convert, sells_before, LotKey, RATE};
 use crate::year::{clamp, deemed, deemed_gain, gain_of, record, step_up, Gains, Rows};
 use crate::{Books, Key, Part};
 
@@ -136,10 +136,6 @@ pub struct Selection {
     pub slot: usize,
 }
 
-pub trait SaleTicket {
-    fn select(&self) -> Selection;
-}
-
 /// A stored lot address with the scheduling metadata its observer needs.
 #[derive(Clone, Copy, Debug)]
 pub struct Ticket<M> {
@@ -149,8 +145,9 @@ pub struct Ticket<M> {
     pub metadata: M,
 }
 
-impl<M> SaleTicket for Ticket<M> {
-    fn select(&self) -> Selection {
+impl<M> Ticket<M> {
+    /// Where the lot is: its pool, holding and slot.
+    pub fn select(&self) -> Selection {
         Selection {
             pool: self.pool,
             account: self.holding,
@@ -194,48 +191,12 @@ pub fn sell_lot<B: SaleBook>(
     })
 }
 
-/// What the caller does after each sale of a lot, with the books as the sale left them.
-/// `R` is always `B::Receipt`; the translator cannot yet state the projection in this signature.
-pub trait Observe<B: SaleBook, T, R> {
-    fn observe(&mut self, records: &[B], ticket: &T, receipt: R);
-}
-
 /// The units a sale has sold once `take` follow `before`: at most the largest count.
 fn through(before: u64, take: u64) -> u64 {
     match before.checked_add(take) {
         Some(units) => units,
         None => u64::MAX,
     }
-}
-
-/// Consume the highest-priority end of a ticket list. The caller retains the
-/// active prefix. A partial sale ends the request without removing its ticket.
-/// One call is one sale: each lot is paid as the next part of it.
-pub fn liquidate<B: SaleBook, T: SaleTicket, O: Observe<B, T, B::Receipt>>(
-    records: &mut [B],
-    tickets: &[T],
-    active: &mut usize,
-    mut left: u64,
-    full: bool,
-    quote: &impl Proceeds,
-    observe: &mut O,
-) -> u64 {
-    let mut sold: u64 = 0;
-    while *active > 0 {
-        let last = *active - 1;
-        let ticket = &tickets[last];
-        let Some(sale) = sell_lot(records, ticket.select(), sold, left, full, quote) else {
-            break;
-        };
-        observe.observe(records, ticket, sale.receipt);
-        left = sale.left;
-        if !sale.exhausted {
-            break;
-        }
-        *active = last;
-        sold = through(sold, sale.take);
-    }
-    left
 }
 
 /// Replace one pool entry and maintain the total for this owner.
@@ -503,38 +464,6 @@ pub fn receive<S: Intake + PoolBook>(
     Ok(())
 }
 
-/// Buy `cents` of a sleeve at an integer `quote`, its Canadian cost at the
-/// integer exchange rate `fx`, as one lot of the purchase holding.
-pub fn buy<S: Intake + PoolBook>(
-    index: &mut Index,
-    records: &mut [S],
-    cents: u64,
-    quote: u64,
-    fx: u64,
-    day: u64,
-) -> Result<(), &'static str> {
-    if cents == 0 {
-        return Ok(());
-    }
-    let Some(q) = units_for(cents, quote) else {
-        return Err("unrepresentable scheduled lot quantity");
-    };
-    let Some(canadian) = convert(cents, fx) else {
-        return Err("unrepresentable scheduled lot cost");
-    };
-    let pool = index.purchase_pool;
-    receive(
-        index,
-        records,
-        PURCHASE_HOLDING,
-        pool,
-        day,
-        q,
-        [cents, canadian],
-        quote,
-    )
-}
-
 /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
 /// `worth`, its Canadian cost at the integer exchange rate `fx`, as one lot of
 /// the purchase holding.
@@ -578,15 +507,6 @@ pub fn owned(index: &Index) -> [u64; 2] {
     [index.totals[0].0, index.totals[1].0]
 }
 
-/// The cents a sale of every lot at an integer `quote` pays: `worth` of all
-/// the units held, from the totals, rounded once.
-pub fn worth(index: &Index, quote: u64) -> u64 {
-    match postings::worth(total_units(index), quote) {
-        Some(cents) => cents,
-        None => u64::MAX,
-    }
-}
-
 /// Whether a lot acquired on `day` is long term at this sale.
 pub trait Terms {
     fn long(&self, day: u64) -> bool;
@@ -594,7 +514,7 @@ pub trait Terms {
 
 /// What a sale does after each lot sold: refresh the cached pool entry and
 /// totals, record the lot's gains in the year's rows, and say whether the lot
-/// was sold at a loss. It owns the state it changes; `sell` moves it in from
+/// was sold at a loss. It owns the state it changes; `sell_listed` moves it in from
 /// the caller and back.
 struct Effects<T: Terms> {
     pools: Vec<[(u64, u64); 2]>,
@@ -608,8 +528,14 @@ struct Effects<T: Terms> {
     lost: bool,
 }
 
-impl<S: SaleBook + PoolBook, T: Terms> Observe<S, Ticket<Scheduling>, crate::Sale> for Effects<T> {
-    fn observe(&mut self, records: &[S], t: &Ticket<Scheduling>, sold: crate::Sale) {
+impl<T: Terms> Effects<T> {
+    /// After a lot was sold, with the books as the sale left them.
+    fn observe<S: SaleBook + PoolBook>(
+        &mut self,
+        records: &[S],
+        t: &Ticket<Scheduling>,
+        sold: crate::Sale,
+    ) {
         let pool = t.pool;
         refresh_totals(records, &mut self.pools[pool], &mut self.totals, pool);
         let term = if self.terms.long(t.metadata.day) {
@@ -634,66 +560,6 @@ impl<S: SaleBook + PoolBook, T: Terms> Observe<S, Ticket<Scheduling>, crate::Sal
             record(&mut self.gains, &mut self.rows, i, term, us, ca);
             k += 1;
         }
-    }
-}
-
-/// Sell about `cents` at an integer `quote`, or everything when `full`,
-/// highest US cost first, with the Canadian proceeds at the integer exchange
-/// rate `fx`, recording each lot's gains. Gives the cash of the trade: `worth`
-/// of the units actually sold, rounded once for the whole sale.
-pub fn sell<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
-    index: &mut Index,
-    records: &mut [S],
-    cents: u64,
-    quote: u64,
-    fx: u64,
-    full: bool,
-    terms: T,
-    gains: &mut Gains,
-    rows: &mut Rows,
-) -> u64 {
-    let asked = match units_to_raise(cents, quote) {
-        Some(units) => units,
-        None => u64::MAX,
-    };
-    let held = total_units(index);
-    let mut active = index.lots.len();
-    let mut effects = Effects {
-        pools: core::mem::replace(&mut index.pools, Vec::new()),
-        totals: index.totals,
-        fx,
-        terms,
-        gains: *gains,
-        rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
-        lost: false,
-    };
-    let left = liquidate(
-        records,
-        &index.lots,
-        &mut active,
-        asked,
-        full,
-        &quote,
-        &mut effects,
-    );
-    index.pools = effects.pools;
-    index.totals = effects.totals;
-    *gains = effects.gains;
-    *rows = effects.rows;
-    if active < index.lots.len() {
-        // The list keeps the tickets not consumed: its prefix.
-        let mut kept = Vec::with_capacity(active);
-        let mut i: usize = 0;
-        while i < active {
-            kept.push(index.lots[i]);
-            i += 1;
-        }
-        index.lots = kept;
-    }
-    let sold = if full { held } else { asked - left };
-    match postings::worth(sold, quote) {
-        Some(cents) => cents,
-        None => u64::MAX,
     }
 }
 

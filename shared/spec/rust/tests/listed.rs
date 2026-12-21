@@ -333,30 +333,6 @@ struct Taxable {
 }
 
 impl Lots for Taxable {
-    fn worth(&self, sleeve: usize, quote: u64) -> u64 {
-        lots::worth(&self.sleeves[sleeve].index, quote)
-    }
-
-    fn sell(&mut self, sleeve: usize, cents: u64, quote: u64, full: bool) -> u64 {
-        let s = &mut self.sleeves[sleeve];
-        lots::sell(
-            &mut s.index,
-            &mut s.records,
-            cents,
-            quote,
-            RATE as u64,
-            full,
-            Long,
-            &mut self.gains,
-            &mut self.rows,
-        )
-    }
-
-    fn buy(&mut self, sleeve: usize, cents: u64, quote: u64) -> Result<(), &'static str> {
-        let s = &mut self.sleeves[sleeve];
-        lots::buy(&mut s.index, &mut s.records, cents, quote, RATE as u64, 9)
-    }
-
     fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64> {
         let s = &mut self.sleeves[sleeve];
         lots::sell_listed(
