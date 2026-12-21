@@ -114,11 +114,60 @@ mod tests {
         }
     }
 
+    fn refusal(value: Value) -> String {
+        evaluate(trial(value).unwrap()).unwrap_err().to_string()
+    }
+
     #[test]
     fn joint_needs_two_people() {
         let mut value = single("1000");
         value["joint"] = json!(true);
-        assert!(evaluate(trial(value).unwrap()).is_err());
+        assert_eq!(
+            refusal(value),
+            "a joint return needs the spouse's date of birth"
+        );
+    }
+
+    #[test]
+    fn a_trial_names_one_or_two_people() {
+        let mut value = single("1000");
+        value["people"] = json!([]);
+        assert_eq!(
+            refusal(value.clone()),
+            "a trial names no person and date of birth; the engine reads each person's age"
+        );
+        value["people"] = json!([
+            {"born": "1980-06-15"}, {"born": "1980-06-15"}, {"born": "1980-06-15"}
+        ]);
+        assert_eq!(
+            refusal(value),
+            "a trial has one or two people, the first two married if the return is joint"
+        );
+    }
+
+    #[test]
+    fn negative_losses_and_dividends_are_refused() {
+        let message = "a trial's carried losses and dividends cannot be negative";
+        for (path, value) in [
+            ("us_losses", json!(["-1", "0"])),
+            ("us_losses", json!(["0", "-1"])),
+        ] {
+            let mut request = single("1000");
+            request[path] = value;
+            assert_eq!(refusal(request), message);
+        }
+        let mut request = single("1000");
+        request["people"][0]["canada_losses"] = json!("-1");
+        assert_eq!(refusal(request), message);
+        // A qualified amount above the dividends leaves the ordinary part
+        // negative: the Python splits it, the program refuses it.
+        for facet in ["OrdinaryDividendUS", "QualifiedDividendUS"] {
+            for side in ["us", "canada"] {
+                let mut request = single("1000");
+                request["people"][0][side] = json!([[facet, "-1"]]);
+                assert_eq!(refusal(request), message);
+            }
+        }
     }
 
     #[test]

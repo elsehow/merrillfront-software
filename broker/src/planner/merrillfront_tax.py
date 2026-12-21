@@ -150,24 +150,12 @@ def engine_year(profile, *, year=None, fx_cad_per_usd, us_st=0, us_lt=0, us_divi
         raise TaxEngineUnavailable('The tax engine adapter supports single or joint US returns only; '
                                    'this filing status cannot be assessed.')
     members = profile.members
-    if not members:
-        raise TaxEngineUnavailable('The tax profile names no member and date of birth; '
-                                   'the tax engine reads each person\'s age.')
     joint = profile.filing_status == 'married_filing_jointly'
-    if joint and len(members) < 2:
-        raise TaxEngineUnavailable('A joint return needs the spouse\'s date of birth.')
-    expected_members = 2 if joint else 1
-    if len(members) != expected_members:
+    if len(members) > (2 if joint else 1):
         raise TaxEngineUnavailable('The tax profile must name exactly the people on this US return.')
     fx = Decimal(str(fx_cad_per_usd))
-    carried = tuple(Decimal(str(v)) for v in us_carry)
-    dividends, qualified, bank = map(lambda v: Decimal(str(v)),
-                                      (us_dividends, us_qualified, ca_bank))
-    distributions = Decimal(str(ca_distributions_cad))
-    if (not fx.is_finite() or fx <= 0 or len(carried) != 2
-            or any(not v.is_finite() or v < 0 for v in (*carried, dividends, qualified, bank, distributions))
-            or qualified > dividends):
-        raise TaxEngineUnavailable('Invalid FX, loss carryforward or distributions for the tax engine.')
+    if not fx.is_finite() or fx <= 0:
+        raise TaxEngineUnavailable('Invalid FX for the tax engine.')
     zero = Decimal(0)
     people = []
     for index, member in enumerate(members[:2 if joint else 1]):

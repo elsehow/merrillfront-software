@@ -24,10 +24,9 @@ def test_assessment_uses_the_planning_year_even_with_older_brackets():
 def test_the_engine_refuses_a_household_without_dates_of_birth():
     from dataclasses import replace
     m = model()
-    with pytest.raises(tax.TaxEngineUnavailable, match='date of birth'):
-        replace(m, profile=replace(m.profile, members=())).year(0, 0, 0)
-    with pytest.raises(tax.TaxEngineUnavailable, match='spouse'):
-        replace(m, profile=replace(m.profile, members=m.profile.members[:1])).year(0, 0, 0)
+    # The program refuses these (tested in the tax program), not the adapter: it still builds the request.
+    assert replace(m, profile=replace(m.profile, members=())).year(0, 0, 0)['people'] == []
+    assert len(replace(m, profile=replace(m.profile, members=m.profile.members[:1])).year(0, 0, 0)['people']) == 1
 
 
 def test_missing_engine_never_falls_back(monkeypatch, tmp_path):
@@ -124,17 +123,7 @@ def test_unrepresented_filing_status_is_refused(filing):
         tax.engine_year(replace(model().profile, filing_status=filing), fx_cad_per_usd=1)
 
 
-@pytest.mark.parametrize('filing', ['married_filing_separately', 'head_of_household',
-                                    'qualifying_surviving_spouse'])
-def test_unrepresented_filing_status_is_refused(filing):
-    from dataclasses import replace
-    with pytest.raises(tax.TaxEngineUnavailable, match='filing status'):
-        tax.engine_year(replace(model().profile, filing_status=filing), fx_cad_per_usd=1)
-
-
-@pytest.mark.parametrize('inputs', [dict(fx_cad_per_usd=0), dict(fx_cad_per_usd=D('NaN')),
-                                   dict(us_carry=(-1, 0)), dict(ca_bank=-1),
-                                   dict(us_dividends=1, us_qualified=2)])
-def test_invalid_trial_inputs_are_refused_instead_of_clamped(inputs):
-    with pytest.raises(tax.TaxEngineUnavailable, match='Invalid FX'):
-        tax.engine_year(model().profile, **{'fx_cad_per_usd': 1, **inputs})
+def test_an_invalid_fx_is_refused_before_the_request_is_built():
+    for fx in (0, D('NaN'), -1):
+        with pytest.raises(tax.TaxEngineUnavailable, match='Invalid FX'):
+            tax.engine_year(model().profile, fx_cad_per_usd=fx)

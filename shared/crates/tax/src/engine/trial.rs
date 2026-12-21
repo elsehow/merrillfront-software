@@ -91,8 +91,14 @@ pub struct TrialYear {
 pub enum TrialError {
     #[error(transparent)]
     Engine(#[from] EngineError),
+    #[error("a trial names no person and date of birth; the engine reads each person's age")]
+    NoPeople,
     #[error("a trial has one or two people, the first two married if the return is joint")]
     People,
+    #[error("a joint return needs the spouse's date of birth")]
+    JointNeedsSpouse,
+    #[error("a trial's carried losses and dividends cannot be negative")]
+    Negative,
     #[error("a trial's exchange rate must be positive")]
     Rate,
     #[error("trial facet amounts exceed supported decimal arithmetic")]
@@ -132,11 +138,35 @@ pub fn trial_with_sales(
     t: &Trial,
     sales: &[Vec<Sale>],
 ) -> Result<(TrialYear, Vec<Sources>), TrialError> {
-    if t.people.is_empty() || t.people.len() > 2 || (t.joint && t.people.len() != 2) {
+    if t.people.is_empty() {
+        return Err(TrialError::NoPeople);
+    }
+    if t.joint && t.people.len() == 1 {
+        return Err(TrialError::JointNeedsSpouse);
+    }
+    if t.people.len() > 2 {
         return Err(TrialError::People);
     }
     if t.usd_per_cad <= Decimal::ZERO {
         return Err(TrialError::Rate);
+    }
+    let dividend = |&(facet, _): &(TaxFacet, Decimal)| {
+        matches!(
+            facet,
+            TaxFacet::OrdinaryDividendUS | TaxFacet::QualifiedDividendUS
+        )
+    };
+    if t.us_losses.0 < Decimal::ZERO
+        || t.us_losses.1 < Decimal::ZERO
+        || t.people.iter().any(|p| {
+            p.canada_losses < Decimal::ZERO
+                || p.us
+                    .iter()
+                    .chain(&p.canada)
+                    .any(|e| dividend(e) && e.1 < Decimal::ZERO)
+        })
+    {
+        return Err(TrialError::Negative);
     }
     let household = Household::citizens_in_canada(
         &t.people
