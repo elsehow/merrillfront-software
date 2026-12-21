@@ -34,10 +34,10 @@ variable {J P Sec W : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N
 
 /-! ## 1. What an order assumes of the taxable lots -/
 
-/-- What whole `units` at `quote` cost with the broker's `commission`: nothing for no units, else
-their worth and the commission. -/
-def costV (units quote commission : ℕ) : Option ℕ :=
-  if units = 0 then some 0 else (worthV units quote).map (· + commission)
+/-- What whole `units` at `quote` cost with their `charge` (the broker's commission and the spread):
+nothing for no units, else their worth and the charge. -/
+def costV (units quote charge : ℕ) : Option ℕ :=
+  if units = 0 then some 0 else (worthV units quote).map (· + charge)
 
 /-- The contract of the taxable lots for a listed order. For lots in the invariant and a sleeve
 among the two:
@@ -51,7 +51,7 @@ among the two:
 * `units_entries`: the purchase of whole units returns and keeps the invariant; the other sleeve is
   unchanged. A refusal leaves the sleeve's units and every books' reading as they were. Otherwise
   the sleeve holds exactly the units more, and for books `b` reading the lots whose taxable cash
-  covers what the units cost (`costV`: their worth and the broker's commission), the purchase is one
+  covers what the units cost (`costV`: their worth and their charge), the purchase is one
   `acquire` of exactly the units for exactly that cost, the taxable account's cash that much less
   and the other accounts' cash as it was.
 
@@ -71,16 +71,16 @@ structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M :
           b.run (sellOps M.taxable pieces) = some (b', k) ∧ M.Rep lots' b' ∧
           b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (pieces.map (·.proceeds)).sum ∧
           ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
-  units_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (units q commission : U64) (hs : s.val < 2),
+  units_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (units q charge : U64) (hs : s.val < 2),
     ∃ (r : core.result.Result Unit Str) (lots' : L),
-      I.buy_units lots s units q commission = Result.ok (r, lots') ∧ M.LInv lots' ∧
+      I.buy_units lots s units q charge = Result.ok (r, lots') ∧ M.LInv lots' ∧
       (∀ t, t < 2 → t ≠ s.val → U lots' t = U lots t) ∧
       (∀ why, r = core.result.Result.Err why → U lots' s.val = U lots s.val) ∧
       (r = core.result.Result.Ok () → U lots' s.val = U lots s.val + units.val) ∧
       ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
         (∀ why, r = core.result.Result.Err why → M.Rep lots' b) ∧
         (r = core.result.Result.Ok () → ∀ cost, 0 < units.val →
-          costV units.val q.val commission.val = some cost → cost ≤ b.holdings.cash M.taxable →
+          costV units.val q.val charge.val = some cost → cost ≤ b.holdings.cash M.taxable →
           ∃ (date : _) (c : _) (b' : Books J P (Fin N) Sec W) (k : _),
             b.run [Books.Op.acquire M.taxable (M.sleeve ⟨s.val, hs⟩) date units.val cost c] =
               some (b', k) ∧
@@ -265,17 +265,17 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
 /-- `buy_whole`, for every outcome it returns. The lots keep the invariant, the other sleeve holds
 what it did, only the taxable account's cash may have moved, and the entries replay: nothing for no
 units or a refusal, else one `acquire`. A purchase carried out returns exactly what the units are
-worth at the quote and the broker's commission (`costV`), takes exactly that from the taxable
+worth at the quote and the broker's charge (`costV`), takes exactly that from the taxable
 account's cash, and adds exactly the units to the sleeve. -/
 theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spec J P Sec W N L}
     (hj : ListedJournal I U M) (accounts : alloc.vec.Vec books.postings.Account) (taxable : Usize)
-    (lots : L) (s : Usize) (units q commission : U64) (hI : M.LInv lots)
+    (lots : L) (s : Usize) (units q charge : U64) (hI : M.LInv lots)
     (htax : taxable.val = M.taxable.val) (ha : taxable.val < accounts.val.length) (hs : s.val < 2) :
-    books.ledger.buy_whole I accounts taxable lots s units q commission ⦃ p =>
+    books.ledger.buy_whole I accounts taxable lots s units q charge ⦃ p =>
       M.LInv p.2.2 ∧ Frame taxable.val accounts.val p.2.1.val ∧
       (∀ t, t < 2 → t ≠ s.val → U p.2.2 t = U lots t) ∧
       Posts M accounts lots p.2.1 p.2.2 ∧
-      ∀ cost, p.1 = .Ok cost → costV units.val q.val commission.val = some cost.val ∧
+      ∀ cost, p.1 = .Ok cost → costV units.val q.val charge.val = some cost.val ∧
         cashAt p.2.1.val taxable.val + cost.val = cashAt accounts.val taxable.val ∧
         U p.2.2 s.val = U lots s.val + units.val ⦄ := by
   unfold books.ledger.buy_whole
@@ -300,14 +300,14 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
     | some worth =>
       simp only [Option.map_some] at ho
       simp only [lift, bind_ok]
-      have added := U64.checked_add_bv_spec worth commission
-      cases hadd : U64.checked_add worth commission with
+      have added := U64.checked_add_bv_spec worth charge
+      cases hadd : U64.checked_add worth charge with
       | none =>
         apply (WP.spec_ok _).mpr
         exact ⟨hI, Frame.refl _ _, fun _ _ _ => rfl, Posts.refl, fun cost hc => by cases hc⟩
       | some cost =>
         rw [hadd] at added
-        have hcost : costV units.val q.val commission.val = some cost.val := by
+        have hcost : costV units.val q.val charge.val = some cost.val := by
           have : units.val ≠ 0 := by omega
           simp only [costV, this, ↓reduceIte, ← ho, Option.map_some]
           rw [added.2.1]
@@ -322,7 +322,7 @@ theorem buy_whole_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : 
           have hle : cost.val ≤ a1.cash.val := by
             by_contra h; exact hlt ((UScalar.lt_equiv _ _).2 (by omega))
           obtain ⟨r, lots', hcall, hinv, hoth, hErr, hOk, hent⟩ :=
-            hj.units_entries lots hI s units q commission hs
+            hj.units_entries lots hI s units q charge hs
           rw [hcall]
           simp only [bind_ok]
           cases r with
@@ -397,7 +397,7 @@ def ExecuteOk (U : L → ℕ → ℕ) (taxable : Usize)
     (∀ j s, unitsOf A'.val j s = unitsOf A1.val j s) ∧
     cashAt A'.val taxable.val + order.fee.val + (ex.bought.val[0]!.val + ex.bought.val[1]!.val) =
       cashAt accounts.val taxable.val + (ex.sold.val[0]!.val + ex.sold.val[1]!.val) ∧
-    (∀ s < 2, costV order.buys.val[s]!.val (quoteAt quote s) order.commissions.val[s]!.val =
+    (∀ s < 2, costV order.buys.val[s]!.val (quoteAt quote s) order.charges.val[s]!.val =
       some ex.bought.val[s]!.val) ∧
     (∀ s < 2, U lots' s + sold s = U lots s + order.buys.val[s]!.val)
 
@@ -544,7 +544,7 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
               rw [hF4.len]; exact ha4
             -- the purchase of the bonds
             step with Array.index_usize_spec order.buys books.postings.BOND (by simp [bond_c]) as ⟨i8, hi8⟩
-            step with Array.index_usize_spec order.commissions books.postings.BOND (by simp [bond_c])
+            step with Array.index_usize_spec order.charges books.postings.BOND (by simp [bond_c])
               as ⟨k8, hk8⟩
             apply WP.spec_bind (buy_whole_spec hj (back { a2 with cash := i7 }) taxable lots3
               books.postings.BOND i8 i6 k8 hinv3 htax ha5 (by simp [bond_c]))
@@ -562,7 +562,7 @@ theorem execute_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Sp
               have ha6 : taxable.val < v6.val.length := by rw [hF5.len]; exact ha5
               -- the purchase of the stocks
               step with Array.index_usize_spec order.buys books.postings.STOCK (by simp [stock_c]) as ⟨i9, hi9⟩
-              step with Array.index_usize_spec order.commissions books.postings.STOCK (by simp [stock_c])
+              step with Array.index_usize_spec order.charges books.postings.STOCK (by simp [stock_c])
                 as ⟨k9, hk9⟩
               apply WP.spec_bind (buy_whole_spec hj v6 taxable lots4 books.postings.STOCK i9 i5 k9 hinv4
                 htax ha6 (by simp [stock_c]))

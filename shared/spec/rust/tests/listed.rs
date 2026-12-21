@@ -82,12 +82,12 @@ fn us_cost(s: &Sleeve, tickets: &Index) -> u64 {
 }
 
 /// A pick of `units` from the lot at `place`, its pool's order bearing no
-/// commission.
+/// charge.
 fn pick(place: usize, units: u64) -> Pick {
     Pick {
         place,
         units,
-        commission: 0,
+        charge: 0,
         order: 0,
     }
 }
@@ -276,8 +276,8 @@ fn the_lots_of_one_pool_are_one_order_valued_once() {
 }
 
 #[test]
-fn each_pool_bears_its_commission_by_the_running_total() {
-    // The same sale, pool 0's order bearing a commission of 7 cents and pool
+fn each_pool_bears_its_charge_by_the_running_total() {
+    // The same sale, pool 0's order bearing a charge of 7 cents and pool
     // 3's of 5. Pool 0's order is worth $20.01: its first lot, worth $10.00,
     // bears 7 x 1000 / 2001 = 3 cents rounded down, and the second the other
     // 4. Pool 3's lot bears all 5. The cash is $30.01 less 12 cents.
@@ -287,10 +287,10 @@ fn each_pool_bears_its_commission_by_the_running_total() {
         (2, 0, SHARE, 900, 20),
     ]);
     let quote = 100_040_000_000;
-    let order = |place: usize, commission: u64, order: u64| Pick {
+    let order = |place: usize, charge: u64, order: u64| Pick {
         place,
         units: SHARE,
-        commission,
+        charge,
         order,
     };
     let picks = [
@@ -302,17 +302,17 @@ fn each_pool_bears_its_commission_by_the_running_total() {
     assert_eq!(listed(&mut s, &picks, quote, &mut rows), Some(2989));
     let o = lots::Order {
         quote,
-        commission: 7,
+        charge: 7,
         units: 2 * SHARE,
     };
     assert_eq!(
         (
-            lots::commission_part(&o, 0, SHARE),
-            lots::commission_part(&o, SHARE, SHARE)
+            lots::charge_part(&o, 0, SHARE),
+            lots::charge_part(&o, SHARE, SHARE)
         ),
         (3, 4)
     );
-    // A commission larger than the order is worth leaves the lot nothing.
+    // A charge larger than the order is worth leaves the lot nothing.
     let mut s = sleeve(&[(0, 3, SHARE, 900, 30)]);
     let mut rows = Rows::default();
     assert_eq!(
@@ -433,7 +433,7 @@ impl Lots for Taxable {
         sleeve: usize,
         units: u64,
         quote: u64,
-        commission: u64,
+        charge: u64,
     ) -> Result<(), &'static str> {
         let s = &mut self.sleeves[sleeve];
         lots::buy_units(
@@ -441,7 +441,7 @@ impl Lots for Taxable {
             &mut s.records,
             units,
             quote,
-            commission,
+            charge,
             RATE as u64,
             9,
         )
@@ -495,7 +495,7 @@ fn an_order_conserves_cash_and_trades_what_it_lists() {
         ],
         fee: 7,
         buys: [3 * SHARE / 2, SHARE / 8],
-        commissions: [0, 0],
+        charges: [0, 0],
     };
     let sold = [
         worth(SHARE, QUOTE[STOCK]).unwrap() + worth(SHARE / 4, QUOTE[STOCK]).unwrap(),
@@ -580,18 +580,18 @@ fn an_order_that_cannot_be_executed_is_refused_as_out_of_range() {
         // after the bond's took its part.
         Order {
             buys: [0, 11 * SHARE],
-            commissions: [0, 0],
+            charges: [0, 0],
             ..nothing.clone()
         },
         Order {
             buys: [6 * SHARE, 5 * SHARE],
-            commissions: [0, 0],
+            charges: [0, 0],
             ..nothing.clone()
         },
         // Units whose worth does not fit.
         Order {
             buys: [u64::MAX, 0],
-            commissions: [0, 0],
+            charges: [0, 0],
             ..nothing.clone()
         },
     ];
@@ -609,7 +609,7 @@ fn an_order_that_cannot_be_executed_is_refused_as_out_of_range() {
             sales: [vec![pick(0, 1)], Vec::new()],
             fee: 3,
             buys: [SHARE, SHARE],
-            commissions: [0, 0],
+            charges: [0, 0],
         };
         let held = units_held(&lots);
         assert_eq!(
@@ -628,7 +628,7 @@ fn a_purchase_the_lots_refuse_is_reported_as_theirs() {
     let (mut cash, mut who, mut lots) = household(10_000);
     let order = Order {
         buys: [u64::MAX - 1, 0],
-        commissions: [0, 0],
+        charges: [0, 0],
         ..Order::default()
     };
     let done = execute(&mut cash, &mut who, &mut lots, TAXABLE, 5, [1, 1], &order);
@@ -660,12 +660,12 @@ fn an_empty_order_changes_only_the_month() {
 }
 
 #[test]
-fn a_purchase_costs_its_worth_and_its_commission() {
+fn a_purchase_costs_its_worth_and_its_charge() {
     let (mut cash, mut who, mut lots) = household(100_000);
     let held = units_held(&lots);
     let order = Order {
         buys: [SHARE, 0],
-        commissions: [250, 0],
+        charges: [250, 0],
         ..Order::default()
     };
     let done = execute(&mut cash, &mut who, &mut lots, TAXABLE, 8, QUOTE, &order).unwrap();

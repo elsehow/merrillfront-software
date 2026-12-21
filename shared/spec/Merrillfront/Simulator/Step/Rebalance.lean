@@ -13,10 +13,10 @@ A refusal returns no successor, including when part of the fee is unpaid.
 The policy names permitted lots, securities and cash routes. The monthly step permits ordinary cash transfers and
 qualifying direct rollovers. A change of owner, contribution to a plan
 or withdrawal from a plan has its own tax consequences and belongs outside
-this basket. A commission is part of its trade: a sale is paid what the
-broker pays after it, a purchase costs it too. The fee here is a cash
-expense: the rest of what the basket costs, including the part of a
-commission more than its order is worth.
+this basket. An order's charge, what its fill costs against the price (the
+broker's commission and the spread), is part of its trade: a sale is paid
+what the broker pays, a purchase costs it too. The fee here is a cash
+expense: only the part of a sale's charge more than its order is worth.
 -/
 
 @[expose] public section
@@ -30,9 +30,9 @@ structure Rebalance (Account Security : Type) where
   buys : List (Buy Account Security)
   fee : ℕ
   funding : FundingOrder Account
-  /-- The broker's commission on each order of the sells: those of one security from one
-  account. -/
-  commissions : Account → Security → ℕ := fun _ _ => 0
+  /-- The charge on each order of the sells, those of one security from one account: the
+  broker's commission and the spread. -/
+  charges : Account → Security → ℕ := fun _ _ => 0
 
 def Rebalance.allowed {Account Security : Type} (basket : Rebalance Account Security)
     (policy : Permissions Account Security) : Bool :=
@@ -83,7 +83,7 @@ def rebalance :
       List (Books.Op Jurisdiction Person Account Security)) :=
   if basket.date.toMonth ≠ month ∨ basket.allowed policy = false then none else do
     let price := quote basket.date
-    let (sold, sales) ← h.trade law identical basket.date price exchange basket.sells basket.commissions []
+    let (sold, sales) ← h.trade law identical basket.date price exchange basket.sells basket.charges []
     let cash : List (Books.Op Jurisdiction Person Account Security) := routes basket.transfers
     let (books, _) ← sold.books.run cash
     let (paid, charges, left) := ({ sold with books }).spend basket.funding basket.fee
@@ -96,7 +96,7 @@ permitted, the books accept them in order and the full fee can be paid.
 The trades use the step's quotes and the household's forbidden list. -/
 def Feasible : Prop :=
   basket.date.toMonth = month ∧ basket.allowed policy = true ∧
-  ∃ sold sales, h.trade law identical basket.date (quote basket.date) exchange basket.sells basket.commissions [] = some (sold, sales) ∧
+  ∃ sold sales, h.trade law identical basket.date (quote basket.date) exchange basket.sells basket.charges [] = some (sold, sales) ∧
   ∃ books changes, sold.books.run (routes basket.transfers) = some (books, changes) ∧
     let spent := ({ sold with books }).spend basket.funding basket.fee
     spent.2.2 = 0 ∧ (spent.1.trade law identical basket.date (quote basket.date) exchange [] (fun _ _ => 0) basket.buys).isSome
@@ -171,7 +171,7 @@ def executeBasket {Election : Type} (plans : Plans Jurisdiction Wrapper)
     (a : Action Jurisdiction Account Security Election) (exchange : Date → Jurisdiction → ℕ → ℕ) :=
   h.rebalance law identical month quote
     { policy with transfer := h.routeAllowed policy plans }
-    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.commissions⟩ exchange
+    ⟨a.date, a.sells, a.transfers, a.buys, a.fee, h.funding plans a.funding, a.charges⟩ exchange
 
 end Household
 end Merrillfront

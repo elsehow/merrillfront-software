@@ -130,20 +130,20 @@ theorem SaleBooks.kept {index : books.lots.Index} {shards : Slice books.Books} {
 /-! ## The purchase of whole units -/
 
 /-- **`buy_units`.** No units changes nothing; units whose cost (their worth and the broker's
-commission) or its Canadian cost has no value are refused and change nothing; otherwise it is one
+charge) or its Canadian cost has no value are refused and change nothing; otherwise it is one
 `receive` into the purchase pool, at the holding the purchases use, of exactly the units, at a basis
 of what they cost in the two countries. -/
 theorem buy_units_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
-    (inv : LotsInv index shards bs) (units quote commission fx day : U64) :
-    books.lots.buy_units intake poolBook index shards units quote commission fx day ⦃ out =>
+    (inv : LotsInv index shards bs) (units quote charge fx day : U64) :
+    books.lots.buy_units intake poolBook index shards units quote charge fx day ⦃ out =>
       (units.val = 0 ∧ out = (.Ok (), index, shards)) ∨
-      (units.val ≠ 0 ∧ (∀ c, worthV units.val quote.val = some c → top < c + commission.val) ∧
+      (units.val ≠ 0 ∧ (∀ c, worthV units.val quote.val = some c → top < c + charge.val) ∧
         ∃ why, out = (.Err why, index, shards)) ∨
-      (units.val ≠ 0 ∧ (∃ c, worthV units.val quote.val = some c ∧ c + commission.val ≤ top ∧
-          convertV (c + commission.val) fx.val = none) ∧
+      (units.val ≠ 0 ∧ (∃ c, worthV units.val quote.val = some c ∧ c + charge.val ≤ top ∧
+          convertV (c + charge.val) fx.val = none) ∧
         ∃ why, out = (.Err why, index, shards)) ∨
       (units.val ≠ 0 ∧ ∃ (cents canadian : U64) (acquired : Date),
-        (worthV units.val quote.val).map (· + commission.val) = some cents.val ∧
+        (worthV units.val quote.val).map (· + charge.val) = some cents.val ∧
         convertV cents.val fx.val = some canadian.val ∧ acquired.days = day.val ∧
         ReceivePost index shards bs 2#usize index.purchase_pool acquired units
           (Std.Array.make 2#usize [cents, canadian]) out) ⦄ := by
@@ -164,8 +164,8 @@ theorem buy_units_spec {index : books.lots.Index} {shards : Slice books.Books} {
   | some worth =>
     simp only [Option.map_some] at ho
     simp only [lift, bind_ok]
-    have added := U64.checked_add_bv_spec worth commission
-    cases hadd : U64.checked_add worth commission with
+    have added := U64.checked_add_bv_spec worth charge
+    cases hadd : U64.checked_add worth charge with
     | none =>
       rw [hadd] at added
       simp only [WP.spec_ok]
@@ -200,9 +200,9 @@ theorem buy_units_spec {index : books.lots.Index} {shards : Slice books.Books} {
 
 /-- The purchase of whole units keeps the number of shards and the purchase pool. -/
 theorem buy_units_frame {S : Type} (I1 : books.lots.Intake S) (I2 : books.lots.PoolBook S)
-    (index : books.lots.Index) (records : Slice S) (units quote commission fx day : U64)
+    (index : books.lots.Index) (records : Slice S) (units quote charge fx day : U64)
     (r : core.result.Result Unit Str) (index' : books.lots.Index) (records' : Slice S)
-    (h : books.lots.buy_units I1 I2 index records units quote commission fx day =
+    (h : books.lots.buy_units I1 I2 index records units quote charge fx day =
       Result.ok (r, index', records')) :
     records'.length = records.length ∧ index'.purchase_pool = index.purchase_pool := by
   have fin : ∀ (r0 : core.result.Result Unit Str) (i0 : books.lots.Index) (rs : Slice S),
@@ -221,7 +221,7 @@ theorem buy_units_frame {S : Type} (I1 : books.lots.Intake S) (I2 : books.lots.P
   | some worth =>
     dsimp only at h
     simp only [lift, bind_ok] at h
-    cases hadd : U64.checked_add worth commission with
+    cases hadd : U64.checked_add worth charge with
     | none => rw [hadd] at h; exact fin _ _ _ h ⟨rfl, rfl⟩
     | some cents =>
       rw [hadd] at h
@@ -388,9 +388,9 @@ structure ListedAt {T : Type} (TermsInst : books.lots.Terms T) (index : books.lo
   runLen : run.length = index.pools.val.length
   running : ∀ p, p < index.pools.val.length → runAt run p = poolSold sold p
   /-- The lots of a pool are one order: each lot is paid its part, after the pool's units sold
-  before it, less its part of the order's commission, as the pick naming it gives them. -/
+  before it, less its part of the order's charge, as the pick naming it gives them. -/
   each : ∀ k s, sold[k]? = some s → ∃ p ∈ picks.val, index.lots.val[p.place.val]? = some s.ticket ∧
-    s.proceeds = orderPaid quote.val p.commission.val p.order.val
+    s.proceeds = orderPaid quote.val p.charge.val p.order.val
       (poolSold (sold.take k) s.ticket.pool.val) s.shares
   /-- While the list is met: the cash, and which lots were sold. -/
   whenMet : met = true → paid.val = (sold.map (·.proceeds)).sum ∧
@@ -499,7 +499,7 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
             simp only [bind_ok]
             refine WP.spec_bind
               (spec_with_result (lot_sale inv at1.state mem before p.units
-                { quote, commission := p.commission, units := p.order } false)) ?_
+                { quote, charge := p.charge, units := p.order } false)) ?_
             rintro ⟨o, records2⟩ ⟨returned, -, posting⟩
             simp only [uncurry_apply_pair]
             by_cases none : takeShares false p.units.val (indexedVolume records1 t) = 0
@@ -522,13 +522,13 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
               subst reply
               have sell : books.lots.sell_lot saleBook books.lots.Order.Insts.BooksLotsProceeds records1
                   (ticketSelection t) before p.units false
-                  { quote, commission := p.commission, units := p.order } = .ok (some sale, records2) :=
+                  { quote, charge := p.charge, units := p.order } = .ok (some sale, records2) :=
                 returned
               dsimp only
               step with losses_of_spec sale.receipt fx (by simpa using lot0.reports.1)
                 (fun c mem => lot0.samePeople c mem ▸ lot0.once) as ⟨lost, lostVal⟩
               step with sale_round TermsInst inv long at1.state at1.observer mem before p.units
-                { quote, commission := p.commission, units := p.order } false sell as ⟨effects2, bm', s, ticketEq, shares, proceeds, _, take, left, st', ef', below⟩
+                { quote, charge := p.charge, units := p.order } false sell as ⟨effects2, bm', s, ticketEq, shares, proceeds, _, take, left, st', ef', below⟩
               have lostEq : fx.val ≠ 0 → lost.val = [lostIn fx.val s.changes Prod.fst,
                   lostIn fx.val s.changes Prod.snd] := fun ne => by
                 rw [lostVal, below ne Prod.fst rfl, below ne Prod.snd rfl]
@@ -569,7 +569,7 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                   intro ne
                   exact grown ne _ (by simp [full'])
               intro flags2 flagged2
-              step with order_cents_spec { quote, commission := p.commission, units := p.order } before
+              step with order_cents_spec { quote, charge := p.charge, units := p.order } before
                 sale.take as ⟨c, cEq⟩
               have st2 : SaleBooks index shards bs records2
                   (bif sale.exhausted then kept1.val ++ index.lots.val.drop (i1.val + 1)
@@ -722,9 +722,9 @@ def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.I
   -- the units sold have left the sleeve, met or not
   sleeveTotal bm shards.length + (sold.map (·.shares)).sum = sleeveTotal bs shards.length ∧
   -- the lots of a pool are one order: each lot is paid its part after the pool's units before it,
-  -- less its part of the order's commission, as the pick naming it gives them
+  -- less its part of the order's charge, as the pick naming it gives them
   (∀ k s, sold[k]? = some s → ∃ p ∈ picks.val, index.lots.val[p.place.val]? = some s.ticket ∧
-    s.proceeds = orderPaid quote.val p.commission.val p.order.val
+    s.proceeds = orderPaid quote.val p.charge.val p.order.val
       (poolSold (sold.take k) s.ticket.pool.val) s.shares) ∧
   -- a sale that answers the cash was met: the cash is what the lots were paid, and the lots sold
   -- are, in order, those at the picks' places, each of its pick's units
@@ -1065,15 +1065,15 @@ costing `cost` in the two countries, when the units are worth `cents`; the real 
 stand for the books after that acquisition, hold the units more in this sleeve and the same in the
 other, and have the same shards. -/
 theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z)
-    (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q commission : U64) :
+    (st : lots.Stand bs) (s : Usize) (hs : s.val < 2) (units q charge : U64) :
     ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
-      (inheritingLots listed).buy_units lots s units q commission = Result.ok (r, lots') ∧
+      (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
       (∀ t : Fin 2, (lots'.sleeves t).index.purchase_pool = (lots.sleeves t).index.purchase_pool) ∧
       ((lots' = lots ∧ ((∃ why, r = core.result.Result.Err why) ∨ (r = core.result.Result.Ok () ∧ units.val = 0))) ∨
        (r = core.result.Result.Ok () ∧ 0 < units.val ∧
         ∃ (cents : U64) (date : Date) (cost : Fin 2 → ℕ) (closing : RustSpecBooks 2 Z)
             (changes : Fin 2 → ℕ → Change),
-          (worthV units.val q.val).map (· + commission.val) = some cents.val ∧ date.days = lots.day.val ∧
+          (worthV units.val q.val).map (· + charge.val) = some cents.val ∧ date.days = lots.day.val ∧
           (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8 < (lots.sleeves ⟨s.val, hs⟩).shards.length ∧
           (bs ⟨s.val, hs⟩ ((lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val / 8)).acquire
               (Acct.of books.lots.PURCHASE_HOLDING) (lots.sleeves ⟨s.val, hs⟩).index.purchase_pool.val date
@@ -1085,9 +1085,9 @@ theorem inheritingBuyUnits_outcome (listed) (lots : Inheriting) (bs : Fin 2 → 
           inheritingUnits lots' s.val = inheritingUnits lots s.val + units.val ∧
           ∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t)) := by
   have st0 := st ⟨s.val, hs⟩
-  obtain ⟨out, hout, post⟩ := spec_ok_val (buy_units_spec st0 units q commission lots.fx lots.day)
+  obtain ⟨out, hout, post⟩ := spec_ok_val (buy_units_spec st0 units q charge lots.fx lots.day)
   obtain ⟨r, index', shards'⟩ := out
-  have hb : (inheritingLots listed).buy_units lots s units q commission =
+  have hb : (inheritingLots listed).buy_units lots s units q charge =
       Result.ok (r, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by
     simp only [inheritingLots, hs, ↓reduceDIte]
     rw [hout]
@@ -1166,9 +1166,9 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
 reading (`received_entries`). -/
 theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (listed) :
     ∀ lots, (inheritingSpec (W := W) (Z := Z) R pool).LInv lots →
-      ∀ (s : Usize) (units q commission : U64) (hs : s.val < 2),
+      ∀ (s : Usize) (units q charge : U64) (hs : s.val < 2),
       ∃ (r : core.result.Result Unit Str) (lots' : Inheriting),
-        (inheritingLots listed).buy_units lots s units q commission = Result.ok (r, lots') ∧
+        (inheritingLots listed).buy_units lots s units q charge = Result.ok (r, lots') ∧
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
         (∀ why, r = core.result.Result.Err why → inheritingUnits lots' s.val = inheritingUnits lots s.val) ∧
@@ -1176,7 +1176,7 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
         ∀ b : Books J P (Fin N) Sec W, (inheritingSpec (W := W) (Z := Z) R pool).Rep lots b →
           (∀ why, r = core.result.Result.Err why → (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b) ∧
           (r = core.result.Result.Ok () → ∀ cost, 0 < units.val →
-            Execute.costV units.val q.val commission.val = some cost →
+            Execute.costV units.val q.val charge.val = some cost →
             cost ≤ b.holdings.cash (inheritingSpec (W := W) (Z := Z) R pool).taxable →
             ∃ (date : _) (c : _) (b' : Books J P (Fin N) Sec W) (k : _),
               b.run [Books.Op.acquire (inheritingSpec (W := W) (Z := Z) R pool).taxable
@@ -1187,8 +1187,8 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
                 b.holdings.cash (inheritingSpec (W := W) (Z := Z) R pool).taxable ∧
               ∀ a, a ≠ (inheritingSpec (W := W) (Z := Z) R pool).taxable →
                 b'.holdings.cash a = b.holdings.cash a) := by
-  intro lots ⟨bs0, st0, hlpool⟩ s units q commission hs
-  obtain ⟨r, lots', hb, hpl, out0⟩ := inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q commission
+  intro lots ⟨bs0, st0, hlpool⟩ s units q charge hs
+  obtain ⟨r, lots', hb, hpl, out0⟩ := inheritingBuyUnits_outcome listed lots bs0 st0 s hs units q charge
   have hp' : ∀ t, (lots'.sleeves t).index.purchase_pool.val = pool t := fun t => by rw [hpl t]; exact hlpool t
   refine ⟨r, lots', hb, ?_, ?_, ?_, ?_, ?_⟩
   · rcases out0 with ⟨rfl, -⟩ | ⟨-, -, cents, date, cost, closing, changes, -, -, -, -, st', -⟩
@@ -1207,7 +1207,7 @@ theorem inheriting_units_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) 
     · omega
     · exact hun
   intro b ⟨bs, slotOf, st, ag, own⟩
-  obtain ⟨r1, lots1, hb1, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q commission
+  obtain ⟨r1, lots1, hb1, -, out⟩ := inheritingBuyUnits_outcome listed lots bs st s hs units q charge
   rw [hb] at hb1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hb1)
   rcases out with ⟨rfl, h1 | ⟨-, hz⟩⟩ | ⟨hr, -, cents, date, cost0, closing, changes, hw, -, hlt, acq, st', hother, hlen, -, -⟩

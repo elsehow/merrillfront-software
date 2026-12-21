@@ -58,16 +58,16 @@ pub struct Account {
 pub trait Lots {
     /// Sell the listed lots of a sleeve at `quote`, each pool's lots one order
     /// valued once, and give the cash of the trades: each pool's `worth` of
-    /// the units it gave less its commission, added up. `None` if the list was not met as given; the sales made stay.
+    /// the units it gave less its charge, added up. `None` if the list was not met as given; the sales made stay.
     fn sell_listed(&mut self, sleeve: usize, picks: &[Pick], quote: u64) -> Option<u64>;
     /// Buy `units` of a sleeve at `quote`, for the cents they are `worth` and
-    /// the broker's `commission`.
+    /// its `charge` (the broker's commission and the spread).
     fn buy_units(
         &mut self,
         sleeve: usize,
         units: u64,
         quote: u64,
-        commission: u64,
+        charge: u64,
     ) -> Result<(), &'static str>;
 }
 

@@ -32,10 +32,10 @@ def inheritingLots
     (listed : Inheriting → Usize → Slice books.lots.Pick → U64 → Result (Option U64 × Inheriting)) :
     books.postings.Lots Inheriting where
   sell_listed := listed
-  buy_units lots s units q commission :=
+  buy_units lots s units q charge :=
     if h : s.val < 2 then do
       let (r, index', shards') ← books.lots.buy_units intake poolBook (lots.sleeves ⟨s.val, h⟩).index
-        (lots.sleeves ⟨s.val, h⟩).shards units q commission lots.fx lots.day
+        (lots.sleeves ⟨s.val, h⟩).shards units q charge lots.fx lots.day
       Result.ok (r, { lots with sleeves := Function.update lots.sleeves ⟨s.val, h⟩ ⟨index', shards'⟩ })
     else Result.fail Error.panic
 

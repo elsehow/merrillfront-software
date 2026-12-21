@@ -217,13 +217,14 @@ impl Holdings {
     }
 
     /// Buy `units` of a sleeve at an integer `quote`, for the cents they are
-    /// worth and the broker's `commission`, its Canadian cost at the integer
-    /// exchange rate `fx`, as one lot of the purchase holding.
+    /// worth and its `charge` (the broker's commission and the spread), its
+    /// Canadian cost at the integer exchange rate `fx`, as one lot of the
+    /// purchase holding.
     pub(super) fn buy_units(
         &mut self,
         units: u64,
         quote: u64,
-        commission: u64,
+        charge: u64,
         fx: u64,
         date: Date,
     ) -> Result<(), &'static str> {
@@ -232,7 +233,7 @@ impl Holdings {
             &mut self.records,
             units,
             quote,
-            commission,
+            charge,
             fx,
             day(date),
         );
@@ -309,7 +310,7 @@ impl Holdings {
             picks.push(Pick {
                 place,
                 units,
-                commission: 0,
+                charge: 0,
                 order: 0,
             });
             left -= units;
@@ -629,13 +630,13 @@ mod tests {
             Pick {
                 place: 0,
                 units: 1,
-                commission: 0,
+                charge: 0,
                 order: 0,
             },
             Pick {
                 place: 5,
                 units: whole,
-                commission: 0,
+                charge: 0,
                 order: 0,
             },
         ];

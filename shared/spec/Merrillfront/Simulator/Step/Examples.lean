@@ -139,12 +139,12 @@ example : (preview basket).map (fun r => (r.1.books.holdings.cash .checking,
 
 example : (preview { basket with fee := 1_01 }).isNone := by decide
 
-/-- A commission is part of what a purchase costs: the last dollar pays the
-broker's commission on the two shares instead of the fee, and one cent more
-is refused. -/
-def boughtWith (commission : ℕ) : Rebalance Acct Fund :=
+/-- A purchase's charge (the broker's commission and the spread) is part of
+what it costs: the last dollar pays the charge on the two shares instead of
+the fee, and one cent more is refused. -/
+def boughtWith (charge : ℕ) : Rebalance Acct Fund :=
   { basket with fee := 0, transfers := [⟨.checking, .brokerage, 201_00⟩],
-                buys := [{ account := .brokerage, security := .index, shares := 2 * Share.unit, commission }] }
+                buys := [{ account := .brokerage, security := .index, shares := 2 * Share.unit, charge }] }
 
 example : (preview (boughtWith 1_00)).map (fun r => (r.1.books.holdings.cash .checking,
     r.1.books.holdings.cash .brokerage, (r.1.books.holdings.lots .brokerage).length)) =
@@ -326,15 +326,15 @@ example :
     sold.2.realized .us .ben = [⟨Date.mk 2026 12 14, .brokerage, -37_50⟩] := by
   decide
 
-/-- A commission is part of the trade. Bought with a $10.00 commission, the
+/-- An order's charge is part of the trade. Bought with a $10.00 charge, the
 20 shares cost $2,010.00, Ben's three quarters $1,507.50. Bought without one
-and sold 2½ of them at $80.00 with a $5.00 commission, the sale is paid
+and sold 2½ of them at $80.00 with a $5.00 charge, the sale is paid
 $195.00, and realizes a loss of the cost less that: $13.75 Ada's and $41.25
 Ben's. -/
 example :
     let buy := { plan 0 with
-      buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit, commission := 10_00 }] }
-    let sell := { plan 1 with sells := [⟨.brokerage, 0, 5 * Share.unit / 2⟩], commissions := fun _ _ => 5_00 }
+      buys := [{ account := .brokerage, security := .index, shares := 20 * Share.unit, charge := 10_00 }] }
+    let sell := { plan 1 with sells := [⟨.brokerage, 0, 5 * Share.unit / 2⟩], charges := fun _ _ => 5_00 }
     let bought := step plans identical engine november (law _) (law _) opening buy (market 0)
     let sold := step plans identical engine december (law _) (law _)
       (step plans identical engine november (law _) (law _) opening (plan 0) (market 0)).1 sell (market 1)

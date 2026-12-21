@@ -161,9 +161,9 @@ impl Lots for Taxable<'_> {
         sleeve: usize,
         units: u64,
         quote: u64,
-        commission: u64,
+        charge: u64,
     ) -> Result<(), &'static str> {
-        self.books[sleeve].buy_units(units, quote, commission, self.fx, self.date)
+        self.books[sleeve].buy_units(units, quote, charge, self.fx, self.date)
     }
 }
 

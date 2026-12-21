@@ -41,11 +41,11 @@ theorem cents_spec (quote before take : U64) :
     simp only [Option.map_some] at ho
     simp [WP.spec_ok, partPaid, ← ho]
 
-/-- The cents of an order's commission `c` a part of it bears, the order being `n` units at `quote`,
-once `before` units of it are sold: the commission times the worth sold through the part, over the
-order's worth, rounded down, less the same before it; nothing when the order is worth nothing; the
-largest amount when a figure does not fit. -/
-def commissionPartV (quote c n before take : ℕ) : ℕ :=
+/-- The cents of an order's charge `c` (the broker's commission and the spread) a part of it bears,
+the order being `n` units at `quote`, once `before` units of it are sold: the charge times the worth
+sold through the part, over the order's worth, rounded down, less the same before it; nothing when
+the order is worth nothing; the largest amount when a figure does not fit. -/
+def chargePartV (quote c n before take : ℕ) : ℕ :=
   match worthV n quote, worthV (soldThrough before take) quote, worthV before quote with
   | some all, some through, some earlier =>
     if all = 0 then 0
@@ -55,20 +55,20 @@ def commissionPartV (quote c n before take : ℕ) : ℕ :=
   | _, _, _ => top
 
 /-- What `take` units of an order are paid after `before` units of it: their part of its worth
-(`partPaid`) less the part of its commission they bear, and nothing when that is larger. -/
+(`partPaid`) less the part of its charge they bear, and nothing when that is larger. -/
 def orderPaid (quote c n before take : ℕ) : ℕ :=
-  partPaid quote before take - commissionPartV quote c n before take
+  partPaid quote before take - chargePartV quote c n before take
 
-/-- **`commission_part`**: the part of the order's commission `take` units bear after `before`. -/
-theorem commission_part_spec (o : books.lots.Order) (before take : U64) :
-    books.lots.commission_part o before take ⦃ c =>
-      c.val = commissionPartV o.quote.val o.commission.val o.units.val before.val take.val ⦄ := by
-  unfold books.lots.commission_part
+/-- **`charge_part`**: the part of the order's charge `take` units bear after `before`. -/
+theorem charge_part_spec (o : books.lots.Order) (before take : U64) :
+    books.lots.charge_part o before take ⦃ c =>
+      c.val = chargePartV o.quote.val o.charge.val o.units.val before.val take.val ⦄ := by
+  unfold books.lots.charge_part
   step with worth_spec o.units o.quote as ⟨wa, wa_eq⟩
   step with through_spec before take as ⟨t, t_eq⟩
   step with worth_spec t o.quote as ⟨wt, wt_eq⟩
   step with worth_spec before o.quote as ⟨wb, wb_eq⟩
-  unfold commissionPartV
+  unfold chargePartV
   rw [← t_eq, ← wa_eq, ← wt_eq, ← wb_eq]
   cases wa with
   | none => simp [top, core.num.U64.MAX, U64.rMax]
@@ -85,7 +85,7 @@ theorem commission_part_spec (o : books.lots.Order) (before take : U64) :
         · have pos : all.val ≠ 0 := fun h => zero (by scalar_tac)
           simp only [zero, ↓reduceIte, pos]
           simp only [lift, bind_ok]
-          have c_lt := o.commission.hBounds
+          have c_lt := o.charge.hBounds
           have t_lt := through.hBounds
           have e_lt := earlier.hBounds
           step as ⟨p1, p1_eq⟩
@@ -95,17 +95,17 @@ theorem commission_part_spec (o : books.lots.Order) (before take : U64) :
           simp only [UScalar.cast_val_eq] at p1_eq q1_eq p2_eq q2_eq
           have m : ∀ x : U64, x.val % 340282366920938463463374607431768211456 = x.val := fun x =>
             Nat.mod_eq_of_lt (by have := x.hBounds; scalar_tac)
-          have q1v : q1.val = o.commission.val * through.val / all.val := by
+          have q1v : q1.val = o.charge.val * through.val / all.val := by
             rw [q1_eq, p1_eq]; simp [m]
-          have q2v : q2.val = o.commission.val * earlier.val / all.val := by
+          have q2v : q2.val = o.charge.val * earlier.val / all.val := by
             rw [q2_eq, p2_eq]; simp [m]
           split
           · rename_i lt
-            have : o.commission.val * through.val / all.val < o.commission.val * earlier.val / all.val := by
+            have : o.charge.val * through.val / all.val < o.charge.val * earlier.val / all.val := by
               rw [← q1v, ← q2v]; scalar_tac
             simp [this, top, core.num.U64.MAX, U64.rMax]
           · rename_i ge
-            have nlt : ¬ o.commission.val * through.val / all.val < o.commission.val * earlier.val / all.val := by
+            have nlt : ¬ o.charge.val * through.val / all.val < o.charge.val * earlier.val / all.val := by
               rw [← q1v, ← q2v]; scalar_tac
             simp only [nlt, ↓reduceIte]
             step as ⟨d, d_eq⟩
@@ -128,14 +128,14 @@ theorem commission_part_spec (o : books.lots.Order) (before take : U64) :
                 simp [small, hr]
               · contradiction
 
-/-- **A lot's proceeds are its part of its order less the part of the order's commission it bears**;
+/-- **A lot's proceeds are its part of its order less the part of the order's charge it bears**;
 the call never fails. -/
 theorem order_cents_spec (o : books.lots.Order) (before take : U64) :
     books.lots.Order.Insts.BooksLotsProceeds.cents o before take ⦃ c =>
-      c.val = orderPaid o.quote.val o.commission.val o.units.val before.val take.val ⦄ := by
+      c.val = orderPaid o.quote.val o.charge.val o.units.val before.val take.val ⦄ := by
   unfold books.lots.Order.Insts.BooksLotsProceeds.cents
   step with cents_spec o.quote before take as ⟨g, g_eq⟩
-  step with commission_part_spec o before take as ⟨c, c_eq⟩
+  step with charge_part_spec o before take as ⟨c, c_eq⟩
   have clipped : (core.num.U64.saturating_sub g c).val = g.val - c.val := by
     unfold core.num.U64.saturating_sub UScalar.saturating_sub
     simp only [UScalar.val]

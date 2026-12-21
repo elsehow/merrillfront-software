@@ -105,6 +105,13 @@ const SHARE_DIGITS: u32 = super::SHARE_PLACES;
 /// price times 1e10, and a share holds the ticks times 1e4 units.
 const PRICE_DIGITS: u32 = 14;
 
+/// The dollar price of one share of `pool` at the sleeve's integer `quote`,
+/// as the rule is told it.
+pub(super) fn pool_price(share_ticks: &[u64], quote: u64, pool: usize) -> Decimal {
+    let scaled = i128::from(quote) * i128::from(share_ticks[pool]);
+    Decimal::from_i128_with_scale(scaled, PRICE_DIGITS).normalize()
+}
+
 /// What the household states of its accounts that the book does not hold:
 /// each account's name, and the two funds each sheltered account holds.
 #[derive(Clone, Debug)]
@@ -479,8 +486,7 @@ impl Ledger {
 
     /// The price of a share of `pool` at its sleeve's `quote`, exact.
     fn pool_price(&self, quote: u64, pool: usize) -> Decimal {
-        let scaled = i128::from(quote) * i128::from(self.share_ticks[pool]);
-        Decimal::from_i128_with_scale(scaled, PRICE_DIGITS).normalize()
+        pool_price(&self.share_ticks, quote, pool)
     }
 
     /// Each sleeve's number of taxable lots.

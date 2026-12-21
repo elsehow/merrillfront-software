@@ -795,7 +795,7 @@ theorem step_refused_unchanged :
   refine ⟨fun refused => ?_, ?_⟩
   swap
   · have same : ∀ x : Action Jurisdiction Account Security Election, x.date = a.date → x.sells = a.sells → x.buys = a.buys →
-        x.transfers = a.transfers → x.fee = a.fee → x.commissions = a.commissions →
+        x.transfers = a.transfers → x.fee = a.fee → x.charges = a.charges →
         x.spending = a.spending → x.charity = a.charity →
         x.flexible = a.flexible → x.funding = a.funding → x.elections = a.elections →
         x.contributionsIn month = a.contributionsIn month →
@@ -803,10 +803,10 @@ theorem step_refused_unchanged :
         (step plans identical assess month law before h x o).1 = (step plans identical assess month law before h a o).1 ∧
           { (step plans identical assess month law before h x o).2 with refused := ⟨false, [], []⟩ } =
             { (step plans identical assess month law before h a o).2 with refused := ⟨false, [], []⟩ } := by
-      intro x date sells buys transfers fee commissions spending charity flexible funding elections contributions
+      intro x date sells buys transfers fee charges spending charity flexible funding elections contributions
         withdrawals
       have day : x.day month = a.day month := by simp only [Action.day, date]
-      simp only [step, contributions, withdrawals, day, date, sells, buys, transfers, fee, commissions, spending,
+      simp only [step, contributions, withdrawals, day, date, sells, buys, transfers, fee, charges, spending,
         charity, Household.executeBasket, flexible, funding, elections]
       exact ⟨trivial, rfl⟩
     obtain ⟨household, report⟩ := same

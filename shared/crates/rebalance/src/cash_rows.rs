@@ -166,9 +166,8 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
         cost += commission + spread;
         let offers: Vec<_> = indices.iter().map(|&i| by_position[i].0).collect();
         // The commission is spread by the running total of what the lots are
-        // paid, rounded down once, as the ledger spreads it
-        // (`lots::commission_part`); by their marks when they are paid
-        // nothing.
+        // paid, rounded down once, as the ledger spreads an order's charge
+        // (`lots::charge_part`); by their marks when they are paid nothing.
         let paid: Vec<u128> = indices.iter().map(|&i| u128::from(gross[i])).collect();
         let weights = if paid.iter().any(|&p| p > 0) {
             paid
@@ -190,13 +189,20 @@ pub(crate) fn sale_rows(sold: &[Sold], fees: &Schedule) -> Result<SaleBook, &'st
     })
 }
 
-/// The broker's commission in cents on one order selling `shares` shares.
-pub(crate) fn order_commission(fees: &Schedule, shares: Decimal) -> Result<u64, &'static str> {
-    cents(crate::costs::commission(
-        fees.min_commission,
-        fees.commission_per_share,
-        shares,
-    ))
+/// The charge in cents on one order selling `shares` shares worth `value`
+/// at the marks: the broker's commission and the spread allowance, each to
+/// the cent as `sale_rows` counts them.
+pub(crate) fn order_charge(
+    fees: &Schedule,
+    shares: Decimal,
+    value: Decimal,
+) -> Result<u64, &'static str> {
+    let commission =
+        crate::costs::commission(fees.min_commission, fees.commission_per_share, shares);
+    let spread = crate::costs::spread(fees.spread_rate, value);
+    cents(commission)?
+        .checked_add(cents(spread)?)
+        .ok_or("USD/CAD value exceeds the cent book")
 }
 
 /// The opening cash in whole cents and the two thresholds, each rounded up

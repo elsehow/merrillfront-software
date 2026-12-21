@@ -246,7 +246,7 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
         .map(|place| Pick {
             place,
             units: l.books[STOCK].lot_views().nth(place).unwrap().units[0] / 2,
-            commission: 0,
+            charge: 0,
             order: 0,
         })
         .collect();
@@ -266,7 +266,7 @@ fn a_listed_sale_at_a_loss_in_either_country_dates_its_pool() {
     let pick = [Pick {
         place: 0,
         units: 1_000_000_000,
-        commission: 0,
+        charge: 0,
         order: 0,
     }];
     let date = l.date(5);
@@ -503,7 +503,7 @@ fn a_windowed_basket_is_the_full_lists_basket() {
                 .map(|v| Pick {
                     place: v.place,
                     units: v.units[0],
-                    commission: 0,
+                    charge: 0,
                     order: 0,
                 });
             if let Some(pick) = loss {

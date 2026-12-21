@@ -42,7 +42,7 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
   /-- The books after: the lot's entries go last in the scripts, and a lot sold out drops its ticket. -/
   state : ∀ long : Bool,
     SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
-      (sold ++ [⟨t, sale.take.val, orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val,
+      (sold ++ [⟨t, sale.take.val, orderPaid o.quote.val o.charge.val o.units.val before.val sale.take.val,
         long, changes⟩])
   /-- The entries of every other pool are as they were. -/
   same : ∀ q o, q ≠ t.pool.val → poolEntry bm' q o = poolEntry bm q o
@@ -57,7 +57,7 @@ structure LotSold (index : books.lots.Index) (shards : Slice books.Books) (bs : 
 
 /-- **The sale of one lot.** With the books as `SaleBooks` says and `t` a ticket kept, the sale of
 its lot returns. The lot holds some units. If none is to be taken, nothing changes; otherwise the
-sale is as `LotSold` says, paid as the part of the order `o` after `before` units, less the part of its commission. -/
+sale is as `LotSold` says, paid as the part of the order `o` after `before` units, less the part of its charge. -/
 theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {records : Slice books.Books}
     {kept : List (books.lots.Ticket books.lots.Scheduling)} {bm : ℕ → RustSpecBooks 2 W}
@@ -93,7 +93,7 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
     (indexed_volume_at got shard.represents account).trans heldEq
   -- the price of the units taken, and the room for it
   have priced : ∀ q : U64, ∃ c : U64, books.lots.Order.Insts.BooksLotsProceeds.cents o before q = .ok c ∧
-      c.val = orderPaid o.quote.val o.commission.val o.units.val before.val q.val :=
+      c.val = orderPaid o.quote.val o.charge.val o.units.val before.val q.val :=
     fun q => WP.spec_exists (spec_with_result (order_cents_spec o before q))
   choose rounded priced value using priced
   have cash : ∀ q : U64,
@@ -159,7 +159,7 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 /-- **One round of the loop.** The sale of the lot of a ticket kept returned `sale` and the shards
 `after`. Then the observer's call returns, and after it the shards stand for books reached by one
 more lot's entries, the lot paid its part of the order after `before` units less its part of the
-commission, and the observer's state reads those books and holds the lot's rows. A lot sold out drops its ticket. The receipt gives an
+charge, and the observer's state reads those books and holds the lot's rows. A lot sold out drops its ticket. The receipt gives an
 owner a gain below zero in a country exactly when the lot's changes do (`partsBelow`, `lostIn`). -/
 theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {terms : T}
@@ -178,7 +178,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     books.lots.Effects.observe
         TermsInst saleBook poolBook eff after t sale.receipt ⦃ eff' =>
       ∃ (bm' : ℕ → RustSpecBooks 2 W) (s : Sold), s.ticket = t ∧ s.shares = sale.take.val ∧
-        s.proceeds = orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val ∧
+        s.proceeds = orderPaid o.quote.val o.charge.val o.units.val before.val sale.take.val ∧
         sale.exhausted = decide (sale.take.val = indexedVolume records t) ∧
         sale.take.val = takeShares full left.val (indexedVolume records t) ∧
         (sale.left.val = if full then left.val else left.val - sale.take.val) ∧
@@ -206,7 +206,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     obtain rfl : held = held' := by
       rw [ef.test, answer] at answer'
       exact Result.ok_injective answer'
-    exact ⟨bm', ⟨t, sale.take.val, orderPaid o.quote.val o.commission.val o.units.val before.val sale.take.val,
+    exact ⟨bm', ⟨t, sale.take.val, orderPaid o.quote.val o.charge.val o.units.val before.val sale.take.val,
       held, changes⟩, rfl, rfl,
       rfl, lot.exhausted, lot.take, lot.remains, st',
         { rate := rate.trans ef.rate
