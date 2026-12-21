@@ -254,7 +254,7 @@ impl Losses {
 /// A sale at the marks, of which the request states only whether it is at a
 /// loss in US dollars and whether it is at one in Canadian dollars. The loss
 /// check reads nothing else of a sale.
-fn marked(us_loss: bool, canadian_loss: bool) -> Sale {
+pub(crate) fn marked(us_loss: bool, canadian_loss: bool) -> Sale {
     sale(0, 0, u64::from(us_loss), canadian_loss)
 }
 

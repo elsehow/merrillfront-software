@@ -24,6 +24,7 @@
 //!   sheltered account's change of cash, and every withdrawal's withholding
 //!   and net. A difference is an error
 //!   that ends the path, not a month without trade.
+use super::holdings::Holdings;
 use super::rule_facts::place_of;
 use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
 use books::ledger::{self, Executed, Order};
@@ -32,6 +33,7 @@ use books::postings::worth;
 use rebalance::rule::{self, Basket, Withdrawal};
 use rust_decimal::{Decimal, RoundingStrategy};
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The highest withholding rate, over `RATE`, the rule withdraws at: 0.99.
 pub(super) const MOST_WITHHELD: u64 = 990_000_000_000;
@@ -225,33 +227,16 @@ impl Ledger {
     /// The ledger's order for a basket.
     fn order_of(&self, basket: &Basket) -> Result<Order, String> {
         let section = &self.rules.rebalancing_rule;
-        // Shares of a pool in its units: a share holds its opening price in
-        // ticks times `UNITS_PER_TICK`.
-        let units = |shares: Decimal, pool: usize| {
-            let per_share = self.share_ticks[pool] * UNITS_PER_TICK;
-            let units = shares * Decimal::from(per_share);
-            if units.fract() != Decimal::ZERO || units <= Decimal::ZERO {
-                return Err(format!("the rule traded {shares} shares, not whole units"));
-            }
-            u64::try_from(units).map_err(|_| format!("the rule's {shares} shares are out of range"))
-        };
-        let mut sales: [Vec<Pick>; 2] = [vec![], vec![]];
-        for sale in &basket.sells {
-            let (sleeve, place) = place_of(sale.lot);
-            let pool = self.books[sleeve]
-                .index
-                .lots
-                .get(place)
-                .ok_or("the rule sold a lot the ledger does not hold")?
-                .pool;
-            sales[sleeve].push(Pick {
-                place,
-                units: units(sale.shares, pool)?,
-            });
-        }
-        for picks in &mut sales {
-            picks.sort_by_key(|pick| pick.place);
-        }
+        let units = |shares: Decimal, pool: usize| units_of(&self.share_ticks, shares, pool);
+        let sold: Vec<(usize, Decimal)> = (basket.sells.iter())
+            .map(|sale| (sale.lot, sale.shares))
+            .collect();
+        let sales = picks_of(&self.books, &self.share_ticks, &sold)?.map(|picks| {
+            picks
+                .into_iter()
+                .map(|(_, pick)| pick)
+                .collect::<Vec<Pick>>()
+        });
         let mut buys = [0u64; 2];
         for purchase in &basket.buys {
             let sleeve = if purchase.symbol == section.stock_fund {
@@ -287,6 +272,35 @@ impl Ledger {
             sales,
             fee,
             buys,
+        })
+    }
+
+    /// What the books would record of the rule's sales at `month`'s quotes and
+    /// the exchange level `level`, for the rule's loss check: the sales the
+    /// ledger would carry out for them ([`picks_of`]), each sleeve's on a copy
+    /// of its books (`Holdings::losses`).
+    pub(crate) fn booked(&self, month: usize, level: f64) -> rule::Booked {
+        let books = self.books.clone();
+        let share_ticks = self.share_ticks.clone();
+        let quotes = self.quotes();
+        let fx = rate_of(self.usd_per_cad * level);
+        let date = self.date(month);
+        Arc::new(move |sold: &[(usize, Decimal)]| {
+            let mut recorded = vec![[false; 2]; sold.len()];
+            for (sleeve, picks) in picks_of(&books, &share_ticks, sold)?
+                .into_iter()
+                .enumerate()
+            {
+                let only: Vec<Pick> = picks.iter().map(|(_, pick)| *pick).collect();
+                let flags = books[sleeve]
+                    .losses(&only, quotes[sleeve], fx, date)
+                    .filter(|flags| flags.len() == picks.len())
+                    .ok_or("the books would not carry out the rule's sales")?;
+                for ((at, _), lost) in picks.iter().zip(flags) {
+                    recorded[*at] = lost;
+                }
+            }
+            Ok(recorded)
         })
     }
 
@@ -422,4 +436,46 @@ impl Ledger {
         self.pretax_withdrawal_tax += self.real(withheld as i64);
         Ok(())
     }
+}
+
+/// Shares of a pool in its units: a share holds its opening price in ticks
+/// times `UNITS_PER_TICK`.
+fn units_of(share_ticks: &[u64], shares: Decimal, pool: usize) -> Result<u64, String> {
+    let per_share = share_ticks[pool] * UNITS_PER_TICK;
+    let units = shares * Decimal::from(per_share);
+    if units.fract() != Decimal::ZERO || units <= Decimal::ZERO {
+        return Err(format!("the rule traded {shares} shares, not whole units"));
+    }
+    u64::try_from(units).map_err(|_| format!("the rule's {shares} shares are out of range"))
+}
+
+/// The ledger's listed sales for the rule's sales `sold`, each (lot, shares):
+/// for each sleeve, the picks in the order of their lots' places, each with
+/// the index in `sold` it is for.
+fn picks_of(
+    books: &[Holdings; 2],
+    share_ticks: &[u64],
+    sold: &[(usize, Decimal)],
+) -> Result<[Vec<(usize, Pick)>; 2], String> {
+    let mut sales: [Vec<(usize, Pick)>; 2] = [vec![], vec![]];
+    for (at, &(lot, shares)) in sold.iter().enumerate() {
+        let (sleeve, place) = place_of(lot);
+        let pool = books[sleeve]
+            .index
+            .lots
+            .get(place)
+            .ok_or("the rule sold a lot the ledger does not hold")?
+            .pool;
+        sales[sleeve].push((
+            at,
+            Pick {
+                place,
+                units: units_of(share_ticks, shares, pool)?,
+            },
+        ));
+    }
+    for picks in &mut sales {
+        picks.sort_by_key(|(_, pick)| pick.place);
+    }
+    Ok(sales)
 }

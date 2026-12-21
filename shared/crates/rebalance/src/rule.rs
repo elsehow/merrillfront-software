@@ -137,6 +137,7 @@ use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 use tax::us::cap_gains::long_term_anniversary;
 use tax_optimize::asset_location::AllocationWeight;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
@@ -185,7 +186,8 @@ pub struct Lot {
     pub acquired: NaiveDate,
     /// The lot's Canadian pool, when it has one.
     pub pool: Option<String>,
-    /// Whether a sale at the mark is a loss in Canadian dollars.
+    /// Whether a sale at the mark is a loss in Canadian dollars. Not read
+    /// when the request reads the books ([`Booked`]).
     pub canadian_loss: bool,
     /// Whether the lot is of a bond fund rather than of stock.
     #[serde(default)]
@@ -245,6 +247,14 @@ pub struct ShelteredAccount {
     pub withholding_rate: Decimal,
 }
 
+/// What a caller that keeps the household's books says each sale would
+/// record: given sales as (lot, shares), in the order the basket lists them,
+/// for each whether the books would record a loss for some owner in US
+/// dollars and whether in Canadian dollars, as they would carry the sales out
+/// together. The loss check then reads these in place of the lots' costs
+/// and Canadian flags.
+pub type Booked = Arc<dyn Fn(&[(usize, Decimal)]) -> Result<Vec<[bool; 2]>, String> + Send + Sync>;
+
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(Serialize))]
 #[serde(deny_unknown_fields)]
@@ -284,6 +294,9 @@ pub struct Request {
     /// Whether this run reviews the mix. When false the band, the company
     /// limit and the excess steps do not run.
     pub(crate) review: bool,
+    /// What the books would record of the sales, when the caller keeps them.
+    #[serde(skip)]
+    pub(crate) booked: Option<Booked>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -1885,20 +1898,28 @@ impl Screen {
 
     /// The offered lots, by the caller's reference, whose sale alone at the
     /// marks the loss check refuses: at a loss in US dollars at the marks or in
-    /// Canadian dollars as the request states, beside either fund this run can
+    /// Canadian dollars as the request states (or, when the request reads the
+    /// books, as they would record the sale), beside either fund this run can
     /// buy, a fund the sheltered step buys, or an acquisition near the order.
-    pub(crate) fn held_back(&self, request: &Request) -> BTreeSet<usize> {
+    pub(crate) fn held_back(&self, request: &Request) -> Result<BTreeSet<usize>, String> {
         let buys: Vec<Bought> = self.buyable.iter().map(|b| b.bought).collect();
         let mut holds_back = self.losses.holds_back(&buys);
-        request
-            .lots
-            .iter()
-            .filter(|lot| {
-                let us_loss = lot.quantity * lot.price_usd < lot.basis_usd;
-                holds_back(self.lots[&lot.lot], us_loss, lot.canadian_loss)
-            })
-            .map(|lot| lot.lot)
-            .collect()
+        let mut held = BTreeSet::new();
+        for lot in &request.lots {
+            let [us_loss, canadian_loss] = match &request.booked {
+                Some(booked) => *booked(&[(lot.lot, lot.quantity)])?
+                    .first()
+                    .ok_or("the books recorded nothing of a sale")?,
+                None => [
+                    lot.quantity * lot.price_usd < lot.basis_usd,
+                    lot.canadian_loss,
+                ],
+            };
+            if holds_back(self.lots[&lot.lot], us_loss, canadian_loss) {
+                held.insert(lot.lot);
+            }
+        }
+        Ok(held)
     }
 
     /// What the finished basket buys, with the sheltered step's purchases
@@ -1925,8 +1946,10 @@ impl Screen {
 
     /// The lots, by the caller's reference, whose sales in the finished basket
     /// the loss check refuses on the rule's own cents (each sale's gross and
-    /// commission as the books post them, and its share of the lot's cost)
-    /// beside what the basket and the sheltered step buy; none when it passes.
+    /// commission as the books post them, and its share of the lot's cost; or,
+    /// when the request reads the books, the losses they would record of the
+    /// basket's sales) beside what the basket and the sheltered step buy; none
+    /// when it passes.
     /// The check names the first sale it refuses, so it is asked again of the
     /// sales after that one until it refuses none of them.
     fn refused_sales(
@@ -1938,18 +1961,35 @@ impl Screen {
     ) -> Result<Vec<usize>, String> {
         let offered: BTreeMap<usize, &Lot> =
             request.lots.iter().map(|lot| (lot.lot, lot)).collect();
-        let sales = sells
-            .iter()
-            .zip(rows)
-            .map(|(sale, row)| {
-                let lot = offered[&sale.lot];
-                let cost = cents(lot.basis_usd * sale.shares / lot.quantity)?;
-                Ok((
-                    self.lots[&sale.lot],
-                    gate::sale(row.gross, row.commission, cost, lot.canadian_loss),
-                ))
-            })
-            .collect::<Result<Vec<_>, &str>>()?;
+        let sales = match &request.booked {
+            Some(booked) => {
+                let asked: Vec<(usize, Decimal)> =
+                    sells.iter().map(|sale| (sale.lot, sale.shares)).collect();
+                let recorded = booked(&asked)?;
+                if recorded.len() != sells.len() {
+                    return Err("the books recorded other sales than the basket's".into());
+                }
+                sells
+                    .iter()
+                    .zip(recorded)
+                    .map(|(sale, [us_loss, canadian_loss])| {
+                        (self.lots[&sale.lot], gate::marked(us_loss, canadian_loss))
+                    })
+                    .collect()
+            }
+            None => sells
+                .iter()
+                .zip(rows)
+                .map(|(sale, row)| {
+                    let lot = offered[&sale.lot];
+                    let cost = cents(lot.basis_usd * sale.shares / lot.quantity)?;
+                    Ok((
+                        self.lots[&sale.lot],
+                        gate::sale(row.gross, row.commission, cost, lot.canadian_loss),
+                    ))
+                })
+                .collect::<Result<Vec<_>, &str>>()?,
+        };
         let (bought, _) = self.bought(request, buys);
         let (mut refused, mut from) = (vec![], 0);
         while from < sales.len() {
@@ -2027,7 +2067,7 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
     validate(&request)?;
     let (plan, screen, barred) = gated(&request)?;
     let mut held = HeldByGate {
-        at_marks: screen.held_back(&request),
+        at_marks: screen.held_back(&request)?,
         ..HeldByGate::default()
     };
     let mut ran_out = [Short::default(); 2];

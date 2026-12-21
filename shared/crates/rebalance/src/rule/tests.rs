@@ -1472,7 +1472,12 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         let value = screened(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         let plan = sheltered_plan(&request).unwrap();
-        held += usize::from(!Screen::new(&request, &plan).held_back(&request).is_empty());
+        held += usize::from(
+            !Screen::new(&request, &plan)
+                .held_back(&request)
+                .unwrap()
+                .is_empty(),
+        );
         match propose(serde_json::from_value(value.clone()).unwrap()) {
             Ok(basket) => {
                 baskets += 1;
@@ -1516,7 +1521,7 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
         let Ok((plan, screen, barred)) = gated(&request) else {
             continue;
         };
-        let held = screen.held_back(&request);
+        let held = screen.held_back(&request).unwrap();
         let mut kept = unoffered(&request);
         hold_back(&mut request.lots, &held, &mut kept);
         // The first basket the rule chooses, when the loss check refuses it.
@@ -3309,9 +3314,13 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks_with_its_sheltered_pur
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         if validate(&request).is_ok() {
             let plan = sheltered_plan(&request).unwrap();
-            let with = Screen::new(&request, &plan).held_back(&request).len();
+            let with = Screen::new(&request, &plan)
+                .held_back(&request)
+                .unwrap()
+                .len();
             let without = Screen::new(&request, &ShelteredPlan::default())
                 .held_back(&request)
+                .unwrap()
                 .len();
             held += usize::from(with > without);
         }

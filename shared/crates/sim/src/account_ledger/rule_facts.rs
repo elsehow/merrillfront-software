@@ -11,9 +11,11 @@
 //!   pool's opening price carried by its sleeve's returns. Its basis is its
 //!   US cost in cents; it was acquired, and its holding period starts, on the
 //!   day its ticket carries (the day a whole step-up restarts it at).
-//! - A lot is a Canadian loss when its proceeds at the mark, converted at the
-//!   month's exchange rate, are below its owners' shares of their pooled
-//!   Canadian cost, each to the cent.
+//! - The rule's loss check reads, of each sale it asks about, whether the
+//!   books would record a loss for some owner in US dollars and whether in
+//!   Canadian dollars, as the ledger would carry the sales out at the month's
+//!   quotes and exchange rate (`Ledger::booked`); it reads no lot's cost or
+//!   Canadian flag for that.
 //! - The taxable stock and bonds are each sleeve's share units at the quote,
 //!   rounded once, offered or not. The lots not offered that were acquired
 //!   within the order review's screening days are stated as other
@@ -82,15 +84,15 @@
 //! sleeve's lots are put in order of their distance once
 //! a month, the first time a window needs them.
 use super::holdings::LotView;
-use super::{BOND, Date, Ledger, Opening, STOCK, Treatment, rate_of};
+use super::{BOND, Date, Ledger, Opening, STOCK, Treatment};
 use crate::realization::date_of;
 use books::basket::{REPLACEMENT_DAYS, SCREENING_DAYS, near};
-use books::postings::{convert, worth};
+use books::postings::worth;
 use chrono::NaiveDate;
 use rebalance::policy::{RebalancingRule, TAXABLE};
 use rebalance::rule::{
-    self, Acquisition, Basket, HeldByGate, LastBought, Lot, PooledHousehold, Position, Quote,
-    ShelteredAccount,
+    self, Acquisition, Basket, Booked, HeldByGate, LastBought, Lot, PooledHousehold, Position,
+    Quote, ShelteredAccount,
 };
 use rust_decimal::Decimal;
 use std::cell::RefCell;
@@ -260,6 +262,8 @@ pub(crate) struct Facts {
     pub(crate) bond_buy: Quote,
     pub(crate) cash_usd: Decimal,
     pub(crate) window: Window,
+    /// What the books would record of the sales the rule asks about.
+    pub(crate) booked: Booked,
 }
 
 impl Facts {
@@ -289,6 +293,7 @@ impl Facts {
             cash_usd: self.cash_usd,
             cash_needed_usd,
             review,
+            booked: Some(self.booked),
         };
         (household, self.window)
     }
@@ -370,11 +375,6 @@ fn naive(date: Date) -> NaiveDate {
 
 fn dollars(cents: u64) -> Decimal {
     Decimal::from_i128_with_scale(i128::from(cents), 2)
-}
-
-/// `a * b / c` to the nearest whole number, halves up.
-fn scaled(a: u64, b: u64, c: u64) -> u128 {
-    (u128::from(a) * u128::from(b) + u128::from(c) / 2) / u128::from(c)
 }
 
 impl Ledger {
@@ -504,7 +504,6 @@ impl Ledger {
         let date = self.date(month);
         let today = crate::portfolio_state::proved::day(date);
         let as_of = naive(date);
-        let fx = rate_of(self.usd_per_cad * level);
         let quotes = self.quotes();
         let worth_of = |units: u64, k: usize| {
             worth(units, quotes[k]).ok_or_else(|| "a holding's worth is out of range".to_string())
@@ -603,12 +602,6 @@ impl Ledger {
                 }
                 // Inherited: dated at the death (26 U.S.C. 1014); 1091(a) counts only purchases.
                 let acquired = naive(date_of(v.day));
-                let entries = book.pool_entries(v.pool);
-                let canadian_cost: u128 = (0..2)
-                    .filter(|&i| entries[i].0 > 0)
-                    .map(|i| scaled(entries[i].1, v.units[i], entries[i].0))
-                    .sum();
-                let canadian = convert(worth_of(units, k)?, fx).unwrap_or(u64::MAX);
                 lots.push(Lot {
                     lot: reference(k, v.place),
                     symbol: name(v.pool),
@@ -621,7 +614,8 @@ impl Ledger {
                     holding_started: acquired,
                     acquired,
                     pool: Some(name(v.pool)),
-                    canadian_loss: u128::from(canadian) < canadian_cost,
+                    // The loss check reads the books instead (`Ledger::booked`).
+                    canadian_loss: false,
                     bond: k == BOND,
                 });
             }
@@ -684,6 +678,7 @@ impl Ledger {
             bond_buy: quote(BOND),
             cash_usd: dollars(self.state.cash.accounts[self.taxable].cash),
             window,
+            booked: self.booked(month, level),
         })
     }
 }

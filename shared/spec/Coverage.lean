@@ -286,6 +286,7 @@ run_cmd do
   covers ``books.lots.sell_listed_loop ``Merrillfront.Simulator.Ledger.Lots.sell_listed_loop_spec
   covers ``books.lots.sell_listed ``Merrillfront.Simulator.Ledger.Lots.sell_listed_spec
   covers ``books.lots.note_loss ``Merrillfront.Simulator.Ledger.Lots.note_loss_spec
+  covers ``books.lots.losses_of ``Merrillfront.Simulator.Ledger.Lots.losses_of_spec
   covers ``books.lots.buy_units ``Merrillfront.Simulator.Ledger.Lots.buy_units_spec
   -- The year's tax arithmetic in whole cents: what each function computes, and when it gives no value.
   covers ``books.year.to_u64 ``Merrillfront.Simulator.Ledger.Year.to_u64_spec

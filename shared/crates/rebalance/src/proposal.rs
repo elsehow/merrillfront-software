@@ -225,6 +225,7 @@ fn offering(request: &Request, offered: &[(usize, bool)]) -> rule::Request {
         cash_usd: request.cash_usd,
         cash_needed_usd: request.cash_needed_usd,
         review: request.review,
+        booked: None,
     }
 }
 

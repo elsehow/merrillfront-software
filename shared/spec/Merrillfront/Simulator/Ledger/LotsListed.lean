@@ -205,31 +205,61 @@ theorem buy_units_frame {S : Type} (I1 : books.lots.Intake S) (I2 : books.lots.P
 
 /-! ## The listed sale's pass over the tickets -/
 
-/-- **`note_loss`.** The pool joins the list when the lot last observed was sold at a loss, while the
-list is shorter than a vector can be. -/
-theorem note_loss_spec {T : Type} (TermsInst : books.lots.Terms T) (effects : books.lots.Effects T)
-    (pool : Usize) (losses : alloc.vec.Vec Usize) :
-    books.lots.note_loss TermsInst effects pool losses ⦃ out =>
-      out.val.map (·.val) = if effects.lost = true ∧ (losses.val.map (·.val)).length < Usize.max
+/-- **`note_loss`.** The pool joins the list when the lot was sold at a loss in either country,
+while the list is shorter than a vector can be. -/
+theorem note_loss_spec (lost : Array Bool 2#usize) (pool : Usize) (losses : alloc.vec.Vec Usize) :
+    books.lots.note_loss lost pool losses ⦃ out =>
+      out.val.map (·.val) = if (lost.val[0]! || lost.val[1]!) = true ∧
+          (losses.val.map (·.val)).length < Usize.max
         then losses.val.map (·.val) ++ [pool.val] else losses.val.map (·.val) ⦄ := by
   unfold books.lots.note_loss
   rw [List.length_map]
-  by_cases lost : effects.lost = true
-  · by_cases room : losses.val.length < Usize.max
-    · have room' : alloc.vec.Vec.len losses < core.num.Usize.MAX := by scalar_tac
-      simp only [lost, room, room', and_self, ↓reduceIte]
+  have us0 : books.lots.US = 0#usize := by unfold books.lots.US; rfl
+  have len : lost.val.length = 2 := by simp
+  rw [us0, canada_eq]
+  step with Array.index_usize_spec lost 0#usize (by simp [len]) as ⟨b0, b0_eq⟩
+  have push : losses.val.length < Usize.max →
+      alloc.vec.Vec.push losses pool ⦃ out => out.val.map (·.val) = losses.val.map (·.val) ++ [pool.val] ⦄ :=
+    fun room => by
       step with alloc.vec.Vec.push_spec losses pool room as ⟨out, hout⟩
       simp [hout]
+  have at0 : b0 = lost.val[0]! := by rw [b0_eq]; exact (getElem!_pos lost.val 0 (by simp [len])).symm
+  split
+  · rename_i yes
+    by_cases room : losses.val.length < Usize.max
+    · have room' : alloc.vec.Vec.len losses < core.num.Usize.MAX := by scalar_tac
+      simp only [room', ↓reduceIte, ← at0, yes, Bool.true_or, room, and_self]
+      exact push room
     · have full : ¬alloc.vec.Vec.len losses < core.num.Usize.MAX := by scalar_tac
-      simp only [lost, room, full, and_false, ↓reduceIte, WP.spec_ok]
-  · simp only [lost, false_and, ↓reduceIte, Bool.false_eq_true, WP.spec_ok]
+      simp only [full, ↓reduceIte, room, and_false, WP.spec_ok]
+  · rename_i no
+    step with Array.index_usize_spec lost 1#usize (by simp [len]) as ⟨b1, b1_eq⟩
+    have at1 : b1 = lost.val[1]! := by rw [b1_eq]; exact (getElem!_pos lost.val 1 (by simp [len])).symm
+    have no' : lost.val[0]! = false := by rw [← at0]; simpa using no
+    split
+    · rename_i yes
+      by_cases room : losses.val.length < Usize.max
+      · have room' : alloc.vec.Vec.len losses < core.num.Usize.MAX := by scalar_tac
+        simp only [room', ↓reduceIte, no', ← at1, yes, Bool.false_or, room, and_self]
+        exact push room
+      · have full : ¬alloc.vec.Vec.len losses < core.num.Usize.MAX := by scalar_tac
+        simp only [full, ↓reduceIte, room, and_false, WP.spec_ok]
+    · rename_i no1
+      have no1' : lost.val[1]! = false := by rw [← at1]; simpa using no1
+      simp only [no', no1', Bool.false_or, Bool.false_eq_true, false_and, ↓reduceIte, WP.spec_ok]
 
 /-- The pools of the lots `sold` at a loss after the pools `before`, cut at what a vector holds. -/
 def lossesAfter (fx : ℕ) (before : List ℕ) (sold : List Sold) : List ℕ :=
   (before ++ (sold.filter fun s => lostFor fx s.changes).map (·.ticket.pool.val)).take Usize.max
 
+/-- What the books would record of each lot sold, after the flags `before`, cut at what a vector
+holds: whether one of its owners has a US gain below zero, and whether one has a Canadian gain
+below zero. -/
+def flagsAfter (fx : ℕ) (before : List (List Bool)) (sold : List Sold) : List (List Bool) :=
+  (before ++ sold.map fun s => [lostIn fx s.changes Prod.fst, lostIn fx s.changes Prod.snd]).take Usize.max
+
 /-- One more pool joins a list cut at what a vector holds while it is shorter than that. -/
-theorem take_push {l : List ℕ} {n : ℕ} (x : ℕ) :
+theorem take_push {α : Type} {l : List α} {n : ℕ} (x : α) :
     (if (l.take n).length < n then l.take n ++ [x] else l.take n) = (l ++ [x]).take n := by
   split
   · rename_i short
@@ -304,7 +334,8 @@ theorem poolSold_append (sold : List Sold) (s : Sold) (p : ℕ) :
 /-- The listed sale between two tickets of its pass, when the lots `sold` are sold and the books are
 `bm`: the shards stand for those books with the tickets `kept` not sold out, the observer's state
 reads them and holds the rows of the lots sold, the pools of the lots sold at a loss follow those
-the caller gave (`losses0`), the running totals `run` hold each pool's units sold, each lot was paid
+the caller gave (`losses0`), each lot's flags of a loss follow those the caller gave (`flags0`), the
+running totals `run` hold each pool's units sold, each lot was paid
 its part of its pool's order, and while the list is
 met the cash is exactly what the lots were paid and the lots sold are, in order, those at the places
 of the first `next` picks, each of its pick's units. -/
@@ -312,15 +343,17 @@ structure ListedAt {T : Type} (TermsInst : books.lots.Terms T) (index : books.lo
     (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (picks : Slice books.lots.Pick)
     (quote fx : U64) (terms : T) (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (losses0 : alloc.vec.Vec Usize)
-    (bm : ℕ → RustSpecBooks 2 W)
+    (flags0 : alloc.vec.Vec (Array Bool 2#usize)) (bm : ℕ → RustSpecBooks 2 W)
     (sold : List Sold) (records : Slice books.Books) (losses : alloc.vec.Vec Usize)
-    (effects : books.lots.Effects T)
+    (flags : alloc.vec.Vec (Array Bool 2#usize)) (effects : books.lots.Effects T)
     (kept : List (books.lots.Ticket books.lots.Scheduling)) (run : List U64) (paid : U64) (met : Bool)
     (next : ℕ) : Prop where
   state : SaleBooks index shards bs records kept bm sold
   observer : SaleEff TermsInst index fx terms gains rows bm sold effects
   /-- The pools of the lots sold at a loss, at an exchange rate that is not zero. -/
   lossy : fx.val ≠ 0 → losses.val.map (·.val) = lossesAfter fx.val (losses0.val.map (·.val)) sold
+  /-- Each lot's flags of a loss in each country, at an exchange rate that is not zero. -/
+  flagged : fx.val ≠ 0 → flags.val.map (·.val) = flagsAfter fx.val (flags0.val.map (·.val)) sold
   /-- A running total for each pool: the units of it sold so far. -/
   runLen : run.length = index.pools.val.length
   running : ∀ p, p < index.pools.val.length → runAt run p = poolSold sold p
@@ -339,37 +372,39 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs)
     (picks : Slice books.lots.Pick) (quote fx : U64) (terms : T)
     (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
-    (losses0 : alloc.vec.Vec Usize)
+    (losses0 : alloc.vec.Vec Usize) (flags0 : alloc.vec.Vec (Array Bool 2#usize))
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b)
-    (records : Slice books.Books) (losses : alloc.vec.Vec Usize) (effects : books.lots.Effects T)
+    (records : Slice books.Books) (losses : alloc.vec.Vec Usize)
+    (flags : alloc.vec.Vec (Array Bool 2#usize)) (effects : books.lots.Effects T)
     (kept : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)) (run : alloc.vec.Vec U64)
     (paid : U64) (met : Bool)
     (next i : Usize) (inside : i.val ≤ index.lots.val.length)
     (first : kept.val.Sublist (index.lots.val.take i.val))
     (ready : ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
-      ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 bm sold records losses
-        effects (kept.val ++ index.lots.val.drop i.val) run.val paid met next.val) :
-    books.lots.sell_listed_loop saleBook poolBook TermsInst index.lots records picks quote losses effects
-        kept run paid met next i ⦃ out =>
+      ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 flags0 bm sold records
+        losses flags effects (kept.val ++ index.lots.val.drop i.val) run.val paid met next.val) :
+    books.lots.sell_listed_loop saleBook poolBook TermsInst index.lots records picks quote fx losses flags
+        effects kept run paid met next i ⦃ out =>
       ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold) (run' : List U64),
-        ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 bm sold out.1 out.2.1
-          out.2.2.1 out.2.2.2.1.val run' out.2.2.2.2.1 out.2.2.2.2.2.1 out.2.2.2.2.2.2.val ⦄ := by
+        ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 flags0 bm sold out.1
+          out.2.1 out.2.2.1 out.2.2.2.1 out.2.2.2.2.1.val run' out.2.2.2.2.2.1 out.2.2.2.2.2.2.1
+          out.2.2.2.2.2.2.2.val ⦄ := by
   unfold books.lots.sell_listed_loop
   apply loop.spec_decr_nat
-    (measure := fun (x : Slice books.Books × alloc.vec.Vec Usize × books.lots.Effects T ×
-        alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling) × alloc.vec.Vec U64 × U64 × Bool ×
-        Usize × Usize) =>
-      index.lots.val.length - x.2.2.2.2.2.2.2.2.val)
-    (inv := fun (x : Slice books.Books × alloc.vec.Vec Usize × books.lots.Effects T ×
-        alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling) × alloc.vec.Vec U64 × U64 × Bool ×
-        Usize × Usize) =>
-      x.2.2.2.2.2.2.2.2.val ≤ index.lots.val.length ∧
-      x.2.2.2.1.val.Sublist (index.lots.val.take x.2.2.2.2.2.2.2.2.val) ∧
+    (measure := fun (x : Slice books.Books × alloc.vec.Vec Usize × alloc.vec.Vec (Array Bool 2#usize) ×
+        books.lots.Effects T × alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling) ×
+        alloc.vec.Vec U64 × U64 × Bool × Usize × Usize) =>
+      index.lots.val.length - x.2.2.2.2.2.2.2.2.2.val)
+    (inv := fun (x : Slice books.Books × alloc.vec.Vec Usize × alloc.vec.Vec (Array Bool 2#usize) ×
+        books.lots.Effects T × alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling) ×
+        alloc.vec.Vec U64 × U64 × Bool × Usize × Usize) =>
+      x.2.2.2.2.2.2.2.2.2.val ≤ index.lots.val.length ∧
+      x.2.2.2.2.1.val.Sublist (index.lots.val.take x.2.2.2.2.2.2.2.2.2.val) ∧
       ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
-        ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 bm sold x.1 x.2.1
-          x.2.2.1 (x.2.2.2.1.val ++ index.lots.val.drop x.2.2.2.2.2.2.2.2.val) x.2.2.2.2.1.val
-          x.2.2.2.2.2.1 x.2.2.2.2.2.2.1 x.2.2.2.2.2.2.2.1.val)
-  · rintro ⟨records1, losses1, effects1, kept1, run1, paid1, met1, next1, i1⟩
+        ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 flags0 bm sold x.1 x.2.1
+          x.2.2.1 x.2.2.2.1 (x.2.2.2.2.1.val ++ index.lots.val.drop x.2.2.2.2.2.2.2.2.2.val)
+          x.2.2.2.2.2.1.val x.2.2.2.2.2.2.1 x.2.2.2.2.2.2.2.1 x.2.2.2.2.2.2.2.2.1.val)
+  · rintro ⟨records1, losses1, flags1, effects1, kept1, run1, paid1, met1, next1, i1⟩
       ⟨inside1, first1, bm, sold, at1⟩
     dsimp only at inside1 first1 at1 ⊢
     unfold books.lots.sell_listed_loop.body
@@ -407,15 +442,16 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
         obtain ⟨_, _, _, lt⟩ := inv.live t (List.mem_of_getElem? found)
         exact lt
       refine WP.spec_bind
-        (Pₘ := fun (y : Slice books.Books × alloc.vec.Vec Usize × books.lots.Effects T ×
-            alloc.vec.Vec U64 × U64 × Bool × Usize × books.lots.Ticket books.lots.Scheduling × Bool) =>
-          y.2.2.2.2.2.2.2.1 = t ∧
+        (Pₘ := fun (y : Slice books.Books × alloc.vec.Vec Usize × alloc.vec.Vec (Array Bool 2#usize) ×
+            books.lots.Effects T × alloc.vec.Vec U64 × U64 × Bool × Usize ×
+            books.lots.Ticket books.lots.Scheduling × Bool) =>
+          y.2.2.2.2.2.2.2.2.1 = t ∧
           ∃ (bm' : ℕ → RustSpecBooks 2 W) (sold' : List Sold),
-            ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 bm' sold' y.1 y.2.1
-              y.2.2.1
-              (bif y.2.2.2.2.2.2.2.2 then kept1.val ++ index.lots.val.drop (i1.val + 1)
+            ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 flags0 bm' sold' y.1
+              y.2.1 y.2.2.1 y.2.2.2.1
+              (bif y.2.2.2.2.2.2.2.2.2 then kept1.val ++ index.lots.val.drop (i1.val + 1)
                 else kept1.val ++ index.lots.val.drop i1.val)
-              y.2.2.2.1.val y.2.2.2.2.1 y.2.2.2.2.2.1 y.2.2.2.2.2.2.1.val) ?_ ?_
+              y.2.2.2.2.1.val y.2.2.2.2.2.1 y.2.2.2.2.2.2.1 y.2.2.2.2.2.2.2.1.val) ?_ ?_
       · -- what the turn does to the books, the observer, the running totals and the cash
         split
         · have inPicks : next1.val < picks.length := by scalar_tac
@@ -443,24 +479,33 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                 { state := at1.state
                   observer := at1.observer
                   lossy := at1.lossy
+                  flagged := at1.flagged
                   runLen := at1.runLen
                   running := at1.running
                   each := at1.each
                   whenMet := fun h => absurd h Bool.false_ne_true }⟩
             · rw [ite_eq_right none] at posting
-              obtain ⟨sale, -, -, reply, -⟩ := posting
+              obtain ⟨sale, bm0, changes0, reply, lot0⟩ := posting
               dsimp only at reply
               subst reply
               have sell : books.lots.sell_lot saleBook books.U64.Insts.BooksLotsProceeds records1
                   (ticketSelection t) before p.units false quote = .ok (some sale, records2) := returned
               dsimp only
+              step with losses_of_spec sale.receipt fx (by simpa using lot0.reports.1)
+                (fun c mem => lot0.samePeople c mem ▸ lot0.once) as ⟨lost, lostVal⟩
               step with sale_round TermsInst inv long at1.state at1.observer mem before p.units quote false
-                sell as ⟨effects2, bm', s, ticketEq, shares, proceeds, _, take, left, st', ef', lostEq⟩
-              step with note_loss_spec TermsInst effects2 t.pool losses1 as ⟨losses2, losses2Eq⟩
+                sell as ⟨effects2, bm', s, ticketEq, shares, proceeds, _, take, left, st', ef', below⟩
+              have lostEq : fx.val ≠ 0 → lost.val = [lostIn fx.val s.changes Prod.fst,
+                  lostIn fx.val s.changes Prod.snd] := fun ne => by
+                rw [lostVal, below ne Prod.fst rfl, below ne Prod.snd rfl]
+              step with note_loss_spec lost t.pool losses1 as ⟨losses2, losses2Eq⟩
               have lossy2 : fx.val ≠ 0 →
                   losses2.val.map (·.val) = lossesAfter fx.val (losses0.val.map (·.val)) (sold ++ [s]) := by
                 intro ne
-                rw [losses2Eq, at1.lossy ne, lostEq ne, ← ticketEq]
+                have either : (lost.val[0]! || lost.val[1]!) = lostFor fx.val s.changes := by
+                  rw [lostEq ne]
+                  rfl
+                rw [losses2Eq, at1.lossy ne, either, ← ticketEq]
                 unfold lossesAfter
                 rw [List.filter_append, List.map_append, ← List.append_assoc]
                 cases hl : lostFor fx.val s.changes
@@ -468,6 +513,28 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                 · simp only [List.filter_cons, hl, ↓reduceIte, List.filter_nil, List.map_cons, List.map_nil,
                     true_and]
                   exact take_push _
+              apply WP.spec_bind (Pₘ := fun flags2 : alloc.vec.Vec (Array Bool 2#usize) =>
+                fx.val ≠ 0 → flags2.val.map (·.val) = flagsAfter fx.val (flags0.val.map (·.val)) (sold ++ [s]))
+              · have grown : fx.val ≠ 0 → ∀ l : List (List Bool),
+                    l = (if (flags1.val.map (·.val)).length < Usize.max
+                      then flags1.val.map (·.val) ++ [lost.val] else flags1.val.map (·.val)) →
+                    l = flagsAfter fx.val (flags0.val.map (·.val)) (sold ++ [s]) := by
+                  intro ne l eq
+                  rw [eq, at1.flagged ne, lostEq ne]
+                  unfold flagsAfter
+                  rw [List.map_append, ← List.append_assoc]
+                  exact take_push _
+                split
+                · rename_i room
+                  have room' : flags1.val.length < Usize.max := by scalar_tac
+                  step with alloc.vec.Vec.push_spec flags1 lost room' as ⟨flags2, hflags2⟩
+                  exact grown (by assumption) _ (by simp [hflags2, room'])
+                · rename_i full
+                  have full' : ¬flags1.val.length < Usize.max := by scalar_tac
+                  simp only [WP.spec_ok]
+                  intro ne
+                  exact grown ne _ (by simp [full'])
+              intro flags2 flagged2
               step with cents_spec quote before sale.take as ⟨c, cEq⟩
               have st2 : SaleBooks index shards bs records2
                   (bif sale.exhausted then kept1.val ++ index.lots.val.drop (i1.val + 1)
@@ -498,8 +565,8 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                     then soldThrough (runAt run1.val q) sale.take.val else runAt run1.val q) →
                   (met2 = true → met1 = true ∧ paid2.val = paid1.val + c.val ∧ sale.left.val = 0) →
                   ∃ (bm' : ℕ → RustSpecBooks 2 W) (sold' : List Sold),
-                    ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 bm' sold'
-                      records2 losses2 effects2
+                    ListedAt TermsInst index shards bs picks quote fx terms gains rows losses0 flags0 bm'
+                      sold' records2 losses2 flags2 effects2
                       (bif sale.exhausted then kept1.val ++ index.lots.val.drop (i1.val + 1)
                         else kept1.val ++ index.lots.val.drop i1.val)
                       run2 paid2 met2 next2.val := fun run2 paid2 met2 len2 eq2 still =>
@@ -507,6 +574,7 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
                   { state := st2
                     observer := ef'
                     lossy := lossy2
+                    flagged := flagged2
                     runLen := by rw [len2, ← at1.runLen]
                     running := runAfter run2 len2 eq2
                     each := fun k x at_k => by
@@ -562,7 +630,8 @@ theorem sell_listed_loop_spec {T : Type} (TermsInst : books.lots.Terms T) {index
         · -- no pick is left: this ticket is kept
           exact (WP.spec_ok _).mpr ⟨rfl, bm, sold, at1⟩
       · -- the ticket is kept unless its lot was sold out
-        rintro ⟨records2, losses2, effects2, run2, paid2, met2, next2, t2, out⟩ ⟨same, bm', sold', at2⟩
+        rintro ⟨records2, losses2, flags2, effects2, run2, paid2, met2, next2, t2, out⟩
+          ⟨same, bm', sold', at2⟩
         simp only [uncurry_apply_pair]
         have same' : t2 = t := same
         rw [same']
@@ -600,9 +669,10 @@ def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.I
     (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W) (picks : Slice books.lots.Pick)
     (quote fx : U64) (terms : T) (gains : Array (Array I64 3#usize) 2#usize)
     (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize) (losses : alloc.vec.Vec Usize)
-    (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
+    (flags : alloc.vec.Vec (Array Bool 2#usize)) (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold)
     (out : Option U64 × books.lots.Index × Slice books.Books × Array (Array I64 3#usize) 2#usize ×
-      Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize × alloc.vec.Vec Usize) : Prop :=
+      Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize × alloc.vec.Vec Usize ×
+      alloc.vec.Vec (Array Bool 2#usize)) : Prop :=
   -- the shards stand for books reached by the scripts of the lots sold: per lot, a sale then its sweep
   Walk SoldKind out.2.2.1 bs bm (scriptOf sold) (changesOf sold) ∧
   LotsInv out.2.1 out.2.2.1 bm ∧ out.2.2.1.length = shards.length ∧
@@ -631,7 +701,9 @@ def ListedPost {T : Type} (TermsInst : books.lots.Terms T) (index : books.lots.I
   (fx.val ≠ 0 → ∀ i j, cell out.2.2.2.1 i j =
     sold.foldl (fun f s => saleCells fx.val (if s.long then 1 else 0) s.changes f) (cell gains) i j) ∧
   -- the pools of the lots sold at a loss follow those the caller gave, in the order sold
-  (fx.val ≠ 0 → out.2.2.2.2.2.val.map (·.val) = lossesAfter fx.val (losses.val.map (·.val)) sold)
+  (fx.val ≠ 0 → out.2.2.2.2.2.1.val.map (·.val) = lossesAfter fx.val (losses.val.map (·.val)) sold) ∧
+  -- each lot's flags of a loss in each country follow those the caller gave, in the order sold
+  (fx.val ≠ 0 → out.2.2.2.2.2.2.val.map (·.val) = flagsAfter fx.val (flags.val.map (·.val)) sold)
 
 /-- **The listed sale of the sleeve's lots.** Under the invariant, when the caller's test of long
 holding answers for every day (`long`), the call returns, and there are shard books `bm` and lots
@@ -639,21 +711,22 @@ holding answers for every day (`long`), the call returns, and there are shard bo
 books before by the scripts of the lots sold; the invariant again, as many shards, the same pool for
 purchases, every holding titled as it was; the units sold gone from the sleeve; each lot paid its
 part of its pool's order, the pool's units sold before it valued once with it; an answer of cash only for a list met in full and in order, the cash exactly
-what the lots were paid; and the year's rows and tallies those of the lots sold. A list not met
+what the lots were paid; the year's rows and tallies those of the lots sold; and, for each lot
+sold, whether the books record a loss for one of its owners in each country. A list not met
 answers no cash and keeps what it sold. -/
 theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs)
     (picks : Slice books.lots.Pick) (quote fx : U64) (terms : T)
     (gains : Array (Array I64 3#usize) 2#usize) (rows : Array (alloc.vec.Vec (Array I64 2#usize)) 2#usize)
-    (losses : alloc.vec.Vec Usize)
+    (losses : alloc.vec.Vec Usize) (flags : alloc.vec.Vec (Array Bool 2#usize))
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b) :
     books.lots.sell_listed saleBook poolBook TermsInst index shards picks quote fx terms gains rows losses
-        ⦃ out =>
+        flags ⦃ out =>
       ∃ (bm : ℕ → RustSpecBooks 2 W) (sold : List Sold),
-        ListedPost TermsInst index shards bs picks quote fx terms gains rows losses bm sold out ⦄ := by
+        ListedPost TermsInst index shards bs picks quote fx terms gains rows losses flags bm sold out ⦄ := by
   have { cache := reads, .. } := inv
   have opening : SaleEff TermsInst index fx terms gains rows bs []
-      { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false } :=
+      { pools := index.pools, totals := index.totals, fx, terms, gains, rows } :=
     { rate := rfl
       test := rfl
       pools := rfl
@@ -666,8 +739,8 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
       (alloc.vec.Vec.len index.lots)).val = [] := rfl
   have none : (0#usize : Usize).val = 0 := by simp
   have start : ∀ run : alloc.vec.Vec U64, run.val = List.replicate index.pools.val.length 0#u64 →
-      ListedAt TermsInst index shards bs picks quote fx terms gains rows losses bs [] shards losses
-      { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false }
+      ListedAt TermsInst index shards bs picks quote fx terms gains rows losses flags bs [] shards losses
+      flags { pools := index.pools, totals := index.totals, fx, terms, gains, rows }
       ((alloc.vec.Vec.with_capacity (books.lots.Ticket books.lots.Scheduling)
         (alloc.vec.Vec.len index.lots)).val ++ index.lots.val.drop (0#usize : Usize).val)
       run.val 0#u64 true (0#usize : Usize).val := fun run zeros => by
@@ -679,6 +752,10 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
           unfold lossesAfter
           rw [List.filter_nil, List.map_nil, List.append_nil,
             List.take_of_length_le (by have := losses.property; simp only [List.length_map]; omega)]
+        flagged := fun _ => by
+          unfold flagsAfter
+          rw [List.map_nil, List.append_nil,
+            List.take_of_length_le (by have := flags.property; simp only [List.length_map]; omega)]
         runLen := by rw [zeros, List.length_replicate]
         running := fun q hq => by
           simp [runAt, poolSold, zeros, hq]
@@ -688,26 +765,26 @@ theorem sell_listed_spec {T : Type} (TermsInst : books.lots.Terms T) {index : bo
   simp only [core.mem.replace]
   step with alloc.vec.from_elem_global_spec core.clone.CloneU64 0#u64 (alloc.vec.Vec.len index.pools)
     (by rfl) as ⟨run, runVal, _⟩
-  step with sell_listed_loop_spec TermsInst inv picks quote fx terms gains rows losses long shards losses
-    { pools := index.pools, totals := index.totals, fx, terms, gains, rows, lost := false }
+  step with sell_listed_loop_spec TermsInst inv picks quote fx terms gains rows losses flags long shards
+    losses flags { pools := index.pools, totals := index.totals, fx, terms, gains, rows }
     (alloc.vec.Vec.with_capacity (books.lots.Ticket books.lots.Scheduling) (alloc.vec.Vec.len index.lots))
     run 0#u64 true 0#usize 0#usize (by rw [none]; exact Nat.zero_le _)
     (by rw [empty]; exact List.nil_sublist _) ⟨bs, [], start run (by simpa using runVal)⟩ as
-    ⟨records1, losses1, effects, kept1, paid, met, next, bm, sold, run', ending⟩
+    ⟨records1, losses1, flags1, effects, kept1, paid, met, next, bm, sold, run', ending⟩
   have cached : CacheAt { index with pools := effects.pools, totals := effects.totals } (poolEntry bm) :=
     ending.observer.cache
   have inv' : LotsInv { index with lots := kept1, pools := effects.pools, totals := effects.totals }
       records1 bm := ending.state.kept inv ending.observer.pools cached rfl
   have post : ∀ o : Option U64, (∀ p, o = some p → p = paid ∧ met = true ∧ next.val = picks.val.length) →
-      ListedPost TermsInst index shards bs picks quote fx terms gains rows losses bm sold
+      ListedPost TermsInst index shards bs picks quote fx terms gains rows losses flags bm sold
         (o, { index with lots := kept1, pools := effects.pools, totals := effects.totals }, records1,
-          effects.gains, effects.rows, losses1) := by
+          effects.gains, effects.rows, losses1, flags1) := by
     intro o answered
     unfold ListedPost
     dsimp only
     refine ⟨ending.state.walk, inv', ending.state.len, rfl, ending.state.titles, ending.state.total,
       ending.each, fun p some => ?_, ending.observer.longs, ending.observer.collected,
-      ending.observer.tallied, ending.lossy⟩
+      ending.observer.tallied, ending.lossy, ending.flagged⟩
     obtain ⟨rfl, was, all⟩ := answered p some
     have matched := ending.whenMet was
     rw [all, List.take_length] at matched
@@ -867,9 +944,9 @@ def inheritingListed {T : Type} (TI : books.lots.Terms T) (terms : T)
     (lots : Inheriting) (s : Usize) (picks : Slice books.lots.Pick) (q : U64) :
     Result (Option U64 × Inheriting) :=
   if h : s.val < 2 then do
-    let (paid, index', shards', _, _, _) ← books.lots.sell_listed saleBook poolBook TI
+    let (paid, index', shards', _, _, _, _) ← books.lots.sell_listed saleBook poolBook TI
       (lots.sleeves ⟨s.val, h⟩).index (lots.sleeves ⟨s.val, h⟩).shards picks q lots.fx terms gains0 emptyRows
-      (alloc.vec.Vec.new Usize)
+      (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new (Array Bool 2#usize))
     Result.ok (paid, lots.withSleeve ⟨s.val, h⟩ index' shards')
   else Result.fail Error.panic
 
@@ -895,10 +972,10 @@ theorem inheritingListed_outcome {T : Type} {TI : books.lots.Terms T} {terms : T
       (∀ paid, o = some paid → (sold.map (·.proceeds)).sum = paid.val) ∧
       (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) := by
   have st0 := st ⟨s.val, hs⟩
-  obtain ⟨⟨o, index', shards', g', r', l'⟩, hout, bm, sold, w, li, hlen, hpool, -, htotal, -, hpaid, hheld, -,
-      -, -⟩ :=
+  obtain ⟨⟨o, index', shards', g', r', l', f'⟩, hout, bm, sold, w, li, hlen, hpool, -, htotal, -, hpaid, hheld,
+      -, -, -, -⟩ :=
     spec_ok_val (sell_listed_spec TI st0 picks q lots.fx terms gains0 emptyRows (alloc.vec.Vec.new Usize)
-      hlong)
+      (alloc.vec.Vec.new (Array Bool 2#usize)) hlong)
   simp only at w li hlen hpool hpaid
   have hcall : inheritingListed TI terms gains0 lots s picks q =
       Result.ok (o, lots.withSleeve ⟨s.val, hs⟩ index' shards') := by

@@ -372,6 +372,7 @@ impl Holdings {
             gains,
             rows,
             &mut losses,
+            &mut vec![],
         );
         for pool in losses {
             self.losses.insert(pool, day(date));
@@ -381,6 +382,35 @@ impl Holdings {
             self.marks.take();
         }
         paid
+    }
+
+    /// What [`Self::sell_listed`] would record of the listed lots, on a copy
+    /// of the books, which share each property until a sale changes it: for
+    /// each lot sold, in the order sold, whether some owner's gain is below
+    /// zero in US dollars and whether in Canadian dollars (`lots::losses_of`).
+    /// `None` if the list would not be met.
+    pub(super) fn losses(
+        &self,
+        picks: &[Pick],
+        quote: u64,
+        fx: u64,
+        date: Date,
+    ) -> Option<Vec<[bool; 2]>> {
+        let (mut index, mut records) = (self.index.clone(), self.records.clone());
+        let (mut gains, mut rows, mut flags) = (Gains::default(), Rows::default(), vec![]);
+        lots::sell_listed(
+            &mut index,
+            &mut records,
+            picks,
+            quote,
+            fx,
+            SaleDate(date),
+            &mut gains,
+            &mut rows,
+            &mut vec![],
+            &mut flags,
+        )?;
+        Some(flags)
     }
 
     /// Pass the decedent's lots to the heir, stepping up the US basis of those
@@ -479,11 +509,6 @@ impl Holdings {
                 basis: [first.1, second.1],
             }
         })
-    }
-
-    /// Each owner's share units and Canadian cost, in cents, of a pool.
-    pub(super) fn pool_entries(&self, pool: usize) -> [(u64, u64); 2] {
-        self.index.pools[pool]
     }
 
     /// The pool later purchases join.

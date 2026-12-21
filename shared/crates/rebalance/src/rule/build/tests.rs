@@ -101,6 +101,7 @@ fn household(month_target: &str, review: bool) -> PooledHousehold {
         cash_usd: d("400"),
         cash_needed_usd: d("2700"),
         review,
+        booked: None,
     }
 }
 
@@ -317,6 +318,7 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
         cash_usd: cash,
         cash_needed_usd: needed,
         review: rng.between(0, 2) == 0,
+        booked: None,
     }
 }
 
@@ -461,6 +463,7 @@ fn timing_book(
         cash_usd: cash,
         cash_needed_usd: needed,
         review,
+        booked: None,
     }
 }
 

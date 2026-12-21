@@ -32,11 +32,11 @@ theorem observe_eq {T : Type} (TermsInst : books.lots.Terms T) (index : books.lo
       let cached ←
         books.lots.refresh poolBook { index with pools := eff.pools, totals := eff.totals } records t.pool
       let b ← TermsInst.long eff.terms t.metadata.day
-      let (gains, rows, lost) ←
+      let (gains, rows) ←
         books.lots.Effects.observe_loop
-          eff.fx eff.gains eff.rows false sold (if b then 1#usize else 0#usize) 0#usize
+          eff.fx eff.gains eff.rows sold (if b then 1#usize else 0#usize) 0#usize
       ok { eff with
-        pools := cached.pools, totals := cached.totals, gains := gains, rows := rows, lost := lost }) := by
+        pools := cached.pools, totals := cached.totals, gains := gains, rows := rows }) := by
   unfold books.lots.Effects.observe books.lots.refresh
   rw [Aeneas.Std.bind_assoc]
   refine congrArg _ (funext ?_)
@@ -80,8 +80,7 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
         (eff.fx.val ≠ 0 →
           ∀ k, rowsOf eff'.rows k = (rowsOf eff.rows k ++ rowsFor eff.fx.val changes k).take Usize.max) ∧
         (eff.fx.val ≠ 0 → ∀ i j, cell eff'.gains i j =
-          saleCells eff.fx.val (if b then 1 else 0) changes (cell eff.gains) i j) ∧
-        (eff.fx.val ≠ 0 → eff'.lost = lostFor eff.fx.val changes) ⦄ := by
+          saleCells eff.fx.val (if b then 1 else 0) changes (cell eff.gains) i j) ⦄ := by
   obtain ⟨b, answer⟩ := long
   have two : receipt.costs.val.length = 2 := by simpa using reports.1
   have inside' : t.pool.val < eff.pools.val.length := by rw [pools]; exact inside
@@ -103,13 +102,11 @@ theorem observe_step {T : Type} (TermsInst : books.lots.Terms T) {index : books.
     (poolEntry bm') t.pool cache ok' routed inside' same (fun _ => rfl) (fun o lt => (fits o lt).1)
     (fun o lt => (fits o lt).2) as ⟨cached, _, _, _, kept, cache'⟩
   rw [answer, bind_ok]
-  step with observe_loop_spec eff.fx eff.gains eff.rows false receipt (if b then 1#usize else 0#usize)
+  step with observe_loop_spec eff.fx eff.gains eff.rows receipt (if b then 1#usize else 0#usize)
     (by rw [term_val]; split <;> omega) two people (fun c mem => samePeople c mem ▸ once)
-    as ⟨gains, rows, lost, cells, grown, flag⟩
-  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun ne k => ?_, fun ne i j => ?_,
-    fun ne => ?_⟩
+    as ⟨gains, rows, cells, grown⟩
+  refine ⟨kept, ⟨cache'.entries, cache'.units, cache'.cost⟩, fun ne k => ?_, fun ne i j => ?_⟩
   · rw [grown k, rows_of_changes reports once samePeople k (Or.inr ne), rowsFor]
   · rw [cells i j, cells_of_changes reports once samePeople ne, term_val]
-  · rw [flag, Bool.false_or, partsLost_changes reports once samePeople people ne]
 
 end Merrillfront.Simulator.Ledger.Lots

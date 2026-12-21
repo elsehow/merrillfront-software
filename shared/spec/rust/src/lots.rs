@@ -526,9 +526,8 @@ pub trait Terms {
 }
 
 /// What a sale does after each lot sold: refresh the cached pool entry and
-/// totals, record the lot's gains in the year's rows, and say whether the lot
-/// was sold at a loss. It owns the state it changes; `sell_listed` moves it in from
-/// the caller and back.
+/// totals, and record the lot's gains in the year's rows. It owns the state it
+/// changes; `sell_listed` moves it in from the caller and back.
 struct Effects<T: Terms> {
     pools: Vec<[(u64, u64); 2]>,
     totals: [(u64, u64); 2],
@@ -536,9 +535,32 @@ struct Effects<T: Terms> {
     terms: T,
     gains: Gains,
     rows: Rows,
-    /// Whether the gains recorded of the lot last observed include a US or a
-    /// Canadian loss of some owner.
-    lost: bool,
+}
+
+/// Whether a sale's receipt records a loss for some owner: in US dollars,
+/// their part of the proceeds below the US cost they gave up; in Canadian
+/// dollars, that part at the exchange rate `fx` (the largest amount when it
+/// does not fit) below the Canadian cost they gave up. The gains are those
+/// the sale's observer records.
+pub fn losses_of(sold: &crate::Sale, fx: u64) -> [bool; 2] {
+    let mut lost = [false, false];
+    let mut k: usize = 0;
+    while k < sold.proceeds.len() {
+        let part = sold.proceeds[k];
+        let i = part.person;
+        if gain_of(part.shares, crate::amount_of(i, &sold.costs[US])) < 0 {
+            lost[US] = true;
+        }
+        let converted = match convert(part.shares, fx) {
+            Some(cents) => cents,
+            None => u64::MAX,
+        };
+        if gain_of(converted, crate::amount_of(i, &sold.costs[CANADA])) < 0 {
+            lost[CANADA] = true;
+        }
+        k += 1;
+    }
+    lost
 }
 
 impl<T: Terms> Effects<T> {
@@ -556,7 +578,6 @@ impl<T: Terms> Effects<T> {
         } else {
             0
         };
-        self.lost = false;
         let mut k: usize = 0;
         while k < sold.proceeds.len() {
             let part = sold.proceeds[k];
@@ -567,19 +588,17 @@ impl<T: Terms> Effects<T> {
                 None => u64::MAX,
             };
             let ca = gain_of(converted, crate::amount_of(i, &sold.costs[CANADA]));
-            if us < 0 || ca < 0 {
-                self.lost = true;
-            }
             record(&mut self.gains, &mut self.rows, i, term, us, ca);
             k += 1;
         }
     }
 }
 
-/// After a lot of `pool` was observed: the pool joins `losses` when its
-/// recorded gains include a loss, while they number fewer than `usize::MAX`.
-fn note_loss<T: Terms>(effects: &Effects<T>, pool: usize, losses: &mut Vec<usize>) {
-    if effects.lost && losses.len() < usize::MAX {
+/// After a lot of `pool` was sold with the losses `lost`: the pool joins
+/// `losses` when the lot's recorded gains include a loss in either country,
+/// while they number fewer than `usize::MAX`.
+fn note_loss(lost: [bool; 2], pool: usize, losses: &mut Vec<usize>) {
+    if (lost[US] || lost[CANADA]) && losses.len() < usize::MAX {
         losses.push(pool);
     }
 }
@@ -602,9 +621,10 @@ pub struct Pick {
 /// sold, rounded once; the cash is those amounts added up. A lot sold out leaves the list and the others keep their order.
 /// `None` if the list was not met as given: a place out of order or past the
 /// end, a pick of no units or of more than its lot holds, or cash that does
-/// not fit. The sales made stay. The pool of each lot sold whose recorded
-/// gains include a US or a Canadian loss of some owner joins `losses`, in the
-/// order sold (while they number fewer than `usize::MAX`, which no machine
+/// not fit. The sales made stay. Each lot sold adds to `flags` whether its
+/// recorded gains include a US and a Canadian loss of some owner
+/// ([`losses_of`]), in the order sold, and the pool of each such lot joins
+/// `losses` (each while it numbers fewer than `usize::MAX`, which no machine
 /// can hold).
 pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     index: &mut Index,
@@ -616,6 +636,7 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
     gains: &mut Gains,
     rows: &mut Rows,
     losses: &mut Vec<usize>,
+    flags: &mut Vec<[bool; 2]>,
 ) -> Option<u64> {
     let mut effects = Effects {
         pools: core::mem::replace(&mut index.pools, Vec::new()),
@@ -624,7 +645,6 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
         terms,
         gains: *gains,
         rows: core::mem::replace(rows, [Vec::new(), Vec::new()]),
-        lost: false,
     };
     let mut kept = Vec::with_capacity(index.lots.len());
     // The units of each pool sold so far: one order a pool, valued once.
@@ -642,8 +662,12 @@ pub fn sell_listed<S: SaleBook<Receipt = crate::Sale> + PoolBook, T: Terms>(
             let before = sold_of(&sold, ticket.pool);
             match sell_lot(records, ticket.select(), before, units, false, &quote) {
                 Some(sale) => {
+                    let lost = losses_of(&sale.receipt, fx);
                     effects.observe(records, &ticket, sale.receipt);
-                    note_loss(&effects, ticket.pool, losses);
+                    note_loss(lost, ticket.pool, losses);
+                    if flags.len() < usize::MAX {
+                        flags.push(lost);
+                    }
                     match paid.checked_add(quote.cents(before, sale.take)) {
                         Some(sum) => paid = sum,
                         None => met = false,

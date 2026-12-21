@@ -90,14 +90,21 @@ fn each_lot_is_stated_in_shares_at_its_exact_price() {
     assert_eq!(stock.acquired, day("2020-01-01"));
     assert_eq!(stock.holding_started, day("2020-01-01"));
     assert_eq!(stock.pool.as_deref(), Some("STOCKS"));
-    assert!(!stock.canadian_loss && !stock.bond);
+    assert!(!stock.bond);
     // Its own shares, at its own price carried by the sleeve's return.
     let other = &facts.lots[1];
     assert_eq!((other.quantity, other.price_usd), (d("20"), d("30")));
-    assert!(other.canadian_loss);
     let bond = &facts.lots[2];
     assert_eq!((bond.quantity, bond.price_usd), (d("250"), d("0.9")));
-    assert!(bond.bond && bond.canadian_loss);
+    assert!(bond.bond);
+    // The loss check reads the books: a gain in both, a Canadian loss only,
+    // and a loss in both, as the books would record the sales.
+    let whole: Vec<(usize, Decimal)> = facts.lots.iter().map(|l| (l.lot, l.quantity)).collect();
+    assert_eq!(
+        (facts.booked)(&whole),
+        Ok(vec![[false, false], [false, true], [true, true]])
+    );
+    assert!(facts.lots.iter().all(|lot| !lot.canadian_loss));
     for lot in &facts.lots {
         let (sleeve, place) = place_of(lot.lot);
         assert_eq!(reference(sleeve, place), lot.lot);
@@ -741,6 +748,9 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let rounds = full
         .as_ref()
         .is_ok_and(|(_, held)| !held.in_rounds.is_empty());
+    let held = full
+        .as_ref()
+        .is_ok_and(|(_, held)| !held.at_marks.is_empty());
     assert_eq!(
         full.map(|(basket, _)| basket),
         windowed,
@@ -749,22 +759,22 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     checked.months += 1;
     checked.rounds += usize::from(rounds);
     checked.rounds_windowed += usize::from(rounds && !how.fallback);
+    checked.held_windowed += usize::from(held && !how.fallback);
 }
 
 #[test]
 fn a_lifes_windowed_baskets_are_the_full_lists() {
     // Invented lives of 400 months on a book of 600 lots in 60 pools, with
     // spare cash invested and not: each month the rule is asked, the windowed
-    // basket is the full list's, including months whose basket the gate
-    // refused a basket before.
+    // basket is the full list's, including months whose windows the gate
+    // held lots back from.
     let mut seen = vec![];
     for (life, invest_cash) in (0..4).flat_map(|life| [(life, false), (life, true)]) {
         let mut l = life_book(&mut Draws(0x11FE_0601 + life), 600, 60, invest_cash);
         // The Roths are in neither order, so each review, and with spare cash
         // invested each call, buys their funds with their cash, and a loss on
-        // any pool lists both their funds: a sale of a lot at a gain at the
-        // marks and a loss after its commission is refused beside that
-        // purchase.
+        // any pool lists both their funds: a sale of a lot the books would
+        // record at a loss is held back beside that purchase.
         let pools = l.pool_names.clone();
         let section = &mut l.rules.rebalancing_rule;
         // A narrow band, so most reviews trade.
@@ -784,8 +794,8 @@ fn a_lifes_windowed_baskets_are_the_full_lists() {
     }
     println!("{seen:?}");
     assert!(seen.iter().all(|c| c.months > 10), "{seen:?}");
-    let rounds: usize = seen.iter().map(|c| c.rounds_windowed).sum();
-    assert!(rounds > 5, "{seen:?}");
+    let held: usize = seen.iter().map(|c| c.held_windowed).sum();
+    assert!(held > 5, "{seen:?}");
 }
 
 /// A lifetime of `months` months on `l`: each month's order and payment,
@@ -797,12 +807,14 @@ fn live(l: &mut Ledger, seed: u64, months: usize) -> f64 {
 
 /// What a life's check of its windows saw: months decided, months whose
 /// basket the gate refused a basket before, and of those, months whose window
-/// stood without every lot.
+/// stood without every lot; and months whose window stood without every lot
+/// while the gate held lots back as the books would record their sales.
 #[derive(Debug, Default)]
 struct Checked {
     months: usize,
     rounds: usize,
     rounds_windowed: usize,
+    held_windowed: usize,
 }
 
 /// [`live`], and with `check` each month the rule is asked, before it

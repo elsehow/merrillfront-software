@@ -82,7 +82,7 @@ fn us_cost(s: &Sleeve, tickets: &Index) -> u64 {
 }
 
 fn listed(s: &mut Sleeve, picks: &[Pick], quote: u64, rows: &mut Rows) -> Option<u64> {
-    listed_losses(s, picks, quote, rows, &mut vec![])
+    listed_losses(s, picks, quote, rows, &mut vec![], &mut vec![])
 }
 
 fn listed_losses(
@@ -91,6 +91,7 @@ fn listed_losses(
     quote: u64,
     rows: &mut Rows,
     losses: &mut Vec<usize>,
+    flags: &mut Vec<[bool; 2]>,
 ) -> Option<u64> {
     let mut gains = Gains::default();
     lots::sell_listed(
@@ -103,6 +104,7 @@ fn listed_losses(
         &mut gains,
         rows,
         losses,
+        flags,
     )
 }
 
@@ -196,24 +198,44 @@ fn each_lot_sold_at_a_loss_names_its_pool_in_the_order_sold() {
             })
             .collect();
         // Sold alone, a lot names its pool exactly when a row it records has
-        // a figure below zero.
+        // a figure below zero, and flags each country one of its rows does.
         let mut expected = vec![];
         for pick in &picks {
             let mut alone = s.clone();
-            let (mut rows, mut losses) = (Rows::default(), vec![]);
+            let (mut rows, mut losses, mut flags) = (Rows::default(), vec![], vec![]);
             let pool = alone.index.lots[pick.place].pool;
-            listed_losses(&mut alone, &[*pick], quote, &mut rows, &mut losses).unwrap();
-            let lost = rows.iter().flatten().any(|row| row[0] < 0 || row[1] < 0);
+            listed_losses(
+                &mut alone,
+                &[*pick],
+                quote,
+                &mut rows,
+                &mut losses,
+                &mut flags,
+            )
+            .unwrap();
+            let below = |c: usize| rows.iter().flatten().any(|row| row[c] < 0);
+            let lost = below(0) || below(1);
             assert_eq!(losses, if lost { vec![pool] } else { vec![] });
+            assert_eq!(flags, [[below(0), below(1)]]);
             seen[usize::from(lost)] = true;
             expected.extend(losses);
         }
-        // Sold together, the pools follow, after what the list held.
+        // Sold together, the pools follow, after what the list held, and
+        // each lot sold flags its losses.
         let mut together = s.clone();
-        let (mut rows, mut losses) = (Rows::default(), vec![7]);
-        listed_losses(&mut together, &picks, quote, &mut rows, &mut losses).unwrap();
+        let (mut rows, mut losses, mut flags) = (Rows::default(), vec![7], vec![[true, true]]);
+        listed_losses(
+            &mut together,
+            &picks,
+            quote,
+            &mut rows,
+            &mut losses,
+            &mut flags,
+        )
+        .unwrap();
         assert_eq!(losses[0], 7);
         assert_eq!(losses[1..], expected[..]);
+        assert_eq!(flags.len(), 1 + picks.len());
     }
     assert_eq!(seen, [true; 2]);
 }
@@ -369,6 +391,7 @@ impl Lots for Taxable {
             Long,
             &mut self.gains,
             &mut self.rows,
+            &mut vec![],
             &mut vec![],
         )
     }

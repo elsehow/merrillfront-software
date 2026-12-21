@@ -158,7 +158,8 @@ theorem lot_sale {index : books.lots.Index} {shards : Slice books.Books} {bs : �
 /-- **One round of the loop.** The sale of the lot of a ticket kept returned `sale` and the shards
 `after`. Then the observer's call returns, and after it the shards stand for books reached by one
 more lot's entries, the lot paid its part of the sale after `before` units, and the observer's state
-reads those books and holds the lot's rows. A lot sold out drops its ticket. -/
+reads those books and holds the lot's rows. A lot sold out drops its ticket. The receipt gives an
+owner a gain below zero in a country exactly when the lot's changes do (`partsBelow`, `lostIn`). -/
 theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lots.Index}
     {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {terms : T}
     (long : ∀ day, ∃ b, TermsInst.long terms day = .ok b)
@@ -183,7 +184,8 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
         SaleBooks index shards bs after (if sale.exhausted then dropTicket kept t else kept) bm'
           (sold ++ [s]) ∧
         SaleEff TermsInst index fx terms gains rows bm' (sold ++ [s]) eff' ∧
-        (fx.val ≠ 0 → eff'.lost = lostFor fx.val s.changes) ⦄ := by
+        (fx.val ≠ 0 → ∀ f : ℤ × ℤ → ℤ, f (0, 0) = 0 →
+          partsBelow fx.val sale.receipt f (parts sale.receipt.proceeds) = lostIn fx.val s.changes f) ⦄ := by
   obtain ⟨-, posting⟩ := spec_of_eq (lot_sale inv st found before left quote full) sell
   by_cases zero : takeShares full left.val (indexedVolume records t) = 0
   · rw [ite_eq_left zero] at posting
@@ -199,7 +201,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
     apply WP.spec_mono (observe_step TermsInst inv eff after bm bm' t sale.receipt changes reads ef.pools
       st'.walk.1 st'.len cached lot.same st'.shrink ⟨held, by rw [ef.test]; exact answer⟩ lot.reports lot.once
       lot.people lot.samePeople)
-    rintro eff' ⟨rate, test, pools, cache, held', answer', rowsEq, cellsEq, lostEq⟩
+    rintro eff' ⟨rate, test, pools, cache, held', answer', rowsEq, cellsEq⟩
     obtain rfl : held = held' := by
       rw [ef.test, answer] at answer'
       exact Result.ok_injective answer'
@@ -224,7 +226,7 @@ theorem sale_round {T : Type} (TermsInst : books.lots.Terms T) {index : books.lo
             · exact ef.longs s earlier
             · rw [List.mem_singleton.mp latest]
               exact ⟨mem, answer⟩ },
-        fun ne => by rw [lostEq (by rw [ef.rate]; exact ne), ef.rate]⟩
+        fun ne f zero => partsBelow_changes f zero lot.reports lot.once lot.samePeople lot.people ne⟩
 
 /-! ## What the loop's general statement asks of each step -/
 

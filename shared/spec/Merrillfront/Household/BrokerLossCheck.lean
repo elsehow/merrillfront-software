@@ -25,7 +25,8 @@ related to it (the pair is not listed); and, when the loss is a Canadian one,
 no purchase and no recent lot is of the Canadian pool of `k`. A loss that is
 only a US loss ignores the pool. The check does not fail, whatever it is given.
 The caller supplies the lots' securities and pools, the related pairs and the
-window.
+window. The simulator marks a sale at a loss in a country when its own books would record a gain
+below zero there for one of the sale's owners (`lots::losses_of`, `losses_of_spec`).
 -/
 
 @[expose] public section
