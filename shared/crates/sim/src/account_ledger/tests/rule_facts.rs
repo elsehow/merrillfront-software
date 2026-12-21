@@ -864,3 +864,272 @@ fn timing_on_a_book_of_three_thousand_lots() {
         "main's way: review {review:.2} ms, draw {draw:.2} ms, each with a clone of {clone:.2} ms"
     );
 }
+
+/// What a life's trades did, in real dollars: the gains each step realized in
+/// US dollars, the cash raises by sleeve and side of the target, purchases,
+/// sales of lots bought within the year, and reviews that sold stock.
+#[derive(Debug, Default)]
+struct Behaviour {
+    review_months_selling_stock: u32,
+    review_stock_sold: f64,
+    review_gain: f64,
+    review_loss: f64,
+    bonds_raised_since_review_before_stock_sale: f64,
+    cash_months: u32,
+    cash_months_above_target: u32,
+    cash_bonds_sold: f64,
+    cash_stock_sold: f64,
+    cash_stock_months_above_target: u32,
+    cash_stock_months_below_target: u32,
+    cash_gain: f64,
+    cash_loss: f64,
+    purchase_months: u32,
+    stock_bought: f64,
+    bonds_bought: f64,
+    young_lots_sold: u32,
+    young_sold: f64,
+    young_gain: f64,
+    sold_within_3_months_of_purchase: u32,
+    short_term_net: f64,
+    mean_drift: f64,
+    end_stock_share: f64,
+    end_total: f64,
+}
+
+/// The gains and losses, in real dollars, of the sale rows a step added.
+fn rows_since(l: &Ledger, before: [usize; 2]) -> (f64, f64) {
+    let (mut gain, mut loss) = (0., 0.);
+    for (owner, rows) in l.state.tallies.rows.iter().enumerate() {
+        for row in &rows[before[owner]..] {
+            let us = l.real(row[0]);
+            if us > 0. {
+                gain += us;
+            } else {
+                loss += us;
+            }
+        }
+    }
+    (gain, loss)
+}
+
+/// One life of `months`, main's way or the rule's, tallied.
+fn behave(l: &mut Ledger, seed: u64, months: usize, main_way: bool) -> Behaviour {
+    use rust_decimal::prelude::ToPrimitive;
+    use std::collections::BTreeMap;
+    let mut b = Behaviour::default();
+    let mut draws = Draws(seed);
+    let (mut bonds_raised, mut last_purchase) = (0., None::<usize>);
+    for month in 0..months {
+        let spending = [
+            draws.real(4_000., 6_500.),
+            draws.real(0., 2_500.),
+            draws.real(0., 600.),
+        ];
+        let income = if month < 300 {
+            draws.real(7_000., 10_000.)
+        } else {
+            draws.real(1_500., 3_500.)
+        };
+        let rows = l.state.tallies.rows.each_ref().map(Vec::len);
+        let short = |l: &Ledger| l.state.tallies.gains.iter().map(|g| g[0]).sum::<i64>();
+        let short_before = short(l);
+        let review = l.reviews(month);
+        if main_way {
+            if review {
+                let shift = l.nominal((0.6 - l.stock_share()) * l.total());
+                let quote = l.quotes();
+                let mut lots = Taxable {
+                    fx: rate_of(l.usd_per_cad),
+                    date: l.date(month),
+                    books: &mut l.books,
+                    gains: &mut l.state.tallies.gains,
+                    sales: &mut l.state.tallies.rows,
+                };
+                books::ledger::review(
+                    &mut l.state.cash,
+                    &mut l.state.who,
+                    &mut lots,
+                    l.taxable,
+                    month,
+                    quote,
+                    0,
+                    shift,
+                    &vec![1, 2, 3, 4],
+                    &vec![1, 2, 3, 4],
+                    0,
+                )
+                .unwrap();
+                let (gain, loss) = rows_since(l, rows);
+                b.review_gain += gain;
+                b.review_loss += loss;
+                b.review_months_selling_stock += u32::from(gain > 0. || loss < 0.);
+            }
+            let rows = l.state.tallies.rows.each_ref().map(Vec::len);
+            l.cashflow(spending.iter().sum::<f64>() - income, 1., month)
+                .unwrap();
+            let (gain, loss) = rows_since(l, rows);
+            b.cash_gain += gain;
+            b.cash_loss += loss;
+            b.cash_months += u32::from(gain > 0. || loss < 0.);
+        } else {
+            let above = l.stock_share() > 0.6;
+            let level = l.price_level;
+            let needed = l.cash_needed(spending, income);
+            let price_level = Decimal::from_i128_with_scale(i128::from(l.level()), 12);
+            let section = l.rules.rebalancing_rule.clone();
+            let mut sorted = [None, None];
+            let mut acquired = BTreeMap::new();
+            let (basket, _) = propose_windowed(FIRST_WINDOW, l.lot_counts(), |offer| {
+                let facts = l.rule_facts(month, 1., &l.stated, offer, &mut sorted)?;
+                for lot in &facts.lots {
+                    acquired.insert(lot.lot, (lot.acquired, lot.bond));
+                }
+                Ok(facts.household(section.clone(), price_level, d("0.6"), needed, review))
+            });
+            let today = l.date(month);
+            let today = NaiveDate::from_ymd_opt(today.year(), today.month(), today.day()).unwrap();
+            let real = |usd: Decimal| usd.to_f64().unwrap() / level;
+            if let Ok(basket) = &basket {
+                let (mut cash_bonds, mut cash_stock, mut band_stock) = (0., 0., 0.);
+                let (mut band_gain, mut band_loss) = (0., 0.);
+                for sale in &basket.sells {
+                    let (day, bond) = acquired[&sale.lot];
+                    let value = real(sale.value_usd);
+                    let gain = real(sale.gain_usd);
+                    if sale.reason == rule::Reason::Cash {
+                        if gain > 0. {
+                            b.cash_gain += gain;
+                        } else {
+                            b.cash_loss += gain;
+                        }
+                    }
+                    match (sale.reason, bond) {
+                        (rule::Reason::Cash, true) => cash_bonds += value,
+                        (rule::Reason::Cash, false) => cash_stock += value,
+                        (_, false) => {
+                            band_stock += value;
+                            if gain > 0. {
+                                band_gain += gain;
+                            } else {
+                                band_loss += gain;
+                            }
+                        }
+                        _ => {}
+                    }
+                    if (today - day).num_days() <= 365 {
+                        b.young_lots_sold += 1;
+                        b.young_sold += value;
+                        b.young_gain += gain;
+                    }
+                }
+                if cash_bonds + cash_stock > 0. {
+                    b.cash_months += 1;
+                    b.cash_months_above_target += u32::from(above);
+                    b.cash_bonds_sold += cash_bonds;
+                    b.cash_stock_sold += cash_stock;
+                    if cash_stock > 0. {
+                        let facts = l
+                            .rule_facts(month, 1., &l.stated, Offer::ALL, &mut [None, None])
+                            .unwrap();
+                        let bonds: Vec<usize> = facts
+                            .lots
+                            .iter()
+                            .filter(|lot| lot.bond)
+                            .map(|lot| lot.lot)
+                            .collect();
+                        let losses = facts
+                            .lots
+                            .iter()
+                            .filter(|lot| lot.bond && lot.quantity * lot.price_usd < lot.basis_usd)
+                            .count();
+                        let taxable_bonds = facts.taxable_usd[BOND];
+                        let (household, _) =
+                            facts.household(section.clone(), price_level, d("0.6"), needed, review);
+                        let (full, held) =
+                            rule::propose_held(rule::Request::single_company(household).unwrap())
+                                .unwrap();
+                        let held_bonds = bonds
+                            .iter()
+                            .filter(|lot| held.at_marks.contains(lot))
+                            .count();
+                        println!(
+                            "month {month} review {review}: stock sold for cash {cash_stock:.0}, bonds sold {cash_bonds:.0}, \
+                             {} bond lots ({losses} at a loss, {held_bonds} held back), taxable bonds {taxable_bonds}, \
+                             bought {:?}, exhausted {:?}",
+                            bonds.len(),
+                            full.buys
+                                .iter()
+                                .map(|buy| (&buy.symbol, buy.mark_value_usd))
+                                .collect::<Vec<_>>(),
+                            full.exhausted,
+                        );
+                        b.cash_stock_months_above_target += u32::from(above);
+                        b.cash_stock_months_below_target += u32::from(!above);
+                    }
+                    if last_purchase.is_some_and(|m| month - m <= 3) {
+                        b.sold_within_3_months_of_purchase += 1;
+                    }
+                }
+                bonds_raised += cash_bonds;
+                if review && band_stock > 0. {
+                    b.review_months_selling_stock += 1;
+                    b.review_stock_sold += band_stock;
+                    b.review_gain += band_gain;
+                    b.review_loss += band_loss;
+                    b.bonds_raised_since_review_before_stock_sale += bonds_raised;
+                }
+                if review {
+                    bonds_raised = 0.;
+                }
+                for buy in &basket.buys {
+                    let value = real(buy.mark_value_usd);
+                    if buy.symbol == section.stock_fund {
+                        b.stock_bought += value;
+                    } else {
+                        b.bonds_bought += value;
+                    }
+                }
+                if !basket.buys.is_empty() {
+                    b.purchase_months += 1;
+                    last_purchase = Some(month);
+                }
+            }
+            l.trade(month, 1., 0.6, spending, income).unwrap();
+            assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
+            l.pay(month, income, spending[0], spending[1], spending[2])
+                .unwrap();
+        }
+        b.short_term_net += l.real(short(l) - short_before);
+        b.mean_drift += (l.stock_share() - 0.6).abs() / months as f64;
+        l.grow([draws.real(-0.05, 0.065), draws.real(-0.012, 0.016)]);
+        if l.closes_tax_year(month) {
+            l.close_tax_year(month, 1., false);
+        }
+    }
+    b.end_stock_share = l.stock_share();
+    b.end_total = l.total();
+    b
+}
+
+#[test]
+#[ignore = "an analysis, run on its own"]
+fn what_the_rule_does_over_invented_lives() {
+    // Three invented lives of 792 months on a book of 1,000 lots in 100
+    // pools, spare cash invested and not, main's way (the old review in the
+    // review months and the old draw) and the rule's. It prints, for each
+    // month the rule raises cash by selling stock, why its bonds did not.
+    for invest_cash in [false, true] {
+        for main_way in [true, false] {
+            let mut total = vec![];
+            for seed in 0..3u64 {
+                let mut l = life_book(&mut Draws(0x11FE_0003 + seed), 1_000, 100, invest_cash);
+                total.push(behave(&mut l, 0x11FE_5EED + seed, 792, main_way));
+            }
+            let way = if main_way { "main" } else { "switch" };
+            println!("invest_cash {invest_cash} {way}:");
+            for b in &total {
+                println!("  {b:?}");
+            }
+        }
+    }
+}
