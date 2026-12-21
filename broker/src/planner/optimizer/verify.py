@@ -1,7 +1,6 @@
 """Tax evidence, request identity and receipt checks for the rule's booked basket."""
 
 from dataclasses import asdict, replace
-from decimal import Decimal
 import json
 
 from .. import clock
@@ -14,18 +13,11 @@ def _trial(model):
 def _tax_context(model, portfolio, buy_symbols):
     from ..merrillfront_tax import canadian_pools
 
-    fx = model.native_cad_per_usd if model.native_cad_per_usd is not None else Decimal(str(model.fx))
+    # Each lot's Canadian costs as read: the rule and the books compute its gain.
     native_basis = {}
     pools = canadian_pools([lot.symbol for lot in portfolio.lots] + list(buy_symbols))
-    maps = (model.ca_gain_per_lot, model.ca_gain_low_per_lot, model.ca_gain_high_per_lot)
     for i, lot in enumerate(portfolio.lots):
-        if model.native_cad_basis is not None:
-            costs = model.native_cad_basis.get(i)
-        elif all(i in gains for gains in maps):
-            value = lot.market_value * fx
-            costs = [value - Decimal(str(gains[i])) for gains in maps]
-        else:
-            costs = None
+        costs = model.native_cad_basis.get(i)
         if costs is not None:
             native_basis[i] = {'pool': pools[lot.symbol], 'costs_cad': costs}
     return {

@@ -26,9 +26,7 @@ class JointTaxModel:
     ca_ytd: float
     ca_bank: float  # allowable CAD
     fx: float  # CAD per USD
-    ca_gain_per_lot: dict[int, float]  # full-lot native gain at snapshot mark
-    ca_gain_low_per_lot: dict[int, float]
-    ca_gain_high_per_lot: dict[int, float]
+    native_cad_basis: dict[int, tuple[Decimal, Decimal, Decimal]]  # each lot's CAD costs, as read
     ca_ytd_low: float
     ca_ytd_high: float
     provenance: str
@@ -36,7 +34,6 @@ class JointTaxModel:
     carryforward_st: float = 0.0  # US losses carried in, netted into starting_st/lt for the graph
     carryforward_lt: float = 0.0
     broker_interest_usd: Decimal = Decimal(0)
-    native_cad_basis: dict[int, tuple[Decimal, Decimal, Decimal]] | None = None
     native_cad_per_usd: Decimal | None = None
 
     def year(self, st, lt, ca_gain):
@@ -88,19 +85,16 @@ def load_joint_tax(portfolio, config, profile, dividends, qualified, ytd, capita
     positions, _ = active_export_pair(facts)
     shared = load_shared_basis(facts, positions, portfolio.lots)
     fx = Decimal(1) / export_fx_cad_usd(positions)
-    native_basis = native_costs(shared)
-    gains = [{i: float(lot.market_value * fx - native_basis[i][scenario])
-              for i, lot in enumerate(portfolio.lots)} for scenario in range(3)]
     bank = bank_before_year(config.canada_net_capital_loss_cad, shared, clock.today().year, config.canada_loss_bank_as_of_year)
     return JointTaxModel(profile, float(ytd.net_st - config.loss_carryforward_st),
                          float(ytd.net_lt - config.loss_carryforward_lt) + float(capital_gain_distributions), float(dividends), float(qualified),
                          float(shared.net_for_year(clock.today().year)), float(bank), float(fx),
-                         *gains, float(shared.ytd_low), float(shared.ytd_high),
+                         native_costs(shared), float(shared.ytd_low), float(shared.ytd_high),
                          f'Provisional native CAD basis from {shared.source}, as of {shared.as_of}. '
                          'US and Canadian tax are before credits; loss benefits assume no household wash or superficial losses.',
                          float(dividends) + float(capital_gain_distributions),
                          float(config.loss_carryforward_st), float(config.loss_carryforward_lt),
-                         portfolio.broker_interest_ytd, native_cad_basis=native_basis, native_cad_per_usd=fx)
+                         portfolio.broker_interest_ytd, native_cad_per_usd=fx)
 
 
 def _verified_joint_plan(model, plan, portfolio):

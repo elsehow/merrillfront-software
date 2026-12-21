@@ -13,7 +13,7 @@ from tests.planner.test_tax import profile
 
 def model():
     return JointTaxModel(profile(), -5000, 2000, 50000, 12000,
-                         30000, 100000, 1.37, {}, {}, {}, -150000, 150000, 'test')
+                         30000, 100000, 1.37, {}, -150000, 150000, 'test')
 
 
 def test_final_assessment_keeps_broker_interest_separate_from_dividends():

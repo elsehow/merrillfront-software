@@ -133,9 +133,9 @@ def test_company_band_survives_material_costs_and_share_rounding(case):
 
 def test_joint_us_canadian_tax_model_with_company_review(case):
     from tests.planner.test_joint_tax_model import model
-    # A quarter of each lot's value, in CAD, is Canadian gain.
-    gains = {i: float(lot.market_value) * 1.37 / 4 for i, lot in enumerate(case.portfolio.lots)}
-    joint = replace(model(), ca_gain_per_lot=gains, ca_gain_low_per_lot=gains, ca_gain_high_per_lot=gains)
+    # Each lot's Canadian cost is three quarters of its value in CAD: a quarter is gain.
+    costs = {i: (lot.market_value * D('1.37') * 3 / 4,) * 3 for i, lot in enumerate(case.portfolio.lots)}
+    joint = replace(model(), native_cad_basis=costs)
     data = replace(case, joint_tax=joint)
     final, orders = basket(data)
     validate_review(final, data.portfolio, orders)
