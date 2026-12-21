@@ -2255,7 +2255,7 @@ theorem Agree.runPairs {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
       R.Agree slotOf cnt bs b → ∀ (c : RustSpecBooks 2 Z) (ch : Fin 2 → ℕ → Change),
       (bs s i).run (pairsOps xs) = some (c, ch) →
       ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-        b.run (Month.sellOps R.taxable (xs.map (SalePair.piece slotOf s i))) = some (b', k') ∧
+        b.run (Month.sellOps R.taxable (fun _ x => x) (xs.map (SalePair.piece slotOf s i))) = some (b', k') ∧
         R.Agree slotOf cnt (setShard bs s i c) b' ∧
         b'.holdings.cash = Function.update b.holdings.cash R.taxable
           (b.holdings.cash R.taxable + (xs.map (·.paid)).sum) ∧
@@ -2292,10 +2292,10 @@ theorem Agree.runPairs {s : Fin 2} {i : ℕ} (hi : i < cnt s) :
     · have hb1' : b.step (Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ x => x)) =
           some (b1, k1) := by
         rw [← R.proceeds_const (fun x : ℕ => x)]; exact hb1
-      have hsl : (Month.sellOps R.taxable ((x :: xs).map (SalePair.piece slotOf s i)) :
+      have hsl : (Month.sellOps R.taxable (fun _ x => x) ((x :: xs).map (SalePair.piece slotOf s i)) :
           List (Books.Op J P (Fin N) Sec)) =
           Books.Op.sell R.taxable (slotOf s i x.a x.slot) x.shares x.paid (fun _ x => x) ::
-            Month.sellOps R.taxable (xs.map (SalePair.piece slotOf s i)) := rfl
+            Month.sellOps R.taxable (fun _ x => x) (xs.map (SalePair.piece slotOf s i)) := rfl
       rw [hsl]
       simp only [Books.run]
       rw [hb1']
@@ -2320,7 +2320,7 @@ theorem Agree.composePairs (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ 
     (sales : ℕ → List SalePair) (k : ℕ → Fin 2 → ℕ → Change)
     (hrun : ∀ i, i < cnt s → (bs s i).run (pairsOps (sales i)) = some (bm i, k i)) :
     ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run (Month.sellOps R.taxable ((List.range (cnt s)).flatMap fun i =>
+      b.run (Month.sellOps R.taxable (fun _ x => x) ((List.range (cnt s)).flatMap fun i =>
         (sales i).map (SalePair.piece slotOf s i))) = some (b', k') ∧
       R.Agree slotOf cnt (Function.update bs s bm) b' ∧
       b'.holdings.cash = Function.update b.holdings.cash R.taxable
@@ -2331,7 +2331,7 @@ theorem Agree.composePairs (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ 
       b'.holdings.holding = b.holdings.holding ∧
       ∀ i, i < cnt s → (bm i).holdings.holding = (bs s i).holdings.holding := by
   have key : ∀ n, n ≤ cnt s → ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
-      b.run (Month.sellOps R.taxable ((List.range n).flatMap fun i =>
+      b.run (Month.sellOps R.taxable (fun _ x => x) ((List.range n).flatMap fun i =>
         (sales i).map (SalePair.piece slotOf s i))) = some (b', k') ∧
       R.Agree slotOf cnt (fun s' i' => if s' = s ∧ i' < n then bm i' else bs s' i') b' ∧
       b'.holdings.cash = Function.update b.holdings.cash R.taxable
@@ -2365,8 +2365,8 @@ theorem Agree.composePairs (ag : R.Agree slotOf cnt bs b) (s : Fin 2) (bm : ℕ 
         · simp [h1]
       rw [heq] at ag2
       refine ⟨b2, k1 + k2, ?_, ag2, ?_, ?_, by rw [hh2, hh1], fun i hi => ?_⟩
-      · have hsa : ∀ A B : List Month.Piece, (Month.sellOps R.taxable (A ++ B) : List (Books.Op J P (Fin N) Sec)) =
-            Month.sellOps R.taxable A ++ Month.sellOps R.taxable B := fun A B => by simp [Month.sellOps]
+      · have hsa : ∀ A B : List Month.Piece, (Month.sellOps R.taxable (fun _ x => x) (A ++ B) : List (Books.Op J P (Fin N) Sec)) =
+            Month.sellOps R.taxable (fun _ x => x) A ++ Month.sellOps R.taxable (fun _ x => x) B := fun A B => by simp [Month.sellOps]
         rw [List.range_succ, List.flatMap_append, List.flatMap_singleton, hsa, Books.run_append, he1]
         simp only [Option.bind_some]
         rw [he2]

@@ -44,8 +44,9 @@ among the two:
 
 * `listed_entries`: the listed sale returns, met (`some paid`) or not (`none`), and keeps the
   invariant. The sleeve holds `sold` units fewer and the other sleeve is unchanged. For any books `b`
-  reading the lots there are pieces, of `sold` shares together, whose entries (one `sell` per piece)
-  replay on `b` to books reading the lots after, the taxable account's cash more by the pieces'
+  reading the lots, and however the countries count the proceeds (`exchange`), there are pieces, of
+  `sold` shares together, whose entries (one `sell` per piece) replay on `b` to books reading the
+  lots after, the taxable account's cash more by the pieces'
   proceeds and the other accounts' cash as it was. When the sale is met the proceeds add up to
   exactly `paid`. A sale that is not met keeps what it sold: its pieces are posted all the same.
 * `units_entries`: the purchase of whole units returns and keeps the invariant; the other sleeve is
@@ -64,11 +65,11 @@ structure ListedJournal (I : books.postings.Lots L) (U : L → ℕ → ℕ) (M :
     ∃ (o : Option U64) (lots' : L) (sold : ℕ),
       I.sell_listed lots s picks q = Result.ok (o, lots') ∧ M.LInv lots' ∧
       U lots' s.val + sold = U lots s.val ∧ (∀ t, t < 2 → t ≠ s.val → U lots' t = U lots t) ∧
-      ∀ b : Books J P (Fin N) Sec W, M.Rep lots b →
+      ∀ (exchange : J → ℕ → ℕ) (b : Books J P (Fin N) Sec W), M.Rep lots b →
         ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
           (pieces.map (·.shares)).sum = sold ∧
           (∀ paid, o = some paid → (pieces.map (·.proceeds)).sum = paid.val) ∧
-          b.run (sellOps M.taxable pieces) = some (b', k) ∧ M.Rep lots' b' ∧
+          b.run (sellOps M.taxable exchange pieces) = some (b', k) ∧ M.Rep lots' b' ∧
           b'.holdings.cash M.taxable = b.holdings.cash M.taxable + (pieces.map (·.proceeds)).sum ∧
           ∀ a, a ≠ M.taxable → b'.holdings.cash a = b.holdings.cash a
   units_entries : ∀ lots, M.LInv lots → ∀ (s : Usize) (units q charge : U64) (hs : s.val < 2),
@@ -214,7 +215,7 @@ theorem sell_picks_spec {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M :
         b'.holdings.cash = Function.update b.holdings.cash ⟨taxable.val, hN⟩
           (b.holdings.cash ⟨taxable.val, hN⟩ + d) := by
     intro b hb
-    obtain ⟨ps, b', k, -, hpaid, hrun, hrep', hcT, hothc⟩ := hent b hb.2.1
+    obtain ⟨ps, b', k, -, hpaid, hrun, hrep', hcT, hothc⟩ := hent (fun _ x => x) b hb.2.1
     refine ⟨_, _, b', k, hpaid, hrun, hrep', ?_⟩
     funext j
     by_cases hjt : j = M.taxable

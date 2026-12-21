@@ -929,7 +929,7 @@ theorem sold_entries (R : Reading J P Sec N) (pool : Fin 2 → ℕ) {lots lots' 
     ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
       (pieces.map (·.shares)).sum = (sold.map (·.shares)).sum ∧
       (pieces.map (·.proceeds)).sum = (sold.map (·.proceeds)).sum ∧
-      b.run (sellOps R.taxable pieces) = some (b', k) ∧
+      b.run (sellOps R.taxable (fun _ x => x) pieces) = some (b', k) ∧
       (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
       b'.holdings.cash R.taxable = b.holdings.cash R.taxable + (sold.map (·.proceeds)).sum ∧
       ∀ a, a ≠ R.taxable → b'.holdings.cash a = b.holdings.cash a := by
@@ -1133,11 +1133,13 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
         (inheritingSpec (W := W) (Z := Z) R pool).LInv lots' ∧
         inheritingUnits lots' s.val + sold = inheritingUnits lots s.val ∧
         (∀ t, t < 2 → t ≠ s.val → inheritingUnits lots' t = inheritingUnits lots t) ∧
-        ∀ b : Books J P (Fin N) Sec W, (inheritingSpec (W := W) (Z := Z) R pool).Rep lots b →
+        ∀ (exchange : J → ℕ → ℕ) (b : Books J P (Fin N) Sec W),
+          (inheritingSpec (W := W) (Z := Z) R pool).Rep lots b →
           ∃ (pieces : List Piece) (b' : Books J P (Fin N) Sec W) (k : _),
             (pieces.map (·.shares)).sum = sold ∧
             (∀ paid, o = some paid → (pieces.map (·.proceeds)).sum = paid.val) ∧
-            b.run (sellOps (inheritingSpec (W := W) (Z := Z) R pool).taxable pieces) = some (b', k) ∧
+            b.run (sellOps (inheritingSpec (W := W) (Z := Z) R pool).taxable exchange pieces) =
+              some (b', k) ∧
             (inheritingSpec (W := W) (Z := Z) R pool).Rep lots' b' ∧
             b'.holdings.cash (inheritingSpec (W := W) (Z := Z) R pool).taxable =
               b.holdings.cash (inheritingSpec (W := W) (Z := Z) R pool).taxable +
@@ -1151,14 +1153,15 @@ theorem inheriting_listed_entries {T : Type} {TI : books.lots.Terms T} {terms : 
   · by_cases ht : t = ⟨s.val, hs⟩
     · subst ht; rw [hpl]; exact hpool _
     · rw [hsl t ht]; exact hpool t
-  intro b ⟨bs, slotOf, st, ag, own⟩
+  intro exchange b ⟨bs, slotOf, st, ag, own⟩
   obtain ⟨o1, lots1, bm, sold, hc1, st', hsl1, hlen, -, hrunS, hbound, hunits, hpaid, -⟩ :=
     inheritingListed_outcome hlong lots bs st s hs picks q
   rw [hc] at hc1
   obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hc1)
   obtain ⟨pieces, b', k, shares, proceeds, run, rep, cash, others⟩ :=
     sold_entries R pool st ag own hpool ⟨s.val, hs⟩ st' hsl1 hlen hrunS hbound
-  refine ⟨pieces, b', k, by omega, fun paid some => proceeds.trans (hpaid paid some), run, rep, ?_, others⟩
+  obtain ⟨k', run'⟩ := run_sellOps_exchange _ _ exchange pieces b b' k run
+  refine ⟨pieces, b', k', by omega, fun paid some => proceeds.trans (hpaid paid some), run', rep, ?_, others⟩
   rw [proceeds]
   exact cash
 

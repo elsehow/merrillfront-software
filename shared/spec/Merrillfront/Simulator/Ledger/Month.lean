@@ -743,8 +743,35 @@ structure Piece where
   shares : ℕ
   proceeds : ℕ
 
-/-- The entries of a sale in the account `account`: one `sell` per piece. -/
-def sellOps (account : Fin N) (pieces : List Piece) : List (Books.Op J P (Fin N) Sec) :=
-  pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds (fun _ x => x)
+/-- The entries of a sale in the account `account`: one `sell` per piece, each country counting its
+proceeds as `exchange` converts the cash. -/
+def sellOps (account : Fin N) (exchange : J → ℕ → ℕ) (pieces : List Piece) :
+    List (Books.Op J P (Fin N) Sec) :=
+  pieces.map fun p => Books.Op.sell account p.slot p.shares p.proceeds exchange
+
+/-- **The books after a sale do not depend on how the countries count its proceeds**: only what the
+sale reports does. -/
+theorem run_sellOps_exchange (account : Fin N) (exchange exchange' : J → ℕ → ℕ) :
+    ∀ (pieces : List Piece) (b b' : Books J P (Fin N) Sec W) (k : J → P → Change),
+      b.run (sellOps account exchange pieces) = some (b', k) →
+      ∃ k', b.run (sellOps account exchange' pieces) = some (b', k')
+  | [], b, b', k, hrun => ⟨k, hrun⟩
+  | p :: ps, b, b', k, hrun => by
+    simp only [sellOps, List.map_cons, Books.run, Books.step, Option.bind_eq_some_iff,
+      Option.map_eq_some_iff, Prod.exists, Prod.mk.injEq] at hrun ⊢
+    obtain ⟨b1, k1, hs, b2, k2, hr, e1, -⟩ := hrun
+    subst e1
+    have same : (b.sell account p.slot p.shares p.proceeds exchange').map Prod.fst = some b1 := by
+      have free : (b.sell account p.slot p.shares p.proceeds exchange').map Prod.fst =
+          (b.sell account p.slot p.shares p.proceeds exchange).map Prod.fst := by
+        unfold Books.sell
+        split <;> rfl
+      rw [free, hs]
+      rfl
+    obtain ⟨⟨b1', k1'⟩, hs', he⟩ := Option.map_eq_some_iff.mp same
+    simp only at he
+    subst he
+    obtain ⟨k2', hr'⟩ := run_sellOps_exchange account exchange exchange' ps b1' b2 k2 hr
+    exact ⟨k1' + k2', b1', k1', hs', b2, k2', hr', rfl, rfl⟩
 
 end Merrillfront.Simulator.Ledger.Month
