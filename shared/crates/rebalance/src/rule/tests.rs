@@ -2474,21 +2474,85 @@ fn above_the_band_the_sheltered_accounts_sell_stock_first_in_their_order() {
 fn the_taxable_band_acts_only_on_what_the_sheltered_accounts_leave() {
     // The TFSA holds 700 of stock: the taxable account sells the other 555, in
     // 12 whole shares of WORLD at 50. With no order it sells all 1,255, in 26.
+    // The RRSP, in no order, reinvests its 500 of cash as it holds its funds,
+    // two thirds EAST and a third NOTES, and takes no part in the shift.
     let basket = run(above("5800", "700", "500", &["TFSA"]));
+    let rrsp = (3, "RRSP", d("333.33"), d("166.67"), d("-500"));
     assert_eq!(
         exchanged(&basket),
-        [(8, "TFSA", d("-700"), d("700"), Decimal::ZERO)]
+        [rrsp, (8, "TFSA", d("-700"), d("700"), Decimal::ZERO)]
     );
     assert_eq!(sold(&basket), [(0, d("12"), Reason::Band)]);
-    assert_eq!(basket.measures.sheltered_usd, d("-700"));
+    assert_eq!(basket.measures.sheltered_usd, d("-366.67"));
     assert_eq!(basket.measures.band_usd, d("1255"));
     // The bond purchase is the 555 the band still asked for: 22 shares at 25,
     // and the other 50 of the 600 buys one share of WORLD.
     assert_eq!(bought(&basket), [("BONDS", d("22")), ("WORLD", d("1"))]);
     let alone = run(above("5800", "700", "500", &[]));
-    assert!(alone.exchanges.is_empty());
-    assert_eq!(alone.measures.sheltered_usd, Decimal::ZERO);
+    assert_eq!(exchanged(&alone), [rrsp]);
+    assert_eq!(alone.measures.sheltered_usd, d("333.33"));
     assert_eq!(sold(&alone), [(0, d("26"), Reason::Band)]);
+}
+
+/// The household above its band with no sheltered order, its RRSP holding
+/// `east` of EAST, `notes` of NOTES and `cash`.
+fn unnamed(east: &str, notes: &str, cash: &str) -> Value {
+    sheltered(
+        &[("WORLD", "Equity", "5800"), ("BONDS", "Bond", "1000")],
+        json!([lot(0, "WORLD", "116", "50", "4000")]),
+        json!([account(3, "RRSP", ("EAST", east), ("NOTES", notes), cash)]),
+        &[],
+        &[],
+    )
+}
+
+#[test]
+fn a_review_reinvests_the_cash_of_an_account_no_order_names_as_it_holds_its_funds() {
+    // Two thirds of the 500 buys EAST, rounded down to the cent, and the rest
+    // NOTES; the taxable band still sells the whole shift.
+    let basket = run(unnamed("2000", "1000", "500"));
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("333.33"), d("166.67"), d("-500"))]
+    );
+    assert_eq!(basket.measures.sheltered_usd, d("333.33"));
+    assert!(sold(&basket).iter().all(|sale| sale.2 == Reason::Band));
+    // Holding neither fund, it all buys the bond fund.
+    let basket = run(unnamed("0", "0", "500"));
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", Decimal::ZERO, d("500"), d("-500"))]
+    );
+    // With no cash, or outside a review, nothing is bought in it.
+    assert!(run(unnamed("2000", "1000", "0")).exchanges.is_empty());
+    let mut value = unnamed("2000", "1000", "500");
+    value["review"] = json!(false);
+    assert!(run(value).exchanges.is_empty());
+}
+
+#[test]
+fn a_barred_fund_leaves_its_part_of_the_reinvested_cash_in_cash() {
+    // A loss on NOTES twelve days before the order bars it: the RRSP buys its
+    // two thirds of EAST, and its third stays cash.
+    let mut value = unnamed("2000", "1000", "500");
+    value["recent_losses"] = json!({"NOTES": ["2026-06-18"]});
+    let basket = run(value);
+    assert_eq!(barred(&basket), [("NOTES", "2026-07-19".into())]);
+    assert_eq!(
+        exchanged(&basket),
+        [(3, "RRSP", d("333.33"), Decimal::ZERO, d("-333.33"))]
+    );
+}
+
+#[test]
+fn a_reinvested_purchase_holds_back_a_taxable_loss_on_the_same_security() {
+    // The EAST lot at a loss is the cheapest excess. With the RRSP's cash on
+    // hand, the review buys EAST in it, and the loss is held back.
+    assert!(sells_lot(loss_beside(&[], json!({}), None), 0));
+    assert!(!sells_lot(
+        rrsp_beside(&[], json!({}), None, ("1000", "500")),
+        0
+    ));
 }
 
 /// Stock is 5,000 of 11,000 (about 45.5 percent): below the lower trigger of
@@ -2658,14 +2722,14 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
     use portfolio::units::cents;
     let mut rng = Rng(61);
     let (mut planned, mut moved, mut short_of_bound, mut remainders) = (0, 0, 0, 0);
-    let mut barred_plans = 0;
+    let (mut barred_plans, mut reinvested) = (0, 0);
     for case in 0..6_000 {
         let value = sheltered_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
         if validate(&request).is_err() {
             continue;
         }
-        let plan = sheltered_plan(&request).unwrap();
+        let whole_plan = sheltered_plan(&request).unwrap();
         // The same figures, made here: the exchangeable accounts in the
         // request's order, in cents, and the band's shift on the household.
         let order = &request.rebalancing_rule.sheltered;
@@ -2675,6 +2739,43 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 order.buy_stock_order.contains(name) || order.sell_stock_order.contains(name)
             })
             .collect();
+        // A review reinvests each other account's cash in its two funds as it
+        // holds them, the stock fund's part rounded down, and counts it apart
+        // from the shift.
+        let mut stock_reinvested = 0;
+        for at in (0..request.sheltered.len()).filter(|at| !exchangeable.contains(at)) {
+            let a = &request.sheltered[at];
+            let (cash, stock, bond) = (
+                cents(a.cash_usd).unwrap(),
+                cents(a.stock.value_usd).unwrap(),
+                cents(a.bond.value_usd).unwrap(),
+            );
+            let row = whole_plan.rows.iter().find(|(place, _, _)| *place == at);
+            if !request.review || cash == 0 {
+                assert!(row.is_none(), "case {case}: {value}");
+                continue;
+            }
+            let part = if stock + bond == 0 {
+                0
+            } else {
+                (u128::from(cash) * u128::from(stock) / u128::from(stock + bond)) as i64
+            };
+            let expected = (at, [part, cash as i64 - part], cash);
+            assert_eq!(row, Some(&expected), "case {case}: {value}");
+            stock_reinvested += part;
+            reinvested += 1;
+        }
+        assert_eq!(whole_plan.reinvested, stock_reinvested, "case {case}");
+        let plan = ShelteredPlan {
+            rows: whole_plan
+                .rows
+                .iter()
+                .filter(|(at, _, _)| exchangeable.contains(at))
+                .copied()
+                .collect(),
+            moved: whole_plan.moved,
+            reinvested: 0,
+        };
         if exchangeable.is_empty() {
             assert!(plan.rows.is_empty() && plan.moved == 0, "case {case}");
             continue;
@@ -2793,8 +2894,8 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         if let Ok(basket) = propose(serde_json::from_value(value.clone()).unwrap()) {
             let (gated_plan, _, _) = gated(&request).unwrap();
             let plan = if basket.barred.is_empty() {
-                assert_eq!(gated_plan.rows, plan.rows, "case {case}: {value}");
-                plan
+                assert_eq!(gated_plan.rows, whole_plan.rows, "case {case}: {value}");
+                whole_plan
             } else {
                 barred_plans += 1;
                 for e in &basket.exchanges {
@@ -2814,7 +2915,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 }
                 gated_plan
             };
-            let total = plan.moved;
+            let total = plan.moved + plan.reinvested;
             let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
                 .rows
                 .iter()
@@ -2847,27 +2948,39 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             }
         }
     }
-    println!(
+    let seen = format!(
         "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder, \
-         {barred_plans} planned again without an account"
+         {barred_plans} planned again without an account, {reinvested} accounts reinvested"
     );
+    println!("{seen}");
     assert!(
         planned > 2_000
             && moved > 1_000
             && short_of_bound > 300
             && remainders > 300
-            && barred_plans > 20,
-        "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder, \
-         {barred_plans} planned again without an account"
+            && barred_plans > 20
+            && reinvested > 300,
+        "{seen}"
     );
 }
 
 /// The household above its band with one EAST lot at a loss on offer in the
 /// taxable account, beside WORLD at a gain. Stock is 8,500 of 12,300; the band
 /// sells 751, of which the TFSA's 700 of WORLD, when it is in the order, pay
-/// for 700 of NOTES. The RRSP is never in an order.
+/// for 700 of NOTES. The RRSP is never in an order and holds no cash, so a
+/// review buys nothing in it.
 fn loss_beside(sell: &[&str], replacements: Value, rrsp_bought_notes: Option<&str>) -> Value {
-    let mut rrsp = account(3, "RRSP", ("EAST", "2000"), ("NOTES", "1000"), "500");
+    rrsp_beside(sell, replacements, rrsp_bought_notes, ("1500", "0"))
+}
+
+/// [`loss_beside`] with the RRSP's NOTES and cash.
+fn rrsp_beside(
+    sell: &[&str],
+    replacements: Value,
+    rrsp_bought_notes: Option<&str>,
+    (notes, cash): (&str, &str),
+) -> Value {
+    let mut rrsp = account(3, "RRSP", ("EAST", "2000"), ("NOTES", notes), cash);
     rrsp["last_bought"]["bond"] = json!(rrsp_bought_notes);
     let mut value = sheltered(
         &[

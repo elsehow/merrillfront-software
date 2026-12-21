@@ -13,7 +13,11 @@
 //! each as far as the account's stock, or its bonds and cash, reach. So an
 //! exchangeable account's cash is always invested: in stock as far as the band
 //! asks, otherwise in its bond fund. The taxable steps act on what is left of
-//! the shift. Other sheltered accounts are only counted.
+//! the shift. A review also reinvests the cash of every other sheltered
+//! account in its own two funds, divided as the values it holds of them are
+//! (all of it in its bond fund when it holds neither): its holdings are never
+//! exchanged and it takes no part in the shift. A barred fund's part of it
+//! stays cash; the purchases meet the gate as every sheltered purchase does.
 //!
 //! The rule sells in three steps:
 //!
@@ -241,7 +245,7 @@ pub struct Request {
     /// Symbols that may not be bought.
     pub(crate) non_tradable: BTreeSet<String>,
     /// Every sheltered account of the household. Those the section's orders
-    /// name may be exchanged; the others are only counted.
+    /// name may be exchanged; a review reinvests the others' cash.
     pub(crate) sheltered: Vec<ShelteredAccount>,
     /// The policy's rebalancing rule: the band, the limits, the fees, the cash
     /// to keep and the two funds the rule buys.
@@ -354,7 +358,9 @@ pub struct Measures {
     /// remove to be inside.
     pub band_shortfall_usd: Decimal,
     /// Stock dollars the sheltered step moved: into stock when positive, out of
-    /// it when negative. The taxable steps act on the rest of the band's shift.
+    /// it when negative, the reinvested cash's stock purchases included. The
+    /// taxable steps act on the rest of the band's shift, which the reinvested
+    /// cash takes no part in.
     pub sheltered_usd: Decimal,
     /// Spare cash, beyond the cash to keep, that the rule set out to spend on
     /// the benchmark fund and on the bond fund. Zero unless `invest_cash`.
@@ -1121,13 +1127,15 @@ fn validate_sheltered(request: &Request) -> Result<(), String> {
     )
 }
 
-/// The sheltered step's plan: by place in `request.sheltered`, each
-/// exchangeable account the plan changes, its row in cents (stock and bond
-/// fund, signed) and the cash it invests; and the stock cents moved in all.
+/// The sheltered step's plan: by place in `request.sheltered`, each account
+/// the plan changes, its row in cents (stock and bond fund, signed) and the
+/// cash it invests; the stock cents the exchangeable accounts moved toward the
+/// band's shift; and the stock cents the other accounts' cash bought.
 #[derive(Default)]
 pub(crate) struct ShelteredPlan {
     rows: Vec<(usize, [i64; 2], u64)>,
     moved: i64,
+    reinvested: i64,
 }
 
 fn signed(cents: i64) -> Decimal {
@@ -1137,15 +1145,72 @@ fn signed(cents: i64) -> Decimal {
 /// The sheltered step with every account the orders name.
 #[cfg(test)]
 pub(crate) fn sheltered_plan(request: &Request) -> Result<ShelteredPlan, String> {
-    plan_without(request, &BTreeSet::new())
+    plan_without(request, &BTreeSet::new(), &[])
 }
 
-/// The sheltered step, run only by a review with accounts to exchange: the
-/// proved `postings::review_plan` on the exchangeable accounts in whole cents,
-/// at the quote `PAR` that makes a share unit a cent, with no taxable row (its
-/// index is past the accounts) and no floor, for the band's whole shift. The
-/// accounts at the places `idle` in `request.sheltered` do not exchange.
-fn plan_without(request: &Request, idle: &BTreeSet<usize>) -> Result<ShelteredPlan, String> {
+/// The sheltered step, run only by a review: the proved
+/// `postings::review_plan` on the exchangeable accounts in whole cents, at the
+/// quote `PAR` that makes a share unit a cent, with no taxable row (its index
+/// is past the accounts) and no floor, for the band's whole shift; and each
+/// other sheltered account's cash reinvested (`reinvest`). The exchangeable
+/// accounts at the places `idle` in `request.sheltered` do not exchange, and
+/// no other account buys a `barred` fund.
+fn plan_without(
+    request: &Request,
+    idle: &BTreeSet<usize>,
+    barred: &[Barred],
+) -> Result<ShelteredPlan, String> {
+    let mut plan = exchanged(request, idle)?;
+    if !request.review {
+        return Ok(plan);
+    }
+    let order = &request.rebalancing_rule.sheltered;
+    for (at, account) in request.sheltered.iter().enumerate() {
+        if order.buy_stock_order.contains(&account.name)
+            || order.sell_stock_order.contains(&account.name)
+        {
+            continue;
+        }
+        let row = reinvest(account, barred)?;
+        if row != [0, 0] {
+            let invested = u64::try_from(row[0] + row[1]).map_err(|_| RANGE)?;
+            plan.reinvested = plan.reinvested.checked_add(row[0]).ok_or(RANGE)?;
+            let place = plan.rows.partition_point(|(other, _, _)| *other < at);
+            plan.rows.insert(place, (at, row, invested));
+        }
+    }
+    Ok(plan)
+}
+
+/// What a review buys with the cash of a sheltered account no order names, in
+/// cents (its stock fund, its bond fund): all of the cash, divided between its
+/// two funds as the values it holds of them are, the stock fund's part rounded
+/// down, all of it in the bond fund when it holds neither. A `barred` fund's
+/// part stays cash.
+fn reinvest(account: &ShelteredAccount, barred: &[Barred]) -> Result<[i64; 2], String> {
+    let cash = cents(account.cash_usd)?;
+    let (stock, bond) = (
+        cents(account.stock.value_usd)?,
+        cents(account.bond.value_usd)?,
+    );
+    let held = u128::from(stock) + u128::from(bond);
+    let stock_part = (u128::from(cash) * u128::from(stock))
+        .checked_div(held)
+        .map_or(Ok(0), u64::try_from)
+        .map_err(|_| RANGE)?;
+    let open = |fund: &Position| barred.iter().all(|b| b.symbol != fund.symbol);
+    let part = |cents: u64, fund: &Position| {
+        i64::try_from(if open(fund) { cents } else { 0 }).map_err(|_| RANGE.to_string())
+    };
+    Ok([
+        part(stock_part, &account.stock)?,
+        part(cash - stock_part, &account.bond)?,
+    ])
+}
+
+/// The exchangeable accounts' part of the sheltered step: nothing but in a
+/// review with accounts to exchange.
+fn exchanged(request: &Request, idle: &BTreeSet<usize>) -> Result<ShelteredPlan, String> {
     let order = &request.rebalancing_rule.sheltered;
     let exchangeable: Vec<usize> = request
         .sheltered
@@ -1736,13 +1801,16 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
 pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Barred>), String> {
     let (mut idle, mut barred) = (BTreeSet::new(), Vec::<Barred>::new());
     loop {
-        let plan = plan_without(request, &idle)?;
+        let plan = plan_without(request, &idle, &barred)?;
         let mut screen = Screen::new(request, &plan);
         for fund in screen.bar(request)? {
             if barred.iter().all(|b| b.symbol != fund.symbol) {
                 barred.push(fund);
             }
         }
+        // A reinvesting account leaves a barred fund's part in cash when the
+        // plan is made again; an exchanging one takes no part.
+        let order = &request.rebalancing_rule.sheltered;
         let buying_barred: Vec<usize> = plan
             .rows
             .iter()
@@ -1759,7 +1827,10 @@ pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Bar
         if buying_barred.is_empty() {
             return Ok((plan, screen, barred));
         }
-        idle.extend(buying_barred);
+        idle.extend(buying_barred.into_iter().filter(|at| {
+            let name = &request.sheltered[*at].name;
+            order.buy_stock_order.contains(name) || order.sell_stock_order.contains(name)
+        }));
     }
 }
 
@@ -1814,7 +1885,9 @@ fn choose(
         let cash = i64::try_from(*cash).map_err(|_| RANGE)?;
         traded.push((*at, [row[0], row[1], -cash]));
     }
-    let sheltered = signed(plan.moved);
+    // What the sheltered step bought of stock: the exchanges toward the shift
+    // and the reinvested cash.
+    let sheltered = signed(plan.moved.checked_add(plan.reinvested).ok_or(RANGE)?);
     // Stock a turn of the cash order sells leaves the household's stock.
     let sell_sheltered_stock = |gap: &mut [Decimal], turn: &Turn| {
         let value = from_cents(turn.from[2]);
