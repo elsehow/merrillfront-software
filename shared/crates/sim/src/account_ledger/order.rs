@@ -170,7 +170,7 @@ impl Ledger {
         let section = self.rules.rebalancing_rule.clone();
         let cash = dollars(i128::from(self.state.cash.accounts[self.taxable].cash));
         let at_level = section.clone().at_price_level(price_level)?;
-        if !rule::idle(&at_level, cash, needed, review) {
+        if !rule::idle(&at_level, cash, needed, self.sheltered_cash(), review) {
             record.called = true;
             let month_target = Decimal::from_i128_with_scale((target * 1e6).round() as i128, 6);
             // The cash the month needs from sales, beyond the taxable cash.
@@ -190,6 +190,14 @@ impl Ledger {
         self.rule.add(self.calendar_month(month), &record);
         self.rule_month = record;
         Ok(())
+    }
+
+    /// The cash of the sheltered accounts, in all.
+    pub(crate) fn sheltered_cash(&self) -> Decimal {
+        (self.state.cash.accounts.iter().enumerate())
+            .filter(|(a, _)| *a != self.taxable)
+            .map(|(_, account)| dollars(i128::from(account.cash)))
+            .sum()
     }
 
     /// The ledger's order for a basket.

@@ -1960,16 +1960,18 @@ mod tests {
             held(1, Asset::Cash, 10.),
         ];
         let mut l = household(&opening(positions), &investing).unwrap();
-        // Not a review: no spare cash is spent.
+        // Not a review: the taxable account's spare cash is spent in whole
+        // shares, and the plan's cash is invested too.
         trade(&mut l, 1, 0.6);
-        assert_eq!(l.balances()[0][CASH], 100.);
-        assert_eq!(l.balances()[1], [0., 0., 10.]);
-        // A review spends the taxable account's spare cash in whole shares,
-        // and exchanges the plan's cash too.
-        trade(&mut l, 6, 0.6);
+        assert!(l.rule_month.called);
         let cash = l.balances()[0][CASH];
         assert!((30. ..31.).contains(&cash), "{cash}");
         assert_eq!(l.balances()[1][CASH], 0.);
+        // The bond fund's shares are a dollar, so the cash left is the
+        // reserve: with no cash to invest and nothing to pay, the next month
+        // that is not a review does not ask the rule.
+        trade(&mut l, 2, 0.6);
+        assert!(!l.rule_month.called);
     }
 
     #[test]

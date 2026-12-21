@@ -691,7 +691,7 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
     let section = l.rules.rebalancing_rule.clone();
     let cash = Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
     let at_level = section.clone().at_price_level(price_level).unwrap();
-    if rule::idle(&at_level, cash, needed, review) {
+    if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return;
     }
     let target = d("0.6");
@@ -719,16 +719,17 @@ fn check_month(l: &Ledger, month: usize, spending: [f64; 3], income: f64, checke
 #[test]
 fn a_lifes_windowed_baskets_are_the_full_lists() {
     // Invented lives of 400 months on a book of 600 lots in 60 pools, with
-    // spare cash invested at reviews and not: each month the rule is asked,
-    // the windowed basket is the full list's, including months whose basket
-    // the gate refused a basket before.
+    // spare cash invested and not: each month the rule is asked, the windowed
+    // basket is the full list's, including months whose basket the gate
+    // refused a basket before.
     let mut seen = vec![];
     for (life, invest_cash) in (0..4).flat_map(|life| [(life, false), (life, true)]) {
         let mut l = life_book(&mut Draws(0x11FE_0601 + life), 600, 60, invest_cash);
-        // The Roths are in neither order, so each review buys their funds
-        // with their cash, and a loss on any pool lists both their funds: a
-        // review's sale of a lot at a gain at the marks and a loss after its
-        // commission is refused beside that purchase.
+        // The Roths are in neither order, so each review, and with spare cash
+        // invested each call, buys their funds with their cash, and a loss on
+        // any pool lists both their funds: a sale of a lot at a gain at the
+        // marks and a loss after its commission is refused beside that
+        // purchase.
         let pools = l.pool_names.clone();
         let section = &mut l.rules.rebalancing_rule;
         // A narrow band, so most reviews trade.
@@ -997,7 +998,7 @@ fn month_decision(
     let section = l.rules.rebalancing_rule.clone();
     let cash = Decimal::from_i128_with_scale(i128::from(l.state.cash.accounts[l.taxable].cash), 2);
     let at_level = section.clone().at_price_level(price_level).unwrap();
-    if rule::idle(&at_level, cash, needed, review) {
+    if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
         return None;
     }
     let household =
@@ -1019,7 +1020,7 @@ fn live_retired(
     seed: u64,
     months: usize,
     main_way: bool,
-    mut each: impl FnMut(&Ledger, usize, [f64; 3], f64),
+    mut each: impl FnMut(&mut Ledger, usize, [f64; 3], f64),
 ) -> f64 {
     let mut draws = Draws(seed);
     let mut secs = 0.;
@@ -1107,25 +1108,42 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
 fn timing_of_a_real_shaped_life() {
     // Ten years of each real-shaped household, the rule's way and main's: the
     // life's time, the requests and lots a called month, and where a
-    // request's time goes.
+    // request's time goes. Spare cash is invested never, only in a review
+    // (the section's `invest_cash` set in the review months alone), or on
+    // every call.
     use std::time::Instant;
     let months = 120;
-    for (all_exchange, invest_cash) in [(true, false), (true, true), (false, false), (false, true)]
-    {
+    let ways = [
+        (true, "never", false, false),
+        (true, "at reviews", true, true),
+        (true, "every call", true, false),
+        (false, "never", false, false),
+        (false, "at reviews", true, true),
+        (false, "every call", true, false),
+    ];
+    for (all_exchange, way, invest_cash, at_reviews) in ways {
+        let toggle = |l: &mut Ledger, month: usize| {
+            if at_reviews {
+                l.rules.rebalancing_rule.invest_cash = l.reviews(month);
+            }
+        };
         let book = shaped_book(&mut Draws(0x5A9E_0001), invest_cash, all_exchange);
         let mut main = book.clone();
         let main_secs = live_retired(&mut main, 0x5A9E_5EED, months, true, |_, _, _, _| {});
         let mut l = book.clone();
-        let secs = live_retired(&mut l, 0x5A9E_5EED, months, false, |_, _, _, _| {});
+        let secs = live_retired(&mut l, 0x5A9E_5EED, months, false, |l, month, _, _| {
+            toggle(l, month)
+        });
         let t = &l.rule;
         println!(
-            "all exchange {all_exchange}, invest_cash {invest_cash}: {:.1} ms a life, main's way \
-             {:.1} ms ({:.1}x); {} called, {:.2} requests and {:.2} widenings a called month, \
+            "all exchange {all_exchange}, invest {way}: {:.1} ms a life, main's way {:.1} ms \
+             ({:.1}x); {} called, {} idle, {:.2} requests and {:.2} widenings a called month, \
              fallbacks in {:.1}%, {} refused, lots {:?} at the end",
             1e3 * secs,
             1e3 * main_secs,
             secs / main_secs,
             t.calls,
+            t.idle,
             f64::from(t.requests) / f64::from(t.calls.max(1)),
             f64::from(t.widened) / f64::from(t.calls.max(1)),
             100. * f64::from(t.fallbacks) / f64::from(t.calls.max(1)),
@@ -1141,6 +1159,7 @@ fn timing_of_a_real_shaped_life() {
             months,
             false,
             |l, month, spending, income| {
+                toggle(l, month);
                 let needed = l.cash_needed(spending, income);
                 let review = l.reviews(month);
                 let section = l.rules.rebalancing_rule.clone();
@@ -1150,7 +1169,7 @@ fn timing_of_a_real_shaped_life() {
                     2,
                 );
                 let at_level = section.clone().at_price_level(price_level).unwrap();
-                if rule::idle(&at_level, cash, needed, review) {
+                if rule::idle(&at_level, cash, needed, l.sheltered_cash(), review) {
                     return;
                 }
                 let raise = f64::try_from(needed + at_level.min_cash_reserve - cash).unwrap();
@@ -1564,6 +1583,10 @@ enum Month {
     Main,
     /// The rule's month.
     Switch,
+    /// The rule's month, with spare cash invested only in a review: the
+    /// section's `invest_cash` is set in the review months and cleared in the
+    /// others.
+    SwitchAtReviews,
 }
 
 /// Main's month on `l`, as main's ledger ran it, with the floor and the
@@ -1722,7 +1745,10 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
         let review = l.reviews(month);
         let unpaid = match way {
             Month::Main => main_month(l, month, spending, income),
-            Month::Switch => {
+            Month::Switch | Month::SwitchAtReviews => {
+                if matches!(way, Month::SwitchAtReviews) {
+                    l.rules.rebalancing_rule.invest_cash = review;
+                }
                 l.trade(month, 1., 0.6, spending, income).unwrap();
                 assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
                 if review {
@@ -1781,24 +1807,30 @@ fn live_way(l: &mut Ledger, seed: u64, months: usize, way: Month) -> Lived {
 
 #[test]
 #[ignore = "an analysis, run on its own"]
-fn where_the_switch_holds_cash_that_main_invested() {
+fn investing_every_call_against_at_reviews() {
     let every = ["plan", "plan2", "roth", "roth2"];
-    println!("Only the two pretax plans named in the orders:");
-    cash_drag(&every[..2], true);
+    println!("Only the two pretax plans named in the orders; no pool related to a fund:");
+    cash_drag(&every[..2], false, false);
+    println!("The same, with each stock pool related to WORLD and the bond pool to AGG:");
+    cash_drag(&every[..2], true, false);
 }
 
-fn cash_drag(named: &[&str], per_account: bool) {
+fn cash_drag(named: &[&str], related: bool, per_account: bool) {
     // Invented lives of 60 years with payouts on, wages above spending for
     // 30 years, then retirement: main's month against the rule's, spare cash
-    // invested at reviews or never. Prints each way's mean wealth and cash by
-    // year and per account, its gains and taxes, the spending it missed and
-    // what its lots hold in parts of a share, and how much of the wealth gap
-    // the cash the rule holds beyond main's explains at the bond return.
+    // invested on every call, at reviews only, or never. Prints each way's
+    // mean wealth and cash by year and per account, its gains and taxes, the
+    // spending it missed and what its lots hold in parts of a share, and how
+    // much of the wealth gap the cash the rule holds beyond main's explains at
+    // the bond return. With `related`, each stock pool is related to the
+    // sheltered accounts' stock fund and the bond pool to their bond fund, so
+    // a sheltered purchase holds back a taxable loss beside it.
     let months = 720;
     let lives = 6u64;
     let ways = [
         ("main", Month::Main, false),
-        ("switch, invest at reviews", Month::Switch, true),
+        ("switch, invest every call", Month::Switch, true),
+        ("switch, invest at reviews", Month::SwitchAtReviews, true),
         ("switch, never invest", Month::Switch, false),
     ];
     let mut all: Vec<Vec<Lived>> = vec![];
@@ -1815,6 +1847,16 @@ fn cash_drag(named: &[&str], per_account: bool) {
             let orders = &mut l.rules.rebalancing_rule.sheltered;
             orders.buy_stock_order = named.iter().map(|n| n.to_string()).collect();
             orders.sell_stock_order = orders.buy_stock_order.clone();
+            if related {
+                let pools = l.pool_names.clone();
+                l.rules.rebalancing_rule.replacements = pools
+                    .into_iter()
+                    .map(|pool| {
+                        let fund = if pool == "BONDS" { "AGG" } else { "WORLD" };
+                        (pool, [fund.to_string()].into())
+                    })
+                    .collect();
+            }
             lived.push(live_way(&mut l, 0xCA5D_5EED + life, months, way));
         }
         all.push(lived);
@@ -1885,6 +1927,21 @@ fn cash_drag(named: &[&str], per_account: bool) {
         );
         if w == 0 {
             continue;
+        }
+        if w == 1 {
+            let mut line = "  year: wealth of investing every call above at reviews %:".to_string();
+            for year in [1usize, 2, 5, 10, 20, 30, 31, 40, 50, 60] {
+                let end = year * 12 - 1;
+                let gap: f64 = all[1]
+                    .iter()
+                    .zip(&all[2])
+                    .map(|(every, reviews)| {
+                        (every.totals[end] - reviews.totals[end]) / reviews.totals[end] / n
+                    })
+                    .sum();
+                line += &format!("  {year}: {:.3}%", 100. * gap);
+            }
+            println!("{line}");
         }
         // The cash the switch holds beyond main's, carried at the bond return
         // against the cash return: what it would have earned in bonds.
