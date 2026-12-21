@@ -169,6 +169,40 @@ pub enum Treatment {
     Roth,
 }
 
+/// The plan a pretax account is, as the law reads it for what its payer
+/// must withhold from a withdrawal: its kind and, for an RRSP, where its
+/// payee resides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Plan {
+    /// A traditional IRA.
+    Ira,
+    /// A 401(k) or a 403(b).
+    Elective,
+    /// A governmental 457(b) plan.
+    Governmental,
+    /// An RRSP whose payee resides in Quebec.
+    RrspQuebec,
+    /// An RRSP whose payee resides in another province.
+    RrspOtherProvince,
+    /// An RRSP whose payee resides outside any province or outside Canada.
+    RrspOutside,
+}
+
+impl Plan {
+    fn proved(self) -> books::withholding::PlanKind {
+        use books::withholding::PlanKind as P;
+        match self {
+            Plan::Ira => P::Ira,
+            Plan::Elective => P::Elective,
+            Plan::Governmental => P::Governmental,
+            Plan::RrspQuebec => P::RrspQuebec,
+            Plan::RrspOtherProvince => P::RrspOtherProvince,
+            Plan::RrspOutside => P::RrspOutside,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Asset {
@@ -221,6 +255,10 @@ pub struct Opening {
     /// different securities; none for the taxable account, whose lots are
     /// each of the security its Canadian pool names.
     pub account_funds: Vec<Option<[String; 2]>>,
+    /// The plan each pretax account is; none for any other account. The
+    /// ledger opens only if its pretax withholding rate reaches, for each,
+    /// the most the law requires withheld from a withdrawal from it.
+    pub account_plans: Vec<Option<Plan>>,
     /// The price of one share of the stock fund and of the bond fund the
     /// rule buys on the first month, in US dollars to the hundredth of a
     /// cent: their pools' prices. Every other pool's price is its lots' total
@@ -392,6 +430,27 @@ impl Ledger {
                 "the pretax withholding rate {} is above what the rule can withdraw at",
                 rules.pretax_withdrawal_tax_rate
             ));
+        }
+        if opening.account_plans.len() != n
+            || (0..n).any(|a| {
+                (opening.accounts[a] == Treatment::Pretax) != opening.account_plans[a].is_some()
+            })
+        {
+            return Err(
+                "give `account_plans` for every account: the plan of each pretax \
+                        account, none for any other"
+                    .into(),
+            );
+        }
+        for plan in opening.account_plans.iter().flatten() {
+            if !books::withholding::withholds_enough(plan.proved(), withholding) {
+                return Err(format!(
+                    "the pretax withholding rate {} is below the {} percent the law requires \
+                     withheld from a withdrawal from a plan of kind {plan:?}",
+                    rules.pretax_withdrawal_tax_rate,
+                    books::withholding::most_withheld_percent(plan.proved())
+                ));
+            }
         }
         let cash_order = rule_facts::accounts_named(opening, taxable, &section)?;
         if !rules.tax_realized_gains {
@@ -1286,6 +1345,7 @@ mod tests {
                 Some(["PLAN-STOCK".into(), "PLAN-BOND".into()]),
                 Some(["ROTH-STOCK".into(), "ROTH-BOND".into()]),
             ],
+            account_plans: vec![None, Some(Plan::Governmental), None],
             share_price_usd: [1., 1.],
             positions,
             us_short_term_loss_carryforward: 0.,
@@ -2177,5 +2237,54 @@ mod tests {
         let mut withheld = rules();
         withheld.pretax_withdrawal_tax_rate = 0.995;
         assert!(household(&opening(vec![]), &withheld).is_err());
+    }
+
+    #[test]
+    fn each_pretax_account_states_its_plan_and_the_rate_withholds_what_the_law_requires() {
+        // Each pretax account states its plan, and no other account does.
+        let bad = |change: fn(&mut Opening)| household_with(change, 0.4).is_err();
+        assert!(bad(|o| o.account_plans[1] = None));
+        assert!(bad(|o| o.account_plans[2] = Some(Plan::Ira)));
+        assert!(bad(|o| {
+            o.account_plans.pop();
+        }));
+        // The rate reaches the most the law requires withheld from a
+        // withdrawal from the plan: from an RRSP, its highest bracket. (The
+        // IRA's is proved, `most_withheld_percent_spec`.)
+        for (plan, least) in [
+            (Plan::Elective, 0.2),
+            (Plan::Governmental, 0.2),
+            (Plan::RrspQuebec, 0.15),
+            (Plan::RrspOtherProvince, 0.2),
+            (Plan::RrspOutside, 0.3),
+        ] {
+            let with = |rate: f64| {
+                household(
+                    &Opening {
+                        account_plans: vec![None, Some(plan), None],
+                        ..opening(vec![])
+                    },
+                    &Rules {
+                        pretax_withdrawal_tax_rate: rate,
+                        ..rules()
+                    },
+                )
+            };
+            assert!(with(least).is_ok(), "{plan:?}");
+            let why = with(least - 1e-12).unwrap_err();
+            assert!(why.contains("the law requires"), "{why}");
+        }
+    }
+
+    fn household_with(change: fn(&mut Opening), rate: f64) -> Result<Ledger, String> {
+        let mut o = opening(vec![]);
+        change(&mut o);
+        household(
+            &o,
+            &Rules {
+                pretax_withdrawal_tax_rate: rate,
+                ..rules()
+            },
+        )
     }
 }

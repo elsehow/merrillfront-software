@@ -403,6 +403,7 @@ fn cash_household(held_cash: &[f64], order: &[usize]) -> Ledger {
         .map(|i| (i > 0).then(|| [format!("STOCK {i}"), format!("BOND {i}")]))
         .collect();
     o.accounts = treatments;
+    o.account_plans = vec![None; held_cash.len()];
     let mut rules = rules();
     rules.rebalancing_rule.cash_order = order.iter().map(|&a| o.account_names[a].clone()).collect();
     rules.rebalancing_rule.sheltered.buy_stock_order.clear();

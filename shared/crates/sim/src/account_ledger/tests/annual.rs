@@ -173,7 +173,7 @@ fn a_sale_changes_the_full_return_exactly_once() {
 }
 
 #[test]
-fn gross_plan_draws_are_taxable_even_if_withholding_is_zero() {
+fn gross_plan_draws_are_taxable_whatever_is_withheld() {
     let o = opening(vec![held(1, Asset::Cash, 100_000.)]);
     let taxes = due([
         Filer {
@@ -186,7 +186,7 @@ fn gross_plan_draws_are_taxable_even_if_withholding_is_zero() {
         Filer::default(),
     ]);
     assert!(taxes > 0.);
-    for rate in [0., 0.25, 0.5] {
+    for rate in [0.2, 0.25, 0.5] {
         let mut b = book(
             &o,
             &Rules {
@@ -265,7 +265,7 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
     let mut b = configured(
         &o,
         &Rules {
-            pretax_withdrawal_tax_rate: 0.,
+            pretax_withdrawal_tax_rate: 0.2,
             ..rules()
         },
         &facts,
@@ -290,7 +290,7 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
                     income_tax: Some([IncomeTax::default(); 2]),
                     income: 0.,
                     expected_income: 0.,
-                    essential: 100_000.,
+                    essential: 80_000.,
                     flexible: 0.,
                     extra: 0.,
                 },
@@ -307,12 +307,17 @@ fn terminal_tax_gap_is_reported_once_even_without_a_january_turn() {
         },
     )
     .unwrap();
-    assert!(b.assessed_tax > 1.);
-    assert_eq!(observations, [b.assessed_tax]);
+    // The whole $100,000 is drawn, a fifth of it withheld; the rest of the
+    // year's bill is the gap.
+    near(b.pretax_withdrawal_tax, 20_000.);
+    let gap = b.assessed_tax - b.pretax_withdrawal_tax;
+    assert!(gap > 1.);
+    assert_eq!(observations.len(), 1);
+    near(observations[0], gap);
     // With prior arrears the last bill is all that is new.
     b.set_overdue(900.);
     b.set_pending(b.pending() + 900.);
-    near(b.terminal_shortfall(), b.assessed_tax);
+    near(b.terminal_shortfall(), gap);
     b.set_pending(800.);
     near(b.terminal_shortfall(), 0.);
 }

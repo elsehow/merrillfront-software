@@ -30,6 +30,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
     --start-from books::rounding::units --start-from books::broker_cash::price_group \
     --start-from books::rounding::nearest --start-from books::rounding::split \
     --start-from books::rounding::part_cents \
+    --start-from books::withholding::withholds_enough \
     --start-from books::basket::check_sales --start-from books::basket::check_buys \
     --start-from books::basket::check_losses --start-from books::basket::outside \
     --start-from books::basket::band_shortfall \
@@ -79,7 +80,7 @@ tools="${AENEAS_HOME:-$HOME/.local/aeneas}"
 sed -i 's/[[:blank:]]*$//' ../Merrillfront/Core/Extracted/Books.lean
 {
   echo "# SHA-256 of the proved Rust and of its translation, written by rust/extract.sh."
-  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs ../Merrillfront/Core/Extracted/Books.lean; do
+  for file in src/lib.rs src/broker_cash.rs src/rounding.rs src/basket.rs src/postings.rs src/year.rs src/ledger.rs src/lots.rs src/withholding.rs ../Merrillfront/Core/Extracted/Books.lean; do
     echo "\"$file\" = \"$(sha256sum "$file" | cut -d' ' -f1)\""
   done
 } > ../Merrillfront/Core/Extracted/Books.sha256.toml

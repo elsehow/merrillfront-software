@@ -696,6 +696,13 @@ fn priced_life_book(
     o.account_names = names.to_vec();
     let funds = Some(["WORLD".to_string(), "AGG".to_string()]);
     o.account_funds = vec![None, funds.clone(), funds.clone(), funds.clone(), funds];
+    o.account_plans = vec![
+        None,
+        Some(Plan::Governmental),
+        Some(Plan::Governmental),
+        None,
+        None,
+    ];
     o.dates_of_birth = vec![
         Date::from_ymd(1995, 3, 1).unwrap(),
         Date::from_ymd(1996, 3, 1).unwrap(),
@@ -939,6 +946,13 @@ fn shaped_book(draws: &mut Draws, invest_cash: bool, all_exchange: bool) -> Ledg
     o.account_names = names.to_vec();
     let funds = Some(["WORLD".to_string(), "AGG".to_string()]);
     o.account_funds = vec![None, funds.clone(), funds.clone(), funds.clone(), funds];
+    o.account_plans = vec![
+        None,
+        Some(Plan::Governmental),
+        Some(Plan::Governmental),
+        None,
+        None,
+    ];
     o.dates_of_birth = vec![
         Date::from_ymd(1960, 3, 1).unwrap(),
         Date::from_ymd(1961, 3, 1).unwrap(),

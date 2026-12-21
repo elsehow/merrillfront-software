@@ -40,6 +40,7 @@ fn the_proof_is_about_these_books() {
             "src/year.rs",
             "src/ledger.rs",
             "src/lots.rs",
+            "src/withholding.rs",
             "../Merrillfront/Core/Extracted/Books.lean"
         ]
     );
@@ -70,6 +71,7 @@ fn public_book_operations_have_proof_links() {
                 && !row.starts_with("year.")
                 && !row.starts_with("ledger.")
                 && !row.starts_with("lots.")
+                && !row.starts_with("withholding.")
         })
         .map(|row| {
             row.split_whitespace()
@@ -104,6 +106,10 @@ fn public_order_and_rounding_operations_have_proof_links() {
         ),
         ("basket", include_str!("../../../spec/rust/src/basket.rs")),
         ("year", include_str!("../../../spec/rust/src/year.rs")),
+        (
+            "withholding",
+            include_str!("../../../spec/rust/src/withholding.rs"),
+        ),
     ] {
         for name in source
             .lines()

@@ -21,6 +21,7 @@ fn the_scheduled_account_pays_before_marking_the_remaining_lot() {
         accounts: vec![Treatment::Taxable],
         account_names: vec!["taxable".into()],
         account_funds: vec![None],
+        account_plans: vec![None],
         share_price_usd: [1., 1.],
         positions: vec![
             Position {

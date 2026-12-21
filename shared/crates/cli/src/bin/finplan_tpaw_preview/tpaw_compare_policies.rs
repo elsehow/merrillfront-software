@@ -749,8 +749,19 @@ mod tests {
                 }
             })
             .collect();
+        let plans: Vec<Value> = kinds
+            .iter()
+            .map(|k| {
+                if k == "pretax" {
+                    json!("elective")
+                } else {
+                    Value::Null
+                }
+            })
+            .collect();
         json!({"start": "2030-01", "accounts": accounts, "account_names": accounts,
-               "account_funds": funds, "share_price_usd": [50., 20.], "positions": positions,
+               "account_funds": funds, "account_plans": plans, "share_price_usd": [50., 20.],
+               "positions": positions,
                "order": order,
                "us_short_term_loss_carryforward": 0., "us_long_term_loss_carryforward": 0.,
                "canadian_net_capital_loss": 0., "usd_per_cad": 1., "tax_year": 2026,

@@ -7617,6 +7617,43 @@ def postings.review_plan
     | some f => ok (core.result.Result.Err f)
   | some f => ok (core.result.Result.Err f)
 
+/-- [books::withholding::PlanKind]
+    Source: 'src/withholding.rs', lines 10:0-23:1
+    Visibility: public -/
+@[discriminant isize]
+inductive withholding.PlanKind where
+| Ira : withholding.PlanKind
+| Elective : withholding.PlanKind
+| Governmental : withholding.PlanKind
+| RrspQuebec : withholding.PlanKind
+| RrspOtherProvince : withholding.PlanKind
+| RrspOutside : withholding.PlanKind
+
+/-- [books::withholding::most_withheld_percent]:
+    Source: 'src/withholding.rs', lines 29:0-38:1
+    Visibility: public -/
+def withholding.most_withheld_percent
+  (plan : withholding.PlanKind) : Result Std.U64 := do
+  match plan with
+  | withholding.PlanKind.Ira => ok 10#u64
+  | withholding.PlanKind.Elective => ok 20#u64
+  | withholding.PlanKind.Governmental => ok 20#u64
+  | withholding.PlanKind.RrspQuebec => ok 15#u64
+  | withholding.PlanKind.RrspOtherProvince => ok 20#u64
+  | withholding.PlanKind.RrspOutside => ok 30#u64
+
+/-- [books::withholding::withholds_enough]:
+    Source: 'src/withholding.rs', lines 43:0-45:1
+    Visibility: public -/
+def withholding.withholds_enough
+  (plan : withholding.PlanKind) (withhold : Std.U64) : Result Bool := do
+  let i ← lift (UScalar.cast .U128 withhold)
+  let i1 ← i * 100#u128
+  let i2 ← withholding.most_withheld_percent plan
+  let i3 ← lift (UScalar.cast .U128 i2)
+  let i4 ← i3 * postings.RATE
+  ok (i1 >= i4)
+
 /-- [books::year::deflate]:
     Source: 'src/year.rs', lines 122:0-124:1
     Visibility: public -/

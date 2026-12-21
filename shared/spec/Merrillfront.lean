@@ -137,6 +137,7 @@ public import Merrillfront.Simulator.Tax.Annual
 public import Merrillfront.Simulator.Step.Examples
 public import Merrillfront.Simulator.Tax.Examples
 public import Merrillfront.Simulator.Ledger.Year
+public import Merrillfront.Simulator.Ledger.Withholding
 public import Merrillfront.Simulator.Ledger.Journal
 public import Merrillfront.Simulator.Ledger.Figures
 public import Merrillfront.Simulator.Ledger.Closes
