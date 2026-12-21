@@ -368,7 +368,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   obtain ⟨r, cash', who', s3, hpayeq, hphase, hc3, ha3, hp3, ht3, hl3, -⟩ := payCashPhase_state s2 a pre2
   rw [ecash, ewho] at hpayeq
   have hlink := TiePayCash.payOrder_of_funding h plans funding a.order a.pretax hin.listed hin.plans_pretax
-  have hps := TiePayCash.pay_cash_slice M.taxable M.sleeve s.g.cash s.g.who a.taxable a.month a.income
+  have hps := TiePayCash.pay_cash_slice M.taxable M.held s.g.cash s.g.who a.taxable a.month a.income
     a.asked a.order a.pretax htl hord h dues hcash hin.nonneg pays payouts specOrder priced spendE spendF
     next hin.taxable hin.ordered hin.asked hlink hin.source hin.income_nonneg hin.received hin.cash_fits
     hin.covered_fits
@@ -379,7 +379,7 @@ theorem income_phases (I : books.postings.Lots L) (BI : books.ledger.Bequest L) 
   refine ⟨s1, s2, { s3 with shell := C.afterPay s2 paid }, paid, hs1, hs2,
     pay_state I BI AI C s2 s3 m sp paid (by rw [hargs]; exact hphase), hl3.trans elots, hext, hess, hflex,
     hunf, ?_, ?_, ?_⟩
-  · show CashCorr M.taxable M.sleeve s3.g.cash _ _
+  · show CashCorr M.taxable M.held s3.g.cash _ _
     rw [hc3]
     exact cashCorr_records hcorr rfl rfl
   · show FigureCorr person year R s3.g.pay s3.g.annual _
@@ -405,7 +405,7 @@ theorem grow_phase (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
     ∃ s', (modelBook I BI AI C).grow s sp mk = Result.ok s' ∧
       Tie.Corr M person year R s' (afterGrowth g pays payouts) g.owed ∧ s'.lots = s.lots := by
   obtain ⟨hcash, hfig, htal⟩ := corr
-  obtain ⟨⟨r, cash', tallies'⟩, hgrow, -, -, -, -, -, hOk⟩ := ok_of_spec (grow_slice M.taxable M.sleeve
+  obtain ⟨⟨r, cash', tallies'⟩, hgrow, -, -, -, -, -, hOk⟩ := ok_of_spec (grow_slice M.taxable M.held
     s.g.cash s.g.tallies (C.growArgs s sp mk).taxable (C.growArgs s sp mk).units (C.growArgs s sp mk).quote
     (C.growArgs s sp mk).rates (C.growArgs s sp mk).weights (C.growArgs s sp mk).before
     (C.growArgs s sp mk).after g hcash person year R htal pays payouts hin.taxable hin.receipts hin.tallies)
@@ -414,7 +414,7 @@ theorem grow_phase (I : books.postings.Lots L) (BI : books.ledger.Bequest L)
   obtain ⟨-, hcorr, hpayout⟩ := hOk rfl
   obtain ⟨s', hs', hc, ht, hp, ha, hl, -⟩ := grow_state I BI AI C s sp mk cash' tallies' hgrow
   refine ⟨s', hs', ⟨?_, ?_, ?_⟩, hl⟩
-  · show CashCorr M.taxable M.sleeve s'.g.cash _ _
+  · show CashCorr M.taxable M.held s'.g.cash _ _
     rw [hc]
     exact hcorr
   · show FigureCorr person year R s'.g.pay s'.g.annual _

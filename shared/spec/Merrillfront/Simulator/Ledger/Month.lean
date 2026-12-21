@@ -69,6 +69,8 @@ structure Spec (J P Sec W : Type) [DecidableEq P] [DecidableEq Sec] (N : ℕ) (L
   rep_cash : ∀ lots b c, Rep lots (withCash b c) ↔ Rep lots b
   taxable : Fin N
   sleeve : Fin 2 → Sec
+  /-- The security a sheltered account holds of each sleeve: its own stock fund and bond fund. -/
+  held : Fin N → Fin 2 → Sec
   /-- The household bound a sleeve's passing at a death is proved for: the real lots `lots`, passing
   the sleeve `sleeve` from the decedent `died`, with a deemed sale when `deemed`, at `quote`. -/
   PassRange : L → Usize → Usize → Bool → U64 → Prop

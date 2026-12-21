@@ -51,23 +51,24 @@ def blockShares (h : Household J P (Fin N) Sec W Status Item Carry) (a : Fin N) 
   (((h.books.holdings.lots a).filterMap id).filter (·.security = sec)).map (·.shares) |>.sum
 
 /-- **The ledger's cash stands for the household `h`, whose tax demands for the coming payment are
-`dues`.** `taxable` is the ledger's taxable account and `sleeve` the securities of its two sleeves.
+`dues`.** `taxable` is the ledger's taxable account and `held a` the securities of the two sleeves
+of account `a`.
 
 * `accounts`: the ledger has exactly the household's accounts.
 * `cash`: each account's cash is the household's, to the cent.
 * `units`: each sheltered (not taxable) account holds, of each of the two sleeves, as many units as
-  its blocks of the sleeve's security hold shares.
+  its blocks of the security it holds of the sleeve hold shares.
 * `bill`: what the ledger will settle in its payment, the bill, is the total of the demands the
   specification will make of the month: what was carried (`h.owed`) first, then the fresh dues.
 * `overdue`: what the ledger carries as overdue is what the household carries as owed.
 * `carried_first`: the carried dues are the first of the demands.
 
 The taxable lots are not here: they are the books' side, read elsewhere. -/
-structure CashCorr (taxable : Fin N) (sleeve : Fin 2 → Sec) (c : books.ledger.Cash)
+structure CashCorr (taxable : Fin N) (held : Fin N → Fin 2 → Sec) (c : books.ledger.Cash)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop where
   accounts : c.accounts.val.length = N
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf c.accounts.val a.val
-  units : ∀ a : Fin N, a ≠ taxable → ∀ k : Fin 2, ledgerUnits c a.val k.val = blockShares h a (sleeve k)
+  units : ∀ a : Fin N, a ≠ taxable → ∀ k : Fin 2, ledgerUnits c a.val k.val = blockShares h a (held a k)
   bill : c.bill.val = (dues.map (·.amount)).sum
   overdue : (c.overdue.val : ℤ) = (h.owed.map (·.amount)).sum
   carried_first : h.owed <+: dues
@@ -156,7 +157,7 @@ income is paid, the taxable account, so the households it covers receive their i
 account. -/
 def Corr (M : Spec J P Sec W N L) (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (s : MState M S) (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J)) : Prop :=
-  CashCorr M.taxable M.sleeve s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
+  CashCorr M.taxable M.held s.g.cash h dues ∧ FigureCorr person year R s.g.pay s.g.annual h ∧
     PayoutCorr person year R s.g.tallies h
 
 /-- **The households the ledger covers**: the ledger keeps no wash register, so the household's has

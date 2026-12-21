@@ -114,7 +114,7 @@ structure OpeningIn [DecidableEq P] [DecidableEq Sec] (M : Spec J P Sec W N L) (
   accounts : s.g.cash.accounts.val.length = N
   cash : ∀ a : Fin N, h.books.holdings.cash a = cashOf s.g.cash.accounts.val a.val
   units : ∀ a : Fin N, a ≠ M.taxable → ∀ k : Fin 2,
-    ledgerUnits s.g.cash a.val k.val = blockShares h a (M.sleeve k)
+    ledgerUnits s.g.cash a.val k.val = blockShares h a (M.held a k)
   nothing_owed : h.owed = []
   no_payment : ∀ x ∈ h.paid, x.date.taxYear ≠ year
   no_withholding : ∀ w ∈ h.withheld, w.date.taxYear ≠ year

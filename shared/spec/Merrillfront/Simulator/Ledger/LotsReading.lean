@@ -709,6 +709,9 @@ structure Reading (J P Sec : Type) (N : ℕ) where
   person : Fin 2 → P
   /-- The household's security of a sleeve's Canadian pool: one security per pool. -/
   secOf : Fin 2 → ℕ → Sec
+  /-- The household's security a sheltered account holds of each sleeve: the account's own stock
+  fund and bond fund. -/
+  held : Fin N → Fin 2 → Sec
   /-- The household's two countries are two. -/
   us_ne_canada : us ≠ canada
   /-- The two owners are two persons. -/

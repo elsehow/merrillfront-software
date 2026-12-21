@@ -120,11 +120,11 @@ and:
 * when it goes through, the bill is as it was (it is all overdue, so nothing of it is indexed), the
   ledger's cash after stands for the household after, still owing its dues, and the payout tallies after
   are the tallies of the household after. -/
-theorem grow_slice (X : Fin N) (sleeve : Fin 2 → Sec) (cash : books.ledger.Cash)
+theorem grow_slice (X : Fin N) (held : Fin N → Fin 2 → Sec) (cash : books.ledger.Cash)
     (tallies : books.ledger.Tallies) (taxable : Usize) (units quote : Array U64 2#usize)
     (rates : books.postings.Rates) (weights : books.year.Weights) (before after : U64)
     (g : Household J P (Fin N) Sec W Status Item Carry)
-    (corr : CashCorr X sleeve cash g g.owed)
+    (corr : CashCorr X held cash g g.owed)
     (person : Fin 2 → P) (year : TaxYear) (R : Readings J P (Fin N) Item)
     (tal : PayoutCorr person year R tallies g)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
@@ -142,7 +142,7 @@ theorem grow_slice (X : Fin N) (sleeve : Fin 2 → Sec) (cash : books.ledger.Cas
         p.2.2.banks = tallies.banks ∧ (∀ f, p.1 = .Err f → f = .Range) ∧
         (p.1 = .Ok () →
           p.2.1.bill.val = cash.bill.val ∧
-          CashCorr X sleeve p.2.1 (afterGrowth g pays payouts) g.owed ∧
+          CashCorr X held p.2.1 (afterGrowth g pays payouts) g.owed ∧
           PayoutCorr person year R p.2.2 (afterGrowth g pays payouts)) ⦄ := by
   have same : cash.bill.val = (cash.overdue.val : ℤ) := by rw [corr.bill, corr.overdue]
   have fits : (cash.bill.val - cash.overdue.val).natAbs * rates.inflation.val ≤ U128.max := by

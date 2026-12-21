@@ -416,10 +416,10 @@ theorem month_received (read : Payment P (Fin N) Item → ℕ) (year : TaxYear) 
 omit [DecidableEq J] in
 /-- The cash correspondence reads only the books and what is owed: a household with the same books and
 the same owed corresponds as well, whatever its records. -/
-theorem cashCorr_records {X : Fin N} {sleeve : Fin 2 → Sec} {c : books.ledger.Cash}
+theorem cashCorr_records {X : Fin N} {held : Fin N → Fin 2 → Sec} {c : books.ledger.Cash}
     {h h' : Household J P (Fin N) Sec W Status Item Carry} {dues : List (TaxDue J)}
-    (corr : CashCorr X sleeve c h dues) (books : h'.books = h.books) (owed : h'.owed = h.owed) :
-    CashCorr X sleeve c h' dues := by
+    (corr : CashCorr X held c h dues) (books : h'.books = h.books) (owed : h'.owed = h.owed) :
+    CashCorr X held c h' dues := by
   refine ⟨corr.accounts, fun a => ?_, fun a ne k => ?_, corr.bill, ?_, ?_⟩
   · rw [books]; exact corr.cash a
   · have := corr.units a ne k

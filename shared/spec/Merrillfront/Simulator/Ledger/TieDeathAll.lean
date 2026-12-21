@@ -42,7 +42,7 @@ theorem corr_of_same {M : Spec J P Sec W N L} {person : Fin 2 → P} {year : Tax
     Corr M person year R s' g' dues := by
   obtain ⟨hc, hf, hp⟩ := hc
   refine ⟨?_, ?_, ?_⟩
-  · show CashCorr M.taxable M.sleeve s'.g.cash g' dues
+  · show CashCorr M.taxable M.held s'.g.cash g' dues
     rw [cash]
     exact ⟨hc.accounts, fun a => by rw [hcash]; exact hc.cash a,
       fun a ha k => (hc.units a ha k).trans (hsh a _).symm, hc.bill, by rw [howed]; exact hc.overdue,

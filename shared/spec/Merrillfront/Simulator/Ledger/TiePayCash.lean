@@ -178,14 +178,14 @@ order with its pretax accounts left out (`hlink`).
 
 What can be spent from the accounts that pay must fit a `u64` (`hin`), and when the income covers
 the bill and what is asked, so must the taxable account's cash with what is left over (`hfit`). -/
-theorem pay_cash_slice (X : Fin N) (sleeve : Fin 2 → Sec)
+theorem pay_cash_slice (X : Fin N) (held : Fin N → Fin 2 → Sec)
     (cash : books.ledger.Cash) (who : books.ledger.Who) (taxable month : Usize)
     (income : I64) (asked : Array U64 3#usize) (order : alloc.vec.Vec Usize)
     (pretax : alloc.vec.Vec Bool)
     (htax : taxable.val < cash.accounts.val.length)
     (hord : ∀ x ∈ order.val, x.val < cash.accounts.val.length ∧ x.val < pretax.val.length)
     (h : Household J P (Fin N) Sec W Status Item Carry) (dues : List (TaxDue J))
-    (corr : CashCorr X sleeve cash h dues) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount)
+    (corr : CashCorr X held cash h dues) (nonneg : ∀ d ∈ dues, 0 ≤ d.amount)
     (pays : List (Pay J P (Fin N) Item)) (payouts : List (Payout Sec Item))
     (specOrder : FundingOrder (Fin N)) (priced : Date → Sec → ℕ) (E F : ℕ) (next : Date)
     (hX : taxable.val = X.val) (hXo : X ∈ specOrder.accounts)
@@ -208,7 +208,7 @@ theorem pay_cash_slice (X : Fin N) (sleeve : Fin 2 → Sec)
         s.flexible.val = E + F - spent.2.2 - min E (E + F - spent.2.2) ∧
         s.unfunded.val = (first.2.2.2.map (·.spent.unpaid)).sum -
           olderV cash.bill.val cash.overdue.val (first.2.2.2.map (·.spent.unpaid)).sum ∧
-        CashCorr X sleeve p.2.1
+        CashCorr X held p.2.1
           { spent.1 with owed := first.2.2.2.filterMap (TaxPaid.left next) }
           (first.2.2.2.filterMap (TaxPaid.left next)) ∧
         p.2.2 = { who with tax_month := month } ⦄ := by
@@ -381,7 +381,7 @@ theorem pay_cash_slice (X : Fin N) (sleeve : Fin 2 → Sec)
     rw [hcashS a, ← hcash]
     rfl
   · intro a ne k
-    show ledgerUnits p.2.1 a.val k.val = blockShares spent.1 a (sleeve k)
+    show ledgerUnits p.2.1 a.val k.val = blockShares spent.1 a (held a k)
     have : ledgerUnits p.2.1 a.val k.val = ledgerUnits cash a.val k.val := hu a.val k.val
     rw [this, corr.units a ne k]
     simp only [blockShares, hlotsEq]

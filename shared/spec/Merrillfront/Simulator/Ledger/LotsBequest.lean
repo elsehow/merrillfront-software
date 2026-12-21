@@ -75,6 +75,7 @@ def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq
     · rintro ⟨bs, sl, h1, a, o⟩; exact ⟨bs, sl, h1, (h sl bs).mpr a, o⟩
   taxable := R.taxable
   sleeve := fun s => R.secOf s (pool s)
+  held := R.held
   PassRange lots s died _ quote := ∀ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs → ∀ h : s.val < 2,
     PassFits (lots.sleeves ⟨s.val, h⟩).index (bs ⟨s.val, h⟩) died.val quote.val lots.fx.val
 
