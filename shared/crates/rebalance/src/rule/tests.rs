@@ -27,17 +27,23 @@ fn request(holdings: Value, lots: Value) -> Value {
             "holdings": holdings
         },
         "lots": lots,
-        "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
-                 "upper_destination": "0.81", "upper_trigger": "0.82"},
-        "max_gain_per_excess": "0.25",
-        "min_excess_share": "0.10",
-        "trading_cost": "0.001",
-        "min_order_usd": "0",
-        "stock_buy": {"symbol": "WORLD", "mark": "50"},
-        "bond_buy": {"symbol": "BONDS", "mark": "25"},
-        "fees": {"commission_per_share": "0", "min_commission": "0", "spread_rate": "0", "limit_buffer": "0.02"},
-        "cash_usd": "1000",
-        "min_cash_reserve": "0"
+        "rebalancing_rule": {
+            "schema_version": 1, "target": "0.8",
+            "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
+                     "upper_destination": "0.81", "upper_trigger": "0.82"},
+            "review_months": [6, 12],
+            "min_cash_reserve": "0",
+            "stock_fund": "WORLD", "bond_fund": "BONDS",
+            "fees": {"commission_per_share": "0", "min_commission": "0", "spread_rate": "0", "limit_buffer": "0.02"},
+            "max_gain_per_excess": "0.25", "min_excess_share": "0.10",
+            "trading_cost": "0.001", "min_order_usd": "0",
+            "invest_cash": false,
+            "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+            "replacements": {}
+        },
+        "stock_buy": {"mark": "50"},
+        "bond_buy": {"mark": "25"},
+        "cash_usd": "1000"
     })
 }
 
@@ -82,7 +88,7 @@ fn with_nothing_to_sell_a_fraction_of_a_cent_of_cash_is_no_shortfall() {
         json!([lot(0, "WORLD", "160", "50", "6000")]),
     );
     value["cash_usd"] = json!("100.004");
-    value["min_cash_reserve"] = json!("500");
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("500");
     let basket = run(value);
     assert!(basket.sells.is_empty() && basket.buys.is_empty());
     assert_eq!(basket.measures.estimated_fees_usd, Decimal::ZERO);
@@ -189,7 +195,7 @@ fn an_excess_sale_below_the_minimum_is_left_out() {
             ]),
             json!([lot(0, "EAST", "20", "100", "2000")]),
         );
-        value["min_order_usd"] = json!(minimum);
+        value["rebalancing_rule"]["min_order_usd"] = json!(minimum);
         run(value)
     };
     assert_eq!(sold(&inside("1000")), [(0, d("20"), Reason::Excess)]);
@@ -384,8 +390,8 @@ fn purchases_fit_the_proceeds_at_their_limit_prices() {
         ]),
         json!([lot(0, "EAST", "50", "100", "5000")]),
     );
-    value["min_cash_reserve"] = json!("1000");
-    value["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("1000");
+    value["rebalancing_rule"]["fees"] = json!({"commission_per_share": "0.01", "min_commission": "1", "spread_rate": "0.001", "limit_buffer": "0.02"});
     let basket = run(value);
     let limit: Decimal = basket.buys.iter().map(|b| b.limit_value_usd).sum();
     // Fees: 6.00 on the 5,000 sold, 1.90 on 900 of bonds and 4.95 on 3,950 of stock.
@@ -414,17 +420,79 @@ fn malformed_requests_are_refused() {
             .is_err()
     };
     assert!(refuse(&|v| v["schema_version"] = json!(2)));
-    assert!(refuse(&|v| v["band"]["upper_destination"] = json!("0.9")));
-    assert!(refuse(&|v| v["min_excess_share"] = json!("0")));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["band"]["upper_destination"] = json!("0.9")
+    ));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["min_excess_share"] = json!("0")
+    ));
     // A band bound is a whole number of millionths.
-    assert!(refuse(&|v| v["band"]["lower_trigger"] = json!("0.7800001")));
-    assert!(refuse(&|v| v["band"]["upper_trigger"] = json!("0.8200005")));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["band"]["lower_trigger"] = json!("0.7800001")
+    ));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["band"]["upper_trigger"] = json!("0.8200005")
+    ));
     assert!(refuse(&|v| v["stock_buy"]["mark"] = json!("0")));
-    assert!(refuse(&|v| v["stock_buy"]["symbol"] = json!("NOWHERE")));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["stock_fund"] = json!("NOWHERE")
+    ));
     assert!(refuse(
         &|v| v["lots"] = json!([lot(0, "WORLD", "0", "50", "0")])
     ));
     assert!(refuse(&|v| v["unknown"] = json!(1)));
+    assert!(refuse(&|v| v["rebalancing_rule"]["unknown"] = json!(1)));
+    assert!(refuse(&|v| {
+        v["rebalancing_rule"]
+            .as_object_mut()
+            .unwrap()
+            .remove("trading_cost");
+    }));
+    // The mandate and the section state one target and one benchmark fund.
+    assert!(refuse(&|v| v["rebalancing_rule"]["target"] = json!("0.81")));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["stock_fund"] = json!("EAST")
+    ));
+    // Settings with no behaviour yet cannot be switched on.
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["invest_cash"] = json!(true)
+    ));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["sheltered"]["buy_stock_order"] = json!(["IRA"])
+    ));
+    assert!(refuse(
+        &|v| v["rebalancing_rule"]["review_months"] = json!([12, 6])
+    ));
+}
+
+#[test]
+fn the_basket_carries_the_digest_of_the_section_it_was_chosen_under() {
+    let section = |value: &Value| {
+        serde_json::from_value::<crate::policy::RebalancingRule>(value["rebalancing_rule"].clone())
+            .unwrap()
+    };
+    let base = request(
+        holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
+        json!([]),
+    );
+    let basket = run(base.clone());
+    assert_eq!(basket.rebalancing_rule_sha256, section(&base).sha256());
+    // The same numbers written differently hash alike; another number does not.
+    let mut spelled = base.clone();
+    spelled["rebalancing_rule"]["target"] = json!("0.800");
+    assert_eq!(section(&spelled).sha256(), section(&base).sha256());
+    let mut other = base;
+    other["rebalancing_rule"]["trading_cost"] = json!("0.002");
+    assert_ne!(section(&other).sha256(), basket.rebalancing_rule_sha256);
+}
+
+#[test]
+fn the_rule_operation_replies_with_the_section_and_its_digest() {
+    let base = request(holdings(&[]), json!([]));
+    let wire = json!({"operation": "rebalancing_rule", "request": base["rebalancing_rule"]});
+    let reply = crate::run(&serde_json::to_vec(&wire).unwrap()).unwrap();
+    assert_eq!(reply["rebalancing_rule"]["stock_fund"], "WORLD");
+    assert_eq!(reply["rebalancing_rule_sha256"].as_str().unwrap().len(), 64);
 }
 
 #[test]
@@ -433,7 +501,7 @@ fn a_band_bound_of_a_whole_number_of_millionths_is_accepted() {
         holdings(&[("WORLD", "Equity", "8000"), ("BONDS", "Bond", "2000")]),
         json!([]),
     );
-    value["band"]["lower_trigger"] = json!("0.780001");
+    value["rebalancing_rule"]["band"]["lower_trigger"] = json!("0.780001");
     assert!(propose(serde_json::from_value(value).unwrap()).is_ok());
 }
 
@@ -599,8 +667,8 @@ fn invented(rng: &mut Rng) -> Value {
     request["stock_buy"]["mark"] = json!(rng.decimal(120, 4).max(d("1")).to_string());
     request["bond_buy"]["mark"] = json!(rng.decimal(90, 4).max(d("1")).to_string());
     request["cash_usd"] = json!(cash.to_string());
-    request["min_cash_reserve"] = json!(rng.decimal(3_500, 2).to_string());
-    request["fees"] = json!({
+    request["rebalancing_rule"]["min_cash_reserve"] = json!(rng.decimal(3_500, 2).to_string());
+    request["rebalancing_rule"]["fees"] = json!({
         "commission_per_share": rng.decimal(1, 4).to_string(),
         "min_commission": rng.decimal(12, 4).to_string(),
         "spread_rate": (rng.decimal(1, 6) / Decimal::from(100)).to_string(),
@@ -623,9 +691,9 @@ fn the_purchases_keep_the_reserve_in_both_cash_views() {
         };
         baskets += 1;
         let schedule = Schedule {
-            min_commission: request.fees.min_commission,
-            commission_per_share: request.fees.commission_per_share,
-            spread_rate: request.fees.spread_rate,
+            min_commission: request.rebalancing_rule.fees.min_commission,
+            commission_per_share: request.rebalancing_rule.fees.commission_per_share,
+            spread_rate: request.rebalancing_rule.fees.spread_rate,
         };
         let sold: Vec<_> = basket
             .sells
@@ -655,7 +723,8 @@ fn the_purchases_keep_the_reserve_in_both_cash_views() {
             buys.push(row);
         }
         bought += buys.len();
-        let opening = Opening::new(request.cash_usd, request.min_cash_reserve).unwrap();
+        let opening =
+            Opening::new(request.cash_usd, request.rebalancing_rule.min_cash_reserve).unwrap();
         let plan = cash::plan(0, 1, 1, &book.rows, &buys, spread).unwrap();
         let in_cash = opening.opening + plan.gross;
         let out = plan.commissions + spread + opening.protected();
@@ -679,12 +748,12 @@ fn a_basket_whose_sales_cannot_pay_their_own_fees_is_refused() {
         json!([lot(0, "EAST", "50", "100", "5000")]),
     );
     value["cash_usd"] = json!("2");
-    value["min_cash_reserve"] = json!("100");
-    value["fees"]["min_commission"] = json!("30");
+    value["rebalancing_rule"]["min_cash_reserve"] = json!("100");
+    value["rebalancing_rule"]["fees"]["min_commission"] = json!("30");
     // The sales raise 5,000, so a 30 commission is affordable; a 6,000 minimum
     // exceeds the proceeds and the cash.
     assert!(propose(serde_json::from_value(value.clone()).unwrap()).is_ok());
-    value["fees"]["min_commission"] = json!("6000");
+    value["rebalancing_rule"]["fees"]["min_commission"] = json!("6000");
     let error = propose(serde_json::from_value(value).unwrap()).unwrap_err();
     assert!(error.contains("exceed the opening cash"), "{error}");
 }

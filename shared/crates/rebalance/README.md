@@ -29,23 +29,28 @@ the books post, so that at their limit prices, with every order's fees, the cash
 that closes is no less than the reserve (or the opening cash, if that is lower).
 
 The request carries `schema_version`, `as_of`, the account's USD cash
-(`cash_usd`), its valued cash (`valued_cash_usd`), the settled USD cash (or
-null) and the reserve (`min_cash_reserve`); every lot of the account, in the
+(`cash_usd`), its valued cash (`valued_cash_usd`) and the settled USD cash (or
+null); every lot of the account, in the
 caller's order (`lots`); `offered`, rows of `{lot, bond}` naming the lots the
 rule may sell by their index in `lots` (the caller has left out lots that may
-not be sold; an index out of range or repeated is refused); the band; the sale
-prices (`max_gain_per_excess`, `min_excess_share`, `trading_cost`,
-`min_order_usd`); the two purchase funds as `{symbol, mark, asset_class,
-exposure}`; the fees; `recent_losses`, `replacement_groups` and
-`non_tradable`; the company evidence (`composition`, whose projection is the
+not be sold; an index out of range or repeated is refused); the policy's
+`rebalancing_rule` section (the target, the band, the review months, the
+reserve, the two funds' symbols, the fees, the sale prices, `invest_cash`,
+`sheltered` and `replacements`; every field is required and an unknown one is
+refused); the two purchase funds as `{mark, asset_class, exposure}`;
+`recent_losses` and `non_tradable`; the company evidence (`composition`, whose projection is the
 rule's household and whose limit is the rule's company limit); and the tax
 context or null. The basket lists sales with their reason, purchases, stocks
 held back for the long-term rate, companies still outside the limit and symbols
 below the minimum order, and measures before and after. The receipt is the
 review below, of the sales and purchases the basket lists, at the funds' marks.
 A rejected receipt is returned with the basket; the caller decides what to do
-with it. The broker's `rule:` settings are described in
-`broker/docs/rebalance-cli.md`.
+with it. The basket carries `rebalancing_rule_sha256`, the digest of the section it
+ran under. The operation `rebalancing_rule` takes a section alone and replies with
+the validated section and its digest. `invest_cash: true` and any `sheltered` account
+are refused until the rule supports them; the mandate's target and benchmark fund
+must equal the section's `target` and `stock_fund`. The broker's settings are
+described in `broker/docs/rebalance-cli.md`.
 
 ## Review
 

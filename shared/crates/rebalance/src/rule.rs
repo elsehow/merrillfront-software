@@ -31,12 +31,13 @@
 //! The rule knows no more about tax than that. The `proposal` module books the
 //! basket and prices it with the tax engine.
 use crate::cash_rows::{self, Opening, Schedule, Sold, cents, dollars, limit_cents, sale_rows};
+use crate::policy::RebalancingRule;
 use books::broker_cash as cash;
 use chrono::{Datelike, Days, NaiveDate};
 use domain::AssetClass;
 use domain::currency::Currency;
 use domain::symbol::Symbol;
-use portfolio::units::{exact_units, from_cents};
+use portfolio::units::from_cents;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 use serde::{Deserialize, Serialize};
@@ -52,48 +53,9 @@ pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 /// Company weights of one dollar, by company index.
 type Weights = Vec<(usize, Decimal)>;
 
-/// Stock as a share of the household: trade when outside the triggers, to the
-/// nearer destination.
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Band {
-    lower_trigger: Decimal,
-    lower_destination: Decimal,
-    upper_destination: Decimal,
-    upper_trigger: Decimal,
-}
-
-impl Band {
-    /// The four bounds as millionths of the household, in the order lower
-    /// trigger, lower destination, upper destination, upper trigger; none when a
-    /// bound is not a whole number of millionths, or is out of range.
-    fn millionths(&self) -> Option<[u32; 4]> {
-        let bound = |v: Decimal| exact_units(v, 6).and_then(|units| u32::try_from(units).ok());
-        Some([
-            bound(self.lower_trigger)?,
-            bound(self.lower_destination)?,
-            bound(self.upper_destination)?,
-            bound(self.upper_trigger)?,
-        ])
-    }
-}
-
-/// What the broker charges, as the books post it: a commission on
-/// each symbol's order and a spread on every traded dollar.
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Fees {
-    pub(crate) commission_per_share: Decimal,
-    pub(crate) min_commission: Decimal,
-    pub(crate) spread_rate: Decimal,
-    /// How far above its mark a purchase's limit price is set.
-    pub(crate) limit_buffer: Decimal,
-}
-
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Quote {
-    pub(crate) symbol: String,
     pub(crate) mark: Decimal,
 }
 
@@ -121,29 +83,19 @@ pub struct Request {
     /// The look-through request with every marked holding of the household.
     pub(crate) projection: ProjectionRequest,
     pub(crate) lots: Vec<Lot>,
-    pub(crate) band: Band,
-    /// Most gain or loss, per dollar of excess removed, an excess sale may carry.
-    pub(crate) max_gain_per_excess: Decimal,
-    /// Least share of a sold dollar that must be excess for a holding to be
-    /// sold for its excess.
-    pub(crate) min_excess_share: Decimal,
-    /// Allowance for spread and commission per dollar sold. It keeps lots at
-    /// cost in holdings that are barely above target from being churned.
-    pub(crate) trading_cost: Decimal,
-    /// Least dollars of one symbol an excess sale may total.
-    pub(crate) min_order_usd: Decimal,
+    /// The policy's rebalancing rule: the band, the limits, the fees, the cash
+    /// to keep and the two funds the rule buys.
+    pub(crate) rebalancing_rule: RebalancingRule,
     /// Furthest one company may stay from its policy target, above or below,
     /// as a share of the household: the company review's own limit.
     #[serde(default)]
     pub(crate) max_company_drift_weight: Option<Decimal>,
+    /// The marks of the benchmark fund and the bond fund the rule buys.
     pub(crate) stock_buy: Quote,
     pub(crate) bond_buy: Quote,
-    pub(crate) fees: Fees,
-    /// The USD cash in the account, and the least the household keeps. The
-    /// cash beyond the reserve, with the proceeds, pays the fees and covers
-    /// limit prices above the marks.
+    /// The USD cash in the account. The cash beyond the rule's reserve, with
+    /// the proceeds, pays the fees and covers limit prices above the marks.
     pub(crate) cash_usd: Decimal,
-    pub(crate) min_cash_reserve: Decimal,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -213,6 +165,8 @@ pub struct Measures {
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Basket {
     pub schema_version: u32,
+    /// The digest of the rebalancing rule section the basket was chosen under.
+    pub rebalancing_rule_sha256: String,
     pub sells: Vec<Sale>,
     pub buys: Vec<Purchase>,
     pub measures: Measures,
@@ -498,8 +452,8 @@ impl<'a> Run<'a> {
         };
         let replaced = excess_in(against);
         let rate = |symbol: &Symbol| excess_in(&look.by_symbol[symbol]) - replaced;
-        let floor = self.request.min_excess_share;
-        let trading = self.request.trading_cost;
+        let floor = self.request.rebalancing_rule.min_excess_share;
+        let trading = self.request.rebalancing_rule.trading_cost;
         let mut found = vec![];
         // Only the lots of a fund whose rate reaches the floor are visited. No
         // two candidates tie on the whole of `cheapest`'s order, so the order
@@ -535,7 +489,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             let (picks, value, cost) = self.piece(symbol, excess);
-            if value > Decimal::ZERO && value >= self.request.min_order_usd {
+            if value > Decimal::ZERO && value >= self.request.rebalancing_rule.min_order_usd {
                 found.push(Candidate {
                     key: (cost + trading) / removes,
                     value,
@@ -581,7 +535,7 @@ impl<'a> Run<'a> {
         let mut walk: Option<(Vec<usize>, usize)> = None;
         while self.sold < self.need {
             if let Some(candidate) = Self::cheapest(self.candidates()) {
-                let cheap = candidate.key <= self.request.max_gain_per_excess;
+                let cheap = candidate.key <= self.request.rebalancing_rule.max_gain_per_excess;
                 self.take(candidate, cheap, Reason::Band);
                 continue;
             }
@@ -612,7 +566,11 @@ impl<'a> Run<'a> {
         let Some(weight) = self.request.max_company_drift_weight else {
             return;
         };
-        let (held, look, trading) = (self.held, self.look, self.request.trading_cost);
+        let (held, look, trading) = (
+            self.held,
+            self.look,
+            self.request.rebalancing_rule.trading_cost,
+        );
         let limit = weight * self.household;
         loop {
             let furthest = (0..self.gap.len())
@@ -655,7 +613,7 @@ impl<'a> Run<'a> {
     /// Step 3: excess within the price, cheapest first.
     fn excess(&mut self) {
         while let Some(candidate) = Self::cheapest(self.candidates()) {
-            if candidate.key > self.request.max_gain_per_excess {
+            if candidate.key > self.request.rebalancing_rule.max_gain_per_excess {
                 break;
             }
             self.take(candidate, true, Reason::Excess);
@@ -669,33 +627,18 @@ fn validate(request: &Request) -> Result<(), String> {
         (1..=9999).contains(&request.as_of.year()),
         "as_of is outside years 1 to 9999",
     )?;
-    let band = &request.band;
+    let section = &request.rebalancing_rule;
+    section.clone().validated()?;
+    let mandate = &request.projection;
     require(
-        Decimal::ZERO <= band.lower_trigger
-            && band.lower_trigger <= band.lower_destination
-            && band.lower_destination <= band.upper_destination
-            && band.upper_destination <= band.upper_trigger
-            && band.upper_trigger <= Decimal::ONE,
-        "the band's triggers and destinations are out of order",
+        section.target == mandate.allocation.equity.value(),
+        "the mandate's target stock share differs from the rebalancing rule's",
     )?;
     require(
-        band.millionths().is_some(),
-        "a band bound is not a whole number of millionths",
+        mandate.target_fund == Symbol::new(section.stock_fund.as_str()),
+        "the mandate's benchmark fund differs from the rebalancing rule's stock fund",
     )?;
-    require(
-        request.max_gain_per_excess >= Decimal::ZERO
-            && request.trading_cost >= Decimal::ZERO
-            && request.min_order_usd >= Decimal::ZERO
-            && request.cash_usd >= Decimal::ZERO
-            && request.min_cash_reserve >= Decimal::ZERO
-            && request.fees.commission_per_share >= Decimal::ZERO
-            && request.fees.min_commission >= Decimal::ZERO
-            && (Decimal::ZERO..=Decimal::ONE).contains(&request.fees.spread_rate)
-            && (Decimal::ZERO..=Decimal::ONE).contains(&request.fees.limit_buffer)
-            && request.min_excess_share > Decimal::ZERO
-            && request.min_excess_share <= Decimal::ONE,
-        "a rule setting is out of range",
-    )?;
+    require(request.cash_usd >= Decimal::ZERO, "the cash is negative")?;
     require(
         request
             .max_company_drift_weight
@@ -704,14 +647,10 @@ fn validate(request: &Request) -> Result<(), String> {
     )?;
     for quote in [&request.stock_buy, &request.bond_buy] {
         require(
-            !quote.symbol.is_empty() && quote.mark > Decimal::ZERO,
-            "a purchase needs a symbol and a positive mark",
+            quote.mark > Decimal::ZERO,
+            "a purchase needs a positive mark",
         )?;
     }
-    require(
-        request.stock_buy.symbol != request.bond_buy.symbol,
-        "the stock and bond purchases are the same symbol",
-    )?;
     let mut seen = BTreeSet::new();
     for lot in &request.lots {
         require(
@@ -740,7 +679,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         }
     }
     require(household > Decimal::ZERO, "the household holds nothing")?;
-    let buy_symbol = Symbol::new(request.stock_buy.symbol.as_str());
+    let buy_symbol = Symbol::new(request.rebalancing_rule.stock_fund.as_str());
     let mut symbols: BTreeSet<Symbol> = stock_held.keys().cloned().collect();
     symbols.insert(buy_symbol.clone());
     for lot in request.lots.iter().filter(|lot| !lot.bond) {
@@ -762,7 +701,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     let drift_before = drift(&gap);
     let largest_before = largest(&gap, &look.names);
 
-    let band = &request.band;
+    let band = &request.rebalancing_rule.band;
     let need = if stock > band.upper_trigger * household {
         stock - band.upper_destination * household
     } else {
@@ -903,7 +842,9 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         }
         let small: Vec<Symbol> = totals
             .iter()
-            .filter(|(_, (value, excess_only))| *excess_only && *value < request.min_order_usd)
+            .filter(|(_, (value, excess_only))| {
+                *excess_only && *value < request.rebalancing_rule.min_order_usd
+            })
             .map(|(symbol, _)| Symbol::new(*symbol))
             .collect();
         if small.is_empty() {
@@ -930,13 +871,13 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         })
         .collect();
     let schedule = Schedule {
-        min_commission: request.fees.min_commission,
-        commission_per_share: request.fees.commission_per_share,
-        spread_rate: request.fees.spread_rate,
+        min_commission: request.rebalancing_rule.fees.min_commission,
+        commission_per_share: request.rebalancing_rule.fees.commission_per_share,
+        spread_rate: request.rebalancing_rule.fees.spread_rate,
     };
     let charges = schedule.charges()?;
     let sale_book = sale_rows(&sold, &schedule)?;
-    let thresholds = Opening::new(request.cash_usd, request.min_cash_reserve)?;
+    let thresholds = Opening::new(request.cash_usd, request.rebalancing_rule.min_cash_reserve)?;
     let sale_spread = cents(sale_book.spread)?;
     // With nothing sold nothing is bought, and the opening cash is not spent.
     let power = if sells.is_empty() {
@@ -961,7 +902,11 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     let mut unspent = stock_sold + bonds_sold;
     let mut buys = vec![];
     let mut stock_shares = Decimal::ZERO;
-    for (quote, is_stock) in [(&request.bond_buy, false), (&request.stock_buy, true)] {
+    let section = &request.rebalancing_rule;
+    for (quote, symbol, is_stock) in [
+        (&request.bond_buy, &section.bond_fund, false),
+        (&request.stock_buy, &section.stock_fund, true),
+    ] {
         // The bond fund takes the band's need; the stock fund what the sales
         // raised at the marks less the bond purchase.
         let wanted = if is_stock {
@@ -974,7 +919,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             .max(Decimal::ZERO)
             .to_u64()
             .ok_or("a purchase exceeds the share book")?;
-        let limit = limit_cents(quote.mark, request.fees.limit_buffer)?;
+        let limit = limit_cents(quote.mark, request.rebalancing_rule.fees.limit_buffer)?;
         let priced = cash_rows::quote(0, quote.mark, limit, most)?;
         let bought = cash::size(power, &priced, &charges).ok_or(RANGE)?;
         power = cash::remaining(power, &bought).ok_or(RANGE)?;
@@ -988,7 +933,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
             stock_shares = shares;
         }
         buys.push(Purchase {
-            symbol: quote.symbol.clone(),
+            symbol: symbol.clone(),
             shares,
             mark: quote.mark,
             limit: dollars(limit),
@@ -1018,6 +963,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
         upper_destination,
         upper_trigger,
     ] = request
+        .rebalancing_rule
         .band
         .millionths()
         .ok_or("a band bound is not a whole number of millionths")?;
@@ -1047,6 +993,7 @@ pub fn propose(request: Request) -> Result<Basket, String> {
     };
     Ok(Basket {
         schema_version: 1,
+        rebalancing_rule_sha256: request.rebalancing_rule.sha256(),
         sells,
         buys,
         measures,

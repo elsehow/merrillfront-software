@@ -23,12 +23,12 @@ from .optimizer.types import BuyOrder
 
 def funds(inputs):
     """The two symbols the rule may buy: (benchmark fund, bond fund)."""
-    policy, settings = inputs.composition_policy, inputs.config.rule
+    policy, settings = inputs.composition_policy, inputs.config.rebalancing_rule
     if policy is None:
         raise ValueError('The rebalancing rule needs a composition policy')
     if settings is None:
-        raise ValueError('State the rebalancing rule in config.yaml (`rule:`) before proposing')
-    stock, bond = policy.target_fund, settings.bond_fund
+        raise ValueError('State the rebalancing rule in config.yaml (`rebalancing_rule:`) before proposing')
+    stock, bond = settings['stock_fund'], settings['bond_fund']
     if policy.security_classes.get(stock) != 'Equity' or policy.security_classes.get(bond) != 'Bond':
         raise ValueError('The benchmark fund must be classified as stock and the bond fund as bonds')
     return stock, bond
@@ -76,7 +76,7 @@ def propose(inputs, prices, quote_dates):
 
     stock, bond = funds(inputs)
     portfolio, config, mapping = inputs.portfolio, inputs.config, inputs.mapping
-    policy, settings = inputs.composition_policy, config.rule
+    policy, settings = inputs.composition_policy, config.rebalancing_rule
     today = clock.today()
     packet = prepare(policy, inputs, SimpleNamespace(buy_sym_idx=(stock, bond)))
     if packet['source_id'] != _source(portfolio):
@@ -91,31 +91,26 @@ def propose(inputs, prices, quote_dates):
     request = _wire(dict(
         schema_version=1, as_of=today.isoformat(),
         cash_usd=cash.usd_balance, valued_cash_usd=cash.amount,
-        settled_cash_usd=dict(cash.settled_balances).get('USD'), min_cash_reserve=config.min_cash_reserve,
+        settled_cash_usd=dict(cash.settled_balances).get('USD'),
         lots=[dict(symbol=lot.symbol, lot_id=lot.lot_id or None,
                    originating_reference=getattr(lot, 'originating_reference', False),
                    quantity=lot.quantity, basis_usd=lot.cost_basis, price_usd=lot.market_price,
                    acquired=lot.open_date.isoformat(), holding_started=lot.holding_period_date.isoformat(),
                    exposure=exposures[lot.symbol]) for lot in portfolio.lots],
         offered=sellable_lots(inputs),
-        band={key: getattr(settings, key) for key in
-              ('lower_trigger', 'lower_destination', 'upper_destination', 'upper_trigger')},
-        max_gain_per_excess=settings.max_gain_per_excess, min_excess_share=settings.min_excess_share,
-        trading_cost=settings.trading_cost, min_order_usd=settings.min_order_usd,
-        stock_buy=dict(symbol=stock, mark=prices[stock], asset_class=primary_class(stock, mapping),
+        rebalancing_rule=settings,
+        stock_buy=dict(mark=prices[stock], asset_class=primary_class(stock, mapping),
                        exposure=exposures[stock]),
-        bond_buy=dict(symbol=bond, mark=prices[bond], asset_class=primary_class(bond, mapping),
+        bond_buy=dict(mark=prices[bond], asset_class=primary_class(bond, mapping),
                       exposure=exposures[bond]),
-        fees=dict(commission_per_share=config.commission_per_share, min_commission=config.min_commission,
-                  spread_rate=config.estimated_spread_pct, limit_buffer=config.buy_limit_buffer),
         recent_losses=recent_losses,
-        replacement_groups={symbol: sorted(inputs.equivalents.get_equivalents(symbol)) for symbol in symbols}
-        if inputs.equivalents is not None else {},
         non_tradable=sorted(NON_TRADABLE),
         composition=packet['request'],
         tax=_tax_context(inputs.joint_tax, portfolio, [stock, bond]) if inputs.joint_tax is not None else None))
     reply = invoke('propose', request)
     basket, receipt = reply['basket'], reply['receipt']
+    if basket['rebalancing_rule_sha256'] != config.rebalancing_rule_sha256:
+        raise ValueError('The rule ran a different rebalancing rule section than the configuration states')
     _check_receipt_status(receipt)
     if receipt['violations']:
         raise PostconditionViolation(tuple(Violation(**v) for v in receipt['violations']))

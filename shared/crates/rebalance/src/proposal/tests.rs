@@ -8,7 +8,6 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
     json!({
         "schema_version": 1, "as_of": "2026-11-15",
         "cash_usd": cash, "valued_cash_usd": cash, "settled_cash_usd": null,
-        "min_cash_reserve": reserve,
         "lots": [
             {"symbol": "AAA", "lot_id": "invented-0", "quantity": "45",
              "basis_usd": "3000", "price_usd": "100.0049", "acquired": "2020-01-02",
@@ -17,17 +16,24 @@ pub(crate) fn request(cash: &str, reserve: &str, stock_mark: &str, bond_mark: &s
              "basis_usd": "4000", "price_usd": "99.9951", "acquired": "2020-01-02",
              "holding_started": "2020-01-02", "exposure": us}],
         "offered": [{"lot": 0, "bond": false}, {"lot": 1, "bond": false}],
-        "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
-                 "upper_destination": "0.81", "upper_trigger": "0.82"},
-        "max_gain_per_excess": "0.25", "min_excess_share": "0.10",
-        "trading_cost": "0.001", "min_order_usd": "0",
-        "stock_buy": {"symbol": "WORLD", "mark": stock_mark,
-                      "asset_class": "US", "exposure": us},
-        "bond_buy": {"symbol": "BONDS", "mark": bond_mark,
-                     "asset_class": "US", "exposure": us},
-        "fees": {"commission_per_share": "0.0035", "min_commission": "0",
-                 "spread_rate": "0.0003", "limit_buffer": "0.0025"},
-        "recent_losses": {}, "replacement_groups": {},
+        "rebalancing_rule": {
+            "schema_version": 1, "target": "0.8",
+            "band": {"lower_trigger": "0.78", "lower_destination": "0.79",
+                     "upper_destination": "0.81", "upper_trigger": "0.82"},
+            "review_months": [6, 12],
+            "min_cash_reserve": reserve,
+            "stock_fund": "WORLD", "bond_fund": "BONDS",
+            "fees": {"commission_per_share": "0.0035", "min_commission": "0",
+                     "spread_rate": "0.0003", "limit_buffer": "0.0025"},
+            "max_gain_per_excess": "0.25", "min_excess_share": "0.10",
+            "trading_cost": "0.001", "min_order_usd": "0",
+            "invest_cash": false,
+            "sheltered": {"buy_stock_order": [], "sell_stock_order": []},
+            "replacements": {}
+        },
+        "stock_buy": {"mark": stock_mark, "asset_class": "US", "exposure": us},
+        "bond_buy": {"mark": bond_mark, "asset_class": "US", "exposure": us},
+        "recent_losses": {},
         "non_tradable": [],
         "composition": {
             "projection": {
@@ -145,7 +151,7 @@ fn replacement_request(acquired: &str) -> Value {
         "symbol": "BBB", "lot_id": "invented-2", "quantity": "1", "basis_usd": "1",
         "price_usd": "1", "acquired": acquired, "holding_started": acquired,
         "exposure": {"US": "1"}}));
-    value["replacement_groups"] = json!({"AAA": ["BBB"]});
+    value["rebalancing_rule"]["replacements"] = json!({"AAA": ["BBB"]});
     value
 }
 
@@ -169,7 +175,7 @@ fn a_loss_lot_whose_equivalent_was_acquired_near_the_order_is_held_back() {
     }
     // Only a listed equivalent, or the symbol itself, counts.
     let mut unlisted = replacement_request("2026-11-10");
-    unlisted["replacement_groups"] = json!({});
+    unlisted["rebalancing_rule"]["replacements"] = json!({});
     assert_eq!(rule_lots(unlisted), vec![0, 1]);
     let mut own = replacement_request("2026-10-14");
     own["lots"][1]["acquired"] = json!("2026-11-10");
@@ -186,11 +192,11 @@ fn a_loss_lot_of_a_fund_the_rule_buys_or_its_equivalent_is_held_back() {
     value["lots"][0]["symbol"] = json!("WORLD");
     assert_eq!(rule_lots(value), vec![1]);
     let mut listed = replacement_request("2026-01-01");
-    listed["replacement_groups"] = json!({"AAA": ["BONDS"]});
+    listed["rebalancing_rule"]["replacements"] = json!({"AAA": ["BONDS"]});
     assert_eq!(rule_lots(listed), vec![1]);
     // The pair is read from the lot's listing, not from the fund's.
     let mut other_way = replacement_request("2026-01-01");
-    other_way["replacement_groups"] = json!({"BONDS": ["AAA"]});
+    other_way["rebalancing_rule"]["replacements"] = json!({"BONDS": ["AAA"]});
     assert_eq!(rule_lots(other_way), vec![0, 1]);
 }
 

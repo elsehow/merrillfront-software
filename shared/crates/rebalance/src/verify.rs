@@ -1,6 +1,7 @@
 //! Reconcile the broker's rounded orders with the independent source lot book.
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::policy::Fees;
 use chrono::{Datelike, NaiveDate};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -90,15 +91,6 @@ pub(crate) struct Order {
     pub(crate) limit: Decimal,
     pub(crate) limit_value: Decimal,
     pub(crate) exposure: Weights,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct Fees {
-    pub(crate) commission_per_share: Decimal,
-    pub(crate) min_commission: Decimal,
-    pub(crate) spread_rate: Decimal,
-    pub(crate) limit_buffer: Decimal,
 }
 
 #[derive(Deserialize)]

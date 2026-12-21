@@ -11,7 +11,6 @@ import pytest
 from src.planner import rule
 from tests.planner.composition_case import BOND, DAY
 from src.planner.composition_workflow import readiness
-from src.planner.config import RebalanceRule
 from src.planner.types import TaxLot
 from tests.planner.test_composition_workflow import case  # noqa: F401 (fixture)
 
@@ -84,26 +83,15 @@ def test_propose_buys_only_the_two_funds_in_whole_shares_and_reaches_the_final_r
 def test_propose_without_the_rule_or_with_wrong_fund_classes_is_refused(case):
     prices = {s: D(10) for s in BUYS}
     with pytest.raises(ValueError, match='State the rebalancing rule'):
-        rule.propose(replace(case, config=replace(case.config, rule=None)), prices, {})
-    wrong = replace(case.config.rule, bond_fund='VT')
+        rule.propose(replace(case, config=replace(case.config, rebalancing_rule=None)), prices, {})
+    wrong = dict(case.config.rebalancing_rule, bond_fund='VT')
     with pytest.raises(ValueError, match='classified as stock'):
-        rule.propose(replace(case, config=replace(case.config, rule=wrong)), prices, {})
+        rule.propose(replace(case, config=replace(case.config, rebalancing_rule=wrong)), prices, {})
 
 
-SETTINGS = dict(lower_trigger='.75', lower_destination='.78', upper_destination='.82', upper_trigger='.85',
-                max_gain_per_excess='.05', min_excess_share='.5', trading_cost='.002', min_order_usd=100, bond_fund='BND')
-
-
-def test_settings_are_read_exactly_as_stated():
-    settings = RebalanceRule.read(SETTINGS)
-    assert settings.lower_trigger == D('.75') and settings.min_order_usd == D(100) and settings.bond_fund == 'BND'
-    assert RebalanceRule.read(None) is None
-
-
-def test_settings_have_no_defaults_and_no_extras():
-    with pytest.raises(ValueError, match='must state exactly'):
-        RebalanceRule.read({k: v for k, v in SETTINGS.items() if k != 'trading_cost'})
-    with pytest.raises(ValueError, match='must state exactly'):
-        RebalanceRule.read({**SETTINGS, 'tolerance': '.1'})
-    with pytest.raises(ValueError, match='must state exactly'):
-        RebalanceRule.read(['bond_fund'])
+def test_the_section_is_the_natives_and_the_basket_names_its_digest(case):
+    assert case.config.rebalancing_rule['min_order_usd'] == '5' and case.config.rebalancing_rule['bond_fund'] == BOND
+    prices = {s: D(10) for s in case.composition_policy.security_classes}
+    other = replace(case.config, rebalancing_rule_sha256='0' * 64)
+    with pytest.raises(ValueError, match='different rebalancing rule section'):
+        rule.propose(replace(case, config=other), {s: prices[s] for s in BUYS}, {})

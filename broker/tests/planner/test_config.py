@@ -9,11 +9,9 @@ from src.planner.facts import FactsUnavailable
 from src.planner.tax import load_tax_profile
 from src.planner.config import (
     Config,
-    Equivalents,
     SymbolMapping,
     _dec,
     load_config,
-    load_equivalents,
     load_symbol_mapping,
 )
 
@@ -65,41 +63,28 @@ _default_stock:
         assert exposure["US"] == Decimal("1.0")
 
 
-class TestLoadEquivalents:
-    """Tests for load_equivalents function."""
-
-    def test_loads_equivalent_pairs(self, tmp_path: Path):
-        """equivalents.are_equivalent("VTI", "ITOT") returns True."""
-        equivalents_yaml = tmp_path / "equivalents.yaml"
-        equivalents_yaml.write_text("""
-equivalents:
-  VTI: ITOT
-  VXUS: IXUS
-  BND: AGG
-""")
-        equivalents = load_equivalents(equivalents_yaml)
-
-        assert equivalents.are_equivalent("VTI", "ITOT") is True
-        assert equivalents.are_equivalent("ITOT", "VTI") is True
-        # VTI and VXUS are different pairs
-        assert equivalents.are_equivalent("VTI", "VXUS") is False
-
-    def test_equivalence_is_symmetric(self, tmp_path: Path):
-        """are_equivalent works both directions."""
-        equivalents_yaml = tmp_path / "equivalents.yaml"
-        equivalents_yaml.write_text("""
-equivalents:
-  VTI: ITOT
-""")
-        equivalents = load_equivalents(equivalents_yaml)
-
-        assert equivalents.are_equivalent("VTI", "ITOT") is True
-        assert equivalents.are_equivalent("ITOT", "VTI") is True
-
-
 MINIMAL_CONFIG = """
 eligible_funds: [VTI]
 tolerance: 0.01
+"""
+
+RULE_SECTION = """
+rebalancing_rule:
+  schema_version: 1
+  target: 0.8
+  band: {lower_trigger: 0.75, lower_destination: 0.78, upper_destination: 0.82, upper_trigger: 0.85}
+  review_months: [6, 12]
+  min_cash_reserve: 100
+  stock_fund: VT
+  bond_fund: BND
+  fees: {commission_per_share: 0.0035, min_commission: 0.35, spread_rate: 0.0001, limit_buffer: 0.03}
+  max_gain_per_excess: 0.05
+  min_excess_share: 0.5
+  trading_cost: 0.002
+  min_order_usd: 100
+  invest_cash: false
+  sheltered: {buy_stock_order: [], sell_stock_order: []}
+  replacements: {}
 """
 
 # Independently invented mixed-currency schema case: two earners, a retired
@@ -290,6 +275,30 @@ class TestConfigFacts:
         with pytest.raises(ValueError, match="moved to merrillfront"):
             load_config(config_file)
 
+    @pytest.mark.parametrize("moved", [
+        "rule:\n  bond_fund: BND\n",
+        "min_cash_reserve: 100\n",
+        "ibkr:\n  min_commission: 1\n",
+    ])
+    def test_the_old_rule_and_fee_keys_are_rejected(self, tmp_path: Path, moved: str):
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(MINIMAL_CONFIG + moved)
+        with pytest.raises(ValueError, match="moved into the `rebalancing_rule` section"):
+            load_config(config_file)
+
+    def test_the_rebalancing_rule_is_the_natives_validated_section(self, tmp_path: Path):
+        config_file = tmp_path / "config.yaml"
+        config_file.write_text(MINIMAL_CONFIG + RULE_SECTION)
+        config = load_config(config_file)
+        assert config.rebalancing_rule["target"] == "0.8" and config.rebalancing_rule["bond_fund"] == "BND"
+        assert len(config.rebalancing_rule_sha256) == 64
+        for bad in (RULE_SECTION.replace("invest_cash: false", "invest_cash: true"),
+                    RULE_SECTION.replace("  trading_cost: 0.002\n", ""),
+                    RULE_SECTION.replace("  target: 0.8\n", "  target: 0.8\n  surprise: 1\n")):
+            config_file.write_text(MINIMAL_CONFIG + bad)
+            with pytest.raises(ValueError, match="rebalancing_rule failed"):
+                load_config(config_file)
+
     def test_without_facts_is_allowed_for_fixtures(self, tmp_path: Path):
         config_file = tmp_path / "config.yaml"
         config_file.write_text(MINIMAL_CONFIG)
@@ -328,22 +337,18 @@ class TestConfigDirectory:
         (cfg_dir / "symbol_mapping.yaml").write_text(
             "VTI:\n  US: 1.0\n_default_stock:\n  US: 1.0\n"
         )
-        (cfg_dir / "equivalents.yaml").write_text("equivalents:\n  VTI: ITOT\n")
         return cfg_dir
 
     def test_the_files_load(self, tmp_path: Path):
         cfg_dir = self._bundle_dir(tmp_path)
         config = load_config(cfg_dir / "config.yaml")
         mapping = load_symbol_mapping(cfg_dir / "symbol_mapping.yaml")
-        equivalents = load_equivalents(cfg_dir / "equivalents.yaml")
         tax_profile = load_tax_profile(cfg_dir / "tax_profile.yaml", config.facts)
 
         assert isinstance(config, Config)
         assert isinstance(mapping, SymbolMapping)
-        assert isinstance(equivalents, Equivalents)
         assert config.eligible_funds == ["VTI"]
         assert mapping.get_exposure("VTI") == {"US": Decimal("1.0")}
-        assert equivalents.are_equivalent("VTI", "ITOT")
         assert tax_profile.brackets_year == 2026
         assert tax_profile.standard_deduction == Decimal("30000")
         # Incomes from the plan at the export's CAD→USD 0.72: household

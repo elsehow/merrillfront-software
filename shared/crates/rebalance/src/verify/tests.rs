@@ -704,7 +704,7 @@ fn decimal_buys(rule: &Value, basket: &crate::rule::Basket) -> Vec<crate::rule::
         order_terms::order_limit,
     };
     let dec = |v: &Value| -> Decimal { v.as_str().unwrap().parse().unwrap() };
-    let fees = &rule["fees"];
+    let fees = &rule["rebalancing_rule"]["fees"];
     let (min, per, rate, buffer) = (
         dec(&fees["min_commission"]),
         dec(&fees["commission_per_share"]),
@@ -713,14 +713,17 @@ fn decimal_buys(rule: &Value, basket: &crate::rule::Basket) -> Vec<crate::rule::
     );
     let sold: Decimal = basket.sells.iter().map(|s| s.value_usd).sum();
     let shares: Decimal = basket.sells.iter().map(|s| s.shares).sum();
-    let (cash, reserve) = (dec(&rule["cash_usd"]), dec(&rule["min_cash_reserve"]));
+    let (cash, reserve) = (
+        dec(&rule["cash_usd"]),
+        dec(&rule["rebalancing_rule"]["min_cash_reserve"]),
+    );
     let mut budget =
         sold + (cash - reserve.min(cash)) - commission(min, per, shares) - spread(rate, sold);
     let mut unspent = sold;
     let mut out = vec![];
-    for (quote, wanted) in [
-        (&rule["bond_buy"], sold.min(Decimal::from(900))),
-        (&rule["stock_buy"], Decimal::MAX),
+    for (quote, fund, wanted) in [
+        (&rule["bond_buy"], "bond_fund", sold.min(Decimal::from(900))),
+        (&rule["stock_buy"], "stock_fund", Decimal::MAX),
     ] {
         let mark = dec(&quote["mark"]);
         let limit = order_limit(mark, buffer);
@@ -735,7 +738,7 @@ fn decimal_buys(rule: &Value, basket: &crate::rule::Basket) -> Vec<crate::rule::
         budget -= n * limit + commission(min, per, n) + spread(rate, n * mark);
         unspent -= n * mark;
         out.push(crate::rule::Purchase {
-            symbol: quote["symbol"].as_str().unwrap().into(),
+            symbol: rule["rebalancing_rule"][fund].as_str().unwrap().into(),
             shares: n,
             mark,
             limit,
@@ -787,7 +790,7 @@ fn rule_baskets_pass_the_budget_with_minimum_commissions_and_tight_cash() {
         ("900", "99.9951"),
     ] {
         let mut request = proposal_request(cash, "100", mark, "31.5695");
-        request["fees"]["min_commission"] = json!("1.25");
+        request["rebalancing_rule"]["fees"]["min_commission"] = json!("1.25");
         let proposed = crate::proposal::propose(serde_json::from_value(request).unwrap()).unwrap();
         assert!(
             proposed.receipt.violations.is_empty(),

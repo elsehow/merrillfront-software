@@ -178,8 +178,8 @@ company band only; sleeves left off target raise a `sleeves_off_target` caution.
 
 `propose` takes its basket from a rule that Rust decides (`finplan-rebalance
 propose`). The broker states every figure once, in one request: all the lots,
-the lots the rule may sell, the quotes, the settings, the fees, the cash and the
-reserve, the recent losses and replacement groups, the company evidence and the
+the lots the rule may sell, the quotes, the `rebalancing_rule` section, the cash,
+the recent losses, the company evidence and the
 tax context. Rust runs the rule, books the basket it chose on the shared books,
 checks it and prices its tax, and replies with the basket and the receipt of that
 booking. The plan's sales, orders, cost and allocation come from that reply.
@@ -210,23 +210,42 @@ symbol or an equivalent was acquired inside the replacement window or is about t
 be bought. A loss realized on the benchmark or bond fund in the last 30 days stops
 the proposal.
 
-The owner states the settings in a `rule:` block of `config.yaml`. All nine keys
-are required, there are no defaults, and no other key is accepted:
+The owner states the settings in the `rebalancing_rule:` section of `config.yaml`.
+The Rust parser (`finplan-rebalance`, operation `rebalancing_rule`) reads it, refuses
+an unknown or missing key, and returns it with its SHA-256; Python keeps that mapping
+and sends it unchanged, so the broker holds no copy of a setting. There are no
+defaults. The mandate must state the same `target` and benchmark fund as the section.
+`invest_cash` and `sheltered` are not yet supported: the parser refuses `invest_cash:
+true` and any account in either `sheltered` order.
 
 ```yaml
-rule:
-  lower_trigger: 0.75        # stock share of the household below which the band trades
-  lower_destination: 0.78    # ... and the share it trades to
-  upper_destination: 0.82    # share it trades to from above
-  upper_trigger: 0.85        # stock share above which the band trades
+rebalancing_rule:
+  schema_version: 1
+  target: 0.80               # stock share of the household the policy aims at
+  band:
+    lower_trigger: 0.75      # stock share below which the band trades
+    lower_destination: 0.78  # ... and the share it trades to
+    upper_destination: 0.82  # share it trades to from above
+    upper_trigger: 0.85      # stock share above which the band trades
+  review_months: [6, 12]
+  min_cash_reserve: 50       # USD cash the household keeps
+  stock_fund: VTI            # the benchmark fund the rule buys
+  bond_fund: VGSH            # the bond fund the rule buys
+  fees:
+    commission_per_share: 0.0035
+    min_commission: 0.35
+    spread_rate: 0.0001
+    limit_buffer: 0.03
   max_gain_per_excess: 0.05  # most gain or loss per dollar of excess removed
   min_excess_share: 0.5      # least share of each dollar sold that must be excess
   trading_cost: 0.002        # allowance per dollar sold for spread and commission
   min_order_usd: 100         # smallest sale worth an order, per symbol
-  bond_fund: VGSH            # the bond fund the rule may buy
+  invest_cash: false
+  sheltered: {buy_stock_order: [], sell_stock_order: []}
+  replacements: {}           # securities the wash-sale checks treat as one, e.g. {VTI: [ITOT]}
 ```
 
-The benchmark fund must be classified as stock and `bond_fund` as bonds. Both
+`stock_fund` must be classified as stock and `bond_fund` as bonds. Both
 need a frozen quote and are added to the purchase candidates. The proposal's
 `rule` field records the rule's measures, the companies it could not bring to
 the limit and those below the minimum order. The company review still decides

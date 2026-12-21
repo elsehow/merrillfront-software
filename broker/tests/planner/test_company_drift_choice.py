@@ -14,11 +14,12 @@ from pathlib import Path
 
 import pytest
 
-from src.planner.config import Config, Equivalents, RebalanceRule, SymbolMapping
+from src.planner.config import Config, SymbolMapping
 from src.planner.merrillfront_trades import module
 from src.planner.optimizer import OptimizerInputs
 from src.planner.optimizer.composition import CompositionPolicy
 from src.planner.types import Cash, Portfolio, TaxLot
+from tests.planner.composition_case import restated, rule_section
 
 DAY = date(2026, 10, 5)
 STOCKS = ('STK_A', 'STK_B', 'STK_C', 'STK_D')
@@ -55,17 +56,15 @@ def inputs(tmp_path, monkeypatch):
     mapping = SymbolMapping(_mappings={**{s: {'US': D(1)} for s in funds}, bond: {'Bonds': D(1)}}, _default={'US': D(1)}, _strict=True)
     config = Config(eligible_funds=list(STOCKS), tolerance=D('.01'),
         max_data_staleness_days=2,
-        buy_limit_buffer=D('0'), commission_per_share=D('.0035'),
-        min_commission=D('.35'), estimated_spread_pct=D('0'), min_cash_reserve=D(100),
         loss_carryforward_st=D(0), loss_carryforward_lt=D(0),
         # A wide stock band keeps the band out of these cases; a sale needs only a gain below $10 per dollar of excess.
-        rule=RebalanceRule(D('.1'), D('.2'), D('.95'), D('.99'), D(10), D('.1'), D('.002'), D(5), bond))
+        **rule_section(target='.9', band=('.1', '.2', '.95', '.99'), limits=(10, '.1', '.002', 5), bond_fund=bond,
+                       min_cash_reserve=100, fees=('.0035', '.35', 0, 0)))
     policy = CompositionPolicy(bundle=bundle, direct_rows=[],
         allocation=dict(equity='.9', bond='0', reit='0', cash='.1'),
         security_classes={**{s: 'Equity' for s in funds}, bond: 'Bond'},
         binary=binary, today=DAY, max_company_drift_weight='.25', target_basis='published_stock_only_v1', identity_basis='identifiers_only_v1')
-    return OptimizerInputs(portfolio, mapping, Equivalents(_pairs={}), config,
-        composition_policy=policy)
+    return OptimizerInputs(portfolio, mapping, config, composition_policy=policy)
 
 
 def test_whole_share_orders_follow_the_rules_basket(inputs):
@@ -94,7 +93,7 @@ def direct_lots(inputs):
     mapping = replace(inputs.mapping, _mappings=dict(inputs.mapping._mappings, ASH_DIRECT={'US': D(1)}))
     data = replace(inputs, portfolio=replace(inputs.portfolio, lots=(old, high_basis, b),
                                             cash=Cash('USD', D(1100))), mapping=mapping,
-                   config=replace(inputs.config, eligible_funds=['VT', *STOCKS[1:]]),
+                   config=replace(restated(inputs.config, target='.4'), eligible_funds=['VT', *STOCKS[1:]]),
                    composition_policy=policy)
     return old, data, policy
 

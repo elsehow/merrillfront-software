@@ -21,19 +21,15 @@ class TestPackageExports:
         """Test that config classes and functions are exported."""
         from src.planner import (
             Config,
-            Equivalents,
             SymbolMapping,
             load_config,
-            load_equivalents,
             load_symbol_mapping,
         )
 
         assert Config is not None
         assert SymbolMapping is not None
-        assert Equivalents is not None
         assert callable(load_config)
         assert callable(load_symbol_mapping)
-        assert callable(load_equivalents)
 
     def test_loader_exported(self):
         """Test that loader functions are exported."""
@@ -62,10 +58,8 @@ class TestPackageExports:
             # Config
             "Config",
             "SymbolMapping",
-            "Equivalents",
             "load_config",
             "load_symbol_mapping",
-            "load_equivalents",
             # Loading
             "load_portfolio",
             "ParseError",

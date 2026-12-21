@@ -16,7 +16,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from ..config import load_config, load_equivalents, load_symbol_mapping
+from ..config import load_config, load_symbol_mapping
 from ..loader import load_portfolio
 from .workspace import Workspace, digest, file_digest, plain
 
@@ -46,10 +46,6 @@ class Context:
         return load_symbol_mapping(self.config_dir / 'symbol_mapping.yaml')
 
     @cached_property
-    def equivalents(self):
-        return load_equivalents(self.config_dir / 'equivalents.yaml')
-
-    @cached_property
     def export_pair(self):
         if not self.cfg.data_paths:
             raise ValueError('config.yaml has no `facts:` block selecting the household plan and account')
@@ -68,7 +64,7 @@ class Context:
     def buyable_symbols(self):
         """Everything that may be bought: the benchmark fund, the rule's bond
         fund and the eligible purchases."""
-        funds = {(self.mandate or {}).get('target_fund'), getattr(self.cfg.rule, 'bond_fund', None)}
+        funds = {(self.mandate or {}).get('target_fund'), (self.cfg.rebalancing_rule or {}).get('bond_fund')}
         return sorted(set(self.cfg.eligible_funds) | (funds - {None}))
 
     @cached_property
@@ -220,9 +216,6 @@ class Context:
         values = {k: v for k, v in asdict(self.cfg).items() if k not in _NOT_POLICY}
         values.update(
             symbol_exposures={s: self.mapping.get_exposure(s) for s in self.tradable_symbols},
-            # Pairs the replacement rules treat as related.
-            equivalents={s: sorted(self.equivalents.get_equivalents(s)) for s in self.tradable_symbols
-                         if self.equivalents.get_equivalents(s)},
             security_classes=self.security_classes,
             additional_holdings=list(self.workspace.additional_holdings))
         return plain(values)
@@ -276,8 +269,7 @@ class Context:
     def base_inputs(self):
         """(OptimizerInputs, joint tax model, planning warnings) from the production builder."""
         from ..planning_inputs import shared_inputs
-        return shared_inputs(self.portfolio, self.cfg, self.mapping, self.equivalents,
-                             self.config_dir)
+        return shared_inputs(self.portfolio, self.cfg, self.mapping, self.config_dir)
 
     @cached_property
     def composition_policy(self):

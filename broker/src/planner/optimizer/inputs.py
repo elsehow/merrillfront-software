@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from ..config import Config, Equivalents, SymbolMapping
+from ..config import Config, SymbolMapping
 from ..consolidation import YtdTaxPosition
 from ..types import Portfolio
 from .composition import CompositionPolicy
@@ -19,7 +19,6 @@ class OptimizerInputs:
 
     portfolio: Portfolio
     mapping: SymbolMapping
-    equivalents: Equivalents
     config: Config
     ytd: YtdTaxPosition | None = None
     joint_tax: JointTaxModel | None = None

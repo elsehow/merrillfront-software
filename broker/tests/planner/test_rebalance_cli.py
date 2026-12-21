@@ -191,11 +191,11 @@ def build_fund_world(tmp_path, monkeypatch, **composition):
     shutil.copytree(Path(os.environ['IBKR_TRANSITION_CONFIG']).parent, config)
     settings = yaml.safe_load((config / 'config.yaml').read_text())
     settings.update(eligible_funds=['VTI', 'SCHB', 'VXUS', 'VGSH'])
+    settings['rebalancing_rule']['replacements'] = {'VTI': ['SCHB'], 'SCHB': ['VTI']}
     settings['facts']['household_plan'] = str(plan)
     (config / 'config.yaml').write_text(yaml.safe_dump(settings))
     (config / 'symbol_mapping.yaml').write_text(yaml.safe_dump(
         {'VTI': {'US': 1}, 'SCHB': {'US': 1}, 'VXUS': {'US': 1}, 'VGSH': {'Bonds': 1}}))
-    (config / 'equivalents.yaml').write_text(yaml.safe_dump({'equivalents': {'VTI': 'SCHB'}}))
     funds = {'VT': (50, 50), 'VTI': (100, 0), 'SCHB': (100, 0), 'VXUS': (0, 100)}
     data = composition_data(tmp_path / 'composition', funds=funds, **composition)
     (data / 'quotes.json').write_text(json.dumps({s: dict(price=p, as_of=DAY.isoformat()) for s, p in (
@@ -401,7 +401,7 @@ def test_changed_inputs_reopen_exactly_the_goals_they_affect(world):
     assert goals['tax']['status'] == 'satisfied'
     # An edited trading setting makes the saved proposal stale.
     settings = yaml.safe_load((world.config / 'config.yaml').read_text())
-    settings['min_cash_reserve'] = 75
+    settings['rebalancing_rule']['min_cash_reserve'] = 75
     (world.config / 'config.yaml').write_text(yaml.safe_dump(settings))
     _, goals = world.status(code=1)
     assert 'policy' in goals['proposal']['findings'][0]['message']

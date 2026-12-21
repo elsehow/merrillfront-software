@@ -93,8 +93,8 @@ def test_whole_share_buys_are_booked_and_post_allocation_matches_orders(case):
         check_receipt_binding(replace(result, post_trade_allocation=changed), book, orders)
     assert [b.quantity for b in result.buys] == [o.shares for o in orders]
     assert sum(result.post_trade_allocation.values()) == pytest.approx(float(book.total_value) - result.transaction_cost)
-    cfg = case.config
-    assert sum(o.limit_price * o.shares + max(cfg.min_commission, cfg.commission_per_share * o.shares)
+    fees = {k: D(v) for k, v in case.config.rebalancing_rule['fees'].items()}
+    assert sum(o.limit_price * o.shares + max(fees['min_commission'], fees['commission_per_share'] * o.shares)
                for o in orders) <= book.cash.usd_balance + D(str(sum(s.market_value for s in result.sells)))
 
 

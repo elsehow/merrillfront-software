@@ -63,7 +63,8 @@ def _plan_id(plan):
 def prepare(policy, inputs, problem):
     transport = module('composition')
     warning_findings = []
-    if all(getattr(inputs.config, key) == 0 for key in ('commission_per_share', 'min_commission', 'estimated_spread_pct')):
+    fees = inputs.config.rebalancing_rule['fees']
+    if all(Decimal(fees[key]) == 0 for key in ('commission_per_share', 'min_commission', 'spread_rate')):
         warning_findings.append(dict(code='costs_omitted', scope='proposal'))
     if inputs.joint_tax is None:
         warning_findings.append(dict(code='taxes_omitted', scope='proposal'))

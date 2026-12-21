@@ -32,10 +32,8 @@ goals, commands and workspace, and `operator/REBALANCE_AGENT.md` for the agent's
 instructions. A proposal's basket comes from the rebalancing rule in
 `finplan-rebalance`: sell what is held above each company's target in the
 benchmark fund, nearest cost first, and buy only the benchmark fund and a bond
-fund. The owner states its nine settings in a `rule:` block of `config.yaml`
-(`lower_trigger`, `lower_destination`, `upper_destination`, `upper_trigger`,
-`max_gain_per_excess`, `min_excess_share`, `trading_cost`, `min_order_usd`,
-`bond_fund`; none has a default). The `portfolio` command has one command
+fund. The owner states its settings, fees and replacements in a `rebalancing_rule:` section of
+`config.yaml` (see `docs/rebalance-cli.md`; none has a default). The `portfolio` command has one command
 group, `rebalance`; the broker does not solve a plan of its own and writes no
 order files. `planner.income` computes projected income and requires the
 matching `finplan-rebalance` binary.

@@ -1,13 +1,12 @@
 from __future__ import annotations
 """YAML configuration loading for the IBKR portfolio planner.
 
-This module provides functions to load three configuration files:
-- config.yaml: General settings
+This module provides functions to load two configuration files:
+- config.yaml: General settings, including the `rebalancing_rule` section
 - symbol_mapping.yaml: Symbol to asset class exposure mappings
-- equivalents.yaml: Wash sale equivalent groups
 """
 
-from dataclasses import dataclass, fields
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,41 +14,6 @@ from typing import Any
 import yaml
 
 from .facts import Facts, load_facts, active_export_pair
-
-
-@dataclass(frozen=True)
-class RebalanceRule:
-    """The owner's settings for the rebalancing rule (`planner.rule`).
-
-    Stock is a share of the household. Outside the triggers the household
-    trades to the nearer destination. Beyond that, a holding above its company
-    targets is sold only while each dollar of excess it removes carries at most
-    `max_gain_per_excess` of gain or loss, at least `min_excess_share` of each
-    dollar sold is excess, and the symbol's sale reaches `min_order_usd`.
-    `trading_cost` is the allowance per dollar sold for spread and commission.
-    Purchases are the benchmark fund and `bond_fund` only.
-    """
-
-    lower_trigger: Decimal
-    lower_destination: Decimal
-    upper_destination: Decimal
-    upper_trigger: Decimal
-    max_gain_per_excess: Decimal
-    min_excess_share: Decimal
-    trading_cost: Decimal
-    min_order_usd: Decimal
-    bond_fund: str
-
-    @classmethod
-    def read(cls, data):
-        """Every value is the owner's: none has a default."""
-        if data is None:
-            return None
-        names = [f.name for f in fields(cls)]
-        if not isinstance(data, dict) or set(data) != set(names):
-            raise ValueError('config.yaml `rule:` must state exactly: ' + ', '.join(names))
-        return cls(**{name: str(data[name]) if name == 'bond_fund' else Decimal(str(data[name]))
-                      for name in names})
 
 
 @dataclass(frozen=True)
@@ -70,19 +34,17 @@ class Config:
     eligible_funds: list[str]
     tolerance: Decimal
     max_data_staleness_days: int
-    buy_limit_buffer: Decimal
-    commission_per_share: Decimal
-    min_commission: Decimal
-    estimated_spread_pct: Decimal
-    min_cash_reserve: Decimal = Decimal("0")
     loss_carryforward_st: Decimal = Decimal("0")
     loss_carryforward_lt: Decimal = Decimal("0")
     canada_net_capital_loss_cad: Decimal = Decimal("0")
     canada_loss_bank_as_of_year: int | None = None
     facts: Facts | None = None
     data_paths: dict[str, str] | None = None
-    # The rebalancing rule's settings; absent, no basket can be proposed.
-    rule: RebalanceRule | None = None
+    # The policy's rebalancing rule exactly as the rule's own parser returns it
+    # (`finplan-rebalance`, operation `rebalancing_rule`), with its digest; absent,
+    # no basket can be proposed. Python reads no key of it but fund names and fees.
+    rebalancing_rule: dict | None = None
+    rebalancing_rule_sha256: str | None = None
 
 
 @dataclass
@@ -118,46 +80,6 @@ class SymbolMapping:
         return self._default
 
 
-@dataclass
-class Equivalents:
-    """Wash sale equivalent pairs.
-
-    Tracks which symbols are considered "substantially identical" for
-    wash sale purposes. Pairs are bidirectional: if VTI→ITOT then ITOT→VTI.
-
-    Attributes:
-        _pairs: Bidirectional dict mapping each symbol to its paired symbol.
-    """
-
-    _pairs: dict[str, str]
-
-    def are_equivalent(self, symbol_a: str, symbol_b: str) -> bool:
-        """Check if two symbols are an equivalent pair.
-
-        Args:
-            symbol_a: First symbol.
-            symbol_b: Second symbol.
-
-        Returns:
-            True if the symbols are an equivalent pair.
-        """
-        return self._pairs.get(symbol_a) == symbol_b
-
-    def get_equivalents(self, symbol: str) -> set[str]:
-        """Get all symbols equivalent to the given symbol.
-
-        Args:
-            symbol: The symbol to find equivalents for.
-
-        Returns:
-            Set of equivalent symbols (0 or 1 elements).
-        """
-        target = self._pairs.get(symbol)
-        if target is not None:
-            return {target}
-        return set()
-
-
 def _dec(value, default=0) -> Decimal:
     """Convert a numeric value to Decimal, with a default fallback."""
     if value is None:
@@ -187,12 +109,15 @@ def load_config(path: Path) -> Config:
         raise ValueError("config.yaml must specify at least one eligible_fund")
 
 
-    ibkr = data.get("ibkr", {})
-
     # The observed facts moved to merrillfront's household.yaml on 2026-09-01
     # (src/planner/facts.py). A lingering copy here would be exactly the
     # silent drift that move was for, so the old keys are an error, not a
     # fallback.
+    for moved in ("rule", "min_cash_reserve", "ibkr"):
+        if moved in data:
+            raise ValueError(
+                f"config.yaml: `{moved}` moved into the `rebalancing_rule` section "
+                "(settings, fees and replacements) — remove it")
     for moved in ("data_paths", "loss_carryforward", "canada"):
         if moved in data:
             raise ValueError(
@@ -211,15 +136,18 @@ def load_config(path: Path) -> Config:
         positions, realized = active_export_pair(facts)
         data_paths = {"positions": str(positions), "realized": str(realized)}
 
+    rule = {}
+    if data.get("rebalancing_rule") is not None:
+        from .merrillfront_tax import _wire
+        from .optimizer.native import invoke
+        checked = invoke("rebalancing_rule", _wire(data["rebalancing_rule"]))
+        rule = dict(rebalancing_rule=checked["rebalancing_rule"],
+                    rebalancing_rule_sha256=checked["rebalancing_rule_sha256"])
+
     return Config(
         eligible_funds=eligible,
         tolerance=_dec(data.get("tolerance"), 0.01),
         max_data_staleness_days=data.get("max_data_staleness_days", 2),
-        buy_limit_buffer=_dec(ibkr.get("buy_limit_buffer"), 0.03),
-        commission_per_share=_dec(ibkr.get("commission_per_share"), 0.0035),
-        min_commission=_dec(ibkr.get("min_commission"), 0.35),
-        estimated_spread_pct=_dec(ibkr.get("estimated_spread_pct"), 0.0001),
-        min_cash_reserve=_dec(data.get("min_cash_reserve"), 0),
         loss_carryforward_st=facts.us_carryforward_st if facts else Decimal("0"),
         loss_carryforward_lt=facts.us_carryforward_lt if facts else Decimal("0"),
         canada_loss_bank_as_of_year=facts.ca_loss_bank_as_of_year if facts else None,
@@ -227,7 +155,7 @@ def load_config(path: Path) -> Config:
             facts.ca_net_capital_loss_cad if facts else Decimal("0")),
         facts=facts,
         data_paths=data_paths,
-        rule=RebalanceRule.read(data.get('rule')),
+        **rule,
     )
 
 
@@ -251,26 +179,3 @@ def load_symbol_mapping(path: Path) -> SymbolMapping:
     }
 
     return SymbolMapping(_mappings=mappings, _default=default, _strict=strict)
-
-
-def load_equivalents(path: Path) -> Equivalents:
-    """Load wash sale equivalent pairs from a YAML file.
-
-    The YAML dict maps each symbol to its paired symbol. This function builds
-    bidirectional pairs (A→B and B→A).
-
-    Args:
-        path: Path to the equivalents.yaml file.
-
-    Returns:
-        Equivalents object for checking symbol equivalence.
-    """
-    with open(path) as f:
-        data = yaml.safe_load(f)
-
-    raw = data.get("equivalents") or {}
-    pairs: dict[str, str] = {}
-    for primary, target in raw.items():
-        pairs[primary] = target
-        pairs[target] = primary
-    return Equivalents(_pairs=pairs)

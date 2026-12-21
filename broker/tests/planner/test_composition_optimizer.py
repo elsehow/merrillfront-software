@@ -7,7 +7,7 @@ import json
 import pytest
 
 from src.planner import rule
-from tests.planner.composition_case import DAY
+from tests.planner.composition_case import DAY, restated
 from src.planner.optimizer.composition import validate_review
 from src.planner.optimizer.errors import PostconditionViolation
 from src.planner.types import Cash
@@ -26,7 +26,7 @@ def test_rule_basket_is_booked_and_reviewed_by_the_native_company_review(case):
     report = final.composition_review['result']
     assert report['within_band']
     assert all(b.quantity is not None for b in final.buys)
-    assert D(report['after']['cash']['actual_usd']) >= D(case.config.min_cash_reserve)
+    assert D(report['after']['cash']['actual_usd']) >= D(case.config.rebalancing_rule['min_cash_reserve'])
     assert final.verification_receipt['status'] == 'limited'
     assert final.verification_receipt['composition'] == report
     assert not final.verification_receipt['violations']
@@ -50,7 +50,7 @@ def test_frozen_other_account_changes_target_but_cannot_supply_cash(case):
     before = D(plan.composition_review['result']['before']['portfolio_usd'])
     assert D(other.composition_review['result']['before']['portfolio_usd']) == before + 200
     assert other.composition_review['result']['within_band']
-    assert other.post_trade_allocation['Cash'] >= float(case.config.min_cash_reserve) - .01
+    assert other.post_trade_allocation['Cash'] >= float(case.config.rebalancing_rule['min_cash_reserve']) - .01
 
 
 def test_identifier_matches_reach_the_company_review(case):
@@ -123,12 +123,12 @@ def test_bounded_unknowns_reach_whole_shares_and_native_review(case, tmp_path):
 
 
 def test_company_band_survives_material_costs_and_share_rounding(case):
-    data = replace(case, config=replace(case.config, min_commission=D(5), estimated_spread_pct=D('.002')))
+    data = replace(case, config=restated(case.config, min_commission=D(5), spread_rate=D('.002')))
     final, orders = basket(data)
     validate_review(final, data.portfolio, orders)
     assert final.transaction_cost >= 5
     assert final.composition_review['result']['within_band']
-    assert D(final.composition_review['result']['after']['cash']['actual_usd']) >= D(data.config.min_cash_reserve)
+    assert D(final.composition_review['result']['after']['cash']['actual_usd']) >= D(data.config.rebalancing_rule['min_cash_reserve'])
 
 
 def test_joint_us_canadian_tax_model_with_company_review(case):
