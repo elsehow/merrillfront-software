@@ -16,7 +16,7 @@ namespace Merrillfront.Simulator.Ledger.Lots
 
 open Aeneas Aeneas.Std Aeneas.Std.Result Merrillfront Merrillfront.RustBooks Merrillfront.Monthly.Scheduled
 
-variable {W : Type} {D : ℕ → ℕ}
+variable {W : Type} {D : Target}
 
 /-- The lot a ticket stands for: its shard, holding and slot. -/
 def tripleOf (t : books.lots.Ticket books.lots.Scheduling) : ℕ × Acct × ℕ :=
@@ -54,7 +54,7 @@ theorem triple_notin {index : books.lots.Index} {shards : Slice books.Books} {bs
 
 /-- The state of a loop over the tickets, after the first `i`. -/
 structure TickState (index : books.lots.Index) (shards : Slice books.Books) (bs : ℕ → RustSpecBooks 2 W)
-    (died heir : Usize) (D : ℕ → ℕ) (v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling))
+    (died heir : Usize) (D : Target) (v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling))
     (recs : Slice books.Books) (i : ℕ) (k0 : ℕ → Fin 2 → ℕ → Change) (bm : ℕ → RustSpecBooks 2 W)
     (e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)) (k : ℕ → Fin 2 → ℕ → Change) : Prop where
   bi : BooksInv shards bs died.val heir.val index.pools.val.length D (Done index.lots.val i) recs bm e k
@@ -71,6 +71,7 @@ theorem tick_step {index : books.lots.Index} {shards : Slice books.Books} {bs : 
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
     {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
     (steps : Array (Option books.lots.Step) 3#usize)
+    (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)}
     {k k0 : ℕ → Fin 2 → ℕ → Change} {i : Usize}
@@ -80,7 +81,7 @@ theorem tick_step {index : books.lots.Index} {shards : Slice books.Books} {bs : 
       ∃ bm' e' k', TickState index shards bs died heir D out.1 out.2 (i.val + 1) k0 bm' e' k' ⦄ := by
   have ht : index.lots.val[i.val]? = some t := by rw [← st.rest i.val le_rfl]; exact hv
   have ht' : t ∈ index.lots.val := List.mem_of_getElem? ht
-  refine WP.spec_mono (tickBody_spec inv hd hheir fits steps st.bi v2 i t hv ht' (triple_notin inv ht)) ?_
+  refine WP.spec_mono (tickBody_spec inv hd hheir fits steps hU st.bi v2 i t hv ht' (triple_notin inv ht)) ?_
   rintro ⟨v', r'⟩ ⟨bm', e', k', bi', hg, lenv, others, t', ht2, h1, h2, h3, h4⟩
   refine ⟨bm', e', k', ?_, ?_, ?_, ?_, ?_, ?_⟩
   · rw [done_succ ht]; exact bi'
@@ -102,15 +103,19 @@ theorem TickState.start {index : books.lots.Index} {shards : Slice books.Books} 
     {died heir : Usize} {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
     {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (bi : BooksInv shards bs died.val heir.val index.pools.val.length D ∅ recs bm e k) :
-    TickState index shards bs died heir D index.lots recs 0 k bm e k :=
-  ⟨bi.mono (Set.empty_subset _), Nat.zero_le _, rfl, fun _ _ => rfl,
-    fun _ t h => ⟨t, h, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
+    TickState index shards bs died heir D index.lots recs 0 k bm e k := by
+  have none : Done index.lots.val 0 = ∅ := by
+    ext x
+    simp [Done]
+  exact ⟨none ▸ bi, Nat.zero_le _, rfl, fun _ _ => rfl, fun _ t h => ⟨t, h, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
 
 /-- **The first loop over the tickets** (after a deemed sale: the tickets are the index's). -/
 theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
     {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
-    (steps : Array (Option books.lots.Step) 3#usize) {recs : Slice books.Books}
+    (steps : Array (Option books.lots.Step) 3#usize)
+    (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
+    {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (bi : BooksInv shards bs died.val heir.val index.pools.val.length D ∅ recs bm e k) :
     books.lots.pass_loop1 inheritBook index.lots recs died steps quote heir 0#usize ⦃ out =>
@@ -132,7 +137,7 @@ theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} 
       have hi : i.val < index.lots.val.length := by rw [← st.len]; exact lt'
       step with alloc.vec.Vec.index_usize_spec v2 i (by simpa using lt') as ⟨t, ht⟩
       have hv : v2.val[i.val]? = some t := by rw [ht]; exact List.getElem?_eq_getElem lt'
-      step with tick_step inv hd hheir fits steps st hi hv as ⟨v', r', bm2, e2, k2, st2⟩
+      step with tick_step inv hd hheir fits steps hU st hi hv as ⟨v', r', bm2, e2, k2, st2⟩
       step as ⟨i3, hi3⟩
       refine ⟨⟨bm2, e2, k2, ?_⟩, ?_⟩
       · rw [hi3]; exact st2
@@ -151,7 +156,9 @@ theorem pass_loop1_spec {index : books.lots.Index} {shards : Slice books.Books} 
 theorem pass_loop3_spec {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
     {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val)
-    (steps : Array (Option books.lots.Step) 3#usize) {recs : Slice books.Books}
+    (steps : Array (Option books.lots.Step) 3#usize)
+    (hU : ∀ n a s, D.lot n a s = lotCost (bs n) heir.val died.val quote.val a s (stepShare steps a))
+    {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
     (bi : BooksInv shards bs died.val heir.val index.pools.val.length D ∅ recs bm e k) :
     books.lots.pass_loop3 inheritBook index recs died steps quote heir 0#usize ⦃ out =>
@@ -175,7 +182,7 @@ theorem pass_loop3_spec {index : books.lots.Index} {shards : Slice books.Books} 
       have hi : i.val < index.lots.val.length := by rw [← st.len]; exact lt'
       step with alloc.vec.Vec.index_usize_spec v2 i (by simpa using lt') as ⟨t, ht⟩
       have hv : v2.val[i.val]? = some t := by rw [ht]; exact List.getElem?_eq_getElem lt'
-      step with tick_step inv hd hheir fits steps st hi hv as ⟨v', r', bm2, e2, k2, st2⟩
+      step with tick_step inv hd hheir fits steps hU st hi hv as ⟨v', r', bm2, e2, k2, st2⟩
       step as ⟨i3, hi3⟩
       refine ⟨⟨v', bm2, e2, k2, rfl, ?_⟩, ?_⟩
       · rw [hi3]; exact st2

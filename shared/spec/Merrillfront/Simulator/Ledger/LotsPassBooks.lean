@@ -270,6 +270,43 @@ theorem entry_block (b : RustSpecBooks 2 W) (j : Fin 2) (m : ℕ) (k : Key Acct 
   · rename_i e; exact ⟨a, i, blk, hf, e, hp⟩
   · omega
 
+/-- The passed block sits where the block was. -/
+theorem pass_found (b : RustSpecBooks 2 W) (a : Acct) (s died : ℕ) (heirs : Ownership ℕ)
+    (valued : Fin 2 → Option Valued) (held : Block ℕ ℕ) (found : (b.holdings.lots a)[s]? = some (some held)) :
+    ((b.pass a s died heirs valued).1.holdings.lots a)[s]? = some (some (held.pass died heirs)) := by
+  obtain ⟨hh, -, -⟩ := pass_fields b a s died heirs valued held found
+  have lt := (List.getElem?_eq_some_iff.mp found).1
+  rw [hh]
+  simp [Holdings.passBlock, found, List.getElem?_set_self lt]
+
+/-- A passed block has none of the dead owner's shares. -/
+theorem weight_pass_died (held : Block ℕ ℕ) (died heir : ℕ) (hne : heir ≠ died) :
+    (held.pass died (sole heir)).owners.weightOf died = 0 := by
+  show (held.owners.passShares died (sole heir)).weightOf died = 0
+  rw [Ownership.weightOf_passShares]
+  simp [partOf_sole_ne heir _ died (Ne.symm hne)]
+
+/-- **After a pass the dead owner holds nothing under the lot's own key.** -/
+theorem pass_died_gone (b : RustSpecBooks 2 W) (a : Acct) (s died heir : ℕ) (hne : heir ≠ died)
+    (held : Block ℕ ℕ) (found : (b.holdings.lots a)[s]? = some (some held)) :
+    ((b.pass a s died (sole heir) (fun _ => none)).1.records 0 died).get (.lot a s) = none := by
+  cases h : ((b.pass a s died (sole heir) (fun _ => none)).1.records 0 died).get (.lot a s) with
+  | none => rfl
+  | some lot =>
+    exfalso
+    obtain ⟨a', s', blk', hf, hk, hw⟩ := entry_block _ 0 died _ lot h
+    have same : a' = a ∧ s' = s := by
+      unfold Key.of at hk
+      split at hk
+      · cases hk
+      · injection hk with h1 h2
+        exact ⟨h1, h2⟩
+    obtain ⟨rfl, rfl⟩ := same
+    rw [pass_found b a' s' died (sole heir) (fun _ => none) held found] at hf
+    cases hf
+    have := weight_pass_died held died heir hne
+    omega
+
 /-- A person none of the blocks name holds nothing. -/
 theorem entry_small (raw : books.Books) (b : RustSpecBooks 2 W) (ok : ShardOk raw b) (j : Fin 2) (m : ℕ)
     (big : 2 ≤ m) (k : Key Acct ℕ) : (b.records j m).get k = none := by

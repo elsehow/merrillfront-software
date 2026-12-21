@@ -93,16 +93,19 @@ theorem inheritingPass_spec (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpec
           (lots.sleeves ⟨sleeve.val, hs⟩).shards.length ∧
         (out.2.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool = (lots.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool ∧
         (bm ((lots.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool.val / 8)).holdings.holding
-          (Acct.of books.lots.PURCHASE_HOLDING) = Holding.inCommon (sole (1 - died.val))) ⦄ := by
+          (Acct.of books.lots.PURCHASE_HOLDING) = Holding.inCommon (sole (1 - died.val)) ∧
+        Passed (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) bm died.val (1 - died.val)
+          (passTarget (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) lots.steps deemed died.val
+            (1 - died.val) quote.val lots.fx.val)) ⦄ := by
   unfold inheritingPass
   simp only [hs, ↓reduceDIte]
   step with pass_spec' (st ⟨sleeve.val, hs⟩) died hd lots.steps deemed quote lots.fx fits as
-    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho⟩
+    ⟨gain, index', shards', bm, e, k, w, li, hg, hc, hlen, hp, hho, hpassed⟩
   refine ⟨bm, e, k, ?_, ?_, ?_, hg, hc, ?_⟩
   · simpa using w
   · intro s hne; simp [Function.update_of_ne hne]
   · simpa using li
-  · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho⟩
+  · exact ⟨by simpa using hlen, by simpa using hp, by simpa using hho, hpassed⟩
 
 /-- One sleeve's passing, on the books `b` that agree with the lots: the household's script, the books
 after it and the shards they read. -/
@@ -122,7 +125,10 @@ theorem inheritingPass_reads {J P Sec : Type} [DecidableEq J] [DecidableEq P] [D
       (lots'.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool = (lots.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool ∧
       (bm ((lots.sleeves ⟨sleeve.val, hs⟩).index.purchase_pool.val / 8)).holdings.holding
         (Acct.of books.lots.PURCHASE_HOLDING) = Holding.inCommon (sole (1 - died.val)) ∧
-      (k' R.canada (R.who died.val)).gain = gain.val := by
+      (k' R.canada (R.who died.val)).gain = gain.val ∧
+      Passed (lots.sleeves ⟨sleeve.val, hs⟩).shards.length (bs ⟨sleeve.val, hs⟩) bm died.val (1 - died.val)
+        (passTarget (lots.sleeves ⟨sleeve.val, hs⟩).index (bs ⟨sleeve.val, hs⟩) lots.steps deemed died.val
+          (1 - died.val) quote.val lots.fx.val) := by
   obtain ⟨out, hout, bm, e, k, w, other, li, hg, hc⟩ :=
     spec_ok_val (inheritingPass_spec lots bs st sleeve died hs hd deemed quote fits)
   obtain ⟨gain0, lots0⟩ := out
@@ -135,7 +141,7 @@ theorem inheritingPass_reads {J P Sec : Type} [DecidableEq J] [DecidableEq P] [D
     by_cases h : s' = ⟨sleeve.val, hs⟩
     · subst h; exact hc.2.2.1
     · rw [other s' h]
-  refine ⟨bm, e', b', k', ?_, ?_, hrun, hcash, other, hc.2.2.2.1, hc.2.2.2.2, ?_⟩
+  refine ⟨bm, e', b', k', ?_, ?_, hrun, hcash, other, hc.2.2.2.1, hc.2.2.2.2.1, ?_, hc.2.2.2.2.2⟩
   · intro s'
     by_cases h : s' = ⟨sleeve.val, hs⟩
     · subst h; simpa using li
@@ -163,9 +169,9 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
   · intro lots ⟨bs0, st0, hpool⟩ died deemed q0 q1 hd hr0 g0 l1 h0 hr1 g1 l2 h1 b ⟨bs, slotOf, st, ag, own⟩
     have z : (0#usize).val < 2 := by simp
     have o : (1#usize).val < 2 := by simp
-    obtain ⟨bm0, e0, b1, k0, st1, ag1, run0, cash0, other0, pool0, hold0, gain0⟩ :=
+    obtain ⟨bm0, e0, b1, k0, st1, ag1, run0, cash0, other0, pool0, hold0, gain0, -⟩ :=
       inheritingPass_reads R lots bs st slotOf b ag 0#usize died z hd deemed q0 (hr0 bs st z) g0 l1 h0
-    obtain ⟨bm1, e1, b2, k1, st2, ag2, run1, cash1, other1, pool1, hold1, gain1⟩ :=
+    obtain ⟨bm1, e1, b2, k1, st2, ag2, run1, cash1, other1, pool1, hold1, gain1, -⟩ :=
       inheritingPass_reads R l1 _ st1 slotOf b1 ag1 1#usize died o hd deemed q1 (hr1 _ st1 o) g1 l2 h1
     let heir : Holding P := Holding.inCommon (Ownership.sole (R.who (1 - died.val)))
     let rt : Books.Op J P (Fin N) Sec :=

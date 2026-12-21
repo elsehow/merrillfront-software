@@ -171,17 +171,41 @@ theorem pool_pair_fit {index : books.lots.Index} {shards : Slice books.Books} {b
   simp only [poolEntry] at pS pC a0 a1 b u0 u1 c0 c1 ⊢
   constructor <;> omega
 
+/-- The two owners' Canadian cost of pool `p` once the decedent's part of it is deemed sold: the heir's
+cost and the value the deemed sale gives the decedent's units, or the decedent's cost if they hold
+none of the pool. -/
+def deemedCost (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (died heir quote fx : ℕ) (p : ℕ) : ℕ :=
+  basisIn (poolEntry bs p heir) +
+    if p < index.pools.val.length ∧ 0 < cacheQ index p died then deemValue index died quote fx p
+    else basisIn (poolEntry bs p died)
+
+/-- The deemed sale adds no more to a pool's cost than the value it is deemed sold for. -/
+theorem deemedCost_le (index : books.lots.Index) (bs : ℕ → RustSpecBooks 2 W) (died heir quote fx : ℕ) :
+    ∀ p, p < index.pools.val.length → deemedCost index bs died heir quote fx p ≤
+      pairC (bs (p / 8)) 1 heir died (.pool p) + deemedAt index died quote fx p := by
+  intro p hp
+  unfold deemedCost pairC poolEntry
+  by_cases pos : 0 < cacheQ index p died
+  · have hv : deemValue index died quote fx p = deemedAt index died quote fx p := by
+      simp [deemValue, deemedAt, pos]
+    rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hp, pos⟩), hv]
+    omega
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false fun h => pos h.2)]
+    omega
+
 /-- **Before any lot is passed, with no deemed sale**: the books are the books before. -/
 theorem BooksInv.start_plain {index : books.lots.Index} {shards : Slice books.Books}
     {bs : ℕ → RustSpecBooks 2 W} (inv : LotsInv index shards bs) {died heir quote fx : ℕ}
-    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index bs died quote fx) :
-    BooksInv shards bs died heir index.pools.val.length (fun _ => 0) ∅ shards bs (fun _ => [])
+    (hd : died < 2) (hh : heir < 2) (hne : heir ≠ died) (fits : PassFits index bs died quote fx)
+    {D : Target} (hpool : ∀ p, D.pool p = pairC (bs (p / 8)) 1 heir died (.pool p)) :
+    BooksInv shards bs died heir index.pools.val.length D ∅ shards bs (fun _ => [])
       (fun _ => 0) :=
   ⟨walk_start shards bs inv.shard, rfl, fun _ => ⟨rfl, rfl, rfl, rfl, fun _ => rfl⟩, fun _ _ _ _ => rfl,
     fun _ _ _ blk h => ⟨blk, h, rfl⟩, fun _ _ _ blk h => ⟨blk, h, rfl⟩, fun _ _ _ _ _ => rfl,
-    fun _ _ _ _ => ⟨rfl, Nat.le_add_right _ _⟩,
+    fun _ p h8 => ⟨rfl, by rw [hpool, h8]⟩,
     fun p hp => ⟨(pool_pair_fit inv hd hh hne fits p hp).1,
-      by have := (pool_pair_fit inv hd hh hne fits p hp).2; omega⟩⟩
+      by have := (pool_pair_fit inv hd hh hne fits p hp).2; rw [hpool]; omega⟩,
+    fun _ _ _ h => absurd h (by simp), fun _ _ _ h => absurd h (by simp)⟩
 
 /-- **After the deemed sale, before any lot is passed**. -/
 theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.Books}
@@ -195,10 +219,12 @@ theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.B
       ((bk i).records j m).get key = ((bs i).records j m).get key)
     (dm : ∀ p, p < index.pools.val.length → 0 < cacheQ index p died →
       sharesIn (((bk (p / 8)).records 1 died).get (.pool p)) = cacheQ index p died ∧
-      basisIn (((bk (p / 8)).records 1 died).get (.pool p)) = deemValue index died quote fx p) :
-    BooksInv shards bs died heir index.pools.val.length (deemedAt index died quote fx) ∅ recs bk e k := by
+      basisIn (((bk (p / 8)).records 1 died).get (.pool p)) = deemValue index died quote fx p)
+    {D : Target} (hpool : ∀ p, D.pool p = deemedCost index bs died heir quote fx p) :
+    BooksInv shards bs died heir index.pools.val.length D ∅ recs bk e k := by
   refine ⟨wk, hlen, fun n => ?_, fun n a s _ => ?_, fun n a s blk h => ?_, fun n a s blk h => ?_,
-    fun n a s _ m => ?_, fun n p hp h8 => ?_, pool_pair_fit inv hd hh hne fits⟩
+    fun n a s _ m => ?_, fun n p h8 => ?_, fun p hp => ?_, fun _ _ _ h => absurd h (by simp),
+    fun _ _ _ h => absurd h (by simp)⟩
   · obtain ⟨h1, h2⟩ := hhold n
     simp [h1, h2]
   · rw [(hhold n).1]
@@ -206,24 +232,28 @@ theorem BooksInv.start_deemed {index : books.lots.Index} {shards : Slice books.B
   · exact ⟨blk, by rw [(hhold n).1]; exact h, rfl⟩
   · exact same n 0 m _ (by rintro ⟨h, -⟩; exact absurd h (by decide))
   · subst h8
-    have ent := inv.cache.entries p heir hp (by omega)
-    have entd := inv.cache.entries p died hp (by omega)
     have sh : ((bk (p / 8)).records 1 heir).get (.pool p) = ((bs (p / 8)).records 1 heir).get (.pool p) :=
       same _ 1 heir _ (by rintro ⟨-, h, -⟩; exact hne h)
-    unfold pairS pairC
+    rw [hpool]
+    unfold pairS pairC deemedCost poolEntry
     rw [sh]
-    by_cases pos : 0 < cacheQ index p died
-    · obtain ⟨d1, d2⟩ := dm p hp pos
-      have hq : cacheQ index p died = sharesIn (poolEntry bs p died) := entd.1
-      have hv : deemValue index died quote fx p = deemedAt index died quote fx p := by
-        simp [deemValue, deemedAt, pos]
+    by_cases pos : p < index.pools.val.length ∧ 0 < cacheQ index p died
+    · obtain ⟨d1, d2⟩ := dm p pos.1 pos.2
+      have hq : cacheQ index p died = sharesIn (poolEntry bs p died) := (inv.cache.entries p died pos.1 (by omega)).1
       simp only [poolEntry] at hq
-      rw [d1, d2, hv]
+      rw [d1, d2, ite_eq_left_of_eq_true _ _ (eq_true pos)]
       omega
     · have sd : ((bk (p / 8)).records 1 died).get (.pool p) = ((bs (p / 8)).records 1 died).get (.pool p) :=
-        same _ 1 died _ (by rintro ⟨-, -, p', hp', hq', h8', hk⟩; injection hk with hk; subst hk; exact pos hq')
-      rw [sd]
-      exact ⟨rfl, Nat.le_add_right _ _⟩
+        same _ 1 died _ (by
+          rintro ⟨-, -, p', hp', hq', h8', hk⟩
+          injection hk with hk
+          subst hk
+          exact pos ⟨hp', hq'⟩)
+      rw [sd, ite_eq_right_of_eq_false _ _ (eq_false pos)]
+      exact ⟨rfl, rfl⟩
+  · obtain ⟨f1, f2⟩ := pool_pair_fit inv hd hh hne fits p hp
+    have := deemedCost_le index bs died heir quote fx p hp
+    exact ⟨f1, by rw [hpool]; omega⟩
 
 /-! ## The tickets after the walk and the sort -/
 
@@ -277,13 +307,33 @@ theorem pairwise_transfer {L v2 : List (books.lots.Ticket books.lots.Scheduling)
   cases hu
   exact hR _ _ _ _ rt ru (h i j hi' hj' hij)
 
+/-- The pools' pair bounds the sums need, from the walk's exact costs. -/
+theorem walk_pairs {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W} {died heir pc : ℕ} {D : Target}
+    {T : Set (ℕ × Acct × ℕ)} {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W}
+    {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k : ℕ → Fin 2 → ℕ → Change}
+    (bi : BooksInv shards bs died heir pc D T recs bm e k) {F : ℕ → ℕ}
+    (hDF : ∀ p, p < pc → D.pool p ≤ pairC (bs (p / 8)) 1 heir died (.pool p) + F p)
+    (bm' : ℕ → RustSpecBooks 2 W)
+    (hbm' : ∀ n, (bm' n).holdings.lots = (bm n).holdings.lots ∧ (bm' n).records = (bm n).records) :
+    ∀ p, p < pc →
+      pairS (bm' (p / 8)) 1 heir died (.pool p) = pairS (bs (p / 8)) 1 heir died (.pool p) ∧
+        pairC (bm' (p / 8)) 1 heir died (.pool p) ≤ pairC (bs (p / 8)) 1 heir died (.pool p) + F p := by
+  intro p hp
+  have c := bi.canada (p / 8) p rfl
+  have f := hDF p hp
+  unfold pairS pairC at c f ⊢
+  rw [(hbm' (p / 8)).2]
+  exact ⟨c.1, by omega⟩
+
 /-- **The invariant of the sleeve after the passing**: the tickets visited, sorted, the books after
 the walk and the retitle, the refreshed cache. -/
 theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
     (inv : LotsInv index shards bs) {died heir : Usize} (hd : died.val < 2) (hheir : heir.val = 1 - died.val)
-    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : ℕ → ℕ}
-    (hD : ∑ p ∈ Finset.range index.pools.val.length, D p ≤
+    {quote fx : U64} (fits : PassFits index bs died.val quote.val fx.val) {D : Target} {F : ℕ → ℕ}
+    (hF : ∑ p ∈ Finset.range index.pools.val.length, F p ≤
       ∑ p ∈ Finset.range index.pools.val.length, deemedAt index died.val quote.val fx.val p)
+    (hDF : ∀ p, p < index.pools.val.length →
+      D.pool p ≤ pairC (bs (p / 8)) 1 heir.val died.val (.pool p) + F p)
     {v2 : alloc.vec.Vec (books.lots.Ticket books.lots.Scheduling)} {recs : Slice books.Books}
     {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)} {k k0 : ℕ → Fin 2 → ℕ → Change}
     (st : TickState index shards bs died heir D v2 recs index.lots.val.length k0 bm e k)
@@ -304,11 +354,7 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
   have back3 : ∀ u ∈ index.lots.val, ∃ t ∈ v3.val, SameT t u := fun u hu => by
     obtain ⟨t, ht, r⟩ := back u hu
     exact ⟨t, perm.symm.subset ht, r⟩
-  have fsums := final_sums inv hd hh hne fits D hD bm' (fun p hp => by
-    have c := st.bi.canada (p / 8) p hp rfl
-    unfold pairS pairC at c ⊢
-    rw [(hbm' (p / 8)).2]
-    exact c)
+  have fsums := final_sums inv hd hh hne fits F hF bm' (walk_pairs st.bi hDF bm' hbm')
   obtain ⟨-, fs, fc⟩ := fsums
   have sumR : ∀ (f : ℕ → ℕ), ∑ p ∈ Finset.range index.pools.val.length, f p =
       ∑ p : Fin index.pools.val.length, f p := fun f => Finset.sum_range f
@@ -378,5 +424,99 @@ theorem lotsInv_final {index : books.lots.Index} {shards : Slice books.Books} {b
     calc ∑ a, ((bm' i).holdings.lots a).length = ∑ a, ((bs i).holdings.lots a).length :=
           Finset.sum_congr rfl fun a _ => by rw [(hbm' i).1]; exact (st.bi.frame i).2.2.2.2 a
       _ ≤ _ := this
+
+/-! ## The books the passing reaches -/
+
+/-- **The books a sleeve's shards stand for after a death's passing**, `bm`, from the books before, `bs`:
+every block is passed to the heir; the decedent holds nothing; the heir holds the two owners' shares of
+each lot and of each pool, at the costs `D` says. -/
+structure Passed (count : ℕ) (bs bm : ℕ → RustSpecBooks 2 W) (died heir : ℕ) (D : Target) : Prop where
+  /-- Every block is the block it was, passed to the heir. -/
+  lots : ∀ n, n < count → ∀ (a : Acct) (s : ℕ), ((bm n).holdings.lots a)[s]? =
+    (((bs n).holdings.lots a)[s]?).map (Option.map (·.pass died (sole heir)))
+  /-- The decedent holds nothing, in either country. -/
+  gone : ∀ n, n < count → ∀ (j : Fin 2) (key : Key Acct ℕ), ((bm n).records j died).get key = none
+  /-- In the lot-keyed country the heir holds the two owners' shares of each lot, at the lot's cost. -/
+  us : ∀ n, n < count → ∀ (a : Acct) (s : ℕ) (blk : Block ℕ ℕ), ((bs n).holdings.lots a)[s]? = some (some blk) →
+    sharesIn (((bm n).records 0 heir).get (.lot a s)) = pairS (bs n) 0 heir died (.lot a s) ∧
+      basisIn (((bm n).records 0 heir).get (.lot a s)) = D.lot n a s
+  /-- In the pooling country the heir holds the two owners' shares of each pool, at the pool's cost. -/
+  canada : ∀ n, n < count → ∀ p, p / 8 = n →
+    sharesIn (((bm n).records 1 heir).get (.pool p)) = pairS (bs n) 1 heir died (.pool p) ∧
+      basisIn (((bm n).records 1 heir).get (.pool p)) = D.pool p
+
+/-- Every block of the sleeve's shards has its ticket, so the walk over the tickets visits it. -/
+theorem all_done {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) {n : ℕ} (hn : n < shards.length) {a : Acct} {s : ℕ} {blk : Block ℕ ℕ}
+    (hb : ((bs n).holdings.lots a)[s]? = some (some blk)) :
+    (n, a, s) ∈ Done index.lots.val index.lots.val.length := by
+  have hraw : shards.val[n]? = some shards.val[n] := List.getElem?_eq_getElem hn
+  have ok := inv.shard n _ hraw
+  have small : a.val < 3 := by
+    by_contra nl
+    have := ok.represents.1 a (by have o := ok.opened; simp at o ⊢; omega)
+    rw [this.2] at hb
+    simp at hb
+  obtain ⟨t, ht, e1, e2, e3⟩ := inv.complete n _ hraw a s blk small hb
+  obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp ht
+  refine ⟨j, (List.getElem?_eq_some_iff.mp hj).1, t, hj, ?_⟩
+  simp only [tripleOf, Prod.mk.injEq]
+  exact ⟨e1.symm, Fin.ext (by simpa [Acct.of] using e2.symm), e3.symm⟩
+
+/-- **The books after every ticket is visited are the passing's**, and stay so under a change that
+keeps the lots and the records (the retitle of the purchase holding). -/
+theorem passed_final {index : books.lots.Index} {shards : Slice books.Books} {bs : ℕ → RustSpecBooks 2 W}
+    (inv : LotsInv index shards bs) {died heir : ℕ} (hne : heir ≠ died) {D : Target}
+    {recs : Slice books.Books} {bm : ℕ → RustSpecBooks 2 W} {e : ℕ → List (Books.Op (Fin 2) ℕ Acct ℕ)}
+    {k : ℕ → Fin 2 → ℕ → Change}
+    (bi : BooksInv shards bs died heir index.pools.val.length D (Done index.lots.val index.lots.val.length) recs bm e k)
+    (bm' : ℕ → RustSpecBooks 2 W)
+    (hbm' : ∀ n, (bm' n).holdings.lots = (bm n).holdings.lots ∧ (bm' n).records = (bm n).records) :
+    Passed shards.length bs bm' died heir D := by
+  have gone : ∀ n, n < shards.length → ∀ (j : Fin 2) (key : Key Acct ℕ), ((bm n).records j died).get key = none := by
+    intro n hn j key
+    cases h : ((bm n).records j died).get key with
+    | none => rfl
+    | some lot =>
+      exfalso
+      obtain ⟨a, s, blk', hf, -, hw⟩ := entry_block (bm n) j died key lot h
+      obtain ⟨blk0, h0, -⟩ := bi.sec n a s blk' hf
+      rw [bi.passed n a s (all_done inv hn h0) blk0 h0] at hf
+      cases hf
+      have := weight_pass_died blk0 died heir hne
+      omega
+  have z1 : sharesIn (none : Option Lot) = 0 := rfl
+  have z2 : basisIn (none : Option Lot) = 0 := rfl
+  refine ⟨fun n hn a s => ?_, fun n hn j key => ?_, fun n hn a s blk hb => ?_, fun n hn p h8 => ?_⟩
+  · rw [(hbm' n).1]
+    cases hb : ((bs n).holdings.lots a)[s]? with
+    | none =>
+      have := (bi.frame n).2.2.2.2 a
+      rw [List.getElem?_eq_none_iff] at hb
+      exact List.getElem?_eq_none_iff.mpr (by omega)
+    | some x =>
+      cases x with
+      | none =>
+        have lt : s < ((bm n).holdings.lots a).length := by
+          rw [(bi.frame n).2.2.2.2 a]; exact (List.getElem?_eq_some_iff.mp hb).1
+        cases hm : ((bm n).holdings.lots a)[s]? with
+        | none => rw [List.getElem?_eq_none_iff] at hm; omega
+        | some y =>
+          cases y with
+          | none => rfl
+          | some blk' =>
+            obtain ⟨blk0, h0, -⟩ := bi.sec n a s blk' hm
+            rw [hb] at h0
+            cases h0
+      | some blk => exact bi.passed n a s (all_done inv hn hb) blk hb
+  · rw [(hbm' n).2]; exact gone n hn j key
+  · rw [(hbm' n).2]; exact bi.usDone n a s (all_done inv hn hb)
+  · rw [(hbm' n).2]
+    have c := bi.canada n p h8
+    unfold pairS pairC at c
+    rw [gone n hn 1 (.pool p), z1, z2] at c
+    refine ⟨?_, by omega⟩
+    unfold pairS
+    omega
 
 end Merrillfront.Simulator.Ledger.Lots
