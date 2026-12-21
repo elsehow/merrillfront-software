@@ -1,6 +1,5 @@
-//! Household reviews beside the rebalancing rule: the monthly check-in, the income
+//! Household reviews beside the rebalancing rule: the income
 //! summary, the cash floor and the managed account's share of the target.
-mod check_in;
 use super::verify::AMOUNT_LIMIT;
 use rust_decimal::Decimal;
 use serde::Deserialize;
@@ -9,7 +8,6 @@ use serde_json::{Value, json};
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Review {
-    CheckIn(Box<check_in::Observation>),
     Income(super::review_orders::Income),
     Funding {
         floor: Decimal,
@@ -46,7 +44,6 @@ fn fraction(v: Decimal) -> bool {
 impl Review {
     pub(crate) fn run(self) -> Result<Value, String> {
         match self {
-            Self::CheckIn(day) => day.report(),
             Self::Income(income) => income.project(),
             Self::Funding {
                 floor,

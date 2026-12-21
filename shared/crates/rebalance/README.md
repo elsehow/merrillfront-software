@@ -221,19 +221,7 @@ gate exercises them with invented cases.
 
 For `operation: "review"`, the request's `kind` selects a calculation.
 
-* `check_in` compares observed income and spending through the last closed
-  month (below).
 * `income` projects the year's dividend and interest income from the
   payments so far, the holdings and the declared distribution rates.
 * `residual` computes the managed mix after accounting for outside equity
   and rejects an unreachable target.
-
-## Monthly check-in
-
-The `check_in` review compares observed income and spending through the last
-closed month. A nonzero difference at the materiality threshold counts.
-The forecast includes opening cash after today's settlements, the rest of
-the current month and twelve full months. Only balances strictly below the
-floor count as shortfalls. Both ends of the allocation band are in bounds.
-Stale data can support a dated preview only. The caller supplies the budget,
-cash floor and review schedule and handles storage and presentation.

@@ -1,14 +1,4 @@
-# Household check-in
-
-The private check-in CLI combines cash-flow review and the adopted household allocation policy. Its adapter provides observed holdings, a dated cash budget, an exchange rate, funding and allocation rules, and a retirement-withdrawal rule. Use `portfolio rebalance` to prepare the separate broker proposal.
-
-Provide the check-in with take-home earnings and household spending for the year to date or the trailing twelve months. The windows end at the last completed month. Compare either window or both. Report spending net of refunds and exclude transfers, investment purchases and the separately modeled tax bill. Exclude investment payouts from earnings.
-
-A budget change records a difference from the adopted budget. One-time items use a payment date, recurring adjustments use inclusive start and end months, and a blank end month continues the adjustment. A payment entered for today is treated as unposted. It changes cash and household assets before the allocation review. A sale of bonds for cash is an internal transfer. When current spending also requires selling equities, the review flags the remaining funding need for taxable-lot analysis before the allocation comparison.
-
-The forecast covers the rest of this month and twelve full months. Later funding needs are dated estimates. Scheduled reviews remain due until explicitly marked complete. Fresh balances are required for an allocation comparison, and the user can request an earlier review after a material change. Saved assumptions are private. Actual totals expire when their window changes, and an early-review request applies only on its stated date.
-
-## Comparing lifetime policies
+# Comparing lifetime policies
 
 The study compares fixed 90/10, fixed 80/20 and adaptive TPAW against one dated budget on paired paths. Put the risk aversion, bond returns, tax assumptions and TPAW spending choice in the request file. Check the study date after importing a new workbook.
 
