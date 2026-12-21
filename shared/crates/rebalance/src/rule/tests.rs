@@ -373,8 +373,8 @@ fn below_the_band_bonds_closest_to_cost_buy_the_benchmark_fund() {
 }
 
 #[test]
-fn shares_are_whole_and_never_more_than_the_lot_holds() {
-    let basket = run(request(
+fn a_sale_that_leaves_only_parts_of_a_share_exits_the_security() {
+    let value = request(
         holdings(&[
             ("WORLD", "Equity", "4000"),
             ("EAST", "Equity", "5000"),
@@ -384,8 +384,19 @@ fn shares_are_whole_and_never_more_than_the_lot_holds() {
             lot(0, "EAST", "30.75", "100", "3075"),
             lot(1, "EAST", "0.5", "100", "50")
         ]),
-    ));
-    assert_eq!(sold(&basket), [(0, d("30"), Reason::Band)]);
+    );
+    // The band sells every whole share of EAST, so every lot of it goes in
+    // full: lot 0's part of a share, and lot 1, under one share.
+    assert_eq!(
+        sold(&run(value.clone())),
+        [(0, d("30.75"), Reason::Band), (1, d("0.5"), Reason::Band)]
+    );
+    // With a lot of EAST that is not offered, EAST cannot be exited: shares
+    // are whole and never more than the lot holds.
+    let mut kept = value;
+    kept["other_acquisitions"] =
+        json!([{"symbol": "EAST", "pool": null, "acquired": "2020-01-02"}]);
+    assert_eq!(sold(&run(kept)), [(0, d("30"), Reason::Band)]);
 }
 
 #[test]
@@ -1506,9 +1517,10 @@ fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offere
             continue;
         };
         let held = screen.held_back(&request);
-        request.lots.retain(|lot| !held.contains(&lot.lot));
+        let mut kept = unoffered(&request);
+        hold_back(&mut request.lots, &held, &mut kept);
         // The first basket the rule chooses, when the loss check refuses it.
-        let Ok(Err(refused)) = choose(&request, &plan, &screen, &barred) else {
+        let Ok(Err(refused)) = choose(&request, &plan, &screen, &barred, &kept) else {
             continue;
         };
         let refused = refused.lots;
@@ -1714,10 +1726,45 @@ fn a_loss_lot_the_gate_bars_is_passed_over_for_the_next_lot() {
 }
 
 #[test]
+fn a_security_held_only_under_one_share_is_exited_when_a_walk_reaches_it() {
+    let mut value = request(
+        holdings(&[
+            ("WORLD", "Equity", "6000"),
+            ("EAST", "Equity", "2000"),
+            ("BONDS", "Bond", "2000"),
+        ]),
+        json!([
+            lot(0, "WORLD", "5", "50", "250"),
+            lot(1, "EAST", "0.4", "100", "40"),
+            lot(2, "WORLD", "2", "50", "150"),
+            bond(3, "0.3", "7.5")
+        ]),
+    );
+    value["cash_needed_usd"] = json!("1900");
+    value["review"] = json!(false);
+    let basket = run(value);
+    // The bond fund is held only in part of a share: the bond walk exits it.
+    // The stock walk takes the lots with a whole share first, closest to
+    // their cost, lot 2 exiting WORLD; then lot 1 of EAST, under one share,
+    // whose sale exits EAST, though it is at its cost. The walks run out.
+    assert_eq!(
+        sold(&basket),
+        [
+            (3, d("0.3"), Reason::Cash),
+            (0, d("5"), Reason::Cash),
+            (2, d("2"), Reason::Cash),
+            (1, d("0.4"), Reason::Cash)
+        ]
+    );
+    assert!(basket.exhausted.stock && basket.exhausted.bonds);
+}
+
+#[test]
 fn what_the_offered_lots_cannot_raise_is_reported_and_not_refused() {
+    // The bond fund's only lot goes in full, its part of a share included.
     let basket = run(steady("100", "1800", json!([bond(0, "20.5", "512.5")])));
-    assert_eq!(sold(&basket), [(0, d("20"), Reason::Cash)]);
-    assert_eq!(cash(&basket), (d("500"), d("400")));
+    assert_eq!(sold(&basket), [(0, d("20.5"), Reason::Cash)]);
+    assert_eq!(cash(&basket), (d("512.5"), d("387.5")));
     // With nothing on offer nothing is raised.
     let basket = run(steady("100", "1800", json!([])));
     assert!(basket.sells.is_empty() && basket.buys.is_empty());

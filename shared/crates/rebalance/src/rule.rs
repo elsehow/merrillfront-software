@@ -39,7 +39,17 @@
 //! lowest first, so lots near their cost in the holdings furthest above target
 //! go first. A fund is sold lot by lot. A directly held stock is sold as one
 //! piece, its cheapest lots up to its company's excess, and only when the
-//! piece is worth an order. Shares are whole.
+//! piece is worth an order. Shares are whole, but for a full exit.
+//!
+//! Full exit. A sale that leaves a security only parts of a share in its
+//! lots sells each of its lots in full instead, parts of a share and lots
+//! under one share included. A walk closest to cost reaches the lots under one
+//! share last, after every lot with a whole share and in the same order among
+//! themselves, and a security held only in such lots is exited whole when the
+//! walk reaches it. A security with a lot the rule may not sell, one not
+//! offered (among the other acquisitions), one the wash-sale gate holds back
+//! or one that waits for the long-term rate, is never exited: its parts of a
+//! share are not sold.
 //!
 //! A directly held stock waits for the long-term rate: a gain lot that is not
 //! yet long-term is not sold, and no gain lot is sold while the stock's last
@@ -85,11 +95,11 @@
 //!   stock the company limit and the excess sell still buys the benchmark
 //!   fund, so the purchase of stock is not made smaller. For what is still
 //!   missing, bond lots closest to their cost are sold, then stock lots
-//!   closest to their cost, in whole shares, until the cash after the sales'
-//!   own fees covers it. When the bond lots run out the cash comes before the
-//!   purchase of stock. A lot the wash-sale gate holds back
-//!   or that waits for the long-term rate is not sold. What the offered lots
-//!   cannot raise is reported, not refused.
+//!   closest to their cost, in whole shares but for a full exit, until the
+//!   cash after the sales' own fees covers it. When the bond lots run out the
+//!   cash comes before the purchase of stock. A lot the wash-sale gate holds
+//!   back or that waits for the long-term rate is not sold. What the offered
+//!   lots cannot raise is reported, not refused.
 //!
 //! When the benchmark fund is barred, below the band the taxable account
 //! neither sells bonds for it nor spends spare cash on it, the band sells
@@ -163,7 +173,8 @@ pub struct Lot {
     /// The caller's reference, returned unchanged.
     pub lot: usize,
     pub symbol: String,
-    /// Shares held; only whole shares are sold.
+    /// Shares held; only whole shares are sold, but for a full exit of the
+    /// security, which sells every lot of it in full.
     pub quantity: Decimal,
     /// The price of one share at the marks, and the lot's US cost.
     pub price_usd: Decimal,
@@ -418,8 +429,9 @@ pub struct Basket {
 /// For each sleeve, whether a walk over its offered lots, closest to their
 /// cost first, reached the end of them while it still wanted to sell: the
 /// band's or the cash step's walk over the stock lots, or a walk over the bond
-/// lots below the band or in the cash step. A lot with no whole share, held
-/// back by the gate or waiting for the long-term rate is passed over, not an
+/// lots below the band or in the cash step. A lot under one share of a
+/// security that is not exited when the walk reaches it, a lot held back by
+/// the gate and one waiting for the long-term rate are passed over, not an
 /// end. A walk that stops because it has what it wants has not run out.
 ///
 /// With each, the most dollars of sales a walk over that sleeve still wanted
@@ -500,6 +512,8 @@ struct Held {
     lot: usize,
     symbol: Symbol,
     whole: Decimal,
+    /// The part of a share beyond the whole shares.
+    part: Decimal,
     price: Decimal,
     gain_per_share: Decimal,
     /// Gain or loss per dollar sold, unsigned.
@@ -689,13 +703,62 @@ fn weight_of(weights: &Weights, company: usize) -> Decimal {
 }
 
 /// Whole shares still unsold of each lot, by position in `held`: all of
-/// each lot whose symbol is not `skipped`.
+/// each lot with a whole share whose symbol is not `skipped`.
 fn unsold(held: &[Held], skipped: &BTreeSet<Symbol>) -> BTreeMap<usize, Decimal> {
     held.iter()
         .enumerate()
-        .filter(|(_, lot)| !skipped.contains(&lot.symbol))
+        .filter(|(_, lot)| lot.whole > Decimal::ZERO && !skipped.contains(&lot.symbol))
         .map(|(at, lot)| (at, lot.whole))
         .collect()
+}
+
+/// The securities a sale may exit, by symbol: the whole shares their lots
+/// still hold, and the lots' places. A security is exited once, when a sale
+/// leaves it no whole share, or when a walk reaches a lot of it while it has
+/// none.
+struct Exits(BTreeMap<String, (Decimal, Vec<usize>)>);
+
+impl Exits {
+    /// Over lots given as their symbol and whole shares, by place, leaving out
+    /// the securities in `kept`.
+    fn new<'a>(lots: impl Iterator<Item = (&'a str, Decimal)>, kept: &BTreeSet<String>) -> Self {
+        let mut found: BTreeMap<String, (Decimal, Vec<usize>)> = BTreeMap::new();
+        for (at, (symbol, whole)) in lots.enumerate() {
+            if !kept.contains(symbol) {
+                let entry = found.entry(symbol.into()).or_default();
+                entry.0 += whole;
+                entry.1.push(at);
+            }
+        }
+        Exits(found)
+    }
+
+    /// Whether a walk that reaches a lot of `symbol` exits it: the security
+    /// is held only in parts of a share and not yet exited.
+    fn open(&self, symbol: &str) -> bool {
+        self.0
+            .get(symbol)
+            .is_some_and(|(whole, _)| *whole == Decimal::ZERO)
+    }
+
+    /// Note `shares` whole shares of `symbol` sold. When that leaves it none,
+    /// the places of its lots, whose parts of a share are to be sold too.
+    fn sold(&mut self, symbol: &str, shares: Decimal) -> Option<Vec<usize>> {
+        let (whole, _) = self.0.get_mut(symbol)?;
+        *whole -= shares;
+        if *whole > Decimal::ZERO {
+            return None;
+        }
+        self.0.remove(symbol).map(|(_, places)| places)
+    }
+}
+
+/// The stock lots' exits: every security of `held` but those in `kept`.
+fn stock_exits(held: &[Held], kept: &BTreeSet<String>) -> Exits {
+    Exits::new(
+        held.iter().map(|lot| (lot.symbol.as_str(), lot.whole)),
+        kept,
+    )
 }
 
 /// Whole shares that cover `dollars` at `price`, at most `available`.
@@ -738,6 +801,8 @@ struct Run<'a> {
     /// Whether a walk of `closest` ran out of lots while it still wanted one,
     /// and what it still wanted.
     ran_out: Short,
+    /// The securities a sale may still exit.
+    exits: Exits,
 }
 
 enum Pick {
@@ -762,7 +827,24 @@ impl<'a> Run<'a> {
         }
     }
 
+    /// Sell `shares` whole shares of the lot at `at`, and, when that leaves
+    /// its security no whole share, the parts of a share of all its lots.
     fn sell(&mut self, at: usize, shares: Decimal, reason: Reason) {
+        self.record(at, shares, reason);
+        let rest = self.left.get(&at).copied().unwrap_or_default() - shares;
+        if rest > Decimal::ZERO {
+            self.left.insert(at, rest);
+        } else {
+            self.left.remove(&at);
+        }
+        if let Some(places) = self.exits.sold(self.held[at].symbol.as_str(), shares) {
+            for place in places {
+                self.record(place, self.held[place].part, reason);
+            }
+        }
+    }
+
+    fn record(&mut self, at: usize, shares: Decimal, reason: Reason) {
         if shares > Decimal::ZERO {
             let (look, held) = (self.look, &self.held[at]);
             let value = shares * held.price;
@@ -796,12 +878,6 @@ impl<'a> Run<'a> {
                 gain_usd: shares * held.gain_per_share,
                 reason,
             });
-        }
-        let rest = self.left[&at] - shares;
-        if rest > Decimal::ZERO {
-            self.left.insert(at, rest);
-        } else {
-            self.left.remove(&at);
         }
     }
 
@@ -936,29 +1012,47 @@ impl<'a> Run<'a> {
                 self.ran_out.wanted(self.need - self.sold);
                 break;
             };
-            let shares = shares_for(self.need - self.sold, self.held[at].price, self.left[&at]);
+            let shares = shares_for(self.need - self.sold, self.held[at].price, self.whole(at));
             self.sell(at, shares, Reason::Band);
         }
     }
 
-    /// The unsold stock lot closest to its cost. The lots are put in order by
-    /// cost, then position, once for a walk. `left` only shrinks during a
-    /// walk, so the first one still unsold is the closest of those left.
+    /// The whole shares still unsold of the lot at `at`.
+    fn whole(&self, at: usize) -> Decimal {
+        self.left.get(&at).copied().unwrap_or_default()
+    }
+
+    /// The unsold stock lot closest to its cost: of the lots with a whole
+    /// share, then of the lots under one share of a security a sale there
+    /// exits. The lots are put in that order, by cost, then position, once for
+    /// a walk. `left` only shrinks during a walk, and a security only stops
+    /// being one a sale exits, so the first one still unsold is the closest of
+    /// those left.
     fn closest(&self, walk: &mut Option<(Vec<usize>, usize)>) -> Option<usize> {
         let held = self.held;
         let walk = walk.get_or_insert_with(|| {
             let mut order: Vec<usize> = (0..held.len()).collect();
-            order.sort_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)));
+            let under = |at: usize| held[at].whole == Decimal::ZERO;
+            order.sort_by(|a, b| {
+                under(*a)
+                    .cmp(&under(*b))
+                    .then(held[*a].cost.cmp(&held[*b].cost))
+                    .then(a.cmp(b))
+            });
             (order, 0)
         });
-        while walk.1 < walk.0.len() && !self.left.contains_key(&walk.0[walk.1]) {
+        while let Some(at) = walk.0.get(walk.1).copied() {
+            if self.left.contains_key(&at) || self.exits.open(held[at].symbol.as_str()) {
+                break;
+            }
             walk.1 += 1;
         }
         walk.0.get(walk.1).copied()
     }
 
     /// Sell stock only to raise cash: the least whole shares, closest to their
-    /// cost first, that cover `wanted` dollars. Returns the dollars sold.
+    /// cost first, that cover `wanted` dollars, with the full exits they make.
+    /// Returns the dollars sold.
     fn raise(&mut self, wanted: Decimal) -> Decimal {
         let (mut walk, before) = (None, self.raised);
         while self.raised - before < wanted {
@@ -967,7 +1061,7 @@ impl<'a> Run<'a> {
                 self.ran_out.wanted(still);
                 break;
             };
-            let shares = shares_for(still, self.held[at].price, self.left[&at]);
+            let shares = shares_for(still, self.held[at].price, self.whole(at));
             self.sell(at, shares, Reason::Cash);
         }
         self.raised - before
@@ -1043,29 +1137,21 @@ impl<'a> Run<'a> {
 }
 
 /// Sell bond lots in the order given, each up to the whole shares in `left`:
-/// the least whole shares that cover `wanted` dollars. Returns the dollars
-/// sold, and notes in `ran_out` what was still wanted when the lots end
-/// before they cover it.
+/// the least whole shares that cover `wanted` dollars, with the full exits
+/// they make. Returns the dollars sold, and notes in `ran_out` what was still
+/// wanted when the lots end before they cover it.
 fn sell_bonds(
     bonds: &[&Lot],
     left: &mut [Decimal],
+    exits: &mut Exits,
     wanted: Decimal,
     reason: Reason,
     sales: &mut Vec<Sale>,
     ran_out: &mut Short,
 ) -> Decimal {
     let mut sold = Decimal::ZERO;
-    for (lot, left) in bonds.iter().zip(left) {
-        if sold >= wanted {
-            break;
-        }
-        let shares = shares_for(wanted - sold, lot.price_usd, *left);
-        if shares <= Decimal::ZERO {
-            continue;
-        }
-        *left -= shares;
+    let mut sell = |lot: &Lot, shares: Decimal| {
         let value = shares * lot.price_usd;
-        sold += value;
         sales.push(Sale {
             lot: lot.lot,
             symbol: lot.symbol.clone(),
@@ -1074,6 +1160,27 @@ fn sell_bonds(
             gain_usd: value - lot.basis_usd * shares / lot.quantity,
             reason,
         });
+        value
+    };
+    for at in 0..bonds.len() {
+        if sold >= wanted {
+            break;
+        }
+        let lot = bonds[at];
+        let shares = shares_for(wanted - sold, lot.price_usd, left[at]);
+        if shares <= Decimal::ZERO && !exits.open(&lot.symbol) {
+            continue;
+        }
+        if shares > Decimal::ZERO {
+            left[at] -= shares;
+            sold += sell(lot, shares);
+        }
+        for place in exits.sold(&lot.symbol, shares).unwrap_or_default() {
+            let part = bonds[place].quantity - bonds[place].quantity.floor();
+            if part > Decimal::ZERO {
+                sold += sell(bonds[place], part);
+            }
+        }
     }
     if sold < wanted {
         ran_out.wanted(wanted - sold);
@@ -1924,16 +2031,17 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
         ..HeldByGate::default()
     };
     let mut ran_out = [Short::default(); 2];
-    request.lots.retain(|lot| !held.at_marks.contains(&lot.lot));
+    // A security with a lot that is not offered, or that the gate holds back,
+    // is never exited.
+    let mut kept = unoffered(&request);
+    hold_back(&mut request.lots, &held.at_marks, &mut kept);
     // A lot whose sale in the finished basket the loss check refuses is held
     // back too, and the basket is chosen again without it. Each round holds
     // back a lot the last one sold, so the rounds end: at the latest with a
     // basket that sells nothing, which the loss check cannot refuse.
     loop {
-        request
-            .lots
-            .retain(|lot| !held.in_rounds.contains(&lot.lot));
-        match choose(&request, &plan, &screen, &barred)? {
+        hold_back(&mut request.lots, &held.in_rounds, &mut kept);
+        match choose(&request, &plan, &screen, &barred, &kept)? {
             Ok(mut basket) => {
                 let [mut stock, mut bonds] = basket.exhausted.sleeves();
                 stock.join(ran_out[0]);
@@ -1950,6 +2058,25 @@ fn decide_held(mut request: Request) -> Result<(Basket, HeldByGate), String> {
             }
         }
     }
+}
+
+/// The securities of the account's lots that are not offered: those of its
+/// other acquisitions.
+fn unoffered(request: &Request) -> BTreeSet<String> {
+    (request.other_acquisitions.iter())
+        .map(|acquisition| acquisition.symbol.clone())
+        .collect()
+}
+
+/// Leave out of `lots` those in `back`, and note their securities in `kept`.
+fn hold_back(lots: &mut Vec<Lot>, back: &BTreeSet<usize>, kept: &mut BTreeSet<String>) {
+    lots.retain(|lot| {
+        let held = back.contains(&lot.lot);
+        if held {
+            kept.insert(lot.symbol.clone());
+        }
+        !held
+    });
 }
 
 /// The sheltered plan, the gate over it, and the funds the gate bars today.
@@ -1993,13 +2120,15 @@ pub(crate) fn gated(request: &Request) -> Result<(ShelteredPlan, Screen, Vec<Bar
 }
 
 /// The basket of the lots `request` offers, all of them past the gate's hold
-/// at the marks, with the `barred` funds left unbought; or, when the loss
-/// check refuses sales of the finished basket, the lots those sales sell.
+/// at the marks, with the `barred` funds left unbought and the securities in
+/// `kept` never exited; or, when the loss check refuses sales of the finished
+/// basket, the lots those sales sell.
 fn choose(
     request: &Request,
     plan: &ShelteredPlan,
     screen: &Screen,
     barred: &[Barred],
+    kept: &BTreeSet<String>,
 ) -> Result<Result<Basket, Refused>, String> {
     let (household, stock, stock_held) = totals(&request.projection);
     require(household > Decimal::ZERO, "the household holds nothing")?;
@@ -2136,14 +2265,22 @@ fn choose(
         let value = lot.quantity * lot.price_usd;
         (value - lot.basis_usd).abs() / value
     };
-    // Each lot's key is figured once; the references are distinct, so no two
-    // keys tie.
-    bonds.sort_by_cached_key(|lot| (unsigned(lot), lot.lot));
+    // The lots with a whole share come first. Each lot's key is figured once;
+    // the references are distinct, so no two keys tie.
+    bonds.sort_by_cached_key(|lot| (lot.quantity < Decimal::ONE, unsigned(lot), lot.lot));
     let mut bonds_left: Vec<Decimal> = bonds.iter().map(|lot| lot.quantity.floor()).collect();
+    let mut bond_exits = Exits::new(
+        bonds
+            .iter()
+            .zip(&bonds_left)
+            .map(|(lot, whole)| (lot.symbol.as_str(), *whole)),
+        kept,
+    );
     let mut bonds_ran_out = Short::default();
     let bonds_sold = sell_bonds(
         &bonds,
         &mut bonds_left,
+        &mut bond_exits,
         short,
         Reason::Band,
         &mut bond_sales,
@@ -2158,6 +2295,16 @@ fn choose(
     }
 
     let (wait, held_back) = waiting(request)?;
+    // A security with a lot that waits for the long-term rate is never exited.
+    let mut kept = kept.clone();
+    kept.extend(
+        request
+            .lots
+            .iter()
+            .filter(|lot| wait.contains(&lot.lot))
+            .map(|lot| lot.symbol.clone()),
+    );
+    let kept = &kept;
     // The stock lots the steps may sell. A run that is not a review reads
     // them only when the bond lots cannot raise the cash to keep, so it
     // figures them only then.
@@ -2166,9 +2313,7 @@ fn choose(
         request
             .lots
             .iter()
-            .filter(|lot| {
-                !lot.bond && lot.quantity.floor() > Decimal::ZERO && !wait.contains(&lot.lot)
-            })
+            .filter(|lot| !lot.bond && !wait.contains(&lot.lot))
             .map(|lot| {
                 let symbol = Symbol::new(lot.symbol.as_str());
                 let gain_per_share = lot.price_usd - lot.basis_usd / lot.quantity;
@@ -2181,6 +2326,7 @@ fn choose(
                 Held {
                     lot: lot.lot,
                     whole: lot.quantity.floor(),
+                    part: lot.quantity - lot.quantity.floor(),
                     price: lot.price_usd,
                     gain_per_share,
                     cost: gain_per_share.abs() / lot.price_usd,
@@ -2248,6 +2394,7 @@ fn choose(
             unreachable: BTreeSet::new(),
             exchange: buy_stock_fund,
             ran_out: Short::default(),
+            exits: stock_exits(held, kept),
         };
         if !request.review {
             break run;
@@ -2312,10 +2459,10 @@ fn choose(
     // band's bond sale, and stock the company limit and the excess exchange
     // for the benchmark fund) stays for the purchase of stock. While the cash
     // after the sales' own fees is still short, bond lots closest to their
-    // cost are sold for the rest, in whole shares; when they run out the
-    // purchase of stock gives way, and stock lots closest to their cost are
-    // sold only for the cash to keep itself. A symbol left out as an excess
-    // sale below the minimum is offered again.
+    // cost are sold for the rest, in whole shares but for full exits; when
+    // they run out the purchase of stock gives way, and stock lots closest to
+    // their cost are sold only for the cash to keep itself. A symbol left out
+    // as an excess sale below the minimum is offered again.
     let reviewed = run.sales.len();
     let mut cash_bond_sales = vec![];
     let mut for_stock = 0;
@@ -2366,6 +2513,7 @@ fn choose(
             let mut found = sell_bonds(
                 &bonds,
                 &mut bonds_left,
+                &mut bond_exits,
                 wanted,
                 Reason::Cash,
                 &mut cash_bond_sales,
@@ -2376,6 +2524,7 @@ fn choose(
                 if stock_lots.get().is_none() {
                     run.held = stock_lots.get_or_init(figure);
                     run.left = unsold(run.held, &skipped);
+                    run.exits = stock_exits(run.held, kept);
                 }
                 found += run.raise(to_keep - found);
             }
