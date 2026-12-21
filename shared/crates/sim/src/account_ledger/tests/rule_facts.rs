@@ -178,28 +178,41 @@ fn the_household_states_its_names() {
 #[test]
 fn a_window_offers_the_lots_nearest_their_cost_and_names_recent_others() {
     let at = |m: u32, day: u32| Date::from_ymd(2030, m, day).unwrap();
-    // At $1 a share: costs of 0.5, 0.97, 1.02, 1.4 and 3 dollars a share.
+    // At $1 a share: costs of 0.5, 0.97, 1.02, 1.4 and 3 dollars a share, and
+    // half a share at 0.8.
     let mut l = ledger(vec![
-        pooled("STOCKS", 100., 50., 50., at(1, 2)),
+        pooled("STOCKS3", 100., 50., 50., at(1, 2)),
         pooled("STOCKS", 100., 97., 97., at(2, 20)),
         pooled("STOCKS2", 100., 102., 102., at(1, 2)),
-        pooled("STOCKS", 100., 140., 140., at(2, 27)),
-        pooled("STOCKS2", 100., 300., 300., at(1, 20)),
+        pooled("STOCKS3", 100., 140., 140., at(2, 27)),
+        pooled("STOCKS", 100., 300., 300., at(1, 20)),
+        pooled("STOCKS2", 0.5, 0.4, 0.4, at(1, 2)),
     ]);
     l.price = [1., 1.];
+    // The two nearest lots are of STOCKS and STOCKS2. They are all of
+    // STOCKS2's lots with a whole share, so its lot under a share comes with
+    // them; STOCKS, offered in part, is named by its lot not offered.
     let facts = facts_of(&l, 2, &stated(&l), Offer([Some(2), None]));
     let mut basis: Vec<Decimal> = facts.lots.iter().map(|lot| lot.basis_usd).collect();
     basis.sort();
-    assert_eq!(basis, [d("97"), d("102")]);
-    // Of the others, only the one acquired within the screening days of 1 March.
-    let others: Vec<(&str, NaiveDate)> = facts
+    assert_eq!(basis, [d("0.4"), d("97"), d("102")]);
+    // Of the others, the one acquired within the screening days of 1 March,
+    // and the far lot of STOCKS.
+    let mut others: Vec<(&str, NaiveDate)> = facts
         .other_acquisitions
         .iter()
         .map(|a| (a.symbol.as_str(), a.acquired))
         .collect();
-    assert_eq!(others, [("STOCKS", day("2030-02-27"))]);
+    others.sort();
+    assert_eq!(
+        others,
+        [
+            ("STOCKS", day("2030-01-20")),
+            ("STOCKS3", day("2030-02-27"))
+        ]
+    );
     // The sleeve is stated whole; offered none, only the recent lots are read.
-    assert_eq!(facts.taxable_usd[STOCK], d("500"));
+    assert_eq!(facts.taxable_usd[STOCK], d("500.5"));
     let facts = facts_of(&l, 2, &stated(&l), Offer([Some(0), None]));
     assert!(facts.lots.is_empty());
     let mut recent: Vec<NaiveDate> = facts
@@ -543,9 +556,12 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
     // ledger, which refuses an order it cannot carry out, and the shell
     // compares the ledger's cents with the rule's: every sale's proceeds,
     // every purchase at its mark, every exchanging account's cash, and every
-    // withdrawal's withholding and net. Any difference is an error.
+    // withdrawal's withholding and net. Any difference is an error. Among the
+    // orders are full exits, which sell lots' parts of a share: the only sales
+    // that lower the units the lots hold in parts of a share.
     let mut draws = Draws(0x0DE5_1A7E);
     let (mut months, mut called, mut traded, mut withdrew, mut refused) = (0, 0, 0, 0, 0);
+    let mut exits = 0;
     for book in 0..10 {
         let invest_cash = book % 3 == 0;
         let reserve = ["0", "750", "1300.5"][book % 3];
@@ -569,8 +585,10 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
             };
             let income = draws.real(0., 4_000.);
             let (lots_before, withheld_before) = (l.lot_counts(), l.pretax_withdrawal_tax);
+            let parts_before = parts(&l);
             let level = draws.real(0.8, 1.25);
             l.trade(month, level, target, spending, income).unwrap();
+            exits += usize::from(parts(&l) < parts_before);
             months += 1;
             called += usize::from(l.rule_month.called);
             refused += usize::from(l.rule_month.refusal.is_some());
@@ -585,13 +603,23 @@ fn the_ledger_carries_out_every_order_the_rule_gives_to_the_cent() {
         }
     }
     let seen = format!(
-        "{months} months: {called} asked, {traded} traded, {withdrew} withdrew, {refused} refused"
+        "{months} months: {called} asked, {traded} traded, {withdrew} withdrew, {refused} refused, \
+         {exits} sold parts of a share"
     );
     println!("{seen}");
     assert!(
-        traded > months / 4 && withdrew > 0 && called < months,
+        traded > months / 4 && withdrew > 0 && called < months && exits > 5,
         "{seen}"
     );
+}
+
+/// The units the taxable lots hold in parts of a share.
+fn parts(l: &Ledger) -> u64 {
+    [STOCK, BOND]
+        .into_iter()
+        .flat_map(|k| l.books[k].lot_views())
+        .map(|v| (v.units[0] + v.units[1]) % (l.share_ticks[v.pool] * super::UNITS_PER_TICK))
+        .sum()
 }
 
 /// An invented household for a lifetime: a taxable account of `lots` lots,
@@ -1001,8 +1029,10 @@ fn live_retired(
 #[test]
 fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
     // Two years of each real-shaped household: every month the rule is asked,
-    // the windowed basket is the full list's, mostly at the first request.
+    // the windowed basket is the full list's, mostly at the first request,
+    // full exits included.
     let (mut months, mut requests, mut fallbacks, mut sold) = (0, 0, 0, 0);
+    let mut exits = 0;
     for all_exchange in [true, false] {
         let mut l = shaped_book(&mut Draws(0x5A9E_0001), true, all_exchange);
         live_retired(&mut l, 0x5A9E_5EED, 24, |l, month, spending, income| {
@@ -1011,14 +1041,24 @@ fn a_real_shaped_lifes_windowed_baskets_are_the_full_lists() {
                 months += 1;
                 requests += how.calls;
                 fallbacks += u32::from(how.fallback);
-                sold += windowed.map_or(0, |b| b.sells.len());
+                let sales = windowed.map_or(vec![], |b| b.sells);
+                sold += sales.len();
+                if !how.fallback {
+                    exits += sales
+                        .iter()
+                        .filter(|s| s.shares.fract() != Decimal::ZERO)
+                        .count();
+                }
             }
         });
     }
-    let seen = format!("{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales");
+    let seen = format!(
+        "{months} months, {requests} requests, {fallbacks} fallbacks, {sold} sales, \
+         {exits} parts of a share sold in a window"
+    );
     println!("{seen}");
     assert!(
-        months > 40 && sold > 1_000 && f64::from(requests) < 1.3 * f64::from(months),
+        months > 40 && sold > 1_000 && exits > 20 && f64::from(requests) < 1.3 * f64::from(months),
         "{seen}"
     );
 }

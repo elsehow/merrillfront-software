@@ -29,19 +29,32 @@
 //!
 //! A lot's distance is how far its US cost per unit lies from its sleeve's
 //! price per unit. Offered `n` lots of a sleeve, the ledger offers every lot of
-//! at least a whole share no further than the `n`th nearest such lot; offered
-//! none, it reads none of the sleeve's lots but the recent ones; offered all
-//! it can sell, it offers every lot. The rule, for a household whose stock is
-//! one pooled company, sells a sleeve's lots in the order of that distance:
-//! bonds by their gain or loss per dollar, stock by its gain or loss per share
-//! over the price, which order the lots the same way since every unit of a
-//! sleeve has one price. A walk passes over lots of no whole share and lots
-//! the wash-sale gate holds back, and stops when it has what it wants; the
-//! rule says when a walk reached the end of the offered lots while it still
-//! wanted one (`Basket::exhausted`). The gate holds a lot back at the marks,
-//! before any step, on the lot's own facts and the acquisitions near the
-//! order, which are the same in both requests: the lots outside the window
-//! that the gate could count are among the other acquisitions. It may also
+//! at least a whole share no further than the `n`th nearest such lot, and the
+//! lots under one share of each pool whose lots with a whole share are all
+//! among them; offered none, it reads none of the sleeve's lots but the recent
+//! ones; offered all it can sell, it offers every lot. The rule, for a
+//! household whose stock is one pooled company, sells a sleeve's lots in the
+//! order of that distance: bonds by their gain or loss per dollar, stock by its
+//! gain or loss per share over the price, which order the lots the same way
+//! since every unit of a sleeve has one price. A walk reaches the lots under
+//! one share only after every lot with a whole share, passes over the lots the
+//! wash-sale gate holds back, and stops when it has what it wants; the rule
+//! says when a walk reached the end of the offered lots while it still wanted
+//! one (`Basket::exhausted`).
+//!
+//! The rule exits a pool, selling every lot of it in full, parts of a share
+//! included, when a sale leaves it only parts of a share, unless a lot of it
+//! is among the other acquisitions. A window names one lot not offered of each
+//! pool with a lot of a whole share it does not offer, so the rule exits a
+//! pool only when the window holds every lot of it. Over every lot, the rule
+//! exits a pool only once it has sold every lot of it with a whole share, so
+//! in a window that stands, only a pool it holds whole. A lot under one share
+//! is sold only in an exit, so its distance is not held to the window's edge.
+//!
+//! The gate holds a lot back at the marks, before any step, on the lot's own
+//! facts and the acquisitions near the order, which are the same in both
+//! requests: the lots outside the window that the gate could count are among
+//! the other acquisitions. It may also
 //! refuse a sale in the finished basket and choose the basket again without
 //! that lot; what it refuses reads only the basket. The rule says, over the
 //! basket and those it refused before it, whether a walk ran out, and names
@@ -51,7 +64,10 @@
 //! nearer than the window's edge by a margin far above the rounding of either
 //! side's arithmetic: round by round, every walk stopped where it would have
 //! stopped over every lot, before any lot outside the window, so each round's
-//! basket, and what the gate refused of it, is the full list's.
+//! basket, and what the gate refused of it, is the full list's. A walk over a
+//! window that reaches the lots under one share has sold its `n`th nearest
+//! lot, or run out, so its window does not stand: a pool held only in lots
+//! under one share is offered only with the whole sleeve.
 //!
 //! The first request offers the nearest lots whose whole shares are worth half
 //! again the cash the month needs beyond the taxable account's cash: of the
@@ -188,9 +204,17 @@ pub(crate) struct Near {
     whole_usd: f64,
 }
 
-/// Each sleeve's lots, nearest first and then by place, made the first time a
-/// window of the sleeve needs them.
-pub(crate) type Sorted = [Option<Vec<Near>>; 2];
+/// A sleeve's lots of at least a whole share, nearest first and then by
+/// place; and by pool, the number of them and the lots under one share.
+#[derive(Debug)]
+pub(crate) struct Nearest {
+    lots: Vec<Near>,
+    pools: BTreeMap<usize, (usize, Vec<LotView>)>,
+}
+
+/// Each sleeve's [`Nearest`], made the first time a window of the sleeve
+/// needs it.
+pub(crate) type Sorted = [Option<Nearest>; 2];
 
 /// What a basket must show for the window it was chosen from to stand.
 #[derive(Clone, Debug)]
@@ -404,7 +428,7 @@ impl Ledger {
         if dollars <= 0. {
             return from;
         }
-        let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
+        let near = &sorted[k].get_or_insert_with(|| self.near_lots(k)).lots;
         let (mut n, mut worth) = (from, 0.);
         while n < near.len() && worth < MARGIN * dollars {
             worth += near[n].whole_usd;
@@ -415,38 +439,42 @@ impl Ledger {
 
     /// The worth in dollars of the whole shares of a sleeve's lots.
     fn whole_worth(&self, k: usize, sorted: &mut Sorted) -> f64 {
-        let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
+        let near = &sorted[k].get_or_insert_with(|| self.near_lots(k)).lots;
         near.iter().map(|lot| lot.whole_usd).sum()
     }
 
     /// A sleeve's lots of at least a whole share, nearest their cost first and
-    /// then by place.
-    fn near_lots(&self, k: usize) -> Vec<Near> {
+    /// then by place, and each pool's number of them and lots under one share.
+    fn near_lots(&self, k: usize) -> Nearest {
         let quote = self.quotes()[k];
         // The sleeve's price, in cents per share unit.
         let price = quote as f64 / 1e16;
-        let mut all: Vec<Near> = self.books[k]
-            .lot_views()
-            .map(|view| {
-                let units = view.units[0] + view.units[1];
-                let cost = (view.basis[0] + view.basis[1]) as f64 / units as f64;
-                let share = self.share_ticks[view.pool] * super::UNITS_PER_TICK;
-                Near {
-                    distance: (cost - price).abs(),
-                    whole_usd: (units - units % share) as f64 * price / 100.,
-                    view,
-                }
-            })
-            .collect();
-        // A walk passes over a lot with no whole share: a window holds only
-        // the lots it can sell. A sleeve offered whole offers every lot.
-        all.retain(|lot| lot.whole_usd > 0.);
-        all.sort_by(|a, b| {
+        let mut pools: BTreeMap<usize, (usize, Vec<LotView>)> = BTreeMap::new();
+        let mut lots = vec![];
+        for view in self.books[k].lot_views() {
+            let units = view.units[0] + view.units[1];
+            let share = self.share_ticks[view.pool] * super::UNITS_PER_TICK;
+            let pool = pools.entry(view.pool).or_default();
+            // A walk reaches a lot under one share only after every lot with a
+            // whole share: the nearest lots are those with one.
+            if units < share {
+                pool.1.push(view);
+                continue;
+            }
+            pool.0 += 1;
+            let cost = (view.basis[0] + view.basis[1]) as f64 / units as f64;
+            lots.push(Near {
+                distance: (cost - price).abs(),
+                whole_usd: (units - units % share) as f64 * price / 100.,
+                view,
+            });
+        }
+        lots.sort_by(|a, b| {
             a.distance
                 .total_cmp(&b.distance)
                 .then(a.view.place.cmp(&b.view.place))
         });
-        all
+        Nearest { lots, pools }
     }
 
     /// The price of a share of `pool` at its sleeve's `quote`, exact.
@@ -494,23 +522,43 @@ impl Ledger {
             taxable_usd[k] = dollars(worth_of(book.total_units(), k)?);
             // The sleeve's price, in cents per share unit.
             let price = quotes[k] as f64 / 1e16;
-            let (views, edge): (Vec<LotView>, Option<f64>) = match offer.0[k] {
-                None => (book.lot_views().collect(), None),
-                Some(0) => (vec![], Some(f64::NEG_INFINITY)),
+            // The views offered, the window's edge, and the pools it offers in
+            // part.
+            let (views, edge, partial) = match offer.0[k] {
+                None => (book.lot_views().collect(), None, BTreeSet::new()),
+                Some(0) => (vec![], Some(f64::NEG_INFINITY), BTreeSet::new()),
                 Some(n) => {
                     let near = sorted[k].get_or_insert_with(|| self.near_lots(k));
                     // Offered every lot it can sell, the sleeve is whole.
-                    if n >= near.len() {
-                        (book.lot_views().collect(), None)
+                    if n >= near.lots.len() {
+                        (book.lot_views().collect(), None, BTreeSet::new())
                     } else {
-                        let nth = near[n - 1].distance;
-                        let mut offered: Vec<&Near> =
-                            near.iter().take_while(|lot| lot.distance <= nth).collect();
-                        offered.sort_by_key(|lot| lot.view.place);
-                        for lot in &offered {
-                            window
-                                .offered
-                                .insert(reference(k, lot.view.place), lot.distance);
+                        let nth = near.lots[n - 1].distance;
+                        let nearest = near.lots.iter().take_while(|lot| lot.distance <= nth);
+                        let mut offered: BTreeMap<usize, (LotView, f64)> = nearest
+                            .map(|lot| (lot.view.place, (lot.view, lot.distance)))
+                            .collect();
+                        let mut counts: BTreeMap<usize, usize> = BTreeMap::new();
+                        for (view, _) in offered.values() {
+                            *counts.entry(view.pool).or_default() += 1;
+                        }
+                        // A pool whose lots with a whole share are all offered
+                        // is offered whole: its lots under one share too, which
+                        // only an exit sells, so no distance keeps them from a
+                        // sale. Another is offered in part.
+                        let mut partial = BTreeSet::new();
+                        for (pool, count) in counts {
+                            let (whole, under) = &near.pools[&pool];
+                            if count < *whole {
+                                partial.insert(pool);
+                                continue;
+                            }
+                            for view in under {
+                                offered.insert(view.place, (*view, f64::NEG_INFINITY));
+                            }
+                        }
+                        for (place, (_, distance)) in &offered {
+                            window.offered.insert(reference(k, *place), *distance);
                         }
                         // A sold lot must be nearer than the edge by a margin
                         // many orders of magnitude above the rounding of a
@@ -518,18 +566,25 @@ impl Ledger {
                         // decimals, and far below any two costs that differ.
                         let edge = nth - 1e-9 * (nth + price);
                         (
-                            offered.into_iter().map(|lot| lot.view).collect(),
+                            offered.into_values().map(|(view, _)| view).collect(),
                             Some(edge),
+                            partial,
                         )
                     }
                 }
             };
             window.edges[k] = edge;
-            // The lots not offered that the gate could count: those acquired
-            // near the order.
+            // The lots not offered that the gate could count, those acquired
+            // near the order, and one of each pool offered in part, so that
+            // the rule does not exit it.
             let offered: BTreeSet<usize> = views.iter().map(|v| v.place).collect();
+            let mut named = BTreeSet::new();
             for (place, ticket) in book.index.lots.iter().enumerate() {
-                if near(ticket.metadata.day, today, SCREENING_DAYS) && !offered.contains(&place) {
+                if offered.contains(&place) {
+                    continue;
+                }
+                let in_part = partial.contains(&ticket.pool) && named.insert(ticket.pool);
+                if near(ticket.metadata.day, today, SCREENING_DAYS) || in_part {
                     other_acquisitions.push(Acquisition {
                         symbol: name(ticket.pool),
                         pool: Some(name(ticket.pool)),
