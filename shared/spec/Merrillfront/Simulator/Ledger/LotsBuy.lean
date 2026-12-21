@@ -406,7 +406,7 @@ theorem received_entries {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Decid
     {bs : Fin 2 → ℕ → RustSpecBooks 2 Z} {slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ}
     {b : Books J P (Fin N) Sec W} (st : lots.Stand bs)
     (ag : R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b)
-    (own : ∀ s, Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
+    (own : ∀ s, Ownership.MapsParts R.who (b.holdings.holding R.taxable).ownership
       ((bs s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership)
     (hlpool : ∀ t, (lots.sleeves t).index.purchase_pool.val = pool t)
     (s : Usize) (hs : s.val < 2) {date : Date} {u paid : ℕ} {cost : Fin 2 → ℕ}

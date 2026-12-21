@@ -406,9 +406,9 @@ theorem open_step (R : Reading J P Sec N) (lots : Inheriting) (bs : Fin 2 → �
       (paidH := 0) (cost := fun j => (o.basis.val[j.val]!).val) (c := closing) (ch := changes) acq rfl
       ⟨okb.lotKeyed _ small, okb.pooled _ small⟩ (okb.owned _ small)
       (by
-        show Ownership.MapsTo R.who (Function.update b.holdings.holding R.taxable (Holding.inCommon H) R.taxable).ownership _
+        show Ownership.MapsParts R.who (Function.update b.holdings.holding R.taxable (Holding.inCommon H) R.taxable).ownership _
         rw [Function.update_self]
-        exact namedOwners_maps R _ (okb.owned _ small))
+        exact (namedOwners_maps R _ (okb.owned _ small)).parts)
       (Nat.zero_le _)
     have hw : (lots.withSleeve o.sleeve index' shards').sleeves o.sleeve = ⟨index', shards'⟩ := by
       simp [Inheriting.withSleeve]
@@ -597,6 +597,7 @@ theorem opening_reads (R : Reading J P Sec N) (pool : Fin 2 → ℕ) (lots0 : In
   · intro s
     have e1 : (b2.holdings.holding R.taxable) = H := by simp [b2, Books.retitle]
     rw [e1]
+    refine Ownership.MapsTo.parts ?_
     show (namedOwners R _ (hsmall 0)).owners = _
     rw [hh s]
     show _ = ((bsh s).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership.owners.map _

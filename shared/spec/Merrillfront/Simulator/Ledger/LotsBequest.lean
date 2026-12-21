@@ -53,14 +53,15 @@ def Inheriting.Stand (lots : Inheriting) (bs : Fin 2 → ℕ → RustSpecBooks 2
   ∀ s, LotsInv (lots.sleeves s).index (lots.sleeves s).shards (bs s)
 
 /-- The specification of the real lots at the household level. The security of sleeve `s` (what its
-purchases buy) is the security of its purchase pool `pool s`, in the household's naming. -/
+purchases buy) is the security of its purchase pool `pool s`, in the household's naming. The taxable
+account's holding apportions a purchase as each sleeve's purchase holding does (`MapsParts`). -/
 def inheritingSpec {J P Sec : Type} [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {N : ℕ}
     (R : Reading J P Sec N) (pool : Fin 2 → ℕ) : Spec J P Sec W N Inheriting where
   LInv lots := ∃ bs : Fin 2 → ℕ → RustSpecBooks 2 Z, lots.Stand bs ∧
     ∀ s, (lots.sleeves s).index.purchase_pool.val = pool s
   Rep lots b := ∃ (bs : Fin 2 → ℕ → RustSpecBooks 2 Z) (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ),
     lots.Stand bs ∧ R.Agree slotOf (fun s => (lots.sleeves s).shards.length) bs b ∧
-    ∀ s, Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
+    ∀ s, Ownership.MapsParts R.who (b.holdings.holding R.taxable).ownership
       ((bs s (pool s / 8)).holdings.holding (Acct.of books.lots.PURCHASE_HOLDING)).ownership
   rep_cash lots b c := by
     have h : ∀ (slotOf : Fin 2 → ℕ → Acct → ℕ → ℕ) (bs : Fin 2 → ℕ → RustSpecBooks 2 Z),
@@ -184,8 +185,8 @@ theorem inheritingBequest {J P Sec : Type} [DecidableEq J] [DecidableEq P] [Deci
         (Function.update (Function.update bs ⟨(0#usize).val, z⟩ bm0) ⟨(1#usize).val, o⟩ bm1) b3 :=
       ag2.congr (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) (fun _ _ _ => rfl) rfl rfl rfl rfl
     have mapsHeir : ∀ x : Holding ℕ, x = Holding.inCommon (sole (1 - died.val)) →
-        Ownership.MapsTo R.who heir.ownership x.ownership := by
-      intro x hx; subst hx; rfl
+        Ownership.MapsParts R.who heir.ownership x.ownership := by
+      intro x hx; subst hx; exact Ownership.MapsTo.parts rfl
     refine ⟨e0 ++ e1 ++ [rt], b3, (k0 + k1) + (0 + 0), ?_, ⟨_, slotOf, st2, ag3, ?_⟩, ?_, ?_⟩
     · rw [Books.run_append, Books.run_append, run0]
       simp [run1, run2]

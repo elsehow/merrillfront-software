@@ -238,6 +238,14 @@ theorem Ownership.MapsTo.apportion {o' : Ownership P} {o : Ownership ℕ} (r : O
     (pos : 0 < a) : Ownership.MapsTo f (o'.apportion a pos) (o.apportion a pos) :=
   r.divide a
 
+/-- What `o'` apportions is what `o` apportions with its owners named by `f`: all a purchase reads of a holding. -/
+def Ownership.MapsParts (f : ℕ → P) (o' : Ownership P) (o : Ownership ℕ) : Prop :=
+  ∀ (a : ℕ) (pos : 0 < a), Ownership.MapsTo f (o'.apportion a pos) (o.apportion a pos)
+
+omit [DecidableEq P] in
+theorem Ownership.MapsTo.parts {o' : Ownership P} {o : Ownership ℕ} (r : Ownership.MapsTo f o' o) :
+    Ownership.MapsParts f o' o := fun a pos => r.apportion a pos
+
 /-- The two ownerships left after taking `a` out are named alike (or both are gone). -/
 def Ownership.OptMaps (f : ℕ → P) : Option (Ownership P) → Option (Ownership ℕ) → Prop
   | none, none => True
@@ -1760,7 +1768,7 @@ variable [DecidableEq J] in
 renamed security, into a new household slot. `slotOf` is extended by the one new pair, the shard's new slot
 `n` (the length of its account's slots) standing for the household's new slot (the length of the taxable
 account's); every old slot keeps its household slot. The shard's account `a` is the purchase account:
-its holding's owners are the taxable account's, named alike (`hown`), and it keys the US by lot and
+its holding apportions as the taxable account's does, named alike (`hown`), and it keys the US by lot and
 Canada by pool (`hshape`). The shard pays `paid` from its account's cash (none, in the real code) and the household pays `paidH`, which
 is the purchase's cents: the household's cash falls by `paidH`. -/
 theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi : i < cnt s) {a : Acct}
@@ -1770,7 +1778,7 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
     (hshape : (bs s i).pools 0 ((bs s i).holdings.wrapper a) = false ∧
       (bs s i).pools 1 ((bs s i).holdings.wrapper a) = true)
     (hsmall : ∀ x ∈ ((bs s i).holdings.holding a).ownership.owners, x.1 < 2)
-    (hown : Ownership.MapsTo R.who (b.holdings.holding R.taxable).ownership
+    (hown : Ownership.MapsParts R.who (b.holdings.holding R.taxable).ownership
       ((bs s i).holdings.holding a).ownership)
     (hpaid : paidH ≤ b.holdings.cash R.taxable) :
     ∃ (b' : Books J P (Fin N) Sec W) (k' : J → P → Change),
@@ -1799,7 +1807,7 @@ theorem Agree.acquire (ag : R.Agree slotOf cnt bs b) {s : Fin 2} {i : ℕ} (hi :
   have hcw : c.holdings.wrapper = (bs s i).holdings.wrapper := by rw [hch]; rfl
   have hbw : b'.holdings.wrapper = b.holdings.wrapper := by rw [hbh]; rfl
   have tM : Ownership.MapsTo R.who (b.holdings.block R.taxable (R.secOf s sec) date shares pos2).owners
-      ((bs s i).holdings.block a sec date shares pos).owners := hown.apportion shares pos
+      ((bs s i).holdings.block a sec date shares pos).owners := hown shares pos
   have tsmall : ∀ e ∈ ((bs s i).holdings.block a sec date shares pos).owners.owners, e.1 < 2 :=
     Ownership.small_divide hsmall shares
   have hf : ∀ m m', m < 2 → m' < 2 → R.who m = R.who m' → m = m' := fun m m' hm hm' h => R.who_inj hm hm' h
