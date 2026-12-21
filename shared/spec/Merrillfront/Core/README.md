@@ -436,26 +436,10 @@ The ledger has no wash sales. The matching of losses runs on the proved books
 
 ### Dividing income
 
-[`shared/crates/domain/tests/spec_attribution.rs`](../../../crates/domain/tests/spec_attribution.rs)
-compares dividing income. Production divides every realized gain, dividend,
-interest payment and distribution of an account among its owners with
-`TaxAttribution::divide`, the specification's division. A sole owner takes all
-of it. An account split by contribution is divided by its shares. A jointly
-held account with nothing else stated is divided equally. On whole cents,
-production's parts are the specification's, owner by owner (`Shares.parts`,
-`Shares/Spec.lean`); on any amount they add up to the whole and each is within
-a cent of its share. Shares are fractions that must add up to one, give or
-take a millionth, and income is divided by each share over all of them, so
-three shares of 0.333333 divide a million dollars into three parts that add
-up to a million. Shares that do not add up to one, or none, are refused when
-built or read. Each of these has its own test.
-
-The ledger divides a sale's gain the same way: $9,000 from an account split a
-quarter and three quarters is $2,250 and $6,750, and from a jointly held one
-$4,500 each (`a_split_account_divides_its_gain_by_the_shares` and
-`a_joint_account_divides_its_gain_equally`, in `lean_examples.rs`).
-
-Run the first from `shared/` with `cargo test -p domain --test spec_attribution`.
+The ledger divides a sale's gain among an account's owners by their shares: $9,000
+from an account split a quarter and three quarters is $2,250 and $6,750, and
+from a jointly held one $4,500 each (`a_split_account_divides_its_gain_by_the_shares`
+and `a_joint_account_divides_its_gain_equally`, in `lean_examples.rs`).
 
 ## What is left out, on purpose
 
