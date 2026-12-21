@@ -137,33 +137,29 @@ trillionths, the proved postings' rate unit).
 `sheltered` orders name the accounts the rule may exchange:
 `sell_stock_order` is used above the band and `buy_stock_order` below it; an
 account may be in both, and the taxable account is always last and not listed.
-An account in neither order is never exchanged and takes no part in the
-band's shift, but a review invests its cash (below). With both orders empty,
-the default, nothing is exchanged.
+An account in neither order is never sold or exchanged and takes no part in
+the band's shift. With both orders empty, the default, nothing is exchanged.
 
-- A review first invests the cash of each account in neither order, in the
-  order the request lists them, as spare taxable cash is invested: its stock
-  fund while the household's stock, with what these purchases have bought so
-  far, is under the target (the proved `outside`), up to the target, and the
-  rest its bond fund, in cents as the step trades. Its holdings are never sold
-  or exchanged. The purchases meet the wash-sale gate as every sheltered
-  purchase does: a fund a recent loss bars leaves its part in cash, which
-  counts toward nothing, and one that is not tradable stops the rule. A run
-  that is not a review invests none of it.
+- A review first invests the cash of every sheltered account, named or not, in
+  the order the request lists them, as spare taxable cash is invested: its
+  stock fund while the household's stock, with what these purchases have
+  bought so far, is under the target (the proved `outside`), up to the target,
+  and the rest its bond fund, in cents as the step trades. The purchases meet
+  the wash-sale gate as every sheltered purchase does: a fund a recent loss
+  bars leaves its part in cash, which counts toward nothing, and one that is
+  not tradable stops the rule. A run that is not a review invests none of it.
 - The band then reads the household as it stands after those purchases, and
-  the review runs the sheltered step, before any taxable trade: the proved
+  the review exchanges, before any taxable trade, by the proved
   `postings::review_plan` of the [specification's
-  postings](../../spec/rust/src/postings.rs) on the exchangeable accounts in
-  whole cents (at the quote `PAR`, which makes a share unit a cent), with no
-  taxable row and no floor, for the band's whole shift. Each account's cash is
-  swept into its bond fund, then the shift is filled account by account in the
-  order's sequence, each as far as its stock (above the band) or its bonds and
-  cash (below) reach. Proved of that plan: no exchange passes what the account
-  holds, every exchange has the shift's sign, an account gets any only when
-  every one before it is filled, and what is left is no larger than the shift.
-- So an exchangeable account's cash is always invested: in its stock fund as
-  far as the band asks, otherwise in its bond fund. Inside the band, and in an
-  account the active order does not name, it all goes to the bond fund.
+  postings](../../spec/rust/src/postings.rs) on the exchangeable accounts as
+  the purchases left them, with no cash, in whole cents (at the quote `PAR`,
+  which makes a share unit a cent), with no taxable row and no floor, for the
+  band's whole shift. The shift is filled account by account in the order's
+  sequence, each as far as its stock (above the band) or its bonds (below)
+  reach. Proved of that plan: no exchange passes what the account holds, every
+  exchange has the shift's sign, an account gets any only when every one
+  before it is filled, and what is left is no larger than the shift. An
+  account whose exchange would buy a barred fund takes no part in it.
 - The taxable band then acts only on what is left of the shift. Each company
   moves by its weight in the exchanging account's stock fund, and the
   household's stock by the stock exchanged, for the company limit, the excess,
@@ -172,9 +168,8 @@ the default, nothing is exchanged.
   stock_usd, bond_usd, cash_usd}`, signed: the stock fund and bond fund bought
   (negative: sold) and the change in cash. The household carries them out; the
   broker cannot. `measures.sheltered_usd` is the stock they move, negative when
-  out of stock, the purchases with the cash of accounts in neither order
-  included. `measures.band_usd` is still the band's whole shift, read after
-  those purchases.
+  out of stock, the purchases with cash included. `measures.band_usd` is still
+  the band's whole shift, read after those purchases.
 - A run with `review` false exchanges nothing.
 - The section's `cash_order` lists, in turn, the accounts that give the cash to
   keep when the taxable account opens short of it: the reserved name `taxable`
@@ -182,8 +177,8 @@ the default, nothing is exchanged.
   name gives nothing; `[taxable]` is the taxable account alone. The accounts
   before `taxable` give first, for all that is short; the taxable account's
   turn is the cash step above, gate and all, on what they leave; the accounts
-  after it give what is still short. In a review the sheltered step exchanges
-  first, and each turn acts on what the exchange left. A sheltered account's
+  after it give what is still short. In a review the sheltered step invests and
+  exchanges first, and each turn acts on what it left. A sheltered account's
   turn uses its cash, then sells its bond fund, then its stock fund, and
   withdraws the smallest gross whose net, after withholding at its rate, covers
   what is still needed (by the proved `postings::gross_for`), or all it holds
@@ -304,10 +299,10 @@ replaces.
    would buy it leaves that money in cash and a sale made only to pay for it
    is not made: below the band no bond is sold for a barred benchmark fund,
    the band sells above it only what it needs, the company limit and the excess
-   sell nothing, and spare cash meant for a barred fund stays cash. A
-   sheltered account whose exchange would buy it takes no part in the sheltered
-   step, which is planned again without it, so the next account in the order
-   takes the shift.
+   sell nothing, and spare cash meant for a barred fund stays cash, as does a
+   sheltered account's cash meant for it. A sheltered account whose exchange
+   would buy it takes no part in the exchanges, which are planned again
+   without it, so the next account in the order takes the shift.
 2. An offered lot is held back when the loss check refuses a sale of it alone at
    the marks beside the purchases the run can make, both funds and the
    sheltered purchases less any that are barred (beside the sheltered
@@ -350,8 +345,8 @@ how far stock ends outside the band that applies after trading, in dollars. The
 band is the destinations when stock opened below the lower trigger or above the
 upper one, and the triggers otherwise. It is zero when stock ends inside, and
 otherwise the least amount to add or remove to be inside. The household, the
-stock as the band read it (after the purchases with the cash of sheltered
-accounts in neither order) and the stock after trading (at the marks, after
+stock as the band read it (after the purchases with the sheltered accounts'
+cash) and the stock after trading (at the marks, after
 the whole-share purchases) are rounded to whole cents, and each band bound must be a whole number of
 millionths.
 

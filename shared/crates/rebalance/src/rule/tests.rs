@@ -2673,24 +2673,27 @@ fn below_the_band_the_sheltered_accounts_buy_stock_with_cash_and_bonds_in_their_
     );
     assert!(basket.sells.is_empty() && basket.buys.is_empty());
     assert_eq!(basket.measures.stock_after_usd, d("6270"));
-    // The TFSA first: all 1,000 of its bonds, then 270 of the RRSP's; the
-    // RRSP's other 230 of cash buys its bond fund.
+    // The TFSA first. The RRSP's 500 of cash first buys EAST toward the
+    // target, so the band reads 5,500 and asks for 770, which the TFSA's bonds
+    // fill.
     let basket = run(below(&["TFSA", "RRSP"]));
     assert_eq!(
         exchanged(&basket),
         [
-            (3, "RRSP", d("270"), d("230"), d("-500")),
-            (8, "TFSA", d("1000"), d("-1000"), Decimal::ZERO)
+            (3, "RRSP", d("500"), Decimal::ZERO, d("-500")),
+            (8, "TFSA", d("770"), d("-770"), Decimal::ZERO)
         ]
     );
     // An account named in an order only for the other direction is not
-    // exchanged, but its cash is still invested.
+    // exchanged, but its cash is still invested. With the TFSA's bonds at
+    // 300, stock is 5,500 of 10,300 after the RRSP's purchase, the band asks
+    // for 371 and the TFSA gives 300.
     let basket = run(sheltered(
         &[("WORLD", "Equity", "3000"), ("BONDS", "Bond", "3000")],
         json!([bond(0, "120", "3000")]),
         json!([
             account(3, "RRSP", ("EAST", "1000"), ("NOTES", "1500"), "500"),
-            account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "1000"), "0")
+            account(8, "TFSA", ("WORLD", "1000"), ("NOTES", "300"), "0")
         ]),
         &["TFSA"],
         &["RRSP"],
@@ -2698,14 +2701,14 @@ fn below_the_band_the_sheltered_accounts_buy_stock_with_cash_and_bonds_in_their_
     assert_eq!(
         exchanged(&basket),
         [
-            (3, "RRSP", Decimal::ZERO, d("500"), d("-500")),
-            (8, "TFSA", d("1000"), d("-1000"), Decimal::ZERO)
+            (3, "RRSP", d("500"), Decimal::ZERO, d("-500")),
+            (8, "TFSA", d("300"), d("-300"), Decimal::ZERO)
         ]
     );
-    // The taxable bonds pay for the other 270, in 11 shares at 25, and buy
+    // The taxable bonds pay for the other 71, in 3 shares at 25, and buy
     // WORLD, which the TFSA buys too: the gate checks it once.
-    assert_eq!(sold(&basket), [(0, d("11"), Reason::Band)]);
-    assert_eq!(bought(&basket), [("WORLD", d("5"))]);
+    assert_eq!(sold(&basket), [(0, d("3"), Reason::Band)]);
+    assert_eq!(bought(&basket), [("WORLD", d("1"))]);
 }
 
 #[test]
@@ -2815,8 +2818,8 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
     use portfolio::units::cents;
     let mut rng = Rng(61);
     let (mut planned, mut moved, mut short_of_bound, mut remainders) = (0, 0, 0, 0);
-    let (mut barred_plans, mut reinvested, mut to_stock, mut split) = (0, 0, 0, 0);
-    let mut band_moved = 0;
+    let (mut barred_plans, mut invested, mut to_stock, mut split) = (0, 0, 0, 0);
+    let (mut band_moved, mut named_cash) = (0, 0);
     for case in 0..6_000 {
         let value = sheltered_book(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -2833,7 +2836,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 order.buy_stock_order.contains(name) || order.sell_stock_order.contains(name)
             })
             .collect();
-        // A review first invests each other account's cash, in the request's
+        // A review first invests every account's cash, in the request's
         // order, toward the target: its stock fund for the least cents that
         // bring the household's stock, with what the accounts before it bought,
         // to the target or above, as far as its cash goes, and the rest its
@@ -2848,57 +2851,42 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         let (household, stock) = (cents(household).unwrap(), cents(stock).unwrap());
         let target =
             u128::from(portfolio::units::exact_units(request.rebalancing_rule.target, 6).unwrap());
-        let mut stock_reinvested = 0;
-        for at in (0..request.sheltered.len()).filter(|at| !exchangeable.contains(at)) {
-            let cash = cents(request.sheltered[at].cash_usd).unwrap();
-            let row = whole_plan.rows.iter().find(|(place, _, _)| *place == at);
+        let mut stock_bought = 0;
+        let mut parts = vec![[0u64; 2]; request.sheltered.len()];
+        for (account, part) in request.sheltered.iter().zip(&mut parts) {
+            let cash = cents(account.cash_usd).unwrap();
             if !request.review || cash == 0 {
-                assert!(row.is_none(), "case {case}: {value}");
                 continue;
             }
             let wanted = u128::from(household) * target;
-            let have = u128::from(stock + stock_reinvested) * 1_000_000;
+            let have = u128::from(stock + stock_bought) * 1_000_000;
             let under = if wanted > have {
                 (wanted - have).div_ceil(1_000_000) as u64
             } else {
                 0
             };
-            let part = cash.min(under);
-            let expected = (at, [part as i64, (cash - part) as i64], cash);
-            assert_eq!(row, Some(&expected), "case {case}: {value}");
-            stock_reinvested += part;
-            reinvested += 1;
-            to_stock += usize::from(part > 0);
-            split += usize::from(part > 0 && part < cash);
+            *part = [cash.min(under), cash - cash.min(under)];
+            stock_bought += part[0];
+            invested += 1;
+            to_stock += usize::from(part[0] > 0);
+            split += usize::from(part[0] > 0 && part[0] < cash);
+            named_cash += usize::from(
+                order.buy_stock_order.contains(&account.name)
+                    || order.sell_stock_order.contains(&account.name),
+            );
         }
-        assert_eq!(
-            whole_plan.reinvested, stock_reinvested as i64,
-            "case {case}"
-        );
-        let plan = ShelteredPlan {
-            rows: whole_plan
-                .rows
-                .iter()
-                .filter(|(at, _, _)| exchangeable.contains(at))
-                .copied()
-                .collect(),
-            moved: whole_plan.moved,
-            reinvested: 0,
-        };
-        if exchangeable.is_empty() {
-            assert!(plan.rows.is_empty() && plan.moved == 0, "case {case}");
-            continue;
-        }
-        planned += 1;
+        assert_eq!(whole_plan.stock_bought, stock_bought as i64, "case {case}");
+        // Then the exchangeable accounts, as those purchases left them and
+        // with no cash, are handed to the proved plan.
         let accounts: Vec<Account> = exchangeable
             .iter()
             .map(|at| {
                 let a = &request.sheltered[*at];
                 Account {
-                    cash: cents(a.cash_usd).unwrap(),
+                    cash: 0,
                     units: [
-                        cents(a.stock.value_usd).unwrap(),
-                        cents(a.bond.value_usd).unwrap(),
+                        cents(a.stock.value_usd).unwrap() + parts[*at][0],
+                        cents(a.bond.value_usd).unwrap() + parts[*at][1],
                     ],
                 }
             })
@@ -2907,10 +2895,10 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         let (sell, buy) = request
             .rebalancing_rule
             .band
-            .trade(household, stock + stock_reinvested)
+            .trade(household, stock + stock_bought)
             .unwrap();
         band_moved += usize::from(
-            stock_reinvested > 0
+            stock_bought > 0
                 && request.rebalancing_rule.band.trade(household, stock) != Some((sell, buy)),
         );
         let shift = buy as i64 - sell as i64;
@@ -2929,33 +2917,58 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             place(&order.buy_stock_order),
             place(&order.sell_stock_order),
         );
-        let rows = review_plan(
-            &accounts,
-            accounts.len(),
-            [0, 0],
-            [crate::policy::PAR; 2],
-            0,
-            shift,
-            &buys,
-            &sells,
-        )
-        .unwrap();
-        let expected: Vec<(usize, [i64; 2], u64)> = exchangeable
+        let rows = if request.review && !exchangeable.is_empty() {
+            review_plan(
+                &accounts,
+                accounts.len(),
+                [0, 0],
+                [crate::policy::PAR; 2],
+                0,
+                shift,
+                &buys,
+                &sells,
+            )
+            .unwrap()
+        } else {
+            vec![[0, 0]; exchangeable.len()]
+        };
+        let exchanges: Vec<(usize, [i64; 2])> = exchangeable
             .iter()
             .zip(&rows)
-            .zip(&accounts)
-            .filter(|((_, row), _)| **row != [0, 0])
-            .map(|((at, row), account)| (*at, *row, account.cash))
+            .filter(|(_, row)| **row != [0, 0])
+            .map(|(at, row)| (*at, *row))
             .collect();
-        assert_eq!(plan.rows, expected, "case {case}: {value}");
-        // The proved laws, read off the plan: every cent of cash is invested,
-        // no exchange passes what the account holds or goes against the shift,
-        // and an account gets any only when every one before it is filled.
+        assert_eq!(whole_plan.exchanges, exchanges, "case {case}: {value}");
+        // Each account's row is its purchases with cash and its exchange.
+        let expected: Vec<(usize, [i64; 2], u64)> = (0..request.sheltered.len())
+            .map(|at| {
+                let exchange = exchanges
+                    .iter()
+                    .find(|(place, _)| *place == at)
+                    .map_or([0, 0], |(_, row)| *row);
+                let [s, b] = parts[at];
+                (at, [s as i64 + exchange[0], b as i64 + exchange[1]], s + b)
+            })
+            .filter(|(_, row, _)| *row != [0, 0])
+            .collect();
+        assert_eq!(whole_plan.rows, expected, "case {case}: {value}");
+        if !request.review || exchangeable.is_empty() {
+            assert!(
+                whole_plan.exchanges.is_empty() && whole_plan.moved == 0,
+                "case {case}"
+            );
+            continue;
+        }
+        planned += 1;
+        // The proved laws, read off the plan: with no cash, each row is an
+        // exchange, no exchange passes what the account holds or goes against
+        // the shift, and an account gets any only when every one before it is
+        // filled.
         let active = if shift > 0 { &buys } else { &sells };
         let bound = |j: usize| -> i64 {
             let a = &accounts[j];
             if shift > 0 {
-                (a.units[1] + a.cash) as i64
+                a.units[1] as i64
             } else {
                 -(a.units[0] as i64)
             }
@@ -2964,9 +2977,9 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
         for (j, row) in rows.iter().enumerate() {
             let a = &accounts[j];
             let e = row[0];
-            assert_eq!(row[0] + row[1], a.cash as i64, "case {case}: {value}");
+            assert_eq!(row[0] + row[1], 0, "case {case}: {value}");
             assert!(
-                -(a.units[0] as i64) <= e && e <= (a.units[1] + a.cash) as i64,
+                -(a.units[0] as i64) <= e && e <= a.units[1] as i64,
                 "case {case}"
             );
             assert!(e == 0 || (e > 0) == (shift > 0), "case {case}: {value}");
@@ -2981,7 +2994,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             }
         }
         let rest = shift - total;
-        assert_eq!(plan.moved, total, "case {case}");
+        assert_eq!(whole_plan.moved, total, "case {case}");
         assert!(
             rest == 0 || (rest > 0) == (shift > 0),
             "case {case}: {value}"
@@ -3022,7 +3035,7 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 }
                 gated_plan
             };
-            let total = plan.moved + plan.reinvested;
+            let total = plan.moved + plan.stock_bought;
             let reported: Vec<(usize, Decimal, Decimal, Decimal)> = plan
                 .rows
                 .iter()
@@ -3042,11 +3055,11 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
                 .collect();
             assert_eq!(listed, reported, "case {case}: {value}");
             assert_eq!(basket.measures.sheltered_usd, signed(total), "case {case}");
-            // The band reads the stock the plan's accounts in no order bought.
+            // The band reads the stock the plan's purchases with cash bought.
             let (sell, buy) = request
                 .rebalancing_rule
                 .band
-                .trade(household, stock + plan.reinvested as u64)
+                .trade(household, stock + plan.stock_bought as u64)
                 .unwrap();
             assert_eq!(
                 basket.measures.band_usd,
@@ -3063,8 +3076,8 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
     }
     let seen = format!(
         "{planned} planned, {moved} moved stock, {short_of_bound} met the shift, {remainders} left a remainder, \
-         {barred_plans} planned again without an account, {reinvested} accounts invested their \
-         cash, {to_stock} of them in stock, {split} in both funds, {band_moved} moving the band"
+         {barred_plans} planned again, {invested} accounts invested their cash, {named_cash} of \
+         them named, {to_stock} in stock, {split} in both funds, {band_moved} moving the band"
     );
     println!("{seen}");
     assert!(
@@ -3073,7 +3086,8 @@ fn the_sheltered_plan_is_the_proved_review_plan_on_the_same_cents_and_obeys_its_
             && short_of_bound > 300
             && remainders > 300
             && barred_plans > 20
-            && reinvested > 300
+            && invested > 300
+            && named_cash > 300
             && to_stock > 50
             && split > 20
             && band_moved > 10,
