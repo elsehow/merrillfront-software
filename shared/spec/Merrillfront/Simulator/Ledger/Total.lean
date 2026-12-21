@@ -62,10 +62,10 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
     (hj : LotsJournal I U M) (hb : BequestJournal BI M canada person)
     (C : Conv M S Level Spending Market Paid Receipt E A) :
     -- the review
-    (∀ (s : MState M S) m lv tg, ReviewPre M s (C.reviewArgs s m lv tg) →
-      (∃ s', (modelBook I BI AI C).rebalance s m lv tg = Result.ok (core.result.Result.Ok (), s') ∧
+    (∀ (s : MState M S) m lv tg sp, ReviewPre M s (C.reviewArgs s m lv tg) →
+      (∃ s', (modelBook I BI AI C).rebalance s m lv tg sp = Result.ok (core.result.Result.Ok (), s') ∧
           (mjournal (M := M) (S := S)).appends s s') ∨
-      (∃ f s', (modelBook I BI AI C).rebalance s m lv tg =
+      (∃ f s', (modelBook I BI AI C).rebalance s m lv tg sp =
           Result.ok (core.result.Result.Err (C.refuse f), s') ∧ (mjournal (M := M) (S := S)).appends s s')) ∧
     -- the wages
     (∀ (s : MState M S) m lv sp w, C.wages s m lv sp = Result.ok w →
@@ -111,7 +111,7 @@ theorem model_total {I : books.postings.Lots L} {U : L → ℕ → ℕ} {M : Spe
       ∃ s', (modelBook I BI AI C).assess s m lv last receipt = Result.ok (s', C.estate s closed receipt) ∧
         (mjournal (M := M) (S := S)).appends s s') := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · intro s m lv tg hpre
+  · intro s m lv tg sp hpre
     obtain ⟨r, s', hph, hap⟩ := reviewPhase_returns hj s _ hpre
     cases r with
     | Ok fee =>

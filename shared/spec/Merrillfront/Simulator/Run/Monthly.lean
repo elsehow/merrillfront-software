@@ -21,13 +21,13 @@ set_option maxRecDepth 2048
 namespace monthly
 
 /-- Trait declaration: [monthly::scheduled::settlement::Book]
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 3:0-38:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 3:0-39:1 -/
 structure scheduled.settlement.Book (Self : Type _) (Self_Level : Type _)
   (Self_Spending : Type _) (Self_Market : Type _) (Self_Paid : Type _)
   (Self_Receipt : Type _) (Self_Error : Type _) where
   reviews : Self → Std.Usize → Result Bool
-  rebalance : Self → Std.Usize → Self_Level → Self_Level → Result
-    ((core.result.Result Unit Self_Error) × Self)
+  rebalance : Self → Std.Usize → Self_Level → Self_Level →
+    Self_Spending → Result ((core.result.Result Unit Self_Error) × Self)
   record_wages : Self → Std.Usize → Self_Level → Self_Spending → Result
     Self
   record_income : Self → Self_Level → Self_Spending → Result Self
@@ -42,20 +42,20 @@ structure scheduled.settlement.Book (Self : Type _) (Self_Level : Type _)
   mark_terminal : Self → Self_Receipt → Result Self_Receipt
 
 /-- [monthly::scheduled::settlement::review]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 40:0-50:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 41:0-52:1 -/
 def scheduled.settlement.review
   {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
   {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
   {Clause0_Error : Type _} (BookInst : scheduled.settlement.Book B
   Clause0_Level Clause0_Spending Clause0_Market Clause0_Paid Clause0_Receipt
   Clause0_Error) (book : B) (month : Std.Usize) (level : Clause0_Level)
-  (target : Clause0_Level) :
+  (target : Clause0_Level) (spending : Clause0_Spending) :
   Result ((core.result.Result Unit Clause0_Error) × B)
   := do
   let b ← BookInst.reviews book month
   if b
   then
-    let (r, book1) ← BookInst.rebalance book month level target
+    let (r, book1) ← BookInst.rebalance book month level target spending
     let cf ← core.result.Result.Insts.CoreOpsTry.branch r
     match cf with
     | core.ops.control_flow.ControlFlow.Continue _ =>
@@ -68,7 +68,7 @@ def scheduled.settlement.review
   else ok (core.result.Result.Ok (), book)
 
 /-- [monthly::scheduled::settlement::settle]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 52:0-64:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 54:0-66:1 -/
 def scheduled.settlement.settle
   {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
   {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
@@ -94,7 +94,7 @@ def scheduled.settlement.settle
     ok (r1, book3)
 
 /-- [monthly::scheduled::settlement::close]:
-    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 66:0-81:1 -/
+    Source: 'crates/sim/src/runner/accounts/settlement.rs', lines 68:0-83:1 -/
 def scheduled.settlement.close
   {B : Type _} {Clause0_Level : Type _} {Clause0_Spending : Type _}
   {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt : Type _}
@@ -210,10 +210,10 @@ structure Turn (Self : Type _) (Self_Decision : Type _) (Self_Draw : Type _)
   (Self_Settlement : Type _) (Self_Error : Type _) where
   decide : Self → Result ((core.result.Result Self_Decision Self_Error) ×
     Self)
-  trade : Self → Self_Decision → Result ((core.result.Result Unit
-    Self_Error) × Self)
   draw : Self → Self_Decision → Result ((core.result.Result Self_Draw
     Self_Error) × Self)
+  trade : Self → Self_Decision → Self_Draw → Result ((core.result.Result
+    Unit Self_Error) × Self)
   settle : Self → Self_Decision → Self_Draw → Result ((core.result.Result
     Self_Settlement Self_Error) × Self)
   close : Self → Self_Settlement → Result ((core.result.Result
@@ -232,14 +232,14 @@ def step_turn_in_place
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let (r1, turn2) ← TurnInst.trade turn1 val
+    let (r1, turn2) ← TurnInst.draw turn1 val
     let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
     match cf1 with
-    | core.ops.control_flow.ControlFlow.Continue _ =>
-      let (r2, turn3) ← TurnInst.draw turn2 val
+    | core.ops.control_flow.ControlFlow.Continue val1 =>
+      let (r2, turn3) ← TurnInst.trade turn2 val val1
       let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
       match cf2 with
-      | core.ops.control_flow.ControlFlow.Continue val1 =>
+      | core.ops.control_flow.ControlFlow.Continue _ =>
         let (r3, turn4) ← TurnInst.settle turn3 val val1
         let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf3 with
@@ -335,8 +335,38 @@ def
     let t1 ← PolicyInst.accounting reason
     ok (core.result.Result.Err t1, { self with book := t })
 
+/-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::trade]:
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 91:4-96:5
+    Visibility: public -/
+def
+  scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.trade
+  {B : Type _} {P : Type _} {Clause0_Level : Type _} {Clause0_Spending :
+  Type _} {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt :
+  Type _} {Clause0_Error : Type _} {Clause1_Choice : Type _} {Clause1_Record :
+  Type _} {Clause1_Error : Type _} (settlementBookInst :
+  scheduled.settlement.Book B Clause0_Level Clause0_Spending Clause0_Market
+  Clause0_Paid Clause0_Receipt Clause0_Error) (PolicyInst : scheduled.Policy P
+  B Clause0_Level Clause0_Spending Clause0_Market Clause0_Receipt Clause0_Error
+  Clause1_Choice Clause1_Record Clause1_Error)
+  (self : scheduled.AccountTurn B P)
+  (d : scheduled.Allocation Clause1_Choice Clause0_Level)
+  (draw : (Clause0_Spending × Clause1_Record × Clause0_Market)) :
+  Result ((core.result.Result Unit Clause1_Error) × (scheduled.AccountTurn B
+    P))
+  := do
+  let (t, _, _) := draw
+  let (r, t1) ←
+    scheduled.settlement.review settlementBookInst self.book self.month
+      d.level d.target t
+  match r with
+  | core.result.Result.Ok _ =>
+    ok (core.result.Result.Ok (), { self with book := t1 })
+  | core.result.Result.Err reason =>
+    let t2 ← PolicyInst.accounting reason
+    ok (core.result.Result.Err t2, { self with book := t1 })
+
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::draw]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 92:4-96:5
+    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 85:4-89:5
     Visibility: public -/
 def
   scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.draw
@@ -358,34 +388,6 @@ def
   let (market, t1) ← PolicyInst.market t self.month
   ok (core.result.Result.Ok (spending, record, market),
     { self with policy := t1 })
-
-/-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::trade]:
-    Source: 'crates/sim/src/runner/accounts/turn.rs', lines 85:4-90:5
-    Visibility: public -/
-def
-  scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.trade
-  {B : Type _} {P : Type _} {Clause0_Level : Type _} {Clause0_Spending :
-  Type _} {Clause0_Market : Type _} {Clause0_Paid : Type _} {Clause0_Receipt :
-  Type _} {Clause0_Error : Type _} {Clause1_Choice : Type _} {Clause1_Record :
-  Type _} {Clause1_Error : Type _} (settlementBookInst :
-  scheduled.settlement.Book B Clause0_Level Clause0_Spending Clause0_Market
-  Clause0_Paid Clause0_Receipt Clause0_Error) (PolicyInst : scheduled.Policy P
-  B Clause0_Level Clause0_Spending Clause0_Market Clause0_Receipt Clause0_Error
-  Clause1_Choice Clause1_Record Clause1_Error)
-  (self : scheduled.AccountTurn B P)
-  (d : scheduled.Allocation Clause1_Choice Clause0_Level) :
-  Result ((core.result.Result Unit Clause1_Error) × (scheduled.AccountTurn B
-    P))
-  := do
-  let (r, t) ←
-    scheduled.settlement.review settlementBookInst self.book self.month
-      d.level d.target
-  match r with
-  | core.result.Result.Ok _ =>
-    ok (core.result.Result.Ok (), { self with book := t })
-  | core.result.Result.Err reason =>
-    let t1 ← PolicyInst.accounting reason
-    ok (core.result.Result.Err t1, { self with book := t })
 
 /-- [monthly::scheduled::{impl monthly::Turn<monthly::scheduled::Allocation<Clause1_Choice, Clause0_Level>, (Clause0_Spending, Clause1_Record, Clause0_Market), (Clause0_Receipt, Clause1_Record, Clause0_Level), Clause1_Error> for monthly::scheduled::AccountTurn<B, P>}::decide]:
     Source: 'crates/sim/src/runner/accounts/turn.rs', lines 81:4-83:5
@@ -426,11 +428,11 @@ def
   decide :=
     scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.decide
     settlementBookInst PolicyInst
-  trade :=
-    scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.trade
-    settlementBookInst PolicyInst
   draw :=
     scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.draw
+    settlementBookInst PolicyInst
+  trade :=
+    scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.trade
     settlementBookInst PolicyInst
   settle :=
     scheduled.AccountTurn.Insts.MonthlyTurnAllocationTupleClause0_SpendingClause1_RecordClause0_MarketTupleClause0_ReceiptClause1_RecordClause0_LevelClause1_Error.settle

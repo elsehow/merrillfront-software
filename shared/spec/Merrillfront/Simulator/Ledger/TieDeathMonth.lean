@@ -406,7 +406,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (nostep : ∀ st sp, (law Rl.canada).atDeath st sp ≠ .stepUp)
     (counts : ∀ holding owners surv, (law Rl.canada).counts holding owners (Rl.person dead) surv = owners) :
     ∃ (s2 s4 s' : MState (Lots.inheritingSpec (W := W) (Z := Z) Rl pool) S) (paid : books.ledger.Payment),
-      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s m lv target =
+      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s m lv target sp =
         Result.ok (core.result.Result.Ok (), s) ∧
       monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s4 (C.report s2 paid)), s4) ∧
@@ -500,7 +500,7 @@ theorem death_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
   refine ⟨s2, s4, { s5 with shell := C.afterDeath s4 }, paid,
-    review_skipped I Lots.inheritingBI AI C s m lv target hin.no_review, hs, hclose, ⟨?_, ?_⟩, ?_,
+    review_skipped I Lots.inheritingBI AI C s m lv target sp hin.no_review, hs, hclose, ⟨?_, ?_⟩, ?_,
     hess.trans ess.symm, hflex.trans flex.symm, hfee.trans fee.symm, hext⟩
   · -- the cash side
     have xowed : (Merrillfront.step plans identical assess month law before h a o).1.owed =

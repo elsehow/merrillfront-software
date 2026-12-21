@@ -29,15 +29,16 @@ def thenPhase {S A B E : Type}
   | .Ok value => next value updated
   | .Err reason => .ok (.Err reason, updated)
 
-/-- The opening decision prices the trade. The draw sees the traded state;
-settlement receives the decision and draw, and close sees the settled state. -/
+/-- The opening decision prices the trade. The draw sees the opening state, before
+any trade; the trade receives the decision and the draw; settlement receives
+them both and sees the traded state, and close sees the settled state. -/
 def turn {S Decision Draw Settlement E : Type}
     (ops : monthly.Turn S Decision Draw Settlement E) (opening : S) :
     Result (TurnResult E × S) :=
   thenPhase (ops.decide opening) fun decision decided =>
-    thenPhase (ops.trade decided decision) fun _ traded =>
-      thenPhase (ops.draw traded decision) fun draw observed =>
-        thenPhase (ops.settle observed decision draw) fun settlement settled =>
+    thenPhase (ops.draw decided decision) fun draw observed =>
+      thenPhase (ops.trade observed decision draw) fun _ traded =>
+        thenPhase (ops.settle traded decision draw) fun settlement settled =>
           ops.close settled settlement
 
 section
@@ -57,15 +58,15 @@ theorem step_turn_in_place {S Decision Draw Settlement E : Type}
   cases decision <;> simp
   case Ok decision =>
     congr 1
-    funext traded
-    obtain ⟨trade, state⟩ := traded
-    cases trade <;> simp
-    case Ok =>
+    funext observed
+    obtain ⟨draw, state⟩ := observed
+    cases draw <;> simp
+    case Ok draw =>
       congr 1
-      funext observed
-      obtain ⟨draw, state⟩ := observed
-      cases draw <;> simp
-      case Ok draw =>
+      funext traded
+      obtain ⟨trade, state⟩ := traded
+      cases trade <;> simp
+      case Ok =>
         congr 1
         funext settled
         obtain ⟨settlement, state⟩ := settled
@@ -292,8 +293,8 @@ settlement and close certify the entries their respective operations applied. -/
 structure BookPhases {Decision Draw Settlement E : Type}
     (ops : monthly.Turn S Decision Draw Settlement E) : Prop where
   decide : ∀ s, Preserves journal.unchanged s (ops.decide s)
-  trade : ∀ s d, Preserves journal.appends s (ops.trade s d)
   draw : ∀ s d, Preserves journal.unchanged s (ops.draw s d)
+  trade : ∀ s d w, Preserves journal.appends s (ops.trade s d w)
   settle : ∀ s d w, Preserves journal.appends s (ops.settle s d w)
   close : ∀ s t, Preserves journal.appends s (ops.close s t)
 
@@ -304,13 +305,14 @@ theorem turn_appends {Decision Draw Settlement E : Type}
   apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (fun result after h =>
     journal.appends_of_unchanged (phases.decide opening result after h))
   intro decision decided
-  apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (phases.trade decided decision)
-  intro _ traded
   apply thenPhase_preserves (rel := journal.appends) journal.appends_trans (fun result after h =>
-    journal.appends_of_unchanged (phases.draw traded decision result after h))
+    journal.appends_of_unchanged (phases.draw decided decision result after h))
   intro draw observed
+  apply thenPhase_preserves (rel := journal.appends) journal.appends_trans
+    (phases.trade observed decision draw)
+  intro _ traded
   exact thenPhase_preserves (rel := journal.appends) journal.appends_trans
-    (phases.settle observed decision draw) (fun settlement settled => phases.close settled settlement)
+    (phases.settle traded decision draw) (fun settlement settled => phases.close settled settlement)
 
 /-- A funding phase that records the Lean withdrawal operations for a
 spending or tax bill certifies those entries. Its exact cash reduction is the

@@ -28,9 +28,10 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
         lot(Asset::Stock, 40., 24., 16.),
     ]);
     let mut observed = Vec::new();
-    // The January review sweeps $10 cash into bonds. Spending sells those
-    // bonds and 16 stock shares at $1. February can spend only the $30 that
-    // the 24 remaining shares grew to in January.
+    // The January budget reads the book before the month's trades. The
+    // review then sweeps $10 cash into bonds. Spending sells those bonds and
+    // 16 stock shares at $1. February can spend only the $30 that the 24
+    // remaining shares grew to in January.
     let months = run(
         &mut b,
         &mut observed,
@@ -53,8 +54,8 @@ fn scheduled_next_month_opens_from_the_spent_and_marked_lots() {
         },
         |_, book, month, _| {
             let spending = if month == 0 {
-                assert_eq!(book.balances()[0], [40., 10., 0.]);
-                assert_eq!(book.books[BOND].lot(0), (10., 10.));
+                assert_eq!(book.balances()[0], [40., 0., 10.]);
+                assert!(book.books[BOND].index.lots.is_empty());
                 spend(0., 20., 4., 2.)
             } else {
                 spend(0., 45., 7., 3.)
@@ -159,18 +160,27 @@ fn scheduled_review_refusal_keeps_earlier_postings_and_skips_later_phases() {
     )
     .unwrap();
     b.price[BOND] = 0.0000005;
+    // The budget and the market are drawn before the month's trades, once.
+    let mut drawn = Vec::new();
     let refused = run(
         &mut b,
-        &mut (),
+        &mut drawn,
         0..2,
         |_, _, month| {
             assert_eq!(month, 0);
             choose(0.)
         },
-        |_, _, _, _| -> (Spending, ()) { panic!("budget followed a refused review") },
-        |_, _| panic!("market followed a refused review"),
+        |drawn, _, month, _| -> (Spending, ()) {
+            drawn.push(("budget", month));
+            (spend(0., 0., 0., 0.), ())
+        },
+        |drawn, month| {
+            drawn.push(("market", month));
+            market(0.)
+        },
         |_, _, _, _| panic!("observer followed a refused review"),
     );
+    assert_eq!(drawn, [("budget", 0), ("market", 0)]);
     assert!(matches!(refused, Err(RunError::Accounting(error)) if error.contains("quantity")));
     assert!(b.books[STOCK].index.lots.is_empty());
     assert!(b.books[BOND].index.lots.is_empty());

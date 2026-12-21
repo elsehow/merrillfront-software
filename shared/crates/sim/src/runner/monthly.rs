@@ -4,7 +4,7 @@ use std::ops::{ControlFlow, Range};
 #[path = "accounts/turn.rs"]
 pub(crate) mod scheduled;
 
-/// A month's policy decision, trading, observations, settlement, and reporting.
+/// A month's policy decision, observations, trading, settlement, and reporting.
 pub trait Turn {
     type Decision;
     type Draw;
@@ -12,8 +12,8 @@ pub trait Turn {
     type Error;
 
     fn decide(&mut self) -> Result<Self::Decision, Self::Error>;
-    fn trade(&mut self, decision: &Self::Decision) -> Result<(), Self::Error>;
     fn draw(&mut self, decision: &Self::Decision) -> Result<Self::Draw, Self::Error>;
+    fn trade(&mut self, decision: &Self::Decision, draw: &Self::Draw) -> Result<(), Self::Error>;
     fn settle(
         &mut self,
         decision: Self::Decision,
@@ -29,8 +29,8 @@ pub fn step_turn<T: Turn>(mut turn: T) -> Result<ControlFlow<()>, T::Error> {
 
 pub(crate) fn step_turn_in_place<T: Turn>(turn: &mut T) -> Result<ControlFlow<()>, T::Error> {
     let decision = turn.decide()?;
-    turn.trade(&decision)?;
     let draw = turn.draw(&decision)?;
+    turn.trade(&decision, &draw)?;
     let settlement = turn.settle(decision, draw)?;
     turn.close(settlement)
 }
@@ -125,18 +125,22 @@ mod tests {
             Ok(3)
         }
 
-        fn trade(&mut self, decision: &Self::Decision) -> Result<(), Self::Error> {
+        fn draw(&mut self, decision: &Self::Decision) -> Result<Self::Draw, Self::Error> {
+            self.phases.push("draw");
+            Ok(decision + 4)
+        }
+
+        fn trade(
+            &mut self,
+            decision: &Self::Decision,
+            draw: &Self::Draw,
+        ) -> Result<(), Self::Error> {
             self.phases.push("trade");
-            assert_eq!(*decision, 3);
+            assert_eq!((*decision, *draw), (3, 7));
             if self.reject_trade {
                 return Err("trade refused");
             }
             Ok(())
-        }
-
-        fn draw(&mut self, decision: &Self::Decision) -> Result<Self::Draw, Self::Error> {
-            self.phases.push("draw");
-            Ok(decision + 4)
         }
 
         fn settle(
@@ -166,7 +170,7 @@ mod tests {
             })
         });
         assert_eq!(completed, Ok(1));
-        assert_eq!(phases, ["decide", "trade", "draw", "settle", "close"]);
+        assert_eq!(phases, ["decide", "draw", "trade", "settle", "close"]);
     }
 
     #[test]
@@ -180,6 +184,6 @@ mod tests {
             })
         });
         assert_eq!(completed, Err("trade refused"));
-        assert_eq!(phases, ["decide", "trade"]);
+        assert_eq!(phases, ["decide", "draw", "trade"]);
     }
 }

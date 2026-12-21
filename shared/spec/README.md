@@ -260,10 +260,11 @@ statistics across scenarios stay outside the spec.
     tax and annual household routing remain open.
 
 **15a. Monthly execution.** The [Rust runner](../crates/sim/src/runner/monthly.rs)
-orders the decision, opening trades, draw, settlement and close. A refusal
+orders the decision, draw, opening trades, settlement and close. A refusal
 ends the turn. A terminal month counts once, after settlement. [Scheduled accounts](../crates/sim/src/runner/accounts.rs)
 use this order. A scheduled policy reads the opening book, sets a target,
-then budgets against the reviewed book before the return is drawn. A branch
+then budgets against the same book, before the month's trades and before the
+return is drawn; the trades are given that spending. A branch
 keeps the original calendar and the pending tax bill.
 
 The [two-month comparison](../crates/sim/tests/monthly_account_routes.rs)

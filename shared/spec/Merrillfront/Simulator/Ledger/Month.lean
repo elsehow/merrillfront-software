@@ -301,7 +301,7 @@ noncomputable def modelBook (I : books.postings.Lots L) (BI : books.ledger.Beque
     (AI : books.ledger.Assessor A) (C : Conv M S Level Spending Market Paid Receipt E A) :
     settlement.Book (MState M S) Level Spending Market Paid Receipt E where
   reviews s m := Result.ok (C.reviews s m)
-  rebalance s m lv tg := do
+  rebalance s m lv tg _ := do
     let (r, s') ← reviewPhase I s (C.reviewArgs s m lv tg)
     match r with
     | core.result.Result.Ok fee => Result.ok (core.result.Result.Ok (),
@@ -371,7 +371,7 @@ theorem model_operations (I : books.postings.Lots L) (BI : books.ledger.Bequest 
   have self : ∀ b : MState M S, mjournal.appends b b := fun b =>
     mjournal_unchanged ⟨rfl, rfl⟩
   constructor
-  · intro b month level target v c h
+  · intro b month level target spending v c h
     simp only [modelBook] at h
     obtain ⟨⟨r, s'⟩, hrun, rest⟩ := bind_returned h
     have ap : mjournal.appends b s' := by

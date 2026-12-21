@@ -164,7 +164,7 @@ theorem first_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (hin : MonthIn I U BI AI C s m lv closing sp mk person year R plans month law before h a o
       u0 c0 u1 c1 f0 f1 fx pa) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Payment),
-      monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target =
+      monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target sp =
         Result.ok (core.result.Result.Ok (), s) ∧
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -293,13 +293,13 @@ theorem two_months [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J]
     (nostep : ∀ st sp, (law2 Rl.canada).atDeath st sp ≠ .stepUp)
     (counts : ∀ holding owners surv, (law2 Rl.canada).counts holding owners (Rl.person dead) surv = owners) :
     ∃ (s1 s4 s' : MState (Lots.inheritingSpec (W := W) (Z := Acct) Rl pool) S) (r1 r2 : Receipt),
-      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s m1 lv1 target1 =
+      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s m1 lv1 target1 sp1 =
         Result.ok (core.result.Result.Ok (), s) ∧
       monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s m1 lv1 sp1 mk1 =
         Result.ok (core.result.Result.Ok r1, s1) ∧
       monthly.scheduled.settlement.close (modelBook I Lots.inheritingBI AI C) s1 m1 closing1 false r1 =
         Result.ok (r1, s1) ∧
-      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s1 m2 lv2 target2 =
+      monthly.scheduled.settlement.review (modelBook I Lots.inheritingBI AI C) s1 m2 lv2 target2 sp2 =
         Result.ok (core.result.Result.Ok (), s1) ∧
       monthly.scheduled.settlement.settle (modelBook I Lots.inheritingBI AI C) s1 m2 lv2 sp2 mk2 =
         Result.ok (core.result.Result.Ok r2, s4) ∧

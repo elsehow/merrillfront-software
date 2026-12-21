@@ -1,8 +1,9 @@
 //! Run a scheduled account path through the same turn phases as an event path.
 //!
-//! The policy owns its observations and choices. It can read the opening book
-//! to set a target, then the reviewed book to set spending. Neither decision
-//! takes the month's realized returns. Only this module advances the ledger.
+//! The policy owns its observations and choices. It reads the opening book to
+//! set a target and then, before any of the month's trades, to set spending;
+//! the month's trades are given that spending. Neither decision takes the
+//! month's realized returns. Only this module advances the ledger.
 //! The account model in [`crate::account_ledger`]
 //! does not infer owners, account transfers at death or missing tax facts.
 
@@ -51,8 +52,17 @@ pub enum RunError<E> {
 }
 
 /// Review a target without advancing time, including on an opening-only quote.
+/// Nothing is spent, so the review is given no spending.
 pub fn review(mut book: &mut Ledger, month: usize, level: f64, target: f64) -> Result<(), String> {
-    settlement::review(&mut book, month, &level, &target)
+    let nothing = Spending {
+        income_tax: None,
+        wages: None,
+        income: 0.,
+        essential: 0.,
+        flexible: 0.,
+        extra: 0.,
+    };
+    settlement::review(&mut book, month, &level, &target, &nothing)
 }
 
 /// Run to the horizon, or stop after a complete month at the observer's request.
@@ -146,7 +156,14 @@ impl settlement::Book for &mut Ledger {
         Ledger::reviews(self, month)
     }
 
-    fn rebalance(&mut self, month: usize, level: &f64, target: &f64) -> Result<(), String> {
+    /// The review does not read the month's spending yet.
+    fn rebalance(
+        &mut self,
+        month: usize,
+        level: &f64,
+        target: &f64,
+        _: &Spending,
+    ) -> Result<(), String> {
         Ledger::rebalance(self, *target, *level, month)
     }
 

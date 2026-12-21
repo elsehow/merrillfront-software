@@ -14,6 +14,7 @@ pub(crate) trait Book {
         month: usize,
         level: &Self::Level,
         target: &Self::Level,
+        spending: &Self::Spending,
     ) -> Result<(), Self::Error>;
     fn record_wages(&mut self, month: usize, level: &Self::Level, spending: &Self::Spending);
     fn record_income(&mut self, level: &Self::Level, spending: &Self::Spending);
@@ -42,9 +43,10 @@ pub(crate) fn review<B: Book>(
     month: usize,
     level: &B::Level,
     target: &B::Level,
+    spending: &B::Spending,
 ) -> Result<(), B::Error> {
     if book.reviews(month) {
-        book.rebalance(month, level, target)?;
+        book.rebalance(month, level, target, spending)?;
     }
     Ok(())
 }

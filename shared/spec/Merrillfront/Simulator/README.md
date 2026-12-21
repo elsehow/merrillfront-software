@@ -33,7 +33,7 @@ summaries are outside the spec.
 ## The production monthly driver
 
 The [shared Rust driver](../../../crates/sim/src/runner/monthly.rs) passes
-state through decision, trade, draw, settlement and close in that order.
+state through decision, draw, trade, settlement and close in that order.
 [`MonthlyProof.lean`](Run/MonthlyProof.lean) proves this sequence against the
 Aeneas translation. If a phase returns a refusal, the driver keeps the
 state left by that phase and returns without calling another phase.
@@ -42,13 +42,14 @@ starts each callback from the previous callback's state and counts a
 completed month once even when its observer stops the run.
 
 The [scheduled account adapter](../../../crates/sim/src/runner/accounts.rs)
-uses the shared driver to review the opening allocation, budget against the
-reviewed book, draw returns, pay spending, apply growth and close the month.
+uses the shared driver to budget against the opening book, draw returns,
+review the opening allocation given the month's spending, pay spending, apply
+growth and close the month.
 Aeneas translates the [scheduled callback and its phases](../../../crates/sim/src/runner/accounts/turn.rs)
 along with the shared driver. [`Scheduled.lean`](Run/Scheduled.lean) proves
-that the callback passes the opening and reviewed books to allocation and
-budget respectively, samples the market after budget, and observes the closed
-receipt. Settlement records wages and income before payment and grows the
+that the callback passes the opening book to allocation and budget, samples
+the market after budget, gives the review the budget's spending and nothing
+else of the draw, and observes the closed receipt. Settlement records wages and income before payment and grows the
 book after successful payment. Close applies death postings before assessment
 and updates the terminal mark after assessment.
 

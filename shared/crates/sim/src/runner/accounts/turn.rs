@@ -82,17 +82,17 @@ impl<B: Book, P: Policy<B, B::Level, B::Spending, B::Market, B::Receipt, B::Erro
         self.policy.decide(&self.book, self.month)
     }
 
-    fn trade(&mut self, d: &Self::Decision) -> Result<(), Self::Error> {
-        match settlement::review(&mut self.book, self.month, &d.level, &d.target) {
-            Ok(()) => Ok(()),
-            Err(reason) => Err(P::accounting(reason)),
-        }
-    }
-
     fn draw(&mut self, d: &Self::Decision) -> Result<Self::Draw, Self::Error> {
         let (spending, record) = self.policy.budget(&self.book, self.month, &d.decision);
         let market = self.policy.market(self.month);
         Ok((spending, record, market))
+    }
+
+    fn trade(&mut self, d: &Self::Decision, draw: &Self::Draw) -> Result<(), Self::Error> {
+        match settlement::review(&mut self.book, self.month, &d.level, &d.target, &draw.0) {
+            Ok(()) => Ok(()),
+            Err(reason) => Err(P::accounting(reason)),
+        }
     }
 
     fn settle(

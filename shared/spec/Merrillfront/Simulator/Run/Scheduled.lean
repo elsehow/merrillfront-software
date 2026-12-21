@@ -20,8 +20,8 @@ variable (book : settlement.Book B Level Spending Market Paid Receipt BE)
 /-- Each ledger operation that takes a mutable book accounts for the postings
 it applied, including any prefix applied before its own refusal. -/
 structure BookOperations : Prop where
-  rebalance : ∀ b month level target,
-    Preserves journal.appends b (book.rebalance b month level target)
+  rebalance : ∀ b month level target spending,
+    Preserves journal.appends b (book.rebalance b month level target spending)
   wages : ∀ {b after month level spending},
     book.record_wages b month level spending = .ok after → journal.appends b after
   income : ∀ {b after level spending},
@@ -43,7 +43,8 @@ attribute [local simp] bind_tc_eq core.result.Result.Insts.CoreOpsTry.branch
 
 /-- A review uses the opening book, and a skipped review posts nothing. -/
 theorem review_appends (contracts : BookOperations journal book) (b : B) (month : Usize)
-    (level target : Level) : Preserves journal.appends b (settlement.review book b month level target) := by
+    (level target : Level) (spending : Spending) :
+    Preserves journal.appends b (settlement.review book b month level target spending) := by
   intro result closing returned
   unfold settlement.review at returned
   obtain ⟨reviews, _, ended⟩ := bind_returned returned
@@ -55,7 +56,7 @@ theorem review_appends (contracts : BookOperations journal book) (b : B) (month 
     obtain ⟨⟨response, after⟩, ran, ended⟩ := bind_returned ended
     have same : after = closing := by
       cases response <;> simp_all
-    exact same ▸ contracts.rebalance b month level target response after ran
+    exact same ▸ contracts.rebalance b month level target spending response after ran
 
 /-- A payment refusal returns the book left by payment. Successful payment
 is followed by growth, and the mark reads the resulting book. -/
@@ -110,25 +111,27 @@ theorem close_appends (contracts : BookOperations journal book) (b : B) (month :
 
 variable (policy : Policy P B Level Spending Market Receipt BE Choice Record E)
 
-/-- Allocation reads the opening book, budget reads the reviewed book, and
-market sampling follows budget. Settlement uses the opening level. The close
-uses the market's closing level before the observer sees the receipt. -/
+/-- Allocation and budget both read the opening book, before any of the month's
+trades, and market sampling follows budget. The review is given the budget's
+spending and nothing else of the draw. Settlement uses the opening level. The
+close uses the market's closing level before the observer sees the receipt. -/
 def phases : monthly.Turn (AccountTurn B P) (Allocation Choice Level)
     (Spending × Record × Market) (Receipt × Record × Level) E where
   decide := fun state => do
     let (choice, p') ← policy.decide state.policy state.book state.month
     .ok (choice, {state with policy := p'})
-  trade := fun state allocation => do
+  draw := fun state allocation => do
+    let ((spending, record), budgeted) ← policy.budget state.policy state.book state.month allocation.decision
+    let (market, sampled) ← policy.market budgeted state.month
+    .ok (.Ok (spending, record, market), {state with policy := sampled})
+  trade := fun state allocation (spending, _, _) => do
     let (traded, b') ← settlement.review book state.book state.month allocation.level allocation.target
+      spending
     match traded with
     | .Ok _ => .ok (.Ok (), {state with book := b'})
     | .Err reason =>
       let error ← policy.accounting reason
       .ok (.Err error, {state with book := b'})
-  draw := fun state allocation => do
-    let ((spending, record), budgeted) ← policy.budget state.policy state.book state.month allocation.decision
-    let (market, sampled) ← policy.market budgeted state.month
-    .ok (.Ok (spending, record, market), {state with policy := sampled})
   settle := fun state allocation (spending, record, market) => do
     let (paid, b') ← settlement.settle book state.book state.month allocation.level spending market
     match paid with
@@ -165,8 +168,15 @@ theorem bookPhases (contracts : BookOperations journal book) :
     rw [← same]
     exact ⟨rfl, rfl⟩
   · intro state allocation _ closing returned
+    obtain ⟨⟨⟨_, _⟩, _⟩, _, rest⟩ := bind_returned returned
+    obtain ⟨⟨_, _⟩, _, ended⟩ := bind_returned rest
+    have same := (Prod.mk.inj (Result.ok_injective ended)).2
+    rw [← same]
+    exact ⟨rfl, rfl⟩
+  · intro state allocation ⟨spending, _, _⟩ _ closing returned
     obtain ⟨⟨response, b'⟩, reviewed, rest⟩ := bind_returned returned
-    have appended := review_appends journal book contracts state.book state.month allocation.level allocation.target response b' reviewed
+    have appended := review_appends journal book contracts state.book state.month allocation.level
+      allocation.target spending response b' reviewed
     cases response with
     | Ok value =>
       rw [← (Prod.mk.inj (Result.ok_injective rest)).2]
@@ -175,12 +185,6 @@ theorem bookPhases (contracts : BookOperations journal book) :
       obtain ⟨_, _, ended⟩ := bind_returned rest
       rw [← (Prod.mk.inj (Result.ok_injective ended)).2]
       exact appended
-  · intro state allocation _ closing returned
-    obtain ⟨⟨⟨_, _⟩, _⟩, _, rest⟩ := bind_returned returned
-    obtain ⟨⟨_, _⟩, _, ended⟩ := bind_returned rest
-    have same := (Prod.mk.inj (Result.ok_injective ended)).2
-    rw [← same]
-    exact ⟨rfl, rfl⟩
   · intro state allocation ⟨spending, _, market⟩ _ closing returned
     obtain ⟨⟨response, b'⟩, settled, rest⟩ := bind_returned returned
     have appended := settle_appends journal book contracts state.book state.month allocation.level spending market response b' settled

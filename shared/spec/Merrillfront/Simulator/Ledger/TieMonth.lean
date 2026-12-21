@@ -342,8 +342,8 @@ theorem step_quiet_fee [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnu
 theorem review_skipped [DecidableEq J] [DecidableEq P] [DecidableEq Sec] {M : Spec J P Sec W N L}
     (I : books.postings.Lots L) (BI : books.ledger.Bequest L) (AI : books.ledger.Assessor A)
     (C : Conv M S Level Spending Market Paid Receipt E A) (s : MState M S) (m : Usize) (lv target : Level)
-    (none : C.reviews s m = false) :
-    monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target =
+    (sp : Spending) (none : C.reviews s m = false) :
+    monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target sp =
       Result.ok (core.result.Result.Ok (), s) := by
   simp [monthly.scheduled.settlement.review, modelBook, none]
 
@@ -484,7 +484,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     (hin : MonthIn I U BI AI C s m lv closing sp mk person year R plans month law before h a o
       u0 c0 u1 c1 f0 f1 fx pa) :
     ∃ (s2 s' : MState M S) (paid : books.ledger.Payment),
-      monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target =
+      monthly.scheduled.settlement.review (modelBook I BI AI C) s m lv target sp =
         Result.ok (core.result.Result.Ok (), s) ∧
       monthly.scheduled.settlement.settle (modelBook I BI AI C) s m lv sp mk =
         Result.ok (core.result.Result.Ok (C.receipt s' (C.report s2 paid)), s') ∧
@@ -514,7 +514,7 @@ theorem quiet_month [DecidableEq J] [DecidableEq P] [DecidableEq Sec] [FinEnum J
     hin.not_assessing hin.no_fresh_dues hin.no_sells hin.no_buys hin.no_transfers hin.no_fee
     hin.no_contributions hin.no_withdrawals hin.ordered hin.pays_early hin.payouts_late
   have fee := step_quiet_fee plans identical assess month law before h a o hin.no_fee
-  refine ⟨s2, s4, paid, review_skipped I BI AI C s m lv target hin.no_review, hs,
+  refine ⟨s2, s4, paid, review_skipped I BI AI C s m lv target sp hin.no_review, hs,
     close_skipped I BI AI C s4 m closing _ alive open_, ?_, ?_, hess.trans ess.symm, hflex.trans flex.symm,
     hfee.trans fee.symm, hext⟩
   · rw [eq]
