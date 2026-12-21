@@ -517,6 +517,12 @@ fn require(ok: bool, reason: &str) -> Result<(), String> {
     if ok { Ok(()) } else { Err(reason.into()) }
 }
 
+/// A symbol's own entry in the book: its fund weights and its company.
+type Entry<'a> = (
+    Option<&'a BTreeMap<String, AllocationWeight>>,
+    Option<&'a String>,
+);
+
 /// Company weights of one dollar of each symbol, and the target's, from the
 /// look-through itself, so the rule and the company review cannot disagree.
 ///
@@ -539,7 +545,40 @@ fn look(projection: &ProjectionRequest, symbols: &BTreeSet<Symbol>) -> Result<Lo
         by_symbol: BTreeMap::new(),
         target: vec![],
     };
+    // A dollar of one symbol projects to the companies of its own entry and
+    // of the target fund's, so after the whole book has been read once, each
+    // symbol is projected with only those two entries: the same rows.
+    unit.holdings = vec![];
+    project(&unit).map_err(|e| e.to_string())?;
+    let book = std::mem::take(&mut unit.book.funds);
+    let direct = std::mem::take(&mut unit.book.direct);
+    let coverage = std::mem::take(&mut unit.book.fund_coverage);
+    let entry = |unit: &mut ProjectionRequest, symbol: &Symbol| {
+        if let Some(weights) = book.get(symbol) {
+            unit.book.funds.insert(symbol.clone(), weights.clone());
+        }
+        if let Some(company) = direct.get(symbol) {
+            unit.book.direct.insert(symbol.clone(), company.clone());
+        }
+        if let Some(facts) = coverage.get(symbol) {
+            unit.book
+                .fund_coverage
+                .insert(symbol.clone(), facts.clone());
+        }
+    };
+    let target_fund = unit.target_fund.clone();
+    entry(&mut unit, &target_fund);
+    // Symbols with no coverage facts and the same entry, or none, project to
+    // the same rows; each such entry is projected once.
+    let mut seen: BTreeMap<Entry, Weights> = BTreeMap::new();
     for (count, symbol) in symbols.iter().enumerate() {
+        let key = (!coverage.contains_key(symbol)).then(|| (book.get(symbol), direct.get(symbol)));
+        if let Some(weights) = key.and_then(|key| seen.get(&key)) {
+            found.by_symbol.insert(symbol.clone(), weights.clone());
+            continue;
+        }
+        let mut unit = unit.clone();
+        entry(&mut unit, symbol);
         unit.holdings = vec![MarkedHolding {
             symbol: symbol.clone(),
             asset_class: AssetClass::Equity,
@@ -558,6 +597,9 @@ fn look(projection: &ProjectionRequest, symbols: &BTreeSet<Symbol>) -> Result<Lo
             if count == 0 && row.target_usd.amount() != Decimal::ZERO {
                 found.target.push((at, row.target_usd.amount() / equity));
             }
+        }
+        if let Some(key) = key {
+            seen.insert(key, weights.clone());
         }
         found.by_symbol.insert(symbol.clone(), weights);
     }
@@ -665,9 +707,10 @@ struct Run<'a> {
     held: &'a [Held],
     /// Positions in `held` of each direct stock's lots, closest to cost first.
     direct: &'a BTreeMap<Symbol, Vec<usize>>,
-    /// Positions in `held` of each fund's lots (stocks that are not held
-    /// directly), in ascending order.
-    funds: &'a BTreeMap<Symbol, Vec<usize>>,
+    /// Positions in `held` of the lots of funds (stocks that are not held
+    /// directly), in ascending order, by the funds' company weights: funds
+    /// that look through to the same companies remove the same excess.
+    funds: &'a BTreeMap<&'a Weights, Vec<usize>>,
     buy: &'a Weights,
     household: Decimal,
     /// Stock dollars the band asks to sell (above the band).
@@ -806,8 +849,8 @@ impl<'a> Run<'a> {
         // Only the lots of a fund whose rate reaches the floor are visited. No
         // two candidates tie on the whole of `cheapest`'s order, so the order
         // they are found in does not matter.
-        for (symbol, lots) in self.funds {
-            let removes = rate(symbol);
+        for (weights, lots) in self.funds {
+            let removes = excess_in(weights) - replaced;
             if removes < floor {
                 continue;
             }
@@ -2135,10 +2178,13 @@ fn choose(
     for lots in direct.values_mut() {
         lots.sort_by(|a, b| held[*a].cost.cmp(&held[*b].cost).then(a.cmp(b)));
     }
-    let mut funds: BTreeMap<Symbol, Vec<usize>> = BTreeMap::new();
+    let mut funds: BTreeMap<&Weights, Vec<usize>> = BTreeMap::new();
     for (at, lot) in held.iter().enumerate() {
         if lot.company.is_none() {
-            funds.entry(lot.symbol.clone()).or_default().push(at);
+            funds
+                .entry(&look.by_symbol[&lot.symbol])
+                .or_default()
+                .push(at);
         }
     }
 

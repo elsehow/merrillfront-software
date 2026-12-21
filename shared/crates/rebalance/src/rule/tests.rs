@@ -3699,3 +3699,89 @@ fn the_net_of_a_gross_is_what_the_proved_withdrawal_leaves_and_gross_for_meets_i
     }
     assert_eq!(10u128.pow(RATE_PLACES), postings::RATE);
 }
+
+#[test]
+fn each_symbols_look_through_is_its_own_projection_on_the_whole_book() {
+    // Funds with their own entries, funds sharing an entry, stocks held
+    // directly, and a symbol the book does not know, at stock shares of none,
+    // some and all: each symbol's weights, and the target's, are those of a
+    // dollar of it projected on the whole book.
+    let value = request(json!([]), json!([]));
+    let mut projection: ProjectionRequest =
+        serde_json::from_value(value["projection"].clone()).unwrap();
+    for (symbol, weights) in [
+        ("TWIN", json!({"co:c": "1"})),
+        ("POOL1", json!({"co:a": "0.25", "co:d": "0.5"})),
+        ("POOL2", json!({"co:a": "0.25", "co:d": "0.5"})),
+        ("POOL3", json!({"co:a": "0.25", "co:d": "0.5"})),
+    ] {
+        projection.book.funds.insert(
+            Symbol::new(symbol),
+            serde_json::from_value(weights).unwrap(),
+        );
+    }
+    projection
+        .book
+        .direct
+        .insert(Symbol::new("BBB"), "co:e".into());
+    let symbols: BTreeSet<Symbol> = [
+        "WORLD", "EAST", "TWIN", "POOL1", "POOL2", "POOL3", "AAA", "BBB", "ZZZ",
+    ]
+    .into_iter()
+    .map(Symbol::new)
+    .collect();
+    for equity in ["0", "0.35", "1"] {
+        let mut projection = projection.clone();
+        projection.allocation.equity = AllocationWeight::new(d(equity)).unwrap();
+        projection.allocation.bond = AllocationWeight::new(Decimal::ONE - d(equity)).unwrap();
+        let found = look(&projection, &symbols).unwrap();
+        let mut unit = projection.clone();
+        let scale = if equity == "0" {
+            Decimal::ONE
+        } else {
+            d(equity)
+        };
+        if equity == "0" {
+            unit.allocation.equity = AllocationWeight::new(Decimal::ONE).unwrap();
+            unit.allocation.bond = AllocationWeight::zero();
+        }
+        for (count, symbol) in symbols.iter().enumerate() {
+            unit.holdings = vec![MarkedHolding {
+                symbol: symbol.clone(),
+                asset_class: AssetClass::Equity,
+                value_usd: Currency::new(Decimal::ONE),
+            }];
+            let one = project(&unit).unwrap();
+            let name = |at: usize| found.names[at].clone();
+            let weights: Vec<(String, Decimal)> = found.by_symbol[symbol]
+                .iter()
+                .map(|(at, w)| (name(*at), *w))
+                .collect();
+            let expected: Vec<(String, Decimal)> = one
+                .companies
+                .iter()
+                .filter(|(_, row)| row.actual_usd.amount() != Decimal::ZERO)
+                .map(|(company, row)| (company.clone(), row.actual_usd.amount()))
+                .collect();
+            assert_eq!(weights, expected, "{symbol:?} at {equity}");
+            if count == 0 {
+                let target: Vec<(String, Decimal)> =
+                    found.target.iter().map(|(at, w)| (name(*at), *w)).collect();
+                let expected: Vec<(String, Decimal)> = one
+                    .companies
+                    .iter()
+                    .filter(|(_, row)| row.target_usd.amount() != Decimal::ZERO)
+                    .map(|(company, row)| (company.clone(), row.target_usd.amount() / scale))
+                    .collect();
+                assert_eq!(target, expected, "target at {equity}");
+            }
+        }
+    }
+    // A book the whole projection refuses is refused, whatever the symbols.
+    let mut bad = projection.clone();
+    bad.book.funds.insert(
+        Symbol::new("AAA"),
+        BTreeMap::from([("co:a".into(), AllocationWeight::new(Decimal::ONE).unwrap())]),
+    );
+    assert!(look(&bad, &BTreeSet::from([Symbol::new("WORLD")])).is_err());
+}
