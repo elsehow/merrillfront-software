@@ -55,7 +55,6 @@ pub mod returns;
 pub mod schedule;
 pub mod treaty;
 pub mod us;
-pub mod us_elections;
 
 /// `a - b`, or nothing if `b` is more: the specification's subtraction.
 pub fn sub(a: u128, b: u128) -> u128 {

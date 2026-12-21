@@ -1025,20 +1025,8 @@ invented figures.
   `US.CreditLimit.credit_le` proves that when groups fit the return, the
   regular credit stays within taxes paid and protects tax on domestic
   income. The caller must form these groups after allocating expenses,
-  losses and tax. The [regular credit calculation](#us-elections-with-explicit-evidence)
-  accepts these groups. The household engine still allocates taxable income
+  losses and tax. The household engine still allocates taxable income
   in proportion to gross income.
-* **Elections.** `US/Elections.lean` covers the regular and minimum tax
-  before credits for a worker excluding qualifying foreign wages under
-  §911. The 2026 ceiling is $132,900 prorated by qualifying days (Rev.
-  Proc. 2025-32 §3.39). The excluded amount occupies the lower bands and
-  remains in modified income for the NIIT. This assumes no associated
-  disallowed deductions. The annual engine still needs the eligibility,
-  election and the allocation of uncreditable tax under §911(d)(6).
-  The election to claim up to $300 ($600 joint) without the limit (Pub.
-  514) remains open. Canada's 20(11) deduction is taken as claimed,
-  as the tax over 15% is never creditable. Which elections serve a household
-  best is for an optimizer, not the spec.
 * **Other countries.** `Canada/ByCountry.lean` applies ITA s. 126(1)
   and BC ITA s. 4.71 to separate net qualifying amounts and non-business
   taxes for each country. The federal credit reduces the tax available in
@@ -1051,9 +1039,7 @@ invented figures.
 * **Deductions.** A US return takes the standard deduction and the §219
   deduction, and apportions them to each category by gross income (Form 1116,
   lines 3a to 3g; `US.bears`), as Pub. 514's Example 2 apportions its
-  itemized deductions. The separate §63 calculation in `US/Elections.lean`
-  accepts allowed regular and minimum tax deductions and removes the
-  nonitemizer gift allowance. The caller supplies both amounts. The
+  itemized deductions. The
   annual engine has no deduction of foreign income taxes (`US.Relief.deducted`), which needs the
   return to itemize (§63(e)); `Relief` stands beside the return.
 
@@ -2048,28 +2034,6 @@ they take, so the adapter that read it for the rebalancer's repricing was
 removed. Routing these inputs from monthly household events, the preceding
 return's tax reassessment, the estate's provincial return and treaty
 settlement on the new claims remain open.
-
-### US elections with explicit evidence
-
-The US election assessment uses 2026 figures and nominal
-USD cents. An effective §911 election gives one qualified worker's eligible
-wages and qualifying days. An optional §63 election supplies the allowed
-itemized deductions separately for regular and minimum tax. The supported
-income is wages, taxable interest, qualified dividends and standard-rate
-long-term securities gains. The assessment prorates the exclusion, applies
-regular and minimum-tax stacking and uses original AGI for the NIIT
-calculation. It reports tax before foreign credits. Eligibility, housing
-exclusions, §911(d)(6) allocations and routing from monthly household events remain open.
-
-The regular credit limit assessment uses supplied 2026 worldwide ordinary and preferred
-taxable amounts and vetted limitation groups. It reassigns high-taxed groups
-with their tax, applies §904(b) to the numerator and denominator unless an
-eligible election out is supplied, and applies the regular current-year
-credit limit. It supports the model's passive and general categories and
-its US, Canadian and treaty-resourced sources. Group formation, loss and
-expense allocation, disallowed tax, §911 interactions, AMT credits and
-carryovers remain outside this assessment.
-[Proof of the extracted election and credit calculations](Engine/Proof/USElections.lean).
 
 ## Schedules
 

@@ -53,7 +53,7 @@ def schedule.rate_of
   i / 1000000#u128
 
 /-- [taxes::sub]:
-    Source: 'src/lib.rs', lines 61:0-67:1
+    Source: 'src/lib.rs', lines 60:0-66:1
     Visibility: public -/
 def sub (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a < b
@@ -151,7 +151,7 @@ def canada.lowest (p : canada.Part) : Result Std.U128 := do
   else ok p.schedule.top
 
 /-- [taxes::min]:
-    Source: 'src/lib.rs', lines 79:0-85:1
+    Source: 'src/lib.rs', lines 78:0-84:1
     Visibility: public -/
 def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -159,7 +159,7 @@ def min (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   else ok b
 
 /-- [taxes::div]:
-    Source: 'src/lib.rs', lines 71:0-77:1
+    Source: 'src/lib.rs', lines 70:0-76:1
     Visibility: public -/
 def div (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if b = 0#u128
@@ -742,7 +742,7 @@ def canada.minimum_amount
   i11 / 1000000#u128
 
 /-- [taxes::max]:
-    Source: 'src/lib.rs', lines 87:0-93:1
+    Source: 'src/lib.rs', lines 86:0-92:1
     Visibility: public -/
 def max (a : Std.U128) (b : Std.U128) : Result Std.U128 := do
   if a <= b
@@ -891,7 +891,7 @@ def canada.return_tax
   i2 + i3
 
 /-- [taxes::Kind]
-    Source: 'src/lib.rs', lines 115:0-122:1
+    Source: 'src/lib.rs', lines 114:0-121:1
     Visibility: public -/
 @[discriminant isize]
 inductive Kind where
@@ -1150,7 +1150,7 @@ def holding.days_in
              else ok 31#u128
 
 /-- [taxes::Date]
-    Source: 'src/lib.rs', lines 218:0-222:1
+    Source: 'src/lib.rs', lines 217:0-221:1
     Visibility: public -/
 structure Date where
   year : Std.U128
@@ -1235,7 +1235,7 @@ def holding.inherited_holding_start (death : Date) : Result (Option Date) := do
          ok (some d)
 
 /-- [taxes::to_nat]:
-    Source: 'src/lib.rs', lines 96:0-102:1
+    Source: 'src/lib.rs', lines 95:0-101:1
     Visibility: public -/
 def to_nat (gain : Std.I128) : Result Std.U128 := do
   if gain > 0#i128
@@ -1243,7 +1243,7 @@ def to_nat (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::loss]:
-    Source: 'src/lib.rs', lines 105:0-111:1
+    Source: 'src/lib.rs', lines 104:0-110:1
     Visibility: public -/
 def loss (gain : Std.I128) : Result Std.U128 := do
   if gain < 0#i128
@@ -1252,7 +1252,7 @@ def loss (gain : Std.I128) : Result Std.U128 := do
   else ok 0#u128
 
 /-- [taxes::Source]
-    Source: 'src/lib.rs', lines 126:0-130:1
+    Source: 'src/lib.rs', lines 125:0-129:1
     Visibility: public -/
 @[discriminant isize]
 inductive Source where
@@ -1261,7 +1261,7 @@ inductive Source where
 | Resourced : Source
 
 /-- [taxes::kind_index]:
-    Source: 'src/lib.rs', lines 133:0-142:1
+    Source: 'src/lib.rs', lines 132:0-141:1
     Visibility: public -/
 def kind_index (k : Kind) : Result Std.U8 := do
   match k with
@@ -1273,7 +1273,7 @@ def kind_index (k : Kind) : Result Std.U8 := do
   | Kind.Benefits => ok 5#u8
 
 /-- [taxes::same_kind]:
-    Source: 'src/lib.rs', lines 145:0-147:1
+    Source: 'src/lib.rs', lines 144:0-146:1
     Visibility: public -/
 def same_kind (a : Kind) (b : Kind) : Result Bool := do
   let i ← kind_index a
@@ -1281,7 +1281,7 @@ def same_kind (a : Kind) (b : Kind) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::source_index]:
-    Source: 'src/lib.rs', lines 150:0-156:1
+    Source: 'src/lib.rs', lines 149:0-155:1
     Visibility: public -/
 def source_index (s : Source) : Result Std.U8 := do
   match s with
@@ -1290,7 +1290,7 @@ def source_index (s : Source) : Result Std.U8 := do
   | Source.Resourced => ok 2#u8
 
 /-- [taxes::same_source]:
-    Source: 'src/lib.rs', lines 159:0-161:1
+    Source: 'src/lib.rs', lines 158:0-160:1
     Visibility: public -/
 def same_source (a : Source) (b : Source) : Result Bool := do
   let i ← source_index a
@@ -1298,7 +1298,7 @@ def same_source (a : Source) (b : Source) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::PerSource]
-    Source: 'src/lib.rs', lines 165:0-169:1
+    Source: 'src/lib.rs', lines 164:0-168:1
     Visibility: public -/
 structure PerSource (T : Type _) where
   us : T
@@ -1306,7 +1306,7 @@ structure PerSource (T : Type _) where
   resourced : T
 
 /-- [taxes::at]:
-    Source: 'src/lib.rs', lines 172:0-178:1
+    Source: 'src/lib.rs', lines 171:0-177:1
     Visibility: public -/
 def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   match s with
@@ -1315,20 +1315,20 @@ def «at» {T : Type _} (x : PerSource T) (s : Source) : Result T := do
   | Source.Resourced => ok x.resourced
 
 /-- [taxes::nothing]:
-    Source: 'src/lib.rs', lines 181:0-187:1
+    Source: 'src/lib.rs', lines 180:0-186:1
     Visibility: public -/
 def nothing : Result (PerSource Std.U128) := do
   ok { us := 0#u128, canada := 0#u128, resourced := 0#u128 }
 
 /-- [taxes::all_sources]:
-    Source: 'src/lib.rs', lines 190:0-192:1
+    Source: 'src/lib.rs', lines 189:0-191:1
     Visibility: public -/
 def all_sources (x : PerSource Std.U128) : Result Std.U128 := do
   let i ← x.us + x.canada
   i + x.resourced
 
 /-- [taxes::Income]
-    Source: 'src/lib.rs', lines 197:0-204:1
+    Source: 'src/lib.rs', lines 196:0-203:1
     Visibility: public -/
 structure Income where
   wages : PerSource Std.U128
@@ -1339,7 +1339,7 @@ structure Income where
   benefits : PerSource Std.U128
 
 /-- [taxes::income_total]:
-    Source: 'src/lib.rs', lines 207:0-214:1
+    Source: 'src/lib.rs', lines 206:0-213:1
     Visibility: public -/
 def income_total (i : Income) : Result Std.U128 := do
   let i1 ← all_sources i.wages
@@ -1355,7 +1355,7 @@ def income_total (i : Income) : Result Std.U128 := do
   i9 + i10
 
 /-- [taxes::Wrapper]
-    Source: 'src/lib.rs', lines 226:0-235:1
+    Source: 'src/lib.rs', lines 225:0-234:1
     Visibility: public -/
 @[discriminant isize]
 inductive Wrapper where
@@ -1369,7 +1369,7 @@ inductive Wrapper where
 | Governmental : Wrapper
 
 /-- [taxes::wrapper_index]:
-    Source: 'src/lib.rs', lines 238:0-249:1
+    Source: 'src/lib.rs', lines 237:0-248:1
     Visibility: public -/
 def wrapper_index (w : Wrapper) : Result Std.U8 := do
   match w with
@@ -1383,7 +1383,7 @@ def wrapper_index (w : Wrapper) : Result Std.U8 := do
   | Wrapper.Governmental => ok 7#u8
 
 /-- [taxes::same_wrapper]:
-    Source: 'src/lib.rs', lines 252:0-254:1
+    Source: 'src/lib.rs', lines 251:0-253:1
     Visibility: public -/
 def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   let i ← wrapper_index a
@@ -1391,7 +1391,7 @@ def same_wrapper (a : Wrapper) (b : Wrapper) : Result Bool := do
   ok (i = i1)
 
 /-- [taxes::Shelters]
-    Source: 'src/lib.rs', lines 258:0-267:1
+    Source: 'src/lib.rs', lines 257:0-266:1
     Visibility: public -/
 structure Shelters where
   ordinary : Bool
@@ -1404,7 +1404,7 @@ structure Shelters where
   governmental : Bool
 
 /-- [taxes::shelters]:
-    Source: 'src/lib.rs', lines 270:0-281:1
+    Source: 'src/lib.rs', lines 269:0-280:1
     Visibility: public -/
 def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   match w with
@@ -1418,7 +1418,7 @@ def shelters (s : Shelters) (w : Wrapper) : Result Bool := do
   | Wrapper.Governmental => ok s.governmental
 
 /-- [taxes::Program]
-    Source: 'src/lib.rs', lines 285:0-289:1
+    Source: 'src/lib.rs', lines 284:0-288:1
     Visibility: public -/
 @[discriminant isize]
 inductive Program where
@@ -1427,7 +1427,7 @@ inductive Program where
 | Oas : Program
 
 /-- [taxes::Item]
-    Source: 'src/lib.rs', lines 293:0-302:1
+    Source: 'src/lib.rs', lines 292:0-301:1
     Visibility: public -/
 @[discriminant isize]
 inductive Item where
@@ -1439,14 +1439,14 @@ inductive Item where
 | QualifyingTopUp : Item
 
 /-- [taxes::Deferral]
-    Source: 'src/lib.rs', lines 306:0-309:1
+    Source: 'src/lib.rs', lines 305:0-308:1
     Visibility: public -/
 structure Deferral where
   plan : Std.Usize
   amount : Std.U128
 
 /-- [taxes::Gift]
-    Source: 'src/lib.rs', lines 314:0-317:1
+    Source: 'src/lib.rs', lines 313:0-316:1
     Visibility: public -/
 @[discriminant isize]
 inductive Gift where
@@ -1454,7 +1454,7 @@ inductive Gift where
 | Securities : Std.I128 → Gift
 
 /-- [taxes::Flow]
-    Source: 'src/lib.rs', lines 321:0-327:1
+    Source: 'src/lib.rs', lines 320:0-326:1
     Visibility: public -/
 @[discriminant isize]
 inductive Flow where
@@ -1465,7 +1465,7 @@ inductive Flow where
 | Given : Gift → Flow
 
 /-- [taxes::Payment]
-    Source: 'src/lib.rs', lines 331:0-337:1
+    Source: 'src/lib.rs', lines 330:0-336:1
     Visibility: public -/
 structure Payment where
   person : Std.Usize
@@ -1475,7 +1475,7 @@ structure Payment where
   flow : Flow
 
 /-- [taxes::Realized]
-    Source: 'src/lib.rs', lines 342:0-346:1
+    Source: 'src/lib.rs', lines 341:0-345:1
     Visibility: public -/
 structure Realized where
   date : Date
@@ -1483,7 +1483,7 @@ structure Realized where
   gain : Std.I128
 
 /-- [taxes::Status]
-    Source: 'src/lib.rs', lines 350:0-356:1
+    Source: 'src/lib.rs', lines 349:0-355:1
     Visibility: public -/
 structure Status where
   us_citizen : Bool
@@ -1493,7 +1493,7 @@ structure Status where
   common_law : Bool
 
 /-- [taxes::Facts]
-    Source: 'src/lib.rs', lines 360:0-364:1
+    Source: 'src/lib.rs', lines 359:0-363:1
     Visibility: public -/
 structure Facts where
   member : Bool
@@ -1501,14 +1501,14 @@ structure Facts where
   status : Status
 
 /-- [taxes::Legal]
-    Source: 'src/lib.rs', lines 369:0-372:1
+    Source: 'src/lib.rs', lines 368:0-371:1
     Visibility: public -/
 structure Legal where
   taxes : Bool
   spouse : Option Std.Usize
 
 /-- [taxes::copy_list]: loop body 0:
-    Source: 'src/lib.rs', lines 378:4-381:5
+    Source: 'src/lib.rs', lines 377:4-380:5
     Visibility: public -/
 @[rust_loop_body]
 def copy_list_loop.body
@@ -1527,7 +1527,7 @@ def copy_list_loop.body
   else ok (done out)
 
 /-- [taxes::copy_list]: loop 0:
-    Source: 'src/lib.rs', lines 378:4-381:5
+    Source: 'src/lib.rs', lines 377:4-380:5
     Visibility: public -/
 @[rust_loop]
 def copy_list_loop
@@ -1539,7 +1539,7 @@ def copy_list_loop
     (out, i)
 
 /-- [taxes::copy_list]:
-    Source: 'src/lib.rs', lines 375:0-383:1
+    Source: 'src/lib.rs', lines 374:0-382:1
     Visibility: public -/
 @[reducible]
 def copy_list
@@ -1547,7 +1547,7 @@ def copy_list
   copy_list_loop v (alloc.vec.Vec.new Std.U128) 0#usize
 
 /-- [taxes::list_sum]:
-    Source: 'src/lib.rs', lines 386:0-392:1
+    Source: 'src/lib.rs', lines 385:0-391:1
     Visibility: public -/
 def list_sum
   (v : alloc.vec.Vec Std.U128) (i : Std.Usize) : Result Std.U128 := do
@@ -8971,234 +8971,5 @@ def returns.settle
 def returns.assess (input : returns.Input) : Result returns.Assessed := do
   let r ← returns.assemble input
   returns.settle input r
-
-/-- [taxes::us_elections::Deductions]
-    Source: 'src/us_elections.rs', lines 8:0-11:1
-    Visibility: public -/
-@[discriminant isize]
-inductive us_elections.Deductions where
-| Standard : us_elections.Deductions
-| Itemized : Std.U128 → Std.U128 → us_elections.Deductions
-
-/-- [taxes::us_elections::{impl core::clone::Clone for taxes::us_elections::Deductions}::clone]:
-    Source: 'src/us_elections.rs', lines 7:9-7:14
-    Visibility: public -/
-def us_elections.Deductions.Insts.CoreCloneClone.clone
-  (self : us_elections.Deductions) : Result us_elections.Deductions := do
-  ok self
-
-/-- Trait implementation: [taxes::us_elections::{impl core::clone::Clone for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:9-7:14 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreCloneClone : core.clone.Clone
-  us_elections.Deductions := {
-  clone := us_elections.Deductions.Insts.CoreCloneClone.clone
-}
-
-/-- Trait implementation: [taxes::us_elections::{impl core::marker::Copy for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:16-7:20 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreMarkerCopy : core.marker.Copy
-  us_elections.Deductions := {
-  cloneInst := us_elections.Deductions.Insts.CoreCloneClone
-}
-
-/-- [taxes::us_elections::{impl core::fmt::Debug for taxes::us_elections::Deductions}::fmt]:
-    Source: 'src/us_elections.rs', lines 7:22-7:27
-    Visibility: public -/
-def us_elections.Deductions.Insts.CoreFmtDebug.fmt
-  (self : us_elections.Deductions) (f : core.fmt.Formatter) :
-  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
-  := do
-  match self with
-  | us_elections.Deductions.Standard =>
-    core.fmt.Formatter.write_str f (toStr "Standard")
-  | us_elections.Deductions.Itemized __self_0 __self_1 =>
-    let __self_01 := Dyn.mk _ core.fmt.DebugU128 __self_0
-    let __self_11 :=
-      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU128) __self_1
-    core.fmt.Formatter.debug_struct_field2_finish f (toStr
-      "Itemized regular minimum") __self_01 __self_11
-
-/-- Trait implementation: [taxes::us_elections::{impl core::fmt::Debug for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:22-7:27 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreFmtDebug : core.fmt.Debug
-  us_elections.Deductions := {
-  fmt := us_elections.Deductions.Insts.CoreFmtDebug.fmt
-}
-
-/-- [taxes::us_elections::{impl core::cmp::PartialEq<taxes::us_elections::Deductions> for taxes::us_elections::Deductions}::eq]:
-    Source: 'src/us_elections.rs', lines 7:29-7:38
-    Visibility: public -/
-def us_elections.Deductions.Insts.CoreCmpPartialEqDeductions.eq
-  (self : us_elections.Deductions) (other : us_elections.Deductions) :
-  Result Bool
-  := do
-  let self1 := read_discriminant self
-  let other1 := read_discriminant other
-  if self1 = other1
-  then
-    match self with
-    | us_elections.Deductions.Standard => ok true
-    | us_elections.Deductions.Itemized __self_0 __self_1 =>
-      match other with
-      | us_elections.Deductions.Standard => ok true
-      | us_elections.Deductions.Itemized __arg1_0 __arg1_1 =>
-        let b ← lift (core.cmp.impls.PartialEqU128.eq __self_0 __arg1_0)
-        if b
-        then lift (core.cmp.impls.PartialEqU128.eq __self_1 __arg1_1)
-        else ok false
-  else ok false
-
-/-- Trait implementation: [taxes::us_elections::{impl core::cmp::PartialEq<taxes::us_elections::Deductions> for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:29-7:38 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreCmpPartialEqDeductions :
-  core.cmp.PartialEq us_elections.Deductions us_elections.Deductions := {
-  eq := us_elections.Deductions.Insts.CoreCmpPartialEqDeductions.eq
-}
-
-/-- Trait implementation: [taxes::us_elections::{impl core::marker::StructuralPartialEq for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:29-7:38 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreMarkerStructuralPartialEq :
-  core.marker.StructuralPartialEq us_elections.Deductions := {
-}
-
-/-- [taxes::us_elections::{impl core::cmp::Eq for taxes::us_elections::Deductions}::assert_fields_are_eq]:
-    Source: 'src/us_elections.rs', lines 7:40-7:42
-    Visibility: public -/
-def us_elections.Deductions.Insts.CoreCmpEq.assert_fields_are_eq
-  (self : us_elections.Deductions) : Result Unit := do
-  ok ()
-
-/-- Trait implementation: [taxes::us_elections::{impl core::cmp::Eq for taxes::us_elections::Deductions}]
-    Source: 'src/us_elections.rs', lines 7:40-7:42 -/
-@[reducible]
-def us_elections.Deductions.Insts.CoreCmpEq : core.cmp.Eq
-  us_elections.Deductions := {
-  partialEqInst := us_elections.Deductions.Insts.CoreCmpPartialEqDeductions
-  assert_fields_are_eq :=
-    us_elections.Deductions.Insts.CoreCmpEq.assert_fields_are_eq
-}
-
-/-- [taxes::us_elections::excluded_2026]:
-    Source: 'src/us_elections.rs', lines 14:0-16:1
-    Visibility: public -/
-def us_elections.excluded_2026
-  (wages : Std.U128) (days : Std.U128) : Result Std.U128 := do
-  let i ← 13290000#u128 * days
-  let i1 ← i / 365#u128
-  min wages i1
-
-/-- [taxes::us_elections::bases]:
-    Source: 'src/us_elections.rs', lines 19:0-45:1
-    Visibility: public -/
-def us_elections.bases
-  (y : us.Figures) (f : us.Filing) (t : us.Totals)
-  (deductions : us_elections.Deductions) (excluded : Std.U128) :
-  Result (Std.U128 × Std.U128)
-  := do
-  let i ← us.agi f t
-  let income ← sub i excluded
-  let senior ← us.senior y f t
-  let (taxable, minimum_deduction) ←
-    match deductions with
-    | us_elections.Deductions.Standard =>
-      do
-      let i1 ← us.gift_cap f
-      let i2 ← schedule.rate_of 600000#u128 income
-      let i3 ← min t.cash i2
-      let gift ← min i1 i3
-      let i4 ← us.standard y f t
-      let i5 ← sub income i4
-      let i6 ← sub i5 senior
-      let i7 ← sub i6 gift
-      ok (i7, gift)
-    | us_elections.Deductions.Itemized regular minimum =>
-      do
-      let i1 ← sub income regular
-      let i2 ← sub i1 senior
-      ok (i2, minimum)
-  let base ← sub income minimum_deduction
-  let i1 ← us.increase y f base
-  let amount ← base + i1
-  let e ← us.filed y.exemption f
-  let i2 ← us.allowed e y.phase_out amount
-  let excess ← sub amount i2
-  ok (taxable, excess)
-
-/-- [taxes::us_elections::stacked_taxes]:
-    Source: 'src/us_elections.rs', lines 49:0-80:1
-    Visibility: public -/
-def us_elections.stacked_taxes
-  (y : us.Figures) (f : us.Filing) (preferred : Std.U128) (taxable : Std.U128)
-  (excess : Std.U128) (excluded : Std.U128) :
-  Result (Std.U128 × Std.U128)
-  := do
-  let ordinary ← us.filed y.ordinary f
-  let capital ← us.filed y.capital_gains f
-  let minimum ← us.filed y.minimum f
-  let i ← taxable + excluded
-  let i1 ← min preferred taxable
-  let i2 ← us.gains_tax ordinary capital i i1
-  let i3 ← us.gains_tax ordinary capital excluded 0#u128
-  let regular_tax ← sub i2 i3
-  let i4 ← excess + excluded
-  let i5 ← min preferred excess
-  let i6 ← sub taxable preferred
-  let i7 ← i6 + excluded
-  let i8 ← us.tentative minimum capital i4 i5 i7
-  let i9 ← us.tentative minimum capital excluded 0#u128 0#u128
-  let tentative_tax ← sub i8 i9
-  ok (regular_tax, tentative_tax)
-
-/-- [taxes::us_elections::high_tax_group]:
-    Source: 'src/us_elections.rs', lines 83:0-85:1
-    Visibility: public -/
-def us_elections.high_tax_group
-  (top : Std.U128) (ordinary : Std.U128) (preferred : Std.U128)
-  (paid : Std.U128) :
-  Result Bool
-  := do
-  let i ← paid * 1000000#u128
-  let i1 ← ordinary + preferred
-  let i2 ← i1 * top
-  ok (i > i2)
-
-/-- [taxes::us_elections::apply_differential]:
-    Source: 'src/us_elections.rs', lines 88:0-98:1
-    Visibility: public -/
-def us_elections.apply_differential
-  (ordinary : schedule.Schedule) (capital : schedule.Schedule)
-  (below : Std.U128) (gain : Std.U128) (elect_out : Bool) :
-  Result Bool
-  := do
-  if elect_out
-  then ok false
-  else
-    if below > 0#u128
-    then
-      let i ← us.stacked ordinary capital below gain below
-      let i1 ← below + gain
-      let i2 ← schedule.owed_all ordinary i1
-      ok (i < i2)
-    else ok false
-
-/-- [taxes::us_elections::counted_gain]:
-    Source: 'src/us_elections.rs', lines 101:0-104:1
-    Visibility: public -/
-def us_elections.counted_gain
-  (top : Std.U128) (capital : schedule.Schedule) (below : Std.U128)
-  (gain : Std.U128) (part : Std.U128) :
-  Result Std.U128
-  := do
-  let i ← below + gain
-  let i1 ← schedule.owed_all capital i
-  let i2 ← schedule.owed_all capital below
-  let levy ← sub i1 i2
-  let i3 ← schedule.share levy part gain
-  div i3 top
 
 end taxes
