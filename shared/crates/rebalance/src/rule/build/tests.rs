@@ -1,6 +1,6 @@
 use super::super::tests::Rng;
 use super::super::*;
-use super::{Holding, PooledHousehold};
+use super::PooledHousehold;
 use serde_json::{Value, json};
 use std::time::Instant;
 
@@ -77,18 +77,8 @@ fn household(month_target: &str, review: bool) -> PooledHousehold {
         rebalancing_rule: section("1250", false, &["RRSP"]),
         price_level: Decimal::ONE,
         month_target: d(month_target),
-        taxable: vec![
-            Holding {
-                symbol: "POOL".into(),
-                bond: false,
-                value_usd: d("30000"),
-            },
-            Holding {
-                symbol: "SAFE".into(),
-                bond: true,
-                value_usd: d("9000"),
-            },
-        ],
+        taxable_stock_usd: d("30000"),
+        taxable_bonds_usd: d("9000"),
         lots: vec![
             lot(4, "POOL", "120", "125", "11000"),
             lot(7, "SAFE", "180.5", "50", "9300"),
@@ -253,15 +243,7 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
         });
     }
     // Lots not offered add to each holding.
-    let taxable = [("POOL", false), ("SAFE", true)]
-        .into_iter()
-        .zip(values)
-        .map(|((symbol, bond), offered)| Holding {
-            symbol: symbol.into(),
-            bond,
-            value_usd: offered + money(rng, 20_000),
-        })
-        .collect();
+    let [taxable_stock_usd, taxable_bonds_usd] = values.map(|offered| offered + money(rng, 20_000));
     let other_acquisitions = (0..rng.between(0, 2))
         .map(|_| Acquisition {
             symbol: ["POOL", "SAFE"][rng.between(0, 1) as usize].into(),
@@ -318,7 +300,8 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
         rebalancing_rule: section(&reserve.to_string(), rng.between(0, 1) == 0, &order),
         price_level: Decimal::ONE,
         month_target,
-        taxable,
+        taxable_stock_usd,
+        taxable_bonds_usd,
         lots,
         other_acquisitions,
         recent_losses,
@@ -456,18 +439,8 @@ fn timing_book(
         rebalancing_rule: section("1250", false, &order),
         price_level: Decimal::ONE,
         month_target: d("0.65"),
-        taxable: vec![
-            Holding {
-                symbol: "POOL".into(),
-                bond: false,
-                value_usd: stock,
-            },
-            Holding {
-                symbol: "SAFE".into(),
-                bond: true,
-                value_usd: bond,
-            },
-        ],
+        taxable_stock_usd: stock,
+        taxable_bonds_usd: bond,
         lots: offered,
         other_acquisitions: vec![],
         recent_losses: BTreeMap::new(),
@@ -803,5 +776,151 @@ fn every_cash_order_gives_within_each_account_and_idle_stays_exact() {
     assert!(
         idle_runs > 800 && drawn > 500 && first > 200 && capped > 20,
         "{idle_runs} {drawn} {first} {capped}"
+    );
+}
+
+#[test]
+fn a_walk_says_when_it_ran_out_of_the_offered_lots() {
+    // The household needs 2,700 beside its reserve of 1,250 and holds 400:
+    // 3,550 is raised from the bond lot, which holds 9,025.
+    let basket = propose(Request::single_company(household("0.65", false)).unwrap()).unwrap();
+    assert!(basket.sells.iter().all(|sale| sale.lot == 7));
+    assert_eq!(
+        basket.exhausted,
+        Exhausted {
+            stock: false,
+            bonds: false
+        }
+    );
+    // With only 40 bond shares (2,000) the bonds run out and stock is sold
+    // for the rest; with no stock lot offered either, both run out.
+    let mut facts = household("0.65", false);
+    facts.lots[1].quantity = d("40");
+    let basket = propose(Request::single_company(facts).unwrap()).unwrap();
+    assert!(basket.sells.iter().any(|sale| sale.lot == 4));
+    assert_eq!(
+        basket.exhausted,
+        Exhausted {
+            stock: false,
+            bonds: true
+        }
+    );
+    let mut facts = household("0.65", false);
+    facts.lots[1].quantity = d("40");
+    facts.lots.remove(0);
+    let basket = propose(Request::single_company(facts).unwrap()).unwrap();
+    assert_eq!(
+        basket.exhausted,
+        Exhausted {
+            stock: true,
+            bonds: true
+        }
+    );
+    assert!(basket.measures.cash_short_usd > Decimal::ZERO);
+    // A walk that wants nothing has not run out, even with no lot offered.
+    let mut facts = household("0.65", false);
+    facts.cash_needed_usd = Decimal::ZERO;
+    facts.cash_usd = d("1250");
+    facts.lots.clear();
+    let basket = propose(Request::single_company(facts).unwrap()).unwrap();
+    assert_eq!(basket.exhausted, Exhausted::default());
+}
+
+/// A lot's place in its sleeve's walk: its gain or loss per dollar at the
+/// mark, unsigned, as the rule orders bonds and stock.
+fn walk_key(lot: &Lot) -> Decimal {
+    if lot.bond {
+        let value = lot.quantity * lot.price_usd;
+        (value - lot.basis_usd).abs() / value
+    } else {
+        (lot.price_usd - lot.basis_usd / lot.quantity).abs() / lot.price_usd
+    }
+}
+
+#[test]
+fn a_window_whose_walks_did_not_run_out_answers_as_every_lot_would() {
+    // Offer only the lots of one sleeve closest to their cost, stating the
+    // others as acquisitions. When no walk over that sleeve ran out, no lot
+    // was refused in a finished basket, and every lot sold is closer to its
+    // cost than any lot not offered, the basket is the one every lot gives.
+    let mut rng = Rng(151);
+    let (mut stood, mut ran_out, mut sold_inside) = (0, 0, 0);
+    for case in 0..1_500 {
+        let seed = rng.0;
+        let full = propose_held(Request::single_company(facts(&mut rng, 60)).unwrap());
+        let Ok((full, _)) = full else { continue };
+        for bond in [false, true] {
+            for n in [0, 1, 3, 8] {
+                let mut facts = facts(&mut Rng(seed), 60);
+                let mut keys: Vec<(Decimal, usize)> = facts
+                    .lots
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, lot)| lot.bond == bond)
+                    .map(|(at, lot)| (walk_key(lot), at))
+                    .collect();
+                if n >= keys.len() {
+                    continue;
+                }
+                keys.sort();
+                let edge = keys[n].0;
+                let outside: BTreeSet<usize> = keys[n..].iter().map(|(_, at)| *at).collect();
+                let mut lots = vec![];
+                for (at, lot) in std::mem::take(&mut facts.lots).into_iter().enumerate() {
+                    if outside.contains(&at) {
+                        facts.other_acquisitions.push(Acquisition {
+                            symbol: lot.symbol,
+                            pool: lot.pool,
+                            acquired: lot.acquired,
+                        });
+                    } else {
+                        lots.push(lot);
+                    }
+                }
+                facts.lots = lots;
+                let keyed: BTreeMap<usize, Decimal> = facts
+                    .lots
+                    .iter()
+                    .map(|lot| (lot.lot, walk_key(lot)))
+                    .collect();
+                let bonds: BTreeSet<usize> = facts
+                    .lots
+                    .iter()
+                    .filter(|lot| lot.bond)
+                    .map(|lot| lot.lot)
+                    .collect();
+                let Ok((basket, held)) = propose_held(Request::single_company(facts).unwrap())
+                else {
+                    continue;
+                };
+                let exhausted = if bond {
+                    basket.exhausted.bonds
+                } else {
+                    basket.exhausted.stock
+                };
+                let inside = basket
+                    .sells
+                    .iter()
+                    .filter(|sale| bonds.contains(&sale.lot) == bond)
+                    .all(|sale| keyed[&sale.lot] < edge);
+                if exhausted {
+                    ran_out += 1;
+                } else if inside && held.in_rounds.is_empty() {
+                    stood += 1;
+                    sold_inside += usize::from(
+                        basket
+                            .sells
+                            .iter()
+                            .any(|sale| bonds.contains(&sale.lot) == bond),
+                    );
+                    assert_eq!(basket, full, "case {case}, bonds {bond}, {n} offered");
+                }
+            }
+        }
+    }
+    println!("{stood} windows stood, {sold_inside} of them selling, {ran_out} ran out");
+    assert!(
+        stood > 1_000 && sold_inside > 100 && ran_out > 300,
+        "{stood} windows stood, {sold_inside} of them selling, {ran_out} ran out"
     );
 }

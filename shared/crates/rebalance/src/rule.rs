@@ -125,7 +125,7 @@ mod build;
 #[cfg(test)]
 pub(crate) mod tests;
 
-pub use build::{Holding, PooledHousehold};
+pub use build::PooledHousehold;
 
 pub(crate) const RANGE: &str = "a purchase exceeds the cent book";
 const MILLIONTHS: &str = "a band bound is not a whole number of millionths";
@@ -397,6 +397,21 @@ pub struct Basket {
     /// Funds this run would buy that a recent loss bars today, each named
     /// once: none of them is bought.
     pub barred: Vec<Barred>,
+    /// Whether a walk over the offered lots of stock, and of bonds, reached
+    /// their end while it still looked for a lot to sell.
+    pub exhausted: Exhausted,
+}
+
+/// For each sleeve, whether a walk over its offered lots, closest to their
+/// cost first, reached the end of them while it still wanted to sell: the
+/// band's or the cash step's walk over the stock lots, or a walk over the bond
+/// lots below the band or in the cash step. A lot with no whole share, held
+/// back by the gate or waiting for the long-term rate is passed over, not an
+/// end. A walk that stops because it has what it wants has not run out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Exhausted {
+    pub stock: bool,
+    pub bonds: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -609,6 +624,8 @@ struct Run<'a> {
     /// Whether the benchmark fund can be bought: when not, no stock is sold
     /// to buy it.
     exchange: bool,
+    /// Whether a walk of `closest` ran out of lots while it still wanted one.
+    ran_out: bool,
 }
 
 enum Pick {
@@ -804,6 +821,7 @@ impl<'a> Run<'a> {
                 continue;
             }
             let Some(at) = self.closest(&mut walk) else {
+                self.ran_out = true;
                 break;
             };
             let shares = shares_for(self.need - self.sold, self.held[at].price, self.left[&at]);
@@ -833,6 +851,7 @@ impl<'a> Run<'a> {
         let (mut walk, before) = (None, self.raised);
         while self.raised - before < wanted {
             let Some(at) = self.closest(&mut walk) else {
+                self.ran_out = true;
                 break;
             };
             let still = wanted - (self.raised - before);
@@ -912,13 +931,15 @@ impl<'a> Run<'a> {
 }
 
 /// Sell bond lots in the order given, each up to the whole shares in `left`:
-/// the least whole shares that cover `wanted` dollars. Returns the dollars sold.
+/// the least whole shares that cover `wanted` dollars. Returns the dollars
+/// sold, and sets `ran_out` when the lots end before they cover it.
 fn sell_bonds(
     bonds: &[&Lot],
     left: &mut [Decimal],
     wanted: Decimal,
     reason: Reason,
     sales: &mut Vec<Sale>,
+    ran_out: &mut bool,
 ) -> Decimal {
     let mut sold = Decimal::ZERO;
     for (lot, left) in bonds.iter().zip(left) {
@@ -941,6 +962,7 @@ fn sell_bonds(
             reason,
         });
     }
+    *ran_out |= sold < wanted;
     sold
 }
 
@@ -1861,12 +1883,14 @@ fn choose(
     // keys tie.
     bonds.sort_by_cached_key(|lot| (unsigned(lot), lot.lot));
     let mut bonds_left: Vec<Decimal> = bonds.iter().map(|lot| lot.quantity.floor()).collect();
+    let mut bonds_ran_out = false;
     let bonds_sold = sell_bonds(
         &bonds,
         &mut bonds_left,
         short,
         Reason::Band,
         &mut bond_sales,
+        &mut bonds_ran_out,
     );
     let into_stock = bonds_sold + from_cents(from_cash);
     for (company, weight) in buy {
@@ -1963,6 +1987,7 @@ fn choose(
             sales: vec![],
             unreachable: BTreeSet::new(),
             exchange: buy_stock_fund,
+            ran_out: false,
         };
         if !request.review {
             break run;
@@ -2084,6 +2109,7 @@ fn choose(
                 wanted,
                 Reason::Cash,
                 &mut cash_bond_sales,
+                &mut bonds_ran_out,
             );
             let to_keep = dollars_of(out.saturating_sub(cash))?;
             if found < wanted && found < to_keep {
@@ -2349,5 +2375,9 @@ fn choose(
         outside_company_limit,
         held_back,
         barred: barred.to_vec(),
+        exhausted: Exhausted {
+            stock: run.ran_out,
+            bonds: bonds_ran_out,
+        },
     }))
 }

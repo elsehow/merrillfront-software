@@ -85,11 +85,18 @@ The review below holds the basket to the same cash to keep.
 A Rust caller whose household holds its stock as one pooled sleeve, such as
 the lifetime simulator, states typed facts instead of JSON.
 `rule::Request::single_company` takes a `rule::PooledHousehold`: the policy's
-section as stated, the month's price level and target, the taxable account's securities at the
-marks (`rule::Holding`) and the lots it offers (`rule::Lot`), its other
+section as stated, the month's price level and target, the taxable account's
+stock and bonds at the marks and the lots it offers (`rule::Lot`), its other
 acquisitions and recent losses, the sheltered accounts, the two funds' marks,
 the cash, the cash needed and `review`. It builds the request the JSON would
 state, and `rule::propose` decides on it as on any other.
+
+Such a household sells each sleeve's lots closest to their cost first. The
+basket says, for stock and for bonds, whether a walk over the offered lots
+reached their end while it still looked for a lot to sell (`exhausted`); a lot
+with no whole share, or held back by the gate, is passed over. A caller that
+offers only the lots nearest their cost learns from it when lots it did not
+offer could have been sold.
 
 - The section's settings in dollars (`min_cash_reserve`, `min_order_usd`,
   `fees.min_commission` and `fees.commission_per_share`) are multiplied by the
@@ -104,8 +111,10 @@ state, and `rule::propose` decides on it as on any other.
   any other.
 - Every stock symbol is a fund holding one synthetic company, so nothing is
   excess, and there is no company limit.
-- The projection's holdings are the taxable securities and cash, then each
-  sheltered account's funds and cash. No symbol is stated non-tradable.
+- The projection's holdings are the taxable account's stock and bonds, as
+  holdings of the section's two funds, and its cash, then each sheltered
+  account's funds and cash: with one company only the totals matter. No
+  symbol is stated non-tradable.
 
 `rule::idle(section, cash_usd, cash_needed_usd, review)` is true only when such
 a run can trade nothing: it is not a review, it has no cash beyond the cash to

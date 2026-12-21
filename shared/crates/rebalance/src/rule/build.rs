@@ -47,15 +47,6 @@ static EMPTY: LazyLock<ProjectionRequest> = LazyLock::new(|| {
     .expect("the empty projection is well formed")
 });
 
-/// One security of the taxable account: all its lots at the marks, offered or
-/// not.
-pub struct Holding {
-    pub symbol: String,
-    /// Whether it is a bond fund rather than stock.
-    pub bond: bool,
-    pub value_usd: Decimal,
-}
-
 /// What a caller states of a household whose stock is one pooled sleeve.
 pub struct PooledHousehold {
     pub as_of: NaiveDate,
@@ -68,9 +59,11 @@ pub struct PooledHousehold {
     /// The stock share of the household this month aims at, from 0 (all
     /// bonds) to 1 (all stock).
     pub month_target: Decimal,
-    /// Every security of the taxable account, and the lots of them offered
-    /// for sale.
-    pub taxable: Vec<Holding>,
+    /// The taxable account's stock and its bonds at the marks: all its lots,
+    /// offered or not. With one company the rule reads only these totals.
+    pub taxable_stock_usd: Decimal,
+    pub taxable_bonds_usd: Decimal,
+    /// The lots offered for sale.
     pub lots: Vec<Lot>,
     /// The taxable account's lots that are not offered, for the replacement
     /// rules.
@@ -96,11 +89,12 @@ impl Request {
     ///   level (`RebalancingRule::at_price_level`), with its band moved to the
     ///   month's target by `Band::around` and that target as its own; at the
     ///   policy's target and a level of 1 it is the section unchanged.
-    /// - The projection's holdings are the taxable securities, then the
-    ///   taxable cash, then each sheltered account's stock fund, bond fund and
-    ///   cash. Its book lists every stock symbol among them, the offered lots'
-    ///   and the section's stock fund as a fund holding one company, and its
-    ///   allocation is the month's target in stock and the rest in bonds.
+    /// - The projection's holdings are the taxable stock and bonds, as
+    ///   holdings of the section's stock fund and bond fund, then the taxable
+    ///   cash, then each sheltered account's stock fund, bond fund and cash.
+    ///   Its book lists every stock symbol among them and the offered lots' as
+    ///   a fund holding one company, and its allocation is the month's target
+    ///   in stock and the rest in bonds.
     /// - No symbol is stated non-tradable and there is no company limit.
     ///
     /// Refused only when the month's target is outside 0 to 1 or the price
@@ -111,7 +105,8 @@ impl Request {
             rebalancing_rule,
             price_level,
             month_target,
-            taxable,
+            taxable_stock_usd,
+            taxable_bonds_usd,
             lots,
             other_acquisitions,
             recent_losses,
@@ -153,8 +148,9 @@ impl Request {
             asset_class: AssetClass::Cash,
             value_usd: Currency::new(value),
         };
-        let mut holdings = Vec::with_capacity(taxable.len() + 1 + 3 * sheltered.len());
-        holdings.extend(taxable.iter().map(|h| held(&h.symbol, h.bond, h.value_usd)));
+        let mut holdings = Vec::with_capacity(3 + 3 * sheltered.len());
+        holdings.push(held(&rebalancing_rule.stock_fund, false, taxable_stock_usd));
+        holdings.push(held(&rebalancing_rule.bond_fund, true, taxable_bonds_usd));
         holdings.push(cash(cash_usd));
         for account in &sheltered {
             holdings.push(held(&account.stock.symbol, false, account.stock.value_usd));
@@ -175,7 +171,6 @@ impl Request {
                     .filter(|lot| !lot.bond)
                     .map(|lot| lot.symbol.as_str()),
             )
-            .chain([rebalancing_rule.stock_fund.as_str()])
             .collect();
         projection.book.funds = stock
             .into_iter()
