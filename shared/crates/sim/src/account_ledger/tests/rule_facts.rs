@@ -51,14 +51,24 @@ fn pooled(pool: &str, value: f64, us: f64, ca: f64, acquired: Date) -> Position 
     }
 }
 
+/// A taxable lot of `shares` of `pool` at `price` dollars a share.
+fn lot_of(pool: &str, shares: Decimal, price: f64, us: f64, ca: f64, acquired: Date) -> Position {
+    use rust_decimal::prelude::ToPrimitive;
+    Position {
+        value: shares.to_f64().unwrap() * price,
+        shares: Some(shares),
+        ..pooled(pool, 0., us, ca, acquired)
+    }
+}
+
 #[test]
 fn each_lot_is_stated_in_shares_at_its_exact_price() {
     let old = Date::from_ymd(2020, 1, 1).unwrap();
     let mut l = ledger(vec![
         held(0, Asset::Cash, 12.),
         pooled("STOCKS", 400., 300., 520., old),
-        // A US gain and a Canadian loss.
-        pooled("STOCKS2", 400., 300., 700., old),
+        // A US gain and a Canadian loss, of 20 shares at $20.
+        lot_of("STOCKS2", d("20"), 20., 300., 700., old),
         // A loss in both.
         pooled("BONDS", 250., 260., 250., old),
         held(1, Asset::Bond, 100.),
@@ -81,7 +91,10 @@ fn each_lot_is_stated_in_shares_at_its_exact_price() {
     assert_eq!(stock.holding_started, day("2020-01-01"));
     assert_eq!(stock.pool.as_deref(), Some("STOCKS"));
     assert!(!stock.canadian_loss && !stock.bond);
-    assert!(facts.lots[1].canadian_loss);
+    // Its own shares, at its own price carried by the sleeve's return.
+    let other = &facts.lots[1];
+    assert_eq!((other.quantity, other.price_usd), (d("20"), d("30")));
+    assert!(other.canadian_loss);
     let bond = &facts.lots[2];
     assert_eq!((bond.quantity, bond.price_usd), (d("250"), d("0.9")));
     assert!(bond.bond && bond.canadian_loss);
@@ -309,7 +322,10 @@ fn section(reserve: &str, invest_cash: bool) -> RebalancingRule {
 }
 
 /// A book of many taxable lots at costs on both sides of the price, some
-/// bought within the last month, some smaller than a share.
+/// bought within the last month, some smaller than a share and some with a
+/// part of a share, of four pools each at its own price: STOCKS and BONDS, the
+/// funds the rule buys, at 20 and 8 dollars, STOCKS2 and BONDS2 at 37.45 and
+/// 11.30.
 fn many_lots(draws: &mut Draws, lots: usize, rules: &Rules) -> Ledger {
     let mut positions = vec![
         held(0, Asset::Cash, draws.real(0., 3_000.)),
@@ -318,71 +334,89 @@ fn many_lots(draws: &mut Draws, lots: usize, rules: &Rules) -> Ledger {
         held(2, Asset::Stock, draws.real(0., 5_000.)),
     ];
     for i in 0..lots {
-        let pool = ["STOCKS", "STOCKS2", "BONDS", "BONDS2"][draws.pick(4) as usize];
-        let value = if draws.pick(9) == 0 {
-            draws.real(1., 15.)
-        } else {
-            draws.real(30., 4_000.)
+        let at = draws.pick(4) as usize;
+        let pool = ["STOCKS", "STOCKS2", "BONDS", "BONDS2"][at];
+        let price = [20., 37.45, 8., 11.3][at];
+        let shares = match draws.pick(9) {
+            0 => Decimal::new(draws.pick(9_999) as i64 + 1, 4),
+            1 => Decimal::new(draws.pick(2_000_000) as i64 + 10_000, 4),
+            _ => Decimal::from(1 + draws.pick(200)),
         };
         let acquired = if draws.pick(6) == 0 {
             Date::from_ymd(2030, 2, 1 + draws.pick(28) as u32).unwrap()
         } else {
             Date::from_ymd(2010 + (i % 19) as i32, 1 + draws.pick(12) as u32, 1).unwrap()
         };
+        let value = rust_decimal::prelude::ToPrimitive::to_f64(&shares).unwrap() * price;
         let cost = value * draws.real(0.5, 1.6);
         let canadian = cost * draws.real(0.85, 1.15);
-        positions.push(pooled(pool, value, cost, canadian, acquired));
+        positions.push(lot_of(pool, shares, price, cost, canadian, acquired));
     }
-    // Opened at 20 and 8 dollars a share.
     let mut o = opening(positions);
     o.share_price_usd = [20., 8.];
     let mut l = household(&o, rules).unwrap();
-    l.price = [20. * draws.real(0.6, 1.9), 8. * draws.real(0.8, 1.2)];
+    l.price = [draws.real(0.6, 1.9), draws.real(0.8, 1.2)];
     l
 }
 
 #[test]
 fn every_lot_is_an_exact_share_count_whatever_its_units_and_share_price() {
-    // Lots of arbitrary share units at arbitrary share prices: each is stated
-    // as its units in hundred-millionths of a share, at the exact quote, and
-    // a month that must sell many of them carries the rule's order out.
+    // Lots of arbitrary shares, in ten-thousandths, of pools at arbitrary
+    // prices in hundredths of a cent: each is stated as the shares the opening gave it, at a price
+    // that makes its value the ledger's exact worth, and a month that must
+    // sell many of them carries the rule's order out.
     let mut draws = Draws(0x0005_4A2E);
     let (mut lots_seen, mut odd, mut sold) = (0, 0, 0);
+    let ticks = |usd: f64| (usd * 1e4).round().max(1.) / 1e4;
     for case in 0..40 {
-        let opening_price = if case == 0 {
-            [125., 80.]
+        let prices = if case == 0 {
+            [125., 80., 3.17]
         } else {
-            [draws.real(0.05, 900.), draws.real(0.05, 300.)]
+            [
+                ticks(draws.real(0.05, 900.)),
+                ticks(draws.real(0.05, 300.)),
+                ticks(draws.real(0.01, 2_000.)),
+            ]
         };
         let mut positions = vec![held(0, Asset::Cash, draws.real(0., 50.))];
+        let mut given: BTreeMap<String, Vec<Decimal>> = BTreeMap::new();
         for _ in 0..12 {
-            let pool = ["STOCKS", "STOCKS2", "BONDS"][draws.pick(3) as usize];
-            let value = draws.real(0.01, 9_000.) + draws.real(0., 1.) / 1e6;
+            let at = draws.pick(3) as usize;
+            let pool = ["STOCKS", "BONDS", "STOCKS2"][at];
+            let shares = Decimal::new(draws.pick(90_000_000) as i64 + 1, 4);
+            let value = rust_decimal::prelude::ToPrimitive::to_f64(&shares).unwrap() * prices[at];
             let cost = value * draws.real(0.5, 1.6);
             let acquired = Date::from_ymd(2012 + draws.pick(15) as i32, 3, 1).unwrap();
-            positions.push(pooled(pool, value, cost, cost, acquired));
+            positions.push(lot_of(pool, shares, prices[at], cost, cost, acquired));
+            given.entry(pool.into()).or_default().push(shares);
         }
         let mut o = opening(positions);
-        o.share_price_usd = opening_price;
+        o.share_price_usd = [prices[0], prices[1]];
         let mut l = household(&o, &rules_with(section("0", false))).unwrap();
-        l.price = opening_price.map(|p| p * draws.real(0.5, 2.));
+        l.price = [draws.real(0.5, 2.), draws.real(0.5, 2.)];
         let facts = facts_of(&l, 2, &stated(&l), Offer::ALL);
         let quotes = l.quotes();
+        let mut found: BTreeMap<String, Vec<Decimal>> = BTreeMap::new();
         for lot in &facts.lots {
             let (sleeve, place) = place_of(lot.lot);
             let view = l.books[sleeve].lot_views().nth(place).unwrap();
             let units = view.units[0] + view.units[1];
+            // The value at the stated price is the units' exact worth.
             assert_eq!(
-                lot.quantity * Decimal::from(100_000_000u64),
-                Decimal::from(units)
+                lot.quantity * lot.price_usd,
+                Decimal::from_i128_with_scale(i128::from(units) * i128::from(quotes[sleeve]), 18)
             );
-            assert_eq!(
-                lot.price_usd,
-                Decimal::from_i128_with_scale(quotes[sleeve].into(), 10)
-            );
+            found
+                .entry(lot.symbol.clone())
+                .or_default()
+                .push(lot.quantity);
             lots_seen += 1;
-            odd += usize::from(units % 10 != 0);
+            odd += usize::from(lot.quantity.fract() != Decimal::ZERO);
         }
+        for shares in given.values_mut().chain(found.values_mut()) {
+            shares.sort();
+        }
+        assert_eq!(found, given, "case {case}");
         let total = l.total();
         let units_before = l.lots();
         l.trade(2, 1., 0.6, [total * draws.real(0.2, 0.9), 0., 0.], 0.)
@@ -584,13 +618,19 @@ fn priced_life_book(
         positions.push(held(account, Asset::Bond, draws.real(50_000., 150_000.)));
         positions.push(held(account, Asset::Cash, draws.real(0., 2_000.)));
     }
+    // Each pool at its own price, from a third to three times the stock
+    // fund's, to the hundredth of a cent, the funds the rule buys at theirs;
+    // every lot whole shares, at least one.
+    let prices: Vec<f64> = (0..pools)
+        .map(|_| (share_price_usd[STOCK] * draws.real(0.3, 3.) * 1e4).round() / 1e4)
+        .collect();
     for i in 0..lots {
-        let pool = if draws.pick(6) == 0 {
-            "BONDS".to_string()
+        let (pool, price) = if draws.pick(6) == 0 {
+            ("BONDS".to_string(), share_price_usd[BOND])
         } else {
             match draws.pick(pools as u64) {
-                0 => "STOCKS".to_string(),
-                p => format!("POOL{p:03}"),
+                0 => ("STOCKS".to_string(), share_price_usd[STOCK]),
+                p => (format!("POOL{p:03}"), prices[p as usize]),
             }
         };
         let value = if draws.pick(9) == 0 {
@@ -598,12 +638,16 @@ fn priced_life_book(
         } else {
             draws.real(30., 4_000.)
         };
+        let shares = Decimal::from((value / price).round().max(1.) as u64);
         let acquired =
             Date::from_ymd(2005 + (i % 25) as i32, 1 + draws.pick(12) as u32, 1).unwrap();
-        let cost = value * draws.real(0.5, 1.6);
-        positions.push(pooled(
+        let cost = rust_decimal::prelude::ToPrimitive::to_f64(&shares).unwrap()
+            * price
+            * draws.real(0.5, 1.6);
+        positions.push(lot_of(
             &pool,
-            value,
+            shares,
+            price,
             cost,
             cost * draws.real(0.85, 1.15),
             acquired,

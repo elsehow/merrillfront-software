@@ -9,10 +9,14 @@
 //!   unit and a share of a Canadian identical-property cost pool;
 //! - any number of pretax and Roth accounts holding stock and bond share units.
 //!
-//! Cash, the unpaid bill and every posting are whole nominal cents. Shares are
-//! units of 1e-8 of a share; a sheltered account's stocks and bonds are share
-//! units, the taxable account's are only its lots. A quote is the price of one
-//! share in 1e-8 of a cent; rates and exchange levels are integers over 1e12.
+//! Cash, the unpaid bill and every posting are whole nominal cents. Each
+//! sleeve is counted in units, each worth a hundred-millionth of a dollar at
+//! the opening; a sheltered account's stocks and bonds are units, the taxable
+//! account's are only its lots. A share of a taxable pool is a whole number
+//! of units: its opening price in hundredths of a cent times ten thousand,
+//! so a lot of whole ten-thousandths of a share is whole units. A quote is
+//! the price of a hundred million units in 1e-8 of a cent; rates and exchange
+//! levels are integers over 1e12.
 //! Rounding is to the nearest unit, ties to even, by `books::rounding::nearest`,
 //! except the units sold to raise a given amount, which round up. The integer
 //! postings are in [`books::postings`] and the year's figures in
@@ -53,6 +57,8 @@ use books::postings::{Account, Fault, Lots, Rates};
 use books::year::{self, Banks, Gains, Payouts, Rows, Weights};
 use domain::{YearMonth, id::MemberId, time::Date};
 use holdings::Holdings;
+use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::federal::FilingStatus;
@@ -91,6 +97,15 @@ use books::postings::{BOND, CASH, STOCK};
 
 /// Share units in one share, as the proved books count them.
 const SHARE_UNITS: f64 = ledger::WHOLE as f64;
+/// The most decimal places a taxable lot's share count may have.
+pub const SHARE_PLACES: u32 = 4;
+/// A pool's opening price is a whole number of ticks, hundredths of a cent.
+const TICKS_PER_DOLLAR: f64 = 1e4;
+/// A share of a pool priced at one tick at the opening holds this many sleeve
+/// units: a sleeve unit is worth a hundred-millionth of a dollar at the
+/// opening, so a share of a pool priced at `t` ticks holds `t` times this,
+/// and a lot of whole ten-thousandths of a share holds whole units.
+const UNITS_PER_TICK: u64 = 10_000;
 /// An integer rate is its real value times this.
 const RATE_SCALE: f64 = 1e12;
 /// An integer quote is a dollar price times this: hundred-millionths of a cent.
@@ -191,10 +206,16 @@ pub struct Position {
     pub account: usize,
     pub asset: Asset,
     pub value: f64,
-    /// Canadian identical-property pool of a taxable stock or bond lot.
-    /// Each pool belongs to one sleeve, whose units share a price.
+    /// Canadian identical-property pool of a taxable stock or bond lot: one
+    /// security, of one sleeve.
     #[serde(default)]
     pub pool: Option<String>,
+    /// The shares a taxable stock or bond lot holds, exact, in at most
+    /// [`SHARE_PLACES`] decimal places. Every lot of a pool implies a
+    /// price, `value` over `shares`, within a cent of the pool's; the lot
+    /// opens worth its shares at the pool's price.
+    #[serde(default)]
+    pub shares: Option<Decimal>,
     /// Total US cost of a taxable lot, in US dollars.
     #[serde(default)]
     pub us_cost: f64,
@@ -221,9 +242,11 @@ pub struct Opening {
     /// different securities; none for the taxable account, whose lots are
     /// each of the security its Canadian pool names.
     pub account_funds: Vec<Option<[String; 2]>>,
-    /// The price of one share of the stock and of the bond sleeve on the first
-    /// month, in its US dollars, so that a share is priced like a real fund's.
-    /// The rule counts the ledger's own shares, exactly to the 1e-8 share.
+    /// The price of one share of the stock fund and of the bond fund the
+    /// rule buys on the first month, in US dollars to the hundredth of a
+    /// cent: their pools' prices. Every other pool's price is its lots' total
+    /// value over their total shares, to the nearest hundredth of a cent.
+    /// Each pool's price then moves with its sleeve's returns.
     pub share_price_usd: [f64; 2],
     pub positions: Vec<Position>,
     /// Nominal US dollars.
@@ -319,12 +342,16 @@ pub struct Ledger {
     books: [Holdings; 2],
     /// The name of each Canadian pool, by the index the books give it.
     pool_names: Vec<String>,
+    /// The opening price of a share of each pool, in ticks, by the same
+    /// index: a share holds this many times [`UNITS_PER_TICK`] units.
+    share_ticks: Vec<u64>,
     /// The last day, as `day` counts it, on which each account bought each of
     /// its stock and bond sleeves: a rise in its share units after a trade.
     /// Only the sheltered accounts' are kept.
     last_bought: Vec<[Option<u64>; 2]>,
     owners: owners::Filers,
-    /// Nominal price of one stock and one bond unit.
+    /// Nominal price of a hundred million units of each sleeve, a dollar at
+    /// the opening.
     price: [f64; 2],
     price_level: f64,
     pub realized_gain_tax: f64,
@@ -435,15 +462,40 @@ impl Ledger {
             Holdings::new(pools.len(), pools[purchase], &owners.shares)
                 .ok_or("the owners' shares of the taxable holdings are not weights")
         };
-        // A share's opening price is at least a hundred-millionth of a cent,
-        // the least quote, and at most a million dollars.
-        let price = opening.share_price_usd;
-        if !price
-            .iter()
-            .all(|p| p.is_finite() && (1e-10..=1e6).contains(p))
-        {
-            return Err("a share's opening price is from 1e-10 to a million dollars".into());
+        // A price in ticks, from a tick to a million dollars.
+        let ticks = |usd: f64| {
+            let t = (usd * TICKS_PER_DOLLAR).round();
+            (usd.is_finite() && (1. ..=1e6 * TICKS_PER_DOLLAR).contains(&t)).then_some(t)
+        };
+        // The purchase funds' prices are whole ticks; every other pool's is
+        // its lots' value over their shares.
+        let purchase = opening.share_price_usd.map(|usd| {
+            ticks(usd)
+                .filter(|t| (usd * TICKS_PER_DOLLAR - t).abs() < 1e-6)
+                .map(|t| t as u64)
+                .ok_or(
+                    "the two funds' share prices are whole hundredths of a cent from a hundredth \
+                     of a cent to a million dollars",
+                )
+        });
+        let purchase = [purchase[0]?, purchase[1]?];
+        let mut totals = vec![[0f64; 2]; pools.len()];
+        for p in &opening.positions {
+            if p.account == taxable && p.asset != Asset::Cash && p.value > 0. {
+                let (Some(pool), Some(shares)) = (&p.pool, p.shares) else {
+                    continue;
+                };
+                let held = &mut totals[pools[pool]];
+                held[0] += p.value;
+                held[1] += shares.to_f64().unwrap_or(f64::NAN);
+            }
         }
+        let mut share_ticks: Vec<u64> = totals
+            .iter()
+            .map(|[value, shares]| ticks(value / shares).map_or(0, |t| t as u64))
+            .collect();
+        share_ticks[pools[&section.stock_fund]] = purchase[STOCK];
+        share_ticks[pools[&section.bond_fund]] = purchase[BOND];
         let mut books = [book(&section.stock_fund)?, book(&section.bond_fund)?];
         let mut balances = vec![[0.; 3]; n];
         for (i, p) in opening.positions.iter().enumerate() {
@@ -478,21 +530,46 @@ impl Ledger {
                     "Canadian pool {pool:?} spans the stock and bond sleeves"
                 ));
             }
+            // The lot's shares in ten-thousandths, and its pool's price.
+            let parts = p
+                .shares
+                .map(|shares| shares.normalize())
+                .filter(|shares| *shares > Decimal::ZERO && shares.scale() <= SHARE_PLACES)
+                .and_then(|shares| u64::try_from(shares * Decimal::from(UNITS_PER_TICK)).ok())
+                .ok_or_else(|| {
+                    format!(
+                        "a taxable lot of Canadian pool {pool:?} needs its shares, more than \
+                         none, in at most {SHARE_PLACES} decimal places"
+                    )
+                })?;
+            let price = share_ticks[id];
+            if price == 0 {
+                return Err(format!(
+                    "the lots of Canadian pool {pool:?} imply no price from a hundredth of a \
+                     cent to a million dollars a share"
+                ));
+            }
+            let implied = p.value / (parts as f64 / UNITS_PER_TICK as f64);
+            let usd = price as f64 / TICKS_PER_DOLLAR;
+            if (implied - usd).abs() > 0.01 + 1e-9 {
+                return Err(format!(
+                    "a lot of Canadian pool {pool:?} implies {implied} dollars a share, more \
+                     than a cent from the pool's price of {usd}"
+                ));
+            }
+            let units = parts
+                .checked_mul(price)
+                .ok_or("a taxable lot holds more units than the books count")?;
             let holding = position_owners
                 .and_then(|positions| positions[i])
                 .map_or(PURCHASE_HOLDING, |id| owners.index(id));
-            book.acquire(
-                holding,
-                id,
-                acquired,
-                p.value / price[k],
-                [p.us_cost, p.ca_cost],
-            )?;
+            book.acquire_units(holding, id, acquired, units, [p.us_cost, p.ca_cost])?;
         }
         if balances.iter().flatten().any(|&x| x < 0.) {
             return Err("an account sleeve opens below zero".into());
         }
-        // A share is worth its opening price, and a cent a hundredth.
+        // A sheltered sleeve opens as its dollars in units, a unit a
+        // hundred-millionth of a dollar, and its cash in cents.
         let accounts: Vec<Account> = balances
             .iter()
             .enumerate()
@@ -501,10 +578,7 @@ impl Ledger {
                 units: if a == taxable {
                     [0; 2]
                 } else {
-                    [
-                        to_units(row[STOCK] / price[STOCK]),
-                        to_units(row[BOND] / price[BOND]),
-                    ]
+                    [to_units(row[STOCK]), to_units(row[BOND])]
                 },
             })
             .collect();
@@ -569,9 +643,10 @@ impl Ledger {
             },
             books,
             pool_names: pools.keys().map(|name| name.to_string()).collect(),
+            share_ticks,
             last_bought: vec![[None; 2]; n],
             owners,
-            price,
+            price: [1.; 2],
             price_level: 1.,
             realized_gain_tax: 0.,
             assessed_tax: 0.,
@@ -1214,10 +1289,19 @@ mod tests {
                 }
                 .into(),
             ),
+            // At the opening's share prices of a dollar.
+            shares: Some(shares_at(value, 1.)),
             us_cost,
             ca_cost,
             acquired: Some(Date::from_ymd(2020, 1, 1).unwrap()),
         }
+    }
+
+    /// The shares `value` buys at `price`, to the ten-thousandth.
+    fn shares_at(value: f64, price: f64) -> Decimal {
+        Decimal::from_f64_retain(value / price)
+            .unwrap()
+            .round_dp(SHARE_PLACES)
     }
 
     fn held(account: usize, asset: Asset, value: f64) -> Position {
@@ -1226,6 +1310,7 @@ mod tests {
             asset,
             value,
             pool: None,
+            shares: None,
             us_cost: 0.,
             ca_cost: 0.,
             acquired: None,
@@ -2017,6 +2102,56 @@ mod tests {
         assert!(!l.reviews(0) && l.reviews(2) && l.reviews(8));
         assert!(l.closes_tax_year(1) && l.closes_tax_year(13) && !l.closes_tax_year(11));
         assert_eq!(l.date(2), Date::from_ymd(2031, 1, 1).unwrap());
+    }
+
+    #[test]
+    fn a_taxable_lot_states_its_exact_shares_at_its_pools_one_price() {
+        // A pool OTHER of two lots, of 3 and 2.5 shares, implying 4.004 and
+        // 3.996 dollars: the pool is priced at its value over its shares.
+        let other = |shares: &str, value: f64| Position {
+            pool: Some("OTHER".into()),
+            shares: Some(shares.parse().unwrap()),
+            value,
+            ..lot(Asset::Stock, 0., value, value)
+        };
+        let open = |positions: Vec<Position>, prices: [f64; 2]| {
+            household(
+                &Opening {
+                    share_price_usd: prices,
+                    ..opening(positions)
+                },
+                &rules(),
+            )
+        };
+        let l = open(vec![other("3", 12.012), other("2.5", 9.99)], [1., 1.]).unwrap();
+        let id = l.pool_names.iter().position(|n| n == "OTHER").unwrap();
+        // 22.002 over 5.5 shares is 4.0004 dollars, 40,004 ticks.
+        assert_eq!(l.share_ticks[id], 40_004);
+        assert_eq!(l.books[STOCK].total_units(), 55_000 * 40_004);
+        // A lot more than a cent a share from its pool's price, a share count
+        // of five places, none or no shares, or a lot of a fund the rule buys
+        // beside the fund's share price, is refused, by its pool's name.
+        for refused in [
+            open(vec![other("3", 12.012), other("2.5", 9.95)], [1., 1.]),
+            open(vec![other("3.00001", 12.)], [1., 1.]),
+            open(vec![other("0", 12.)], [1., 1.]),
+            open(
+                vec![Position {
+                    shares: None,
+                    ..other("3", 12.)
+                }],
+                [1., 1.],
+            ),
+            open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.02, 1.]),
+        ] {
+            let why = refused.unwrap_err();
+            assert!(why.contains("OTHER") || why.contains("STOCKS"), "{why}");
+        }
+        // The funds' prices are whole hundredths of a cent, and a lot of a
+        // fund within a cent a share of its price opens at it.
+        assert!(open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.00005, 1.]).is_err());
+        let l = open(vec![lot(Asset::Stock, 10., 10., 10.)], [1.0099, 1.]).unwrap();
+        assert_eq!(l.books[STOCK].total_units(), 100_000 * 10_099);
     }
 
     #[test]

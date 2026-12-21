@@ -13,7 +13,9 @@
 //! - A refusal is no trade that month, recorded with its reason.
 //! - Otherwise the basket becomes one [`ledger::Order`]: each sale a pick of
 //!   its lot's units, each sheltered account's exchange a row of the plan in
-//!   cents, each purchase its whole shares in units, and the fee in cents.
+//!   cents, each purchase its whole shares in units, and the fee in cents. A
+//!   share of a pool is its opening price in ticks times `UNITS_PER_TICK`
+//!   units.
 //!   [`ledger::execute`] carries it out, then [`ledger::withdraw`] each
 //!   withdrawal, in the rule's order. An order that trades nothing is not
 //!   executed.
@@ -22,8 +24,8 @@
 //!   and every withdrawal's withholding and net. A difference is an error
 //!   that ends the path, not a month without trade.
 use super::rule_facts::{FIRST_WINDOW, Sorted, place_of, propose_windowed};
-use super::{BOND, Ledger, STOCK, Taxable, rate_of, refused};
-use books::ledger::{self, Executed, Order, WHOLE};
+use super::{BOND, Ledger, STOCK, Taxable, UNITS_PER_TICK, rate_of, refused};
+use books::ledger::{self, Executed, Order};
 use books::lots::Pick;
 use rebalance::rule::{self, Basket, Withdrawal};
 use rust_decimal::{Decimal, RoundingStrategy};
@@ -192,8 +194,11 @@ impl Ledger {
     /// The ledger's order for a basket.
     fn order_of(&self, basket: &Basket) -> Result<Order, String> {
         let section = &self.rules.rebalancing_rule;
-        let units = |shares: Decimal| {
-            let units = shares * Decimal::from(WHOLE);
+        // Shares of a pool in its units: a share holds its opening price in
+        // ticks times `UNITS_PER_TICK`.
+        let units = |shares: Decimal, pool: usize| {
+            let per_share = self.share_ticks[pool] * UNITS_PER_TICK;
+            let units = shares * Decimal::from(per_share);
             if units.fract() != Decimal::ZERO || units <= Decimal::ZERO {
                 return Err(format!("the rule traded {shares} shares, not whole units"));
             }
@@ -202,9 +207,15 @@ impl Ledger {
         let mut sales: [Vec<Pick>; 2] = [vec![], vec![]];
         for sale in &basket.sells {
             let (sleeve, place) = place_of(sale.lot);
+            let pool = self.books[sleeve]
+                .index
+                .lots
+                .get(place)
+                .ok_or("the rule sold a lot the ledger does not hold")?
+                .pool;
             sales[sleeve].push(Pick {
                 place,
-                units: units(sale.shares)?,
+                units: units(sale.shares, pool)?,
             });
         }
         for picks in &mut sales {
@@ -222,8 +233,9 @@ impl Ledger {
                     purchase.symbol
                 ));
             };
+            let pool = self.books[sleeve].purchase_pool();
             buys[sleeve] = buys[sleeve]
-                .checked_add(units(purchase.shares)?)
+                .checked_add(units(purchase.shares, pool)?)
                 .ok_or("the rule's purchases are out of range")?;
         }
         let mut plan = vec![[0i64; 2]; self.state.cash.accounts.len()];

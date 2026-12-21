@@ -3,18 +3,20 @@
 //! start of a month before any trade, and the window of taxable lots offered.
 //!
 //! - Each taxable lot is a lot of the security named by its Canadian pool.
-//!   Its quantity is its share units as shares, exact to the 1e-8 share the
-//!   ledger counts; a share is priced like a real fund's, as the opening
-//!   states. Its price is the integer quote, exact; its basis is its US cost
-//!   in cents; it was acquired, and its holding period starts, on the day its
-//!   ticket carries (the day a whole step-up restarts it at).
+//!   A share of a pool holds its opening price in ticks, hundredths of a
+//!   cent, times `UNITS_PER_TICK` of its sleeve's units. A lot's quantity is
+//!   its units over that, exact to the ten-thousandth of a share as the
+//!   opening states it; its price is the sleeve's integer quote times those
+//!   units, exact: the
+//!   pool's opening price carried by its sleeve's returns. Its basis is its
+//!   US cost in cents; it was acquired, and its holding period starts, on the
+//!   day its ticket carries (the day a whole step-up restarts it at).
 //! - A lot is a Canadian loss when its proceeds at the mark, converted at the
 //!   month's exchange rate, are below its owners' shares of their pooled
 //!   Canadian cost, each to the cent.
 //! - The taxable stock and bonds are each sleeve's share units at the quote,
-//!   rounded once, offered or not. A lot of less than a whole share, which
-//!   the rule never sells, is never offered. The lots not offered that were
-//!   acquired within the order review's screening days are stated as other
+//!   rounded once, offered or not. The lots not offered that were acquired
+//!   within the order review's screening days are stated as other
 //!   acquisitions; the rule reads no other.
 //! - Recent losses are each pool's last loss day, from the listed sales the
 //!   ledger executed, when it is within the replacement days of the order: no
@@ -31,7 +33,7 @@
 //! sleeve's lots but the recent ones. The rule, for a household whose stock is
 //! one pooled company, sells a sleeve's lots in the order of that distance:
 //! bonds by their gain or loss per dollar, stock by its gain or loss per share
-//! over the price, which order the lots the same way since every lot of a
+//! over the price, which order the lots the same way since every unit of a
 //! sleeve has one price. A walk passes over lots of no whole share and lots
 //! the wash-sale gate holds back, and stops when it has what it wants; the
 //! rule says when a walk reached the end of the offered lots while it still
@@ -69,12 +71,12 @@ use rebalance::rule::{
 use rust_decimal::Decimal;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The decimal places of a share count: share units are 1e-8 of a share.
-const SHARE_DIGITS: u32 = 8;
-/// Share units in one share.
-const SHARE: u64 = books::ledger::WHOLE;
-/// An integer quote is a dollar price times ten to this.
-const QUOTE_DIGITS: u32 = 10;
+/// The decimal places of a lot's share count.
+const SHARE_DIGITS: u32 = super::SHARE_PLACES;
+/// An integer quote times a pool's opening price in ticks is the pool's
+/// price in dollars times ten to this: a quote is a hundred million units'
+/// price times 1e10, and a share holds the ticks times 1e4 units.
+const PRICE_DIGITS: u32 = 14;
 
 /// What the household states of its accounts that the book does not hold:
 /// each account's name, and the two funds each sheltered account holds.
@@ -330,6 +332,12 @@ fn scaled(a: u64, b: u64, c: u64) -> u128 {
 }
 
 impl Ledger {
+    /// The price of a share of `pool` at its sleeve's `quote`, exact.
+    fn pool_price(&self, quote: u64, pool: usize) -> Decimal {
+        let scaled = i128::from(quote) * i128::from(self.share_ticks[pool]);
+        Decimal::from_i128_with_scale(scaled, PRICE_DIGITS).normalize()
+    }
+
     /// Each sleeve's number of taxable lots.
     pub(crate) fn lot_counts(&self) -> [usize; 2] {
         self.books.each_ref().map(|h| h.index.lots.len())
@@ -368,10 +376,8 @@ impl Ledger {
             taxable_usd[k] = dollars(worth_of(book.total_units(), k)?);
             // The sleeve's price, in cents per share unit.
             let price = quotes[k] as f64 / 1e16;
-            // A lot of less than a whole share is never sold, and never offered.
-            let whole = |v: &LotView| v.units[0] + v.units[1] >= SHARE;
             let (views, edge): (Vec<LotView>, Option<f64>) = match offer.0[k] {
-                None => (book.lot_views().filter(whole).collect(), None),
+                None => (book.lot_views().collect(), None),
                 Some(0) => (vec![], Some(f64::NEG_INFINITY)),
                 Some(n) => {
                     let near = sorted[k].get_or_insert_with(|| {
@@ -382,7 +388,6 @@ impl Ledger {
                         };
                         let mut all: Vec<Near> = book
                             .lot_views()
-                            .filter(whole)
                             .map(|view| Near {
                                 distance: distance(&view),
                                 view,
@@ -395,7 +400,7 @@ impl Ledger {
                         });
                         all
                     });
-                    // Offered every lot of a whole share, the sleeve is whole.
+                    // Offered every lot, the sleeve is whole.
                     if n >= near.len() {
                         (near.iter().map(|lot| lot.view).collect(), None)
                     } else {
@@ -433,9 +438,15 @@ impl Ledger {
                     });
                 }
             }
-            let price_usd = Decimal::from_i128_with_scale(i128::from(quotes[k]), QUOTE_DIGITS);
             for v in &views {
                 let units = v.units[0] + v.units[1];
+                let ticks = self.share_ticks[v.pool];
+                if units % ticks != 0 {
+                    return Err(format!(
+                        "a lot of {} is not a whole number of ten-thousandths of a share",
+                        name(v.pool)
+                    ));
+                }
                 // Inherited: dated at the death (26 U.S.C. 1014); 1091(a) counts only purchases.
                 let acquired = naive(date_of(v.day));
                 let entries = book.pool_entries(v.pool);
@@ -447,8 +458,11 @@ impl Ledger {
                 lots.push(Lot {
                     lot: reference(k, v.place),
                     symbol: name(v.pool),
-                    quantity: Decimal::from_i128_with_scale(i128::from(units), SHARE_DIGITS),
-                    price_usd,
+                    quantity: Decimal::from_i128_with_scale(
+                        i128::from(units / ticks),
+                        SHARE_DIGITS,
+                    ),
+                    price_usd: self.pool_price(quotes[k], v.pool),
                     basis_usd: dollars(v.basis[0] + v.basis[1]),
                     holding_started: acquired,
                     acquired,
@@ -502,7 +516,7 @@ impl Ledger {
         }
 
         let quote = |k: usize| Quote {
-            mark: Decimal::from_i128_with_scale(i128::from(quotes[k]), QUOTE_DIGITS),
+            mark: self.pool_price(quotes[k], self.books[k].purchase_pool()),
             pool: Some(name(self.books[k].purchase_pool())),
         };
         Ok(Facts {

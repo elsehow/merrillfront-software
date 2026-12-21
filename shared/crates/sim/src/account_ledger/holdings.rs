@@ -153,6 +153,7 @@ impl Holdings {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn acquire(
         &mut self,
         holding: usize,
@@ -162,7 +163,22 @@ impl Holdings {
         costs: [f64; 2],
     ) -> Result<(), &'static str> {
         let q = to_units(quantity);
-        if q == 0 || !quantity.is_finite() || q == u64::MAX {
+        if !quantity.is_finite() {
+            return Err("unrepresentable scheduled lot quantity");
+        }
+        self.acquire_units(holding, pool, date, q, costs)
+    }
+
+    /// A lot of `q` share units, at the costs given in dollars.
+    pub(super) fn acquire_units(
+        &mut self,
+        holding: usize,
+        pool: usize,
+        date: Date,
+        q: u64,
+        costs: [f64; 2],
+    ) -> Result<(), &'static str> {
+        if q == 0 || q == u64::MAX {
             return Err("unrepresentable scheduled lot quantity");
         }
         if costs.iter().any(|c| !c.is_finite() || *c < 0.) {
