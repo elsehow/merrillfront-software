@@ -516,8 +516,11 @@ pub fn input(
             return Err(EngineError::NoDateOfBirth(member));
         }
     }
+    // What a year's tables leave unstated (`figures::Unstated`) is held at nil:
+    // the retirement limits are read only for contributions and deferrals,
+    // which `input` never makes; the RRSP limit and instalment threshold only
+    // for what a year carries out, which it does not report.
     let stated = figures::stated(y.year, y.indices, y.usd_per_cad)?;
-    refuse_unstated(household, y, &stated)?;
     let (us_figures, canada_rates) = (stated.us, stated.canada);
     let year_end = taxes::Date {
         year: y.year.max(0) as u128,
@@ -637,42 +640,6 @@ pub fn input(
         canada_rates,
         paid,
     })
-}
-
-/// A year's tables may leave a figure unstated (`figures::Unstated`), held
-/// at nil. Refuse a return that would read one: a gift reads the gift credit,
-/// and Canadian wages above CPP's basic exemption read the CPP rate's split
-/// and CPP2. The retirement limits are read only for contributions and
-/// deferrals, which `input` never makes; the RRSP limit and instalment
-/// threshold only for what a year carries out, which it does not report.
-fn refuse_unstated(
-    household: &Household,
-    y: &Year<'_>,
-    stated: &figures::Stated,
-) -> Result<(), EngineError> {
-    let refuse = |what: &str| Err(EngineError::Unstated(y.year, what.into()));
-    let u = &stated.unstated;
-    for person in &household.people {
-        let ca = y.ca.get(&person.member);
-        let given = |facet| {
-            cents(tally(Some(y.us), person.member, facet))
-                .max(cents(tally(ca, person.member, facet) * y.usd_per_cad))
-        };
-        if u.gifts && given(TaxFacet::CharitableContribution) > 0 {
-            return refuse("the gift credit's rate and first tier, which a gift reads");
-        }
-        let wages: u128 = [TaxFacet::EmploymentSalary, TaxFacet::SelfEmploymentNet]
-            .into_iter()
-            .map(|facet| cents(tally(ca, person.member, facet) * y.usd_per_cad))
-            .sum();
-        if u.cpp_enhancement && wages > stated.canada.payroll.exemption {
-            return refuse(
-                "the CPP rate's split and CPP2's ceiling and rate, which Canadian wages \
-                 above the basic exemption read",
-            );
-        }
-    }
-    Ok(())
 }
 
 fn wrappers(household: &Household) -> Vec<Wrapper> {

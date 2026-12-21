@@ -45,9 +45,18 @@ oas_recovery_threshold: 93454
 # T691 (2025), Part 1, line 94: basic exemption $177,882.
 minimum_tax_exemption: *fourth_bracket
 
+# Schedule 9 (T1-2025, 5000-S9 E (25)): line 13, the first $200 of gifts;
+# line 22, those at 14.5% (the lowest rate); line 21, the rest at 29%; line 20,
+# 33% on the part up to taxable income over $253,414.00 (line 18, the top
+# bracket's threshold); line 6, 75% of net income as the limit.
+charitable_credit_first_tier_threshold: 200
+charitable_credit_high_rate: 0.33
+charitable_credit_mid_rate: 0.29
+charitable_net_income_limit: 0.75
+charitable_carryforward_years: 5
+
 # Not recorded, as no supplied document states them for 2025: the RRSP dollar
-# limit, the instalment threshold, and the federal gift credit's rate and
-# first tier (T1 Schedule 9 was not supplied). See PROVENANCE.toml.
+# limit and the instalment threshold. See PROVENANCE.toml.
 
 # Federal Worksheet, lines 12000 and 12010, lines 12 and 15: 138% and 115%.
 eligible_dividend_gross_up: 0.38

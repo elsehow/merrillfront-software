@@ -270,10 +270,9 @@ example :
 
 The figures for 2025, as the CRA's 2025 return for British Columbia
 (5010-R), its federal worksheet (5000-D1), Form BC428 and its worksheet
-(5010-C, 5010-D) and Form T691 state them. They leave unstated the federal
-gift credit's rate and first tier (Schedule 9 was not among them), the RRSP
-dollar limit, the instalment threshold and part of the contributions on
-wages (`payroll2025`): those are the parameters of `rates2025`. -/
+(5010-C, 5010-D), Form T691 and Schedules 8 and 9 (5000-S8, 5000-S9) state
+them. They leave unstated the RRSP dollar limit and the instalment threshold:
+those are the parameters of `rates2025`. -/
 
 -- Begin figures from data/tax/{ca,bc}/brackets_2025.yaml
 def federal2025Schedule : Schedule :=
@@ -282,7 +281,7 @@ def federal2025Schedule : Schedule :=
     ⟨17788200 - 11475000, pct 2600⟩,
     ⟨25341400 - 17788200, pct 2900⟩], pct 3300⟩
 
-def federal2025 (giftRate : Rate) (giftFirst : ℕ) : Part where
+def federal2025 : Part where
   schedule := federal2025Schedule
   basic := 1612900
   basicCut := 159100
@@ -294,8 +293,8 @@ def federal2025 (giftRate : Rate) (giftFirst : ℕ) : Part where
   reduction := ⟨0, 0, pct 0⟩
   otherCredit := ⟨9, 13, by decide⟩
   eligibleCredit := ⟨6, 11, by decide⟩
-  giftRate := giftRate
-  giftFirst := giftFirst
+  giftRate := pct 2900
+  giftFirst := 20000
 
 def bc2025Schedule : Schedule :=
   ⟨[⟨4927900, pct 506⟩,
@@ -320,11 +319,11 @@ def bc2025 : Part where
   giftRate := pct 1680
   giftFirst := 20000
 
-def rates2025 (rrspLimit instalmentThreshold giftFirst : ℕ) (giftRate : Rate) (payroll : Payroll) : Rates where
+def rates2025 (rrspLimit instalmentThreshold : ℕ) : Rates where
   rrspLimit := rrspLimit
-  federal := federal2025 giftRate giftFirst
+  federal := federal2025
   province := bc2025
-  payroll := payroll
+  payroll := payroll2025
   oasThreshold := 9345400
   minimumExemption := 17788200
   instalmentThreshold := instalmentThreshold
@@ -337,7 +336,7 @@ income and $14,538 from $253,414 (line 30000). The tax on the first bracket,
 14.5% of $57,375, is $8,319.375, the figure the federal worksheet's line 34990
 subtracts. -/
 example :
-    let r := rates2025 0 0 0 (pct 0) (payroll2025 0 nil nil)
+    let r := rates2025 0 0
     r.federal.lowest.millionths = 145000 ∧ r.province.lowest.millionths = 50600 ∧
       Return.provincialShare r = 349 ∧
       r.federal.basicAmount 17788200 = 1612900 ∧ r.federal.basicAmount 25341400 = 1453800 ∧

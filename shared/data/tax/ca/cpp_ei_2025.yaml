@@ -5,12 +5,13 @@
 #   2026-11-09), row 2025; CRA "EI premium rates and maximums" (modified
 #   2025-09-16), federal row 2025.
 #
-# The supplied pages do not state CPP2's 2025 ceiling (YAMPE) or rate, nor
-# how the 5.95% splits into the base and first additional rates (the T1's
-# line 22215 gives only the enhanced deduction's $1,074.00 maximum). Those
-# keys are absent: a 2025 return with Canadian wages above the basic
-# exemption, which would need them, is refused. The EI standard benefit
-# rate is not stated either.
+# Schedule 8 (T1-2025, 5000-S8 E (25)) states the rest, as the supplied
+# blank form: Part 2, line D, "additional maximum pensionable earnings for
+# 2025 (maximum $81,200)" and line C, "(maximum $9,900)"; Part 3, line 11,
+# base contributions "× 4.95%" (maximum $3,356.10), line 12, first additional
+# "× 1%" (maximum $678.00), and line 22, second additional "× 4%" (maximum
+# $396.00). 4.95% + 1% is the CRA page's 5.95%. The EI standard benefit
+# rate is not stated; only a projection's benefit reads it.
 #
 # All thresholds are in 2025 nominal CAD.
 base_year: 2025
@@ -21,6 +22,14 @@ cpp:
   ympe: 71300
   # "Employee and employer contribution rate (%)": base and first additional.
   rate_employee: 0.0595
+  # Schedule 8, Part 2, line D: the additional maximum pensionable earnings.
+  yampe: 81200
+  # Schedule 8, Part 3, line 22: second additional contributions.
+  cpp2_rate_employee: 0.04
+
+# Schedule 8, Part 3, line 12: the first additional contribution rate; the
+# base rate is the rest of rate_employee (line 11, 4.95%).
+first_additional: 0.01
 
 ei:
   maximum_insurable_earnings: 65700

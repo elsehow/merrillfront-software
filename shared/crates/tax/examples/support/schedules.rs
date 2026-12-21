@@ -42,25 +42,8 @@ fn fraction(f: Fraction) -> String {
     format!("⟨{}, {}, by decide⟩", f.num, f.den)
 }
 
-/// A part's gift fields: its figures, or the given parameters where the
-/// year leaves them unstated.
-fn canadian_part(
-    out: &mut String,
-    name: &str,
-    p: &Part,
-    basic_from: &str,
-    basic_width: &str,
-    gifts_unstated: bool,
-) {
-    if gifts_unstated {
-        writeln!(
-            out,
-            "def {name} (giftRate : Rate) (giftFirst : ℕ) : Part where\n  schedule := {name}Schedule"
-        )
-        .unwrap();
-    } else {
-        writeln!(out, "def {name} : Part where\n  schedule := {name}Schedule").unwrap();
-    }
+fn canadian_part(out: &mut String, name: &str, p: &Part, basic_from: &str, basic_width: &str) {
+    writeln!(out, "def {name} : Part where\n  schedule := {name}Schedule").unwrap();
     writeln!(out, "  basic := {}\n  basicCut := {}", p.basic, p.basic_cut).unwrap();
     writeln!(
         out,
@@ -83,17 +66,13 @@ fn canadian_part(
     .unwrap();
     writeln!(out, "  otherCredit := {}", fraction(p.other_credit)).unwrap();
     writeln!(out, "  eligibleCredit := {}", fraction(p.eligible_credit)).unwrap();
-    if gifts_unstated {
-        out.push_str("  giftRate := giftRate\n  giftFirst := giftFirst\n\n");
-    } else {
-        writeln!(
-            out,
-            "  giftRate := {}\n  giftFirst := {}\n",
-            pct(p.gift_rate, 100),
-            p.gift_first
-        )
-        .unwrap();
-    }
+    writeln!(
+        out,
+        "  giftRate := {}\n  giftFirst := {}\n",
+        pct(p.gift_rate, 100),
+        p.gift_first
+    )
+    .unwrap();
 }
 
 pub fn canada() -> String {
@@ -120,7 +99,6 @@ pub fn canada() -> String {
         &y.federal,
         "federal29From",
         "federal33From - federal29From",
-        false,
     );
     out.push_str("def bc2026Schedule : Schedule :=\n");
     out.push_str(&schedule(&y.province.schedule, 100, |n| n.to_string()));
@@ -131,7 +109,6 @@ pub fn canada() -> String {
         &y.province,
         &y.province.basic_from.to_string(),
         &y.province.basic_width.to_string(),
-        false,
     );
     writeln!(
         out,
@@ -154,16 +131,12 @@ pub fn canada_of(year: i32) -> String {
     writeln!(out, "def federal{year}Schedule : Schedule :=").unwrap();
     out.push_str(&schedule(&y.federal.schedule, 100, |n| n.to_string()));
     out.push('\n');
-    // An earlier year so far leaves only the federal gift credit unstated.
-    assert_ne!(y.province.gift_rate, 0, "BC's gift credit is stated");
-    let federal_gifts = unstated.gifts;
     canadian_part(
         &mut out,
         &format!("federal{year}"),
         &y.federal,
         &from.to_string(),
         &format!("{to} - {from}"),
-        federal_gifts,
     );
     writeln!(out, "def bc{year}Schedule : Schedule :=").unwrap();
     out.push_str(&schedule(&y.province.schedule, 100, |n| n.to_string()));
@@ -174,7 +147,6 @@ pub fn canada_of(year: i32) -> String {
         &y.province,
         &y.province.basic_from.to_string(),
         &y.province.basic_width.to_string(),
-        false,
     );
     let mut params = Vec::new();
     let mut nat = |unstated: bool, name: &str, value: u128| {
@@ -191,28 +163,13 @@ pub fn canada_of(year: i32) -> String {
         "instalmentThreshold",
         y.instalment_threshold,
     );
-    let federal = if federal_gifts {
-        params.push("giftFirst".into());
-        format!("federal{year} giftRate giftFirst")
-    } else {
-        format!("federal{year}")
-    };
     let mut signature = String::new();
     if !params.is_empty() {
         write!(signature, " ({} : ℕ)", params.join(" ")).unwrap();
     }
-    if federal_gifts {
-        signature.push_str(" (giftRate : Rate)");
-    }
-    let payroll = if unstated.cpp_enhancement {
-        signature.push_str(" (payroll : Payroll)");
-        "payroll".to_string()
-    } else {
-        format!("payroll{year}")
-    };
     writeln!(
         out,
-        "def rates{year}{signature} : Rates where\n  rrspLimit := {rrsp}\n  federal := {federal}\n  province := bc{year}\n  payroll := {payroll}\n  oasThreshold := {}\n  minimumExemption := {from}\n  instalmentThreshold := {instalment}",
+        "def rates{year}{signature} : Rates where\n  rrspLimit := {rrsp}\n  federal := federal{year}\n  province := bc{year}\n  payroll := payroll{year}\n  oasThreshold := {}\n  minimumExemption := {from}\n  instalmentThreshold := {instalment}",
         y.oas_threshold,
     )
     .unwrap();

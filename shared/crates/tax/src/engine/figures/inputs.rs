@@ -141,10 +141,8 @@ pub(super) struct CanadaPart {
     pub age_amount: TaperedAmount,
     pub pension_amount: u64,
     pub dividend_credit_on_gross_up: DividendCredit,
-    /// The gift credit's rate and first tier; absent from a year whose
-    /// sources do not state them.
-    pub charitable_credit_mid_rate: Option<Decimal>,
-    pub charitable_credit_first_tier_threshold: Option<u64>,
+    pub charitable_credit_mid_rate: Decimal,
+    pub charitable_credit_first_tier_threshold: u64,
 }
 
 #[derive(Deserialize)]

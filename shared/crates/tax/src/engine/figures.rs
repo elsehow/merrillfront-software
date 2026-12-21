@@ -48,12 +48,6 @@ pub struct Unstated {
     /// IRC §§ 219(b)(5), 402(g), 414(v): read only for contributions and
     /// deferrals, which a year's assessment never makes.
     pub retirement_limits: bool,
-    /// ITA s. 118.1(3); BC ITA s. 4.4(2): a part's gift credit rate and first
-    /// tier, read for any gift.
-    pub gifts: bool,
-    /// CPP ss. 8(1.1), (1.2): the CPP rate's split and CPP2's ceiling and
-    /// rate, read for wages above the basic exemption.
-    pub cpp_enhancement: bool,
     /// ITA s. 146(1): the RRSP dollar limit, read only for the room carried
     /// out.
     pub rrsp_limit: bool,
@@ -67,11 +61,6 @@ impl Unstated {
     pub fn names(&self) -> Vec<&'static str> {
         [
             (self.retirement_limits, "the retirement limits"),
-            (self.gifts, "the gift credit's rate and first tier"),
-            (
-                self.cpp_enhancement,
-                "the CPP rate's split and CPP2's ceiling and rate",
-            ),
             (self.rrsp_limit, "the RRSP dollar limit"),
             (self.instalment_threshold, "the instalment threshold"),
         ]
@@ -384,17 +373,11 @@ pub fn canada_stated(
     let mut unstated = Unstated::default();
     let c = |dollars: Decimal, scale: Decimal| cents(dollars * scale);
     // s. 118.1(3), B, and BC ITA s. 4.4(2), B: $200, not indexed.
-    let mut gift = |part: &inputs::CanadaPart| -> Result<(u128, u128), EngineError> {
-        match (
-            part.charitable_credit_mid_rate,
-            part.charitable_credit_first_tier_threshold,
-        ) {
-            (Some(rate), Some(first)) => Ok((millionths(rate)?, scaled(first, usd_per_cad))),
-            _ => {
-                unstated.gifts = true;
-                Ok((0, 0))
-            }
-        }
+    let gift = |part: &inputs::CanadaPart| -> Result<(u128, u128), EngineError> {
+        Ok((
+            millionths(part.charitable_credit_mid_rate)?,
+            scaled(part.charitable_credit_first_tier_threshold, usd_per_cad),
+        ))
     };
     let (federal_gift_rate, federal_gift_first) = gift(ca_part)?;
     let (bc_gift_rate, bc_gift_first) = gift(bc_part)?;
@@ -437,26 +420,14 @@ pub fn canada_stated(
     // CPP s. 19. The exemption is nominal, the ceilings are indexed.
     let exemption = c(p.exemption.into(), usd_per_cad);
     let first_ceiling = c(p.ympe.into(), fed);
-    let (additional, base, first, second) = match (p.yampe, p.first_ppm, p.cpp2_ppm) {
-        (Some(yampe), Some(first), Some(second)) => (
-            c(yampe.into(), fed) - first_ceiling,
-            (p.cpp_ppm - first).into(),
-            first.into(),
-            second.into(),
-        ),
-        _ => {
-            unstated.cpp_enhancement = true;
-            (0, 0, 0, 0)
-        }
-    };
     let payroll = Payroll {
         exemption,
         contributory: first_ceiling - exemption,
-        additional,
+        additional: c(p.yampe.into(), fed) - first_ceiling,
         insurable: c(p.insurable.into(), fed),
-        base,
-        first,
-        second,
+        base: (p.cpp_ppm - p.first_ppm).into(),
+        first: p.first_ppm.into(),
+        second: p.cpp2_ppm.into(),
         ei: p.ei_ppm.into(),
     };
     let rrsp_limit = ca.rrsp_dollar_limit.map(|limit| scaled(limit, fed));

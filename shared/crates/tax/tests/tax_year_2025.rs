@@ -220,64 +220,133 @@ fn british_columbian_retiree_by_t1_and_bc428() {
 }
 
 /// The top-up tax credit of the Federal Worksheet, line 34990, is (line
-/// 33800 + Schedule 9 line 22 − $8,319.38) × 3.45%. Without gifts it is nil
-/// for every 2025 return the engine can assess: line 33500 is at most the
-/// basic personal amount, the age amount, the pension amount, the Canada
-/// employment amount and the year's maximum CPP and EI ($16,129 + $9,028 +
-/// $2,000 + $1,471 + $4,034.10 + $1,077.48 = $33,739.58), and 14.5% of that,
-/// $4,892.24, is less than $8,319.38. A return with a gift is refused.
+/// 33800 + Schedule 9 line 22 − $8,319.38) × 3.45%. It is nil for every 2025
+/// return the engine can assess, with a gift or without. Line 33500 is at most
+/// the basic personal amount, the age amount, the pension amount, the Canada
+/// employment amount and the year's maximum base CPP (Schedule 8, line 11,
+/// $3,356.10) and EI: $16,129 + $9,028 + $2,000 + $1,471 + $3,356.10 +
+/// $1,077.48 = $33,061.58, and 14.5% of that, line 33800, is $4,793.93.
+/// Schedule 9 line 22 is 14.5% of at most the first $200 of gifts, $29.00. Their
+/// sum, $4,822.93, is less than $8,319.38, so line 5 of the worksheet is "0".
 #[test]
-fn the_top_up_tax_credit_is_nil_without_gifts() {
+fn the_top_up_tax_credit_is_nil_with_or_without_gifts() {
     let line_33500_most = dec("16129") + dec("9028") + dec("2000") + dec("1471");
-    let line_33500_most = line_33500_most + dec("4034.10") + dec("1077.48");
-    assert_eq!(line_33500_most, dec("33739.58"));
-    assert!(line_33500_most * dec("0.145") < dec("8319.38"));
+    let line_33500_most = line_33500_most + dec("3356.10") + dec("1077.48");
+    assert_eq!(line_33500_most, dec("33061.58"));
+    let line_33800_most = line_33500_most * dec("0.145");
+    let line_22_most = dec("200") * dec("0.145");
+    assert_eq!(line_22_most, dec("29"));
+    assert!(line_33800_most + line_22_most < dec("8319.38"));
 }
 
-fn refused(request: Value) -> String {
-    match assess(request) {
-        Err(TrialError::Engine(e @ EngineError::Unstated(2025, _))) => e.to_string(),
-        other => panic!("expected a refusal for an unstated 2025 figure, got {other:?}"),
+/// A Canadian return of wages and a gift, for a British Columbian born in
+/// 1980 with no US income, at the dollar's par.
+fn canadian_return(wages: &str, gift: Option<&str>) -> Decimal {
+    let mut canada = vec![json!(["EmploymentSalary", wages])];
+    if let Some(gift) = gift {
+        canada.push(json!(["CharitableContribution", gift]));
     }
+    let got = assess(household(
+        false,
+        vec![person("1980-06-15", json!([]), Value::Array(canada))],
+    ))
+    .unwrap();
+    got.canada[0].before_credits
 }
 
-/// The supplied 2025 documents do not state the federal gift credit's rate
-/// and first tier (Schedule 9), on which the top-up tax credit also depends:
-/// a gift is refused, whichever country reports it.
+/// Schedule 8 for an employee (5000-S8) with wages above both ceilings,
+/// $95,000 on the T4 (boxes 14 and 26). Part 2: line A, 12 months; lines B to
+/// E, $71,300, $9,900, $81,200 and $3,500. Part 3: line 2, the lesser of line
+/// D and line 1, $81,200; line 4, $9,900; line 7, $71,300 − $3,500, $67,800;
+/// line 11, 4.95% of it, $3,356.10; line 12, 1%, $678.00; line 22, 4% of
+/// $9,900, $396.00. Line 25 and so line 30800: $3,356.10; line 28 and so line
+/// 22215: $678.00 + $396.00 = $1,074.00. (The T4's own deductions equal them:
+/// lines 8 to 24 are nil.)
+///
+/// T1: line 10100, $95,000; line 23500 and line 26000, $93,926. Federal tax,
+/// Part A: $57,375 × 14.5%, $8,319.375, and $36,551 × 20.5%, $7,492.955:
+/// $15,812.33. Part B: line
+/// 30000, $16,129; line 30800, $3,356.10; line 31200, 1.64% of the maximum
+/// insurable $65,700, $1,077.48; line 31260, $1,471; line 33500, $22,033.58;
+/// line 33800, 14.5%, $3,194.8691. Line 42900: $12,617.4609.
+///
+/// BC428: Part A, $5,931.3364; line 58040, $12,932; line 58240, $3,356.10;
+/// line 58300, $1,077.48; line 58800, $17,365.58; line 58840, 5.06%,
+/// $878.698348. Line 80: $5,052.638052; net income exceeds $40,807, so no BC
+/// tax reduction.
+///
+/// The forms round each line, $12,617.46 + $5,052.64; the engine rounds each
+/// part down once, $5,052.63, a cent less.
 #[test]
-fn a_2025_gift_is_refused() {
-    for (us, canada) in [
-        (json!([["CharitableContribution", "500"]]), json!([])),
-        (json!([]), json!([["CharitableContribution", "500"]])),
-    ] {
-        let mut us_list = us.as_array().unwrap().clone();
-        us_list.push(json!(["OrdinaryInterest", "120000"]));
-        let message = refused(household(
-            false,
-            vec![person("1980-06-15", Value::Array(us_list), canada)],
-        ));
-        assert!(message.contains("gift credit"), "{message}");
-    }
+fn wages_above_both_cpp_ceilings_by_schedule_8() {
+    assert_eq!(canadian_return("95000", None), dec("17670.09"));
 }
 
-/// Nor do they state how 2025's 5.95% divides into the base and first
-/// additional CPP rates, or CPP2's ceiling and rate: Canadian wages above the
-/// $3,500 basic exemption are refused; wages up to it pay only EI.
+/// Wages between the two ceilings, $75,000: line 2, $75,000; line 3, $71,300;
+/// line 4, $3,700; line 7, $67,800; lines 11 and 12, $3,356.10 and $678.00;
+/// line 22, 4% of $3,700, $148.00; line 22215, $826.00. Line 23500, $74,174.
+/// Federal Part A, $11,763.17; line 33500, $22,033.58 and line 33800,
+/// $3,194.8691 as above: $8,568.3009. BC428 Part A, $4,410.4324 less
+/// $878.698348: $3,531.734052. Total, to the cent: $8,568.30 + $3,531.73.
 #[test]
-fn canadian_wages_above_the_2025_basic_exemption_are_refused() {
-    let wages = |amount: &str| {
-        household(
-            false,
-            vec![person(
-                "1980-06-15",
-                json!([]),
-                json!([["EmploymentSalary", amount]]),
-            )],
-        )
-    };
-    let message = refused(wages("3500.01"));
-    assert!(message.contains("CPP"), "{message}");
-    assert!(assess(wages("3500")).is_ok());
+fn wages_between_the_cpp_ceilings_by_schedule_8() {
+    assert_eq!(canadian_return("75000", None), dec("12100.03"));
+}
+
+/// Schedule 9 with a gift under the first tier: $150 to a registered charity
+/// (line 1). Line 5, $150; line 6, 75% of net income, $70,444.50; line 9 and
+/// line 10, $150; line 12, $150; line 13, the lesser of line 12 and $200,
+/// $150; line 14, nil; line 22, $150 × 14.5%, $21.75, which is line 23, the
+/// line 34900 credit. Worksheet BC428 (line 58969): line 2, $150 at 5.06%,
+/// $7.59. The return of wages above both ceilings otherwise.
+/// $17,670.09 − $21.75 − $7.59, the engine's cents.
+#[test]
+fn a_gift_below_the_first_tier_by_schedule_9() {
+    assert_eq!(canadian_return("95000", Some("150")), dec("17640.75"));
+}
+
+/// A gift above the first tier: $1,000. Line 13, $200; line 14, $800; line 19,
+/// taxable income less $253,414.00, nil; lines 20 and 21, $800 × 29%, $232.00;
+/// line 22, $200 × 14.5%, $29.00; line 23, $261.00. Worksheet BC428: line 3,
+/// $800; line 6, nil; line 8, $800 × 16.8%, $134.40; line 9, $10.12 at 5.06%;
+/// line 10, $144.52. The same return less both credits.
+#[test]
+fn a_gift_above_the_first_tier_by_schedule_9() {
+    assert_eq!(canadian_return("95000", Some("1000")), dec("17264.57"));
+}
+
+/// A gift reaching the higher rate, on wages of $300,000 and a gift of
+/// $50,000. Net income, line 23600, $298,926 ($300,000 less line 22215's
+/// $1,074.00); 75% of it, $224,194.50, is over the gift: line 10, $50,000;
+/// line 13, $200; line 14 and line 16, $49,800; line 17, taxable income,
+/// $298,926; line 19, $298,926 − $253,414.00, $45,512. Line 20, the lesser of
+/// lines 16 and 19, $45,512 × 33%, $15,018.96; line 21, $4,288 × 29%,
+/// $1,243.52; line 22, $29.00: line 23, $16,291.48. Federal Part A,
+/// $73,418.81; line 30000, $14,538 (net income above $253,414); line 33500,
+/// $20,442.58; line 33800, $2,964.1741; line 34990, nil (the top-up test);
+/// line 42900, $54,163.1559, less $0.01 for the engine's rounding. Worksheet
+/// BC428: line 3, $49,800; line 6, $298,926 − $259,829.00, $39,097; line 7,
+/// $39,097 × 20.5%, $8,014.885; line 8, $10,703 × 16.8%, $1,798.104; line 9,
+/// $10.12: line 10, $9,823.109. BC428 Part A, $38,356.0485 less $878.698348
+/// less $9,823.109: $27,654.241152.
+#[test]
+fn a_gift_at_the_higher_rate_by_schedule_9() {
+    assert_eq!(
+        canadian_return("300000", Some("50000")),
+        dec("54163.15") + dec("27654.24")
+    );
+}
+
+/// The federal net income limit, line 6 of Schedule 9: gifts beyond 75% of net
+/// income are not claimed in the year (they are carried forward). A gift of
+/// $1,000,000 on $95,000 of wages is limited to 75% of $93,926, $70,444.50,
+/// whatever it is; so is a gift of $70,444.50.
+#[test]
+fn a_gift_is_limited_to_75_percent_of_net_income() {
+    assert_eq!(
+        canadian_return("95000", Some("1000000")),
+        canadian_return("95000", Some("70444.50"))
+    );
 }
 
 /// A year before the first vendored table has none to assess it by.
@@ -331,8 +400,6 @@ fn other_uses_of_the_figures_refuse_2025() {
         stated.unstated,
         figures::Unstated {
             retirement_limits: true,
-            gifts: true,
-            cpp_enhancement: true,
             rrsp_limit: true,
             instalment_threshold: true,
         }
@@ -352,6 +419,13 @@ fn the_2025_payroll_row_is_its_own() {
         (3_500, 71_300, 65_700)
     );
     assert_eq!((row.cpp_ppm, row.ei_ppm), (59_500, 16_400));
-    assert!(row.stated().is_none());
+    // Schedule 8: the first additional 1% (line 12), CPP2's 4% (line 22) and
+    // its $81,200 ceiling (Part 2, line D); the base is the rest, 4.95%.
+    assert_eq!(
+        (row.first_ppm, row.cpp2_ppm, row.yampe),
+        (10_000, 40_000, 81_200)
+    );
+    // The CRA's page does not state the EI standard benefit rate.
+    assert!(row.replacement_ppm.is_none());
     assert_eq!(in_force(2026).unwrap().year, 2026);
 }

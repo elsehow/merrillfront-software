@@ -202,29 +202,34 @@ example :
 
 The CRA's pages for 2025 state the basic exemption, $3,500, the first
 ceiling, $71,300, the base and first additional rates together, 5.95%, EI's
-maximum insurable earnings, $65,700, and its rate, 1.64%. They do not state
-how the 5.95% divides between the base and the first additional
-contribution, nor CPP2's band and rate for 2025: those are the parameters of
-`payroll2025`. -/
+maximum insurable earnings, $65,700, and its rate, 1.64%. Schedule 8 of the
+2025 return (5000-S8) states the rest: the additional maximum pensionable
+earnings, $81,200 (Part 2, line D), the base rate, 4.95% (Part 3, line 11),
+the first additional rate, 1% (line 12) and the second additional rate, 4%
+(line 22). -/
 
 -- Begin payroll figures from data/tax/ca/cpp_ei_2025.yaml
-def payroll2025 (additional : ℕ) (first : Rate) (second : Rate) : Payroll where
+def payroll2025 : Payroll where
   exemption := 350000
   contributory := 7130000 - 350000
-  additional := additional
+  additional := 8120000 - 7130000
   insurable := 6570000
-  base := ⟨59500 - first.millionths, by omega⟩
-  first := first
-  second := second
+  base := ⟨49500, by decide⟩
+  first := ⟨10000, by decide⟩
+  second := ⟨40000, by decide⟩
   ei := ⟨16400, by decide⟩
 -- End payroll figures
 
-/-- The CRA's 2025 maxima that do not depend on the parameters: EI, $1,077.48
-(the T1's line 31200 maximum), and the base and first additional
-contributions together on the first ceiling, 5.95% of $67,800, $4,034.10. -/
+/-- The 2025 maxima of Schedule 8, Part 3: EI, $1,077.48 (the T1's line 31200
+maximum); the base contribution on the first ceiling, 4.95% of $67,800,
+$3,356.10 (line 11); the first additional, 1%, $678.00 (line 12), and the
+second additional, 4% of $9,900, $396.00 (line 22). The enhanced deduction
+(line 22215) is their sum, $1,074.00, and the base and first additional
+together are the CRA page's maximum, $4,034.10. -/
 example :
-    (payroll2025 0 nil nil).premium.tax 6570000 = 107748 ∧
-      (payroll2025 0 nil nil).baseCpp.tax 7130000 = 403410 := by
+    payroll2025.premium.tax 6570000 = 107748 ∧ payroll2025.baseCpp.tax 7130000 = 335610 ∧
+      payroll2025.enhanced.tax 8120000 = 67800 + 39600 ∧
+      payroll2025.baseCpp.tax 7130000 + payroll2025.enhanced.tax 7130000 = 403410 := by
   decide
 
 end Merrillfront.Law.Canada

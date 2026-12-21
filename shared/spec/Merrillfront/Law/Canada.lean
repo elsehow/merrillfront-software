@@ -60,12 +60,11 @@ example : (Rates.inForce 2027 rates2026).payroll.premium.tax 8000000 = 116112 :=
 
 /-- Canada for 2025, a year already past, assessed on its own figures
 (`rates2025`). What its supplied sources leave unstated is a parameter: the
-federal gift credit's rate and first tier, the RRSP dollar limit, the
-instalment threshold and the contributions' split (`payroll2025`). -/
-def y2025 {Person : Type} [DecidableEq Person] (rrspLimit instalmentThreshold giftFirst : ℕ)
-    (giftRate : Rate) (payroll : Payroll) : TaxTreatment 2025 Person Wrapper Status Rates where
+RRSP dollar limit and the instalment threshold. -/
+def y2025 {Person : Type} [DecidableEq Person] (rrspLimit instalmentThreshold : ℕ) :
+    TaxTreatment 2025 Person Wrapper Status Rates where
   standing := .enacted
-  rates := rates2025 rrspLimit instalmentThreshold giftFirst giftRate payroll
+  rates := rates2025 rrspLimit instalmentThreshold
   view := view
   moment := moment
   shelters := shelters

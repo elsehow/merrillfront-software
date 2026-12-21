@@ -72,24 +72,20 @@ added first.
 The 2025 tables hold only what the public 2025 documents they were read from
 state (Rev. Proc. 2024-40, the 2025 Form 1040 and Form 6251 instructions, the
 CRA's 2025 return for British Columbia, its federal worksheet, Form BC428,
-Form T691 and the CRA's CPP and EI pages; `shared/data/tax/PROVENANCE.toml`).
-Those documents do not state some figures, so a 2025 request is refused when
-it needs one:
-
-- a charitable gift, in either country's list: the federal gift credit's
-  rate and first tier for 2025 are unstated (T1 Schedule 9), and the
-  federal top-up tax credit depends on them;
-- Canadian wages (`EmploymentSalary`, `SelfEmploymentNet`) above the CPP
-  basic exemption, $3,500: how 2025's 5.95% CPP rate divides into the base
-  and first additional rates, and CPP2's ceiling and rate, are unstated.
-  Wages up to $3,500 pay only EI, which is stated.
+Form T691, T1 Schedules 8 and 9 and the CRA's CPP and EI pages;
+`shared/data/tax/PROVENANCE.toml`). A 2025 return is assessed at any Canadian
+wages and with gifts of money, as 2026's is, with the CPP contributions of
+Schedule 8's employee lines and the gift credits of Schedule 9 and Worksheet
+BC428.
 
 What else 2025 lacks is never read by this operation: the IRA limit, its
 catch-up and the Roth catch-up wage threshold (no contribution is made), the
 RRSP dollar limit and the instalment threshold (only what a year carries
-out reads them), and the last year of the seniors' deduction (a 2025 return
-is never projected to a later year). The federal top-up tax credit is nil on
-every 2025 return assessed without gifts and is not computed.
+out reads them), EI's standard benefit rate (only a projection's benefit
+reads it) and the last year of the seniors' deduction (a 2025 return is
+never projected to a later year). The federal top-up tax credit (Federal
+Worksheet, line 34990) is nil on every 2025 return the program assesses, with
+or without gifts, and is not computed.
 
 The forms round each line to the cent; the engine applies the Acts' amounts
 exactly and rounds once, so a result can differ from a filed return by a cent
