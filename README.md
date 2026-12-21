@@ -3,6 +3,8 @@
 Reviewed software for private, non-commercial development with invented data.
 The shared native engine is in `shared/`; the executable broker adapter is in
 `broker/`. Both belong to this repository so a release binds compatible versions.
+[The interfaces](docs/interfaces.md) are the three programs a caller may use;
+everything else is internal.
 
 The imported source has an exact per-component `export-receipt.json`. Those
 receipts describe the initial import, not arbitrary later commits. New releases

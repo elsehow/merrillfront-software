@@ -12,7 +12,12 @@ import sys
 sys.path.insert(0, sys.argv[1])
 from planner.optimizer.native import invoke
 
-assert invoke('review', dict(kind='funding', floor=3, index=1, projected=1, available=5)) == dict(floor='3', sale='2', remaining='0')
+try:
+    invoke('review', dict(kind='unknown'))
+except ValueError as error:
+    assert 'Native review failed' in str(error)
+else:
+    raise AssertionError('the program accepted an unknown review')
 assert {name for name in sys.modules if name.startswith('planner.')} == {
     'planner.optimizer', 'planner.optimizer.native',
 }

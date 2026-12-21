@@ -217,11 +217,8 @@ characterizes acceptance after executing the basket on the opening
 household. The Rust adapter and its units remain outside that proof. The
 gate exercises them with invented cases.
 
-## Household policy review
+## Income summary
 
-For `operation: "review"`, the request's `kind` selects a calculation.
-
-* `income` projects the year's dividend and interest income from the
-  payments so far, the holdings and the declared distribution rates.
-* `residual` computes the managed mix after accounting for outside equity
-  and rejects an unreachable target.
+For `operation: "review"` with `kind: "income"`, the program projects the
+year's dividend and interest income from the payments so far, the holdings
+and the declared distribution rates.
