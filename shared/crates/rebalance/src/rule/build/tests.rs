@@ -73,6 +73,7 @@ fn household(month_target: &str, review: bool) -> PooledHousehold {
     PooledHousehold {
         as_of: day("2026-04-01"),
         rebalancing_rule: section("1250", false, &["RRSP"]),
+        price_level: Decimal::ONE,
         month_target: d(month_target),
         taxable: vec![
             Holding {
@@ -312,6 +313,7 @@ fn facts(rng: &mut Rng, most: u64) -> PooledHousehold {
     PooledHousehold {
         as_of,
         rebalancing_rule: section(&reserve.to_string(), rng.between(0, 1) == 0, &order),
+        price_level: Decimal::ONE,
         month_target,
         taxable,
         lots,
@@ -449,6 +451,7 @@ fn timing_book(
     PooledHousehold {
         as_of: day("2026-04-01"),
         rebalancing_rule: section("1250", false, &order),
+        price_level: Decimal::ONE,
         month_target: d("0.65"),
         taxable: vec![
             Holding {
@@ -583,4 +586,121 @@ fn idle_is_a_run_that_is_not_a_review_with_the_cash_to_keep_and_nothing_to_inves
         assert!(!idle(&rule, keep, d("2700"), true));
         assert_eq!(idle(&rule, keep + cent, d("2700"), false), !invest_cash);
     }
+}
+
+#[test]
+fn a_pooled_raise_passes_over_a_lot_whose_gain_is_smaller_than_its_commission() {
+    // 400 of cash against 3,950 to keep, and no bond lot on offer: stock lots
+    // closest to their cost are sold. Lot 4 is 0.10 above its cost; sold with
+    // lot 5 its share of the order's commission of 1.50 is above that, so its
+    // booked sale is a loss, and POOL was bought twelve days before the order.
+    let pooled = |recent: bool| {
+        let mut facts = household("0.65", false);
+        facts.lots = vec![
+            lot(4, "POOL", "10", "125", "1249.9"),
+            lot(5, "POOL", "40", "125", "4000"),
+        ];
+        if recent {
+            facts.other_acquisitions[0].acquired = day("2026-03-20");
+        }
+        Request::single_company(facts).unwrap()
+    };
+    let sold = |basket: &Basket| -> Vec<(usize, Decimal)> {
+        basket.sells.iter().map(|s| (s.lot, s.shares)).collect()
+    };
+    let long_ago = propose(pooled(false)).unwrap();
+    assert_eq!(sold(&long_ago), [(4, d("10")), (5, d("19"))]);
+    // The loss is barred: lot 4 is held back and lot 5 alone raises the cash,
+    // as it does when lot 4 is not on offer.
+    let basket = propose(pooled(true)).unwrap();
+    assert_eq!(sold(&basket), [(5, d("29"))]);
+    assert_eq!(basket.measures.cash_short_usd, Decimal::ZERO);
+    let mut without = pooled(true);
+    let moved = without.lots.remove(0);
+    without.other_acquisitions.push(Acquisition {
+        symbol: moved.symbol,
+        pool: moved.pool,
+        acquired: moved.acquired,
+    });
+    assert_eq!(propose(without).unwrap(), basket);
+}
+
+#[test]
+fn the_dollar_settings_follow_the_month_price_level() {
+    // At a price level of 1.5 the reserve of 1,250 is 1,875, the least excess
+    // order of 500 is 750, and the commissions of at least 1.50 and 0.004 a
+    // share are 2.25 and 0.006: the request of a section stating those dollars.
+    let mut stated = household("0.52", true);
+    let mut dollars = section("1875", false, &["RRSP"]);
+    dollars.min_order_usd = d("750");
+    dollars.fees.min_commission = d("2.25");
+    dollars.fees.commission_per_share = d("0.006");
+    stated.rebalancing_rule = dollars;
+    let mut indexed = household("0.52", true);
+    indexed.price_level = d("1.5");
+    let (indexed, stated) = (
+        Request::single_company(indexed).unwrap(),
+        Request::single_company(stated).unwrap(),
+    );
+    assert_eq!(as_value(&indexed), as_value(&stated));
+    assert_eq!(propose(indexed), propose(stated));
+    // A level that is not positive is refused.
+    for level in ["0", "-1"] {
+        let mut facts = household("0.65", true);
+        facts.price_level = d(level);
+        assert_eq!(
+            Request::single_company(facts).err(),
+            Some(format!("the price level {level} is not positive"))
+        );
+    }
+}
+
+#[test]
+fn a_month_target_of_all_bonds_or_all_stock_is_answered_review_or_not() {
+    // Stock is 36,000 of 49,000. At a target of 0 the band moved there sells
+    // stock above 5 percent down to 3; at 1 it buys stock below 95 percent up
+    // to 97. A run that is not a review raises the cash, from the bonds alone.
+    for (target, band) in [
+        ("0", ["0", "0", "0.03", "0.05"]),
+        ("1", ["0.95", "0.97", "1", "1"]),
+    ] {
+        for review in [true, false] {
+            let typed = Request::single_company(household(target, review)).unwrap();
+            let json: Request =
+                serde_json::from_value(household_json(band, target, review)).unwrap();
+            assert_eq!(as_value(&typed), as_value(&json), "{target} {review}");
+            let basket = propose(typed).unwrap();
+            let measures = &basket.measures;
+            if !review {
+                assert!(!basket.sells.is_empty() && basket.buys.is_empty());
+                assert!(basket.sells.iter().all(|s| s.reason == Reason::Cash));
+            } else if target == "0" {
+                // The RRSP sells stock first, then the taxable account.
+                assert!(measures.band_usd > Decimal::ZERO);
+                assert!(measures.sheltered_usd < Decimal::ZERO);
+                assert!(measures.stock_after_usd < measures.stock_before_usd);
+                assert!(basket.buys.iter().all(|buy| buy.symbol == "SAFE"));
+            } else {
+                // The RRSP buys stock with its bonds and cash; the taxable
+                // bond lot is at a loss beside a purchase of SAFE, so it is
+                // held back, and the cash still missing sells stock.
+                assert!(measures.band_usd > Decimal::ZERO);
+                assert_eq!(measures.sheltered_usd, d("3600"));
+                assert!(basket.buys.is_empty());
+            }
+        }
+    }
+    // Every invented pooled household is answered at either target, but for a
+    // fund the gate refuses.
+    let mut rng = Rng(97);
+    let mut baskets = 0;
+    for case in 0..2_000 {
+        let mut facts = facts(&mut rng, 40);
+        facts.month_target = Decimal::from(case % 2);
+        match propose(Request::single_company(facts).unwrap()) {
+            Ok(_) => baskets += 1,
+            Err(error) => assert!(error.contains("cannot be bought"), "case {case}: {error}"),
+        }
+    }
+    assert!(baskets > 1_900, "{baskets}");
 }

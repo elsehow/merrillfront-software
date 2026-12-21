@@ -241,6 +241,33 @@ impl RebalancingRule {
         )
     }
 
+    /// The section in the dollars of a price level, where 1 is the dollars it
+    /// states: each setting stated in dollars (the reserve, the least excess
+    /// order, the least commission and the commission per share) multiplied
+    /// by `level` and written without trailing zeros, and every other setting,
+    /// the shares and rates among them, as stated. At level 1 the section is
+    /// returned as it is. Refused when the level is not positive or a product
+    /// is beyond the decimal range.
+    pub fn at_price_level(mut self, level: Decimal) -> Result<Self, String> {
+        if level <= Decimal::ZERO {
+            return Err(format!("the price level {level} is not positive"));
+        }
+        if level != Decimal::ONE {
+            for dollars in [
+                &mut self.min_cash_reserve,
+                &mut self.min_order_usd,
+                &mut self.fees.min_commission,
+                &mut self.fees.commission_per_share,
+            ] {
+                *dollars = dollars
+                    .checked_mul(level)
+                    .ok_or("a dollar setting at the price level is beyond the decimal range")?
+                    .normalize();
+            }
+        }
+        Ok(self)
+    }
+
     /// The SHA-256 of the section's canonical form, in lowercase hex: its
     /// fields in declaration order, every number without trailing zeros.
     pub fn sha256(&self) -> String {
@@ -359,6 +386,49 @@ mod tests {
         assert_eq!(section(&["RRSP", "RRSP"], &[]).unwrap_err(), twice);
         assert_eq!(section(&[], &["TFSA", "RRSP", "TFSA"]).unwrap_err(), twice);
         assert_eq!(section(&[""], &[]).unwrap_err(), twice);
+    }
+
+    #[test]
+    fn a_price_level_multiplies_the_dollar_settings_and_nothing_else() {
+        let rule: RebalancingRule = serde_json::from_value(serde_json::json!({
+            "schema_version": 1, "target": "0.55",
+            "band": {"lower_trigger": "0.47", "lower_destination": "0.5",
+                     "upper_destination": "0.6", "upper_trigger": "0.63"},
+            "review_months": [5, 11], "min_cash_reserve": "640.5",
+            "stock_fund": "GLOBE", "bond_fund": "NOTES",
+            "fees": {"commission_per_share": "0.0035", "min_commission": "0.85",
+                     "spread_rate": "0.0004", "limit_buffer": "0.006"},
+            "max_gain_per_excess": "0.35", "min_excess_share": "0.2",
+            "trading_cost": "0.0025", "min_order_usd": "120",
+            "invest_cash": true,
+            "sheltered": {"buy_stock_order": ["TFSA"], "sell_stock_order": []},
+            "replacements": {"GLOBE": ["NOTES"]}
+        }))
+        .unwrap();
+        let stated = serde_json::to_value(&rule).unwrap();
+        // At a level of one the section is as stated, however one is written.
+        for one in ["1", "1.000"] {
+            let same = rule.clone().at_price_level(d(one)).unwrap();
+            assert_eq!(serde_json::to_value(&same).unwrap(), stated);
+        }
+        let scaled = serde_json::to_value(rule.clone().at_price_level(d("1.2")).unwrap()).unwrap();
+        let mut expected = stated.clone();
+        expected["min_cash_reserve"] = serde_json::json!("768.6");
+        expected["min_order_usd"] = serde_json::json!("144");
+        expected["fees"]["min_commission"] = serde_json::json!("1.02");
+        expected["fees"]["commission_per_share"] = serde_json::json!("0.0042");
+        assert_eq!(scaled, expected);
+        for level in ["0", "-0.5"] {
+            assert_eq!(
+                rule.clone().at_price_level(d(level)).unwrap_err(),
+                format!("the price level {level} is not positive")
+            );
+        }
+        let huge = rule.at_price_level(Decimal::MAX);
+        assert_eq!(
+            huge.unwrap_err(),
+            "a dollar setting at the price level is beyond the decimal range"
+        );
     }
 
     #[test]

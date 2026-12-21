@@ -61,7 +61,12 @@ pub struct PooledHousehold {
     pub as_of: NaiveDate,
     /// The policy's rebalancing rule section, as stated.
     pub rebalancing_rule: RebalancingRule,
-    /// The stock share of the household this month aims at.
+    /// The month's price level, 1 being the dollars the section states: its
+    /// settings in dollars are multiplied by it
+    /// (`RebalancingRule::at_price_level`).
+    pub price_level: Decimal,
+    /// The stock share of the household this month aims at, from 0 (all
+    /// bonds) to 1 (all stock).
     pub month_target: Decimal,
     /// Every security of the taxable account, and the lots of them offered
     /// for sale.
@@ -87,9 +92,10 @@ pub struct PooledHousehold {
 impl Request {
     /// The request for a household whose stock is one pooled sleeve.
     ///
-    /// - The section is the household's, with its band moved to the month's
-    ///   target by `Band::around` and that target as its own; at the policy's
-    ///   target it is the section unchanged.
+    /// - The section is the household's in the dollars of the month's price
+    ///   level (`RebalancingRule::at_price_level`), with its band moved to the
+    ///   month's target by `Band::around` and that target as its own; at the
+    ///   policy's target and a level of 1 it is the section unchanged.
     /// - The projection's holdings are the taxable securities, then the
     ///   taxable cash, then each sheltered account's stock fund, bond fund and
     ///   cash. Its book lists every stock symbol among them, the offered lots'
@@ -97,12 +103,13 @@ impl Request {
     ///   allocation is the month's target in stock and the rest in bonds.
     /// - No symbol is barred from purchase and there is no company limit.
     ///
-    /// Refused only when the month's target is outside 0 to 1; `propose`
-    /// checks the rest, as for any request.
+    /// Refused only when the month's target is outside 0 to 1 or the price
+    /// level is not positive; `propose` checks the rest, as for any request.
     pub fn single_company(household: PooledHousehold) -> Result<Request, String> {
         let PooledHousehold {
             as_of,
-            mut rebalancing_rule,
+            rebalancing_rule,
+            price_level,
             month_target,
             taxable,
             lots,
@@ -119,6 +126,7 @@ impl Request {
             AllocationWeight::new(share)
                 .map_err(|_| format!("the month's target {month_target} is outside 0 to 1"))
         };
+        let mut rebalancing_rule = rebalancing_rule.at_price_level(price_level)?;
         let mut projection = EMPTY.clone();
         projection.allocation.equity = weight(month_target)?;
         projection.allocation.bond = weight(Decimal::ONE - month_target)?;

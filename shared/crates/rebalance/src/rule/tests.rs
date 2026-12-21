@@ -1000,39 +1000,79 @@ fn a_canadian_loss_is_held_back_beside_its_pool_and_a_us_loss_alone_is_not() {
     assert!(!sells(value));
 }
 
+/// A household of 13,500 aiming at 70 percent stock, traded above 76 percent
+/// to 73: WORLD 4,000, EAST 8,000 and BONDS 1,500, with two EAST lots on offer,
+/// lot 0 of 50 shares at its cost and lot 1 of 30 shares at a gain of 600, and
+/// a commission of at least `min_commission`.
+fn seventy(min_commission: &str) -> Value {
+    let mut value = request(
+        holdings(&[
+            ("WORLD", "Equity", "4000"),
+            ("EAST", "Equity", "8000"),
+            ("BONDS", "Bond", "1500"),
+        ]),
+        json!([
+            lot(0, "EAST", "50", "100", "5000"),
+            lot(1, "EAST", "30", "100", "2400")
+        ]),
+    );
+    value["projection"]["allocation"] =
+        json!({"equity": "0.7", "bond": "0.3", "reit": "0", "cash": "0"});
+    let rule = &mut value["rebalancing_rule"];
+    rule["target"] = json!("0.7");
+    rule["band"] = json!({"lower_trigger": "0.64", "lower_destination": "0.67",
+                          "upper_destination": "0.73", "upper_trigger": "0.76"});
+    rule["max_gain_per_excess"] = json!("0.3");
+    rule["min_excess_share"] = json!("0.15");
+    rule["fees"]["min_commission"] = json!(min_commission);
+    value
+}
+
+/// The request with the lots `moved` no longer on offer, only counted as
+/// acquisitions by the replacement rules.
+fn not_offered(value: &Value, moved: &[usize]) -> Value {
+    let mut value = value.clone();
+    let lots = value["lots"].as_array().unwrap().clone();
+    let (gone, kept): (Vec<Value>, Vec<Value>) = lots
+        .into_iter()
+        .partition(|lot| moved.contains(&(lot["lot"].as_u64().unwrap() as usize)));
+    value["lots"] = json!(kept);
+    let others = value["other_acquisitions"].as_array_mut().unwrap();
+    for lot in gone {
+        others.push(json!({"symbol": lot["symbol"],
+                           "pool": lot.get("pool").cloned().unwrap_or(Value::Null),
+                           "acquired": lot["acquired"]}));
+    }
+    value
+}
+
 #[test]
-fn a_basket_whose_booked_sale_is_a_barred_loss_is_not_returned() {
-    // The lot is at its cost at the marks, so it is not held back; the
-    // commission makes its sale a loss of a dollar, ten days after a purchase
-    // of the same security.
-    let mut value = east("5000");
-    value["rebalancing_rule"]["fees"]["min_commission"] = json!("1");
-    assert_eq!(refusal(value.clone()), None);
-    value["other_acquisitions"] =
+fn a_lot_whose_booked_sale_is_a_barred_loss_is_held_back_and_the_basket_goes_on_without_it() {
+    // Lot 0 is at its cost at the marks, so the gate does not hold it back
+    // there, and as the lot closest to its cost it is sold first. The
+    // commission of 1 makes its sale a loss of a dollar.
+    let first = |basket: &Basket| basket.sells.first().map(|sale| sale.lot);
+    assert_eq!(first(&run(seventy("1"))), Some(0));
+    // A purchase of EAST ten days before the order bars that loss, and a
+    // purchase of BONDS, which EAST lists as its replacement, does too. Lot 0
+    // is held back, the basket is the one the request has with lot 0 not on
+    // offer, and it passes both proved checks.
+    let mut near = seventy("1");
+    near["other_acquisitions"] =
         json!([{"symbol": "EAST", "pool": null, "acquired": "2026-06-20"}]);
-    assert_eq!(
-        refusal(value.clone()),
-        Some(
-            "no basket: the sale of EAST lot 0 is at a loss after its commission, and a lot of \
-             it, of a security it lists as a replacement or of its Canadian pool was acquired \
-             within 31 days of the order"
-                .into()
-        )
-    );
-    // Beside a purchase the basket makes.
-    value["other_acquisitions"] = json!([]);
-    value["rebalancing_rule"]["replacements"] = json!({"EAST": ["BONDS"]});
-    assert_eq!(
-        refusal(value.clone()),
-        Some(
-            "no basket: the sale of EAST lot 0 is at a loss after its commission, and the \
-             basket buys it, a security it lists as a replacement or its Canadian pool"
-                .into()
-        )
-    );
-    // With no commission the sale is at its cost, and the basket stands.
-    value["rebalancing_rule"]["fees"]["min_commission"] = json!("0");
-    assert_eq!(refusal(value), None);
+    let mut listed = seventy("1");
+    listed["rebalancing_rule"]["replacements"] = json!({"EAST": ["BONDS"]});
+    for value in [near.clone(), listed] {
+        let basket = run(value.clone());
+        assert_eq!(first(&basket), Some(1), "{value}");
+        assert!(basket.sells.iter().all(|sale| sale.lot != 0));
+        assert_eq!(basket, run(not_offered(&value, &[0])));
+        let request: Request = serde_json::from_value(value).unwrap();
+        assert_eq!(proved_checks(&request, &basket), ((0, 0), (0, 0)));
+    }
+    // With no commission the sale of lot 0 is at its cost, and it is sold.
+    near["rebalancing_rule"]["fees"]["min_commission"] = json!("0");
+    assert_eq!(first(&run(near)), Some(0));
 }
 
 /// An invented household above or below its band, with lots at gains, at
@@ -1315,7 +1355,7 @@ fn proved_checks(request: &Request, basket: &Basket) -> ((u8, usize), (u8, usize
 fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
     let mut rng = Rng(23);
     let (mut baskets, mut sales, mut purchases) = (0, 0, 0);
-    let (mut held, mut fund_refused, mut basket_refused) = (0, 0, 0);
+    let (mut held, mut fund_refused) = (0, 0);
     for case in 0..4_000 {
         let value = screened(&mut rng);
         let request: Request = serde_json::from_value(value.clone()).unwrap();
@@ -1333,8 +1373,11 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
                 );
             }
             Err(error) if error.contains("cannot be bought") => fund_refused += 1,
-            Err(error) if error.starts_with("no basket") => basket_refused += 1,
-            Err(_) => {}
+            // A sale the loss check refuses holds its lot back instead.
+            Err(error) => assert!(
+                !error.contains("at a loss"),
+                "case {case}: {error}: {value}"
+            ),
         }
     }
     assert!(
@@ -1342,8 +1385,50 @@ fn no_basket_the_rule_returns_fails_the_two_proved_checks() {
         "{baskets} baskets, {sales} sales, {purchases} purchases"
     );
     assert!(
-        held > 300 && fund_refused > 50 && basket_refused > 10,
-        "{held} with a lot held back, {fund_refused} funds refused, {basket_refused} baskets refused"
+        held > 300 && fund_refused > 50,
+        "{held} with a lot held back, {fund_refused} funds refused"
+    );
+}
+
+#[test]
+fn a_lot_the_finished_basket_check_refuses_is_held_back_as_if_it_were_not_offered() {
+    let mut rng = Rng(67);
+    let (mut rounds, mut baskets) = (0, 0);
+    for case in 0..3_000 {
+        let value = cash_book(&mut rng);
+        let mut request: Request = serde_json::from_value(value.clone()).unwrap();
+        if validate(&request).is_err() {
+            continue;
+        }
+        let Ok(plan) = sheltered_plan(&request) else {
+            continue;
+        };
+        let screen = Screen::new(&request, &plan);
+        if screen.purchases_allowed(&request).is_err() {
+            continue;
+        }
+        let held = screen.held_back(&request);
+        request.lots.retain(|lot| !held.contains(&lot.lot));
+        // The first basket the rule chooses, when the loss check refuses it.
+        let Ok(Err(refused)) = choose(&request, &plan, &screen) else {
+            continue;
+        };
+        rounds += 1;
+        let whole = propose(serde_json::from_value(value.clone()).unwrap());
+        let without = propose(serde_json::from_value(not_offered(&value, &refused)).unwrap());
+        assert_eq!(whole, without, "case {case}: {value}");
+        if let Ok(basket) = whole {
+            baskets += 1;
+            assert!(
+                basket.sells.iter().all(|sale| !refused.contains(&sale.lot)),
+                "case {case}: {value}"
+            );
+        }
+    }
+    println!("{rounds} first baskets refused, {baskets} baskets without their lots");
+    assert!(
+        rounds > 300 && baskets > 300,
+        "{rounds} rounds, {baskets} baskets"
     );
 }
 
@@ -2057,8 +2142,7 @@ fn every_basket_keeps_the_cash_to_keep_or_reports_what_it_is_short() {
         // could sell has been sold.
         if measures.cash_short_usd > Decimal::ZERO {
             let mut rest: Request = serde_json::from_value(value.clone()).unwrap();
-            let plan = sheltered_plan(&rest).unwrap();
-            let kept_back = Screen::new(&rest, &plan).held_back(&rest);
+            let (_, kept_back) = decide(serde_json::from_value(value.clone()).unwrap()).unwrap();
             rest.lots.retain(|lot| !kept_back.contains(&lot.lot));
             let (wait, _) = waiting(&rest).unwrap();
             for lot in rest.lots.iter().filter(|lot| !wait.contains(&lot.lot)) {

@@ -48,8 +48,10 @@
 //!   frees.
 //! - An offered lot whose sale alone at the marks the loss check refuses is
 //!   held back before any step.
-//! - The finished basket is checked on the rule's own cents, and one that the
-//!   checks refuse is not returned.
+//! - The finished basket is checked on the rule's own cents. A lot whose sale
+//!   there the loss check refuses (at a gain at the marks, at a loss after its
+//!   commission) is held back too, and the basket is chosen again without it.
+//!   A basket the purchase check refuses is not returned.
 //!
 //! The rule knows no more about tax than that and the long-term wait. The
 //! `proposal` module books the basket and prices it with the tax engine.
@@ -90,7 +92,7 @@
 use crate::cash_rows::{self, Opening, Schedule, Sold, dollars, limit_cents, sale_rows};
 use crate::gate::{self, Index, Losses, Purchases};
 use crate::policy::{PAR, RebalancingRule};
-use books::basket::{Bought, HeldLot, MILLION, REPLACEMENT_DAYS, SCREENING_DAYS, outside};
+use books::basket::{Bought, HeldLot, MILLION, REPLACEMENT_DAYS, outside};
 use books::broker_cash as cash;
 use books::postings;
 use chrono::{Datelike, Days, NaiveDate};
@@ -104,6 +106,7 @@ use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use tax::us::cap_gains::long_term_anniversary;
+use tax_optimize::asset_location::AllocationWeight;
 use tax_optimize::composition::{MarkedHolding, ProjectionRequest, project};
 
 mod build;
@@ -390,10 +393,20 @@ fn require(ok: bool, reason: &str) -> Result<(), String> {
 
 /// Company weights of one dollar of each symbol, and the target's, from the
 /// look-through itself, so the rule and the company review cannot disagree.
+///
+/// The target's weights are per dollar of stock: its company dollars over the
+/// allocation's stock share. A mandate of no stock has no dollar of target
+/// stock to read them from, so they are read from the same mandate all in
+/// stock, the target fund being the same.
 fn look(projection: &ProjectionRequest, symbols: &BTreeSet<Symbol>) -> Result<Look, String> {
-    let equity = projection.allocation.equity.value();
-    require(equity > Decimal::ZERO, "the allocation holds no stock")?;
     let mut unit = projection.clone();
+    let mut equity = projection.allocation.equity.value();
+    if equity == Decimal::ZERO {
+        equity = Decimal::ONE;
+        unit.allocation.equity = AllocationWeight::new(equity).map_err(|e| e.to_string())?;
+        unit.allocation.bond = AllocationWeight::zero();
+        unit.allocation.cash = AllocationWeight::zero();
+    }
     let mut index: BTreeMap<String, usize> = BTreeMap::new();
     let mut found = Look {
         names: vec![],
@@ -1323,17 +1336,41 @@ impl Screen {
             .collect()
     }
 
-    /// The finished basket passes the loss check on the rule's own cents (each
-    /// sale's gross and commission as the books post them, and its share of the
-    /// lot's cost) and the purchase check of what it buys, with the sheltered
-    /// step's purchases beside its own; else why not.
-    fn basket_allowed(
+    /// What the finished basket buys, with the sheltered step's purchases
+    /// beside its own: as the checks read each, and its symbol.
+    fn bought<'s>(
+        &'s self,
+        request: &Request,
+        buys: &'s [Purchase],
+    ) -> (Vec<Bought>, Vec<&'s str>) {
+        let stock_fund = &request.rebalancing_rule.stock_fund;
+        let mut bought: Vec<Bought> = buys
+            .iter()
+            .map(|buy| self.funds[usize::from(buy.symbol != *stock_fund)])
+            .collect();
+        let mut names: Vec<&str> = buys.iter().map(|buy| buy.symbol.as_str()).collect();
+        for buying in &self.sheltered {
+            if bought.iter().all(|b| b.security != buying.bought.security) {
+                bought.push(buying.bought);
+                names.push(&buying.symbol);
+            }
+        }
+        (bought, names)
+    }
+
+    /// The lots, by the caller's reference, whose sales in the finished basket
+    /// the loss check refuses on the rule's own cents (each sale's gross and
+    /// commission as the books post them, and its share of the lot's cost)
+    /// beside what the basket and the sheltered step buy; none when it passes.
+    /// The check names the first sale it refuses, so it is asked again of the
+    /// sales after that one until it refuses none of them.
+    fn refused_sales(
         &self,
         request: &Request,
         sells: &[Sale],
         rows: &[cash::SaleRow],
         buys: &[Purchase],
-    ) -> Result<(), String> {
+    ) -> Result<Vec<usize>, String> {
         let offered: BTreeMap<usize, &Lot> =
             request.lots.iter().map(|lot| (lot.lot, lot)).collect();
         let sales = sells
@@ -1348,37 +1385,26 @@ impl Screen {
                 ))
             })
             .collect::<Result<Vec<_>, &str>>()?;
-        let stock_fund = &request.rebalancing_rule.stock_fund;
-        let mut bought: Vec<Bought> = buys
-            .iter()
-            .map(|buy| self.funds[usize::from(buy.symbol != *stock_fund)])
-            .collect();
-        let mut names: Vec<&str> = buys.iter().map(|buy| buy.symbol.as_str()).collect();
-        for buying in &self.sheltered {
-            if bought.iter().all(|b| b.security != buying.bought.security) {
-                bought.push(buying.bought);
-                names.push(&buying.symbol);
+        let (bought, _) = self.bought(request, buys);
+        let (mut refused, mut from) = (vec![], 0);
+        while from < sales.len() {
+            let (reason, at) = self.losses.refused(&sales[from..], &bought);
+            if reason == 0 {
+                break;
             }
-        }
-        let (reason, at) = self.losses.refused(&sales, &bought);
-        if reason != 0 {
             let sale = sells
-                .get(at)
+                .get(from + at)
                 .ok_or("the loss check refused a sale that does not exist")?;
-            let beside = if reason == 2 {
-                "the basket buys it, a security it lists as a replacement or its Canadian pool"
-                    .to_string()
-            } else {
-                format!(
-                    "a lot of it, of a security it lists as a replacement or of its Canadian \
-                     pool was acquired within {SCREENING_DAYS} days of the order"
-                )
-            };
-            return Err(format!(
-                "no basket: the sale of {} lot {} is at a loss after its commission, and {beside}",
-                sale.symbol, sale.lot
-            ));
+            refused.push(sale.lot);
+            from += at + 1;
         }
+        Ok(refused)
+    }
+
+    /// The finished basket passes the purchase check of what it buys, with the
+    /// sheltered step's purchases beside its own; else why not.
+    fn purchases_pass(&self, request: &Request, buys: &[Purchase]) -> Result<(), String> {
+        let (bought, names) = self.bought(request, buys);
         let securities: Vec<usize> = bought.iter().map(|fund| fund.security).collect();
         let (reason, at) = self.purchases.refused(&securities);
         if reason != 0 {
@@ -1391,15 +1417,42 @@ impl Screen {
     }
 }
 
-pub fn propose(mut request: Request) -> Result<Basket, String> {
+pub fn propose(request: Request) -> Result<Basket, String> {
+    decide(request).map(|(basket, _)| basket)
+}
+
+/// The basket, and every offered lot the gate held back, by the caller's
+/// reference: at the marks before any step, or after its sale in a finished
+/// basket was refused.
+pub(crate) fn decide(mut request: Request) -> Result<(Basket, BTreeSet<usize>), String> {
     validate(&request)?;
     // The sheltered plan does not depend on the taxable lots, so the gate
     // knows every sheltered purchase before it screens them.
     let plan = sheltered_plan(&request)?;
     let screen = Screen::new(&request, &plan);
     screen.purchases_allowed(&request)?;
-    let kept_back = screen.held_back(&request);
-    request.lots.retain(|lot| !kept_back.contains(&lot.lot));
+    let mut kept_back = screen.held_back(&request);
+    // A lot whose sale in the finished basket the loss check refuses is held
+    // back too, and the basket is chosen again without it. Each round holds
+    // back a lot the last one sold, so the rounds end: at the latest with a
+    // basket that sells nothing, which the loss check cannot refuse.
+    loop {
+        request.lots.retain(|lot| !kept_back.contains(&lot.lot));
+        match choose(&request, &plan, &screen)? {
+            Ok(basket) => return Ok((basket, kept_back)),
+            Err(refused) => kept_back.extend(refused),
+        }
+    }
+}
+
+/// The basket of the lots `request` offers, all of them past the gate's hold
+/// at the marks; or, when the loss check refuses sales of the finished
+/// basket, the lots those sales sell.
+fn choose(
+    request: &Request,
+    plan: &ShelteredPlan,
+    screen: &Screen,
+) -> Result<Result<Basket, Vec<usize>>, String> {
     let (household, stock, stock_held) = totals(&request.projection);
     require(household > Decimal::ZERO, "the household holds nothing")?;
     let buy_symbol = Symbol::new(request.rebalancing_rule.stock_fund.as_str());
@@ -1507,7 +1560,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
         gap[*company] -= into_stock * weight;
     }
 
-    let (wait, held_back) = waiting(&request)?;
+    let (wait, held_back) = waiting(request)?;
     // The stock lots the steps may sell. A run that is not a review reads
     // them only when the bond lots cannot raise the cash to keep, so it
     // figures them only then.
@@ -1570,7 +1623,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
     let mut skipped: BTreeSet<Symbol> = BTreeSet::new();
     let mut run = loop {
         let mut run = Run {
-            request: &request,
+            request,
             look: &look,
             held,
             direct: &direct,
@@ -1830,7 +1883,11 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
             spread_usd: dollars(bought.spread),
         });
     }
-    screen.basket_allowed(&request, &sells, &sale_book.rows, &buys)?;
+    let refused = screen.refused_sales(request, &sells, &sale_book.rows, &buys)?;
+    if !refused.is_empty() {
+        return Ok(Err(refused));
+    }
+    screen.purchases_pass(request, &buys)?;
     // The cash at the close, at the limit prices: the cash after the sales
     // and their fees, less what the purchases took of the buying power.
     let (cash_raised, cash_short) = if short_of_keep {
@@ -1897,7 +1954,7 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
         gains_usd: gains(true),
         losses_usd: gains(false),
     };
-    Ok(Basket {
+    Ok(Ok(Basket {
         schema_version: 1,
         rebalancing_rule_sha256: request.rebalancing_rule.sha256(),
         sells,
@@ -1907,5 +1964,5 @@ pub fn propose(mut request: Request) -> Result<Basket, String> {
         below_minimum: skipped.iter().map(|s| s.as_str().into()).collect(),
         outside_company_limit,
         held_back,
-    })
+    }))
 }

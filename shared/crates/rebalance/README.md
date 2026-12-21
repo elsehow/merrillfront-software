@@ -82,16 +82,23 @@ The review below holds the basket to the same cash to keep.
 A Rust caller whose household holds its stock as one pooled sleeve, such as
 the lifetime simulator, states typed facts instead of JSON.
 `rule::Request::single_company` takes a `rule::PooledHousehold`: the policy's
-section as stated, the month's target, the taxable account's securities at the
+section as stated, the month's price level and target, the taxable account's securities at the
 marks (`rule::Holding`) and the lots it offers (`rule::Lot`), its other
 acquisitions and recent losses, the sheltered accounts, the two funds' marks,
 the cash, the cash needed and `review`. It builds the request the JSON would
 state, and `rule::propose` decides on it as on any other.
 
+- The section's settings in dollars (`min_cash_reserve`, `min_order_usd`,
+  `fees.min_commission` and `fees.commission_per_share`) are multiplied by the
+  price level, 1 being the section's own dollars, by
+  `RebalancingRule::at_price_level`; shares and rates are as stated. A level
+  that is not positive is refused.
 - The section's band is moved to the month's target with `Band::around`, and
-  that target becomes the section's. At the policy's target the section is
-  unchanged, so the basket's digest is the policy file's. With `invest_cash`
-  the month's target must be a whole number of millionths, as for any section.
+  that target becomes the section's. At the policy's target and a level of 1
+  the section is unchanged, so the basket's digest is the policy file's. With
+  `invest_cash` the month's target must be a whole number of millionths, as
+  for any section. A target of 0 (all bonds) or 1 (all stock) is answered like
+  any other.
 - Every stock symbol is a fund holding one synthetic company, so nothing is
   excess, and there is no company limit.
 - The projection's holdings are the taxable securities and cash, then each
@@ -248,9 +255,13 @@ replaces.
    window of the order (tested by the proved `near`).
 3. The finished basket is checked on the rule's own cents (each sale's gross
    and commission as the books post them and its share of the lot's cost)
-   beside what it buys and what the sheltered step buys. A basket the checks refuse is not returned: the
-   proposal stops with `no basket: the sale of <symbol> lot <n> is at a loss
-   after its commission, and ...`.
+   beside what it buys and what the sheltered step buys. A lot whose sale
+   there the loss check refuses (at a gain at the marks, but at a loss after
+   its commission) is held back too, and the basket is chosen again as if the
+   lot were not offered; it still counts as an acquisition. So the loss check
+   never refuses the basket returned: at the latest, a basket that sells
+   nothing passes it. A basket whose purchases the purchase check refuses is
+   not returned: `no basket: the purchase check refuses <symbol>`.
 
 The review is given the same sheltered facts: `propose` passes each exchange as
 signed dollars of each fund, and each sheltered account's last purchases, so its
