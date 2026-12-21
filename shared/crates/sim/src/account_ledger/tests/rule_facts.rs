@@ -1453,3 +1453,39 @@ fn cash_drag(named: &[&str], per_account: bool) {
         }
     }
 }
+
+#[test]
+fn a_review_leaves_no_cash_in_a_sheltered_account_no_order_names() {
+    // An invented life of 20 years with payouts on, the two Roths in neither
+    // sheltered order: their payouts collect as cash between reviews, and
+    // each review reinvests all of it in their funds.
+    let mut l = priced_life_book(&mut Draws(0xCA5D_0101), 200, 20, true, [110., 70.]);
+    let orders = &mut l.rules.rebalancing_rule.sheltered;
+    orders.buy_stock_order = vec!["plan".into(), "plan2".into()];
+    orders.sell_stock_order = orders.buy_stock_order.clone();
+    let mut draws = Draws(0xCA5D_5EE1);
+    let (mut reviews, mut collected) = (0, 0.);
+    for month in 0..240 {
+        let spending = [draws.real(3_500., 5_000.), draws.real(0., 1_500.), 0.];
+        let income = draws.real(7_000., 9_000.);
+        let roth_cash = |l: &Ledger| l.row(3)[2] + l.row(4)[2];
+        let before = roth_cash(&l);
+        l.trade(month, 1., 0.6, spending, income).unwrap();
+        assert!(l.rule_month.refusal.is_none(), "{:?}", l.rule_month);
+        if l.reviews(month) && l.rule_month.barred == 0 {
+            reviews += 1;
+            collected += before;
+            assert!(roth_cash(&l) < 0.01, "month {month}: {}", roth_cash(&l));
+        }
+        l.pay(month, income, spending[0], spending[1], spending[2])
+            .unwrap();
+        l.grow([draws.real(-0.035, 0.045), draws.real(-0.008, 0.012)]);
+        if l.closes_tax_year(month) {
+            l.close_tax_year(month, 1., false);
+        }
+    }
+    assert!(
+        reviews > 35 && collected > 10_000.,
+        "{reviews} reviews, {collected}"
+    );
+}
