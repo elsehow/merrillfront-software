@@ -6,6 +6,8 @@
 //! `canadian_pools` names the pool of each symbol by the same rule.
 //! `canadian_loss_bank` carries the Canadian net capital loss balance through
 //! the given years, in whole cents, by the proved functions.
+//! `year` gives the proved engine's assessment of a year's returns in both
+//! countries: the request is a trial (`tax::engine::trial::Trial`).
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, from_value, json, to_value};
@@ -18,6 +20,8 @@ use std::{
 mod opening_basis;
 #[path = "finplan_tax/opening_cost.rs"]
 mod opening_cost;
+#[path = "finplan_tax/year.rs"]
+mod year;
 
 fn main() -> anyhow::Result<()> {
     let mut text = String::new();
@@ -50,6 +54,7 @@ fn evaluate(mut value: Value) -> anyhow::Result<Value> {
         "canadian_loss_bank" => assessment(name, loss_bank(from_value(value)?)?),
         "canadian_opening_basis" => assessment(name, opening_basis::evaluate(from_value(value)?)?),
         "canadian_pools" => assessment(name, opening_basis::pools(from_value(value)?)?),
+        "year" => assessment(name, year::evaluate(from_value(value)?)?),
         _ => anyhow::bail!("unsupported operation"),
     }
 }

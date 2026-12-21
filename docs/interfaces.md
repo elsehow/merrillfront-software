@@ -11,7 +11,7 @@ ones above it in this list and never the ones below.
 
 | Program | What it answers | Operations today |
 |---|---|---|
-| `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `canadian_loss_bank` |
+| `finplan-tax` | Tax questions about a household's facts. | `canadian_pools`, `canadian_opening_basis`, `canadian_loss_bank`, `year` (see `shared/docs/tax-program.md`) |
 | `finplan-rebalance` | Which trades the rebalancing rule makes on a set of holdings, and the review of a basket. | `propose`, `rebalancing_rule`, and `review` with `kind: "income"` |
 | `finplan-tpaw-preview` | A lifetime forecast for a policy. | `tpaw-preview compare-policies --request FILE` |
 
@@ -43,7 +43,8 @@ examples only, in tests and in the demo.
 
 ## Known gaps
 
-- The tax program does not yet offer the year's returns for both countries,
-  which the forecast computes internally (`shared/spec/taxes`).
+- The tax program carries the 2026 rate tables only. It refuses other years, so
+  an earlier return or an amendment cannot be checked until that year's tables
+  are added.
 - The forecast does not yet call the rebalancing rule; it carries an older
   review of its own.
